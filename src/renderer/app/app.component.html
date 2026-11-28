@@ -54,14 +54,6 @@
             </button>
           </li>
         }
-        @if (startupBannerHiddenCount() > 0) {
-          <li class="startup-banner-check startup-banner-more">
-            <span class="startup-banner-body">
-              And {{ startupBannerHiddenCount() }} more {{ startupBannerHiddenCount() === 1 ? 'thing needs' : 'things need' }} attention.
-            </span>
-            <button type="button" class="startup-banner-cta" (click)="openSetupCenter()">Setup</button>
-          </li>
-        }
       </ul>
       <span class="startup-banner-actions">
         <button

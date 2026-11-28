@@ -56,19 +56,6 @@ describe('startupAttentionChecks', () => {
       'provider.copilot',
     ]);
   });
-
-  it('can be limited without losing the worst problem', () => {
-    const report = {
-      status: 'failed' as const,
-      generatedAt: 1,
-      checks: [
-        check({ id: 'provider.codex', status: 'degraded' }),
-        check({ id: 'native.sqlite', status: 'unavailable', critical: true }),
-      ],
-    };
-
-    expect(startupAttentionChecks(report, 1).map((item) => item.id)).toEqual(['native.sqlite']);
-  });
 });
 
 describe('startupCheckFixAction', () => {

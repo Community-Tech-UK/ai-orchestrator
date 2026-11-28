@@ -258,7 +258,9 @@ export class TurnFileBaselineService {
     const segment = state?.segments.at(-1);
     if (!state || !segment || segment.closed || segment.settled) return;
     segment.settled = true;
-    const boundary = performance.timeOrigin + performance.now();
+    // File times are wall-clock times, so the boundary must be too. A monotonic-derived time drifts
+    // from the wall clock when it steps (a WSL2 clock jump put it 2.5 s out) and then miscounts edits.
+    const boundary = Date.now();
     const end = this.capture(instanceId, state, undefined, boundary, segment.start);
     segment.pending = end.then(async snapshot => {
       await this.compare(segment, snapshot);

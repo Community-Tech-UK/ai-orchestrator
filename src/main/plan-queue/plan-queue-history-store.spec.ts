@@ -37,6 +37,28 @@ describe('direct-change fingerprints', () => {
 });
 
 describe('queue round history', () => {
+  it('keeps the newest check result newest when the clock steps back between two checks', () => {
+    let now = 10_000;
+    db = createSqliteWasmDatabase(':memory:'); runLoopMigrations(db);
+    const store = new PlanQueueStore(db, () => now);
+    store.upsertRun({
+      id: 'run', parentInstanceId: 'parent', parentHistoryThreadId: null, kind: 'plans', workspaceCwd: '/repo',
+      status: 'running', config: DEFAULT_PLAN_QUEUE_CONFIG.plans, relaxation: null,
+      workerProvider: 'claude', workerModel: null, startedAt: 1, endedAt: null,
+    });
+    store.upsertItem(newPlanQueueItem('job', 'run', '/repo/job_plan.md', 1));
+    const review = { version: 1 as const, documentSha256: 'a'.repeat(64), linkedSpecSha256: [] };
+    const verdict = (result: 'PASS' | 'FAIL', round: number) => store.history.recordVerdict({ itemId: 'job', runId: 'run', round,
+      verdict: result, findings: [], gatesRun: [], notChecked: [], worktreeHead: null, documentSha256: review.documentSha256,
+      documentReview: review });
+    verdict('FAIL', 1);
+    // A time sync or wake from sleep sets the wall clock back before the second check reports.
+    now -= 2_400;
+    verdict('PASS', 2);
+    expect(store.history.listVerdicts('job').map(row => row.verdict)).toEqual(['FAIL', 'PASS']);
+    expect(store.history.reviewedDocuments('job')).toEqual(review);
+  });
+
   it('lists one run\'s events newest first with timing rows, without workers\' closing messages or other runs', () => {
     db = createSqliteWasmDatabase(':memory:'); runLoopMigrations(db);
     const store = new PlanQueueStore(db);

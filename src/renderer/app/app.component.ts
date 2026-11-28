@@ -77,9 +77,6 @@ import { HelpDrawerComponent } from './shared/help/help-drawer.component';
 
 const STARTUP_BANNER_DISMISSAL_STORAGE_KEY = 'startup-capabilities-banner:dismissed-fingerprint';
 
-/** How many failing checks the banner spells out; the rest are counted and left to Setup. */
-const STARTUP_BANNER_CHECK_LIMIT = 3;
-
 declare global {
   interface Window {
     __perfService?: PerfInstrumentationService;
@@ -235,14 +232,9 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly startupBannerItems = computed(() => {
     const report = this.startupBannerReport();
     return report
-      ? startupAttentionChecks(report, STARTUP_BANNER_CHECK_LIMIT)
+      ? startupAttentionChecks(report)
         .map((check) => ({ check, action: startupCheckFixAction(check) }))
       : [];
-  });
-
-  protected readonly startupBannerHiddenCount = computed(() => {
-    const report = this.startupBannerReport();
-    return report ? Math.max(0, startupAttentionChecks(report).length - STARTUP_BANNER_CHECK_LIMIT) : 0;
   });
 
   protected readonly resumeToast = signal<ResumeEvent | null>(null);
@@ -418,7 +410,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
     // Each summary is already a plain sentence that names its own tool, so
     // they read as a paragraph without the old "Label:" prefixes.
-    const attention = startupAttentionChecks(report, STARTUP_BANNER_CHECK_LIMIT);
+    const attention = startupAttentionChecks(report);
     if (attention.length === 0) {
       // Say what the chip says. A report that is not ready but names nothing to
       // fix must not read "Everything is ready" under a warning.

@@ -7566,6 +7566,10 @@
       "lines": 881
     },
     {
+      "path": "src/renderer/app/app.component.spec.ts",
+      "lines": 881
+    },
+    {
       "path": "src/main/instance/__tests__/instance-manager.normalized-event.spec.ts",
       "lines": 879
     },
@@ -7580,10 +7584,6 @@
     {
       "path": "src/main/automations/automation-store.spec.ts",
       "lines": 876
-    },
-    {
-      "path": "src/renderer/app/app.component.spec.ts",
-      "lines": 875
     },
     {
       "path": "docs/plans/2026-10-10-oct-phase4c-tooltips-finish_plan_completed.md",

@@ -47,11 +47,10 @@ export function startupCheckNeedsAttention(check: StartupCapabilityCheck): boole
 /**
  * The checks that need the user, worst first: an unavailable check before a
  * degraded one, a critical one before an optional one, and report order inside
- * each tier. `limit` keeps the worst ones when a surface has room for a few.
+ * each tier.
  */
 export function startupAttentionChecks(
   report: Pick<StartupCapabilityReport, 'checks'>,
-  limit = Number.POSITIVE_INFINITY,
 ): StartupCapabilityCheck[] {
   const severity = (check: StartupCapabilityCheck): number =>
     (check.status === 'unavailable' ? 2 : 0) + (check.critical ? 1 : 0);
@@ -59,7 +58,6 @@ export function startupAttentionChecks(
     .map((check, index) => ({ check, index }))
     .filter(({ check }) => startupCheckNeedsAttention(check))
     .sort((a, b) => severity(b.check) - severity(a.check) || a.index - b.index)
-    .slice(0, limit)
     .map(({ check }) => check);
 }
 

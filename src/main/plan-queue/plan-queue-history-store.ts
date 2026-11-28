@@ -191,11 +191,6 @@ export class PlanQueueHistoryStore {
   }
 
   /**
-   * Every round of this item, oldest first. Ordered by time, never by the
-   * round counter: a Resume resets `round` to 0 while earlier verdicts stay,
-   * so round order would put the newest round after an obsolete one.
-   */
-  /**
    * Rounds checked per document across every attempt and Resume, or per step for a plan that runs one job per step
    * (key them with `roundsKey`). A timed-out check judged nothing and leaves no verdict.
    */
@@ -205,9 +200,14 @@ export class PlanQueueHistoryStore {
       .all<{ path: string; section: number | null; rounds: number }>().map(row => [roundsKey(row.path, row.section), row.rounds]));
   }
 
+  /**
+   * Every round of this item, oldest first, in the order they were saved. Never by the round counter: a Resume resets
+   * `round` to 0 while earlier verdicts stay. Never by `at` either: the wall clock can step back (time sync, sleep),
+   * which would make an older FAIL look newer than the PASS after it and refuse the landing.
+   */
   listVerdicts(itemId: string): PlanQueueVerdictRecord[] {
     return this.db
-      .prepare('SELECT * FROM plan_queue_verdicts WHERE item_id = ? ORDER BY at ASC, rowid ASC')
+      .prepare('SELECT * FROM plan_queue_verdicts WHERE item_id = ? ORDER BY rowid ASC')
       .all<VerdictRow>(itemId)
       .map(rowToVerdict);
   }
@@ -217,7 +217,7 @@ export class PlanQueueHistoryStore {
     const verdict = this.listVerdicts(itemId).at(-1);
     if (verdict?.verdict !== 'PASS' || !verdict.documentSha256) return null;
     const row = this.db.prepare(`SELECT detail_head FROM plan_queue_item_events
-      WHERE item_id = ? AND reason = 'reviewed-document-transformed' ORDER BY at DESC, rowid DESC LIMIT 1`)
+      WHERE item_id = ? AND reason = 'reviewed-document-transformed' ORDER BY rowid DESC LIMIT 1`)
       .get<{ detail_head: string }>(itemId);
     if (!row) return verdict.documentSha256;
     const change = JSON.parse(row.detail_head) as { verdictId: string; sha256: string };

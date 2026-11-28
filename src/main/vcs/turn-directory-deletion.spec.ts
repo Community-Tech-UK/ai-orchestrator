@@ -69,7 +69,7 @@ describe('turn file counts when a whole directory is deleted', () => {
 
   it('still rejects deletions after settlement by checking the surviving parent', async () => {
     // Make the boundary deterministic without racing the capture's git child process.
-    const boundary = performance.timeOrigin + performance.now();
+    const boundary = Date.now();
     await fs.rm(join(repo, 'parent', 'removed'), { recursive: true });
     const { snapshotWorkingTree } = await import('./turn-snapshot-git');
     const objects = await fs.mkdtemp(join(tmpdir(), 'turn-directory-objects-'));

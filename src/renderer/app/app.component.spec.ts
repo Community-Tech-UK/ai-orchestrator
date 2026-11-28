@@ -443,7 +443,7 @@ describe('AppComponent startup banner', () => {
     ]);
   });
 
-  it('spells out the three worst problems and counts the rest', () => {
+  it('spells out every failing check, worst first, each with its own fix button', () => {
     component.startupCapabilities.set(makeReport('failed', [
       makeCheck('provider.codex', "Codex isn't installed, but you've chosen it as a default.", 'setup'),
       makeCheck('provider.copilot', "Copilot isn't signed in.", 'accounts'),
@@ -457,10 +457,16 @@ describe('AppComponent startup banner', () => {
     fixture.detectChanges();
 
     const rows = [...fixture.nativeElement.querySelectorAll('.startup-banner-check')] as HTMLElement[];
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     expect(rows[0].textContent).toContain('No AI tool is ready to use yet.');
-    expect(rows[3].textContent).toContain('And 2 more things need attention.');
-    expect(rows[3].querySelector('button')?.textContent?.trim()).toBe('Setup');
+    expect(rows.map((row) => row.querySelector('button')?.textContent?.trim())).toEqual([
+      'Setup',
+      'Setup',
+      'Accounts',
+      'Remote computers',
+      'Browser',
+    ]);
+    expect(fixture.nativeElement.textContent).not.toMatch(/more things? needs? attention/);
   });
 
   it('puts a plain headline on the banner instead of the status word', () => {

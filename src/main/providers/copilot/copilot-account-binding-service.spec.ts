@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -241,12 +241,14 @@ describe('CopilotAccountBindingService caching', () => {
     const service = makeService();
     expect((await service.checkBinding(makeProfile())).state).toBe('authenticated');
 
-    // A re-login rewrites config.json, so a changed mtime must defeat the TTL.
-    await new Promise((resolve) => setTimeout(resolve, 12));
+    // A re-login rewrites config.json, so a changed mtime must defeat the TTL. File clocks can be
+    // coarser than a short sleep (Linux ticks, Windows), so stamp the new mtime explicitly.
     writeConfig(
       'personal',
       JSON.stringify({ lastLoggedInUser: { host: 'github.com', login: 'someone-else' } }),
     );
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(join(root, 'personal', 'config.json'), later, later);
     expect((await service.checkBinding(makeProfile())).state).toBe('identity-mismatch');
   });
 

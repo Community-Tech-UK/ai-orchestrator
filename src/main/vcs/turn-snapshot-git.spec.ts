@@ -51,7 +51,7 @@ async function looseObjectCount(repo: string): Promise<number> {
  */
 async function fixtureSettlement(...files: string[]): Promise<number> {
   const stats = await Promise.all(files.map(file => fs.lstat(file)));
-  return Math.max(performance.timeOrigin + performance.now(), ...stats.flatMap(stat => [stat.mtimeMs, stat.ctimeMs]))
+  return Math.max(Date.now(), ...stats.flatMap(stat => [stat.mtimeMs, stat.ctimeMs]))
     + BOUNDARY_UNCERTAINTY_MS;
 }
 
