@@ -37,7 +37,7 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'codexHelperAgentsChats',
     label: 'Codex helper agents in your chats',
-    description: 'Codex can start its own helper agents. Each one costs about as much as the main agent. Applies when a Codex session starts or resumes.',
+    description: 'Codex can start its own helper agents. Each one costs about as much as the main agent. Trial is the default: half of your Codex sessions run Cheaper and half run Full, so Harness can compare the two. Applies when a Codex session starts or resumes.',
     type: 'select', category: 'advanced',
     options: [
       { value: 'economy', label: 'Cheaper: medium effort, at most 2 helpers at a time' },
@@ -49,7 +49,7 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'codexHelperAgentsHarnessWork',
     label: 'Codex helper agents in work Harness starts',
-    description: 'Covers loops, the plan queue, child sessions, scheduled jobs and reviews. Trial keeps related work on one comparison arm. Applies when a Codex session starts or resumes.',
+    description: 'Covers loops, the plan queue, child sessions, scheduled jobs and reviews. Trial is the default: half of this work runs with Harness\'s own helpers and half lets Codex decide, so Harness can compare the two. Related work stays on the same side. Applies when a Codex session starts or resumes.',
     type: 'select', category: 'advanced',
     options: [
       { value: 'off', label: 'Off: Harness runs its own helpers' },
@@ -81,7 +81,7 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'codexCheckerSkillCatalog',
     label: 'Skills list for Codex checkers',
-    description: 'Plan Queue checkers on Codex. Trial runs half of the checks, grouped by plan item, without Codex\'s automatic skills list, which makes every request lighter; a skill a check needs is still loaded by name. A checker keeps its group for its whole life. Applies to checks started after you change it.',
+    description: 'Plan Queue checkers on Codex. Trial is the default: half of the checks, grouped by plan item, run without Codex\'s automatic skills list, which makes every request lighter; a skill a check needs is still loaded by name. A checker keeps its group for its whole life. Applies to checks started after you change it.',
     type: 'select', category: 'advanced',
     options: [
       { value: 'trial', label: 'Trial (half of the checks)' },
