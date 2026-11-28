@@ -19,7 +19,7 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { NOT_RUN, appendRunLog, isLoopRun, isQueueCheck, machinesFor, readConfig, stayReason } = require('./route');
+const { NOT_RUN, appendRunLog, isLoopRun, isQueueCheck, machinesFor, readConfig, startClock, stayReason } = require('./route');
 const { cannotUseLine, runOnMachines } = require('./run-remote');
 
 /** The only commands this runs, exactly as written. remote-run.sh's `known_check` has the same list. */
@@ -79,7 +79,7 @@ function decideChecksRoute({ env = process.env, root, config }) {
 /** Runs one check here, appending its output to the log, and keeping the end of it. */
 function runHere(command, root, logStream) {
   return new Promise((resolve) => {
-    const started = Date.now();
+    const started = startClock();
     const child = spawn('bash', ['-c', command], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
     let kept = Buffer.alloc(0);
     const take = (chunk) => {
@@ -91,7 +91,7 @@ function runHere(command, root, logStream) {
     child.stdout.on('data', take);
     child.stderr.on('data', take);
     const finish = (exitCode) => resolve({
-      command, exitCode, durationMs: Date.now() - started, output: kept.subarray(-OUTPUT_LIMIT).toString('utf8'),
+      command, exitCode, durationMs: started.tookMs(), output: kept.subarray(-OUTPUT_LIMIT).toString('utf8'),
     });
     child.on('error', (error) => {
       take(Buffer.from(`${error.message}\n`));
@@ -136,7 +136,7 @@ async function runChecks({ checks, root, logPath, env = process.env, onResult = 
     config = null;
   }
   const route = decideChecksRoute({ env, root, config });
-  const started = Date.now();
+  const started = startClock();
   let results = null;
   let ranOn = MAC;
   let host = 'mac';
@@ -169,13 +169,13 @@ async function runChecks({ checks, root, logPath, env = process.env, onResult = 
   }
   results ||= await runAllHere(checks, root, logPath, onResult);
 
-  const tookMs = Date.now() - started;
+  const tookMs = started.tookMs();
   const firstFailure = results.find(result => result.exitCode !== 0)?.exitCode ?? 0;
   // 69 means "not run" to every caller, so a check that really exits 69 reads as a plain failure.
   const exitCode = firstFailure === NOT_RUN ? 1 : firstFailure;
   if (route.kind !== 'local') {
     appendRunLog({
-      at: new Date(started).toISOString(),
+      at: started.at,
       project: path.basename(root),
       kind: 'checks',
       loop: isLoopRun(env),
@@ -199,13 +199,13 @@ async function runChecks({ checks, root, logPath, env = process.env, onResult = 
 /** Nothing ran: no test machine took the checks, and this Mac is switched off. */
 function notRunOutcome({ root, env, started, reason }) {
   appendRunLog({
-    at: new Date(started).toISOString(),
+    at: started.at,
     project: path.basename(root),
     kind: 'checks',
     loop: isLoopRun(env),
     ranOn: 'none',
     checks: [],
-    tookMs: Date.now() - started,
+    tookMs: started.tookMs(),
     exitCode: NOT_RUN,
     fellBackBecause: null,
     notRunBecause: reason,
@@ -216,13 +216,13 @@ function notRunOutcome({ root, env, started, reason }) {
 /** Nothing ran, and waiting would not help: see cannotUseLine. Every check fails, saying why. */
 function cannotUseOutcome({ root, env, started, reason, checks }) {
   appendRunLog({
-    at: new Date(started).toISOString(),
+    at: started.at,
     project: path.basename(root),
     kind: 'checks',
     loop: isLoopRun(env),
     ranOn: 'none',
     checks: [],
-    tookMs: Date.now() - started,
+    tookMs: started.tookMs(),
     exitCode: 1,
     fellBackBecause: null,
     notRunBecause: reason,

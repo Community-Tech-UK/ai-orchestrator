@@ -512,10 +512,10 @@ describe.runIf(canRunHere())('remote-run.sh on a real machine', () => {
     expect(await waitFor(() => locks.every(isHeld))).toBe(true);
 
     const timed = async (name: string, wait: string) => {
-      const started = Date.now();
+      const started = performance.now();
       const run = startRun(machine.script, name, commit, { AIO_SLOT_WAIT: wait });
       await run.finished;
-      return { result: run.result(), tookMs: Date.now() - started };
+      return { result: run.result(), tookMs: Math.round(performance.now() - started) };
     };
     const now = await timed('no-wait', '0');
     // A leading zero once broke the script's arithmetic; the run must still answer.

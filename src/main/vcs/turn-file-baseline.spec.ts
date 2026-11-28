@@ -520,6 +520,22 @@ describe('TurnFileBaselineService', () => {
       expect(await service.getResult('inst-1', 'second')).toEqual({ state: 'unavailable', reason: 'git-error' });
     });
 
+    it('takes the end-of-turn boundary from the wall clock that file times use', async () => {
+      userInput('u1');
+      await service.getResult('inst-1', 'u1');
+      const seen: Array<number | undefined> = [];
+      mock.mockImplementation(async (_cwd, _dir, _signal, settledAt) => {
+        seen.push(settledAt);
+        throw new Error('stop here');
+      });
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + 60 * 60_000);
+      const expected = Date.now();
+      emitComplete();
+      await service.getResult('inst-1', 'u1');
+      expect(seen).toEqual([expected]);
+    });
+
     it('lets the end-of-turn snapshot take longer than a send may wait, since nothing is held up for it', async () => {
       // Both snapshots are taken outside the service, so the only time spent inside its limits is the
       // end snapshot's 600 ms, twice what a send may wait.

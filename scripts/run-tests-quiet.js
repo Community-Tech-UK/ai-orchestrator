@@ -64,7 +64,7 @@ const path = require('path');
 const { MAC_ONLY_SPECS, mergeMacOnlyReport } = require('./remote-checks/mac-only');
 const { takeMacTurn } = require('./remote-checks/mac-turn');
 const {
-  NOT_RUN, appendRunLog, countSpecFiles, decideRoute, isLoopRun, machinesFor, readConfig, remoteChecksDir,
+  NOT_RUN, appendRunLog, countSpecFiles, decideRoute, isLoopRun, machinesFor, readConfig, remoteChecksDir, startClock,
 } = require('./remote-checks/route');
 const { cannotUseLine, runOnMachines, runOnRemote } = require('./remote-checks/run-remote');
 
@@ -272,7 +272,7 @@ async function runMacOnlySpecs(remoteExitCode, specs, ranOnMac, elsewhere) {
 /** A full run that belongs on the Mac: taking its turn with the others unless it already has one. */
 async function runFullSuiteOnMac(route, reason) {
   log(`Running on the Mac because ${reason}.`);
-  const waitStarted = Date.now();
+  const waitStarted = startClock();
   const turn = route.turn
     ? await takeMacTurn({
       dir: remoteChecksDir(),
@@ -280,16 +280,16 @@ async function runFullSuiteOnMac(route, reason) {
       log: (line) => process.stderr.write(`${line}\n`),
     })
     : { release: () => {}, note: null };
-  const waitedMs = Date.now() - waitStarted;
+  const waitedMs = waitStarted.tookMs();
   // The count is chosen once, so a run started at a busy moment could otherwise sit on one worker for an hour.
   process.env.AIO_TEST_MAX_FORKS ||= '8';
-  const started = Date.now();
+  const started = startClock();
   const exitCode = await runVitest();
   turn.release();
   const note = turn.note ? ` Note: ${turn.note}.` : '';
   return {
     exitCode,
-    where: `Ran on the Mac in ${formatDuration(Date.now() - started)}, because ${reason}.${note}`,
+    where: `Ran on the Mac in ${formatDuration(started.tookMs())}, because ${reason}.${note}`,
     ranOn: 'mac',
     waitedMs,
   };
@@ -314,25 +314,25 @@ async function runSuite() {
     return { exitCode: 1, where: message };
   }
   if (route.kind === 'local') {
-    const started = Date.now();
+    const started = startClock();
     const exitCode = await runVitest();
     // Runs that never try the far machine are logged too, so the record shows what still happens here.
     if (config && !process.env.GITHUB_ACTIONS) {
       appendRunLog({
-        at: new Date(started).toISOString(),
+        at: started.at,
         project: path.basename(ROOT),
         kind: 'local',
         loop: isLoopRun(),
         ranOn: 'mac',
         specFiles: countSpecFiles(passthroughArgs),
-        tookMs: Date.now() - started,
+        tookMs: started.tookMs(),
         exitCode,
       });
     }
     return { exitCode, where: null };
   }
 
-  const started = Date.now();
+  const started = startClock();
   // Switched off, this Mac never runs the suite: the run waits for a test machine or is not run.
   const thisMacOff = config.useThisMac === false;
   let outcome;
@@ -361,7 +361,7 @@ async function runSuite() {
     if (remote.ok) {
       outcome = {
         exitCode: await runMacOnlySpecs(remote.exitCode, macOnly, remote.machine.platform === 'darwin', macOnlyElsewhere),
-        where: `Ran on ${remote.machine.label} in ${formatDuration(Date.now() - started)}.`,
+        where: `Ran on ${remote.machine.label} in ${formatDuration(started.tookMs())}.`,
         ranOn: remote.machine.host,
         waitedMs: remote.waitedMs,
         fingerprint: remote.fingerprint,
@@ -372,7 +372,7 @@ async function runSuite() {
         // Nowhere else to run it, and a native full run never ends here: stop with the reason.
         clearRunOutput();
         const message = `A full run was not started: ${reason}. A full run on Windows never finishes here, so it is not tried.`;
-        appendRunLog({ at: new Date(started).toISOString(), project: path.basename(ROOT), ...(route.specs ? { kind: 'targeted' } : {}), loop: isLoopRun(), fingerprint: null, ranOn: 'none', waitedMs: 0, tookMs: Date.now() - started, exitCode: 1, fellBackBecause: reason });
+        appendRunLog({ at: started.at, project: path.basename(ROOT), ...(route.specs ? { kind: 'targeted' } : {}), loop: isLoopRun(), fingerprint: null, ranOn: 'none', waitedMs: 0, tookMs: started.tookMs(), exitCode: 1, fellBackBecause: reason });
         return { exitCode: 1, where: message };
       }
       // This Mac's full run covers the Mac-only specs, so one started beside it has nothing to add.
@@ -389,14 +389,14 @@ async function runSuite() {
   }
 
   appendRunLog({
-    at: new Date(started).toISOString(),
+    at: started.at,
     project: path.basename(ROOT),
     ...(route.specs || route.argv ? { kind: 'targeted' } : {}),
     loop: isLoopRun(),
     fingerprint: outcome.fingerprint ?? null,
     ranOn: outcome.ranOn,
     waitedMs: outcome.waitedMs,
-    tookMs: Date.now() - started,
+    tookMs: started.tookMs(),
     exitCode: outcome.exitCode,
     fellBackBecause: outcome.ranOn === 'mac' ? reason : null,
     ...(outcome.notRun || outcome.cannotUse ? { notRunBecause: outcome.notRun ?? outcome.cannotUse } : {}),
@@ -788,7 +788,7 @@ async function main() {
   ensureScratch();
   if (!isTargetedRun) runPreflight();
 
-  const started = Date.now();
+  const started = startClock();
   const { exitCode, where, notRun, cannotUse } = await runSuite();
   if (notRun) {
     // Exit only once the line is out: without it, 69 reads as an ordinary failure to whoever is waiting on this run.
@@ -799,7 +799,7 @@ async function main() {
     process.stdout.write(`${cannotUseLine(cannotUse)}\n`, () => process.exit(1));
     return;
   }
-  const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+  const elapsed = (started.tookMs() / 1000).toFixed(1);
   const report = readReport();
   let logText = '';
   try {

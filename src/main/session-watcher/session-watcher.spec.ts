@@ -81,6 +81,11 @@ describe('SessionWatcher', () => {
     .filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
 
   beforeEach(() => {
+    // The watcher times "the same idle change" with the wall clock. A clock that steps back (the test machine's
+    // does) would make a stop 600 ms later look like the same one, so the specs read a clock that only moves forward.
+    const wallStart = Date.now();
+    const monotonicStart = performance.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => wallStart + Math.round(performance.now() - monotonicStart));
     logDirectory = mkdtempSync(join(tmpdir(), 'session-watcher-'));
     projectDirectory = mkdtempSync(join(tmpdir(), 'session-watcher-project-'));
     instructionReads.stall = false;
@@ -140,6 +145,7 @@ describe('SessionWatcher', () => {
     rmSync(logDirectory, { recursive: true, force: true });
     rmSync(projectDirectory, { recursive: true, force: true });
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('reports the live judging job until its outcome settles', async () => {

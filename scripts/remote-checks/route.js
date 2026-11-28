@@ -174,6 +174,16 @@ function decideRoute({ args, env = process.env, root, config, platform = process
 /** Readers parse the whole log each time, so past this it starts again, keeping the one before as runs.old.jsonl. */
 const RUN_LOG_LIMIT_BYTES = 1_000_000;
 
+/**
+ * When a run started, for its log line, and how long it has taken since. The length reads a clock that only moves
+ * forward: the wall clock can step back (the PC's Linux space resyncs its time) and print a run as taking -2s.
+ */
+function startClock() {
+  const at = new Date().toISOString();
+  const origin = performance.now();
+  return { at, tookMs: () => Math.round(performance.now() - origin) };
+}
+
 /** One line per run. A logging fault must never stop a test run. */
 function appendRunLog(entry, env = process.env) {
   try {
@@ -202,5 +212,5 @@ function appendRunLog(entry, env = process.env) {
 
 module.exports = {
   NOT_RUN, appendRunLog, countSpecFiles, decideRoute, isLoopRun, isQueueCheck, machinesFor, readConfig, relativeToRoot,
-  remoteChecksDir, stayReason,
+  remoteChecksDir, startClock, stayReason,
 };

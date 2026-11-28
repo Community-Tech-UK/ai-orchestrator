@@ -18,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const { MAC_ONLY_SPECS } = require('./mac-only');
 const { estimateRelatedSpecs } = require('./related-estimate');
-const { NOT_RUN, appendRunLog, decideRoute, isLoopRun, machinesFor, readConfig } = require('./route');
+const { NOT_RUN, appendRunLog, decideRoute, isLoopRun, machinesFor, readConfig, startClock } = require('./route');
 const { runOnMachines } = require('./run-remote');
 const { takeStagedSnapshot } = require('./snapshot');
 
@@ -65,8 +65,8 @@ function runMacOnlySpecs(report) {
 function fellBack(started, reason) {
   log(`running on the Mac because ${reason}`);
   appendRunLog({
-    at: new Date(started).toISOString(), project: path.basename(ROOT), kind: 'commit', loop: isLoopRun(), fingerprint: null,
-    ranOn: 'mac', waitedMs: 0, tookMs: Date.now() - started, exitCode: null, fellBackBecause: reason,
+    at: started.at, project: path.basename(ROOT), kind: 'commit', loop: isLoopRun(), fingerprint: null,
+    ranOn: 'mac', waitedMs: 0, tookMs: started.tookMs(), exitCode: null, fellBackBecause: reason,
   });
   return STAY_ON_THE_MAC;
 }
@@ -74,8 +74,8 @@ function fellBack(started, reason) {
 function notRun(started, reason) {
   process.stdout.write(`Not run: ${reason}.\n`);
   appendRunLog({
-    at: new Date(started).toISOString(), project: path.basename(ROOT), kind: 'commit', loop: isLoopRun(), fingerprint: null,
-    ranOn: 'none', waitedMs: 0, tookMs: Date.now() - started, exitCode: NOT_RUN, fellBackBecause: null, notRunBecause: reason,
+    at: started.at, project: path.basename(ROOT), kind: 'commit', loop: isLoopRun(), fingerprint: null,
+    ranOn: 'none', waitedMs: 0, tookMs: started.tookMs(), exitCode: NOT_RUN, fellBackBecause: null, notRunBecause: reason,
   });
   return NOT_RUN;
 }
@@ -87,14 +87,14 @@ async function main() {
   const config = readConfig();
   thisMacOff = config?.useThisMac === false;
   const route = decideRoute({ args: [], root: ROOT, config });
-  if (route.kind === 'not-run') return notRun(Date.now(), route.reason);
+  if (route.kind === 'not-run') return notRun(startClock(), route.reason);
   if (route.kind !== 'remote') return STAY_ON_THE_MAC;
 
   const files = JSON.parse(fs.readFileSync(0, 'utf8'));
   const specs = estimateRelatedSpecs(ROOT, files);
   if (!thisMacOff && specs < LARGE_RELATED_SPECS) return STAY_ON_THE_MAC;
 
-  const started = Date.now();
+  const started = startClock();
   const scratch = path.join(ROOT, '_scratch');
   fs.mkdirSync(scratch, { recursive: true });
   const logPath = path.join(scratch, `test-staged.pid-${process.pid}.log`);
@@ -125,10 +125,10 @@ async function main() {
   const failedAnywhere = remote.exitCode || report.numFailedTests || macExit;
   // Tests that fail must never read as "the machine was away", which would run them all again here.
   const exitCode = !failedAnywhere ? 0 : (remote.exitCode !== STAY_ON_THE_MAC && remote.exitCode !== NOT_RUN && remote.exitCode) || 1;
-  const took = Math.round((Date.now() - started) / 1000);
+  const took = Math.round(started.tookMs() / 1000);
   appendRunLog({
-    at: new Date(started).toISOString(), project: path.basename(ROOT), kind: 'commit', loop: isLoopRun(), fingerprint: remote.fingerprint,
-    ranOn: remote.machine.host, waitedMs: remote.waitedMs, tookMs: Date.now() - started, exitCode, fellBackBecause: null,
+    at: started.at, project: path.basename(ROOT), kind: 'commit', loop: isLoopRun(), fingerprint: remote.fingerprint,
+    ranOn: remote.machine.host, waitedMs: remote.waitedMs, tookMs: started.tookMs(), exitCode, fellBackBecause: null,
   });
   if (remote.exitCode || report.numFailedTests) printFailures(report, logPath);
   // About 14 MB a run, for a commit that needs neither once it has passed.

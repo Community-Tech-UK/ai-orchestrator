@@ -22,7 +22,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { findProject } = require('./projects');
-const { NOT_RUN, appendRunLog, decideRoute, isLoopRun, machinesFor, readConfig, relativeToRoot } = require('./route');
+const { NOT_RUN, appendRunLog, decideRoute, isLoopRun, machinesFor, readConfig, relativeToRoot, startClock } = require('./route');
 const { cannotUseLine, runOnMachines } = require('./run-remote');
 const { takeSnapshot } = require('./snapshot');
 
@@ -36,8 +36,8 @@ const say = line => process.stderr.write(`test machine: ${line}\n`);
 function fellBack(project, started, reason, logPath) {
   say(`running here because ${reason}${fs.existsSync(logPath) ? `. What it printed: ${logPath}` : ''}`);
   appendRunLog({
-    at: new Date(started).toISOString(), project: project.id, kind: 'project', loop: isLoopRun(), fingerprint: null,
-    ranOn: 'mac', waitedMs: 0, tookMs: Date.now() - started, exitCode: null, fellBackBecause: reason,
+    at: started.at, project: project.id, kind: 'project', loop: isLoopRun(), fingerprint: null,
+    ranOn: 'mac', waitedMs: 0, tookMs: started.tookMs(), exitCode: null, fellBackBecause: reason,
   });
   return STAY_HERE;
 }
@@ -45,8 +45,8 @@ function fellBack(project, started, reason, logPath) {
 function notRun(project, started, reason) {
   process.stdout.write(`Not run: ${reason}.\n`);
   appendRunLog({
-    at: new Date(started).toISOString(), project: project.id, kind: 'project', loop: isLoopRun(), fingerprint: null,
-    ranOn: 'none', waitedMs: 0, tookMs: Date.now() - started, exitCode: NOT_RUN, fellBackBecause: null, notRunBecause: reason,
+    at: started.at, project: project.id, kind: 'project', loop: isLoopRun(), fingerprint: null,
+    ranOn: 'none', waitedMs: 0, tookMs: started.tookMs(), exitCode: NOT_RUN, fellBackBecause: null, notRunBecause: reason,
   });
   return NOT_RUN;
 }
@@ -54,8 +54,8 @@ function notRun(project, started, reason) {
 function cannotUse(project, started, reason) {
   process.stdout.write(`${cannotUseLine(reason)}\n`);
   appendRunLog({
-    at: new Date(started).toISOString(), project: project.id, kind: 'project', loop: isLoopRun(), fingerprint: null,
-    ranOn: 'none', waitedMs: 0, tookMs: Date.now() - started, exitCode: 1, fellBackBecause: null, notRunBecause: reason,
+    at: started.at, project: project.id, kind: 'project', loop: isLoopRun(), fingerprint: null,
+    ranOn: 'none', waitedMs: 0, tookMs: started.tookMs(), exitCode: 1, fellBackBecause: null, notRunBecause: reason,
   });
   return 1;
 }
@@ -97,7 +97,7 @@ async function main() {
   if (namedFiles.length && namedFiles.every(arg => macOnlyFiles.includes(arg))) return STAY_HERE;
   const farArgs = args.filter(arg => !macOnlyFiles.includes(arg));
   const route = decideRoute({ args: farArgs, root: project.root, config });
-  const started = Date.now();
+  const started = startClock();
   if (route.kind === 'not-run') return notRun(project, started, route.reason);
   if (route.kind !== 'remote') return STAY_HERE;
 
@@ -142,10 +142,10 @@ async function main() {
   const failed = remote.exitCode || macExit;
   const exitCode = !failed ? 0 : (remote.exitCode !== STAY_HERE && remote.exitCode !== NOT_RUN && remote.exitCode) || 1;
   appendRunLog({
-    at: new Date(started).toISOString(), project: project.id, kind: 'project', loop: isLoopRun(), fingerprint: remote.fingerprint,
-    ranOn: remote.machine.host, waitedMs: remote.waitedMs, tookMs: Date.now() - started, exitCode, fellBackBecause: null,
+    at: started.at, project: project.id, kind: 'project', loop: isLoopRun(), fingerprint: remote.fingerprint,
+    ranOn: remote.machine.host, waitedMs: remote.waitedMs, tookMs: started.tookMs(), exitCode, fellBackBecause: null,
   });
-  const took = `Ran on ${remote.machine.label} in ${Math.round((Date.now() - started) / 1000)}s`;
+  const took = `Ran on ${remote.machine.label} in ${Math.round(started.tookMs() / 1000)}s`;
   if (exitCode === 0) {
     fs.rmSync(logPath, { force: true });
     say(`passed: ${remote.tests} tests. ${took}${macOnly ? ', and the Mac-only tests here' : ''}.`);

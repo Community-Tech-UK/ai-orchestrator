@@ -136,7 +136,7 @@ export class CliVerificationCoordinator extends EventEmitter {
     request: { prompt: string; context?: string; id?: string; attachments?: { name: string; mimeType: string; data: string }[] },
     config: CliVerificationConfig
   ): Promise<VerificationResult> {
-    const startTime = Date.now();
+    const startTime = performance.now();
 
     // Detect available CLIs
     const detection = await this.cliDetection.detectAll();
@@ -182,7 +182,7 @@ export class CliVerificationCoordinator extends EventEmitter {
     try {
       // Run verification
       const result = await this.runCliVerification(verificationRequest, agents, activeSession);
-      result.totalDuration = Date.now() - startTime;
+      result.totalDuration = Math.round(performance.now() - startTime);
 
       this.results.set(verificationId, result);
       this.activeVerifications.delete(verificationId);
@@ -341,7 +341,7 @@ export class CliVerificationCoordinator extends EventEmitter {
     agents: AgentConfig[],
     session: ActiveSession
   ): Promise<VerificationResult> {
-    const startTime = Date.now();
+    const startTime = performance.now();
 
     this.emit('verification:agents-launching', {
       requestId: request.id,
@@ -385,7 +385,7 @@ export class CliVerificationCoordinator extends EventEmitter {
       synthesizedResponse,
       synthesisMethod: request.config.synthesisStrategy,
       synthesisConfidence: confidence,
-      totalDuration: Date.now() - startTime,
+      totalDuration: Math.round(performance.now() - startTime),
       totalTokens: responses.reduce((sum, r) => sum + r.tokens, 0),
       totalCost: sumVerificationCosts(responses.map(r => r.cost)),
       completedAt: Date.now(),
@@ -402,7 +402,7 @@ export class CliVerificationCoordinator extends EventEmitter {
     index: number,
     session: ActiveSession
   ): Promise<AgentResponse> {
-    const startTime = Date.now();
+    const startTime = performance.now();
     const agentId = `${request.id}-${agent.name.toLowerCase().replace(/\s+/g, '-')}-${index}`;
 
     // Check if cancelled before starting
@@ -474,7 +474,7 @@ export class CliVerificationCoordinator extends EventEmitter {
           response: '',
           keyPoints: [],
           confidence: 0,
-          duration: Date.now() - startTime,
+          duration: Math.round(performance.now() - startTime),
           tokens: 0,
           cost: 0,
           error: session.cancelled ? 'Verification cancelled' : EARLY_CONSENSUS_DROP_ERROR,
@@ -585,7 +585,7 @@ export class CliVerificationCoordinator extends EventEmitter {
         response: dropError ? '' : responseContent,
         keyPoints: dropError ? [] : keyPoints,
         confidence: dropError ? 0 : confidence,
-        duration: Date.now() - startTime,
+        duration: Math.round(performance.now() - startTime),
         tokens,
         cost: attribution?.usage?.cost ?? 'unknown',
         ...(dropError ? { error: dropError } : {}),
@@ -635,7 +635,7 @@ export class CliVerificationCoordinator extends EventEmitter {
         response: '',
         keyPoints: [],
         confidence: 0,
-        duration: Date.now() - startTime,
+        duration: Math.round(performance.now() - startTime),
         tokens: 0,
         cost,
         error: (error as Error).message,
