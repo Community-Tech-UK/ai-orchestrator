@@ -690,6 +690,9 @@ describe('SessionWatcher', () => {
       const first = route();
       await answer(verdictJson());
       await vi.waitFor(() => expect(sent).toHaveLength(1));
+      // The stop is stamped as answered when its outcome settles, a moment after the carry-on goes out; the wait
+      // below must start from that stamp, or a slow machine can eat the margin over the 500 ms window.
+      await settled();
       complete({ requestCountAtCompletion: 3 });
       await new Promise((resolve) => setTimeout(resolve, 600));
       instance.outputBuffer = [...instance.outputBuffer, message('assistant', 'All three phases are done.')];
@@ -706,6 +709,7 @@ describe('SessionWatcher', () => {
       const first = route();
       await answer(verdictJson());
       await vi.waitFor(() => expect(sent).toHaveLength(1));
+      await settled();
       await tick();
       expect(first).toEqual({ finished: 0, needsYou: [] });
       // The carry-on turn answers in one line and stops; its idle change arrives before its completion event.
