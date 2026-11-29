@@ -27,6 +27,8 @@ import { missingDocumentNote, reconcileWaitingDocuments } from './plan-queue-rea
 import { finishesPlan, stepPlanProblem, stepsToRun } from './plan-queue-sections';
 import { completedDocumentPath } from './plan-queue-doc-close';
 import { rememberedOutcomeForPath } from './plan-queue-triage-memory';
+import type { PlanQueueStore } from './plan-queue-store';
+import type { PlanQueueRun } from './plan-queue.types';
 import type { QueueWorkSource, QueueWorkerPrompts, WorkCandidate, WorkerPromptBase } from './plan-queue-work-source';
 
 /** One worker rarely finishes more than this in a job (step 5.1); revisit with Queue health's numbers. */
@@ -44,6 +46,22 @@ export function oversizedNote(documentPath: string): string | null {
   try { open = readFileSync(documentPath, 'utf8').match(/^\s*[-*] \[ \]/gm)?.length ?? 0; } catch { return null; }
   if (open <= OVERSIZED_OPEN_ITEMS) return null;
   return `Left out of this run: with ${open} unticked items it is likely too big for one job. Split it, or pick it by name to start it anyway.`;
+}
+
+const REPAIR_PLAN_NAME = /^capability-(.+)_plan\.md$/i;
+
+/**
+ * Why a bulk start leaves out an automatic capability-repair plan, or null. The capability service runs a same-repository
+ * repair itself in a repair run, and an ordinary job would stop `needs-setup` because only the repair's own linked item
+ * may report its probe. A repair for another repository is run by that repository's owner from the copied plan, so
+ * that copy stays queued; a plan file with no repair record has nothing to defer to. Picking it by name still starts it.
+ */
+export function managedRepairPlanNote(documentPath: string, run: PlanQueueRun, store: PlanQueueStore): string | null {
+  const id = REPAIR_PLAN_NAME.exec(path.basename(documentPath))?.[1];
+  const repair = id === undefined ? undefined : store.capabilities.get(id);
+  if (!repair || (repair.gap.repairRepository && repair.gap.repairRepository !== repair.repository)) return null;
+  if (path.resolve(repair.planPath) !== path.resolve(documentPath)) return null;
+  return 'Left out: this is an automatic repair plan; the queue runs it itself as a repair.';
 }
 
 /** The file name without its extension, from a path written on either platform. */
@@ -85,7 +103,8 @@ export const markdownWorkSource: QueueWorkSource = {
   // A plan too big for one job runs one job per step; without step headings it stays too big.
   stepJobs: (candidate, run) => (run.kind === 'plans' && oversizedNote(candidate.ref) ? stepsToRun(candidate.ref) : null),
   leftOutNote: (candidate, run, store, section) =>
-    (section === null && run.kind === 'plans' ? oversizedNote(candidate.ref) : null) ?? repeatedStopNote(store, candidate.ref, section),
+    (section === null && run.kind === 'plans' ? managedRepairPlanNote(candidate.ref, run, store) ?? oversizedNote(candidate.ref) : null)
+      ?? repeatedStopNote(store, candidate.ref, section),
   rememberedOutcome: (candidate, run, memory) => rememberedOutcomeForPath(memory, candidate.ref, run.workspaceCwd),
   reconcileWaiting: (host, run) => reconcileWaitingDocuments(host, run),
   missingNote: (item, run) => missingDocumentNote(item.sourceRef, run.workspaceCwd),

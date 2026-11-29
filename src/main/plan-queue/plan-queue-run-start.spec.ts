@@ -2,11 +2,12 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
+import { DEFAULT_PLAN_QUEUE_CONFIG, type PlanQueueCapabilityGap } from '@contracts/schemas/plan-queue';
 import type { SqliteDriver } from '../db/sqlite-driver';
 import { createSqliteWasmDatabase, initSqliteWasm } from '../db/sqlite-wasm-driver';
 import { runLoopMigrations } from '../orchestration/loop-schema';
 import { runToDto } from './plan-queue-messages';
+import type { CapabilityRepair } from './plan-queue-capability-store';
 import { claimDocumentsAndCreateItems } from './plan-queue-run-start';
 import { newPlanQueueItem } from './plan-queue-state';
 import { PlanQueueStore } from './plan-queue-store';
@@ -122,6 +123,52 @@ describe('a plan too big for one job', () => {
 
   it('leaves live-test documents alone, whose checklists are long by nature', () => {
     expect(startWith(bigPlan(Array.from({ length: 30 }, (_, n) => `- [ ] check ${n}`)), false, 'livetests').state).not.toBe('skipped');
+  });
+});
+
+describe('an automatic capability-repair plan in a bulk start', () => {
+  const gap: PlanQueueCapabilityGap = {
+    capabilityKey: 'disposable-session', check: 'Create a restricted test session', requiredAction: 'Create a test-owned restricted session',
+    platform: 'macos', provider: 'codex', classification: 'capability',
+    attempts: [{ operation: 'Discover test session controls', observedAt: 10, result: 'No isolated session control is exposed.' }],
+    alternative: 'The production app cannot be controlled by this test.', expectedResult: 'The isolated session replies successfully.',
+    implementation: 'Extend the existing owned test session interface, with scope tests and cleanup.',
+  };
+  const ID = 'repair-1';
+  const planName = `capability-${ID}_plan.md`;
+  const record = (overrides: Partial<CapabilityRepair>): CapabilityRepair => ({
+    id: ID, identityKey: 'key', repository: folder, sourceRunId: 'old', state: 'running', planPath: join(folder, planName), repairRunId: null,
+    repairItemId: null, generation: 1, gap, config: DEFAULT_PLAN_QUEUE_CONFIG.plans, accountRules: { never: [], last: [] },
+    detail: 'Running.', createdAt: 1, updatedAt: 1, ...overrides });
+  const startPlan = (queueDirectly: boolean) => {
+    const ref = join(folder, planName);
+    writeFileSync(ref, '# Repair\n');
+    claimDocumentsAndCreateItems({ store, now: () => 100, newId: () => 'repair-item' }, run, [{ ref, readiness: 'candidate' }], { queueDirectly });
+    return store.listItems(run.id).find(item => item.sourceRef === ref)!;
+  };
+
+  it('is left out of a bulk start in its own repository, saying the queue runs it itself', () => {
+    store.capabilities.save(record({}));
+    expect(startPlan(false)).toMatchObject({ state: 'skipped', detail: 'Left out: this is an automatic repair plan; the queue runs it itself as a repair.' });
+  });
+
+  it('is left out even when the repair record names this same repository as the place to repair', () => {
+    store.capabilities.save(record({ gap: { ...gap, repairRepository: folder } }));
+    expect(startPlan(false).state).toBe('skipped');
+  });
+
+  it('still starts when it is picked by name', () => {
+    store.capabilities.save(record({}));
+    expect(startPlan(true).state).toBe('queued');
+  });
+
+  it('is still discovered when it was copied here for the repository owner to run', () => {
+    store.capabilities.save(record({ repository: '/other/source', planPath: `/other/source/docs/plans/${planName}`, gap: { ...gap, repairRepository: folder } }));
+    expect(startPlan(false).state).toBe('discovered');
+  });
+
+  it('is an ordinary plan when no repair record exists for it', () => {
+    expect(startPlan(false).state).toBe('discovered');
   });
 });
 
