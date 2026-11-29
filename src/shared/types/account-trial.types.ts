@@ -28,6 +28,55 @@ export interface AccountTrialStartSessionInput extends AccountTrialProfileRef {
   name?: string;
 }
 
+/** Reads one of the lease's own sessions. `cursor` is the `olderCursor` of the previous page. */
+export interface AccountTrialReadInput {
+  leaseId: string;
+  instanceId: string;
+  view?: 'messages' | 'activity';
+  cursor?: number;
+  limit?: number;
+}
+
+export interface AccountTrialStopInput {
+  leaseId: string;
+  instanceId: string;
+}
+
+export interface AccountTrialTranscriptItem {
+  /** Position in the complete transcript, including rows this view leaves out. */
+  seq: number;
+  role: string;
+  source: 'user' | 'assistant' | 'harness' | 'other-session' | 'tool';
+  text: string;
+  at: number;
+  truncated: boolean;
+}
+
+/** One page of a trial session's transcript, newest first, with secrets redacted and long rows cut. */
+export interface AccountTrialTranscriptPage {
+  /** Live status, or "ended" once the session was stopped and only its saved transcript is left. */
+  status: string;
+  /** Token counts the provider reported; absent for a session that has ended. */
+  tokens: { totalTokensUsed: number; cumulativeTokens?: number; inputTokens?: number; outputTokens?: number } | null;
+  notice: string;
+  totalItems: number;
+  items: AccountTrialTranscriptItem[];
+  /** Pass as `cursor` for the next older page; null when this page reached the start. */
+  olderCursor: number | null;
+  truncated: boolean;
+}
+
+export interface AccountTrialReadReceipt extends AccountTrialTranscriptPage {
+  leaseId: string;
+  instanceId: string;
+}
+
+export interface AccountTrialStopReceipt {
+  leaseId: string;
+  instanceId: string;
+  stopped: true;
+}
+
 export type AccountTrialRestoreOutcome =
   | 'restored'
   | 'already-original'
@@ -86,5 +135,9 @@ export interface AccountTrialOperations {
   ): AccountTrialReserveReceipt;
   startSession(ownerInstanceId: string, input: AccountTrialStartSessionInput): Promise<{ instanceId: string; leaseId: string }>;
   release(ownerInstanceId: string, leaseId: string): Promise<AccountTrialReleaseReceipt>;
+  /** Only for a session this caller's own lease started. */
+  readSession(ownerInstanceId: string, input: AccountTrialReadInput): Promise<AccountTrialReadReceipt>;
+  /** Stops one session this caller's own lease started; the lease and its policies stay as they are. */
+  stopSession(ownerInstanceId: string, input: AccountTrialStopInput): Promise<AccountTrialStopReceipt>;
   status(ownerInstanceId: string): AccountTrialStatus;
 }

@@ -17,7 +17,9 @@ const DESCRIPTION =
   'Reserve AI accounts for a trial and start chat sessions on them (account settings are read-only to agents). '
   + `Actions: reserve {profiles:[{provider,profileId}], ttlMinutes?} saves each account's automation policy and sets it to "${ACCOUNT_TRIAL_POLICY}" `
   + `(the only value it can set; default ${ACCOUNT_TRIAL_DEFAULT_TTL_MINUTES} min, max ${ACCOUNT_TRIAL_MAX_TTL_MINUTES}, up to ${ACCOUNT_TRIAL_MAX_PROFILES} accounts), returns leaseId; `
-  + `start_session {leaseId,provider,profileId,prompt,model?,workingDirectory?,name?} starts a fresh chat on an account in your lease (max ${ACCOUNT_TRIAL_MAX_SESSIONS}), returns instanceId; `
+  + `start_session {leaseId,provider,profileId,prompt,model?,workingDirectory?,name?} starts a fresh chat on an account in your lease (max ${ACCOUNT_TRIAL_MAX_SESSIONS}) and returns instanceId once its CLI is up, not when the first turn ends; `
+  + 'read {leaseId,instanceId,view?,cursor?,limit?} pages through one of those sessions newest first (view "activity" adds tool calls; cursor = olderCursor), with status and tokens; works after stop, not after release; '
+  + 'stop {leaseId,instanceId} stops that one session; '
   + 'release {leaseId} restores every saved policy and stops that lease\'s sessions; status {} shows your leases. '
   + 'Take provider and profileId from get_setting providerAccountProfiles (Claude and Codex legacy accounts share the id "legacy"). '
   + 'A lease also ends when your session ends, on expiry, or at Harness restart. A policy changed by hand meanwhile is left alone and reported. '
@@ -29,6 +31,7 @@ const ProfileRefSchema = z.object({
 }).strict();
 
 const LeaseIdSchema = z.string().min(1).max(100);
+const InstanceIdSchema = z.string().min(1).max(200);
 
 export const AccountTrialArgsSchema = z.discriminatedUnion('action', [
   z.object({
@@ -48,6 +51,15 @@ export const AccountTrialArgsSchema = z.discriminatedUnion('action', [
       .optional(),
     name: z.string().trim().min(1).max(100).optional(),
   }).strict(),
+  z.object({
+    action: z.literal('read'),
+    leaseId: LeaseIdSchema,
+    instanceId: InstanceIdSchema,
+    view: z.enum(['messages', 'activity']).optional(),
+    cursor: z.number().int().min(0).optional(),
+    limit: z.number().int().min(1).max(50).optional(),
+  }).strict(),
+  z.object({ action: z.literal('stop'), leaseId: LeaseIdSchema, instanceId: InstanceIdSchema }).strict(),
   z.object({ action: z.literal('release'), leaseId: LeaseIdSchema }).strict(),
   z.object({ action: z.literal('status') }).strict(),
 ]);
@@ -62,7 +74,7 @@ export interface AccountTrialToolContext {
 const inputSchema = {
   type: 'object',
   properties: {
-    action: { type: 'string', enum: ['reserve', 'start_session', 'release', 'status'] },
+    action: { type: 'string', enum: ['reserve', 'start_session', 'read', 'stop', 'release', 'status'] },
     profiles: {
       type: 'array',
       minItems: 1,
@@ -86,6 +98,10 @@ const inputSchema = {
     model: { type: 'string', description: 'MiMo accounts need a Token Plan model.' },
     workingDirectory: { type: 'string', description: 'Absolute path; defaults to your folder.' },
     name: { type: 'string' },
+    instanceId: { type: 'string' },
+    view: { type: 'string', enum: ['messages', 'activity'] },
+    cursor: { type: 'integer', minimum: 0 },
+    limit: { type: 'integer', minimum: 1, maximum: 50 },
   },
   required: ['action'],
   additionalProperties: false,
@@ -123,6 +139,16 @@ export function createAccountTrialToolDefinitions(context: AccountTrialToolConte
               ...(parsed.workingDirectory ? { workingDirectory: parsed.workingDirectory } : {}),
               ...(parsed.name ? { name: parsed.name } : {}),
             });
+          case 'read':
+            return trial.readSession(owner, {
+              leaseId: parsed.leaseId,
+              instanceId: parsed.instanceId,
+              ...(parsed.view ? { view: parsed.view } : {}),
+              ...(parsed.cursor !== undefined ? { cursor: parsed.cursor } : {}),
+              ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
+            });
+          case 'stop':
+            return trial.stopSession(owner, { leaseId: parsed.leaseId, instanceId: parsed.instanceId });
           case 'release':
             return trial.release(owner, parsed.leaseId);
           case 'status':

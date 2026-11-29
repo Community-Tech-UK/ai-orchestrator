@@ -9,6 +9,8 @@ function wired(instanceId: string | null = 'inst-7') {
   const accountTrial: { [K in keyof AccountTrialOperations]: ReturnType<typeof vi.fn> } = {
     reserve: vi.fn(() => ({ leaseId: 'l1', expiresAt: 5, profiles: [] })),
     startSession: vi.fn(async () => ({ instanceId: 'arm-1', leaseId: 'l1' })),
+    readSession: vi.fn(async () => ({ leaseId: 'l1', instanceId: 'arm-1', status: 'busy', tokens: null, notice: '', totalItems: 0, items: [], olderCursor: null, truncated: false })),
+    stopSession: vi.fn(async () => ({ leaseId: 'l1', instanceId: 'arm-1', stopped: true as const })),
     release: vi.fn(async () => ({ leaseId: 'l1', reason: 'released', complete: true, profiles: [], sessions: [] })),
     status: vi.fn(() => ({ leases: [], otherActiveLeases: 0 })),
   };
@@ -23,6 +25,7 @@ describe('account_trial tool', () => {
     expect(tool.description).toMatch(/manual-only/);
     expect(tool.description).toMatch(/Never creates, signs in, enables or removes an account/);
     expect(tool.description).toMatch(/legacy/);
+    expect(tool.description).toMatch(/CLI is up, not when the first turn ends/);
   });
 
   it('passes the calling session as the owner and each action\'s arguments through', async () => {
@@ -37,6 +40,12 @@ describe('account_trial tool', () => {
     expect(accountTrial.startSession).toHaveBeenCalledWith('inst-7', {
       leaseId: 'l1', provider: 'claude', profileId: 'legacy', prompt: 'go', model: 'm', workingDirectory: '/tmp/arm', name: 'A',
     });
+    await tool.handler({ action: 'read', leaseId: 'l1', instanceId: 'arm-1', view: 'activity', cursor: 4, limit: 10 });
+    expect(accountTrial.readSession).toHaveBeenCalledWith('inst-7', { leaseId: 'l1', instanceId: 'arm-1', view: 'activity', cursor: 4, limit: 10 });
+    await tool.handler({ action: 'read', leaseId: 'l1', instanceId: 'arm-1' });
+    expect(accountTrial.readSession).toHaveBeenLastCalledWith('inst-7', { leaseId: 'l1', instanceId: 'arm-1' });
+    await tool.handler({ action: 'stop', leaseId: 'l1', instanceId: 'arm-1' });
+    expect(accountTrial.stopSession).toHaveBeenCalledWith('inst-7', { leaseId: 'l1', instanceId: 'arm-1' });
     await tool.handler({ action: 'release', leaseId: 'l1' });
     expect(accountTrial.release).toHaveBeenCalledWith('inst-7', 'l1');
     await tool.handler({ action: 'status' });
@@ -63,6 +72,14 @@ describe('account_trial tool', () => {
       { action: 'start_session', leaseId: 'l1', provider: 'claude', profileId: 'legacy', prompt: 'x', yoloMode: true },
       { action: 'release' },
       { action: 'release', leaseId: '' },
+      { action: 'read', leaseId: 'l1' },
+      { action: 'read', instanceId: 'arm-1' },
+      { action: 'read', leaseId: 'l1', instanceId: '' },
+      { action: 'read', leaseId: 'l1', instanceId: 'arm-1', limit: 51 },
+      { action: 'read', leaseId: 'l1', instanceId: 'arm-1', cursor: -1 },
+      { action: 'read', leaseId: 'l1', instanceId: 'arm-1', session: 'self' },
+      { action: 'stop', leaseId: 'l1' },
+      { action: 'stop', leaseId: 'l1', instanceId: 'arm-1', graceful: false },
     ];
     for (const args of bad) await expect(tool.handler(args as Record<string, unknown>)).rejects.toThrow();
     for (const fn of Object.values(accountTrial)) expect(fn).not.toHaveBeenCalled();

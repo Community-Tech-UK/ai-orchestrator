@@ -46,6 +46,8 @@ describe('AccountTrialLeaseService', () => {
   let stopped: string[];
   let nextLease: number;
   let startError: Error | null;
+  let reads: Array<{ id: string; options: unknown }>;
+  let readError: Error | null;
 
   const deps = (): AccountTrialLeaseDeps => ({
     store,
@@ -58,6 +60,11 @@ describe('AccountTrialLeaseService', () => {
       return { instanceId };
     }),
     terminateSession: vi.fn(async (id) => { stopped.push(id); }),
+    readSession: vi.fn(async (id, options) => {
+      reads.push({ id, options });
+      if (readError) throw readError;
+      return { status: 'busy', tokens: { totalTokensUsed: 7 }, notice: 'n', totalItems: 1, items: [], olderCursor: null, truncated: false };
+    }),
     now: () => now,
     newLeaseId: () => `lease-${++nextLease}`,
   });
@@ -78,6 +85,8 @@ describe('AccountTrialLeaseService', () => {
     stopped = [];
     nextLease = 0;
     startError = null;
+    reads = [];
+    readError = null;
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -368,6 +377,83 @@ describe('AccountTrialLeaseService', () => {
       await rejection;
       expect(stopped).toEqual(['late-arm']);
       expect(store.policy('claude', 'legacy')).toBe('disabled');
+    });
+  });
+
+  describe('read and stop', () => {
+    async function leaseWithSession(service: AccountTrialLeaseService, owner = 'owner-1') {
+      const { leaseId } = service.reserve(owner, { profiles: [both[0]!] });
+      const { instanceId } = await service.startSession(owner, { leaseId, provider: 'claude', profileId: 'legacy', prompt: 'go' });
+      return { leaseId, instanceId };
+    }
+
+    it('reads a session the caller\'s lease started, passing the page options through', async () => {
+      const service = make();
+      const { leaseId, instanceId } = await leaseWithSession(service);
+      const page = await service.readSession('owner-1', { leaseId, instanceId, view: 'activity', cursor: 12, limit: 5 });
+      expect(page).toMatchObject({ leaseId, instanceId, status: 'busy', tokens: { totalTokensUsed: 7 } });
+      expect(reads).toEqual([{ id: instanceId, options: { view: 'activity', before: 12, limit: 5 } }]);
+      await service.readSession('owner-1', { leaseId, instanceId });
+      expect(reads[1]?.options).toEqual({});
+    });
+
+    it('refuses a session the lease did not start, another caller\'s lease and an unknown lease, with no read or stop', async () => {
+      const service = make();
+      const { leaseId, instanceId } = await leaseWithSession(service);
+      const other = service.reserve('owner-2', { profiles: [both[1]!] }).leaseId;
+      const unrelated = { leaseId, instanceId: 'some-production-session' };
+      await expect(service.readSession('owner-1', unrelated)).rejects.toThrow(/was started by trial lease/);
+      await expect(service.stopSession('owner-1', unrelated)).rejects.toThrow(/was started by trial lease/);
+      // Another lease of the same caller cannot be used to reach this lease's session either.
+      const second = service.reserve('owner-1', { profiles: [{ provider: 'opencode', profileId: 'subs-1a2b' }] }).leaseId;
+      await expect(service.readSession('owner-1', { leaseId: second, instanceId })).rejects.toThrow(/was started by trial lease/);
+      await expect(service.readSession('owner-2', { leaseId, instanceId })).rejects.toThrow(/No active trial lease/);
+      await expect(service.stopSession('owner-2', { leaseId, instanceId })).rejects.toThrow(/No active trial lease/);
+      await expect(service.readSession('owner-2', { leaseId: other, instanceId })).rejects.toThrow(/was started by trial lease/);
+      await expect(service.readSession('owner-1', { leaseId: 'nope', instanceId })).rejects.toThrow(/No active trial lease/);
+      expect(reads).toEqual([]);
+      expect(stopped).toEqual([]);
+    });
+
+    it('stops one session, leaves the lease, its other sessions and the policies alone, and can be repeated', async () => {
+      const service = make();
+      const { leaseId, instanceId } = await leaseWithSession(service);
+      const second = (await service.startSession('owner-1', { leaseId, provider: 'claude', profileId: 'legacy', prompt: 'two' })).instanceId;
+      await expect(service.stopSession('owner-1', { leaseId, instanceId })).resolves.toEqual({ leaseId, instanceId, stopped: true });
+      await service.stopSession('owner-1', { leaseId, instanceId });
+      expect(stopped).toEqual([instanceId, instanceId]);
+      expect(store.policy('claude', 'legacy')).toBe('manual-only');
+      expect(service.status('owner-1').leases[0]?.sessionIds).toEqual([instanceId, second]);
+      // Still readable after the stop, and release stops what is left (a second stop of an ended session is a no-op).
+      await expect(service.readSession('owner-1', { leaseId, instanceId })).resolves.toMatchObject({ instanceId });
+      const receipt = await service.release('owner-1', leaseId);
+      expect(receipt.complete).toBe(true);
+      expect(store.policy('claude', 'legacy')).toBe('disabled');
+    });
+
+    it('surfaces a stop that fails and a read with nothing left to read', async () => {
+      const service = make();
+      const { leaseId, instanceId } = await leaseWithSession(service);
+      readError = new Error('That session has ended and its transcript was not saved.');
+      await expect(service.readSession('owner-1', { leaseId, instanceId })).rejects.toThrow(/transcript was not saved/);
+      const deps2 = deps();
+      deps2.terminateSession = vi.fn(async () => { throw new Error('would not stop'); });
+      const failing = new AccountTrialLeaseService(deps2);
+      await expect(failing.stopSession('owner-1', { leaseId, instanceId })).rejects.toThrow(/would not stop/);
+    });
+
+    it('refuses both once the lease has been released, after the sweep ends it, and after a restart', async () => {
+      const service = make();
+      const { leaseId, instanceId } = await leaseWithSession(service);
+      live.delete('owner-1');
+      await service.sweep();
+      await expect(service.readSession('owner-1', { leaseId, instanceId })).rejects.toThrow(/No active trial lease/);
+      await expect(service.stopSession('owner-1', { leaseId, instanceId })).rejects.toThrow(/No active trial lease/);
+      live.add('owner-1');
+      const again = await leaseWithSession(make());
+      const restarted = make();
+      await restarted.recover();
+      await expect(restarted.readSession('owner-1', again)).rejects.toThrow(/No active trial lease/);
     });
   });
 

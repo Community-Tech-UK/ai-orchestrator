@@ -3,14 +3,15 @@ import { ToolRwLock } from './tool-rw-lock';
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Start times use performance.now() (monotonic): Date.now() can step backwards on a clock re-sync.
 describe('ToolRwLock', () => {
   it('allows overlapping reads on the same subtree', async () => {
     const lock = new ToolRwLock();
     const starts: number[] = [];
 
     await Promise.all([
-      lock.runRead(['src/app'], async () => { starts.push(Date.now()); await delay(40); }),
-      lock.runRead(['src/app/component.ts'], async () => { starts.push(Date.now()); await delay(40); }),
+      lock.runRead(['src/app'], async () => { starts.push(performance.now()); await delay(40); }),
+      lock.runRead(['src/app/component.ts'], async () => { starts.push(performance.now()); await delay(40); }),
     ]);
 
     expect(Math.abs(starts[0] - starts[1])).toBeLessThan(25);
@@ -21,8 +22,8 @@ describe('ToolRwLock', () => {
     const starts: number[] = [];
 
     await Promise.all([
-      lock.runWrite(['src/app'], async () => { starts.push(Date.now()); await delay(40); }),
-      lock.runWrite(['src/app/component.ts'], async () => { starts.push(Date.now()); await delay(5); }),
+      lock.runWrite(['src/app'], async () => { starts.push(performance.now()); await delay(40); }),
+      lock.runWrite(['src/app/component.ts'], async () => { starts.push(performance.now()); await delay(5); }),
     ]);
 
     expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(30);
@@ -33,8 +34,8 @@ describe('ToolRwLock', () => {
     const starts: number[] = [];
 
     await Promise.all([
-      lock.runWrite(['src/app'], async () => { starts.push(Date.now()); await delay(40); }),
-      lock.runWrite(['docs/plan.md'], async () => { starts.push(Date.now()); await delay(40); }),
+      lock.runWrite(['src/app'], async () => { starts.push(performance.now()); await delay(40); }),
+      lock.runWrite(['docs/plan.md'], async () => { starts.push(performance.now()); await delay(40); }),
     ]);
 
     expect(Math.abs(starts[0] - starts[1])).toBeLessThan(25);

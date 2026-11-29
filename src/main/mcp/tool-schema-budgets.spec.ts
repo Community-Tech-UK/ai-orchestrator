@@ -47,7 +47,9 @@ const BUDGET = {
   // next 1 KiB ceiling is 89,088.
   // Nov-27: `account_trial` (reserve accounts, start a chat on a chosen account, release; one tool with an action
   // field, descriptions already trimmed) adds about 2 KB: 90,390 bytes; next 1 KiB ceiling is 90,624.
-  orchestratorFull: { bytes: 90624, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // Nov-29: `account_trial` read and stop (read or stop one session of your own lease) add 511 bytes: 90,901 bytes;
+  // next 1 KiB ceiling is 91,136.
+  orchestratorFull: { bytes: 91136, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10240, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

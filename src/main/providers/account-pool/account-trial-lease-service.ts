@@ -38,10 +38,15 @@ import {
   ACCOUNT_TRIAL_POLICY,
   type AccountTrialOperations,
   type AccountTrialProfileRef,
+  type AccountTrialReadInput,
+  type AccountTrialReadReceipt,
   type AccountTrialReleaseReason,
   type AccountTrialReleaseReceipt,
   type AccountTrialReserveReceipt,
   type AccountTrialStartSessionInput,
+  type AccountTrialStopInput,
+  type AccountTrialStopReceipt,
+  type AccountTrialTranscriptPage,
   type AccountTrialStatus,
 } from '../../../shared/types/account-trial.types';
 import { getLogger } from '../../logging/logger';
@@ -75,6 +80,8 @@ export interface AccountTrialLeaseDeps {
   }): Promise<{ instanceId: string }>;
   /** Stops a session this service started. Must do nothing for a session that has already ended. */
   terminateSession(instanceId: string): Promise<void>;
+  /** One page of a session this service started: live, or from saved history once it has ended. Throws when nothing is left to read. */
+  readSession(instanceId: string, options: { view?: 'messages' | 'activity'; before?: number; limit?: number }): Promise<AccountTrialTranscriptPage>;
   now?: () => number;
   newLeaseId?: () => string;
 }
@@ -279,6 +286,33 @@ export class AccountTrialLeaseService implements AccountTrialOperations {
     return this.endLease(lease, 'released');
   }
 
+  /**
+   * Reads a session the caller's own lease started. The session id must be one this lease recorded: an id from
+   * another lease, another caller, or no lease at all gets the same refusal, so ids cannot be probed.
+   */
+  async readSession(ownerInstanceId: string, input: AccountTrialReadInput): Promise<AccountTrialReadReceipt> {
+    const lease = this.requireOwnedLease(ownerInstanceId, input.leaseId);
+    this.requireLeaseSession(lease, input.instanceId);
+    const page = await this.deps.readSession(input.instanceId, {
+      ...(input.view ? { view: input.view } : {}),
+      ...(input.cursor !== undefined ? { before: input.cursor } : {}),
+      ...(input.limit !== undefined ? { limit: input.limit } : {}),
+    });
+    return { leaseId: lease.id, instanceId: input.instanceId, ...page };
+  }
+
+  /**
+   * Stops one session of the caller's own lease. The id stays on the lease, so the transcript can still be read and
+   * release has nothing left to stop for it; stopping a session that already ended is not an error.
+   */
+  async stopSession(ownerInstanceId: string, input: AccountTrialStopInput): Promise<AccountTrialStopReceipt> {
+    const lease = this.requireOwnedLease(ownerInstanceId, input.leaseId);
+    this.requireLeaseSession(lease, input.instanceId);
+    await this.deps.terminateSession(input.instanceId);
+    logger.info('account_trial session stopped', { leaseId: lease.id, ownerInstanceId, instanceId: input.instanceId });
+    return { leaseId: lease.id, instanceId: input.instanceId, stopped: true };
+  }
+
   status(ownerInstanceId: string): AccountTrialStatus {
     const own = [...this.leases.values()].filter((lease) => lease.ownerInstanceId === ownerInstanceId);
     return {
@@ -345,6 +379,12 @@ export class AccountTrialLeaseService implements AccountTrialOperations {
       throw new Error(`No active trial lease "${leaseId}" for this session.`);
     }
     return lease;
+  }
+
+  private requireLeaseSession(lease: Lease, instanceId: string): void {
+    if (!lease.sessionIds.includes(instanceId)) {
+      throw new Error(`No session "${instanceId}" was started by trial lease "${lease.id}".`);
+    }
   }
 
   private async endLease(lease: Lease, reason: AccountTrialReleaseReason): Promise<AccountTrialReleaseReceipt> {

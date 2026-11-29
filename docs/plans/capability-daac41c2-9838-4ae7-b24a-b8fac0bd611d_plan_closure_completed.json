@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "capability-daac41c2-9838-4ae7-b24a-b8fac0bd611d_plan.md",
+      "sha256": "fe1dd92c98a9d79eb85543455df8a52530e43c10d08a1d2f75e47e7ca320d9d9",
+      "retire": true
+    },
+    {
+      "relativePath": "capability-daac41c2-9838-4ae7-b24a-b8fac0bd611d_history.md",
+      "sha256": "a6fc286e1e32a90ad0947e8a0afc520bbb6a88df20f47b55ebb1ac65e194f0e6",
+      "retire": false
+    },
+    {
+      "relativePath": "capability-daac41c2-9838-4ae7-b24a-b8fac0bd611d_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "capability-daac41c2-9838-4ae7-b24a-b8fac0bd611d_plan_completed.md",
+      "sha256": "68649788b14a7e08b4d763ad230e010fd2a1c505b597f0f0ef2e5d94ace2542a"
+    },
+    {
+      "relativePath": "capability-daac41c2-9838-4ae7-b24a-b8fac0bd611d_plan_history_87f0c3acad964bc8a6ac53bddaacd1181b20565d1a9fd5e11d3f740bf7d43ff9_completed.md",
+      "sha256": "71a14c09c157bb80e6659ee0330f726cccf088415520e55ace4b226d5a12abc9"
+    }
+  ]
+}
