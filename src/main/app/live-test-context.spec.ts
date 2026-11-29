@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -81,6 +81,89 @@ describe('owned live-test context', () => {
     for (const data of ['C:\\Users\\tester\\AppData\\Roaming\\harness', 'C:\\Users\\tester\\.aio-devapps\\data\\other',
       'C:\\Users\\tester\\.aio-devapps\\data\\..\\..\\AppData\\aio-lt-x', 'C:\\Users\\other\\.aio-devapps\\data\\aio-lt-run1',
       '/tmp/aio-lt-run1']) expect(owned(data)).toBe(false);
+  });
+});
+
+describe('isolated profile validation', () => {
+  it('requires absolute profile and ownership paths before touching either', () => {
+    const f = fixture();
+    expect(() => initializeHarnessLiveTest({ ...f.options, env: { ...f.options.env, AIO_LIVETEST_USER_DATA_PATH: 'profile' } })).toThrow(/absolute/);
+    expect(() => initializeHarnessLiveTest({ ...f.options, env: { ...f.options.env, AIO_LIVETEST_OWNER_FILE: 'livetest-owner.json' } })).toThrow(/absolute/);
+    expect(isHarnessLiveTest()).toBe(false);
+  });
+
+  it('rejects a profile outside the folder made for test copies, even when it exists and is private', () => {
+    const f = fixture();
+    const outside = realpathSync(mkdtempSync('/tmp/not-a-test-'));
+    dirs.push(outside);
+    chmodSync(outside, 0o700);
+    const env = { ...f.options.env, AIO_LIVETEST_USER_DATA_PATH: outside };
+    expect(() => initializeHarnessLiveTest({ ...f.options, env })).toThrow(/aio-lt-/);
+    // The everyday profile locations are not test profiles either.
+    for (const normal of ['harness', 'harness-dev']) {
+      const production = join(f.root, 'normal', normal);
+      mkdirSync(production, { recursive: true, mode: 0o700 });
+      expect(() => initializeHarnessLiveTest({ ...f.options, env: { ...f.options.env, AIO_LIVETEST_USER_DATA_PATH: production } })).toThrow(/aio-lt-|overlap/);
+    }
+    expect(harnessLiveTestDataPath()).toBeNull();
+  });
+
+  it('refuses a profile inside, or holding, either everyday profile folder', () => {
+    const f = fixture();
+    for (const normal of ['harness', 'harness-dev']) {
+      // Everyday profile inside the test profile.
+      expect(() => initializeHarnessLiveTest({ ...f.options, appDataPath: join(f.data, normal, '..') })).toThrow(/overlap/);
+      // Test profile inside the everyday profile: app data is rebuilt so that <appData>/<normal> holds the test root.
+      const holder = realpathSync(mkdtempSync('/tmp/aio-lt-holder-'));
+      dirs.push(holder);
+      mkdirSync(join(holder, normal), { mode: 0o700 });
+      const nested = join(holder, normal, 'aio-lt-profile');
+      mkdirSync(nested, { mode: 0o700 });
+      writeFileSync(join(nested, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'packaged', dataPath: nested }), { mode: 0o600 });
+      writeFileSync(f.ownerFile, JSON.stringify({ ...f.owner, dataPath: nested }), { mode: 0o600 });
+      expect(() => initializeHarnessLiveTest({ ...f.options, appDataPath: holder, env: { ...f.options.env, AIO_LIVETEST_USER_DATA_PATH: nested } }))
+        .toThrow(/aio-lt-|overlap/);
+    }
+  });
+
+  it('leaves a normal launch alone: no owned profile, no receipt, no matter what sits in /tmp', () => {
+    const f = fixture();
+    expect(initializeHarnessLiveTest({ ...f.options, env: {} })).toBeNull();
+    expect(isHarnessLiveTest()).toBe(false);
+    writeHarnessLiveTestReceipt({ pid: process.pid, isPackaged: true, version: 'test', ready: true });
+    expect(existsSync(join(f.root, 'runtime.json'))).toBe(false);
+  });
+
+  it.each([
+    ['port below the unprivileged range', { port: 80 }],
+    ['port above the range', { port: 70000 }],
+    ['malformed snapshot identity', { tree: 'not-a-tree' }],
+    ['unknown schema version', { schemaVersion: 2 }],
+    ['profile named by the owner is another folder', { dataPath: '/tmp/aio-lt-someone-else' }],
+  ])('refuses an ownership receipt with a %s', (_name, change) => {
+    const f = fixture();
+    writeFileSync(f.ownerFile, JSON.stringify({ ...f.owner, ...change }), { mode: 0o600 });
+    expect(() => initializeHarnessLiveTest(f.options)).toThrow();
+    expect(isHarnessLiveTest()).toBe(false);
+  });
+
+  it('refuses a profile whose marker was written for another folder or mode', () => {
+    const f = fixture();
+    writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'packaged', dataPath: '/tmp/aio-lt-elsewhere' }));
+    expect(() => initializeHarnessLiveTest(f.options)).toThrow(/marker/);
+    writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: f.data }));
+    expect(() => initializeHarnessLiveTest(f.options)).toThrow(/marker/);
+  });
+
+  it('publishes provenance only from the validated process, marking not-ready until the app says so', () => {
+    const f = fixture();
+    initializeHarnessLiveTest(f.options);
+    writeHarnessLiveTestReceipt({ pid: 4242, isPackaged: true, version: '1.2.3', ready: false });
+    const receipt = JSON.parse(readFileSync(join(f.root, 'runtime.json'), 'utf8'));
+    expect(receipt).toMatchObject({ pid: 4242, ready: false, application: 'Harness', mode: 'packaged', version: '1.2.3', executablePath: f.executable });
+    expect(Object.keys(receipt).sort()).toEqual([
+      'application', 'dataPath', 'executablePath', 'isPackaged', 'mode', 'observedAt', 'pid', 'port', 'ready', 'root', 'schemaVersion', 'tree', 'version',
+    ]);
   });
 });
 

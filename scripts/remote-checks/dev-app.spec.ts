@@ -1712,6 +1712,50 @@ esac
     }
   }, LIMIT);
 
+  describe('stopping a packaged copy', () => {
+    const PRODUCTION = '/Applications/Harness.app/Contents/MacOS/Harness';
+    /** A process whose command line starts with `program`, as a launched app's does, and carries the debugging-port switch. */
+    function decoy(far: ReturnType<typeof farWithCopies>, program: string, port: number) {
+      const child = spawn('bash', ['-c', 'exec -a "$0" perl -e "sleep 60" -- "$1"', program, `--remote-debugging-port=${port}`], { detached: true, stdio: 'ignore' });
+      far.standIns.push(child);
+      return child;
+    }
+    const alive = (child: ChildProcess) => child.exitCode === null && child.signalCode === null;
+    const settle = () => new Promise(resolve => setTimeout(resolve, 500));
+
+    it('ends only the Harness started from its own package on its own port, never an arbitrary or everyday Harness', async () => {
+      const far = farWithCopies();
+      try {
+        const dir = far.copy(9444, '/tmp/aio-lt-mine', true, 'packaged');
+        const owned = join(dir, 'repo/release-livetest/mac-arm64/Harness.app/Contents/MacOS/Harness');
+        writeFileSync(join(dir, 'executable'), owned);
+        const mine = decoy(far, owned, 9444);
+        const everyday = decoy(far, PRODUCTION, 9444);
+        const otherPort = decoy(far, owned, 9445);
+        await settle();
+        const stopped = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-stop', '9444'], { encoding: 'utf8' });
+        expect(stopped.status).toBe(0);
+        expect(await far.exits(mine)).toBe(true);
+        expect(alive(everyday)).toBe(true);
+        expect(alive(otherPort)).toBe(true);
+        expect(existsSync(dir)).toBe(false);
+      } finally { far.endAll(); }
+    }, LIMIT);
+
+    it('ends nothing when the recorded program is outside the copy, even if that process carries the copy\'s port', async () => {
+      const far = farWithCopies();
+      try {
+        const dir = far.copy(9444, '/tmp/aio-lt-mine', true, 'packaged');
+        writeFileSync(join(dir, 'executable'), PRODUCTION);
+        const everyday = decoy(far, PRODUCTION, 9444);
+        await settle();
+        const stopped = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-stop', '9444'], { encoding: 'utf8' });
+        expect(stopped.status).toBe(0);
+        expect(alive(everyday)).toBe(true);
+      } finally { far.endAll(); }
+    }, LIMIT);
+  });
+
   it('serves the built screens, with index.html for routes and anything outside the folder', async () => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), 'dev-app-serve-')));
     temps.push(base);

@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -58,6 +58,42 @@ describe('isolated live-test copy', () => {
     prepareOwner(f);
     expect(readFileSync(join(f.data, 'kept'), 'utf8')).toBe('saved pause');
     expect(() => prepareOwner({ ...f, mode: 'dev' })).toThrow(/profile/);
+  });
+
+  it('keeps two copies on distinct profiles and owner receipts, and will not adopt one profile into another copy', () => {
+    const first = fixture();
+    const second = fixture();
+    prepareOwner(first);
+    prepareOwner(second);
+    writeFileSync(join(first.data, 'kept'), 'first copy state');
+    expect(existsSync(join(second.data, 'kept'))).toBe(false);
+    expect(first.data).not.toBe(second.data);
+    expect(JSON.parse(readFileSync(join(first.root, 'livetest-owner.json'), 'utf8')).dataPath).toBe(first.data);
+    expect(JSON.parse(readFileSync(join(second.root, 'livetest-owner.json'), 'utf8')).dataPath).toBe(second.data);
+    // A profile folder moved or copied under another copy's name keeps a marker for its old place, so it is refused.
+    rmSync(second.data, { recursive: true });
+    cpSync(first.data, second.data, { recursive: true });
+    expect(() => prepareOwner(second)).toThrow(/different mode or directory/);
+    expect(readFileSync(join(first.data, 'kept'), 'utf8')).toBe('first copy state');
+  });
+
+  it('clears the previous runtime receipt on every start, so a relaunch cannot pass on the last run\'s readiness', () => {
+    const f = fixture();
+    prepareOwner(f);
+    writeFileSync(join(f.root, 'runtime.json'), JSON.stringify({ ready: true, pid: process.pid }));
+    prepareOwner(f);
+    expect(existsSync(join(f.root, 'runtime.json'))).toBe(false);
+    expect(() => readRuntime(f.root)).toThrow();
+  });
+
+  it('refuses a package outside its owned copy and a profile outside /tmp/aio-lt-', () => {
+    const f = fixture();
+    expect(() => prepareOwner({ ...f, executablePath: process.execPath })).toThrow(/owned copy/);
+    for (const data of ['/tmp/not-a-test-profile', '/Users/someone/Library/Application Support/harness', '/tmp/aio-other/aio-lt-x']) {
+      expect(() => prepareOwner({ ...f, data })).toThrow(/aio-lt-/);
+      expect(existsSync(data)).toBe(false);
+    }
+    expect(() => prepareOwner({ ...f, data: 'relative-profile' })).toThrow();
   });
 
   it('refuses an existing unowned profile or a symlink instead of claiming it', () => {
