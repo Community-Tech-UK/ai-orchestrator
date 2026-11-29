@@ -43,6 +43,8 @@ import {
   type AccountTrialReleaseReason,
   type AccountTrialReleaseReceipt,
   type AccountTrialReserveReceipt,
+  type AccountTrialSendInput,
+  type AccountTrialSendReceipt,
   type AccountTrialStartSessionInput,
   type AccountTrialStopInput,
   type AccountTrialStopReceipt,
@@ -82,6 +84,11 @@ export interface AccountTrialLeaseDeps {
   terminateSession(instanceId: string): Promise<void>;
   /** One page of a session this service started: live, or from saved history once it has ended. Throws when nothing is left to read. */
   readSession(instanceId: string, options: { view?: 'messages' | 'activity'; before?: number; limit?: number }): Promise<AccountTrialTranscriptPage>;
+  /**
+   * Delivers a user message to a session this service started, through Harness's ordinary send path. Resolves once the
+   * message is accepted, not when the session replies. Throws when the session has stopped or refuses the message.
+   */
+  sendMessage(instanceId: string, message: string): Promise<void>;
   now?: () => number;
   newLeaseId?: () => string;
 }
@@ -311,6 +318,30 @@ export class AccountTrialLeaseService implements AccountTrialOperations {
     await this.deps.terminateSession(input.instanceId);
     logger.info('account_trial session stopped', { leaseId: lease.id, ownerInstanceId, instanceId: input.instanceId });
     return { leaseId: lease.id, instanceId: input.instanceId, stopped: true };
+  }
+
+  /**
+   * Sends a follow-up user message to one session of the caller's own lease. Ownership is checked as for read and stop,
+   * and the lease must still be live: an expired or ending lease is refused here even before the sweep removes it.
+   * The message text is never logged, only its length.
+   */
+  async sendMessage(ownerInstanceId: string, input: AccountTrialSendInput): Promise<AccountTrialSendReceipt> {
+    const lease = this.requireOwnedLease(ownerInstanceId, input.leaseId);
+    if (this.ending.has(lease.id)) {
+      throw new Error('This trial lease is being released, so it cannot take messages.');
+    }
+    if (lease.expiresAt <= this.now()) {
+      throw new Error('This trial lease has expired. Reserve the accounts again.');
+    }
+    this.requireLeaseSession(lease, input.instanceId);
+    await this.deps.sendMessage(input.instanceId, input.message);
+    logger.info('account_trial message sent', {
+      leaseId: lease.id,
+      ownerInstanceId,
+      instanceId: input.instanceId,
+      messageLength: input.message.length,
+    });
+    return { leaseId: lease.id, instanceId: input.instanceId, accepted: true };
   }
 
   status(ownerInstanceId: string): AccountTrialStatus {

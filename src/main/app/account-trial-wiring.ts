@@ -18,6 +18,9 @@ const SWEEP_INTERVAL_MS = 30_000;
 const START_TIMEOUT_MS = 120_000;
 const START_POLL_MS = 250;
 
+/** A session in one of these has ended and takes no further input. */
+const ENDED_STATUSES: ReadonlySet<string> = new Set(['error', 'failed', 'terminated']);
+
 /** A session in one of these has not started and will not. */
 const START_FAILED_STATUSES: ReadonlySet<string> = new Set(['error', 'failed', 'terminated']);
 
@@ -137,6 +140,35 @@ export async function startAccountTrial(
       if (instanceManager.getInstance(instanceId)) await instanceManager.terminateInstance(instanceId);
     },
     readSession: (instanceId, options) => readTrialSession(instanceManager, instanceId, options),
+    sendMessage: async (instanceId, message) => {
+      const status = instanceManager.getInstance(instanceId)?.status;
+      if (status === undefined || ENDED_STATUSES.has(status)) {
+        throw new Error('That session has stopped, so it cannot take a message.');
+      }
+      // The ordinary send path, with no queue of its own: a session that cannot take input mid-turn answers as it
+      // does for any other main-process sender, and the caller sees that answer. `sendInput` only settles when the
+      // provider's turn does, so "accepted" is the moment Harness hands the message to the provider
+      // (`beforeProviderDispatch`); a refusal comes before that point and is passed on. A failure after it belongs to
+      // the session and shows in its transcript, so it is logged instead of reported as a refusal.
+      await new Promise<void>((resolve, reject) => {
+        let dispatched = false;
+        instanceManager.sendInput(instanceId, message, undefined, {
+          beforeProviderDispatch: () => {
+            dispatched = true;
+            resolve();
+          },
+        }).then(resolve, (error: unknown) => {
+          if (!dispatched) {
+            reject(error);
+            return;
+          }
+          logger.warn('account_trial message failed after it was handed to the provider', {
+            instanceId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+      });
+    },
   });
   await service.recover();
   const sweep = setInterval(() => {

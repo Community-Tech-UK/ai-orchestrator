@@ -19,6 +19,7 @@ const DESCRIPTION =
   + `(the only value it can set; default ${ACCOUNT_TRIAL_DEFAULT_TTL_MINUTES} min, max ${ACCOUNT_TRIAL_MAX_TTL_MINUTES}, up to ${ACCOUNT_TRIAL_MAX_PROFILES} accounts), returns leaseId; `
   + `start_session {leaseId,provider,profileId,prompt,model?,workingDirectory?,name?} starts a fresh chat on an account in your lease (max ${ACCOUNT_TRIAL_MAX_SESSIONS}) and returns instanceId once its CLI is up, not when the first turn ends; `
   + 'read {leaseId,instanceId,view?,cursor?,limit?} pages through one of those sessions newest first (view "activity" adds tool calls; cursor = olderCursor), with status and tokens; works after stop, not after release; '
+  + 'send {leaseId,instanceId,message} sends a follow-up user message to one of those sessions and returns once accepted, not when it replies (read it later; a session mid-turn may refuse); '
   + 'stop {leaseId,instanceId} stops that one session; '
   + 'release {leaseId} restores every saved policy and stops that lease\'s sessions; status {} shows your leases. '
   + 'Take provider and profileId from get_setting providerAccountProfiles (Claude and Codex legacy accounts share the id "legacy"). '
@@ -59,6 +60,12 @@ export const AccountTrialArgsSchema = z.discriminatedUnion('action', [
     cursor: z.number().int().min(0).optional(),
     limit: z.number().int().min(1).max(50).optional(),
   }).strict(),
+  z.object({
+    action: z.literal('send'),
+    leaseId: LeaseIdSchema,
+    instanceId: InstanceIdSchema,
+    message: z.string().min(1).max(50_000),
+  }).strict(),
   z.object({ action: z.literal('stop'), leaseId: LeaseIdSchema, instanceId: InstanceIdSchema }).strict(),
   z.object({ action: z.literal('release'), leaseId: LeaseIdSchema }).strict(),
   z.object({ action: z.literal('status') }).strict(),
@@ -74,7 +81,7 @@ export interface AccountTrialToolContext {
 const inputSchema = {
   type: 'object',
   properties: {
-    action: { type: 'string', enum: ['reserve', 'start_session', 'read', 'stop', 'release', 'status'] },
+    action: { type: 'string', enum: ['reserve', 'start_session', 'read', 'send', 'stop', 'release', 'status'] },
     profiles: {
       type: 'array',
       minItems: 1,
@@ -99,6 +106,7 @@ const inputSchema = {
     workingDirectory: { type: 'string', description: 'Absolute path; defaults to your folder.' },
     name: { type: 'string' },
     instanceId: { type: 'string' },
+    message: { type: 'string' },
     view: { type: 'string', enum: ['messages', 'activity'] },
     cursor: { type: 'integer', minimum: 0 },
     limit: { type: 'integer', minimum: 1, maximum: 50 },
@@ -147,6 +155,8 @@ export function createAccountTrialToolDefinitions(context: AccountTrialToolConte
               ...(parsed.cursor !== undefined ? { cursor: parsed.cursor } : {}),
               ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
             });
+          case 'send':
+            return trial.sendMessage(owner, { leaseId: parsed.leaseId, instanceId: parsed.instanceId, message: parsed.message });
           case 'stop':
             return trial.stopSession(owner, { leaseId: parsed.leaseId, instanceId: parsed.instanceId });
           case 'release':

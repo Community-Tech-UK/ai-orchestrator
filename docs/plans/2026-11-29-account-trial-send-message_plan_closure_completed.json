@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-11-29-account-trial-send-message_plan.md",
+      "sha256": "3b4d0c42b92422d92eb937fd23c6d228fec0309123185164c044a393b6b60ce1",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-11-29-account-trial-send-message_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-11-29-account-trial-send-message_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-11-29-account-trial-send-message_plan_completed.md",
+      "sha256": "f1de54df4192c14e996f72a3e57df1c1b20af2d127e3fe4536f6d8d1ea7fc51d"
+    }
+  ]
+}

@@ -42,6 +42,7 @@ function manager(instances: Record<string, FakeInstance>) {
   return {
     getInstance: (id: string) => instances[id],
     terminateInstance: vi.fn(async (id: string) => { delete instances[id]; }),
+    sendInput: vi.fn(async (_id: string, _message: string, _attachments?: unknown, _options?: { beforeProviderDispatch?: () => void }): Promise<void> => undefined),
   };
 }
 
@@ -256,6 +257,97 @@ describe('startAccountTrial', () => {
       const receipt = await trial.release('owner', leaseId);
       expect(receipt.sessions).toEqual([{ instanceId: 'arm-1', stopped: true }]);
       expect(h.profiles[0]?.automationPolicy).toBe('disabled');
+    });
+  });
+
+  describe('send', () => {
+    async function started(instances: Record<string, FakeInstance>) {
+      const im = manager(instances);
+      h.createInstanceWithMessage.mockImplementation(async () => {
+        instances['arm-1'] = { status: 'idle', readyPromise: Promise.resolve() };
+        return { success: true, data: { id: 'arm-1' } };
+      });
+      const trial = await startAccountTrial(im as never);
+      const { leaseId } = trial.reserve('owner', { profiles: [{ provider: 'claude', profileId: 'legacy' }] });
+      await trial.startSession('owner', { leaseId, provider: 'claude', profileId: 'legacy', prompt: 'go' });
+      return { im, trial, leaseId };
+    }
+
+    it('hands the message to the normal send path as the session\'s next user message and returns on acceptance', async () => {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
+      const { im, trial, leaseId } = await started(instances);
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'Reply with the single word CONTINUED' }))
+        .resolves.toEqual({ leaseId, instanceId: 'arm-1', accepted: true });
+      expect(im.sendInput).toHaveBeenCalledTimes(1);
+      expect(im.sendInput).toHaveBeenCalledWith('arm-1', 'Reply with the single word CONTINUED', undefined, expect.objectContaining({ beforeProviderDispatch: expect.any(Function) }));
+    });
+
+    it('returns once the message is handed to the provider, without waiting for the turn the provider then runs', async () => {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
+      const { im, trial, leaseId } = await started(instances);
+      let finishTurn: () => void = () => undefined;
+      im.sendInput.mockImplementation((_id: string, _message: string, _attachments: unknown, options?: { beforeProviderDispatch?: () => void }) => {
+        instances['arm-1']!.status = 'busy';
+        options?.beforeProviderDispatch?.();
+        return new Promise<void>((resolve) => { finishTurn = resolve; });
+      });
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'go on' })).resolves.toMatchObject({ accepted: true });
+      finishTurn();
+    });
+
+    it('does not report a failure after the hand-over as a refusal', async () => {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
+      const { im, trial, leaseId } = await started(instances);
+      im.sendInput.mockImplementation(async (_id: string, _message: string, _attachments: unknown, options?: { beforeProviderDispatch?: () => void }) => {
+        options?.beforeProviderDispatch?.();
+        throw new Error('turn failed later');
+      });
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'go on' })).resolves.toMatchObject({ accepted: true });
+    });
+
+    it('returns when a send finishes without reaching the provider hand-over', async () => {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
+      const { trial, leaseId } = await started(instances);
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'go on' })).resolves.toMatchObject({ accepted: true });
+    });
+
+    it('passes a busy session straight to the normal send path and shows its refusal, with no queue of its own', async () => {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
+      const { im, trial, leaseId } = await started(instances);
+      instances['arm-1']!.status = 'busy';
+      im.sendInput.mockRejectedValueOnce(new Error('Codex app-server runtime already has an active turn'));
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'go on' })).rejects.toThrow(/already has an active turn/);
+      im.sendInput.mockResolvedValueOnce(undefined);
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'go on' })).resolves.toMatchObject({ accepted: true });
+      expect(im.sendInput).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses a stopped session and one that has gone, without sending', async () => {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
+      const { im, trial, leaseId } = await started(instances);
+      await trial.stopSession('owner', { leaseId, instanceId: 'arm-1' });
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'x' })).rejects.toThrow(/has stopped/);
+      instances['arm-1'] = { status: 'terminated' };
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'x' })).rejects.toThrow(/has stopped/);
+      instances['arm-1'] = { status: 'failed' };
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'x' })).rejects.toThrow(/has stopped/);
+      expect(im.sendInput).not.toHaveBeenCalled();
+    });
+
+    it('never sends to a session outside the lease, even one that is live in the app, or to the caller itself', async () => {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' }, production: { status: 'idle' } };
+      const { im, trial, leaseId } = await started(instances);
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'production', message: 'x' })).rejects.toThrow(/was started by trial lease/);
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'owner', message: 'x' })).rejects.toThrow(/was started by trial lease/);
+      expect(im.sendInput).not.toHaveBeenCalled();
+    });
+
+    it('refuses once the lease has been released', async () => {
+      const instances: Record<string, FakeInstance> = { owner: { status: 'idle', workingDirectory: '/w' } };
+      const { im, trial, leaseId } = await started(instances);
+      await trial.release('owner', leaseId);
+      await expect(trial.sendMessage('owner', { leaseId, instanceId: 'arm-1', message: 'x' })).rejects.toThrow(/No active trial lease/);
+      expect(im.sendInput).not.toHaveBeenCalled();
     });
   });
 

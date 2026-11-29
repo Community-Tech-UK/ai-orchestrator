@@ -10,6 +10,9 @@ import type {
 import { AccountTrialLeaseService, type AccountTrialLeaseDeps } from './account-trial-lease-service';
 import { ProviderAccountStore } from './provider-account-store';
 
+const log = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
+vi.mock('../../logging/logger', () => ({ getLogger: () => log }));
+
 function profile(provider: PooledProvider, id: string, label: string, automationPolicy: AccountAutomationPolicy): ProviderAccountProfile {
   return {
     id, provider, label, expectedIdentity: null, expectedAccountKey: null, planLabel: null, priority: 0,
@@ -48,6 +51,8 @@ describe('AccountTrialLeaseService', () => {
   let startError: Error | null;
   let reads: Array<{ id: string; options: unknown }>;
   let readError: Error | null;
+  let sent: Array<{ id: string; message: string }>;
+  let sendError: Error | null;
 
   const deps = (): AccountTrialLeaseDeps => ({
     store,
@@ -64,6 +69,10 @@ describe('AccountTrialLeaseService', () => {
       reads.push({ id, options });
       if (readError) throw readError;
       return { status: 'busy', tokens: { totalTokensUsed: 7 }, notice: 'n', totalItems: 1, items: [], olderCursor: null, truncated: false };
+    }),
+    sendMessage: vi.fn(async (id, message) => {
+      if (sendError) throw sendError;
+      sent.push({ id, message });
     }),
     now: () => now,
     newLeaseId: () => `lease-${++nextLease}`,
@@ -87,6 +96,8 @@ describe('AccountTrialLeaseService', () => {
     startError = null;
     reads = [];
     readError = null;
+    sent = [];
+    sendError = null;
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -454,6 +465,82 @@ describe('AccountTrialLeaseService', () => {
       const restarted = make();
       await restarted.recover();
       await expect(restarted.readSession('owner-1', again)).rejects.toThrow(/No active trial lease/);
+    });
+  });
+
+  describe('send', () => {
+    async function leaseWithSession(service: AccountTrialLeaseService, owner = 'owner-1') {
+      const { leaseId } = service.reserve(owner, { profiles: [both[0]!] });
+      const { instanceId } = await service.startSession(owner, { leaseId, provider: 'claude', profileId: 'legacy', prompt: 'go' });
+      return { leaseId, instanceId };
+    }
+
+    it('sends a message to a session the caller\'s lease started and says it was accepted', async () => {
+      const service = make();
+      const { leaseId, instanceId } = await leaseWithSession(service);
+      await expect(service.sendMessage('owner-1', { leaseId, instanceId, message: 'carry on' }))
+        .resolves.toEqual({ leaseId, instanceId, accepted: true });
+      expect(sent).toEqual([{ id: instanceId, message: 'carry on' }]);
+    });
+
+    it('refuses a session the lease did not start, including the caller\'s own id, and another caller\'s lease', async () => {
+      const service = make();
+      const { leaseId, instanceId } = await leaseWithSession(service);
+      const other = service.reserve('owner-2', { profiles: [both[1]!] }).leaseId;
+      await expect(service.sendMessage('owner-1', { leaseId, instanceId: 'some-production-session', message: 'x' })).rejects.toThrow(/was started by trial lease/);
+      await expect(service.sendMessage('owner-1', { leaseId, instanceId: 'owner-1', message: 'x' })).rejects.toThrow(/was started by trial lease/);
+      const second = service.reserve('owner-1', { profiles: [{ provider: 'opencode', profileId: 'subs-1a2b' }] }).leaseId;
+      await expect(service.sendMessage('owner-1', { leaseId: second, instanceId, message: 'x' })).rejects.toThrow(/was started by trial lease/);
+      await expect(service.sendMessage('owner-2', { leaseId, instanceId, message: 'x' })).rejects.toThrow(/No active trial lease/);
+      await expect(service.sendMessage('owner-2', { leaseId: other, instanceId, message: 'x' })).rejects.toThrow(/was started by trial lease/);
+      await expect(service.sendMessage('owner-1', { leaseId: 'nope', instanceId, message: 'x' })).rejects.toThrow(/No active trial lease/);
+      expect(sent).toEqual([]);
+    });
+
+    it('refuses a released lease, one the sweep ended, an expired lease not yet swept and one being released', async () => {
+      const service = make();
+      const released = await leaseWithSession(service);
+      await service.release('owner-1', released.leaseId);
+      await expect(service.sendMessage('owner-1', { ...released, message: 'x' })).rejects.toThrow(/No active trial lease/);
+
+      const swept = await leaseWithSession(service);
+      live.delete('owner-1');
+      await service.sweep();
+      live.add('owner-1');
+      await expect(service.sendMessage('owner-1', { ...swept, message: 'x' })).rejects.toThrow(/No active trial lease/);
+
+      const expiring = await leaseWithSession(service);
+      now += 241 * 60_000;
+      await expect(service.sendMessage('owner-1', { ...expiring, message: 'x' })).rejects.toThrow(/has expired/);
+
+      expect(sent).toEqual([]);
+    });
+
+    it('refuses a lease whose release has begun but could not finish', async () => {
+      const service = make();
+      const { leaseId, instanceId } = await leaseWithSession(service);
+      store.failWritesFor = 'claude:legacy';
+      await service.release('owner-1', leaseId);
+      await expect(service.sendMessage('owner-1', { leaseId, instanceId, message: 'x' })).rejects.toThrow(/being released/);
+      expect(sent).toEqual([]);
+    });
+
+    it('surfaces a refusal for a session that has stopped or cannot take the message', async () => {
+      const service = make();
+      const { leaseId, instanceId } = await leaseWithSession(service);
+      sendError = new Error('That session has stopped, so it cannot take a message.');
+      await expect(service.sendMessage('owner-1', { leaseId, instanceId, message: 'x' })).rejects.toThrow(/has stopped/);
+    });
+
+    it('never writes the message text to the log', async () => {
+      const service = make();
+      const { leaseId, instanceId } = await leaseWithSession(service);
+      const secret = 'ZZ-not-a-real-secret-ZZ';
+      log.info.mockClear();
+      await service.sendMessage('owner-1', { leaseId, instanceId, message: secret });
+      const written = JSON.stringify([log.debug.mock.calls, log.info.mock.calls, log.warn.mock.calls, log.error.mock.calls]);
+      expect(log.info).toHaveBeenCalledWith('account_trial message sent', expect.objectContaining({ leaseId, instanceId, messageLength: secret.length }));
+      expect(written).not.toContain(secret);
     });
   });
 

@@ -11,6 +11,7 @@ function wired(instanceId: string | null = 'inst-7') {
     startSession: vi.fn(async () => ({ instanceId: 'arm-1', leaseId: 'l1' })),
     readSession: vi.fn(async () => ({ leaseId: 'l1', instanceId: 'arm-1', status: 'busy', tokens: null, notice: '', totalItems: 0, items: [], olderCursor: null, truncated: false })),
     stopSession: vi.fn(async () => ({ leaseId: 'l1', instanceId: 'arm-1', stopped: true as const })),
+    sendMessage: vi.fn(async () => ({ leaseId: 'l1', instanceId: 'arm-1', accepted: true as const })),
     release: vi.fn(async () => ({ leaseId: 'l1', reason: 'released', complete: true, profiles: [], sessions: [] })),
     status: vi.fn(() => ({ leases: [], otherActiveLeases: 0 })),
   };
@@ -26,6 +27,11 @@ describe('account_trial tool', () => {
     expect(tool.description).toMatch(/Never creates, signs in, enables or removes an account/);
     expect(tool.description).toMatch(/legacy/);
     expect(tool.description).toMatch(/CLI is up, not when the first turn ends/);
+    expect(tool.description).toMatch(/send \{leaseId,instanceId,message\}/);
+    expect(tool.description).toMatch(/not when it replies/);
+    const properties = (tool.inputSchema as { properties: Record<string, unknown> }).properties;
+    expect((properties['action'] as { enum: string[] }).enum).toContain('send');
+    expect(properties['message']).toEqual({ type: 'string' });
   });
 
   it('passes the calling session as the owner and each action\'s arguments through', async () => {
@@ -46,6 +52,8 @@ describe('account_trial tool', () => {
     expect(accountTrial.readSession).toHaveBeenLastCalledWith('inst-7', { leaseId: 'l1', instanceId: 'arm-1' });
     await tool.handler({ action: 'stop', leaseId: 'l1', instanceId: 'arm-1' });
     expect(accountTrial.stopSession).toHaveBeenCalledWith('inst-7', { leaseId: 'l1', instanceId: 'arm-1' });
+    await tool.handler({ action: 'send', leaseId: 'l1', instanceId: 'arm-1', message: 'Reply with the single word CONTINUED' });
+    expect(accountTrial.sendMessage).toHaveBeenCalledWith('inst-7', { leaseId: 'l1', instanceId: 'arm-1', message: 'Reply with the single word CONTINUED' });
     await tool.handler({ action: 'release', leaseId: 'l1' });
     expect(accountTrial.release).toHaveBeenCalledWith('inst-7', 'l1');
     await tool.handler({ action: 'status' });
@@ -80,6 +88,13 @@ describe('account_trial tool', () => {
       { action: 'read', leaseId: 'l1', instanceId: 'arm-1', session: 'self' },
       { action: 'stop', leaseId: 'l1' },
       { action: 'stop', leaseId: 'l1', instanceId: 'arm-1', graceful: false },
+      { action: 'send', leaseId: 'l1', instanceId: 'arm-1' },
+      { action: 'send', leaseId: 'l1', instanceId: 'arm-1', message: '' },
+      { action: 'send', leaseId: 'l1', instanceId: 'arm-1', message: 'x'.repeat(50_001) },
+      { action: 'send', leaseId: 'l1', message: 'hi' },
+      { action: 'send', instanceId: 'arm-1', message: 'hi' },
+      { action: 'send', leaseId: 'l1', instanceId: 'arm-1', message: 'hi', attachments: [] },
+      { action: 'send', leaseId: 'l1', instanceId: 'arm-1', message: 'hi', ownerInstanceId: 'someone-else' },
     ];
     for (const args of bad) await expect(tool.handler(args as Record<string, unknown>)).rejects.toThrow();
     for (const fn of Object.values(accountTrial)) expect(fn).not.toHaveBeenCalled();
@@ -98,6 +113,10 @@ describe('account_trial tool', () => {
     expect(forwarded!.name).toBe('account_trial');
     await forwarded!.handler({ action: 'status' });
     expect(call).toHaveBeenCalledWith('orchestrator_tools.account_trial', { action: 'status' });
+    const send = { action: 'send', leaseId: 'l1', instanceId: 'arm-1', message: 'go on' };
+    await forwarded!.handler(send);
+    expect(call).toHaveBeenLastCalledWith('orchestrator_tools.account_trial', send);
+    expect((forwarded!.inputSchema as { properties: Record<string, unknown> }).properties['message']).toEqual({ type: 'string' });
     await expect(forwarded!.handler([] as never)).rejects.toThrow(/must be an object/);
   });
 });

@@ -49,6 +49,8 @@ const BUDGET = {
   // field, descriptions already trimmed) adds about 2 KB: 90,390 bytes; next 1 KiB ceiling is 90,624.
   // Nov-29: `account_trial` read and stop (read or stop one session of your own lease) add 511 bytes: 90,901 bytes;
   // next 1 KiB ceiling is 91,136.
+  // Nov-29 (later): `account_trial` send (a follow-up user message to one of your lease's sessions) adds 220 bytes:
+  // 91,121 bytes, still under the same 1 KiB ceiling of 91,136.
   orchestratorFull: { bytes: 91136, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10240, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },

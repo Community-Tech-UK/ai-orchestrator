@@ -42,6 +42,13 @@ export interface AccountTrialStopInput {
   instanceId: string;
 }
 
+/** Sends one follow-up user message to one of the lease's own sessions. */
+export interface AccountTrialSendInput {
+  leaseId: string;
+  instanceId: string;
+  message: string;
+}
+
 export interface AccountTrialTranscriptItem {
   /** Position in the complete transcript, including rows this view leaves out. */
   seq: number;
@@ -75,6 +82,13 @@ export interface AccountTrialStopReceipt {
   leaseId: string;
   instanceId: string;
   stopped: true;
+}
+
+/** Harness accepted the message; the reply is read later with `read`. */
+export interface AccountTrialSendReceipt {
+  leaseId: string;
+  instanceId: string;
+  accepted: true;
 }
 
 export type AccountTrialRestoreOutcome =
@@ -139,5 +153,7 @@ export interface AccountTrialOperations {
   readSession(ownerInstanceId: string, input: AccountTrialReadInput): Promise<AccountTrialReadReceipt>;
   /** Stops one session this caller's own lease started; the lease and its policies stay as they are. */
   stopSession(ownerInstanceId: string, input: AccountTrialStopInput): Promise<AccountTrialStopReceipt>;
+  /** Sends a user message to one session this caller's own lease started; returns once Harness has accepted it, not when the session replies. */
+  sendMessage(ownerInstanceId: string, input: AccountTrialSendInput): Promise<AccountTrialSendReceipt>;
   status(ownerInstanceId: string): AccountTrialStatus;
 }
