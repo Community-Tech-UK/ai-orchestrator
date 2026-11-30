@@ -17,6 +17,7 @@
  *   node .../dev-app.js shell --port <debugging port> '<command>'   # runs beside the copy, its data folder in
  *                                                                    # AIO_DEV_USER_DATA_PATH
  *   node .../dev-app.js stop --port <debugging port>
+ *   node .../dev-app.js extend --port <debugging port> --hours <1-168>   # keep that one copy longer, 7 days at most
  *   node .../dev-app.js status
  *   node .../dev-app.js start --pc ...                 # a copy on the PC, for a check of Windows paths
  *   node .../dev-app.js worker-start --port <p> --coordinator-port <n> < token    # a disposable Windows worker for it
@@ -82,6 +83,8 @@ const DATA_FOLDER = /^\/tmp\/aio-lt-[A-Za-z0-9._-][A-Za-z0-9._/-]*$/;
 /** The installed Harness's own coordinator port. A disposable worker never joins it. */
 const INSTALLED_COORDINATOR_PORT = 4878;
 const WORKER_LIMIT_MS = 5 * 60_000;
+/** The longest `extend` may ask for; the far script also refuses anything past 7 days after the copy started. */
+const MAX_EXTEND_HOURS = 168;
 /** How long a revoked worker may stay in its copy's list of nodes before that counts as a failure. */
 const REVOKE_WAIT_SECONDS = 60;
 /** A stop that finds the worker's lock taken is asked again this many times, this far apart. */
@@ -111,6 +114,10 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       Runs a shell command in the copy's checkout, on its computer, with its data folder in AIO_DEV_USER_DATA_PATH.
   stop --port <debugging port>
       Stops the copy and closes the connection.
+  extend --port <debugging port> --hours <1-168>
+      Keeps that copy running until that many hours from now, for a check that must outlast a real sign-in expiry. It
+      never shortens a copy's time, touches only the copy on that port, and is refused when it would run longer than
+      7 days after it started. The copy still stops by itself at the new time; stop it when the check ends.
   worker-start --port <debugging port> --coordinator-port <port>
       Starts a disposable Windows worker on the PC for the copy there and joins it to that copy's coordinator on
       <coordinator port> (not 4878, the installed Harness's), by Windows's loopback or, when that cannot reach it, by the
@@ -132,10 +139,10 @@ class UsageError extends Error {}
 function parse(argv) {
   const [action, ...rest] = argv;
   if (!action || ['help', '--help', '-h'].includes(action)) return { action: 'help' };
-  if (!['start', 'stop', 'shell', 'status', 'seed', 'worker-start', 'worker-stop'].includes(action)) throw new UsageError(`there is no dev-app ${action}`);
+  if (!['start', 'stop', 'extend', 'shell', 'status', 'seed', 'worker-start', 'worker-stop'].includes(action)) throw new UsageError(`there is no dev-app ${action}`);
   const options = {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
-    checkedTree: null, unlockSigning: false, coordinatorPort: null,
+    checkedTree: null, unlockSigning: false, coordinatorPort: null, hours: null,
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
@@ -169,6 +176,11 @@ function parse(argv) {
       if (!Number.isInteger(value) || value < 1024 || value > 65535) throw new UsageError('--coordinator-port takes a number from 1024 to 65535');
       if (value === INSTALLED_COORDINATOR_PORT) throw new UsageError(`port ${INSTALLED_COORDINATOR_PORT} is the installed Harness's own`);
       options.coordinatorPort = value;
+    } else if (arg === '--hours' && action === 'extend') {
+      const text = rest[++at];
+      const value = Number(text);
+      if (!/^[1-9][0-9]{0,2}$/.test(text ?? '') || value < 1 || value > MAX_EXTEND_HOURS) throw new UsageError(`--hours takes a whole number from 1 to ${MAX_EXTEND_HOURS}`);
+      options.hours = value;
     } else if (arg === '--port' || arg === '--data') {
       const value = rest[at + 1];
       if (value === undefined) throw new UsageError(`${arg} needs a value`);
@@ -189,6 +201,7 @@ function parse(argv) {
   if (action === 'start' && (!options.data || !DATA_FOLDER.test(options.data) || options.data.includes('..'))) {
     throw new UsageError('--data takes the copy\'s own data folder, starting /tmp/aio-lt-');
   }
+  if (action === 'extend' && !options.hours) throw new UsageError('extend needs --hours');
   if (action === 'shell' && !options.command.join(' ').trim()) throw new UsageError('dev-app shell needs a command');
   if (action === 'worker-start' && !options.coordinatorPort) throw new UsageError('worker-start needs --coordinator-port');
   if (options.macOnly && options.pcOnly) throw new UsageError('--mac and --pc cannot be used together');
@@ -851,7 +864,7 @@ async function stop({ options, env, write }) {
   }
   const { sent } = await sendScript(place.machine, `devapp-stop ${options.port}`);
   if (sent.code !== 0 || sent.timedOut) {
-    write(`dev-app: ${place.machine.label} could not be reached. Its copy stops by itself within 4 hours, and the `
+    write(`dev-app: ${place.machine.label} could not be reached. Its copy stops by itself at its time limit (4 hours, longer only if extended), and the `
       + 'connection here closes when the link drops.\n');
     return 1;
   }
@@ -859,6 +872,30 @@ async function stop({ options, env, write }) {
   fs.rmSync(tunnelLogPath(env, options.port), { force: true });
   write(sent.stdout);
   if (!await waitForFreePort(options.port)) write(`dev-app: port ${options.port} is still in use here; something else may hold it.\n`);
+  return 0;
+}
+
+/**
+ * Keeps the one copy on `port` running longer: its computer's time limit for that copy moves, nothing else does. The far
+ * script refuses a copy that is not live and any ask that would pass 7 days after the copy started.
+ */
+async function extend({ options, env, write }) {
+  const place = await machineFor(env, options.port);
+  if (!place.machine) {
+    write(`dev-app: ${place.reason}.\n`);
+    return 1;
+  }
+  const { sent } = await sendScript(place.machine, `devapp-extend ${options.port} ${options.hours}`);
+  if (sent.code !== 0 || sent.timedOut) {
+    write(`dev-app: ${place.machine.label} could not be reached, so the copy's time was not changed.\n`);
+    return 1;
+  }
+  const result = resultOf(sent.stdout);
+  write(sent.stdout.split('\n').filter(line => !line.startsWith(RESULT_PREFIX)).join('\n'));
+  if (result?.status !== 'extended') {
+    write(`dev-app: the copy on port ${options.port} was not extended: ${result?.reason ?? 'no answer from the far script'}.\n`);
+    return 1;
+  }
   return 0;
 }
 
@@ -1063,7 +1100,7 @@ async function workerStop({ options, env, write }) {
   if (!machine) return 1;
   const { script, sent: placed } = await sendScript(machine, null);
   if (placed.code !== 0 || placed.timedOut) {
-    write(`dev-app: ${machine.label} could not be reached. The worker stops by itself when its copy does, within 4 hours.\n`);
+    write(`dev-app: ${machine.label} could not be reached. The worker stops by itself when its copy does, at its time limit (4 hours unless extended).\n`);
     return 1;
   }
   const result = await stopRemoteWorker(machine, script, options.port);
@@ -1161,6 +1198,7 @@ async function main(argv, {
     }
     if (action === 'status') return await status({ env, write });
     if (action === 'stop') return await stop({ options, env, write });
+    if (action === 'extend') return await extend({ options, env, write });
     if (action === 'shell') return await shell({ options, env, write });
     if (action === 'worker-start') return await workerStart({ options, env, write, secretInput });
     if (action === 'worker-stop') return await workerStop({ options, env, write });

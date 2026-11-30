@@ -13,6 +13,7 @@
 #   devapp-hold|devapp-stop <port>           the tunnel's far end; stop a copy
 #   devapp-probe <port>                      does the copy's debugging port answer here? (one result line)
 #   devapp-shell <port>                      run a script from stdin beside a copy
+#   devapp-extend <port> <hours>             keep a live copy longer, to 7 days after it started at most
 #   devapp-status                            list the copies here
 #   devapp-worker-start <port> <coordinator> a disposable Windows worker for the copy on <port> (token on stdin); see below
 #   devapp-worker-stop <port>                stop it and remove its folder
@@ -654,6 +655,10 @@ cmd_fetch() {
 DEVAPPS="$BASE/devapps"
 DEVAPP_LIMIT=3
 DEVAPP_LIFETIME_SECONDS=14400
+# `dev-app.js extend` can keep one copy longer (a real sign-in expiry can fall after four hours), but never past this long
+# after the copy started, and the time limit looks at the copy's own record this often.
+DEVAPP_MAX_LIFETIME_SECONDS=604800
+DEVAPP_TIMER_POLL_SECONDS=30
 DEVAPP_INSTALL_WAIT_SECONDS=1200
 DEVAPP_READY_SECONDS=120
 DEVAPP_SHELL_SECONDS=600
@@ -790,7 +795,7 @@ devapp_stop_dir() {
   pid="$(cat "$dir/pid" 2>/dev/null)"
   if [ -n "$pid" ]; then
     for member in $(pgrep -g "$pid" 2>/dev/null); do
-      ps -ww -p "$member" -o command= 2>/dev/null | grep -qE -- "devapp-job ${dir##*/}\$|$dir/|^sleep $DEVAPP_LIFETIME_SECONDS\$" && kill -KILL "$member" 2>/dev/null
+      ps -ww -p "$member" -o command= 2>/dev/null | grep -qE -- "devapp-job ${dir##*/}\$|$dir/|^sleep $DEVAPP_TIMER_POLL_SECONDS\$" && kill -KILL "$member" 2>/dev/null
     done
   fi
   devapp_stop_app "$dir"
@@ -879,9 +884,21 @@ devapp_tidy_windows() {
   done
 }
 
+# How long a copy may run: the standard limit, or what `devapp-extend` recorded in the copy's own folder. A record that is
+# not a whole number of seconds between the standard limit and the longest allowed is ignored.
+devapp_lifetime() {
+  local seconds
+  seconds="$(cat "$1/lifetime" 2>/dev/null)"
+  case "$seconds" in '' | *[!0-9]*) seconds=$DEVAPP_LIFETIME_SECONDS ;; esac
+  [ "${#seconds}" -le 6 ] || seconds=$DEVAPP_LIFETIME_SECONDS
+  seconds=$((10#$seconds))
+  if [ "$seconds" -lt "$DEVAPP_LIFETIME_SECONDS" ] || [ "$seconds" -gt "$DEVAPP_MAX_LIFETIME_SECONDS" ]; then seconds=$DEVAPP_LIFETIME_SECONDS; fi
+  echo "$seconds"
+}
+
 devapp_ends_at() {
   local at
-  at=$(($(cat "$1/started" 2>/dev/null || date +%s) + DEVAPP_LIFETIME_SECONDS))
+  at=$(($(cat "$1/started" 2>/dev/null || date +%s) + $(devapp_lifetime "$1")))
   if [ "$MAC" = 1 ]; then date -r "$at" +%H:%M; else date -d "@$at" +%H:%M; fi
 }
 
@@ -1111,7 +1128,12 @@ cmd_devapp_job() {
   # then be someone else's.
   local began
   began="$(cat "$DEVAPP_DIR/started" 2>/dev/null)"
-  ( sleep "$DEVAPP_LIFETIME_SECONDS"
+  began="${began:-$(date +%s)}"
+  # The limit is read again at each look, so an extension of this copy (and only this copy: the record is in its own folder)
+  # takes effect without restarting anything. A job begun by an older script slept the standard time in one go and would
+  # ignore the record, so only a job that leaves this marker can be extended.
+  : > "$DEVAPP_DIR/extendable"
+  ( while [ "$(date +%s)" -lt $(($began + $(devapp_lifetime "$DEVAPP_DIR"))) ]; do sleep "$DEVAPP_TIMER_POLL_SECONDS"; done
     # A job killed outright leaves Harness and the screens' server running; they still go, if the folder is still this
     # copy's. The folder itself goes at the next start. (This shell carries the job's name, so it can't use
     # devapp_stop_dir, which would stop it part-way.)
@@ -1347,6 +1369,47 @@ cmd_devapp_shell() {
   # Anything the script left running in the background (a `tail -f &`) would hold the connection open.
   kill -KILL -- "-$script_pid" 2>/dev/null
   return "$code"
+}
+
+# devapp-extend <port> <hours>: keeps the live copy on that port until <hours> (1 to 168) from now, as long as that is no more
+# than DEVAPP_MAX_LIFETIME_SECONDS after the copy started; a longer ask is refused and changes nothing. It never shortens a
+# copy's time. It writes one record in that port's own folder, so no other copy is touched. The reasons are fixed phrases.
+cmd_devapp_extend() {
+  local port="${1:-}" hours="${2:-}" dir started lifetime
+  devapp_port_ok "$port" || exit 4
+  case "$hours" in '' | *[!0-9]* | 0*) exit 4 ;; esac
+  [ "${#hours}" -le 3 ] && [ "$hours" -le 168 ] || exit 4
+  dir="$(devapp_dir "$port")"
+  devapp_lock || { devapp_result busy 'another start here is taking too long'; return 0; }
+  if ! devapp_alive "$dir"; then
+    devapp_unlock
+    devapp_result none 'no live copy is on that port'
+    return 0
+  fi
+  if [ ! -f "$dir/extendable" ]; then
+    devapp_unlock
+    devapp_result refused 'this copy was started before its time could be extended; stop it and start it again'
+    return 0
+  fi
+  started="$(cat "$dir/started" 2>/dev/null)"
+  case "$started" in '' | *[!0-9]*) devapp_unlock; devapp_result failed 'the copy has no start time on record'; return 0 ;; esac
+  lifetime=$(($(date +%s) - started + hours * 3600))
+  if [ "$lifetime" -gt "$DEVAPP_MAX_LIFETIME_SECONDS" ]; then
+    devapp_unlock
+    devapp_result refused 'a copy can run for 7 days at most after it started'
+    return 0
+  fi
+  if [ "$lifetime" -gt "$(devapp_lifetime "$dir")" ]; then
+    if ! { printf '%s\n' "$lifetime" > "$dir/lifetime.tmp" && mv -f "$dir/lifetime.tmp" "$dir/lifetime"; }; then
+      rm -f "$dir/lifetime.tmp"
+      devapp_unlock
+      devapp_result failed 'the new time could not be saved, so the copy keeps its old time'
+      return 0
+    fi
+  fi
+  devapp_unlock
+  echo "[dev app] the copy on port $port stops by itself at $(devapp_ends_at "$dir") unless stopped sooner"
+  devapp_result extended ''
 }
 
 cmd_devapp_stop() {
@@ -1761,11 +1824,12 @@ case "$command_name" in
   devapp-probe) cmd_devapp_probe "$@" ;;
   devapp-shell) cmd_devapp_shell "$@" ;;
   devapp-stop) cmd_devapp_stop "$@" ;;
+  devapp-extend) cmd_devapp_extend "$@" ;;
   devapp-status) cmd_devapp_status ;;
   devapp-load) cmd_devapp_load "$@" ;;
   devapp-worker-start) cmd_devapp_worker_start "$@" ;;
   devapp-worker-do) cmd_devapp_worker_do "$@" ;;
   devapp-worker-stop) cmd_devapp_worker_stop "$@" ;;
   devapp-providers) cmd_devapp_providers ;;
-  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-probe|devapp-shell|devapp-stop|devapp-status|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop" >&2; exit 2 ;;
+  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop" >&2; exit 2 ;;
 esac

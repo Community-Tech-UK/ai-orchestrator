@@ -84,7 +84,10 @@ node "$DEV_APP" stop --port 9444                                 # always, befor
 - Give `start` your tool's longest timeout. If the tool cuts it off, run the same command again: it joins the copy
   that is still starting rather than building twice. Changed code? Run `start` again; it replaces the copy.
 - A copy stops by itself 4 hours after it started (`start` and `status` print the time), and the connection here
-  closes with it. Run `start` again for a fresh four hours. The data folder stays on that computer after a stop (it
+  closes with it. Run `start` again for a fresh four hours, or keep that one copy running with
+  `node "$DEV_APP" extend --port 9444 --hours <1-168>` (for a check that has to outlast a real sign-in expiry; never
+  shortens, touches only that port's copy, refused past 7 days after the copy started; a copy that began before this
+  option existed is refused and needs a fresh `start`). Stop it yourself when the check ends. The data folder stays on that computer after a stop (it
   is under `/tmp`, so a restart there clears it), and a start with the same `--data` on the same computer carries on
   with it.
 - Use only the port and data folder you were given. A port held here by anything else, or on the far computer by

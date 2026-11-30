@@ -111,6 +111,10 @@ case "$cmd" in
     [ "$scenario" = no-tunnel-probe-lost ] && exit 255
     if [ -f "$FAKE_DIR/probe-silent" ]; then echo 'AIO_REMOTE_RESULT {"status":"silent","reason":"nothing answers on its debugging port there"}'
     else echo 'AIO_REMOTE_RESULT {"status":"answers","reason":""}'; fi ;;
+  # The far script's answer to an extension comes from extend-result (an answered extension when there is none).
+  *' devapp-extend '*)
+    if [ -f "$FAKE_DIR/extend-result" ]; then cat "$FAKE_DIR/extend-result"
+    else set -- ${'$'}{cmd#* devapp-extend }; echo "[dev app] the copy on port $1 stops by itself at 23:59 unless stopped sooner"; echo 'AIO_REMOTE_RESULT {"status":"extended","reason":""}'; fi ;;
   *' devapp-stop '*) [ "$scenario" = failed-cleanup ] && exit 255; rm -f "$FAKE_DIR/copy-$host"; echo "stopped the Harness copy on port ${'$'}{cmd##* }" ;;
   *) exec bash -c "$cmd" ;;
 esac
@@ -262,6 +266,18 @@ describe('dev-app arguments', () => {
     expect(() => parse([...start, '--needs', ''])).toThrow(/comma-separated list/);
     expect(() => parse(['stop', '--port', '9877', '--needs', 'codex'])).toThrow(/doesn't take --needs/);
   });
+  it('takes whole hours from 1 to 168 for extend, and nothing else does', () => {
+    expect(parse(['extend', '--port', '9444', '--hours', '9']).options).toMatchObject({ port: 9444, hours: 9 });
+    expect(parse(['extend', '--port', '9444', '--hours', '168']).options).toMatchObject({ hours: 168 });
+    for (const hours of ['0', '169', '1.5', '-2', 'x', '009', '']) {
+      expect(() => parse(['extend', '--port', '9444', '--hours', hours])).toThrow(/whole number from 1 to 168/);
+    }
+    expect(() => parse(['extend', '--port', '9444'])).toThrow(/needs --hours/);
+    expect(() => parse(['extend', '--hours', '3'])).toThrow(/1024 to 65535/);
+    expect(() => parse(['stop', '--port', '9444', '--hours', '3'])).toThrow(/doesn't take --hours/);
+    expect(() => parse(['start', '--port', '9444', '--data', '/tmp/aio-lt-a', '--hours', '3'])).toThrow(/doesn't take --hours/);
+  });
+
   it('takes a port and a data folder of its own under /tmp/aio-lt-', () => {
     expect(parse(['start', '--port', '9444', '--data', '/tmp/aio-lt-batch1']).options).toMatchObject({ port: 9444, data: '/tmp/aio-lt-batch1' });
     expect(() => parse(['start', '--port', '9444', '--data', '/Users/someone'])).toThrow(/\/tmp\/aio-lt-/);
@@ -989,6 +1005,46 @@ describe('dev-app stop', () => {
   }, LIMIT);
 });
 
+describe('dev-app extend', () => {
+  it('asks the computer that has the copy to keep that one port\'s copy, and says what it answered', async () => {
+    const setup = setUp({}, { pc: true });
+    writeFileSync(join(setup.fake, 'copy-far'), '{"tree":"x","data":"/tmp/aio-lt-spec","mode":"dev"}');
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['extend', '--port', String(port), '--hours', '9']);
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(new RegExp(`^far: .* devapp-extend ${port} 9$`, 'm'));
+    expect(sshLog).not.toMatch(/^pc: .* devapp-extend /m);
+    expect(output).toContain(`the copy on port ${port} stops by itself at`);
+    expect(output).not.toContain('AIO_REMOTE_RESULT');
+  }, LIMIT);
+
+  it('fails with the far script\'s reason when the copy is refused, and when no computer has the copy', async () => {
+    const setup = setUp({}, { pc: true });
+    writeFileSync(join(setup.fake, 'copy-far'), '{"tree":"x","data":"/tmp/aio-lt-spec","mode":"dev"}');
+    writeFileSync(join(setup.fake, 'extend-result'), 'AIO_REMOTE_RESULT {"status":"refused","reason":"a copy can run for 7 days at most after it started"}\n');
+    const port = await freePort();
+    const refused = await run(setup, ['extend', '--port', String(port), '--hours', '9']);
+    expect(refused.code).toBe(1);
+    expect(refused.output).toContain('was not extended: a copy can run for 7 days at most after it started');
+    rmSync(join(setup.fake, 'copy-far'));
+    const nowhere = await run(setup, ['extend', '--port', String(port), '--hours', '9']);
+    expect(nowhere.code).toBe(1);
+    expect(nowhere.output).toContain(`no computer has a Harness copy on port ${port}`);
+    // Only the refused ask above went to a computer.
+    expect(nowhere.sshLog.match(/devapp-extend/g)).toHaveLength(1);
+  }, LIMIT);
+
+  it('fails, and says there was no answer, when the far script prints no result', async () => {
+    const setup = setUp({}, { pc: true });
+    writeFileSync(join(setup.fake, 'copy-far'), '{"tree":"x","data":"/tmp/aio-lt-spec","mode":"dev"}');
+    const port = await freePort();
+    writeFileSync(join(setup.fake, 'extend-result'), '');
+    const { code, output } = await run(setup, ['extend', '--port', String(port), '--hours', '9']);
+    expect(code).toBe(1);
+    expect(output).toContain('was not extended: no answer from the far script');
+  }, LIMIT);
+});
+
 describe('dev-app Windows worker', () => {
   const TOKEN = 'placeholder-pairing-token';
   const WORKER_ID = '11111111-2222-4333-8444-555555555555';
@@ -1633,6 +1689,140 @@ esac
       far.endAll();
     }
   }, LIMIT);
+
+  describe('devapp-extend', () => {
+    const HOUR = 3600;
+    const run = (far: ReturnType<typeof farWithCopies>, args: string[]) => spawnSync('bash', [join(far.base, 'remote-run.sh'), ...args], { encoding: 'utf8' });
+    const endsAt = (far: ReturnType<typeof farWithCopies>, port: number) => {
+      const line = run(far, ['devapp-status']).stdout.split('\n').find(row => row.startsWith(`port ${port}:`)) ?? '';
+      return /stops by itself at (\d\d:\d\d)/.exec(line)?.[1];
+    };
+    /** The clock time `seconds` after `startedAt`, as the status prints it, give or take the minute the test took. */
+    const clock = (startedAt: number, seconds: number) => [0, 60, -60].map((slip) => {
+      const at = new Date((startedAt + seconds + slip) * 1000);
+      return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+    });
+    /** A live copy whose job writes the marker a current job does, so its time can be extended. */
+    const extendable = (far: ReturnType<typeof farWithCopies>, port: number, data: string, startedHoursAgo = 0) => {
+      const dir = far.copy(port, data);
+      // A stand-in job is only a copy's once ps shows its name, which a Mac takes a moment to do after the spawn.
+      const job = far.standIns[far.standIns.length - 1];
+      for (let tries = 0; tries < 100; tries += 1) {
+        if ((spawnSync('ps', ['-ww', '-p', String(job.pid), '-o', 'command='], { encoding: 'utf8' }).stdout ?? '').includes('devapp-job')) break;
+        spawnSync('sleep', ['0.1']);
+      }
+      writeFileSync(join(dir, 'extendable'), '');
+      const startedAt = Math.floor(Date.now() / 1000) - startedHoursAgo * HOUR;
+      writeFileSync(join(dir, 'started'), `${startedAt}\n`);
+      return { dir, startedAt };
+    };
+
+    it('moves only that port\'s copy\'s time limit, and the status shows it', () => {
+      const far = farWithCopies();
+      try {
+        const mine = extendable(far, 9444, '/tmp/aio-lt-mine');
+        const other = extendable(far, 9445, '/tmp/aio-lt-other');
+        expect(clock(mine.startedAt, 4 * HOUR)).toContain(endsAt(far, 9444));
+        const done = run(far, ['devapp-extend', '9444', '10']);
+        expect(done.status).toBe(0);
+        expect(done.stdout).toContain('AIO_REMOTE_RESULT {"status":"extended","reason":""}');
+        const lifetime = Number(readFileSync(join(mine.dir, 'lifetime'), 'utf8'));
+        expect(lifetime).toBeGreaterThanOrEqual(10 * HOUR);
+        expect(lifetime).toBeLessThan(10 * HOUR + 120);
+        expect(clock(mine.startedAt, 10 * HOUR)).toContain(endsAt(far, 9444));
+        // The other copy keeps the standard four hours, and nothing was left half-written.
+        expect(existsSync(join(other.dir, 'lifetime'))).toBe(false);
+        expect(clock(other.startedAt, 4 * HOUR)).toContain(endsAt(far, 9445));
+        expect(existsSync(join(mine.dir, 'lifetime.tmp'))).toBe(false);
+        expect(existsSync(join(far.base, 'devapps/start.lock'))).toBe(false);
+        expect(far.standIns.every(job => job.exitCode === null && job.signalCode === null)).toBe(true);
+      } finally { far.endAll(); }
+    }, LIMIT);
+
+    it('never shortens a copy\'s time, and can be asked again to go further', () => {
+      const far = farWithCopies();
+      try {
+        const { dir } = extendable(far, 9444, '/tmp/aio-lt-mine');
+        run(far, ['devapp-extend', '9444', '10']);
+        const first = readFileSync(join(dir, 'lifetime'), 'utf8');
+        expect(run(far, ['devapp-extend', '9444', '2']).stdout).toContain('"status":"extended"');
+        expect(readFileSync(join(dir, 'lifetime'), 'utf8')).toBe(first);
+        run(far, ['devapp-extend', '9444', '12']);
+        expect(Number(readFileSync(join(dir, 'lifetime'), 'utf8'))).toBeGreaterThan(Number(first));
+      } finally { far.endAll(); }
+    }, LIMIT);
+
+    it('refuses a time more than 7 days after the copy started, and changes nothing', () => {
+      const far = farWithCopies();
+      try {
+        const { dir } = extendable(far, 9444, '/tmp/aio-lt-mine', 144);
+        const refused = run(far, ['devapp-extend', '9444', '30']);
+        expect(refused.stdout).toContain('"status":"refused","reason":"a copy can run for 7 days at most after it started"');
+        expect(existsSync(join(dir, 'lifetime'))).toBe(false);
+        expect(run(far, ['devapp-extend', '9444', '20']).stdout).toContain('"status":"extended"');
+      } finally { far.endAll(); }
+    }, LIMIT);
+
+    it('says it failed, and keeps the old time, when the new time cannot be saved', () => {
+      const far = farWithCopies();
+      try {
+        const { dir, startedAt } = extendable(far, 9444, '/tmp/aio-lt-mine');
+        // A folder where the temporary record goes makes the write fail, whoever runs the test.
+        mkdirSync(join(dir, 'lifetime.tmp'));
+        const failed = run(far, ['devapp-extend', '9444', '10']);
+        expect(failed.stdout).toContain('"status":"failed","reason":"the new time could not be saved, so the copy keeps its old time"');
+        expect(failed.stdout).not.toContain('"status":"extended"');
+        expect(existsSync(join(dir, 'lifetime'))).toBe(false);
+        expect(existsSync(join(far.base, 'devapps/start.lock'))).toBe(false);
+        rmSync(join(dir, 'lifetime.tmp'), { recursive: true });
+        expect(clock(startedAt, 4 * HOUR)).toContain(endsAt(far, 9444));
+      } finally { far.endAll(); }
+    }, LIMIT);
+
+    it('refuses a copy that is not live, one begun by an older script, and an ask that is not whole hours from 1 to 168', () => {
+      const far = farWithCopies();
+      try {
+        const ended = far.copy(9450, '/tmp/aio-lt-ended', false);
+        writeFileSync(join(ended, 'extendable'), '');
+        expect(run(far, ['devapp-extend', '9450', '5']).stdout).toContain('"status":"none"');
+        expect(existsSync(join(ended, 'lifetime'))).toBe(false);
+        expect(run(far, ['devapp-extend', '9460', '5']).stdout).toContain('"status":"none"');
+        expect(existsSync(join(far.base, 'devapps/apps/9460'))).toBe(false);
+        const old = far.copy(9444, '/tmp/aio-lt-old');
+        expect(run(far, ['devapp-extend', '9444', '5']).stdout).toContain('started before its time could be extended');
+        expect(existsSync(join(old, 'lifetime'))).toBe(false);
+        for (const hours of ['0', '169', '05', 'x', '', '1;2']) {
+          expect(run(far, ['devapp-extend', '9444', hours]).status).toBe(4);
+        }
+        expect(run(far, ['devapp-extend', '80', '5']).status).toBe(4);
+        expect(run(far, ['devapp-extend']).status).toBe(4);
+      } finally { far.endAll(); }
+    }, LIMIT);
+
+    it('ignores a lifetime record that is not a whole number of seconds within the limits', () => {
+      const far = farWithCopies();
+      try {
+        const { dir, startedAt } = extendable(far, 9444, '/tmp/aio-lt-mine');
+        for (const record of ['abc', '5', '999999', '1234567890123', '-14400', '']) {
+          writeFileSync(join(dir, 'lifetime'), `${record}\n`);
+          expect(clock(startedAt, 4 * HOUR)).toContain(endsAt(far, 9444));
+        }
+        writeFileSync(join(dir, 'lifetime'), `${8 * HOUR}\n`);
+        expect(clock(startedAt, 8 * HOUR)).toContain(endsAt(far, 9444));
+      } finally { far.endAll(); }
+    }, LIMIT);
+
+    it('is cleaned up with the copy: stopping removes the record along with the folder', () => {
+      const far = farWithCopies();
+      try {
+        const { dir } = extendable(far, 9444, '/tmp/aio-lt-mine');
+        run(far, ['devapp-extend', '9444', '10']);
+        expect(existsSync(join(dir, 'lifetime'))).toBe(true);
+        expect(run(far, ['devapp-stop', '9444']).stdout).toContain('stopped the Harness copy on port 9444');
+        expect(existsSync(dir)).toBe(false);
+      } finally { far.endAll(); }
+    }, LIMIT);
+  });
 
   it('leaves a live copy for another data folder alone, saying the port is taken', () => {
     const far = farWithCopies();
