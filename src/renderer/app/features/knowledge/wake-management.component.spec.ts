@@ -81,6 +81,9 @@ describe('WakeManagementComponent project notes', () => {
     hints.set([note({ usageCount: 1 })]); fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Shown 1 time');
     expect(text).not.toMatch(/\b(Wing|Room|L0|L1|Importance|Wake Hints)\b/);
+    const labels = Array.from<Element>(fixture.nativeElement.querySelectorAll('[aria-label]'))
+      .map((el) => el.getAttribute('aria-label')).join(' | ');
+    expect(labels).not.toMatch(/\b(Wing|Room|L0|L1|Importance|Wake)\b/);
     button('+ Add note').click();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Priority (0-10)');
@@ -106,6 +109,9 @@ describe('WakeManagementComponent project notes', () => {
     button('+ Add note').click();
     button('Edit').click();
     fixture.detectChanges();
+    fixture.nativeElement.querySelector('.hint-item button.btn-danger').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alertdialog"]')).not.toBeNull();
     const hosts = fixture.debugElement.queryAll(By.directive(AioTooltipDirective));
     const controls = fixture.nativeElement.querySelectorAll('button, input, textarea');
     for (const control of controls) expect(hosts.some((host) => host.nativeElement === control)).toBe(true);

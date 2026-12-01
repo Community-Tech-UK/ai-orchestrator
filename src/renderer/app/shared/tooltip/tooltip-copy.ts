@@ -269,6 +269,8 @@ export const TOOLTIP_COPY = {
   'memory.content': { label: 'Note', meaning: 'Write the fact or guideline you want future sessions to know.' },
   'memory.topic': { label: 'Topic', meaning: 'Group related notes under a topic such as architecture or security.' },
   'memory.removeNote': { label: 'Remove note', meaning: 'Remove this note from the saved list.' },
+  'memory.keepNote': { label: 'Cancel', meaning: 'Keep this note and close the question.' },
+  'memory.confirmRemove': { label: 'Remove note', meaning: 'Remove this note now. You can undo for five seconds afterwards.' },
   'memory.notes': { label: 'Notes', meaning: 'The notes included in starting notes now: one current copy of each fact.' },
   'memory.suggestions': { label: 'Suggested for removal', meaning: 'Review notes with no showing in 60 fully tracked days, or a changed source after at least 10 showings in 30 days. Suggestions never remove notes.' },
   'memory.hidden': { label: 'Hidden', meaning: 'Notes kept out of starting notes: duplicate copies, and older notes last shown before 4 May 2026.' },

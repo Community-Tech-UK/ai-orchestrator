@@ -45,7 +45,7 @@ import { UndoService } from '../../core/services/undo.service';
               <span class="muted">{{ identityDraft().length }}/500</span>
               <button class="btn primary" type="button"
                 [appTooltip]="copyFor('memory.saveIdentity')"
-                [disabled]="store.loading()" [appTooltipDisabledReason]="!identityDraft().trim() ? 'Enter the identity text first' : null"
+                [disabled]="store.loading()" [appTooltipDisabledReason]="!identityDraft().trim() ? 'Enter the project description first' : null"
                 (click)="saveIdentity()">
                 Save description
               </button>
@@ -155,7 +155,7 @@ import { UndoService } from '../../core/services/undo.service';
 
         <p class="muted">{{ store.hintCount() }} notes, {{ hintSummary().different }} different,
           {{ hintSummary().shownThisWeek }} shown this week</p>
-        <div class="hint-meta" role="group" aria-label="Wake note visibility">
+        <div class="hint-meta" role="group" aria-label="Note visibility">
           <button class="btn btn-sm" type="button" [attr.aria-pressed]="!showHidden()"
             [appTooltip]="copyFor('memory.notes')" (click)="showHidden.set(false)">Notes ({{ hintSummary().visible.length }})</button>
           <button class="btn btn-sm" type="button" [attr.aria-pressed]="showHidden()"
@@ -170,8 +170,9 @@ import { UndoService } from '../../core/services/undo.service';
             <p class="hint-content">{{ note.content }}</p>
             <p class="muted">Removes 1 note ({{ note.content.length }} characters). The miner will remember the removal.</p>
             <div class="hint-meta">
-              <button class="btn btn-sm" type="button" (click)="pendingRemoval.set(null)">Cancel</button>
+              <button class="btn btn-sm" type="button" [appTooltip]="copyFor('memory.keepNote')" (click)="pendingRemoval.set(null)">Cancel</button>
               <button class="btn btn-sm btn-danger" type="button" [disabled]="store.loading()"
+                [appTooltip]="copyFor('memory.confirmRemove')"
                 (click)="removeHint(note.id)">Remove note</button>
             </div>
           </div>
