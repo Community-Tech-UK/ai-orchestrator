@@ -28,7 +28,6 @@ export class TodoStore implements OnDestroy {
   });
   private _loading = signal(false);
   private _error = signal<string | null>(null);
-  private _showCompleted = signal(true);
 
   // Selectors
   currentSessionId = this._currentSessionId.asReadonly();
@@ -36,7 +35,6 @@ export class TodoStore implements OnDestroy {
   stats = this._stats.asReadonly();
   loading = this._loading.asReadonly();
   error = this._error.asReadonly();
-  showCompleted = this._showCompleted.asReadonly();
 
   /** Current in-progress TODO (if any) */
   currentTodo = computed(() =>
@@ -52,13 +50,6 @@ export class TodoStore implements OnDestroy {
   completedTodos = computed(() =>
     this._todos().filter((t) => t.status === 'completed')
   );
-
-  /** Visible TODOs based on filter */
-  visibleTodos = computed(() => {
-    const all = this._todos();
-    if (this._showCompleted()) return all;
-    return all.filter((t) => t.status !== 'completed' && t.status !== 'cancelled');
-  });
 
   /** Whether there are any TODOs */
   hasTodos = computed(() => this._todos().length > 0);
@@ -249,13 +240,6 @@ export class TodoStore implements OnDestroy {
     } catch (err) {
       return { success: false, error: (err as Error).message };
     }
-  }
-
-  /**
-   * Toggle showing completed TODOs
-   */
-  toggleShowCompleted(): void {
-    this._showCompleted.update((v) => !v);
   }
 
   /**

@@ -509,11 +509,6 @@
   opacity: 0.5;
 }
 
-.hint-ghost {
-  color: var(--text-muted);
-  opacity: 0.7;
-}
-
 .composer-inline-error {
   padding: 0 4px;
   color: var(--error-color, #ef4444);
@@ -854,11 +849,6 @@
   height: 28px;
 }
 
-.hint-loop {
-  color: var(--primary-color, inherit);
-  opacity: 0.85;
-}
-
 .btn-steer {
   min-width: 78px;
   height: 34px;
@@ -936,39 +926,6 @@
 /* The words beside the Stop button stay on one line. */
 .stop-label {
   white-space: nowrap;
-}
-
-/* Idle instructional hints: stay out of the way until the composer is focused */
-.hint-idle {
-  opacity: 0;
-  transition: opacity var(--transition-fast);
-}
-
-.input-panel:focus-within .hint-idle {
-  opacity: 0.8;
-}
-
-.hint-interrupt {
-  color: var(--primary-color);
-  font-weight: 600;
-  animation: pulse 2s ease-in-out infinite;
-}
-
-.hint-respawning {
-  color: #4fa3a5; /* Teal - same as status indicator */
-  font-weight: 600;
-  animation: pulse 2s ease-in-out infinite;
-}
-
-.hint-starting {
-  color: rgba(168, 176, 164, 0.7);
-  font-weight: 600;
-  animation: pulse 2s ease-in-out infinite;
-}
-
-.hint-recovery {
-  color: rgba(245, 158, 11, 0.7);
-  font-weight: 600;
 }
 
 .voice-status-row {
