@@ -7790,6 +7790,10 @@
       "lines": 804
     },
     {
+      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
+      "lines": 803
+    },
+    {
       "path": "src/renderer/app/features/remote-config/remote-config-page.component.ts",
       "lines": 803
     },

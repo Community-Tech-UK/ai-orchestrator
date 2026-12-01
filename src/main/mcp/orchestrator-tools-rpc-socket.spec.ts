@@ -86,6 +86,23 @@ describe('handleOneShotOrchestratorToolsRpcSocket', () => {
     expect(lastResponse(socket).error?.message).toBe('Invalid orchestrator-tools RPC request JSON');
   });
 
+  it('keeps a handler SyntaxError message instead of calling it bad request JSON', async () => {
+    const socket = new FakeSocket();
+    handleOneShotOrchestratorToolsRpcSocket(socket as never, {
+      maxMessageBytes: 1024,
+      authenticate: () => undefined,
+      handle: async () => JSON.parse('{ not json'),
+    });
+
+    socket.sendLine({ jsonrpc: '2.0', id: 7, method: 'orchestrator_tools.anything', params: {} });
+    await vi.waitFor(() => expect(socket.ended).toBe(true));
+
+    const response = lastResponse(socket);
+    expect(response.id).toBe(7);
+    expect(response.error?.message).not.toBe('Invalid orchestrator-tools RPC request JSON');
+    expect(response.error?.message).toMatch(/JSON/);
+  });
+
   it('rejects an oversized message before ever parsing it', async () => {
     const socket = new FakeSocket();
     const handle = vi.fn(async () => ({}));

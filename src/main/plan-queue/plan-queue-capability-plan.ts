@@ -84,7 +84,11 @@ export async function validateCapabilityProbe(root: string, probe: PlanQueueCapa
   const text = await readCapabilityEvidence(root, probe.receiptPath);
   if (redactValue(text, { homeDir: '' }) !== text) throw new Error('Runtime evidence must be redacted before it is retained.');
   if (createHash('sha256').update(text).digest('hex') !== probe.receiptSha256) throw new Error('The probe receipt digest does not match its current bytes.');
-  const receipt = ReceiptSchema.parse(JSON.parse(text));
+  // A receipt written by Windows tooling may start with a byte-order mark, which JSON.parse refuses; the digest above still covers the exact bytes.
+  let parsed: unknown;
+  try { parsed = JSON.parse(text.replace(/^\uFEFF/, '')); }
+  catch { throw new Error('The probe receipt is not valid JSON.'); }
+  const receipt = ReceiptSchema.parse(parsed);
   const launched = Date.parse(receipt.launch.startedAt);
   if (probe.testedTree !== tree || probe.runtimeBuild !== tree || receipt.launch.tree !== tree) throw new Error('The runtime receipt does not match the independently reviewed checkpoint; rebuild from that checkpoint.');
   if (await fs.realpath(receipt.launch.root) !== await fs.realpath(root)) throw new Error('The runtime was built from a different work folder.');

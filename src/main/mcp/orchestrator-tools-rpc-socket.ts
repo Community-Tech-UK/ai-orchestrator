@@ -74,18 +74,20 @@ async function handleLine(
   const abortOnDisconnect = () => abortController.abort();
   socket.once('close', abortOnDisconnect);
   try {
-    request = JSON.parse(line) as OrchestratorToolsRpcSocketRequest;
+    // Only a failure to parse the request line itself is a bad request. A SyntaxError thrown later by a handler
+    // (for example one that parses a file) must keep its own message, not be mislabelled as bad request JSON.
+    try {
+      request = JSON.parse(line) as OrchestratorToolsRpcSocketRequest;
+    } catch {
+      throw new Error('Invalid orchestrator-tools RPC request JSON');
+    }
     options.authenticate(request);
     const result = await options.handle(request, abortController.signal);
     finish(`${JSON.stringify({ jsonrpc: '2.0', id: request.id, result })}\n`);
   } catch (error) {
     finish(errorPayload(
       request?.id ?? null,
-      error instanceof SyntaxError
-        ? 'Invalid orchestrator-tools RPC request JSON'
-        : error instanceof Error
-          ? error.message
-          : String(error),
+      error instanceof Error ? error.message : String(error),
     ));
   } finally {
     socket.off('close', abortOnDisconnect);

@@ -777,4 +777,26 @@ describe('runtime probe only where Harness can produce one', () => {
     expect(rules).not.toContain('independent PASS requires a current runtime probe');
     expect(rules).not.toContain('--checked-tree');
   });
+
+  it('reads a receipt with a byte-order mark and names a receipt that is not JSON', async () => {
+    const { service, gap } = fixture();
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    const item = coordinator.getItem('origin'), tree = git(['rev-parse', 'HEAD^{tree}']);
+    store.capabilities.save({ ...store.capabilities.get(repairId)!, repairItemId: item.id });
+    coordinator.save({ ...item, state: 'verifying', verifierInstanceId: 'checker', worktreePath: repo, checkpointCommit: git(['rev-parse', 'HEAD']) });
+    coordinator.registerRole('checker', { role: 'verifier', runId: 'source', itemId: 'origin' });
+    const now = Date.now(), operation = 'Seed the Windows copy', result = 'navigator.platform Win32';
+    const body = JSON.stringify({ launch: { tree, root: repo, startedAt: new Date(now).toISOString(), computer: 'windows-pc', mode: 'windows' },
+      runtime: { application: 'Harness', version: 'test-build', isPackaged: false }, operation, result, observedAt: now });
+    const withBom = `\uFEFF${body}\r\n`;
+    mkdirSync(join(repo, '_scratch'), { recursive: true }); writeFileSync(join(repo, '_scratch/probe-bom.json'), withBom);
+    const probe = { computer: 'windows-pc' as const, runtimeBuild: tree, testedTree: tree, observedAt: now, operation, result,
+      receiptPath: '_scratch/probe-bom.json', receiptSha256: createHash('sha256').update(withBom).digest('hex') };
+    await service.reportProbe('checker', { item_id: item.id, probe });
+    expect(store.capabilities.get(repairId)?.probeReceipt).toBe(withBom);
+    const broken = '{ "launch": ';
+    writeFileSync(join(repo, '_scratch/probe-bom.json'), broken);
+    await expect(service.reportProbe('checker', { item_id: item.id, probe: { ...probe, receiptSha256: createHash('sha256').update(broken).digest('hex') } }))
+      .rejects.toThrow('The probe receipt is not valid JSON.');
+  });
 });
