@@ -125,6 +125,8 @@ export type UnifiedReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'hi
  * Claude CLI specific spawn options
  */
 export interface ClaudeCliSpawnOptions {
+  /** The named account this session runs under, so its one-year token (when switched over) can be handed in. */
+  accountProfileId?: string;
   sessionKind?: SessionKind;
   machineSession?: MachineSessionReason;
   trialKey?: string;

@@ -74,9 +74,9 @@ class TestAdapter extends BaseCliAdapter {
   }
 }
 
-/** Hands a login to hardened spawns only, the way ClaudeCliAdapter does. */
+/** Hands a login in, the way ClaudeCliAdapter does for a hardened session or an account on its one-year token. */
 class HandOffAdapter extends TestAdapter {
-  protected override hardenedSpawnEnv(): Record<string, string> {
+  protected override handedInLoginEnv(): Record<string, string> {
     return { CLAUDE_CODE_OAUTH_TOKEN: 'handed-in-placeholder' };
   }
 }
@@ -236,20 +236,23 @@ describe('BaseCliAdapter hardened spawn wrap', () => {
   );
 
   it.runIf(process.platform === 'darwin')(
-    'adds the hardened hand-off after the ambient auth strip, and only to a hardened spawn',
+    'adds the host\'s login hand-off after the ambient auth strip, hardened or not, and nothing when none is handed in',
     () => {
       spawnMock.mockReturnValue(makeFakeProc());
       const config = { command: 'fake-cli', cwd: tmpdir(), envRemove: ['CLAUDE_CODE_OAUTH_TOKEN'] };
       const hardened = new HandOffAdapter(config);
       hardened.configureHardenedMode({ writableRoots: [tmpdir()] });
       const plain = new HandOffAdapter(config);
+      const none = new TestAdapter(config);
 
       hardened.spawnForTest(['--print']);
       plain.spawnForTest(['--print']);
+      none.spawnForTest(['--print']);
 
       const envOf = (call: number) => (spawnMock.mock.calls[call][2] as { env: NodeJS.ProcessEnv }).env;
       expect(envOf(0)['CLAUDE_CODE_OAUTH_TOKEN']).toBe('handed-in-placeholder');
-      expect(envOf(1)['CLAUDE_CODE_OAUTH_TOKEN']).toBeUndefined();
+      expect(envOf(1)['CLAUDE_CODE_OAUTH_TOKEN']).toBe('handed-in-placeholder');
+      expect(envOf(2)['CLAUDE_CODE_OAUTH_TOKEN']).toBeUndefined();
     },
   );
 });

@@ -222,6 +222,23 @@ describe('provider-account IPC handlers', () => {
     expect(state.profiles.find((p) => p.id === 'pro-b-ab12')).toMatchObject({ enabled: false, expectedIdentity: null });
   });
 
+  it('switches a Claude account\'s one-year token on and off from Settings, and returns only its dates', async () => {
+    await call(IPC_CHANNELS.PROVIDER_ACCOUNT_CREATE, { ...token, provider: 'claude', label: 'Max B' });
+    const early = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'claude', profileId: 'max-b-ab12', claudeTokenSwitchedOver: true });
+    expect(early.success).toBe(false);
+    state.profiles = state.profiles.map((profile) => (profile.id === 'max-b-ab12' ? { ...profile, claudeToken: { mintedAt: 10, expiresAt: 20, switchedOver: false } } : profile));
+    const on = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'claude', profileId: 'max-b-ab12', claudeTokenSwitchedOver: true });
+    expect(on).toMatchObject({ success: true, data: { claudeToken: { mintedAt: 10, expiresAt: 20, switchedOver: true } } });
+    const off = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'claude', profileId: 'max-b-ab12', claudeTokenSwitchedOver: false });
+    expect(off).toMatchObject({ success: true, data: { claudeToken: { switchedOver: false } } });
+    expect(JSON.stringify(off)).not.toContain('sk-ant');
+  });
+
+  it('refuses a one-year token switch for a Codex account', async () => {
+    const response = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'codex', profileId: 'legacy', claudeTokenSwitchedOver: true });
+    expect(response.success).toBe(false);
+  });
+
   it('refuses a sign-in approval value that is not a yes or no', async () => {
     const response = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'codex', profileId: 'legacy', signInApproval: 'yes' });
     expect(response.success).toBe(false);

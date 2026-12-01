@@ -1,4 +1,5 @@
 import { generateStrongPassword, hostOf, isFolderSummaryArray, originsMatch, safeJson, savedLoginOrigins } from './browser-credential-secret-utils';
+import { ProviderSecretItems } from './browser-credential-vault-provider-secret';
 import { organizationPlacement, type VaultOrganization } from './browser-credential-vault-organization';
 import { isStaleSessionFailure } from './browser-credential-stale-session';
 export { generateStrongPassword, secretVerificationDigest, verifyFilledSecret } from './browser-credential-secret-utils';
@@ -275,6 +276,13 @@ export class CredentialVault {
     this.makePassword = options.generatePassword ?? generateStrongPassword;
     this.now = options.now ?? (() => Date.now());
   }
+
+  /** Provider-owned secrets (a Claude token): same session, folder jail and organisation, never origin-bound or fillable. */
+  readonly providerSecrets = new ProviderSecretItems({
+    bw: (args, input) => this.bw(args, input),
+    resolveFolderId: () => this.resolveFolderId(),
+    getOrganization: () => this.getOrganization?.(),
+  });
 
   /** Main-process guard: an explicit lock cancels even already-resolved fills. */
   captureFillGuard(): () => void {

@@ -7,6 +7,7 @@
 /** Methods sent FROM worker node TO coordinator */
 export const NODE_TO_COORDINATOR = {
   CODEX_DEVICE_LOGIN_DELIVER: 'provider.codexDevice.deliver',
+  CLAUDE_TOKEN_DELIVER: 'provider.claudeToken.deliver',
   REGISTER: 'node.register',
   HEARTBEAT: 'node.heartbeat',
   INSTANCE_OUTPUT: 'instance.output',
@@ -38,6 +39,12 @@ export const NODE_TO_COORDINATOR = {
 
 /** Methods sent FROM coordinator TO worker node */
 export const COORDINATOR_TO_NODE = {
+  CLAUDE_TOKEN_HAND_IN: 'provider.claudeToken.handIn',
+  CLAUDE_TOKEN_DROP: 'provider.claudeToken.drop',
+  CLAUDE_TOKEN_MINT_START: 'provider.claudeToken.mintStart',
+  CLAUDE_TOKEN_MINT_READ: 'provider.claudeToken.mintRead',
+  CLAUDE_TOKEN_MINT_CODE: 'provider.claudeToken.mintCode',
+  CLAUDE_TOKEN_MINT_CANCEL: 'provider.claudeToken.mintCancel',
   CODEX_DEVICE_LOGIN_START: 'provider.codexDevice.start',
   CODEX_DEVICE_LOGIN_READ: 'provider.codexDevice.read',
   CODEX_DEVICE_LOGIN_CANCEL: 'provider.codexDevice.cancel',

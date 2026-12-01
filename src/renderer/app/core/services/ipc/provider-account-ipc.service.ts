@@ -36,6 +36,8 @@ export interface ProviderAccountView {
   chromeProfile?: string;
   /** Epoch ms when the standing sign-in approval was given; absent when it hasn't been, or was withdrawn. */
   signInApprovedAt?: number;
+  /** Claude only: the account's one-year token (dates only), once Harness has minted one. */
+  claudeToken?: { mintedAt: number; expiresAt: number; switchedOver: boolean };
   /** MiMo only: encrypted usage session exists; it may still require signing in again. */
   quotaSessionConnected?: boolean;
   createdAt: number;
@@ -108,6 +110,8 @@ export class ProviderAccountIpcService {
     adoptObservedIdentity?: boolean;
     /** Give (true) or withdraw (false) the standing sign-in approval. Withdrawing signs nothing out. */
     signInApproval?: boolean;
+    /** Claude only: use (true) or stop using (false) the account's one-year token. */
+    claudeTokenSwitchedOver?: boolean;
   }): Promise<IpcResponse> {
     return this.api?.updateProviderAccount(input) ?? Promise.resolve(NOT_ELECTRON);
   }

@@ -1,6 +1,6 @@
 vi.mock('../main/cli/adapters/opencode-cli-launch', () => ({ selectOpenCodeLaunch: vi.fn(async () => ({ command: 'opencode', major: 1 })) }));
 import { execFile, type ChildProcess } from 'child_process';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>();
@@ -11,6 +11,7 @@ vi.mock('../main/logging/logger', () => ({
   getLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }),
 }));
 
+import { setClaudeTokenSource } from '../main/providers/account-pool/claude-token-source';
 import { materializeWorkerAccountRoute, type WorkerBindingCheck } from './worker-account-route';
 
 const mockExecFile = vi.mocked(execFile);
@@ -94,5 +95,30 @@ describe('worker account route validation before binding', () => {
     await expect(materializeWorkerAccountRoute('opencode', { provider: 'opencode', profileId: 'synthetic-b', region: 'ams' }))
       .rejects.toThrow(/not signed in on this node/);
     expect(mockExecFile).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a Claude account on a handed-in one-year token', () => {
+  const route = { provider: 'claude', profileId: 'max-a-1a2b', expectedIdentity: 'a@example.test', source: 'persisted' };
+  const unauthenticated: WorkerBindingCheck = vi.fn(async () => ({ state: 'unauthenticated' }) as never);
+
+  beforeEach(() => { vi.mocked(unauthenticated).mockClear(); });
+  afterEach(() => setClaudeTokenSource(null));
+
+  it('runs here without a login in this computer\'s own store, and reads no sign-in', async () => {
+    setClaudeTokenSource(async (profileId) => (profileId === 'max-a-1a2b' ? 'sk-ant-oat01-placeholderplaceholderplaceholder' : null));
+    expect(await materializeWorkerAccountRoute('claude', route, unauthenticated)).toMatchObject({ provider: 'claude', profileId: 'max-a-1a2b', expectedIdentity: 'a@example.test' });
+    expect(unauthenticated).not.toHaveBeenCalled();
+  });
+
+  it('still needs this computer\'s own sign-in when no token was handed in', async () => {
+    setClaudeTokenSource(async () => null);
+    await expect(materializeWorkerAccountRoute('claude', route, unauthenticated)).rejects.toThrow(/not signed in on this node/);
+    expect(unauthenticated).toHaveBeenCalledOnce();
+  });
+
+  it('never skips the check for another tool', async () => {
+    setClaudeTokenSource(async () => 'sk-ant-oat01-placeholderplaceholderplaceholder');
+    await expect(materializeWorkerAccountRoute('codex', { ...route, provider: 'codex' }, unauthenticated)).rejects.toThrow(/not signed in on this node/);
   });
 });

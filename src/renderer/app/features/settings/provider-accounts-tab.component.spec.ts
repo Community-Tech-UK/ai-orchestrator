@@ -454,6 +454,26 @@ describe('ProviderAccountsTabComponent', () => {
       expect(ipc.update).toHaveBeenCalledExactlyOnceWith({ provider: 'claude', profileId: 'max-b-1a2b', signInApproval: false });
     });
 
+    it('offers the one-year token switch only once a token exists, and sends only that change', async () => {
+      const tokenBox = (card: HTMLElement) => card.querySelectorAll<HTMLInputElement>('.sign-in-approval input[type="checkbox"]')[1];
+      ipc.list.mockResolvedValueOnce({ profiles: [account(), approved()], pools });
+      let fixture = await render();
+      expect(tokenBox(second(fixture))).toBeUndefined();
+
+      ipc.list.mockResolvedValueOnce({
+        profiles: [account(), approved({ claudeToken: { mintedAt: Date.UTC(2026, 11, 1), expiresAt: Date.UTC(2027, 11, 1), switchedOver: false } })],
+        pools,
+      });
+      fixture = await render();
+      const card = second(fixture);
+      expect(tokenBox(card)!.checked).toBe(false);
+      expect(card.textContent).toContain('made on 1 Dec 2026');
+      expect(card.textContent).toContain('ends on 1 Dec 2027');
+      tokenBox(card)!.click();
+      await settle(fixture);
+      expect(ipc.update).toHaveBeenCalledExactlyOnceWith({ provider: 'claude', profileId: 'max-b-1a2b', claudeTokenSwitchedOver: true });
+    });
+
     it('says so when no other computer with the tool is connected', async () => {
       ipc.list.mockResolvedValueOnce({ profiles: [account(), approved()], pools });
       const fixture = await render();

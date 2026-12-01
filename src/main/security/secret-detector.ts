@@ -204,6 +204,8 @@ const VALUE_PREFIX_PATTERNS: {
   { type: 'token', name: 'github_oauth', pattern: /gho_[A-Za-z0-9_]{36,}/, confidence: 'high' },
   { type: 'api_key', name: 'aws_access_key', pattern: /AKIA[0-9A-Z]{16}/, confidence: 'high' },
   { type: 'api_key', name: 'anthropic_api_key', pattern: /sk-ant-api03-[A-Za-z0-9_-]{20,}/, confidence: 'high' },
+  // `claude setup-token` subscription token (and its renewing sibling): never to appear in a log or a result.
+  { type: 'token', name: 'anthropic_oauth_token', pattern: /sk-ant-o(at|rt)01-[A-Za-z0-9_-]{20,}/, confidence: 'high' },
   { type: 'token', name: 'slack_token', pattern: /xox[bprs]-[0-9a-zA-Z-]{10,}/, confidence: 'high' },
   { type: 'api_key', name: 'stripe_key', pattern: /sk_(test|live)_[A-Za-z0-9]{20,}/, confidence: 'high' },
   { type: 'api_key', name: 'stripe_restricted', pattern: /rk_(test|live)_[A-Za-z0-9]{20,}/, confidence: 'high' },

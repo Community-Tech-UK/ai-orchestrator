@@ -88,7 +88,7 @@ import { probeVersionStatus } from './cli-status-probe';
 import { ClaudeOneShotLifecycle, ClaudeOneShotTurn, watchClaudeProcessClose } from './claude-one-shot-lifecycle';
 import { markProviderDispatchNotStarted } from './provider-dispatch-status';
 import { parseClaudeStreamError } from './claude-stream-error';
-import { prepareHardenedClaudeLoginEnv } from './claude-hardened-login';
+import { prepareHandedInClaudeLoginEnv } from './claude-hardened-login';
 import { applyClaudeResultUsage, type ClaudeResultUsageHost } from './claude-result-usage';
 import { processClaudeSystemMessage, type ClaudeSystemMessageHost } from './claude-system-message';
 import {
@@ -697,7 +697,7 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
     this.resetResidentTurn(false);
     this.outputBuffer = '';
     this.awaitingOneShotCompletion = true; // LT-047: this close handler owns completeResponse()
-    try { await this.primeCliVersion(); await this.prepareHardenedLogin(); this.oneShotLifecycle.admit(admission); }
+    try { await this.primeCliVersion(); await this.prepareHandedInLogin(); this.oneShotLifecycle.admit(admission); }
     catch (error) {
       this.awaitingOneShotCompletion = false; this.oneShotLifecycle.finish(turn);
       throw markProviderDispatchNotStarted(error instanceof Error ? error : new Error(String(error)));
@@ -969,7 +969,7 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
     this.pendingResidentInputs += 1;
     try {
       await this.primeCliVersion();
-      await this.prepareHardenedLogin();
+      await this.prepareHandedInLogin();
       const args = this.buildArgs(message);
       this.process = this.spawnWithInlineArgCleanup(args);
       if (this.process.pid && this.sessionId) recordSessionPolicy(claudePolicyExposure(this.sessionId, this.spawnOptions, this.config.env, args));
@@ -1089,7 +1089,7 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
     this.residentSettlement.settle();
     this.resetResidentTurn(false); // LT-047: fresh process, no in-flight turn
     await this.primeCliVersion();
-    await this.prepareHardenedLogin();
+    await this.prepareHandedInLogin();
     this.oneShotLifecycle.admit(admission);
     this.beginResumeAttempt();
     const args = this.buildArgs({ role: 'user', content: '' });
@@ -2141,18 +2141,22 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
     }
   }
 
-  /** A jailed CLI must not refresh the shared login (claude-hardened-login). */
-  private async prepareHardenedLogin(): Promise<void> {
-    if (!this.isHardenedModeConfigured()) {
+  /**
+   * Hands this spawn the account's one-year token when it is switched over, and a jailed CLI the login it must not
+   * refresh itself (claude-hardened-login). Anything else keeps its own sign-in.
+   */
+  private async prepareHandedInLogin(): Promise<void> {
+    const hardened = this.isHardenedModeConfigured();
+    if (!hardened && !this.spawnOptions.accountProfileId) {
       this.handedInLogin = null;
       return;
     }
     const configDir = this.buildSpawnEnv()['CLAUDE_CONFIG_DIR'];
-    const env = await prepareHardenedClaudeLoginEnv(configDir);
+    const env = await prepareHandedInClaudeLoginEnv({ configDir, profileId: this.spawnOptions.accountProfileId, hardened });
     this.handedInLogin = env ? { configDir, env } : null;
   }
 
-  protected override hardenedSpawnEnv(env: NodeJS.ProcessEnv): Record<string, string> | undefined {
+  protected override handedInLoginEnv(env: NodeJS.ProcessEnv): Record<string, string> | undefined {
     const login = this.handedInLogin;
     return login && login.configDir === env['CLAUDE_CONFIG_DIR'] ? login.env : undefined;
   }

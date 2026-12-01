@@ -153,6 +153,7 @@ const WorkerNodeCapabilitiesSchema = z.object({
   claudeSpawnPolicy: z.union([z.literal(1), z.literal(2)]).optional().catch(undefined), // Malformed reads as absent: policy-bearing Claude is refused.
   codexSpawnMetadata: z.literal(1).optional().catch(undefined),
   codexDeviceLogin: z.literal(1).optional().catch(undefined),
+  claudeToken: z.literal(1).optional().catch(undefined),
   codexHelperPolicy: z.literal(1).optional().catch(undefined),
   codexThreadCredits: z.literal(1).optional().catch(undefined), // Malformed reads as absent: Codex is refused.
   codexExecSkillsPolicy: z.literal(1).optional().catch(undefined), // Malformed reads as absent: non-chat Codex is refused.

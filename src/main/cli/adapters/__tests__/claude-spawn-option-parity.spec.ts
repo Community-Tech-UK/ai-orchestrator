@@ -20,6 +20,7 @@ const transport = {
   debugLogging: 'local: worker reads its own debug setting; not exposed through UnifiedSpawnOptions',
   maxTokens: 'local: not exposed through UnifiedSpawnOptions or createClaudeAdapter',
   betas: 'local: not exposed through UnifiedSpawnOptions or createClaudeAdapter',
+  accountProfileId: 'local: derived on the executing worker from the account route that does travel (the one-year token is handed to the worker separately)',
   livePermissionPrompts: 'local: the in-turn permission channel is not sent to workers; a remote session keeps the held-approval flow',
 } satisfies Record<keyof ClaudeCliSpawnOptions, string>;
 

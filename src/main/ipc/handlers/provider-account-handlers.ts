@@ -108,6 +108,7 @@ function toSafeProfile(profile: ProviderAccountProfile, binding?: AccountBinding
     ...(profile.region ? { region: profile.region } : {}),
     ...(profile.chromeProfile ? { chromeProfile: profile.chromeProfile } : {}),
     ...(profile.signInApprovedAt !== undefined ? { signInApprovedAt: profile.signInApprovedAt } : {}),
+    ...(profile.claudeToken ? { claudeToken: { ...profile.claudeToken } } : {}),
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt,
     ...(binding
@@ -230,14 +231,21 @@ export function registerProviderAccountHandlers(deps: RegisterProviderAccountHan
     async (payload) => {
       let profile = requireProfile(payload.provider, payload.profileId);
       if (payload.label !== undefined || payload.enabled !== undefined || payload.automationPolicy !== undefined
-        || payload.chromeProfile !== undefined || payload.signInApproval !== undefined) {
+        || payload.chromeProfile !== undefined || payload.signInApproval !== undefined
+        || payload.claudeTokenSwitchedOver !== undefined) {
         profile = store().updateProfile(payload.provider, payload.profileId, {
           ...(payload.label !== undefined ? { label: payload.label } : {}),
           ...(payload.enabled !== undefined ? { enabled: payload.enabled } : {}),
           ...(payload.automationPolicy !== undefined ? { automationPolicy: payload.automationPolicy } : {}),
           ...(payload.chromeProfile !== undefined ? { chromeProfile: payload.chromeProfile } : {}),
           ...(payload.signInApproval !== undefined ? { signInApproval: payload.signInApproval } : {}),
+          ...(payload.claudeTokenSwitchedOver !== undefined ? { claudeTokenSwitchedOver: payload.claudeTokenSwitchedOver } : {}),
         });
+        if (payload.claudeTokenSwitchedOver !== undefined) {
+          logger.info(payload.claudeTokenSwitchedOver ? 'Claude one-year token switched on' : 'Claude one-year token switched off', {
+            profileId: payload.profileId,
+          });
+        }
         if (payload.signInApproval !== undefined) {
           logger.info(payload.signInApproval ? 'Standing sign-in approval given' : 'Standing sign-in approval withdrawn', {
             provider: payload.provider, profileId: payload.profileId,

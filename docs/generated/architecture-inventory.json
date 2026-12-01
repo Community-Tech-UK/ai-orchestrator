@@ -6511,7 +6511,7 @@
     },
     {
       "path": "src/main/cli/adapters/claude-cli-adapter.ts",
-      "lines": 2168
+      "lines": 2172
     },
     {
       "path": "scripts/remote-checks/dev-app.spec.ts",
@@ -7118,6 +7118,10 @@
       "lines": 1128
     },
     {
+      "path": "src/worker-agent/worker-agent.ts",
+      "lines": 1128
+    },
+    {
       "path": "docs/_archive/superpowers/specs/2026-04-28-wave1-command-registry-and-overlay-design_completed.md",
       "lines": 1127
     },
@@ -7128,10 +7132,6 @@
     {
       "path": "src/main/app/compaction-runtime.spec.ts",
       "lines": 1122
-    },
-    {
-      "path": "src/worker-agent/worker-agent.ts",
-      "lines": 1120
     },
     {
       "path": "docs/_archive/plans/bigchange_remote-nodes_completed.md",
@@ -7238,6 +7238,10 @@
       "lines": 1016
     },
     {
+      "path": "docs/WORKER_AGENT_SETUP.md",
+      "lines": 1013
+    },
+    {
       "path": "src/main/instance/instance-announce-then-halt-continuation.spec.ts",
       "lines": 1013
     },
@@ -7276,10 +7280,6 @@
     {
       "path": "src/main/memory/project-memory-brief.ts",
       "lines": 997
-    },
-    {
-      "path": "docs/WORKER_AGENT_SETUP.md",
-      "lines": 996
     },
     {
       "path": "src/main/orchestration/loop-completion-detector.spec.ts",
@@ -7426,6 +7426,10 @@
       "lines": 930
     },
     {
+      "path": "src/renderer/app/features/settings/provider-accounts-tab.component.spec.ts",
+      "lines": 930
+    },
+    {
       "path": "src/preload/domains/orchestration.preload.ts",
       "lines": 922
     },
@@ -7463,10 +7467,6 @@
     },
     {
       "path": "src/main/automations/automation-runner.ts",
-      "lines": 910
-    },
-    {
-      "path": "src/renderer/app/features/settings/provider-accounts-tab.component.spec.ts",
       "lines": 910
     },
     {

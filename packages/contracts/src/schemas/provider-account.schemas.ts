@@ -63,6 +63,11 @@ export const ProviderAccountProfileSchema = z
     chromeProfile: AccountChromeProfileSchema.optional(),
     /** Standing sign-in approval: when it was given. Absent when not approved or withdrawn. */
     signInApprovedAt: timestampSchema.optional(),
+    /** Claude only: when the one-year token was minted and ends, and whether sessions use it. Never the token. */
+    claudeToken: z
+      .object({ mintedAt: timestampSchema, expiresAt: timestampSchema, switchedOver: z.boolean() })
+      .strict()
+      .optional(),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
   })
@@ -78,6 +83,10 @@ export const ProviderAccountProfileSchema = z
   .refine(
     (profile) => profile.chromeProfile === undefined || profile.provider === 'opencode',
     'chromeProfile belongs to OpenCode/MiMo profiles only',
+  )
+  .refine(
+    (profile) => profile.claudeToken === undefined || (profile.provider === 'claude' && !profile.isLegacy),
+    'A one-year token belongs to a named Claude account only',
   );
 
 export const ProviderAccountProfilesSchema = z
@@ -219,6 +228,8 @@ export const ProviderAccountUpdatePayloadSchema = z
     adoptObservedIdentity: z.boolean().optional(),
     /** Give (true) or withdraw (false) the standing sign-in approval for this account. */
     signInApproval: z.boolean().optional(),
+    /** Claude only: use (true) or stop using (false) the account's one-year token for sessions. */
+    claudeTokenSwitchedOver: z.boolean().optional(),
   })
   .strict()
   .refine(
@@ -227,12 +238,17 @@ export const ProviderAccountUpdatePayloadSchema = z
       || value.automationPolicy !== undefined
       || value.chromeProfile !== undefined
       || value.adoptObservedIdentity !== undefined
-      || value.signInApproval !== undefined,
+      || value.signInApproval !== undefined
+      || value.claudeTokenSwitchedOver !== undefined,
     'Provide at least one field to change',
   )
   .refine(
     (value) => value.chromeProfile === undefined || value.provider === 'opencode',
     'chromeProfile belongs to OpenCode/MiMo accounts only',
+  )
+  .refine(
+    (value) => value.claudeTokenSwitchedOver === undefined || value.provider === 'claude',
+    'The one-year token belongs to Claude accounts only',
   );
 
 export const ProviderAccountSetPriorityOrderPayloadSchema = z

@@ -120,7 +120,7 @@ function ensureSpawnHelperExecutable(): void {
  * Lazily `require('node-pty')` on first use. Kept out of the module's import
  * graph so a worker without the native module starts normally.
  */
-function lazyDefaultSpawn(): PtySpawnFn {
+export function lazyDefaultSpawn(): PtySpawnFn {
   if (!cachedSpawn) {
     ensureSpawnHelperExecutable();
     // eslint-disable-next-line @typescript-eslint/no-require-imports

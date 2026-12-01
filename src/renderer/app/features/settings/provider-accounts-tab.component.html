@@ -131,6 +131,24 @@
                   }
                 </p>
               }
+              @if (account.claudeToken; as token) {
+                <label class="toggle">
+                  <input
+                    type="checkbox"
+                    [checked]="token.switchedOver"
+                    (change)="setClaudeTokenSwitchedOver(account, $any($event.target).checked)"
+                    [disabled]="busy()"
+                    [attr.aria-label]="'Use the one-year token for ' + account.label"
+                  />
+                  Use the one-year token for this account
+                </label>
+                <p class="hint">
+                  Sessions on other computers sign in with a token Harness made on {{ token.mintedAt | date: 'd MMM y' }},
+                  which ends on {{ token.expiresAt | date: 'd MMM y' }} and is replaced before then.
+                  Claude connectors and remote control do not work in those sessions. Turn this on only after checking the
+                  model and usage figures on one account. Turning it off goes back to the account's own sign-in.
+                </p>
+              }
             </div>
             }
 

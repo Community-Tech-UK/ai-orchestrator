@@ -2,6 +2,13 @@ import type { PooledProvider } from '../../shared/types/provider-account.types';
 import type { WorkerNodeCapabilities, WorkerNodeSignIn } from '../../shared/types/worker-node.types';
 
 type SignInProvider = WorkerNodeSignIn['provider'];
+
+let claudeTokenCovers: ((profileId: string) => boolean) | null = null;
+
+/** The controller installs how it knows a Claude account is on a valid, switched-over one-year token. Null removes it. */
+export function setClaudeTokenCoverage(covers: ((profileId: string) => boolean) | null): void {
+  claudeTokenCovers = covers;
+}
 export type NodeSignInState = WorkerNodeSignIn['state'] | 'unreported';
 
 /** Folders compare the way the worker checks them: either slash, and case ignored on a Windows drive. */
@@ -25,10 +32,13 @@ export function nodeHasFolder(capabilities: Pick<WorkerNodeCapabilities, 'workin
  * hasn't sent its sign-ins yet; `unknown` is a check that couldn't read the answer. Neither is proof it can run there.
  */
 export function nodeSignInState(
-  capabilities: Pick<WorkerNodeCapabilities, 'signIns'>,
+  capabilities: Pick<WorkerNodeCapabilities, 'signIns' | 'claudeToken'>,
   provider: SignInProvider,
   profileId: string,
 ): NodeSignInState {
+  // A Claude account on its one-year token is signed in on any computer that can hold the token: the controller hands
+  // it to each session there, so the computer's own login store plays no part (Route A of the sign-in plan).
+  if (provider === 'claude' && capabilities.claudeToken === 1 && claudeTokenCovers?.(profileId)) return 'signed-in';
   if (!capabilities.signIns) return 'unreported';
   return capabilities.signIns.find(entry => entry.provider === provider && entry.profileId === profileId)?.state ?? 'signed-out';
 }
@@ -44,7 +54,7 @@ export function isUsableSignIn(state: NodeSignInState): boolean {
  * home there, which is only a hint.
  */
 export function nodeHasAccountReady(
-  capabilities: Pick<WorkerNodeCapabilities, 'signIns' | 'accountProfileIds'>,
+  capabilities: Pick<WorkerNodeCapabilities, 'signIns' | 'accountProfileIds' | 'claudeToken'>,
   provider: PooledProvider,
   profileId: string,
 ): boolean {

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkerNodeSignIn } from '../../shared/types/worker-node.types';
-import { isUsableSignIn, nodeHasAccountReady, nodeSignInState } from './node-eligibility';
+import { isUsableSignIn, nodeHasAccountReady, nodeSignInState, setClaudeTokenCoverage } from './node-eligibility';
 
 const signIns = (...entries: Pick<WorkerNodeSignIn, 'state'>[]): { signIns: WorkerNodeSignIn[] } => ({
   signIns: entries.map((entry, index) => ({ provider: 'codex', profileId: `acc-${index}`, ...entry })),
@@ -30,5 +30,26 @@ describe('sign-in states a computer reports', () => {
     expect(nodeHasAccountReady({ accountProfileIds: { codex: ['acc-0'] } }, 'codex', 'acc-0')).toBe(true);
     expect(nodeHasAccountReady({}, 'codex', 'acc-0')).toBe(false);
     expect(nodeHasAccountReady({ ...signIns({ state: 'signed-out' }), accountProfileIds: { opencode: ['mimo'] } }, 'opencode', 'mimo')).toBe(true);
+  });
+});
+
+describe('a Claude account on its one-year token', () => {
+  afterEach(() => setClaudeTokenCoverage(null));
+
+  it('is signed in on a computer that can hold the token, whatever that computer\'s own login store says', () => {
+    setClaudeTokenCoverage((profileId) => profileId === 'max-a-1a2b');
+    const holds = { claudeToken: 1 as const, signIns: [] };
+    expect(nodeSignInState(holds, 'claude', 'max-a-1a2b')).toBe('signed-in');
+    expect(nodeHasAccountReady(holds, 'claude', 'max-a-1a2b')).toBe(true);
+    expect(nodeSignInState({ ...holds, claudeToken: undefined }, 'claude', 'max-a-1a2b')).toBe('signed-out');
+    expect(nodeSignInState(holds, 'claude', 'max-b-1a2b')).toBe('signed-out');
+    expect(nodeSignInState({ claudeToken: 1 }, 'claude', 'max-b-1a2b')).toBe('unreported');
+  });
+
+  it('never makes a Codex account look signed in, and does nothing without the coverage installed', () => {
+    setClaudeTokenCoverage(() => true);
+    expect(nodeSignInState({ claudeToken: 1, signIns: [] }, 'codex', 'max-a-1a2b')).toBe('signed-out');
+    setClaudeTokenCoverage(null);
+    expect(nodeSignInState({ claudeToken: 1, signIns: [] }, 'claude', 'max-a-1a2b')).toBe('signed-out');
   });
 });

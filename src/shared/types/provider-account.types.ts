@@ -91,8 +91,24 @@ export interface ProviderAccountProfile {
    * withdrawing it stops new sign-ins but signs nothing out. Only the Settings page writes it.
    */
   signInApprovedAt?: number;
+  /**
+   * Claude only. The one-year token Harness minted for this account (the secret itself lives in Bitwarden, never
+   * here). Present once a token exists; it changes nothing about how sessions sign in until `switchedOver` is true.
+   */
+  claudeToken?: ClaudeOneYearTokenRecord;
   createdAt: number;
   updatedAt: number;
+}
+
+/** When a Claude one-year token was minted and ends, and whether sessions use it. Never the token. */
+export interface ClaudeOneYearTokenRecord {
+  mintedAt: number;
+  expiresAt: number;
+  /**
+   * James switched this account over: sessions get the token instead of the stored login. Off until he has checked
+   * model choice, usage reporting and connectors on this account (plan Step 5). Only the Settings page writes it.
+   */
+  switchedOver: boolean;
 }
 
 /**

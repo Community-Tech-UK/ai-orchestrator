@@ -358,7 +358,11 @@ const ALLOWLIST: Record<string, number> = {
   // Main process — remote node file transfer
   // Crossed 700 adding the sync_to_node/sync_from_node MCP handlers, which
   // must share this service's node/root/workspace validation helpers.
-  'src/main/remote-node/rpc-schemas.ts': 709, // +1: codexThreadCredits capability (the file already sat at 708 + full slack)
+  'src/main/remote-node/rpc-schemas.ts': 710, // +1: codexThreadCredits capability, +1: claudeToken capability (the file already sat at 708 + full slack)
+  // Crossed 700 wiring the Claude one-year token delivery (private, like the Codex device delivery) into the router.
+  'src/main/remote-node/rpc-event-router.ts': 706,
+  // Crossed 700 handing the account's one-year token to the worker before a Claude session spawns there.
+  'src/main/cli/adapters/remote-cli-adapter.ts': 702,
   'src/main/remote-node/remote-node-file-transfer-mcp-service.ts': 830,
   // Crossed 700 adding readFileChunk/writeFileChunk for streamed transfers,
   // which must share this handler's path/root/symlink write validations.
@@ -642,7 +646,7 @@ const ALLOWLIST: Record<string, number> = {
   // Raised 990 -> 1060 for the Worker Mode connection report and the
   // registration-answer watchdog (2026-10-21 worker start button plan); the
   // file was already 45 lines past 990. Re-tighten at the next worker split.
-  'src/worker-agent/worker-agent.ts': 1072, // raised 1066 -> 1072 (2026-12-01): wiring for the disposable worker's test-owned browser; the logic is in worker-test-browser.ts
+  'src/worker-agent/worker-agent.ts': 1082, // raised 1072 -> 1082 (2026-12-01): wiring for WorkerClaudeToken (mint and hold Claude one-year tokens); the logic is in worker-claude-token.ts. Earlier: raised 1066 -> 1072 (2026-12-01): wiring for the disposable worker's test-owned browser; the logic is in worker-test-browser.ts
   // Added 2026-10-27: Plan Queue never-use check and the Copilot preview for queue
   // seats (699 -> 739). Re-tighten with a split of the routing service.
   'src/main/providers/copilot/copilot-account-routing-service.ts': 739,

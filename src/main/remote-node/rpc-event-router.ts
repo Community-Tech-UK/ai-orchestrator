@@ -16,9 +16,12 @@ import { routeInstanceTelemetry } from './rpc-instance-telemetry-routing';
 import { recordBrowserCommandReplyArrival } from './rpc-browser-command-observability';
 import { CodexDeviceTransferRegistry } from './codex-device-transfer';
 import { handleCodexDeviceDelivery, eraseCodexDeviceDelivery } from './rpc-codex-device-delivery';
+import { ClaudeTokenMintRegistry } from './claude-token-mint-registry';
+import { handleClaudeTokenDelivery, eraseClaudeTokenDelivery } from './rpc-claude-token-delivery';
 const logger = getLogger('RpcEventRouter');
 export class RpcEventRouter {
   readonly codexDeviceTransfers = new CodexDeviceTransferRegistry();
+  readonly claudeTokenMints = new ClaudeTokenMintRegistry();
   private readonly connection: WorkerNodeConnectionServer;
   private readonly registry: WorkerNodeRegistry;
   private readonly browserExtensionBridge?: RemoteBrowserExtensionBridge;
@@ -86,6 +89,7 @@ export class RpcEventRouter {
         void handleCodexDeviceDelivery(nodeId, request, respond, this.connection, this.codexDeviceTransfers);
         return;
       }
+      if (request.method === NODE_TO_COORDINATOR.CLAUDE_TOKEN_DELIVER) return handleClaudeTokenDelivery(nodeId, request, respond, this.connection, this.claudeTokenMints);
       recordBrowserCommandReplyArrival(nodeId, request);
       void this.handleRpcRequest(
         nodeId,
@@ -105,6 +109,7 @@ export class RpcEventRouter {
 
   stop(): void {
     this.codexDeviceTransfers.shutdown();
+    this.claudeTokenMints.shutdown();
     this.streamDurability.dispose();
     this.connection.off('node:ws-connected', this.onWsConnected);
     this.connection.off('node:ws-disconnected', this.onWsDisconnected);
@@ -118,6 +123,7 @@ export class RpcEventRouter {
 
   private handleWsDisconnected(nodeId: string): void {
     this.codexDeviceTransfers.invalidateNode(nodeId);
+    this.claudeTokenMints.invalidateNode(nodeId);
     getWorkerNodeHealth().stopMonitoring(nodeId);
     this.lastSeenSeq.delete(nodeId);
     this.getBrowserExtensionBridge().expireNode(nodeId);
@@ -233,6 +239,7 @@ export class RpcEventRouter {
       eraseCodexDeviceDelivery(notification);
       return;
     }
+    if (notification.method === NODE_TO_COORDINATOR.CLAUDE_TOKEN_DELIVER) return eraseClaudeTokenDelivery(notification);
     // Trusted notification methods skip per-message auth validation.
     // The WebSocket was authenticated during node.register.
     if (!this.trustedNotificationMethods.has(notification.method)) {

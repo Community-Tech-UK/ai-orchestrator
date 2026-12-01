@@ -734,6 +734,23 @@ remains a good option for auto-start on boot and centralized log capture:
 
 - Or `node-windows`, launchd, systemd, or simply a terminal that stays open.
 
+## Claude One-Year Tokens (Optional)
+
+A worker can mint and hold a Claude one-year token so Harness keeps a Claude account signed in on this computer without
+a second renewing login (two holders of one renewing login revoke it for both). Switch it on in the worker's own
+`config.json`; the coordinator cannot switch it on for you:
+
+```json
+{ "claudeToken": { "enabled": true } }
+```
+
+With it on, the worker advertises `claudeToken`, can run `claude setup-token` for an account when the coordinator asks
+(the computer must have `claude` on its path and a Chrome signed in to the account's claude.ai), and keeps a token the
+coordinator hands it in memory only. Both directions require the connection to the coordinator to be certificate-validated
+TLS; over plain WebSocket the worker refuses. The coordinator also needs the Bitwarden vault unlocked and the Community
+Tech organisation and collection set (`browserVaultOrganizationId`, `browserVaultCollectionId`). Each account's token is
+used only after you turn on "Use the one-year token for this account" in Settings, Accounts.
+
 ## Step 6 — Verify the Connection
 
 Back on the Mac, the orchestrator should show the worker node in the **Remote Nodes** section of Settings with a "connected" status and node count. The node's capabilities (CPU cores, memory, GPU, installed CLIs, browser availability) are reported on connection and refreshed every heartbeat.

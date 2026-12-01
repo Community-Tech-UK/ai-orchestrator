@@ -16,6 +16,9 @@
  * runs. When the stored token is already inside Claude Code's refresh window,
  * one small non-jailed request for that account refreshes it first, through
  * Claude Code's normal Keychain-writing path.
+ *
+ * An account switched over to its one-year token (`claude-one-year-token.ts`) skips all of that: the token never
+ * renews, so it is handed in alone, to any session on any computer, hardened or not, and no stored login is read.
  */
 
 import { execFile } from 'child_process';
@@ -23,6 +26,8 @@ import { tmpdir } from 'os';
 import { ClaudeCredentialsReader, type StoredClaudeLogin } from '../../core/system/provider-quota/claude-credentials-reader';
 import { getLogger } from '../../logging/logger';
 import { getSafeEnvForTrustedProcess } from '../../security/env-filter';
+import { CLAUDE_OAUTH_TOKEN_ENV } from '../../providers/account-pool/claude-one-year-token';
+import { resolveClaudeOneYearToken } from '../../providers/account-pool/claude-token-source';
 import { buildCliSpawnOptions } from '../cli-environment';
 import { CLAUDE_STRIPPED_AUTH_ENV_VARS } from './adapter-spawn-helpers';
 
@@ -57,6 +62,21 @@ export function buildHandedInLoginEnv(login: StoredClaudeLogin): Record<string, 
     ...(login.subscriptionType ? { CLAUDE_CODE_SUBSCRIPTION_TYPE: login.subscriptionType } : {}),
     ...(login.rateLimitTier ? { CLAUDE_CODE_RATE_LIMIT_TIER: login.rateLimitTier } : {}),
   };
+}
+
+/**
+ * What a Claude spawn is handed in place of its stored login, or null when it keeps its own: the account's one-year
+ * token when it is switched over (any session), otherwise the current stored login for a hardened one. Never throws.
+ */
+export async function prepareHandedInClaudeLoginEnv(
+  input: { configDir: string | undefined; profileId: string | undefined; hardened: boolean },
+): Promise<Record<string, string> | null> {
+  const token = await resolveClaudeOneYearToken(input.profileId);
+  if (token) {
+    logger.info('Handing the one-year Claude token to a session', { account: accountLabel(input.configDir) });
+    return { [CLAUDE_OAUTH_TOKEN_ENV]: token };
+  }
+  return input.hardened ? prepareHardenedClaudeLoginEnv(input.configDir) : null;
 }
 
 /**

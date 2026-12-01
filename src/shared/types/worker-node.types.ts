@@ -315,6 +315,8 @@ export interface WorkerNodeCapabilities {
   codexSpawnMetadata?: 1;
   /** 1 = explicit worker policy enables private owner-bound device login over verified TLS. */
   codexDeviceLogin?: 1;
+  /** 1 = explicit worker policy lets this worker mint and hold Claude one-year tokens over verified TLS. */
+  claudeToken?: 1;
   /** 1 = applies the controller-sent `codexHelperLevel` and forwards `session_turn_share` telemetry. Absent on older workers, which drop both. */
   codexHelperPolicy?: 1;
   /** 1 = forwards `session_thread_credits` telemetry (the Codex thread's final credit reading). Absent on older workers, which drop it, so every Codex session is refused there. */

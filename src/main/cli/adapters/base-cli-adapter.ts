@@ -606,8 +606,8 @@ export abstract class BaseCliAdapter extends EventEmitter {
     return mergedEnv;
   }
 
-  /** Variables a hardened (Seatbelt) spawn adds after the strip. Default: none. */
-  protected hardenedSpawnEnv(_env: NodeJS.ProcessEnv): Record<string, string> | undefined {
+  /** Variables a login handed in by the host adds after the strip (hardened jail, one-year token). Default: none. */
+  protected handedInLoginEnv(_env: NodeJS.ProcessEnv): Record<string, string> | undefined {
     return undefined;
   }
 
@@ -627,8 +627,8 @@ export abstract class BaseCliAdapter extends EventEmitter {
     const fullArgs = [...(this.config.args || []), ...args];
 
     const mergedEnv = this.buildSpawnEnv();
-    // After the strip: the jail's own credential hand-off (claude-hardened-login).
-    if (this.hardenedMode) Object.assign(mergedEnv, this.hardenedSpawnEnv(mergedEnv));
+    // After the strip: the host's own credential hand-off (claude-hardened-login).
+    Object.assign(mergedEnv, this.handedInLoginEnv(mergedEnv));
     const spawnOptions = buildCliSpawnOptions(mergedEnv);
 
     // WS13 hardened mode: wrap the CLI in the macOS Seatbelt jail. Fail-closed

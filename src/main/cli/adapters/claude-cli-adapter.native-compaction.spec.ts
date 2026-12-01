@@ -201,10 +201,10 @@ describe('Claude adapter native compaction wiring', () => {
     const preparing = new Promise<void>(resolve => { entered = resolve; });
     const prepared = new Promise<void>(resolve => { release = resolve; });
     const streamHost = adapter as unknown as {
-      prepareHardenedLogin(): Promise<void>;
+      prepareHandedInLogin(): Promise<void>;
       spawnProcess(args: string[]): never;
     };
-    vi.spyOn(streamHost, 'prepareHardenedLogin').mockImplementation(async () => { entered(); await prepared; });
+    vi.spyOn(streamHost, 'prepareHandedInLogin').mockImplementation(async () => { entered(); await prepared; });
     vi.spyOn(streamHost, 'spawnProcess').mockImplementation(() => { throw new Error('Synthetic stream stop'); });
     const input = adapter.sendMessageStream({ role: 'user', content: 'streamed input' })[Symbol.asyncIterator]().next().catch(error => error);
     await preparing;

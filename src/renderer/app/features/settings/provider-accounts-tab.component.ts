@@ -8,6 +8,7 @@
  * console session; credentials never cross into this renderer.
  */
 
+import { DatePipe } from '@angular/common';
 import { ConfirmService } from '../../shared/confirm/confirm.service';
 import {
   ChangeDetectionStrategy,
@@ -69,7 +70,7 @@ const SIGN_IN_POLL_LIMIT = 60;
   standalone: true,
   selector: 'app-provider-accounts-tab',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, PromptModalComponent, AioTooltipDirective],
+  imports: [DatePipe, FormsModule, PromptModalComponent, AioTooltipDirective],
   templateUrl: './provider-accounts-tab.component.html',
   styles: [`
     :host { display: block; min-width: 0; }
@@ -267,6 +268,10 @@ export class ProviderAccountsTabComponent implements OnInit {
 
   async setSignInApproval(account: ProviderAccountView, signInApproval: boolean): Promise<void> {
     await this.mutate(() => this.ipc.update({ provider: account.provider, profileId: account.id, signInApproval }), account);
+  }
+
+  async setClaudeTokenSwitchedOver(account: ProviderAccountView, claudeTokenSwitchedOver: boolean): Promise<void> {
+    await this.mutate(() => this.ipc.update({ provider: account.provider, profileId: account.id, claudeTokenSwitchedOver }), account);
   }
 
   nodeLoginCommand(account: ProviderAccountView): string {

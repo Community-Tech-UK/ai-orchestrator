@@ -107,6 +107,23 @@ describe('ProviderAccountStore', () => {
     expect(store.getProfile('codex', profile.id)).toMatchObject({ enabled: profile.enabled, label: 'Pro B2' });
   });
 
+  it('records a minted one-year token\'s dates, starts it switched off and keeps the switch across a re-mint', () => {
+    const { store } = makeStore();
+    const profile = store.createProfile({ provider: 'claude', label: 'Max B' });
+    expect(() => store.updateProfile('claude', profile.id, { claudeTokenSwitchedOver: true })).toThrow(/no one-year token yet/);
+    expect(store.recordClaudeToken(profile.id, { mintedAt: 10, expiresAt: 20 }).claudeToken).toEqual({ mintedAt: 10, expiresAt: 20, switchedOver: false });
+    expect(store.updateProfile('claude', profile.id, { claudeTokenSwitchedOver: true }).claudeToken).toEqual({ mintedAt: 10, expiresAt: 20, switchedOver: true });
+    expect(store.recordClaudeToken(profile.id, { mintedAt: 30, expiresAt: 40 }).claudeToken).toEqual({ mintedAt: 30, expiresAt: 40, switchedOver: true });
+    expect(store.updateProfile('claude', profile.id, { claudeTokenSwitchedOver: false }).claudeToken?.switchedOver).toBe(false);
+  });
+
+  it('keeps one-year tokens to named Claude accounts', () => {
+    const { store } = makeStore();
+    const codex = store.createProfile({ provider: 'codex', label: 'Pro B' });
+    expect(() => store.updateProfile('codex', codex.id, { claudeTokenSwitchedOver: true })).toThrow(/named Claude account/);
+    expect(() => store.recordClaudeToken('legacy', { mintedAt: 1, expiresAt: 2 })).toThrow(/named Claude account/);
+  });
+
   it('keeps an explicit off mode when ownership is acknowledged', () => {
     const { store } = makeStore();
     store.setPoolPolicy('codex', { failoverMode: 'off' });

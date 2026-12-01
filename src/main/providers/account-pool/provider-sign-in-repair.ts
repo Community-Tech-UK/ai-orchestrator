@@ -82,7 +82,7 @@ export interface SignInRepairExecutor {
 export interface SignInRepairNode {
   id: string;
   name: string;
-  capabilities: Pick<WorkerNodeCapabilities, 'signIns' | 'supportedClis'>;
+  capabilities: Pick<WorkerNodeCapabilities, 'signIns' | 'supportedClis' | 'claudeToken'>;
 }
 
 export interface SignInRepairRequest {

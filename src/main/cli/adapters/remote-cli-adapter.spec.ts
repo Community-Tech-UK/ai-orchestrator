@@ -29,6 +29,7 @@ import { markRemoteUsageSettlement } from './remote-response-usage-settlement';
 import { deferUntilResponseUsageSettled } from './deferred-response-usage';
 import type { CliResponse } from './base-cli-adapter';
 import { isSurfacedToUserError } from './surfaced-error';
+import { setClaudeTokenHandIn } from '../../providers/account-pool/claude-token-hand-in';
 
 function makeAdapter(sendRpc: ReturnType<typeof vi.fn>): RemoteCliAdapter {
   const nodeConnection = {
@@ -41,6 +42,37 @@ function makeAdapter(sendRpc: ReturnType<typeof vi.fn>): RemoteCliAdapter {
   } as unknown as UnifiedSpawnOptions;
   return new RemoteCliAdapter(nodeConnection, 'windows-pc', 'claude', spawnOptions);
 }
+
+describe('RemoteCliAdapter hands a Claude account\'s one-year token to the worker before spawning', () => {
+  beforeEach(() => { registryEmitter.removeAllListeners(); pause.active = false; });
+
+  function adapterFor(sendRpc: ReturnType<typeof vi.fn>, accountRoute: object | undefined, cliType = 'claude') {
+    const nodeConnection = { sendRpc, isNodeConnected: vi.fn(() => true) } as unknown as WorkerNodeConnectionServer;
+    const spawnOptions = { sessionId: 'inst-remote-1', workingDirectory: '/repo', ...(accountRoute ? { accountRoute } : {}) } as unknown as UnifiedSpawnOptions;
+    return new RemoteCliAdapter(nodeConnection, 'windows-pc', cliType as 'claude', spawnOptions);
+  }
+
+  it('asks for the hand-in first, for the named account, and only then sends the spawn', async () => {
+    const order: string[] = [];
+    setClaudeTokenHandIn(async (nodeId, profileId) => { order.push(`hand-in ${nodeId} ${profileId}`); return 'held'; });
+    const sendRpc = vi.fn(async (_node: string, method: string) => { order.push(method); return { instanceId: 'inst-remote-1' }; });
+    await adapterFor(sendRpc, { provider: 'claude', profileId: 'max-a-1a2b', source: 'persisted', executionNodeId: 'windows-pc' }).spawn();
+    expect(order).toEqual(['hand-in windows-pc max-a-1a2b', 'instance.spawn']);
+    setClaudeTokenHandIn(null);
+  });
+
+  it('still spawns when the hand-in is refused, and does nothing without a Claude account', async () => {
+    const hook = vi.fn(async () => 'not_encrypted' as const);
+    setClaudeTokenHandIn(hook);
+    const sendRpc = vi.fn(async () => ({ instanceId: 'inst-remote-1' }));
+    await adapterFor(sendRpc, { provider: 'claude', profileId: 'max-a-1a2b', source: 'persisted', executionNodeId: 'windows-pc' }).spawn();
+    expect(sendRpc).toHaveBeenCalledOnce();
+    hook.mockClear();
+    await adapterFor(vi.fn(async () => ({ instanceId: 'inst-remote-1' })), undefined).spawn();
+    expect(hook).not.toHaveBeenCalled();
+    setClaudeTokenHandIn(null);
+  });
+});
 
 describe('RemoteCliAdapter.spawn() cleanup invariants', () => {
   beforeEach(() => {

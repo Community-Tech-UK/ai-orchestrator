@@ -25,6 +25,8 @@ const fakes = vi.hoisted(() => {
   };
   return {
     deviceRuntime: vi.fn(),
+    claudeTokenRoute: vi.fn(),
+    claudeTokenMints: {},
     transfers: {},
     missingTailscale: false,
     mobileStart: vi.fn(async () => undefined),
@@ -66,6 +68,7 @@ vi.mock('../remote-node', () => ({
   RpcEventRouter: class {
     start = fakes.rpcRouterStart;
     codexDeviceTransfers = fakes.transfers;
+    claudeTokenMints = fakes.claudeTokenMints;
   },
   getRemoteNodeConfig: () => fakes.config,
   hydrateRemoteNodeConfig: vi.fn(),
@@ -73,6 +76,7 @@ vi.mock('../remote-node', () => ({
 }));
 
 vi.mock('../browser-gateway/browser-device-login-runtime', () => ({ initializeBrowserDeviceLoginRuntime: fakes.deviceRuntime }));
+vi.mock('../providers/account-pool/claude-token-route', () => ({ initializeClaudeTokenRoute: fakes.claudeTokenRoute }));
 
 vi.mock('../notifications/notification-service', () => ({
   getNotificationService: () => ({ notify: fakes.notify, resolve: fakes.resolve }),
@@ -135,6 +139,12 @@ describe('createWorkerNodeSubsystemStep', () => {
     expect(fakes.deviceRuntime).toHaveBeenCalledWith(expect.objectContaining({
       instanceManager: context.instanceManager, registry: fakes.registry, transfers: fakes.transfers,
     }));
+  });
+
+  it('starts the Claude one-year token route with the router\'s mint registry', async () => {
+    const context = buildContext();
+    await createWorkerNodeSubsystemStep(context).fn();
+    expect(fakes.claudeTokenRoute).toHaveBeenCalledWith(expect.objectContaining({ registry: fakes.registry, mints: fakes.claudeTokenMints }));
   });
 
   it('gives the registry the Computers page\'s choices, and each change to them', async () => {

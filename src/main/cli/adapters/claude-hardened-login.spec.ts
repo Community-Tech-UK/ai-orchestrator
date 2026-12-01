@@ -10,10 +10,12 @@ vi.mock('../../logging/logger', () => ({
   }),
 }));
 
+import { setClaudeTokenSource } from '../../providers/account-pool/claude-token-source';
 import {
   CLAUDE_REFRESH_WINDOW_MS,
   _resetClaudeHardenedLoginForTesting,
   buildHandedInLoginEnv,
+  prepareHandedInClaudeLoginEnv,
   prepareHardenedClaudeLoginEnv,
   type HardenedLoginDeps,
 } from './claude-hardened-login';
@@ -141,5 +143,39 @@ describe('claude hardened login hand-in', () => {
 
     expect(logCalls.length).toBeGreaterThan(0);
     expect(JSON.stringify(logCalls)).not.toContain(TOKEN);
+  });
+});
+
+describe('claude one-year token hand-in', () => {
+  const ONE_YEAR = 'sk-ant-oat01-placeholderplaceholderplaceholder';
+
+  beforeEach(() => {
+    logCalls.length = 0;
+    _resetClaudeHardenedLoginForTesting();
+    setClaudeTokenSource(null);
+  });
+
+  it('hands in only the token for a switched-over account, on any session, and reads no stored login', async () => {
+    setClaudeTokenSource(async (profileId) => (profileId === 'max-a-1a2b' ? ONE_YEAR : null));
+    for (const hardened of [true, false]) {
+      expect(await prepareHandedInClaudeLoginEnv({ configDir: '/profiles/max-a-1a2b', profileId: 'max-a-1a2b', hardened }))
+        .toEqual({ CLAUDE_CODE_OAUTH_TOKEN: ONE_YEAR });
+    }
+    expect(JSON.stringify(logCalls)).not.toContain(ONE_YEAR);
+  });
+
+  it('leaves an account that is not switched over to its own login, hardened or not', async () => {
+    setClaudeTokenSource(async () => null);
+    expect(await prepareHandedInClaudeLoginEnv({ configDir: '/profiles/max-a-1a2b', profileId: 'max-a-1a2b', hardened: false })).toBeNull();
+  });
+
+  it('keeps starting when the source fails', async () => {
+    setClaudeTokenSource(async () => { throw new Error('vault locked'); });
+    expect(await prepareHandedInClaudeLoginEnv({ configDir: undefined, profileId: 'max-a-1a2b', hardened: false })).toBeNull();
+  });
+
+  it('ignores a token for a session with no named account', async () => {
+    setClaudeTokenSource(async () => ONE_YEAR);
+    expect(await prepareHandedInClaudeLoginEnv({ configDir: undefined, profileId: undefined, hardened: false })).toBeNull();
   });
 });

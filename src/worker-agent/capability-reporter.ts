@@ -107,6 +107,7 @@ export function busyCoresSinceLastReport(sample: () => os.CpuInfo[] = os.cpus): 
 /** Values the worker computes itself and hands to the reporter. All optional. */
 export interface ReportCapabilitiesExtras {
   codexDeviceLogin?: 1;
+  claudeToken?: 1;
   /** Plain-words reason the worker had trouble connecting (macOS Local Network block). Sent as `connectionNotice`. */
   connectionNotice?: string;
   /** What the worker learned about macOS Local Network access; feeds the host check. Default 'unknown'. */
@@ -178,6 +179,7 @@ export async function reportCapabilities(
     ...(process.platform === 'win32' ? { keepAwake: 1 as const } : {}),
     codexSpawnMetadata: 1,
     ...(extras.codexDeviceLogin === 1 ? { codexDeviceLogin: 1 as const } : {}),
+    ...(extras.claudeToken === 1 ? { claudeToken: 1 as const } : {}),
     codexHelperPolicy: 1,
     codexThreadCredits: 1, // This worker forwards `session_thread_credits` telemetry (see worker-instance-telemetry).
     codexExecSkillsPolicy: 1, // This worker's command-mode Codex applies the skills policy (see codexExecPolicyArgs).

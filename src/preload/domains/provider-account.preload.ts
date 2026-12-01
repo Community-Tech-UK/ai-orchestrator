@@ -48,6 +48,7 @@ export function createProviderAccountDomain(
       chromeProfile?: string | null;
       adoptObservedIdentity?: boolean;
       signInApproval?: boolean;
+      claudeTokenSwitchedOver?: boolean;
     }): Promise<IpcResponse> =>
       ipcRenderer.invoke(ch.PROVIDER_ACCOUNT_UPDATE, withAuth({ ...input })),
 

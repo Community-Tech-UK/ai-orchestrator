@@ -30,6 +30,7 @@ import {
   isPooledProvider,
   pooledProviderLabel,
 } from '../shared/types/provider-account.types';
+import { resolveClaudeOneYearToken } from '../main/providers/account-pool/claude-token-source';
 import { openCodeAuthNamesFor, parseOpenCodeAuthCredentialNames, parseOpenCodeAuthList } from '../main/providers/opencode-auth-status';
 import { readSelectedOpenCodeAuthList } from '../main/providers/opencode-auth-command';
 
@@ -126,6 +127,17 @@ export async function materializeWorkerAccountRoute(
 ): Promise<ResolvedAccountRoute> {
   validateWorkerAccountRoute(cliType, route);
   const expectedIdentity = route.expectedIdentity ?? null;
+  // A Claude account on its one-year token has no login on this node to check: the controller handed in the token (over
+  // an encrypted link) that its identity was confirmed for when it was minted.
+  if (route.provider === 'claude' && await resolveClaudeOneYearToken(route.profileId)) {
+    return {
+      provider: route.provider,
+      profileId: route.profileId,
+      source: 'persisted',
+      executionNodeId: WORKER_ACCOUNT_NODE_ID,
+      ...(expectedIdentity ? { expectedIdentity } : {}),
+    };
+  }
   const status = await checkBinding(
     workerAccountProfile(route.provider, route.profileId, expectedIdentity, route.region),
     WORKER_ACCOUNT_NODE_ID,

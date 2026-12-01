@@ -58,6 +58,7 @@ import {
   buildMobileMcpCodexConfigToml,
 } from '../../browser-gateway/mobile-mcp-config';
 import type { UnifiedSpawnOptions, CliAdapter } from './adapter-factory.types';
+import { isLegacyAccountProfileId } from '../../../shared/types/provider-account.types';
 import { COPILOT_LEGACY_PROFILE_ID } from '../../../shared/types/copilot-account.types';
 import { resolveCopilotProfileHome } from './copilot/copilot-account-home-resolver';
 import { CopilotAcpAdapter } from './copilot/copilot-acp-adapter';
@@ -230,6 +231,8 @@ export function createClaudeAdapter(options: UnifiedSpawnOptions): ClaudeCliAdap
   const env = { ...options.env, ...accountEnv.env };
   applyClaudeTaskToolsEnv(env, options.instanceId);
   const claudeOptions: ClaudeCliSpawnOptions = {
+    ...(options.accountRoute && options.accountRoute.provider === 'claude' && !isLegacyAccountProfileId(options.accountRoute.profileId)
+      ? { accountProfileId: options.accountRoute.profileId } : {}),
     sessionKind: options.sessionKind,
     bashOutputMaxChars: options.bashOutputMaxChars ?? resolveClaudeBashOutputMaxChars(),
     systemPromptMode: options.systemPromptMode,

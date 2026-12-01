@@ -7,14 +7,14 @@ vi.mock('../../logging/logger', () => ({
 
 const prepareMock = vi.hoisted(() => vi.fn());
 vi.mock('./claude-hardened-login', () => ({
-  prepareHardenedClaudeLoginEnv: (...args: unknown[]) => prepareMock(...args),
+  prepareHandedInClaudeLoginEnv: (...args: unknown[]) => prepareMock(...args),
 }));
 
 import { ClaudeCliAdapter } from './claude-cli-adapter';
 
 interface HandOffInternals {
-  prepareHardenedLogin(): Promise<void>;
-  hardenedSpawnEnv(env: NodeJS.ProcessEnv): Record<string, string> | undefined;
+  prepareHandedInLogin(): Promise<void>;
+  handedInLoginEnv(env: NodeJS.ProcessEnv): Record<string, string> | undefined;
   buildSpawnEnv(): NodeJS.ProcessEnv;
 }
 
@@ -33,10 +33,20 @@ describe('ClaudeCliAdapter hardened login hand-off', () => {
   it('does nothing for a session that is not hardened', async () => {
     const adapter = new ClaudeCliAdapter({ workingDirectory: tmpdir() });
 
-    await internals(adapter).prepareHardenedLogin();
+    await internals(adapter).prepareHandedInLogin();
 
     expect(prepareMock).not.toHaveBeenCalled();
-    expect(internals(adapter).hardenedSpawnEnv(internals(adapter).buildSpawnEnv())).toBeUndefined();
+    expect(internals(adapter).handedInLoginEnv(internals(adapter).buildSpawnEnv())).toBeUndefined();
+  });
+
+  it('asks for a hand-in for a named account even when the session is not hardened', async () => {
+    const adapter = new ClaudeCliAdapter({ workingDirectory: tmpdir(), accountProfileId: 'max-a-1a2b' });
+    const env = internals(adapter).buildSpawnEnv();
+
+    await internals(adapter).prepareHandedInLogin();
+
+    expect(prepareMock).toHaveBeenCalledWith({ configDir: env['CLAUDE_CONFIG_DIR'], profileId: 'max-a-1a2b', hardened: false });
+    expect(internals(adapter).handedInLoginEnv(env)).toEqual(handedIn);
   });
 
   it('reads the login for the config dir the spawn will use and hands it in', async () => {
@@ -44,18 +54,18 @@ describe('ClaudeCliAdapter hardened login hand-off', () => {
     adapter.configureHardenedMode({ writableRoots: [tmpdir()] });
     const env = internals(adapter).buildSpawnEnv();
 
-    await internals(adapter).prepareHardenedLogin();
+    await internals(adapter).prepareHandedInLogin();
 
-    expect(prepareMock).toHaveBeenCalledWith(env['CLAUDE_CONFIG_DIR']);
-    expect(internals(adapter).hardenedSpawnEnv(env)).toEqual(handedIn);
+    expect(prepareMock).toHaveBeenCalledWith({ configDir: env['CLAUDE_CONFIG_DIR'], profileId: undefined, hardened: true });
+    expect(internals(adapter).handedInLoginEnv(env)).toEqual(handedIn);
   });
 
   it('withholds the login when the spawn resolves a different config dir from the one read', async () => {
     const adapter = new ClaudeCliAdapter({ workingDirectory: tmpdir() });
     adapter.configureHardenedMode({ writableRoots: [tmpdir()] });
-    await internals(adapter).prepareHardenedLogin();
+    await internals(adapter).prepareHandedInLogin();
 
-    expect(internals(adapter).hardenedSpawnEnv({ CLAUDE_CONFIG_DIR: '/some/other/profile' })).toBeUndefined();
+    expect(internals(adapter).handedInLoginEnv({ CLAUDE_CONFIG_DIR: '/some/other/profile' })).toBeUndefined();
   });
 
   it('hands in nothing when no login could be prepared', async () => {
@@ -63,8 +73,8 @@ describe('ClaudeCliAdapter hardened login hand-off', () => {
     const adapter = new ClaudeCliAdapter({ workingDirectory: tmpdir() });
     adapter.configureHardenedMode({ writableRoots: [tmpdir()] });
 
-    await internals(adapter).prepareHardenedLogin();
+    await internals(adapter).prepareHandedInLogin();
 
-    expect(internals(adapter).hardenedSpawnEnv(internals(adapter).buildSpawnEnv())).toBeUndefined();
+    expect(internals(adapter).handedInLoginEnv(internals(adapter).buildSpawnEnv())).toBeUndefined();
   });
 });

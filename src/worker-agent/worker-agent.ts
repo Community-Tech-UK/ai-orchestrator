@@ -71,6 +71,7 @@ import {
 import { LocalNetworkEvidence } from './local-network-evidence';
 import { isDefaultWorkerHome, workerProviderStateRoot, workerRelayHostName } from './worker-home';
 import { WorkerTestBrowser } from './worker-test-browser';
+import { WorkerClaudeToken } from './worker-claude-token';
 import { WorkerCodexDeviceLogin } from './worker-codex-device-login';
 
 export { buildCoordinatorCandidates } from './coordinator-network-readiness';
@@ -110,6 +111,7 @@ export class WorkerAgent extends EventEmitter {
   private readonly streamDurability: WorkerStreamDurability;
   private readonly rpcDispatcher: WorkerRpcDispatcher;
   private readonly codexDeviceLogin: WorkerCodexDeviceLogin;
+  private readonly claudeToken: WorkerClaudeToken;
   private readonly keepAwake = new WorkerKeepAwake();
   private readonly browserManager: WorkerBrowserManager;
   private readonly androidManager: WorkerAndroidManager;
@@ -131,7 +133,7 @@ export class WorkerAgent extends EventEmitter {
   readonly activity = new WorkerActivity(() => (this.registrationAccepted && this.coordinatorSleepsIdleSessions
     ? this.instanceManager.getAllInstanceIds().filter((id) => blocksWorkerRestart(this.instanceManager.getInstance(id))).length
     : this.instanceManager.getInstanceCount()) + this.localModelSessionManager.getSessionCount()
-    + (this.terminalHandler?.sessionCount() ?? 0) + this.cdpTunnel.activeSessionCount() + this.codexDeviceLogin.activeCount()
+    + (this.terminalHandler?.sessionCount() ?? 0) + this.cdpTunnel.activeSessionCount() + this.codexDeviceLogin.activeCount() + this.claudeToken.activeCount()
     + (this.extensionTestInstall?.isActive() ? 1 : 0), () => this.extensionRelay.getLastCommandActivityAt());
 
   constructor(
@@ -171,6 +173,8 @@ export class WorkerAgent extends EventEmitter {
     // Service mode retains its separate service account storage.
     process.env['AI_ORCHESTRATOR_STATE_ROOT'] = workerProviderStateRoot(path.dirname(this.configPath), serviceMode);
     this.codexDeviceLogin = new WorkerCodexDeviceLogin({ config, getSocket: () => this.ws,
+      getRegistered: () => this.registrationAccepted, getToken: () => this.config.nodeToken ?? this.config.authToken });
+    this.claudeToken = new WorkerClaudeToken({ config, getSocket: () => this.ws,
       getRegistered: () => this.registrationAccepted, getToken: () => this.config.nodeToken ?? this.config.authToken });
     this.instanceManager = new LocalInstanceManager(
       config.workingDirectories,
@@ -330,6 +334,7 @@ export class WorkerAgent extends EventEmitter {
   private capabilityExtras(): ReportCapabilitiesExtras {
     return {
       ...(this.codexDeviceLogin.enabled() ? { codexDeviceLogin: 1 as const } : {}),
+      ...(this.claudeToken.enabled() ? { claudeToken: 1 as const } : {}),
       connectionNotice: this.localNetwork.notice(),
       localNetwork: this.localNetwork.current,
       configDir: path.dirname(this.configPath),
@@ -469,6 +474,7 @@ export class WorkerAgent extends EventEmitter {
   async disconnect(): Promise<void> {
     this.isShuttingDown = true;
     this.codexDeviceLogin.shutdown();
+    this.claudeToken.shutdown();
     this.keepAwake.shutdown();
     this.connectionStatus?.set('stopped'); // first: cleanup below can take a while, and Harness reads this
     this.stopHeartbeat();
@@ -596,6 +602,7 @@ export class WorkerAgent extends EventEmitter {
   /** Drop per-connection state. Callers decide what happens to `this.ws`. */
   private resetCoordinatorSession(reason: string): void {
     this.codexDeviceLogin.shutdown();
+    this.claudeToken.shutdown();
     this.stopHeartbeat();
     this.keepAwake.shutdown();
     this.registrationAccepted = false;
@@ -847,6 +854,7 @@ export class WorkerAgent extends EventEmitter {
     }
 
     if (this.codexDeviceLogin.handleMessage(msg, source)) return;
+    if (this.claudeToken.handleMessage(msg, source)) return;
     // Response to one of our requests
     if (msg.result !== undefined || msg.error !== undefined) {
       const isRegistrationResponse = msg.id !== undefined && msg.id === this.pendingRegistrationId;

@@ -100,6 +100,8 @@ export interface WorkerFileTransferConfig {
 export interface WorkerConfig {
   /** Explicit local policy; cannot be enabled by the remote config.update RPC. */
   codexDeviceLogin?: CodexDeviceLoginPolicy;
+  /** Explicit local policy for Claude one-year tokens (mint here, hold for sessions here); not settable by config.update. */
+  claudeToken?: { enabled: true };
   nodeId: string;
   name: string;
   coordinatorUrl?: string;

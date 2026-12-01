@@ -18,6 +18,7 @@ import {
 } from '@contracts/schemas/provider-account';
 import type {
   AccountAutomationPolicy,
+  ClaudeOneYearTokenRecord,
   OpenCodeAccountRegion,
   PooledProvider,
   ProviderAccountPoolPolicy,
@@ -113,6 +114,8 @@ export interface UpdateProviderAccountInput {
   chromeProfile?: string | null;
   /** Give (true) or withdraw (false) the standing sign-in approval. Withdrawing signs nothing out. */
   signInApproval?: boolean;
+  /** Claude only: use (true) or stop using (false) the account's one-year token. Needs a minted token to turn on. */
+  claudeTokenSwitchedOver?: boolean;
 }
 
 export type ProviderAccountPoolPolicyPatch = Partial<Omit<ProviderAccountPoolPolicy, 'preemptive' | 'acknowledgedOwnershipAt'>> & {
@@ -289,6 +292,30 @@ export class ProviderAccountStore {
       ...(input.signInApproval === undefined
         ? {}
         : { signInApprovedAt: input.signInApproval ? target.signInApprovedAt ?? this.now() : undefined }),
+      ...(input.claudeTokenSwitchedOver === undefined ? {} : { claudeToken: this.switchedOverToken(target, input.claudeTokenSwitchedOver) }),
+    });
+  }
+
+  private switchedOverToken(target: ProviderAccountProfile, switchedOver: boolean): ClaudeOneYearTokenRecord | undefined {
+    if (target.provider !== 'claude' || target.isLegacy) throw new Error('Only a named Claude account can use a one-year token.');
+    if (!target.claudeToken) {
+      if (switchedOver) throw new Error('This account has no one-year token yet. Harness mints one when the account is signed in automatically.');
+      return undefined;
+    }
+    return { ...target.claudeToken, switchedOver };
+  }
+
+  /**
+   * Record a freshly minted one-year token's dates (never the token). A re-mint keeps the switch the account already
+   * had; a first mint starts switched off.
+   */
+  recordClaudeToken(profileId: string, token: { mintedAt: number; expiresAt: number }): ProviderAccountProfile {
+    const { profiles } = this.read();
+    const target = this.requireProfile(profiles, 'claude', profileId);
+    if (target.isLegacy) throw new Error('Only a named Claude account can use a one-year token.');
+    return this.replaceProfile(profiles, {
+      ...target,
+      claudeToken: { mintedAt: token.mintedAt, expiresAt: token.expiresAt, switchedOver: target.claudeToken?.switchedOver ?? false },
     });
   }
 
