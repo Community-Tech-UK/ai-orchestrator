@@ -17,7 +17,7 @@ function signal<T>(initial: T): Signal<T> {
 }
 
 /** A stand-in for the copy's window: components found through `ng.getComponent`, each holding the services it injected. */
-function windowWith(parts: { screens?: Record<string, object>; holders?: object[]; withNg?: boolean; roleChoice?: boolean }) {
+function windowWith(parts: { screens?: Record<string, object>; holders?: object[]; withNg?: boolean; roleChoice?: boolean; path?: string }) {
   const elements: object[] = [];
   const components = new Map<object, object>();
   const add = (component: object, selector?: string) => {
@@ -41,7 +41,7 @@ function windowWith(parts: { screens?: Record<string, object>; holders?: object[
   const sandbox: Record<string, unknown> = {
     document: { querySelectorAll: () => elements, querySelector: (selector: string) => bySelector.get(selector) ?? null },
     localStorage: { setItem: (key: string, value: string) => storage.set(key, value), getItem: (key: string) => storage.get(key) ?? null },
-    location: { origin: 'http://localhost:4567', replace: (url: string) => reloads.push(url) },
+    location: { origin: 'http://localhost:4567', pathname: parts.path ?? '/', replace: (url: string) => reloads.push(url) },
     setTimeout: (run: () => void) => run(),
     Date, Map, WeakSet, JSON, Object, Array,
   };
@@ -66,6 +66,36 @@ describe('dev-app seed fixtures', () => {
     const page = windowWith({});
     page.run('prepare');
     page.reloads.length = 0;
+    expect(page.run('prepare').applied).toEqual([]);
+    expect(page.reloads).toEqual([]);
+  });
+
+  it('leaves the setup screen of a fresh copy even though opening it already set the first-run flag', () => {
+    const page = windowWith({ path: '/setup' });
+    page.storage.set('aiorch.setup.completed', '1');
+    expect(page.run('prepare').applied).toEqual(['first-run setup marked done']);
+    expect(page.reloads).toEqual(['http://localhost:4567/']);
+  });
+
+  it('goes to the start again when a fill finds the copy still on the setup screen, and fills nothing there', () => {
+    const page = windowWith({ path: '/setup' });
+    const result = page.run('fill') as { applied: string[]; waiting: string[]; path: string };
+    expect(page.reloads).toEqual(['http://localhost:4567/']);
+    expect(page.storage.get('aiorch.setup.completed')).toBe('1');
+    expect(result.applied).toEqual([]);
+    expect(result.waiting).toEqual(['the start screen (the copy was still on the setup screen)']);
+    expect(result.path).toBe('/setup');
+  });
+
+  it('does not reload from a fill anywhere else', () => {
+    const page = windowWith({ path: '/browser' });
+    page.run('fill');
+    expect(page.reloads).toEqual([]);
+  });
+
+  it('leaves an open Browser screen where it is on a repeat run', () => {
+    const page = windowWith({ path: '/browser' });
+    page.storage.set('aiorch.setup.completed', '1');
     expect(page.run('prepare').applied).toEqual([]);
     expect(page.reloads).toEqual([]);
   });

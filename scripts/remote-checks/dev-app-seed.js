@@ -15,15 +15,28 @@ const FIXTURE_PREFIX = 'fixture-';
 
 function pageSeed(stage, prefix) {
   const result = { stage, applied: [], waiting: [] };
+  const onSetup = location.pathname === '/setup' || location.pathname.startsWith('/setup/');
+  const leaveSetup = () => {
+    localStorage.setItem('aiorch.setup.completed', '1');
+    setTimeout(() => location.replace(location.origin + '/'), 50);
+  };
+  result.path = location.pathname;
   if (stage === 'prepare') {
-    // Marks first-run setup done. The screens read the flag at start, so they reload once, after this answers. When the
-    // flag is already set the screens have read it, and a reload would send an open Browser or Plan Queue screen back
-    // to the start, so a repeat run leaves the page where it is.
-    if (localStorage.getItem('aiorch.setup.completed') !== '1') {
-      localStorage.setItem('aiorch.setup.completed', '1');
-      setTimeout(() => location.replace(location.origin + '/'), 50);
+    // Marks first-run setup done. The screens read the flag at start, so they reload once, after this answers. A fresh copy
+    // is already on /setup, and that screen sets the flag itself on opening, so the flag alone does not say the page is
+    // ready: a copy on /setup also goes to the start. When the flag is set and the page is anywhere else, the screens have
+    // read it, and a reload would send an open Browser or Plan Queue screen back to the start, so a repeat run leaves it.
+    if (localStorage.getItem('aiorch.setup.completed') !== '1' || onSetup) {
+      leaveSetup();
       result.applied.push('first-run setup marked done');
     }
+    return JSON.stringify(result);
+  }
+  if (onSetup) {
+    // The page is still (or again) on the setup screen, which has none of the stores below: go to the start again, and
+    // let the next fill look once it has loaded.
+    leaveSetup();
+    result.waiting.push('the start screen (the copy was still on the setup screen)');
     return JSON.stringify(result);
   }
   const ng = window.ng;

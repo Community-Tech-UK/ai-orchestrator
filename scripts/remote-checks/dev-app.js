@@ -1168,7 +1168,7 @@ async function seed({ options, env, write, evaluate }) {
       // The two screens' fixtures wait for those screens to be opened; the rest settle by themselves.
       const settling = (last?.waiting ?? ['the screens']).filter(what => !what.startsWith('open '));
       if (!settling.length) break;
-      if (Date.now() >= deadline) throw new Error(`still waiting for: ${settling.join(', ')}`);
+      if (Date.now() >= deadline) throw new Error(`still waiting for: ${settling.join(', ')}${last?.path ? ` (the copy's page is ${last.path})` : ''}`);
       await sleep(Math.min(1_000, recheckMs(env)));
     }
   } catch (err) {
