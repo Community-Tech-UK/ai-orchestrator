@@ -6746,16 +6746,16 @@
       "lines": 1443
     },
     {
-      "path": "src/main/instance/auto-title-service.spec.ts",
-      "lines": 1437
-    },
-    {
       "path": "src/main/instance/lifecycle/interrupt-respawn-handler.ts",
       "lines": 1436
     },
     {
       "path": "src/main/orchestration/__tests__/campaign-coordinator.spec.ts",
       "lines": 1432
+    },
+    {
+      "path": "src/main/instance/auto-title-service.spec.ts",
+      "lines": 1431
     },
     {
       "path": "src/renderer/app/features/instance-detail/input-panel.component.spec.ts",

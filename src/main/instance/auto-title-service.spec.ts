@@ -72,6 +72,10 @@ vi.mock('../core/system/model-call-recorder', async (importOriginal) => {
 
 import { AutoTitleService, TITLE_CLI_SPAWN_ENABLED } from './auto-title-service';
 import { ATTACHMENT_PREAMBLE_HEADER } from '../../shared/types/title-derivation';
+// Loaded here, not inside the tests: the first load of the local-AI runtime is slow
+// enough under a parallel run to push a 5-second test past its limit.
+import { subscribeCostAttribution } from '../core/system/cost-attribution';
+import { applyLocalAiRoutingCostAttribution } from '../local-ai-guard/local-ai-runtime';
 
 describe('AutoTitleService', () => {
   beforeEach(() => {
@@ -413,10 +417,6 @@ describe('AutoTitleService', () => {
       content: 'Attributed title',
       usage: { inputTokens: 30, outputTokens: 4, totalTokens: 34, cost: 0.01 },
     });
-    const { subscribeCostAttribution } = await import('../core/system/cost-attribution');
-    const { applyLocalAiRoutingCostAttribution } = await import(
-      '../local-ai-guard/local-ai-runtime'
-    );
     const records: unknown[] = [];
     let durablePatch: Record<string, unknown> | undefined;
     const health = {
@@ -459,7 +459,6 @@ describe('AutoTitleService', () => {
     mockResolveCliType.mockResolvedValue('claude');
     if (outcome === 'error') mockSendMessage.mockRejectedValue(new Error('provider failed'));
     else mockSendMessage.mockResolvedValue({ content: 'Deployment title', usage: { inputTokens: 20, outputTokens: 4, cost: 0.01 } });
-    const { subscribeCostAttribution } = await import('../core/system/cost-attribution');
     const records: unknown[] = [];
     const stop = subscribeCostAttribution(record => records.push(record));
     try {
@@ -524,7 +523,6 @@ describe('AutoTitleService', () => {
     mockIsCliAvailable.mockResolvedValue({ installed: true });
     mockResolveCliType.mockImplementation(async (type: string) => type);
     mockSendMessage.mockResolvedValue({ content: 'partial', metadata: { budgetExceeded: true }, usage: { cost: 0.11 } });
-    const { subscribeCostAttribution } = await import('../core/system/cost-attribution');
     const records: unknown[] = [];
     const stop = subscribeCostAttribution(record => records.push(record));
     try {
@@ -570,11 +568,7 @@ describe('AutoTitleService', () => {
       }));
       mockResolveCliType.mockResolvedValue(resolvedCli);
       mockSendMessage.mockResolvedValue({ content: 'Estimated title' });
-      const { subscribeCostAttribution } = await import('../core/system/cost-attribution');
-      const { applyLocalAiRoutingCostAttribution } = await import(
-        '../local-ai-guard/local-ai-runtime'
-      );
-      let durablePatch: Record<string, unknown> | undefined;
+        let durablePatch: Record<string, unknown> | undefined;
       const health = {
         getRoutingEvent: (eventId: string) => (
           eventId === `routing-${resolvedCli}` ? { id: eventId } : undefined

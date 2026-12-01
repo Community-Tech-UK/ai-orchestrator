@@ -211,7 +211,11 @@ describe("resident worker → communication → real CostTracker", () => {
       await vi.waitFor(() =>
         expect(getCostTracker().getEntries()).toHaveLength(2),
       );
-      expect(getCostTracker().getSummary().totalCost).toBe(0.75);
+      // Explicit unbounded window: the default end bound is Date.now(), so a
+      // wall-clock step back during a long run would hide both entries.
+      expect(
+        getCostTracker().getSummary(0, Number.MAX_SAFE_INTEGER).totalCost,
+      ).toBe(0.75);
       expect(instance.contextUsage.costEstimate).toBe(0.75);
       expect(completions).toHaveLength(2);
       expect(completions[1]).toMatchObject({
