@@ -8,7 +8,7 @@ import type {
   NodePlatform,
 } from '../../shared/types/worker-node.types';
 import type { ComputerChoice } from '../../shared/types/settings.types';
-import { nodeHasFolder, nodeSignInState } from './node-eligibility';
+import { isUsableSignIn, nodeHasAccountReady, nodeHasFolder, nodeSignInState } from './node-eligibility';
 
 const logger = getLogger('WorkerNodeRegistry');
 
@@ -204,7 +204,7 @@ export class WorkerNodeRegistry extends EventEmitter {
     }
 
     if (prefs.requiresFolderUnder && !nodeHasFolder(caps, prefs.requiresFolderUnder)) return -Infinity;
-    if (prefs.requiresSignIn && nodeSignInState(caps, prefs.requiresSignIn.provider, prefs.requiresSignIn.profileId) !== 'signed-in') {
+    if (prefs.requiresSignIn && !isUsableSignIn(nodeSignInState(caps, prefs.requiresSignIn.provider, prefs.requiresSignIn.profileId))) {
       return -Infinity;
     }
 
@@ -240,7 +240,7 @@ export class WorkerNodeRegistry extends EventEmitter {
       score += 40;
     }
     const accountPref = prefs.prefersAccountProfile;
-    if (accountPref && caps.accountProfileIds?.[accountPref.provider]?.includes(accountPref.profileId)) {
+    if (accountPref && nodeHasAccountReady(caps, accountPref.provider, accountPref.profileId)) {
       score += 40;
     }
 

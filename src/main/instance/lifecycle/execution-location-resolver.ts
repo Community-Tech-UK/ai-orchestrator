@@ -1,12 +1,34 @@
 import type { InstanceCreateConfig } from '../../../shared/types/instance.types';
 import { decodeLocalModelSelector } from '../../../shared/utils/local-model-selector';
-import type { ExecutionLocation } from '../../../shared/types/worker-node.types';
+import type { ExecutionLocation, WorkerNodeInfo } from '../../../shared/types/worker-node.types';
 import { isPooledProvider } from '../../../shared/types/provider-account.types';
 import { normalizeOpenCodeAdditionalDirectories } from '../../../shared/utils/opencode-additional-directories';
 import type { WorkerNodeRegistry } from '../../remote-node/worker-node-registry';
+import { requestSignInRepair } from '../../providers/account-pool/provider-sign-in-repair-hook';
 import { getLogger } from '../../logging/logger';
 
 const logger = getLogger('InstanceLifecycle');
+
+/**
+ * The session is going to a computer where the account it named isn't signed in (or its sign-in has ended): ask the
+ * repair loop to sign it in there, so the next try finds it ready, instead of leaving the failure as the only outcome.
+ * Never waits and never throws; the worker's own spawn-time sign-in check still decides this session.
+ */
+export function askForSignInRepair(
+  config: Pick<InstanceCreateConfig, 'provider' | 'sessionId' | 'historyThreadId'>,
+  profileId: string | undefined,
+  node: Pick<WorkerNodeInfo, 'id' | 'name' | 'capabilities'> | undefined,
+): void {
+  const tool = config.provider;
+  if (!node || !profileId || (tool !== 'claude' && tool !== 'codex')) return;
+  const decision = requestSignInRepair({
+    tool,
+    profileId,
+    node,
+    startedBy: { kind: 'session', id: config.sessionId ?? config.historyThreadId ?? 'new-session' },
+  });
+  if (decision === 'started') logger.info('Asked for a sign-in repair', { tool, nodeId: node.id });
+}
 
 /** A degraded node is still reachable; anything else cannot take work. */
 function isForcedWorkerUsable(status: string | undefined): boolean {
@@ -86,6 +108,7 @@ export function resolveExecutionLocation(config: InstanceCreateConfig, registryO
     const node = registry.getNode(config.forceNodeId);
     if (directories?.length && node?.capabilities.openCodeMajor !== 2) throw new Error('Additional directories require a worker with OpenCode 2.');
     if (node && isForcedWorkerUsable(node.status)) {
+      askForSignInRepair(config, config.accountProfileId, node);
       logger.info('Resolved execution location', {
         type: 'remote',
         reason: 'forceNodeId',
@@ -109,6 +132,7 @@ export function resolveExecutionLocation(config: InstanceCreateConfig, registryO
           : nodePlacement,
       );
       if (node) {
+        askForSignInRepair(config, config.accountProfileId, node);
         logger.info('Resolved execution location', {
           type: 'remote',
           reason: 'nodePlacement',

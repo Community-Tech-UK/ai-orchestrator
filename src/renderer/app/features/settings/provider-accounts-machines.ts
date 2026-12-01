@@ -9,6 +9,7 @@
  * decides. Nothing here may carry a path or a credential.
  */
 
+import { accountFamilyName } from '../../../../shared/display-names';
 import { openCodeAccountLoginCommand } from '../../../../shared/utils/opencode-account-login-command';
 import type { ProviderAccountView } from '../../core/services/ipc/provider-account-ipc.service';
 
@@ -21,7 +22,7 @@ export interface AccountMachineState {
 export interface AccountMachineNode {
   id: string;
   name: string;
-  capabilities: { accountProfileIds?: Partial<Record<string, string[]>> };
+  capabilities: { accountProfileIds?: Partial<Record<string, string[]>>; supportedClis?: readonly string[] };
 }
 
 export function accountMachinesFor(
@@ -47,4 +48,22 @@ export function nodeLoginCommandFor(account: ProviderAccountView): string {
   } catch {
     return 'opencode auth login';
   }
+}
+
+/** What a standing sign-in approval covers right now: the tool, and every connected computer that has it. */
+export interface SignInCoverage {
+  tool: string;
+  computers: string[];
+}
+
+/**
+ * The tool and computers the approval covers: each connected computer that has the tool installed. A computer that
+ * connects later is covered too, so this is only what it covers today.
+ */
+export function signInCoverageFor(account: ProviderAccountView, nodes: readonly AccountMachineNode[]): SignInCoverage {
+  const tool = accountFamilyName(account.provider);
+  const others = nodes
+    .filter((node) => node.capabilities.supportedClis?.includes(account.provider))
+    .map((node) => node.name);
+  return { tool, computers: others };
 }

@@ -51,7 +51,7 @@ interface MutationResult {
 }
 
 /** Deterministic worker roster for the per-machine MiMo rows. */
-let connectedNodesValue: { id: string; name: string; capabilities: { accountProfileIds?: { opencode?: string[] } } }[] = [];
+let connectedNodesValue: { id: string; name: string; capabilities: { accountProfileIds?: { opencode?: string[] }; supportedClis?: string[] } }[] = [];
 
 let pools: ProviderAccountPools;
 const ipc = {
@@ -253,7 +253,9 @@ describe('ProviderAccountsTabComponent', () => {
     // Confirmed ownership, so only the last-enabled rule applies here.
     pools = { ...pools, claude: { ...pools.claude, acknowledgedOwnershipAt: 1 } };
     const section = claudeSection(await render());
-    const toggles = Array.from(section.querySelectorAll<HTMLInputElement>('.account-card input[type="checkbox"]'));
+    // The Enabled switches only: each card also has its own sign-in approval switch.
+    const toggles = Array.from(section.querySelectorAll<HTMLInputElement>('.account-card input[type="checkbox"]'))
+      .filter((toggle) => !toggle.closest('.sign-in-approval'));
     expect(toggles.map((toggle) => toggle.disabled)).toEqual([false, false]);
     expect(toggles.map((toggle) => toggle.getAttribute('aria-disabled'))).toEqual(['true', null]);
   });
@@ -407,6 +409,56 @@ describe('ProviderAccountsTabComponent', () => {
     toggle.click();
     await settle(fixture);
     expect(ipc.update).toHaveBeenCalledExactlyOnceWith({ provider: 'claude', profileId: 'max-b-1a2b', enabled: true });
+  });
+
+  describe('standing sign-in approval', () => {
+    const signInBox = (card: HTMLElement) => card.querySelector<HTMLInputElement>('.sign-in-approval input[type="checkbox"]')!;
+    const second = (fixture: ComponentFixture<ProviderAccountsTabComponent>) => claudeSection(fixture).querySelectorAll<HTMLElement>('.account-card')[1]!;
+    const approved = (over: Partial<ProviderAccountView> = {}) =>
+      account({ id: 'max-b-1a2b', label: 'Max B', priority: 1, isLegacy: false, enabled: false, signInApprovedAt: 5, ...over });
+
+    it('offers the approval on each named account, off by default, saying what it does and does not do', async () => {
+      const fixture = await render();
+      const card = second(fixture);
+      expect(signInBox(card).checked).toBe(false);
+      expect(card.textContent).toContain('Sign this account in automatically');
+      expect(card.textContent).toContain('without asking you each time');
+      expect(card.textContent).toContain('never signs anything out');
+      expect(card.textContent).not.toContain('Covers');
+    });
+
+    it('does not offer it on the tool\'s own existing sign-in, which Harness never signs in for', async () => {
+      const fixture = await render();
+      expect(claudeSection(fixture).querySelectorAll<HTMLElement>('.account-card')[0]!.querySelector('.sign-in-approval')).toBeNull();
+    });
+
+    it('gives the approval with one click and sends only that change', async () => {
+      const fixture = await render();
+      signInBox(second(fixture)).click();
+      await settle(fixture);
+      expect(ipc.update).toHaveBeenCalledExactlyOnceWith({ provider: 'claude', profileId: 'max-b-1a2b', signInApproval: true });
+    });
+
+    it('lists the tool and every connected computer that has it while approved, and withdraws it with one click', async () => {
+      connectedNodesValue = [
+        { id: 'pc', name: 'Windows PC', capabilities: { supportedClis: ['claude', 'codex'] } },
+        { id: 'mac', name: 'Test Mac', capabilities: { supportedClis: ['codex'] } },
+      ];
+      ipc.list.mockResolvedValueOnce({ profiles: [account(), approved()], pools });
+      const fixture = await render();
+      const card = second(fixture);
+      expect(signInBox(card).checked).toBe(true);
+      expect(card.textContent).toContain('Covers Claude on: Windows PC.');
+      signInBox(card).click();
+      await settle(fixture);
+      expect(ipc.update).toHaveBeenCalledExactlyOnceWith({ provider: 'claude', profileId: 'max-b-1a2b', signInApproval: false });
+    });
+
+    it('says so when no other computer with the tool is connected', async () => {
+      ipc.list.mockResolvedValueOnce({ profiles: [account(), approved()], pools });
+      const fixture = await render();
+      expect(second(fixture).textContent).toContain('No other computer with Claude is connected right now.');
+    });
   });
 
   it('offers Remove on the existing sign-in once there is another account, and on no lone account', async () => {

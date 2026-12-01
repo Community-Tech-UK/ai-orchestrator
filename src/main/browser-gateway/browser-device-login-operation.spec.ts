@@ -26,7 +26,14 @@ function setup() {
     }),
     findDeviceLoginRequest: vi.fn(() => requests.get('approval') ?? null),
     invalidateDeviceLoginRequests: vi.fn(() => { for (const request of requests.values()) request.status = 'expired'; }),
+    resolveDeviceLoginRequest: vi.fn((requestId: string, _metadata: unknown, decision: 'approved' | 'denied') => {
+      const request = requests.get(requestId);
+      if (!request || request.status !== 'pending') return null;
+      request.status = decision; return request;
+    }),
   };
+  const standing = { granted: false };
+  const signInUses = { record: vi.fn() };
   const contacts = new BrowserExtensionContactState();
   contacts.markExtensionContact('browser');
   contacts.markExtensionRuntime('browser', { extensionInstanceId: 'test-install', extensionStartedAt: 100, extensionVersion: '0.2.61' });
@@ -52,9 +59,10 @@ function setup() {
     resolveTarget: vi.fn(async () => ({ browserNodeId: 'browser', browserProfileId: fill.profileId, targetId: fill.targetId, tabId: 1,
       extensionInstanceId: 'test-install', extensionGeneration: '100', computerName: 'Browser', isCurrent: () => live.tab })),
     worker: { request }, captureConfidentialConnection: vi.fn((nodeId?: string): (() => boolean) => () => nodeId === 'browser' ? live.browser : true), approvals, transfers,
-    commands: { sendCommand, cancelCommand: vi.fn(() => true) }, contacts, ledger: new BrowserOneTimeCodeFillLedger(), protectionEnabled: () => true };
+    commands: { sendCommand, cancelCommand: vi.fn(() => true) }, contacts, ledger: new BrowserOneTimeCodeFillLedger(), protectionEnabled: () => true,
+    hasStandingSignInApproval: vi.fn((_profileId: string) => standing.granted), signInUses };
   const controller = new BrowserDeviceLoginOperationController(deps);
-  return { controller, deps, requests, commands, view, snapshot, live };
+  return { controller, deps, requests, commands, view, snapshot, live, standing, signInUses };
 }
 describe('device login operation controller', () => {
   it('accepts the native five-minute lifetime after start transport delay', async () => {
@@ -255,5 +263,71 @@ describe('device login operation controller', () => {
     await expect(s.controller.fill(fill, owner)).rejects.toEqual(refused);
     expect(s.commands).toEqual([]); s.controller.shutdown();
   });
-
+  describe('standing sign-in approval', () => {
+    const uses = (s: ReturnType<typeof setup>) => s.signInUses.record.mock.calls.map(call => call[0]);
+    it('approves the exact operation by itself, records the use and still submits only once', async () => {
+      const s = setup(); s.standing.granted = true; await s.controller.start(native, owner);
+      const result = await s.controller.fill(fill, owner);
+      expect(result).toMatchObject({ status: 'submitted', operation: { state: 'awaiting_login' } });
+      expect(JSON.stringify(result)).not.toContain('TESTCODEX');
+      expect(s.deps.approvals.resolveDeviceLoginRequest).toHaveBeenCalledWith('approval', s.requests.get('approval')!.deviceLogin, 'approved');
+      expect(s.commands).toEqual(['codex_device_context', 'codex_device_attest', 'codex_device_fill', 'codex_device_submit']);
+      expect(uses(s)).toEqual([{ tool: 'codex', profileId: 'fresh-profile', computer: 'Native', browserComputer: 'Browser', route: 'B',
+        startedBy: { kind: 'session', id: 'test-owner' }, outcome: 'approved' }]);
+      await expect(s.controller.fill(fill, owner)).rejects.toEqual(refused);
+      s.controller.shutdown();
+    });
+    it('shows the visible approval when the account has no standing approval', async () => {
+      const s = setup(); await s.controller.start(native, owner);
+      expect(await s.controller.fill(fill, owner)).toMatchObject({ status: 'requires_approval' });
+      expect(s.deps.approvals.resolveDeviceLoginRequest).not.toHaveBeenCalled();
+      expect(uses(s)).toEqual([]); s.controller.shutdown();
+    });
+    it('never overrides a denial', async () => {
+      const s = setup(); await s.controller.start(native, owner); await s.controller.fill(fill, owner);
+      s.requests.get('approval')!.status = 'denied'; s.standing.granted = true;
+      await expect(s.controller.fill(fill, owner)).rejects.toEqual(refused);
+      expect(s.commands).not.toContain('codex_device_attest'); expect(uses(s).some(use => use.outcome === 'approved')).toBe(false);
+      s.controller.shutdown();
+    });
+    it('refuses and leaves nothing approved when the use cannot be recorded', async () => {
+      const s = setup(); s.standing.granted = true; s.signInUses.record.mockImplementationOnce(() => { throw new Error('disk full'); });
+      await s.controller.start(native, owner);
+      await expect(s.controller.fill(fill, owner)).rejects.toEqual(refused);
+      expect(s.requests.get('approval')!.status).toBe('expired');
+      expect(s.deps.worker.request.mock.calls.some(call => call[1].endsWith('.handoff'))).toBe(false);
+      expect(s.commands).not.toContain('codex_device_fill'); s.controller.shutdown();
+    });
+    it('writes no record of reliance when someone else decided the approval first', async () => {
+      const s = setup(); s.standing.granted = true; await s.controller.start(native, owner);
+      s.deps.approvals.resolveDeviceLoginRequest.mockReturnValueOnce(null);
+      await expect(s.controller.fill(fill, owner)).rejects.toEqual(refused);
+      expect(uses(s)).toEqual([]); s.controller.shutdown();
+    });
+    it('stops before the code is released when the approval is withdrawn mid-operation', async () => {
+      const s = setup(); s.standing.granted = true; await s.controller.start(native, owner);
+      s.deps.commands.sendCommand.mockImplementation(async request => {
+        request.beforeDelivery?.();
+        if (request.command === 'codex_device_context') return { documentId, extensionInstanceId: 'test-install', extensionGeneration: '100', identityMatches: true };
+        if (request.command === 'codex_device_attest') { s.standing.granted = false; return { completed: true, deviceDocumentId: documentId }; }
+        return { completed: true };
+      });
+      await expect(s.controller.fill(fill, owner)).rejects.toEqual(refused);
+      expect(s.deps.worker.request.mock.calls.some(call => call[1].endsWith('.handoff'))).toBe(false);
+      expect(uses(s).map(use => use.outcome)).toEqual(['approved', 'failed']);
+      s.controller.shutdown();
+    });
+    it('records a failed outcome once, with a code and no text from the tool', async () => {
+      const s = setup(); s.standing.granted = true; await s.controller.start(native, owner); await s.controller.fill(fill, owner);
+      await s.controller.cancel(handle, owner); await s.controller.cancel(handle, owner);
+      expect(uses(s).filter(use => use.outcome === 'failed')).toEqual([expect.objectContaining({ reason: 'login_cancelled' })]);
+      expect(JSON.stringify(uses(s))).not.toContain('TESTCODEX'); s.controller.shutdown();
+    });
+    it('records success once the native login is verified', async () => {
+      const s = setup(); s.standing.granted = true; await s.controller.start(native, owner); await s.controller.fill(fill, owner);
+      s.deps.worker.request.mockResolvedValueOnce({ ...s.view, state: 'authenticated' });
+      await s.controller.read(handle, owner);
+      expect(uses(s).map(use => use.outcome)).toEqual(['approved', 'succeeded']); s.controller.shutdown();
+    });
+  });
 });

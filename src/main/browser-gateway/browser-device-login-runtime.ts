@@ -6,6 +6,7 @@ import type { WorkerNodeConnectionServer } from '../remote-node/worker-node-conn
 import type { CodexDeviceTransferRegistry } from '../remote-node/codex-device-transfer';
 import { CodexDeviceLoginPolicySchema } from '../remote-node/codex-device-login-rpc';
 import { getProviderAccountStore, type ProviderAccountStore } from '../providers/account-pool/provider-account-store';
+import { getProviderSignInAudit } from '../providers/account-pool/provider-sign-in-audit';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { registerCleanup } from '../util/cleanup-registry';
 import { BrowserDeviceLoginCapability, setBrowserDeviceLoginCapabilityProvider } from './browser-device-login-capability';
@@ -34,7 +35,7 @@ type RuntimeNode = Pick<WorkerNodeInfo, 'id' | 'name' | 'status'> & {
   capabilities: Pick<WorkerNodeInfo['capabilities'], 'codexDeviceLogin'>;
 };
 export interface BrowserDeviceLoginRuntimeDependencies extends Pick<BrowserDeviceLoginOperationDependencies,
-  'commands' | 'contacts' | 'ledger' | 'approvals' | 'transfers'> {
+  'commands' | 'contacts' | 'ledger' | 'approvals' | 'transfers' | 'signInUses'> {
   instances: Events & {
     getInstance(id: string): BrowserDeviceLoginRuntimeOwner | undefined;
     hasRuntimeInstance(id: string): boolean;
@@ -69,6 +70,7 @@ export function createBrowserDeviceLoginRuntime(deps: BrowserDeviceLoginRuntimeD
   const controller = new BrowserDeviceLoginOperationController({
     ...deps,
     protectionEnabled,
+    hasStandingSignInApproval: profileId => deps.profiles.getProfile('codex', profileId)?.signInApprovedAt !== undefined,
     captureConfidentialConnection: nodeId => deps.connection.captureConfidentialConnection(nodeId),
     worker: { request: (nodeId, method, params) => deps.connection.sendRpc(nodeId, method, params, 300_000, 'service') },
     resolveOwner: owner => {
@@ -152,7 +154,8 @@ export function initializeBrowserDeviceLoginRuntime(input: {
   active = createBrowserDeviceLoginRuntime({ instances: input.instanceManager, nodes: input.registry, connection: input.connection,
     transfers: input.transfers, profiles: getProviderAccountStore(), settings: () => getSettingsManager().getAll(),
     tabs: getBrowserExtensionTabStore(), targets: getBrowserTargetRegistry(), contacts: getBrowserExtensionContactState(), commands: getBrowserExtensionCommandStore(),
-    approvals: getBrowserApprovalStore(), ledger: getBrowserGatewayService().getDeviceLoginLedger() });
+    approvals: getBrowserApprovalStore(), ledger: getBrowserGatewayService().getDeviceLoginLedger(),
+    signInUses: getProviderSignInAudit() });
   const runtime = active;
   unregisterCleanup = registerCleanup(() => { runtime.stop(); if (active === runtime) active = undefined; });
 }

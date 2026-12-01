@@ -40,7 +40,7 @@ import type {
 } from '../../../../shared/types/provider-account.types';
 import { RemoteNodeStore } from '../../core/state/remote-node.store';
 import { accountFamilyName, providerName } from '../../../../shared/display-names';
-import { accountMachinesFor, nodeLoginCommandFor, type AccountMachineState } from './provider-accounts-machines';
+import { accountMachinesFor, nodeLoginCommandFor, signInCoverageFor, type AccountMachineState, type SignInCoverage } from './provider-accounts-machines';
 import { claudeSignInEndingSoon, describeClaudeSignInEnd } from '../../../../shared/claude-sign-in-end';
 
 /**
@@ -113,6 +113,7 @@ const SIGN_IN_POLL_LIMIT = 60;
     .machines { display: flex; flex-direction: column; gap: 4px; }
     .usage-access { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border-color); padding-top: 10px; }
     .usage-title { margin: 0; font-size: 12px; font-weight: 600; }
+    .sign-in-approval { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border-color); padding-top: 10px; }
     .machines-title { margin: 0; font-size: 12px; color: var(--text-secondary); }
     .machine-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
     .machine-command { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 100%; min-width: 0; }
@@ -257,6 +258,15 @@ export class ProviderAccountsTabComponent implements OnInit {
   /** Remote machines and whether each has this MiMo account's sign-in (names-only advertisement). */
   machinesFor(account: ProviderAccountView): AccountMachineState[] {
     return accountMachinesFor(account, this.nodeStore.connectedNodes());
+  }
+
+  /** The tool and computers the account's standing sign-in approval covers today. */
+  signInCoverage(account: ProviderAccountView): SignInCoverage {
+    return signInCoverageFor(account, this.nodeStore.connectedNodes());
+  }
+
+  async setSignInApproval(account: ProviderAccountView, signInApproval: boolean): Promise<void> {
+    await this.mutate(() => this.ipc.update({ provider: account.provider, profileId: account.id, signInApproval }), account);
   }
 
   nodeLoginCommand(account: ProviderAccountView): string {

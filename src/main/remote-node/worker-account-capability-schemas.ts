@@ -17,6 +17,7 @@ export const WorkerAccountProfileIdsSchema = z.object({
 export const WorkerSignInsSchema = z.array(z.object({
   provider: z.enum(['claude', 'codex']),
   profileId: ProfileIdSchema,
-  state: z.enum(['signed-in', 'signed-out', 'unknown']),
+  state: z.enum(['signed-in', 'signed-out', 'expired', 'expiring', 'unknown']),
   identity: z.string().max(320).optional(),
+  expiresAt: z.number().int().nonnegative().optional(),
 })).max(34).optional().catch(undefined);

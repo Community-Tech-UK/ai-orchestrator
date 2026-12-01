@@ -26,6 +26,11 @@ function setup() {
     }),
     findDeviceLoginRequest: vi.fn(() => requests.get('approval') ?? null),
     invalidateDeviceLoginRequests: vi.fn(() => { for (const request of requests.values()) request.status = 'expired'; }),
+    resolveDeviceLoginRequest: vi.fn((requestId: string, _metadata: unknown, decision: 'approved' | 'denied') => {
+      const request = requests.get(requestId);
+      if (!request || request.status !== 'pending') return null;
+      request.status = decision; return request;
+    }),
   };
   const contacts = new BrowserExtensionContactState();
   contacts.markExtensionContact('browser');
@@ -51,7 +56,8 @@ function setup() {
     resolveTarget: vi.fn(async () => ({ browserNodeId: 'browser', browserProfileId: fill.profileId, targetId: fill.targetId, tabId: 1,
       extensionInstanceId: 'test-install', extensionGeneration: '100', computerName: 'Browser', isCurrent: () => true })),
     worker: { request }, captureConfidentialConnection: vi.fn((): (() => boolean) => () => true), approvals, transfers,
-    commands: { sendCommand, cancelCommand: vi.fn(() => true) }, contacts, ledger: new BrowserOneTimeCodeFillLedger(), protectionEnabled: () => true };
+    commands: { sendCommand, cancelCommand: vi.fn(() => true) }, contacts, ledger: new BrowserOneTimeCodeFillLedger(), protectionEnabled: () => true,
+    hasStandingSignInApproval: vi.fn((_profileId: string) => false), signInUses: { record: vi.fn() } };
   const controller = new BrowserDeviceLoginOperationController(deps);
   return { controller, deps, requests, commands, view, snapshot };
 }

@@ -105,6 +105,35 @@
               </div>
             }
 
+            @if (!account.isLegacy) {
+            <div class="sign-in-approval">
+              <label class="toggle">
+                <input
+                  type="checkbox"
+                  [checked]="account.signInApprovedAt !== undefined"
+                  (change)="setSignInApproval(account, $any($event.target).checked)"
+                  [disabled]="busy()"
+                  [attr.aria-label]="'Sign in ' + account.label + ' automatically'"
+                />
+                Sign this account in automatically
+              </label>
+              <p class="hint">
+                Harness may sign this account in again, on any computer, without asking you each time.
+                It never types a password, a captcha or a second-factor code, and it never signs anything out.
+                Turning this off stops new sign-ins and leaves current ones as they are.
+              </p>
+              @if (account.signInApprovedAt !== undefined) {
+                <p class="hint">
+                  @if (signInCoverage(account).computers.length > 0) {
+                    Covers {{ signInCoverage(account).tool }} on: {{ signInCoverage(account).computers.join(', ') }}.
+                  } @else {
+                    No other computer with {{ signInCoverage(account).tool }} is connected right now.
+                  }
+                </p>
+              }
+            </div>
+            }
+
             @if (provider.id === 'opencode') {
               <div class="usage-access">
                 <p class="usage-title">Usage sign-in</p>

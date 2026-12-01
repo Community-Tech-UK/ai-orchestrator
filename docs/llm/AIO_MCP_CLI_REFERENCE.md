@@ -546,7 +546,13 @@ Codex device handoff. Tool discovery alone proves none of these prerequisites.
    states are `starting`, `reserved`, `delivering`, `awaiting_login` and `verifying`.
 2. Call fill with that handle and the real browser target. A pending approval
    returns `{status: "requires_approval", requestId, operation}`. Wait for the
-   normal visible approval for the exact operation, identity and target.
+   normal visible approval for the exact operation, identity and target. An
+   account James has given the standing sign-in approval in Settings, Accounts
+   (`signInApprovedAt`) is approved by it automatically, for the same exact
+   operation, identity, origin, tab and generation, and the use is written to the
+   audit log; nothing changes for the caller, and withdrawing the approval stops
+   an operation that has not yet released its code. The approval covers sign-ins
+   only, never another secret, and an agent cannot give it to itself.
 3. Retry fill with the **same handle and target** after approval. Do not pass
    `requestId`; it is not an accepted argument. Fill securely fills and submits
    once, returning `{status: "submitted", operation}`. Do not click submit again.

@@ -224,6 +224,13 @@ export function describeTools(detail: ComputerDetail, accountLabel: AccountLabel
     const who = isDefault ? tool : `${tool} account ${accountLabel(entry.provider, entry.profileId) ?? entry.profileId}`;
     if (entry.state === 'signed-in') {
       lines.push({ text: entry.identity ? `${who} is signed in as ${entry.identity}.` : `${who} is signed in.` });
+    } else if (entry.state === 'expiring') {
+      const ends = entry.expiresAt === undefined ? '' : `, at the latest on ${new Date(entry.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
+      lines.push({ text: `${who} is signed in there, but that sign-in ends soon${ends}.` });
+    } else if (entry.state === 'expired') {
+      lines.push(isDefault
+        ? { text: `${who}: the sign-in there has ended. To sign in again, run this on that computer:`, command: SIGN_IN_COMMAND[entry.provider] }
+        : { text: `${who}: the sign-in there has ended.` });
     } else if (entry.state === 'unknown') {
       lines.push({ text: `${who}: its sign-in couldn't be read there.` });
     } else if (isDefault) {

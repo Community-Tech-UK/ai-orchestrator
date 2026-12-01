@@ -12,6 +12,8 @@ vi.mock('../../../providers/account-pool/provider-account-routing-service', () =
 }));
 
 import { WorkerNodeRegistry } from '../../../remote-node/worker-node-registry';
+import { setSignInRepairRequester } from '../../../providers/account-pool/provider-sign-in-repair-hook';
+import type { SignInRepairRequest } from '../../../providers/account-pool/provider-sign-in-repair';
 import { ComputerBusyError, refuseToRunHereWhileWaiting, resolveNewSessionPlacement, stayedHereMessage } from '../default-computer-placement';
 import type { InstanceCreateConfig } from '../../../../shared/types/instance.types';
 import type { WorkerNodeCapabilities, WorkerNodeInfo } from '../../../../shared/types/worker-node.types';
@@ -48,6 +50,20 @@ describe('resolveNewSessionPlacement', () => {
     registry.registerNode(node('pc'));
     expect(resolveNewSessionPlacement(config(), 'claude', undefined, registry))
       .toEqual({ location: { type: 'remote', nodeId: 'pc' }, accountProfileId: 'legacy' });
+  });
+
+  it('stays here but asks for the account to be signed in on each computer that has the tool', () => {
+    const request = vi.fn((_request: SignInRepairRequest) => 'started' as const); setSignInRepairRequester(request);
+    registry.registerNode(node('pc'));
+    registry.registerNode(node('mac', { signIns: [{ provider: 'codex', profileId: 'legacy', state: 'expired' }] }));
+    registry.registerNode(node('away', { supportedClis: ['claude'] }));
+    pool.peek.mockReturnValue('legacy');
+    const placement = resolveNewSessionPlacement(config({ provider: 'codex', sessionId: 'session-9' }), 'codex', undefined, registry);
+    expect(placement.location).toEqual({ type: 'local' });
+    expect(placement.stayedHereBecause).toMatch(/isn't signed in/);
+    expect(request.mock.calls.map(([call]) => call.node.id).sort()).toEqual(['mac', 'pc']);
+    expect(request.mock.calls[0]![0]).toMatchObject({ tool: 'codex', profileId: 'legacy', startedBy: { kind: 'session', id: 'session-9' } });
+    setSignInRepairRequester(null);
   });
 
   it('leaves a session that did not ask where it was, and says nothing', () => {

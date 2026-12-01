@@ -47,6 +47,7 @@ export function createProviderAccountDomain(
       /** MiMo only: `null` removes the association; added accounts then have no allowance reader. */
       chromeProfile?: string | null;
       adoptObservedIdentity?: boolean;
+      signInApproval?: boolean;
     }): Promise<IpcResponse> =>
       ipcRenderer.invoke(ch.PROVIDER_ACCOUNT_UPDATE, withAuth({ ...input })),
 

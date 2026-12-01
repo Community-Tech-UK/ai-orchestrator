@@ -30,6 +30,7 @@ import { reconcilePrivateCodexRolloutPaths } from '../cli/adapters/codex/codex-p
 import { pruneCodexBackupsAtStartup } from '../cli/adapters/codex/codex-backup-retention-policy';
 import { startLowDiskSpaceWatcher } from '../storage/low-disk-space-watcher';
 import { startClaudeSignInEndNotifier } from '../providers/account-pool/claude-sign-in-end-notifier';
+import { startProviderSignInRepair } from '../providers/account-pool/provider-sign-in-repair';
 import { startScratchSweepScheduler } from '../storage/scratch-sweep-scheduler';
 import { cleanupLeakedAioCodexThreads } from '../cli/adapters/codex/codex-state-cleanup';
 import { getSessionContinuityManager } from '../session/session-continuity';
@@ -354,6 +355,7 @@ export function createLateRuntimeInitializationSteps(
     { name: 'Close reviews for completed documents', fn: () => { initializeCompletedReviewSweep(); } },
     { name: 'Low disk space watcher', fn: () => { startLowDiskSpaceWatcher(app.getPath('userData')); } },
     { name: 'Claude sign-in end reminders', fn: () => { startClaudeSignInEndNotifier(); } },
+    { name: 'Automatic sign-in repair', fn: () => { startProviderSignInRepair(); } },
     { name: 'Scratch folder sweep', fn: () => { startScratchSweepScheduler(); } },
     {
       name: 'Resource governor',

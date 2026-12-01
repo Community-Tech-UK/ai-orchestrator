@@ -111,6 +111,8 @@ export interface UpdateProviderAccountInput {
   /** OpenCode/MiMo only: Chrome profile folder for the allowance read (Decision 8).
    *  `null` removes the explicit association; added accounts then have no allowance reader. */
   chromeProfile?: string | null;
+  /** Give (true) or withdraw (false) the standing sign-in approval. Withdrawing signs nothing out. */
+  signInApproval?: boolean;
 }
 
 export type ProviderAccountPoolPolicyPatch = Partial<Omit<ProviderAccountPoolPolicy, 'preemptive' | 'acknowledgedOwnershipAt'>> & {
@@ -284,6 +286,9 @@ export class ProviderAccountStore {
       ...(input.chromeProfile !== undefined
         ? { chromeProfile: input.chromeProfile === null ? undefined : input.chromeProfile.trim() }
         : {}),
+      ...(input.signInApproval === undefined
+        ? {}
+        : { signInApprovedAt: input.signInApproval ? target.signInApprovedAt ?? this.now() : undefined }),
     });
   }
 

@@ -342,6 +342,23 @@ describe('account profile advertisement and placement', () => {
     expect(registry.selectNode({ prefersAccountProfile: { provider: 'claude', profileId: 'pro-b' } })).not.toBeNull();
   });
 
+  it('prefers a node where the account is signed in over one that only has a home for it, and treats an ending sign-in as ready', () => {
+    WorkerNodeRegistry._resetForTesting();
+    const registry = WorkerNodeRegistry.getInstance();
+    const homeOnly = capabilities({ accountProfileIds: { codex: ['pro-b'] }, signIns: [{ provider: 'codex', profileId: 'pro-b', state: 'expired' }] });
+    registry.registerNode(node('home-only', homeOnly));
+    registry.registerNode(node('signed-in', capabilities({ signIns: [{ provider: 'codex', profileId: 'pro-b', state: 'signed-in' }] })));
+    const prefers = { prefersAccountProfile: { provider: 'codex' as const, profileId: 'pro-b' } };
+    expect(registry.selectNode(prefers)?.id).toBe('signed-in');
+    WorkerNodeRegistry._resetForTesting();
+    const next = WorkerNodeRegistry.getInstance();
+    next.registerNode(node('home-only', homeOnly));
+    next.registerNode(node('ending', capabilities({ signIns: [{ provider: 'codex', profileId: 'pro-b', state: 'expiring' }] })));
+    expect(next.selectNode(prefers)?.id).toBe('ending');
+    // A hard requirement still excludes the expired sign-in and keeps the ending one.
+    expect(next.selectNode({ requiresSignIn: { provider: 'codex', profileId: 'pro-b' } })?.id).toBe('ending');
+  });
+
   it('advertises MiMo accounts from the OpenCode key store names (names only)', async () => {
     const authList = [
       '┌  Credentials ~/.local/share/opencode/auth.json',

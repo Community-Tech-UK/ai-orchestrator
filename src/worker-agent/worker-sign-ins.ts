@@ -1,5 +1,6 @@
 /**
- * Which Claude Code and Codex accounts are signed in on this node, for the Computers page.
+ * Which Claude Code and Codex accounts are signed in on this node, for the Computers page and the sign-in repair loop.
+ * Each account is signed in, missing (`signed-out`), expired or expiring, with the end date where the tool exposes one.
  *
  * Each installed tool's default sign-in is checked, plus every account profile with a home here, using the same check a
  * routed session meets at spawn time. Display only: that spawn-time check still decides. The heartbeat never waits for
@@ -7,6 +8,7 @@
  * Claude check starts `claude auth status` and each check writes a log line.
  */
 
+import { claudeSignInEndingSoon } from '../shared/claude-sign-in-end';
 import type { WorkerNodeSignIn } from '../shared/types/worker-node.types';
 import type { AccountBindingStatus, PooledProvider } from '../shared/types/provider-account.types';
 import { LEGACY_ACCOUNT_PROFILE_ID } from '../shared/types/provider-account.types';
@@ -66,12 +68,21 @@ async function withinLimit<T>(check: Promise<T>, limitMs: number): Promise<T> {
   }
 }
 
-function toSignIn(provider: 'claude' | 'codex', profileId: string, status: AccountBindingStatus): WorkerNodeSignIn {
+function toSignIn(provider: 'claude' | 'codex', profileId: string, status: AccountBindingStatus, now: number): WorkerNodeSignIn {
   // No identity is expected here, so a mismatch can't arise; if it ever did, the account is still signed in.
   const signedIn = status.state === 'authenticated' || status.state === 'identity-mismatch';
-  const state = signedIn ? 'signed-in' : status.state === 'unauthenticated' ? 'signed-out' : 'unknown';
   const identity = signedIn && provider === 'claude' ? status.observedIdentity?.slice(0, 320) : undefined;
-  return { provider, profileId, state, ...(identity ? { identity } : {}) };
+  // Only Claude reports when its sign-in ends. A date that has passed means it can't be relied on, even if the check
+  // still read it as signed in; one inside the warning window is still usable but about to need a repair.
+  const expiresAt = signedIn && status.loginExpiresAt !== undefined && Number.isFinite(status.loginExpiresAt)
+    ? Math.max(0, Math.trunc(status.loginExpiresAt))
+    : undefined;
+  const state: WorkerNodeSignIn['state'] = signedIn
+    ? expiresAt !== undefined && expiresAt <= now
+      ? 'expired'
+      : claudeSignInEndingSoon(expiresAt, now) ? 'expiring' : 'signed-in'
+    : status.state === 'unauthenticated' ? 'signed-out' : 'unknown';
+  return { provider, profileId, state, ...(identity ? { identity } : {}), ...(expiresAt !== undefined ? { expiresAt } : {}) };
 }
 
 /**
@@ -110,7 +121,7 @@ export function refreshWorkerSignIns(input: WorkerSignInInput, deps: WorkerSignI
         value.push({ provider, profileId, state: 'unknown' });
         continue;
       }
-      value.push(toSignIn(provider, profileId, status));
+      value.push(toSignIn(provider, profileId, status, now()));
     }
     if (started === generation) cache = { expiresAt: now() + WORKER_SIGN_IN_CACHE_MS, key, value };
     return value;

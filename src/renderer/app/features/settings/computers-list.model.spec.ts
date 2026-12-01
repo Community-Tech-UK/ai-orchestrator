@@ -191,6 +191,24 @@ describe('a computer\'s AI tools and folders, in words', () => {
       .toEqual([{ text: 'AI tools there: Codex.' }, { text: 'Codex is signed in.' }]);
   });
 
+  it('says when a sign-in ends soon, with the date where the tool gives one, and when it has ended', () => {
+    const lines = describeTools(detail({
+      signIns: [
+        { provider: 'claude', profileId: 'legacy', state: 'expiring', expiresAt: Date.UTC(2026, 10, 24, 12) },
+        { provider: 'claude', profileId: 'work', state: 'expiring' },
+        { provider: 'codex', profileId: 'legacy', state: 'expired' },
+      ],
+    }), (provider, id) => (provider === 'claude' && id === 'work' ? 'Comtech' : undefined));
+    expect(lines.at(-2)).toEqual({ text: 'Codex: the sign-in there has ended. To sign in again, run this on that computer:', command: 'codex login' });
+    expect(lines.map(line => line.text)).toEqual([
+      'AI tools there: Claude, Codex and Copilot.',
+      'Claude is signed in there, but that sign-in ends soon, at the latest on 24 November.',
+      'Claude account Comtech is signed in there, but that sign-in ends soon.',
+      'Codex: the sign-in there has ended. To sign in again, run this on that computer:',
+      'Computers check their sign-ins every 10 minutes, so a new one can take that long to show here.',
+    ]);
+  });
+
   it('asks for this Mac\'s account names only for tools another computer reports extra accounts for', () => {
     const withSignIns = (id: string, signIns: ComputerDetail['signIns']) =>
       node(id, { capabilities: { ...caps, supportedClis: ['claude', 'codex'], ...(signIns ? { signIns: [...signIns] } : {}) } });

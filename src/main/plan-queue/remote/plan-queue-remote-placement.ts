@@ -7,6 +7,7 @@
 import { providerName } from '../../../shared/display-names';
 import type { QueueJobComputer } from '../../../shared/types/plan-queue-computers.types';
 import type { WorkerNodeCapabilities } from '../../../shared/types/worker-node.types';
+import { isUsableSignIn } from '../../remote-node/node-eligibility';
 import { QUEUE_JOBS_PROTOCOL } from '../../remote-node/queue-job-rpc-schemas';
 import type { PlanQueueItem, PlanQueueRun } from '../plan-queue.types';
 import type { RemoteComputer } from './queue-job-remote';
@@ -85,7 +86,7 @@ function lastingProblem(computer: QueueJobComputer, input: PlacementInput): stri
 
 function signInProblem(computer: QueueJobComputer, capabilities: WorkerNodeCapabilities, named: string | null): string | null {
   if (!capabilities.signIns) return `${computer.label} hasn't reported its sign-ins yet`;
-  const signedIn = capabilities.signIns.filter(entry => entry.state === 'signed-in' && (!named || entry.provider === named));
+  const signedIn = capabilities.signIns.filter(entry => isUsableSignIn(entry.state) && (!named || entry.provider === named));
   if (signedIn.length) return null;
   return named
     ? `${computer.label} isn't signed in to ${providerName(named)}`

@@ -5,9 +5,11 @@ import { CodexDeviceLoginOwnerSchema, CodexDeviceLoginStartParamsSchema, CodexDe
   type CodexDeviceLoginOwner, type CodexDeviceLoginView } from '../remote-node/codex-device-login-rpc';
 import { COORDINATOR_TO_NODE } from '../remote-node/worker-node-rpc';
 import type { CodexDeviceTransferRegistry } from '../remote-node/codex-device-transfer';
+import type { SignInUse } from '../../shared/types/provider-sign-in.types';
 import type { BrowserApprovalStore } from './browser-approval-store';
 import { createBrowserDeviceLoginDriver, type BrowserDeviceLoginDestination, type BrowserDeviceLoginDriverDependencies } from './browser-device-login-driver';
 import { hasSynchronousAuthority } from './browser-extension-command-delivery';
+import type { ProviderSignInAudit } from '../providers/account-pool/provider-sign-in-audit';
 
 export interface BrowserDeviceLoginOwnerSnapshot { object: object; restartEpoch: number; adapterGeneration: number }
 export interface BrowserDeviceLoginNative { nodeId: string; profileId: string; computerName: string; expectedIdentity: string }
@@ -24,8 +26,15 @@ export interface BrowserDeviceLoginOperationDependencies extends Pick<BrowserDev
   resolveTarget(input: { profileId: string; targetId: string }, owner: CodexDeviceLoginOwner): Promise<BrowserDeviceLoginTarget>;
   /** Production wrapper sends service-scoped private worker RPC, never instance-scoped RPC. */
   worker: { request(nodeId: string, method: string, params: unknown): Promise<unknown> };
-  approvals: Pick<BrowserApprovalStore, 'createRequest' | 'findDeviceLoginRequest' | 'invalidateDeviceLoginRequests'>;
+  approvals: Pick<BrowserApprovalStore, 'createRequest' | 'findDeviceLoginRequest' | 'resolveDeviceLoginRequest' | 'invalidateDeviceLoginRequests'>;
   transfers: Pick<CodexDeviceTransferRegistry, 'register'>;
+  /**
+   * Whether James has given this Codex account the standing sign-in approval, read at the moment it is relied on. The
+   * account must also pass `resolveNative`, so an account outside the pool or marked never-use stays excluded.
+   */
+  hasStandingSignInApproval(profileId: string): boolean;
+  /** Every reliance on the standing approval, and how the sign-in ended, goes here. */
+  signInUses: ProviderSignInAudit;
 }
 export type BrowserDeviceLoginFillResult = { status: 'requires_approval'; requestId: string; operation: CodexDeviceLoginView }
   | { status: 'submitted'; operation: CodexDeviceLoginView };
@@ -44,6 +53,9 @@ interface Operation {
   driver?: Driver;
   metadata?: BrowserDeviceLoginMetadata;
   approvalId?: string;
+  /** Approved by the standing approval rather than by a visible per-operation decision. */
+  byStanding?: boolean;
+  outcomeRecorded?: boolean;
   transferCancel?: () => void;
   busy: boolean;
   submitted: boolean;
@@ -173,9 +185,20 @@ export class BrowserDeviceLoginOperationController {
       }
       if (op.target.browserProfileId !== input.profileId || op.target.targetId !== input.targetId) throw refused();
       this.requireCurrent(op);
-      const approval = this.deps.approvals.findDeviceLoginRequest(op.metadata!);
-      if (!approval || approval.requestId !== op.approvalId || !isDeepStrictEqual(approval.deviceLogin, op.metadata)
-        || approval.expiresAt !== op.deadline || approval.expiresAt <= Date.now()) throw refused();
+      const freshApproval = () => {
+        const entry = this.deps.approvals.findDeviceLoginRequest(op.metadata!);
+        if (!entry || entry.requestId !== op.approvalId || !isDeepStrictEqual(entry.deviceLogin, op.metadata)
+          || entry.expiresAt !== op.deadline || entry.expiresAt <= Date.now()) throw refused();
+        return entry;
+      };
+      let approval = freshApproval();
+      // The standing approval approves this exact operation: the same metadata (operation, identity, origin, tab and
+      // generation) is what gets resolved, so every binding check below still runs. Without it the visible approval
+      // is shown as before.
+      if (approval.status === 'pending' && this.deps.hasStandingSignInApproval(op.native.profileId)) {
+        this.approveByStandingApproval(op, approval);
+        approval = freshApproval();
+      }
       if (approval.status === 'pending') return { status: 'requires_approval', requestId: approval.requestId, operation: { ...op.view! } };
       if (!this.approved(op, op.metadata!, op.approvalId!)) throw refused();
       await this.wait(op, op.driver!.attest(op.metadata!, op.approvalId!, op.abort.signal));
@@ -200,6 +223,7 @@ export class BrowserDeviceLoginOperationController {
       op.view = this.validateView(op, raw);
       if (!['awaiting_login', 'verifying', 'authenticated'].includes(op.view.state)) throw refused();
       op.submitted = true;
+      if (op.view.state === 'authenticated') this.recordOutcome(op, 'authenticated');
       return { status: 'submitted', operation: { ...op.view } };
     } catch { this.stop(op, 'failed'); throw refused(); }
     finally { op.busy = false; op.transferCancel?.(); op.transferCancel = undefined; }
@@ -253,9 +277,34 @@ export class BrowserDeviceLoginOperationController {
     } catch { /* Fall through to the fixed refusal. */ }
     throw refused();
   }
+  /**
+   * Approves the pending request for this exact operation, then records the use. Refuses if either fails, and a refusal
+   * stops the operation, which expires the approval, so nothing is left approved without its record. The log never
+   * claims a reliance that did not happen: a decision made by someone else at the same moment returns null here first.
+   */
+  private approveByStandingApproval(op: Operation, approval: { requestId: string }): void {
+    if (!this.deps.approvals.resolveDeviceLoginRequest(approval.requestId, op.metadata!, 'approved')) throw refused();
+    op.byStanding = true;
+    this.deps.signInUses.record(this.signInUse(op, 'approved'));
+  }
+  private signInUse(op: Operation, outcome: SignInUse['outcome'], reason?: string): SignInUse {
+    return { tool: 'codex', profileId: op.native.profileId, computer: op.native.computerName,
+      ...(op.target ? { browserComputer: op.target.computerName } : {}), route: 'B',
+      startedBy: { kind: 'session', id: op.owner.sessionId }, outcome, ...(reason ? { reason } : {}) };
+  }
+  /** How a sign-in that relied on the standing approval ended, once. A failed write is not allowed to change the result. */
+  private recordOutcome(op: Operation, state: CodexDeviceLoginView['state']): void {
+    if (!op.byStanding || op.outcomeRecorded) return;
+    op.outcomeRecorded = true;
+    try {
+      this.deps.signInUses.record(state === 'authenticated' ? this.signInUse(op, 'succeeded') : this.signInUse(op, 'failed', `login_${state}`));
+    } catch { /* The approval's own record was written first; the outcome row is best effort. */ }
+  }
   private approved(op: Operation, metadata: BrowserDeviceLoginMetadata, id: string): boolean {
     try {
       if (!this.current(op) || id !== op.approvalId || !isDeepStrictEqual(metadata, op.metadata)) return false;
+      // Withdrawing the standing approval stops a sign-in that relied on it before the code is released.
+      if (op.byStanding && !this.deps.hasStandingSignInApproval(op.native.profileId)) return false;
       const approval = this.deps.approvals.findDeviceLoginRequest(metadata);
       return !!approval && approval.requestId === id && approval.status === 'approved' && approval.expiresAt === op.deadline
         && approval.expiresAt > Date.now() && isDeepStrictEqual(approval.deviceLogin, metadata) && this.current(op);
@@ -281,6 +330,7 @@ export class BrowserDeviceLoginOperationController {
       && parsed.data.expectedIdentity === op.native.expectedIdentity) this.cancelNative(op, parsed.data.handle);
   }
   private stop(op: Operation, state: CodexDeviceLoginView['state']): void {
+    this.recordOutcome(op, state);
     if (op.abort.signal.aborted) return;
     if (op.view && !terminal.has(op.view.state)) op.view = { ...op.view, state };
     op.abort.abort(); op.transferCancel?.();

@@ -2,9 +2,9 @@ import type { InstanceCreateConfig } from '../../../shared/types/instance.types'
 import type { ExecutionLocation, WorkerNodeInfo } from '../../../shared/types/worker-node.types';
 import { providerName } from '../../../shared/display-names';
 import type { WorkerNodeRegistry } from '../../remote-node/worker-node-registry';
-import { nodeHasFolder, nodeSignInState } from '../../remote-node/node-eligibility';
+import { isUsableSignIn, nodeHasFolder, nodeSignInState } from '../../remote-node/node-eligibility';
 import { getProviderAccountRoutingService } from '../../providers/account-pool/provider-account-routing-service';
-import { resolveExecutionLocation } from './execution-location-resolver';
+import { askForSignInRepair, resolveExecutionLocation } from './execution-location-resolver';
 import { resolveModelCandidate } from './model-selection-resolver';
 import { getLogger } from '../../logging/logger';
 
@@ -48,12 +48,12 @@ function whyNoComputer(
   const hasTool = room.filter(node => node.capabilities.supportedClis.includes(tool));
   if (hasTool.length === 0) return { reason: `${providerName(tool)} isn't installed on any other computer that has room`, soon: false };
   const states = hasTool.map(node => nodeSignInState(node.capabilities, tool, profileId));
-  if (!states.includes('signed-in')) {
-    return states.every(state => state === 'signed-out')
+  if (!states.some(isUsableSignIn)) {
+    return states.every(state => state === 'signed-out' || state === 'expired')
       ? { reason: `${providerName(tool)} isn't signed in on any other computer that has room`, soon: false }
       : { reason: `Harness can't tell yet whether ${providerName(tool)} is signed in on the other computers`, soon: true };
   }
-  if (!hasTool.some(node => nodeSignInState(node.capabilities, tool, profileId) === 'signed-in' && nodeHasFolder(node.capabilities, folder))) {
+  if (!hasTool.some(node => isUsableSignIn(nodeSignInState(node.capabilities, tool, profileId)) && nodeHasFolder(node.capabilities, folder))) {
     return { reason: "no other computer that's signed in has this folder", soon: false };
   }
   return { reason: 'no other computer suited it', soon: false };
@@ -124,7 +124,14 @@ export function resolveNewSessionPlacement(
     return { location: { type: 'remote', nodeId: node.id }, accountProfileId: profileId };
   }
   const candidates = registry.getHealthyNodes().filter(candidate => !config.computerRule || config.computerRule.onlyNodeIds.includes(candidate.id));
-  const why = whyNoComputer(candidates, registry.getComputerChoices(), requested, profileId, config.workingDirectory);
+  const choices = registry.getComputerChoices();
+  const why = whyNoComputer(candidates, choices, requested, profileId, config.workingDirectory);
+  // The account isn't ready on a computer that could take the session: ask for it to be signed in there, so a later
+  // session finds it ready. This session still stays here, and says why.
+  for (const candidate of candidates) {
+    const choice = choices.find(entry => entry.id === candidate.id);
+    if (!choice?.paused && choice?.sessions !== false && candidate.capabilities.supportedClis.includes(requested)) askForSignInRepair({ ...config, provider: requested }, profileId, candidate);
+  }
   return here(why.reason, why.soon);
 }
 

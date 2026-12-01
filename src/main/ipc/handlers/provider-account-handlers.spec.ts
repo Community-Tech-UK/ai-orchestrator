@@ -209,6 +209,24 @@ describe('provider-account IPC handlers', () => {
     expect(update).toMatchObject({ success: true, data: { continuation: 'replay', preemptive: { thresholdPct: 80, newSessions: true } } });
   });
 
+  it('gives and withdraws the standing sign-in approval from Settings, and returns only its date', async () => {
+    await call(IPC_CHANNELS.PROVIDER_ACCOUNT_CREATE, { ...token, provider: 'codex', label: 'Pro B' });
+    const given = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'codex', profileId: 'pro-b-ab12', signInApproval: true });
+    expect(given).toMatchObject({ success: true, data: { id: 'pro-b-ab12', signInApprovedAt: expect.any(Number) } });
+    const listed = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_LIST, { ...token, provider: 'codex' });
+    expect((listed.data as { profiles: { id: string; signInApprovedAt?: number }[] }).profiles.find((p) => p.id === 'pro-b-ab12')?.signInApprovedAt).toEqual(expect.any(Number));
+    const withdrawn = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'codex', profileId: 'pro-b-ab12', signInApproval: false });
+    expect(withdrawn.success).toBe(true);
+    expect(withdrawn.data).not.toHaveProperty('signInApprovedAt');
+    // Withdrawing signs nothing out: the account stays as it was.
+    expect(state.profiles.find((p) => p.id === 'pro-b-ab12')).toMatchObject({ enabled: false, expectedIdentity: null });
+  });
+
+  it('refuses a sign-in approval value that is not a yes or no', async () => {
+    const response = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'codex', profileId: 'legacy', signInApproval: 'yes' });
+    expect(response.success).toBe(false);
+  });
+
   it('requests an explicit confirmed handoff for a session switch', async () => {
     await call(IPC_CHANNELS.PROVIDER_ACCOUNT_CREATE, { ...token, provider: 'claude', label: 'Max B' });
     await call(IPC_CHANNELS.PROVIDER_ACCOUNT_ACKNOWLEDGE_OWNERSHIP, { ...token, provider: 'claude', acknowledged: true });

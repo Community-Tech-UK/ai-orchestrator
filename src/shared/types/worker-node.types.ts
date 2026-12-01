@@ -268,10 +268,15 @@ export interface WorkerNodeSignIn {
   provider: 'claude' | 'codex';
   /** `legacy` is the tool's own default sign-in (`claude auth login`, `codex login`). */
   profileId: string;
-  /** `unknown` when the check could not read it (a timeout, an unexpected answer, a non-subscription sign-in). */
-  state: 'signed-in' | 'signed-out' | 'unknown';
+  /**
+   * `signed-out` is a sign-in that is missing. `expiring` is still usable but ends soon, and `expired` has ended.
+   * `unknown` when the check could not read it (a timeout, an unexpected answer, a non-subscription sign-in).
+   */
+  state: 'signed-in' | 'signed-out' | 'expired' | 'expiring' | 'unknown';
   /** Claude only: the address it is signed in as, when Claude reports one. */
   identity?: string;
+  /** Epoch ms of the latest the sign-in lasts, for a tool that exposes one (Claude does; Codex doesn't). */
+  expiresAt?: number;
 }
 
 export interface WorkerNodeFileTransferSummary {

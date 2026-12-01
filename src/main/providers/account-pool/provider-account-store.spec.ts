@@ -93,6 +93,20 @@ describe('ProviderAccountStore', () => {
     expect(store.updateProfile('claude', profile.id, { enabled: true }).enabled).toBe(true);
   });
 
+  it('gives and withdraws the standing sign-in approval, keeping the first date and signing nothing out', () => {
+    const { store, state } = makeStore();
+    const profile = store.createProfile({ provider: 'codex', label: 'Pro B' });
+    expect(store.getProfile('codex', profile.id)?.signInApprovedAt).toBeUndefined();
+    expect(store.updateProfile('codex', profile.id, { signInApproval: true }).signInApprovedAt).toBe(5000);
+    expect(state.profiles.find((entry) => entry.id === profile.id)?.signInApprovedAt).toBe(5000);
+    // Giving it again does not move the date.
+    expect(store.updateProfile('codex', profile.id, { signInApproval: true, label: 'Pro B2' }).signInApprovedAt).toBe(5000);
+    const withdrawn = store.updateProfile('codex', profile.id, { signInApproval: false });
+    expect(withdrawn.signInApprovedAt).toBeUndefined();
+    expect(store.getProfile('codex', profile.id)?.signInApprovedAt).toBeUndefined();
+    expect(store.getProfile('codex', profile.id)).toMatchObject({ enabled: profile.enabled, label: 'Pro B2' });
+  });
+
   it('keeps an explicit off mode when ownership is acknowledged', () => {
     const { store } = makeStore();
     store.setPoolPolicy('codex', { failoverMode: 'off' });

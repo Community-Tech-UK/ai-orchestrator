@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerNodeInfo } from '../../../../shared/types/worker-node.types';
+import { setSignInRepairRequester } from '../../../providers/account-pool/provider-sign-in-repair-hook';
 import { resolveExecutionLocation } from '../execution-location-resolver';
+
+afterEach(() => setSignInRepairRequester(null));
 
 describe('resolveExecutionLocation', () => {
   it('adds the native OpenCode 2 requirement before automatic worker selection', () => {
@@ -97,5 +100,35 @@ describe('resolveExecutionLocation', () => {
       workingDirectory: '/tmp/project',
       forceNodeId: 'disconnected-node',
     })).toThrow(/forced worker node "disconnected-node" is unavailable/i);
+  });
+
+  describe('asking for a sign-in repair', () => {
+    const node = { id: 'pc', name: 'Windows PC', status: 'connected', capabilities: { signIns: [] } } as unknown as WorkerNodeInfo;
+    const named = { workingDirectory: '/repo', provider: 'codex' as const, accountProfileId: 'pro-b', sessionId: 'session-1' };
+
+    it('asks for the named account to be signed in on a forced computer, and still places the session there', () => {
+      const request = vi.fn(() => 'started' as const); setSignInRepairRequester(request);
+      expect(resolveExecutionLocation({ ...named, forceNodeId: 'pc' }, { getNode: () => node, selectNode: vi.fn() })).toEqual({ type: 'remote', nodeId: 'pc' });
+      expect(request).toHaveBeenCalledWith({ tool: 'codex', profileId: 'pro-b', node, startedBy: { kind: 'session', id: 'session-1' } });
+    });
+
+    it('asks for it on a computer chosen by placement too', () => {
+      const request = vi.fn(() => 'started' as const); setSignInRepairRequester(request);
+      resolveExecutionLocation({ ...named, nodePlacement: { preferPlatform: 'win32' } }, { getNode: vi.fn(), selectNode: () => node });
+      expect(request).toHaveBeenCalledOnce();
+    });
+
+    it('asks for nothing when no account is named, or the tool is not Claude or Codex, or the placement is local', () => {
+      const request = vi.fn(() => 'started' as const); setSignInRepairRequester(request);
+      resolveExecutionLocation({ workingDirectory: '/repo', provider: 'codex', forceNodeId: 'pc' }, { getNode: () => node, selectNode: vi.fn() });
+      resolveExecutionLocation({ ...named, provider: 'gemini', forceNodeId: 'pc' }, { getNode: () => node, selectNode: vi.fn() });
+      resolveExecutionLocation({ ...named, nodePlacement: {} }, { getNode: vi.fn(), selectNode: () => null });
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('never lets a failing repair request change where the session goes', () => {
+      setSignInRepairRequester(() => { throw new Error('repair loop down'); });
+      expect(resolveExecutionLocation({ ...named, forceNodeId: 'pc' }, { getNode: () => node, selectNode: vi.fn() })).toEqual({ type: 'remote', nodeId: 'pc' });
+    });
   });
 });

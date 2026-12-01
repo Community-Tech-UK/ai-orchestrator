@@ -100,4 +100,33 @@ describe('worker sign-ins', () => {
     const result = await refreshWorkerSignIns({ supportedClis: ['codex'], accountProfileIds: {} }, { checkBinding });
     expect(result).toEqual([{ provider: 'codex', profileId: 'legacy', state: 'signed-in' }]);
   });
+
+  describe('expiry', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = 1_000 * DAY;
+    const withEnd = (loginExpiresAt: number | undefined) => vi.fn(async (profile: ProviderAccountProfile) => ({
+      ...status(profile, 'authenticated', 'someone@example.invalid'), ...(loginExpiresAt === undefined ? {} : { loginExpiresAt }),
+    }));
+    const run = (loginExpiresAt: number | undefined) =>
+      refreshWorkerSignIns({ supportedClis: ['claude'], accountProfileIds: {} }, { checkBinding: withEnd(loginExpiresAt), now: () => now });
+
+    it('reports a Claude sign-in far from its end as signed in, with the date', async () => {
+      expect(await run(now + 60 * DAY)).toEqual([
+        { provider: 'claude', profileId: 'legacy', state: 'signed-in', identity: 'someone@example.invalid', expiresAt: now + 60 * DAY }]);
+    });
+
+    it('reports one inside the warning window as expiring, and one past its end as expired', async () => {
+      expect(await run(now + 5 * DAY)).toEqual([expect.objectContaining({ state: 'expiring', expiresAt: now + 5 * DAY })]);
+      resetWorkerSignInsForTesting();
+      expect(await run(now - DAY)).toEqual([expect.objectContaining({ state: 'expired', expiresAt: now - DAY })]);
+    });
+
+    it('reports a tool that exposes no date without one, and a missing sign-in as signed out', async () => {
+      expect(await run(undefined)).toEqual([{ provider: 'claude', profileId: 'legacy', state: 'signed-in', identity: 'someone@example.invalid' }]);
+      resetWorkerSignInsForTesting();
+      const checkBinding = vi.fn(async (profile: ProviderAccountProfile) => ({ ...status(profile, 'unauthenticated'), loginExpiresAt: now + DAY }));
+      expect(await refreshWorkerSignIns({ supportedClis: ['claude'], accountProfileIds: {} }, { checkBinding, now: () => now }))
+        .toEqual([{ provider: 'claude', profileId: 'legacy', state: 'signed-out' }]);
+    });
+  });
 });

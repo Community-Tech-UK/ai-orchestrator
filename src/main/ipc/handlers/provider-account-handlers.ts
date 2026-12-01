@@ -107,6 +107,7 @@ function toSafeProfile(profile: ProviderAccountProfile, binding?: AccountBinding
     // plain names, never paths or credentials.
     ...(profile.region ? { region: profile.region } : {}),
     ...(profile.chromeProfile ? { chromeProfile: profile.chromeProfile } : {}),
+    ...(profile.signInApprovedAt !== undefined ? { signInApprovedAt: profile.signInApprovedAt } : {}),
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt,
     ...(binding
@@ -229,13 +230,19 @@ export function registerProviderAccountHandlers(deps: RegisterProviderAccountHan
     async (payload) => {
       let profile = requireProfile(payload.provider, payload.profileId);
       if (payload.label !== undefined || payload.enabled !== undefined || payload.automationPolicy !== undefined
-        || payload.chromeProfile !== undefined) {
+        || payload.chromeProfile !== undefined || payload.signInApproval !== undefined) {
         profile = store().updateProfile(payload.provider, payload.profileId, {
           ...(payload.label !== undefined ? { label: payload.label } : {}),
           ...(payload.enabled !== undefined ? { enabled: payload.enabled } : {}),
           ...(payload.automationPolicy !== undefined ? { automationPolicy: payload.automationPolicy } : {}),
           ...(payload.chromeProfile !== undefined ? { chromeProfile: payload.chromeProfile } : {}),
+          ...(payload.signInApproval !== undefined ? { signInApproval: payload.signInApproval } : {}),
         });
+        if (payload.signInApproval !== undefined) {
+          logger.info(payload.signInApproval ? 'Standing sign-in approval given' : 'Standing sign-in approval withdrawn', {
+            provider: payload.provider, profileId: payload.profileId,
+          });
+        }
       }
       if (payload.adoptObservedIdentity) {
         const status = await bindings.checkBinding(profile, undefined, { force: true });

@@ -84,6 +84,13 @@ export interface ProviderAccountProfile {
    * A bare folder name ("Default", "Profile 1"), never a path.
    */
   chromeProfile?: string;
+  /**
+   * Epoch ms when James gave the standing sign-in approval for this account; absent when he hasn't, or has withdrawn it.
+   * While it is set, Harness may sign this account in on every connected computer (Route A key minting and hand-in,
+   * Route B logins) without asking each time. It covers sign-ins only, never reading or filling another secret, and
+   * withdrawing it stops new sign-ins but signs nothing out. Only the Settings page writes it.
+   */
+  signInApprovedAt?: number;
   createdAt: number;
   updatedAt: number;
 }

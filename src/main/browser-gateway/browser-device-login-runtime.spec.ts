@@ -41,7 +41,12 @@ function setup() {
     const value: BrowserApprovalRequest = { ...input, id: 'approval', requestId: 'approval', status: 'pending', createdAt: Date.now() };
     requests.set('approval', value); return value;
   }), findDeviceLoginRequest: vi.fn(() => requests.get('approval') ?? null),
-  invalidateDeviceLoginRequests: vi.fn(() => { for (const request of requests.values()) request.status = 'expired'; }) };
+  invalidateDeviceLoginRequests: vi.fn(() => { for (const request of requests.values()) request.status = 'expired'; }),
+  resolveDeviceLoginRequest: vi.fn((requestId: string, _metadata: unknown, decision: 'approved' | 'denied') => {
+      const request = requests.get(requestId);
+      if (!request || request.status !== 'pending') return null;
+      request.status = decision; return request;
+    }), };
   const commands = { sendCommand: vi.fn(async (request: BrowserExtensionSendCommandRequest): Promise<unknown> => {
     request.beforeDelivery?.();
     if (request.command === 'codex_device_context') return { documentId, identityMatches: true, extensionInstanceId: 'test-install', extensionGeneration: '100' };
@@ -63,14 +68,15 @@ function setup() {
       return { ...view };
     }) };
   const ledger = new BrowserOneTimeCodeFillLedger();
+  const signInUses = { record: vi.fn() };
   const runtime = createBrowserDeviceLoginRuntime({ instances, nodes, connection, transfers, profiles: { getProfile: () => profile },
-    settings: () => settings, tabs, targets, contacts, commands, approvals, ledger });
+    settings: () => settings, tabs, targets, contacts, commands, approvals, ledger, signInUses });
   stops.push(runtime.stop);
   const token = mintBrowserDeviceLoginCapability('owner')!;
   const owner = { sessionId: 'owner', generation: verifyBrowserDeviceLoginCapability('owner', token)! };
   const start = () => runtime.controller.start({ nodeId: 'native', profileId: profile.id }, owner);
   const fill = () => runtime.controller.fill({ loginHandle: handle, profileId: tab.profileId, targetId: tab.targetId }, owner);
-  return { runtime, instances, nodes, profile, settings, tabs, targets, tab, contacts, commands, approvals, requests, connection, ledger,
+  return { runtime, instances, nodes, profile, settings, tabs, targets, tab, contacts, commands, approvals, requests, connection, ledger, signInUses,
     owner, token, start, fill, setInstance: (next: BrowserDeviceLoginRuntimeOwner | undefined) => { instance = next; },
     instance: instance!, setPending: () => { pending = true; instance = undefined; }, loseTls: () => { confidential = false; } };
 }
@@ -85,6 +91,21 @@ describe('device login runtime composition', () => {
     s.requests.get('approval')!.status = 'approved';
     expect(await s.fill()).toMatchObject({ status: 'submitted' });
     expect(s.commands.sendCommand.mock.calls.map(([request]) => request.command)).toContain('codex_device_submit');
+  });
+  it('approves by the account\'s standing sign-in approval, read live, and records the use', async () => {
+    const s = setup(); s.profile.signInApprovedAt = 1; await s.start();
+    expect(await s.fill()).toMatchObject({ status: 'submitted' });
+    expect(s.signInUses.record).toHaveBeenCalledWith(expect.objectContaining({ tool: 'codex', profileId: s.profile.id, route: 'B', outcome: 'approved' }));
+  });
+  it('stops a standing-approved sign-in before release when the approval is withdrawn', async () => {
+    const s = setup(); s.profile.signInApprovedAt = 1; await s.start();
+    const original = s.commands.sendCommand.getMockImplementation()!;
+    s.commands.sendCommand.mockImplementation(async request => {
+      if (request.command === 'codex_device_attest') delete s.profile.signInApprovedAt;
+      return original(request);
+    });
+    await expect(s.fill()).rejects.toThrow('device_login_request_refused');
+    expect(s.connection.sendRpc.mock.calls.some(([, method]) => method.endsWith('.handoff'))).toBe(false);
   });
   it.each(['disabled', 'legacy', 'manual', 'identity'] as const)('refuses untrusted native account policy: %s', async kind => {
     const s = setup();

@@ -61,6 +61,8 @@ export const ProviderAccountProfileSchema = z
     region: OpenCodeAccountRegionSchema.optional(),
     /** OpenCode/MiMo only and optional: Chrome profile for per-account allowance. */
     chromeProfile: AccountChromeProfileSchema.optional(),
+    /** Standing sign-in approval: when it was given. Absent when not approved or withdrawn. */
+    signInApprovedAt: timestampSchema.optional(),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
   })
@@ -215,6 +217,8 @@ export const ProviderAccountUpdatePayloadSchema = z
     chromeProfile: z.union([AccountChromeProfileSchema, z.null()]).optional(),
     /** Adopt the identity the binding check observed. */
     adoptObservedIdentity: z.boolean().optional(),
+    /** Give (true) or withdraw (false) the standing sign-in approval for this account. */
+    signInApproval: z.boolean().optional(),
   })
   .strict()
   .refine(
@@ -222,7 +226,8 @@ export const ProviderAccountUpdatePayloadSchema = z
       || value.enabled !== undefined
       || value.automationPolicy !== undefined
       || value.chromeProfile !== undefined
-      || value.adoptObservedIdentity !== undefined,
+      || value.adoptObservedIdentity !== undefined
+      || value.signInApproval !== undefined,
     'Provide at least one field to change',
   )
   .refine(
