@@ -4,10 +4,10 @@
  * Inspired by opencode's truncation pattern. When a tool produces output that exceeds
  * configurable line or byte limits, the full content is written to a temporary file in
  * `{userData}/tool-output/` and a truncated preview is returned along with the file path.
- * Agents can then use the Read tool with offset/limit to examine specific sections.
+ * Agents can then read that file in sections.
  *
- * `initTruncationCleanup()` schedules seven-day cleanup for the caller's resolved
- * user-data directory. It does not sweep separate headless or temp fallback folders.
+ * `initTruncationCleanup()` schedules seven-day cleanup of the user-data folder, the headless
+ * `~/.orchestrator/tool-output` folder and the temp fallback folder.
  */
 
 import * as fs from 'fs';
@@ -206,7 +206,7 @@ function applyTruncation(text: string, options: TruncationOptions): string {
  *
  * Otherwise the full text is written to `{userData}/tool-output/{id}.txt` and
  * the function returns a truncated preview plus a hint message pointing to the
- * file so that agents can read specific sections with the Read tool.
+ * file so that agents can read specific sections of it.
  *
  * @param text    The raw tool output string.
  * @param options Optional overrides for `TruncationOptions`.
@@ -273,41 +273,106 @@ export function truncateToolOutput(
   return { content: preview + hint, truncated: true, outputPath };
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const FIRST_CLEANUP_DELAY_MS = 60 * 1000;
+/** Name of the note, beside the primary folder, that records the one-time notice was given. */
+const SWEEP_REPORTED_MARKER = '.tool-output-sweep-reported';
+
+/** What the one-time sweep of the old folders found, counted before anything was deleted. */
+export interface LegacySweepSummary {
+  fileCount: number;
+  totalBytes: number;
+}
+
+interface OldFile {
+  filePath: string;
+  size: number;
+}
+
 /**
- * Delete tool-output files older than `maxAgeMs` milliseconds (default 7 days)
- * from this process's resolved user-data folder only. Additional legacy and
- * temporary-folder sweeping remains separately gated.
- *
- * @returns The number of files successfully deleted.
+ * The folders spills can land in: the primary one, the headless `~/.orchestrator` one that stdio
+ * servers write to (and that older builds filled to 1.5 GB), and the temp-storage fallback.
  */
-export async function cleanupOldOutputs(maxAgeMs = 7 * 24 * 60 * 60 * 1000): Promise<number> {
-  const dir = path.join(getUserDataPath(), 'tool-output');
+function getSweepFolders(): { primary: string; others: string[] } {
+  const primary = path.resolve(getToolOutputDir());
+  const candidates = [path.join(os.homedir(), '.orchestrator', 'tool-output'), getFallbackToolOutputDir()];
+  return { primary, others: [...new Set(candidates.map((dir) => path.resolve(dir)))].filter((dir) => dir !== primary) };
+}
 
-  if (!fs.existsSync(dir)) {
-    return 0;
-  }
-
-  const now = Date.now();
-  let deleted = 0;
-
+/** Regular files in `dir` older than `maxAgeMs`; links, folders and unreadable entries are left alone. */
+async function findOldFiles(dir: string, maxAgeMs: number): Promise<OldFile[]> {
   let entries: string[];
   try {
     entries = await fs.promises.readdir(dir);
   } catch (err) {
-    logger.warn('Could not read tool-output directory during cleanup', { dir, error: String(err) });
-    return 0;
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      logger.warn('Could not read tool-output directory during cleanup', { dir, error: String(err) });
+    }
+    return [];
   }
-
+  const now = Date.now();
+  const old: OldFile[] = [];
   for (const entry of entries) {
     const filePath = path.join(dir, entry);
     try {
-      const stat = await fs.promises.stat(filePath);
-      if (now - stat.mtimeMs > maxAgeMs) {
-        await fs.promises.unlink(filePath);
-        deleted++;
-      }
+      const stat = await fs.promises.lstat(filePath);
+      if (stat.isFile() && now - stat.mtimeMs > maxAgeMs) old.push({ filePath, size: stat.size });
     } catch (err) {
       // File may have already been removed by another process; skip silently
+      logger.debug('Skipping file during cleanup', { filePath, error: String(err) });
+    }
+  }
+  return old;
+}
+
+let sweepReportedInThisProcess = false;
+
+/**
+ * The old folders are swept silently except for the first time: count them, log the count and size
+ * once, tell the caller once, and leave a note so later launches stay quiet. Returns after the notice
+ * has been handed over, so the deletion that follows is always announced first.
+ */
+async function reportFirstLegacySweep(
+  files: OldFile[],
+  report: ((summary: LegacySweepSummary) => void) | undefined,
+): Promise<void> {
+  if (sweepReportedInThisProcess || files.length === 0) return;
+  sweepReportedInThisProcess = true;
+  const marker = path.join(path.dirname(getSweepFolders().primary), SWEEP_REPORTED_MARKER);
+  if (fs.existsSync(marker)) return;
+  const summary = { fileCount: files.length, totalBytes: files.reduce((sum, file) => sum + file.size, 0) };
+  logger.info('Clearing old saved tool outputs from the legacy and temp folders', { ...summary });
+  try {
+    report?.(summary);
+    fs.writeFileSync(marker, `${new Date().toISOString()} ${summary.fileCount} files, ${summary.totalBytes} bytes\n`, { mode: 0o600 });
+  } catch (err) {
+    logger.warn('Could not record the one-time tool-output sweep notice', { error: String(err) });
+  }
+}
+
+/**
+ * Delete tool-output files older than `maxAgeMs` milliseconds (default 7 days) from the primary
+ * folder, the headless `~/.orchestrator/tool-output` folder and the temp-storage fallback.
+ * The first time the other two hold old files, `report` is called once with their count and size,
+ * before anything is deleted (9b part 2, choice 11).
+ *
+ * @returns The number of files successfully deleted.
+ */
+export async function cleanupOldOutputs(
+  maxAgeMs = WEEK_MS,
+  report?: (summary: LegacySweepSummary) => void,
+): Promise<number> {
+  const { primary, others } = getSweepFolders();
+  const primaryOld = await findOldFiles(primary, maxAgeMs);
+  const othersOld = (await Promise.all(others.map((dir) => findOldFiles(dir, maxAgeMs)))).flat();
+  await reportFirstLegacySweep(othersOld, report);
+
+  let deleted = 0;
+  for (const { filePath } of [...primaryOld, ...othersOld]) {
+    try {
+      await fs.promises.unlink(filePath);
+      deleted++;
+    } catch (err) {
       logger.debug('Skipping file during cleanup', { filePath, error: String(err) });
     }
   }
@@ -327,14 +392,18 @@ export async function cleanupOldOutputs(maxAgeMs = 7 * 24 * 60 * 60 * 1000): Pro
  *
  * @returns The interval handle (from `setInterval`).
  */
-export function initTruncationCleanup(): NodeJS.Timeout {
+export function initTruncationCleanup(report?: (summary: LegacySweepSummary) => void): NodeJS.Timeout {
   const ONE_HOUR_MS = 60 * 60 * 1000;
-
-  const handle = setInterval(() => {
-    cleanupOldOutputs().catch((err) => {
+  const run = (): void => {
+    cleanupOldOutputs(WEEK_MS, report).catch((err) => {
       logger.error('Truncation cleanup failed', err instanceof Error ? err : undefined);
     });
-  }, ONE_HOUR_MS);
+  };
+
+  // The first pass runs soon after startup, so the old folder is cleared without waiting an hour.
+  const firstRun = setTimeout(run, FIRST_CLEANUP_DELAY_MS);
+  firstRun.unref?.();
+  const handle = setInterval(run, ONE_HOUR_MS);
 
   // Allow the Node.js process to exit even if this timer is still pending
   if (handle.unref) {

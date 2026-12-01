@@ -234,3 +234,104 @@ describe('when the spill folder cannot be written', () => {
     expect(loggerMocks.error).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('cleanup of the old folders (9b part 2)', () => {
+  const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+  let legacyDir: string;
+  let tempDir: string;
+  const savedHome: Record<string, string | undefined> = {};
+
+  function writeAged(dir: string, name: string, bytes: number, ageMs: number): string {
+    fs.mkdirSync(dir, { recursive: true });
+    const filePath = path.join(dir, name);
+    fs.writeFileSync(filePath, 'x'.repeat(bytes));
+    const when = new Date(Date.now() - ageMs);
+    fs.utimesSync(filePath, when, when);
+    return filePath;
+  }
+
+  beforeEach(() => {
+    for (const key of ['HOME', 'USERPROFILE']) savedHome[key] = process.env[key];
+    process.env['HOME'] = base;
+    process.env['USERPROFILE'] = base;
+    process.env['TMPDIR'] = path.join(base, 'tmp');
+    legacyDir = path.join(base, '.orchestrator', 'tool-output');
+    tempDir = path.join(base, 'tmp', 'orchestrator-tool-output');
+  });
+
+  afterEach(() => {
+    for (const key of ['HOME', 'USERPROFILE']) {
+      if (savedHome[key] === undefined) delete process.env[key];
+      else process.env[key] = savedHome[key];
+    }
+  });
+
+  it('also removes week-old files in the non-Electron and temp folders, and keeps newer ones', async () => {
+    const oldLegacy = writeAged(legacyDir, 'old.txt', 100, WEEK_MS + 60_000);
+    const newLegacy = writeAged(legacyDir, 'new.txt', 100, WEEK_MS - 60_000);
+    const oldTemp = writeAged(tempDir, 'old.txt', 100, WEEK_MS + 60_000);
+    const oldPrimary = writeAged(spillDir, 'old.txt', 100, WEEK_MS + 60_000);
+
+    expect(await truncation.cleanupOldOutputs()).toBe(3);
+
+    expect(fs.existsSync(oldLegacy)).toBe(false);
+    expect(fs.existsSync(oldTemp)).toBe(false);
+    expect(fs.existsSync(oldPrimary)).toBe(false);
+    expect(fs.existsSync(newLegacy)).toBe(true);
+  });
+
+  it('counts the old folders first, reports the count and size once, and logs it once', async () => {
+    writeAged(legacyDir, 'a.txt', 1_000, WEEK_MS + 60_000);
+    writeAged(legacyDir, 'b.txt', 2_000, WEEK_MS + 60_000);
+    writeAged(tempDir, 'c.txt', 500, WEEK_MS + 60_000);
+    const filesWhenReported: number[] = [];
+    const report = vi.fn(() => { filesWhenReported.push(fs.readdirSync(legacyDir).length); });
+
+    await truncation.cleanupOldOutputs(WEEK_MS, report);
+    writeAged(legacyDir, 'd.txt', 100, WEEK_MS + 60_000);
+    await truncation.cleanupOldOutputs(WEEK_MS, report);
+
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith({ fileCount: 3, totalBytes: 3_500 });
+    expect(filesWhenReported).toEqual([2]); // told before the delete
+    expect(fs.readdirSync(legacyDir)).toEqual([]);
+    const counted = loggerMocks.info.mock.calls.filter(([message]) => /Clearing old saved tool outputs/.test(String(message)));
+    expect(counted).toHaveLength(1);
+  });
+
+  it('stays quiet in a later launch once the notice has been given', async () => {
+    writeAged(legacyDir, 'a.txt', 100, WEEK_MS + 60_000);
+    await truncation.cleanupOldOutputs(WEEK_MS, vi.fn());
+
+    const laterLaunch = await loadModule();
+    laterLaunch._setToolOutputDirForTesting(spillDir);
+    writeAged(legacyDir, 'b.txt', 100, WEEK_MS + 60_000);
+    const report = vi.fn();
+    expect(await laterLaunch.cleanupOldOutputs(WEEK_MS, report)).toBe(1);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('does not report when the old folders hold nothing old, and leaves links and folders alone', async () => {
+    writeAged(legacyDir, 'new.txt', 100, 60_000);
+    const target = path.join(base, 'elsewhere.txt');
+    fs.writeFileSync(target, 'keep');
+    fs.symlinkSync(target, path.join(legacyDir, 'link.txt'));
+    fs.mkdirSync(path.join(legacyDir, 'sub'));
+    const old = new Date(Date.now() - WEEK_MS - 60_000);
+    fs.utimesSync(path.join(legacyDir, 'sub'), old, old);
+    const report = vi.fn();
+
+    expect(await truncation.cleanupOldOutputs(WEEK_MS, report)).toBe(0);
+
+    expect(report).not.toHaveBeenCalled();
+    expect(fs.existsSync(target)).toBe(true);
+    expect(fs.existsSync(path.join(legacyDir, 'sub'))).toBe(true);
+  });
+
+  it('still deletes when the notice callback throws', async () => {
+    const oldFile = writeAged(legacyDir, 'a.txt', 100, WEEK_MS + 60_000);
+    await truncation.cleanupOldOutputs(WEEK_MS, () => { throw new Error('no notification service'); });
+    expect(fs.existsSync(oldFile)).toBe(false);
+    expect(loggerMocks.warn).toHaveBeenCalled();
+  });
+});

@@ -22,6 +22,7 @@ import { initializeObservationRuntime } from '../observation/observation-runtime
 import { initializePathValidator } from '../security/path-validator';
 import { getLogger } from '../logging/logger';
 import { initTruncationCleanup } from '../util/tool-output-truncation';
+import { notifyLegacyToolOutputSweep } from '../util/tool-output-sweep-notice';
 import { initCodexCommandOutputArchiveCleanup } from '../cli/adapters/codex/codex-command-output-archive';
 import { initAcpAttachmentStoreCleanup } from '../cli/adapters/acp-attachment-store';
 import { initializeCodexTempHomeMaintenance } from '../cli/adapters/codex/codex-temp-home-maintenance';
@@ -344,7 +345,7 @@ export function createLateRuntimeInitializationSteps(
       name: 'Pre-sleep compaction',
       fn: () => { setupPreSleepContext(instanceManager); },
     },
-    { name: 'Truncation cleanup', fn: () => { initTruncationCleanup(); } },
+    { name: 'Truncation cleanup', fn: () => { initTruncationCleanup(notifyLegacyToolOutputSweep); } },
     { name: 'Codex command-output archive cleanup', fn: () => { initCodexCommandOutputArchiveCleanup(); } },
     { name: 'ACP attachment store cleanup', fn: () => { initAcpAttachmentStoreCleanup(); } },
     { name: 'Leaked Harness Codex thread cleanup', fn: () => { cleanupLeakedAioCodexThreads(); } },
