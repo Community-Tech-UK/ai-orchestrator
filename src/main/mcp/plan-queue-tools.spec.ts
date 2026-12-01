@@ -28,6 +28,10 @@ function fakeOps(): PlanQueueToolOperations & { calls: unknown[][] } {
     reportCapabilityProbe: vi.fn(async (...args: unknown[]) => record('reportCapabilityProbe')(...args)),
     reportCapabilityCheck: record('reportCapabilityCheck'),
     authorizeCapabilityRepairs: vi.fn(async (...args: unknown[]) => record('authorizeCapabilityRepairs')(...args)),
+    livetestChildStart: vi.fn(async (...args: unknown[]) => record('livetestChildStart')(...args)),
+    livetestChildRead: record('livetestChildRead'),
+    livetestChildMessage: record('livetestChildMessage'),
+    livetestChildRemove: vi.fn(async (...args: unknown[]) => record('livetestChildRemove')(...args)),
     start: vi.fn(async (...args: unknown[]) => record('start')(...args)),
     status: record('status'),
     answer: vi.fn(async (...args: unknown[]) => record('answer')(...args)),
@@ -67,6 +71,36 @@ describe('plan queue MCP tools', () => {
     const queueTools = createPlanQueueToolDefinitions({ instanceId: WORKER, planQueueTools: ops }).map((tool) => tool.name);
     expect(queueTools).not.toContain('plan_queue_set_aside');
     expect(queueTools).not.toContain('plan_queue_set_aside_clear');
+  });
+
+  it('offers the live-test child tools only to queue sessions and passes the authenticated caller', async () => {
+    const ops = fakeOps();
+    const names = (id: string) => createPlanQueueToolDefinitions({ instanceId: id, planQueueTools: ops }).map((tool) => tool.name);
+    const childTools = ['plan_queue_livetest_child_start', 'plan_queue_livetest_child_read', 'plan_queue_livetest_child_message', 'plan_queue_livetest_child_remove'];
+    expect(names(WORKER)).toEqual(expect.arrayContaining(childTools));
+    for (const name of childTools) expect(names(PARENT)).not.toContain(name);
+    const rpc = server(ops);
+    await call(rpc, WORKER, 'plan_queue_livetest_child_start', { provider: 'codex', task: 'say hi', name: 'probe' });
+    await call(rpc, WORKER, 'plan_queue_livetest_child_read', { child_id: 'c1', last_n: 5 });
+    await call(rpc, WORKER, 'plan_queue_livetest_child_message', { child_id: 'c1', message: 'run false' });
+    await call(rpc, WORKER, 'plan_queue_livetest_child_remove', { child_id: 'c1' });
+    expect(ops.calls).toEqual([
+      ['livetestChildStart', WORKER, { provider: 'codex', task: 'say hi', name: 'probe' }],
+      ['livetestChildRead', WORKER, { child_id: 'c1', last_n: 5 }],
+      ['livetestChildMessage', WORKER, { child_id: 'c1', message: 'run false' }],
+      ['livetestChildRemove', WORKER, { child_id: 'c1' }],
+    ]);
+  });
+
+  it('rejects live-test child arguments that ask for anything beyond the bounds', async () => {
+    const ops = fakeOps();
+    const rpc = server(ops);
+    // "auto" is refused; a hardened or yolo flag is not an argument at all (the child is always hardened and never yolo).
+    await expect(call(rpc, WORKER, 'plan_queue_livetest_child_start', { provider: 'auto', task: 'x' })).rejects.toThrow();
+    await expect(call(rpc, WORKER, 'plan_queue_livetest_child_start', { provider: 'codex', task: 'x', yoloMode: true })).rejects.toThrow();
+    await expect(call(rpc, WORKER, 'plan_queue_livetest_child_start', { provider: 'codex', task: 'x', hardened: false })).rejects.toThrow();
+    await expect(call(rpc, WORKER, 'plan_queue_livetest_child_read', { child_id: 'c1', last_n: 500 })).rejects.toThrow();
+    expect(ops.livetestChildStart).not.toHaveBeenCalled();
   });
 
   it('advertises batch limits and forwards a validated batch size from the authenticated caller', async () => {
@@ -137,7 +171,9 @@ describe('plan queue MCP tools', () => {
     expect(forWorker).not.toContain('plan_queue_start');
     expect(forWorker).toContain('plan_queue_report_verdict');
     expect(forWorker).toContain('plan_queue_report_ready');
-    expect(createPlanQueueToolDefinitions({ instanceId: PARENT, planQueueTools: ops }).map((t) => t.name)).toEqual(PLAN_QUEUE_TOOL_NAMES);
+    // The live-test child tools are for queue-spawned sessions only; every other tool is open to the parent.
+    expect(createPlanQueueToolDefinitions({ instanceId: PARENT, planQueueTools: ops }).map((t) => t.name))
+      .toEqual(PLAN_QUEUE_TOOL_NAMES.filter((name) => !name.startsWith('plan_queue_livetest_child_')));
     expect(createPlanQueueToolDefinitions({ instanceId: PARENT, planQueueTools: null })).toEqual([]);
   });
 

@@ -29,6 +29,9 @@ export interface PlanQueueInstanceRecord {
   /** Failover preferences from James's account rules; see `Instance.accountPreferences`. */
   accountPreferences?: AccountPreferences;
   workingDirectory?: string;
+  /** Running inside the macOS Seatbelt jail. */
+  hardened?: boolean;
+  executionLocation?: { type: string };
   metadata?: Record<string, unknown>;
   parentId?: string | null;
   /** App-owned conversation identity; survives a restart that changes the id. */

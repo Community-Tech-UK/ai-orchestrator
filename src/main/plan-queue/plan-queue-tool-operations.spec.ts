@@ -9,6 +9,7 @@ import { createPlanQueueToolDefinitions } from '../mcp/plan-queue-tools';
 import { PlanQueueCoordinator } from './plan-queue-coordinator';
 import { PLAN_QUEUE_EVIDENCE_EVENT_LIMIT } from './plan-queue-run-evidence';
 import { createPlanQueueToolOperations } from './plan-queue-tool-operations';
+import { LIVETEST_CHILD_OWNER_KEY, _resetLivetestChildServiceForTesting, initializeLivetestChildService } from './plan-queue-livetest-child';
 import { readLinkedPlanQueueFolders } from './plan-queue-saved-folders';
 
 const saved = vi.hoisted(() => ({ folders: [] as string[], links: [] as { folder: string }[] }));
@@ -327,5 +328,39 @@ describe('plan_queue_start workspace (step 6.4)', () => {
     const startRun = vi.spyOn(coordinator, 'startRun').mockResolvedValue(emptyRun('/repo'));
     await createPlanQueueToolOperations(() => coordinator).start('caller', { kind: 'plans' });
     expect(startRun.mock.calls[0]?.[0]).not.toHaveProperty('workspaceCwd');
+  });
+});
+
+describe('Plan Queue tool operations: live-test children', () => {
+  afterEach(() => _resetLivetestChildServiceForTesting());
+
+  const hostWith = (child: boolean) => ({
+    instances: {
+      getInstance: (id: string) => (id === 'child' && child ? { id, status: 'idle' as const, outputBuffer: [], metadata: { [LIVETEST_CHILD_OWNER_KEY]: 'worker' } } : undefined),
+      getAllInstances: () => [], createInstance: vi.fn(), sendInput: vi.fn(), terminateInstance: vi.fn(),
+    },
+    getRun: () => null, isProviderExcluded: () => false,
+  });
+
+  it('treats a live-test child as queue-spawned (no queue controls), but never an ordinary session', () => {
+    const coordinator = new PlanQueueCoordinator();
+    vi.spyOn(coordinator, 'isInitialized').mockReturnValue(true);
+    vi.spyOn(coordinator, 'isQueueInstance').mockReturnValue(false);
+    const ops = createPlanQueueToolOperations(() => coordinator);
+    initializeLivetestChildService(hostWith(true));
+    expect(ops.isQueueInstance('child')).toBe(true);
+    expect(ops.isQueueInstance('someone-else')).toBe(false);
+  });
+
+  it('refuses the child tools, plainly, before the Plan Queue has started', () => {
+    const ops = createPlanQueueToolOperations(() => new PlanQueueCoordinator());
+    expect(() => ops.livetestChildRead('worker', { child_id: 'c' })).toThrow('Plan Queue has not started');
+  });
+
+  it('answers the child tools through the service for the authenticated caller', async () => {
+    initializeLivetestChildService(hostWith(false));
+    const ops = createPlanQueueToolOperations(() => new PlanQueueCoordinator());
+    await expect(ops.livetestChildStart('worker', { provider: 'codex', task: 'x' })).rejects.toThrow('Only a Plan Queue live-test worker or checker');
+    await expect(ops.livetestChildRemove('worker', { child_id: 'c' })).rejects.toThrow('Only a Plan Queue live-test worker or checker');
   });
 });

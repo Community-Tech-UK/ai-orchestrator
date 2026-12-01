@@ -62,6 +62,10 @@ describe('plan queue machine session call-site guard', () => {
     expect(calls.sort((a, b) => a.role.localeCompare(b.role))).toEqual([
       { file: 'plan-queue-spawn.ts', role: 'forwarded', hasRun: true },
       { file: 'plan-queue-spawn.ts', role: 'forwarded', hasRun: true },
+      // A live-test child is machine work but has no queue role or run mark: a run mark would let the parent tracker nest
+      // it under the run (adoptOrphans), and the child-completion handler would then end it after every turn. It is
+      // tagged `spendPurpose: 'plan-queue'`, which machineSessionReasonOf reads.
+      { file: 'plan-queue-livetest-child.ts', role: 'MISSING', hasRun: false },
       // James starts this one and talks to it, so it is an ordinary session, not a machine one.
       { file: 'plan-queue-set-aside.ts', role: 'MISSING', hasRun: false },
       { file: 'plan-queue-triage.ts', role: 'triage', hasRun: true },

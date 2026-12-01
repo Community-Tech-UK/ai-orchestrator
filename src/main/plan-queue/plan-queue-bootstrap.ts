@@ -17,6 +17,8 @@ import { getLoopStoreService } from '../orchestration/loop-store';
 import { getWorktreeManager } from '../workspace/git/worktree-manager';
 import { getOrchestratorToolsRpcSocketPath } from '../mcp/orchestrator-tools-rpc-server';
 import { getPlanQueueCoordinator } from './plan-queue-coordinator';
+import { initializeLivetestChildService } from './plan-queue-livetest-child';
+import { isProviderExcludedFromAutomation } from '../providers/automation-provider-exclusions';
 import { findThisRepository } from './plan-queue-default-gates';
 import { findRestoredSessionId } from './plan-queue-parent';
 import { PlanQueueRelaxation } from './plan-queue-relaxation';
@@ -128,6 +130,12 @@ export async function initializePlanQueue(instanceManager: InstanceManager): Pro
       findRestoredSessionId(instanceId, getHistoryManager().getEntries(), instanceManager.getAllInstances()),
     harnessSource: () => findHarnessSource(store),
   });
+  // Disposable hardened test sessions for live-test workers use the raw instance manager (the queue's own port forces
+  // queue routing) and are removed with their owner, whether it is removed or only terminated.
+  const livetestChildren = initializeLivetestChildService({ instances: instanceManager, getRun: (id) => store.getRun(id), isProviderExcluded: isProviderExcludedFromAutomation });
+  const removeChildrenOf = (instanceId: string): void => { void livetestChildren.removeOwnedBy(instanceId); };
+  instanceManager.on('instance:removed', removeChildrenOf);
+  instanceManager.on('instance:event', ({ instanceId, event }) => { if (event.kind === 'status_changed' && event.status === 'terminated') removeChildrenOf(instanceId); });
   stopSpendRecorder?.();
   stopSpendRecorder = attachPlanQueueSpendRecorder({ store: planQueueStore, onRecorded: (runId) => { coordinator.announceRun(runId); } });
   // Do not await. The tools socket is started by a later boot step; awaiting

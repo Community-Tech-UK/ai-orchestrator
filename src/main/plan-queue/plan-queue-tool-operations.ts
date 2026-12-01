@@ -12,6 +12,7 @@ import { describeAccountRules, copilotLabel, poolLabel } from './plan-queue-acco
 import { describeRouting, routeChoiceFromArgs } from './plan-queue-routing';
 import { recordWorkerReport } from './plan-queue-worker-report';
 import { readLinkedPlanQueueFolders, readSavedPlanQueueFolders, resolveListedWorkspace } from './plan-queue-saved-folders';
+import { getLivetestChildService, isLivetestChild } from './plan-queue-livetest-child';
 import { describeRunEvidence, PLAN_QUEUE_EVIDENCE_EVENT_LIMIT } from './plan-queue-run-evidence';
 import { describeQueueHealth } from '../../shared/utils/plan-queue-health-lines';
 import { planQueueRunCanMove } from '../../shared/utils/plan-queue-run-movable';
@@ -89,6 +90,10 @@ function toControlPayload(args: PlanQueueControlArgs): PlanQueueControlPayload {
 
 export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordinator): PlanQueueToolOperations {
   return {
+    livetestChildStart: (caller, args) => getLivetestChildService().start(caller, args),
+    livetestChildRead: (caller, args) => getLivetestChildService().read(caller, args.child_id, args.last_n),
+    livetestChildMessage: (caller, args) => getLivetestChildService().message(caller, args.child_id, args.message),
+    livetestChildRemove: (caller, args) => getLivetestChildService().remove(caller, args.child_id),
     reportCapabilityGap: (caller, args) => coordinator().capabilities.reportGap(caller, args),
     reportCapabilityProbe: (caller, args) => coordinator().capabilities.reportProbe(caller, args),
     reportCapabilityCheck: (caller, args) => coordinator().capabilities.reportCheck(caller, args),
@@ -202,6 +207,7 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
       logger.info('Plan queue run moved through aio-mcp', { runId, requestedBy: callerInstanceId, ownerInstanceId: targetInstanceId });
       return { ownerInstanceId: targetInstanceId };
     },
-    isQueueInstance: (instanceId) => coordinator().isInitialized() && coordinator().isQueueInstance(instanceId),
+    // A live-test child is offered no queue controls, exactly like the queue's own sessions.
+    isQueueInstance: (instanceId) => coordinator().isInitialized() && (coordinator().isQueueInstance(instanceId) || isLivetestChild(instanceId)),
   };
 }

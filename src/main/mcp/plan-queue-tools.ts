@@ -38,6 +38,10 @@ import {
 import type { McpServerToolDefinition } from './mcp-server-tools';
 import { versionedToolStatus } from './status-version';
 import { CAPABILITY_TOOL_SPECS } from './plan-queue-capability-tools';
+import {
+  LIVETEST_CHILD_TOOL_SPECS, LivetestChildStartArgsSchema, LivetestChildReadArgsSchema, LivetestChildMessageArgsSchema, LivetestChildRemoveArgsSchema,
+  type LivetestChildStartArgs, type LivetestChildReadArgs, type LivetestChildMessageArgs, type LivetestChildRemoveArgs,
+} from './plan-queue-livetest-child-tools';
 import { z } from 'zod';
 
 export interface PlanQueueToolOperations {
@@ -45,6 +49,11 @@ export interface PlanQueueToolOperations {
   reportCapabilityProbe(caller: string, args: PlanQueueReportCapabilityProbeArgs): Promise<unknown>;
   reportCapabilityCheck(caller: string, args: PlanQueueReportCapabilityCheckArgs): unknown;
   authorizeCapabilityRepairs(caller: string, args: PlanQueueCapabilityControlArgs): Promise<unknown>;
+  /** Disposable hardened sessions for live-test workers and checkers; the service checks the caller and ownership. */
+  livetestChildStart(caller: string, args: LivetestChildStartArgs): Promise<unknown>;
+  livetestChildRead(caller: string, args: LivetestChildReadArgs): unknown;
+  livetestChildMessage(caller: string, args: LivetestChildMessageArgs): unknown;
+  livetestChildRemove(caller: string, args: LivetestChildRemoveArgs): Promise<unknown>;
   start(callerInstanceId: string, args: PlanQueueStartArgs): Promise<unknown>;
   status(callerInstanceId: string, runId?: string, evidence?: boolean): unknown;
   answer(callerInstanceId: string, itemId: string, optionId: string): Promise<unknown>;
@@ -140,6 +149,7 @@ const STEP_UP_DESCRIPTION = 'Provider, model and accounts a document is handed t
 /** Name, description and input schema per tool; shared with the stdio forwarder. */
 export const PLAN_QUEUE_TOOL_SPECS = {
   ...CAPABILITY_TOOL_SPECS,
+  ...LIVETEST_CHILD_TOOL_SPECS,
   plan_queue_start: {
     description:
       'Work through plan or livetest documents in this workspace, one visibly nested worker session per document, each in its own git worktree, judged by an independent verifier on a different provider, and landed on the current branch as one local squash commit per verified document (never pushed). Use it when James asks to "work through the plans" or "run the livetests", or as the Set aside agent to run a plan that fixes what keeps jobs failing. This session becomes the parent: evidence-backed technical readiness decisions are selected automatically; questions requiring human authority or facts wait for James on the Plan Queue page (plan_queue_status lists them) unless his settings send them to this session, and you receive a summary when the run ends. Returns the discovered documents before any worker starts.',
@@ -382,6 +392,10 @@ const HANDLERS: Record<PlanQueueToolName, Handler> = {
   plan_queue_report_capability_probe: (caller, ops, args) => ops.reportCapabilityProbe(caller, PlanQueueReportCapabilityProbeArgsSchema.parse(args)),
   plan_queue_report_capability_check: (caller, ops, args) => ops.reportCapabilityCheck(caller, PlanQueueReportCapabilityCheckArgsSchema.parse(args)),
   plan_queue_authorize_capability_repairs: (caller, ops, args) => ops.authorizeCapabilityRepairs(caller, PlanQueueCapabilityControlArgsSchema.parse(args)),
+  plan_queue_livetest_child_start: (caller, ops, args) => ops.livetestChildStart(caller, LivetestChildStartArgsSchema.parse(args)),
+  plan_queue_livetest_child_read: (caller, ops, args) => ops.livetestChildRead(caller, LivetestChildReadArgsSchema.parse(args)),
+  plan_queue_livetest_child_message: (caller, ops, args) => ops.livetestChildMessage(caller, LivetestChildMessageArgsSchema.parse(args)),
+  plan_queue_livetest_child_remove: (caller, ops, args) => ops.livetestChildRemove(caller, LivetestChildRemoveArgsSchema.parse(args)),
   plan_queue_start: (caller, ops, args) => ops.start(caller, PlanQueueStartArgsSchema.parse(args)),
   plan_queue_status: async (caller, ops, args) => {
     const parsed = PlanQueueStatusArgsSchema.parse(args ?? {});
@@ -402,13 +416,16 @@ const HANDLERS: Record<PlanQueueToolName, Handler> = {
 /** Tools a queue-spawned instance must not see: no queue inside a queue. */
 const PARENT_ONLY: ReadonlySet<PlanQueueToolName> = new Set<PlanQueueToolName>(['plan_queue_start', 'plan_queue_set_aside', 'plan_queue_set_aside_clear', 'plan_queue_authorize_capability_repairs']);
 
+/** Tools only a queue-spawned instance is offered: the service refuses anyone who is not a live-test worker or checker. */
+const QUEUE_SPAWNED_ONLY: ReadonlySet<PlanQueueToolName> = new Set<PlanQueueToolName>(Object.keys(LIVETEST_CHILD_TOOL_SPECS) as PlanQueueToolName[]);
+
 export function createPlanQueueToolDefinitions(context: PlanQueueToolContext): McpServerToolDefinition[] {
   const ops = context.planQueueTools;
   const callerId = context.instanceId;
   if (!ops || !callerId) return [];
   const queueSpawned = ops.isQueueInstance(callerId);
   return PLAN_QUEUE_TOOL_NAMES
-    .filter((name) => !(queueSpawned && PARENT_ONLY.has(name)))
+    .filter((name) => !(queueSpawned && PARENT_ONLY.has(name)) && !(!queueSpawned && QUEUE_SPAWNED_ONLY.has(name)))
     .map((name) => ({
       name,
       description: PLAN_QUEUE_TOOL_SPECS[name].description,
