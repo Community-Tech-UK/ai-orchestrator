@@ -1,3 +1,5 @@
+import * as fsp from 'node:fs/promises';
+import * as path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GraphConnectorService } from './graph-connector-service';
 import type { GraphConnectorDependencies } from '../mcp/connector-graph-tools';
@@ -18,6 +20,8 @@ function setup() {
     searchMail: async () => [], readMail: async () => ({}), listMailFolders: async () => [],
     createMailDraft: async () => ({}), sendMailDraft: vi.fn(async () => undefined),
     deleteMailDraft: vi.fn(async () => undefined),
+    listMailAttachments: vi.fn(async () => [{ id: 'attachment-1', name: 'targets.xlsx' }]),
+    getMailAttachment: vi.fn(async () => ({ name: 'targets.xlsx', contentType: 'application/octet-stream', bytes: Buffer.from('xlsx') })),
   };
   const service = new GraphConnectorService({ authManager, createGraphClient: () => graphClient, writableAccountEmails: () => permitted,
     listStoredAccounts: () => accounts,
@@ -94,6 +98,25 @@ describe('GraphConnectorService', () => {
     service.forgetAlwaysAllowed('work-key');
     expect(alwaysAllowed()).toEqual({});
     expect(service.isAlwaysAllowed('work-key', 'graph_mail_send')).toBe(false);
+  });
+
+  it('treats listing and saving attachments as reads that work on an account agents may not write to', async () => {
+    const { service, graphClient, revokeWrites } = setup();
+    expect(() => service.allowAlways('work-key', 'graph_mail_list_attachments')).toThrow(/Not a Microsoft 365 change/);
+    expect(() => service.allowAlways('work-key', 'graph_mail_save_attachment')).toThrow(/Not a Microsoft 365 change/);
+    revokeWrites();
+    const authorize = vi.fn(async () => false);
+    await expect(service.callTool('work-key', 'graph_mail_list_attachments', { messageId: 'message-1' }, true, authorize))
+      .resolves.toEqual([{ id: 'attachment-1', name: 'targets.xlsx' }]);
+    const saved = await service.callTool('work-key', 'graph_mail_save_attachment',
+      { messageId: 'message-1', attachmentId: 'attachment-1' }, true, authorize) as { path: string };
+    try {
+      await expect(fsp.readFile(saved.path, 'utf8')).resolves.toBe('xlsx');
+    } finally {
+      await fsp.rm(path.dirname(saved.path), { recursive: true, force: true });
+    }
+    expect(graphClient.getMailAttachment).toHaveBeenCalledWith('work-key', 'message-1', 'attachment-1', expect.any(Number));
+    expect(authorize).not.toHaveBeenCalled();
   });
 
   it('refuses to remember a read, or a change on an account that is not connected', () => {

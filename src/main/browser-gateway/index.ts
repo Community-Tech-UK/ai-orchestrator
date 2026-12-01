@@ -142,12 +142,18 @@ function buildEmailCodeReader(): Pick<BrowserGatewayServiceOptions, 'emailCodeRe
       return {};
     }
     const server: ImapMcpServerCommand = { command: imap.command, args: imap.args ?? [] };
-    // The agent shared mailbox. The imap server's own default is its FIRST
-    // configured account, which is not necessarily this one — be explicit.
-    const account =
-      process.env['AIO_BROWSER_EMAIL_ACCOUNT']?.trim() || 'james@communitytech.co.uk';
+    // The agent mailboxes, comma-separated. The imap server's own default is its
+    // FIRST configured account, which is not necessarily one of these — be
+    // explicit. Tender portals send their codes to the tenders mailbox.
+    const accounts = (
+      process.env['AIO_BROWSER_EMAIL_ACCOUNT']?.trim() ||
+      'james@communitytech.co.uk,tenders@communitytech.co.uk'
+    )
+      .split(',')
+      .map((account) => account.trim())
+      .filter(Boolean);
     const emailCodeReader = new BrowserEmailCodeReader({
-      reader: new ImapMcpMailboxReader({ server, account }),
+      reader: new ImapMcpMailboxReader({ server, accounts }),
     });
     return { emailCodeReader };
   } catch (error) {

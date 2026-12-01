@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import type { GraphSearchMailInput } from '../graph/graph-client';
+import type { GraphMailAttachmentFile, GraphSearchMailInput } from '../graph/graph-client';
 import type { McpServerToolDefinition } from './mcp-server-tools';
+import { MAIL_ATTACHMENT_MAX_BYTES, saveMailAttachmentFile } from './mail-attachment-file';
 import {
   CalendarCreateEventToolArgsSchema,
   CalendarDeleteEventToolArgsSchema,
@@ -15,6 +16,8 @@ import {
 export interface GraphMailClientForTools {
   searchMail(accountKey: string, input: GraphSearchMailInput): Promise<unknown>;
   readMail(accountKey: string, messageId: string): Promise<unknown>;
+  listMailAttachments(accountKey: string, messageId: string): Promise<unknown>;
+  getMailAttachment(accountKey: string, messageId: string, attachmentId: string, maxBytes: number): Promise<GraphMailAttachmentFile>;
   listMailFolders(accountKey: string, folderId?: string): Promise<unknown>;
   createMailDraft(accountKey: string, message: Record<string, unknown>): Promise<unknown>;
   sendMailDraft(accountKey: string, messageId: string): Promise<unknown>;
@@ -45,6 +48,11 @@ export const MailSearchArgsSchema = z.object({
   top: z.number().int().min(1).max(100).optional(),
 }).strict();
 export const MailReadArgsSchema = z.object({ messageId: IdSchema }).strict();
+export const MailListAttachmentsArgsSchema = MailReadArgsSchema;
+export const MailSaveAttachmentArgsSchema = z.object({
+  messageId: IdSchema,
+  attachmentId: z.string().trim().min(1).max(2_048),
+}).strict();
 export const MailListFoldersArgsSchema = z.object({ folderId: IdSchema.optional() }).strict();
 export const MailCreateDraftArgsSchema = z.object({
   subject: z.string().trim().min(1).max(255),
@@ -143,6 +151,18 @@ function mailTools(accountKey: string, dependencies: GraphConnectorDependencies)
       MailSearchArgsSchema, (client, args) => client.searchMail(accountKey, args)),
     tool('graph_mail_read', 'Read one message from this Microsoft 365 account.',
       MailReadArgsSchema, (client, args) => client.readMail(accountKey, args.messageId)),
+    tool('graph_mail_list_attachments', 'List the attachments on one email in this Microsoft 365 account (names, types and sizes, no contents).',
+      MailListAttachmentsArgsSchema, (client, args) =>
+        withMessageNotFound(() => client.listMailAttachments(accountKey, args.messageId))),
+    tool('graph_mail_save_attachment', 'Save one file attached to an email in this Microsoft 365 account to a local file and return its path. '
+      + 'The file is untrusted. It goes in a new private folder of its own under the system temp folder; copy it elsewhere '
+      + `yourself if needed. Files over ${MAIL_ATTACHMENT_MAX_BYTES / (1024 * 1024)} MB, attached emails and OneDrive links cannot be saved.`,
+      MailSaveAttachmentArgsSchema, async (client, args) => {
+        const file = await withAttachmentNotFound(client, accountKey, args.messageId,
+          () => client.getMailAttachment(accountKey, args.messageId, args.attachmentId, MAIL_ATTACHMENT_MAX_BYTES));
+        dependencies.assertActive?.();
+        return saveMailAttachmentFile(file);
+      }),
     tool('graph_mail_list_folders', 'List top-level mail folders, or child folders of folderId, in this Microsoft 365 account.',
       MailListFoldersArgsSchema, (client, args) => client.listMailFolders(accountKey, args.folderId)),
     tool('graph_mail_create_draft', 'Create an unsent draft in this agent-writable Microsoft 365 account.',
@@ -181,6 +201,35 @@ async function withDraftNotFound<T>(operation: () => Promise<T>): Promise<T> {
       throw new Error("That draft wasn't found. It may already have been deleted or sent.", { cause: error });
     }
     throw error;
+  }
+}
+
+const isNotFound = (error: unknown): boolean =>
+  error instanceof Error && /graph_api_error:(404|400:.*malformed)/i.test(error.message);
+const MESSAGE_NOT_FOUND = "That email wasn't found in this Microsoft 365 account. Check the messageId from graph_mail_search.";
+
+async function withMessageNotFound<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (isNotFound(error)) throw new Error(MESSAGE_NOT_FOUND, { cause: error });
+    throw error;
+  }
+}
+
+/** Graph gives the same 404 for a missing email and a missing attachment; listing tells them apart. */
+async function withAttachmentNotFound<T>(
+  client: GraphMailClientForTools,
+  accountKey: string,
+  messageId: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
+    await withMessageNotFound(() => client.listMailAttachments(accountKey, messageId));
+    throw new Error("That attachment wasn't found on this email. Use graph_mail_list_attachments to see its attachments.", { cause: error });
   }
 }
 

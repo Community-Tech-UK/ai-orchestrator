@@ -228,6 +228,104 @@ describe('GraphClient', () => {
     expect(tokens).toEqual(['account-b']);
   });
 
+  describe('mail attachments', () => {
+    const MAX = 1_000;
+    const fileMetadata = { '@odata.type': '#microsoft.graph.fileAttachment', id: 'attachment/1', name: 'targets.xlsx', contentType: 'application/vnd.ms-excel', size: 5, isInline: false };
+
+    function attachmentClient(respond: (url: URL) => Response) {
+      const requests: { url: URL; accept?: string }[] = [];
+      const accounts: string[] = [];
+      const client = new GraphClient({
+        tokenProvider: { getAccessToken: async (accountKey) => { accounts.push(accountKey); return TEST_TOKEN; } },
+        fetch: async (url, init) => {
+          const parsed = new URL(String(url));
+          requests.push({ url: parsed, accept: (init?.headers as Record<string, string> | undefined)?.['accept'] });
+          return respond(parsed);
+        },
+      });
+      return { client, requests, accounts };
+    }
+
+    it('lists attachment metadata for the named account without asking for contents', async () => {
+      const { client, requests, accounts } = attachmentClient(() => jsonResponse({ value: [
+        { ...fileMetadata, contentBytes: 'c2hvdWxkLW5vdC1sZWFr' },
+        { '@odata.type': '#microsoft.graph.itemAttachment', id: 'item-1', name: 'Fwd: notes', contentType: 'message/rfc822', size: 900, isInline: false },
+        { '@odata.type': '#microsoft.graph.referenceAttachment', id: 'ref-1', name: 'Plan', size: 10, isInline: true },
+        // Some of Microsoft's documentation shows the type without its leading "#".
+        { '@odata.type': 'microsoft.graph.fileAttachment', id: 'file-2', name: 'notes.txt', contentType: 'text/plain', size: 3, isInline: false },
+      ] }));
+      const attachments = await client.listMailAttachments('account-b', 'message/1');
+      expect(requests[0].url.pathname).toBe('/v1.0/me/messages/message%2F1/attachments');
+      expect(requests[0].url.searchParams.get('$select')).toBe('id,name,contentType,size,isInline');
+      expect(accounts).toEqual(['account-b']);
+      expect(attachments).toEqual([
+        { id: 'attachment/1', name: 'targets.xlsx', contentType: 'application/vnd.ms-excel', size: 5, isInline: false, kind: 'file' },
+        { id: 'item-1', name: 'Fwd: notes', contentType: 'message/rfc822', size: 900, isInline: false, kind: 'item' },
+        { id: 'ref-1', name: 'Plan', contentType: 'application/octet-stream', size: 10, isInline: true, kind: 'reference' },
+        { id: 'file-2', name: 'notes.txt', contentType: 'text/plain', size: 3, isInline: false, kind: 'file' },
+      ]);
+      expect(JSON.stringify(attachments)).not.toContain('c2hvdWxkLW5vdC1sZWFr');
+    });
+
+    it('checks the attachment kind and size, then downloads the raw file through $value', async () => {
+      const { client, requests, accounts } = attachmentClient((url) => url.pathname.endsWith('/$value')
+        ? new Response(new Uint8Array([1, 2, 3, 4, 5]), { status: 200, headers: { 'content-type': 'application/octet-stream' } })
+        : jsonResponse(fileMetadata));
+      const file = await client.getMailAttachment('account-b', 'message/1', 'attachment/1', MAX);
+      expect(file).toEqual({ name: 'targets.xlsx', contentType: 'application/vnd.ms-excel', bytes: Buffer.from([1, 2, 3, 4, 5]) });
+      expect(requests.map(({ url }) => url.pathname)).toEqual([
+        '/v1.0/me/messages/message%2F1/attachments/attachment%2F1',
+        '/v1.0/me/messages/message%2F1/attachments/attachment%2F1/$value',
+      ]);
+      expect(requests[0].url.searchParams.get('$select')).toBe('id,name,contentType,size,isInline');
+      expect(requests[1].accept).toBe('*/*');
+      expect(accounts).toEqual(['account-b', 'account-b']);
+    });
+
+    it.each([
+      ['#microsoft.graph.itemAttachment', /attached email, calendar item or contact/],
+      ['#microsoft.graph.referenceAttachment', /link to a file stored online/],
+      [undefined, /didn't say what kind of attachment/],
+    ])('refuses a %s attachment before downloading anything', async (type, message) => {
+      const { client, requests } = attachmentClient(() => jsonResponse({ ...fileMetadata, '@odata.type': type }));
+      await expect(client.getMailAttachment(TEST_ACCOUNT_KEY, 'message-1', 'attachment-1', MAX)).rejects.toThrow(message);
+      expect(requests).toHaveLength(1);
+    });
+
+    it('refuses an attachment whose listed size is over the limit without downloading it', async () => {
+      const { client, requests } = attachmentClient(() => jsonResponse({ ...fileMetadata, size: MAX + 1 }));
+      await expect(client.getMailAttachment(TEST_ACCOUNT_KEY, 'message-1', 'attachment-1', MAX)).rejects.toThrow(/larger than/);
+      expect(requests).toHaveLength(1);
+    });
+
+    it('stops reading a download as soon as it passes the limit, whatever the listed size said', async () => {
+      let chunksServed = 0;
+      const endless = new ReadableStream<Uint8Array>({
+        pull(controller) { chunksServed += 1; controller.enqueue(new Uint8Array(400)); },
+      });
+      const { client } = attachmentClient((url) => url.pathname.endsWith('/$value')
+        ? new Response(endless, { status: 200 })
+        : jsonResponse(fileMetadata));
+      await expect(client.getMailAttachment(TEST_ACCOUNT_KEY, 'message-1', 'attachment-1', MAX)).rejects.toThrow(/larger than/);
+      expect(chunksServed).toBeLessThanOrEqual(4);
+    });
+
+    it('refuses a download whose declared length is over the limit before reading it', async () => {
+      const { client } = attachmentClient((url) => url.pathname.endsWith('/$value')
+        ? new Response('x', { status: 200, headers: { 'content-length': String(MAX + 1) } })
+        : jsonResponse(fileMetadata));
+      await expect(client.getMailAttachment(TEST_ACCOUNT_KEY, 'message-1', 'attachment-1', MAX)).rejects.toThrow(/larger than/);
+    });
+
+    it('reports a Graph error from the download with the token redacted', async () => {
+      const { client } = attachmentClient((url) => url.pathname.endsWith('/$value')
+        ? jsonResponse({ error: { message: `denied for ${TEST_TOKEN}` } }, 404)
+        : jsonResponse(fileMetadata));
+      await expect(client.getMailAttachment(TEST_ACCOUNT_KEY, 'message-1', 'attachment-1', MAX))
+        .rejects.toThrow(new Error('graph_api_error:404:denied for [REDACTED]'));
+    });
+  });
+
   it('retries a 429 after its Retry-After delay', async () => {
     const delays: number[] = [];
     let attempts = 0;

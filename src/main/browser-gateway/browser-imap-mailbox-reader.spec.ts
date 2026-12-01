@@ -428,3 +428,144 @@ describe('ImapMcpClient child process', () => {
       .rejects.toMatchObject({ code: 'mailbox_timeout', detail: 'tools/call:search_messages' });
   }, 20_000);
 });
+
+describe('ImapMcpMailboxReader across several accounts', () => {
+  const server = { command: 'node', args: [] };
+  const JAMES = 'james@communitytech.co.uk';
+  const TENDERS = 'tenders@communitytech.co.uk';
+
+  /** Fake server holding one inbox per account; `down` accounts fail every call. */
+  function makeAccountsClient(
+    inboxes: Record<string, { uid: number; from: string; date: string; text: string }[]>,
+    down: string[] = [],
+  ) {
+    return {
+      callTool: vi.fn(async (name: string, args: Record<string, unknown>) => {
+        const account = args['account'] as string;
+        if (down.includes(account)) {
+          throw new MailboxReaderError('mailbox_unavailable', 'tool_error');
+        }
+        const inbox = inboxes[account] ?? [];
+        if (name === 'search_messages') {
+          const from = (args['from'] as string).toLowerCase();
+          return inbox
+            .filter((message) => message.from.toLowerCase().includes(from))
+            .map(({ uid, from: sender, date }) => ({ uid, from: sender, subject: 'Code', date, snippet: '' }));
+        }
+        if (name === 'read_message') {
+          const message = inbox.find((candidate) => candidate.uid === args['uid']);
+          return { text: message?.text ?? '' };
+        }
+        throw new Error(`unexpected tool ${name}`);
+      }),
+    };
+  }
+
+  const request = {
+    expectedSenderDomains: ['in-tendhost.co.uk'],
+    sinceMs: T0 - 10 * 60_000,
+    withinMs: 10 * 60_000,
+  };
+
+  it('finds a code that arrived in the second account and reads it from that account', async () => {
+    const client = makeAccountsClient({
+      [JAMES]: [],
+      [TENDERS]: [{ uid: 7, from: 'noreply@in-tendhost.co.uk', date: new Date(T0 - 30_000).toISOString(), text: 'Your code is 246810' }],
+    });
+    const mailbox = new ImapMcpMailboxReader({ server, client, accounts: [JAMES, TENDERS], now: () => T0 });
+
+    const result = await new BrowserEmailCodeReader({ reader: mailbox, now: () => T0 }).fetchCode(request);
+
+    expect(result).toMatchObject({ code: '246810', messageId: `${TENDERS}#7` });
+    expect(client.callTool).toHaveBeenCalledWith('read_message', expect.objectContaining({ account: TENDERS, uid: 7 }));
+  });
+
+  it('takes the newest code when both accounts hold one with the same UID', async () => {
+    const client = makeAccountsClient({
+      [JAMES]: [{ uid: 5, from: 'noreply@in-tendhost.co.uk', date: new Date(T0 - 120_000).toISOString(), text: 'Your code is 111111' }],
+      [TENDERS]: [{ uid: 5, from: 'noreply@in-tendhost.co.uk', date: new Date(T0 - 20_000).toISOString(), text: 'Your code is 222222' }],
+    });
+    const mailbox = new ImapMcpMailboxReader({ server, client, accounts: [JAMES, TENDERS], now: () => T0 });
+
+    const result = await new BrowserEmailCodeReader({ reader: mailbox, now: () => T0 }).fetchCode(request);
+
+    expect(result).toMatchObject({ code: '222222', messageId: `${TENDERS}#5` });
+  });
+
+  it('still finds a code in a readable account when another account fails', async () => {
+    const client = makeAccountsClient(
+      { [JAMES]: [{ uid: 3, from: 'noreply@in-tendhost.co.uk', date: new Date(T0 - 30_000).toISOString(), text: 'Your code is 135791' }] },
+      [TENDERS],
+    );
+    const mailbox = new ImapMcpMailboxReader({ server, client, accounts: [JAMES, TENDERS], now: () => T0 });
+
+    const result = await new BrowserEmailCodeReader({ reader: mailbox, now: () => T0 }).fetchCode(request);
+
+    expect(result.code).toBe('135791');
+  });
+
+  it('reports the mailbox failure when the readable account holds only older mail from that sender', async () => {
+    // IMAP SINCE is whole-day, so same-day mail before the window still comes back from the search.
+    const client = makeAccountsClient(
+      { [JAMES]: [{ uid: 4, from: 'noreply@in-tendhost.co.uk', date: new Date(T0 - 60 * 60_000).toISOString(), text: 'Your code is 999000' }] },
+      [TENDERS],
+    );
+    const mailbox = new ImapMcpMailboxReader({ server, client, accounts: [JAMES, TENDERS], now: () => T0 });
+
+    await expect(mailbox.search({ sinceMs: request.sinceMs, senderDomains: request.expectedSenderDomains }))
+      .rejects.toMatchObject({ name: 'MailboxReaderError', code: 'mailbox_unavailable' });
+  });
+
+  it('reports the mailbox failure when the readable account holds only mail older than the caller\'s window', async () => {
+    // Within sinceMs but older than now - withinMs: fetchCode would discard it.
+    const client = makeAccountsClient(
+      { [JAMES]: [{ uid: 6, from: 'noreply@in-tendhost.co.uk', date: new Date(T0 - 17 * 60_000).toISOString(), text: 'Your code is 777000' }] },
+      [TENDERS],
+    );
+    const mailbox = new ImapMcpMailboxReader({ server, client, accounts: [JAMES, TENDERS], now: () => T0 });
+
+    await expect(new BrowserEmailCodeReader({ reader: mailbox, now: () => T0 }).fetchCode({
+      expectedSenderDomains: ['in-tendhost.co.uk'],
+      sinceMs: T0 - 30 * 60_000,
+      withinMs: 15 * 60_000,
+    })).rejects.toMatchObject({ name: 'MailboxReaderError', code: 'mailbox_unavailable' });
+  });
+
+  it('applies the body limit across accounts, newest first, reading only the newest message', async () => {
+    const client = makeAccountsClient({
+      [JAMES]: [{ uid: 1, from: 'noreply@in-tendhost.co.uk', date: new Date(T0 - 40_000).toISOString(), text: 'Your code is 100001' }],
+      [TENDERS]: [
+        { uid: 2, from: 'noreply@in-tendhost.co.uk', date: new Date(T0 - 90_000).toISOString(), text: 'Your code is 100002' },
+        { uid: 3, from: 'noreply@in-tendhost.co.uk', date: new Date(T0 - 10_000).toISOString(), text: 'Your code is 100003' },
+      ],
+    });
+    const mailbox = new ImapMcpMailboxReader({ server, client, accounts: [JAMES, TENDERS], bodyFetchLimit: 1, now: () => T0 });
+
+    const messages = await mailbox.search({ sinceMs: request.sinceMs, senderDomains: request.expectedSenderDomains });
+
+    expect(messages.map((message) => message.id)).toEqual([`${TENDERS}#3`]);
+    expect(client.callTool.mock.calls.filter(([name]) => name === 'read_message')).toHaveLength(1);
+  });
+
+  it('stops at once when the mail server itself times out, without trying the next account', async () => {
+    const client = {
+      callTool: vi.fn(async () => {
+        throw new MailboxReaderError('mailbox_timeout', 'tools/call:search_messages');
+      }),
+    };
+    const mailbox = new ImapMcpMailboxReader({ server, client, accounts: [JAMES, TENDERS], now: () => T0 });
+
+    await expect(mailbox.search({ sinceMs: request.sinceMs, senderDomains: request.expectedSenderDomains }))
+      .rejects.toMatchObject({ code: 'mailbox_timeout' });
+    expect(client.callTool).toHaveBeenCalledTimes(1);
+    expect(client.callTool).not.toHaveBeenCalledWith('search_messages', expect.objectContaining({ account: TENDERS }));
+  });
+
+  it('reports the mailbox failure, not "no message", when nothing was found and an account failed', async () => {
+    const client = makeAccountsClient({ [JAMES]: [] }, [TENDERS]);
+    const mailbox = new ImapMcpMailboxReader({ server, client, accounts: [JAMES, TENDERS], now: () => T0 });
+
+    await expect(mailbox.search({ sinceMs: request.sinceMs, senderDomains: request.expectedSenderDomains }))
+      .rejects.toMatchObject({ name: 'MailboxReaderError', code: 'mailbox_unavailable' });
+  });
+});

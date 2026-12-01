@@ -1,5 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import * as fsp from 'node:fs/promises';
+import * as path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { callGraphConnectorTool, listGraphConnectorTools, type GraphConnectorDependencies } from './connector-graph-tools';
+import { MAIL_ATTACHMENT_MAX_BYTES } from './mail-attachment-file';
 import { createOrchestratorToolsForwarderTools } from './orchestrator-tools-mcp-forwarder';
 
 function dependencies(): GraphConnectorDependencies {
@@ -23,6 +26,8 @@ function dependencies(): GraphConnectorDependencies {
       createMailDraft: vi.fn(async (account) => ({ account })),
       sendMailDraft: vi.fn(async () => undefined),
       deleteMailDraft: vi.fn(async () => undefined),
+      listMailAttachments: vi.fn(async (account) => [{ account }]),
+      getMailAttachment: vi.fn(async () => ({ name: 'targets.xlsx', contentType: 'application/vnd.ms-excel', bytes: Buffer.from('sheet-bytes') })),
     },
     writableAccountEmails: ['james@communitytech.co.uk'],
     authorizeMutation: vi.fn(async () => true),
@@ -85,8 +90,8 @@ describe('Microsoft 365 connector tools', () => {
     await expect(callGraphConnectorTool('work-key', 'graph_mail_read', { messageId: 'message-1' }, deps)).rejects.toThrow(/Unknown/);
     const tools = listGraphConnectorTools('work-key', deps, true);
     expect(tools.filter((tool) => tool.name.startsWith('graph_mail_')).map((tool) => tool.name)).toEqual([
-      'graph_mail_search', 'graph_mail_read', 'graph_mail_list_folders', 'graph_mail_create_draft', 'graph_mail_send',
-      'graph_mail_delete_draft',
+      'graph_mail_search', 'graph_mail_read', 'graph_mail_list_attachments', 'graph_mail_save_attachment',
+      'graph_mail_list_folders', 'graph_mail_create_draft', 'graph_mail_send', 'graph_mail_delete_draft',
     ]);
     await expect(callGraphConnectorTool('work-key', 'graph_mail_create_draft', { ...draft, account: 'other-key' }, deps, true)).rejects.toThrow();
     await expect(callGraphConnectorTool('work-key', 'graph_mail_create_draft', { ...draft, toRecipients: [{ emailAddress: { address: 'invalid' } }] }, deps, true)).rejects.toThrow();
@@ -166,6 +171,65 @@ describe('Microsoft 365 connector tools', () => {
       deps.graphClient!.readMail = vi.fn(async () => { throw new Error('graph_api_error:404:The specified object was not found in the store.'); });
       await expect(run(deps)).rejects.toThrow("That draft wasn't found. It may already have been deleted or sent.");
       expect(deps.authorizeMutation).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('mail attachments', () => {
+    const notFound = () => new Error('graph_api_error:404:The specified object was not found in the store.');
+    const cleanup: string[] = [];
+    afterEach(async () => {
+      await Promise.all(cleanup.splice(0).map((entry) => fsp.rm(entry, { recursive: true, force: true })));
+    });
+
+    it('lists attachments on a read-only account without asking for approval', async () => {
+      const deps = dependencies();
+      await expect(callGraphConnectorTool('other-key', 'graph_mail_list_attachments', { messageId: 'message-1' }, deps, true))
+        .resolves.toEqual([{ account: 'other-key' }]);
+      expect(deps.graphClient?.listMailAttachments).toHaveBeenCalledWith('other-key', 'message-1');
+      expect(deps.authorizeMutation).not.toHaveBeenCalled();
+    });
+
+    it('saves an attachment on a read-only account to a private file and returns its path, never its contents', async () => {
+      const deps = dependencies();
+      const result = await callGraphConnectorTool('other-key', 'graph_mail_save_attachment',
+        { messageId: 'message-1', attachmentId: 'attachment-1' }, deps, true) as Record<string, unknown>;
+      cleanup.push(path.dirname(String(result['path'])));
+      expect(result).toEqual({
+        path: expect.stringMatching(/aio-mail-attachment-[^/\\]+[/\\]targets\.xlsx$/),
+        fileName: 'targets.xlsx', size: 11, contentType: 'application/vnd.ms-excel',
+      });
+      expect(JSON.stringify(result)).not.toContain('sheet-bytes');
+      await expect(fsp.readFile(String(result['path']), 'utf8')).resolves.toBe('sheet-bytes');
+      expect(deps.graphClient?.getMailAttachment).toHaveBeenCalledWith('other-key', 'message-1', 'attachment-1', MAIL_ATTACHMENT_MAX_BYTES);
+      expect(deps.authorizeMutation).not.toHaveBeenCalled();
+    });
+
+    it('does not let the agent choose where the file is written, and downloads nothing when asked to', async () => {
+      const deps = dependencies();
+      await expect(callGraphConnectorTool('work-key', 'graph_mail_save_attachment',
+        { messageId: 'message-1', attachmentId: 'attachment-1', destinationPath: '/Users/someone/Library/LaunchAgents/x.plist' }, deps, true))
+        .rejects.toThrow(/destinationPath/);
+      expect(deps.graphClient?.getMailAttachment).not.toHaveBeenCalled();
+    });
+
+    it('gives plain errors for a missing email and a missing attachment', async () => {
+      const deps = dependencies();
+      deps.graphClient!.listMailAttachments = vi.fn(async () => { throw notFound(); });
+      deps.graphClient!.getMailAttachment = vi.fn(async () => { throw notFound(); });
+      await expect(callGraphConnectorTool('work-key', 'graph_mail_list_attachments', { messageId: 'gone' }, deps, true))
+        .rejects.toThrow("That email wasn't found in this Microsoft 365 account.");
+      await expect(callGraphConnectorTool('work-key', 'graph_mail_save_attachment', { messageId: 'gone', attachmentId: 'a' }, deps, true))
+        .rejects.toThrow("That email wasn't found in this Microsoft 365 account.");
+      deps.graphClient!.listMailAttachments = vi.fn(async () => []);
+      await expect(callGraphConnectorTool('work-key', 'graph_mail_save_attachment', { messageId: 'message-1', attachmentId: 'gone' }, deps, true))
+        .rejects.toThrow("That attachment wasn't found on this email.");
+    });
+
+    it('passes the client\'s plain refusal of an unsupported attachment straight through', async () => {
+      const deps = dependencies();
+      deps.graphClient!.getMailAttachment = vi.fn(async () => { throw new Error("That attachment is a link to a file stored online (for example in OneDrive), not a file in the email, so it can't be saved."); });
+      await expect(callGraphConnectorTool('work-key', 'graph_mail_save_attachment', { messageId: 'message-1', attachmentId: 'link' }, deps, true))
+        .rejects.toThrow(/can't be saved/);
     });
   });
 

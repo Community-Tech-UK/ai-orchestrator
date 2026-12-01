@@ -245,8 +245,12 @@ interface ImapReadMessage {
 
 export interface ImapMcpMailboxReaderOptions {
   server: ImapMcpServerCommand;
-  /** Account selector (id / email / fragment). Default: the server's default account. */
-  account?: string;
+  /**
+   * Account selectors (id / email / fragment) searched on every call, so a code
+   * is found whichever of the agent mailboxes a site sends it to. Omitted or
+   * empty: the server's default account only.
+   */
+  accounts?: string[];
   mailbox?: string;
   /** Max messages whose bodies are fetched per search (newest first). */
   bodyFetchLimit?: number;
@@ -255,16 +259,23 @@ export interface ImapMcpMailboxReaderOptions {
   now?: () => number;
 }
 
+/** A search hit and the account it came from (undefined = the server default). */
+interface AccountSummary {
+  account: string | undefined;
+  summary: ImapSearchSummary;
+  receivedAt: number;
+}
+
 export class ImapMcpMailboxReader implements MailboxReader {
   private readonly client: Pick<ImapMcpClient, 'callTool'>;
-  private readonly account?: string;
+  private readonly accounts: (string | undefined)[];
   private readonly mailbox: string;
   private readonly bodyFetchLimit: number;
   private readonly now: () => number;
 
   constructor(options: ImapMcpMailboxReaderOptions) {
     this.client = options.client ?? new ImapMcpClient(options.server);
-    this.account = options.account;
+    this.accounts = options.accounts?.length ? [...new Set(options.accounts)] : [undefined];
     this.mailbox = options.mailbox ?? 'INBOX';
     this.bodyFetchLimit = options.bodyFetchLimit ?? DEFAULT_BODY_FETCH_LIMIT;
     this.now = options.now ?? (() => Date.now());
@@ -273,18 +284,75 @@ export class ImapMcpMailboxReader implements MailboxReader {
   async search(criteria: MailboxSearchCriteria): Promise<MailboxMessage[]> {
     const limit = Math.min(criteria.limit ?? this.bodyFetchLimit, this.bodyFetchLimit);
     const senderDomains = [...new Set(criteria.senderDomains.map((domain) => domain.toLowerCase()))];
+
+    const found: AccountSummary[] = [];
+    const failures: unknown[] = [];
+    for (const account of this.accounts) {
+      try {
+        found.push(...(await this.searchAccount(account, criteria.sinceMs, senderDomains, limit)));
+      } catch (error) {
+        // Only a tool error belongs to one account (unknown account, failed
+        // login). A dead or wedged server would fail every account the same
+        // way, one timeout at a time, so stop and report it.
+        if (!(error instanceof MailboxReaderError && error.detail === 'tool_error')) {
+          throw error;
+        }
+        failures.push(error);
+      }
+    }
+
+    const now = this.now();
+    const recent = found
+      .filter((entry) => entry.receivedAt >= criteria.sinceMs && entry.receivedAt <= now)
+      .sort((a, b) => b.receivedAt - a.receivedAt)
+      .slice(0, limit);
+
+    // One unreadable mailbox must not hide a code that arrived in another. But
+    // when nothing recent was found, the code may be in the mailbox that could
+    // not be read, so report that instead of "no message".
+    if (failures.length > 0 && recent.length === 0) {
+      throw failures[0];
+    }
+    if (failures.length > 0) {
+      logger.warn('Mailbox search failed for some accounts; using the others', {
+        failedAccounts: failures.length,
+        accounts: this.accounts.length,
+      });
+    }
+
+    logger.info('Mailbox search completed', {
+      accounts: this.accounts.length,
+      senderDomains: senderDomains.length,
+      candidates: found.length,
+      withinWindow: recent.length,
+    });
+
+    const messages: MailboxMessage[] = [];
+    for (const entry of recent) {
+      messages.push(await this.toMessage(entry));
+    }
+    return messages;
+  }
+
+  /** Sender-filtered search hits in one account, deduplicated by UID. */
+  private async searchAccount(
+    account: string | undefined,
+    sinceMs: number,
+    senderDomains: string[],
+    limit: number,
+  ): Promise<AccountSummary[]> {
     // One server-side search per sender domain, so unrelated mail is never
     // fetched and a busy inbox cannot push the code out of the result window.
     const byUid = new Map<number, ImapSearchSummary>();
     for (const domain of senderDomains) {
       const summaries = await this.client.callTool('search_messages', {
-        ...(this.account ? { account: this.account } : {}),
+        ...(account ? { account } : {}),
         mailbox: this.mailbox,
         // IMAP FROM is a substring match on the whole header, so it is only a
         // pre-filter: the exact domain check below decides.
         from: domain,
         // IMAP SINCE is date-granular; post-filter by exact receivedAt below.
-        since: new Date(criteria.sinceMs).toISOString().slice(0, 10),
+        since: new Date(sinceMs).toISOString().slice(0, 10),
         limit: Math.min(Math.max(limit * 2, 10), 100),
       });
       if (!Array.isArray(summaries)) {
@@ -294,35 +362,16 @@ export class ImapMcpMailboxReader implements MailboxReader {
         byUid.set(summary.uid, summary);
       }
     }
-
-    const recent = [...byUid.values()]
+    return [...byUid.values()]
       .filter((summary) => senderMatchesDomains(summary.from ?? '', senderDomains))
-      .map((summary) => ({ summary, receivedAt: parseDate(summary.date) }))
-      .filter((entry) => entry.receivedAt >= criteria.sinceMs)
-      .sort((a, b) => b.receivedAt - a.receivedAt)
-      .slice(0, limit);
-
-    logger.info('Mailbox search completed', {
-      senderDomains: senderDomains.length,
-      candidates: byUid.size,
-      withinWindow: recent.length,
-    });
-
-    const messages: MailboxMessage[] = [];
-    for (const entry of recent) {
-      messages.push(await this.toMessage(entry.summary, entry.receivedAt));
-    }
-    return messages;
+      .map((summary) => ({ account, summary, receivedAt: parseDate(summary.date) }));
   }
 
-  private async toMessage(
-    summary: ImapSearchSummary,
-    receivedAt: number,
-  ): Promise<MailboxMessage> {
+  private async toMessage({ account, summary, receivedAt }: AccountSummary): Promise<MailboxMessage> {
     let textBody = summary.snippet ?? '';
     try {
       const full = (await this.client.callTool('read_message', {
-        ...(this.account ? { account: this.account } : {}),
+        ...(account ? { account } : {}),
         mailbox: this.mailbox,
         uid: summary.uid,
       })) as ImapReadMessage;
@@ -338,7 +387,8 @@ export class ImapMcpMailboxReader implements MailboxReader {
       logger.warn('Failed to read full message body; using snippet', { failure: error.detail });
     }
     return {
-      id: String(summary.uid),
+      // UIDs are per mailbox, so name the account when several are searched.
+      id: this.accounts.length > 1 && account ? `${account}#${summary.uid}` : String(summary.uid),
       from: summary.from ?? '',
       subject: summary.subject ?? '',
       textBody,

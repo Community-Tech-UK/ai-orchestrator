@@ -1,7 +1,7 @@
 /**
  * Browser Email Code Reader — reads a one-time verification/2FA code from the
- * agent's shared mailbox (james@communitytech.co.uk) during an unattended
- * signup/login flow.
+ * agent mailboxes (james@ and tenders@communitytech.co.uk) during an
+ * unattended signup/login flow.
  *
  * CRITICAL CONSTRAINT: there is no plus-addressing on the shared inbox — every
  * message arrives at the same address — so a message cannot be disambiguated
@@ -109,8 +109,10 @@ export class BrowserEmailCodeReader {
     const windowStart = Math.max(request.sinceMs, now - request.withinMs);
     const allowedDomains = request.expectedSenderDomains.map((domain) => domain.toLowerCase());
 
+    // Search the real window, so a reader that can only part-read its
+    // mailboxes judges "found something" by the same messages used below.
     const messages = await this.reader.search({
-      sinceMs: request.sinceMs,
+      sinceMs: windowStart,
       senderDomains: allowedDomains,
     });
     // Re-checked here as well: the sender allowlist is a security boundary and

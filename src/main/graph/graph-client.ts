@@ -6,6 +6,12 @@ const GRAPH_TIME_ZONE_PREFERENCE = 'outlook.timezone="Europe/London"';
 const GRAPH_MAX_RETRY_ATTEMPTS = 3;
 const GRAPH_RETRY_BACKOFF_BASE_MS = 1_000;
 const GRAPH_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * A large attachment on a slow line needs longer than an ordinary JSON request, but this must end
+ * before the orchestrator-tools RPC client's own five-minute limit so the agent gets this error.
+ */
+const GRAPH_DOWNLOAD_TIMEOUT_MS = 4 * 60_000;
+const ATTACHMENT_METADATA_SELECT = 'id,name,contentType,size,isInline';
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 type GraphRecord = Record<string, unknown>;
@@ -50,6 +56,24 @@ export interface GraphSearchMailInput {
   search: string;
   folderId?: string;
   top?: number;
+}
+
+export type GraphMailAttachmentKind = 'file' | 'item' | 'reference' | 'unknown';
+
+/** What an agent may see about an attachment before saving it: never its contents. */
+export interface GraphMailAttachmentSummary {
+  id: string;
+  name: string;
+  contentType: string;
+  size: number;
+  isInline: boolean;
+  kind: GraphMailAttachmentKind;
+}
+
+export interface GraphMailAttachmentFile {
+  name: string;
+  contentType: string;
+  bytes: Buffer;
 }
 
 interface GraphCollectionResponse {
@@ -120,6 +144,41 @@ export class GraphClient {
       ? `/me/mailFolders/${encode(folderId)}/childFolders` : '/me/mailFolders');
   }
 
+  async listMailAttachments(accountKey: string, messageId: string): Promise<GraphMailAttachmentSummary[]> {
+    const url = new URL(`${this.baseUrl}${attachmentsPath(messageId)}`);
+    url.searchParams.set('$select', ATTACHMENT_METADATA_SELECT);
+    return (await this.listCollection(accountKey, url.toString())).map(summarizeAttachment);
+  }
+
+  /**
+   * Fetches one file attachment's bytes through `$value`, which streams the raw file, rather than
+   * `contentBytes`, which would hold a base64 copy a third larger in memory before the size check.
+   * Attached emails and OneDrive links are not files, so they are refused before any download.
+   */
+  async getMailAttachment(
+    accountKey: string,
+    messageId: string,
+    attachmentId: string,
+    maxBytes: number,
+  ): Promise<GraphMailAttachmentFile> {
+    const path = `${attachmentsPath(messageId)}/${encode(attachmentId)}`;
+    const url = new URL(`${this.baseUrl}${path}`);
+    url.searchParams.set('$select', ATTACHMENT_METADATA_SELECT);
+    const attachment = summarizeAttachment(await this.request<GraphRecord>(accountKey, 'GET', url.toString()));
+    if (attachment.kind === 'item') {
+      throw new Error("That attachment is an attached email, calendar item or contact, not a file, so it can't be saved.");
+    }
+    if (attachment.kind === 'reference') {
+      throw new Error("That attachment is a link to a file stored online (for example in OneDrive), not a file in the email, so it can't be saved.");
+    }
+    if (attachment.kind !== 'file') {
+      throw new Error("Microsoft 365 didn't say what kind of attachment that is, so it wasn't saved.");
+    }
+    if (attachment.size > maxBytes) throw attachmentTooLarge(maxBytes);
+    const bytes = await this.download(accountKey, `${path}/$value`, maxBytes);
+    return { name: attachment.name, contentType: attachment.contentType, bytes };
+  }
+
   createMailDraft(accountKey: string, message: GraphRecord): Promise<GraphRecord> {
     return this.request(accountKey, 'POST', '/me/messages', { json: message });
   }
@@ -179,7 +238,43 @@ export class GraphClient {
     pathOrUrl: string,
     options: { json?: unknown } = {},
   ): Promise<T> {
-    const deadline = AbortSignal.timeout(this.requestTimeoutMs);
+    const { response, token } = await this.send(accountKey, method, pathOrUrl, { ...options, accept: 'application/json' });
+    return parseGraphResponse<T>(response, token);
+  }
+
+  /** Reads a binary body, stopping as soon as it passes maxBytes so an oversized file is never held whole. */
+  private async download(accountKey: string, path: string, maxBytes: number): Promise<Buffer> {
+    const { response, token } = await this.send(accountKey, 'GET', path, {
+      accept: '*/*', timeoutMs: GRAPH_DOWNLOAD_TIMEOUT_MS,
+    });
+    if (!response.ok) await throwGraphError(response, token);
+    if (Number(response.headers.get('content-length')) > maxBytes) {
+      await response.body?.cancel();
+      throw attachmentTooLarge(maxBytes);
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    if (response.body) {
+      const reader = response.body.getReader();
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        total += chunk.value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          throw attachmentTooLarge(maxBytes);
+        }
+        chunks.push(chunk.value);
+      }
+    }
+    return Buffer.concat(chunks, total);
+  }
+
+  private async send(
+    accountKey: string,
+    method: string,
+    pathOrUrl: string,
+    options: { json?: unknown; accept: string; timeoutMs?: number },
+  ): Promise<{ response: Response; token: string }> {
+    const deadline = AbortSignal.timeout(options.timeoutMs ?? this.requestTimeoutMs);
     const signal = this.requestContext.signal
       ? AbortSignal.any([this.requestContext.signal, deadline]) : deadline;
     signal.throwIfAborted();
@@ -190,7 +285,7 @@ export class GraphClient {
     }
     const token = await this.tokenProvider.getAccessToken(accountKey);
     const headers = {
-      accept: 'application/json',
+      accept: options.accept,
       authorization: `Bearer ${token}`,
       prefer: GRAPH_TIME_ZONE_PREFERENCE,
       ...(options.json === undefined ? {} : { 'content-type': 'application/json' }),
@@ -214,7 +309,7 @@ export class GraphClient {
         await this.sleep(retryDelay(response.headers.get('retry-after'), attempt, this.now()), signal);
         continue;
       }
-      return parseGraphResponse<T>(response, token);
+      return { response, token };
     }
 
     throw new Error('graph_api_error:retry_exhausted');
@@ -237,12 +332,40 @@ async function parseGraphResponse<T>(response: Response, token: string): Promise
   if (response.status === 204) {
     return undefined as T;
   }
+  if (!response.ok) return throwGraphError(response, token);
+  return parseJson(await response.text()) as T;
+}
+
+async function throwGraphError(response: Response, token: string): Promise<never> {
   const text = await response.text();
-  const parsed = parseJson(text);
-  if (response.ok) {
-    return parsed as T;
-  }
-  throw new Error(`graph_api_error:${response.status}:${redactToken(summarizeGraphError(parsed, text), token)}`);
+  throw new Error(`graph_api_error:${response.status}:${redactToken(summarizeGraphError(parseJson(text), text), token)}`);
+}
+
+function attachmentsPath(messageId: string): string {
+  return `/me/messages/${encode(messageId)}/attachments`;
+}
+
+const ATTACHMENT_KINDS: Record<string, GraphMailAttachmentKind> = {
+  'microsoft.graph.fileAttachment': 'file',
+  'microsoft.graph.itemAttachment': 'item',
+  'microsoft.graph.referenceAttachment': 'reference',
+};
+
+function summarizeAttachment(record: GraphRecord): GraphMailAttachmentSummary {
+  const type = record['@odata.type'];
+  return {
+    id: String(record['id'] ?? ''),
+    name: String(record['name'] ?? ''),
+    contentType: String(record['contentType'] ?? 'application/octet-stream'),
+    size: typeof record['size'] === 'number' ? record['size'] : 0,
+    isInline: record['isInline'] === true,
+    // Graph sends "#microsoft.graph.fileAttachment"; some of its documentation shows it without the "#".
+    kind: (typeof type === 'string' && ATTACHMENT_KINDS[type.replace(/^#/, '')]) || 'unknown',
+  };
+}
+
+function attachmentTooLarge(maxBytes: number): Error {
+  return new Error(`That attachment is larger than ${Math.round(maxBytes / (1024 * 1024))} MB, so it wasn't saved.`);
 }
 
 function retryDelay(retryAfter: string | null, attempt: number, now: number): number {
