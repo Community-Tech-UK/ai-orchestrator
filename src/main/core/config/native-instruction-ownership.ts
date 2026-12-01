@@ -4,6 +4,10 @@
  * Conservative: only skip kinds we know that provider reads. Unknown or empty
  * providers keep today's prepend. Pure function of provider + paths + file
  * text — no timestamps — so the WS-B4 prompt-cache prefix stays byte-stable.
+ *
+ * `provider` must be the CLI that actually starts (the resolved one), never the
+ * requested value: `auto`, an unset provider and an unavailable CLI all resolve
+ * to a different CLI that reads different files.
  */
 
 import * as path from 'node:path';
