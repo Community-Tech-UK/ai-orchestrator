@@ -20,7 +20,7 @@ const documentId = '22222222-2222-4222-8222-222222222222';
 const fill = { loginHandle: handle, profileId: 'browser-profile', targetId: 'target' };
 const native = { nodeId: 'native', profileId: 'fresh-profile' };
 const refused = new Error('device_login_request_refused');
-const runtime = (extensionStartedAt: number, extensionVersion = '0.2.52') =>
+const runtime = (extensionStartedAt: number, extensionVersion = '0.2.61') =>
   ({ extensionInstanceId: 'test-install', extensionStartedAt, extensionVersion });
 
 let output: string[] = [];
@@ -97,7 +97,9 @@ function expectNoRelease(s: Setup) {
 async function expectRefused(promise: Promise<unknown>) {
   const error = await promise.then(() => undefined, (caught: unknown) => caught);
   expect(error).toEqual(refused);
-  expect(JSON.stringify(error)).not.toContain(CODE);
+  // An Error serialises to {}, so check the fields that could actually carry text.
+  const text = error instanceof Error ? `${error.message}\n${error.stack ?? ''}\n${String(error.cause ?? '')}` : String(error);
+  expect(text).not.toContain(CODE);
 }
 
 describe('device login authorisation: nothing resolves or fills a code', () => {
@@ -162,7 +164,7 @@ describe('device login authorisation: nothing resolves or fills a code', () => {
     });
     it('refuses an extension older than the device-handoff floor', async () => {
       const s = setup(); await s.controller.start(native, owner);
-      s.deps.contacts.markExtensionRuntime('browser', runtime(100, '0.2.51'));
+      s.deps.contacts.markExtensionRuntime('browser', runtime(100, '0.2.60'));
       await expectRefused(s.controller.fill(fill, owner));
       expect(s.deps.approvals.createRequest).not.toHaveBeenCalled(); expectNoRelease(s); s.controller.shutdown();
     });

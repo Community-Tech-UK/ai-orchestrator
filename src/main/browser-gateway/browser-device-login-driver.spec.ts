@@ -21,7 +21,7 @@ function setup() {
   const contacts = new BrowserExtensionContactState({ now: () => now });
   contacts.markExtensionContact(metadata.browserNodeId);
   contacts.markExtensionRuntime(metadata.browserNodeId, {
-    extensionInstanceId: metadata.extensionInstanceId, extensionStartedAt: 100, extensionVersion: '0.2.52',
+    extensionInstanceId: metadata.extensionInstanceId, extensionStartedAt: 100, extensionVersion: '0.2.61',
   });
   const ledger = new BrowserOneTimeCodeFillLedger(() => now);
   const requests: BrowserExtensionSendCommandRequest[] = [];
@@ -119,7 +119,7 @@ describe('private Codex browser driver', () => {
   it('refuses an extension restart', async () => {
     const s = setup(); await s.ready();
     s.deps.contacts.markExtensionRuntime(metadata.browserNodeId, {
-      extensionInstanceId: metadata.extensionInstanceId, extensionStartedAt: 101, extensionVersion: '0.2.52',
+      extensionInstanceId: metadata.extensionInstanceId, extensionStartedAt: 101, extensionVersion: '0.2.61',
     });
     await expect(s.driver.fillAndSubmit('TESTCODEX', s.controller.signal)).rejects.toThrow('codex_device_handoff_refused');
     expect(s.requests).toHaveLength(2);
@@ -274,7 +274,7 @@ describe('private Codex browser driver', () => {
       const s = setup(); await s.ready();
       if (cause === 'lease') s.deps.captureConfidentialConnection().mockReturnValue(false);
       if (cause === 'runtime') s.deps.contacts.markExtensionRuntime(metadata.browserNodeId, {
-        extensionInstanceId: metadata.extensionInstanceId, extensionStartedAt: 101, extensionVersion: '0.2.52',
+        extensionInstanceId: metadata.extensionInstanceId, extensionStartedAt: 101, extensionVersion: '0.2.61',
       });
       if (cause === 'protection') s.deps.protectionEnabled.mockReturnValue(false);
       if (cause === 'expiry') s.setNow(metadata.expiresAt);

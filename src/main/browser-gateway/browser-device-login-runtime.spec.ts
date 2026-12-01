@@ -32,7 +32,7 @@ function setup() {
   const settings = { browserAllowSharedTabCredentialFill: true, browserSecretObservationProtectionEnabled: true };
   const contacts = new BrowserExtensionContactState();
   contacts.markExtensionContact('browser');
-  contacts.markExtensionRuntime('browser', { extensionInstanceId: 'test-install', extensionStartedAt: 100, extensionVersion: '0.2.54' });
+  contacts.markExtensionRuntime('browser', { extensionInstanceId: 'test-install', extensionStartedAt: 100, extensionVersion: '0.2.61' });
   const targets = new BrowserTargetRegistry();
   const tabs = new BrowserExtensionTabStore({ targetRegistry: targets, reliabilityEvents: { record: vi.fn() } });
   const tab = tabs.attachTab({ tabId: 1, windowId: 2, url: 'https://auth.openai.com/codex/device' }, { nodeId: 'browser', extensionInstanceId: 'test-install' });

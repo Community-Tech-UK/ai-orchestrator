@@ -100,6 +100,8 @@ export interface CreateProviderAccountInput {
   region?: OpenCodeAccountRegion;
   /** OpenCode/MiMo only: Chrome profile folder for the allowance read (Decision 8). */
   chromeProfile?: string;
+  /** Codex only: the identity a device login must end signed in as; later checked against the native sign-in. */
+  expectedIdentity?: string;
 }
 
 export interface UpdateProviderAccountInput {
@@ -216,6 +218,9 @@ export class ProviderAccountStore {
     } else if (input.region !== undefined || input.chromeProfile !== undefined) {
       throw new Error('region and chromeProfile belong to MiMo accounts only.');
     }
+    if (input.expectedIdentity !== undefined && input.provider !== 'codex') {
+      throw new Error('An expected identity can be set at creation for Codex accounts only.');
+    }
     const own = profiles.filter((profile) => profile.provider === input.provider);
     if (own.length >= MAX_PROFILES_PER_PROVIDER) {
       throw new Error(`At most ${MAX_PROFILES_PER_PROVIDER} ${pooledProviderLabel(input.provider)} accounts are allowed.`);
@@ -231,7 +236,7 @@ export class ProviderAccountStore {
       id,
       provider: input.provider,
       label: input.label.trim(),
-      expectedIdentity: null,
+      expectedIdentity: input.expectedIdentity?.trim() || null,
       expectedAccountKey: null,
       planLabel: null,
       priority: own.reduce((max, existing) => Math.max(max, existing.priority), -1) + 1,

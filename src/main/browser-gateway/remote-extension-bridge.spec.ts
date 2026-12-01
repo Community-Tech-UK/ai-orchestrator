@@ -74,16 +74,16 @@ function makeBridge(overrides: { tabStore?: BrowserExtensionTabStore } = {}) {
 }
 
 describe('RemoteBrowserExtensionBridge', () => {
-  it.each(['0.2.51', '0.2.52'])('requires the exact poll to advertise device-capable version %s', async (extensionVersion) => {
+  it.each(['0.2.60', '0.2.61'])('requires the exact poll to advertise device-capable version %s', async (extensionVersion) => {
     const { bridge, commandStore } = makeBridge();
     await bridge.pollCommand('node-1', {
       extensionVersion, extensionStartedAt: 1_000,
       extensionInstanceId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
     }, () => true);
     expect(commandStore.pollCommand).toHaveBeenCalledWith('node:node-1', expect.objectContaining({
-      ...(extensionVersion === '0.2.52' ? { allowDeviceLoginCommands: true } : {}),
+      ...(extensionVersion === '0.2.61' ? { allowDeviceLoginCommands: true } : {}),
     }));
-    if (extensionVersion === '0.2.51') {
+    if (extensionVersion === '0.2.60') {
       expect(commandStore.pollCommand.mock.calls[0]?.[1]).not.toHaveProperty('allowDeviceLoginCommands', true);
     }
   });
@@ -93,7 +93,7 @@ describe('RemoteBrowserExtensionBridge', () => {
     let connected = true;
     const transport = () => connected;
     await bridge.pollCommand('node-1', {
-      timeoutMs: 500, extensionVersion: '0.2.52', extensionStartedAt: 1_000,
+      timeoutMs: 500, extensionVersion: '0.2.61', extensionStartedAt: 1_000,
     }, transport);
     expect(commandStore.pollCommand).toHaveBeenCalledWith('node:node-1', expect.objectContaining({
       confidentialTransport: transport,

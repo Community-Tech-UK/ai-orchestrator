@@ -356,6 +356,9 @@ describe('browser extension assets', () => {
     // debugger attach says nothing was sent, and a viewport reset still succeeds
     // when the lost session cannot be re-attached.
     '0.2.60': 'c57ab669e6d1',
+    // Codex device sign-in: the nine-control page check no longer requires an
+    // inputmode attribute that the real OpenAI page was never seen to carry.
+    '0.2.61': '19f87c7b4256',
   };
 
   it('ships each background bundle under its own manifest version', () => {

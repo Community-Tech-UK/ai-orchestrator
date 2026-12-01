@@ -157,4 +157,10 @@ describe('IPC payloads', () => {
     expect(ProviderAccountCreatePayloadSchema.safeParse({ provider: 'opencode', label: 'MiMo B', region: 'cn', chromeProfile: 'Default' }).success).toBe(true);
     expect(ProviderAccountCreatePayloadSchema.safeParse({ provider: 'opencode', label: 'MiMo B', region: 'cn', chromeProfile: '../x' }).success).toBe(false);
   });
+
+  it('accept an expected identity at creation for Codex only, and only as an email', () => {
+    expect(ProviderAccountCreatePayloadSchema.safeParse({ provider: 'codex', label: 'Pro B', expectedIdentity: 'a@example.invalid' }).success).toBe(true);
+    expect(ProviderAccountCreatePayloadSchema.safeParse({ provider: 'codex', label: 'Pro B', expectedIdentity: 'not an email' }).success).toBe(false);
+    expect(ProviderAccountCreatePayloadSchema.safeParse({ provider: 'claude', label: 'Max A', expectedIdentity: 'a@example.invalid' }).success).toBe(false);
+  });
 });

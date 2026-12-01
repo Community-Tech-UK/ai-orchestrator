@@ -29,7 +29,7 @@ function setup() {
   };
   const contacts = new BrowserExtensionContactState();
   contacts.markExtensionContact('browser');
-  contacts.markExtensionRuntime('browser', { extensionInstanceId: 'test-install', extensionStartedAt: 100, extensionVersion: '0.2.52' });
+  contacts.markExtensionRuntime('browser', { extensionInstanceId: 'test-install', extensionStartedAt: 100, extensionVersion: '0.2.61' });
   const commands: string[] = [];
   const sendCommand = vi.fn(async (request: BrowserExtensionSendCommandRequest): Promise<unknown> => {
     commands.push(request.command); request.beforeDelivery?.();
@@ -47,13 +47,14 @@ function setup() {
     }
     return { ...view, ...(method.endsWith('.cancel') ? { state: 'cancelled' } : {}) };
   });
+  const live = { tab: true, browser: true };
   const deps = { resolveOwner: vi.fn(() => snapshot), resolveNative: vi.fn(() => ({ ...native, computerName: 'Native', expectedIdentity: view.expectedIdentity })),
     resolveTarget: vi.fn(async () => ({ browserNodeId: 'browser', browserProfileId: fill.profileId, targetId: fill.targetId, tabId: 1,
-      extensionInstanceId: 'test-install', extensionGeneration: '100', computerName: 'Browser', isCurrent: () => true })),
-    worker: { request }, captureConfidentialConnection: vi.fn((): (() => boolean) => () => true), approvals, transfers,
+      extensionInstanceId: 'test-install', extensionGeneration: '100', computerName: 'Browser', isCurrent: () => live.tab })),
+    worker: { request }, captureConfidentialConnection: vi.fn((nodeId?: string): (() => boolean) => () => nodeId === 'browser' ? live.browser : true), approvals, transfers,
     commands: { sendCommand, cancelCommand: vi.fn(() => true) }, contacts, ledger: new BrowserOneTimeCodeFillLedger(), protectionEnabled: () => true };
   const controller = new BrowserDeviceLoginOperationController(deps);
-  return { controller, deps, requests, commands, view, snapshot };
+  return { controller, deps, requests, commands, view, snapshot, live };
 }
 describe('device login operation controller', () => {
   it('accepts the native five-minute lifetime after start transport delay', async () => {
@@ -185,6 +186,47 @@ describe('device login operation controller', () => {
     s.controller.invalidateNode('browser');
     expect(s.requests.get('approval')!.status).toBe('expired');
     await expect(s.controller.fill(fill, owner)).rejects.toEqual(refused); s.controller.shutdown();
+  });
+  async function submitted() {
+    const s = setup(); await s.controller.start(native, owner); await s.controller.fill(fill, owner);
+    s.requests.get('approval')!.status = 'approved';
+    await expect(s.controller.fill(fill, owner)).resolves.toMatchObject({ status: 'submitted' });
+    return s;
+  }
+  it('keeps the native login alive when the tab or browser worker is lost after a verified submit', async () => {
+    const s = await submitted();
+    s.live.tab = false; s.live.browser = false;
+    s.controller.invalidateNode('browser');
+    const calls = s.deps.worker.request.mock.calls.length;
+    await expect(s.controller.read(handle, owner)).resolves.toMatchObject({ handle });
+    expect(s.deps.worker.request.mock.calls.slice(calls).map(call => call[1])).toEqual([expect.stringMatching(/read$/)]);
+    s.controller.shutdown();
+  });
+  it('still refuses to read before submit once the tab is lost', async () => {
+    const s = setup(); await s.controller.start(native, owner); await s.controller.fill(fill, owner);
+    s.live.tab = false;
+    await expect(s.controller.read(handle, owner)).rejects.toEqual(refused);
+    s.controller.shutdown();
+  });
+  it('still stops a submitted login when the native connection is lost', async () => {
+    const s = setup(); const nativeLease = vi.fn(() => true);
+    s.deps.captureConfidentialConnection.mockReturnValueOnce(nativeLease);
+    await s.controller.start(native, owner); await s.controller.fill(fill, owner);
+    s.requests.get('approval')!.status = 'approved';
+    await s.controller.fill(fill, owner);
+    nativeLease.mockReturnValue(false);
+    await expect(s.controller.read(handle, owner)).rejects.toEqual(refused);
+    s.controller.shutdown();
+  });
+  it('still stops a submitted login when the owner changes or the deadline passes', async () => {
+    const s = await submitted();
+    s.snapshot.restartEpoch = 2;
+    await expect(s.controller.read(handle, owner)).rejects.toEqual(refused);
+    s.snapshot.restartEpoch = 1;
+    const t = await submitted();
+    await vi.advanceTimersByTimeAsync(61000);
+    await expect(t.controller.read(handle, owner)).rejects.toEqual(refused);
+    s.controller.shutdown(); t.controller.shutdown();
   });
   it('returns only a fixed error for private worker exceptions', async () => {
     const s = setup(); s.deps.worker.request.mockRejectedValueOnce(new Error('TESTCODEX'));

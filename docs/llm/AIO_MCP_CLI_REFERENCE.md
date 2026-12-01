@@ -527,8 +527,15 @@ tool arguments and must never be copied from another session.
 
 Prerequisites: the native worker explicitly opts into `codexDeviceLogin`; the
 named Codex profile is already in the trusted account pool, enabled, non-legacy,
-`allow-routed`, and has the expected identity matching the worker policy. Its
-native profile directory must be fresh. Both the native and browser worker
+`allow-routed`, and has the expected identity matching the worker policy. A new
+profile has no identity, so start is refused until one is set. The only route
+today is the app's create call (preload `createProviderAccount({provider:
+'codex', label, expectedIdentity})`, callable from an owned test app over its debugging port); the Accounts
+settings form has no field for it yet, and the settings CLI cannot write it. Its
+native profile directory must be fresh, so a failed, cancelled or expired
+attempt needs a new profile id for the next try. After `submitted`, reads depend
+only on the native worker (and the owner): closing the tab or losing a separate
+browser worker no longer ends the login. Both the native and browser worker
 connections need certificate-validated TLS. Preflight the browser channel and
 use a listed live shared tab at `https://auth.openai.com` within its allowed
 origins. Shared-tab credential fill must be opted in, secret-observation

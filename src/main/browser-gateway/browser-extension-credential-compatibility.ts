@@ -16,7 +16,7 @@ export const BROWSER_EXTENSION_HTTP_AUTH_MIN_VERSION = '0.2.43';
 export const BROWSER_EXTENSION_ONE_TIME_CODE_PROBE_MIN_VERSION = '0.2.50';
 
 /** First bundle with the document-bound private Codex device handoff commands. */
-export const BROWSER_EXTENSION_CODEX_DEVICE_HANDOFF_MIN_VERSION = '0.2.52';
+export const BROWSER_EXTENSION_CODEX_DEVICE_HANDOFF_MIN_VERSION = '0.2.61';
 
 /** First bundle enforcing session claims and shared-Harness secret policy. */
 export const BROWSER_EXTENSION_SESSION_CLAIMS_MIN_VERSION = '0.2.54';

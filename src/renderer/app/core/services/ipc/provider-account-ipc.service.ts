@@ -90,6 +90,7 @@ export class ProviderAccountIpcService {
     automationPolicy?: AccountAutomationPolicy;
     region?: OpenCodeAccountRegion;
     chromeProfile?: string;
+    expectedIdentity?: string;
   }): Promise<IpcResponse> {
     return this.api?.createProviderAccount(input) ?? Promise.resolve(NOT_ELECTRON);
   }

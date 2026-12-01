@@ -37,15 +37,15 @@ function contactState(
 
 describe('browser extension credential compatibility', () => {
   it('requires the new Codex command build on the exact approved install and generation', () => {
-    const state = contactState('0.2.52');
+    const state = contactState('0.2.61');
     vi.mocked(state.getExtensionRuntime!).mockReturnValue({
-      extensionVersion: '0.2.52', extensionStartedAt: 1_000, extensionInstanceId: 'test-install',
+      extensionVersion: '0.2.61', extensionStartedAt: 1_000, extensionInstanceId: 'test-install',
     });
     expect(supportsBrowserExtensionCodexDeviceHandoff(state, 'test-node', 'test-install', '1000')).toBe(true);
     expect(supportsBrowserExtensionCodexDeviceHandoff(state, 'test-node', 'other-install', '1000')).toBe(false);
     expect(supportsBrowserExtensionCodexDeviceHandoff(state, 'test-node', 'test-install', '1001')).toBe(false);
     expect(supportsBrowserExtensionCodexDeviceHandoff(state, 'test-node', '', '1000')).toBe(false);
-    for (const extensionVersion of ['0.2.51', '0.2.52-rc.1', 'invalid']) {
+    for (const extensionVersion of ['0.2.60', '0.2.61-rc.1', 'invalid']) {
       vi.mocked(state.getExtensionRuntime!).mockReturnValue({
         extensionVersion, extensionStartedAt: 1_000, extensionInstanceId: 'test-install',
       });
@@ -54,8 +54,8 @@ describe('browser extension credential compatibility', () => {
   });
 
   it('rejects a stale or incomplete Codex runtime', () => {
-    expect(supportsBrowserExtensionCodexDeviceHandoff(contactState('0.2.52', false), 'test-node', 'test-install', '1000')).toBe(false);
-    expect(supportsBrowserExtensionCodexDeviceHandoff(contactState('0.2.52'), 'test-node', 'test-install', '1000')).toBe(false);
+    expect(supportsBrowserExtensionCodexDeviceHandoff(contactState('0.2.61', false), 'test-node', 'test-install', '1000')).toBe(false);
+    expect(supportsBrowserExtensionCodexDeviceHandoff(contactState('0.2.61'), 'test-node', 'test-install', '1000')).toBe(false);
   });
 
   it.each(['0.2.18', '0.3.0', '1.0.0'])(

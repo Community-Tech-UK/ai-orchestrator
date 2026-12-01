@@ -167,6 +167,8 @@ export const ProviderAccountCreatePayloadSchema = z
     /** OpenCode/MiMo only and required there (Token Plan region). */
     region: OpenCodeAccountRegionSchema.optional(),
     chromeProfile: AccountChromeProfileSchema.optional(),
+    /** Codex only: the email a device login must end signed in as. A native identity check still runs afterwards. */
+    expectedIdentity: z.string().trim().email().max(320).optional(),
   })
   .strict()
   .refine(
@@ -176,6 +178,10 @@ export const ProviderAccountCreatePayloadSchema = z
   .refine(
     (value) => value.chromeProfile === undefined || value.provider === 'opencode',
     'chromeProfile belongs to OpenCode/MiMo accounts only',
+  )
+  .refine(
+    (value) => value.expectedIdentity === undefined || value.provider === 'codex',
+    'expectedIdentity can be set at creation for Codex accounts only',
   );
 
 export const ProviderAccountRefPayloadSchema = z.object(profileRefShape).strict();

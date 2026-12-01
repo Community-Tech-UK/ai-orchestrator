@@ -116,9 +116,9 @@ export class BrowserDeviceLoginOperationController {
     const op = this.owned(handle, owner);
     try {
       if (op.abort.signal.aborted) return { ...op.view! };
-      this.requireCurrent(op);
+      this.requireReadable(op);
       const raw = await this.wait(op, this.deps.worker.request(op.native.nodeId, COORDINATOR_TO_NODE.CODEX_DEVICE_LOGIN_READ, { handle, owner: op.owner }));
-      this.requireCurrent(op);
+      this.requireReadable(op);
       op.view = this.validateView(op, raw);
       if (op.view.expiresAt !== op.deadline) this.setDeadline(op, op.view.expiresAt);
       if (terminal.has(op.view.state)) this.stop(op, op.view.state);
@@ -209,7 +209,8 @@ export class BrowserDeviceLoginOperationController {
     for (const op of this.operations) if (op.owner.sessionId === sessionId) this.stop(op, 'cancelled');
   }
   invalidateNode(nodeId: string): void {
-    for (const op of this.operations) if (op.native.nodeId === nodeId || op.target?.browserNodeId === nodeId) this.stop(op, 'cancelled');
+    // After a verified submit the browser is finished with; only the native side still matters.
+    for (const op of this.operations) if (op.native.nodeId === nodeId || (!op.submitted && op.target?.browserNodeId === nodeId)) this.stop(op, 'cancelled');
   }
   shutdown(): void {
     this.closed = true;
@@ -238,6 +239,20 @@ export class BrowserDeviceLoginOperationController {
     } catch { return false; }
   }
   private requireCurrent(op: Operation): void { if (!this.current(op)) throw refused(); }
+  /**
+   * Once the code is submitted, Codex is polling the provider for its tokens. Losing the campaign tab or the
+   * browser worker must not kill that login, so reads depend only on owner, native lease and deadline.
+   * Secret-observation protection and shared-tab settings guard code release, which has already happened.
+   */
+  private requireReadable(op: Operation): void {
+    if (!op.submitted) { this.requireCurrent(op); return; }
+    try {
+      const native = this.deps.resolveNative({ nodeId: op.native.nodeId, profileId: op.native.profileId }, op.owner);
+      if (!op.abort.signal.aborted && !this.closed && Date.now() < op.deadline && this.ownerCurrent(op)
+        && isDeepStrictEqual(native, op.native) && hasSynchronousAuthority(op.lease)) return;
+    } catch { /* Fall through to the fixed refusal. */ }
+    throw refused();
+  }
   private approved(op: Operation, metadata: BrowserDeviceLoginMetadata, id: string): boolean {
     try {
       if (!this.current(op) || id !== op.approvalId || !isDeepStrictEqual(metadata, op.metadata)) return false;

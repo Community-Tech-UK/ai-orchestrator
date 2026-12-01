@@ -29,7 +29,7 @@ function setup() {
   };
   const contacts = new BrowserExtensionContactState();
   contacts.markExtensionContact('browser');
-  contacts.markExtensionRuntime('browser', { extensionInstanceId: 'test-install', extensionStartedAt: 100, extensionVersion: '0.2.52' });
+  contacts.markExtensionRuntime('browser', { extensionInstanceId: 'test-install', extensionStartedAt: 100, extensionVersion: '0.2.61' });
   const commands: string[] = [];
   const sendCommand = vi.fn(async (request: BrowserExtensionSendCommandRequest): Promise<unknown> => {
     commands.push(request.command); request.beforeDelivery?.();

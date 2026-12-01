@@ -202,7 +202,7 @@ async function codexDevicePage(action, expectedIdentity, code, expiresAt) {
       if (matches.length !== 1) return false;
       const input = matches[0];
       if (!(input instanceof HTMLInputElement) || input.type !== 'text' || input.maxLength !== 1
-        || input.inputMode !== 'text' || input.autocomplete !== 'one-time-code'
+        || input.autocomplete !== 'one-time-code'
         || input.getAttribute('aria-label') !== `Code character ${i} of 9`
         || !visible(input) || input.disabled || input.readOnly) return false;
       inputs.push(input);

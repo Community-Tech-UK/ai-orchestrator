@@ -76,6 +76,13 @@ describe('ProviderAccountStore', () => {
     expect(store.hasNonLegacyProfiles('codex')).toBe(false);
   });
 
+  it('records an expected identity at creation for Codex only', () => {
+    const { store } = makeStore();
+    expect(store.createProfile({ provider: 'codex', label: 'Pro B', expectedIdentity: ' a@example.invalid ' }).expectedIdentity).toBe('a@example.invalid');
+    expect(store.createProfile({ provider: 'codex', label: 'Pro C' }).expectedIdentity).toBeNull();
+    expect(() => store.createProfile({ provider: 'claude', label: 'Max B', expectedIdentity: 'a@example.invalid' })).toThrow(/Codex accounts only/);
+  });
+
   it('refuses to enable a second account before acknowledgement, then allows it', () => {
     const { store } = makeStore();
     const profile = store.createProfile({ provider: 'claude', label: 'Max B' });

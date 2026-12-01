@@ -9,7 +9,7 @@ function page(consent = false) {
   const dom = new JSDOM(consent
     ? '<form aria-label="Sign in to Codex with ChatGPT" method="post" action="/sign-in-with-chatgpt/codex/consent"><span>approved@example.invalid</span><button type="submit">Continue</button></form>'
     : `<form method="post" action="/deviceauth/authorize_code">
-    ${Array.from({ length: 9 }, (_, i) => `<input name="character_${i + 1}" maxlength="1" inputmode="text" autocomplete="one-time-code" aria-label="Code character ${i + 1} of 9">`).join('')}
+    ${Array.from({ length: 9 }, (_, i) => `<input name="character_${i + 1}" maxlength="1" autocomplete="one-time-code" aria-label="Code character ${i + 1} of 9">`).join('')}
     <input type="hidden" name="user_code"><input type="hidden" name="user_code_text">
     <button type="submit" name="decision" value="grant" disabled>Continue</button>
     <button type="submit" name="decision" value="grant" hidden></button>

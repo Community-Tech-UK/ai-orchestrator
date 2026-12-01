@@ -33,6 +33,8 @@ export function createProviderAccountDomain(
       region?: OpenCodeAccountRegion;
       /** MiMo only: Chrome profile folder for the per-account allowance read. */
       chromeProfile?: string;
+      /** Codex only: the email a device login must end signed in as. */
+      expectedIdentity?: string;
     }): Promise<IpcResponse> =>
       ipcRenderer.invoke(ch.PROVIDER_ACCOUNT_CREATE, withAuth({ ...input })),
 
