@@ -223,6 +223,30 @@ it('passes a step-up choice through start and set-routing, and names it when Jam
   expect(control).toHaveBeenCalledWith({ action: 'set-routing', runId: 'run', routing: { workers: [], verifiers: [], stepUp: { provider: 'claude', model: 'opus' } } }, 'parent');
 });
 
+it('carries a per-run thinking level through start and set-routing and reads it back in the run summary', async () => {
+  const coordinator = new PlanQueueCoordinator();
+  const routing = { workers: [{ provider: 'claude', model: 'sonnet', reasoningEffort: 'low' as const }], verifiers: [],
+    stepUp: { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'high' as const } };
+  vi.spyOn(coordinator, 'startRun').mockResolvedValue({ run: { id: 'ab-run', parentInstanceId: 'caller', kind: 'plans',
+    workspaceCwd: '/repo', status: 'running', config: { ...DEFAULT_PLAN_QUEUE_CONFIG.plans, routing },
+    workerProvider: 'claude', relaxedSettings: [], startedAt: 1, endedAt: null, items: [] },
+  excluded: [], routingSetAside: [], accountNotes: [], checklistSetAside: false });
+  const ops = createPlanQueueToolOperations(() => coordinator);
+  const started = await ops.start('caller', { kind: 'plans', workers: [{ provider: 'claude', model: 'sonnet', effort: 'low' }] }) as {
+    routing: { workers: string; stepUp: string };
+  };
+  expect(started.routing.workers).toBe('claude / sonnet (thinking: low)');
+  expect(started.routing.stepUp).toBe('claude / claude-opus-5-5 (thinking: high)');
+
+  const control = vi.spyOn(coordinator, 'control').mockResolvedValue();
+  await ops.control('parent', { action: 'set-routing', run_id: 'ab-run', routing: {
+    workers: [{ provider: 'claude', model: 'sonnet', effort: 'low' }, { provider: 'claude', effort: null }], verifiers: [],
+    step_up: { provider: 'claude', model: 'claude-opus-5-5', effort: 'high' } } });
+  expect(control).toHaveBeenCalledWith({ action: 'set-routing', runId: 'ab-run', routing: {
+    workers: [{ provider: 'claude', model: 'sonnet', reasoningEffort: 'low' }, { provider: 'claude', reasoningEffort: null }], verifiers: [],
+    stepUp: { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'high' } } }, 'parent');
+});
+
 describe('plan_queue_start workspace (step 6.4)', () => {
   const folders: string[] = [];
   afterEach(() => { saved.folders = []; saved.links = []; for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }); });

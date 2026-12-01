@@ -121,3 +121,33 @@ describe('changing a run\'s step-up choice', () => {
     expect(host.upsertRun).not.toHaveBeenCalled();
   });
 });
+
+describe('changing a run\'s thinking levels', () => {
+  const low = { provider: 'claude', model: 'sonnet', reasoningEffort: 'low' as const };
+  const opusHigh = { provider: 'claude', model: 'claude-opus-5-5', reasoningEffort: 'high' as const };
+  it('saves the worker and step-up levels for this run only and says so to the parent', async () => {
+    const { host, run, deps } = fixture();
+    await changeRunRouting(host, run, { workers: [low], verifiers: [{ provider: 'codex' }], stepUp: opusHigh }, 'parent', false, deps);
+    expect(host.upsertRun).toHaveBeenCalledWith(expect.objectContaining({
+      config: expect.objectContaining({ routing: { workers: [low], verifiers: [{ provider: 'codex' }], stepUp: opusHigh, checkersChosenBy: 'run' } }),
+    }));
+    expect(host.notifyParent).toHaveBeenCalledWith(expect.anything(),
+      expect.stringContaining('to claude / sonnet (thinking: low)'));
+    expect(host.notifyParent).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('claude / claude-opus-5-5 (thinking: high)'));
+  });
+  it('keeps "provider default" (null) distinct from "unset" when saving', async () => {
+    const { host, run, deps } = fixture();
+    await changeRunRouting(host, run, { workers: [{ provider: 'claude', reasoningEffort: null }], verifiers: [{ provider: 'codex' }] }, 'parent', false, deps);
+    expect(host.upsertRun).toHaveBeenCalledWith(expect.objectContaining({
+      config: expect.objectContaining({ routing: expect.objectContaining({ workers: [{ provider: 'claude', reasoningEffort: null }] }) }),
+    }));
+  });
+  it.each([
+    ['worker', { workers: [{ provider: 'claude', reasoningEffort: 'none' as const }], verifiers: [{ provider: 'codex' }] }],
+    ['step-up', { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'codex' }], stepUp: { provider: 'claude', reasoningEffort: 'ultra' as const } }],
+  ])('refuses a %s level its provider does not support, without saving', async (_role, routing) => {
+    const { host, run, deps } = fixture();
+    await expect(changeRunRouting(host, run, routing, 'parent', false, deps)).rejects.toThrow('thinking level');
+    expect(host.upsertRun).not.toHaveBeenCalled();
+  });
+});
