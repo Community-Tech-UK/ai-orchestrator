@@ -313,6 +313,42 @@ are gone. `worker-stop` also revokes the worker's node in the copy through its d
 minute; the copy drops a dead worker's connection after about 30 seconds) until `remoteNodeList()` no longer lists it.
 The token goes through the environment only, never a command line or a file.
 
+### A Windows screen reader on a `--windows` copy — what NVDA announces, as text
+
+A check that needs to know what a real screen reader says (a tooltip host, a badge, an icon button) starts the copy with
+`dev-app.js start --windows --port <p> --data /tmp/aio-lt-<name>` (and `seed --port <p>` when no AI tool is signed in), then:
+
+```bash
+node .../dev-app.js sr-start --port <p>        # fetches NVDA, runs it, brings the copy's window to the front
+# drive the copy over CDP at http://127.0.0.1:<p> as usual: focus the control before the one to test, then press Tab
+node .../dev-app.js sr-log --port <p> [--after <n>]   # the speech lines, with their times; --after skips lines already read
+node .../dev-app.js sr-focus --port <p>        # the window back to the front, if another program took it
+node .../dev-app.js sr-stop --port <p>         # quits NVDA and deletes its folder; stopping the copy does the same
+```
+
+What it is: NVDA 2025.3.3 (pinned, its SHA-256 checked before it runs; NVDA 2026.2 and 2026.3.1 do not start on the PC
+because Windows keeps an older `liblouis.dll` in System32), made as a portable copy inside the copy's own folder on the PC,
+nothing installed, its settings and log in that folder, eSpeak as the voice. It logs every line it speaks, and `sr-log`
+turns that into text. Verified on 26 November 2026: with focus on the composer's button before the Steer button, one Tab
+logged `Steer current turn now button unavailable Write a message or attach a file or folder before sending`, and Escape
+then Tab moved on to `Stop current turn` with no trap.
+
+Things to know:
+
+- **It speaks whichever window is in front, and the PC is shared.** A small recorder in the folder notes which program is in
+  front; `sr-log` returns only speech from while the copy's window was in front (with a moment's margin either side) and
+  counts the rest as withheld. If `sr-log` reports lines withheld that you expected, the copy's window lost the front: run
+  `sr-focus` and repeat. NVDA's own log in the copy's folder holds everything it saw while running, including keys typed
+  anywhere on the PC; `sr-log` never returns that, and `sr-stop` deletes it. Keep runs short and stop them when done.
+- It refuses to start if another NVDA is already running on the PC (a second one makes a running one quit), and never
+  signals an NVDA that is not its own.
+- NVDA's two accessibility helper files stay loaded in a program it watched until that program exits. After `sr-stop` the
+  copy's own window may keep them, and they go when the copy stops. If another program has them (the PC's Chrome did when it
+  was in front as NVDA started), the copy's folder keeps three small files and the next `start`'s tidy removes the rest
+  once that program has closed.
+- It reads the Windows desktop, not Narrator or JAWS: use it for what the page exposes, not for how a particular reader
+  words it.
+
 #### A disposable worker, and a session's Plan Queue tools, in a copy on the test Mac
 
 Done by hand on 30 November 2026 (evidence: the existing-blockers history file); there is no runner command for it yet.

@@ -18,7 +18,7 @@ const { main, parse, readSecretPipe } = require('./dev-app.js') as {
     answers?: (port: number, waitMs?: number) => Promise<boolean>; localLoad?: () => Load; secretInput?: Readable & { isTTY?: boolean };
     evaluate?: (port: number, expression: string) => Promise<unknown>;
   }): Promise<number>;
-  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null } };
+  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number } };
 };
 
 const LIMIT = 60_000;
@@ -97,6 +97,28 @@ case "$cmd" in
                  else touch "$FAKE_DIR/busy-seen"; echo 'AIO_REMOTE_RESULT {"status":"busy","reason":"another start or stop of that worker is running"}'; fi ;;
       unclean | lost-unclean) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":false,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
       *) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
+    esac
+    ;;
+  # The screen reader's answers come from sr-scenario, apart from the copy's.
+  *' devapp-sr '*)
+    sr="$(cat "$FAKE_DIR/sr-scenario" 2>/dev/null || echo pass)"
+    [ "$sr" = lost ] && exit 255
+    set -- ${'$'}{cmd#* devapp-sr }
+    case "$1:$sr" in
+      start:refused) echo 'AIO_REMOTE_RESULT {"status":"refused","reason":"an NVDA is already running on this computer and was left alone"}' ;;
+      start:failed-unclean) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the downloaded file SHA-256 differs","processGone":true,"folderGone":false}' ;;
+      start:behind) echo 'AIO_REMOTE_RESULT {"status":"ready","version":"9.9","sha256":"abc","pid":42,"folder":"C:\\Users\\x\\nvda\\r1","log":"C:\\Users\\x\\nvda\\r1\\nvda.log","windowInFront":false}' ;;
+      start:*) echo 'AIO_REMOTE_RESULT {"status":"ready","version":"9.9","sha256":"abc","pid":42,"folder":"C:\\Users\\x\\nvda\\r1","log":"C:\\Users\\x\\nvda\\r1\\nvda.log","windowInFront":true}' ;;
+      focus:behind) echo 'AIO_REMOTE_RESULT {"status":"focused","windowInFront":false}' ;;
+      focus:*) echo 'AIO_REMOTE_RESULT {"status":"focused","windowInFront":true}' ;;
+      log:none) echo 'AIO_REMOTE_RESULT {"status":"none","reason":"no screen reader has been started for this copy"}' ;;
+      log:*) echo 'AIO_REMOTE_RESULT {"status":"log","running":true,"total":3,"withheld":4,"after":1,"lines":["10:00:01.250 Steer button","10:00:02.500 Send this message now"]}' ;;
+      stop:none) echo 'AIO_REMOTE_RESULT {"status":"none","processGone":true,"folderGone":true,"flagRestored":null}' ;;
+      stop:unclean) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":false,"folderGone":false,"flagRestored":true}' ;;
+      stop:deferred) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":false,"flagRestored":true,"heldBy":["electron (45368)"],"leftUntilCopyStops":true}' ;;
+      stop:held) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":false,"flagRestored":true,"heldBy":["chrome (61820)"],"leftUntilCopyStops":false}' ;;
+      stop:flag) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"flagRestored":false}' ;;
+      *) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"flagRestored":true}' ;;
     esac
     ;;
   # A real tunnel lasts as long as the copy; this one lasts until the test ends it. In slow-tunnel the first connection
@@ -184,7 +206,7 @@ function setUp(config: Record<string, unknown> | null = {}, { pc = false, liveTe
 type Setup = ReturnType<typeof setUp>;
 
 async function run(setup: Setup, argv: string[], {
-  scenario = 'pass', cwd = setup.root, answers = true as boolean | ((port: number) => Promise<boolean>), here = QUIET, localLoad = () => here, workerScenario = 'pass',
+  scenario = 'pass', cwd = setup.root, answers = true as boolean | ((port: number) => Promise<boolean>), here = QUIET, localLoad = () => here, workerScenario = 'pass', srScenario = 'pass',
   secretInput = undefined as (Readable & { isTTY?: boolean }) | undefined,
   onWrite = (_text: string) => { /* optional scheduler observation */ },
   evaluate = async (_port: number, _expression: string): Promise<unknown> => 'Win32',
@@ -192,6 +214,7 @@ async function run(setup: Setup, argv: string[], {
 } = {}) {
   writeFileSync(join(setup.fake, 'scenario'), scenario);
   writeFileSync(join(setup.fake, 'worker-scenario'), workerScenario);
+  writeFileSync(join(setup.fake, 'sr-scenario'), srScenario);
   let output = '';
   const code = await main(argv, {
     cwd,
@@ -1255,6 +1278,144 @@ describe('dev-app Windows worker', () => {
   }, LIMIT);
 });
 
+describe('dev-app screen reader', () => {
+  const WINDOWS_COPY = '{"tree":"x","data":"/tmp/aio-lt-win","mode":"windows"}';
+  /** A --windows copy on the PC, as the fake machines report one. */
+  const windowsCopy = (setup: Setup) => writeFileSync(join(setup.fake, 'copy-pc'), WINDOWS_COPY);
+  const receiptOf = (output: string) => JSON.parse(/^AIO_DEV_APP_SR_RECEIPT (.*)$/m.exec(output)![1]) as Record<string, unknown>;
+
+  it('takes --after only for sr-log, and a port for each', () => {
+    expect(parse(['sr-log', '--port', '9444', '--after', '12']).options).toMatchObject({ after: 12 });
+    expect(parse(['sr-log', '--port', '9444']).options.after).toBe(0);
+    expect(() => parse(['sr-log', '--port', '9444', '--after', '-1'])).toThrow(/number of speech lines/);
+    expect(() => parse(['sr-log', '--port', '9444', '--after', 'x'])).toThrow(/number of speech lines/);
+    expect(() => parse(['sr-start', '--port', '9444', '--after', '1'])).toThrow(/doesn't take --after/);
+    for (const action of ['sr-start', 'sr-focus', 'sr-log', 'sr-stop']) expect(() => parse([action])).toThrow(/--port takes the debugging port/);
+    expect(() => parse(['sr-start', '--port', '9444', '--windows'])).toThrow(/doesn't take --windows/);
+  });
+
+  it('starts NVDA on the PC for a Windows copy and reports a receipt saying whether the copy\'s window is in front', async () => {
+    const setup = setUp({}, { pc: true });
+    windowsCopy(setup);
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['sr-start', '--port', String(port)]);
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-sr start ${port}$`, 'm'));
+    expect(sshLog).not.toMatch(/^far: .* devapp-sr /m);
+    expect(output).toContain('NVDA 9.9 is running on the Windows PC');
+    expect(output).toContain('The copy\'s window is in front');
+    expect(receiptOf(output)).toMatchObject({ computer: 'windows-pc', port, action: 'start', version: '9.9', pid: 42, windowInFront: true });
+  }, LIMIT);
+
+  it('says nothing is kept until the window is in front, and brings it there on sr-focus', async () => {
+    const setup = setUp({}, { pc: true });
+    windowsCopy(setup);
+    const behind = await run(setup, ['sr-start', '--port', String(await freePort())], { srScenario: 'behind' });
+    expect(behind.code).toBe(0);
+    expect(behind.output).toContain('could not be brought to the front: nothing it says is kept until it is (run sr-focus)');
+    expect(receiptOf(behind.output)).toMatchObject({ windowInFront: false });
+    const port = await freePort();
+    const focused = await run(setup, ['sr-focus', '--port', String(port)]);
+    expect(focused.code).toBe(0);
+    expect(focused.sshLog).toMatch(new RegExp(`^pc: .* devapp-sr focus ${port}$`, 'm'));
+    expect(focused.output).toContain('window on the Windows PC is in front');
+    const failed = await run(setup, ['sr-focus', '--port', String(port)], { srScenario: 'behind' });
+    expect(failed.code).toBe(1);
+  }, LIMIT);
+
+  it('fails, saying why, when the far side refuses or cannot start it, and says to run sr-stop for what is left', async () => {
+    const setup = setUp({}, { pc: true });
+    windowsCopy(setup);
+    const refused = await run(setup, ['sr-start', '--port', String(await freePort())], { srScenario: 'refused' });
+    expect(refused.code).toBe(1);
+    expect(refused.output).toContain('was refused: an NVDA is already running on this computer and was left alone');
+    expect(receiptOf(refused.output)).toMatchObject({ status: 'refused' });
+    const failed = await run(setup, ['sr-start', '--port', String(await freePort())], { srScenario: 'failed-unclean' });
+    expect(failed.code).toBe(1);
+    expect(failed.output).toContain('did not start: the downloaded file SHA-256 differs (its clean-up could not be confirmed: run sr-stop)');
+  }, LIMIT);
+
+  it('refuses a copy that is on a Mac, and a port with no copy, sending nothing', async () => {
+    const setup = setUp({}, { pc: true });
+    writeFileSync(join(setup.fake, 'copy-far'), WINDOWS_COPY);
+    const onMac = await run(setup, ['sr-start', '--port', String(await freePort())]);
+    expect(onMac.code).toBe(1);
+    expect(onMac.output).toContain('which has no Windows side');
+    expect(onMac.sshLog).not.toContain('devapp-sr');
+    rmSync(join(setup.fake, 'copy-far'));
+    const none = await run(setup, ['sr-start', '--port', String(await freePort())]);
+    expect(none.code).toBe(1);
+    expect(none.output).toContain('start the copy with --pc first');
+    expect(none.sshLog).not.toContain('devapp-sr');
+  }, LIMIT);
+
+  it('prints what was spoken while the copy was in front, one line each, how much was withheld, and where to read on from', async () => {
+    const setup = setUp({}, { pc: true });
+    windowsCopy(setup);
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['sr-log', '--port', String(port), '--after', '1']);
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-sr log ${port} 1$`, 'm'));
+    expect(output).toContain('10:00:01.250 Steer button\n10:00:02.500 Send this message now\n');
+    expect(output).toContain('3 spoken lines so far while the copy was in front (2 shown); read on with --after 3. 4 more were withheld, spoken while another window was in front. NVDA is still running.');
+  }, LIMIT);
+
+  it('fails when no screen reader has been started for the copy', async () => {
+    const setup = setUp({}, { pc: true });
+    windowsCopy(setup);
+    const { code, output } = await run(setup, ['sr-log', '--port', String(await freePort())], { srScenario: 'none' });
+    expect(code).toBe(1);
+    expect(output).toContain('no screen reader has been started for this copy');
+  }, LIMIT);
+
+  it('stops it and says each part happened; a part that did not happen fails the stop', async () => {
+    const setup = setUp({}, { pc: true });
+    windowsCopy(setup);
+    const port = await freePort();
+    const clean = await run(setup, ['sr-stop', '--port', String(port)]);
+    expect(clean.code).toBe(0);
+    expect(clean.output).toContain(`NVDA for port ${port} is stopped and its folder removed.`);
+    expect(receiptOf(clean.output)).toMatchObject({ status: 'stopped', processGone: true, folderGone: true });
+    const stuck = await run(setup, ['sr-stop', '--port', String(port)], { srScenario: 'unclean' });
+    expect(stuck.code).toBe(1);
+    expect(stuck.output).toContain('could not be confirmed gone (process gone: false, folder gone: false).');
+    const flag = await run(setup, ['sr-stop', '--port', String(port)], { srScenario: 'flag' });
+    expect(flag.code).toBe(1);
+    expect(flag.output).toContain('system screen-reader flag could not be put back');
+  }, LIMIT);
+
+  it('counts a stop done when only the copy\'s own window still holds helper files, and names another program that does', async () => {
+    const setup = setUp({}, { pc: true });
+    windowsCopy(setup);
+    const port = await freePort();
+    const deferred = await run(setup, ['sr-stop', '--port', String(port)], { srScenario: 'deferred' });
+    expect(deferred.code).toBe(0);
+    expect(deferred.output).toContain('everything it heard is deleted. Two of its helper files remain only because electron (45368), the copy\'s own window, still has them loaded; they go when the copy stops');
+    const held = await run(setup, ['sr-stop', '--port', String(port)], { srScenario: 'held' });
+    expect(held.code).toBe(1);
+    expect(held.output).toContain('because chrome (61820) still has its helper files loaded (run sr-stop again later, or close it)');
+  }, LIMIT);
+
+  it('can stop one whose copy has gone, asking the PC', async () => {
+    const setup = setUp({}, { pc: true });
+    const { code, output, sshLog } = await run(setup, ['sr-stop', '--port', String(await freePort())], { srScenario: 'none' });
+    expect(code).toBe(0);
+    expect(output).toContain('there was no screen reader to stop');
+    expect(sshLog).toMatch(/^pc: .* devapp-sr stop \d+$/m);
+  }, LIMIT);
+
+  it('reports a computer that cannot be reached or does not answer', async () => {
+    const setup = setUp({}, { pc: true });
+    windowsCopy(setup);
+    const port = await freePort();
+    const silent = await run(setup, ['sr-start', '--port', String(port)], { srScenario: 'lost' });
+    expect(silent.code).toBe(1);
+    expect(silent.output).toContain(`gave no answer to sr-start. Run sr-stop --port ${port} to remove anything it left.`);
+    const away = await run(setup, ['sr-log', '--port', String(port)], { scenario: 'unreachable-pc' });
+    expect(away.code).toBe(1);
+  }, LIMIT);
+});
+
 describe('remote-run.sh dev-app commands', () => {
   function farMachine() {
     const base = realpathSync(mkdtempSync(join(tmpdir(), 'dev-app-far-')));
@@ -1279,6 +1440,19 @@ describe('remote-run.sh dev-app commands', () => {
     expect(stopped.status).toBe(0);
     expect(stopped.stdout).toContain('stopped the Harness copy on port 9444');
     expect(far(['devapp-shell', '9444'], 'echo hi').status).toBe(3);
+  });
+
+  it('has no screen reader for a copy that is not a Windows desktop copy, and takes only its own arguments', () => {
+    const far = farMachine();
+    const answer = (args: string[]) => JSON.parse(far(args).stdout.trim().slice('AIO_REMOTE_RESULT '.length)) as { status: string; reason: string };
+    expect(answer(['devapp-sr', 'start', '9444'])).toMatchObject({ status: 'refused', reason: expect.stringContaining('not a Windows desktop copy') });
+    expect(answer(['devapp-sr', 'log', '9444', '3'])).toMatchObject({ status: 'refused' });
+    expect(answer(['devapp-sr', 'stop', '9444'])).toMatchObject({ status: 'none' });
+    expect(far(['devapp-sr', 'start', '80']).status).toBe(4);
+    expect(far(['devapp-sr', 'format', '9444']).status).toBe(4);
+    expect(far(['devapp-sr', 'focus', '9444']).status).toBe(0);
+    expect(far(['devapp-sr', 'log', '9444', 'x;y']).status).toBe(4);
+    expect(far(['devapp-sr']).status).toBe(4);
   });
 
   it('says how busy the machine is: its 5-minute load, processors and live copies', () => {

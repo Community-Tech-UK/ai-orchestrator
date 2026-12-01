@@ -17,6 +17,7 @@
 #   devapp-status                            list the copies here
 #   devapp-worker-start <port> <coordinator> a disposable Windows worker for the copy on <port> (token on stdin); see below
 #   devapp-worker-stop <port>                stop it and remove its folder
+#   devapp-sr <start|focus|log|stop> <port> [seen] the Windows screen reader (NVDA) of a Windows desktop copy; see below
 #   devapp-load <port>                       how busy this machine is, and whether that port's copy is here
 #   devapp-providers                         which AI tools are installed here
 #
@@ -1418,6 +1419,23 @@ cmd_devapp_stop() {
   echo "stopped the Harness copy on port $1"
 }
 
+# devapp-sr <start|focus|log|stop> <port> [lines seen]: the Windows screen reader of the copy on <port>, which only a Windows desktop copy
+# has. It is screen-reader.js, run in Windows through windows-copy.js: a pinned, checksum-verified portable NVDA kept inside the
+# copy's own folder, started with a speech log, read back as text and deleted on stop (and when the copy stops). One result line.
+cmd_devapp_sr() {
+  local action="${1:-}" dir
+  devapp_port_ok "${2:-}" || exit 4
+  case "$action" in start | focus | log | stop) ;; *) exit 4 ;; esac
+  case "${3:-0}" in '' | *[!0-9]*) exit 4 ;; esac
+  dir="$(devapp_dir "$2")"
+  if [ "$(cat "$dir/mode" 2>/dev/null || echo dev)" != windows ]; then
+    if [ "$action" = stop ]; then devapp_result none "there is no Windows desktop copy on port $2 here, so no screen reader to stop"
+    else devapp_result refused "the copy on port $2 is not a Windows desktop copy (start it with --windows), so it has no screen reader"; fi
+    return 0
+  fi
+  devapp_win "$dir" "sr-$action" "${3:-0}" | tr -d '\r'
+}
+
 # devapp-load <port>: one result line with the 5-minute load average, the processors, the live copies and, when the
 # copy on that port is one of them, its files' tree, data folder and mode, so dev-app.js can pass a busy machine by and
 # go back to the one with its copy. `kept` says that port's folder is still here, live or not, so `shell` can read a
@@ -1824,6 +1842,7 @@ case "$command_name" in
   devapp-probe) cmd_devapp_probe "$@" ;;
   devapp-shell) cmd_devapp_shell "$@" ;;
   devapp-stop) cmd_devapp_stop "$@" ;;
+  devapp-sr) cmd_devapp_sr "$@" ;;
   devapp-extend) cmd_devapp_extend "$@" ;;
   devapp-status) cmd_devapp_status ;;
   devapp-load) cmd_devapp_load "$@" ;;
@@ -1831,5 +1850,5 @@ case "$command_name" in
   devapp-worker-do) cmd_devapp_worker_do "$@" ;;
   devapp-worker-stop) cmd_devapp_worker_stop "$@" ;;
   devapp-providers) cmd_devapp_providers ;;
-  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop" >&2; exit 2 ;;
+  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop" >&2; exit 2 ;;
 esac

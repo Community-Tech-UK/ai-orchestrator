@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,9 @@ const { isPrivateAddress, relay, requirePort } = require('./windows-copy.js') as
 
 const temps: string[] = [];
 const children: ReturnType<typeof spawn>[] = [];
+const realHome = process.env['HOME'];
 afterEach(() => {
+  process.env['HOME'] = realHome;
   for (const child of children.splice(0)) child.kill('SIGKILL');
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -102,6 +104,51 @@ describe('windows-copy live-test ownership', () => {
   });
 });
 
+describe('windows-copy screen reader commands', () => {
+  /** A folder shaped as remote-run.sh makes a copy's, holding a checkout that has the helper (or not). */
+  function copyFolder({ helper = true, port = '9531' } = {}) {
+    const home = tempDir();
+    process.env['HOME'] = home; // the account's profile folder, which the helper (a child of this process) reads as os.homedir()
+    const copy = join(home, '.aio-devapps', 'apps', port);
+    mkdirSync(join(copy, 'repo', 'scripts', 'remote-checks'), { recursive: true });
+    if (helper) writeFileSync(join(copy, 'repo', 'scripts', 'remote-checks', 'screen-reader.js'), readFileSync(join(__dirname, 'screen-reader.js')));
+    return { home, copy };
+  }
+  const answerOf = (stdout: string) => JSON.parse(stdout.trim().slice('AIO_REMOTE_RESULT '.length)) as { status: string; reason?: string };
+
+  it.each(['sr-start', 'sr-focus', 'sr-log', 'sr-stop'])('refuses a folder with no screen-reader helper in its checkout: %s', (command) => {
+    const { copy } = copyFolder({ helper: false });
+    const result = helper(command, copy);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toMatch(/no screen-reader helper/);
+    expect(result.stdout).toBe('');
+  });
+
+  it.each(['sr-start', 'sr-focus', 'sr-log', 'sr-stop'])('refuses a folder that is not <home>/.aio-devapps/apps/<port>, saying so in its result line: %s', (command) => {
+    const outside = tempDir();
+    mkdirSync(join(outside, 'repo', 'scripts', 'remote-checks'), { recursive: true });
+    writeFileSync(join(outside, 'repo', 'scripts', 'remote-checks', 'screen-reader.js'), readFileSync(join(__dirname, 'screen-reader.js')));
+    writeFileSync(join(outside, 'precious.txt'), 'keep');
+    const result = helper(command, outside);
+    expect(result.status).toBe(0);
+    expect(answerOf(result.stdout)).toMatchObject({ status: 'refused', reason: expect.stringMatching(/not a live-test copy folder/) });
+    expect(readFileSync(join(outside, 'precious.txt'), 'utf8')).toBe('keep');
+  });
+
+  it('answers a stop for a copy with no screen reader that there was nothing to stop, and a log that none was started', () => {
+    const { copy } = copyFolder();
+    expect(answerOf(helper('sr-stop', copy).stdout)).toMatchObject({ status: 'none', processGone: true, folderGone: true });
+    expect(answerOf(helper('sr-log', copy, '4').stdout)).toMatchObject({ status: 'none' });
+  });
+
+  it('stops the copy and removes it without touching the PC when it has no screen reader', () => {
+    const { copy } = copyFolder();
+    expect(helper('stop', copy).status).toBe(0);
+    expect(helper('remove', copy).status).toBe(0);
+    expect(existsSync(copy)).toBe(false);
+  });
+});
+
 describe('windows-copy stop, pids and remove', () => {
   it('says nothing and stops nothing for a folder with no record', () => {
     const copy = tempDir();
@@ -139,6 +186,29 @@ describe('windows-copy stop, pids and remove', () => {
     expect(helper('remove', copy).status).toBe(0);
     expect(existsSync(copy)).toBe(false);
     expect(readFileSync(join(install, 'kept.txt'), 'utf8')).toBe('shared');
+  });
+
+  it('deletes everything it can when a program still holds a file, keeps its helper to retry, and finishes once it lets go', () => {
+    const copy = join(tempDir(), 'copy');
+    mkdirSync(join(copy, 'repo', 'src'), { recursive: true });
+    mkdirSync(join(copy, 'held'), { recursive: true });
+    writeFileSync(join(copy, 'windows-copy.js'), 'helper');
+    writeFileSync(join(copy, 'repo', 'src', 'a.txt'), 'a');
+    writeFileSync(join(copy, 'held', 'proxy.dll'), 'proxy');
+    // A read-only folder stands in for a file another program has open: nothing in it can be deleted.
+    chmodSync(join(copy, 'held'), 0o555);
+    try {
+      const first = helper('remove', copy);
+      expect(first.status).toBe(1);
+      expect(first.stderr).toMatch(/1 file could not be deleted because a program still has it open/);
+      expect(existsSync(join(copy, 'repo'))).toBe(false);
+      expect(existsSync(join(copy, 'windows-copy.js'))).toBe(true);
+      expect(existsSync(join(copy, 'held', 'proxy.dll'))).toBe(true);
+    } finally {
+      chmodSync(join(copy, 'held'), 0o755);
+    }
+    expect(helper('remove', copy).status).toBe(0);
+    expect(existsSync(copy)).toBe(false);
   });
 
   it('refuses a command it does not know', () => {

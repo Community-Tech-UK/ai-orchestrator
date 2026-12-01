@@ -6514,6 +6514,10 @@
       "lines": 2168
     },
     {
+      "path": "scripts/remote-checks/dev-app.spec.ts",
+      "lines": 2151
+    },
+    {
       "path": "src/main/channels/__tests__/channel-message-router.spec.ts",
       "lines": 2126
     },
@@ -6568,10 +6572,6 @@
     {
       "path": "docs/_archive/superpowers/plans/2026-04-11-knowledge-ui-completion_completed.md",
       "lines": 1991
-    },
-    {
-      "path": "scripts/remote-checks/dev-app.spec.ts",
-      "lines": 1977
     },
     {
       "path": "src/main/session/session-continuity.spec.ts",
@@ -6854,6 +6854,10 @@
       "lines": 1324
     },
     {
+      "path": "scripts/remote-checks/dev-app.js",
+      "lines": 1319
+    },
+    {
       "path": "src/main/cli/adapters/__tests__/cursor-cli-adapter.spec.ts",
       "lines": 1319
     },
@@ -6964,10 +6968,6 @@
     {
       "path": "src/renderer/app/features/instance-detail/input-panel.component.scss",
       "lines": 1233
-    },
-    {
-      "path": "scripts/remote-checks/dev-app.js",
-      "lines": 1230
     },
     {
       "path": "src/renderer/app/core/state/local-ai-guard.store.spec.ts",

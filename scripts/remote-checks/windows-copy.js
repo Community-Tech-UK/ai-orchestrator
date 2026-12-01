@@ -16,8 +16,14 @@
  *   ready <port> <copy folder>               exits 0 once Harness's window exists and Harness's own receipt, checked
  *                                            against the ownership record, says it is ready; prints that receipt
  *   pids <copy folder>                       the recorded Harness process id if it is still running
- *   stop <copy folder>                       stops what `start` recorded, each only if it is still this copy's
- *   remove <copy folder>                     unlinks the packages and deletes the folder
+ *   stop <copy folder>                       stops what `start` recorded, each only if it is still this copy's, and the
+ *                                            copy's screen reader if one runs
+ *   remove <copy folder>                     stops its screen reader, unlinks the packages and deletes the folder
+ *   sr-start <copy folder>                   fetches NVDA (a pinned, checksum-verified portable copy) into <copy folder>\nvda and
+ *                                            runs it with a speech log there (screen-reader.js)
+ *   sr-focus <copy folder>                   brings the copy's window to the front, where NVDA speaks it
+ *   sr-log <copy folder> [lines seen]        what it spoke while the copy's window was in front, as text, redacted
+ *   sr-stop <copy folder>                    quits it and deletes <copy folder>\nvda
  *   relay <listen host> <port> <host> <port> forwards one TCP port to another; never a wildcard address
  *   serve <folder> <port file>               the screens' server (the same one remote-run.sh uses on Linux)
  */
@@ -201,6 +207,34 @@ function liveTestCopy(copy) {
   return require(path.join(copy, 'repo', 'scripts', 'remote-checks', 'live-test-copy.js'));
 }
 
+/** The screen reader helper, from the copy's own snapshot like the one above; null when the snapshot has none. */
+function screenReader(copy) {
+  const file = path.join(copy, 'repo', 'scripts', 'remote-checks', 'screen-reader.js');
+  return fs.existsSync(file) ? require(file) : null;
+}
+
+/**
+ * Stops the copy's screen reader and deletes its folder. Whether nothing of it still runs: files a program still has loaded
+ * only stay, and the removal of the copy deletes everything but them. Nothing to do for a folder that is not a copy's own.
+ */
+async function stopScreenReader(copy) {
+  const result = await screenReader(copy)?.stop(copy);
+  if (!result || result.status === 'refused') return true;
+  if (!result.folderGone) {
+    process.stderr.write(`the copy's screen reader folder could not be fully removed${result.heldBy ? ` (${result.heldBy.join(', ')} still has its helper files loaded)` : ''}\n`);
+  }
+  return result.processGone === true;
+}
+
+/** sr-start, sr-focus, sr-log and sr-stop: the helper's answer goes out as one result line, which remote-run.sh passes on. */
+async function screenReaderCommand(command, copy, seen) {
+  const helper = screenReader(copy);
+  if (!helper) throw new Refused('that folder has no screen-reader helper in its checkout, so it is not a live-test copy');
+  const result = command === 'sr-log' ? await helper.log(copy, Number(seen) || 0) : await helper[command.slice(3)](copy);
+  process.stdout.write(`AIO_REMOTE_RESULT ${JSON.stringify(result)}\n`);
+  return 0;
+}
+
 async function start(copy, data, port, tree, relayHost) {
   requirePort(port);
   const electron = path.join(copy, 'repo', 'node_modules', 'electron', 'dist', 'electron.exe');
@@ -250,9 +284,12 @@ function ready(port) {
   });
 }
 
-function stop(copy) {
+async function stop(copy) {
   const record = readRecord(copy);
-  if (!record) return 0;
+  if (!record) {
+    await stopScreenReader(copy);
+    return 0;
+  }
   for (const name of ['relay', 'electron', 'server']) {
     const pid = record[name];
     if (!isRunning(pid)) continue;
@@ -264,10 +301,32 @@ function stop(copy) {
       /* it may have exited meanwhile; `pids` says whether anything is left */
     }
   }
+  // After Harness: the screen reader's helper files stay loaded in the copy's own window until it exits, and cannot be deleted before.
+  await stopScreenReader(copy);
   return 0;
 }
 
-function remove(copy) {
+/**
+ * Deletes what it can under `dir` and says how many files it could not: a program that has a file loaded (NVDA's helper files
+ * stay loaded in a program until it exits) keeps it from being deleted, and one such file must not leave 40,000 others.
+ */
+function deleteWhatCan(dir, keep) {
+  let left = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (full === keep) continue;
+    if (entry.isDirectory() && !entry.isSymbolicLink()) {
+      left += deleteWhatCan(full, keep);
+      try { fs.rmdirSync(full); } catch { /* not empty: its files are counted */ }
+    } else {
+      try { fs.unlinkSync(full); } catch { left += 1; }
+    }
+  }
+  return left;
+}
+
+async function remove(copy) {
+  if (!await stopScreenReader(copy)) throw new Refused('the screen reader could not be stopped, so nothing was deleted');
   // The packages are a junction into a shared install: unlink it first, so nothing below follows it. A junction goes
   // with rmdir on Windows; a symbolic link (anywhere else) with unlink.
   const packages = path.join(copy, 'repo', 'node_modules');
@@ -279,6 +338,12 @@ function remove(copy) {
     /* none linked */
   }
   if (fs.existsSync(packages) && fs.lstatSync(packages).isSymbolicLink()) throw new Refused('the packages link could not be unlinked, so nothing was deleted');
+  // This file stays until the end: while anything is left, a later remove has to be able to run.
+  const left = deleteWhatCan(copy, path.join(copy, 'windows-copy.js'));
+  if (left > 0) {
+    process.stderr.write(`${left} file${left === 1 ? '' : 's'} could not be deleted because a program still has ${left === 1 ? 'it' : 'them'} open; everything else is gone, and the next remove deletes the rest\n`);
+    return 1;
+  }
   fs.rmSync(copy, { recursive: true, force: true });
   return 0;
 }
@@ -310,6 +375,7 @@ async function main(argv) {
     }
     case 'stop': return stop(args[0]);
     case 'remove': return remove(args[0]);
+    case 'sr-start': case 'sr-focus': case 'sr-log': case 'sr-stop': return screenReaderCommand(command, args[0], args[1]);
     case 'relay': relay(args[0], args[1], args[2], args[3]); return null;
     case 'serve': serve(args[0], args[1]); return null;
     default: throw new Refused('unknown windows-copy command');

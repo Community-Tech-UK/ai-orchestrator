@@ -24,6 +24,8 @@
  *   node .../dev-app.js worker-stop --port <p>
  *   node .../dev-app.js start --windows ...                         # on the PC's Windows desktop, not its Linux space
  *   node .../dev-app.js seed --port <debugging port>                # stand-ins for a copy with no AI tool signed in
+ *   node .../dev-app.js sr-start --port <p> | sr-focus --port <p> | sr-log --port <p> [--after <n>] | sr-stop --port <p>
+ *                                                                   # a Windows screen reader (NVDA) on a --windows copy
  *
  * Run it from inside the checkout being tested; the files on disk go, uncommitted ones included. Exits 0 when done, 1
  * when the copy failed to build or start (its output says why), 2 for a usage mistake, and 75 when this Mac is the one
@@ -90,6 +92,9 @@ const REVOKE_WAIT_SECONDS = 60;
 /** A stop that finds the worker's lock taken is asked again this many times, this far apart. */
 const WORKER_STOP_ATTEMPTS = 12;
 const WORKER_STOP_PAUSE_MS = 3_000;
+/** sr-start fetches about 50 MB, makes the portable copy and waits for NVDA; the other two only read or delete. */
+const SR_START_LIMIT_MS = 12 * 60_000;
+const SR_LIMIT_MS = 3 * 60_000;
 
 const USAGE = `dev-app: a live test's Harness copy, run on another computer and driven from here.
 
@@ -132,17 +137,30 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
   seed --port <debugging port>
       Fills the copy's screens with labelled stand-ins (an AI tool shown as installed, two sessions with queued
       messages, an unavailable account, a Browser page) for a copy with no AI tool signed in. Screen only: nothing reaches
-      a provider or account. Run it again after opening the Browser or Plan Queue account rules screen.`;
+      a provider or account. Run it again after opening the Browser or Plan Queue account rules screen.
+  sr-start --port <debugging port>
+      For a copy started with --windows: fetches NVDA, a pinned and checksum-verified build, into the copy's own folder on
+      the PC, makes a portable copy there (nothing is installed), runs it with a log of everything it speaks, and brings
+      the copy's window to the front. Refuses if another NVDA already runs on the PC. Download about 50 MB.
+  sr-focus --port <debugging port>
+      Brings the copy's window to the front again, as NVDA speaks only the window in front (another program may take it).
+  sr-log --port <debugging port> [--after <n>]
+      Prints what NVDA spoke while the copy's window was in front, one line each with its time, with personal paths and
+      token-like text blanked. Speech while another window was in front is withheld and only counted. --after <n> skips
+      the n lines already read.
+  sr-stop --port <debugging port>
+      Quits that NVDA, puts the system's screen-reader flag back, and deletes its folder, log included; says whether each
+      happened. Stopping the copy does the same.`;
 
 class UsageError extends Error {}
 
 function parse(argv) {
   const [action, ...rest] = argv;
   if (!action || ['help', '--help', '-h'].includes(action)) return { action: 'help' };
-  if (!['start', 'stop', 'extend', 'shell', 'status', 'seed', 'worker-start', 'worker-stop'].includes(action)) throw new UsageError(`there is no dev-app ${action}`);
+  if (!['start', 'stop', 'extend', 'shell', 'status', 'seed', 'worker-start', 'worker-stop', 'sr-start', 'sr-focus', 'sr-log', 'sr-stop'].includes(action)) throw new UsageError(`there is no dev-app ${action}`);
   const options = {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
-    checkedTree: null, unlockSigning: false, coordinatorPort: null, hours: null,
+    checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null,
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
@@ -176,6 +194,10 @@ function parse(argv) {
       if (!Number.isInteger(value) || value < 1024 || value > 65535) throw new UsageError('--coordinator-port takes a number from 1024 to 65535');
       if (value === INSTALLED_COORDINATOR_PORT) throw new UsageError(`port ${INSTALLED_COORDINATOR_PORT} is the installed Harness's own`);
       options.coordinatorPort = value;
+    } else if (arg === '--after' && action === 'sr-log') {
+      const value = Number(rest[++at]);
+      if (!Number.isInteger(value) || value < 0) throw new UsageError('--after takes the number of speech lines already read');
+      options.after = value;
     } else if (arg === '--hours' && action === 'extend') {
       const text = rest[++at];
       const value = Number(text);
@@ -1121,6 +1143,72 @@ async function workerStop({ options, env, write }) {
   return clean && revoked.ok ? 0 : 1;
 }
 
+/** sr-start, sr-focus, sr-log and sr-stop: one call to the far script, then what it answered. */
+async function screenReader(action, { options, env, write }) {
+  const { port } = options;
+  // A stop has no need of the copy: it may have gone, and its screen reader's folder with it.
+  const machine = await windowsMachineFor(env, port, action !== 'stop', write);
+  if (!machine) return 1;
+  const { script, sent: placed } = await sendScript(machine, null);
+  if (placed.code !== 0 || placed.timedOut) {
+    write(`dev-app: ${machine.label} could not be reached\n`);
+    return 1;
+  }
+  const started = new Date().toISOString();
+  if (action === 'start') write(`dev-app: starting NVDA for the copy on port ${port} on ${machine.label}; this fetches about 50 MB and takes a few minutes\n`);
+  const ran = await sshCommand(machine, `bash ${script} devapp-sr ${action} ${port}${action === 'log' ? ` ${options.after}` : ''}`, {
+    timeoutMs: action === 'start' ? SR_START_LIMIT_MS : SR_LIMIT_MS,
+  });
+  const result = ran.code !== 0 || ran.timedOut ? null : resultOf(ran.stdout);
+  if (!result) {
+    write(`dev-app: ${machine.label} gave no answer to sr-${action}${ran.timedOut ? ' in time' : ''}. `
+      + `${action === 'stop' ? '' : `Run sr-stop --port ${port} to remove anything it left. `}${ran.stderr ? ran.stderr.trim().slice(0, 300) : ''}\n`);
+    return 1;
+  }
+  const receipt = { computer: computerName(machine), port, startedAt: started, action, ...result };
+  delete receipt.lines;
+  if (result.status === 'refused' || result.status === 'failed') {
+    const left = result.processGone === false || result.folderGone === false;
+    write(`dev-app: the screen reader ${result.status === 'refused' ? 'was refused' : 'did not start'}: ${result.reason}${left ? ' (its clean-up could not be confirmed: run sr-stop)' : ''}\n`);
+    write(`AIO_DEV_APP_SR_RECEIPT ${JSON.stringify(receipt)}\n`);
+    return 1;
+  }
+  const front = result.windowInFront ? 'is in front' : 'could not be brought to the front: nothing it says is kept until it is (run sr-focus)';
+  if (action === 'start') {
+    write(`dev-app: NVDA ${result.version} is running on ${machine.label} from ${result.folder}. The copy's window ${front}. `
+      + `Read what it says with: node ${__filename} sr-log --port ${port}. Remove it with: node ${__filename} sr-stop --port ${port}\n`);
+    write(`AIO_DEV_APP_SR_RECEIPT ${JSON.stringify(receipt)}\n`);
+    return 0;
+  }
+  if (action === 'focus') {
+    write(`dev-app: the copy's window on ${machine.label} ${front}.\n`);
+    write(`AIO_DEV_APP_SR_RECEIPT ${JSON.stringify(receipt)}\n`);
+    return result.windowInFront ? 0 : 1;
+  }
+  if (action === 'log') {
+    if (result.status === 'none') {
+      write(`dev-app: ${result.reason}\n`);
+      return 1;
+    }
+    for (const line of result.lines) write(`${line}\n`);
+    write(`dev-app: ${result.total} spoken line${result.total === 1 ? '' : 's'} so far while the copy was in front (${result.lines.length} shown); `
+      + `read on with --after ${result.total}. ${result.withheld} more ${result.withheld === 1 ? 'was' : 'were'} withheld, spoken while another window was in front. `
+      + `NVDA is ${result.running ? 'still running' : 'no longer running'}.\n`);
+    return 0;
+  }
+  const clean = result.status === 'none' || (result.processGone === true && result.folderGone === true);
+  // The copy's own window keeps NVDA's helper files loaded until the copy stops; nothing else of it is left, its log included.
+  const deferred = !clean && result.processGone === true && result.leftUntilCopyStops === true;
+  const holder = result.heldBy?.join(', ');
+  const flagFailed = result.flagRestored === false ? ', but the system screen-reader flag could not be put back' : '';
+  write(result.status === 'none' ? `dev-app: ${result.reason ?? 'there was no screen reader to stop'}.\n`
+    : clean ? `dev-app: NVDA for port ${port} is stopped and its folder removed${flagFailed}.\n`
+      : deferred ? `dev-app: NVDA for port ${port} is stopped and everything it heard is deleted. Two of its helper files remain only because ${holder}, the copy's own window, still has them loaded; they go when the copy stops${flagFailed}.\n`
+        : `dev-app: NVDA for port ${port} could not be confirmed gone (process gone: ${result.processGone}, folder gone: ${result.folderGone})${holder ? `, because ${holder} still has its helper files loaded (run sr-stop again later, or close it)` : ''}.\n`);
+  write(`AIO_DEV_APP_SR_RECEIPT ${JSON.stringify(receipt)}\n`);
+  return (clean || deferred) && result.flagRestored !== false ? 0 : 1;
+}
+
 async function status({ env, write }) {
   const config = readConfig(env);
   const machines = copyMachines(config);
@@ -1203,6 +1291,7 @@ async function main(argv, {
     if (action === 'worker-start') return await workerStart({ options, env, write, secretInput });
     if (action === 'worker-stop') return await workerStop({ options, env, write });
     if (action === 'seed') return await seed({ options, env, write, evaluate });
+    if (action.startsWith('sr-')) return await screenReader(action.slice(3), { options, env, write });
     const root = harnessRoot(cwd, commonDir);
     if (!root) throw new UsageError('run it from inside a Harness checkout (the main checkout or a queue worktree)');
     return await start({ options, root, env, write, answers, evaluate, localLoad });
