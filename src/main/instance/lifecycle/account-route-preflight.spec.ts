@@ -9,11 +9,11 @@ vi.mock('../../providers/account-pool/provider-account-routing-service', () => (
 }));
 
 import {
-  AccountRoutingError,
   attachAccountRoute,
   restoreAccountStamp,
   stampAccountRouteOnInstance,
 } from './account-route-preflight';
+import { AccountRoutingError } from './account-routing-error';
 import type { ProviderAccountRoutingService } from '../../providers/account-pool/provider-account-routing-service';
 import type { AccountRouteOutcome } from '../../../shared/types/provider-account.types';
 

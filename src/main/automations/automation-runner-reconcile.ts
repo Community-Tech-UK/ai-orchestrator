@@ -4,6 +4,7 @@ import { isVisibleOutputMessage } from '../../shared/types/tool-outcome';
 import { FAILURE_STATUSES, WAIT_STATUSES } from './automation-runner-snapshots';
 import type { RunTracking } from './automation-runner-helpers';
 import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
+import { ACCOUNT_RULES_REFUSED_PREFIX } from '../../shared/copy/automation-failure-copy';
 
 /** Stored run error for a job whose automation_result call failed and that recorded no result. */
 export const RESULT_REPORT_FAILED = 'Automation could not report its result';
@@ -27,6 +28,22 @@ export function completedAutomationTurnError(tracking: RunTracking, result: Auto
     ?? (!result && !tracking.seenAssistantOutput ? 'No result or assistant text was returned' : null);
 }
 
+/**
+ * Why a session that entered a failure status ended the run. The start notice records when the account rules refused
+ * every account; that is a decision, not a crash, so the run says so plainly and is not retried until the rules change.
+ */
+export function failedInstanceReason(
+  instance: Instance | undefined,
+  status: string,
+): { reason: string; options?: { retryable: false } } {
+  const refusal = [...(instance?.outputBuffer ?? [])].reverse().find((message) =>
+    message.metadata?.['source'] === 'session-start-failed' && message.metadata['accountRouteFailure'] === 'automation-disallowed');
+  const presentation = refusal?.metadata?.['errorPresentation'] as { rawDetail?: unknown } | undefined;
+  return typeof presentation?.rawDetail === 'string'
+    ? { reason: `${ACCOUNT_RULES_REFUSED_PREFIX}${presentation.rawDetail}`, options: { retryable: false } }
+    : { reason: `Instance entered ${status}` };
+}
+
 export function reconcileAutomationInstance(instance: Instance, tracking: RunTracking,
   fail: (reason: string, options?: { retryable?: boolean }) => void, complete: () => void,
   held: (provider: string, resumeAt: number) => void): void {
@@ -47,7 +64,8 @@ export function reconcileAutomationInstance(instance: Instance, tracking: RunTra
   })));
 
   if (FAILURE_STATUSES.has(instance.status)) {
-    fail(`Instance entered ${instance.status}`);
+    const { reason, options } = failedInstanceReason(instance, instance.status);
+    fail(reason, options);
     return;
   }
 

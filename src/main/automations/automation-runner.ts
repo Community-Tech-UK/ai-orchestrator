@@ -3,7 +3,7 @@ import { AutomationEarlyEvents, authorizeCompletion, isReceiptCurrent } from './
 import { automationInvocations } from './automation-invocation-context';
 import { markAutomationDelivery } from './automation-delivery-audit';
 import { AutomationDispatchDeadline } from './automation-dispatch-deadline';
-import { completedAutomationTurnError, reconcileAutomationInstance } from './automation-runner-reconcile';
+import { completedAutomationTurnError, failedInstanceReason, reconcileAutomationInstance } from './automation-runner-reconcile';
 import { providerLimitParkedRunError } from './automation-run-provider-limit';
 import { RESTART_INTERRUPTION } from './automation-restart-retry';
 import { AutomationRunLimits } from './automation-run-limits';
@@ -586,7 +586,8 @@ export class AutomationRunner {
     }
 
     if (FAILURE_STATUSES.has(event.status)) {
-      this.failTrackedInstance(envelope.instanceId, `Instance entered ${event.status}`);
+      const { reason, options } = failedInstanceReason(this.instanceManager?.getInstance(envelope.instanceId), event.status);
+      this.failTrackedInstance(envelope.instanceId, reason, options);
       return;
     }
 

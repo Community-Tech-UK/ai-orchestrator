@@ -15,7 +15,11 @@ const FAILURE_COPY = {
   'App restarted before automation run completed': { text: 'Harness restarted before the run finished.', next: 'Check the work already done before running the automation again.' },
 } satisfies Record<string, Omit<UserMessage, 'detail'>>;
 
+/** Opens the stored error of a run the account rules refused; what follows is the routing service's own plain sentence. */
+export const ACCOUNT_RULES_REFUSED_PREFIX = 'Account rules refused the run: ';
+
 export function presentAutomationFailure(raw: string): UserMessage {
+  if (raw.startsWith(ACCOUNT_RULES_REFUSED_PREFIX)) return { text: raw.slice(ACCOUNT_RULES_REFUSED_PREFIX.length), detail: raw };
   const copy = Object.hasOwn(FAILURE_COPY, raw) ? FAILURE_COPY[raw as keyof typeof FAILURE_COPY] : undefined;
   return { ...(copy ?? { text: 'Something went wrong.' }), detail: raw };
 }

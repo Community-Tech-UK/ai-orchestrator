@@ -3249,6 +3249,50 @@ describe('LT-023: a suppressed respawn defers and retries instead of dying silen
     expect(error.message).not.toMatch(/SIGKILL|exited unexpectedly/);
     expect(error.stack).toBe('Process exited unexpectedly with signal SIGKILL');
   });
+
+  it('says in the transcript that the session could not restart itself when the automatic restart fails', async () => {
+    instance.executionLocation = { type: 'remote', nodeId: 'worker-1' };
+    instance.lastRespawnAt = undefined; // no recent restart, so the exit is not deferred
+    onUnexpectedExit.mockRejectedValue(new Error('Node not connected: worker-1'));
+    const adapter = new FakeAdapter('claude-cli') as unknown as CliAdapter;
+    adapters.set(instance.id, adapter);
+    manager.setupAdapterEvents(instance.id, adapter);
+
+    (adapter as unknown as EventEmitter).emit('exit', 0, null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(instance.status).toBe('error');
+
+    const notice = instance.outputBuffer.find((message) => message.metadata?.['source'] === 'exit-recovery-failed');
+    expect(notice?.type).toBe('error');
+    expect(notice?.content).toMatch(/^This session stopped and could not restart itself\./);
+    expect(notice?.metadata?.['errorPresentation']).toMatchObject({ rawDetail: 'Node not connected: worker-1' });
+  });
+
+  it('writes the stop into the transcript for a session on another computer, and only for one', () => {
+    instance.restartCount = 5;
+    instance.executionLocation = { type: 'remote', nodeId: 'worker-1' };
+    const adapter = new FakeAdapter('claude-cli') as unknown as CliAdapter;
+    adapters.set(instance.id, adapter);
+    manager.setupAdapterEvents(instance.id, adapter);
+
+    (adapter as unknown as EventEmitter).emit('exit', null, 'SIGTERM');
+
+    const notice = instance.outputBuffer.find((message) => message.metadata?.['source'] === 'remote-session-exit');
+    expect(notice?.type).toBe('error');
+    expect(notice?.content).toContain('Claude stopped before this turn finished.');
+    expect(notice?.content).not.toMatch(/SIGTERM|exited unexpectedly/);
+  });
+
+  it('adds no extra transcript line when a session on this computer stops', () => {
+    instance.restartCount = 5;
+    const adapter = new FakeAdapter('claude-cli') as unknown as CliAdapter;
+    adapters.set(instance.id, adapter);
+    manager.setupAdapterEvents(instance.id, adapter);
+
+    (adapter as unknown as EventEmitter).emit('exit', null, 'SIGTERM');
+
+    expect(instance.outputBuffer.some((message) => message.metadata?.['source'] === 'remote-session-exit')).toBe(false);
+  });
 });
 
 describe('an exit during a recovery respawn defers to the recovery owner', () => {

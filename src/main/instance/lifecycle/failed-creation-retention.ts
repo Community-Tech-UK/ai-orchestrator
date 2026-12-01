@@ -53,14 +53,6 @@ export function retainFailedCreation(
   error: unknown,
   deps: InitialPromptRecoveryDeps,
 ): void {
-  if (instance.status !== 'error') {
-    try {
-      deps.transitionState(instance, 'error');
-    } catch {
-      // A state the machine will not leave for `error` still keeps the record
-      // and the notice below, which is what stops the session vanishing.
-    }
-  }
   // Transcript output is only redacted for recovery sessions, and a launch error can echo
   // argv or env, so presentFailure scrubs the reason the way the rollback log does.
   const failure = presentFailure({
@@ -76,7 +68,16 @@ export function retainFailedCreation(
     content: failure.content,
     metadata: { source: 'session-start-failed', ...failure.metadata },
   };
+  // The notice is in the transcript before the status changes, so whoever reacts to `error` can read why.
   deps.addToOutputBuffer(instance, notice);
+  if (instance.status !== 'error') {
+    try {
+      deps.transitionState(instance, 'error');
+    } catch {
+      // A state the machine will not leave for `error` still keeps the record
+      // and the notice below, which is what stops the session vanishing.
+    }
+  }
   deps.emitOutput(instance.id, notice);
   deps.queueUpdate(instance);
 }

@@ -13,7 +13,6 @@ import type { UnifiedSpawnOptions } from '../../cli/adapters/adapter-factory.typ
 import type { Instance } from '../../../shared/types/instance.types';
 import type {
   AccountInvocationOrigin,
-  AccountRouteFailure,
   AccountRouteSource,
 } from '../../../shared/types/provider-account.types';
 import type { AccountPreferences } from '../../../shared/types/instance.types';
@@ -23,23 +22,7 @@ import {
   type ProviderAccountRoutingService,
 } from '../../providers/account-pool/provider-account-routing-service';
 import { LOCAL_ACCOUNT_NODE_ID } from '../../providers/account-pool/provider-account-binding-service';
-
-/** Thrown when a Claude or Codex account cannot be routed. Carries the typed code and remedy text. */
-export class AccountRoutingError extends Error {
-  readonly code: AccountRouteFailure['code'];
-  readonly profileId?: string;
-
-  constructor(failure: AccountRouteFailure) {
-    super(failure.detail);
-    this.name = 'AccountRoutingError';
-    this.code = failure.code;
-    this.profileId = failure.profileId;
-  }
-}
-
-export function isAccountRoutingError(error: unknown): error is AccountRoutingError {
-  return error instanceof AccountRoutingError;
-}
+import { AccountRoutingError } from './account-routing-error';
 
 /**
  * Record the resolved account on the instance before the adapter spawns, as

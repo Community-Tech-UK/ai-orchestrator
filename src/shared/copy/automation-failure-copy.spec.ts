@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { automationRunStatusLabel, presentAutomationFailure } from './automation-failure-copy';
+import { ACCOUNT_RULES_REFUSED_PREFIX, automationRunStatusLabel, presentAutomationFailure } from './automation-failure-copy';
 import { renderUserMessage } from './user-message';
 
 describe('automation failure copy', () => {
@@ -12,6 +12,12 @@ describe('automation failure copy', () => {
     expect(copy.next).toBeTruthy();
     expect(copy.detail).toBe(raw);
     expect(renderUserMessage(copy)).not.toMatch(/Instance entered|unattended|superseded/);
+  });
+  it('shows the account rules sentence as the run error, with the stored text kept in detail', () => {
+    const sentence = 'No enabled Claude account is left for this session outside your never-use list. Remove one from that list on the Plan Queue page, or enable an account.';
+    const copy = presentAutomationFailure(`${ACCOUNT_RULES_REFUSED_PREFIX}${sentence}`);
+    expect(copy).toEqual({ text: sentence, detail: `${ACCOUNT_RULES_REFUSED_PREFIX}${sentence}` });
+    expect(renderUserMessage(copy)).toBe(sentence);
   });
   it('keeps unknown diagnostics only in detail', () => {
     const copy = presentAutomationFailure('Unknown provider diagnostic');

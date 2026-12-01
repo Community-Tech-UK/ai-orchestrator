@@ -32,6 +32,7 @@ const mockInstanceManager = {
   updateInstanceStatus: vi.fn(),
   hibernateInstance: vi.fn(async (_id: string) => undefined),
   emit: vi.fn(),
+  emitSystemMessage: vi.fn(),
 };
 
 vi.mock('../../instance/instance-manager', () => ({
@@ -98,6 +99,7 @@ describe('handleNodeFailover', () => {
     mockInstanceManager.getInstance.mockClear();
     mockInstanceManager.updateInstanceStatus.mockClear();
     mockInstanceManager.emit.mockClear();
+    mockInstanceManager.emitSystemMessage.mockReset();
     mockInstanceManager.getInstancesByNode.mockImplementation((nodeId: string) =>
       mockInstances.filter(i => i.nodeId === nodeId),
     );
@@ -147,6 +149,46 @@ describe('handleNodeFailover', () => {
       'degraded',
       { reason: 'worker-node-disconnected', nodeId: 'node-2' },
     );
+  });
+
+  it('writes a plain line in each session when its computer goes away, comes back and is given up on', () => {
+    mockInstances.push(
+      { id: 'inst-n1', status: 'busy', nodeId: 'node-note' },
+      { id: 'inst-n2', status: 'error', nodeId: 'node-note' },
+    );
+    const said = (id: string): string[] => mockInstanceManager.emitSystemMessage.mock.calls
+      .filter(([instanceId]) => instanceId === id).map(([, content]) => content as string);
+
+    handleNodeFailover('node-note', mockInstanceManager as never);
+
+    expect(said('inst-n1')).toEqual(['The computer this session runs on has lost its connection. If it comes back, the session carries on.']);
+    expect(said('inst-n2')).toEqual(['The computer this session runs on has lost its connection, and the session had already stopped. Restart the session to carry on.']);
+    expect(mockInstanceManager.emitSystemMessage).toHaveBeenCalledWith(
+      'inst-n1', expect.any(String), { source: 'worker-node-connection', nodeId: 'node-note' });
+
+    registry.registerNode(makeNode('node-note', { status: 'connected' }));
+
+    expect(said('inst-n1')).toHaveLength(2);
+    expect(said('inst-n1')[1]).toBe('The computer this session runs on is back, so the session carries on.');
+    expect(said('inst-n2')).toHaveLength(1);
+  });
+
+  it('says the session has stopped when its computer never comes back', () => {
+    mockInstances.push({ id: 'inst-gu', status: 'idle', nodeId: 'node-gu' });
+
+    handleNodeFailover('node-gu', mockInstanceManager as never);
+    vi.advanceTimersByTime(FAILOVER_HARD_FAIL_MS + 1_000);
+
+    expect(mockInstanceManager.emitSystemMessage.mock.calls.map(([, content]) => content).at(-1))
+      .toBe('The computer this session runs on did not come back within 10 minutes, so the session has stopped. Restart the session to carry on.');
+  });
+
+  it('does not let a failing notice stop the failover', () => {
+    mockInstances.push({ id: 'inst-bad', status: 'idle', nodeId: 'node-bad' });
+    mockInstanceManager.emitSystemMessage.mockImplementation(() => { throw new Error('history observer failed'); });
+
+    expect(() => handleNodeFailover('node-bad', mockInstanceManager as never)).not.toThrow();
+    expect(mockInstanceManager.updateInstanceStatus).toHaveBeenCalledWith('inst-bad', 'degraded', expect.any(Object));
   });
 
   it('does not degrade instances already in a terminal failed state', () => {

@@ -313,6 +313,41 @@ are gone. `worker-stop` also revokes the worker's node in the copy through its d
 minute; the copy drops a dead worker's connection after about 30 seconds) until `remoteNodeList()` no longer lists it.
 The token goes through the environment only, never a command line or a file.
 
+#### A disposable worker, and a session's Plan Queue tools, in a copy on the test Mac
+
+Done by hand on 30 November 2026 (evidence: the existing-blockers history file); there is no runner command for it yet.
+The test Mac already runs James's own worker, so this worker must never be started with its default config or home.
+
+1. Save `remoteNodesServerPort` (free, not 4878), `remoteNodesServerHost` `127.0.0.1` and `remoteNodesEnabled` `true` in
+   the copy, then `stop` and `start` it with the same `--data`. A restart deletes `dist/worker-agent`, so run
+   `dev-app.js shell --port <p> 'npm run build:worker-agent'` after every start: the worker is then built from the copy's
+   own snapshot.
+2. Issue the pairing token **on the test Mac**, from a script run through `shell` that calls the copy's own debugging port
+   (`remoteNodeIssuePairing`) and starts the worker with the token in `AIO_WORKER_TOKEN` only. The token never reaches this
+   Mac, a command line or a file. Start the worker detached (`perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'`, output to
+   files), because `shell` kills its whole process group when it ends. Use a fresh `HOME`, a `--config` of its own (new
+   UUID, `workingDirectories` of one scratch folder, the copy's port) and `maxConcurrentInstances` 2.
+3. Never run `dist/worker-agent/index.js` with `--help` or any unknown flag: it ignores the flag and starts a worker from
+   the default config (it exited here only because James's worker held the lock).
+4. A fresh `HOME` finds almost no AI tools (only `gh`, so Copilot) and no sign-ins. Do not copy a login into it. A
+   session on it can run only a scripted stand-in `claude` placed first on that worker's `PATH` (label any result
+   "scripted stand-in", never a provider result); `node` shebang, answers `--version`/`--help`, replies `OK` in stream-json.
+5. Stop it by the recorded pid only after checking that its command line names your config path, revoke its node with
+   `remoteNodeRevokeNode` (a killed worker still shows `connected` for up to about 30 seconds), and delete its folder.
+   Restarting the same config without a token reconnects it; a session that was on it stays in `error` until
+   `restartInstance`.
+
+To prove which Plan Queue tools a session really has, speak the orchestrator-tools RPC as that session instead of asking a
+model: read the session's own `AI_ORCHESTRATOR_ORCHESTRATOR_TOOLS_SOCKET` and `..._CAPABILITY` from `ps eww` (only
+sessions of your own disposable copy, on the same computer; never print the capability), then write one newline-ended
+`{"jsonrpc":"2.0","id":1,"method":"orchestrator_tools.plan_queue_start","params":{"instanceId":…,"capability":…,"payload":{…}}}`
+line to the socket. An ordinary session reaches the handler (an unlisted or relative `workspace` and a bad `kind` are each
+refused in words, and the persisted run count does not change); a queue-spawned worker gets `plan_queue_start tool
+unavailable`, and the same for `plan_queue_set_aside`, `plan_queue_set_aside_clear` and
+`plan_queue_authorize_capability_repairs`, while `plan_queue_status` answers. Queue workers last about a minute on a small
+fixture, so run all calls in one go. `planQueueLiveTestFixtureStart` runs need the starter session to be idle, and at most
+three fixtures can exist: remove finished ones first.
+
 ### Signed test package — for packaged behaviour without the real profile
 
 Use the same remote runner with `start --packaged --port <owned-port> --data /tmp/aio-lt-<owned-name>`.

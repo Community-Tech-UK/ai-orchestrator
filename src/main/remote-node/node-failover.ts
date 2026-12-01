@@ -31,6 +31,28 @@ export const FAILOVER_GRACE_MS = 30_000;
  */
 export const FAILOVER_HARD_FAIL_MS = 10 * 60_000;
 
+/**
+ * What a person reads in the session when its computer goes away, comes back or is given up on. Without these the
+ * session just changed state with no words, and a killed or unplugged worker looked like a session that broke on its own.
+ */
+const NODE_LOST_NOTICE = 'The computer this session runs on has lost its connection. If it comes back, the session carries on.';
+const NODE_LOST_AFTER_STOP_NOTICE = 'The computer this session runs on has lost its connection, and the session had already stopped. Restart the session to carry on.';
+const NODE_BACK_NOTICE = 'The computer this session runs on is back, so the session carries on.';
+const NODE_GAVE_UP_NOTICE = 'The computer this session runs on did not come back within 10 minutes, so the session has stopped. Restart the session to carry on.';
+
+function tellSession(instanceManager: InstanceManager, instanceId: string, content: string, nodeId: string): void {
+  try {
+    instanceManager.emitSystemMessage(instanceId, content, { source: 'worker-node-connection', nodeId });
+  } catch (error) {
+    // The notice is a courtesy: a failed history or renderer observer must not stop the failover itself.
+    logger.warn('Node failover: could not write the session notice', {
+      nodeId,
+      instanceId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 function isTerminalFailoverStatus(status: string): boolean {
   return status === 'failed' || status === 'terminated';
 }
@@ -91,11 +113,12 @@ export function handleNodeFailover(nodeId: string, instanceManager: InstanceMana
   });
 
   // Phase 1: immediately degrade all affected instances
-  for (const { id } of affected) {
+  for (const { id, originalStatus } of affected) {
     instanceManager.updateInstanceStatus(id, 'degraded', {
       reason: 'worker-node-disconnected',
       nodeId,
     });
+    tellSession(instanceManager, id, originalStatus === 'error' ? NODE_LOST_AFTER_STOP_NOTICE : NODE_LOST_NOTICE, nodeId);
   }
 
   let settled = false;
@@ -138,6 +161,7 @@ export function handleNodeFailover(nodeId: string, instanceManager: InstanceMana
             reason: 'worker-node-reconnected',
             nodeId,
           });
+          if (originalStatus !== 'error') tellSession(instanceManager, id, NODE_BACK_NOTICE, nodeId);
         } catch (error) {
           // EventEmitter propagates listener exceptions into registerNode(). A
           // single stale or invalid instance transition must not reject the
@@ -210,6 +234,7 @@ export function handleNodeFailover(nodeId: string, instanceManager: InstanceMana
           nodeId,
         });
         instanceManager.emit('instance:remote-lost', { instanceId: id, nodeId, recoverable: false });
+        tellSession(instanceManager, id, NODE_GAVE_UP_NOTICE, nodeId);
       }
     }
   }, FAILOVER_HARD_FAIL_MS);

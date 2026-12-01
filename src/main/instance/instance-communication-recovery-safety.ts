@@ -2,7 +2,9 @@ import type {
   ProviderRuntimeEvent,
   ProviderRuntimeEventRaw,
 } from '@contracts/types/provider-runtime-events';
-import type { Instance, InstanceStatus } from '../../shared/types/instance.types';
+import type { Instance, InstanceStatus, OutputMessage } from '../../shared/types/instance.types';
+import { generateId } from '../../shared/utils/id-generator';
+import { presentFailure } from './instance-failure-presentation';
 import type { ErrorInfo } from '../../shared/types/ipc.types';
 import { getLogger } from '../logging/logger';
 import { errorDiagnostic } from '../logging/source-diagnostics';
@@ -80,6 +82,8 @@ interface ExitRecoveryFailureDependencies {
   queueUpdate: CommunicationDependencies['queueUpdate'];
   transitionInstanceStatus(instance: Instance, status: InstanceStatus): void;
   buildCrashError(reason: string): ErrorInfo;
+  /** Puts the notice in the session's transcript and on the screen. */
+  postNotice(instance: Instance, notice: OutputMessage): void;
 }
 
 /** Settle a failed exit recovery through the same redacted terminal path. */
@@ -93,6 +97,21 @@ export function settleExitRecoveryFailure(
 ): void {
   const safeError = redactRecoveryError(instance, error);
   logger.error(logMessage, undefined, { instanceId, ...errorDiagnostic(safeError) });
+  // The session stopped and could not start again: say so in the transcript, where the person is looking, with the
+  // real reason (cleaned of secrets) under Details. Posted before the status changes so a reader of `error` can see why.
+  const failure = presentFailure({
+    error: safeError,
+    message: safeError.message,
+    instance,
+    lead: 'This session stopped and could not restart itself.',
+  });
+  deps.postNotice(instance, {
+    id: generateId(),
+    timestamp: Date.now(),
+    type: 'error',
+    content: failure.content,
+    metadata: { source: 'exit-recovery-failed', ...failure.metadata },
+  });
   deps.transitionInstanceStatus(instance, 'error');
   instance.processId = null;
   deps.queueUpdate(

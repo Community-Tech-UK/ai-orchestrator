@@ -17,7 +17,7 @@ import {
 } from '../../../shared/types/provider-account.types';
 import { getProviderAccountStore } from '../../providers/account-pool/provider-account-store';
 import { getProviderAccountRoutingService } from '../../providers/account-pool/provider-account-routing-service';
-import { AccountRoutingError } from './account-route-preflight';
+import { AccountRoutingError } from './account-routing-error';
 import { readAccountContinuation } from './account-continuation-policy';
 import { resolveOpenCodeSessionModel } from '../../cli/adapters/opencode-account-provider-config';
 import { mapAcpEffort } from '../../cli/adapters/acp-session-config-options';

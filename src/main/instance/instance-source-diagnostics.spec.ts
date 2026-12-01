@@ -201,7 +201,7 @@ describe('source-safe diagnostics through the actual logger sink', () => {
       expect(serialized(f.runtime.mock.calls)).toContain(source);
       const queueUpdate = vi.fn();
       settleExitRecoveryFailure({ queueUpdate, transitionInstanceStatus: (instance, status) => { instance.status = status; },
-        buildCrashError: (message) => ({ code: 'LOCAL_EXIT', message, timestamp: 1 }) }, f.instance.id, f.instance, error, 'Local exit recovery failed', 'Recovery failed');
+        buildCrashError: (message) => ({ code: 'LOCAL_EXIT', message, timestamp: 1 }), postNotice: (instance, notice) => { instance.outputBuffer.push(notice); } }, f.instance.id, f.instance, error, 'Local exit recovery failed', 'Recovery failed');
       expect(serialized(queueUpdate.mock.calls)).toContain(source);
       const triggerLifecycleHooks = vi.fn().mockRejectedValue(error);
       dispatchInstanceLifecycleHook('StopFailure', f.instance, { errorMessage: source },

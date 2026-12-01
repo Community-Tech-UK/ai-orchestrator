@@ -19,6 +19,7 @@ import { isAbortError } from '../util/error-utils';
 import { detectAuthFailureSignal } from './instance-auth-failure-detection';
 import type { ProviderLimitTurnSignal } from './instance-provider-limit-detection';
 import { usageLimitAccountName } from './instance-usage-limit-announcement';
+import { isAccountRoutingError } from './lifecycle/account-routing-error';
 import { redactSpawnFailureText } from './lifecycle/spawn-transaction';
 
 export interface FailureToPresent {
@@ -69,6 +70,18 @@ export function presentFailure(input: FailureToPresent): UserFacingFailure {
       rawDetail: detail,
     });
     return { content: [lead, notice.content].filter(Boolean).join(' '), metadata: notice.metadata };
+  }
+
+  // The account rules refused every account: the routing service's own sentence already says which rule and what to change.
+  // The code rides on the message so an automation can tell this refusal from a crash (see `startRefusalOf`).
+  if (isAccountRoutingError(error)) {
+    return {
+      content: [lead, detail].filter(Boolean).join(' '),
+      metadata: {
+        accountRouteFailure: error.code,
+        errorPresentation: { category: 'unknown', headline: detail, whatToDo: '', rawDetail: detail } satisfies PresentedError,
+      },
+    };
   }
 
   // The limiter's own error already carries its presentation, with the real numbers in the sentence.

@@ -3,6 +3,7 @@ import { ProviderAuthenticationError } from '../cli/adapters/provider-authentica
 import { ProviderConcurrencyTimeoutError } from '../cli/provider-concurrency-limiter';
 import { errorMessageText } from '../util/error-utils';
 import { presentFailure } from './instance-failure-presentation';
+import { AccountRoutingError } from './lifecycle/account-routing-error';
 
 vi.mock('../logging/logger', () => ({
   getLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }),
@@ -22,6 +23,20 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('presentFailure', () => {
+  it('says the account rules refused the start in the routing service\'s own words and marks the refusal', () => {
+    const detail = 'No enabled Claude account is left for this session outside your never-use list. Remove one from that list on the Plan Queue page, or enable an account.';
+    const failure = presentFailure({
+      error: new AccountRoutingError({ ok: false, code: 'automation-disallowed', detail }),
+      message: detail,
+      instance: claude,
+      lead: 'This session could not start.',
+    });
+
+    expect(failure.content).toBe(`This session could not start. ${detail}`);
+    expect(failure.metadata['accountRouteFailure']).toBe('automation-disallowed');
+    expect(failure.metadata['errorPresentation']).toMatchObject({ rawDetail: detail });
+  });
+
   it('turns a failure the app cannot name into a plain sentence, with the real reason for Details only', () => {
     const failure = presentFailure({ error: new Error('spawn claude ENOENT'), message: 'spawn claude ENOENT', instance: claude });
 

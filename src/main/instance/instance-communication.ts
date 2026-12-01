@@ -298,6 +298,12 @@ export class InstanceCommunicationManager extends EventEmitter {
    * a clear banner with honest recovery actions rather than a cryptic error.
   * Emitted once per blacklist transition (callers guard on the transition).
   */
+  /** Add a line to the session's transcript and show it. */
+  private postTranscriptNotice(instance: Instance, notice: OutputMessage): void {
+    this.addToOutputBuffer(instance, notice);
+    this.emit('output', { instanceId: instance.id, message: notice });
+  }
+
   private emitInvalidSessionNotice(instanceId: string, instance: Instance): void {
     const message = createInvalidSessionNotice(instance, generateId(), Date.now());
     this.addToOutputBuffer(instance, message);
@@ -2157,6 +2163,7 @@ export class InstanceCommunicationManager extends EventEmitter {
             queueUpdate: this.deps.queueUpdate,
             transitionInstanceStatus: (current, status) => this.transitionInstanceStatus(current, status),
             buildCrashError,
+            postNotice: (current, notice) => this.postTranscriptNotice(current, notice),
           }, instanceId, instance, err,
           'Failed to respawn instance after interrupt', 'Failed to respawn after interrupt');
         });
@@ -2228,6 +2235,7 @@ export class InstanceCommunicationManager extends EventEmitter {
               queueUpdate: this.deps.queueUpdate,
               transitionInstanceStatus: (current, status) => this.transitionInstanceStatus(current, status),
               buildCrashError,
+              postNotice: (current, notice) => this.postTranscriptNotice(current, notice),
             }, instanceId, instance, err, 'Auto-respawn failed', 'Auto-respawn failed');
           });
           return;
@@ -2265,6 +2273,18 @@ export class InstanceCommunicationManager extends EventEmitter {
             errorProvider: instance.provider,
             stopReason: 'process-exit',
           }, logger, this.hookManager);
+        }
+        // A session on another computer stops when that computer's worker dies or its program is killed; nothing else
+        // in the transcript says so, and the connection loss is only announced later (see node-failover.ts).
+        if (crash && instance.executionLocation?.type === 'remote') {
+          const exitNotice: OutputMessage = {
+            id: generateId(),
+            timestamp: Date.now(),
+            type: 'error',
+            content: crash.message,
+            metadata: { source: 'remote-session-exit', errorPresentation: crash.presentation },
+          };
+          this.postTranscriptNotice(instance, exitNotice);
         }
         this.transitionInstanceStatus(instance, newStatus);
         instance.processId = null;
