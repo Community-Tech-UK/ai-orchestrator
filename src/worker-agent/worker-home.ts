@@ -40,3 +40,25 @@ export function workerRelaySocketPath(home: string, platform: NodeJS.Platform = 
   const suffix = isDefaultWorkerHome(home) ? '' : `-${createHash('sha256').update(path.resolve(home).toLowerCase()).digest('hex').slice(0, 12)}`;
   return `\\\\.\\pipe\\ai-orchestrator-browser-gateway${suffix}`;
 }
+
+/** Everything a disposable worker's test-owned browser owns lives under this one folder, so removing it removes the browser. */
+export function workerTestBrowserRoot(home: string): string {
+  return path.join(home, 'test-browser');
+}
+
+export function workerTestBrowserProfileDir(home: string): string {
+  return path.join(workerTestBrowserRoot(home), 'profile');
+}
+
+/**
+ * Where a disposable worker writes its relay native-host manifest for its test-owned browser. Chrome reads this folder
+ * only for a browser whose user-data-dir is the profile above, so no other worker's manifest is touched. Undefined for
+ * the default home and on Windows, where the registry is machine-wide and a test browser would see the real worker's.
+ */
+export function workerTestBrowserNativeMessagingDir(
+  home: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (platform === 'win32' || isDefaultWorkerHome(home)) return undefined;
+  return path.join(workerTestBrowserProfileDir(home), 'NativeMessagingHosts');
+}

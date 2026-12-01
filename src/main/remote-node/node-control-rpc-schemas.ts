@@ -21,6 +21,10 @@ export const WorkerNodeExtensionRelaySummarySchema = z.object({
   lastExtensionContactAt: z.number().int().nonnegative().optional(),
   forwardsRuntimeEvidence: z.boolean().optional(),
   extensionFolder: z.string().min(1).max(4096).optional(),
+  testBrowser: z.object({
+    state: z.enum(['running', 'stopped', 'refused', 'failed']),
+    reason: z.string().max(200).optional(),
+  }).optional(),
 });
 
 export const NodeExecParamsSchema = z.object({

@@ -114,6 +114,13 @@ export interface WorkerNodeBrowserAutomationSummary {
   running: boolean;
 }
 
+/** A disposable worker's own browser for its relay (see worker-test-browser.ts). Absent on a worker that has none. */
+export interface WorkerNodeTestBrowserSummary {
+  state: 'running' | 'stopped' | 'refused' | 'failed';
+  /** Stable reason string for `refused` and `failed`; never a path or a secret. */
+  reason?: string;
+}
+
 /**
  * Non-secret state for the worker-local Chrome extension relay. The relay lets
  * a Chrome extension on the worker machine share existing tabs with the
@@ -138,6 +145,8 @@ export interface WorkerNodeExtensionRelaySummary {
   forwardsRuntimeEvidence?: boolean;
   /** Unpacked Chrome extension folder on this computer, shown when the extension has not made contact yet. */
   extensionFolder?: string;
+  /** Present only when this worker was configured with a test-owned browser. */
+  testBrowser?: WorkerNodeTestBrowserSummary;
 }
 
 export interface AndroidDeviceInfo {

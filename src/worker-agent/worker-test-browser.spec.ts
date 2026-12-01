@@ -1,0 +1,287 @@
+import { EventEmitter } from 'node:events';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import type { spawn } from 'node:child_process';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_WORKER_HOME, workerTestBrowserNativeMessagingDir, workerTestBrowserProfileDir, workerTestBrowserRoot } from './worker-home';
+import { WorkerTestBrowser, testBrowserRefusal } from './worker-test-browser';
+
+class FakeChild extends EventEmitter {
+  constructor(public pid: number | undefined) { super(); }
+}
+
+const quiet = { info: () => undefined, warn: () => undefined };
+let scratch: string;
+let home: string;
+let browser: string;
+let extension: string;
+
+beforeEach(() => {
+  scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'test-browser-'));
+  home = path.join(scratch, 'worker-home');
+  fs.mkdirSync(home);
+  browser = path.join(scratch, 'Chrome for Testing');
+  fs.writeFileSync(browser, '');
+  extension = path.join(scratch, 'extension');
+  fs.mkdirSync(extension);
+});
+afterEach(() => fs.rmSync(scratch, { recursive: true, force: true }));
+
+function harness(overrides: Partial<ConstructorParameters<typeof WorkerTestBrowser>[0]> = {}) {
+  const spawned: Array<{ exe: string; args: string[] }> = [];
+  const signals: Array<{ pid: number; signal: NodeJS.Signals | 0 }> = [];
+  const alive = new Set<number>();
+  let child: FakeChild | undefined;
+  const instance = new WorkerTestBrowser({
+    home,
+    executablePath: browser,
+    extensionFolder: extension,
+    platform: 'darwin',
+    spawnProcess: ((exe: string, args: string[]) => {
+      spawned.push({ exe, args });
+      child = new FakeChild(4321);
+      alive.add(4321);
+      return child;
+    }) as unknown as typeof spawn,
+    commandLineOf: (pid) => (alive.has(pid) ? `${browser} --user-data-dir=${workerTestBrowserProfileDir(home)}` : undefined),
+    signal: (pid, signal) => {
+      signals.push({ pid, signal });
+      const target = Math.abs(pid);
+      if (signal === 0) {
+        if (!alive.has(target)) throw new Error('ESRCH');
+        return;
+      }
+      if (pid < 0 || signal === 'SIGKILL') alive.delete(target);
+    },
+    sleep: async () => undefined,
+    logger: quiet,
+    now: () => 1_000,
+    ...overrides,
+  });
+  return { instance, spawned, signals, alive, child: () => child };
+}
+
+describe('testBrowserRefusal', () => {
+  const base = () => ({ home, executablePath: browser, extensionFolder: extension, platform: 'darwin' as NodeJS.Platform });
+  it('accepts a disposable home, a real Chrome for Testing path and an extension folder', () => {
+    expect(testBrowserRefusal(base())).toBeUndefined();
+  });
+  it('refuses the default worker home', () => {
+    expect(testBrowserRefusal({ ...base(), home: DEFAULT_WORKER_HOME })).toBe('test_browser_needs_disposable_home');
+  });
+  it('refuses Windows, whose native-host registry is machine-wide', () => {
+    expect(testBrowserRefusal({ ...base(), platform: 'win32' })).toBe('test_browser_windows_registry_is_machine_wide');
+  });
+  it('refuses a relative path, a missing file and a missing extension folder', () => {
+    expect(testBrowserRefusal({ ...base(), executablePath: 'chrome' })).toBe('test_browser_path_not_absolute');
+    expect(testBrowserRefusal({ ...base(), executablePath: path.join(scratch, 'absent') })).toBe('test_browser_executable_missing');
+    expect(testBrowserRefusal({ ...base(), extensionFolder: '' })).toBe('test_browser_no_extension_folder');
+  });
+  it('refuses stable Google Chrome but not Chrome for Testing', () => {
+    for (const exe of [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/usr/bin/google-chrome',
+      '/usr/bin/google-chrome-stable',
+    ]) {
+      expect(testBrowserRefusal({ ...base(), executablePath: exe })).toBe('test_browser_must_not_be_stable_chrome');
+    }
+    for (const exe of ['/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary', '/opt/google/chrome/chrome', '/usr/bin/google-chrome-beta']) {
+      expect(testBrowserRefusal({ ...base(), executablePath: exe })).toBe('test_browser_must_not_be_stable_chrome');
+    }
+    expect(testBrowserRefusal({ ...base(), executablePath: '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing' }))
+      .not.toBe('test_browser_must_not_be_stable_chrome');
+  });
+});
+
+describe('WorkerTestBrowser summary and manifest folder', () => {
+  const relay = { enabled: true, running: true };
+  it('adds its state to the relay summary only once it has one', async () => {
+    const off = harness({ executablePath: undefined });
+    expect(off.instance.addTo(relay)).toEqual(relay);
+    expect(off.instance.nativeMessagingDir()).toBeUndefined();
+    const refused = harness({ platform: 'win32' });
+    await refused.instance.start();
+    expect(refused.instance.addTo(relay)).toEqual({ ...relay, testBrowser: { state: 'refused', reason: 'test_browser_windows_registry_is_machine_wide' } });
+    expect(refused.instance.addTo(undefined)).toBeUndefined();
+    expect(refused.instance.nativeMessagingDir()).toBeUndefined();
+  });
+  it('points the relay manifest at the test browser\'s own profile when one is configured', () => {
+    expect(harness().instance.nativeMessagingDir()).toBe(path.join(workerTestBrowserProfileDir(home), 'NativeMessagingHosts'));
+  });
+});
+
+describe('testBrowserRefusal with a symlink', () => {
+  it('judges a link by where it leads', () => {
+    const stable = path.join(scratch, 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome');
+    fs.mkdirSync(path.dirname(stable), { recursive: true });
+    fs.writeFileSync(stable, '');
+    const link = path.join(scratch, 'chrome');
+    fs.symlinkSync(stable, link);
+    expect(testBrowserRefusal({ home, executablePath: link, extensionFolder: extension, platform: 'darwin' })).toBe('test_browser_must_not_be_stable_chrome');
+  });
+});
+
+describe('workerTestBrowserNativeMessagingDir', () => {
+  it('is inside the disposable worker\'s own profile, and absent for the default home and Windows', () => {
+    expect(workerTestBrowserNativeMessagingDir(home, 'darwin')).toBe(path.join(workerTestBrowserProfileDir(home), 'NativeMessagingHosts'));
+    expect(workerTestBrowserNativeMessagingDir(DEFAULT_WORKER_HOME, 'darwin')).toBeUndefined();
+    expect(workerTestBrowserNativeMessagingDir(home, 'win32')).toBeUndefined();
+  });
+});
+
+describe('WorkerTestBrowser', () => {
+  it('does nothing and reports nothing when no browser is configured', async () => {
+    const { instance, spawned } = harness({ executablePath: undefined });
+    await instance.start();
+    expect(spawned).toEqual([]);
+    expect(instance.getSummary()).toBeUndefined();
+  });
+
+  it('touches no files when stopped without ever being started or after a refusal', async () => {
+    const root = workerTestBrowserRoot(home);
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(path.join(root, 'keep.txt'), 'x');
+    const off = harness({ executablePath: undefined });
+    await off.instance.stop();
+    const refused = harness({ platform: 'win32' });
+    await refused.instance.start();
+    await refused.instance.stop();
+    expect(fs.existsSync(path.join(root, 'keep.txt'))).toBe(true);
+  });
+
+  it('reports a refusal and starts nothing', async () => {
+    const { instance, spawned } = harness({ platform: 'win32' });
+    await instance.start();
+    expect(spawned).toEqual([]);
+    expect(instance.getSummary()).toEqual({ state: 'refused', reason: 'test_browser_windows_registry_is_machine_wide' });
+  });
+
+  it('launches headless on its own profile with the extension, and records its owner', async () => {
+    const { instance, spawned } = harness();
+    await instance.start();
+    const profile = workerTestBrowserProfileDir(home);
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.exe).toBe(browser);
+    expect(spawned[0]!.args).toEqual(expect.arrayContaining([
+      `--user-data-dir=${profile}`,
+      `--load-extension=${extension}`,
+      `--disable-extensions-except=${extension}`,
+      '--headless=new',
+      '--use-mock-keychain',
+    ]));
+    expect(JSON.parse(fs.readFileSync(path.join(workerTestBrowserRoot(home), 'owner.json'), 'utf8')))
+      .toEqual({ pid: 4321, profile, startedAt: 1_000 });
+    expect(instance.getSummary()).toEqual({ state: 'running' });
+  });
+
+  it('does not start a second browser while one is running', async () => {
+    const { instance, spawned } = harness();
+    await instance.start();
+    await instance.start();
+    expect(spawned).toHaveLength(1);
+  });
+
+  it('stops the browser\'s process group and deletes everything it owned', async () => {
+    const { instance, signals, alive } = harness();
+    await instance.start();
+    await instance.stop();
+    expect(signals[0]).toEqual({ pid: -4321, signal: 'SIGTERM' });
+    expect(alive.has(4321)).toBe(false);
+    expect(fs.existsSync(workerTestBrowserRoot(home))).toBe(false);
+    expect(instance.getSummary()).toEqual({ state: 'stopped' });
+    await expect(instance.stop()).resolves.toBeUndefined();
+  });
+
+  it('forces a browser that ignores the polite stop', async () => {
+    const sent: Array<NodeJS.Signals | 0> = [];
+    let dead = false;
+    const { instance } = harness({
+      signal: (pid, signal) => {
+        sent.push(signal);
+        if (signal === 'SIGKILL') { dead = true; return; }
+        if (dead && signal === 0) throw new Error('ESRCH');
+      },
+    });
+    await instance.start();
+    await instance.stop();
+    expect(sent[0]).toBe('SIGTERM');
+    expect(sent.at(-1)).toBe('SIGKILL');
+    expect(dead).toBe(true);
+  });
+
+  it('reports a browser that dies right after launch instead of running', async () => {
+    const h = harness();
+    const starting = h.instance.start();
+    await new Promise((resolve) => setImmediate(resolve));
+    h.child()!.emit('exit', 1, null);
+    await starting;
+    expect(h.instance.getSummary()).toEqual({ state: 'failed', reason: 'test_browser_exited:1' });
+    await h.instance.stop();
+    expect(fs.existsSync(workerTestBrowserRoot(home))).toBe(false);
+  });
+
+  it('does not call an ordered stop a failure', async () => {
+    const h = harness();
+    await h.instance.start();
+    const child = h.child()!;
+    await h.instance.stop();
+    child.emit('exit', 0, 'SIGTERM');
+    expect(h.instance.getSummary()).toEqual({ state: 'stopped' });
+  });
+
+  it('reports a launch that could not spawn', async () => {
+    const h = harness({
+      spawnProcess: (() => { const child = new FakeChild(undefined); queueMicrotask(() => child.emit('error', Object.assign(new Error('spawn denied'), { code: 'EACCES' }))); return child; }) as unknown as typeof spawn,
+    });
+    await h.instance.start();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(h.instance.getSummary()).toEqual({ state: 'failed', reason: 'test_browser_spawn_failed:EACCES' });
+  });
+
+  describe('a leftover from a worker that was killed', () => {
+    function leaveOwner(pid: number, profile = workerTestBrowserProfileDir(home)): void {
+      fs.mkdirSync(path.join(profile, 'Default'), { recursive: true });
+      fs.mkdirSync(workerTestBrowserRoot(home), { recursive: true });
+      fs.writeFileSync(path.join(profile, 'Default', 'Preferences'), '{}');
+      fs.writeFileSync(path.join(workerTestBrowserRoot(home), 'owner.json'), JSON.stringify({ pid, profile, startedAt: 1 }));
+    }
+
+    it('stops the old browser when its command line still names this profile, and clears its files', async () => {
+      const h = harness();
+      leaveOwner(999);
+      h.alive.add(999);
+      await h.instance.start();
+      expect(h.signals.some(entry => entry.pid === -999 && entry.signal === 'SIGTERM')).toBe(true);
+      expect(h.alive.has(999)).toBe(false);
+      expect(fs.existsSync(path.join(workerTestBrowserProfileDir(home), 'Default'))).toBe(false);
+      expect(h.instance.getSummary()).toEqual({ state: 'running' });
+    });
+
+    it('never signals a reused pid whose command line is something else', async () => {
+      const h = harness({ commandLineOf: () => '/usr/bin/some-other-program' });
+      leaveOwner(999);
+      h.alive.add(999);
+      await h.instance.start();
+      expect(h.signals.filter(entry => Math.abs(entry.pid) === 999)).toEqual([]);
+      expect(h.alive.has(999)).toBe(true);
+    });
+
+    it('never signals a pid recorded for a different profile', async () => {
+      const h = harness();
+      leaveOwner(999, path.join(scratch, 'someone-elses-profile'));
+      h.alive.add(999);
+      await h.instance.start();
+      expect(h.signals.filter(entry => Math.abs(entry.pid) === 999)).toEqual([]);
+    });
+
+    it('keeps the native-host folder the relay registration just wrote', async () => {
+      const h = harness();
+      const manifest = path.join(workerTestBrowserProfileDir(home), 'NativeMessagingHosts', 'host.json');
+      fs.mkdirSync(path.dirname(manifest), { recursive: true });
+      fs.writeFileSync(manifest, '{}');
+      await h.instance.start();
+      expect(fs.existsSync(manifest)).toBe(true);
+    });
+  });
+});

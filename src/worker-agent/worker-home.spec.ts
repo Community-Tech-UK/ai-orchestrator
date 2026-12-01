@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ensureExtensionRelayDefaults, loadWorkerConfig } from './worker-config';
+import { ConfigUpdateParamsSchema, WorkerNodeExtensionRelaySummarySchema } from '../main/remote-node/rpc-schemas';
 import { WorkerBrowserManager } from './worker-browser-manager';
 import { resolveWorkerHome, workerProviderStateRoot, workerRelayHostName, workerRelaySocketPath } from './worker-home';
 
@@ -51,5 +52,20 @@ describe('worker home', () => {
     expect(workerRelaySocketPath(first, 'win32')).not.toBe(workerRelaySocketPath(second, 'win32'));
     expect(workerProviderStateRoot(second, false)).toBe(first);
     expect(workerProviderStateRoot('/service', true)).toBe('/service');
+  });
+  it('accepts the test-owned browser summary in a worker report and rejects an unknown state', () => {
+    const base = { enabled: true, running: true };
+    expect(WorkerNodeExtensionRelaySummarySchema.safeParse({ ...base, testBrowser: { state: 'running' } }).success).toBe(true);
+    expect(WorkerNodeExtensionRelaySummarySchema.safeParse({ ...base, testBrowser: { state: 'weird' } }).success).toBe(false);
+  });
+  it('reads a test-owned browser path from the config file only, and the coordinator\'s config update cannot carry one', () => {
+    const home = checkout();
+    const configPath = path.join(home, 'worker-node.json');
+    fs.writeFileSync(configPath, JSON.stringify({ extensionRelay: { enabled: true, testBrowserPath: '/opt/chrome-for-testing/chrome' } }));
+    expect(loadWorkerConfig(configPath).extensionRelay?.testBrowserPath).toBe('/opt/chrome-for-testing/chrome');
+    fs.writeFileSync(configPath, JSON.stringify({ extensionRelay: { enabled: true, testBrowserPath: '  ' } }));
+    expect(loadWorkerConfig(configPath).extensionRelay).not.toHaveProperty('testBrowserPath');
+    const update = ConfigUpdateParamsSchema.parse({ extensionRelay: { enabled: true, testBrowserPath: '/tmp/anything' } });
+    expect(update.extensionRelay).toEqual({ enabled: true });
   });
 });

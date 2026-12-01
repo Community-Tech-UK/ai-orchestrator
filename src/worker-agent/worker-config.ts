@@ -82,6 +82,12 @@ export interface WorkerExtensionRelayConfig {
   socketPath?: string;
   /** Worker-local native-host token. Generated locally; never sent by coordinator config. */
   extensionToken?: string;
+  /**
+   * A disposable worker's own browser (an absolute path to Chrome for Testing or Chromium, never stable Chrome). Read from
+   * the config file only: the coordinator's config.update cannot set it. Ignored with a reported reason on the default
+   * home and on Windows. See worker-test-browser.ts.
+   */
+  testBrowserPath?: string;
 }
 
 export interface WorkerFileTransferConfig {
@@ -468,6 +474,9 @@ function normalizeExtensionRelay(
   }
   if (typeof obj['extensionToken'] === 'string' && obj['extensionToken'].trim().length >= 16) {
     result.extensionToken = obj['extensionToken'];
+  }
+  if (typeof obj['testBrowserPath'] === 'string' && obj['testBrowserPath'].trim().length > 0) {
+    result.testBrowserPath = obj['testBrowserPath'];
   }
   return result;
 }

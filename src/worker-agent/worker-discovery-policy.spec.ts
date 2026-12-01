@@ -25,6 +25,7 @@ function worker(coordinatorUrl?: string): WorkerAgent {
   const fields = {
     config: { discoveryEnabled: false, namespace: 'home-base', coordinatorUrl },
     extensionRelay: { start: async () => undefined, getSummary: () => undefined },
+    testBrowser: { addTo: (summary: unknown) => summary, start: async () => undefined },
     browserManager: { getSummary: () => undefined },
     androidManager: { getSummary: async () => undefined },
     localNetwork: { settle: async () => undefined, notice: () => undefined },

@@ -348,6 +348,33 @@ unavailable`, and the same for `plan_queue_set_aside`, `plan_queue_set_aside_cle
 fixture, so run all calls in one go. `planQueueLiveTestFixtureStart` runs need the starter session to be idle, and at most
 three fixtures can exist: remove finished ones first.
 
+#### A test-owned browser relay on a disposable worker (test Mac)
+
+A worker's heartbeat is not browser readiness. To preflight Browser Gateway against a disposable worker only, give that
+worker its own browser. Source: `src/worker-agent/worker-test-browser.ts`. It works on a Mac or Linux worker started
+from a **non-default home** (the recipe above); it is refused on Windows (the native-host registry there is
+machine-wide, and the PC's already holds a real `_home_base` key) and on the default home.
+
+1. Get a Chrome for Testing or Chromium build. Stable Chrome 137+ ignores `--load-extension` and the worker refuses it by
+   path. Use one already on the computer, or install a pinned one into the check's own folder:
+   `npx --yes @puppeteer/browsers install chrome@<version> --path /tmp/aio-lt-<name>-cft` (a download from Google's Chrome
+   for Testing storage; delete the folder in cleanup). Note the executable's absolute path.
+2. In the disposable worker's own config file (never the real one; the coordinator cannot set this) add
+   `"extensionRelay": { "enabled": true, "legacyNameRegistration": false, "testBrowserPath": "<absolute path>" }`, then start
+   the worker as in the recipe above, from the copy's own build (`npm run build:worker-agent`, so the extension folder
+   `resources/browser-extension` sits beside it).
+3. On connect the worker writes its relay manifest into `<home>/test-browser/profile/NativeMessagingHosts` (the folder that browser reads for its
+   own profile; no real manifest is touched, though Chrome also reads the system-wide folder, which is never written), starts the browser headless on that profile with the
+   unpacked extension, and records `<home>/test-browser/owner.json`.
+4. Read it back: `remoteNodeList()` in the copy shows the node with `hasExtensionRelay: true` and
+   `extensionRelay.testBrowser.state` of `running`; `extensionRelay.lastExtensionContactAt` appears once the extension
+   polls. A `refused` or `failed` state carries a stable reason (for example `test_browser_must_not_be_stable_chrome`).
+   Only then run Browser Gateway discovery, health, preflight and tab list against that node, twice, and read the
+   forwarder log lines.
+5. Stopping the worker stops the browser and deletes `<home>/test-browser`. After a kill, the next start of the same
+   home signals the old browser only if its command line still names that profile; with no restart, kill the pid in
+   `owner.json` after the same check, then delete the worker's home and the Chrome for Testing folder, and revoke the node.
+
 ### Signed test package — for packaged behaviour without the real profile
 
 Use the same remote runner with `start --packaged --port <owned-port> --data /tmp/aio-lt-<owned-name>`.

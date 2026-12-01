@@ -70,6 +70,7 @@ import {
 } from './coordinator-network-readiness';
 import { LocalNetworkEvidence } from './local-network-evidence';
 import { isDefaultWorkerHome, workerProviderStateRoot, workerRelayHostName } from './worker-home';
+import { WorkerTestBrowser } from './worker-test-browser';
 import { WorkerCodexDeviceLogin } from './worker-codex-device-login';
 
 export { buildCoordinatorCandidates } from './coordinator-network-readiness';
@@ -116,6 +117,7 @@ export class WorkerAgent extends EventEmitter {
   private readonly extensionRelay: WorkerExtensionRelay;
   private readonly extensionTestInstall: WorkerExtensionTestInstall;
   private readonly extensionRelayRegistration: ExtensionRelayNativeRegistration;
+  private readonly testBrowser: WorkerTestBrowser;
   private readonly nodeExecutor: WorkerNodeExecutor;
   private lastExtensionRelayRegistrationCheckAt: number | null = null;
   private readonly legacyNativeHostWarnedFailures = new Set<string>();
@@ -157,9 +159,11 @@ export class WorkerAgent extends EventEmitter {
       sendRequest: (method, params, timeoutMs) => this.sendRequest(method, params, timeoutMs),
     });
     this.extensionTestInstall = createWorkerExtensionTestInstall(path.dirname(this.configPath), this.extensionRelay);
+    this.testBrowser = new WorkerTestBrowser({ home: path.dirname(this.configPath), executablePath: config.extensionRelay?.testBrowserPath });
     this.extensionRelayRegistration = new ExtensionRelayNativeRegistration({
       userDataPath: path.dirname(this.configPath),
       hostName: workerRelayHostName(path.dirname(this.configPath)),
+      chromeNativeMessagingDir: this.testBrowser.nativeMessagingDir(),
       hostCommand: resolveWorkerChildCommand(['native-host']),
     });
     this.nodeExecutor = new WorkerNodeExecutor(() => configuredNodeExecRoots(config));
@@ -239,12 +243,13 @@ export class WorkerAgent extends EventEmitter {
     try {
       await this.runExtensionRelayStep('startup', () => this.extensionRelay.start());
       this.checkExtensionRelayRegistration({ force: true });
+      if (this.config.extensionRelay?.enabled) await this.testBrowser.start(); // after the relay and its manifest exist
       this.capabilities = await reportCapabilities(
         this.config.workingDirectories,
         this.config.maxConcurrentInstances,
         this.browserManager.getSummary(),
         await this.androidManager.getSummary(),
-        this.extensionRelay.getSummary(),
+        this.testBrowser.addTo(this.extensionRelay.getSummary()),
         this.fileTransferSummary(),
         this.capabilityExtras(),
       );
@@ -480,6 +485,7 @@ export class WorkerAgent extends EventEmitter {
     this.terminalHandler?.killAll();
     this.cdpTunnel.closeAll();
     this.extensionTestInstall.dispose();
+    await this.testBrowser.stop();
     await this.extensionRelay.stop();
     await this.browserManager.shutdown();
     await this.androidManager.shutdown();
@@ -650,7 +656,7 @@ export class WorkerAgent extends EventEmitter {
       this.config.maxConcurrentInstances,
       this.browserManager.getSummary(),
       await this.androidManager.getSummary(),
-      this.extensionRelay.getSummary(),
+      this.testBrowser.addTo(this.extensionRelay.getSummary()),
       this.fileTransferSummary(),
       this.capabilityExtras(),
     );
@@ -720,7 +726,7 @@ export class WorkerAgent extends EventEmitter {
     return {
       browserAutomation: this.browserManager.getSummary(),
       androidAutomation: await this.androidManager.getSummary(),
-      extensionRelay: this.extensionRelay.getSummary(),
+      extensionRelay: this.testBrowser.addTo(this.extensionRelay.getSummary()),
       fileTransfer: this.fileTransferSummary(),
     };
   }
