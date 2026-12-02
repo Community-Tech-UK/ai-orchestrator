@@ -1559,13 +1559,18 @@ if ($Action -eq "stop") {
 if ($Action -ne "start") { Say ([ordered]@{ status = "failed"; reason = "unknown action" }); exit 0 }
 if (-not $env:AIO_WORKER_TOKEN) { Say ([ordered]@{ status = "failed"; reason = "no pairing token reached Windows" }); exit 0 }
 
-# The fixture already running for this coordinator and registered is joined; anything else of ours is replaced.
+# The one account this worker local Codex sign-in policy may name, or none. It comes from the caller as plain text and is
+# checked again here, before it reaches a config file.
+$wantPolicy = "$($env:AIO_WORKER_CODEX_IDENTITY)"
+if ($wantPolicy -ne "" -and $wantPolicy -notmatch "^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,250}\.[A-Za-z]{2,24}$") { Say ([ordered]@{ status = "failed"; reason = "the Codex sign-in account is not a plain email address" }); exit 0 }
+# The fixture already running for this coordinator and registered, with the same policy, is joined; anything else of ours is replaced.
 $config = Join-Path $root "home\worker-node.json"
 if ((OwnProcesses).Count -gt 0 -and (Test-Path -LiteralPath $config)) {
   $existing = Get-Content -Raw -LiteralPath $config | ConvertFrom-Json
   $registered = (Test-Path -LiteralPath "$root\worker.out") -and (Select-String -Path "$root\worker.out" -Pattern "Registration accepted" -Quiet)
-  if ($registered -and $existing.coordinatorUrl -match "^ws://[0-9.]+:$CoordinatorPort$") {
-    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work" })
+  $havePolicy = if ($existing.codexDeviceLogin -and $existing.codexDeviceLogin.enabled -eq $true) { "$($existing.codexDeviceLogin.expectedIdentity)" } else { "" }
+  if ($registered -and $havePolicy -ceq $wantPolicy -and $existing.coordinatorUrl -match "^ws://[0-9.]+:$CoordinatorPort$") {
+    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne "") })
     exit 0
   }
 }
@@ -1620,6 +1625,9 @@ $settings = [ordered]@{
   maxConcurrentInstances = 4; workingDirectories = @("$root\work"); reconnectIntervalMs = 5000; heartbeatIntervalMs = 10000
   fileTransfer = @{ enabled = $false }; autoUpdate = @{ enabled = $false }
 }
+# Worker-local only: the coordinator cannot switch this on. The worker still refuses the route on a link that is not
+# verified TLS, and the login lands in this fixture home, which the stop removes with the rest of the folder.
+if ($wantPolicy -ne "") { $settings["codexDeviceLogin"] = [ordered]@{ enabled = $true; expectedIdentity = $wantPolicy } }
 [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Depth 5), $utf8)
 
 $entry = "$root\dist\worker-agent\index.js"
@@ -1638,7 +1646,7 @@ $deadline = (Get-Date).AddSeconds(60)
 while ((Get-Date) -lt $deadline) {
   if ($process.HasExited) { break }
   if ((Test-Path -LiteralPath "$root\worker.out") -and (Select-String -Path "$root\worker.out" -Pattern "Registration accepted" -Quiet -ErrorAction SilentlyContinue)) {
-    Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $process.Id })
+    Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $process.Id; codexLoginPolicy = ($wantPolicy -ne "") })
     exit 0
   }
   Start-Sleep -Milliseconds 500
@@ -1726,12 +1734,17 @@ cmd_devapp_worker_do() {
   printf '%s\n' "$result"
 }
 
-# devapp-worker-start <port> <coordinator port>, with the pairing token on stdin (one line). The copy on <port> must be
-# running here, and the coordinator is always this computer's own (the installed Harness's port is refused).
+# devapp-worker-start <port> <coordinator port> [codex sign-in account], with the pairing token on stdin (one line). The
+# copy on <port> must be running here, and the coordinator is always this computer's own (the installed Harness's port is
+# refused). The optional account (a plain email address) becomes the worker's own Codex sign-in policy; it is no secret.
 cmd_devapp_worker_start() {
-  local port="${1:-}" coordinator="${2:-}" token dir code
+  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" token dir code
   { devapp_port_ok "$port" && devapp_port_ok "$coordinator"; } || { echo 'remote-run.sh: the ports must be numbers from 1024 to 65535' >&2; exit 4; }
   [ "$coordinator" != "$WINWORKER_PRODUCTION_COORDINATOR_PORT" ] || { echo "remote-run.sh: port $WINWORKER_PRODUCTION_COORDINATOR_PORT is the installed Harness's own" >&2; exit 4; }
+  if [ -n "$identity" ]; then
+    printf '%s' "$identity" | grep -Eq '^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,250}\.[A-Za-z]{2,24}$' \
+      || { echo 'remote-run.sh: the Codex sign-in account must be one plain email address' >&2; exit 4; }
+  fi
   IFS= read -r token
   case "$token" in '' | *[[:space:][:cntrl:]]*) echo 'remote-run.sh: the pairing token must be one word' >&2; exit 4 ;; esac
   [ "${#token}" -le 4096 ] || { echo 'remote-run.sh: the pairing token is too long' >&2; exit 4; }
@@ -1752,7 +1765,8 @@ cmd_devapp_worker_start() {
   # Marked before anything is made, so a start cut off part-way is still cleaned up when the copy stops.
   echo "$coordinator" > "$dir/winworker"
   export AIO_WORKER_TOKEN="$token"
-  export WSLENV="AIO_WORKER_TOKEN${WSLENV:+:$WSLENV}"
+  export AIO_WORKER_CODEX_IDENTITY="$identity"
+  export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY${WSLENV:+:$WSLENV}"
   unset token
   winworker_start_guarded "$port" "$coordinator"
   return 0

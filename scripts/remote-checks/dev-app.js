@@ -20,7 +20,7 @@
  *   node .../dev-app.js extend --port <debugging port> --hours <1-168>   # keep that one copy longer, 7 days at most
  *   node .../dev-app.js status
  *   node .../dev-app.js start --pc ...                 # a copy on the PC, for a check of Windows paths
- *   node .../dev-app.js worker-start --port <p> --coordinator-port <n> < token    # a disposable Windows worker for it
+ *   node .../dev-app.js worker-start --port <p> --coordinator-port <n> [--codex-login-identity <email>] < token    # a disposable Windows worker for it
  *   node .../dev-app.js worker-stop --port <p>
  *   node .../dev-app.js start --windows ...                         # on the PC's Windows desktop, not its Linux space
  *   node .../dev-app.js seed --port <debugging port>                # stand-ins for a copy with no AI tool signed in
@@ -84,6 +84,9 @@ const LIVE_TEST_FILES = ['scripts/remote-checks/live-test-copy.js', 'src/main/ap
 const DATA_FOLDER = /^\/tmp\/aio-lt-[A-Za-z0-9._-][A-Za-z0-9._/-]*$/;
 /** The installed Harness's own coordinator port. A disposable worker never joins it. */
 const INSTALLED_COORDINATOR_PORT = 4878;
+// The account a disposable worker's own Codex sign-in must end up on. Plain address characters only: it travels in a
+// command line and a Windows script, and remote-run.sh and the Windows script apply this same pattern again.
+const EXPECTED_IDENTITY = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,250}\.[A-Za-z]{2,24}$/;
 const WORKER_LIMIT_MS = 5 * 60_000;
 /** The longest `extend` may ask for; the far script also refuses anything past 7 days after the copy started. */
 const MAX_EXTEND_HOURS = 168;
@@ -123,12 +126,16 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       Keeps that copy running until that many hours from now, for a check that must outlast a real sign-in expiry. It
       never shortens a copy's time, touches only the copy on that port, and is refused when it would run longer than
       7 days after it started. The copy still stops by itself at the new time; stop it when the check ends.
-  worker-start --port <debugging port> --coordinator-port <port>
+  worker-start --port <debugging port> --coordinator-port <port> [--codex-login-identity <email>]
       Starts a disposable Windows worker on the PC for the copy there and joins it to that copy's coordinator on
       <coordinator port> (not 4878, the installed Harness's), by Windows's loopback or, when that cannot reach it, by the
       Linux space's own address. The copy needs its remote nodes server on, from
       launch, and a pairing token from it: pipe the token in on stdin, never on the command line. The worker has a
       folder, home, node id and workspace of its own in Windows's temp folder and never touches the installed worker.
+      --codex-login-identity <email> writes the worker-local Codex sign-in policy into that worker's own config, naming
+      the one account its Codex login may end up on, so the worker reports the sign-in route as available. It signs
+      nothing in: the route still needs an encrypted coordinator link and the Browser Gateway approvals, and the
+      login lands in the worker's own home, which worker-stop removes. Without the flag the worker has no policy.
   worker-stop --port <debugging port>
       Stops that worker, removes its folder and revokes its node in the copy (through the debugging port), so the copy
       no longer lists it; says whether each happened. A copy that stops takes its worker too.
@@ -160,7 +167,7 @@ function parse(argv) {
   if (!['start', 'stop', 'extend', 'shell', 'status', 'seed', 'worker-start', 'worker-stop', 'sr-start', 'sr-focus', 'sr-log', 'sr-stop'].includes(action)) throw new UsageError(`there is no dev-app ${action}`);
   const options = {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
-    checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null,
+    checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null, codexLoginIdentity: null,
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
@@ -194,6 +201,10 @@ function parse(argv) {
       if (!Number.isInteger(value) || value < 1024 || value > 65535) throw new UsageError('--coordinator-port takes a number from 1024 to 65535');
       if (value === INSTALLED_COORDINATOR_PORT) throw new UsageError(`port ${INSTALLED_COORDINATOR_PORT} is the installed Harness's own`);
       options.coordinatorPort = value;
+    } else if (arg === '--codex-login-identity' && action === 'worker-start') {
+      const value = rest[++at];
+      if (!value || !EXPECTED_IDENTITY.test(value)) throw new UsageError('--codex-login-identity takes one plain email address, the account the worker\'s Codex login must end up on');
+      options.codexLoginIdentity = value;
     } else if (arg === '--after' && action === 'sr-log') {
       const value = Number(rest[++at]);
       if (!Number.isInteger(value) || value < 0) throw new UsageError('--after takes the number of speech lines already read');
@@ -1058,7 +1069,7 @@ async function revokeWorkerNode(port, nodeId, write) {
 }
 
 async function workerStart({ options, env, write, secretInput }) {
-  const { port, coordinatorPort } = options;
+  const { port, coordinatorPort, codexLoginIdentity } = options;
   const machine = await windowsMachineFor(env, port, true, write);
   if (!machine) return 1;
   const token = await readSecretPipe(secretInput, 15_000, 'The pairing token');
@@ -1074,7 +1085,7 @@ async function workerStart({ options, env, write, secretInput }) {
     let end = token.length;
     while (end > 0 && [0x0a, 0x0d, 0x20].includes(token[end - 1])) end -= 1;
     const input = Buffer.concat([token.subarray(0, end), Buffer.from('\n')]);
-    const ran = await sshCommand(machine, `bash ${script} devapp-worker-start ${port} ${coordinatorPort}`, { input, timeoutMs: WORKER_LIMIT_MS });
+    const ran = await sshCommand(machine, `bash ${script} devapp-worker-start ${port} ${coordinatorPort}${codexLoginIdentity ? ` ${codexLoginIdentity}` : ''}`, { input, timeoutMs: WORKER_LIMIT_MS });
     input.fill(0);
     const result = resultOf(ran.stdout);
     if (ran.code !== 0 || ran.timedOut || !result) {
@@ -1096,7 +1107,7 @@ async function workerStart({ options, env, write, secretInput }) {
       + `is ${result.workspace}. Stop it with: node ${__filename} worker-stop --port ${port}\n`);
     write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({
       computer: computerName(machine), port, startedAt: started, joined: result.joined, nodeId: result.nodeId, name: result.name,
-      workspace: result.workspace, folder: result.folder,
+      workspace: result.workspace, folder: result.folder, codexLoginPolicy: result.codexLoginPolicy === true,
     })}\n`);
     return 0;
   } finally {

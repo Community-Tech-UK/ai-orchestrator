@@ -18,7 +18,7 @@ const { main, parse, readSecretPipe } = require('./dev-app.js') as {
     answers?: (port: number, waitMs?: number) => Promise<boolean>; localLoad?: () => Load; secretInput?: Readable & { isTTY?: boolean };
     evaluate?: (port: number, expression: string) => Promise<unknown>;
   }): Promise<number>;
-  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number } };
+  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null } };
 };
 
 const LIMIT = 60_000;
@@ -82,12 +82,13 @@ case "$cmd" in
   # The worker's answers come from worker-scenario, apart from the copy's. The token is read from stdin, as the real one is.
   *' devapp-worker-start '*)
     cat > "$FAKE_DIR/worker-token"
+    case "$cmd" in *@*) policy=true ;; *) policy=false ;; esac
     worker="$(cat "$FAKE_DIR/worker-scenario" 2>/dev/null || echo pass)"
     case "$worker" in
       lost | lost-unclean | lost-busy) exit 255 ;;
       fails) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
       fails-unclean) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":false,"folderGone":true}' ;;
-      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42}' ;;
+      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42,"codexLoginPolicy":'"$policy"'}' ;;
     esac
     ;;
   *' devapp-worker-stop '*)
@@ -1127,6 +1128,37 @@ describe('dev-app Windows worker', () => {
     expect(output).toContain('C:\\Temp\\aio-lt-winworker-9\\work');
   }, LIMIT);
 
+  it('takes the worker-local Codex sign-in account only as one plain email address, and only for worker-start', () => {
+    const base = ['worker-start', '--port', '9444', '--coordinator-port', '49791'];
+    expect(parse(base).options.codexLoginIdentity).toBeNull();
+    expect(parse([...base, '--codex-login-identity', 'someone@example.org']).options).toMatchObject({ codexLoginIdentity: 'someone@example.org' });
+    for (const bad of ['', 'no-at-sign', 'a b@example.org', 'a@example.org;id', 'a@example.org$(id)', '`id`@example.org', "a'@example.org", 'a@b', '@example.org', `${'x'.repeat(65)}@example.org`]) {
+      expect(() => parse([...base, '--codex-login-identity', bad]), bad).toThrow(/plain email address/);
+    }
+    expect(() => parse([...base, '--codex-login-identity'])).toThrow(/plain email address/);
+    expect(() => parse(['worker-stop', '--port', '9444', '--codex-login-identity', 'someone@example.org'])).toThrow(/doesn't take/);
+    expect(() => parse(['start', '--port', '9444', '--data', '/tmp/aio-lt-x', '--codex-login-identity', 'someone@example.org'])).toThrow(/doesn't take/);
+  });
+
+  it('hands the Codex sign-in account to the far script as an argument, never the token, and records that a policy was set', async () => {
+    const { setup, port } = await copyOnPc();
+    const { code, output, sshLog } = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--codex-login-identity', 'someone@example.org'], {
+      workerScenario: 'pass', secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
+    });
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 someone@example.org$`, 'm'));
+    expect(sshLog).not.toContain(TOKEN);
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1])).toMatchObject({ nodeId: WORKER_ID, codexLoginPolicy: true });
+  }, LIMIT);
+
+  it('records no sign-in policy when no account was asked for', async () => {
+    const { setup, port } = await copyOnPc();
+    const { code, output, sshLog } = await worker(setup, port);
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791$`, 'm'));
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1])).toMatchObject({ codexLoginPolicy: false });
+  }, LIMIT);
+
   it('refuses a copy that is on a Mac, sending nothing', async () => {
     const setup = setUp({}, { pc: true });
     const port = await freePort();
@@ -1605,6 +1637,8 @@ echo "$*" >> "$AIO_WINDOWS_MOUNT/calls.log"
 case "$*" in *GetTempPath*) printf 'C:\\Temp\\\r\n'; exit 0 ;; esac
 printf '%s' "$AIO_WORKER_TOKEN" > "$AIO_WINDOWS_MOUNT/token-seen"
 printf '%s' "$WSLENV" > "$AIO_WINDOWS_MOUNT/wslenv-seen"
+printf '%s' "$AIO_WORKER_CODEX_IDENTITY" > "$AIO_WINDOWS_MOUNT/identity-seen"
+for f in "$AIO_WINDOWS_MOUNT"/c/Temp/aio-lt-winworker-*.ps1; do cp "$f" "$AIO_WINDOWS_MOUNT/script-seen"; done 2>/dev/null
 ls "$AIO_WINDOWS_MOUNT/c/Temp" > "$AIO_WINDOWS_MOUNT/temp-during"
 case "$(cat "$AIO_WINDOWS_MOUNT/scenario" 2>/dev/null)" in
   silent) exit 0 ;;
@@ -1677,6 +1711,52 @@ esac
       const calls = far.read('calls.log').split('\n');
       expect(calls.find((line) => line.includes('-Action start'))).toMatch(new RegExp(`-CoordinatorPort ${coordinator} -LinuxAddress (none|(?!127\\.)\\d{1,3}(\\.\\d{1,3}){3})$`));
       expect(calls.find((line) => line.includes('-Action stop'))).toMatch(/-LinuxAddress none$/);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('refuses a Codex sign-in account that is not one plain email address before touching Windows', () => {
+    const far = farWithWindows();
+    try {
+      far.copy(9444, '/tmp/aio-lt-w');
+      for (const bad of ['no-at-sign', 'a b@example.org', 'a@example.org;id', 'a@example.org$(id)', "a'@example.org", 'a@b', `${'x'.repeat(65)}@example.org`]) {
+        expect(far.run(['devapp-worker-start', '9444', '49791', bad], 'token\n').status, bad).toBe(4);
+      }
+      expect(far.read('calls.log')).toBe('');
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('gives Windows the Codex sign-in account only through the environment, and the script writes it as a worker-local policy', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    try {
+      far.copy(9444, '/tmp/aio-lt-w');
+      expect(far.run(['devapp-worker-start', '9444', coordinator, 'someone@example.org'], 'placeholder-token\n').stdout).toContain('AIO_REMOTE_RESULT {"status":"ready"');
+      expect(far.read('identity-seen')).toBe('someone@example.org');
+      expect(far.read('wslenv-seen')).toContain('AIO_WORKER_CODEX_IDENTITY');
+      expect(far.read('calls.log')).not.toContain('someone@example.org');
+      // The Windows script itself runs only on Windows; its policy handling is pinned here by reading what was sent.
+      const sent = far.read('script-seen');
+      expect(sent).toContain('$settings["codexDeviceLogin"] = [ordered]@{ enabled = $true; expectedIdentity = $wantPolicy }');
+      expect(sent).toContain('$havePolicy -ceq $wantPolicy');
+      expect(sent).toContain('$wantPolicy -notmatch "^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,250}\\.[A-Za-z]{2,24}$"');
+      // Nothing may close the script's single-quoted bash string early.
+      expect(sent).not.toMatch(/someone@example\.org/);
+    } finally {
+      far.endAll();
+    }
+  }, LIMIT);
+
+  it('gives Windows an empty account when none was asked for, so the worker has no sign-in policy', async () => {
+    const far = farWithWindows();
+    const coordinator = await far.listen();
+    try {
+      far.copy(9444, '/tmp/aio-lt-w');
+      far.run(['devapp-worker-start', '9444', coordinator], 'placeholder-token\n');
+      expect(far.read('identity-seen')).toBe('');
     } finally {
       far.endAll();
     }
