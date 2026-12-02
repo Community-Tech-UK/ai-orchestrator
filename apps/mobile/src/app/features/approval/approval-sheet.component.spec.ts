@@ -75,4 +75,25 @@ describe('ApprovalSheetComponent', () => {
     expect(details?.querySelector('pre')?.textContent).toBe(content);
     expect(element.querySelector('.diff')?.textContent).not.toContain('line 449');
   });
+
+  it('shows a protected setting change with its exact before and after, and answers once', () => {
+    const { fixture, element } = render({
+      ...PROMPT, kind: 'protected', title: 'Change to a protected setting',
+      message: 'An agent asks to change the protected setting "Plan Queue account rules".',
+      protectedDetails: [
+        { label: 'Setting', value: 'planQueueAccountRules' },
+        { label: 'Before', value: '{"never":[]}' },
+        { label: 'After', value: '{"never":["a"]}' },
+      ],
+    });
+    const decide = vi.fn();
+    fixture.componentInstance.decision.subscribe(decide);
+    expect(element.querySelector('h3')?.textContent).toBe('Change to a protected setting');
+    expect(Array.from(element.querySelectorAll('dd')).map((dd) => dd.textContent)).toContain('{"never":["a"]}');
+    expect(Array.from(element.querySelectorAll('dt')).map((dt) => dt.textContent)).toEqual(expect.arrayContaining(['Before', 'After']));
+    // No "always allow" scope choice: a protected change is approved one operation at a time.
+    expect(element.querySelector('.scope')).toBeNull();
+    element.querySelector<HTMLButtonElement>('.deny')?.click();
+    expect(decide).toHaveBeenCalledWith({ action: 'deny', scope: 'session' });
+  });
 });

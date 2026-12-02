@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-01-agent-operated-setup_plan.md",
+      "sha256": "570d32a37a4573b38ac8aa9e053087de2de069e8621764e47ca6e410e35534f0",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-01-agent-operated-setup_history.md",
+      "sha256": "c8eecfbeb8b247c46a7c914e8fd91957de8c8c971380ebd1f7b1d121b239f0e7",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-01-agent-operated-setup_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-01-agent-operated-setup_plan_completed.md",
+      "sha256": "62005f3fb7979764cbd37d8c5d39a2fc7a028d38e33b9cf3b6282dcadc6d6c28"
+    },
+    {
+      "relativePath": "2026-12-01-agent-operated-setup_plan_history_c873cf794bfe7956ba383e66893b4e7ae8677ad4fa0f4cc75b67f801f81bf7a2_completed.md",
+      "sha256": "b748117c2f188d7ef31075e68c7f6f8b368dd0eda8eedc31c7b9ee56066647cd"
+    }
+  ]
+}

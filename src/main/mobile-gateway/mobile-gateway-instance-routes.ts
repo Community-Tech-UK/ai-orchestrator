@@ -32,7 +32,7 @@ import {
   type MobileModelCatalogSource,
   type MobileModelLister,
 } from "./mobile-gateway-model-handlers";
-import type { MobileGatewayPromptStore } from "./mobile-gateway-prompt-store";
+import { isOwnerOnlyPrompt, type MobileGatewayPromptStore } from "./mobile-gateway-prompt-store";
 import { resolveMobileSessionPlan } from "./mobile-gateway-session-plan";
 import type { MobileGatewayStreamCursor } from "./mobile-gateway-stream-cursor";
 import {
@@ -480,8 +480,13 @@ export class MobileGatewayInstanceRoutes {
       return;
     }
     // Browser approvals are the owner's call and have their own route.
-    if (fromMember && prompt.kind === "browser") {
+    if (fromMember && isOwnerOnlyPrompt(prompt)) {
       sendJsonResponse(res, 403, { error: "This is not available on your profile." });
+      return;
+    }
+    // A protected change is approved on its own route, where the request is checked against the permission queue.
+    if (prompt.kind === "protected") {
+      sendJsonResponse(res, 409, { error: "Approve this on its own card." });
       return;
     }
 

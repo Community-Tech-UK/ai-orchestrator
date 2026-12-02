@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { changeTestMachine, readRunLog, readTestMachines, readUseThisMac, setUseThisMac, summariseWorkToday } from './test-machine-file';
+import { changeTestMachine, findTestMachineSshTarget, readRunLog, readTestMachines, readUseThisMac, setUseThisMac, summariseWorkToday } from './test-machine-file';
 
 const require = createRequire(import.meta.url);
 const { readConfig } = require('../../../scripts/remote-checks/route.js') as {
@@ -155,5 +155,18 @@ describe('where today\'s work went', () => {
     writeFileSync(join(dir, 'runs.old.jsonl'), `${JSON.stringify({ at: 'a', ranOn: 'pc' })}\n`);
     writeFileSync(join(dir, 'runs.jsonl'), `${JSON.stringify({ at: 'b', ranOn: 'mac' })}\n{"at": "half`);
     expect(readRunLog(dir).map(run => run.at)).toEqual(['a', 'b']);
+  });
+});
+
+describe('finding the ssh target of a test machine', () => {
+  it('uses the machine\'s own ssh settings and host, found by paired name or by host', () => {
+    const dir = folder({ ...LISTED, nodeName: 'windows-pc' });
+    expect(findTestMachineSshTarget('windows-pc', dir)).toEqual(['-F', '/somewhere/ssh_config', 'harness-checks']);
+    expect(findTestMachineSshTarget('ct-test-mac', dir)).toEqual(['ct-test-mac']);
+  });
+
+  it('says there is none when the machine or the file is missing', () => {
+    expect(findTestMachineSshTarget('windows-pc', folder(LISTED))).toBeNull();
+    expect(findTestMachineSshTarget('ct-test-mac', folder(null))).toBeNull();
   });
 });

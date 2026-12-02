@@ -4,6 +4,8 @@
  * module so either application can compile it without importing the other.
  */
 
+export type * from './mobile-gateway-approvals.types';
+
 export const MOBILE_ATTENTION_LEVELS = [
   'blocked',
   'failed',
@@ -187,7 +189,7 @@ export interface MobilePromptDto {
   id: string;
   instanceId: string;
   requestId: string;
-  kind: 'permission' | 'user-action' | 'browser';
+  kind: 'permission' | 'user-action' | 'browser' | 'protected';
   requestType?: MobileUserActionRequestType;
   toolName?: string;
   toolInput?: Record<string, unknown>;
@@ -202,7 +204,15 @@ export interface MobilePromptDto {
   actionClass?: MobileBrowserActionClass;
   /** Present when `kind` is 'browser': matched origin or target URL, for display. */
   site?: string;
+  /**
+   * Present when `kind` is 'protected': what the agent asks to change, as labelled lines, for example the setting
+   * with its exact before and after. The phone shows them as they are.
+   */
+  protectedDetails?: MobileProtectedDetailDto[];
 }
+
+/** One labelled line of a protected-change approval card, for example a setting's exact before or after. */
+export interface MobileProtectedDetailDto { label: string; value: string }
 
 export interface MobilePauseDto {
   isPaused: boolean;
@@ -684,17 +694,4 @@ export interface MobileDocReviewDecisionRequest {
 export interface MobileDocReviewDecisionResponse {
   ok: true;
   status: MobileDocReviewStatus;
-}
-
-/* ------------------------------------------------------------------ */
-/* M4.d Browser approval responses                                     */
-/* ------------------------------------------------------------------ */
-
-export interface MobileBrowserApprovalRespondRequest {
-  decisionAction: 'allow' | 'deny';
-  reason?: string;
-}
-
-export interface MobileBrowserApprovalRespondResponse {
-  ok: true;
 }

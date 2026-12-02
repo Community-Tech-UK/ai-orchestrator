@@ -1,12 +1,17 @@
 import { z } from 'zod';
-import { PAUSE_CLI_METHODS, PauseCliStatusSchema } from './pause-cli';
+import { PAUSE_CLI_METHODS, PauseCliRestartSchema, PauseCliStatusSchema } from './pause-cli';
 
 export function isPauseCliRpcMethod(method: string): boolean {
   return Object.values(PAUSE_CLI_METHODS).some(value => value === method);
 }
 
-export async function dispatchPauseCliRpc(method: string, payload: Record<string, unknown>): Promise<unknown> {
+export async function dispatchPauseCliRpc(method: string, payload: Record<string, unknown>, instanceId: string): Promise<unknown> {
   z.object({}).strict().parse(payload);
+  if (method === PAUSE_CLI_METHODS.restart) {
+    // Lazy: the restart service reaches the Electron app, which the RPC server's module graph must not.
+    const { getSafeRestartService } = await import('../global-pause/safe-restart-runtime');
+    return PauseCliRestartSchema.parse(getSafeRestartService().request(instanceId));
+  }
   const { getGlobalPauseService } = await import('../global-pause/global-pause-service');
   const service = getGlobalPauseService();
   switch (method) {

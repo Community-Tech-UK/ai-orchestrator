@@ -11,6 +11,7 @@ import {
 } from '../../shared/types/mobile-gateway.types';
 import type { ApnsAlert, ApnsSendResult, MobileApnsSender } from './mobile-apns-sender';
 import type { MobileDeviceRegistry } from './mobile-device-registry';
+import { isOwnerOnlyPrompt } from './mobile-gateway-prompt-store';
 import type { SubsystemLogger } from '../logging/logger';
 
 interface PushInstanceSource {
@@ -83,14 +84,15 @@ export function sendMobilePromptPush(deps: MobileGatewayPushDeps, prompt: Mobile
           : needsOk
         : prompt.title;
     const body = where ? `${agent} · ${where}` : agent;
-    // Browser approvals act on the owner's browser, whichever session asked.
-    const profileId = prompt.kind === 'browser'
+    // Browser and protected-change approvals are the owner's, whichever session asked.
+    const profileId = isOwnerOnlyPrompt(prompt)
       ? MOBILE_OWNER_PROFILE_ID
       : deps.profileOfInstance(prompt.instanceId);
     sendPersonalizedAlerts(deps, profileId, (hostDeviceId) => ({
         title,
         body,
-        category: 'AIO_APPROVAL',
+        // A protected change has no Approve/Deny buttons on the alert: it is read on the card first.
+        category: prompt.kind === 'protected' ? 'AIO_PROTECTED_APPROVAL' : 'AIO_APPROVAL',
         threadId: prompt.instanceId,
         data: {
           instanceId: prompt.instanceId,
@@ -251,6 +253,35 @@ export function sendBrowserEscalationPush(
       }), 'APNs escalation send failed');
   } catch (err) {
     deps.logger.debug('sendBrowserEscalationPush threw', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+/**
+ * Tell the owner's paired phones that this Harness invites them to pair with a home base. The alert names the
+ * home base and carries only the invitation id; the one-time code is made when the phone accepts.
+ */
+export function sendMobilePairingInvitationPush(
+  deps: MobileGatewayPushDeps,
+  invitation: { id: string; homeBase: string },
+): void {
+  try {
+    if (!deps.apnsSender.isConfigured()) return;
+    sendPersonalizedAlerts(deps, MOBILE_OWNER_PROFILE_ID, (hostDeviceId) => ({
+      title: `Pair with ${invitation.homeBase}?`,
+      body: 'Tap to pair this phone with it. The invitation runs out in 10 minutes.',
+      category: 'AIO_PAIRING_INVITATION',
+      threadId: `pairing-${invitation.id}`,
+      data: {
+        invitationId: invitation.id,
+        kind: 'pairing_invitation',
+        host: os.hostname(),
+        hostDeviceId,
+      },
+    }), 'APNs pairing invitation send failed');
+  } catch (err) {
+    deps.logger.debug('sendMobilePairingInvitationPush threw', {
       error: err instanceof Error ? err.message : String(err),
     });
   }

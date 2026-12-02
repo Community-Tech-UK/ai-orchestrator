@@ -36,6 +36,7 @@ $AIO_MCP settings list [--json] [--category <category>] [--all]
 $AIO_MCP settings get <key> [--json]
 $AIO_MCP settings set <key> <json-value> [--json]
 $AIO_MCP settings reset <key> [--json]
+$AIO_MCP settings propose <key> <json-value> [--json]
 $AIO_MCP loop list [--all] [--limit <n>] [--json]
 $AIO_MCP loop resume <loop-run-id> [--json]
 $AIO_MCP plan-queue list [--all] [--json]
@@ -210,7 +211,7 @@ them are writable, including `browserVaultMasterPasswordFile`: it is
 secret-tier, so its value is redacted, but since 2026-08-29 it is no longer
 operator-only. See "Redaction And Secrets" below.
 
-The 34 operator-only anchors are the six Computer Use policy keys, the five Microsoft
+The 40 operator-only anchors are the six Computer Use policy keys, the five Microsoft
 Graph keys (OAuth, the calendar allowlist and the "Always allow" change list), the context-evidence rollout mode,
 the three Local AI Guard fallback-policy and budget keys, the WS-B1
 per-project PR-creation opt-in map (`allowPrCreation`), the licence-scoping
@@ -221,10 +222,11 @@ the two account-pool keys (`providerAccountProfiles`,
 provider-and-account choice (`planQueueRouting`), the Plan Queue never-use and use-last account lists (`planQueueAccountRules`), the Plan Queue checklist for each project folder (`planQueueFolderChecklists`), the three Plan Queue Linear settings (`planQueueLinearConnection`, `planQueueLinearFolderLinks`, `planQueueLinearTeams`), the two Workspace Secret Card keys (`workspaceSecretsEnabled`,
 `workspaceSecretsAllowAgentRequests`), the post-fill observation lock
 (`browserSecretObservationProtectionEnabled`), permission to use this computer's
-Chrome (`browserLocalComputerEnabled`), the macOS session signal
+Chrome (`browserLocalComputerEnabled`), the GitHub account an agent may sign the
+GitHub command-line tool in as (`agentDeviceSignInGithubAccount`, empty is off), the macOS session signal
 fence (`providerSignalFenceEnabled`), automatic Codex backup deletion
 (`codexBackupKeepThree`), and how far Harness may keep sessions going without
-the user (`keepSessionsGoing`).
+the user (`keepSessionsGoing`), and the six switches for agent powers added on 1 December 2026 (`agentDeviceSignInGithubAccount` above, `agentAdminActionsEnabled`, `homeBasePairingEnabled`, `homeBaseOperatorEnabled`, `agentSafeRestartEnabled`, `agentSettingProposalsEnabled`).
 `PRIVILEGED_CLI_OPERATOR_ONLY_KEYS` in
 `src/main/core/config/settings-control-policy.ts` is the authoritative list.
 `planQueueAccountRules` (26th anchor) is the never-use and use-last account list for
@@ -294,6 +296,13 @@ unless the user explicitly asks and the app path is unavailable.
 ## Value Rules
 
 `settings set` parses the value as JSON first.
+
+`settings propose <key> <json-value>` is how an agent asks for a change to an operator-only setting (the keys above that
+`settings set` refuses). It shows James an approval card in Harness with the exact before and after, waits up to ten
+minutes for his answer, and writes the value only if he approves that card. Declined, expired or withdrawn requests change
+nothing, and so does a setting that moved while the card was open. It never applies to the switches that turn on an agent
+power, to secret-tier keys, or to a value too long to show in full. It is off until James turns on "Let agents propose
+changes to protected settings" (`agentSettingProposalsEnabled`). Each approved change is logged as approved by James.
 
 Use:
 
@@ -677,6 +686,7 @@ Do not report:
 $AIO_MCP pause status [--json]
 $AIO_MCP pause hold [--json]
 $AIO_MCP pause release [--json]
+$AIO_MCP pause restart [--json]
 $AIO_MCP settings get workloadLevel --json
 $AIO_MCP settings set workloadLevel 1 --json
 $AIO_MCP settings get maxConcurrentWorktrees --json
@@ -684,8 +694,17 @@ $AIO_MCP settings set maxConcurrentWorktrees 30 --json
 ```
 
 Hold lets running work finish and keeps new unattended work waiting. It survives a restart and never expires automatically.
-Release only releases Hold; it cannot resume a restart pause. Pause for restart, Resume and Discard are actions for James
-in the Work panel. Status reports the phase, time and reason; it does not expose session notes.
+Release only releases Hold; it cannot resume a restart pause. Resume and Discard are actions for James in the Work
+panel. Status reports the phase, time and reason; it does not expose session notes.
+
+`pause restart` restarts Harness when that is safe, using the same pause as the Work panel's "Pause for restart": every
+session and queue run is stopped and saved, and Harness restarts once nothing is mid-turn. It returns at once; the
+calling session is paused with everything else and is woken, with a note saying what happened, when Harness is back and
+has resumed the work. If a session will not stop within the time limit (five minutes for notes, one more for a session
+that will not stop), nothing restarts, the work is resumed, and the calling session is woken with the reason. It is
+refused immediately while any other pause is in progress, and it is off until James turns on "Let agents restart Harness
+when it is safe" (`agentSafeRestartEnabled`). Use it for settings that need a restart; do not use it while James is
+mid-conversation unless he asked for the restart.
 
 The workload setting accepts whole numbers 1–5, with 3 (Balanced) preserving the existing limits. Lowering it changes
 what starts next; it never stops running work. Remote work does not count against local capacity.
@@ -713,3 +732,52 @@ The new connector reaches sessions started afterwards, not ones already running.
 changes, sending mail) stays James's switch on the connector; this command cannot set it, and the Microsoft sign-in
 settings remain operator-only. Another organisation may require its IT administrator to approve the app before anyone
 there can sign in, and the sign-in then fails. Report what Microsoft said; do not try to work around it.
+
+## Administrator actions (test Mac and Windows PC)
+
+```bash
+$AIO_MCP admin-action <computer> <action> [<folder>] [--json]
+```
+
+A fixed list, and nothing else. Anything outside it is refused with a plain message before James is asked or any
+machine is contacted:
+
+| Computer | Action | What it does |
+| --- | --- | --- |
+| `ct-test-mac` | `macos-auto-updates-off` / `macos-auto-updates-on` | Sets `AutomaticallyInstallMacOSUpdates` and `AutomaticDownload` in `/Library/Preferences/com.apple.SoftwareUpdate` to false or true, then reads both back. |
+| `ct-test-mac` | `macos-spotlight-exclude-path <folder>` | Adds the folder to Spotlight's Search Privacy list (once) and restarts the indexer. The folder must be a full path inside `/Users/suas/remote-checks`, `/Users/suas/remote-ios` or `/Users/suas/work`, using only letters, numbers, `.`, `-`, `_` and `/`. |
+| `windows-pc` | `windows-create-harnessmonitor` / `windows-remove-harnessmonitor` | Creates or removes the standard (never administrator) local account `HarnessMonitor`. |
+
+It stays off until James turns on Settings, Advanced, Security, "Administrator actions" (`agentAdminActionsEnabled`);
+agents cannot change that setting. Every request then asks James for a one-off approval (five minutes to answer;
+automatic approval never counts), so run the command in the background or with your longest timeout. Each request,
+refusal and outcome is logged with the requesting session and no secret. On the test Mac, Harness reads the `ctadmin`
+login from Bitwarden itself and answers the Mac's password prompts from memory; you never see it. The Bitwarden vault
+must be unlocked in Harness. On the Windows PC an administrator must run
+`scripts/windows-admin/install-harness-admin-actions.ps1` there once; until then the command reports that the task is
+not installed.
+
+## Other Harnesses (home base)
+
+```bash
+# On the home base itself (for example over SSH), as the user who runs Harness there:
+aio-mcp home-base code [--data <folder>] [--json]
+# On the main Harness, from an agent session:
+$AIO_MCP home-base list|pair|start|status|revoke|invite-phone ... [--json]
+```
+
+A home base is another Harness James owns. It must have "Let another of my Harnesses control this one" on and its
+phone connection running; the main Harness needs "Let agents here use my other Harnesses" on (both are operator-only,
+off by default, and an agent cannot change them). `code` talks to the running Harness through a file in its data
+folder that only that user can open, prints the home base's address and a one-time code (works once, ten minutes) and
+logs only who asked. On the main Harness: `pair --name <n> --url <address> --code <code>` pairs once; `start --name <n>
+--dir <folder> [--provider <p>] [--model <m>] [--prompt <text>]` starts a session on the home base, which can then run
+that Harness's own `$AIO_MCP settings`; `status --name <n> [--instance <id>]` shows its sessions; `revoke --name <n>`
+removes the pairing and is allowed even with the setting off (the home base can also remove it from its paired
+devices). `invite-phone --name <n>` sends James's already-paired phone a one-tap invitation (ten minutes) to pair with
+the home base without scanning. Never print, log or paste the one-time code beyond the single `pair` command that uses
+it; the saved device token is stored encrypted and never shown. Every pair, start, revoke and invitation is logged with
+the asking session.
+The address must be on James's own network or Tailscale (a private address, a `.local` name or a `.ts.net` name); a public
+address is refused. A paired Harness can only start and list sessions on the home base, ask it for a phone pairing code
+and remove its own pairing; every other route (answering prompts, approving, pausing) is refused for it.

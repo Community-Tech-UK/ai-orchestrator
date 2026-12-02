@@ -23,6 +23,17 @@ describe('classifyPermissionRisk', () => {
     expect(classifyPermissionRisk('microsoft365_mutation')).toEqual({ label: 'Microsoft 365 change', tier: 'warning' });
   });
 
+  it('labels administrator actions plainly, as critical, and asks again for each one', () => {
+    expect(classifyPermissionRisk('admin_action_run')).toEqual({ label: 'Administrator action on your computer', tier: 'critical' });
+    expect(describeApprovalScope({ action: 'admin_action_run' })).toEqual(describeApprovalScope({ action: 'microsoft365_mutation' }));
+    expect(describeApprovalScope({ action: 'admin_action_run' })).not.toBeNull();
+  });
+
+  it('labels a setting change an agent proposed plainly, and asks again for each one', () => {
+    expect(classifyPermissionRisk('settings_change_proposal')).toEqual({ label: 'Change to a protected setting', tier: 'warning' });
+    expect(describeApprovalScope({ action: 'settings_change_proposal' })).toEqual(describeApprovalScope({ action: 'microsoft365_mutation' }));
+  });
+
   it('falls back to a humanized label and info tier for unknown actions', () => {
     expect(classifyPermissionRisk('some_future_action')).toEqual({
       label: 'some future action',

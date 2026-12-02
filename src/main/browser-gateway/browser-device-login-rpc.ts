@@ -6,8 +6,29 @@ import {
 } from '@contracts/schemas/browser';
 import { verifyBrowserDeviceLoginCapability } from './browser-device-login-capability';
 import type { BrowserDeviceLoginOperationController } from './browser-device-login-operation';
+import type { CliDeviceSignInController } from './cli-device-sign-in-controller';
 
-export type BrowserDeviceLoginRpcController = Pick<BrowserDeviceLoginOperationController, 'start' | 'read' | 'cancel' | 'fill'>;
+type DeviceLoginOwner = { sessionId: string; generation: string };
+type DeviceLoginStartInput = { nodeId: string; profileId: string } | { provider: string };
+export interface BrowserDeviceLoginRpcController {
+  start(input: DeviceLoginStartInput, owner: DeviceLoginOwner): Promise<unknown>;
+  read(handle: string, owner: DeviceLoginOwner): Promise<unknown>;
+  cancel(handle: string, owner: DeviceLoginOwner): Promise<unknown>;
+  fill(input: { loginHandle: string; profileId: string; targetId: string }, owner: DeviceLoginOwner): Promise<unknown>;
+}
+
+/**
+ * One set of device-login tools for two kinds of sign-in. A start names its kind (a command-line tool's provider, or
+ * a Codex node and profile); every later call follows the handle to whichever side issued it.
+ */
+export function composeDeviceLoginControllers(codex: Pick<BrowserDeviceLoginOperationController, 'start' | 'read' | 'cancel' | 'fill'>, cli: CliDeviceSignInController): BrowserDeviceLoginRpcController {
+  return {
+    start: (input, owner) => ('provider' in input ? cli.start(input.provider, owner) : codex.start(input, owner)),
+    read: (handle, owner) => (cli.owns(handle) ? cli.read(handle, owner) : codex.read(handle, owner)),
+    cancel: (handle, owner) => (cli.owns(handle) ? cli.cancel(handle, owner) : codex.cancel(handle, owner)),
+    fill: (input, owner) => (cli.owns(input.loginHandle) ? cli.fill(input, owner) : codex.fill(input, owner)),
+  };
+}
 
 /** Device destinations are explicit and immutable; generic browser offload must not rewrite them. */
 export async function dispatchBrowserDeviceLoginRpc(

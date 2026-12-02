@@ -6,6 +6,7 @@ import { getSettingsManager } from '../core/config/settings-manager';
 import {
   MOBILE_OWNER_PROFILE_ID,
   type MobileDevice,
+  type MobileDeviceRole,
   type MobileDeviceSummary,
   type MobileMemberProfile,
   type MobileMemberSessionSettings,
@@ -119,7 +120,7 @@ export class MobileDeviceRegistry {
    * phone that redeems it belongs to `profileId`, the owner unless given.
    */
   issuePairing(
-    options: { ttlMs?: number; profileId?: string } = {},
+    options: { ttlMs?: number; profileId?: string; role?: MobileDeviceRole } = {},
   ): MobilePairingCredential {
     this.ensureLoaded();
     this.pruneExpiredPairings();
@@ -134,6 +135,7 @@ export class MobileDeviceRegistry {
       profileId,
       createdAt,
       expiresAt: createdAt + Math.max(1_000, ttlMs),
+      ...(options.role === 'operator' ? { role: options.role } : {}),
     };
     this.pendingPairings.set(credential.pairingToken, credential);
     return credential;
@@ -168,6 +170,7 @@ export class MobileDeviceRegistry {
       lastSeenAt: now,
       expiresAt: now + tokenTtlMs,
       tokenTtlMs,
+      ...(pairing.role === 'operator' ? { role: pairing.role } : {}),
     };
     this.devicesByToken.set(device.token, device);
     this.persist();
@@ -175,6 +178,7 @@ export class MobileDeviceRegistry {
       deviceId: device.deviceId,
       label: device.label,
       profileId: device.profileId,
+      role: device.role ?? 'phone',
     });
     return { status: 'paired', device };
   }
@@ -232,6 +236,7 @@ export class MobileDeviceRegistry {
         lastSeenAt: d.lastSeenAt,
         expiresAt: d.expiresAt,
         hasApnsToken: Boolean(d.apnsToken),
+        ...(d.role ? { role: d.role } : {}),
       }));
   }
 

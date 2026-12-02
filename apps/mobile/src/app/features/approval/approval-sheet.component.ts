@@ -55,6 +55,19 @@ interface FileDiffView {
           <button type="button" class="deny" [disabled]="pending()" (click)="decide('deny')">Deny</button>
           <button type="button" class="allow" [disabled]="pending()" (click)="decide('allow')">Allow</button>
         </div>
+      } @else if (prompt().kind === 'protected') {
+        <h3 class="title">{{ prompt().title }}</h3>
+        <p class="msg">{{ prompt().message }}</p>
+        <dl class="protected-details">
+          @for (detail of prompt().protectedDetails ?? []; track $index) {
+            <div><dt>{{ detail.label }}</dt><dd>{{ detail.value }}</dd></div>
+          }
+        </dl>
+        <p class="scope-help">Allow applies only this change, once. Deny, or doing nothing, leaves everything as it is.</p>
+        <div class="actions">
+          <button type="button" class="deny" [disabled]="pending()" (click)="decide('deny')">Deny</button>
+          <button type="button" class="allow" [disabled]="pending()" (click)="decide('allow')">Allow</button>
+        </div>
       } @else if (prompt().kind === 'permission') {
         <h3 class="title">{{ prompt().toolName ? 'Needs your OK: ' + prompt().toolName : 'Needs your OK' }}</h3>
         @if (fileDiff(); as d) {
@@ -179,6 +192,9 @@ interface FileDiffView {
       .context dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
       .request-picker { display: grid; gap: 6px; margin: 0 0 16px; font-size: 13px; }
       .request-picker select { width: 100%; min-height: 44px; background: var(--surface-2); color: var(--text); border: 1px solid var(--separator); border-radius: 12px; padding: 8px; font: inherit; }
+      .protected-details { margin: 0 0 12px; display: grid; gap: 8px; }
+      .protected-details dt { color: var(--text-secondary); font-size: 13px; }
+      .protected-details dd { margin: 2px 0 0; font: 13px/1.5 var(--font-family-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30dvh; overflow: auto; background: var(--bg); border-radius: 12px; padding: 8px 12px; }
       .full-change { margin-bottom: 16px; }
       .full-change summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; }
       .full-change h4 { margin: 8px 0; overflow-wrap: anywhere; }

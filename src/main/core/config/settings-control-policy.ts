@@ -4,6 +4,7 @@ import {
   SETTINGS_METADATA,
   type AppSettings,
 } from '../../../shared/types/settings.types';
+import { createAgentSetupSettingsPolicy } from './settings-agent-setup-policy';
 import { createAuxiliarySettingsPolicy } from './settings-auxiliary-policy';
 import { createPlanQueueSettingsPolicy } from './settings-plan-queue-policy';
 import { PRIVILEGED_CLI_OPERATOR_ONLY_KEYS } from './settings-privileged-keys';
@@ -388,6 +389,7 @@ export const SETTINGS_TOOL_POLICY = {
   providerAccountProfiles: readOnly(false, ProviderAccountProfilesSchema),
   providerAccountPools: readOnly(false, ProviderAccountPoolsSchema),
   ...createPlanQueueSettingsPolicy({ open, readOnly }),
+  ...createAgentSetupSettingsPolicy({ readOnly }),
   pingPongReviewerProvider: open(
     z.enum(['auto', ...REMOTE_REVIEWER_PROVIDER_IDS]),
   ),

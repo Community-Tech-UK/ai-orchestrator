@@ -436,6 +436,24 @@ describe('MobileGatewayServer', () => {
     expect(res.status).toBe(403);
   });
 
+  it('lets a paired Harness start and list sessions but not approve, answer or pause anything', async () => {
+    const pairing = registry.issuePairing({ role: 'operator' });
+    const paired = await fetch(`http://127.0.0.1:${port}/pair`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pairingToken: pairing.pairingToken, label: 'Main Harness' }),
+    });
+    const { token } = (await paired.json()) as { token: string };
+
+    expect((await authed(token, '/api/instances')).status).toBe(200);
+    for (const [method, path] of [['POST', '/api/pause'], ['POST', '/api/instances/i1/input'], ['GET', '/api/history'], ['POST', '/api/automations/x/run']] as const) {
+      const refused = await authed(token, path, { method, body: method === 'POST' ? '{}' : undefined });
+      expect(refused.status, `${method} ${path}`).toBe(403);
+    }
+    // A phone paired the ordinary way is not limited.
+    expect((await authed(await pairToken(), '/api/history')).status).not.toBe(403);
+  });
+
   it('requires a bearer token for /api/instances', async () => {
     const res = await fetch(`http://127.0.0.1:${port}/api/instances`);
     expect(res.status).toBe(401);

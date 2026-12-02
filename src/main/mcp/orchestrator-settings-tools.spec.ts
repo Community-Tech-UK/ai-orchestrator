@@ -537,7 +537,7 @@ describe('privileged settings CLI writability reporting', () => {
   });
 
   it('holds the operator-only anchor count the docs quote', () => {
-    // docs/AIO_MCP_CLI.md states 34 anchors, and it and
+    // docs/AIO_MCP_CLI.md states 40 anchors, and it and
     // docs/llm/AIO_MCP_CLI_REFERENCE.md enumerate them by group. History: the count reached 21 on
     // 2026-08-26 (`computerUseAutonomyLevel` took the Computer Use group from
     // five keys to six, after Copilot account routing added two on 2026-08-25,
@@ -578,12 +578,17 @@ describe('privileged settings CLI writability reporting', () => {
     // `browserLocalComputerEnabled` became the 34th: only the operator may let
     // agents use this computer's Chrome. On 2026-11-17
     // `browserPreApproveAgentFolderLogins` became the 35th; on 2026-11-18 the
-    // operator had it opened to this CLI, taking the count back to 34.
-    // Fail here if a 35th is added, or one is removed, without updating the
+    // operator had it opened to this CLI, taking the count back to 34. On
+    // 2026-12-01 six switches for agent powers took it to 40:
+    // `agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`,
+    // `homeBasePairingEnabled`, `homeBaseOperatorEnabled`,
+    // `agentSafeRestartEnabled` and `agentSettingProposalsEnabled`. Turning a
+    // power on is James's choice, so an agent must not be able to do it.
+    // Fail here if a 41st is added, or one is removed, without updating the
     // prose.
     const anchors = [...privilegedList().values()].filter((setting) => !setting.cliWritable);
 
-    expect(anchors).toHaveLength(34);
+    expect(anchors).toHaveLength(40);
   });
 
   it('keeps the saved Plan Queue folder checklists out of reach of every agent-reachable settings tool', async () => {

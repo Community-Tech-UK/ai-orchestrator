@@ -66,6 +66,11 @@ export type {
   MobileQuotaProviderDto,
   MobileQuotaWindowDto,
   MobileProjectDto,
+  MobilePairingInvitationAcceptResponse,
+  MobilePairingInvitationDto,
+  MobileProtectedApprovalRespondRequest,
+  MobileProtectedApprovalRespondResponse,
+  MobileProtectedDetailDto,
   MobilePromptDto,
   MobilePromptOptionDto,
   MobileQueuedMessageDto,
@@ -128,6 +133,13 @@ export interface MobilePeopleOverview {
 }
 
 /** A paired phone, as persisted by the gateway. The bearer `token` is secret. */
+/**
+ * What a paired device is. Absent means a phone. An operator is another Harness
+ * the owner controls: it may start sessions here and ask for a phone pairing
+ * code, and it is never shown the phone-only invitations.
+ */
+export type MobileDeviceRole = 'phone' | 'operator';
+
 export interface MobileDevice {
   deviceId: string;
   /** Absent on phones paired before profiles existed, which means the owner. */
@@ -139,6 +151,7 @@ export interface MobileDevice {
   expiresAt: number;
   tokenTtlMs?: number;
   apnsToken?: string;
+  role?: MobileDeviceRole;
 }
 
 /** Device view safe to surface in the desktop UI (no bearer token). */
@@ -150,6 +163,7 @@ export interface MobileDeviceSummary {
   lastSeenAt: number;
   expiresAt: number;
   hasApnsToken: boolean;
+  role?: MobileDeviceRole;
 }
 
 /** One-time credential encoded into the pairing QR. */
@@ -159,6 +173,8 @@ export interface MobilePairingCredential {
   profileId: string;
   createdAt: number;
   expiresAt: number;
+  /** The kind of device this pairing creates; absent means a phone. */
+  role?: MobileDeviceRole;
 }
 
 /** Status of the gateway, surfaced to the desktop Settings mobile tab. */

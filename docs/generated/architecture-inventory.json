@@ -6442,12 +6442,12 @@
       "lines": 2665
     },
     {
-      "path": "docs/_archive/superpowers/plans/2026-04-03-remote-nodes-phase3-4-6-7.COMPLETED.md",
-      "lines": 2659
+      "path": "src/main/browser-gateway/browser-gateway-service.ts",
+      "lines": 2664
     },
     {
-      "path": "src/main/browser-gateway/browser-gateway-service.ts",
-      "lines": 2650
+      "path": "docs/_archive/superpowers/plans/2026-04-03-remote-nodes-phase3-4-6-7.COMPLETED.md",
+      "lines": 2659
     },
     {
       "path": "src/main/instance/instance-communication.ts",
@@ -6475,7 +6475,7 @@
     },
     {
       "path": "src/main/mobile-gateway/mobile-gateway-server.spec.ts",
-      "lines": 2450
+      "lines": 2468
     },
     {
       "path": "src/main/history/history-manager.spec.ts",
@@ -7158,6 +7158,10 @@
       "lines": 1104
     },
     {
+      "path": "docs/AIO_MCP_CLI.md",
+      "lines": 1090
+    },
+    {
       "path": "docs/plans/livetest-backlog.md",
       "lines": 1087
     },
@@ -7216,10 +7220,6 @@
     {
       "path": "src/main/repo-jobs/repo-job-service.ts",
       "lines": 1030
-    },
-    {
-      "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1027
     },
     {
       "path": "src/main/instance/instance-provider-limit-handler.ts",
@@ -7430,16 +7430,16 @@
       "lines": 930
     },
     {
+      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
+      "lines": 925
+    },
+    {
       "path": "src/preload/domains/orchestration.preload.ts",
       "lines": 922
     },
     {
       "path": "src/main/automations/automation-store.ts",
       "lines": 920
-    },
-    {
-      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
-      "lines": 919
     },
     {
       "path": "src/main/memory/skills-loader.spec.ts",

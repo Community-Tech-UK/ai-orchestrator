@@ -320,11 +320,28 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
     keywords: ['browser', 'Chrome', 'computer', 'home base'],
   },
   {
+    key: 'agentAdminActionsEnabled',
+    label: 'Let agents ask for administrator actions on my computers',
+    description: 'An agent can ask Harness to turn automatic macOS updates on or off on the test Mac, make Spotlight skip one folder there, and create or remove the standard Windows account HarnessMonitor on the Windows PC. Nothing else is possible. Every request asks you first, each one is logged, and agents never see the administrator password. Off by default; only you can change this.',
+    type: 'boolean',
+    category: 'advanced',
+    keywords: ['administrator', 'admin', 'test Mac', 'Windows PC', 'macOS updates', 'Spotlight', 'account'],
+  },
+  {
     key: 'browserSecretObservationProtectionEnabled',
     label: 'Lock shared tabs after a credential fill',
     description: 'When on (default), filling a password or secret on a shared Chrome tab locks that site so agents cannot read or download from it. The lock lifts by itself once the page has moved on and the secret is no longer in it (agents can still click the form\'s sign-in button), or when you approve a request in Harness to restore access, or reset protection in the Harness extension popup. Turn this off for procurement work that must read and download from the same origin immediately after sign-in. If several Harnesses share this Chrome, protection stays on until all of them turn it off. Off clears protection flags only; it does not delete cookies, passwords, or site data, and it does not change vault binding or origin authorisation. Operator-only; agents cannot change this.',
     type: 'boolean',
     category: 'advanced',
+  },
+  {
+    key: 'agentDeviceSignInGithubAccount',
+    label: 'GitHub account agents may sign in',
+    description: 'Type the one GitHub account an agent may sign the GitHub command-line tool in as. An agent can then ask Harness to start that sign-in on this computer. Harness types the one-time code into github.com in a browser tab that is signed in as the same account, so the agent never sees the code, then checks the tool really is signed in as that account and signs it out again if not. Leave empty to keep this off. Only you can change this; agents cannot.',
+    type: 'string',
+    category: 'advanced',
+    placeholder: 'e.g., your-github-username',
+    keywords: ['GitHub', 'gh', 'device code', 'sign in', 'command line'],
   },
   {
     key: 'browserPreApproveAgentFolderLogins',

@@ -23,7 +23,11 @@ const SETTINGS_METHODS = {
   get: 'orchestrator_tools.settings.privileged_get',
   set: 'orchestrator_tools.settings.privileged_set',
   reset: 'orchestrator_tools.settings.privileged_reset',
+  propose: 'orchestrator_tools.settings.propose',
 } as const;
+
+/** A proposal waits for James's answer, so it outlasts the 10 minute card by a minute. */
+const PROPOSE_TIMEOUT_MS = 11 * 60_000;
 
 export async function runSettingsCli(
   argv: readonly string[],
@@ -36,7 +40,7 @@ export async function runSettingsCli(
     return;
   }
 
-  const client = deps.client ?? new OrchestratorToolsRpcClient({ timeoutMs: 10_000 });
+  const client = deps.client ?? new OrchestratorToolsRpcClient({ timeoutMs: command === 'propose' ? PROPOSE_TIMEOUT_MS : 10_000 });
   switch (command) {
     case 'list': {
       const parsed = parseListArgs(argv.slice(1));
@@ -63,6 +67,15 @@ export async function runSettingsCli(
       stdout(parsed.json
         ? `${JSON.stringify(checked, null, 2)}\n`
         : formatSettingsMutation(checked));
+      return;
+    }
+    case 'propose': {
+      const parsed = parseSetArgs(argv.slice(1), 'propose');
+      const result = await client.call(SETTINGS_METHODS.propose, parsed.payload);
+      const checked = assertSettingsMutationResult(result);
+      stdout(parsed.json
+        ? `${JSON.stringify(checked, null, 2)}\n`
+        : `James approved the change.\n${formatSettingsMutation(checked)}`);
       return;
     }
     case 'reset': {
@@ -189,7 +202,7 @@ function parseKeyArgs(
   return { json, payload: { key } };
 }
 
-function parseSetArgs(argv: readonly string[]): ParsedCommand<{
+function parseSetArgs(argv: readonly string[], command: 'set' | 'propose' = 'set'): ParsedCommand<{
   key: string;
   value: unknown;
 }> {
@@ -205,12 +218,12 @@ function parseSetArgs(argv: readonly string[]): ParsedCommand<{
     } else if (positionals.length < 2) {
       positionals.push(arg);
     } else {
-      throw new Error(`Unexpected settings set argument: ${arg}`);
+      throw new Error(`Unexpected settings ${command} argument: ${arg}`);
     }
   }
   const [key, rawValue] = positionals;
   if (!key || rawValue === undefined) {
-    throw new Error('settings set requires <key> <json-value>');
+    throw new Error(`settings ${command} requires <key> <json-value>`);
   }
   return { json, payload: { key, value: parseJsonFirst(rawValue) } };
 }
@@ -326,6 +339,7 @@ function formatSettingsHelp(): string {
     '  get <key> [--json]',
     '  set <key> <json-value> [--json]',
     '  reset <key> [--json]',
+    '  propose <key> <json-value> [--json]',
     '',
     'This CLI is a trusted local repair surface. It can set and reset almost',
     'every setting, including read-only-tier and secret-tier keys that the safe',
@@ -336,6 +350,11 @@ function formatSettingsHelp(): string {
     'Read the CLI-Write column (cliWritable in --json) to decide whether this',
     'CLI can change a key. Policy/policyTier describes the safe MCP tool surface',
     'instead, so a read-only tier there does not mean read-only here.',
+    '',
+    'propose asks James to approve a change to an operator-only setting. It waits',
+    'for his answer, shows him the exact before and after, and changes nothing if',
+    'he declines or the request expires. It is off until he turns on "Let agents',
+    'propose changes to protected settings".',
     '',
   ].join('\n');
 }

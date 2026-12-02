@@ -12,6 +12,7 @@ import {
   type MobileSnapshot,
 } from "../../shared/types/mobile-gateway.types";
 import { isActiveLoopRuntimeState } from "../orchestration/loop-runtime-status";
+import { isOwnerOnlyPrompt } from "./mobile-gateway-prompt-store";
 import { buildProjects, serializeInstance } from "./mobile-gateway-serializers";
 import { isHiddenFromMobile } from "./mobile-gateway-session-visibility";
 
@@ -188,9 +189,9 @@ export class MobileGatewaySnapshotService {
       && (!isHiddenFromMobile(instance) || hasPrompt);
   }
 
-  /** Browser approvals act on the owner's browser, so only the owner sees them. */
+  /** Browser and protected-change approvals are the owner's call, so only the owner sees them. */
   private promptProfile(prompt: MobilePromptDto): string {
-    return prompt.kind === "browser"
+    return isOwnerOnlyPrompt(prompt)
       ? MOBILE_OWNER_PROFILE_ID
       : this.deps.profileOfInstance(prompt.instanceId);
   }

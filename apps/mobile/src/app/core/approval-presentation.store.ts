@@ -140,6 +140,8 @@ export class ApprovalPresentationStore {
     try {
       if (prompt.kind === 'browser') {
         await this.gateway.respondBrowser(prompt.browserRequestId ?? prompt.requestId, decision.action === 'allow' ? 'allow' : 'deny');
+      } else if (prompt.kind === 'protected') {
+        await this.gateway.respondProtected(prompt.requestId, decision.action === 'allow' ? 'allow' : 'deny');
       } else {
         await this.gateway.respond(prompt.instanceId, {
           requestId: prompt.requestId,

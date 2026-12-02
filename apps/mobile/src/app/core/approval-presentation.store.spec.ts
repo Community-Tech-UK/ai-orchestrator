@@ -16,6 +16,7 @@ describe('ApprovalPresentationStore', () => {
   const prompts = signal<MobilePromptDto[]>([]);
   const snapshot = signal<MobileSnapshot | null>(null);
   const respond = vi.fn<() => Promise<void>>();
+  const respondProtected = vi.fn<(requestId: string, action: 'allow' | 'deny') => Promise<{ ok: true }>>();
   const success = vi.fn();
   let store: ApprovalPresentationStore;
 
@@ -25,10 +26,11 @@ describe('ApprovalPresentationStore', () => {
     prompts.set([PROMPT]);
     snapshot.set(null);
     respond.mockReset().mockResolvedValue(undefined);
+    respondProtected.mockReset().mockResolvedValue({ ok: true });
     success.mockReset();
     TestBed.configureTestingModule({ providers: [
       { provide: HostStore, useValue: { activeHost } },
-      { provide: GatewayClient, useValue: { dataHostId, prompts, snapshot, respond } },
+      { provide: GatewayClient, useValue: { dataHostId, prompts, snapshot, respond, respondProtected } },
       { provide: HapticsService, useValue: { success, warning: vi.fn(), error: vi.fn() } },
     ] });
     store = TestBed.inject(ApprovalPresentationStore);
@@ -77,6 +79,14 @@ describe('ApprovalPresentationStore', () => {
     expect(respond).toHaveBeenCalledTimes(2);
     expect(success).toHaveBeenCalledTimes(1);
     expect(store.requests()).toEqual([]);
+  });
+
+  it('answers a protected change on its own route, never through the session reply', async () => {
+    prompts.set([{ ...PROMPT, id: 'settings_proposal_1', requestId: 'settings_proposal_1', kind: 'protected', title: 'Change to a protected setting' }]);
+    TestBed.tick();
+    await store.decide({ action: 'deny', scope: 'once' });
+    expect(respondProtected).toHaveBeenCalledWith('settings_proposal_1', 'deny');
+    expect(respond).not.toHaveBeenCalled();
   });
 
   it('hides stale host data immediately and never submits it to the new host', async () => {

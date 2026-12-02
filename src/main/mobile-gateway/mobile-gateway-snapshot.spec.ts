@@ -93,6 +93,22 @@ describe('MobileGatewaySnapshotService per-person delivery', () => {
     expect(memberSend).not.toHaveBeenCalled();
   });
 
+  it('keeps protected-change approvals for the owner alone, even when a member session asked', () => {
+    const { service, ownerSend, memberSend, received } = setup();
+
+    service.broadcast({
+      type: 'permission-prompt',
+      data: {
+        id: 'p', requestId: 'p', instanceId: 'member-session', kind: 'protected',
+        title: 'Change to a protected setting', message: 'Allow?', createdAt: 1,
+        protectedDetails: [{ label: 'After', value: 'x' }],
+      },
+    });
+
+    expect(received(ownerSend)).toEqual(['permission-prompt']);
+    expect(memberSend).not.toHaveBeenCalled();
+  });
+
   it("sends session events only to the session's person and the pause state to everyone", () => {
     const { service, ownerSend, memberSend, received } = setup();
     const output = (instanceId: string) => ({

@@ -22,9 +22,12 @@ export class GlobalPauseService extends EventEmitter {
   private resumeInterrupted = false;
   private operation: Promise<void> | null = null;
   private skip = false;
+  /** Changes when a collection that will not finish is abandoned, so its late results are ignored. */
+  private generation = 0;
   private collectionStage: GlobalPauseState['collectionStage'];
   private sweepTimer?: ReturnType<typeof setInterval>;
   private readonly collectors = new Map<string, AbortController>();
+  private readonly resumeNotes = new Map<string, string>();
   private readonly now: () => number;
   private readonly setAdmissionPhase: (phase: GlobalPausePhase) => void;
 
@@ -99,11 +102,27 @@ export class GlobalPauseService extends EventEmitter {
     this.operation = operation;
     return operation;
   }
+  /** A line to add to one session's wake-up message, kept in memory until that session is resumed. */
+  addResumeNote(sessionId: string, text: string): void { this.resumeNotes.set(sessionId, text); }
+  resumeNoteFor(entry: GlobalPauseEntry): string | undefined {
+    const key = [entry.targetId, entry.originalInstanceId, entry.historyThreadId, entry.providerSessionId]
+      .find((identity) => identity && this.resumeNotes.has(identity));
+    if (!key) return undefined;
+    const text = this.resumeNotes.get(key);
+    this.resumeNotes.delete(key);
+    return text;
+  }
+  /**
+   * Stops waiting for a collection that has hung (a session that will not stop), so `resume()` can put the work back.
+   * Whatever the hung collection finishes later is ignored.
+   */
+  abandonCollection(): void { this.generation++; this.operation = null; this.skipNotes(); }
   skipNotes(): void { this.skip = true; for (const controller of this.collectors.values()) controller.abort(); }
 
   private async collect(withNotes: boolean): Promise<void> {
     if (this.batch?.phase === 'resuming') return;
     this.summary = null;
+    const generation = this.generation;
     this.collectionStage = 'stopping-work';
     if (!this.batch) this.batch = this.deps.store.createBatch('collecting', null, this.now());
     else {
@@ -135,7 +154,7 @@ export class GlobalPauseService extends EventEmitter {
       this.collectionStage = 'writing-notes'; this.publish();
       let cursor = 0;
       const worker = async (): Promise<void> => {
-        while (cursor < sessions.length) {
+        while (cursor < sessions.length && generation === this.generation) {
           const session = sessions[cursor++];
           await this.collectSession(session, withNotes);
         }
@@ -143,8 +162,9 @@ export class GlobalPauseService extends EventEmitter {
       const results = await Promise.allSettled(Array.from({ length: Math.max(1, Math.min(5, this.deps.runtime.level())) }, worker));
       const failure = results.find((result) => result.status === 'rejected');
       if (failure?.status === 'rejected') throw failure.reason;
-      this.changePhase('ready');
+      if (generation === this.generation) this.changePhase('ready');
     } catch (error) {
+      if (generation !== this.generation) return;
       // A failed engine checkpoint must never be labelled safe to restart.
       this.summary = `Pause did not finish: ${error instanceof Error ? error.message : String(error)}. Try again before restarting.`;
       this.publish();

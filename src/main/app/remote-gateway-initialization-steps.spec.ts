@@ -84,6 +84,7 @@ vi.mock('../notifications/notification-service', () => ({
 
 vi.mock('../event-bus/thin-client-ws-server', () => ({ getThinClientWsServer: vi.fn() }));
 vi.mock('../mobile-gateway/mobile-gateway-server', () => ({ getMobileGatewayServer: () => ({ initialize: vi.fn(), start: fakes.mobileStart }) }));
+vi.mock('../home-base/home-base-runtime', () => ({ startHomeBaseControl: vi.fn(async () => undefined) }));
 vi.mock('../util/tailscale-listener-start', () => ({ isMissingTailscaleHost: () => fakes.missingTailscale }));
 vi.mock('../mobile-gateway/tailscale-interface', () => ({ resolveBindHost: () => fakes.missingTailscale ? null : { host: '100.64.0.2', tailscaleIp: '100.64.0.2' } }));
 vi.mock('../browser-gateway/browser-unattended-services', () => ({

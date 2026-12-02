@@ -9,6 +9,7 @@ import { getLogger } from '../logging/logger';
 import { getNotificationService } from '../notifications/notification-service';
 import { getMobileGatewayServer } from '../mobile-gateway/mobile-gateway-server';
 import { reservedWorkerNodeIds } from '../mobile-gateway/mobile-device-registry';
+import { startHomeBaseControl } from '../home-base/home-base-runtime';
 import { setBrowserEscalationNotifyHook } from '../browser-gateway/browser-unattended-services';
 import { IPC_CHANNELS } from '../../shared/types/ipc.types';
 import {
@@ -286,6 +287,10 @@ export function createMobileGatewayStep(
         onCompletionViewed: (instanceId) =>
           windowManager.sendToRenderer(IPC_CHANNELS.MOBILE_GATEWAY_COMPLETION_VIEWED, { instanceId }),
       });
+      // Lets this computer's own command line ask for a one-time pairing code (home base setup over SSH). Refuses
+      // unless the home base setting is on, so it is safe to listen always.
+      await startHomeBaseControl(() => gateway.getStatus()).catch((error: unknown) =>
+        logger.warn('Home base command-line pairing could not start', { error: error instanceof Error ? error.message : String(error) }));
       // Unattended browser campaigns page the phone when they park a hard
       // stop (captcha, failed re-login, …). Wired here — not inside the
       // escalation service — so the browser gateway stays free of a

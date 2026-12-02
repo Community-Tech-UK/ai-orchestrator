@@ -682,5 +682,16 @@ export function createLateRuntimeInitializationSteps(
       },
     },
     createCrossProjectPatternsStep(instanceManager),
+    {
+      // Last: resuming wakes sessions, which needs everything above to be running. Not awaited, so a slow wake-up
+      // cannot hold up the rest of start-up.
+      name: 'Safe restart follow-up',
+      fn: async () => {
+        const { getSafeRestartService } = await import('../global-pause/safe-restart-runtime');
+        void getSafeRestartService().completeAfterRestart().catch((error: unknown) => {
+          logger.warn('Safe restart follow-up failed; resume from the Pause window', { error: error instanceof Error ? error.message : String(error) });
+        });
+      },
+    },
   ];
 }

@@ -3,6 +3,7 @@ import { resumeInstanceAfterBrowserDecision } from '../ipc/handlers/browser-gate
 import { getLogger } from '../logging/logger';
 import { MobileGatewayBrowserApprovalHandlers, type BrowserPromptSink } from './mobile-gateway-browser-approval-handlers';
 import { createLiveBrowserApprovalSource } from './mobile-gateway-browser-approval-source';
+import { MobileGatewayProtectedApprovalHandlers, createLiveProtectedApprovalSource, type ProtectedPromptSink } from './mobile-gateway-protected-approval-handlers';
 import { MobileGatewayDocReviewHandlers } from './mobile-gateway-doc-review-handlers';
 import { createLiveDocReviewSource } from './mobile-gateway-doc-review-source';
 import { MobileGatewayHistoryContinueHandlers } from './mobile-gateway-history-continue';
@@ -22,7 +23,7 @@ const logger = getLogger('MobileGatewayAwayFeatures');
 type PushDeps = Parameters<typeof sendMobileLoopPush>[0];
 
 /**
- * Loops, Plan Queue, doc review, browser approvals, and history continue.
+ * Loops, Plan Queue, doc review, browser and protected-change approvals, and history continue.
  * Kept off MobileGatewayServer so that file stays under its line ceiling.
  * Prompt and instance lookups are callbacks because those fields initialise later.
  */
@@ -31,12 +32,13 @@ export class MobileGatewayAwayFeatures {
   private readonly planQueue: MobileGatewayPlanQueueHandlers;
   private readonly docReviews: MobileGatewayDocReviewHandlers;
   private readonly browserApprovals: MobileGatewayBrowserApprovalHandlers;
+  private readonly protectedApprovals: MobileGatewayProtectedApprovalHandlers;
   private readonly historyContinue: MobileGatewayHistoryContinueHandlers;
 
   constructor(private readonly deps: {
     broadcast(event: MobileBroadcastEvent): void;
     pushDeps(): PushDeps;
-    prompts(): BrowserPromptSink;
+    prompts(): BrowserPromptSink & ProtectedPromptSink;
     instanceManager(): unknown;
     restore(entryId: string): Promise<{
       instanceId: string;
@@ -71,6 +73,14 @@ export class MobileGatewayAwayFeatures {
         clear: (requestId) => this.deps.prompts().clear(requestId),
       },
     });
+    this.protectedApprovals = new MobileGatewayProtectedApprovalHandlers({
+      getSource: () => createLiveProtectedApprovalSource(),
+      prompts: {
+        addProtected: (prompt) => this.deps.prompts().addProtected(prompt),
+        get: (requestId) => this.deps.prompts().get(requestId),
+        clear: (requestId) => this.deps.prompts().clear(requestId),
+      },
+    });
     this.historyContinue = new MobileGatewayHistoryContinueHandlers({
       getSource: () => ({
         restore: (entryId) => this.deps.restore(entryId),
@@ -84,6 +94,7 @@ export class MobileGatewayAwayFeatures {
     if (await this.planQueue.handle(req, res, segments, method)) return true;
     if (await this.docReviews.handle(req, res, segments, method)) return true;
     if (await this.browserApprovals.handle(req, res, segments, method)) return true;
+    if (await this.protectedApprovals.handle(req, res, segments, method)) return true;
     if (await this.historyContinue.handle(req, res, segments, method)) return true;
     return false;
   }
@@ -101,9 +112,11 @@ export class MobileGatewayAwayFeatures {
     attach('Plan queue', () => this.planQueue.attach());
     attach('Doc review', () => this.docReviews.attach());
     attach('Browser approvals', () => this.browserApprovals.attach());
+    attach('Protected-change approvals', () => this.protectedApprovals.attach());
   }
 
   detach(): void {
+    this.protectedApprovals.detach();
     this.browserApprovals.detach();
     this.docReviews.detach();
     this.planQueue.detach();

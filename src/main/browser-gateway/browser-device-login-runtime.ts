@@ -9,7 +9,11 @@ import { getProviderAccountStore, type ProviderAccountStore } from '../providers
 import { getProviderSignInAudit } from '../providers/account-pool/provider-sign-in-audit';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { registerCleanup } from '../util/cleanup-registry';
-import { BrowserDeviceLoginCapability, setBrowserDeviceLoginCapabilityProvider } from './browser-device-login-capability';
+import { BrowserDeviceLoginCapability, isBrowserDeviceLoginGenerationCurrent, setBrowserDeviceLoginCapabilityProvider } from './browser-device-login-capability';
+import { composeDeviceLoginControllers, type BrowserDeviceLoginRpcController } from './browser-device-login-rpc';
+import { getBrowserAuditStore } from './browser-audit-store';
+import { createCliDeviceSignInRuntime } from './cli-device-sign-in-runtime';
+import { createCliDeviceSignInRunner } from './cli-device-sign-in-runner';
 import { BrowserDeviceLoginOperationController, type BrowserDeviceLoginOperationDependencies,
   type BrowserDeviceLoginOwnerSnapshot } from './browser-device-login-operation';
 import { getBrowserExtensionTabStore, type BrowserExtensionTabStore } from './browser-extension-tab-store';
@@ -145,18 +149,24 @@ export function createBrowserDeviceLoginRuntime(deps: BrowserDeviceLoginRuntimeD
   } };
 }
 
-let active: ReturnType<typeof createBrowserDeviceLoginRuntime> | undefined;
+let active: (ReturnType<typeof createBrowserDeviceLoginRuntime> & { rpc: BrowserDeviceLoginRpcController }) | undefined;
 let unregisterCleanup: (() => void) | undefined;
 export function initializeBrowserDeviceLoginRuntime(input: {
   instanceManager: InstanceManager; registry: WorkerNodeRegistry; connection: WorkerNodeConnectionServer; transfers: CodexDeviceTransferRegistry;
 }): void {
   unregisterCleanup?.(); active?.stop();
-  active = createBrowserDeviceLoginRuntime({ instances: input.instanceManager, nodes: input.registry, connection: input.connection,
+  const codex = createBrowserDeviceLoginRuntime({ instances: input.instanceManager, nodes: input.registry, connection: input.connection,
     transfers: input.transfers, profiles: getProviderAccountStore(), settings: () => getSettingsManager().getAll(),
     tabs: getBrowserExtensionTabStore(), targets: getBrowserTargetRegistry(), contacts: getBrowserExtensionContactState(), commands: getBrowserExtensionCommandStore(),
     approvals: getBrowserApprovalStore(), ledger: getBrowserGatewayService().getDeviceLoginLedger(),
     signInUses: getProviderSignInAudit() });
-  const runtime = active;
+  // Sign-ins a session starts for a command-line tool on this computer share the Codex tools and their session proof.
+  const cli = createCliDeviceSignInRuntime({ instances: input.instanceManager, runner: createCliDeviceSignInRunner(),
+    audit: { record: entry => getBrowserAuditStore().record(entry) }, settings: () => getSettingsManager().getAll(),
+    isOwnerCurrent: owner => isBrowserDeviceLoginGenerationCurrent(owner.sessionId, owner.generation),
+    fillCode: request => getBrowserGatewayService().fillDeviceSignInCode(request) });
+  const runtime = { ...codex, stop: () => { cli.stop(); codex.stop(); }, rpc: composeDeviceLoginControllers(codex.controller, cli.controller) };
+  active = runtime;
   unregisterCleanup = registerCleanup(() => { runtime.stop(); if (active === runtime) active = undefined; });
 }
-export function getBrowserDeviceLoginController(): BrowserDeviceLoginOperationController | undefined { return active?.controller; }
+export function getBrowserDeviceLoginController(): BrowserDeviceLoginRpcController | undefined { return active?.rpc; }

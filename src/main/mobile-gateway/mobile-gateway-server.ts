@@ -65,6 +65,7 @@ import {
   clearMobilePushThrottle,
   sendMobileAutomationFailurePush,
   sendBrowserEscalationPush,
+  sendMobilePairingInvitationPush,
   sendMobileCompletionPush,
   sendMobileLiveActivityPush,
   sendMobilePromptPush,
@@ -109,6 +110,7 @@ import {
   type AutomationModelDefaults,
 } from '../automations/automation-model-defaults';
 import { MobileGatewayAwayFeatures } from './mobile-gateway-away-features';
+import { createMobileGatewayHomeBaseHandlers } from './mobile-gateway-home-base-handlers';
 
 export {
   buildProjects,
@@ -235,6 +237,11 @@ export class MobileGatewayServer {
       };
     },
     wake: (instanceId) => this.source().wakeInstance(instanceId),
+  });
+
+  private readonly homeBase = createMobileGatewayHomeBaseHandlers({
+    registry: () => this.registry,
+    status: () => this.getStatus(),
   });
 
   private readonly instanceRoutes: MobileGatewayInstanceRoutes = new MobileGatewayInstanceRoutes({
@@ -516,6 +523,10 @@ export class MobileGatewayServer {
     sendBrowserEscalationPush(this.pushDeps(), escalation);
   }
 
+  notifyPairingInvitation(invitation: { id: string; homeBase: string }): void {
+    sendMobilePairingInvitationPush(this.pushDeps(), invitation);
+  }
+
   private source(): GatewayInstanceSource {
     if (!this.deps) throw new Error("Gateway not initialized");
     return this.deps.instanceManager;
@@ -621,9 +632,13 @@ export class MobileGatewayServer {
         });
       }
       if (segments[0] === "api") {
+        if (!this.homeBase.permits(device, method, segments)) {
+          return this.sendJson(res, 403, { error: "A paired Harness can only start sessions, list them and ask for pairing codes." });
+        }
         if (await this.automations.handle(req, res, segments, method)) return;
         if (this.quota.handle(res, segments, method)) return;
         if (await this.away.handle(req, res, segments, method)) return;
+        if (await this.homeBase.handle(req, res, segments, method, device)) return;
         if (await this.instanceRoutes.handle(req, res, url, segments, method))
           return;
         if (handleMobilePersonView(this.personView(MOBILE_OWNER_PROFILE_ID), res, segments, method)) {

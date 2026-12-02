@@ -105,6 +105,10 @@ export class PushService {
   }
 
   async handleNotificationTap(data: Record<string, unknown>): Promise<void> {
+    if (data['kind'] === 'pairing_invitation') {
+      await this.openPairingInvitations(data);
+      return;
+    }
     const instanceId = typeof data['instanceId'] === 'string' ? data['instanceId'] : '';
     if (!instanceId) {
       this.pendingNotificationTap = null;
@@ -145,6 +149,17 @@ export class PushService {
     this.pendingNotificationTap = null;
     const key = instance.workingDirectory || '__no_workspace__';
     await this.router.navigate(['/projects', key, 'sessions', instanceId]);
+  }
+
+  /** An invitation to pair with another Harness waits on the Hosts screen of the host that sent it. */
+  private async openPairingInvitations(data: Record<string, unknown>): Promise<void> {
+    const hostDeviceId = typeof data['hostDeviceId'] === 'string' ? data['hostDeviceId'] : undefined;
+    if (hostDeviceId && this.hostStore.hosts().some((host) => host.id === hostDeviceId)
+      && this.hostStore.activeHost()?.id !== hostDeviceId) {
+      await this.hostStore.setActive(hostDeviceId);
+    }
+    this.pendingNotificationTap = null;
+    await this.router.navigate(['/']);
   }
 
   dismissRoutingIssue(): void {

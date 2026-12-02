@@ -111,6 +111,18 @@ export function setUseThisMac(useThisMac: boolean, dir = remoteChecksDir()): boo
   return useThisMac;
 }
 
+/**
+ * What ssh needs in front of a command to reach the test machine paired as `nodeName` (or, for a machine with no
+ * paired name, called `nodeName` in the file): `-F <file>` when the machine has its own ssh settings, then its host.
+ * Null when no such machine is set up.
+ */
+export function findTestMachineSshTarget(nodeName: string, dir = remoteChecksDir()): string[] | null {
+  const raw = readRaw(dir);
+  const entry = raw && entries(raw).find(candidate => candidate['nodeName'] === nodeName || candidate['host'] === nodeName);
+  if (!entry || typeof entry['host'] !== 'string' || !entry['host']) return null;
+  return [...(typeof entry['sshConfig'] === 'string' && entry['sshConfig'] ? ['-F', entry['sshConfig']] : []), entry['host']];
+}
+
 function writeAtomically(next: Record<string, unknown>, dir: string): void {
   const temporary = `${configPath(dir)}.${process.pid}.${Date.now()}.tmp`;
   try {

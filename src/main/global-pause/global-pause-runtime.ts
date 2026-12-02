@@ -300,7 +300,7 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
         pause?.on('state-changed', pickedUp);
         try {
           pickedUp();
-          const continuation = globalPauseResumePrompt(entry.noteText, entry.noteKind === 'agent' && (restored.status === 'live' || restored.restoreMode === 'native-resume'));
+          const continuation = globalPauseResumePrompt(entry.noteText, entry.noteKind === 'agent' && (restored.status === 'live' || restored.restoreMode === 'native-resume'), pause?.resumeNoteFor(entry));
           const threadContext = threadRuns.map(run => globalPauseAutomationResumePrompt(run.configSnapshot?.action.prompt, run.configSnapshot?.action.attachments?.map(attachment => attachment.name))).join('\n\n');
           await manager.sendInput(restored.instanceId,
             threadContext ? `${continuation}\n\n${threadContext}` : continuation, undefined,

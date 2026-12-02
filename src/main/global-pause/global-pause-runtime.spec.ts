@@ -260,7 +260,7 @@ describe('global pause runtime', () => {
   it('aborts a resume delivery that is still waiting when James picks up', async () => {
     deps.revive.mockResolvedValue({ status: 'live', instanceId: 'chat' });
     const saved = entry();
-    const pause = Object.assign(new EventEmitter(), { getState: () => ({ entries: [saved] }), bindSessionIdentity: vi.fn() });
+    const pause = Object.assign(new EventEmitter(), { getState: () => ({ entries: [saved] }), bindSessionIdentity: vi.fn(), resumeNoteFor: () => undefined });
     vi.spyOn(GlobalPauseService, 'peek').mockReturnValue(pause as unknown as GlobalPauseService);
     const { runtime, manager } = fixture();
     let sending!: () => void;

@@ -201,6 +201,26 @@ describe('settings-cli', () => {
     expect(output).not.toContain('redaction-test-value');
   });
 
+  it('sends a proposal for an operator-only setting and says James approved it', async () => {
+    const stdout = vi.fn();
+    const client = clientReturning({
+      ok: true, key: 'planQueueAccountRules', oldValue: { never: [], last: [] }, newValue: { never: [{ provider: 'claude', accountId: 'a' }], last: [] }, restartRequired: false,
+    });
+
+    await runSettingsCli(['propose', 'planQueueAccountRules', '{"never":[{"provider":"claude","accountId":"a"}],"last":[]}'], { client, stdout });
+
+    expect(client.call).toHaveBeenCalledWith('orchestrator_tools.settings.propose', {
+      key: 'planQueueAccountRules', value: { never: [{ provider: 'claude', accountId: 'a' }], last: [] },
+    });
+    expect(stdoutText(stdout)).toContain('James approved the change.');
+  });
+
+  it('passes on a refusal and needs a key and a value', async () => {
+    const client = { call: vi.fn(async () => { throw new Error('planQueueAccountRules was not changed: James did not approve it.'); }) };
+    await expect(runSettingsCli(['propose', 'planQueueAccountRules', '{}'], { client, stdout: vi.fn() })).rejects.toThrow('did not approve');
+    await expect(runSettingsCli(['propose', 'planQueueAccountRules'], { client, stdout: vi.fn() })).rejects.toThrow('settings propose requires <key> <json-value>');
+  });
+
   it('validates mutation results before printing JSON output', async () => {
     const stdout = vi.fn();
     const client = clientReturning({

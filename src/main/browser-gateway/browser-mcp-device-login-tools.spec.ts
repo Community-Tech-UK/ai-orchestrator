@@ -27,8 +27,22 @@ describe('device login MCP discovery', () => {
     const tool = createBrowserMcpTools({ call: vi.fn() }).find(candidate => candidate.name === name);
     expect(tool).toBeDefined();
     expect(tool!.inputSchema['additionalProperties']).toBe(false);
-    expect(Object.keys(tool!.inputSchema['properties'] as object)).toEqual(Object.keys(args));
-    expect(tool!.inputSchema['required']).toEqual(Object.keys(args));
+    // Start takes either a Codex node and profile or a command-line tool's provider, so nothing is required by the
+    // schema; the request check rejects a start that mixes them or names neither.
+    const start = name === 'browser.start_device_login';
+    expect(Object.keys(tool!.inputSchema['properties'] as object)).toEqual(start ? ['provider', ...Object.keys(args)] : Object.keys(args));
+    expect(tool!.inputSchema['required']).toEqual(start ? [] : Object.keys(args));
+  });
+
+  it('starts a command-line sign-in from a provider name alone, and never advertises a code, command or account', async () => {
+    const call = vi.fn().mockResolvedValue({ handle: 'h' });
+    const tools = createStableBrowserMcpTools({ call });
+    const execute = tools.find(tool => tool.name === 'browser.tool_execute')!;
+    await execute.handler({ name: 'browser.start_device_login', arguments: { provider: 'github' } });
+    expect(call).toHaveBeenCalledExactlyOnceWith('browser.start_device_login', { provider: 'github' });
+    const start = createBrowserMcpTools({ call: vi.fn() }).find(candidate => candidate.name === 'browser.start_device_login')!;
+    expect(start.inputSchema['properties']).toMatchObject({ provider: { enum: ['github'] } });
+    for (const field of ['code', 'command', 'account', 'url']) expect(Object.keys(start.inputSchema['properties'] as object)).not.toContain(field);
   });
 
   it.each(requests)('describes and dispatches $name through the stable authenticated RPC route', async ({ name, args }) => {

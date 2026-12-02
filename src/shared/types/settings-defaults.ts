@@ -259,8 +259,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   instructionTrustGate: 'warn',
   browserAllowSharedTabCredentialFill: false,
   browserSecretObservationProtectionEnabled: true,
+  agentDeviceSignInGithubAccount: '',
   browserPreApproveAgentFolderLogins: false,
   browserLocalComputerEnabled: false,
+  agentAdminActionsEnabled: false,
+  agentSafeRestartEnabled: false,
+  agentSettingProposalsEnabled: false,
   workspaceSecretsEnabled: true,
   workspaceSecretsAllowAgentRequests: true,
   providerSignalFenceEnabled: true,
@@ -375,6 +379,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   mobileGatewayApnsTeamId: '',
   mobileGatewayApnsBundleId: 'com.shutupandshave.aiorchestrator',
   mobileGatewayApnsProduction: false,
+  homeBasePairingEnabled: false,
+  homeBaseOperatorEnabled: false,
 
   // Network (Pause on VPN)
   pauseFeatureEnabled: true,

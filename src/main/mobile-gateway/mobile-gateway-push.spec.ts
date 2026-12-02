@@ -58,6 +58,22 @@ const ESCALATION = {
   reason: 'Auto re-login failed after 2 attempts',
 };
 
+describe('sendMobilePromptPush for a protected change', () => {
+  it('names the change, has no Approve/Deny buttons, and goes to the owner', () => {
+    const { deps, send } = makeDeps();
+
+    sendMobilePromptPush(deps, {
+      id: 'settings_proposal_1', instanceId: 'member-session', requestId: 'settings_proposal_1', kind: 'protected',
+      title: 'Change to a protected setting', message: 'An agent asks to change a setting.', createdAt: 1,
+      protectedDetails: [{ label: 'After', value: 'secret-looking-value' }],
+    });
+
+    const [, payload] = send.mock.calls[0]! as [string[], Record<string, unknown>];
+    expect(payload).toMatchObject({ title: 'Change to a protected setting', category: 'AIO_PROTECTED_APPROVAL' });
+    expect(JSON.stringify(payload)).not.toContain('secret-looking-value');
+  });
+});
+
 describe('sendBrowserEscalationPush', () => {
   it('sends a categorized push with the escalation id and no secrets', () => {
     const { deps, send } = makeDeps();

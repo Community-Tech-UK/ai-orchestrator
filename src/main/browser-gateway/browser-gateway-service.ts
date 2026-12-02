@@ -175,6 +175,7 @@ import {
 } from './browser-form-fill-operations';
 import { createAgentCredentialOperation } from './browser-agent-credential-operation';
 import { fillHttpAuthOperation } from './browser-http-auth-fill-operation';
+import { fillDeviceSignInCodeOperation, type DeviceSignInFillRequest } from './cli-device-sign-in-fill';
 import { BrowserOneTimeCodeFillLedger } from './browser-one-time-code-submit';
 import { fillSecretOperation } from './browser-secret-fill-operation';
 import {
@@ -1995,6 +1996,19 @@ export class BrowserGatewayService {
     request: BrowserGatewayFillCredentialRequest,
   ): Promise<BrowserGatewayResult<{ filled: number } | null>> {
     return fillCredentialOperation(this.fillOperationDeps(), request);
+  }
+
+  /** Enters a command-line tool's device sign-in code on the provider's own page of a shared tab (cli-device-sign-in-fill). */
+  async fillDeviceSignInCode(request: DeviceSignInFillRequest): Promise<boolean> {
+    const readPageAccount = async (profileId: string, targetId: string, expression: string): Promise<string> => {
+      const tab = this.extensionTabStore.getTab(profileId, targetId);
+      if (!tab) throw new Error('target_unavailable');
+      const { json } = normalizeEvaluateResult(await this.existingTabOperations.sendCommand(
+        tab, 'evaluate', { expression, awaitPromise: false }, HEAVY_DOM_COMMAND_TIMEOUT_MS));
+      const account: unknown = json ? JSON.parse(json) : '';
+      return typeof account === 'string' ? account : '';
+    };
+    return fillDeviceSignInCodeOperation({ ...this.fillOperationDeps(), readTargetUrl: (p, t) => this.readTargetUrl(p, t), readPageAccount }, request);
   }
 
   /**

@@ -11,12 +11,13 @@ import { MobileHeaderComponent } from '../../shared/mobile-header.component';
 import { MobileIconComponent } from '../../shared/mobile-icon.component';
 import { MobileSheetComponent } from '../../shared/mobile-sheet.component';
 import { NeedsYouStore, type HostAttentionState } from '../inbox/needs-you.store';
+import { PairingInvitationsComponent } from './pairing-invitations.component';
 
 @Component({
   standalone: true,
   selector: 'app-hosts',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MobileHeaderComponent, MobileIconComponent, MobileSheetComponent],
+  imports: [MobileHeaderComponent, MobileIconComponent, MobileSheetComponent, PairingInvitationsComponent],
   template: `
     <section class="hosts-screen">
       <app-mobile-header title="Hosts">
@@ -31,6 +32,8 @@ import { NeedsYouStore, type HostAttentionState } from '../inbox/needs-you.store
           <app-mobile-icon name="plus" />
         </button>
       </app-mobile-header>
+
+      <app-pairing-invitations />
 
       @if (hosts().length === 0) {
         <div class="mobile-empty-state hosts-empty">

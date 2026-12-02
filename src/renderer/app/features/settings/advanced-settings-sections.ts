@@ -33,6 +33,8 @@ export const ADVANCED_SECTION_DEFINITIONS: readonly AdvancedSectionDefinition[] 
   // --- Runtime ---
   { id: 'browser-computer-heading', title: 'Browser computer', group: 'runtime',
     description: '', keys: ['browserLocalComputerEnabled'] },
+  { id: 'home-base-heading', title: 'Other Harnesses', group: 'runtime',
+    description: '', keys: ['homeBasePairingEnabled', 'homeBaseOperatorEnabled'] },
   { id: 'retrieved-notes-heading', title: 'Retrieved notes', group: 'runtime',
     description: 'Control when Harness adds remembered notes and code snippets to messages.', keys: ['memoryNotesEveryMessage'] },
   {
@@ -240,6 +242,27 @@ export const ADVANCED_SECTION_DEFINITIONS: readonly AdvancedSectionDefinition[] 
     ],
   },
   {
+    id: 'agent-admin-actions-heading',
+    title: 'Administrator actions',
+    description: 'A short fixed list of administrator actions on your test Mac and Windows PC. Each one asks you first.',
+    group: 'security',
+    dangerous: true,
+    keys: [
+      'agentAdminActionsEnabled',
+    ],
+  },
+  {
+    id: 'agent-setup-powers-heading',
+    title: 'Restarts and protected settings',
+    description: 'Let agents restart Harness safely, or put a change to a protected setting in front of you to approve.',
+    group: 'security',
+    dangerous: true,
+    keys: [
+      'agentSafeRestartEnabled',
+      'agentSettingProposalsEnabled',
+    ],
+  },
+  {
     id: 'session-process-fence-heading',
     title: 'Programs a session may stop',
     description: 'Whether a session may stop programs it did not start, such as another session. Applies to sessions started or restarted after the change.',
@@ -259,6 +282,7 @@ export const ADVANCED_SECTION_DEFINITIONS: readonly AdvancedSectionDefinition[] 
       'browserAllowSharedTabCredentialFill',
       'browserSecretObservationProtectionEnabled',
       'browserPreApproveAgentFolderLogins',
+      'agentDeviceSignInGithubAccount',
     ],
   },
 ];

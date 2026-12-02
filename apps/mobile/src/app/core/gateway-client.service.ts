@@ -26,11 +26,15 @@ import type {
   MobileMessageDto,
   MobileMessagesResumeDto,
   MobileSessionPlan,
+  MobilePairingInvitationAcceptResponse,
+  MobilePairingInvitationDto,
   MobilePauseDto,
   MobilePlanQueueDiffstatDto,
   MobilePlanQueueDirectChangeChoice,
   MobilePlanQueueRunDto,
   MobileQuotaStateDto,
+  MobileProtectedApprovalRespondRequest,
+  MobileProtectedApprovalRespondResponse,
   MobilePromptDto,
   MobileRecentDirDto,
   MobileReasoningEffort,
@@ -540,6 +544,28 @@ export class GatewayClient {
 
   async respondBrowser(requestId: string, decisionAction: 'allow' | 'deny'): Promise<{ ok: true }> {
     return this.request('POST', `/api/browser-approvals/${encodeURIComponent(requestId)}/respond`, { decisionAction });
+  }
+
+  async respondProtected(requestId: string, decisionAction: 'allow' | 'deny'): Promise<MobileProtectedApprovalRespondResponse> {
+    const body: MobileProtectedApprovalRespondRequest = { decisionAction };
+    return this.request('POST', `/api/protected-approvals/${encodeURIComponent(requestId)}/respond`, body);
+  }
+
+  /** Invitations this host has for the phone to pair with another Harness. Asking changes nothing. */
+  async pairingInvitations(): Promise<MobilePairingInvitationDto[]> {
+    return this.request('GET', '/api/pairing-invitations');
+  }
+
+  /**
+   * Accepting makes this host ask the home base for a one-time code and hands it back here, once. The caller pairs
+   * with it straight away; the code is never kept.
+   */
+  async acceptPairingInvitation(id: string): Promise<MobilePairingInvitationAcceptResponse> {
+    return this.request('POST', `/api/pairing-invitations/${encodeURIComponent(id)}/accept`, {});
+  }
+
+  async declinePairingInvitation(id: string): Promise<{ ok: true }> {
+    return this.request('POST', `/api/pairing-invitations/${encodeURIComponent(id)}/decline`, {});
   }
 
   async automations(): Promise<MobileAutomationDto[]> {

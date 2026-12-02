@@ -33,6 +33,17 @@ describe('public device-login request boundaries', () => {
   it.each(['legacy', '../profile', '', 'a'.repeat(65)])('rejects unsafe or legacy native profile %s', (profileId) => {
     expect(BrowserStartDeviceLoginRequestSchema.safeParse({ nodeId: 'native-node', profileId }).success).toBe(false);
   });
+  it('accepts a command-line tool start by provider name alone, and nothing the caller could use to steer it', () => {
+    expect(BrowserStartDeviceLoginRequestSchema.parse({ provider: 'github' })).toEqual({ provider: 'github' });
+    expect(validateBrowserRpcPayload('browser.start_device_login', { provider: 'github' })).toEqual({ provider: 'github' });
+    expect(() => validateBrowserRpcPayload('browser.start_device_login', { provider: 'github', code: 'NON_SECRET_PLACEHOLDER' }))
+      .toThrow('Invalid browser gateway RPC payload');
+    for (const input of [{ provider: 'gitlab' }, {}, { provider: 'github', nodeId: 'native-node' },
+      { provider: 'github', profileId: 'fresh-profile' }, { nodeId: 'native-node' },
+      ...['code', 'command', 'account', 'url', 'origin', 'expectedIdentity'].map(field => ({ provider: 'github', [field]: 'NON_SECRET_PLACEHOLDER' }))]) {
+      expect(BrowserStartDeviceLoginRequestSchema.safeParse(input).success).toBe(false);
+    }
+  });
   it('rejects missing destinations and non-operation handles', () => {
     expect(BrowserFillDeviceLoginRequestSchema.safeParse({ loginHandle }).success).toBe(false);
     for (const schema of [BrowserReadDeviceLoginRequestSchema, BrowserCancelDeviceLoginRequestSchema]) {

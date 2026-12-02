@@ -3,10 +3,16 @@ import { z } from 'zod';
 
 const id = z.string().min(1).max(200);
 /** Public requests contain references only; authority is supplied by authenticated transport. */
-export const BrowserStartDeviceLoginRequestSchema = z.object({
-  nodeId: id,
-  profileId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/).refine(value => value !== 'legacy'),
-}).strict();
+export const BrowserStartDeviceLoginRequestSchema = z.union([
+  // Codex on a native worker node.
+  z.object({
+    nodeId: id,
+    profileId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/).refine(value => value !== 'legacy'),
+  }).strict(),
+  // A command-line tool signed in on the computer Harness runs on. The provider names the tool; the command, the page
+  // and the account all come from Harness.
+  z.object({ provider: z.enum(['github']) }).strict(),
+]);
 export const BrowserReadDeviceLoginRequestSchema = z.object({ loginHandle: z.uuid() }).strict();
 export const BrowserCancelDeviceLoginRequestSchema = z.object({ loginHandle: z.uuid() }).strict();
 export const BrowserFillDeviceLoginRequestSchema = z.object({

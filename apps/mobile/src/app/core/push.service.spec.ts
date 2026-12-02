@@ -44,6 +44,17 @@ describe('PushService session routing', () => {
     expect(service.endedSession()).toBe(false);
   });
 
+  it('opens the Hosts screen of the host that sent a pairing invitation', async () => {
+    const { service, navigate, setActive, liveInstances } = setup([]);
+
+    await service.handleNotificationTap({ kind: 'pairing_invitation', invitationId: 'inv-1', hostDeviceId: 'host-b' });
+
+    expect(setActive).toHaveBeenCalledWith('host-b');
+    expect(navigate).toHaveBeenCalledWith(['/']);
+    expect(liveInstances).not.toHaveBeenCalled();
+    expect(service.endedSession()).toBe(false);
+  });
+
   it('shows ended-session choices instead of opening an empty conversation', async () => {
     const { service, navigate } = setup([]);
 

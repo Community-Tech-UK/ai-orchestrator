@@ -9,6 +9,14 @@ export interface MobilePromptStoreDeps {
   sendPush(prompt: MobilePromptDto): void;
 }
 
+/**
+ * Browser and protected-change approvals belong to the owner, whichever session asked, so only the owner's phones
+ * see them and their clears carry no session id.
+ */
+export function isOwnerOnlyPrompt(prompt: Pick<MobilePromptDto, 'kind'>): boolean {
+  return prompt.kind === 'browser' || prompt.kind === 'protected';
+}
+
 /** Owns pending mobile prompts and maps main-process events onto their wire DTOs. */
 export class MobileGatewayPromptStore {
   private readonly prompts = new Map<string, MobilePromptDto>();
@@ -146,6 +154,12 @@ export class MobileGatewayPromptStore {
     if (changed) this.deps.scheduleSnapshotBroadcast();
   }
 
+  /** A protected-change approval from the permission queue. Pushes once; a repeat of the same request stays quiet. */
+  addProtected(prompt: MobilePromptDto): void {
+    if (prompt.kind !== 'protected' || this.prompts.has(prompt.id)) return;
+    this.add(prompt);
+  }
+
   clear(requestId: string): void {
     const prompt = this.prompts.get(requestId);
     if (!prompt) return;
@@ -162,14 +176,11 @@ export class MobileGatewayPromptStore {
     }
   }
 
-  /**
-   * A browser approval belongs to the owner, whichever session asked, so its
-   * clear carries no session id and is routed to the owner alone.
-   */
+  /** An owner-only prompt's clear carries no session id and is routed to the owner alone. */
   private broadcastCleared(prompt: MobilePromptDto): void {
     this.deps.broadcast({
       type: "permission-cleared",
-      data: prompt.kind === "browser"
+      data: isOwnerOnlyPrompt(prompt)
         ? { requestId: prompt.requestId }
         : { requestId: prompt.requestId, instanceId: prompt.instanceId },
     });

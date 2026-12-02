@@ -34,6 +34,8 @@ import { runPlanQueueCli } from './plan-queue-cli';
 import { runConnectorForwarder } from './connector-forwarder';
 import { runPauseCli } from './pause-cli';
 import { runMicrosoft365Cli } from './microsoft365-cli';
+import { runAdminActionCli } from './admin-action-cli';
+import { runHomeBaseCli } from './home-base-cli';
 
 type AioMcpRunner = (argv: readonly string[]) => Promise<void>;
 
@@ -54,6 +56,8 @@ const SUBCOMMANDS = {
   pause: runPauseCli,
   connector: runConnectorForwarder,
   microsoft365: runMicrosoft365Cli,
+  'admin-action': runAdminActionCli,
+  'home-base': runHomeBaseCli,
 } as const;
 
 export type AioMcpSubcommand = keyof typeof SUBCOMMANDS;
@@ -106,6 +110,8 @@ function formatHelp(): string {
     '  pause               Check, hold or release new work',
     '  connector           Connect a session to an assigned connector',
     '  microsoft365        Ask James to approve adding a Microsoft 365 account connector',
+    '  admin-action        Ask James to approve one allow-listed administrator action on his test Mac or Windows PC',
+    '  home-base           Pair with another Harness, start and check sessions there, or print a one-time pairing code on a home base',
     '',
   ].join('\n');
 }
