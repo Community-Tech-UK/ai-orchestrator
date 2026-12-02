@@ -7398,6 +7398,10 @@
       "lines": 940
     },
     {
+      "path": "src/main/plan-queue/plan-queue-coordinator-routing.spec.ts",
+      "lines": 938
+    },
+    {
       "path": "packages/contracts/src/schemas/loop.schemas.ts",
       "lines": 936
     },
@@ -7448,10 +7452,6 @@
     {
       "path": "src/main/plan-queue/plan-queue-pause-control.spec.ts",
       "lines": 917
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-coordinator-routing.spec.ts",
-      "lines": 916
     },
     {
       "path": "src/renderer/app/features/instance-detail/composer-toolbar.component.spec.ts",

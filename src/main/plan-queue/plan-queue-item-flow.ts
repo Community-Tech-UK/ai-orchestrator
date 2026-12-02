@@ -208,10 +208,10 @@ export class PlanQueueItemFlow {
       let item = this.host.getItem(queued.id);
       if (item.state !== 'preparing') return;
       const run = this.host.getRun(item.runId);
-      const resuming = Boolean(item.branchName) && (await branchExists(run.workspaceCwd, item.branchName!));
+      let resuming: boolean;
       try {
-        const checkout = await (resuming ? this.host.worktrees.reattach(item, run.workspaceCwd) : this.host.worktrees.prepare(item, run.workspaceCwd));
-        item = await this.workerSessions.withLivetestPort(checkout, run);
+        resuming = Boolean(item.branchName) && (await branchExists(run.workspaceCwd, item.branchName!));
+        item = await this.workerSessions.withLivetestPort(await (resuming ? this.host.worktrees.reattach(item, run.workspaceCwd) : this.host.worktrees.prepare(item, run.workspaceCwd)), run);
       } catch (error) {
         if (this.preparationErrors.defer(this.host.getItem(item.id), error)) return;
         await this.parkUnlocked(this.host.getItem(item.id), 'worktree-error', `Could not prepare the worktree: ${errorMessage(error)}`);

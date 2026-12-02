@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GitWriteQueue } from '../workspace/git/git-write-queue';
-import { commitsAhead, isOwnCheckout, mergeInProgress, revertToSnapshot, sameTree, snapshotTree, unresolvedMergeFiles } from './plan-queue-git';
+import { branchExists, commitsAhead, isOwnCheckout, mergeInProgress, revertToSnapshot, sameTree, snapshotTree, unresolvedMergeFiles } from './plan-queue-git';
 import { syncItemWithBase } from './plan-queue-landing';
 import { restoreCheckpointAfterVerification } from './plan-queue-run-hold';
 import { restoreItemCheckout } from './plan-queue-squash';
@@ -78,6 +78,18 @@ describe('verifier tree guard', () => {
     git(['commit', '-q', '-m', 'c']);
     expect(await commitsAhead(repo, 'main', 'queue/x')).toBe(1);
     expect(await commitsAhead(repo, 'main', 'missing')).toBe(0);
+  });
+
+  it('calls a branch missing only when Git answers that it is', async () => {
+    git(['branch', 'queue/x']);
+    expect(await branchExists(repo, 'queue/x')).toBe(true);
+    expect(await branchExists(repo, 'queue/missing')).toBe(false);
+    // Git could not answer (here it cannot start; a stalled computer times out the same way).
+    // "Missing" would send a parked job down the path that creates its branch afresh.
+    await expect(branchExists(join(repo, 'gone'), 'queue/x')).rejects.toThrow();
+    const notARepository = realpathSync(mkdtempSync(join(tmpdir(), 'plan-queue-git-plain-')));
+    try { await expect(branchExists(notARepository, 'queue/x')).rejects.toThrow(); }
+    finally { rmSync(notARepository, { recursive: true, force: true }); }
   });
 
   it('reports an in-progress merge and its unmerged paths', async () => {

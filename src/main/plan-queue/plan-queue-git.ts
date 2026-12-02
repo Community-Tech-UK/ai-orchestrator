@@ -144,8 +144,20 @@ export async function repositoryRoot(cwd: string): Promise<string> {
   return gitExec(['rev-parse', '--show-toplevel'], cwd);
 }
 
+/**
+ * False only when Git answers that the branch is absent (exit 1). A timeout or
+ * a Git that could not run is no answer, so it throws: read as "absent", it
+ * sends a parked job down the path that creates its branch afresh, whose
+ * failure cleanup can remove the job's folder and delete the parked branch.
+ */
 export async function branchExists(repoRoot: string, branchName: string): Promise<boolean> {
-  return gitExec(['rev-parse', '--verify', '--quiet', `refs/heads/${branchName}`], repoRoot).then(() => true, () => false);
+  try {
+    await gitExec(['rev-parse', '--verify', '--quiet', `refs/heads/${branchName}`], repoRoot);
+    return true;
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 1) return false;
+    throw error;
+  }
 }
 
 export async function commitsAhead(repoRoot: string, baseBranch: string, branchName: string): Promise<number> {

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import { WorktreeCapacityError, WorktreeManager } from '../workspace/git/worktree-manager';
 import { PlanQueueCoordinator } from './plan-queue-coordinator';
+import * as queueGit from './plan-queue-git';
 import { machineGates } from './plan-queue-coordinator.test-mocks';
 import {
   repo,
@@ -741,6 +742,27 @@ describe('queue spend reductions', { timeout: 30_000 }, () => {
     const { run } = await coordinator.startRun({ parentInstanceId: fake.addParent().id, kind: 'plans' });
     await coordinator._whenSettledForTesting();
     expect(store.listItems(run.id)[0]).toMatchObject({ state: 'parked', parkReason: 'worktree-error', detail: 'Could not prepare the worktree: disk unavailable' });
+  });
+
+  it('sets a job aside with its branch when Git cannot say whether the branch exists', async () => {
+    planDoc('2026-01-01-branch-check-stalled');
+    fake.scripts.worker = never;
+    const { run } = await coordinator.startRun({ parentInstanceId: fake.addParent().id, kind: 'plans', config: { workerSlots: 1 } });
+    await vi.waitFor(() => expect(store.listItems(run.id)[0].state).toBe('working'), { timeout: 15_000, interval: 50 });
+    await coordinator.control({ action: 'pause', runId: run.id });
+    await coordinator._whenSettledForTesting();
+    const held = store.listItems(run.id)[0];
+    const tip = git(['rev-parse', `refs/heads/${held.branchName}`]);
+    const prepare = vi.spyOn(coordinator.worktrees, 'prepare');
+    const branchCheck = vi.spyOn(queueGit, 'branchExists').mockRejectedValueOnce(new Error('Command failed: git rev-parse --verify --quiet'));
+
+    await coordinator.control({ action: 'resume', runId: run.id });
+    await vi.waitFor(() => expect(store.getItem(held.id)).toMatchObject({
+      state: 'parked', parkReason: 'worktree-error', detail: expect.stringContaining('Could not prepare the worktree: Command failed: git rev-parse --verify --quiet'),
+    }), { timeout: 15_000, interval: 50 });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(git(['rev-parse', `refs/heads/${held.branchName}`])).toBe(tip);
+    branchCheck.mockRestore();
   });
 });
 

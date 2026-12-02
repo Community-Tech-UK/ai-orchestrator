@@ -470,10 +470,11 @@ export async function retireActiveDocuments(documentPath: string, repoRoot: stri
 /** Keep a parked branch findable, extending review acceptance only for the exact note write. */
 export async function appendParkedBranchNote(item: PlanQueueItem, run: PlanQueueRun, reason: PlanQueueParkReason,
   history: PlanQueueHistoryStore): Promise<string | null> {
-  if (!item.branchName || !run.config.baseBranch || !(await branchExists(run.workspaceCwd, item.branchName))) return null;
-  const commitCount = await commitsAhead(run.workspaceCwd, run.config.baseBranch, item.branchName);
-  if (commitCount <= 0) return null;
+  if (!item.branchName || !run.config.baseBranch) return null;
   try {
+    if (!(await branchExists(run.workspaceCwd, item.branchName))) return null;
+    const commitCount = await commitsAhead(run.workspaceCwd, run.config.baseBranch, item.branchName);
+    if (commitCount <= 0) return null;
     const change = await appendParkedNote(item.sourceRef, { branchName: item.branchName, reason, commitCount });
     history.recordDocumentTransformation(item, change);
     return null;
