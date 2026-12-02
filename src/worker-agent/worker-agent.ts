@@ -72,6 +72,7 @@ import { LocalNetworkEvidence } from './local-network-evidence';
 import { isDefaultWorkerHome, workerProviderStateRoot, workerRelayHostName } from './worker-home';
 import { WorkerTestBrowser } from './worker-test-browser';
 import { WorkerClaudeToken } from './worker-claude-token';
+import { WorkerProviderKey } from './worker-provider-key';
 import { WorkerCodexDeviceLogin } from './worker-codex-device-login';
 
 export { buildCoordinatorCandidates } from './coordinator-network-readiness';
@@ -112,6 +113,7 @@ export class WorkerAgent extends EventEmitter {
   private readonly rpcDispatcher: WorkerRpcDispatcher;
   private readonly codexDeviceLogin: WorkerCodexDeviceLogin;
   private readonly claudeToken: WorkerClaudeToken;
+  private readonly providerKey: WorkerProviderKey;
   private readonly keepAwake = new WorkerKeepAwake();
   private readonly browserManager: WorkerBrowserManager;
   private readonly androidManager: WorkerAndroidManager;
@@ -176,6 +178,7 @@ export class WorkerAgent extends EventEmitter {
       getRegistered: () => this.registrationAccepted, getToken: () => this.config.nodeToken ?? this.config.authToken });
     this.claudeToken = new WorkerClaudeToken({ config, getSocket: () => this.ws,
       getRegistered: () => this.registrationAccepted, getToken: () => this.config.nodeToken ?? this.config.authToken });
+    this.providerKey = new WorkerProviderKey({ config, getSocket: () => this.ws, getRegistered: () => this.registrationAccepted });
     this.instanceManager = new LocalInstanceManager(
       config.workingDirectories,
       config.maxConcurrentInstances,
@@ -333,8 +336,10 @@ export class WorkerAgent extends EventEmitter {
   /** What the worker knows about its own connection, for the capability report. */
   private capabilityExtras(): ReportCapabilitiesExtras {
     return {
-      ...(this.codexDeviceLogin.enabled() ? { codexDeviceLogin: 1 as const } : {}),
+      ...(this.codexDeviceLogin.enabledFor('codex') ? { codexDeviceLogin: 1 as const } : {}),
+      ...(this.codexDeviceLogin.enabledFor('copilot') ? { copilotDeviceLogin: 1 as const } : {}),
       ...(this.claudeToken.enabled() ? { claudeToken: 1 as const } : {}),
+      ...(this.providerKey.enabled() ? { providerKey: 1 as const } : {}),
       connectionNotice: this.localNetwork.notice(),
       localNetwork: this.localNetwork.current,
       configDir: path.dirname(this.configPath),
@@ -475,6 +480,7 @@ export class WorkerAgent extends EventEmitter {
     this.isShuttingDown = true;
     this.codexDeviceLogin.shutdown();
     this.claudeToken.shutdown();
+    this.providerKey.shutdown();
     this.keepAwake.shutdown();
     this.connectionStatus?.set('stopped'); // first: cleanup below can take a while, and Harness reads this
     this.stopHeartbeat();
@@ -603,6 +609,7 @@ export class WorkerAgent extends EventEmitter {
   private resetCoordinatorSession(reason: string): void {
     this.codexDeviceLogin.shutdown();
     this.claudeToken.shutdown();
+    this.providerKey.shutdown();
     this.stopHeartbeat();
     this.keepAwake.shutdown();
     this.registrationAccepted = false;
@@ -855,6 +862,7 @@ export class WorkerAgent extends EventEmitter {
 
     if (this.codexDeviceLogin.handleMessage(msg, source)) return;
     if (this.claudeToken.handleMessage(msg, source)) return;
+    if (this.providerKey.handleMessage(msg, source)) return;
     // Response to one of our requests
     if (msg.result !== undefined || msg.error !== undefined) {
       const isRegistrationResponse = msg.id !== undefined && msg.id === this.pendingRegistrationId;

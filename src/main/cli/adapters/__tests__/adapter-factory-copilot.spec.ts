@@ -332,6 +332,11 @@ describe('adapter factory — copilot', () => {
     }
   });
 
+  it('names the resolved account as the one whose key a session receives (Route A)', () => {
+    const adapter = createCliAdapter('copilot', { copilotAccountRoute: legacyRoute({ profileId: 'work-1a2b' }), workingDirectory: '/tmp' });
+    expect(configOf(adapter).providerKey).toEqual({ tool: 'copilot', accountId: 'work-1a2b' });
+  });
+
   it('sets COPILOT_GH_HOST from the profile so an ambient GH_HOST cannot retarget Copilot', () => {
     const originalGhHost = process.env['GH_HOST'];
     process.env['GH_HOST'] = 'ghe.attacker.example';

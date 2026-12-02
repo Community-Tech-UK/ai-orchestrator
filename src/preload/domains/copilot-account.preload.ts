@@ -49,6 +49,7 @@ export function createCopilotAccountDomain(
       policy: {
         scopePolicy?: CopilotAccountScopePolicy;
         automationPolicy?: CopilotAutomationPolicy;
+        signInApproval?: boolean;
       },
     ): Promise<IpcResponse> =>
       ipcRenderer.invoke(ch.COPILOT_ACCOUNT_UPDATE_POLICY, withAuth({ profileId, ...policy })),

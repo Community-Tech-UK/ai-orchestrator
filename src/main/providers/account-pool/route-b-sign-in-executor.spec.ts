@@ -42,7 +42,7 @@ describe('Route B sign-in executor', () => {
     const s = setup();
     await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'succeeded' });
     expect(s.deps.acquireOwner).toHaveBeenCalledWith('repair-1');
-    expect(s.ctl.start).toHaveBeenCalledWith({ nodeId: 'pc', profileId: 'work' }, owner);
+    expect(s.ctl.start).toHaveBeenCalledWith({ provider: 'codex', nodeId: 'pc', profileId: 'work' }, owner);
     expect(s.ctl.fill).toHaveBeenCalledWith({ loginHandle: handle, profileId: 'profile-1', targetId: 'target-1' }, owner);
     expect(s.release).toHaveBeenCalledTimes(1);
   });
@@ -54,11 +54,53 @@ describe('Route B sign-in executor', () => {
     expect(s.ctl.read.mock.invocationCallOrder[0]).toBeLessThan(s.ctl.fill.mock.invocationCallOrder[0]!);
   });
 
-  it('refuses a tool other than Codex without touching the controller or an owner', async () => {
+  it('refuses a tool with no device login without touching the controller or an owner', async () => {
     const s = setup();
-    await expect(s.executor.run({ ...target, tool: 'copilot' })).resolves.toEqual({ outcome: 'failed', reason: 'route_b_unsupported_tool' });
+    await expect(s.executor.run({ ...target, tool: 'gemini' })).resolves.toEqual({ outcome: 'failed', reason: 'route_b_unsupported_tool' });
     expect(s.ctl.start).not.toHaveBeenCalled();
     expect(s.deps.acquireOwner).not.toHaveBeenCalled();
+  });
+
+  describe('GitHub Copilot', () => {
+    const copilot: SignInRepairTarget = { ...target, tool: 'copilot' };
+
+    it('starts a Copilot login, asks for GitHub tabs and the worker\'s Copilot capability, and signs in', async () => {
+      const listDeviceTabs = vi.fn(() => [tab(1)]);
+      const nodeCanSignIn = vi.fn(() => true);
+      const s = setup({ listDeviceTabs, nodeCanSignIn });
+      await expect(s.executor.run(copilot)).resolves.toEqual({ outcome: 'succeeded' });
+      expect(nodeCanSignIn).toHaveBeenCalledWith('pc', 'copilot');
+      expect(listDeviceTabs).toHaveBeenCalledWith('copilot');
+      expect(s.ctl.start).toHaveBeenCalledWith({ provider: 'copilot', nodeId: 'pc', profileId: 'work' }, owner);
+      expect(s.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens GitHub\'s page, and names GitHub in what it asks of James', async () => {
+      const openDevicePage = vi.fn(async () => 'needs-you' as const);
+      const s = setup({ listDeviceTabs: () => [], openDevicePage });
+      const result = await s.executor.run(copilot);
+      expect(result).toMatchObject({ outcome: 'needs-you', cause: 'route-b-browser-approval' });
+      expect(openDevicePage).toHaveBeenCalledWith('pc', 'copilot');
+      expect((result as { message: string }).message).toContain('GitHub sign-in page');
+    });
+
+    it('points at the Copilot accounts screen when the fill needs the standing approval', async () => {
+      const s = setup({}, { fill: vi.fn(async () => ({ status: 'requires_approval' as const } as never)) });
+      const result = await s.executor.run(copilot);
+      expect(result).toMatchObject({ outcome: 'needs-you', cause: 'route-b-approval' });
+      expect((result as { message: string }).message).toContain('In Settings, Copilot accounts, turn on "Sign this account in automatically"');
+    });
+
+    it('fails with a plain code when the controller refuses the start', async () => {
+      const s = setup({}, { start: vi.fn(async () => { throw new Error('refused'); }) });
+      await expect(s.executor.run(copilot)).resolves.toEqual({ outcome: 'failed', reason: 'device_login_start_refused' });
+    });
+
+    it('asks for a GitHub tab when none is accepted', async () => {
+      const s = setup({}, { fill: vi.fn(async () => { throw new Error('refused'); }) });
+      const result = await s.executor.run(copilot) as { message: string };
+      expect(result.message).toContain('https://github.com/login/device');
+    });
   });
 
   it.each([
@@ -75,7 +117,7 @@ describe('Route B sign-in executor', () => {
     const tabs: ReturnType<typeof tab>[] = [];
     const s = setup({ listDeviceTabs: () => tabs, openDevicePage: vi.fn(async () => { tabs.push(tab(2)); return 'opened' as const; }) });
     await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'succeeded' });
-    expect(s.deps.openDevicePage).toHaveBeenCalledWith('pc');
+    expect(s.deps.openDevicePage).toHaveBeenCalledWith('pc', 'codex');
     expect(s.ctl.fill).toHaveBeenCalledWith(expect.objectContaining({ targetId: 'target-2' }), owner);
   });
 

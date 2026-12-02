@@ -86,7 +86,7 @@ export function initializeClaudeTokenRoute(input: {
     resolveNotice: (resolveKey) => getNotificationService().resolve(resolveKey),
   });
   service = created;
-  getProviderSignInRepair().registerExecutor('A', created.executor);
+  getProviderSignInRepair().registerExecutor('A', ['claude'], created.executor);
   created.start();
   registerCleanup(() => {
     created.stop();

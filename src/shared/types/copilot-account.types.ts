@@ -39,6 +39,11 @@ export interface CopilotAccountProfile {
    *  `copilot-cli-home` directory (or the `AI_ORCHESTRATOR_COPILOT_HOME`
    *  override). Its home is the legacy path, not a `copilot-cli-profiles/` child. */
   isLegacy?: boolean;
+  /**
+   * When James gave Harness the standing approval to sign this account in again on any computer without asking each
+   * time. Absent means every sign-in asks. Withdrawn from Settings; never copied between machines.
+   */
+  signInApprovedAt?: number;
   createdAt: number;
   updatedAt: number;
 }

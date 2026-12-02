@@ -21,3 +21,9 @@ export const WorkerSignInsSchema = z.array(z.object({
   identity: z.string().max(320).optional(),
   expiresAt: z.number().int().nonnegative().optional(),
 })).max(34).optional().catch(undefined);
+
+/** Whether each Copilot account is signed in on the worker: up to 16 profiles plus the default. */
+export const WorkerCopilotSignInsSchema = z.array(z.object({
+  profileId: ProfileIdSchema,
+  state: z.enum(['signed-in', 'signed-out', 'unknown']),
+})).max(17).optional().catch(undefined);

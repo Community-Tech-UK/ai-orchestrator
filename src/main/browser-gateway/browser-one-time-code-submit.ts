@@ -1,4 +1,5 @@
 import type { BrowserGatewayResult } from '@contracts/types/browser';
+import { isNativeLoginOrigin } from '../providers/account-pool/native-login-flows';
 import type { BrowserGatewayResultInput } from './browser-gateway-result';
 import type { BrowserGatewayContext } from './browser-gateway-service-types';
 import type { BrowserGuardedMutationRequest } from './browser-gateway-action-guard.types';
@@ -89,7 +90,7 @@ export class BrowserOneTimeCodeFillLedger {
     for (const [handle, fill] of this.deviceFills) {
       if (now >= fill.scope.expiresAt) this.deviceFills.delete(handle);
     }
-    if (scope.origin !== 'https://auth.openai.com'
+    if (!isNativeLoginOrigin(scope.origin)
       || DEVICE_SCOPE_KEYS.some((key) => typeof scope[key] !== 'string' || !scope[key].trim())
       || !Number.isFinite(scope.expiresAt) || scope.expiresAt <= now || scope.expiresAt > now + 5 * 60_000
       || this.deviceFills.has(scope.operationHandle) || this.deviceFills.size >= 64) return false;

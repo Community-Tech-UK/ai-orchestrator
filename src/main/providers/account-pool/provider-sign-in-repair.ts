@@ -5,10 +5,11 @@
  * executor (`ProviderSignInRepair.registerExecutor`) that does the work for one route, and this loop decides whether, when and
  * how often to ask it. The decisions:
  *
- * - The route comes from the table in `provider-sign-in.types.ts`: the first route for the tool that has an executor.
- *   A tool with no executor yet is left alone, quietly.
+ * - The route comes from the table in `provider-sign-in.types.ts`: the first route for the tool that has an executor
+ *   registered for that tool. A tool with no executor yet is left alone, quietly.
  * - Only an account James gave the standing approval is signed in (see `signInApprovedAt`), and only one that is in the
- *   pool, switched on and allowed for automatic use. An account marked never-use stays excluded.
+ *   pool, switched on and allowed for automatic use. An account marked never-use stays excluded. Copilot accounts are
+ *   seen the same way and carry the same standing approval.
  * - At most one repair runs per tool, account and computer at a time.
  * - A failure backs the next try off (15 minutes, an hour, four hours, then a day) so a login is never repeated in a
  *   loop. A success clears it, then waits 15 minutes, because a worker's own sign-in check can take that long to notice.
@@ -20,13 +21,15 @@
  * Nothing here receives, keeps or logs a secret: executors report an outcome and a short lowercase reason code.
  */
 
-import { isPooledProvider, type PooledProvider, type ProviderAccountProfile } from '../../../shared/types/provider-account.types';
+import type { ProviderAccountProfile } from '../../../shared/types/provider-account.types';
+import type { CopilotAccountProfile } from '../../../shared/types/copilot-account.types';
 import { SIGN_IN_ROUTES, type SignInRoute, type SignInStartedBy, type SignInTool, type SignInUse } from '../../../shared/types/provider-sign-in.types';
 import type { WorkerNodeCapabilities } from '../../../shared/types/worker-node.types';
 import { accountFamilyName } from '../../../shared/display-names';
 import { redactAllSecrets } from '../../security/secret-redaction';
 import { getLogger } from '../../logging/logger';
 import { nodeSignInState } from '../../remote-node/node-eligibility';
+import { getCopilotAccountRoutingService } from '../copilot/copilot-account-routing-service';
 import { getProviderAccountStore, onProviderAccountsChanged } from './provider-account-store';
 import { getWorkerNodeRegistry } from '../../remote-node/worker-node-registry';
 import { getNotificationService, type NotificationInput } from '../../notifications/notification-service';
@@ -50,7 +53,7 @@ export const SIGN_IN_REPAIR_PASS_MS = 5 * MINUTE_MS;
 export const SIGN_IN_NEEDS_YOU_NOTIFICATION_KIND = 'sign-in-needs-you';
 
 /** Tools whose sign-ins computers report today, so the only ones the loop can see going missing. */
-const REPORTED_TOOLS = ['claude', 'codex'] as const;
+const REPORTED_TOOLS = ['claude', 'codex', 'copilot'] as const;
 type ReportedTool = (typeof REPORTED_TOOLS)[number];
 
 export interface SignInRepairTarget {
@@ -82,7 +85,7 @@ export interface SignInRepairExecutor {
 export interface SignInRepairNode {
   id: string;
   name: string;
-  capabilities: Pick<WorkerNodeCapabilities, 'signIns' | 'supportedClis' | 'claudeToken'>;
+  capabilities: Pick<WorkerNodeCapabilities, 'signIns' | 'copilotSignIns' | 'supportedClis' | 'claudeToken'>;
 }
 
 export interface SignInRepairRequest {
@@ -102,8 +105,9 @@ export type SignInRepairDecision =
   | 'no-route';
 
 export interface SignInRepairDeps {
-  getProfile(provider: PooledProvider, profileId: string): ProviderAccountProfile | null;
+  getProfile(provider: 'claude' | 'codex' | 'opencode', profileId: string): ProviderAccountProfile | null;
   listProfiles(): ProviderAccountProfile[];
+  listCopilotProfiles(): CopilotAccountProfile[];
   /** Computers that are connected and set to take agent sessions. */
   listComputers(): SignInRepairNode[];
   audit: ProviderSignInAudit;
@@ -112,6 +116,23 @@ export interface SignInRepairDeps {
   resolveNotice(resolveKey: string): void;
   now?: () => number;
   newAttemptId?: () => string;
+}
+
+/** What the loop needs to know about an account, whichever store it comes from. */
+interface RepairAccount { label: string; isLegacy: boolean; allowed: boolean; signInApprovedAt: number | undefined }
+
+function pooledAccount(profile: ProviderAccountProfile): RepairAccount {
+  return { label: profile.label, isLegacy: profile.isLegacy === true,
+    allowed: profile.enabled && profile.automationPolicy === 'allow-routed', signInApprovedAt: profile.signInApprovedAt };
+}
+
+function copilotAccount(profile: CopilotAccountProfile): RepairAccount {
+  return { label: profile.label, isLegacy: profile.isLegacy === true,
+    allowed: profile.automationPolicy === 'allow-routed' && profile.host === 'github.com', signInApprovedAt: profile.signInApprovedAt };
+}
+
+function isReportedTool(tool: SignInTool): tool is ReportedTool {
+  return (REPORTED_TOOLS as readonly SignInTool[]).includes(tool);
 }
 
 interface Backoff { failures: number; retryAt: number; heldForYou: boolean }
@@ -124,7 +145,7 @@ function noticeKey(tool: SignInTool, profileId: string, cause: string): string {
 const CAUSE_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 export class ProviderSignInRepair {
-  private readonly executors = new Map<SignInRoute, SignInRepairExecutor>();
+  private readonly executors = new Map<string, SignInRepairExecutor>();
   private readonly running = new Set<string>();
   private readonly backoff = new Map<string, Backoff>();
   private readonly raised = new Map<string, RaisedNotice>();
@@ -133,10 +154,16 @@ export class ProviderSignInRepair {
 
   constructor(private readonly deps: SignInRepairDeps) {}
 
-  /** A sign-in route registers how it signs one account in. Returns the function that removes it again. */
-  registerExecutor(route: SignInRoute, executor: SignInRepairExecutor): () => void {
-    this.executors.set(route, executor);
-    return () => { if (this.executors.get(route) === executor) this.executors.delete(route); };
+  /**
+   * A sign-in route registers how it signs an account of each named tool in. A route is registered per tool because one
+   * route can mean different work for different tools (Route A is a Claude token and a Copilot key). Returns the
+   * function that removes it again.
+   */
+  registerExecutor(route: SignInRoute, tools: readonly SignInTool[], executor: SignInRepairExecutor): () => void {
+    for (const tool of tools) this.executors.set(executorKey(route, tool), executor);
+    return () => {
+      for (const tool of tools) if (this.executors.get(executorKey(route, tool)) === executor) this.executors.delete(executorKey(route, tool));
+    };
   }
 
   /**
@@ -154,22 +181,25 @@ export class ProviderSignInRepair {
 
   /** One pass over every computer's reported sign-ins: ask for a repair wherever an approved account needs one. */
   evaluate(): void {
-    const profiles = this.deps.listProfiles().filter((profile) => REPORTED_TOOLS.some((tool) => tool === profile.provider));
+    const accounts: { tool: ReportedTool; id: string; account: RepairAccount }[] = [
+      ...this.deps.listProfiles().filter((profile) => profile.provider === 'claude' || profile.provider === 'codex')
+        .map((profile) => ({ tool: profile.provider as ReportedTool, id: profile.id, account: pooledAccount(profile) })),
+      ...this.deps.listCopilotProfiles().map((profile) => ({ tool: 'copilot' as const, id: profile.id, account: copilotAccount(profile) })),
+    ];
     const needing = new Set<string>();
     for (const node of this.deps.listComputers()) {
-      for (const profile of profiles) {
-        const tool = profile.provider as ReportedTool;
-        if (!node.capabilities.supportedClis.includes(tool) || !needsRepair(node, tool, profile.id)) continue;
-        needing.add(`${tool}/${profile.id}`);
+      for (const { tool, id, account } of accounts) {
+        if (!node.capabilities.supportedClis.includes(tool) || !needsRepair(node, tool, id)) continue;
+        needing.add(`${tool}/${id}`);
         // A background pass only acts on accounts James already approved; it never raises a notice for one he hasn't.
-        if (profile.signInApprovedAt === undefined) continue;
-        this.request({ tool, profileId: profile.id, node, startedBy: { kind: 'repair', id: 'background' } });
+        if (account.signInApprovedAt === undefined) continue;
+        this.request({ tool, profileId: id, node, startedBy: { kind: 'repair', id: 'background' } });
       }
     }
     // A cause is resolved once its account needs no repair on any computer, or, for a missing approval, once it is given.
     for (const [key, notice] of [...this.raised]) {
       const approved = notice.cause === 'needs-approval'
-        && this.deps.getProfile(notice.tool as PooledProvider, notice.profileId)?.signInApprovedAt !== undefined;
+        && this.accountOf(notice.tool, notice.profileId)?.signInApprovedAt !== undefined;
       if (approved || !needing.has(`${notice.tool}/${notice.profileId}`)) this.clearNotice(key);
     }
   }
@@ -196,18 +226,18 @@ export class ProviderSignInRepair {
 
   private decide(request: SignInRepairRequest): SignInRepairDecision {
     const { tool, profileId, node } = request;
-    if (!isPooledProvider(tool)) return 'no-route';
-    const profile = this.deps.getProfile(tool, profileId);
+    if (!isReportedTool(tool)) return 'no-route';
+    const profile = this.accountOf(tool, profileId);
     // Excluded: not in the pool, switched off, never-use or manual-only, or the tool's own default sign-in.
-    if (!profile || profile.isLegacy || !profile.enabled || profile.automationPolicy !== 'allow-routed') return 'ineligible';
+    if (!profile || profile.isLegacy || !profile.allowed) return 'ineligible';
     if (!node.capabilities.supportedClis.includes(tool) || !needsRepair(node, tool, profileId)) return 'not-needed';
-    const route = SIGN_IN_ROUTES[tool].find((candidate) => this.executors.has(candidate));
+    const route = SIGN_IN_ROUTES[tool].find((candidate) => this.executors.has(executorKey(candidate, tool)));
     if (!route) return 'no-route';
     if (profile.signInApprovedAt === undefined) {
       // A session that needs this account is waiting on it: say so once. A background pass stays quiet.
       if (request.startedBy.kind === 'session') {
         this.raiseNotice(tool, profileId, 'needs-approval', node.name,
-          `Harness can't sign ${accountFamilyName(tool)} account ${profile.label} in on its own yet. In Settings, Accounts, turn on "Sign this account in automatically" for it, or sign in on that computer yourself.`);
+          `Harness can't sign ${accountFamilyName(tool)} account ${profile.label} in on its own yet. In Settings, ${tool === 'copilot' ? 'Copilot accounts' : 'Accounts'}, turn on "Sign this account in automatically" for it, or sign in on that computer yourself.`);
       }
       return 'needs-approval';
     }
@@ -230,7 +260,7 @@ export class ProviderSignInRepair {
   private async run(key: string, target: SignInRepairTarget, use: Omit<SignInUse, 'outcome'>): Promise<void> {
     let result: SignInRepairResult;
     try {
-      result = await this.executors.get(target.route)!.run(target);
+      result = await this.executors.get(executorKey(target.route, target.tool))!.run(target);
     } catch (error) {
       logger.warn('Sign-in repair crashed', { tool: target.tool, profileId: target.profileId, error: error instanceof Error ? error.name : 'unknown' });
       result = { outcome: 'failed', reason: 'repair_error' };
@@ -251,7 +281,7 @@ export class ProviderSignInRepair {
     if (result.outcome === 'needs-you') {
       const cause = safeCause(result.cause);
       this.record({ ...use, outcome: 'failed', reason: `needs_you_${cause}` });
-      const profile = this.deps.getProfile(target.tool as PooledProvider, target.profileId);
+      const profile = isReportedTool(target.tool) ? this.accountOf(target.tool, target.profileId) : null;
       this.raiseNotice(target.tool, target.profileId, cause, target.computerName,
         `${accountFamilyName(target.tool)} account ${profile?.label ?? target.profileId}: ${result.message}`);
     } else {
@@ -290,14 +320,28 @@ export class ProviderSignInRepair {
     this.deps.resolveNotice(key);
   }
 
+  private accountOf(tool: ReportedTool | SignInTool, profileId: string): RepairAccount | null {
+    if (tool === 'copilot') {
+      const profile = this.deps.listCopilotProfiles().find((entry) => entry.id === profileId);
+      return profile ? copilotAccount(profile) : null;
+    }
+    if (tool !== 'claude' && tool !== 'codex') return null;
+    const profile = this.deps.getProfile(tool, profileId);
+    return profile ? pooledAccount(profile) : null;
+  }
+
   private now(): number {
     return (this.deps.now ?? Date.now)();
   }
 }
 
+function executorKey(route: SignInRoute, tool: SignInTool): string {
+  return `${route}:${tool}`;
+}
+
 /** The computer reports this account's sign-in as missing, expired or ending soon. Unreported and unknown are not proof. */
 function needsRepair(node: SignInRepairNode, tool: SignInTool, profileId: string): boolean {
-  if (tool !== 'claude' && tool !== 'codex') return false;
+  if (!isReportedTool(tool)) return false;
   const state = nodeSignInState(node.capabilities, tool, profileId);
   return state === 'signed-out' || state === 'expired' || state === 'expiring';
 }
@@ -318,6 +362,7 @@ export function getProviderSignInRepair(): ProviderSignInRepair {
     instance = new ProviderSignInRepair({
       getProfile: (provider, profileId) => getProviderAccountStore().getProfile(provider, profileId),
       listProfiles: () => getProviderAccountStore().listProfiles(),
+      listCopilotProfiles: () => getCopilotAccountRoutingService().listProfiles(),
       listComputers: () => {
         const registry = getWorkerNodeRegistry();
         const choices = registry.getComputerChoices();

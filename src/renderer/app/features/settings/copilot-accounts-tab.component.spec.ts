@@ -7,6 +7,7 @@ import {
   type CopilotAccountRuleView,
   type CopilotAccountView,
 } from '../../core/services/ipc/copilot-account-ipc.service';
+import { ProviderKeyIpcService } from '../../core/services/ipc/provider-key-ipc.service';
 import { RecentDirectoriesIpcService } from '../../core/services/ipc/recent-directories-ipc.service';
 import { CopilotAccountsTabComponent } from './copilot-accounts-tab.component';
 
@@ -73,6 +74,11 @@ const ipc = {
   discover: vi.fn(async () => []),
 };
 
+const keyIpc = {
+  status: vi.fn(async () => ({ present: false })),
+  save: vi.fn(async () => ({ ok: true as const, savedAt: 1 })),
+};
+
 const recentDirectories = {
   getDirectories: vi.fn(async () => [
     {
@@ -116,16 +122,32 @@ beforeEach(async () => {
   ipc.list.mockResolvedValue([account()]);
   ipc.listRules.mockResolvedValue([rule]);
   recentDirectories.getDirectories.mockClear();
+  keyIpc.status.mockClear();
   await TestBed.configureTestingModule({
     imports: [CopilotAccountsTabComponent],
     providers: [
       { provide: CopilotAccountIpcService, useValue: ipc },
       { provide: RecentDirectoriesIpcService, useValue: recentDirectories },
+      { provide: ProviderKeyIpcService, useValue: keyIpc },
     ],
   }).compileComponents();
 });
 
 describe('CopilotAccountsTabComponent', () => {
+  it('shows one key box for each github.com account, and none for another host', async () => {
+    ipc.list.mockResolvedValue([
+      account(),
+      account({ id: 'work', label: 'Work', host: 'github.com', isDefault: false }),
+      account({ id: 'ghe', label: 'Enterprise', host: 'ghe.example.com', isDefault: false }),
+    ]);
+    const fixture = await render();
+    const boxes = Array.from(fixture.nativeElement.querySelectorAll('app-provider-key-box')) as HTMLElement[];
+    expect(boxes.length).toBe(2);
+    expect(keyIpc.status).toHaveBeenCalledWith('copilot', 'personal');
+    expect(keyIpc.status).toHaveBeenCalledWith('copilot', 'work');
+    expect(keyIpc.status).not.toHaveBeenCalledWith('copilot', 'ghe');
+  });
+
   it('shows each account with its identity, host, and sign-in state', async () => {
     const fixture = await render();
     const text = fixture.nativeElement.textContent as string;
@@ -133,6 +155,33 @@ describe('CopilotAccountsTabComponent', () => {
     expect(text).toContain('octocat');
     expect(text).toContain('github.com');
     expect(text).toContain('Signed in');
+  });
+
+  describe('standing sign-in approval', () => {
+    const box = (fixture: ComponentFixture<CopilotAccountsTabComponent>) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('.sign-in-approval input[type="checkbox"]');
+
+    it('gives the approval when the box is ticked, and shows it off until then', async () => {
+      const fixture = await render();
+      expect(box(fixture)!.checked).toBe(false);
+      box(fixture)!.click();
+      await settle(fixture);
+      expect(ipc.updatePolicy).toHaveBeenCalledExactlyOnceWith('personal', { signInApproval: true });
+    });
+
+    it('shows an approved account ticked and withdraws the approval when it is unticked', async () => {
+      ipc.list.mockResolvedValue([account({ signInApprovedAt: 5 })]);
+      const fixture = await render();
+      expect(box(fixture)!.checked).toBe(true);
+      box(fixture)!.click();
+      await settle(fixture);
+      expect(ipc.updatePolicy).toHaveBeenCalledExactlyOnceWith('personal', { signInApproval: false });
+    });
+
+    it('offers no approval for the existing sign-in, which Harness never signs in again', async () => {
+      ipc.list.mockResolvedValue([account({ isLegacy: true })]);
+      expect(box(await render())).toBeNull();
+    });
   });
 
   it('never renders a Copilot home path', async () => {

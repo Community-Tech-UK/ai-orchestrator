@@ -4,6 +4,7 @@ import type { DegradedReason } from './degraded-output-classifier';
 import type { ContextUsage, NativeHelperSummary } from '../../../shared/types/instance.types';
 import type { CliAsyncWorkEvent } from './claude-cli-async-work';
 import type { InternalInputSource } from '../../../shared/types/input-provenance.types';
+import type { ProviderKeyTool } from '../../../shared/types/provider-key.types';
 export type { ProviderContextCapabilities } from '@contracts/types/context-evidence';
 
 /**
@@ -31,6 +32,12 @@ export interface CliAdapterConfig {
    * `_TOKEN$` block pattern.
    */
   envRemove?: readonly string[];
+  /**
+   * A long-lived key the host hands this tool's spawn (Route A of the sign-in plan: Copilot, Cursor), by account. It is
+   * read from the host's key source just before each spawn and set after the strip above, so it is the one credential
+   * the child sees.
+   */
+  providerKey?: { tool: ProviderKeyTool; accountId: string };
   /** Maximum retry count on failure */
   maxRetries?: number;
   /** Support session persistence/resumption */

@@ -23,7 +23,15 @@ describe('public device-login request boundaries', () => {
       .toThrow('Invalid browser gateway RPC payload');
   });
   it('accepts only opaque operation references and explicit destinations', () => {
-    for (const [schema, input] of cases()) expect(schema.parse(input)).toEqual(input);
+    for (const [schema, input] of cases()) {
+      // A start that names no tool is a Codex one; every other request comes back exactly as sent.
+      expect(schema.parse(input)).toEqual(schema === BrowserStartDeviceLoginRequestSchema ? { provider: 'codex', ...input } : input);
+    }
+  });
+  it('accepts a Copilot start and no other tool', () => {
+    const start = { nodeId: 'native-node', profileId: 'work-1a2b' };
+    expect(BrowserStartDeviceLoginRequestSchema.parse({ ...start, provider: 'copilot' })).toEqual({ ...start, provider: 'copilot' });
+    expect(BrowserStartDeviceLoginRequestSchema.safeParse({ ...start, provider: 'gemini' }).success).toBe(false);
   });
   it.each(['code', 'owner', 'generation', 'expectedIdentity', 'command', 'approvalId'])('rejects caller-supplied %s', (field) => {
     for (const [schema, input] of cases()) {

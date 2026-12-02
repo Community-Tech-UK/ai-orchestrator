@@ -32,11 +32,12 @@ describe('WorkerAgent private device-login routing', () => {
     const receiver = {
       codexDeviceLogin: { shutdown: () => order.push('private') },
       claudeToken: { shutdown: () => order.push('claude-token') },
+      providerKey: { shutdown: () => order.push('provider-key') },
       stopHeartbeat: vi.fn(), keepAwake: { shutdown: vi.fn() },
       rejectPendingRequests: () => order.push('ordinary'), cdpTunnel: { closeAll: vi.fn() }, registrationAccepted: true,
     };
     Reflect.get(WorkerAgent.prototype, 'resetCoordinatorSession').call(receiver, 'test-disconnect');
-    expect(order).toEqual(['private', 'claude-token', 'ordinary']);
+    expect(order).toEqual(['private', 'claude-token', 'provider-key', 'ordinary']);
     expect(receiver.registrationAccepted).toBe(false);
   });
 

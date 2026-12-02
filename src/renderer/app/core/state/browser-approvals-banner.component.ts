@@ -25,6 +25,7 @@ import {
   computed,
 } from '@angular/core';
 import { Router } from '@angular/router';
+import { providerName } from '../../../../shared/display-names';
 import { SessionNavigator } from '../services/session-navigator.service';
 import type {
   BrowserApprovalRequest,
@@ -461,7 +462,7 @@ export class BrowserApprovalsBannerComponent implements OnInit, OnDestroy {
   }
 
   describe(approval: BrowserApprovalRequest): string {
-    if (approval.deviceLogin) return `Review Codex sign-in for ${approval.deviceLogin.expectedIdentity}`;
+    if (approval.deviceLogin) return `Review ${providerName(approval.deviceLogin.origin === 'https://github.com' ? 'copilot' : 'codex')} sign-in for ${approval.deviceLogin.expectedIdentity}`;
     if (approval.secretRecovery) return `Review restoring browser access for ${secretRecoverySites(approval.secretRecovery)}`;
     if (approval.credentialAccess) return isNewLoginRequest(approval) ? 'New-login permission requested' : 'Saved-login permission requested';
     const action = approval.toolName.replace(/^browser\./, '').replaceAll('_', ' ');

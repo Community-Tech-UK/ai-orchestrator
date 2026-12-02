@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
+import type { NativeLoginFlow } from './native-login-flows';
 
 const LIFETIME_MS = 5 * 60_000;
 const OUTPUT_LIMIT = 32_768;
 const TERMINAL = new Set(['authenticated', 'failed', 'cancelled', 'expired']);
-const DEVICE_URL = 'https://auth.openai.com/codex/device';
 const BINDING_KEYS = ['browserNodeId', 'profileId', 'targetId', 'origin', 'documentId', 'extensionInstanceId', 'extensionGeneration', 'approvalId', 'expectedIdentity'] as const;
 
 export interface CodexDeviceLoginChild extends EventEmitter {
@@ -29,7 +29,7 @@ export interface CodexDeviceLoginBinding {
 export interface CodexDeviceLoginView {
   handle: string;
   profileId: string;
-  provider: 'codex';
+  provider: NativeLoginFlow['provider'];
   nodeId: string;
   expectedIdentity: string;
   expiresAt: number;
@@ -37,6 +37,8 @@ export interface CodexDeviceLoginView {
   error?: string;
 }
 export interface CodexDeviceLoginDependencies {
+  /** Which tool this is: its approval page and how its printed prompt is read. */
+  flow: NativeLoginFlow;
   /** Trusted campaign/account policy, never inferred from the request or browser. */
   expectedIdentity: string;
   nodeId: string;
@@ -99,7 +101,7 @@ export class CodexDeviceLoginService {
     let child: CodexDeviceLoginChild;
     try { child = this.deps.spawn(home); } catch { throw new Error('login_spawn_failed'); }
     const op: Operation = {
-      view: { handle: randomUUID(), profileId: input.profileId, provider: 'codex', nodeId: this.deps.nodeId,
+      view: { handle: randomUUID(), profileId: input.profileId, provider: this.deps.flow.provider, nodeId: this.deps.nodeId,
         expectedIdentity: input.expectedIdentity, expiresAt: Date.now() + LIFETIME_MS, state: 'starting' },
       owner: { ...owner }, home, child, abort: new AbortController(), output: '', bytes: 0,
     };
@@ -191,7 +193,7 @@ export class CodexDeviceLoginService {
 
   private authorize(op: Operation, binding: CodexDeviceLoginBinding, state: 'awaiting_handoff' | 'reserved'): void {
     if (op.authorizing) throw new Error('handoff_unavailable');
-    if (binding.origin !== new URL(DEVICE_URL).origin || binding.expectedIdentity !== op.view.expectedIdentity
+    if (binding.origin !== new URL(this.deps.flow.deviceUrl).origin || binding.expectedIdentity !== op.view.expectedIdentity
       || BINDING_KEYS.some((key) => typeof binding[key] !== 'string' || !binding[key])) throw new Error('handoff_not_authorized');
     op.authorizing = true;
     try {
@@ -215,17 +217,15 @@ export class CodexDeviceLoginService {
     if (op.bytes > OUTPUT_LIMIT) { this.finish(op, 'failed', 'login_output_limit'); return; }
     if (!stdout || op.view.state !== 'starting') return;
     op.output += chunk.toString();
-    // Pinned source: openai/codex rust-v0.169.0 login/src/device_code_auth.rs:136–163.
     // Length is deliberately not inferred from browser control count. Preserve display spelling.
-    const plain = stripVTControlCharacters(op.output).replace(/\r\n/g, '\n');
-    const match = /1\. Open this link in your browser and sign in to your account\n[ \t]+(\S+)\n\s*2\. Enter this one-time code \(expires in (\d+) minutes\)\n[ \t]+([^\n]+)\n/.exec(plain);
-    if (!match) return;
-    const code = match[3].trim();
-    if (match[1] !== DEVICE_URL || !/^[A-Z0-9-]{4,64}$/.test(code) || Number(match[2]) < 1) {
+    const prompt = this.deps.flow.parsePrompt(stripVTControlCharacters(op.output).replace(/\r\n/g, '\n'));
+    if (!prompt) return;
+    const code = prompt.code.trim();
+    if (prompt.url !== this.deps.flow.deviceUrl || !/^[A-Z0-9-]{4,64}$/.test(code) || prompt.minutes < 1) {
       this.finish(op, 'failed', 'unsupported_login_output'); return;
     }
     // A delayed prompt must not extend the provider's lifetime.
-    op.view.expiresAt = Math.min(op.view.expiresAt, op.view.expiresAt - LIFETIME_MS + Number(match[2]) * 60_000);
+    op.view.expiresAt = Math.min(op.view.expiresAt, op.view.expiresAt - LIFETIME_MS + prompt.minutes * 60_000);
     clearTimeout(op.timer);
     op.timer = setTimeout(() => this.finish(op, 'expired', 'operation_expired'), op.view.expiresAt - Date.now());
     op.timer.unref();

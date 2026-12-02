@@ -8,6 +8,7 @@
  * of the local CLI adapters.
  */
 import { handInClaudeTokenBeforeSpawn } from '../../providers/account-pool/claude-token-hand-in';
+import { prepareProviderKeyForSpawn, providerKeyAccountFor } from '../../providers/account-pool/provider-key-hand-in';
 import { EventEmitter } from 'events';
 import { randomUUID } from 'node:crypto';
 import { getLogger } from '../../logging/logger';
@@ -278,6 +279,8 @@ export class RemoteCliAdapter extends EventEmitter {
     let acknowledged = false;
     try {
       if (this.requestedCliType === 'claude') await handInClaudeTokenBeforeSpawn(this.targetNodeId, this.spawnOptions.accountRoute); // Route A; never fails the spawn
+      const copilotProfileId = this.spawnOptions.copilotAccountRoute?.profileId;
+      if (providerKeyAccountFor(this.requestedCliType, copilotProfileId)) await prepareProviderKeyForSpawn(this.targetNodeId, this.requestedCliType, copilotProfileId); // Copilot and Cursor keys, same rule
       const response = await sendRemoteSpawnRpc<{ instanceId: string }>(this.nodeConnection, this.targetNodeId, spawnParams,
         previous?.remoteInstanceId ?? undefined);
       // Success proves the old runtime was replaced even if this adapter was

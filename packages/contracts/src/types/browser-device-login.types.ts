@@ -1,4 +1,4 @@
-/** One native Codex sign-in; never a vault permission or reusable browser grant. */
+/** One native sign-in (Codex or Copilot); never a vault permission or reusable browser grant. */
 export interface BrowserDeviceLoginMetadata {
   operationHandle: string;
   ownerSessionId: string;
@@ -10,7 +10,9 @@ export interface BrowserDeviceLoginMetadata {
   browserProfileId: string;
   browserComputerName: string;
   targetId: string;
-  origin: 'https://auth.openai.com';
+  /** The tool's own sign-in website: it also says which tool this is. */
+  origin: 'https://auth.openai.com' | 'https://github.com';
+  /** Email for Codex, GitHub login for Copilot. */
   expectedIdentity: string;
   extensionInstanceId: string;
   extensionGeneration: string;

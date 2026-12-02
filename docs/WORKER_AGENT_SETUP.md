@@ -751,6 +751,22 @@ TLS; over plain WebSocket the worker refuses. The coordinator also needs the Bit
 Tech organisation and collection set (`browserVaultOrganizationId`, `browserVaultCollectionId`). Each account's token is
 used only after you turn on "Use the one-year token for this account" in Settings, Accounts.
 
+## Copilot and Cursor Keys (Optional)
+
+A worker can hold a GitHub Copilot or Cursor key so a session of that tool started on this computer is signed in without
+a login of its own. Switch it on in the worker's own `config.json`; the coordinator cannot switch it on for you:
+
+```json
+{ "providerKey": { "enabled": true } }
+```
+
+With it on, the worker advertises `providerKey` and keeps the key the coordinator hands it in memory only, giving it to a
+session as `COPILOT_GITHUB_TOKEN` or `CURSOR_API_KEY`. As with the Claude token, the connection to the coordinator must be
+certificate-validated TLS; over plain WebSocket the worker refuses. The key itself is pasted in Settings (the key box on
+the Copilot account or the Cursor tab) and kept in the Bitwarden Community Tech organisation, so the coordinator needs the
+vault unlocked and the organisation and collection set (`browserVaultOrganizationId`, `browserVaultCollectionId`). A
+Copilot key must be a fine-grained token with the "Copilot Requests" permission; a classic `ghp_` token is refused.
+
 ## Step 6 — Verify the Connection
 
 Back on the Mac, the orchestrator should show the worker node in the **Remote Nodes** section of Settings with a "connected" status and node count. The node's capabilities (CPU cores, memory, GPU, installed CLIs, browser availability) are reported on connection and refreshed every heartbeat.

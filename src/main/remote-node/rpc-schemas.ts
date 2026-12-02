@@ -19,7 +19,7 @@ import { FileAttachmentSchema } from '@contracts/schemas/common';
 import { BrowserAttachExistingTabRequestSchema } from '@contracts/schemas/browser';
 import { withoutNestedExtensionInstanceId } from '../browser-gateway/browser-extension-rpc-payloads';
 import { WorkerAgentBuildSummarySchema } from './worker-agent-build-schema';
-import { WorkerAccountProfileIdsSchema, WorkerSignInsSchema } from './worker-account-capability-schemas';
+import { WorkerAccountProfileIdsSchema, WorkerCopilotSignInsSchema, WorkerSignInsSchema } from './worker-account-capability-schemas';
 import {
   LocalAiDiagnosticReportSchema,
   LocalAiProbeResultSchema,
@@ -153,7 +153,9 @@ const WorkerNodeCapabilitiesSchema = z.object({
   claudeSpawnPolicy: z.union([z.literal(1), z.literal(2)]).optional().catch(undefined), // Malformed reads as absent: policy-bearing Claude is refused.
   codexSpawnMetadata: z.literal(1).optional().catch(undefined),
   codexDeviceLogin: z.literal(1).optional().catch(undefined),
+  copilotDeviceLogin: z.literal(1).optional().catch(undefined),
   claudeToken: z.literal(1).optional().catch(undefined),
+  providerKey: z.literal(1).optional().catch(undefined),
   codexHelperPolicy: z.literal(1).optional().catch(undefined),
   codexThreadCredits: z.literal(1).optional().catch(undefined), // Malformed reads as absent: Codex is refused.
   codexExecSkillsPolicy: z.literal(1).optional().catch(undefined), // Malformed reads as absent: non-chat Codex is refused.
@@ -200,6 +202,7 @@ const WorkerNodeCapabilitiesSchema = z.object({
   hasDocker: z.boolean(),
   accountProfileIds: WorkerAccountProfileIdsSchema,
   signIns: WorkerSignInsSchema,
+  copilotSignIns: WorkerCopilotSignInsSchema,
   maxConcurrentInstances: z.number().int().positive(),
   workingDirectories: z.array(z.string()),
   browsableRoots: z.array(z.string()).default([]),

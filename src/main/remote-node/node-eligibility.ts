@@ -1,7 +1,7 @@
 import type { PooledProvider } from '../../shared/types/provider-account.types';
 import type { WorkerNodeCapabilities, WorkerNodeSignIn } from '../../shared/types/worker-node.types';
 
-type SignInProvider = WorkerNodeSignIn['provider'];
+type SignInProvider = WorkerNodeSignIn['provider'] | 'copilot';
 
 let claudeTokenCovers: ((profileId: string) => boolean) | null = null;
 
@@ -32,10 +32,16 @@ export function nodeHasFolder(capabilities: Pick<WorkerNodeCapabilities, 'workin
  * hasn't sent its sign-ins yet; `unknown` is a check that couldn't read the answer. Neither is proof it can run there.
  */
 export function nodeSignInState(
-  capabilities: Pick<WorkerNodeCapabilities, 'signIns' | 'claudeToken'>,
+  capabilities: Pick<WorkerNodeCapabilities, 'signIns' | 'claudeToken' | 'copilotSignIns'>,
   provider: SignInProvider,
   profileId: string,
 ): NodeSignInState {
+  // Copilot's sign-ins come in their own list; a worker that doesn't send it hasn't reported, which is not proof.
+  if (provider === 'copilot') {
+    return capabilities.copilotSignIns
+      ? capabilities.copilotSignIns.find(entry => entry.profileId === profileId)?.state ?? 'signed-out'
+      : 'unreported';
+  }
   // A Claude account on its one-year token is signed in on any computer that can hold the token: the controller hands
   // it to each session there, so the computer's own login store plays no part (Route A of the sign-in plan).
   if (provider === 'claude' && capabilities.claudeToken === 1 && claudeTokenCovers?.(profileId)) return 'signed-in';

@@ -8,7 +8,8 @@
  *
  * Sign-in is deliberately not something this component can complete: it opens a
  * terminal running `copilot login` with that profile's own state directory.
- * Harness never sees the token.
+ * Harness never sees that token. A long-lived key can be pasted instead (the key box under each account); it is
+ * kept in the password vault so sessions on other computers can use it too.
  */
 
 import { ConfirmService } from '../../shared/confirm/confirm.service';
@@ -24,6 +25,8 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { PromptModalComponent } from '../../shared/components/prompt-modal/prompt-modal.component';
+import { ProviderKeyBoxComponent } from './provider-key-box.component';
+import { SignInApprovalToggleComponent } from '../../shared/components/sign-in-approval-toggle.component';
 import {
   CopilotAccountIpcService,
   type CopilotAccountDiagnosticsView,
@@ -50,7 +53,7 @@ interface RuleGroup {
   standalone: true,
   selector: 'app-copilot-accounts-tab',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AioTooltipDirective, FormsModule, PromptModalComponent],
+  imports: [AioTooltipDirective, FormsModule, PromptModalComponent, ProviderKeyBoxComponent, SignInApprovalToggleComponent],
   template: `
     <div class="copilot-accounts-tab">
       <div class="tab-header">
@@ -143,6 +146,11 @@ interface RuleGroup {
               </div>
             </dl>
 
+            @if (!account.isLegacy) {
+              <app-sign-in-approval-toggle [accountLabel]="account.label" [approved]="account.signInApprovedAt !== undefined"
+                [disabled]="busy()" (changed)="setSignInApproval(account, $event)" />
+            }
+
             @if (account.binding?.state === 'identity-mismatch') {
               <p class="mismatch">
                 This account is signed in as
@@ -203,6 +211,12 @@ interface RuleGroup {
                 Remove
               </button>
             </div>
+
+            @if (account.host === 'github.com') {
+              <div class="key-section">
+                <app-provider-key-box tool="copilot" [accountId]="account.id" />
+              </div>
+            }
 
             <div class="rules">
               <h4>Repositories and folders routed here</h4>
@@ -431,7 +445,7 @@ interface RuleGroup {
     .account-facts dd { margin: 2px 0 0; }
     .mismatch { margin: 0; color: var(--text-primary); }
     .account-actions, .add-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .rules { border-top: 1px solid var(--border-color); padding-top: 10px; }
+    .rules, .key-section { border-top: 1px solid var(--border-color); padding-top: 10px; }
     .rules h4, .add-account h4, .route-workspace h4 { margin: 0 0 8px; font-size: 13px; }
     .rule-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; flex-wrap: wrap; }
     .rule-target { font-family: var(--font-mono, monospace); font-size: 12px; }
@@ -633,6 +647,9 @@ export class CopilotAccountsTabComponent implements OnInit {
     await this.mutate(() => this.ipc.updatePolicy(account.id, { automationPolicy }));
   }
 
+  setSignInApproval(account: CopilotAccountView, signInApproval: boolean): Promise<void> {
+    return this.mutate(() => this.ipc.updatePolicy(account.id, { signInApproval }));
+  }
   async setDefault(account: CopilotAccountView): Promise<void> {
     await this.mutate(() => this.ipc.setDefault(account.id));
   }

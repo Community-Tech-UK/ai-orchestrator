@@ -16,12 +16,12 @@ const metadata: BrowserDeviceLoginMetadata = {
 };
 const completion = { completed: true, observationBlocked: 'browser_secret_observation_blocked_for_tainted_origin' };
 afterEach(() => vi.useRealTimers());
-function setup() {
+function setup(options: { provider?: 'codex' | 'copilot'; version?: string } = {}) {
   let now = 1000;
   const contacts = new BrowserExtensionContactState({ now: () => now });
   contacts.markExtensionContact(metadata.browserNodeId);
   contacts.markExtensionRuntime(metadata.browserNodeId, {
-    extensionInstanceId: metadata.extensionInstanceId, extensionStartedAt: 100, extensionVersion: '0.2.61',
+    extensionInstanceId: metadata.extensionInstanceId, extensionStartedAt: 100, extensionVersion: options.version ?? '0.2.61',
   });
   const ledger = new BrowserOneTimeCodeFillLedger(() => now);
   const requests: BrowserExtensionSendCommandRequest[] = [];
@@ -39,7 +39,7 @@ function setup() {
   const deps = { commands: { sendCommand, cancelCommand: vi.fn(() => true) }, contacts, ledger,
     captureConfidentialConnection: vi.fn(() => confidential), isCurrent: vi.fn(() => true),
     isCleanupCurrent: vi.fn(() => true), isApproved: vi.fn(() => true), protectionEnabled: vi.fn(() => true), now: () => now };
-  const destination = { ...metadata, tabId: 42 };
+  const destination = { ...metadata, provider: options.provider ?? 'codex', tabId: 42 };
   const driver = createBrowserDeviceLoginDriver(deps, destination);
   const controller = new AbortController();
   async function ready() {
@@ -288,5 +288,35 @@ describe('private Codex browser driver', () => {
     await expect(s.driver.fillAndSubmit('TESTCODEX', s.controller.signal)).rejects.toEqual(new Error('codex_device_handoff_refused'));
     await expect(s.driver.fillAndSubmit('TESTCODEX', s.controller.signal)).rejects.toThrow('codex_device_handoff_refused');
     expect(s.deps.commands.sendCommand).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('private browser driver for GitHub (Copilot)', () => {
+  it('names the tool on every command, so the extension runs only that tool\'s page code', async () => {
+    const codex = setup(); await codex.ready();
+    await codex.driver.fillAndSubmit('TESTCODEX', codex.controller.signal);
+    expect(codex.requests.map((request) => request.payload?.['provider'])).toEqual(['codex', 'codex', 'codex', 'codex']);
+    const copilot = setup({ provider: 'copilot', version: '0.2.62' }); await copilot.ready();
+    await copilot.driver.fillAndSubmit('ABCD-1234', copilot.controller.signal);
+    expect(copilot.requests.map((request) => request.payload?.['provider'])).toEqual(['copilot', 'copilot', 'copilot', 'copilot']);
+    expect(copilot.requests[2]!.payload).not.toHaveProperty('code');
+  });
+
+  it('refuses a bundle that only knows Codex\'s page, before any command is sent', async () => {
+    const s = setup({ provider: 'copilot', version: '0.2.61' });
+    await expect(s.driver.context(s.controller.signal)).rejects.toThrow('codex_device_handoff_refused');
+    expect(s.requests).toHaveLength(0);
+  });
+
+  it.each(['TESTCODEX', 'abcd-1234', 'ABCD1234', 'ABCD-12345', 'ABCD-123'])('never sends a code of the wrong shape for GitHub: %s', async (code) => {
+    const s = setup({ provider: 'copilot', version: '0.2.62' }); await s.ready();
+    await expect(s.driver.fillAndSubmit(code, s.controller.signal)).rejects.toThrow('codex_device_handoff_refused');
+    expect(s.requests).toHaveLength(2);
+  });
+
+  it('refuses GitHub\'s code shape for Codex', async () => {
+    const s = setup(); await s.ready();
+    await expect(s.driver.fillAndSubmit('ABCD-1234', s.controller.signal)).rejects.toThrow('codex_device_handoff_refused');
+    expect(s.requests).toHaveLength(2);
   });
 });

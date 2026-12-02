@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodexDeviceLoginService, type CodexDeviceLoginChild } from './codex-device-login';
+import { CODEX_LOGIN_FLOW, COPILOT_LOGIN_FLOW, type NativeLoginFlow } from './native-login-flows';
 import { prepareCodexDeviceLoginHome, codexDeviceLoginSpawnOptions, spawnCodexDeviceLogin } from './codex-device-login-runtime';
 
 const roots = vi.hoisted(() => ({ current: '' }));
@@ -34,13 +35,13 @@ class Child extends EventEmitter implements CodexDeviceLoginChild {
   kill() { this.killed = true; return true; }
 }
 
-function harness() {
+function harness(flow: NativeLoginFlow = CODEX_LOGIN_FLOW) {
   const child = new Child();
   const deliver = vi.fn(async (_code: string, _binding: typeof binding, _signal: AbortSignal): Promise<void> => undefined);
   const probe = vi.fn(async (_home: string, _signal: AbortSignal) => identity);
   const authorize = vi.fn(() => true);
   const service = new CodexDeviceLoginService({
-    expectedIdentity: identity, nodeId: 'test-native',
+    flow, expectedIdentity: identity, nodeId: 'test-native',
     prepareHome: prepareCodexDeviceLoginHome, spawn: () => child,
     probeIdentity: probe, authorizeHandoff: authorize, deliver,
   });
@@ -316,5 +317,40 @@ describe('fresh native profile and spawn preparation', () => {
   it('discards native spawn exception text', () => {
     vi.mocked(nativeSpawn).mockImplementation(() => { throw new Error('PRIVATE_PLACEHOLDER'); });
     expect(() => spawnCodexDeviceLogin(join(roots.current, 'native-codex'), roots.current)).toThrow('login_spawn_failed');
+  });
+});
+
+describe('device login flows', () => {
+  const copilotPrompt = 'To authenticate, visit https://github.com/login/device and enter code TEST-1234\nWaiting for authorization...\n';
+  const copilotBinding = { ...binding, origin: 'https://github.com' };
+
+  it('reads each tool\'s own prompt, and only once it has fully arrived', () => {
+    expect(CODEX_LOGIN_FLOW.parsePrompt(prompt)).toEqual({ url: 'https://auth.openai.com/codex/device', code: 'TEST-CODEX', minutes: 15 });
+    expect(COPILOT_LOGIN_FLOW.parsePrompt(copilotPrompt)).toEqual({ url: 'https://github.com/login/device', code: 'TEST-1234', minutes: 15 });
+    expect(COPILOT_LOGIN_FLOW.parsePrompt(copilotPrompt.slice(0, 66))).toBeNull();
+    expect(COPILOT_LOGIN_FLOW.parsePrompt(prompt)).toBeNull();
+  });
+
+  it('runs a Copilot login through the same service, bound to GitHub\'s page only', async () => {
+    const h = harness(COPILOT_LOGIN_FLOW);
+    try {
+      const view = h.start();
+      expect(view.provider).toBe('copilot');
+      h.child.stdout.write(copilotPrompt);
+      expect(h.service.read(view.handle, owner).state).toBe('awaiting_handoff');
+      expect(() => h.service.reserveHandoff(view.handle, owner, binding)).toThrow('handoff_not_authorized');
+      const reservation = h.service.reserveHandoff(view.handle, owner, copilotBinding);
+      await h.service.deliverHandoff(reservation, owner, copilotBinding);
+      expect(h.deliver).toHaveBeenCalledWith('TEST-1234', expect.objectContaining({ operationHandle: view.handle }), expect.any(AbortSignal));
+    } finally { h.service.shutdown(); }
+  });
+
+  it('fails a prompt that names a different address than the tool\'s own page', () => {
+    const h = harness(COPILOT_LOGIN_FLOW);
+    try {
+      const view = h.start();
+      h.child.stdout.write(copilotPrompt.replace('https://github.com/login/device', 'https://example.invalid/device'));
+      expect(h.service.read(view.handle, owner)).toMatchObject({ state: 'failed', error: 'unsupported_login_output' });
+    } finally { h.service.shutdown(); }
   });
 });

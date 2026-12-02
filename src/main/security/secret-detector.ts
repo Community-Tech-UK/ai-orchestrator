@@ -202,6 +202,7 @@ const VALUE_PREFIX_PATTERNS: {
   { type: 'token', name: 'github_pat', pattern: /ghp_[A-Za-z0-9_]{36,}/, confidence: 'high' },
   { type: 'token', name: 'github_fine_grained', pattern: /github_pat_[A-Za-z0-9_]{22,}/, confidence: 'high' },
   { type: 'token', name: 'github_oauth', pattern: /gho_[A-Za-z0-9_]{36,}/, confidence: 'high' },
+  { type: 'token', name: 'github_app_user', pattern: /ghu_[A-Za-z0-9_]{36,}/, confidence: 'high' },
   { type: 'api_key', name: 'aws_access_key', pattern: /AKIA[0-9A-Z]{16}/, confidence: 'high' },
   { type: 'api_key', name: 'anthropic_api_key', pattern: /sk-ant-api03-[A-Za-z0-9_-]{20,}/, confidence: 'high' },
   // `claude setup-token` subscription token (and its renewing sibling): never to appear in a log or a result.

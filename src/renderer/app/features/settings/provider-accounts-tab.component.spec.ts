@@ -11,6 +11,7 @@ import {
   type ProviderAccountDoctorView,
   type ProviderAccountView,
 } from '../../core/services/ipc/provider-account-ipc.service';
+import { ProviderKeyIpcService } from '../../core/services/ipc/provider-key-ipc.service';
 import { ProviderIpcService } from '../../core/services/ipc/provider-ipc.service';
 import { defaultProviderAccountPools, type ProviderAccountPools } from '../../../../shared/types/provider-account.types';
 import { ProviderAccountsTabComponent } from './provider-accounts-tab.component';
@@ -69,6 +70,11 @@ const ipc = {
 };
 
 /** Sign-in for providers that have no account list on this page. */
+const keyIpc = {
+  status: vi.fn(async () => ({ present: false })),
+  save: vi.fn(async () => ({ ok: true as const, savedAt: 1 })),
+};
+
 const providerIpc = {
   runProviderLogin: vi.fn(async (): Promise<MutationResult> => ({
     success: true,
@@ -100,12 +106,14 @@ beforeEach(async () => {
   connectedNodesValue = [];
   for (const spy of Object.values(ipc)) spy.mockClear();
   providerIpc.runProviderLogin.mockClear();
+  keyIpc.status.mockClear();
   providerIpc.runProviderLogin.mockResolvedValue({ success: true, data: { terminal: 'Terminal', command: 'grok login' } });
   await TestBed.configureTestingModule({
     imports: [ProviderAccountsTabComponent],
     providers: [
       { provide: ProviderAccountIpcService, useValue: ipc },
       { provide: ProviderIpcService, useValue: providerIpc },
+      { provide: ProviderKeyIpcService, useValue: keyIpc },
       // Deterministic worker roster: the per-machine MiMo rows read it.
       { provide: RemoteNodeStore, useValue: { connectedNodes: () => connectedNodesValue } },
     ],
@@ -113,6 +121,14 @@ beforeEach(async () => {
 });
 
 describe('ProviderAccountsTabComponent', () => {
+  it('has one Cursor key box, headed with the shared tool name', async () => {
+    const fixture = await render();
+    const section = fixture.nativeElement.querySelector('[data-provider="cursor-key"]') as HTMLElement;
+    expect(section.querySelector('.provider-title')?.textContent?.trim()).toBe('Cursor key');
+    expect(section.querySelectorAll('app-provider-key-box').length).toBe(1);
+    expect(keyIpc.status).toHaveBeenCalledWith('cursor', 'default');
+  });
+
   it('shows each Claude account in priority order with identity, plan and sign-in state', async () => {
     const fixture = await render();
     const section = claudeSection(fixture);
@@ -189,7 +205,7 @@ describe('ProviderAccountsTabComponent', () => {
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('.provider-accounts-tab > [role="alert"]')?.textContent)
         .toContain('Sign-in command could not be copied.');
-      expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.notice-banner[role="status"]')).toBeNull();
     } finally {
       fixture.destroy();
     }
@@ -615,7 +631,7 @@ describe('ProviderAccountsTabComponent — MiMo accounts', () => {
       await settle(fixture);
       expect(cards[1]!.querySelector('[role="alert"]')?.textContent).toContain('Secure session storage is unavailable.');
       expect(cards[0]!.querySelector('[role="alert"]')).toBeNull();
-      expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.notice-banner[role="status"]')).toBeNull();
     } finally {
       fixture?.destroy();
       if (original) ipc.list.mockImplementation(original);
@@ -724,7 +740,7 @@ describe('ProviderAccountsTabComponent — MiMo accounts', () => {
       connect!.click();
       await settle(fixture);
       expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain('Secure session storage is unavailable.');
-      expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.notice-banner[role="status"]')).toBeNull();
     } finally {
       fixture?.destroy();
       if (original) ipc.list.mockImplementation(original);
@@ -835,18 +851,18 @@ describe('ProviderAccountsTabComponent — MiMo accounts', () => {
         row.querySelector<HTMLButtonElement>('button')!.click();
         await settle(fixture);
         if (mode === 'success') {
-          expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
+          expect(fixture.nativeElement.querySelector('.notice-banner[role="status"]')).toBeNull();
           expect(writeText).toHaveBeenCalledExactlyOnceWith(command);
           finishCopy();
           await settle(fixture);
-          expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent)
+          expect(fixture.nativeElement.querySelector('.notice-banner[role="status"]')?.textContent)
             .toContain('Copied the sign-in command. Run it in a terminal on that machine.');
         } else {
           expect(writeText).toHaveBeenCalledTimes(mode === 'missing' ? 0 : 1);
           if (mode === 'denied') expect(writeText).toHaveBeenCalledWith(command);
-          expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent)
+          expect(fixture.nativeElement.querySelector('.notice-banner[role="status"]')?.textContent)
             .toContain('Could not copy. Select the command shown beside this button and copy it yourself.');
-          expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent).not.toMatch(/^Copied /);
+          expect(fixture.nativeElement.querySelector('.notice-banner[role="status"]')?.textContent).not.toMatch(/^Copied /);
         }
         expect(row.querySelector('code')?.textContent?.trim()).toBe(command);
       } finally {

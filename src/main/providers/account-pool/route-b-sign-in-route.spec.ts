@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SignInRepairExecutor } from './provider-sign-in-repair';
 
 const fakes = vi.hoisted(() => ({
-  nodes: new Map<string, { status: string; capabilities: { codexDeviceLogin?: number } }>(),
+  nodes: new Map<string, { status: string; capabilities: { codexDeviceLogin?: number; copilotDeviceLogin?: number } }>(),
   tabs: [] as Record<string, unknown>[],
   findOrOpen: vi.fn(),
   register: vi.fn(),
@@ -29,7 +29,7 @@ const target = { tool: 'codex', profileId: 'work', nodeId: 'pc', computerName: '
 /** Registers the route and returns the executor it registered. */
 async function run(): Promise<{ executor: SignInRepairExecutor }> {
   initializeRouteBSignInRoute();
-  return { executor: fakes.register.mock.calls[0]![1] as SignInRepairExecutor };
+  return { executor: fakes.register.mock.calls[0]![2] as SignInRepairExecutor };
 }
 
 describe('Route B wiring', () => {
@@ -43,7 +43,7 @@ describe('Route B wiring', () => {
   it('registers one executor for route B and removes it on cleanup', async () => {
     const unregister = vi.fn(); fakes.register.mockReturnValue(unregister);
     initializeRouteBSignInRoute();
-    expect(fakes.register).toHaveBeenCalledWith('B', expect.objectContaining({ run: expect.any(Function) }));
+    expect(fakes.register).toHaveBeenCalledWith('B', ['codex', 'copilot'], expect.objectContaining({ run: expect.any(Function) }));
     expect(fakes.cleanup).toHaveBeenCalledWith(unregister);
   });
 
@@ -93,5 +93,39 @@ describe('Route B wiring', () => {
     const { executor } = await run();
     expect(await executor.run(target)).toEqual({ outcome: 'failed', reason: 'device_login_start_refused' });
     expect(fakes.owner.release).toHaveBeenCalledTimes(1);
+  });
+
+  describe('GitHub Copilot', () => {
+    const copilot = { ...target, tool: 'copilot' } as const;
+
+    it('needs the computer\'s own Copilot policy, not the Codex one', async () => {
+      const { executor } = await run();
+      fakes.nodes.set('pc', { status: 'connected', capabilities: { codexDeviceLogin: 1 } });
+      expect(await executor.run(copilot)).toEqual({ outcome: 'failed', reason: 'worker_cannot_sign_in' });
+      fakes.nodes.set('pc', { status: 'connected', capabilities: { copilotDeviceLogin: 1 } });
+      expect(await executor.run(target)).toEqual({ outcome: 'failed', reason: 'worker_cannot_sign_in' });
+    });
+
+    it('offers only GitHub tabs for a Copilot sign-in, and only OpenAI tabs for a Codex one', async () => {
+      fakes.nodes.set('pc', { status: 'connected', capabilities: { codexDeviceLogin: 1, copilotDeviceLogin: 1 } });
+      fakes.tabs.push(tab({ targetId: 'openai' }), tab({ targetId: 'github', origin: 'https://github.com' }));
+      fakes.controller.start.mockResolvedValue({ handle: 'h', state: 'awaiting_handoff' });
+      fakes.controller.fill.mockRejectedValue(new Error('refused'));
+      const { executor } = await run();
+      await executor.run(copilot);
+      expect(fakes.controller.start.mock.calls[0]![0]).toEqual({ provider: 'copilot', nodeId: 'pc', profileId: 'work' });
+      expect(fakes.controller.fill.mock.calls.map(([input]) => input.targetId)).toEqual(['github']);
+      fakes.controller.fill.mockClear();
+      await executor.run(target);
+      expect(fakes.controller.fill.mock.calls.map(([input]) => input.targetId)).toEqual(['openai']);
+    });
+
+    it('opens GitHub\'s device page when no GitHub tab is open', async () => {
+      fakes.nodes.set('pc', { status: 'connected', capabilities: { copilotDeviceLogin: 1 } });
+      fakes.findOrOpen.mockResolvedValue({ decision: 'requires_user', outcome: 'not_run', data: null });
+      const { executor } = await run();
+      expect(await executor.run(copilot)).toMatchObject({ outcome: 'needs-you', cause: 'route-b-browser-approval' });
+      expect(fakes.findOrOpen).toHaveBeenCalledWith({ url: 'https://github.com/login/device?skip_account_picker=true', nodeId: 'pc' });
+    });
   });
 });

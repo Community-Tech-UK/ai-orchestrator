@@ -17,6 +17,12 @@ describe('adapter factory — cursor', () => {
     }).acpConfig.authMethodId).toBe('cursor_login');
   });
 
+  it('names the one Cursor key account, so a held key reaches the session (Route A)', () => {
+    const adapter = createCliAdapter('cursor', { workingDirectory: '/tmp' });
+    expect((adapter as unknown as { getConfig(): { providerKey?: unknown } }).getConfig().providerKey)
+      .toEqual({ tool: 'cursor', accountId: 'default' });
+  });
+
   it('passes resume session options through to the ACP adapter', () => {
     const adapter = createCliAdapter('cursor', {
       workingDirectory: '/tmp',

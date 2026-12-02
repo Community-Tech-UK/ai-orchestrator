@@ -11,7 +11,7 @@ const owner = { sessionId: 'test-owner', generation: 'test-generation' };
 const handle = '11111111-1111-4111-8111-111111111111';
 const documentId = '22222222-2222-4222-8222-222222222222';
 const fill = { loginHandle: handle, profileId: 'browser-profile', targetId: 'target' };
-const native = { nodeId: 'native', profileId: 'fresh-profile' };
+const native = { provider: 'codex' as const, nodeId: 'native', profileId: 'fresh-profile' };
 const refused = new Error('device_login_request_refused');
 afterEach(() => vi.useRealTimers());
 function setup() {
@@ -60,7 +60,7 @@ function setup() {
       extensionInstanceId: 'test-install', extensionGeneration: '100', computerName: 'Browser', isCurrent: () => live.tab })),
     worker: { request }, captureConfidentialConnection: vi.fn((nodeId?: string): (() => boolean) => () => nodeId === 'browser' ? live.browser : true), approvals, transfers,
     commands: { sendCommand, cancelCommand: vi.fn(() => true) }, contacts, ledger: new BrowserOneTimeCodeFillLedger(), protectionEnabled: () => true,
-    hasStandingSignInApproval: vi.fn((_profileId: string) => standing.granted), signInUses };
+    hasStandingSignInApproval: vi.fn((_provider: string, _profileId: string) => standing.granted), signInUses };
   const controller = new BrowserDeviceLoginOperationController(deps);
   return { controller, deps, requests, commands, view, snapshot, live, standing, signInUses };
 }

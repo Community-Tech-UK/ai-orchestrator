@@ -133,6 +133,7 @@ function toSafeProfile(
     automationPolicy: profile.automationPolicy,
     isDefault: profile.isDefault,
     isLegacy: profile.isLegacy ?? false,
+    ...(profile.signInApprovedAt !== undefined ? { signInApprovedAt: profile.signInApprovedAt } : {}),
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt,
     ...(binding
@@ -236,15 +237,19 @@ export function registerCopilotAccountHandlers(
   handle(
     IPC_CHANNELS.COPILOT_ACCOUNT_UPDATE_POLICY,
     CopilotAccountUpdatePolicyPayloadSchema,
-    (payload) => ({
-      success: true,
-      data: toSafeProfile(
-        store.updatePolicy(payload.profileId, {
-          ...(payload.scopePolicy ? { scopePolicy: payload.scopePolicy } : {}),
-          ...(payload.automationPolicy ? { automationPolicy: payload.automationPolicy } : {}),
-        }),
-      ),
-    }),
+    (payload) => {
+      const profile = store.updatePolicy(payload.profileId, {
+        ...(payload.scopePolicy ? { scopePolicy: payload.scopePolicy } : {}),
+        ...(payload.automationPolicy ? { automationPolicy: payload.automationPolicy } : {}),
+        ...(payload.signInApproval !== undefined ? { signInApproval: payload.signInApproval } : {}),
+      });
+      if (payload.signInApproval !== undefined) {
+        logger.info(payload.signInApproval ? 'Standing sign-in approval given' : 'Standing sign-in approval withdrawn', {
+          provider: 'copilot', profileId: payload.profileId,
+        });
+      }
+      return { success: true, data: toSafeProfile(profile) };
+    },
     'COPILOT_ACCOUNT_UPDATE_POLICY_FAILED',
   );
 

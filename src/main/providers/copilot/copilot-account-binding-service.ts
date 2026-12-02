@@ -30,6 +30,7 @@ import type {
 import { normalizeCopilotHost } from '../../../shared/types/copilot-account.types';
 import { resolveCopilotProfileHome } from '../../cli/adapters/copilot/copilot-account-home-resolver';
 import { getLogger } from '../../logging/logger';
+import { resolveProviderKey } from '../account-pool/provider-key-source';
 
 const logger = getLogger('CopilotAccountBinding');
 
@@ -141,6 +142,12 @@ export class CopilotAccountBindingService {
     nodeId: string = LOCAL_COPILOT_NODE_ID,
   ): Promise<CopilotAccountBindingStatus> {
     const key = this.cacheKey(profile.id, nodeId);
+    // A key held for this account outranks every stored login (COPILOT_GITHUB_TOKEN is read first), so the session runs
+    // as the key's owner whatever this computer's keychain holds. The key was checked against this account's GitHub
+    // login when it was saved (provider-key-service.ts), so that is the identity reported here.
+    if (normalizeCopilotHost(profile.host) === 'github.com' && await resolveProviderKey('copilot', profile.id)) {
+      return this.build(profile, nodeId, 'authenticated', { host: 'github.com', ...(profile.expectedLogin ? { login: profile.expectedLogin } : {}) });
+    }
     const configPath = (() => {
       try {
         return join(this.homeFor(profile), 'config.json');

@@ -139,6 +139,15 @@ let gatewayStateLoaded = false;
 let gatewayStatePromise = null;
 let secretObservationBoundary = Promise.resolve();
 let codexDeviceAdapter = null;
+let githubDeviceAdapter = null;
+function invalidateAllDeviceHandoffs() {
+  codexDeviceAdapter?.invalidateAll();
+  githubDeviceAdapter?.invalidateAll();
+}
+function invalidateDeviceHandoffTab(tabId) {
+  codexDeviceAdapter?.invalidateTab(tabId);
+  githubDeviceAdapter?.invalidateTab(tabId);
+}
 const codexDeviceCommandPorts = new WeakMap();
 const sharedTabs = [];
 const bridges = BRIDGE_DEFINITIONS.map(createBridge);
@@ -713,7 +722,7 @@ function setBridgeState(bridge, state) {
     return;
   }
   bridge.state = state;
-  if (state !== 'connected') codexDeviceAdapter?.invalidateAll();
+  if (state !== 'connected') invalidateAllDeviceHandoffs();
   bridge.stateChangedAt = Date.now();
   if (state === 'connected') {
     bridge.unhealthySince = null;
@@ -861,7 +870,7 @@ function assertGatewayEnabled() {
 }
 
 function stopAllBridges() {
-  codexDeviceAdapter?.invalidateAll();
+  invalidateAllDeviceHandoffs();
   for (const bridge of bridges) {
     clearReconnectTimer(bridge);
     clearPollInFlight(bridge);
@@ -1784,7 +1793,7 @@ async function applySecretObservationProtectionEnabled(enabled) {
     secretRecoveryRequest = null;
     return;
   }
-  if (!next) codexDeviceAdapter?.invalidateAll();
+  if (!next) invalidateAllDeviceHandoffs();
   return runWithSecretObservationBoundary(async () => {
     await loadSecretTaints();
     secretObservationProtectionEnabled = next;
@@ -2774,15 +2783,21 @@ async function executeCodexDeviceCommand(command, deadlineAt) {
     if (!dispatch?.port || dispatch.bridge.nativePort !== dispatch.port || dispatch.bridge.state !== 'connected') {
       throw new Error('codex_device_handoff_refused');
     }
-    if (!codexDeviceAdapter) {
-      codexDeviceAdapter = createCodexDeviceExtensionAdapter({
-        chrome,
-        runtime: () => ({ extensionInstanceId, extensionGeneration: String(SW_STARTED_AT) }),
-        enabled: () => gatewayEnabled && isSecretObservationProtectionEnabled(),
-        withBoundary: runWithSecretObservationBoundary,
-        taint: markSecretTaintLocked,
-      });
+    // The tool's own page code runs under the same dispatcher. A command with no provider is Codex's, as it always was.
+    const provider = command.payload?.provider ?? 'codex';
+    if (provider !== 'codex' && provider !== 'copilot') throw new Error('codex_device_handoff_refused');
+    const adapterDeps = () => ({
+      chrome,
+      runtime: () => ({ extensionInstanceId, extensionGeneration: String(SW_STARTED_AT) }),
+      enabled: () => gatewayEnabled && isSecretObservationProtectionEnabled(),
+      withBoundary: runWithSecretObservationBoundary,
+      taint: markSecretTaintLocked,
+    });
+    if (provider === 'copilot') {
+      githubDeviceAdapter ??= createGithubDeviceExtensionAdapter(adapterDeps());
+      return await githubDeviceAdapter.run(command, deadlineAt, dispatch.bridge);
     }
+    codexDeviceAdapter ??= createCodexDeviceExtensionAdapter(adapterDeps());
     return await codexDeviceAdapter.run(command, deadlineAt, dispatch.bridge);
   } catch {
     throw new Error('codex_device_handoff_refused');
@@ -3020,7 +3035,7 @@ async function forceReleaseCommandResources(command) {
   if (typeof tabId !== 'number') {
     return;
   }
-  codexDeviceAdapter?.invalidateTab(tabId);
+  invalidateDeviceHandoffTab(tabId);
   // The watchdog path is one of the "command ended" cases: a killed
   // http_auth_navigate must never leave its staged credential behind.
   clearHttpAuthStage(tabId);

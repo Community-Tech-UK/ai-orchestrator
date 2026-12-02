@@ -26,7 +26,7 @@ import type {
   BrowserElementContext,
   BrowserGrantProposal,
 } from '@contracts/types/browser';
-import { computerName } from '../../../../shared/display-names';
+import { computerName, providerName } from '../../../../shared/display-names';
 import { PERMISSION_SCOPE_WORDS } from '../../../../shared/permissions/permission-scope-presentation';
 export { browserApprovalFailureText } from '../../core/state/browser-approvals-banner.rules';
 import {
@@ -229,24 +229,26 @@ function presentDeviceLogin(
   ctx: BrowserApprovalContext,
 ): BrowserApprovalView {
   const format = ctx.formatTime ?? ((timestamp: number) => new Date(timestamp).toLocaleString());
+  // The sign-in website says which tool this is.
+  const tool = providerName(device.origin === 'https://github.com' ? 'copilot' : 'codex');
   return {
-    approval, kind: 'device-login', kindLabel: 'Codex sign-in',
-    headline: `Sign in to Codex as ${device.expectedIdentity}`,
+    approval, kind: 'device-login', kindLabel: `${tool} sign-in`,
+    headline: `Sign in to ${tool} as ${device.expectedIdentity}`,
     facts: [
       ...(device.sessionName ? [{ label: 'Session', value: device.sessionName }] : []),
       { label: 'Account', value: device.expectedIdentity },
-      { label: 'Codex computer', value: device.nativeComputerName },
-      { label: 'Codex profile', value: device.nativeProfileId },
+      { label: `${tool} computer`, value: device.nativeComputerName },
+      { label: `${tool} profile`, value: device.nativeProfileId },
       { label: 'Browser computer', value: device.browserComputerName },
-      { label: 'Website', value: 'auth.openai.com' },
+      { label: 'Website', value: new URL(device.origin).hostname },
       { label: 'Reply before', value: format(device.expiresAt) },
     ],
     details: compact([
       ['Browser profile', device.browserProfileId], ['Target', device.targetId],
-      ['Codex computer id', device.nativeNodeId], ['Browser computer id', device.browserNodeId],
+      [`${tool} computer id`, device.nativeNodeId], ['Browser computer id', device.browserNodeId],
     ]),
-    choices: [{ id: 'once', label: 'Allow this sign-in', hint: 'Allows only this Codex sign-in for this account and these computers.',
-      grant: approval.proposedGrant, needsPhrase: false, auditReason: 'Approved one Codex device sign-in from session page' }],
+    choices: [{ id: 'once', label: 'Allow this sign-in', hint: `Allows only this ${tool} sign-in for this account and these computers.`,
+      grant: approval.proposedGrant, needsPhrase: false, auditReason: `Approved one ${tool} device sign-in from session page` }],
     note: 'Only this sign-in is allowed. Harness will use its private device code for this account and these computers. This does not allow future sign-ins.',
     phrase: null,
     denyLabel: 'Deny',

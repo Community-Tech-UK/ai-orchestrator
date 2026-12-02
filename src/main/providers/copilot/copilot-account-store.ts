@@ -237,12 +237,18 @@ export class CopilotAccountStore {
     policy: {
       scopePolicy?: CopilotAccountScopePolicy;
       automationPolicy?: CopilotAutomationPolicy;
+      /** Give or withdraw the standing approval to sign this account in without asking each time. */
+      signInApproval?: boolean;
     },
   ): CopilotAccountProfile {
-    return this.updateProfile(profileId, (profile) => ({
+    return this.updateProfile(profileId, ({ signInApprovedAt, ...profile }) => ({
       ...profile,
       ...(policy.scopePolicy ? { scopePolicy: policy.scopePolicy } : {}),
       ...(policy.automationPolicy ? { automationPolicy: policy.automationPolicy } : {}),
+      // Giving it again keeps the first date; withdrawing removes the field.
+      ...(policy.signInApproval === undefined
+        ? (signInApprovedAt === undefined ? {} : { signInApprovedAt })
+        : policy.signInApproval ? { signInApprovedAt: signInApprovedAt ?? this.now() } : {}),
       // A profile narrowed to matched-only can no longer be the default.
       ...(policy.scopePolicy === 'matched-only' ? { isDefault: false } : {}),
     }));

@@ -681,12 +681,12 @@ invocation instructions; the stable tool interface uses
 
 | Tool | Required arguments | Result |
 | --- | --- | --- |
-| `browser.start_device_login` | `{nodeId, profileId}` | Start one native Codex sign-in; return the operation view below. `profileId` names the native Codex profile. |
+| `browser.start_device_login` | `{nodeId, profileId}`, optional `provider` (`codex`, the default, or `copilot`) | Start one native sign-in; return the operation view below. `profileId` names the native profile for that tool. |
 | `browser.read_device_login` | `{loginHandle}` | Return the current operation view. |
 | `browser.cancel_device_login` | `{loginHandle}` | Cancel the operation and invalidate its handoff; return its view. |
 | `browser.fill_device_login` | `{loginHandle, profileId, targetId}` | Request approval, then securely fill **and submit** once. Here `profileId` and `targetId` identify the real browser tab. |
 
-Start/read/cancel return `{handle, profileId, provider: "codex", nodeId,
+Start/read/cancel return `{handle, profileId, provider: "codex" or "copilot", nodeId,
 expectedIdentity, expiresAt, state, error?}`. Pass the returned **`handle` as
 `loginHandle`** in subsequent requests. `expiresAt` is epoch milliseconds;
 `state` is `starting`, `awaiting_handoff`, `reserved`, `delivering`,
@@ -701,6 +701,14 @@ identity; its native profile directory must be fresh. The caller is a current
 local Harness session. Its forwarder supplies the private generation capability
 automatically in the authenticated envelope; never add owner, generation or
 capability fields to tool arguments or copy them from another session.
+
+**Copilot.** `provider: "copilot"` names a Harness Copilot account (its profile id, with a verified GitHub login as
+the expected identity; the identity is the GitHub login, not an email). The worker opts in with `copilotDeviceLogin`
+(`{enabled: true, expectedIdentity: "<github login>"}`), the destination is `https://github.com/login/device` in a tab
+that shows "Signed in as" the expected login, and the extension must be 0.2.62 or later. The approval is the account's
+own standing approval ("Sign this account in automatically" in Settings, Copilot accounts); without it every Copilot
+sign-in asks. The code is `ABCD-1234`; the extension fills the eight boxes, presses Continue, then Authorize on the page
+that follows (livetest check 17 proves that second page).
 
 Both worker connections (native sign-in and browser delivery) require
 certificate-validated TLS. The destination must be a live shared extension tab

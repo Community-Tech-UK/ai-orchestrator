@@ -44,6 +44,7 @@ import { PERMISSION_REGISTRY_CHANNELS } from './permission-registry.channels';
 import { SECRET_CHANNELS } from './secret.channels';
 import { COPILOT_ACCOUNT_CHANNELS } from './copilot-account.channels';
 import { PROVIDER_ACCOUNT_CHANNELS } from './provider-account.channels';
+import { PROVIDER_KEY_CHANNELS } from './provider-key.channels';
 import { CLAUDE_COST_RECONCILE_CHANNELS } from './claude-cost-reconcile.channels';
 import { RUNTIME_CHANGE_PREVIEW_CHANNELS } from './runtime-change-preview.channels';
 import { SESSION_WATCHER_CHANNELS } from './session-watcher.channels';
@@ -87,6 +88,7 @@ export {
   SECRET_CHANNELS,
   COPILOT_ACCOUNT_CHANNELS,
   PROVIDER_ACCOUNT_CHANNELS,
+  PROVIDER_KEY_CHANNELS,
   CLAUDE_COST_RECONCILE_CHANNELS,
   RUNTIME_CHANGE_PREVIEW_CHANNELS,
   SESSION_WATCHER_CHANNELS,
@@ -135,6 +137,7 @@ export const IPC_CHANNELS = {
   ...SECRET_CHANNELS,
   ...COPILOT_ACCOUNT_CHANNELS,
   ...PROVIDER_ACCOUNT_CHANNELS,
+  ...PROVIDER_KEY_CHANNELS,
   ...CLAUDE_COST_RECONCILE_CHANNELS,
   ...RUNTIME_CHANGE_PREVIEW_CHANNELS,
   ...SESSION_WATCHER_CHANNELS,

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setProviderKeySource } from '../account-pool/provider-key-source';
 import type { CopilotAccountProfile } from '../../../shared/types/copilot-account.types';
 import {
   CopilotAccountBindingService,
@@ -58,6 +59,7 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
+  setProviderKeySource(null);
 });
 
 describe('CopilotAccountBindingService.checkBinding', () => {
@@ -263,5 +265,26 @@ describe('CopilotAccountBindingService caching', () => {
     const second = await service.checkBinding(makeProfile());
     expect(second.state).toBe(first.state);
     expect(second).not.toBe(first);
+  });
+});
+
+describe('CopilotAccountBindingService.checkBinding with a held key', () => {
+  it('reports authenticated, as the account\'s own login, when a key is held, even with no login on this computer', async () => {
+    setProviderKeySource(async (tool, accountId) => (tool === 'copilot' && accountId === 'personal' ? 'held-key-placeholder' : null));
+    const status = await makeService().checkBinding(makeProfile(), 'worker');
+    expect(status).toMatchObject({ state: 'authenticated', observedLogin: 'octocat', observedHost: 'github.com', nodeId: 'worker' });
+    expect(status.errorCode).toBeUndefined();
+  });
+
+  it('does not count a key for another account, or a profile on another host', async () => {
+    setProviderKeySource(async (_tool, accountId) => (accountId === 'personal' ? 'held-key-placeholder' : null));
+    expect((await makeService().checkBinding(makeProfile({ id: 'other' }))).state).toBe('unauthenticated');
+    expect((await makeService().checkBinding(makeProfile({ host: 'ghe.example.test' }))).state).toBe('unauthenticated');
+  });
+
+  it('falls back to this computer\'s own login when no key is held', async () => {
+    setProviderKeySource(async () => null);
+    writeConfig('personal', JSON.stringify({ lastLoggedInUser: { host: 'github.com', login: 'someone-else' } }));
+    expect((await makeService().checkBinding(makeProfile())).state).toBe('identity-mismatch');
   });
 });

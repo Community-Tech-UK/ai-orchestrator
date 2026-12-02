@@ -69,7 +69,7 @@ function setup() {
     }) };
   const ledger = new BrowserOneTimeCodeFillLedger();
   const signInUses = { record: vi.fn() };
-  const runtime = createBrowserDeviceLoginRuntime({ instances, nodes, connection, transfers, profiles: { getProfile: () => profile },
+  const runtime = createBrowserDeviceLoginRuntime({ instances, nodes, connection, transfers, profiles: { getProfile: () => profile }, copilotProfiles: { listProfiles: () => [] },
     settings: () => settings, tabs, targets, contacts, commands, approvals, ledger, signInUses });
   stops.push(runtime.stop);
   const token = mintBrowserDeviceLoginCapability('owner')!;
@@ -84,7 +84,7 @@ describe('device login runtime composition', () => {
   it('uses service scope, trusted account identity, exact transfer registry and mandatory approval', async () => {
     const s = setup(); await s.start();
     expect(s.connection.sendRpc).toHaveBeenCalledWith('native', 'provider.codexDevice.start',
-      { profileId: s.profile.id, owner: s.owner }, 300000, 'service');
+      { provider: 'codex', profileId: s.profile.id, owner: s.owner }, 300000, 'service');
     expect(await s.fill()).toMatchObject({ status: 'requires_approval' });
     expect(s.requests.get('approval')?.deviceLogin?.expectedIdentity).toBe(s.profile.expectedIdentity);
     expect(s.commands.sendCommand.mock.calls.map(([request]) => request.command)).toEqual(['codex_device_context']);

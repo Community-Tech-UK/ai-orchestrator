@@ -18,7 +18,7 @@ const owner = { sessionId: 'test-owner', generation: 'test-generation' };
 const handle = '11111111-1111-4111-8111-111111111111';
 const documentId = '22222222-2222-4222-8222-222222222222';
 const fill = { loginHandle: handle, profileId: 'browser-profile', targetId: 'target' };
-const native = { nodeId: 'native', profileId: 'fresh-profile' };
+const native = { provider: 'codex' as const, nodeId: 'native', profileId: 'fresh-profile' };
 const refused = new Error('device_login_request_refused');
 const runtime = (extensionStartedAt: number, extensionVersion = '0.2.61') =>
   ({ extensionInstanceId: 'test-install', extensionStartedAt, extensionVersion });
@@ -81,7 +81,7 @@ function setup() {
     resolveTarget: vi.fn(async () => ({ ...target })),
     worker: { request }, captureConfidentialConnection: vi.fn((): (() => boolean) | null => () => true), approvals, transfers,
     commands: { sendCommand, cancelCommand: vi.fn(() => true) }, contacts, ledger: new BrowserOneTimeCodeFillLedger(),
-    protectionEnabled: vi.fn(() => true), hasStandingSignInApproval: vi.fn((_profileId: string) => false), signInUses: { record: vi.fn() } };
+    protectionEnabled: vi.fn(() => true), hasStandingSignInApproval: vi.fn((_provider: string, _profileId: string) => false), signInUses: { record: vi.fn() } };
   const controller = new BrowserDeviceLoginOperationController(deps);
   const approved = async () => {
     await controller.start(native, owner); await controller.fill(fill, owner);
@@ -152,7 +152,7 @@ describe('device login authorisation: nothing resolves or fills a code', () => {
     });
     it('refuses a native node that no longer matches', async () => {
       const s = setup(); await s.approved();
-      s.deps.resolveNative.mockReturnValue({ nodeId: 'another-native', profileId: native.profileId, computerName: 'Native',
+      s.deps.resolveNative.mockReturnValue({ provider: 'codex' as const, nodeId: 'another-native', profileId: native.profileId, computerName: 'Native',
         expectedIdentity: s.view.expectedIdentity });
       await expectRefused(s.controller.fill(fill, owner)); expectNoRelease(s); s.controller.shutdown();
     });

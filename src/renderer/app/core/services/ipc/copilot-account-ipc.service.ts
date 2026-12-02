@@ -29,6 +29,7 @@ export interface CopilotAccountView {
   automationPolicy: CopilotAutomationPolicy;
   isDefault: boolean;
   isLegacy: boolean;
+  signInApprovedAt?: number;
   createdAt: number;
   updatedAt: number;
   binding?: {
@@ -127,7 +128,11 @@ export class CopilotAccountIpcService {
 
   updatePolicy(
     profileId: string,
-    policy: { scopePolicy?: CopilotAccountScopePolicy; automationPolicy?: CopilotAutomationPolicy },
+    policy: {
+      scopePolicy?: CopilotAccountScopePolicy;
+      automationPolicy?: CopilotAutomationPolicy;
+      signInApproval?: boolean;
+    },
   ): Promise<IpcResponse> {
     return (
       this.api?.updateCopilotAccountPolicy(profileId, policy) ?? Promise.resolve(NOT_ELECTRON)

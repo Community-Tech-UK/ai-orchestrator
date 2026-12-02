@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IpcRenderer } from 'electron';
 import { ProviderAccountQuotaSessionPayloadSchema } from '../../../packages/contracts/src/schemas/provider-account.schemas';
+import {
+  ProviderKeySavePayloadSchema,
+  ProviderKeyStatusPayloadSchema,
+} from '../../../packages/contracts/src/schemas/provider-key.schemas';
 import { IPC_CHANNELS } from '../generated/channels';
 import { createChatDomain } from '../domains/chat.preload';
 import { createContextEvidenceDomain } from '../domains/context-evidence.preload';
 import { createInstanceDomain } from '../domains/instance.preload';
 import { createOperatorDomain } from '../domains/operator.preload';
 import { createProviderAccountDomain } from '../domains/provider-account.preload';
+import { createProviderKeyDomain } from '../domains/provider-key.preload';
 import { createVoiceDomain } from '../domains/voice.preload';
 
 // Each describe checks one preload domain's calls against its IPC contract channels.
@@ -225,6 +230,38 @@ describe('provider account usage-session bridge', () => {
 
     await expect(domain.manageProviderAccountQuotaSession('mimo-spare', action)).resolves.toEqual({ success: true });
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('provider key bridge', () => {
+  it('sends valid authenticated save and status requests on the provider-key channels', async () => {
+    const placeholderKey = 'github_pat_' + 'A'.repeat(30);
+    const invoke = vi.fn(async (channel: string, payload: unknown) => {
+      if (channel === 'provider-key:save') {
+        expect(ProviderKeySavePayloadSchema.parse(payload)).toEqual({
+          tool: 'copilot',
+          accountId: 'work-account',
+          key: placeholderKey,
+          ipcAuthToken: 'test-placeholder',
+        });
+      } else {
+        expect(channel).toBe('provider-key:status');
+        expect(ProviderKeyStatusPayloadSchema.parse(payload)).toEqual({
+          tool: 'cursor',
+          accountId: 'default',
+          ipcAuthToken: 'test-placeholder',
+        });
+      }
+      return { success: true };
+    });
+    const domain = createProviderKeyDomain({ invoke } as unknown as IpcRenderer, IPC_CHANNELS, (payload = {}) => ({
+      ...payload,
+      ipcAuthToken: 'test-placeholder',
+    }));
+
+    await domain.saveProviderKey('copilot', 'work-account', placeholderKey);
+    await domain.getProviderKeyStatus('cursor', 'default');
+    expect(invoke).toHaveBeenCalledTimes(2);
   });
 });
 

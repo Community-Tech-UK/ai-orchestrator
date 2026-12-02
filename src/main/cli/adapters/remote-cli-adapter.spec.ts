@@ -30,6 +30,7 @@ import { deferUntilResponseUsageSettled } from './deferred-response-usage';
 import type { CliResponse } from './base-cli-adapter';
 import { isSurfacedToUserError } from './surfaced-error';
 import { setClaudeTokenHandIn } from '../../providers/account-pool/claude-token-hand-in';
+import { setProviderKeyHandIn, setProviderKeyMissingNotifier } from '../../providers/account-pool/provider-key-hand-in';
 
 function makeAdapter(sendRpc: ReturnType<typeof vi.fn>): RemoteCliAdapter {
   const nodeConnection = {
@@ -71,6 +72,52 @@ describe('RemoteCliAdapter hands a Claude account\'s one-year token to the worke
     await adapterFor(vi.fn(async () => ({ instanceId: 'inst-remote-1' })), undefined).spawn();
     expect(hook).not.toHaveBeenCalled();
     setClaudeTokenHandIn(null);
+  });
+});
+
+describe('RemoteCliAdapter hands a Copilot or Cursor key to the worker before spawning', () => {
+  beforeEach(() => { registryEmitter.removeAllListeners(); pause.active = false; });
+
+  function adapterFor(sendRpc: ReturnType<typeof vi.fn>, cliType: string, extra: object = {}) {
+    const nodeConnection = { sendRpc, isNodeConnected: vi.fn(() => true) } as unknown as WorkerNodeConnectionServer;
+    const spawnOptions = { sessionId: 'inst-remote-1', workingDirectory: '/repo', ...extra } as unknown as UnifiedSpawnOptions;
+    return new RemoteCliAdapter(nodeConnection, 'windows-pc', cliType as 'copilot', spawnOptions);
+  }
+  const copilotRoute = { copilotAccountRoute: { profileId: 'work-1a2b', source: 'explicit', executionNodeId: 'windows-pc', expectedLogin: null, host: 'github.com' } };
+
+  it('hands in the Copilot account\'s key, then the Cursor key, each before the spawn is sent', async () => {
+    const order: string[] = [];
+    setProviderKeyHandIn(async (nodeId, tool, accountId) => { order.push(`hand-in ${nodeId} ${tool} ${accountId}`); return 'held'; });
+    const sendRpc = vi.fn(async (_node: string, method: string) => { order.push(method); return { instanceId: 'inst-remote-1' }; });
+    await adapterFor(sendRpc, 'copilot', copilotRoute).spawn();
+    await adapterFor(sendRpc, 'cursor').spawn();
+    expect(order).toEqual(['hand-in windows-pc copilot work-1a2b', 'instance.spawn', 'hand-in windows-pc cursor default', 'instance.spawn']);
+    setProviderKeyHandIn(null);
+  });
+
+  it('says a key is missing whenever a session starts with none saved, whether or not the spawn then succeeds', async () => {
+    const noted = vi.fn();
+    setProviderKeyMissingNotifier(noted);
+    setProviderKeyHandIn(async () => 'no_key');
+    await adapterFor(vi.fn(async () => ({ instanceId: 'inst-remote-1' })), 'copilot', copilotRoute).spawn();
+    expect(noted).toHaveBeenCalledExactlyOnceWith('copilot', 'work-1a2b');
+    noted.mockClear();
+    await expect(adapterFor(vi.fn(async () => { throw new Error('refused'); }), 'copilot', copilotRoute).spawn()).rejects.toThrow('refused');
+    expect(noted).toHaveBeenCalledExactlyOnceWith('copilot', 'work-1a2b');
+    noted.mockClear();
+    setProviderKeyHandIn(async () => 'held');
+    await adapterFor(vi.fn(async () => ({ instanceId: 'inst-remote-1' })), 'copilot', copilotRoute).spawn();
+    expect(noted).not.toHaveBeenCalled();
+    setProviderKeyHandIn(null);
+    setProviderKeyMissingNotifier(null);
+  });
+
+  it('asks for no hand-in for a tool that has no key route', async () => {
+    const hook = vi.fn(async () => 'held' as const);
+    setProviderKeyHandIn(hook);
+    await adapterFor(vi.fn(async () => ({ instanceId: 'inst-remote-1' })), 'gemini').spawn();
+    expect(hook).not.toHaveBeenCalled();
+    setProviderKeyHandIn(null);
   });
 });
 

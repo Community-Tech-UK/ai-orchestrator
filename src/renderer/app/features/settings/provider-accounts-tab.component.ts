@@ -23,6 +23,7 @@ import { FormsModule } from '@angular/forms';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { copyFor } from '../../shared/tooltip/tooltip-copy';
 import { PromptModalComponent } from '../../shared/components/prompt-modal/prompt-modal.component';
+import { ProviderKeyBoxComponent } from './provider-key-box.component';
 import {
   ProviderAccountIpcService,
   type ProviderAccountDoctorView,
@@ -30,6 +31,7 @@ import {
 } from '../../core/services/ipc/provider-account-ipc.service';
 import { ProviderIpcService } from '../../core/services/ipc/provider-ipc.service';
 import type { ProviderId } from '../../../../shared/types/provider-quota.types';
+import { CURSOR_KEY_ACCOUNT_ID } from '../../../../shared/types/provider-key.types';
 import type {
   AccountAutomationPolicy,
   AccountContinuationMode,
@@ -70,7 +72,7 @@ const SIGN_IN_POLL_LIMIT = 60;
   standalone: true,
   selector: 'app-provider-accounts-tab',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, PromptModalComponent, AioTooltipDirective],
+  imports: [DatePipe, FormsModule, PromptModalComponent, ProviderKeyBoxComponent, AioTooltipDirective],
   templateUrl: './provider-accounts-tab.component.html',
   styles: [`
     :host { display: block; min-width: 0; }
@@ -158,6 +160,9 @@ export class ProviderAccountsTabComponent implements OnInit {
 
   readonly providers = PROVIDERS;
   readonly signInOnlyProviders = SIGN_IN_ONLY_PROVIDERS;
+  /** Cursor has no accounts in Harness, so its one key box is for this fixed account id. */
+  readonly cursorKeyAccountId = CURSOR_KEY_ACCOUNT_ID;
+  readonly cursorName = providerName('cursor');
   protected readonly copy = copyFor;
 
   private readonly accountsSignal = signal<ProviderAccountView[]>([]);

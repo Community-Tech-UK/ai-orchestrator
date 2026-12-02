@@ -3,11 +3,13 @@ import { TLSSocket } from 'node:tls';
 import { isDeepStrictEqual } from 'node:util';
 import { WebSocket } from 'ws';
 import { CodexDeviceLoginService, type CodexDeviceLoginDependencies } from '../main/providers/account-pool/codex-device-login';
+import { NATIVE_LOGIN_FLOWS, type NativeLoginProvider } from '../main/providers/account-pool/native-login-flows';
 import { discoverCodexDeviceLoginExecutable, probeCodexDeviceLoginIdentity } from '../main/providers/account-pool/codex-device-login-native';
 import { prepareCodexDeviceLoginHome, spawnCodexDeviceLogin } from '../main/providers/account-pool/codex-device-login-runtime';
+import { discoverCopilotLoginExecutable, prepareCopilotDeviceLoginHome, probeCopilotDeviceLoginIdentity, spawnCopilotDeviceLogin } from '../main/providers/account-pool/copilot-device-login-native';
 import { COORDINATOR_TO_NODE, NODE_TO_COORDINATOR, RPC_ERROR_CODES } from '../main/remote-node/worker-node-rpc';
 import {
-  CodexDeviceLoginPolicySchema, CodexDeviceLoginStartParamsSchema, CodexDeviceLoginOwnedParamsSchema,
+  CodexDeviceLoginPolicySchema, CopilotDeviceLoginPolicySchema, CodexDeviceLoginStartParamsSchema, CodexDeviceLoginOwnedParamsSchema,
   CodexDeviceLoginHandoffParamsSchema, CodexDeviceLoginDeliverAckSchema, CodexDeviceLoginViewSchema,
   type CodexDeviceLoginHandoffParams,
 } from '../main/remote-node/codex-device-login-rpc';
@@ -15,7 +17,7 @@ import type { RpcMessage } from './worker-rpc-types';
 import type { WorkerConfig } from './worker-config';
 
 interface Dependencies {
-  config: Pick<WorkerConfig, 'nodeId' | 'codexDeviceLogin'>;
+  config: Pick<WorkerConfig, 'nodeId' | 'codexDeviceLogin' | 'copilotDeviceLogin'>;
   getSocket: () => WebSocket | null;
   getRegistered: () => boolean;
   getToken: () => string;
@@ -31,18 +33,42 @@ interface PendingAck {
   current: () => boolean;
   settle: (ok: boolean) => void;
 }
+/** What differs between tools on this computer: the policy that allows it, and how each step runs. */
+interface ProviderRuntime {
+  policy(config: Dependencies['config']): { enabled: true; expectedIdentity: string } | undefined;
+  discover(): string;
+  prepareHome(profileId: string): string;
+  spawn(executable: string, home: string): ReturnType<typeof spawnCodexDeviceLogin>;
+  probeIdentity(executable: string, home: string, signal: AbortSignal): Promise<string | null>;
+}
+const RUNTIMES: Record<NativeLoginProvider, ProviderRuntime> = {
+  codex: {
+    policy: config => CodexDeviceLoginPolicySchema.safeParse(config.codexDeviceLogin).data,
+    discover: discoverCodexDeviceLoginExecutable, prepareHome: prepareCodexDeviceLoginHome, spawn: spawnCodexDeviceLogin,
+    probeIdentity: probeCodexDeviceLoginIdentity,
+  },
+  copilot: {
+    policy: config => CopilotDeviceLoginPolicySchema.safeParse(config.copilotDeviceLogin).data,
+    discover: discoverCopilotLoginExecutable, prepareHome: prepareCopilotDeviceLoginHome, spawn: spawnCopilotDeviceLogin,
+    probeIdentity: (_executable, home, signal) => probeCopilotDeviceLoginIdentity(home, signal),
+  },
+};
+const PROVIDERS = Object.keys(RUNTIMES) as NativeLoginProvider[];
 const METHODS = new Set<string>([COORDINATOR_TO_NODE.CODEX_DEVICE_LOGIN_START, COORDINATOR_TO_NODE.CODEX_DEVICE_LOGIN_READ,
   COORDINATOR_TO_NODE.CODEX_DEVICE_LOGIN_CANCEL, COORDINATOR_TO_NODE.CODEX_DEVICE_LOGIN_HANDOFF]);
 
 /** Dedicated private dispatcher. Neither codes nor validation errors enter the ordinary RPC notifier. */
 export class WorkerCodexDeviceLogin {
-  private service?: CodexDeviceLoginService;
+  private readonly services = new Map<NativeLoginProvider, CodexDeviceLoginService>();
   private readonly transfers = new Map<string, Transfer>();
   private readonly spentTransfers = new Set<string>();
   private readonly pending = new Map<string, PendingAck>();
   constructor(private readonly deps: Dependencies) {}
 
-  enabled(): boolean { return CodexDeviceLoginPolicySchema.safeParse(this.deps.config.codexDeviceLogin).success; }
+  /** Whether any tool's native sign-in is allowed on this computer. */
+  enabled(): boolean { return PROVIDERS.some(provider => this.enabledFor(provider)); }
+
+  enabledFor(provider: NativeLoginProvider): boolean { return RUNTIMES[provider].policy(this.deps.config) !== undefined; }
 
   handleMessage(message: RpcMessage, source: WebSocket | undefined): boolean {
     if (typeof message.id === 'string' && message.id.startsWith('codex-device-private-') && !message.method) {
@@ -58,13 +84,14 @@ export class WorkerCodexDeviceLogin {
   }
 
   shutdown(): void {
-    this.service?.shutdown(); this.service = undefined;
+    for (const service of this.services.values()) service.shutdown();
+    this.services.clear();
     for (const ack of this.pending.values()) ack.settle(false);
     this.pending.clear(); this.transfers.clear(); this.spentTransfers.clear();
   }
 
   activeCount(): number {
-    return this.service?.activeCount() ?? 0;
+    return [...this.services.values()].reduce((total, service) => total + service.activeCount(), 0);
   }
 
   private lease(source: WebSocket | undefined): () => boolean {
@@ -79,15 +106,16 @@ export class WorkerCodexDeviceLogin {
     const current = this.lease(source);
     try {
       if (!METHODS.has(message.method!) || message.scope !== 'service' || !current() || !this.enabled()) throw new Error();
-      const service = this.getService();
       let result;
       if (message.method === COORDINATOR_TO_NODE.CODEX_DEVICE_LOGIN_START) {
         const params = CodexDeviceLoginStartParamsSchema.parse(message.params);
-        const policy = CodexDeviceLoginPolicySchema.parse(this.deps.config.codexDeviceLogin);
-        if (!current()) throw new Error();
-        result = service.start({ profileId: params.profileId, expectedIdentity: policy.expectedIdentity }, params.owner);
+        const policy = RUNTIMES[params.provider].policy(this.deps.config);
+        if (!policy || !current()) throw new Error();
+        result = this.getService(params.provider).start({ profileId: params.profileId, expectedIdentity: policy.expectedIdentity }, params.owner);
       } else if (message.method === COORDINATOR_TO_NODE.CODEX_DEVICE_LOGIN_HANDOFF) {
         const params = CodexDeviceLoginHandoffParamsSchema.parse(message.params);
+        if (!this.enabledFor(params.provider)) throw new Error();
+        const service = this.getService(params.provider);
         if (this.spentTransfers.has(params.transferId) || this.spentTransfers.size >= 256 || this.transfers.has(params.handle)) throw new Error();
         service.read(params.handle, params.owner);
         this.spentTransfers.add(params.transferId);
@@ -99,6 +127,8 @@ export class WorkerCodexDeviceLogin {
         } finally { this.transfers.delete(params.handle); }
       } else {
         const params = CodexDeviceLoginOwnedParamsSchema.parse(message.params);
+        if (!this.enabledFor(params.provider)) throw new Error();
+        const service = this.getService(params.provider);
         result = message.method === COORDINATOR_TO_NODE.CODEX_DEVICE_LOGIN_CANCEL
           ? service.cancel(params.handle, params.owner) : service.read(params.handle, params.owner);
       }
@@ -112,31 +142,35 @@ export class WorkerCodexDeviceLogin {
     }
   }
 
-  private getService(): CodexDeviceLoginService {
-    if (this.service) return this.service;
-    const policy = CodexDeviceLoginPolicySchema.parse(this.deps.config.codexDeviceLogin);
+  private getService(provider: NativeLoginProvider): CodexDeviceLoginService {
+    const existing = this.services.get(provider);
+    if (existing) return existing;
+    const runtime = RUNTIMES[provider];
+    const policy = runtime.policy(this.deps.config);
+    if (!policy) throw new Error();
     // Discovery is deferred until a policy-enabled request on a verified TLS connection.
     let executable: string | undefined;
     const deps: CodexDeviceLoginDependencies = {
-      expectedIdentity: policy.expectedIdentity, nodeId: this.deps.config.nodeId,
-      prepareHome: profileId => { executable ??= discoverCodexDeviceLoginExecutable(); return prepareCodexDeviceLoginHome(profileId); },
-      spawn: home => spawnCodexDeviceLogin(executable!, home),
-      probeIdentity: (home, signal) => probeCodexDeviceLoginIdentity(executable!, home, signal),
+      flow: NATIVE_LOGIN_FLOWS[provider], expectedIdentity: policy.expectedIdentity, nodeId: this.deps.config.nodeId,
+      prepareHome: profileId => { executable ??= runtime.discover(); return runtime.prepareHome(profileId); },
+      spawn: home => runtime.spawn(executable!, home),
+      probeIdentity: (home, signal) => runtime.probeIdentity(executable!, home, signal),
       authorizeHandoff: (binding, view, owner) => {
         const transfer = this.transfers.get(view.handle);
-        return Boolean(transfer?.current() && isDeepStrictEqual(transfer.params.binding, binding)
+        return Boolean(transfer?.current() && transfer.params.provider === provider && isDeepStrictEqual(transfer.params.binding, binding)
           && isDeepStrictEqual(transfer.params.owner, owner) && binding.expectedIdentity === policy.expectedIdentity);
       },
       deliver: (code, binding, signal) => this.deliver(code, binding.operationHandle, signal),
     };
-    this.service = (this.deps.createService ?? (options => new CodexDeviceLoginService(options)))(deps);
-    return this.service;
+    const service = (this.deps.createService ?? (options => new CodexDeviceLoginService(options)))(deps);
+    this.services.set(provider, service);
+    return service;
   }
 
   private deliver(code: string, handle: string, signal: AbortSignal): Promise<void> {
     const transfer = this.transfers.get(handle);
     if (!transfer || !transfer.current() || signal.aborted) return Promise.reject(new Error('private_delivery_failed'));
-    const view = this.service!.read(handle, transfer.params.owner);
+    const view = this.getService(transfer.params.provider).read(handle, transfer.params.owner);
     return new Promise((resolve, reject) => {
       const id = `codex-device-private-${randomUUID()}`;
       const settle = (ok: boolean) => {

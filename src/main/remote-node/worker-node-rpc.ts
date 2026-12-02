@@ -45,6 +45,8 @@ export const COORDINATOR_TO_NODE = {
   CLAUDE_TOKEN_MINT_READ: 'provider.claudeToken.mintRead',
   CLAUDE_TOKEN_MINT_CODE: 'provider.claudeToken.mintCode',
   CLAUDE_TOKEN_MINT_CANCEL: 'provider.claudeToken.mintCancel',
+  PROVIDER_KEY_HAND_IN: 'provider.key.handIn',
+  PROVIDER_KEY_DROP: 'provider.key.drop',
   CODEX_DEVICE_LOGIN_START: 'provider.codexDevice.start',
   CODEX_DEVICE_LOGIN_READ: 'provider.codexDevice.read',
   CODEX_DEVICE_LOGIN_CANCEL: 'provider.codexDevice.cancel',

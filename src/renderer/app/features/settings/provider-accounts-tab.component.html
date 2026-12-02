@@ -392,6 +392,14 @@
     </div>
   </section>
 
+  <section class="provider-section" data-provider="cursor-key">
+    <h4 class="provider-title">{{ cursorName }} key</h4>
+    <p class="hint">
+      A saved key lets sessions on any of your computers use {{ cursorName }} without signing in there.
+    </p>
+    <app-provider-key-box tool="cursor" [accountId]="cursorKeyAccountId" />
+  </section>
+
   <app-prompt-modal
     [isOpen]="renameModalOpen()"
     heading="Rename account"

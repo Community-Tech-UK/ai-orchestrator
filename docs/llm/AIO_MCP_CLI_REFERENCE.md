@@ -522,12 +522,12 @@ invocation instructions; the stable interface calls
 
 | Tool | Exact required arguments |
 | --- | --- |
-| `browser.start_device_login` | `{nodeId, profileId}`: native worker and native Codex profile |
+| `browser.start_device_login` | `{nodeId, profileId}`: native worker and native profile; optional `provider` (`codex` default, or `copilot`) |
 | `browser.read_device_login` | `{loginHandle}` |
 | `browser.cancel_device_login` | `{loginHandle}` |
 | `browser.fill_device_login` | `{loginHandle, profileId, targetId}`: browser profile and tab |
 
-Start, read and cancel return `{handle, profileId, provider: "codex", nodeId,
+Start, read and cancel return `{handle, profileId, provider: "codex" or "copilot", nodeId,
 expectedIdentity, expiresAt, state, error?}`. Keep the opaque returned `handle`
 and pass it as **`loginHandle`**, not `handle`, in subsequent tool arguments.
 The expiry is epoch milliseconds and any error is a fixed non-secret code.
@@ -552,6 +552,13 @@ use a listed live shared tab at `https://auth.openai.com` within its allowed
 origins. Shared-tab credential fill must be opted in, secret-observation
 protection enabled, and the extension must support session claims and secure
 Codex device handoff. Tool discovery alone proves none of these prerequisites.
+
+Copilot (`provider: "copilot"`): the profile is a Harness Copilot account with a verified GitHub login (the expected
+identity; a login name, not an email); the worker opts in with `copilotDeviceLogin`; the destination is
+`https://github.com`; the tab must be on `https://github.com/login/device` (optionally with `?skip_account_picker=true`),
+showing "Signed in as <the expected login>", and the extension must be 0.2.62 or later. The approval is the Copilot
+account's own standing approval, switched on in Settings, Copilot accounts ("Sign this account in automatically");
+without it every sign-in asks. The code has the shape `ABCD-1234`.
 
 1. Start once and read until `state: "awaiting_handoff"`. Other intermediate
    states are `starting`, `reserved`, `delivering`, `awaiting_login` and `verifying`.

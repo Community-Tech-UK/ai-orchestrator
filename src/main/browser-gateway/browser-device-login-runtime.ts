@@ -5,7 +5,10 @@ import type { InstanceManager } from '../instance/instance-manager';
 import type { WorkerNodeRegistry } from '../remote-node/worker-node-registry';
 import type { WorkerNodeConnectionServer } from '../remote-node/worker-node-connection';
 import type { CodexDeviceTransferRegistry } from '../remote-node/codex-device-transfer';
-import { CodexDeviceLoginPolicySchema, type CodexDeviceLoginOwner } from '../remote-node/codex-device-login-rpc';
+import { CodexDeviceLoginPolicySchema, CopilotDeviceLoginPolicySchema, type CodexDeviceLoginOwner } from '../remote-node/codex-device-login-rpc';
+import { nativeLoginOrigin } from '../providers/account-pool/native-login-flows';
+import type { CopilotAccountProfile } from '../../shared/types/copilot-account.types';
+import { getCopilotAccountRoutingService } from '../providers/copilot/copilot-account-routing-service';
 import { getProviderAccountStore, type ProviderAccountStore } from '../providers/account-pool/provider-account-store';
 import { getProviderSignInAudit } from '../providers/account-pool/provider-sign-in-audit';
 import { getSettingsManager } from '../core/config/settings-manager';
@@ -37,7 +40,7 @@ export interface BrowserDeviceLoginRuntimeOwner {
 }
 type Events = Pick<EventEmitter, 'on' | 'off'>;
 type RuntimeNode = Pick<WorkerNodeInfo, 'id' | 'name' | 'status'> & {
-  capabilities: Pick<WorkerNodeInfo['capabilities'], 'codexDeviceLogin'>;
+  capabilities: Pick<WorkerNodeInfo['capabilities'], 'codexDeviceLogin' | 'copilotDeviceLogin'>;
 };
 export interface BrowserDeviceLoginRuntimeDependencies extends Pick<BrowserDeviceLoginOperationDependencies,
   'commands' | 'contacts' | 'ledger' | 'approvals' | 'transfers' | 'signInUses'> {
@@ -50,6 +53,7 @@ export interface BrowserDeviceLoginRuntimeDependencies extends Pick<BrowserDevic
     sendRpc(nodeId: string, method: string, params?: unknown, timeoutMs?: number, scope?: 'service'): Promise<unknown>;
   };
   profiles: Pick<ProviderAccountStore, 'getProfile'>;
+  copilotProfiles: { listProfiles(): Pick<CopilotAccountProfile, 'id' | 'expectedLogin' | 'host' | 'isLegacy' | 'automationPolicy' | 'signInApprovedAt'>[] };
   settings(): { browserAllowSharedTabCredentialFill?: boolean; browserSecretObservationProtectionEnabled?: boolean };
   tabs: Pick<BrowserExtensionTabStore, 'getTab'>;
   targets: Pick<BrowserTargetRegistry, 'listTargets'>;
@@ -88,7 +92,9 @@ export function createBrowserDeviceLoginRuntime(deps: BrowserDeviceLoginRuntimeD
   const controller = new BrowserDeviceLoginOperationController({
     ...deps,
     protectionEnabled,
-    hasStandingSignInApproval: profileId => deps.profiles.getProfile('codex', profileId)?.signInApprovedAt !== undefined,
+    hasStandingSignInApproval: (provider, profileId) => provider === 'copilot'
+      ? deps.copilotProfiles.listProfiles().find(entry => entry.id === profileId)?.signInApprovedAt !== undefined
+      : deps.profiles.getProfile('codex', profileId)?.signInApprovedAt !== undefined,
     captureConfidentialConnection: nodeId => deps.connection.captureConfidentialConnection(nodeId),
     worker: { request: (nodeId, method, params) => deps.connection.sendRpc(nodeId, method, params, 300_000, 'service') },
     startedBy: owner => {
@@ -105,8 +111,16 @@ export function createBrowserDeviceLoginRuntime(deps: BrowserDeviceLoginRuntimeD
     },
     resolveNative: input => {
       const node = deps.nodes.getNode(input.nodeId);
+      if (!node || node.status !== 'connected') return null;
+      if (input.provider === 'copilot') {
+        const profile = deps.copilotProfiles.listProfiles().find(entry => entry.id === input.profileId);
+        const policy = CopilotDeviceLoginPolicySchema.safeParse({ enabled: true, expectedIdentity: profile?.expectedLogin });
+        return node.capabilities.copilotDeviceLogin === 1 && profile && !profile.isLegacy && profile.host === 'github.com'
+          && profile.automationPolicy === 'allow-routed' && policy.success
+          ? { ...input, computerName: node.name, expectedIdentity: policy.data.expectedIdentity } : null;
+      }
       const profile = deps.profiles.getProfile('codex', input.profileId);
-      if (!node || node.status !== 'connected' || node.capabilities.codexDeviceLogin !== 1
+      if (node.capabilities.codexDeviceLogin !== 1
         || !profile || profile.provider !== 'codex' || profile.id !== input.profileId || profile.isLegacy
         || !profile.enabled || profile.automationPolicy !== 'allow-routed') return null;
       const policy = CodexDeviceLoginPolicySchema.safeParse({ enabled: true, expectedIdentity: profile.expectedIdentity });
@@ -130,10 +144,10 @@ export function createBrowserDeviceLoginRuntime(deps: BrowserDeviceLoginRuntimeD
           && !!current && current.nodeId === nodeId
           && current.extensionInstanceId === extensionInstanceId && current.tabId === tabId && current.windowId === windowId
           && current.attachedAt === attachedAt && current.suspendedAt === undefined
-          && current.origin === 'https://auth.openai.com' && new URL(current.url).origin === 'https://auth.openai.com'
+          && current.origin === nativeLoginOrigin(input.provider) && new URL(current.url).origin === nativeLoginOrigin(input.provider)
           && isOriginAllowed(current.url, current.allowedOrigins).allowed
           && supportsBrowserExtensionSessionClaims(deps.contacts.getExtensionRuntime?.(nodeId, extensionInstanceId))
-          && supportsBrowserExtensionCodexDeviceHandoff(deps.contacts, nodeId, extensionInstanceId, generation);
+          && supportsBrowserExtensionCodexDeviceHandoff(deps.contacts, nodeId, extensionInstanceId, generation, input.provider);
       };
       if (!node || !isCurrent()) throw refused();
       return { browserNodeId: nodeId, browserProfileId: input.profileId, targetId: input.targetId, tabId,
@@ -184,7 +198,7 @@ export function initializeBrowserDeviceLoginRuntime(input: {
   unregisterCleanup?.(); active?.stop();
   const codex = createBrowserDeviceLoginRuntime({ instances: input.instanceManager, nodes: input.registry, connection: input.connection,
     transfers: input.transfers, profiles: getProviderAccountStore(), settings: () => getSettingsManager().getAll(),
-    tabs: getBrowserExtensionTabStore(), targets: getBrowserTargetRegistry(), contacts: getBrowserExtensionContactState(), commands: getBrowserExtensionCommandStore(),
+    tabs: getBrowserExtensionTabStore(), copilotProfiles: getCopilotAccountRoutingService(), targets: getBrowserTargetRegistry(), contacts: getBrowserExtensionContactState(), commands: getBrowserExtensionCommandStore(),
     approvals: getBrowserApprovalStore(), ledger: getBrowserGatewayService().getDeviceLoginLedger(),
     signInUses: getProviderSignInAudit() });
   // Sign-ins a session starts for a command-line tool on this computer share the Codex tools and their session proof.

@@ -57,6 +57,9 @@ import {
   WindowsCliLauncher,
 } from './windows-cli-spawn';
 import { PosixSpawnCommandResolver } from './posix-spawn-command-resolver';
+import { providerKeyEnv } from '../../providers/account-pool/provider-key-rules';
+import { resolveProviderKey } from '../../providers/account-pool/provider-key-source';
+import { noteProviderKeyMissing } from '../../providers/account-pool/provider-key-hand-in';
 const logger = getLogger('BaseCliAdapter');
 export { CliSpawnCwdError, computeBoundedTrigramSimilarity, directoryExists, enrichSpawnError, ndjsonSafeStringify };
 /** Resolved spawn launcher. `detached` defaults to `!shell` when omitted. */
@@ -606,9 +609,23 @@ export abstract class BaseCliAdapter extends EventEmitter {
     return mergedEnv;
   }
 
-  /** Variables a login handed in by the host adds after the strip (hardened jail, one-year token). Default: none. */
+  /** The key `prepareHandedInKey` read for the next spawn, as the variable the tool takes it in. */
+  private handedInKeyEnv: Record<string, string> | undefined;
+
+  /**
+   * Reads this account's Copilot or Cursor key just before a spawn (Route A of the sign-in plan). Never throws: with no
+   * key the tool signs in the way it always did.
+   */
+  protected async prepareHandedInKey(): Promise<void> {
+    const ref = this.config.providerKey;
+    const key = ref ? await resolveProviderKey(ref.tool, ref.accountId) : null;
+    if (ref && !key) noteProviderKeyMissing(ref.tool, ref.accountId); // only the controller installs a notifier; a worker's is a no-op
+    this.handedInKeyEnv = ref && key ? providerKeyEnv(ref.tool, key) : undefined;
+  }
+
+  /** Variables a login handed in by the host adds after the strip (hardened jail, one-year token, a held key). Default: the key. */
   protected handedInLoginEnv(_env: NodeJS.ProcessEnv): Record<string, string> | undefined {
-    return undefined;
+    return this.handedInKeyEnv;
   }
 
   /**

@@ -263,6 +263,14 @@ export interface WorkerNodeFileTransferRoot {
   approvalRequired?: boolean;
 }
 
+/** One GitHub Copilot account's sign-in on a worker. Never a path or a credential. */
+export interface WorkerNodeCopilotSignIn {
+  /** `legacy` is Copilot's own default sign-in. */
+  profileId: string;
+  /** Copilot reports no end date, so there is no `expiring` or `expired`. `unknown` when the check could not read it. */
+  state: 'signed-in' | 'signed-out' | 'unknown';
+}
+
 /** One Claude Code or Codex account's sign-in on a worker. Never a path or a credential. */
 export interface WorkerNodeSignIn {
   provider: 'claude' | 'codex';
@@ -315,8 +323,12 @@ export interface WorkerNodeCapabilities {
   codexSpawnMetadata?: 1;
   /** 1 = explicit worker policy enables private owner-bound device login over verified TLS. */
   codexDeviceLogin?: 1;
+  /** 1 = explicit worker policy enables the same private device login for a Copilot account. */
+  copilotDeviceLogin?: 1;
   /** 1 = explicit worker policy lets this worker mint and hold Claude one-year tokens over verified TLS. */
   claudeToken?: 1;
+  /** 1 = explicit worker policy lets this worker hold Copilot and Cursor keys in memory over verified TLS. */
+  providerKey?: 1;
   /** 1 = applies the controller-sent `codexHelperLevel` and forwards `session_turn_share` telemetry. Absent on older workers, which drop both. */
   codexHelperPolicy?: 1;
   /** 1 = forwards `session_thread_credits` telemetry (the Codex thread's final credit reading). Absent on older workers, which drop it, so every Codex session is refused there. */
@@ -348,6 +360,13 @@ export interface WorkerNodeCapabilities {
    * spawn-time binding check still decides.
    */
   signIns?: WorkerNodeSignIn[];
+  /**
+   * Whether each GitHub Copilot account is signed in on this node (the default sign-in, and every profile with a home
+   * here), read from the same binding check a Copilot session meets at spawn time. Kept apart from `signIns` so the
+   * Computers page and Plan Queue placement, which read that list for Claude and Codex, are unchanged. Absent from
+   * older workers and where Copilot is not installed, which Harness reads as "not reported", never as signed out.
+   */
+  copilotSignIns?: WorkerNodeCopilotSignIn[];
   hasBrowserRuntime: boolean;
   hasBrowserMcp: boolean;
   /** Present when the node reports browser-automation config (newer workers). */

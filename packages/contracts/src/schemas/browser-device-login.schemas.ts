@@ -2,10 +2,14 @@ import type { BrowserApprovalRequest } from '../types/browser.types';
 import { z } from 'zod';
 
 const id = z.string().min(1).max(200);
+/** The one website each tool's device code may be entered on. */
+const DEVICE_LOGIN_ORIGINS = ['https://auth.openai.com', 'https://github.com'] as const;
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 /** Public requests contain references only; authority is supplied by authenticated transport. */
 export const BrowserStartDeviceLoginRequestSchema = z.union([
-  // Codex on a native worker node.
+  // A tool signing in on a native worker node. Left out, the tool is Codex (the original and only tool for a while).
   z.object({
+    provider: z.enum(['codex', 'copilot']).default('codex'),
     nodeId: id,
     profileId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/).refine(value => value !== 'legacy'),
   }).strict(),
@@ -31,14 +35,16 @@ export const BrowserDeviceLoginMetadataSchema = z.object({
   browserProfileId: id,
   browserComputerName: z.string().min(1).max(500),
   targetId: id,
-  origin: z.literal('https://auth.openai.com'),
-  expectedIdentity: z.string().email().max(320),
+  origin: z.enum(DEVICE_LOGIN_ORIGINS),
+  /** Codex accounts are named by email, Copilot accounts by GitHub login. */
+  expectedIdentity: z.union([z.string().email().max(320), z.string().regex(GITHUB_LOGIN)]),
   extensionInstanceId: id,
   extensionGeneration: id,
   documentId: id,
   expiresAt: z.number().int().positive(),
   sessionName: z.string().min(1).max(500).optional(),
-}).strict();
+}).strict().refine(value => (value.origin === 'https://github.com') === GITHUB_LOGIN.test(value.expectedIdentity),
+  { message: 'The identity must be the kind this website signs in.' });
 
 export const BrowserDeviceLoginChoiceSchema = z.object({ permission: z.literal('operation') }).strict();
 
@@ -56,7 +62,7 @@ export function validateDeviceLoginApproval(value: BrowserApprovalRequest, ctx: 
       grant.nodeId && grant.nodeId !== device.browserNodeId ||
       grant.allowedActionClasses.length !== 1 || grant.allowedActionClasses[0] !== 'credential' ||
       grant.allowedOrigins.length !== 1 || grant.allowedOrigins[0].scheme !== 'https' ||
-      grant.allowedOrigins[0].hostPattern !== 'auth.openai.com' || grant.allowedOrigins[0].includeSubdomains || grant.allowedOrigins[0].port) {
+      grant.allowedOrigins[0].hostPattern !== new URL(device.origin).hostname || grant.allowedOrigins[0].includeSubdomains || grant.allowedOrigins[0].port) {
       ctx.addIssue({ code: 'custom', message: 'Device sign-in approval must match exactly one operation and its browser destination.' });
     }
   }

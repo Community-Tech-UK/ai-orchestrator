@@ -418,6 +418,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
       // config type accepts it nothing failed to compile while Copilot's
       // ambient-token strip was a no-op on its default path.
       envRemove: config.envRemove,
+      providerKey: config.providerKey,
       maxRetries: config.maxRetries,
       sessionPersistence: true,
     });
@@ -573,6 +574,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
       await this.acpConfig.beforeStartupGate?.();
       releaseStartupGate = await this.acpConfig.startupGate?.();
       this.spawnCleanup = await this.acpConfig.prepareSpawn?.() ?? null;
+      await this.prepareHandedInKey();
       this.process = this.spawnProcess([]);
     } catch (error) {
       try { this.spawnCleanup?.(); }

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "generatedBy": "scripts/generate-architecture-inventory.js",
   "ipc": {
-    "channelCount": 1242,
+    "channelCount": 1244,
     "channels": [
       {
         "name": "INSTANCE_CREATE",
@@ -6175,49 +6175,59 @@
         "line": 1669
       },
       {
+        "name": "PROVIDER_KEY_SAVE",
+        "value": "provider-key:save",
+        "line": 1672
+      },
+      {
+        "name": "PROVIDER_KEY_STATUS",
+        "value": "provider-key:status",
+        "line": 1674
+      },
+      {
         "name": "CLAUDE_COST_RECONCILE_GET",
         "value": "claude-cost-reconcile:get",
-        "line": 1671
+        "line": 1676
       },
       {
         "name": "CLAUDE_COST_RECONCILE_RUN",
         "value": "claude-cost-reconcile:run",
-        "line": 1672
+        "line": 1677
       },
       {
         "name": "INSTANCE_RUNTIME_CHANGE_PREVIEW",
         "value": "instance:runtime-change-preview",
-        "line": 1674
+        "line": 1679
       },
       {
         "name": "SESSION_WATCHER_LIST_FLAGS",
         "value": "session-watcher:list-flags",
-        "line": 1677
+        "line": 1682
       },
       {
         "name": "SESSION_WATCHER_ANSWER_YES",
         "value": "session-watcher:answer-yes",
-        "line": 1678
+        "line": 1683
       },
       {
         "name": "SESSION_WATCHER_SET_MUTED",
         "value": "session-watcher:set-muted",
-        "line": 1679
+        "line": 1684
       },
       {
         "name": "SESSION_WATCHER_TYPING_HOLD",
         "value": "session-watcher:typing-hold",
-        "line": 1680
+        "line": 1685
       },
       {
         "name": "SESSION_WATCHER_FLAGS_CHANGED",
         "value": "session-watcher:flags-changed",
-        "line": 1682
+        "line": 1687
       }
     ]
   },
   "preload": {
-    "domainCount": 48,
+    "domainCount": 49,
     "domains": [
       "automation.preload.ts",
       "auxiliary-llm.preload.ts",
@@ -6254,6 +6264,7 @@
       "plan-queue.preload.ts",
       "prompt-history.preload.ts",
       "provider-account.preload.ts",
+      "provider-key.preload.ts",
       "provider.preload.ts",
       "quick-ask.preload.ts",
       "rlm-storage-maintenance.preload.ts",
@@ -6315,11 +6326,11 @@
     },
     {
       "path": "resources/browser-extension/background.js",
-      "lines": 8736
+      "lines": 8751
     },
     {
       "path": "src/main/browser-gateway/browser-extension-assets.spec.ts",
-      "lines": 6954
+      "lines": 6957
     },
     {
       "path": "docs/plans/livetest-remediation-register-archive-2026.md",
@@ -6455,7 +6466,7 @@
     },
     {
       "path": "src/main/cli/adapters/acp-cli-adapter.ts",
-      "lines": 2549
+      "lines": 2551
     },
     {
       "path": "src/main/instance/instance-manager.ts",
@@ -7110,15 +7121,15 @@
       "lines": 1136
     },
     {
+      "path": "src/worker-agent/worker-agent.ts",
+      "lines": 1136
+    },
+    {
       "path": "src/main/review/local-review-tool-runner.spec.ts",
       "lines": 1131
     },
     {
       "path": "src/main/cli/adapters/claude-cli-adapter.spec.ts",
-      "lines": 1128
-    },
-    {
-      "path": "src/worker-agent/worker-agent.ts",
       "lines": 1128
     },
     {
@@ -7159,7 +7170,7 @@
     },
     {
       "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1092
+      "lines": 1100
     },
     {
       "path": "docs/plans/livetest-backlog.md",
@@ -7214,12 +7225,20 @@
       "lines": 1038
     },
     {
+      "path": "src/main/cli/adapters/base-cli-adapter.ts",
+      "lines": 1033
+    },
+    {
       "path": "docs/superpowers/plans/2026-03-14-worktree-safety-attention-cost_superseded.md",
       "lines": 1030
     },
     {
       "path": "src/main/repo-jobs/repo-job-service.ts",
       "lines": 1030
+    },
+    {
+      "path": "docs/WORKER_AGENT_SETUP.md",
+      "lines": 1029
     },
     {
       "path": "src/main/instance/instance-provider-limit-handler.ts",
@@ -7232,14 +7251,6 @@
     {
       "path": "src/main/browser-gateway/browser-credential-vault.spec.ts",
       "lines": 1018
-    },
-    {
-      "path": "src/main/cli/adapters/base-cli-adapter.ts",
-      "lines": 1016
-    },
-    {
-      "path": "docs/WORKER_AGENT_SETUP.md",
-      "lines": 1013
     },
     {
       "path": "src/main/instance/instance-announce-then-halt-continuation.spec.ts",
@@ -7378,6 +7389,10 @@
       "lines": 947
     },
     {
+      "path": "src/renderer/app/features/settings/provider-accounts-tab.component.spec.ts",
+      "lines": 946
+    },
+    {
       "path": "src/main/plan-queue/plan-queue-item-flow.ts",
       "lines": 944
     },
@@ -7427,10 +7442,6 @@
     },
     {
       "path": "src/renderer/app/features/memory/memory-browser.component.ts",
-      "lines": 930
-    },
-    {
-      "path": "src/renderer/app/features/settings/provider-accounts-tab.component.spec.ts",
       "lines": 930
     },
     {
@@ -7790,12 +7801,20 @@
       "lines": 805
     },
     {
+      "path": "resources/browser-extension/codex-device-handoff.js",
+      "lines": 804
+    },
+    {
       "path": "src/main/core/config/claude-md-loader.ts",
       "lines": 804
     },
     {
       "path": "src/renderer/app/features/remote-config/remote-config-page.component.ts",
       "lines": 803
+    },
+    {
+      "path": "src/main/cli/adapters/adapter-factory.ts",
+      "lines": 802
     },
     {
       "path": "src/renderer/app/core/state/loop.store.ts",

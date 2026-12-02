@@ -5,7 +5,7 @@ import * as crypto from 'crypto';
 import { isDefaultWorkerHome, resolveWorkerHome, workerRelaySocketPath } from './worker-home';
 import type { WorkerNodeFileTransferRoot } from '../shared/types/worker-node.types';
 import { formatHostPort } from '../shared/remote-node/host-address';
-import type { CodexDeviceLoginPolicy } from '../main/remote-node/codex-device-login-rpc';
+import type { CodexDeviceLoginPolicy, CopilotDeviceLoginPolicy } from '../main/remote-node/codex-device-login-rpc';
 
 /**
  * Opt-in browser automation for a worker node. When enabled, the worker owns a
@@ -100,8 +100,12 @@ export interface WorkerFileTransferConfig {
 export interface WorkerConfig {
   /** Explicit local policy; cannot be enabled by the remote config.update RPC. */
   codexDeviceLogin?: CodexDeviceLoginPolicy;
+  /** Same, for a Copilot account (named by its GitHub login). */
+  copilotDeviceLogin?: CopilotDeviceLoginPolicy;
   /** Explicit local policy for Claude one-year tokens (mint here, hold for sessions here); not settable by config.update. */
   claudeToken?: { enabled: true };
+  /** Explicit local policy for Copilot and Cursor keys (hold them for sessions here); not settable by config.update. */
+  providerKey?: { enabled: true };
   nodeId: string;
   name: string;
   coordinatorUrl?: string;

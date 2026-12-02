@@ -38,6 +38,19 @@ describe('Codex device sign-in consent presentation', () => {
     expect(view.note).toContain('Only this sign-in');
     expect(view.phrase).toBeNull();
   });
+  it('names Copilot, the GitHub account and GitHub\'s website when the sign-in is for Copilot', () => {
+    const copilot: BrowserApprovalRequest = { ...approval, provider: 'copilot',
+      proposedGrant: { ...approval.proposedGrant, allowedOrigins: [{ scheme: 'https', hostPattern: 'github.com', includeSubdomains: false }] },
+      deviceLogin: { ...approval.deviceLogin!, origin: 'https://github.com', expectedIdentity: 'octo-account' } };
+    const view = presentBrowserApproval(copilot);
+    expect(view.headline).toBe('Sign in to Copilot as octo-account');
+    expect(view.facts).toEqual(expect.arrayContaining([
+      { label: 'Account', value: 'octo-account' },
+      { label: 'Copilot computer', value: 'Test Mac' },
+      { label: 'Website', value: 'github.com' },
+    ]));
+    expect(view.choices[0].hint).toContain('Copilot sign-in');
+  });
   it('prevents approval from generic cards that do not show the device context', () => {
     expect(bannerCanQuickApprove(approval)).toBe(false);
     expect(bannerGrantModes(approval)).toEqual([]);

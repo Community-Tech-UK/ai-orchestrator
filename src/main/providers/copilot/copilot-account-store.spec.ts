@@ -128,6 +128,28 @@ describe('CopilotAccountStore invariants', () => {
     expect(state.profiles[0].isDefault).toBe(false);
   });
 
+  describe('standing sign-in approval', () => {
+    it('is off for a new account, given with a date, kept on repeat and withdrawn by removing the field', () => {
+      let clock = 1000;
+      const state = { profiles: [] as CopilotAccountProfile[], rules: [] as CopilotAccountRoutingRule[] };
+      const store = new CopilotAccountStore({
+        read: () => ({ profiles: [...state.profiles], rules: [...state.rules] }),
+        write: ({ profiles }) => { if (profiles) state.profiles = profiles; },
+        now: () => clock,
+      });
+      store.createProfile({ label: 'Personal', accountKind: 'personal' });
+      expect(state.profiles[0]).not.toHaveProperty('signInApprovedAt');
+      expect(store.updatePolicy('personal', { signInApproval: true }).signInApprovedAt).toBe(1000);
+      clock = 2000;
+      expect(store.updatePolicy('personal', { signInApproval: true }).signInApprovedAt).toBe(1000);
+      // Changing something else leaves the approval as it was.
+      expect(store.updatePolicy('personal', { automationPolicy: 'manual-only' }).signInApprovedAt).toBe(1000);
+      expect(state.profiles[0]!.updatedAt).toBe(2000);
+      store.updatePolicy('personal', { signInApproval: false });
+      expect(state.profiles[0]).not.toHaveProperty('signInApprovedAt');
+    });
+  });
+
   it('rejects a second rule for the same target', () => {
     const { store } = makeStore();
     store.createProfile({ label: 'Personal', accountKind: 'personal', makeDefault: true });

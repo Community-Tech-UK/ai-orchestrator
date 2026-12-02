@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({
   items: new Map<string, { secret: string; fields: Record<string, string> }>(),
   reads: 0,
   cleanups: [] as (() => void)[],
-  registered: [] as { route: string; executor: unknown }[],
+  registered: [] as { route: string; tools: string[]; executor: unknown }[],
 }));
 
 vi.mock('../../browser-gateway/browser-unattended-services', () => ({
@@ -31,7 +31,7 @@ vi.mock('./provider-account-store', () => ({
 vi.mock('./provider-sign-in-audit', () => ({ getProviderSignInAudit: () => ({ record: vi.fn() }) }));
 vi.mock('./provider-sign-in-repair', () => ({
   SIGN_IN_NEEDS_YOU_NOTIFICATION_KIND: 'sign-in-needs-you',
-  getProviderSignInRepair: () => ({ registerExecutor: (route: string, executor: unknown) => { state.registered.push({ route, executor }); } }),
+  getProviderSignInRepair: () => ({ registerExecutor: (route: string, tools: string[], executor: unknown) => { state.registered.push({ route, tools, executor }); } }),
 }));
 vi.mock('../../util/cleanup-registry', () => ({ registerCleanup: (cleanup: () => void) => { state.cleanups.push(cleanup); } }));
 
@@ -94,7 +94,7 @@ describe('Claude one-year token route wiring', () => {
 
   it('registers the Route A executor with the repair loop', () => {
     start();
-    expect(state.registered).toEqual([{ route: 'A', executor: expect.objectContaining({ run: expect.any(Function) }) }]);
+    expect(state.registered).toEqual([{ route: 'A', tools: ['claude'], executor: expect.objectContaining({ run: expect.any(Function) }) }]);
   });
 
   it('removes everything it installed when the app shuts down', async () => {

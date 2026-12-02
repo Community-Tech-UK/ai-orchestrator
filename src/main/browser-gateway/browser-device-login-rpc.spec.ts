@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BrowserGatewayRpcServer } from './browser-gateway-rpc-server';
+import { composeDeviceLoginControllers } from './browser-device-login-rpc';
+import type { CliDeviceSignInController } from './cli-device-sign-in-controller';
 import { BrowserDeviceLoginCapability, setBrowserDeviceLoginCapabilityProvider } from './browser-device-login-capability';
 import type { BrowserDeviceLoginOperationController } from './browser-device-login-operation';
 import { currentBrowserSessionOwner, withBrowserSession } from './browser-session-context';
@@ -63,7 +65,7 @@ describe('device-login socket authority and dispatch', () => {
     const response = await f.call(action, payload);
     expect(response.error).toBeUndefined();
     expect(f.controller[action]).toHaveBeenCalledExactlyOnceWith(
-      action === 'read' || action === 'cancel' ? loginHandle : payload,
+      action === 'read' || action === 'cancel' ? loginHandle : action === 'start' ? { provider: 'codex', ...payload } : payload, // a start with no tool named is a Codex one
       { sessionId: 'owner', generation: f.capabilities.verify('owner', f.deviceLoginCapabilityToken) },
     );
     expect(f.routeBrowserRequest).not.toHaveBeenCalled();
@@ -104,5 +106,28 @@ describe('device-login socket authority and dispatch', () => {
     expect(observed).toBe(withBrowserSession(f.directory, 'owner', currentBrowserSessionOwner));
     expect(observed).toBeTruthy();
     expect(currentBrowserSessionOwner()).toBeUndefined();
+  });
+});
+
+describe('device-login start routing', () => {
+  const owner = { sessionId: 'owner', generation: 'g' };
+  const fixture = () => {
+    const codex = { start: vi.fn().mockResolvedValue('codex'), read: vi.fn(), cancel: vi.fn(), fill: vi.fn() };
+    const cli = { start: vi.fn().mockResolvedValue('cli'), owns: vi.fn().mockReturnValue(false), read: vi.fn(), cancel: vi.fn(), fill: vi.fn() };
+    return { codex, cli, composed: composeDeviceLoginControllers(codex as never, cli as unknown as CliDeviceSignInController) };
+  };
+
+  it.each(['codex', 'copilot'] as const)('sends a %s start, which names a node and profile, to the native controller', async provider => {
+    const { codex, cli, composed } = fixture();
+    await expect(composed.start({ provider, nodeId: 'n', profileId: 'p' }, owner)).resolves.toBe('codex');
+    expect(codex.start).toHaveBeenCalledOnce();
+    expect(cli.start).not.toHaveBeenCalled();
+  });
+
+  it('sends a command-line tool start, which names only a provider, to the command-line controller', async () => {
+    const { codex, cli, composed } = fixture();
+    await expect(composed.start({ provider: 'github' }, owner)).resolves.toBe('cli');
+    expect(cli.start).toHaveBeenCalledWith('github', owner);
+    expect(codex.start).not.toHaveBeenCalled();
   });
 });

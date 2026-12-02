@@ -65,6 +65,7 @@ import {
   registerSecretCardHandlers,
   registerCopilotAccountHandlers,
   registerProviderAccountHandlers,
+  registerProviderKeyHandlers,
   registerDebugHandlers,
   registerCostHandlers,
   registerCostHistoryRestoreHandlers,
@@ -298,6 +299,10 @@ export class IpcMainHandler {
       getInstances: () => this.instanceManager.getAllInstances(),
       requestRuntimeChange: (instanceId, request) => this.instanceManager.requestModelChange(instanceId, request),
     });
+
+    // Pasting a Copilot or Cursor key. The service starts later with the worker subsystem; until then the handlers
+    // answer "still starting".
+    registerProviderKeyHandlers({ ensureTrustedSender: this.ensureTrustedSender.bind(this) });
 
     // Settings, config, and remote config handlers
     registerSettingsHandlers({ windowManager: this.windowManager });

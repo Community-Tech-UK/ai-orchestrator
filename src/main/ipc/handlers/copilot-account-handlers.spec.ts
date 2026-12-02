@@ -114,6 +114,7 @@ const storeSpies = {
   createProfile: vi.fn(() => profile),
   createRule: vi.fn(() => rule),
   removeRule: vi.fn(),
+  updatePolicy: vi.fn((): CopilotAccountProfile => profile),
 };
 
 function fakeStore(): CopilotAccountStore {
@@ -122,7 +123,7 @@ function fakeStore(): CopilotAccountStore {
     listRules: () => [rule],
     createProfile: storeSpies.createProfile,
     renameProfile: (_id: string, label: string) => ({ ...profile, label }),
-    updatePolicy: () => profile,
+    updatePolicy: storeSpies.updatePolicy,
     setDefault: () => profile,
     adoptObservedIdentity: (_id: string, observed: { login: string }) => ({
       ...profile,
@@ -185,6 +186,30 @@ describe('Copilot account IPC — schema rejection', () => {
     });
     expect(result.success).toBe(false);
     expect(storeSpies.createProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe('Copilot account IPC — standing sign-in approval', () => {
+  beforeEach(() => registerCopilotAccountHandlers({ store: fakeStore() }));
+
+  it('passes the approval to the store and returns the date it was given, and nothing else about it', async () => {
+    storeSpies.updatePolicy.mockReturnValueOnce({ ...profile, signInApprovedAt: 7 });
+    const result = await invoke(IPC_CHANNELS.COPILOT_ACCOUNT_UPDATE_POLICY, { profileId: 'personal', signInApproval: true });
+    expect(result.success).toBe(true);
+    expect(storeSpies.updatePolicy).toHaveBeenCalledWith('personal', { signInApproval: true });
+    expect(result.data).toMatchObject({ signInApprovedAt: 7 });
+  });
+
+  it('passes a withdrawal too, and leaves the date out of the reply', async () => {
+    const result = await invoke(IPC_CHANNELS.COPILOT_ACCOUNT_UPDATE_POLICY, { profileId: 'personal', signInApproval: false });
+    expect(storeSpies.updatePolicy).toHaveBeenCalledWith('personal', { signInApproval: false });
+    expect(result.data).not.toHaveProperty('signInApprovedAt');
+  });
+
+  it('refuses a request that changes nothing, and a value that is not true or false', async () => {
+    expect((await invoke(IPC_CHANNELS.COPILOT_ACCOUNT_UPDATE_POLICY, { profileId: 'personal' })).success).toBe(false);
+    expect((await invoke(IPC_CHANNELS.COPILOT_ACCOUNT_UPDATE_POLICY, { profileId: 'personal', signInApproval: 'yes' })).success).toBe(false);
+    expect(storeSpies.updatePolicy).not.toHaveBeenCalled();
   });
 });
 

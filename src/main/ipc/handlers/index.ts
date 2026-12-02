@@ -25,6 +25,7 @@ export { registerSecurityHandlers } from './security-handlers';
 export { registerSecretCardHandlers } from './secret-card-handlers';
 export { registerCopilotAccountHandlers } from './copilot-account-handlers';
 export { registerProviderAccountHandlers } from './provider-account-handlers';
+export { registerProviderKeyHandlers } from './provider-key-handlers';
 export { registerDebugHandlers } from './debug-handlers';
 export { registerCostHandlers } from './cost-handlers';
 export { registerCostHistoryRestoreHandlers } from './cost-history-restore-handlers';

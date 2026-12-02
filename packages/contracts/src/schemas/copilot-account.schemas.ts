@@ -94,6 +94,7 @@ export const CopilotAccountProfileSchema = z
     automationPolicy: CopilotAutomationPolicySchema,
     isDefault: z.boolean(),
     isLegacy: z.boolean().optional(),
+    signInApprovedAt: timestampSchema.optional(),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
   })
@@ -303,10 +304,12 @@ export const CopilotAccountUpdatePolicyPayloadSchema = z
     profileId: CopilotProfileIdSchema,
     scopePolicy: CopilotAccountScopePolicySchema.optional(),
     automationPolicy: CopilotAutomationPolicySchema.optional(),
+    signInApproval: z.boolean().optional(),
   })
   .strict()
   .refine(
-    (value) => value.scopePolicy !== undefined || value.automationPolicy !== undefined,
+    (value) => value.scopePolicy !== undefined || value.automationPolicy !== undefined
+      || value.signInApproval !== undefined,
     'Provide at least one policy to change',
   );
 

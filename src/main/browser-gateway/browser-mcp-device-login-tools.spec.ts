@@ -27,7 +27,7 @@ describe('device login MCP discovery', () => {
     const tool = createBrowserMcpTools({ call: vi.fn() }).find(candidate => candidate.name === name);
     expect(tool).toBeDefined();
     expect(tool!.inputSchema['additionalProperties']).toBe(false);
-    // Start takes either a Codex node and profile or a command-line tool's provider, so nothing is required by the
+    // Start takes either a native node and profile or a command-line tool's provider, so nothing is required by the
     // schema; the request check rejects a start that mixes them or names neither.
     const start = name === 'browser.start_device_login';
     expect(Object.keys(tool!.inputSchema['properties'] as object)).toEqual(start ? ['provider', ...Object.keys(args)] : Object.keys(args));
@@ -41,7 +41,7 @@ describe('device login MCP discovery', () => {
     await execute.handler({ name: 'browser.start_device_login', arguments: { provider: 'github' } });
     expect(call).toHaveBeenCalledExactlyOnceWith('browser.start_device_login', { provider: 'github' });
     const start = createBrowserMcpTools({ call: vi.fn() }).find(candidate => candidate.name === 'browser.start_device_login')!;
-    expect(start.inputSchema['properties']).toMatchObject({ provider: { enum: ['github'] } });
+    expect(start.inputSchema['properties']).toMatchObject({ provider: { enum: ['codex', 'copilot', 'github'] } });
     for (const field of ['code', 'command', 'account', 'url']) expect(Object.keys(start.inputSchema['properties'] as object)).not.toContain(field);
   });
 

@@ -33,6 +33,22 @@ describe('sign-in states a computer reports', () => {
   });
 });
 
+describe('a GitHub Copilot account', () => {
+  it('reads the computer\'s own Copilot list: an unlisted account is signed out, and no list at all is unreported', () => {
+    const caps = { copilotSignIns: [{ profileId: 'work', state: 'signed-in' as const }, { profileId: 'old', state: 'unknown' as const }] };
+    expect(nodeSignInState(caps, 'copilot', 'work')).toBe('signed-in');
+    expect(nodeSignInState(caps, 'copilot', 'old')).toBe('unknown');
+    expect(nodeSignInState(caps, 'copilot', 'other')).toBe('signed-out');
+    expect(nodeSignInState({ signIns: [] }, 'copilot', 'work')).toBe('unreported');
+  });
+
+  it('is not read from the Claude and Codex list', () => {
+    const caps = { signIns: [{ provider: 'codex' as const, profileId: 'work', state: 'signed-in' as const }] };
+    expect(nodeSignInState(caps, 'copilot', 'work')).toBe('unreported');
+    expect(nodeSignInState({ ...caps, copilotSignIns: [] }, 'copilot', 'work')).toBe('signed-out');
+  });
+});
+
 describe('a Claude account on its one-year token', () => {
   afterEach(() => setClaudeTokenCoverage(null));
 

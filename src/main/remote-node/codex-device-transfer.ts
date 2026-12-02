@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isNativeLoginOrigin } from '../providers/account-pool/native-login-flows';
 import type { CodexDeviceLoginBinding, CodexDeviceLoginOwner } from '../providers/account-pool/codex-device-login';
 
 const refused = () => new Error('codex_device_transfer_refused');
@@ -44,7 +45,7 @@ export class CodexDeviceTransferRegistry {
     if (this.closed || this.transfers.size >= 64 || !Number.isSafeInteger(input.expiresAt)
       || remaining <= 0 || remaining > 300_000 || input.signal.aborted
       || !input.nodeId || !input.handle || !input.owner.sessionId || !input.owner.generation
-      || input.binding.origin !== 'https://auth.openai.com'
+      || !isNativeLoginOrigin(input.binding.origin)
       || bindingKeys.some((key) => typeof input.binding[key] !== 'string' || !input.binding[key])
       || !affirmative(input.isCurrent)) throw refused();
     // Trusted checks may synchronously cancel or shut down their owner.

@@ -20,6 +20,11 @@ describe('SecretDetector', () => {
       expect(results.some(s => s.type === 'token')).toBe(true);
     });
 
+    it('detects a GitHub App user token (ghu_), one of the kinds the Copilot CLI reads', () => {
+      const results = detectSecrets(`token: ghu_${'x'.repeat(36)}`);
+      expect(results.some(s => s.type === 'token' && s.name === 'github_app_user')).toBe(true);
+    });
+
     it('detects AWS access key (AKIA)', () => {
       const results = detectSecrets('aws_key=AKIAFAKEFAKEFAKEFAKE');
       expect(results.some(s => s.type === 'api_key' && s.name === 'aws_access_key')).toBe(true);

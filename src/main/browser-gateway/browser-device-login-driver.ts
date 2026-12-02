@@ -3,10 +3,13 @@ import type { BrowserDeviceLoginMetadata } from '@contracts/types/browser';
 import { BrowserDeviceLoginMetadataSchema } from '@contracts/schemas/browser';
 import type { BrowserExtensionContactStateReader } from './browser-extension-contact-state';
 import { hasSynchronousAuthority, type BrowserExtensionSendCommandRequest } from './browser-extension-command-delivery';
+import type { NativeLoginProvider } from '../providers/account-pool/native-login-flows';
 import { isExactSecureCredentialWriteCompletion, supportsBrowserExtensionCodexDeviceHandoff } from './browser-extension-credential-compatibility';
 import type { BrowserOneTimeCodeFillLedger, DeviceCodeFillScope } from './browser-one-time-code-submit';
 
 export interface BrowserDeviceLoginDestination {
+  /** Which tool's page the extension drives. */
+  provider: NativeLoginProvider;
   browserNodeId: string;
   browserProfileId: string;
   targetId: string;
@@ -41,6 +44,11 @@ export interface BrowserDeviceLoginContext {
 }
 
 const refused = () => new Error('codex_device_handoff_refused');
+/** The shape of each tool's one-time code, as its sign-in page takes it. A code of any other shape is never sent. */
+const CODE_PATTERNS: Readonly<Record<NativeLoginProvider, RegExp>> = {
+  codex: /^[A-Za-z0-9]{9}$/,
+  copilot: /^[A-Z0-9]{4}-[A-Z0-9]{4}$/,
+};
 const documentIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function exact(value: unknown, keys: string[]): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -90,7 +98,7 @@ export function createBrowserDeviceLoginDriver(
         && hasSynchronousAuthority(cancelling ? deps.isCleanupCurrent : deps.isCurrent)
         && hasSynchronousAuthority(deps.protectionEnabled)
         && supportsBrowserExtensionCodexDeviceHandoff(deps.contacts, destination.browserNodeId,
-          destination.extensionInstanceId, destination.extensionGeneration)
+          destination.extensionInstanceId, destination.extensionGeneration, destination.provider)
         && (cancelling || !metadata || hasSynchronousAuthority(() => deps.isApproved(metadata!, approvalId!)));
     } catch { return false; }
   }
@@ -106,6 +114,8 @@ export function createBrowserDeviceLoginDriver(
   async function send(command: BrowserExtensionSendCommandRequest['command'], payload: Record<string, unknown>): Promise<unknown> {
     // Cleanup authority can authorize only this fixed deletion command.
     const cancelling = command === 'codex_device_cancel';
+    // Every command names the tool, so the extension runs that tool's page code and no other.
+    payload['provider'] = destination.provider;
     let active = true;
     let commandId: string | undefined;
     let settled = false;
@@ -189,7 +199,7 @@ export function createBrowserDeviceLoginDriver(
     },
     async fillAndSubmit(code: string, signal: AbortSignal): Promise<void> {
       try {
-        if (phase !== 'ready' || !scope || !metadata || !/^[A-Za-z0-9]{9}$/.test(code)) throw refused();
+        if (phase !== 'ready' || !scope || !metadata || !CODE_PATTERNS[destination.provider].test(code)) throw refused();
         phase = 'filling'; signals.add(signal);
         const result = await send('codex_device_fill', { binding: binding(), deviceDocumentId: metadata.documentId, code });
         code = '';

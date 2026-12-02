@@ -30,6 +30,7 @@ import { ProjectDiscovery } from '../main/remote-node/project-discovery';
 import { getAccountProfilesRoot } from '../main/cli/adapters/account-pool/provider-account-home-resolver';
 import { listWorkerAccountProfileIds, listWorkerOpenCodeAccountProfileIds } from './worker-account-route';
 import { getCachedWorkerSignIns } from './worker-sign-ins';
+import { listWorkerCopilotSignIns } from './worker-copilot-sign-ins';
 import { getLatestHostHealthSample } from './host-health-sampler';
 import {
   OLLAMA_LOCAL_BASE_URL,
@@ -107,7 +108,9 @@ export function busyCoresSinceLastReport(sample: () => os.CpuInfo[] = os.cpus): 
 /** Values the worker computes itself and hands to the reporter. All optional. */
 export interface ReportCapabilitiesExtras {
   codexDeviceLogin?: 1;
+  copilotDeviceLogin?: 1;
   claudeToken?: 1;
+  providerKey?: 1;
   /** Plain-words reason the worker had trouble connecting (macOS Local Network block). Sent as `connectionNotice`. */
   connectionNotice?: string;
   /** What the worker learned about macOS Local Network access; feeds the host check. Default 'unknown'. */
@@ -148,6 +151,7 @@ export async function reportCapabilities(
 
   // Cached values only: the first report carries none and a later one picks them up, so connecting never waits.
   const signIns = getCachedWorkerSignIns({ supportedClis, accountProfileIds });
+  const copilotSignIns = await listWorkerCopilotSignIns(supportedClis);
   const iosAutomation = getCachedIosAutomation({ workingDirectories, configDir: extras.configDir });
   const hostReadiness = getCachedHostReadiness({
     localNetwork: extras.localNetwork ?? 'unknown',
@@ -179,7 +183,9 @@ export async function reportCapabilities(
     ...(process.platform === 'win32' ? { keepAwake: 1 as const } : {}),
     codexSpawnMetadata: 1,
     ...(extras.codexDeviceLogin === 1 ? { codexDeviceLogin: 1 as const } : {}),
+    ...(extras.copilotDeviceLogin === 1 ? { copilotDeviceLogin: 1 as const } : {}),
     ...(extras.claudeToken === 1 ? { claudeToken: 1 as const } : {}),
+    ...(extras.providerKey === 1 ? { providerKey: 1 as const } : {}),
     codexHelperPolicy: 1,
     codexThreadCredits: 1, // This worker forwards `session_thread_credits` telemetry (see worker-instance-telemetry).
     codexExecSkillsPolicy: 1, // This worker's command-mode Codex applies the skills policy (see codexExecPolicyArgs).
@@ -202,6 +208,7 @@ export async function reportCapabilities(
     hasDocker: detectDocker(),
     ...(Object.keys(accountProfileIds).length > 0 ? { accountProfileIds } : {}),
     ...(signIns ? { signIns } : {}),
+    ...(copilotSignIns ? { copilotSignIns } : {}),
     maxConcurrentInstances,
     // WS15: this worker buffers durable events and supports seq/ack/replay.
     streamDurability: 1,

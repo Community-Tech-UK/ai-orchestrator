@@ -186,7 +186,7 @@ const ALLOWLIST: Record<string, number> = {
   // Raised 762 -> 772 for Cursor ACP unattended flags (--force/--trust).
   // Raised 772 -> 775 for loop overflow concurrencyPriority on ACP adapters.
   // Lowered 775 -> 748: createGrokAdapter moved to grok-adapter-factory.ts.
-  'src/main/cli/adapters/adapter-factory.ts': 748,
+  'src/main/cli/adapters/adapter-factory.ts': 801, // raised 748 -> 801 (2026-12-02): provider-key wiring for Copilot and Cursor; the base was already at 798
   'src/main/cli/adapters/base-cli-adapter.ts': 988,
   // Raised 2218 -> 2286 for resident interrupt control_request handling.
   // Raised 2286 -> 2345 for per-text-block assistant emission + rate-limit dedup.
@@ -358,7 +358,7 @@ const ALLOWLIST: Record<string, number> = {
   // Main process — remote node file transfer
   // Crossed 700 adding the sync_to_node/sync_from_node MCP handlers, which
   // must share this service's node/root/workspace validation helpers.
-  'src/main/remote-node/rpc-schemas.ts': 710, // +1: codexThreadCredits capability, +1: claudeToken capability (the file already sat at 708 + full slack)
+  'src/main/remote-node/rpc-schemas.ts': 761, // raised 710 -> 761 (2026-12-02): providerKey capability and the base's own growth (760). Earlier: +1: codexThreadCredits capability, +1: claudeToken capability (the file already sat at 708 + full slack)
   // Crossed 700 wiring the Claude one-year token delivery (private, like the Codex device delivery) into the router.
   'src/main/remote-node/rpc-event-router.ts': 706,
   // Crossed 700 handing the account's one-year token to the worker before a Claude session spawns there.
@@ -605,7 +605,8 @@ const ALLOWLIST: Record<string, number> = {
   'src/renderer/app/features/settings/ecosystem-settings-tab.component.ts': 733,
   // Crossed 700 with the WS-B3 `approvalAdjudication` auxiliary slot entry.
   'src/renderer/app/features/settings/auxiliary-models-settings-tab.component.ts': 702,
-  'src/renderer/app/features/settings/copilot-accounts-tab.component.ts': 720,
+  // The sign-in switch is its own component; what remains here is its one binding and its save method.
+  'src/renderer/app/features/settings/copilot-accounts-tab.component.ts': 725,
   'src/renderer/app/features/settings/permissions-settings-tab.component.ts': 413,
   'src/renderer/app/features/skills/skill-browser.component.ts': 766,
   'src/renderer/app/features/stats/stats-page.component.ts': 868,
@@ -646,7 +647,7 @@ const ALLOWLIST: Record<string, number> = {
   // Raised 990 -> 1060 for the Worker Mode connection report and the
   // registration-answer watchdog (2026-10-21 worker start button plan); the
   // file was already 45 lines past 990. Re-tighten at the next worker split.
-  'src/worker-agent/worker-agent.ts': 1082, // raised 1072 -> 1082 (2026-12-01): wiring for WorkerClaudeToken (mint and hold Claude one-year tokens); the logic is in worker-claude-token.ts. Earlier: raised 1066 -> 1072 (2026-12-01): wiring for the disposable worker's test-owned browser; the logic is in worker-test-browser.ts
+  'src/worker-agent/worker-agent.ts': 1134, // raised 1082 -> 1134 (2026-12-02): wiring for WorkerProviderKey (hold Copilot and Cursor keys); the logic is in worker-provider-key.ts. Earlier: raised 1072 -> 1082 (2026-12-01): wiring for WorkerClaudeToken (mint and hold Claude one-year tokens); the logic is in worker-claude-token.ts. Earlier: raised 1066 -> 1072 (2026-12-01): wiring for the disposable worker's test-owned browser; the logic is in worker-test-browser.ts
   // Added 2026-10-27: Plan Queue never-use check and the Copilot preview for queue
   // seats (699 -> 739). Re-tighten with a split of the routing service.
   'src/main/providers/copilot/copilot-account-routing-service.ts': 739,

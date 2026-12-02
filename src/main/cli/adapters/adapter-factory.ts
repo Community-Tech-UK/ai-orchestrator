@@ -59,6 +59,7 @@ import {
 } from '../../browser-gateway/mobile-mcp-config';
 import type { UnifiedSpawnOptions, CliAdapter } from './adapter-factory.types';
 import { isLegacyAccountProfileId } from '../../../shared/types/provider-account.types';
+import { CURSOR_KEY_ACCOUNT_ID } from '../../../shared/types/provider-key.types';
 import { COPILOT_LEGACY_PROFILE_ID } from '../../../shared/types/copilot-account.types';
 import { resolveCopilotProfileHome } from './copilot/copilot-account-home-resolver';
 import { CopilotAcpAdapter } from './copilot/copilot-acp-adapter';
@@ -515,6 +516,7 @@ export function createCopilotAdapter(options: UnifiedSpawnOptions): AcpCliAdapte
     // GH_TOKEN/GITHUB_TOKEN before its keychain, so without it a developer with
     // `gh` configured runs every routed session under the wrong identity.
     envRemove: COPILOT_STRIPPED_AUTH_ENV_VARS,
+    providerKey: { tool: 'copilot', accountId: route.profileId },
     command: launch.command,
     args,
     workingDirectory: options.workingDirectory ?? process.cwd(),
@@ -583,6 +585,7 @@ export function createCursorAdapter(options: UnifiedSpawnOptions): AcpCliAdapter
   return new AcpCliAdapter({
     adapterName: 'cursor-acp',
     authMethodId: 'cursor_login',
+    providerKey: { tool: 'cursor', accountId: CURSOR_KEY_ACCOUNT_ID },
     command: 'cursor-agent',
     args: [...yoloArgs, 'acp', ...modelArgs],
     workingDirectory: options.workingDirectory ?? process.cwd(),

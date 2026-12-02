@@ -359,6 +359,9 @@ describe('browser extension assets', () => {
     // Codex device sign-in: the nine-control page check no longer requires an
     // inputmode attribute that the real OpenAI page was never seen to carry.
     '0.2.61': '19f87c7b4256',
+    // Copilot device sign-in: the extension's private handoff also drives GitHub's device page (account line,
+    // eight-box code fill, Continue, then the approval page) under the same document, identity and expiry bindings.
+    '0.2.62': 'cebd06e4df75',
   };
 
   it('ships each background bundle under its own manifest version', () => {

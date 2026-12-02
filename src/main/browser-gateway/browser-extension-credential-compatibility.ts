@@ -1,3 +1,4 @@
+import type { NativeLoginProvider } from '../providers/account-pool/native-login-flows';
 import { compareSemverVersions, parseSemver } from '../cli/semver';
 import {
   normalizeBrowserExtensionInstanceId,
@@ -17,6 +18,14 @@ export const BROWSER_EXTENSION_ONE_TIME_CODE_PROBE_MIN_VERSION = '0.2.50';
 
 /** First bundle with the document-bound private Codex device handoff commands. */
 export const BROWSER_EXTENSION_CODEX_DEVICE_HANDOFF_MIN_VERSION = '0.2.61';
+
+/** First bundle that can also drive GitHub's device page (the Copilot sign-in). */
+export const BROWSER_EXTENSION_COPILOT_DEVICE_HANDOFF_MIN_VERSION = '0.2.62';
+
+const DEVICE_HANDOFF_MIN_VERSION: Readonly<Record<NativeLoginProvider, string>> = {
+  codex: BROWSER_EXTENSION_CODEX_DEVICE_HANDOFF_MIN_VERSION,
+  copilot: BROWSER_EXTENSION_COPILOT_DEVICE_HANDOFF_MIN_VERSION,
+};
 
 /** First bundle enforcing session claims and shared-Harness secret policy. */
 export const BROWSER_EXTENSION_SESSION_CLAIMS_MIN_VERSION = '0.2.54';
@@ -53,19 +62,23 @@ export function supportsBrowserExtensionSessionClaims(
   return isRuntimeAtLeast(runtime, BROWSER_EXTENSION_SESSION_CLAIMS_MIN_VERSION);
 }
 
-/** A code may only reach the exact approved, fresh install and worker generation. */
+/**
+ * A code may only reach the exact approved, fresh install and worker generation, running a bundle that knows the
+ * tool's page. The name is the original one: the private commands are still the `codex_device_*` ones for every tool.
+ */
 export function supportsBrowserExtensionCodexDeviceHandoff(
   contactState: BrowserExtensionContactStateReader,
   channelId: string,
   extensionInstanceId: string,
   extensionGeneration: string,
+  provider: NativeLoginProvider = 'codex',
 ): boolean {
   if (!normalizeBrowserExtensionInstanceId(extensionInstanceId)
     || !contactState.isExtensionContactFresh(channelId)) return false;
   const runtime = contactState.getExtensionRuntime?.(channelId, extensionInstanceId);
   return runtime?.extensionInstanceId === extensionInstanceId
     && String(runtime.extensionStartedAt) === extensionGeneration
-    && isRuntimeAtLeast(runtime, BROWSER_EXTENSION_CODEX_DEVICE_HANDOFF_MIN_VERSION);
+    && isRuntimeAtLeast(runtime, DEVICE_HANDOFF_MIN_VERSION[provider]);
 }
 
 /** Parse bounded runtime evidence from an authenticated extension RPC. */
