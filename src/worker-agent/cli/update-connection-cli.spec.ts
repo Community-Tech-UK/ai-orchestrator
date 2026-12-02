@@ -144,10 +144,144 @@ describe('update-connection', () => {
     expect(execFileSync).toHaveBeenCalledWith('powershell.exe', expect.any(Array), expect.objectContaining({ timeout: 15_000, killSignal: 'SIGKILL' }));
   });
 
+  it('passes a real null backup name to File.Replace (Windows PowerShell 5.1 turns $null into an empty path)', () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    let script = '';
+    vi.mocked(execFileSync).mockImplementationOnce(((_file: string, args: string[]) => {
+      script = args[args.length - 1]!;
+      return '';
+    }) as unknown as typeof execFileSync);
+    expect(run()).toBe(0);
+    expect(script).toContain('[System.IO.File]::Replace($env:AIO_CONNECTION_TEMP, $env:AIO_CONNECTION_CONFIG, [NullString]::Value)');
+    expect(script).not.toMatch(/Replace\([^)]*\$null\)/);
+  });
+
+  it('names the failing Windows step and error type, without paths or file contents', () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    vi.mocked(execFileSync).mockImplementationOnce((_file, _args, options) => {
+      const opts = options as import('node:child_process').ExecFileSyncOptions;
+      const where = opts.env!['AIO_CONNECTION_CONFIG']!;
+      throw Object.assign(new Error('placeholder-sensitive-error'), {
+        status: 1,
+        stderr: `noise placeholder-noise\nAIO_UPDATE_FAILED step=replace the config file; type=System.ArgumentException; hresult=0x80070057; message=The path ${where} is not of a legal form.\n`,
+      });
+    });
+    expect(run()).toBe(1);
+    const message = stderr.mock.calls.flat().join('');
+    expect(message).toContain('Windows replace step failed');
+    expect(message).toContain('step=replace the config file; type=System.ArgumentException; hresult=0x80070057');
+    expect(message).not.toContain(directory);
+    expect(message).not.toContain('placeholder');
+  });
+
+  it('says so when the Windows helper times out or gives no reason', () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    vi.mocked(execFileSync).mockImplementationOnce(() => { throw Object.assign(new Error('x'), { code: 'ETIMEDOUT' }); });
+    expect(run()).toBe(1);
+    expect(stderr.mock.calls.flat().join('')).toContain('did not finish within 15 seconds');
+    stderr.mockClear();
+    vi.mocked(execFileSync).mockImplementationOnce(() => { throw Object.assign(new Error('x'), { status: 1, stderr: 'placeholder-noise' }); });
+    expect(run()).toBe(1);
+    expect(stderr.mock.calls.flat().join('')).toContain('failed without a reason');
+    expect(stderr.mock.calls.flat().join('')).not.toContain('placeholder');
+  });
+
+  // Runs the real PowerShell helper, so only on Windows (the PC proof for the 2 Dec 2026 failure).
+  it.skipIf(process.platform !== 'win32')('replaces the config through the real Windows helper and leaves no temporary file', () => {
+    expect(run()).toBe(0);
+    expect(JSON.parse(fs.readFileSync(configPath, 'utf8')).coordinatorUrl).toBe(target);
+    expect(fs.readdirSync(directory)).toEqual(['worker-node.json']);
+    expect(stderr).not.toHaveBeenCalled();
+  });
+
   it('refuses missing config without creating one', () => {
     fs.rmSync(configPath);
     expect(run()).toBe(1);
     expect(fs.existsSync(configPath)).toBe(false);
+    expect(stderr.mock.calls.flat().join('')).toContain('could not be found or read (ENOENT)');
+  });
+
+  describe('says why it refused, without revealing the file', () => {
+    const reasonOf = () => stderr.mock.calls.flat().join('');
+    const expectRefusal = (phrase: string) => {
+      expect(run()).toBe(1);
+      expect(reasonOf()).toContain(`Connection update refused: ${phrase}`);
+      expect(reasonOf()).not.toContain('placeholder');
+      expect(stdout).not.toHaveBeenCalled();
+    };
+
+    it('bad arguments', () => {
+      expect(run(['--config'])).toBe(1);
+      expect(reasonOf()).toContain('the arguments are missing or not valid');
+    });
+    it('a missing argument or a non-wss address', () => {
+      expect(run(['--coordinator', target])).toBe(1);
+      expect(reasonOf()).toContain('--config and --coordinator are both required');
+    });
+    it('an address with credentials', () => {
+      expect(run(['--config', configPath, '--coordinator', 'wss://user:placeholder@host'])).toBe(1);
+      expect(reasonOf()).toContain('no user name, password, query or fragment');
+    });
+    it('an unreadable path', () => {
+      fs.rmSync(configPath);
+      expectRefusal('the config file could not be found or read (ENOENT).');
+    });
+    it('a folder instead of a file', () => {
+      fs.rmSync(configPath);
+      fs.mkdirSync(configPath);
+      expectRefusal('the config path is not a plain file with a single link');
+    });
+    it('a hard-linked file', () => {
+      fs.linkSync(configPath, path.join(directory, 'linked.json'));
+      expectRefusal('the config path is not a plain file with a single link');
+    });
+    it('text that is not JSON, without echoing it', () => {
+      fs.writeFileSync(configPath, '{"authToken":"placeholder"');
+      expectRefusal('the config file is not valid JSON.');
+    });
+    it('JSON that is not an object', () => {
+      fs.writeFileSync(configPath, '[]');
+      expectRefusal('the config file is not a JSON object.');
+    });
+    it('a config that is not paired', () => {
+      fs.writeFileSync(configPath, JSON.stringify({ ...saved, nodeToken: '', authToken: '' }));
+      expectRefusal('the config is not a paired worker config');
+    });
+    it('legacy keys', () => {
+      fs.writeFileSync(configPath, JSON.stringify({ ...saved, requireTls: true }));
+      expectRefusal('the config still has legacy host, port or requireTls settings');
+    });
+    it('an existing address that is not ws or wss', () => {
+      fs.writeFileSync(configPath, JSON.stringify({ ...saved, coordinatorUrl: 'http://old.invalid' }));
+      expectRefusal("the config's existing coordinator address is not a ws:// or wss:// address.");
+    });
+    it('a worker still running', () => {
+      const lock = acquireSingleInstanceLock({ key: `${saved['namespace']}:${saved['nodeId']}` });
+      try {
+        expectRefusal('a worker with this node id is still running; stop it and its launcher first.');
+      } finally { lock?.release(); }
+    });
+    it('a config that changed during the update', () => {
+      // The second read of the file happens after the lock is taken; change it then.
+      const realRead = fs.readFileSync;
+      let reads = 0;
+      vi.spyOn(fs, 'readFileSync').mockImplementation(((...args: Parameters<typeof fs.readFileSync>) => {
+        const result = realRead(...args);
+        reads += 1;
+        if (reads === 1) fs.writeFileSync(configPath, JSON.stringify({ ...saved, name: 'changed' }));
+        return result;
+      }) as typeof fs.readFileSync);
+      expectRefusal('the config file changed while the update was running; nothing was written.');
+    });
+    it.skipIf(process.platform === 'win32')('a replacement that fails with a system error code', () => {
+      vi.mocked(fs.renameSync).mockImplementationOnce(() => { throw Object.assign(new Error('placeholder-sensitive-error'), { code: 'EACCES' }); });
+      expectRefusal('unexpected file or system error (EACCES).');
+    });
+    it('an unrecognised Windows helper failure shows no message', () => {
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      vi.mocked(execFileSync).mockImplementationOnce(() => { throw new Error('placeholder-sensitive-error'); });
+      expectRefusal('the Windows replace step failed without a reason');
+    });
   });
 
   it('accepts the Windows UTF-8 BOM without changing other values', () => {
