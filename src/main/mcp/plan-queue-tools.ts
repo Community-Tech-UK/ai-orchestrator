@@ -233,7 +233,7 @@ export const PLAN_QUEUE_TOOL_SPECS = {
     },
   },
   plan_queue_set_aside_clear: {
-    description: 'Set aside agent only: remove every job in this folder that Harness proves holds nothing: no branch, or a branch that adds nothing to the base branch. Its document is left as it is. Jobs holding any work stay. Call again until more is false.',
+    description: 'Set aside agent only: remove every job in this folder that Harness proves holds nothing: no branch, or a branch that adds nothing to the base branch. Its document is left as it is. Jobs holding any work stay, and so does the last empty job waiting for an unfinished repair. Call again until more is false.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   plan_queue_report_triage: {

@@ -119,6 +119,7 @@ describe('PlanQueueSetAsideAgents', () => {
   let jobs: PlanQueueItem[];
   let discard: ReturnType<typeof vi.fn>;
   let inPlay: boolean;
+  let waitedOn: Set<string>;
   let clock: number;
   let sessions: Map<string, { status: string; metadata?: Record<string, unknown> }>;
   let quietly: ReturnType<typeof vi.fn>;
@@ -128,6 +129,7 @@ describe('PlanQueueSetAsideAgents', () => {
   beforeEach(() => {
     jobs = [];
     inPlay = false;
+    waitedOn = new Set<string>();
     clock = 0;
     sessions = new Map([[AGENT, { status: 'busy', metadata: { [SET_ASIDE_FOLDER_METADATA]: repo } }], ['other', { status: 'busy' }]]);
     discard = vi.fn(async (id: string) => { jobs = jobs.filter((job) => job.id !== id); });
@@ -150,6 +152,7 @@ describe('PlanQueueSetAsideAgents', () => {
       getRun,
       getItem: (id: string) => jobs.find((job) => job.id === id),
       discard,
+      lastCheckOfUnfinishedRepair: (id: string) => waitedOn.has(id),
       quietly,
       now: () => clock,
     } as unknown as PlanQueueSetAsideDeps);
@@ -165,6 +168,20 @@ describe('PlanQueueSetAsideAgents', () => {
     expect(discard).toHaveBeenCalledTimes(1);
     expect(discard).toHaveBeenCalledWith('empty', `the Set aside agent (session ${AGENT})`);
     expect(git('rev-parse', '--verify', 'queue/new')).toBeTruthy();
+  });
+
+  it('keeps the last empty job waiting for an unfinished repair, and judges it again on the next call', async () => {
+    jobs = [item({ id: 'origin', parkReason: 'needs-setup' }), item({ id: 'empty' })];
+    waitedOn.add('origin');
+
+    expect(await agents.clear(AGENT)).toEqual({ cleared: 1, left: 1, more: false, failed: [] });
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(discard).toHaveBeenCalledWith('empty', `the Set aside agent (session ${AGENT})`);
+
+    // The repair's own job was merged or discarded, so nothing waits on the empty job any more.
+    waitedOn.clear();
+    expect(await agents.clear(AGENT)).toEqual({ cleared: 1, left: 0, more: false, failed: [] });
+    expect(discard).toHaveBeenLastCalledWith('origin', `the Set aside agent (session ${AGENT})`);
   });
 
   it('sends page updates once for the whole clear', async () => {
@@ -368,6 +385,12 @@ describe('setAsideAgentBrief', () => {
     expect(brief).not.toContain('Only when James asks you to');
     expect(brief).not.toContain('do not start another Harness session');
     expect(brief).not.toContain('Make no other Plan Queue calls');
+  });
+
+  it('tells the agent to leave the last empty job waiting for an unfinished repair, so it does not discard it by hand', () => {
+    const brief = setAsideAgentBrief('/repo', 2, undefined);
+    expect(brief).toContain('keeps an empty job (reason needs-setup) that is the last one waiting for an unfinished repair. Act on the repair\'s own job and leave the empty one');
+    expect(brief).toContain('if you discard that job, call plan_queue_set_aside_clear again');
   });
 
   it('names only tools that exist', () => {

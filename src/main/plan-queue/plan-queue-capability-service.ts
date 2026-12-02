@@ -7,7 +7,7 @@ import { FAILED_RERUN, heldForOwner, landedInOwnerRun, type CapabilityRepair, ty
 import { launchCapabilityRun } from './plan-queue-capability-launch';
 import { ensureCapabilityPlan, validateCapabilityProbe } from './plan-queue-capability-plan';
 import { gitExec } from '../workspace/git/git-exec';
-import type { PlanQueueItem } from './plan-queue.types';
+import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import { redactValue } from '../diagnostics/redaction';
 import { repositoryRoot } from './plan-queue-git';
 import { preserveRecoveryReceipts } from './plan-queue-store';
@@ -25,6 +25,8 @@ export interface CapabilityHooks {
 const RELEASE = 'Resume the original job to recheck it.';
 const technical = (gap: PlanQueueCapabilityGap): boolean => gap.classification === 'capability' || gap.classification === 'setup';
 const activeOrigin = (origin: CapabilityOrigin): boolean => origin.state !== 'withdrawn' && origin.state !== 'passed';
+/** A job whose open checks the next reconcile withdraws. */
+const abandoned = (item: PlanQueueItem, run: PlanQueueRun): boolean => run.status === 'cancelled' || item.state === 'skipped' || !!item.discardedAt;
 
 /** Durable orchestration only. Existing queue scheduling, ownership, worktrees, gates and landing do all execution. */
 export class PlanQueueCapabilityService {
@@ -102,6 +104,25 @@ export class PlanQueueCapabilityService {
     const repairs = this.host.store.capabilities.forOrigin(itemId);
     return repairs.some(repair => technical(repair.gap) && this.host.store.capabilities.origins(repair.id)
       .some(origin => origin.itemId === itemId && origin.state === 'waiting'));
+  }
+
+  /**
+   * True when this job holds the last open check of a repair whose own job has not finished. Discarding it would
+   * withdraw that check and cancel the repair, and the repair's job could then be neither restarted nor checked. A
+   * check the next reconcile withdraws is already closed here: a job discarded a moment ago still has its row.
+   */
+  lastCheckOfUnfinishedRepair(itemId: string): boolean {
+    const store = this.host.store.capabilities;
+    return store.forOrigin(itemId).some(repair => {
+      if (repair.state === 'cancelled' || repair.state === 'resolved' || !repair.repairItemId) return false;
+      const job = this.host.store.getItem(repair.repairItemId);
+      if (!job || job.state === 'landed' || job.state === 'skipped' || job.discardedAt) return false;
+      const open = store.origins(repair.id).filter(activeOrigin).filter(origin => {
+        const item = this.host.getItem(origin.itemId);
+        return !abandoned(item, this.host.getRun(item.runId));
+      });
+      return open.length > 0 && open.every(origin => origin.itemId === itemId);
+    });
   }
 
   assertCanPass(item: PlanQueueItem): void {
@@ -247,7 +268,7 @@ export class PlanQueueCapabilityService {
     const store = this.host.store.capabilities;
     for (const origin of store.origins(repair.id)) {
       const item = this.host.getItem(origin.itemId), run = this.host.getRun(item.runId);
-      if (activeOrigin(origin) && (run.status === 'cancelled' || item.state === 'skipped' || item.discardedAt)) store.setOriginState(origin, 'withdrawn');
+      if (activeOrigin(origin) && abandoned(item, run)) store.setOriginState(origin, 'withdrawn');
       else if (origin.state === 'retrying' && origin.verification?.checkpoint === item.checkpointCommit
         && item.state === 'landed' && item.verdict?.verdict === 'PASS') store.setOriginState(origin, 'passed');
     }

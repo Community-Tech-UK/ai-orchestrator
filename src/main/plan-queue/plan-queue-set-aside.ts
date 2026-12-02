@@ -4,9 +4,10 @@
  * leaves James only the decisions too big to make for him.
  *
  * `clear` needs no judgement: it re-reads git for every job and removes only those
- * proved to add nothing to the base branch. The agent also retries merges, resumes,
- * merges without checks and discards by hand, and may fix faults outside the jobs,
- * Harness bugs included. Discard keeps what a job held (plan-queue-discard.ts). See
+ * proved to add nothing to the base branch, except the last job waiting for an
+ * unfinished repair. The agent also retries merges, resumes, merges without checks
+ * and discards by hand, and may fix faults outside the jobs, Harness bugs included.
+ * Discard keeps what a job held (plan-queue-discard.ts). See
  * plan-queue-control-authority.ts for what it may do on the control path.
  */
 
@@ -137,7 +138,7 @@ Rules:
 
 Steps:
 1. If plan_queue_set_aside_clear, plan_queue_set_aside, plan_queue_control, plan_queue_start and plan_queue_status are not already callable, use your provider's discovery mechanism to find ${ORCHESTRATOR_TOOL_SEARCH_NAME} or ${ORCHESTRATOR_TOOL_DESCRIBE_NAME}, then describe each of those exact names. Searching only your provider's native tool list is not enough. If the returned invocation names a different route, follow it.
-2. Call plan_queue_set_aside_clear until it returns more: false. It removes only jobs Harness has proved hold nothing.
+2. Call plan_queue_set_aside_clear until it returns more: false. It removes only jobs Harness has proved hold nothing, and keeps an empty job (reason needs-setup) that is the last one waiting for an unfinished repair. Act on the repair's own job and leave the empty one: it is rechecked once that job merges, and if you discard that job, call plan_queue_set_aside_clear again.
 3. Call plan_queue_set_aside with offset 0, then each nextOffset until it is null. Group the attempts by document.
 4. For each document, starting with the jobs that hold the most finished work:
    - documentState closed or landedLater true: the document was finished another way. Discard the job if git shows its changes are on the base branch, or the base branch now does the same thing another way. If it holds work the base branch still lacks, compare the two with git: the attempt that merged and this one. When this one's extra work is real and needs no person, check it yourself (its focused tests and the type check, in the job's folder if it has one, otherwise in a temporary clone in the project's _scratch folder, checked out at the job's branch and deleted afterwards) and use land-anyway; an older attempt may be merged after a newer one. Otherwise list it for James.
@@ -168,6 +169,8 @@ export interface PlanQueueSetAsideDeps {
   getRun(runId: string): PlanQueueRun;
   getItem(itemId: string): PlanQueueItem;
   discard(itemId: string, actor: string): Promise<void>;
+  /** True when discarding the job would cancel a capability repair whose own job has not finished. */
+  lastCheckOfUnfinishedRepair(itemId: string): boolean;
   /** Harness's own source folder, if Harness can find it; the agent may fix Harness bugs there. */
   harnessSource?: () => Promise<string | undefined>;
   /** Runs bulk changes with one page update per run instead of one per save. */
@@ -254,7 +257,11 @@ export class PlanQueueSetAsideAgents {
     };
   }
 
-  /** Discard every job proved to hold nothing. Anything else, including a failed git read, stays. */
+  /**
+   * Discard every job proved to hold nothing. Anything else, including a failed git read, stays. So does an empty job
+   * that is the last one waiting for an unfinished repair: on 2 December 2026 clearing one cancelled its repair, whose
+   * own job held unmerged code and could then be neither restarted nor checked. Such a job is judged again on every call.
+   */
   clear(callerInstanceId: string) {
     const folder = this.requireFolder(callerInstanceId);
     const kept = this.kept(callerInstanceId);
@@ -271,6 +278,7 @@ export class PlanQueueSetAsideAgents {
         if (item.state !== 'parked') continue;
         const { holding } = await inspectSetAsideWork(item, this.deps.getRun(item.runId));
         if (holding !== 'nothing' && holding !== 'nothing-new') { kept.add(item.id); continue; }
+        if (this.deps.lastCheckOfUnfinishedRepair(item.id)) continue;
         try {
           await this.deps.discard(item.id, `the Set aside agent (session ${callerInstanceId})`);
           cleared += 1;

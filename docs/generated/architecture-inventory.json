@@ -7602,6 +7602,10 @@
       "lines": 867
     },
     {
+      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
+      "lines": 867
+    },
+    {
       "path": "docs/_archive/superpowers/specs/2026-08-25-copilot-account-routing_spec_completed.md",
       "lines": 864
     },
@@ -7788,10 +7792,6 @@
     {
       "path": "src/main/core/config/claude-md-loader.ts",
       "lines": 804
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
-      "lines": 803
     },
     {
       "path": "src/renderer/app/features/remote-config/remote-config-page.component.ts",

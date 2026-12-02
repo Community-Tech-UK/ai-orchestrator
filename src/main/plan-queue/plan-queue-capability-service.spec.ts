@@ -12,6 +12,7 @@ import type { PlanQueueRun } from './plan-queue.types';
 import type { CapabilityRepair } from './plan-queue-capability-store';
 import { enableCapabilityRepairs, releaseHeldCapabilityRepairs, retryCapabilityOrigin } from './plan-queue-capability-control';
 import { capabilityCheckerRules } from './plan-queue-capability-prompts';
+import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
 
 function fixture(role: 'worker' | 'triage' | 'verifier' = 'worker') {
   const parent = fake.addParent();
@@ -139,6 +140,69 @@ describe('capability reporting and authority', () => {
     await service.reportGap('caller', { item_id: 'origin', gap: { ...gap, classification: 'human-authority' } });
     await service.reconcile(); expect(launch).not.toHaveBeenCalled(); expect(coordinator.getItem('origin').state).toBe('discovered');
     expect(service.waitingForRepair('origin')).toBe(false);
+  });
+});
+
+describe('the last open check of an unfinished repair', () => {
+  it('is the job whose discard would cancel a repair that has its own unfinished job', async () => {
+    const { service, gap } = fixture();
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    // No job of its own yet: cancelling the repair strands nothing.
+    expect(service.lastCheckOfUnfinishedRepair('origin')).toBe(false);
+
+    landedRepair(store.capabilities.get(repairId)!);
+    expect(service.lastCheckOfUnfinishedRepair('origin')).toBe(false);
+
+    store.upsertItem({ ...coordinator.getItem('repair-item'), state: 'parked', parkReason: 'needs-setup', landedCommit: null });
+    expect(service.lastCheckOfUnfinishedRepair('origin')).toBe(true);
+    expect(service.lastCheckOfUnfinishedRepair('repair-item')).toBe(false);
+
+    store.upsertItem({ ...coordinator.getItem('repair-item'), discardedAt: Date.now(), discardedBy: 'James' });
+    expect(service.lastCheckOfUnfinishedRepair('origin')).toBe(false);
+    store.upsertItem({ ...coordinator.getItem('repair-item'), discardedAt: null, discardedBy: null });
+    store.capabilities.save({ ...store.capabilities.get(repairId)!, state: 'cancelled' });
+    expect(service.lastCheckOfUnfinishedRepair('origin')).toBe(false);
+  });
+
+  it('lets a job go while another job still holds the repair open', async () => {
+    const { service, gap } = fixture();
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    store.upsertItem(newPlanQueueItem('second', 'source', writeDoc('docs/plans/second_livetest.md', '# Second\n- [ ] Disposable session\n'), Date.now() - 1000,
+      { state: 'working', workerInstanceId: 'second-caller' }));
+    coordinator.registerRole('second-caller', { role: 'worker', runId: 'source', itemId: 'second' });
+    expect((await service.reportGap('second-caller', { item_id: 'second', gap })).repairId).toBe(repairId);
+    landedRepair(store.capabilities.get(repairId)!);
+    store.upsertItem({ ...coordinator.getItem('repair-item'), state: 'parked', parkReason: 'needs-setup', landedCommit: null });
+
+    expect(service.lastCheckOfUnfinishedRepair('origin')).toBe(false);
+    // Discarded a moment ago: its check is still recorded as open until the next reconcile withdraws it.
+    store.upsertItem({ ...coordinator.getItem('second'), state: 'parked', workerInstanceId: null, discardedAt: Date.now(), discardedBy: 'James' });
+    expect(store.capabilities.origins(repairId).find(origin => origin.itemId === 'second')!.state).toBe('waiting');
+    expect(service.lastCheckOfUnfinishedRepair('origin')).toBe(true);
+  });
+
+  it('one clear of two empty jobs waiting for the same unfinished repair keeps the last, so the repair is not cancelled', async () => {
+    const { service, gap } = fixture();
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    store.upsertItem(newPlanQueueItem('second', 'source', writeDoc('docs/plans/second_livetest.md', '# Second\n- [ ] Disposable session\n'), Date.now() - 1000,
+      { state: 'working', workerInstanceId: 'second-caller' }));
+    coordinator.registerRole('second-caller', { role: 'worker', runId: 'source', itemId: 'second' });
+    await service.reportGap('second-caller', { item_id: 'second', gap });
+    git(['checkout', '-q', '-b', 'queue/repair']);
+    writeFileSync(join(repo, 'repair-work.ts'), 'export const repaired = true;\n');
+    git(['add', 'repair-work.ts']); git(['commit', '-q', '-m', 'repair work']); git(['checkout', '-q', '-']);
+    landedRepair(store.capabilities.get(repairId)!);
+    store.upsertItem({ ...coordinator.getItem('repair-item'), state: 'parked', parkReason: 'needs-setup', landedCommit: null, branchName: 'queue/repair' });
+    for (const id of ['origin', 'second']) store.upsertItem({ ...coordinator.getItem(id), state: 'parked', parkReason: 'needs-setup', workerInstanceId: null });
+    const agent = fake.addParent();
+    agent.metadata = { [SET_ASIDE_FOLDER_METADATA]: repo };
+
+    expect(await coordinator.setAsideAgents.clear(agent.id)).toMatchObject({ cleared: 1, left: 2, failed: [] });
+    await service.reconcile();
+
+    expect(['origin', 'second'].filter(id => coordinator.getItem(id).discardedAt)).toHaveLength(1);
+    expect(store.capabilities.get(repairId)!.state).not.toBe('cancelled');
+    expect(store.capabilities.origins(repairId).map(origin => origin.state).sort()).toEqual(['waiting', 'withdrawn']);
   });
 });
 

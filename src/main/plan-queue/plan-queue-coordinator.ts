@@ -225,8 +225,8 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     this.trackerInstance.attach();
     this.whenOrchestratorToolsListening = deps.whenOrchestratorToolsListening ?? (() => Promise.resolve());
     this.setAside = new PlanQueueSetAsideAgents({
-      store: deps.store, instances: deps.instances, getRun: (id) => this.getRun(id), getItem: (id) => this.getItem(id), now: deps.now ?? Date.now,
-      discard: (id, actor) => this.requireFlow().discard(id, actor), quietly: (work) => this.quietly(work), harnessSource: deps.harnessSource,
+      store: deps.store, instances: deps.instances, getRun: (id) => this.getRun(id), getItem: (id) => this.getItem(id), now: deps.now ?? Date.now, quietly: (work) => this.quietly(work),
+      discard: (id, actor) => this.requireFlow().discard(id, actor), harnessSource: deps.harnessSource, lastCheckOfUnfinishedRepair: (id) => this.capabilities.lastCheckOfUnfinishedRepair(id),
     });
     this.parentMessenger = new PlanQueueParentMessenger({
       instances: this.instances, isQueueInstance: (id) => this.isQueueInstance(id),
