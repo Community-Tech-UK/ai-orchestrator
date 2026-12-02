@@ -1,9 +1,9 @@
 /**
- * 2026-12-01: which GitHub account an agent may sign in as is James-only.
+ * 2026-12-01: which GitHub account an agent may sign in as is closed to the safe `set_setting` surface.
  *
- * `agentDeviceSignInGithubAccount` switches on Harness entering a GitHub device code in his signed-in browser. An agent
- * that could write it could choose the account, so it is closed on the safe `set_setting` surface and on the
- * privileged repair CLI. It ships empty, which is off.
+ * `agentDeviceSignInGithubAccount` switches on Harness entering a GitHub device code in his signed-in browser. It was
+ * also closed on the privileged repair CLI until 2026-12-02, when James asked for the agent-power switches to be
+ * writable there (every write is logged `privileged_set`). It ships empty, which is off.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -28,9 +28,9 @@ describe('device sign-in account setting policy', () => {
     expect(() => coerceWritableSettingValue(KEY, 'octo-user')).toThrow(/read-only/);
   });
 
-  it('refuses the privileged settings CLI so an agent cannot choose its own account', () => {
-    expect(isPrivilegedSettingsCliWritable(KEY)).toBe(false);
-    expect(() => assertPrivilegedSettingsCliWritable(KEY)).toThrow(/operator-only/);
+  it('is writable through the privileged settings CLI when James asks a session to set it', () => {
+    expect(isPrivilegedSettingsCliWritable(KEY)).toBe(true);
+    expect(() => assertPrivilegedSettingsCliWritable(KEY)).not.toThrow();
   });
 
   it('is a plain text setting on the Advanced tab', () => {

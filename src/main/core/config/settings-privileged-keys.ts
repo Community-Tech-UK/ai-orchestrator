@@ -71,17 +71,12 @@ export const PRIVILEGED_CLI_OPERATOR_ONLY_KEYS = new Set<keyof AppSettings>([
   'workspaceSecretsEnabled',
   'workspaceSecretsAllowAgentRequests',
   'browserSecretObservationProtectionEnabled', 'browserLocalComputerEnabled',
-  // Names the account an agent may sign in as through the browser; an agent that could set it could pick its own.
-  'agentDeviceSignInGithubAccount',
-  // Administrator actions (2026-12-01): an agent that could switch this on could then ask for them; each request
-  // still needs James's tap, but turning the power on is his alone.
-  'agentAdminActionsEnabled',
-  // Safe restart and setting proposals (2026-12-01): an agent that could switch these on could restart Harness or put
-  // a change to an operator-only setting in front of James; turning the power on is his alone.
-  'agentSafeRestartEnabled', 'agentSettingProposalsEnabled',
-  // Home base control (2026-12-01): which Harnesses may drive which. An agent that could switch these on could pair
-  // itself with another Harness and run commands there.
-  'homeBasePairingEnabled', 'homeBaseOperatorEnabled',
+  // `agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`, `agentSafeRestartEnabled`,
+  // `agentSettingProposalsEnabled`, `homeBasePairingEnabled` and `homeBaseOperatorEnabled` (the agent powers added
+  // 2026-12-01) left this set on 2026-12-02 at the operator's request ("on my macbook, you should be able to change
+  // those settings via the CLI"), like `browserPreApproveAgentFolderLogins` below: they stay closed to `set_setting`
+  // and `reset_setting`, stay in AGENT_POWER_SWITCH_KEYS (so an agent still cannot put one on a proposal card), and
+  // every write logs `privileged_set` / `privileged_reset`.
   // `browserPreApproveAgentFolderLogins` left this set on 2026-11-18 at the operator's request ("use the CLI to change
   // it"), like `browserAllowSharedTabCredentialFill`: it stays closed to `set_setting`; writes log `privileged_set`.
   'providerSignalFenceEnabled',
@@ -102,8 +97,9 @@ export const PRIVILEGED_CLI_OPERATOR_ONLY_KEYS = new Set<keyof AppSettings>([
 ]);
 
 /**
- * The switches that turn on an agent power. An agent may propose a change to the other operator-only settings, but
- * never to these: a power is switched on by James in Settings, not by a card an agent put in front of him.
+ * The switches that turn on an agent power. An agent may propose a change to the operator-only settings, but never to
+ * these: a power is switched on by James in Settings, or by a session he asks to use the privileged `aio-mcp settings`
+ * command (2026-12-02), not by a card an agent put in front of him. They are no longer operator-only.
  */
 export const AGENT_POWER_SWITCH_KEYS = new Set<keyof AppSettings>([
   'agentAdminActionsEnabled',

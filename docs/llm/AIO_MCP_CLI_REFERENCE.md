@@ -211,7 +211,7 @@ them are writable, including `browserVaultMasterPasswordFile`: it is
 secret-tier, so its value is redacted, but since 2026-08-29 it is no longer
 operator-only. See "Redaction And Secrets" below.
 
-The 40 operator-only anchors are the six Computer Use policy keys, the five Microsoft
+The 34 operator-only anchors are the six Computer Use policy keys, the five Microsoft
 Graph keys (OAuth, the calendar allowlist and the "Always allow" change list), the context-evidence rollout mode,
 the three Local AI Guard fallback-policy and budget keys, the WS-B1
 per-project PR-creation opt-in map (`allowPrCreation`), the licence-scoping
@@ -222,11 +222,13 @@ the two account-pool keys (`providerAccountProfiles`,
 provider-and-account choice (`planQueueRouting`), the Plan Queue never-use and use-last account lists (`planQueueAccountRules`), the Plan Queue checklist for each project folder (`planQueueFolderChecklists`), the three Plan Queue Linear settings (`planQueueLinearConnection`, `planQueueLinearFolderLinks`, `planQueueLinearTeams`), the two Workspace Secret Card keys (`workspaceSecretsEnabled`,
 `workspaceSecretsAllowAgentRequests`), the post-fill observation lock
 (`browserSecretObservationProtectionEnabled`), permission to use this computer's
-Chrome (`browserLocalComputerEnabled`), the GitHub account an agent may sign the
-GitHub command-line tool in as (`agentDeviceSignInGithubAccount`, empty is off), the macOS session signal
+Chrome (`browserLocalComputerEnabled`), the macOS session signal
 fence (`providerSignalFenceEnabled`), automatic Codex backup deletion
 (`codexBackupKeepThree`), and how far Harness may keep sessions going without
-the user (`keepSessionsGoing`), and the six switches for agent powers added on 1 December 2026 (`agentDeviceSignInGithubAccount` above, `agentAdminActionsEnabled`, `homeBasePairingEnabled`, `homeBaseOperatorEnabled`, `agentSafeRestartEnabled`, `agentSettingProposalsEnabled`).
+the user (`keepSessionsGoing`).
+
+The six switches for agent powers added on 1 December 2026 (`agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`, `homeBasePairingEnabled`, `homeBaseOperatorEnabled`, `agentSafeRestartEnabled`, `agentSettingProposalsEnabled`) are not anchors since 2 December 2026: `CLI-Write` is `yes` for them, so a session James asks can switch one with `settings set` and `settings reset`, and each write is logged as `privileged_set` / `privileged_reset`. They stay closed to the safe `set_setting` / `reset_setting` tools. Only turn one on when James has asked you to.
+
 `PRIVILEGED_CLI_OPERATOR_ONLY_KEYS` in
 `src/main/core/config/settings-control-policy.ts` is the authoritative list.
 `planQueueAccountRules` (26th anchor) is the never-use and use-last account list for
@@ -749,7 +751,7 @@ machine is contacted:
 | `windows-pc` | `windows-create-harnessmonitor` / `windows-remove-harnessmonitor` | Creates or removes the standard (never administrator) local account `HarnessMonitor`. |
 
 It stays off until James turns on Settings, Advanced, Security, "Administrator actions" (`agentAdminActionsEnabled`);
-agents cannot change that setting. Every request then asks James for a one-off approval (five minutes to answer;
+agents change that setting only through `settings set`, and only when James has asked them to. Every request then asks James for a one-off approval (five minutes to answer;
 automatic approval never counts), so run the command in the background or with your longest timeout. Each request,
 refusal and outcome is logged with the requesting session and no secret. On the test Mac, Harness reads the `ctadmin`
 login from Bitwarden itself and answers the Mac's password prompts from memory; you never see it. The Bitwarden vault
@@ -768,7 +770,7 @@ $AIO_MCP home-base list|pair|start|status|revoke|invite-phone ... [--json]
 
 A home base is another Harness James owns. It must have "Let another of my Harnesses control this one" on and its
 phone connection running; the main Harness needs "Let agents here use my other Harnesses" on (both are operator-only,
-off by default, and an agent cannot change them). `code` talks to the running Harness through a file in its data
+off by default; an agent may change them only through `settings set`, and only when James has asked it to). `code` talks to the running Harness through a file in its data
 folder that only that user can open, prints the home base's address and a one-time code (works once, ten minutes) and
 logs only who asked. On the main Harness: `pair --name <n> --url <address> --code <code>` pairs once; `start --name <n>
 --dir <folder> [--provider <p>] [--model <m>] [--prompt <text>]` starts a session on the home base, which can then run

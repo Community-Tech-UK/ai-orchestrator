@@ -21,6 +21,7 @@ import {
   getSettingsToolPolicy,
   privilegedGetSetting,
   privilegedListSettings,
+  privilegedResetSetting,
   privilegedSetSetting,
   type SettingsManagerForTools,
 } from './orchestrator-settings-tools';
@@ -537,7 +538,7 @@ describe('privileged settings CLI writability reporting', () => {
   });
 
   it('holds the operator-only anchor count the docs quote', () => {
-    // docs/AIO_MCP_CLI.md states 40 anchors, and it and
+    // docs/AIO_MCP_CLI.md states 34 anchors, and it and
     // docs/llm/AIO_MCP_CLI_REFERENCE.md enumerate them by group. History: the count reached 21 on
     // 2026-08-26 (`computerUseAutonomyLevel` took the Computer Use group from
     // five keys to six, after Copilot account routing added two on 2026-08-25,
@@ -583,12 +584,52 @@ describe('privileged settings CLI writability reporting', () => {
     // `agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`,
     // `homeBasePairingEnabled`, `homeBaseOperatorEnabled`,
     // `agentSafeRestartEnabled` and `agentSettingProposalsEnabled`. Turning a
-    // power on is James's choice, so an agent must not be able to do it.
+    // power on is James's choice, so an agent must not be able to do it. On
+    // 2026-12-02 James asked for those six to be writable through this CLI, taking
+    // the count back to 34; they stay closed to the safe set_setting tool and off
+    // the proposal cards (see the agent power switches test below).
     // Fail here if a 41st is added, or one is removed, without updating the
     // prose.
     const anchors = [...privilegedList().values()].filter((setting) => !setting.cliWritable);
 
-    expect(anchors).toHaveLength(40);
+    expect(anchors).toHaveLength(34);
+  });
+
+  it.each([
+    ['agentSafeRestartEnabled', true],
+    ['agentSettingProposalsEnabled', true],
+    ['agentAdminActionsEnabled', true],
+    ['agentDeviceSignInGithubAccount', 'octo-user'],
+    ['homeBasePairingEnabled', true],
+    ['homeBaseOperatorEnabled', true],
+  ] as const)('lets the privileged CLI, but not the safe tools, switch %s, and logs each write', async (key, value) => {
+    const settings = makeSettingsManager();
+    const before = DEFAULT_SETTINGS[key];
+
+    // Reported as CLI-writable, so the CLI-Write column agrees with the guard.
+    expect(privilegedGetSetting({ settingsManager: settings }, { key })).toMatchObject({ cliWritable: true });
+
+    // The safe tools stay closed (the agent-power switches are read-only tier).
+    await expect(toolByName('set_setting', settings).tool.handler({ key, value })).rejects.toThrow(/read-only/);
+    await expect(toolByName('reset_setting', settings).tool.handler({ key })).rejects.toThrow(/read-only/);
+    expect(settings.set).not.toHaveBeenCalled();
+    expect(settings.resetOne).not.toHaveBeenCalled();
+
+    loggerMocks.info.mockClear();
+    expect(privilegedSetSetting({ settingsManager: settings }, { key, value })).toMatchObject({ key, newValue: value });
+    expect(settings.values[key]).toBe(value);
+    expect(loggerMocks.info).toHaveBeenLastCalledWith(
+      'Setting changed via privileged settings CLI',
+      expect.objectContaining({ action: 'privileged_set', source: 'privileged-settings-cli', key, newValue: value }),
+    );
+
+    loggerMocks.info.mockClear();
+    privilegedResetSetting({ settingsManager: settings }, { key });
+    expect(settings.values[key]).toBe(before);
+    expect(loggerMocks.info).toHaveBeenLastCalledWith(
+      'Setting changed via privileged settings CLI',
+      expect.objectContaining({ action: 'privileged_reset', source: 'privileged-settings-cli', key, newValue: before }),
+    );
   });
 
   it('keeps the saved Plan Queue folder checklists out of reach of every agent-reachable settings tool', async () => {

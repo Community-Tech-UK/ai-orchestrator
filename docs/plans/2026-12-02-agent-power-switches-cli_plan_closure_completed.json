@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-02-agent-power-switches-cli_plan.md",
+      "sha256": "1b8b2d026bf620f44c22c5717dc46514a856cebb774c70eff60f66bb85556c89",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-02-agent-power-switches-cli_history.md",
+      "sha256": "84e483661d90e1fe8b4a66efd7d792032d26648a5572b81b573480627cdf2401",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-02-agent-power-switches-cli_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-02-agent-power-switches-cli_plan_completed.md",
+      "sha256": "5aa307fd029a08f3f50a2b446f48daa0e13b23c40366087b41e06b4d7c639d8c"
+    },
+    {
+      "relativePath": "2026-12-02-agent-power-switches-cli_plan_history_825876777f6b0f7784d8d2f482c943f7a83b75805e4b6d50f4c6e2f6df624f99_completed.md",
+      "sha256": "d1899b2033cca6216a9eabfb6f8e19624fa9821793f98abd58ddf23b37daa2e6"
+    }
+  ]
+}

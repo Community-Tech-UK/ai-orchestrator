@@ -284,7 +284,7 @@ Because of that, the two surfaces have different write boundaries:
 The `CLI-Write` column (`cliWritable` under `--json`) answers "can this CLI
 change it". The `Policy` column reports the safe MCP tool tier instead, so a
 `read-only` policy does not imply the CLI is blocked. `CLI-Write: no` marks the
-40 operator-only authorization anchors: the six Computer Use policy keys, the
+34 operator-only authorization anchors: the six Computer Use policy keys, the
 five Microsoft Graph keys (OAuth, the calendar allowlist and the "Always allow" change list), the context-evidence
 rollout mode, the three Local AI Guard fallback-policy and budget keys, the
 WS-B1 per-project PR-creation opt-in map (`allowPrCreation`), the licence-scoping
@@ -295,12 +295,14 @@ the two account-pool keys (`providerAccountProfiles`,
 provider-and-account choice (`planQueueRouting`), the Plan Queue never-use and use-last account lists (`planQueueAccountRules`), the Plan Queue checklist for each project folder (`planQueueFolderChecklists`), the three Plan Queue Linear settings (`planQueueLinearConnection`, `planQueueLinearFolderLinks`, `planQueueLinearTeams`), the two Workspace Secret Card keys (`workspaceSecretsEnabled`,
 `workspaceSecretsAllowAgentRequests`), the post-fill observation lock
 (`browserSecretObservationProtectionEnabled`), permission to use this computer's
-Chrome (`browserLocalComputerEnabled`), the GitHub account an agent may sign the
-GitHub command-line tool in as (`agentDeviceSignInGithubAccount`, empty is off), the macOS session signal
+Chrome (`browserLocalComputerEnabled`), the macOS session signal
 fence (`providerSignalFenceEnabled`), automatic Codex backup deletion
 (`codexBackupKeepThree`), and how far Harness may keep sessions going without
-the user (`keepSessionsGoing`), and the six switches for agent powers added on 1 December 2026 (`agentDeviceSignInGithubAccount` above, `agentAdminActionsEnabled`, `homeBasePairingEnabled`, `homeBaseOperatorEnabled`, `agentSafeRestartEnabled`, `agentSettingProposalsEnabled`).
-Those are changed from the Settings UI by the operator, never directly by an agent. An agent can put a change to most of them in front of him with `settings propose`: it shows an approval card with the exact before and after, waits up to ten minutes, and writes the value only if he approves that card. A declined, expired or withdrawn request changes nothing, and so does a setting that moved while the card was open. It is refused for the six agent-power switches, for secret-tier keys and for a value too long to show in full, and is off until James turns on "Let agents propose changes to protected settings" (`agentSettingProposalsEnabled`). Each approved change is logged as approved by James.
+the user (`keepSessionsGoing`).
+
+The six switches for agent powers added on 1 December 2026 (`agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`, `homeBasePairingEnabled`, `homeBaseOperatorEnabled`, `agentSafeRestartEnabled`, `agentSettingProposalsEnabled`) are not anchors since 2 December 2026: `CLI-Write` is `yes` for them, so a session James asks can switch one with `settings set` and `settings reset`, and each write is logged as `privileged_set` / `privileged_reset`. They stay closed to the safe `set_setting` / `reset_setting` tools. Only turn one on when James has asked you to.
+
+The anchors are changed from the Settings UI by the operator, never directly by an agent. An agent can put a change to most of them in front of him with `settings propose`: it shows an approval card with the exact before and after, waits up to ten minutes, and writes the value only if he approves that card. A declined, expired or withdrawn request changes nothing, and so does a setting that moved while the card was open. It is refused for the six agent-power switches, for secret-tier keys and for a value too long to show in full, and is off until James turns on "Let agents propose changes to protected settings" (`agentSettingProposalsEnabled`). Each approved change is logged as approved by James.
 `planQueueAccountRules` is the never-use and use-last account list for Plan Queue
 sessions and automation runs: a never-use account is never started on, switched to or
 woken on by the queue or a fresh automation session, and a use-last account is used
@@ -1055,7 +1057,7 @@ machine is contacted:
 | `windows-pc` | `windows-create-harnessmonitor` / `windows-remove-harnessmonitor` | Creates or removes the standard (never administrator) local account `HarnessMonitor`. |
 
 It stays off until James turns on Settings, Advanced, Security, "Administrator actions" (`agentAdminActionsEnabled`);
-agents cannot change that setting. Every request then asks James for a one-off approval (five minutes to answer;
+agents change that setting only through `settings set`, and only when James has asked them to. Every request then asks James for a one-off approval (five minutes to answer;
 automatic approval never counts), so run the command in the background or with your longest timeout. Each request,
 refusal and outcome is logged with the requesting session and no secret. On the test Mac, Harness reads the `ctadmin`
 login from Bitwarden itself and answers the Mac's password prompts from memory; you never see it. The Bitwarden vault
@@ -1074,7 +1076,7 @@ $AIO_MCP home-base list|pair|start|status|revoke|invite-phone ... [--json]
 
 A home base is another Harness James owns. It must have "Let another of my Harnesses control this one" on and its
 phone connection running; the main Harness needs "Let agents here use my other Harnesses" on (both are operator-only,
-off by default, and an agent cannot change them). `code` talks to the running Harness through a file in its data
+off by default; an agent may change them only through `settings set`, and only when James has asked it to). `code` talks to the running Harness through a file in its data
 folder that only that user can open, prints the home base's address and a one-time code (works once, ten minutes) and
 logs only who asked. On the main Harness: `pair --name <n> --url <address> --code <code>` pairs once; `start --name <n>
 --dir <folder> [--provider <p>] [--model <m>] [--prompt <text>]` starts a session on the home base, which can then run

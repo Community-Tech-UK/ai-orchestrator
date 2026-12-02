@@ -231,7 +231,7 @@ export const INTEGRATION_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'homeBasePairingEnabled',
     label: 'Let another of my Harnesses control this one',
-    description: 'A Harness you own can pair with this one once, using a one-time code made at this computer\'s command line. After that it can start sessions here and use this Harness\'s settings command, until you remove it from your paired devices. Each pairing is logged. Off by default; only you can change this.',
+    description: 'A Harness you own can pair with this one once, using a one-time code made at this computer\'s command line. After that it can start sessions here and use this Harness\'s settings command, until you remove it from your paired devices. Each pairing is logged. Off by default; an agent can switch it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'boolean',
     category: 'advanced',
     keywords: ['home base', 'pair', 'other computer', 'operator'],
@@ -239,7 +239,7 @@ export const INTEGRATION_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'homeBaseOperatorEnabled',
     label: 'Let agents here use my other Harnesses',
-    description: 'An agent can pair this Harness with another Harness you own, start and check sessions on it, and send your phone a one-tap invitation to pair with it too. Removing a pairing is always allowed. Each action is logged. Off by default; only you can change this.',
+    description: 'An agent can pair this Harness with another Harness you own, start and check sessions on it, and send your phone a one-tap invitation to pair with it too. Removing a pairing is always allowed. Each action is logged. Off by default; an agent can switch it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'boolean',
     category: 'advanced',
     keywords: ['home base', 'pair', 'other computer', 'phone', 'operator'],
@@ -247,7 +247,7 @@ export const INTEGRATION_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'agentSafeRestartEnabled',
     label: 'Let agents restart Harness when it is safe',
-    description: 'An agent can ask Harness to pause every session and queue run, wait until nothing is mid-turn, restart, and then resume everything with a note to the asking session. If something will not stop, Harness does not restart and resumes the work. Each request is logged. Off by default; only you can change this.',
+    description: 'An agent can ask Harness to pause every session and queue run, wait until nothing is mid-turn, restart, and then resume everything with a note to the asking session. If something will not stop, Harness does not restart and resumes the work. Each request is logged. Off by default; an agent can switch it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'boolean',
     category: 'advanced',
     keywords: ['restart', 'pause', 'agent', 'relaunch'],
@@ -255,7 +255,7 @@ export const INTEGRATION_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'agentSettingProposalsEnabled',
     label: 'Let agents propose changes to protected settings',
-    description: 'An agent can ask to change a setting only you may change, such as an account profile or a switching rule. Harness shows you a card with the exact before and after, and nothing changes unless you approve it. Declined or expired requests change nothing, and every approved change is logged. Off by default; only you can change this.',
+    description: 'An agent can ask to change a setting only you may change, such as an account profile or a switching rule. Harness shows you a card with the exact before and after, and nothing changes unless you approve it. Declined or expired requests change nothing, and every approved change is logged. Off by default; an agent can switch it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'boolean',
     category: 'advanced',
     keywords: ['propose', 'approve', 'protected', 'operator', 'agent'],

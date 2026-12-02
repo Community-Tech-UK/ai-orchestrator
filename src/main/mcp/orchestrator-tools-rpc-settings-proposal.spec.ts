@@ -103,6 +103,9 @@ describe('agent proposals for operator-only settings', () => {
   it.each([
     ['agentSettingProposalsEnabled', true, 'switches on an agent power'],
     ['agentSafeRestartEnabled', true, 'switches on an agent power'],
+    ['agentAdminActionsEnabled', true, 'switches on an agent power'],
+    ['agentDeviceSignInGithubAccount', 'octo-user', 'switches on an agent power'],
+    ['homeBasePairingEnabled', true, 'switches on an agent power'],
     ['homeBaseOperatorEnabled', true, 'switches on an agent power'],
     ['theme', 'light', 'not operator-only'],
     ['notARealSetting', 1, 'Unknown setting key'],

@@ -6,8 +6,9 @@ interface PolicyBuilders {
 }
 
 /**
- * Policy group for the agent-operated setup powers and the home-base switches (1 Dec 2026). Every key is operator-only
- * (and listed in PRIVILEGED_CLI_OPERATOR_ONLY_KEYS), so an agent cannot switch a power on for itself. A GitHub login
+ * Policy group for the agent-operated setup powers and the home-base switches (1 Dec 2026). Every key is read-only on
+ * the safe `set_setting` tool, so an agent cannot switch a power on through it. Since 2 Dec 2026 they are no longer in
+ * PRIVILEGED_CLI_OPERATOR_ONLY_KEYS: James can have a session switch one with `aio-mcp settings set`. A GitHub login
  * name is at most 39 characters of letters, digits and single hyphens; empty switches that power off.
  */
 export function createAgentSetupSettingsPolicy({ readOnly }: PolicyBuilders) {

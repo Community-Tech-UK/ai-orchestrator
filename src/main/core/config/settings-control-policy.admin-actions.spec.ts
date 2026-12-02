@@ -12,10 +12,10 @@ import {
 const KEY = 'agentAdminActionsEnabled';
 
 describe('agent administrator actions', () => {
-  it('stays off until James turns it on, and an agent cannot turn it on', () => {
+  it('stays off until James turns it on; an agent can switch it only through the settings command', () => {
     expect(DEFAULT_SETTINGS.agentAdminActionsEnabled).toBe(false);
     expect(() => coerceWritableSettingValue(KEY, true)).toThrow(/read-only/);
-    expect(() => assertPrivilegedSettingsCliWritable(KEY)).toThrow(/operator-only/);
+    expect(() => assertPrivilegedSettingsCliWritable(KEY)).not.toThrow();
     expect(coerceRendererSettingValue(KEY, true)).toEqual({ key: KEY, value: true });
     expect(isPortableSettingKey(KEY)).toBe(false);
   });

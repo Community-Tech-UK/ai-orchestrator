@@ -322,7 +322,7 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'agentAdminActionsEnabled',
     label: 'Let agents ask for administrator actions on my computers',
-    description: 'An agent can ask Harness to turn automatic macOS updates on or off on the test Mac, make Spotlight skip one folder there, and create or remove the standard Windows account HarnessMonitor on the Windows PC. Nothing else is possible. Every request asks you first, each one is logged, and agents never see the administrator password. Off by default; only you can change this.',
+    description: 'An agent can ask Harness to turn automatic macOS updates on or off on the test Mac, make Spotlight skip one folder there, and create or remove the standard Windows account HarnessMonitor on the Windows PC. Nothing else is possible. Every request asks you first, each one is logged, and agents never see the administrator password. Off by default; an agent can switch it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'boolean',
     category: 'advanced',
     keywords: ['administrator', 'admin', 'test Mac', 'Windows PC', 'macOS updates', 'Spotlight', 'account'],
@@ -337,7 +337,7 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'agentDeviceSignInGithubAccount',
     label: 'GitHub account agents may sign in',
-    description: 'Type the one GitHub account an agent may sign the GitHub command-line tool in as. An agent can then ask Harness to start that sign-in on this computer. Harness types the one-time code into github.com in a browser tab that is signed in as the same account, so the agent never sees the code, then checks the tool really is signed in as that account and signs it out again if not. Leave empty to keep this off. Only you can change this; agents cannot.',
+    description: 'Type the one GitHub account an agent may sign the GitHub command-line tool in as. An agent can then ask Harness to start that sign-in on this computer. Harness types the one-time code into github.com in a browser tab that is signed in as the same account, so the agent never sees the code, then checks the tool really is signed in as that account and signs it out again if not. Leave empty to keep this off. An agent can set it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'string',
     category: 'advanced',
     placeholder: 'e.g., your-github-username',
