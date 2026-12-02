@@ -1,4 +1,5 @@
 import { initializeBrowserDeviceLoginRuntime } from '../browser-gateway/browser-device-login-runtime';
+import { initializeRouteBSignInRoute } from '../providers/account-pool/route-b-sign-in-route';
 import { initializeClaudeTokenRoute } from '../providers/account-pool/claude-token-route';
 import { isMissingTailscaleHost } from '../util/tailscale-listener-start';
 import { resolveBindHost } from '../mobile-gateway/tailscale-interface';
@@ -61,6 +62,7 @@ export function createWorkerNodeSubsystemStep(
       const rpcRouter = new RpcEventRouter(connection, registry);
       rpcRouter.start();
       initializeBrowserDeviceLoginRuntime({ instanceManager, registry, connection, transfers: rpcRouter.codexDeviceTransfers });
+      initializeRouteBSignInRoute();
       initializeClaudeTokenRoute({ registry, connection, mints: rpcRouter.claudeTokenMints });
 
       // A worker whose only working route is this Mac's Tailscale looks dead

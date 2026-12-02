@@ -1,0 +1,173 @@
+import { describe, expect, it, vi, type Mock } from 'vitest';
+import type { CodexDeviceLoginView } from '../../remote-node/codex-device-login-rpc';
+import type { SignInRepairTarget } from './provider-sign-in-repair';
+import { createRouteBSignInExecutor, type RouteBController, type RouteBSignInDeps } from './route-b-sign-in-executor';
+
+const handle = '11111111-1111-4111-8111-111111111111';
+const owner = { sessionId: 'repair-test', generation: 'gen' };
+const target: SignInRepairTarget = { tool: 'codex', profileId: 'work', nodeId: 'pc', computerName: 'PC', route: 'B', attemptId: 'repair-1' };
+const tab = (n: number) => ({ profileId: `profile-${n}`, targetId: `target-${n}` });
+
+function view(state: CodexDeviceLoginView['state']): CodexDeviceLoginView {
+  return { handle, profileId: 'work', provider: 'codex', nodeId: 'pc', expectedIdentity: 'a@example.test', expiresAt: 9_999_999, state };
+}
+
+type Mocked = { [K in keyof RouteBController]: Mock<RouteBController[K]> };
+
+function setup(overrides: Partial<RouteBSignInDeps> = {}, controller: Partial<Mocked> = {}) {
+  let clock = 0;
+  const release = vi.fn();
+  const ctl: Mocked = {
+    start: vi.fn(async () => view('awaiting_handoff')),
+    read: vi.fn(async () => view('authenticated')),
+    fill: vi.fn(async () => ({ status: 'submitted' as const, operation: view('verifying') })),
+    ...controller,
+  };
+  const deps: RouteBSignInDeps = {
+    controller: () => ctl,
+    acquireOwner: vi.fn(() => ({ owner, release })),
+    nodeCanSignIn: () => true,
+    listDeviceTabs: () => [tab(1)],
+    openDevicePage: vi.fn(async () => 'opened' as const),
+    now: () => clock,
+    sleep: async (ms) => { clock += ms; },
+    pollMs: 1000, handoffWaitMs: 5000, tabWaitMs: 3000, loginWaitMs: 5000,
+    ...overrides,
+  };
+  return { ctl, deps, release, executor: createRouteBSignInExecutor(deps) };
+}
+
+describe('Route B sign-in executor', () => {
+  it('signs in with the tab, polls to authenticated, and releases its owner', async () => {
+    const s = setup();
+    await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'succeeded' });
+    expect(s.deps.acquireOwner).toHaveBeenCalledWith('repair-1');
+    expect(s.ctl.start).toHaveBeenCalledWith({ nodeId: 'pc', profileId: 'work' }, owner);
+    expect(s.ctl.fill).toHaveBeenCalledWith({ loginHandle: handle, profileId: 'profile-1', targetId: 'target-1' }, owner);
+    expect(s.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the worker\'s code before filling', async () => {
+    const reads = [view('awaiting_handoff')];
+    const s = setup({}, { start: vi.fn(async () => view('starting')), read: vi.fn(async () => reads.shift() ?? view('authenticated')) });
+    await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'succeeded' });
+    expect(s.ctl.read.mock.invocationCallOrder[0]).toBeLessThan(s.ctl.fill.mock.invocationCallOrder[0]!);
+  });
+
+  it('refuses a tool other than Codex without touching the controller or an owner', async () => {
+    const s = setup();
+    await expect(s.executor.run({ ...target, tool: 'copilot' })).resolves.toEqual({ outcome: 'failed', reason: 'route_b_unsupported_tool' });
+    expect(s.ctl.start).not.toHaveBeenCalled();
+    expect(s.deps.acquireOwner).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['controller', { controller: () => undefined }, 'device_login_unavailable'],
+    ['owner', { acquireOwner: () => null }, 'device_login_unavailable'],
+    ['worker', { nodeCanSignIn: () => false }, 'worker_cannot_sign_in'],
+  ] as const)('fails with a plain code when the %s is not available', async (_name, override, reason) => {
+    const s = setup(override);
+    await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'failed', reason });
+    expect(s.ctl.start).not.toHaveBeenCalled();
+  });
+
+  it('opens the device page when no tab is open, then uses the tab that appears', async () => {
+    const tabs: ReturnType<typeof tab>[] = [];
+    const s = setup({ listDeviceTabs: () => tabs, openDevicePage: vi.fn(async () => { tabs.push(tab(2)); return 'opened' as const; }) });
+    await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'succeeded' });
+    expect(s.deps.openDevicePage).toHaveBeenCalledWith('pc');
+    expect(s.ctl.fill).toHaveBeenCalledWith(expect.objectContaining({ targetId: 'target-2' }), owner);
+  });
+
+  it('asks James when Browser Gateway will not open the page, and starts nothing', async () => {
+    const s = setup({ listDeviceTabs: () => [], openDevicePage: async () => 'needs-you' });
+    await expect(s.executor.run(target)).resolves.toMatchObject({ outcome: 'needs-you', cause: 'route-b-browser-approval' });
+    expect(s.ctl.start).not.toHaveBeenCalled();
+    expect(s.release).toHaveBeenCalled();
+  });
+
+  it('fails, not asks, when the page cannot be opened at all', async () => {
+    const s = setup({ listDeviceTabs: () => [], openDevicePage: async () => 'failed' });
+    await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'failed', reason: 'browser_unavailable' });
+  });
+
+  it('asks James when the page opened but no tab ever arrives', async () => {
+    const s = setup({ listDeviceTabs: () => [] });
+    await expect(s.executor.run(target)).resolves.toMatchObject({ outcome: 'needs-you', cause: 'route-b-browser-tab' });
+    expect(s.ctl.start).not.toHaveBeenCalled();
+  });
+
+  it('starts afresh for the next tab after a refused one, and succeeds', async () => {
+    const fill = vi.fn()
+      .mockRejectedValueOnce(new Error('device_login_request_refused'))
+      .mockResolvedValueOnce({ status: 'submitted', operation: view('verifying') });
+    const s = setup({ listDeviceTabs: () => [tab(1), tab(2)] }, { fill });
+    await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'succeeded' });
+    expect(s.ctl.start).toHaveBeenCalledTimes(2);
+    expect(fill.mock.calls.map(([input]) => input.targetId)).toEqual(['target-1', 'target-2']);
+  });
+
+  it('tries at most three tabs, then asks James', async () => {
+    const fill = vi.fn().mockRejectedValue(new Error('device_login_request_refused'));
+    const s = setup({ listDeviceTabs: () => [1, 2, 3, 4, 5].map(tab) }, { fill });
+    await expect(s.executor.run(target)).resolves.toMatchObject({ outcome: 'needs-you', cause: 'route-b-browser-tab' });
+    expect(s.ctl.start).toHaveBeenCalledTimes(3);
+    expect(s.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not try other tabs when the worker refuses the start', async () => {
+    const start = vi.fn().mockRejectedValue(new Error('device_login_request_refused'));
+    const s = setup({ listDeviceTabs: () => [tab(1), tab(2)] }, { start });
+    await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'failed', reason: 'device_login_start_refused' });
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(s.ctl.fill).not.toHaveBeenCalled();
+  });
+
+  it('asks James, and releases, when the standing approval is not in force', async () => {
+    const fill = vi.fn(async () => ({ status: 'requires_approval' as const, requestId: 'r', operation: view('awaiting_handoff') }));
+    const s = setup({}, { fill });
+    await expect(s.executor.run(target)).resolves.toMatchObject({ outcome: 'needs-you', cause: 'route-b-approval' });
+    expect(s.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails when the code never arrives, and releases the owner so the native login is cancelled', async () => {
+    const s = setup({}, { start: vi.fn(async () => view('starting')), read: vi.fn(async () => view('starting')) });
+    await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'failed', reason: 'handoff_timeout' });
+    expect(s.ctl.fill).not.toHaveBeenCalled();
+    expect(s.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails when the login does not finish in time', async () => {
+    const s = setup({}, { read: vi.fn(async () => view('verifying')) });
+    await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'failed', reason: 'login_timeout' });
+    expect(s.release).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['failed', 'expired', 'cancelled'] as const)('reports a login that ended %s as a short code', async (state) => {
+    const s = setup({}, { read: vi.fn(async () => view(state)) });
+    await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'failed', reason: `login_${state}` });
+  });
+
+  it('fails when a read is refused (owner or node lost mid-login), and still releases', async () => {
+    const s = setup({}, { read: vi.fn().mockRejectedValue(new Error('device_login_request_refused')) });
+    await expect(s.executor.run(target)).resolves.toEqual({ outcome: 'failed', reason: 'device_login_read_refused' });
+    expect(s.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases its owner when the work throws unexpectedly', async () => {
+    const s = setup({ listDeviceTabs: () => { throw new Error('boom'); } });
+    await expect(s.executor.run(target)).rejects.toThrow('boom');
+    expect(s.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('never puts a code, handle or identity into a result the loop will log or show', async () => {
+    const results = [
+      await setup().executor.run(target),
+      await setup({}, { fill: vi.fn(async () => ({ status: 'requires_approval' as const, requestId: 'r', operation: view('awaiting_handoff') })) }).executor.run(target),
+      await setup({ listDeviceTabs: () => [] }).executor.run(target),
+    ];
+    const text = JSON.stringify(results);
+    expect(text).not.toContain(handle);
+    expect(text).not.toContain('a@example.test');
+  });
+});

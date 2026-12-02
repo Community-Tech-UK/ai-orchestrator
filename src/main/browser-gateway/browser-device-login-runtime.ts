@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import type { EventEmitter } from 'node:events';
 import type { ExecutionLocation, WorkerNodeInfo } from '../../shared/types/worker-node.types';
 import type { InstanceManager } from '../instance/instance-manager';
 import type { WorkerNodeRegistry } from '../remote-node/worker-node-registry';
 import type { WorkerNodeConnectionServer } from '../remote-node/worker-node-connection';
 import type { CodexDeviceTransferRegistry } from '../remote-node/codex-device-transfer';
-import { CodexDeviceLoginPolicySchema } from '../remote-node/codex-device-login-rpc';
+import { CodexDeviceLoginPolicySchema, type CodexDeviceLoginOwner } from '../remote-node/codex-device-login-rpc';
 import { getProviderAccountStore, type ProviderAccountStore } from '../providers/account-pool/provider-account-store';
 import { getProviderSignInAudit } from '../providers/account-pool/provider-sign-in-audit';
 import { getSettingsManager } from '../core/config/settings-manager';
@@ -55,6 +56,16 @@ export interface BrowserDeviceLoginRuntimeDependencies extends Pick<BrowserDevic
 }
 const refused = () => new Error('device_login_request_refused');
 
+/**
+ * An owner for the repair loop's own sign-ins. It is not a session: it has no process, no tool token and no model, so
+ * nothing but coordinator code can act as it. It lasts until `release`, which cancels everything it started.
+ */
+export interface BrowserDeviceLoginInternalOwner {
+  owner: CodexDeviceLoginOwner;
+  release(): void;
+}
+const INTERNAL_OWNER_PREFIX = 'route-b-';
+
 /** Coordinator-owned bindings only. Worker reports prove availability, never the expected account identity. */
 export function createBrowserDeviceLoginRuntime(deps: BrowserDeviceLoginRuntimeDependencies) {
   let closed = false;
@@ -63,7 +74,10 @@ export function createBrowserDeviceLoginRuntime(deps: BrowserDeviceLoginRuntimeD
     && deps.instances.getInstance(id)?.executionLocation.type !== 'remote');
   setBrowserDeviceLoginCapabilityProvider(capabilities);
   const protectionEnabled = () => !closed && deps.settings().browserSecretObservationProtectionEnabled !== false;
+  const internalOwners = new Map<string, { object: object; generation: string; attemptId: string }>();
   const snapshot = (id: string): BrowserDeviceLoginOwnerSnapshot | null => {
+    const internal = internalOwners.get(id);
+    if (internal) return closed ? null : { object: internal.object, restartEpoch: 0, adapterGeneration: 0 };
     const instance = deps.instances.getInstance(id);
     if (closed || !instance || instance.executionLocation.type !== 'local'
       || ['terminated', 'failed', 'hibernated', 'superseded'].includes(instance.status)
@@ -77,7 +91,13 @@ export function createBrowserDeviceLoginRuntime(deps: BrowserDeviceLoginRuntimeD
     hasStandingSignInApproval: profileId => deps.profiles.getProfile('codex', profileId)?.signInApprovedAt !== undefined,
     captureConfidentialConnection: nodeId => deps.connection.captureConfidentialConnection(nodeId),
     worker: { request: (nodeId, method, params) => deps.connection.sendRpc(nodeId, method, params, 300_000, 'service') },
+    startedBy: owner => {
+      const internal = internalOwners.get(owner.sessionId);
+      return internal ? { kind: 'repair', id: internal.attemptId } : { kind: 'session', id: owner.sessionId };
+    },
     resolveOwner: owner => {
+      const internal = internalOwners.get(owner.sessionId);
+      if (internal) return internal.generation === owner.generation ? snapshot(owner.sessionId) : null;
       if (!capabilities.isCurrent(owner.sessionId, owner.generation)) return null;
       const current = snapshot(owner.sessionId);
       if (current && owners.get(owner.sessionId)?.generation !== owner.generation) owners.set(owner.sessionId, { ...current, generation: owner.generation });
@@ -132,15 +152,22 @@ export function createBrowserDeviceLoginRuntime(deps: BrowserDeviceLoginRuntimeD
       }
     }
   };
+  const createInternalOwner = (attemptId: string): BrowserDeviceLoginInternalOwner | null => {
+    if (closed || !/^[a-z0-9][a-z0-9-]{0,99}$/.test(attemptId)) return null;
+    const sessionId = `${INTERNAL_OWNER_PREFIX}${attemptId}-${randomUUID()}`;
+    const generation = randomUUID();
+    internalOwners.set(sessionId, { object: {}, generation, attemptId });
+    return { owner: { sessionId, generation }, release: () => { controller.invalidateOwner(sessionId); internalOwners.delete(sessionId); } };
+  };
   const invalidateNode = (node: string | { id: string }) => controller.invalidateNode(typeof node === 'string' ? node : node.id);
   const ownerEvents = ['instance:state-update', 'instance:batch-update', 'instance:agent-changed'];
   for (const event of ownerEvents) deps.instances.on(event, recheckOwners);
   deps.instances.on('instance:removed', removeOwner);
   deps.nodes.on('node:disconnected', invalidateNode);
   deps.nodes.on('node:worker-restarted', invalidateNode);
-  return { controller, stop: () => {
+  return { controller, createInternalOwner, stop: () => {
     if (closed) return;
-    controller.shutdown(); closed = true;
+    controller.shutdown(); closed = true; internalOwners.clear();
     setBrowserDeviceLoginCapabilityProvider(null); owners.clear();
     for (const event of ownerEvents) deps.instances.off(event, recheckOwners);
     deps.instances.off('instance:removed', removeOwner);
@@ -170,3 +197,9 @@ export function initializeBrowserDeviceLoginRuntime(input: {
   unregisterCleanup = registerCleanup(() => { runtime.stop(); if (active === runtime) active = undefined; });
 }
 export function getBrowserDeviceLoginController(): BrowserDeviceLoginRpcController | undefined { return active?.rpc; }
+/** The Codex controller with typed results, for the repair loop's own sign-ins. */
+export function getCodexDeviceLoginController(): BrowserDeviceLoginOperationController | undefined { return active?.controller; }
+/** An owner for the repair loop's sign-ins, or null when the runtime is not running. */
+export function createBrowserDeviceLoginInternalOwner(attemptId: string): BrowserDeviceLoginInternalOwner | null {
+  return active?.createInternalOwner(attemptId) ?? null;
+}

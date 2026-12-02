@@ -178,4 +178,54 @@ describe('device login runtime composition', () => {
     expect(s.instances.eventNames()).toEqual([]); expect(s.nodes.eventNames()).toEqual([]);
     expect(mintBrowserDeviceLoginCapability('owner')).toBeNull();
   });
+  describe('the repair loop\'s internal owner', () => {
+    it('signs in under the standing approval with no session, and audits it as the repair loop', async () => {
+      const s = setup(); s.profile.signInApprovedAt = 1;
+      s.setInstance(undefined);
+      const held = s.runtime.createInternalOwner('repair-abc')!;
+      expect(held.owner.sessionId).toMatch(/^route-b-repair-abc-/);
+      await expect(s.runtime.controller.start({ nodeId: 'native', profileId: s.profile.id }, held.owner)).resolves.toMatchObject({ handle });
+      expect(await s.runtime.controller.fill({ loginHandle: handle, profileId: s.tab.profileId, targetId: s.tab.targetId }, held.owner))
+        .toMatchObject({ status: 'submitted' });
+      expect(s.signInUses.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'approved', startedBy: { kind: 'repair', id: 'repair-abc' } }));
+    });
+    it('still needs the standing approval: without it the fill waits for a visible decision', async () => {
+      const s = setup();
+      const held = s.runtime.createInternalOwner('repair-abc')!;
+      await s.runtime.controller.start({ nodeId: 'native', profileId: s.profile.id }, held.owner);
+      expect(await s.runtime.controller.fill({ loginHandle: handle, profileId: s.tab.profileId, targetId: s.tab.targetId }, held.owner))
+        .toMatchObject({ status: 'requires_approval' });
+    });
+    it('cancels the native login and its approval on release, and refuses the owner afterwards', async () => {
+      const s = setup(); s.profile.signInApprovedAt = 1;
+      const held = s.runtime.createInternalOwner('repair-abc')!;
+      await s.runtime.controller.start({ nodeId: 'native', profileId: s.profile.id }, held.owner);
+      held.release();
+      expect(s.connection.sendRpc.mock.calls.some(([, method]) => method.endsWith('.cancel'))).toBe(true);
+      await expect(s.runtime.controller.read(handle, held.owner)).rejects.toThrow('device_login_request_refused');
+      await expect(s.runtime.controller.start({ nodeId: 'native', profileId: s.profile.id }, held.owner)).rejects.toThrow('device_login_request_refused');
+    });
+    it('refuses a stale generation, an unknown id and a session capability presented as an internal owner', async () => {
+      const s = setup(); const held = s.runtime.createInternalOwner('repair-abc')!;
+      const start = (owner: { sessionId: string; generation: string }) => s.runtime.controller.start({ nodeId: 'native', profileId: s.profile.id }, owner);
+      await expect(start({ ...held.owner, generation: 'stale' })).rejects.toThrow('device_login_request_refused');
+      await expect(start({ sessionId: 'route-b-unknown', generation: held.owner.generation })).rejects.toThrow('device_login_request_refused');
+      expect(s.connection.sendRpc).not.toHaveBeenCalled();
+      expect(verifyBrowserDeviceLoginCapability(held.owner.sessionId, held.owner.generation)).toBeNull();
+    });
+    it('is not affected by session events, and is dropped by stop', async () => {
+      const s = setup(); const held = s.runtime.createInternalOwner('repair-abc')!;
+      await s.runtime.controller.start({ nodeId: 'native', profileId: s.profile.id }, held.owner);
+      s.instances.emit('instance:state-update', { instanceId: 'owner' });
+      s.instances.emit('instance:removed', 'owner');
+      await expect(s.runtime.controller.read(handle, held.owner)).resolves.toMatchObject({ handle });
+      s.runtime.stop();
+      expect(s.runtime.createInternalOwner('repair-def')).toBeNull();
+    });
+    it('refuses an attempt id that is not a plain lowercase code', () => {
+      const s = setup();
+      expect(s.runtime.createInternalOwner('Has Spaces')).toBeNull();
+      expect(s.runtime.createInternalOwner('')).toBeNull();
+    });
+  });
 });

@@ -5,7 +5,7 @@ import { CodexDeviceLoginOwnerSchema, CodexDeviceLoginStartParamsSchema, CodexDe
   type CodexDeviceLoginOwner, type CodexDeviceLoginView } from '../remote-node/codex-device-login-rpc';
 import { COORDINATOR_TO_NODE } from '../remote-node/worker-node-rpc';
 import type { CodexDeviceTransferRegistry } from '../remote-node/codex-device-transfer';
-import type { SignInUse } from '../../shared/types/provider-sign-in.types';
+import type { SignInStartedBy, SignInUse } from '../../shared/types/provider-sign-in.types';
 import type { BrowserApprovalStore } from './browser-approval-store';
 import { createBrowserDeviceLoginDriver, type BrowserDeviceLoginDestination, type BrowserDeviceLoginDriverDependencies } from './browser-device-login-driver';
 import { hasSynchronousAuthority } from './browser-extension-command-delivery';
@@ -35,6 +35,8 @@ export interface BrowserDeviceLoginOperationDependencies extends Pick<BrowserDev
   hasStandingSignInApproval(profileId: string): boolean;
   /** Every reliance on the standing approval, and how the sign-in ended, goes here. */
   signInUses: ProviderSignInAudit;
+  /** What started the operation, for the audit log. A session owner is the default; the repair loop's owner says so. */
+  startedBy?(owner: CodexDeviceLoginOwner): SignInStartedBy;
 }
 export type BrowserDeviceLoginFillResult = { status: 'requires_approval'; requestId: string; operation: CodexDeviceLoginView }
   | { status: 'submitted'; operation: CodexDeviceLoginView };
@@ -290,7 +292,7 @@ export class BrowserDeviceLoginOperationController {
   private signInUse(op: Operation, outcome: SignInUse['outcome'], reason?: string): SignInUse {
     return { tool: 'codex', profileId: op.native.profileId, computer: op.native.computerName,
       ...(op.target ? { browserComputer: op.target.computerName } : {}), route: 'B',
-      startedBy: { kind: 'session', id: op.owner.sessionId }, outcome, ...(reason ? { reason } : {}) };
+      startedBy: this.deps.startedBy?.(op.owner) ?? { kind: 'session', id: op.owner.sessionId }, outcome, ...(reason ? { reason } : {}) };
   }
   /** How a sign-in that relied on the standing approval ended, once. A failed write is not allowed to change the result. */
   private recordOutcome(op: Operation, state: CodexDeviceLoginView['state']): void {

@@ -26,6 +26,7 @@ const fakes = vi.hoisted(() => {
   return {
     deviceRuntime: vi.fn(),
     claudeTokenRoute: vi.fn(),
+    routeBRoute: vi.fn(),
     claudeTokenMints: {},
     transfers: {},
     missingTailscale: false,
@@ -76,6 +77,7 @@ vi.mock('../remote-node', () => ({
 }));
 
 vi.mock('../browser-gateway/browser-device-login-runtime', () => ({ initializeBrowserDeviceLoginRuntime: fakes.deviceRuntime }));
+vi.mock('../providers/account-pool/route-b-sign-in-route', () => ({ initializeRouteBSignInRoute: fakes.routeBRoute }));
 vi.mock('../providers/account-pool/claude-token-route', () => ({ initializeClaudeTokenRoute: fakes.claudeTokenRoute }));
 
 vi.mock('../notifications/notification-service', () => ({
@@ -146,6 +148,12 @@ describe('createWorkerNodeSubsystemStep', () => {
     const context = buildContext();
     await createWorkerNodeSubsystemStep(context).fn();
     expect(fakes.claudeTokenRoute).toHaveBeenCalledWith(expect.objectContaining({ registry: fakes.registry, mints: fakes.claudeTokenMints }));
+  });
+
+  it('registers the repair loop\'s Route B executor once the device-login runtime is running', async () => {
+    await createWorkerNodeSubsystemStep(buildContext()).fn();
+    expect(fakes.routeBRoute).toHaveBeenCalledTimes(1);
+    expect(fakes.deviceRuntime.mock.invocationCallOrder[0]).toBeLessThan(fakes.routeBRoute.mock.invocationCallOrder[0]!);
   });
 
   it('gives the registry the Computers page\'s choices, and each change to them', async () => {
