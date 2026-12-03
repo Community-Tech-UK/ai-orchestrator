@@ -1,0 +1,101 @@
+.pq-spare {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pq-spare-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.pq-spare-age,
+.pq-spare-note,
+.pq-spare-seen,
+.pq-spare-consequence,
+.pq-spare-reason {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.pq-spare-problem {
+  margin: 0;
+  color: var(--error-color);
+  font-size: var(--text-sm);
+}
+
+.pq-spare-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pq-spare-row {
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pq-spare-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+.pq-spare-identifier { font-weight: 600; }
+.pq-spare-title { overflow-wrap: anywhere; }
+.pq-spare-team { color: var(--text-secondary); font-size: var(--text-sm); }
+
+.pq-spare-state {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pq-spare-state-text { font-weight: 600; overflow-wrap: anywhere; }
+
+.pq-spare-actions,
+.pq-spare-confirm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.pq-spare-reading {
+  border-top: 1px solid var(--border-color);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pq-spare-reading-title,
+.pq-spare-result h4 {
+  margin: 0;
+  font-size: 1em;
+  overflow-wrap: anywhere;
+}
+
+/* Other people's words: line breaks kept, long words wrapped, nothing interpreted. */
+.pq-spare-plain {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pq-spare-brief,
+.pq-spare-result .pq-spare-plain {
+  max-height: 24em;
+  overflow: auto;
+}

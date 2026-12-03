@@ -12,6 +12,7 @@ import { ProviderAccountIpcService } from '../../core/services/ipc/provider-acco
 import { InstanceStore } from '../../core/state/instance.store';
 import { PlanQueueStore } from '../../core/state/plan-queue.store';
 import { SettingsStore } from '../../core/state/settings.store';
+import { SpareTimeStore } from '../../core/state/spare-time.store';
 import { By } from '@angular/platform-browser';
 import { PlanQueueStartFormComponent } from './components/plan-queue-start-form.component';
 import { PlanQueuePageComponent } from './plan-queue-page.component';
@@ -187,6 +188,7 @@ describe('PlanQueuePageComponent', () => {
             set: vi.fn().mockResolvedValue(undefined),
           },
         },
+        { provide: SpareTimeStore, useValue: { list: signal(null), isLoading: signal(false), error: signal(null), ensureLoaded: vi.fn(), load: vi.fn() } },
         { provide: ProviderAccountIpcService, useValue: { list: providerAccounts } },
         { provide: CopilotAccountIpcService, useValue: { list: vi.fn().mockResolvedValue([]) } },
         {
@@ -404,7 +406,7 @@ describe('PlanQueuePageComponent', () => {
     store.needJamesReal.set([{ runId: 'run-1', itemId: 'item-1', sourceRef: 'docs/x.md', check: 'c', reason: 'r' }]);
     store.parkedItems.set([PARKED_ITEM]); fixture.detectChanges(); await fixture.whenStable();
     const headings = () => Array.from(fixture.nativeElement.querySelectorAll('section.pq-section h2') as NodeListOf<HTMLElement>).map(h => h.textContent?.trim());
-    expect(headings()).toEqual(['Needs your answer', 'Runs', 'Start a run', 'Queue health', 'Live checks that need you']);
+    expect(headings()).toEqual(['Needs your answer', 'Runs', 'Start a run', 'Spare time', 'Queue health', 'Live checks that need you']);
     clickTab('Set aside'); expect(headings()).toEqual(['Set aside']);
     clickTab('Setup'); expect(headings()).toEqual(['Providers and accounts', 'Account rules', 'Checks for each project folder', 'Folders a session may start a run in', 'Linear']);
     const folderListPurpose = fixture.nativeElement.querySelector('.pq-section-folder-list .pq-purpose')?.textContent ?? '';

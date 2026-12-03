@@ -1,0 +1,91 @@
+<div class="pq-spare">
+  <div class="pq-spare-bar">
+    <span class="pq-spare-age">{{ ageText() }}</span>
+    <button type="button" class="pq-spare-refresh" [disabled]="store.isLoading()" (click)="onRefresh()">
+      {{ store.isLoading() ? 'Refreshing…' : 'Refresh' }}
+    </button>
+  </div>
+
+  @if (store.error(); as failure) {
+    <p class="pq-spare-problem" role="alert">{{ failure }}</p>
+  }
+  @if (note(); as noteText) {
+    <p class="pq-spare-note" role="status">{{ noteText }}</p>
+  }
+
+  @if (store.list() === null) {
+    @if (store.isLoading()) {
+      <p class="pq-spare-note" role="status">Reading the Spare time list…</p>
+    }
+  } @else if (tickets().length === 0) {
+    @if (listStatus() === 'listed') {
+      <p class="pq-spare-note pq-spare-empty">No tickets in your teams have the "Spare time" label.</p>
+    }
+  } @else {
+    <ul class="pq-spare-rows" aria-label="Spare time tickets">
+      @for (ticket of tickets(); track ticket.linearId) {
+        <li class="pq-spare-row" [attr.data-state]="ticket.state">
+          <div class="pq-spare-summary">
+            <span class="pq-spare-identifier">{{ ticket.identifier }}</span>
+            <span class="pq-spare-title">{{ ticket.title }}</span>
+            <span class="pq-spare-team">{{ ticket.teamName ?? 'Unknown team' }}</span>
+          </div>
+          <div class="pq-spare-state">
+            <span class="pq-spare-state-text">{{ stateText(ticket) }}</span>
+            @if (extraReason(ticket); as reasonText) {
+              <span class="pq-spare-reason">{{ reasonText }}</span>
+            }
+          </div>
+          <div class="pq-spare-actions">
+            @if (ticket.canRead) {
+              <button type="button" class="pq-spare-read" [attr.aria-label]="'Read and confirm ' + ticket.identifier" (click)="onRead(ticket)">Read and confirm</button>
+            }
+            @if (ticket.state === 'confirmed') {
+              <button type="button" class="pq-spare-take-back" [attr.aria-label]="'Take back ' + ticket.identifier" [disabled]="isBusy(ticket)" (click)="onTakeBack(ticket)">Take back</button>
+              <span class="pq-spare-consequence">Nothing runs until you confirm it again.</span>
+            }
+            @if (ticket.state === 'running') {
+              <button type="button" class="pq-spare-stop" [attr.aria-label]="'Stop ' + ticket.identifier" [disabled]="isBusy(ticket)" (click)="onStop(ticket)">Stop</button>
+              <span class="pq-spare-consequence">Stops the job now. It counts as one of the ticket's three tries.</span>
+            }
+          </div>
+          @if (problemFor(ticket); as problemText) {
+            <p class="pq-spare-problem" role="alert">{{ problemText }}</p>
+          }
+          @if (ticket.state === 'done' && ticket.result !== null) {
+            <div class="pq-spare-result">
+              <h4>Result</h4>
+              <p class="pq-spare-plain">{{ ticket.result }}</p>
+            </div>
+          }
+          @if (reading(); as current) {
+            @if (current.linearId === ticket.linearId) {
+              <section class="pq-spare-reading" [attr.aria-label]="'Reading ' + current.identifier">
+                @if (current.kind === 'loading') {
+                  <p role="status">Reading {{ current.identifier }}…</p>
+                } @else if (current.kind === 'refused') {
+                  <p class="pq-spare-problem" role="alert">{{ current.reason }}</p>
+                  <button type="button" class="pq-spare-close" (click)="onCloseReading()">Close</button>
+                } @else if (current.kind === 'too-long') {
+                  <h4 class="pq-spare-reading-title">{{ current.title }}</h4>
+                  <p class="pq-spare-problem" role="alert">{{ current.message }}</p>
+                  <p class="pq-spare-plain pq-spare-brief">{{ current.brief }}</p>
+                  <button type="button" class="pq-spare-close" (click)="onCloseReading()">Close</button>
+                } @else {
+                  <h4 class="pq-spare-reading-title">{{ current.title }}</h4>
+                  <p class="pq-spare-seen">This is the exact text an AI will be given. Only you see it now. No AI has read it.</p>
+                  <p class="pq-spare-plain pq-spare-brief">{{ current.brief }}</p>
+                  <div class="pq-spare-confirm-row">
+                    <button type="button" class="pq-spare-confirm" [disabled]="confirming()" (click)="onConfirm()">{{ confirming() ? 'Confirming…' : 'Confirm' }}</button>
+                    <span class="pq-spare-consequence">Harness will work on this with auto-approve on.</span>
+                    <button type="button" class="pq-spare-close" [disabled]="confirming()" (click)="onCloseReading()">Close</button>
+                  </div>
+                }
+              </section>
+            }
+          }
+        </li>
+      }
+    </ul>
+  }
+</div>

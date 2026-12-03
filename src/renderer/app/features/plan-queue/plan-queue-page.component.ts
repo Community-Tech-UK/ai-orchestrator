@@ -21,6 +21,7 @@ import { PlanQueueNeedJamesListComponent } from './components/plan-queue-need-ja
 import { PlanQueueParkedListComponent, type PlanQueueSetAsideAgentView } from './components/plan-queue-parked-list.component';
 import { PlanQueueQuestionListComponent } from './components/plan-queue-question-list.component';
 import { PlanQueueRoutingPanelComponent } from './components/plan-queue-routing-panel.component';
+import { PlanQueueSpareTimePanelComponent } from './components/plan-queue-spare-time-panel.component';
 import { upgradePlanQueueRouting } from '../../../../shared/utils/plan-queue-routing-upgrade';
 import { machineSessionReasonOf } from '../../../../shared/utils/machine-session';
 import { isProjectRailHiddenSession } from '../../../../shared/utils/project-rail-hidden-session';
@@ -52,6 +53,7 @@ import { setAsideFolderOf } from '../../../../shared/utils/plan-queue-set-aside-
     PlanQueueQuestionListComponent,
     PlanQueueRoutingPanelComponent,
     PlanQueueRunListComponent,
+    PlanQueueSpareTimePanelComponent,
     PlanQueueStartFormComponent,
     PlanQueueSkipPendingComponent,
   ],
