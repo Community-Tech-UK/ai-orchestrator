@@ -245,6 +245,49 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
     expect(resumedWorker.config.initialPrompt).toContain('The retry path never resets the attempt counter.');
   });
 
+  it('Resume brings the base branch into the job before its worker starts, so the worker never reads out-of-date files', async () => {
+    // 3 Dec 2026: a job cut on 30 Oct was resumed on its five-week-old files; the base branch only arrived at the check.
+    const { runId, itemId } = await parkedAtRoundLimit();
+    writeFileSync(join(repo, 'moved-on.txt'), 'changed on main while the job was set aside\n');
+    git(['add', 'moved-on.txt']);
+    git(['commit', '-q', '-m', 'main moves on']);
+    const mainTip = git(['rev-parse', 'main']);
+    let atStart: { hasNewFile: boolean; commitsBehind: string; savedAt: string | null; head: string } | null = null;
+    fake.scripts.worker = (instance, message, source) => {
+      const folder = instance.workingDirectory!;
+      atStart ??= { hasNewFile: existsSync(join(folder, 'moved-on.txt')), commitsBehind: git(['rev-list', '--count', `HEAD..${mainTip}`], folder),
+        savedAt: store.getItem(itemId)!.checkpointCommit, head: git(['rev-parse', 'HEAD'], folder) };
+      return implement(instance, message, source);
+    };
+    fake.scripts.verifier = pass;
+
+    await coordinator.control({ action: 'resume-item', itemId });
+    await waitForRun(runId);
+
+    expect(atStart).toMatchObject({ hasNewFile: true, commitsBehind: '0' });
+    expect(atStart!.savedAt).toBe(atStart!.head);
+    expect(fake.created.filter((i) => i.role === 'worker').at(-1)!.config.initialPrompt).not.toContain('the merge has conflicts');
+    expect(coordinator.getRunDto(runId)!.items[0]).toMatchObject({ state: 'landed', parkReason: null });
+  });
+
+  it('Resume hands the worker a base-branch conflict with the merge still in its folder', async () => {
+    const { runId, itemId } = await parkedAtRoundLimit();
+    // The job's branch added this file; main now adds it with other content.
+    writeFileSync(join(repo, '2026-01-01-alpha_plan.feature.txt'), 'built another way on main\n');
+    git(['add', '2026-01-01-alpha_plan.feature.txt']);
+    git(['commit', '-q', '-m', 'main builds it too']);
+    fake.scripts.worker = never;
+
+    await coordinator.control({ action: 'resume-item', itemId });
+    await vi.waitFor(() => expect(fake.created.filter((i) => i.role === 'worker')).toHaveLength(2), { timeout: 15_000, interval: 50 });
+
+    const resumedWorker = fake.created.filter((i) => i.role === 'worker').at(-1)!;
+    expect(resumedWorker.config.initialPrompt).toContain('merged `main` into your branch and the merge has conflicts');
+    expect(resumedWorker.config.initialPrompt).toContain('2026-01-01-alpha_plan.feature.txt');
+    expect(git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], resumedWorker.workingDirectory!)).toBe(git(['rev-parse', 'main']));
+    expect(coordinator.getRunDto(runId)!.items[0]).toMatchObject({ state: 'working', parkReason: null });
+  });
+
   it('Resume checks a held item out again when its folder was half-removed, then checks and lands it', async () => {
     appendFileSync(join(repo, '.gitignore'), '_scratch/\n');
     git(['commit', '-qam', 'ignore scratch']);

@@ -236,8 +236,18 @@ describe('ranked worker choices at spawn', () => {
     const refused = await spawnQueueInstance(config, { ...host(Promise.resolve()), routeUsage }).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(PlanQueueSpawnOutOfUsage);
     expect((refused as PlanQueueSpawnOutOfUsage).resumeAt).toBe(resumeAt);
+    expect((refused as PlanQueueSpawnOutOfUsage).noAccount).toBe(false);
     expect((refused as Error).message).toMatch(/^claude has no usage left until /);
     expect(routeUsage).toHaveBeenCalledExactlyOnceWith({ provider: 'claude' }, 'automation', { allowLast: true, workingDirectory: '/queue-test' });
+    expect(instances.createInstance).not.toHaveBeenCalled();
+  });
+
+  it('says why when no account can start the worker, without calling it a usage limit', async () => {
+    const blocked = 'None of the Claude accounts this session is limited to exist any more. Start it again with accounts that exist.';
+    const refused = await spawnQueueInstance(config, { ...host(Promise.resolve()), routeUsage: async () => ({ usable: false, resumeAt: null, blocked }) })
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(PlanQueueSpawnOutOfUsage);
+    expect(refused).toMatchObject({ noAccount: true, resumeAt: null, message: `claude cannot start. ${blocked}` });
     expect(instances.createInstance).not.toHaveBeenCalled();
   });
 

@@ -20,11 +20,18 @@ export const USAGE_RECHECK_MS = 5 * 60_000;
 
 /**
  * No queue session starts on a route with no usage left: it would only hit the
- * limit and fail. The work waits instead and is tried again later.
+ * limit and fail. The work waits instead and is tried again later. The same
+ * holds for a route no account can start on; `blocked` is then that reason
+ * (`PlanQueueRouteUsage.blocked`), and the message gives it in place of a limit.
  */
 export class PlanQueueSpawnOutOfUsage extends Error {
-  constructor(readonly resumeAt: number | null, route: string) {
-    super(`${route} has no usage left${resumeAt ? ` until ${new Date(resumeAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`);
+  /** True when an account fault, not a usage limit, stops the session. */
+  readonly noAccount: boolean;
+  constructor(readonly resumeAt: number | null, route: string, blocked?: string) {
+    super(blocked
+      ? `${route} cannot start. ${blocked}`
+      : `${route} has no usage left${resumeAt ? ` until ${new Date(resumeAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`);
+    this.noAccount = Boolean(blocked);
   }
 }
 
@@ -107,7 +114,7 @@ export async function spawnQueueInstance(
     const left = await usageLeft(route, usage);
     assertAllowed();
     if (changed()) continue;
-    if (!left.usable) throw new PlanQueueSpawnOutOfUsage(left.resumeAt, route.modelOverride ? `${route.provider} (${route.modelOverride})` : String(route.provider));
+    if (!left.usable) throw new PlanQueueSpawnOutOfUsage(left.resumeAt, route.modelOverride ? `${route.provider} (${route.modelOverride})` : String(route.provider), left.blocked);
     await checkTicket();
     if (changed()) continue;
     break;

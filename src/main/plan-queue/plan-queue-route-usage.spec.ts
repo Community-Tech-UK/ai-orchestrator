@@ -99,7 +99,8 @@ describe('planQueueRouteUsage — account pools', () => {
     expect(await planQueueRouteUsage({ provider: 'claude' }, 'automation', { allowLast: true, accountRules: inherited }, current))
       .toEqual({ usable: true, resumeAt: null });
     expect(await planQueueRouteUsage({ provider: 'claude', accountProfileIds: ['inherited-never', 'current-never'] },
-      'automation', { allowLast: true, accountRules: inherited }, current)).toEqual({ usable: false, resumeAt: null });
+      'automation', { allowLast: true, accountRules: inherited }, current))
+      .toEqual({ usable: false, resumeAt: null, blocked: expect.stringContaining('outside your never-use list') });
   });
 
   it('has usage when the pool can pick one of the choice\'s accounts', async () => {
@@ -128,9 +129,14 @@ describe('planQueueRouteUsage — account pools', () => {
     expect(await planQueueRouteUsage({ provider: 'codex' }, 'automation', { allowLast: true }, deps())).toEqual({ usable: false, resumeAt: null });
   });
 
-  it('has no usage when no account of the choice can start at all', async () => {
+  it('has no usage when no account of the choice can start at all, and gives the reason so the wait is not blamed on usage', async () => {
     profiles = [profile('max-a', 'claude', 0, { automationPolicy: 'manual-only' })];
-    expect(await planQueueRouteUsage({ provider: 'claude' }, 'automation', { allowLast: true }, deps())).toEqual({ usable: false, resumeAt: null });
+    expect(await planQueueRouteUsage({ provider: 'claude' }, 'automation', { allowLast: true }, deps()))
+      .toEqual({ usable: false, resumeAt: null, blocked: expect.stringContaining('allowed for this kind of work') });
+    // 3 Dec 2026: a run limited to an account since removed waited as "codex has no usage left" while Codex had plenty.
+    profiles = [profile('pro-1', 'codex', 0)];
+    expect(await planQueueRouteUsage({ provider: 'codex', accountProfileIds: ['removed'] }, 'automation', { allowLast: true }, deps()))
+      .toEqual({ usable: false, resumeAt: null, blocked: expect.stringMatching(/^None of the Codex accounts this session is limited to exist any more\./) });
   });
 
   it('reads the ledger for a provider with only its pre-pools sign-in', async () => {

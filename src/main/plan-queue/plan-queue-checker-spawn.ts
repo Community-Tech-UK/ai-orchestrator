@@ -89,7 +89,7 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
       if (error instanceof PlanQueueSpawnOutOfUsage) {
         // No checker started, so the tree is untouched and no round is counted.
         deps.snapshots.delete(item.id);
-        deps.host.transition(deps.host.getItem(item.id), 'awaiting-slot', { detail: usageWaitNote(error.message) });
+        deps.host.transition(deps.host.getItem(item.id), 'awaiting-slot', { detail: usageWaitNote(error.message, error.noAccount) });
         deps.usageWaits.start(item.id, error, 'check');
         return;
       }

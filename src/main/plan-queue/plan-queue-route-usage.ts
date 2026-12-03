@@ -45,6 +45,11 @@ export interface PlanQueueRouteUsage {
   usable: boolean;
   /** When a known limit lifts (epoch ms); null when usable or unknown. */
   resumeAt: number | null;
+  /**
+   * Why no account can start a session here, in James's words, when the reason is not usage (the account was removed,
+   * is signed out, or a rule forbids it). Without it the wait reads "no usage left" and sends him to check the wrong thing.
+   */
+  blocked?: string;
 }
 
 export interface PlanQueueRouteUsageOptions {
@@ -89,7 +94,8 @@ export async function planQueueRouteUsage(
   if (provider === 'copilot') {
     const seat = choice.copilotProfileId ?? (options.workingDirectory ? deps.copilotProfileFor(options.workingDirectory, origin) : null);
     const tier = seat ? accountRuleTier(rules, 'copilot', seat) : null;
-    if (tier === 'never' || (tier === 'last' && !options.allowLast)) return { usable: false, resumeAt: null };
+    if (tier === 'never') return { usable: false, resumeAt: null, blocked: 'The Copilot account this session would use is on your never-use list (Plan Queue page).' };
+    if (tier === 'last' && !options.allowLast) return { usable: false, resumeAt: null };
   }
   const model = await deps.spawnModel(choice);
   const now = deps.now();
@@ -123,7 +129,10 @@ export async function planQueueRouteUsage(
     ...(preferences ? { avoid: preferences.avoid, useLast: preferences.last } : {}),
   });
   // No account can start here at all (signed out, removed, not allowed, all on the never-use list): no usage either.
-  if (!preview.outcome.ok) return { usable: false, resumeAt: null };
+  // Only every account at its limit is a usage wait. Any other reason is passed on for the wait to state.
+  if (!preview.outcome.ok) {
+    return { usable: false, resumeAt: null, ...(preview.outcome.code === 'all-profiles-parked' ? {} : { blocked: preview.outcome.detail }) };
+  }
   const route = preview.outcome.route;
   // A pool of only the pre-pools sign-in: the ledger alone knows its limits. A use-last rule on it still holds it back on the first pass.
   if (route.source === 'legacy') {

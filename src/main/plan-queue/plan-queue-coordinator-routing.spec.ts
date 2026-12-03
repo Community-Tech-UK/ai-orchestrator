@@ -28,6 +28,7 @@ import {
   setCoordinator,
   setSavedRouting,
   setOutOfUsage,
+  setNoAccount,
   setInstalledProviders,
   setPoolProfiles,
   setExcludedProviders,
@@ -222,6 +223,70 @@ describe('PlanQueueCoordinator — providers and accounts', { timeout: 30_000 },
     expect(store.listItems(run.id)[0]).toMatchObject({ state: 'awaiting-slot', erroredRounds: 0, round: 0 });
 
     setOutOfUsage([]);
+    const realNow = Date.now.bind(Date);
+    const later = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 6 * 60_000);
+    try {
+      coordinator.requestPump();
+      await waitForRun(run.id);
+    } finally {
+      later.mockRestore();
+    }
+    expect(store.listItems(run.id)[0].state).toBe('landed');
+  });
+
+  it('says which account fault stops a worker starting, never "no usage left", and runs it once an account can start', async () => {
+    // 3 Dec 2026: a run limited to a removed Codex account waited as "codex has no usage left" while Codex had plenty.
+    const removed = 'None of the Claude accounts this session is limited to exist any more. Start it again with accounts that exist.';
+    planDoc('2026-01-01-alpha');
+    setSavedRouting({ workers: [{ provider: 'claude', model: 'claude-opus-5' }], verifiers: [] });
+    const parent = fake.addParent();
+    fake.scripts.triage = (instance, message, f) => {
+      setNoAccount({ claude: removed });
+      return triageAllReady(instance, message, f);
+    };
+
+    const { run } = await coordinator.startRun({ parentInstanceId: parent.id, kind: 'plans' });
+    await vi.waitFor(() => expect(store.listItems(run.id)[0]).toMatchObject({
+      state: 'queued', parkReason: null, round: 0,
+      detail: `Waiting for an account: claude (claude-opus-5) cannot start. ${removed} To use other accounts, change this run's providers and accounts on the Plan Queue page. The queue tries again every few minutes.`,
+    }), { timeout: 15_000, interval: 25 });
+    coordinator.requestPump();
+    await coordinator._whenSettledForTesting();
+    expect(fake.created.some((i) => i.role === 'worker')).toBe(false);
+
+    setNoAccount({});
+    const realNow = Date.now.bind(Date);
+    const later = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 6 * 60_000);
+    try {
+      coordinator.requestPump();
+      await waitForRun(run.id);
+    } finally {
+      later.mockRestore();
+    }
+    expect(store.listItems(run.id)[0].state).toBe('landed');
+    const prompt = fake.created.find((i) => i.role === 'worker')!.config.initialPrompt;
+    expect(prompt).toContain('it waited for an account that could start it');
+    // The wait's note is a status for James, never an instruction for the worker.
+    expect(prompt).not.toContain('Waiting for an account');
+  });
+
+  it('says which account fault stops a checker starting, without counting a round', async () => {
+    const signedOut = 'No enabled Codex account is signed in. Verify or sign in to an account in Settings → Accounts.';
+    planDoc('2026-01-01-alpha');
+    const parent = fake.addParent();
+    fake.scripts.worker = (instance, message, f) => {
+      setNoAccount({ codex: signedOut });
+      return implement(instance, message, f);
+    };
+
+    const { run } = await coordinator.startRun({ parentInstanceId: parent.id, kind: 'plans' });
+    await vi.waitFor(() => expect(store.listItems(run.id)[0]).toMatchObject({
+      state: 'awaiting-slot', erroredRounds: 0, round: 0,
+      detail: expect.stringContaining(`Waiting for an account: codex cannot start. ${signedOut} To use other accounts,`),
+    }), { timeout: 15_000, interval: 25 });
+    expect(fake.created.some((i) => i.role === 'verifier')).toBe(false);
+
+    setNoAccount({});
     const realNow = Date.now.bind(Date);
     const later = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 6 * 60_000);
     try {

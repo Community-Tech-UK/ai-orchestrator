@@ -9,7 +9,7 @@ import { recoverPlanQueue, type PlanQueueRecoveryHost } from './plan-queue-recov
 import { newPlanQueueItem } from './plan-queue-state';
 import * as queueGit from './plan-queue-git';
 import * as gitCommands from '../workspace/git/git-exec';
-import { holdItem, PlanQueueSpawnRunPaused } from './plan-queue-run-hold';
+import { holdItem, isHoldNote, PlanQueueSpawnRunPaused, resumeReason, usageWaitNote } from './plan-queue-run-hold';
 import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
 import { spawnQueueChecker } from './plan-queue-checker-spawn';
 import { PlanQueueSpawnStoppedByUser } from './plan-queue-user-close';
@@ -473,5 +473,25 @@ describe('paused runs never continue work or park it', () => {
     expect(item).toMatchObject({ state: 'verifying', verifierInstanceId: 'checker' });
     expect(queueGit.revertToSnapshot).not.toHaveBeenCalled();
     expect(host.instances.createInstance).not.toHaveBeenCalled();
+  });
+});
+
+describe('the note on work waiting for a session it can start', () => {
+  const waiting = (detail: string) => ({ heldAt: 1, detail }) as PlanQueueItem;
+
+  it('calls an account fault an account wait and says what to do, never a usage wait', () => {
+    const fault = 'codex (gpt-6.1-sol) cannot start. None of the Codex accounts this session is limited to exist any more. Start it again with accounts that exist.';
+    const note = usageWaitNote(fault, true);
+    expect(note).toBe(`Waiting for an account: ${fault} To use other accounts, change this run's providers and accounts on the Plan Queue page. The queue tries again every few minutes.`);
+    expect(note).not.toContain('usage');
+    expect(isHoldNote(note)).toBe(true);
+    expect(resumeReason(waiting(note))).toBe('it waited for an account that could start it');
+  });
+
+  it('keeps the usage wait for a real limit', () => {
+    const note = usageWaitNote('claude has no usage left');
+    expect(note).toBe('Waiting for usage: claude has no usage left. The queue tries again every few minutes.');
+    expect(isHoldNote(note)).toBe(true);
+    expect(resumeReason(waiting(note))).toBe('it waited for usage to come back on its provider');
   });
 });

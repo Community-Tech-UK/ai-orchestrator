@@ -61,14 +61,14 @@ import { PlanQueueKeptFolders } from './plan-queue-kept-folders';
 import { PlanQueueRecoveryCopies } from './plan-queue-recovery-copies';
 import { PlanQueueRunBreaker } from './plan-queue-run-breaker';
 import { describePlanningMoves } from './plan-queue-planning-files';
-import { buildContinuePrompt } from './plan-queue-prompts';
+import { buildContinuePrompt, forRemoteJob } from './plan-queue-prompts';
 import { compactWorkerBeforeSetAside } from './plan-queue-set-aside-compaction';
 import { canStepUp, stepUpItem } from './plan-queue-step-up';
 import { PlanQueueWorkerSessions, askJamesForWorker } from './plan-queue-worker-sessions';
 import { PlanQueueVerifierReminders } from './plan-queue-verifier-reminder';
 import { PlanQueueWorkerReports } from './plan-queue-worker-report';
 import { PlanQueueRemoteFlow } from './remote/plan-queue-remote-flow';
-import { forRemoteJob } from './plan-queue-prompts';
+import { reattachOnCurrentBase } from './plan-queue-resume-base';
 import { terminateRemoteSession } from './remote/queue-job-session';
 import type { VerifierSelection } from './plan-queue-verifier-select';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -198,8 +198,8 @@ export class PlanQueueItemFlow {
   // Worker
   /**
    * queued → preparing → working. The first transition is synchronous so the
-   * scheduler's slot count is exact; the rest runs under the item lock. A
-   * parked item's existing branch is reattached rather than recreated.
+   * scheduler's slot count is exact; the rest runs under the item lock. A parked
+   * item's existing branch is reattached, not recreated, and brought up to date.
    */
   startItem(queued: PlanQueueItem): Promise<void> {
     this.host.transition(queued, 'preparing');
@@ -211,7 +211,7 @@ export class PlanQueueItemFlow {
       let resuming: boolean;
       try {
         resuming = Boolean(item.branchName) && (await branchExists(run.workspaceCwd, item.branchName!));
-        item = await this.workerSessions.withLivetestPort(await (resuming ? this.host.worktrees.reattach(item, run.workspaceCwd) : this.host.worktrees.prepare(item, run.workspaceCwd)), run);
+        item = await this.workerSessions.withLivetestPort(await (resuming ? reattachOnCurrentBase(this.host.worktrees, item, run) : this.host.worktrees.prepare(item, run.workspaceCwd)), run);
       } catch (error) {
         if (this.preparationErrors.defer(this.host.getItem(item.id), error)) return;
         await this.parkUnlocked(this.host.getItem(item.id), 'worktree-error', `Could not prepare the worktree: ${errorMessage(error)}`);
@@ -359,7 +359,7 @@ export class PlanQueueItemFlow {
       }
       if (error instanceof PlanQueueSpawnOutOfUsage) {
         // Never parked and never a round: the worker would only hit its limit and fail.
-        await this.holdUnlocked(this.host.getItem(item.id), usageWaitNote(error.message));
+        await this.holdUnlocked(this.host.getItem(item.id), usageWaitNote(error.message, error.noAccount));
         this.usageWaits.start(item.id, error, 'worker');
         return;
       }

@@ -43,6 +43,8 @@ export let savedRouting: PlanQueueRouting;
 export let savedFolderChecklists: PlanQueueFolderChecklist[];
 /** Providers whose choices have no usage left, for the ranked worker and checker lists. */
 export let outOfUsage: string[];
+/** Providers no account can start a session on, with the reason the account pool gives. */
+export let noAccount: Record<string, string>;
 export let installedProviders: string[];
 export let poolProfiles: ProviderAccountProfile[];
 export let verifierInputs: VerifierSelectInput[];
@@ -57,6 +59,7 @@ export function setCoordinator(value: PlanQueueCoordinator): void { coordinator 
 export function setSavedRouting(value: PlanQueueRouting): void { savedRouting = value; }
 export function setSavedFolderChecklists(value: PlanQueueFolderChecklist[]): void { savedFolderChecklists = value; }
 export function setOutOfUsage(value: string[]): void { outOfUsage = value; }
+export function setNoAccount(value: Record<string, string>): void { noAccount = value; }
 export function setInstalledProviders(value: string[]): void { installedProviders = value; }
 export function setPoolProfiles(value: ProviderAccountProfile[]): void { poolProfiles = value; }
 export function setExcludedProviders(value: string[]): void { excludedProviders = value; }
@@ -304,6 +307,7 @@ beforeEach(() => {
   savedRouting = { workers: [], verifiers: [] };
   savedFolderChecklists = [];
   outOfUsage = [];
+  noAccount = {};
   installedProviders = ['claude', 'codex', 'cursor', 'copilot', 'opencode', 'gemini'];
   poolProfiles = [];
   verifierInputs = [];
@@ -346,7 +350,9 @@ export function startCoordinator(
       defaultProvider: () => null,
       checkerScopeKind: () => 'none',
       listInstalledProviders: async () => installedProviders,
-      routeUsage: async (choice) => ({ usable: !outOfUsage.includes(choice.provider), resumeAt: null }),
+      routeUsage: async (choice) => noAccount[choice.provider]
+        ? { usable: false, resumeAt: null, blocked: noAccount[choice.provider] }
+        : { usable: !outOfUsage.includes(choice.provider), resumeAt: null },
     },
     folderChecklists: () => savedFolderChecklists,
     // Never this temporary repository's own first commit unless a test says it is this repository.

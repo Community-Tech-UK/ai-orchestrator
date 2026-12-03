@@ -180,9 +180,11 @@ describe('planQueueRouteUsage with account rules', () => {
     expect(await planQueueRouteUsage({ provider: 'claude' }, 'automation', { allowLast: true }, base)).toEqual({ usable: true, resumeAt: null });
   });
 
-  it('treats a Copilot seat on the never-use list as having no usage, and a use-last one only on the second pass', async () => {
+  it('never starts on a Copilot seat on the never-use list, and says that is why; a use-last one only waits for the second pass', async () => {
     const { base } = usageDeps(rules([{ provider: 'copilot', accountId: 'work' }]));
-    expect(await planQueueRouteUsage({ provider: 'copilot', copilotProfileId: 'work' }, 'automation', { allowLast: true }, base)).toEqual({ usable: false, resumeAt: null });
+    // The reason goes with it, or the wait would read "copilot has no usage left".
+    expect(await planQueueRouteUsage({ provider: 'copilot', copilotProfileId: 'work' }, 'automation', { allowLast: true }, base))
+      .toEqual({ usable: false, resumeAt: null, blocked: 'The Copilot account this session would use is on your never-use list (Plan Queue page).' });
     const lastDeps = usageDeps(rules([], [{ provider: 'copilot', accountId: 'work' }]));
     expect(await planQueueRouteUsage({ provider: 'copilot', copilotProfileId: 'work' }, 'automation', { allowLast: false }, lastDeps.base)).toEqual({ usable: false, resumeAt: null });
   });
@@ -192,6 +194,6 @@ describe('planQueueRouteUsage with account rules', () => {
     const seated = { ...base, copilotProfileFor: () => 'work' };
     const banned = { ...seated, accountRules: () => rules([{ provider: 'copilot', accountId: 'work' }]) };
     expect(await planQueueRouteUsage({ provider: 'copilot' }, 'automation', { allowLast: true, workingDirectory: '/repo' }, banned))
-      .toEqual({ usable: false, resumeAt: null });
+      .toEqual({ usable: false, resumeAt: null, blocked: expect.stringContaining('never-use list') });
   });
 });

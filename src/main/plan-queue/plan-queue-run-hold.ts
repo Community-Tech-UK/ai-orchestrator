@@ -11,6 +11,7 @@ import { isTicketHoldNote } from './plan-queue-ticket-ask';
 import type { PlanQueueItem } from './plan-queue.types';
 
 const USAGE_WAIT_PREFIX = 'Waiting for usage: ';
+const ACCOUNT_WAIT_PREFIX = 'Waiting for an account: ';
 /**
  * Saved on items by builds before 2026-11-02, when queue checkouts counted toward
  * the app-wide worktree limit. The queue no longer writes it, but queued rows
@@ -18,20 +19,25 @@ const USAGE_WAIT_PREFIX = 'Waiting for usage: ';
  */
 const LEGACY_WORKTREE_WAIT_NOTE = 'Waiting for a free worktree (Harness allows 5 at once).';
 
-/** The note on work held because its route has no usage left; the queue tries it again later. */
-export function usageWaitNote(reason: string): string {
+/**
+ * The note on work held because its route has no usage left; the queue tries it again later. `noAccount` is for a route
+ * no account can start on: `reason` is then whole sentences naming the account fault, and the note is not a usage wait.
+ */
+export function usageWaitNote(reason: string, noAccount = false): string {
+  if (noAccount) return `${ACCOUNT_WAIT_PREFIX}${reason} To use other accounts, change this run's providers and accounts on the Plan Queue page. The queue tries again every few minutes.`;
   return `${USAGE_WAIT_PREFIX}${reason}. The queue tries again every few minutes.`;
 }
 
 /** A hold's note on the item: a status for James, never an instruction to send the worker, and cleared when held work restarts. */
 export function isHoldNote(detail: string | null | undefined): boolean {
-  return detail === LEGACY_WORKTREE_WAIT_NOTE || detail === 'Paused' || detail === NEVER_USE_HOLD_REASON || !!detail?.startsWith(USAGE_WAIT_PREFIX) || isTicketHoldNote(detail);
+  return detail === LEGACY_WORKTREE_WAIT_NOTE || detail === 'Paused' || detail === NEVER_USE_HOLD_REASON || !!detail?.startsWith(USAGE_WAIT_PREFIX) || !!detail?.startsWith(ACCOUNT_WAIT_PREFIX) || isTicketHoldNote(detail);
 }
 
-/** Why a held or parked item is resumed: James's action, the queue moving it off a never-use account, or usage coming back. */
+/** Why a held or parked item is resumed: James's action, the queue moving it off a never-use account, or usage or an account coming back. */
 export function resumeReason(item: PlanQueueItem): string {
   if (!item.heldAt) return 'James resumed this parked item';
   if (item.detail === NEVER_USE_HOLD_REASON) return 'the queue moved this item off an account on your never-use list';
+  if (item.detail?.startsWith(ACCOUNT_WAIT_PREFIX)) return 'it waited for an account that could start it';
   return item.detail?.startsWith(USAGE_WAIT_PREFIX)
     ? 'it waited for usage to come back on its provider'
     : 'James resumed this paused item';

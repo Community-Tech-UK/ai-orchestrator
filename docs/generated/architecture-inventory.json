@@ -7326,6 +7326,10 @@
       "lines": 1003
     },
     {
+      "path": "src/main/plan-queue/plan-queue-coordinator-routing.spec.ts",
+      "lines": 1003
+    },
+    {
       "path": "src/main/chats/chat-service.ts",
       "lines": 1001
     },
@@ -7456,10 +7460,6 @@
     {
       "path": "src/renderer/app/features/editor/editor-page.component.ts",
       "lines": 940
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-coordinator-routing.spec.ts",
-      "lines": 938
     },
     {
       "path": "src/renderer/app/features/instance-detail/user-action-request.component.ts",
