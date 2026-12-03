@@ -199,6 +199,15 @@ export class SpareTimeTicketStore {
       ticket.title, ticket.brief, ticket.hash, ticket.at, ticket.at).changes > 0;
   }
 
+  /**
+   * James took his confirmation back: the row is deleted, so the ticket is a plain list item again and its brief is gone.
+   * A `running` ticket is left to finish and a `done` one keeps its result; false for both, and when there is no row.
+   */
+  unconfirm(linearId: string): boolean {
+    return this.db.prepare("DELETE FROM spare_time_tickets WHERE linear_id = ? AND state IN ('confirmed', 'changed', 'stopped', 'removed')")
+      .run(linearId).changes > 0;
+  }
+
   /** A job was created for the ticket. Only a `confirmed` ticket starts; false when it is in any other state. */
   markRunning(linearId: string, route: SpareTimeTicketRoute): boolean {
     return this.db.prepare(`

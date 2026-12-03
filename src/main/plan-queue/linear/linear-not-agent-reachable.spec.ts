@@ -7,6 +7,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ORCHESTRATOR_CORE_TOOL_NAMES } from '../../mcp/orchestrator-mcp-deferral';
+import { PLAN_QUEUE_TOOL_NAMES } from '../../mcp/plan-queue-tools';
 
 const ROOT = join(__dirname, '..', '..', '..', '..');
 const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
@@ -17,13 +19,16 @@ const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
  *   is reached only through `plan-queue-work-sources.ts`, which imports the source file and not the Linear folder, and
  *   nothing under `src/main/mcp/` names it (the second test below), so no tool, command or RPC method can call it;
  * - the "Spare time" reader and its singleton (`src/main/spare-usage/`): read-only list of labelled tickets for the Plan
- *   Queue page. Nothing under `src/main/mcp/` names them (the last test below).
+ *   Queue page. Nothing under `src/main/mcp/` names them (the last test below);
+ * - the "Spare time" confirm service's singleton: it reads one ticket for the page's confirm step, on James's click.
+ *   Nothing under `src/main/mcp/` names it either, and the last test lists who may import the service.
  */
 const ALLOWED_IMPORTERS: readonly string[] = [
   join('src', 'main', 'ipc', 'handlers', 'plan-queue-linear-handlers.ts'),
   join('src', 'main', 'plan-queue', 'plan-queue-linear-source.ts'),
   join('src', 'main', 'spare-usage', 'spare-time-reader.ts'),
   join('src', 'main', 'spare-usage', 'spare-time-reader-singleton.ts'),
+  join('src', 'main', 'spare-usage', 'spare-time-confirm-singleton.ts'),
 ];
 const IMPORT = /from\s+['"][^'"]*\/linear\/[^'"]*['"]|from\s+['"]\.\/linear\/|linear-call['"]|linear-connector-address['"]/;
 
@@ -96,5 +101,34 @@ describe('the Linear call is not reachable by agents', () => {
     const routes = [...sourceFiles(join(ROOT, 'src/main/mcp')), join(ROOT, 'src/main/plan-queue/plan-queue-tool-operations.ts')]
       .filter((path) => reader.test(readFileSync(path, 'utf8')));
     expect(routes).toEqual([]);
+  });
+
+  it('reaches the "Spare time" confirm calls from no tool, command or RPC method', () => {
+    // Confirming is James's own click. A tool, command or RPC method that could confirm would let an agent approve a
+    // ticket's text for him, so nothing under src/main/mcp/ may name the service, import from the spare-usage folder or name the table.
+    const confirm = /spare-time-confirm|SpareTimeConfirm|spare_time_tickets|confirmTicket|unconfirmTicket|showTicket|from\s+['"][^'"]*\/spare-usage\//;
+    const routes = [...sourceFiles(join(ROOT, 'src/main/mcp')), join(ROOT, 'src/main/plan-queue/plan-queue-tool-operations.ts')]
+      .map((path) => relative(ROOT, path))
+      .filter((path) => confirm.test(readFileSync(join(ROOT, path), 'utf8')));
+    expect(routes).toEqual([]);
+    // The registered tool names the agent-facing code lists: none is about spare time or confirming a ticket.
+    const names = [...PLAN_QUEUE_TOOL_NAMES, ...ORCHESTRATOR_CORE_TOOL_NAMES];
+    expect(names.length).toBeGreaterThan(10);
+    expect(names.filter((name) => /spare|confirm/i.test(name))).toEqual([]);
+    // The RPC methods and tool names written out in the RPC server and the tool files.
+    const methods = sourceFiles(join(ROOT, 'src/main/mcp'))
+      .flatMap((path) => readFileSync(path, 'utf8').match(/['"]orchestrator_tools\.[a-z0-9_.]+['"]/g) ?? []);
+    expect(methods.length).toBeGreaterThan(20);
+    expect(methods.filter((method) => /spare|confirm/i.test(method))).toEqual([]);
+  });
+
+  it('imports the "Spare time" confirm service only from its own folder and the page\'s handler', () => {
+    const service = /spare-time-confirm/;
+    const importers = ['src/main', 'src/preload', 'src/shared', 'packages']
+      .flatMap((folder) => sourceFiles(join(ROOT, folder)))
+      .map((path) => relative(ROOT, path))
+      .filter((path) => !path.startsWith(join('src', 'main', 'spare-usage') + sep))
+      .filter((path) => service.test(readFileSync(join(ROOT, path), 'utf8')));
+    expect(importers.filter((path) => path !== join('src', 'main', 'ipc', 'handlers', 'spare-time-handlers.ts'))).toEqual([]);
   });
 });

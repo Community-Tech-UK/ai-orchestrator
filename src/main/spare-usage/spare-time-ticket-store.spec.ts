@@ -270,3 +270,27 @@ describe('SpareTimeTicketStore lists', () => {
     expect(store.get('lin-1')).toMatchObject({ state: 'done', provider: 'claude', accountProfileId: 'legacy' });
   });
 });
+
+describe('SpareTimeTicketStore taking a confirmation back', () => {
+  it('deletes a confirmed, changed, stopped or removed row, brief and all', () => {
+    store.confirm(confirmed('lin-1'));
+    store.confirm(confirmed('lin-2'));
+    store.markChanged('lin-2', 120);
+    store.confirm(confirmed('lin-3'));
+    store.markRemoved('lin-3', 120);
+    for (const id of ['lin-1', 'lin-2', 'lin-3']) {
+      expect(store.unconfirm(id)).toBe(true);
+      expect(store.get(id)).toBeUndefined();
+    }
+  });
+
+  it('leaves a running ticket and a finished one alone, and says false for an unknown id', () => {
+    start('lin-1');
+    expect(store.unconfirm('lin-1')).toBe(false);
+    expect(store.get('lin-1')).toMatchObject({ state: 'running' });
+    store.recordResult('lin-1', 'the answer', 300);
+    expect(store.unconfirm('lin-1')).toBe(false);
+    expect(store.get('lin-1')).toMatchObject({ state: 'done', resultText: 'the answer' });
+    expect(store.unconfirm('nobody')).toBe(false);
+  });
+});
