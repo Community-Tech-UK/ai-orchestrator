@@ -13,6 +13,8 @@ import {
 } from '../../core/services/ipc/provider-account-ipc.service';
 import { ProviderKeyIpcService } from '../../core/services/ipc/provider-key-ipc.service';
 import { ProviderIpcService } from '../../core/services/ipc/provider-ipc.service';
+import { SpareTimeIpcService } from '../../core/services/ipc/spare-time-ipc.service';
+import type { SpareAccountStatusView } from '@contracts/schemas/spare-time';
 import { defaultProviderAccountPools, type ProviderAccountPools } from '../../../../shared/types/provider-account.types';
 import { ProviderAccountsTabComponent } from './provider-accounts-tab.component';
 import { RemoteNodeStore } from '../../core/state/remote-node.store';
@@ -69,6 +71,12 @@ const ipc = {
   acknowledgeOwnership: vi.fn(async (): Promise<MutationResult> => ({ success: true })),
 };
 
+/** The account statuses behind each switch's status line (Step 9's `spare-time:accounts`). */
+const spareIpc = {
+  accounts: vi.fn(async (): Promise<MutationResult> => ({ success: true, data: { accounts: [] } })),
+  onChanged: vi.fn(() => () => { /* noop */ }),
+};
+
 /** Sign-in for providers that have no account list on this page. */
 const keyIpc = {
   status: vi.fn(async () => ({ present: false })),
@@ -107,6 +115,8 @@ beforeEach(async () => {
   for (const spy of Object.values(ipc)) spy.mockClear();
   providerIpc.runProviderLogin.mockClear();
   keyIpc.status.mockClear();
+  spareIpc.accounts.mockReset();
+  spareIpc.accounts.mockResolvedValue({ success: true, data: { accounts: [] } });
   providerIpc.runProviderLogin.mockResolvedValue({ success: true, data: { terminal: 'Terminal', command: 'grok login' } });
   await TestBed.configureTestingModule({
     imports: [ProviderAccountsTabComponent],
@@ -114,6 +124,7 @@ beforeEach(async () => {
       { provide: ProviderAccountIpcService, useValue: ipc },
       { provide: ProviderIpcService, useValue: providerIpc },
       { provide: ProviderKeyIpcService, useValue: keyIpc },
+      { provide: SpareTimeIpcService, useValue: spareIpc },
       // Deterministic worker roster: the per-machine MiMo rows read it.
       { provide: RemoteNodeStore, useValue: { connectedNodes: () => connectedNodesValue } },
     ],
@@ -269,9 +280,9 @@ describe('ProviderAccountsTabComponent', () => {
     // Confirmed ownership, so only the last-enabled rule applies here.
     pools = { ...pools, claude: { ...pools.claude, acknowledgedOwnershipAt: 1 } };
     const section = claudeSection(await render());
-    // The Enabled switches only: each card also has its own sign-in approval switch.
+    // The Enabled switches only: each card also has its own sign-in approval and spare-usage switches.
     const toggles = Array.from(section.querySelectorAll<HTMLInputElement>('.account-card input[type="checkbox"]'))
-      .filter((toggle) => !toggle.closest('.sign-in-approval'));
+      .filter((toggle) => !toggle.closest('.sign-in-approval') && !toggle.closest('.spare-usage'));
     expect(toggles.map((toggle) => toggle.disabled)).toEqual([false, false]);
     expect(toggles.map((toggle) => toggle.getAttribute('aria-disabled'))).toEqual(['true', null]);
   });
@@ -425,6 +436,168 @@ describe('ProviderAccountsTabComponent', () => {
     toggle.click();
     await settle(fixture);
     expect(ipc.update).toHaveBeenCalledExactlyOnceWith({ provider: 'claude', profileId: 'max-b-1a2b', enabled: true });
+  });
+
+  describe('use what is left before the weekly reset', () => {
+    const SWITCH_WORDS = "Use what's left before the weekly reset";
+    const spareBox = (card: HTMLElement) => card.querySelector<HTMLInputElement>('.spare-usage input[type="checkbox"]')!;
+    const cards = (fixture: ComponentFixture<ProviderAccountsTabComponent>, provider = 'claude') =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(`[data-provider="${provider}"] .account-card`));
+    const named = (over: Partial<ProviderAccountView> = {}) =>
+      account({ id: 'max-b-1a2b', label: 'Max B', priority: 1, isLegacy: false, enabled: false, ...over });
+    const line = (card: HTMLElement) => card.querySelector('.spare-usage-line')?.textContent?.trim() ?? null;
+
+    function status(over: Partial<Omit<SpareAccountStatusView, 'decision'>> & { decision?: Partial<SpareAccountStatusView['decision']> } = {}): SpareAccountStatusView {
+      const { decision, ...rest } = over;
+      return {
+        provider: 'claude',
+        accountProfileId: 'legacy',
+        label: 'Existing Claude account',
+        decision: {
+          mayStart: false, reason: 'outside-window', keptBackPercent: null, usageLeftPercent: 60, windowOpensAt: null,
+          estimatedStartAt: null, stop: null, ...decision,
+        },
+        held: null,
+        noConfirmedTickets: false,
+        linearProblem: null,
+        noTicketStore: false,
+        runningJobs: 0,
+        finishedThisWeek: 0,
+        ...rest,
+      };
+    }
+
+    /** The original sign-in is on, with this status; renders and returns its card. */
+    async function renderOn(statusOver?: SpareAccountStatusView | null, profile: Partial<ProviderAccountView> = {}) {
+      ipc.list.mockResolvedValueOnce({ profiles: [account({ useSpareUsage: true, ...profile }), named()], pools });
+      spareIpc.accounts.mockResolvedValue({ success: true, data: { accounts: statusOver ? [statusOver] : [] } });
+      const fixture = await render();
+      return { fixture, card: cards(fixture)[0]! };
+    }
+
+    it('puts the switch, off, on every Claude and ChatGPT account, the original sign-in included, with the credits promise', async () => {
+      ipc.list.mockResolvedValueOnce({
+        profiles: [account(), named(), account({ id: 'legacy', provider: 'codex', label: 'ChatGPT', isLegacy: true }), account({ id: 'gpt-b-1a2b', provider: 'codex', label: 'ChatGPT B', priority: 1, isLegacy: false })],
+        pools,
+      });
+      const fixture = await render();
+      for (const card of [...cards(fixture), ...cards(fixture, 'codex')]) {
+        expect(card.querySelector('.spare-usage')?.textContent).toContain(SWITCH_WORDS);
+        expect(card.querySelector('.spare-usage')?.textContent).toContain('Never uses paid extra credits.');
+        expect(spareBox(card).checked).toBe(false);
+        expect(line(card)).toBeNull();
+      }
+      // The sign-in approval stays off the original sign-in; this switch does not.
+      expect(cards(fixture)[0]!.querySelector('.sign-in-approval')).toBeNull();
+    });
+
+    it('is not offered on MiMo accounts, which have no weekly reset', async () => {
+      ipc.list.mockResolvedValueOnce({ profiles: [account({ id: 'legacy', provider: 'opencode', label: 'MiMo', isLegacy: true, region: 'ams' })], pools });
+      const fixture = await render();
+      expect(cards(fixture, 'opencode').length).toBe(1);
+      expect(fixture.nativeElement.querySelector('[data-provider="opencode"] .spare-usage')).toBeNull();
+    });
+
+    it('saves for a pooled account, sending only that change', async () => {
+      const fixture = await render();
+      spareBox(cards(fixture)[1]!).click();
+      await settle(fixture);
+      expect(ipc.update).toHaveBeenCalledExactlyOnceWith({ provider: 'claude', profileId: 'max-b-1a2b', useSpareUsage: true });
+    });
+
+    it('saves for the original sign-in', async () => {
+      const fixture = await render();
+      spareBox(cards(fixture)[0]!).click();
+      await settle(fixture);
+      expect(ipc.update).toHaveBeenCalledExactlyOnceWith({ provider: 'claude', profileId: 'legacy', useSpareUsage: true });
+    });
+
+    it('saves for a ChatGPT account too, and switching off sends false', async () => {
+      ipc.list.mockResolvedValueOnce({ profiles: [account({ id: 'legacy', provider: 'codex', label: 'ChatGPT', isLegacy: true, useSpareUsage: true })], pools });
+      const fixture = await render();
+      const box = spareBox(cards(fixture, 'codex')[0]!);
+      expect(box.checked).toBe(true);
+      box.click();
+      await settle(fixture);
+      expect(ipc.update).toHaveBeenCalledExactlyOnceWith({ provider: 'codex', profileId: 'legacy', useSpareUsage: false });
+    });
+
+    it('puts the box back when the change is refused, and says why', async () => {
+      ipc.update.mockResolvedValueOnce({ success: false, error: { message: 'The settings file is locked.' } });
+      const fixture = await render();
+      const box = spareBox(cards(fixture)[0]!);
+      box.click();
+      await settle(fixture);
+      expect(box.checked).toBe(false);
+      expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain('The settings file is locked.');
+    });
+
+    it('reads the statuses when the page opens, and again after the switch is saved', async () => {
+      const fixture = await render();
+      expect(spareIpc.accounts).toHaveBeenCalledTimes(1);
+      spareBox(cards(fixture)[0]!).click();
+      await settle(fixture);
+      expect(spareIpc.accounts).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows no status line while the switch is off, whatever the status says', async () => {
+      ipc.list.mockResolvedValueOnce({ profiles: [account(), named()], pools });
+      spareIpc.accounts.mockResolvedValue({ success: true, data: { accounts: [status({ runningJobs: 2 })] } });
+      const fixture = await render();
+      expect(line(cards(fixture)[0]!)).toBeNull();
+    });
+
+    const T = (day: number, hour: number) => new Date(2026, 11, day, hour, 0).getTime();
+    const lines: [string, SpareAccountStatusView, string][] = [
+      ['a start time to come', status({ decision: { reason: 'outside-window', estimatedStartAt: T(31, 14) } }), 'Can start from about Thursday 14:00'],
+      ['one ticket running', status({ runningJobs: 1, decision: { mayStart: true, reason: null } }), 'Working on 1 ticket'],
+      ['two tickets running', status({ runningJobs: 2, decision: { reason: 'at-capacity' } }), 'Working on 2 tickets'],
+      ['the person using the account', status({ decision: { reason: 'in-use' } }), 'Waiting while you use this account'],
+      ['no confirmed tickets', status({ noConfirmedTickets: true, decision: { mayStart: true, reason: null, estimatedStartAt: 0 } }), 'No confirmed tickets waiting'],
+      ['the rest being held back', status({ decision: { reason: 'kept-back', estimatedStartAt: T(31, 14) } }), 'Holding the rest back until nearer the reset'],
+      ['tickets finished this week', status({ finishedThisWeek: 3, decision: { reason: 'week-full' } }), 'Finished 3 tickets this week'],
+      ['one ticket finished this week', status({ finishedThisWeek: 1, decision: { reason: 'too-close-to-reset' } }), 'Finished 1 ticket this week'],
+      ['everything else paused', status({ held: { reason: 'Harness is busy with other work, so the job waits.' }, decision: { mayStart: true, reason: null, estimatedStartAt: 0 } }), 'Paused with everything else'],
+      ['automatic use not allowed', status({ decision: { reason: 'account-not-allowed' } }), "Not running: this account's Automatic use is not set to Allowed"],
+      ['paid extra credits allowed', status({ decision: { reason: 'paid-credits-on', stop: 'paid-credits' } }), 'Not running while paid extra credits are allowed'],
+      ['no usage reading', status({ decision: { reason: 'no-reading' } }), 'Waiting for a usage reading'],
+      ['an old usage reading', status({ decision: { reason: 'stale-reading' } }), 'Waiting for a usage reading'],
+      ['a week with nothing left', status({ decision: { reason: 'week-full' } }), "This week's usage is all used"],
+      ['the 5-hour limit', status({ decision: { reason: 'five-hour-full' } }), 'Waiting for the 5-hour limit to ease'],
+      ['a start that would be too near the reset', status({ decision: { reason: 'too-close-to-reset' } }), 'Too close to the reset to start anything'],
+    ];
+    it.each(lines)('says the right thing for %s', async (_name, statusValue, expected) => {
+      const { card } = await renderOn(statusValue);
+      expect(line(card)).toBe(expected);
+    });
+
+    it('says "Can start now" when the account may start and tickets are waiting', async () => {
+      const { card } = await renderOn(status({ decision: { mayStart: true, reason: null, estimatedStartAt: Date.now() - 1000 } }));
+      expect(line(card)).toBe('Can start now');
+    });
+
+    it('matches a status to its own provider and account, not to a same-named one', async () => {
+      const { card } = await renderOn(status({ provider: 'codex', runningJobs: 4 }));
+      expect(line(card)).toBeNull();
+    });
+
+    it('shows nothing for an account Harness has no status for yet', async () => {
+      const { card } = await renderOn(null);
+      expect(line(card)).toBeNull();
+    });
+
+    it('says so when the statuses could not be read', async () => {
+      spareIpc.accounts.mockResolvedValue({ success: false, error: { message: 'The Spare time service has not started.' } });
+      ipc.list.mockResolvedValueOnce({ profiles: [account({ useSpareUsage: true })], pools });
+      const fixture = await render();
+      expect(line(cards(fixture)[0]!)).toBe("Harness could not read this account's status just now.");
+    });
+
+    it('shows a Linear problem as typed, with no markup made from it', async () => {
+      const { card } = await renderOn(status({ linearProblem: 'Linear said <b>no</b> <img src=x onerror=alert(1)>', decision: { mayStart: true, reason: null, estimatedStartAt: 0 } }));
+      expect(line(card)).toBe('Linear said <b>no</b> <img src=x onerror=alert(1)>');
+      expect(card.querySelector('.spare-usage b, .spare-usage img')).toBeNull();
+    });
   });
 
   describe('standing sign-in approval', () => {

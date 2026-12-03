@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import type {
+  SpareTimeAccounts,
   SpareTimeConfirmResult,
   SpareTimeList,
   SpareTimeShowResult,
@@ -54,6 +55,12 @@ export class SpareTimeIpcService {
   async stop(linearId: string): Promise<IpcResponse<SpareTimeStopResult>> {
     if (!this.api) return notInElectron();
     return (await this.api.spareTimeStop({ linearId })) as IpcResponse<SpareTimeStopResult>;
+  }
+
+  /** What each account's "Use what's left before the weekly reset" switch is doing, for the Accounts page. */
+  async accounts(): Promise<IpcResponse<SpareTimeAccounts>> {
+    if (!this.api) return notInElectron();
+    return (await this.api.spareTimeAccounts()) as IpcResponse<SpareTimeAccounts>;
   }
 
   /** Something in the list may have changed; the caller asks again. The event carries no ticket text. */

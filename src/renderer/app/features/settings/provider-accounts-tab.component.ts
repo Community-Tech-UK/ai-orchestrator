@@ -30,6 +30,8 @@ import {
   type ProviderAccountView,
 } from '../../core/services/ipc/provider-account-ipc.service';
 import { ProviderIpcService } from '../../core/services/ipc/provider-ipc.service';
+import { SpareTimeStore } from '../../core/state/spare-time.store';
+import { spareUsageStatusLine } from './spare-usage-status-line';
 import type { ProviderId } from '../../../../shared/types/provider-quota.types';
 import { CURSOR_KEY_ACCOUNT_ID } from '../../../../shared/types/provider-key.types';
 import type {
@@ -116,7 +118,7 @@ const SIGN_IN_POLL_LIMIT = 60;
     .machines { display: flex; flex-direction: column; gap: 4px; }
     .usage-access { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border-color); padding-top: 10px; }
     .usage-title { margin: 0; font-size: 12px; font-weight: 600; }
-    .sign-in-approval { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border-color); padding-top: 10px; }
+    .sign-in-approval, .spare-usage { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border-color); padding-top: 10px; }
     .machines-title { margin: 0; font-size: 12px; color: var(--text-secondary); }
     .machine-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
     .machine-command { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 100%; min-width: 0; }
@@ -157,6 +159,7 @@ export class ProviderAccountsTabComponent implements OnInit {
   private readonly providerIpc = inject(ProviderIpcService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly nodeStore = inject(RemoteNodeStore);
+  private readonly spareTime = inject(SpareTimeStore);
 
   readonly providers = PROVIDERS;
   readonly signInOnlyProviders = SIGN_IN_ONLY_PROVIDERS;
@@ -205,6 +208,7 @@ export class ProviderAccountsTabComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.spareTime.ensureAccountsLoaded();
     void this.refresh();
   }
 
@@ -273,6 +277,26 @@ export class ProviderAccountsTabComponent implements OnInit {
 
   async setSignInApproval(account: ProviderAccountView, signInApproval: boolean): Promise<void> {
     await this.mutate(() => this.ipc.update({ provider: account.provider, profileId: account.id, signInApproval }), account);
+  }
+
+  /**
+   * A refused change leaves the bound value unchanged, so Angular never resets the box; put it back to the account's
+   * real state here. The status line is read again either way, because the switch changes what it says.
+   */
+  async setSpareUsage(account: ProviderAccountView, toggle: HTMLInputElement): Promise<void> {
+    const useSpareUsage = toggle.checked;
+    if (useSpareUsage === (account.useSpareUsage === true)) return;
+    await this.mutate(() => this.ipc.update({ provider: account.provider, profileId: account.id, useSpareUsage }), account);
+    toggle.checked = this.accountsSignal()
+      .find((entry) => entry.provider === account.provider && entry.id === account.id)?.useSpareUsage === true;
+    await this.spareTime.loadAccounts();
+  }
+
+  /** The one line under the switch while it is on: what the account is doing about spare usage, or why it is not. */
+  spareUsageLine(account: ProviderAccountView): string | null {
+    const status = this.spareTime.accounts()?.find((entry) => entry.provider === account.provider && entry.accountProfileId === account.id);
+    if (status) return spareUsageStatusLine(status, Date.now());
+    return this.spareTime.accountsError() ? "Harness could not read this account's status just now." : null;
   }
 
   async setClaudeTokenSwitchedOver(account: ProviderAccountView, claudeTokenSwitchedOver: boolean): Promise<void> {

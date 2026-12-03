@@ -7190,6 +7190,10 @@
       "lines": 1122
     },
     {
+      "path": "src/renderer/app/features/settings/provider-accounts-tab.component.spec.ts",
+      "lines": 1119
+    },
+    {
       "path": "docs/_archive/plans/bigchange_remote-nodes_completed.md",
       "lines": 1113
     },
@@ -7432,10 +7436,6 @@
     {
       "path": "src/renderer/app/features/tasks/tasks-page.component.ts",
       "lines": 947
-    },
-    {
-      "path": "src/renderer/app/features/settings/provider-accounts-tab.component.spec.ts",
-      "lines": 946
     },
     {
       "path": "src/shared/types/instance.types.ts",

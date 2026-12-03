@@ -152,6 +152,27 @@
             </div>
             }
 
+            @if (provider.id !== 'opencode') {
+              <div class="spare-usage">
+                <label class="toggle">
+                  <input
+                    type="checkbox"
+                    [checked]="account.useSpareUsage === true"
+                    (change)="setSpareUsage(account, $any($event.target))"
+                    [disabled]="busy()"
+                    [attr.aria-label]="'Use what is left before the weekly reset on ' + account.label"
+                  />
+                  Use what's left before the weekly reset
+                </label>
+                <p class="hint">Never uses paid extra credits.</p>
+                @if (account.useSpareUsage === true) {
+                  @if (spareUsageLine(account); as line) {
+                    <p class="hint spare-usage-line">{{ line }}</p>
+                  }
+                }
+              </div>
+            }
+
             @if (provider.id === 'opencode') {
               <div class="usage-access">
                 <p class="usage-title">Usage sign-in</p>

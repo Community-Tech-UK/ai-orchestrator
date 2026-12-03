@@ -8,7 +8,7 @@ const listing = (note: string | null): SpareTimeList => ({ status: 'listed', not
 
 describe('SpareTimeStore', () => {
   const ipc = {
-    list: vi.fn(), refresh: vi.fn(), show: vi.fn(), confirm: vi.fn(), unconfirm: vi.fn(), stop: vi.fn(),
+    list: vi.fn(), refresh: vi.fn(), accounts: vi.fn(), show: vi.fn(), confirm: vi.fn(), unconfirm: vi.fn(), stop: vi.fn(),
     onChanged: vi.fn(),
   };
   let changed: () => void;
@@ -83,5 +83,67 @@ describe('SpareTimeStore', () => {
     ipc.list.mockResolvedValue({ success: true, data: listing(null) });
     expect(await store[method]('lin-1')).toBe('Not now.');
     await vi.waitFor(() => expect(ipc.list).toHaveBeenCalledTimes(1));
+  });
+
+  describe('account statuses', () => {
+    const statuses = (label: string) => ({ accounts: [{ label }] });
+
+    it('loads once for the Accounts page and again when told something changed, without reading the list', async () => {
+      ipc.accounts.mockResolvedValue({ success: true, data: statuses('first') });
+      store.ensureAccountsLoaded();
+      store.ensureAccountsLoaded();
+      await vi.waitFor(() => expect(store.accounts()).toEqual([{ label: 'first' }]));
+      expect(ipc.accounts).toHaveBeenCalledTimes(1);
+      ipc.accounts.mockResolvedValue({ success: true, data: statuses('second') });
+      changed();
+      await vi.waitFor(() => expect(store.accounts()).toEqual([{ label: 'second' }]));
+      expect(ipc.list).not.toHaveBeenCalled();
+      expect(ipc.onChanged).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the last statuses and says why when a later read fails', async () => {
+      ipc.accounts.mockResolvedValueOnce({ success: true, data: statuses('kept') });
+      await store.loadAccounts();
+      ipc.accounts.mockResolvedValueOnce({ success: false, error: { message: 'Not running.' } });
+      await store.loadAccounts();
+      expect(store.accounts()).toEqual([{ label: 'kept' }]);
+      expect(store.accountsError()).toBe('Not running.');
+      ipc.accounts.mockResolvedValueOnce({ success: true, data: statuses('back') });
+      await store.loadAccounts();
+      expect(store.accountsError()).toBeNull();
+    });
+
+    it('says why and allows a retry when the request itself is rejected', async () => {
+      ipc.accounts.mockRejectedValueOnce(new Error('Bridge went away.'));
+      store.ensureAccountsLoaded();
+      await vi.waitFor(() => expect(store.accountsError()).toBe('Bridge went away.'));
+      ipc.accounts.mockResolvedValueOnce({ success: true, data: statuses('back') });
+      store.ensureAccountsLoaded();
+      await vi.waitFor(() => expect(store.accounts()).toEqual([{ label: 'back' }]));
+      expect(store.accountsError()).toBeNull();
+      expect(ipc.accounts).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops a slow answer to an older read', async () => {
+      let releaseOld: (value: unknown) => void = () => { /* set below */ };
+      ipc.accounts.mockReturnValueOnce(new Promise((resolve) => { releaseOld = resolve; }));
+      ipc.accounts.mockResolvedValueOnce({ success: true, data: statuses('newer') });
+      const old = store.loadAccounts();
+      await store.loadAccounts();
+      releaseOld({ success: true, data: statuses('older') });
+      await old;
+      expect(store.accounts()).toEqual([{ label: 'newer' }]);
+    });
+
+    it('reloads both when the list and the statuses are both on screen', async () => {
+      ipc.list.mockResolvedValue({ success: true, data: listing('a') });
+      ipc.accounts.mockResolvedValue({ success: true, data: statuses('a') });
+      store.ensureLoaded();
+      store.ensureAccountsLoaded();
+      await vi.waitFor(() => expect(store.accounts()).not.toBeNull());
+      changed();
+      await vi.waitFor(() => expect(ipc.list).toHaveBeenCalledTimes(2));
+      expect(ipc.accounts).toHaveBeenCalledTimes(2);
+    });
   });
 });
