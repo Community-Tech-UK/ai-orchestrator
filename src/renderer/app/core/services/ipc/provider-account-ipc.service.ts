@@ -38,6 +38,8 @@ export interface ProviderAccountView {
   signInApprovedAt?: number;
   /** Claude only: the account's one-year token (dates only), once Harness has minted one. */
   claudeToken?: { mintedAt: number; expiresAt: number; switchedOver: boolean };
+  /** True when Harness may spend this account's spare weekly usage; absent when off. */
+  useSpareUsage?: boolean;
   /** MiMo only: encrypted usage session exists; it may still require signing in again. */
   quotaSessionConnected?: boolean;
   createdAt: number;
@@ -112,6 +114,8 @@ export class ProviderAccountIpcService {
     signInApproval?: boolean;
     /** Claude only: use (true) or stop using (false) the account's one-year token. */
     claudeTokenSwitchedOver?: boolean;
+    /** Let (true) or stop (false) Harness spending this account's spare weekly usage. */
+    useSpareUsage?: boolean;
   }): Promise<IpcResponse> {
     return this.api?.updateProviderAccount(input) ?? Promise.resolve(NOT_ELECTRON);
   }

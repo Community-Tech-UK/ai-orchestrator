@@ -234,6 +234,36 @@ describe('provider-account IPC handlers', () => {
     expect(JSON.stringify(off)).not.toContain('sk-ant');
   });
 
+  it('round-trips the spare-usage switch through update, list and the stored record', async () => {
+    await call(IPC_CHANNELS.PROVIDER_ACCOUNT_CREATE, { ...token, provider: 'codex', label: 'Pro B' });
+    const profilesOf = async () => ((await call(IPC_CHANNELS.PROVIDER_ACCOUNT_LIST, { ...token })).data as { profiles: { id: string; provider: string; useSpareUsage?: boolean }[] }).profiles;
+    expect((await profilesOf()).some((p) => 'useSpareUsage' in p)).toBe(false);
+
+    // An update carrying only this field passes the payload schema and reaches the store.
+    const on = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'codex', profileId: 'pro-b-ab12', useSpareUsage: true });
+    expect(on).toMatchObject({ success: true, data: { id: 'pro-b-ab12', useSpareUsage: true } });
+    const originalOn = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'claude', profileId: 'legacy', useSpareUsage: true });
+    expect(originalOn).toMatchObject({ success: true, data: { id: 'legacy', provider: 'claude', useSpareUsage: true } });
+
+    const listed = await profilesOf();
+    expect(listed.find((p) => p.provider === 'codex' && p.id === 'pro-b-ab12')?.useSpareUsage).toBe(true);
+    expect(listed.find((p) => p.provider === 'claude' && p.id === 'legacy')?.useSpareUsage).toBe(true);
+    expect(listed.find((p) => p.provider === 'codex' && p.id === 'legacy')).not.toHaveProperty('useSpareUsage');
+    expect(state.profiles.find((p) => p.provider === 'codex' && p.id === 'pro-b-ab12')?.useSpareUsage).toBe(true);
+
+    // Off removes the field everywhere; it is never returned or stored as false.
+    const off = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'codex', profileId: 'pro-b-ab12', useSpareUsage: false });
+    expect(off.success).toBe(true);
+    expect(off.data).not.toHaveProperty('useSpareUsage');
+    expect(state.profiles.find((p) => p.provider === 'codex' && p.id === 'pro-b-ab12')).not.toHaveProperty('useSpareUsage');
+    expect((await profilesOf()).find((p) => p.provider === 'codex' && p.id === 'pro-b-ab12')).not.toHaveProperty('useSpareUsage');
+  });
+
+  it('refuses a spare-usage value that is not a yes or no', async () => {
+    const response = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'codex', profileId: 'legacy', useSpareUsage: 'yes' });
+    expect(response.success).toBe(false);
+  });
+
   it('refuses a one-year token switch for a Codex account', async () => {
     const response = await call(IPC_CHANNELS.PROVIDER_ACCOUNT_UPDATE, { ...token, provider: 'codex', profileId: 'legacy', claudeTokenSwitchedOver: true });
     expect(response.success).toBe(false);

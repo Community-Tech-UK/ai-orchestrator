@@ -68,6 +68,8 @@ export const ProviderAccountProfileSchema = z
       .object({ mintedAt: timestampSchema, expiresAt: timestampSchema, switchedOver: z.boolean() })
       .strict()
       .optional(),
+    /** Spare weekly usage may be spent on this account. Optional: absent means off, and off is never stored. */
+    useSpareUsage: z.boolean().optional(),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
   })
@@ -230,6 +232,8 @@ export const ProviderAccountUpdatePayloadSchema = z
     signInApproval: z.boolean().optional(),
     /** Claude only: use (true) or stop using (false) the account's one-year token for sessions. */
     claudeTokenSwitchedOver: z.boolean().optional(),
+    /** Let (true) or stop (false) Harness spending this account's spare weekly usage on "Spare time" jobs. */
+    useSpareUsage: z.boolean().optional(),
   })
   .strict()
   .refine(
@@ -239,7 +243,8 @@ export const ProviderAccountUpdatePayloadSchema = z
       || value.chromeProfile !== undefined
       || value.adoptObservedIdentity !== undefined
       || value.signInApproval !== undefined
-      || value.claudeTokenSwitchedOver !== undefined,
+      || value.claudeTokenSwitchedOver !== undefined
+      || value.useSpareUsage !== undefined,
     'Provide at least one field to change',
   )
   .refine(

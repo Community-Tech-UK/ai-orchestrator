@@ -116,6 +116,8 @@ export interface UpdateProviderAccountInput {
   signInApproval?: boolean;
   /** Claude only: use (true) or stop using (false) the account's one-year token. Needs a minted token to turn on. */
   claudeTokenSwitchedOver?: boolean;
+  /** Let (true) or stop (false) Harness spending this account's spare weekly usage. Stopping removes the field. */
+  useSpareUsage?: boolean;
 }
 
 export type ProviderAccountPoolPolicyPatch = Partial<Omit<ProviderAccountPoolPolicy, 'preemptive' | 'acknowledgedOwnershipAt'>> & {
@@ -281,7 +283,7 @@ export class ProviderAccountStore {
         throw new Error(`At least one ${pooledProviderLabel(provider)} account must stay enabled.`);
       }
     }
-    return this.replaceProfile(profiles, {
+    const updated: ProviderAccountProfile = {
       ...target,
       ...(input.label !== undefined ? { label: input.label.trim() } : {}),
       ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
@@ -293,7 +295,11 @@ export class ProviderAccountStore {
         ? {}
         : { signInApprovedAt: input.signInApproval ? target.signInApprovedAt ?? this.now() : undefined }),
       ...(input.claudeTokenSwitchedOver === undefined ? {} : { claudeToken: this.switchedOverToken(target, input.claudeTokenSwitchedOver) }),
-    });
+    };
+    // Off is the absence of the field, never `false`: see `ProviderAccountProfile.useSpareUsage`.
+    if (input.useSpareUsage === true) updated.useSpareUsage = true;
+    else if (input.useSpareUsage === false) delete updated.useSpareUsage;
+    return this.replaceProfile(profiles, updated);
   }
 
   private switchedOverToken(target: ProviderAccountProfile, switchedOver: boolean): ClaudeOneYearTokenRecord | undefined {

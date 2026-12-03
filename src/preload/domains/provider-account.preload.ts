@@ -49,6 +49,8 @@ export function createProviderAccountDomain(
       adoptObservedIdentity?: boolean;
       signInApproval?: boolean;
       claudeTokenSwitchedOver?: boolean;
+      /** Let (true) or stop (false) Harness spending this account's spare weekly usage. */
+      useSpareUsage?: boolean;
     }): Promise<IpcResponse> =>
       ipcRenderer.invoke(ch.PROVIDER_ACCOUNT_UPDATE, withAuth({ ...input })),
 

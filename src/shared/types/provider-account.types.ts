@@ -96,6 +96,12 @@ export interface ProviderAccountProfile {
    * here). Present once a token exists; it changes nothing about how sessions sign in until `switchedOver` is true.
    */
   claudeToken?: ClaudeOneYearTokenRecord;
+  /**
+   * James lets Harness spend this account's spare weekly usage on confirmed "Spare time" jobs near the weekly reset.
+   * Absent means off; switching off removes the field, so it is never stored as `false` (an older build's strict
+   * schema would refuse to save accounts while any record carries an unknown field). Only the Settings page writes it.
+   */
+  useSpareUsage?: boolean;
   createdAt: number;
   updatedAt: number;
 }

@@ -107,6 +107,39 @@ describe('ProviderAccountStore', () => {
     expect(store.getProfile('codex', profile.id)).toMatchObject({ enabled: profile.enabled, label: 'Pro B2' });
   });
 
+  it('saves and reads back the spare-usage switch for a pooled account and for the original sign-in', () => {
+    const { store, state } = makeStore();
+    const pooled = store.createProfile({ provider: 'codex', label: 'Pro B' });
+    expect(store.updateProfile('codex', pooled.id, { useSpareUsage: true }).useSpareUsage).toBe(true);
+    expect(store.getProfile('codex', pooled.id)?.useSpareUsage).toBe(true);
+    expect(store.updateProfile('claude', 'legacy', { useSpareUsage: true }).useSpareUsage).toBe(true);
+    expect(store.getProfile('claude', 'legacy')?.useSpareUsage).toBe(true);
+    // The profile ids are shared across providers: the other provider's original sign-in is untouched.
+    expect(state.profiles.find((entry) => entry.provider === 'codex' && entry.id === 'legacy')).not.toHaveProperty('useSpareUsage');
+    // Other edits keep the switch.
+    expect(store.updateProfile('codex', pooled.id, { label: 'Pro B2' }).useSpareUsage).toBe(true);
+  });
+
+  it('removes the spare-usage field when it is switched off instead of storing false', () => {
+    const { store, state } = makeStore();
+    store.updateProfile('claude', 'legacy', { useSpareUsage: true });
+    const off = store.updateProfile('claude', 'legacy', { useSpareUsage: false });
+    expect(off).not.toHaveProperty('useSpareUsage');
+    expect(Object.keys(state.profiles.find((entry) => entry.provider === 'claude' && entry.id === 'legacy') ?? {})).not.toContain('useSpareUsage');
+    expect(JSON.stringify(state.profiles)).not.toContain('useSpareUsage');
+    // Switching off an account that never had it leaves no key either.
+    expect(store.updateProfile('codex', 'legacy', { useSpareUsage: false })).not.toHaveProperty('useSpareUsage');
+  });
+
+  it('still saves any account when a stored record has no spare-usage field', () => {
+    // A settings file written before the field existed: no record carries it.
+    const { store, state } = makeStore();
+    expect(state.profiles.some((entry) => 'useSpareUsage' in entry)).toBe(false);
+    expect(() => store.updateProfile('claude', 'legacy', { label: 'Renamed' })).not.toThrow();
+    expect(() => store.createProfile({ provider: 'claude', label: 'Max B' })).not.toThrow();
+    expect(store.getProfile('claude', 'legacy')?.label).toBe('Renamed');
+  });
+
   it('records a minted one-year token\'s dates, starts it switched off and keeps the switch across a re-mint', () => {
     const { store } = makeStore();
     const profile = store.createProfile({ provider: 'claude', label: 'Max B' });

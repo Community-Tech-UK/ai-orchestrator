@@ -109,6 +109,7 @@ function toSafeProfile(profile: ProviderAccountProfile, binding?: AccountBinding
     ...(profile.chromeProfile ? { chromeProfile: profile.chromeProfile } : {}),
     ...(profile.signInApprovedAt !== undefined ? { signInApprovedAt: profile.signInApprovedAt } : {}),
     ...(profile.claudeToken ? { claudeToken: { ...profile.claudeToken } } : {}),
+    ...(profile.useSpareUsage ? { useSpareUsage: true } : {}),
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt,
     ...(binding
@@ -232,7 +233,7 @@ export function registerProviderAccountHandlers(deps: RegisterProviderAccountHan
       let profile = requireProfile(payload.provider, payload.profileId);
       if (payload.label !== undefined || payload.enabled !== undefined || payload.automationPolicy !== undefined
         || payload.chromeProfile !== undefined || payload.signInApproval !== undefined
-        || payload.claudeTokenSwitchedOver !== undefined) {
+        || payload.claudeTokenSwitchedOver !== undefined || payload.useSpareUsage !== undefined) {
         profile = store().updateProfile(payload.provider, payload.profileId, {
           ...(payload.label !== undefined ? { label: payload.label } : {}),
           ...(payload.enabled !== undefined ? { enabled: payload.enabled } : {}),
@@ -240,7 +241,13 @@ export function registerProviderAccountHandlers(deps: RegisterProviderAccountHan
           ...(payload.chromeProfile !== undefined ? { chromeProfile: payload.chromeProfile } : {}),
           ...(payload.signInApproval !== undefined ? { signInApproval: payload.signInApproval } : {}),
           ...(payload.claudeTokenSwitchedOver !== undefined ? { claudeTokenSwitchedOver: payload.claudeTokenSwitchedOver } : {}),
+          ...(payload.useSpareUsage !== undefined ? { useSpareUsage: payload.useSpareUsage } : {}),
         });
+        if (payload.useSpareUsage !== undefined) {
+          logger.info(payload.useSpareUsage ? 'Spare weekly usage switched on' : 'Spare weekly usage switched off', {
+            provider: payload.provider, profileId: payload.profileId,
+          });
+        }
         if (payload.claudeTokenSwitchedOver !== undefined) {
           logger.info(payload.claudeTokenSwitchedOver ? 'Claude one-year token switched on' : 'Claude one-year token switched off', {
             profileId: payload.profileId,

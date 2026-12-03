@@ -40,6 +40,14 @@ describe('ProviderAccountProfileSchema', () => {
     expect(ProviderAccountProfileSchema.safeParse({ ...legacyClaude, home: '/tmp/x' }).success).toBe(false);
   });
 
+  it('loads a stored record with no spare-usage field and accepts the field when present', () => {
+    // An existing settings file has no such field; every later save re-validates the whole array.
+    expect(ProviderAccountProfileSchema.safeParse(legacyClaude).success).toBe(true);
+    expect(ProviderAccountProfilesSchema.safeParse([legacyClaude]).success).toBe(true);
+    expect(ProviderAccountProfilesSchema.safeParse([{ ...legacyClaude, useSpareUsage: true }]).success).toBe(true);
+    expect(ProviderAccountProfileSchema.safeParse({ ...legacyClaude, useSpareUsage: 'yes' }).success).toBe(false);
+  });
+
   it('binds legacy to the id', () => {
     expect(ProviderAccountProfileSchema.safeParse({ ...legacyClaude, isLegacy: false }).success).toBe(false);
     expect(ProviderAccountProfileSchema.safeParse({ ...legacyClaude, id: 'max-a' }).success).toBe(false);
@@ -148,6 +156,12 @@ describe('IPC payloads', () => {
     expect(ProviderAccountUpdatePayloadSchema.safeParse({ provider: 'claude', profileId: 'max-a', chromeProfile: 'Profile 2' }).success).toBe(false);
     // `null` removes the explicit MiMo Chrome profile association.
     expect(ProviderAccountUpdatePayloadSchema.safeParse({ provider: 'opencode', profileId: 'max-b', chromeProfile: null }).success).toBe(true);
+  });
+
+  it('accepts an update that carries only the spare-usage switch, on or off', () => {
+    expect(ProviderAccountUpdatePayloadSchema.safeParse({ provider: 'claude', profileId: 'max-a', useSpareUsage: true }).success).toBe(true);
+    expect(ProviderAccountUpdatePayloadSchema.safeParse({ provider: 'codex', profileId: 'legacy', useSpareUsage: false }).success).toBe(true);
+    expect(ProviderAccountUpdatePayloadSchema.safeParse({ provider: 'claude', profileId: 'max-a', useSpareUsage: 'on' }).success).toBe(false);
   });
 
   it('require region exactly for OpenCode/MiMo creates', () => {
