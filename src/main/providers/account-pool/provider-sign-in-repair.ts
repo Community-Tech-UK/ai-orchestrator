@@ -10,6 +10,9 @@
  * - Only an account James gave the standing approval is signed in (see `signInApprovedAt`), and only one that is in the
  *   pool, switched on and allowed for automatic use. An account marked never-use stays excluded. Copilot accounts are
  *   seen the same way and carry the same standing approval.
+ * - Cursor is not repaired here, on purpose: Harness holds no Cursor accounts, so there is no pool entry to approve and no
+ *   per-computer report to read. Its one key (Route A) is handed to each session when it starts
+ *   (`provider-key-hand-in.ts`), and a session that starts with no key raises the one "create a key" notice.
  * - At most one repair runs per tool, account and computer at a time.
  * - A failure backs the next try off (15 minutes, an hour, four hours, then a day) so a login is never repeated in a
  *   loop. A success clears it, then waits 15 minutes, because a worker's own sign-in check can take that long to notice.

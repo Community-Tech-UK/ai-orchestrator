@@ -232,6 +232,17 @@ describe('provider sign-in repair loop', () => {
     expect(s.repair.request({ tool: 'grok', profileId: 'pro-b', node: s.computers[0]!, startedBy: { kind: 'session', id: 's' } })).toBe('no-route');
   });
 
+  // Cursor has no pool account, no standing approval and no per-computer sign-in report: its one key is handed to each
+  // session at start (Route A), so there is nothing here for the loop to repair or to notice going missing.
+  it('leaves Cursor to the key hand-in at session start', () => {
+    const s = setup();
+    s.repair.registerExecutor('A', ['cursor'], s.executor);
+    expect(s.repair.request({ tool: 'cursor', profileId: 'default', node: s.computers[0]!, startedBy: { kind: 'session', id: 's' } })).toBe('no-route');
+    s.repair.evaluate();
+    expect(s.executor.run).not.toHaveBeenCalled();
+    expect(s.notices).toEqual([]);
+  });
+
   describe('GitHub Copilot accounts', () => {
     const copilotProfile = (over: Partial<CopilotAccountProfile> = {}): CopilotAccountProfile => ({
       id: 'work', label: 'Work GitHub', expectedLogin: 'someone', host: 'github.com', accountKind: 'personal', scopePolicy: 'default-eligible',
