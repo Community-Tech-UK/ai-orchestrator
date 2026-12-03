@@ -37,6 +37,7 @@ import { flushLifecycleTraces } from './observability/lifecycle-trace';
 import { getChatServiceIfInitialized } from './chats';
 import { getKeepAwakeService } from './app/keep-awake-service';
 import { getPlanQueueCoordinator } from './plan-queue/plan-queue-coordinator';
+import { stopSpareUsageService } from './spare-usage/spare-usage-service-singleton';
 import { shutdownCliSpawnWorkerGateway } from './cli/spawn-worker/cli-spawn-worker-gateway';
 import {
   startGracefulQuitFlow,
@@ -154,12 +155,14 @@ class HarnessApp {
         this.instanceManager.prepareForShutdown();
         // Sync cleanup signals providers before the async terminate phase.
         try { getPlanQueueCoordinator().shutdown(); } catch { /* best effort */ }
+        try { stopSpareUsageService(); } catch { /* best effort */ }
         BaseCliAdapter.killAllActiveProcesses();
       },
       stopRemoteServices,
       terminateInstances: () => {
         this.instanceManager.prepareForShutdown();
         try { getPlanQueueCoordinator().shutdown(); } catch { /* best effort */ }
+        try { stopSpareUsageService(); } catch { /* best effort */ }
         return this.instanceManager.terminateAll();
       },
       flushChatTranscripts: async () => {

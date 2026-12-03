@@ -1,8 +1,8 @@
 import { app } from 'electron';
 import { getSettingsManager } from '../core/config/settings-manager';
 import type { InstanceManager } from '../instance/instance-manager';
-import { getLoopCoordinator } from '../orchestration/loop-coordinator';
 import { getContextWorkerClient } from '../instance/context-worker-client';
+import { isActiveLoopChat } from './active-loop-chat';
 import { getObservationIngestor } from './observation-ingestor';
 import { getObserverAgent } from './observer-agent';
 import { getReflectorAgent } from './reflector-agent';
@@ -26,8 +26,7 @@ export function initializeObservationRuntime(instanceManager: InstanceManager): 
     getObservationStore().configure({ enabled });
   };
   apply();
-  getObservationIngestor().initialize(instanceManager, id =>
-    getLoopCoordinator().getActiveLoops().some(loop => loop.chatId === id && loop.endedAt === null));
+  getObservationIngestor().initialize(instanceManager, isActiveLoopChat);
   getObservationStore().applyDecay(); // Logs removed observation/reflection counts.
   const timer = setInterval(() => getObservationStore().applyDecay(), DAILY_MS);
   timer.unref();

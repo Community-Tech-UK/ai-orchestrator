@@ -7673,6 +7673,10 @@
       "lines": 847
     },
     {
+      "path": "src/main/spare-usage/spare-usage-service.spec.ts",
+      "lines": 846
+    },
+    {
       "path": "src/main/cli/adapters/gemini-cli-adapter.ts",
       "lines": 845
     },

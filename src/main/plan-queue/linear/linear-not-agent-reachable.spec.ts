@@ -22,6 +22,9 @@ const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
  *   Queue page. Nothing under `src/main/mcp/` names them (the last test below);
  * - the "Spare time" confirm service's singleton: it reads one ticket for the page's confirm step, on James's click.
  *   Nothing under `src/main/mcp/` names it either, and the last test lists who may import the service.
+ * - the "Spare time" service's singleton: the app's own timer asks Linear whether a ticket is still wanted before it
+ *   starts one. It is started from the app's late start-up steps and names no tool; the confirm-calls test above fails
+ *   if anything under `src/main/mcp/` imports from the spare-usage folder.
  */
 const ALLOWED_IMPORTERS: readonly string[] = [
   join('src', 'main', 'ipc', 'handlers', 'plan-queue-linear-handlers.ts'),
@@ -29,6 +32,7 @@ const ALLOWED_IMPORTERS: readonly string[] = [
   join('src', 'main', 'spare-usage', 'spare-time-reader.ts'),
   join('src', 'main', 'spare-usage', 'spare-time-reader-singleton.ts'),
   join('src', 'main', 'spare-usage', 'spare-time-confirm-singleton.ts'),
+  join('src', 'main', 'spare-usage', 'spare-usage-service-singleton.ts'),
 ];
 const IMPORT = /from\s+['"][^'"]*\/linear\/[^'"]*['"]|from\s+['"]\.\/linear\/|linear-call['"]|linear-connector-address['"]/;
 

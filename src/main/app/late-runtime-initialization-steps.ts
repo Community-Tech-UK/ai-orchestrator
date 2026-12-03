@@ -15,6 +15,7 @@ import { reconcileManagedWorktreeLifecycles } from '../orchestration/loop-worktr
 import { reconcileOrphanedWorktrees } from '../orchestration/loop-worktree-reconcile';
 import { getWorktreeManager } from '../workspace/git/worktree-manager';
 import { getRepoJobService } from '../repo-jobs';
+import { startSpareUsageService } from '../spare-usage/spare-usage-service-singleton';
 import { getAutomationStore } from '../automations';
 import { getOrchestratorPluginManager } from '../plugins/plugin-manager';
 import { getReflectorAgent } from '../observation';
@@ -254,6 +255,7 @@ export function createLateRuntimeInitializationSteps(
         }
       },
     },
+    { name: 'Spare usage service', fn: () => startSpareUsageService(instanceManager) },
     {
       name: 'Repository job folders',
       // Not awaited: removing folders must not hold up the window. Jobs live by now are skipped.

@@ -11,6 +11,7 @@ import type {
 import { DEFAULT_OBSERVATION_CONFIG } from './observation.types';
 import type { InstanceManager } from '../instance/instance-manager';
 import { toOutputMessageFromProviderEnvelope } from '../providers/provider-output-event';
+import { isUnattendedSession } from './unattended-session';
 
 const MAX_CAPTURED_OBSERVATION_CHARS = 4_000;
 const MAX_OUTPUT_MESSAGE_PREVIEW_CHARS = 600;
@@ -276,20 +277,10 @@ export class ObservationIngestor extends EventEmitter {
   }
 
   private isMachineCapture(instanceId: string | undefined, metadata: Record<string, unknown>): boolean {
-    const keys = ['planQueueRunId', 'planQueueRole', 'loopRunId', 'loopId', 'automationId', 'automationRunId'];
-    if (keys.some(key => metadata[key] !== undefined)) return true;
-    const visited = new Set<string>();
-    let id = instanceId;
-    while (id && !visited.has(id)) {
-      visited.add(id);
-      if (this.isMachineSession(id)) return true;
-      const instance = this.instanceManager?.getInstance?.(id);
-      if (!instance) break;
-      if ((instance.accountRouteOrigin && instance.accountRouteOrigin !== 'interactive')
-        || keys.some(key => instance.metadata?.[key] !== undefined)) return true;
-      id = instance.parentId ?? undefined;
-    }
-    return false;
+    return isUnattendedSession(instanceId, metadata, {
+      getInstance: (id) => this.instanceManager?.getInstance?.(id),
+      isMachineSession: this.isMachineSession,
+    });
   }
 
   private summarizeOutputMessage(message: unknown): {
