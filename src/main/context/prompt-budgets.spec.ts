@@ -29,6 +29,7 @@ import { WATCHER_JUDGE_SYSTEM_PROMPT } from '../session-watcher/watcher-judge-pr
 import { buildWaitingCheckInPrompt } from '../instance/instance-waiting-check-in';
 import { loopPromptSurface } from '../orchestration/loop-child-invoker';
 import { queuePromptSurface } from '../plan-queue/plan-queue-prompt-surface';
+import { buildSpareTimePrompt } from '../spare-usage/spare-time-job';
 
 const item: PlanQueueItem = {
   id: 'item-budget', runId: 'run-budget', sourceRef: '/workspace/docs/fixture_plan.md',
@@ -183,6 +184,9 @@ const BUDGET = {
   // Auto-title cuts the message to 2,000 characters plus '...' (MAX_INPUT_LENGTH), then JSON-escapes it: every '<'
   // becomes 6 characters. The logged key `titleRequest` covers every title request, so its ceiling is that worst
   // case (12,239 chars); ordinary 2,000-character prose renders 2,239 and a short message 260.
+  // Spare time job (Step 7): the fixed instructions and task around a stored brief. The brief rides in its block on top
+  // of these, up to 12,000 characters; the fixture is a short one. Measured 817 on 4 Dec 2026, rounded up to 100.
+  spareTimeJob: { chars: 900, render: () => buildSpareTimePrompt('ORC-1: Compare the fixtures') },
   titleRequest: { chars: 12300, render: () => buildTitleUserPrompt(`${'<'.repeat(2000)}...`, ['fixture.ts']) },
   titleRequestLongProse: { chars: 2300, render: () => buildTitleUserPrompt(`${'x'.repeat(2000)}...`, ['fixture.ts']) },
   titleRequestShort: { chars: 300, render: () => buildTitleUserPrompt('Apply the fixture change', ['fixture.ts']) },
