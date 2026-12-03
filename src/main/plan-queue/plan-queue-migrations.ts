@@ -1,3 +1,5 @@
+import type { SqliteDriver } from '../db/sqlite-driver';
+
 /** Queue migrations follow the last schema version already present on this checkout. */
 export const PLAN_QUEUE_MIGRATIONS = [
   { version: 31, name: '031_plan_queue_history', up: `
@@ -97,4 +99,27 @@ export const PLAN_QUEUE_LINEAR_TICKET_MIGRATION = {
     );
     CREATE INDEX idx_queue_linear_tickets_linear_id ON plan_queue_linear_tickets(linear_id);
   `,
+};
+
+/**
+ * Migration 040: the debugging port a livetest item's dev app uses, checked free when its worker starts and kept so a
+ * restart or resume reuses it. A local build recorded this column at version 31 before Phase C took 31 for its history
+ * tables, so this entry adopts that column when it is already there. It lives here, not in `loop-schema.ts`, to keep that
+ * file under its line limit; the version, name and behaviour are unchanged.
+ */
+export const PLAN_QUEUE_LIVETEST_PORT_MIGRATION = {
+  version: 40,
+  name: '040_plan_queue_item_livetest_port',
+  up: (db: SqliteDriver): void => {
+    const existing = db.prepare('PRAGMA table_info(plan_queue_items)').all<{ name: string; type: string; notnull: number }>()
+      .find(column => column.name === 'livetest_port');
+    if (!existing) {
+      db.exec('ALTER TABLE plan_queue_items ADD COLUMN livetest_port INTEGER;');
+      return;
+    }
+    const legacy = db.prepare('SELECT name FROM loop_migrations WHERE version = 31').get<{ name: string }>();
+    if (legacy?.name !== '031_plan_queue_item_livetest_port' || existing.type !== 'INTEGER' || existing.notnull !== 0) {
+      throw new Error('The existing livetest_port column does not match the legacy queue migration');
+    }
+  },
 };

@@ -48,3 +48,9 @@ export const MAX_ATTEMPTS_PER_TICKET = 3;
 
 /** At most one forced usage reading per account in this time. */
 export const FORCED_READING_INTERVAL_MS = 5 * MINUTE_MS;
+
+/** A spare ticket that has been stopped this many times waits for James to confirm it again (rule 15). */
+export const SPARE_TICKET_MAX_ATTEMPTS = 3;
+
+/** The longest result kept for a finished spare ticket. */
+export const SPARE_TICKET_RESULT_MAX_CHARS = 20_000;

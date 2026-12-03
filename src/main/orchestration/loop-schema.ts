@@ -4,11 +4,12 @@
  */
 
 import type { SqliteDriver } from '../db/sqlite-driver';
-import { PLAN_QUEUE_CHECKLIST_EVENT_INDEX_MIGRATION, PLAN_QUEUE_LINEAR_TICKET_MIGRATION, PLAN_QUEUE_MIGRATIONS } from '../plan-queue/plan-queue-migrations';
+import { PLAN_QUEUE_CHECKLIST_EVENT_INDEX_MIGRATION, PLAN_QUEUE_LINEAR_TICKET_MIGRATION, PLAN_QUEUE_LIVETEST_PORT_MIGRATION, PLAN_QUEUE_MIGRATIONS } from '../plan-queue/plan-queue-migrations';
+import { SPARE_TIME_TICKET_MIGRATION } from '../spare-usage/spare-time-ticket-migration';
 import { addPlanQueueSections } from '../plan-queue/plan-queue-section-migration';
 import { PLAN_QUEUE_CAPABILITY_MIGRATION } from '../plan-queue/plan-queue-capability-migration';
 
-export const LOOP_SCHEMA_VERSION = 59;
+export const LOOP_SCHEMA_VERSION = 60;
 
 export interface LoopMigration {
   version: number;
@@ -493,25 +494,7 @@ export const LOOP_MIGRATIONS: readonly LoopMigration[] = [
     up: `ALTER TABLE plan_queue_items ADD COLUMN worker_session_json TEXT;`,
   },
   ...PLAN_QUEUE_MIGRATIONS,
-  {
-    // Plan Queue: the debugging port a livetest item's dev app uses, checked free when its worker
-    // starts and kept so a restart or resume reuses it. A local build recorded this column at version 31
-    // before Phase C took 31 for its history tables, so this entry adopts that column when it is already there.
-    version: 40,
-    name: '040_plan_queue_item_livetest_port',
-    up: (db) => {
-      const existing = db.prepare('PRAGMA table_info(plan_queue_items)').all<{ name: string; type: string; notnull: number }>()
-        .find(column => column.name === 'livetest_port');
-      if (!existing) {
-        db.exec('ALTER TABLE plan_queue_items ADD COLUMN livetest_port INTEGER;');
-        return;
-      }
-      const legacy = db.prepare('SELECT name FROM loop_migrations WHERE version = 31').get<{ name: string }>();
-      if (legacy?.name !== '031_plan_queue_item_livetest_port' || existing.type !== 'INTEGER' || existing.notnull !== 0) {
-        throw new Error('The existing livetest_port column does not match the legacy queue migration');
-      }
-    },
-  },
+  PLAN_QUEUE_LIVETEST_PORT_MIGRATION,
   {
     // Plan Queue: returns to the worker for a base-branch conflict or a failed post-merge check, so the
     // loop can be limited and the count survives a restart.
@@ -647,6 +630,7 @@ export const LOOP_MIGRATIONS: readonly LoopMigration[] = [
   PLAN_QUEUE_CAPABILITY_MIGRATION,
   PLAN_QUEUE_CHECKLIST_EVENT_INDEX_MIGRATION,
   PLAN_QUEUE_LINEAR_TICKET_MIGRATION,
+  SPARE_TIME_TICKET_MIGRATION,
 ];
 
 export function createLoopMigrationsTable(db: SqliteDriver): void {
