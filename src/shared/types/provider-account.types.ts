@@ -220,6 +220,9 @@ export interface AccountBindingStatus {
   errorCode?: string;
 }
 
+/** `errorCode` of an `unavailable` status whose check ran out of time: says nothing about the sign-in itself. */
+export const BINDING_CHECK_TIMEOUT = 'timeout';
+
 export type AccountRouteFailureCode =
   | 'no-profiles'
   | 'profile-missing'
@@ -258,7 +261,10 @@ export type AccountVetoReason =
   | 'disabled'
   | 'automation-disallowed'
   | 'excluded'
+  /** Signed out, signed in as someone else, or never checked. */
   | 'unbound'
+  /** The sign-in check gave no clear answer (timed out, unreadable answer, wrong sign-in folder or kind), so whether it is signed in is unknown. */
+  | 'unverified'
   | 'parked'
   | 'exhausted'
   /** Could run only on purchased credits, which this kind of work may not spend. */

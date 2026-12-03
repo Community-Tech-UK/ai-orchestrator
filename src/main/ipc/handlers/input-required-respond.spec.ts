@@ -4,10 +4,11 @@ const mocks = vi.hoisted(() => ({
   isPaused: vi.fn(() => false),
   clearPrompt: vi.fn(),
   grant: vi.fn(),
+  logError: vi.fn(),
 }));
 
 vi.mock('../../logging/logger', () => ({
-  getLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }),
+  getLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: mocks.logError }),
 }));
 vi.mock('../../pause/pause-coordinator', () => ({ getPauseCoordinator: () => ({ isPaused: mocks.isPaused }) }));
 vi.mock('../../remote/observer-server', () => ({ getRemoteObserverServer: () => ({ clearPrompt: mocks.clearPrompt }) }));
@@ -29,6 +30,7 @@ describe('respondToInputRequired and the receipt for the answer', () => {
     mocks.isPaused.mockReturnValue(false);
     mocks.clearPrompt.mockReset();
     mocks.grant.mockReset();
+    mocks.logError.mockReset();
     commit = vi.fn((reply: NativeReply) => { calls.push(`commit:${reply.response}`); return true; });
     abort = vi.fn(() => { calls.push('abort'); });
     beginReply = vi.fn((instanceId: string, requestId: string) => {
@@ -108,6 +110,8 @@ describe('respondToInputRequired and the receipt for the answer', () => {
       expect(result).toMatchObject({ success: false, error: { code: 'INPUT_REQUIRED_NOT_PENDING' } });
       expect(abort).toHaveBeenCalledTimes(1);
       expect(commit).not.toHaveBeenCalled();
+      // A stale card is normal, not a failure worth recording.
+      expect(mocks.logError).not.toHaveBeenCalled();
     });
   });
 
@@ -162,6 +166,8 @@ describe('respondToInputRequired and the receipt for the answer', () => {
       expect(result).toMatchObject({ success: false });
       expect(abort).toHaveBeenCalledTimes(1);
       expect(commit).not.toHaveBeenCalled();
+      // The window drops the reason once the card closes, so it is logged too.
+      expect(mocks.logError).toHaveBeenCalledWith('Reply to a held request failed', expect.objectContaining({ message: 'resume failed' }), { instanceId: 'inst-1', requestId: 'req-1' });
     });
   });
 

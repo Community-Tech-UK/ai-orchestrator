@@ -873,7 +873,7 @@ describe('session-handlers', () => {
             sessionId: 'resume-session-1',
             historyThreadId: 'thread-resume-1',
           },
-          messages: [],
+          messages: [{ id: 'u1', type: 'user', content: 'Hello', timestamp: Date.now() - 5_000 }],
         });
 
         vi.mocked(mockInstanceManager.createInstance).mockResolvedValue(
@@ -1239,7 +1239,7 @@ describe('session-handlers', () => {
             historyThreadId: 'thread-remote-1',
             executionLocation: { type: 'remote', nodeId: 'node-abc' },
           },
-          messages: [],
+          messages: [{ id: 'u1', type: 'user', content: 'Hello from remote', timestamp: Date.now() - 5_000 }],
         });
 
         // Remote node is connected

@@ -69,6 +69,7 @@ import type { DesiredRuntime, Instance } from '../../../shared/types/instance.ty
 import { isLogicalMiMoModel } from '../../../shared/types/provider-account.types';
 import { initializeInstanceEvidenceOwnership } from '../../context-evidence/evidence-conversation-resolver';
 import { assertSessionKeepsRoute } from './linear-session-provider-guard';
+import { boundToAutomationAuthority } from './instance-spawn-policy';
 import { getInstanceProviderLimitHandler } from '../instance-provider-limit-handler';
 import { userTurnFollowsPark } from '../instance-provider-limit-runtime';
 import { currentAccountProfileId } from '../../providers/account-pool/account-failover-coordinator';
@@ -133,6 +134,7 @@ export class RuntimeReconciler {
       const oldCurrentModel = instance.currentModel;
       const oldProvider = instance.provider;
       const oldFastMode = instance.fastMode;
+      const oldYoloMode = instance.yoloMode;
       const oldReasoningEffort = instance.reasoningEffort;
       const oldCopilotProfileId = instance.copilotAccountProfileId;
       const oldCopilotRoutingSource = instance.copilotRoutingSource;
@@ -146,6 +148,12 @@ export class RuntimeReconciler {
       const diff = computeRuntimeDiff(instance, desired);
       // A Linear run's session keeps the provider its team's ticket text was checked for, and a spare-usage job's keeps its account too; nothing has changed yet.
       assertSessionKeepsRoute(instance, diff);
+      // An automation's saved limits refuse before a live switch or a stopped CLI; the build refused too late and left no CLI (3 December 2026).
+      try {
+        boundToAutomationAuthority(diff.providerChanged ? desired.provider : instance.provider, instance, { instanceId, launchMode: instance.launchMode,
+          model: localModelTarget?.modelId ?? desired.model ?? instance.currentModel, modelRuntimeTarget: localModelTarget ?? undefined, yoloMode: desired.yoloMode ?? instance.yoloMode,
+          reasoningEffort: desired.reasoningEffort === undefined ? instance.reasoningEffort : desired.reasoningEffort ?? undefined });
+      } catch (error) { logger.warn('Runtime change refused by the automation limits', { instanceId, desired, error: String(error) }); throw error; }
       if (diff.accountProfileChanged && desired.provider === 'opencode'
         && !isLogicalMiMoModel(desired.model ?? instance.currentModel)) {
         throw new Error('MiMo account switches require a MiMo Token Plan model.');
@@ -642,6 +650,7 @@ export class RuntimeReconciler {
       } catch (error) {
         assertCurrent();
         const retainedRemoteRuntime = remoteModelChange?.restoreIfUnacknowledged() ?? false;
+        instance.yoloMode = oldYoloMode; // The screen never heard of it; a later restart must not reuse the failed setting.
         if (isProviderSwap) {
           // Leave the instance pointed at its previous provider so a manual
           // restart relaunches the CLI that was actually running. The resume

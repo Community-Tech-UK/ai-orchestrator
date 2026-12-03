@@ -4,7 +4,8 @@
  * evidence (bindings, ledger, quota) and this decides.
  *
  * Eligibility, in order, each with a named veto: enabled → automation policy
- * for the origin → not excluded → binding authenticated → not parked (unless
+ * for the origin → not excluded → binding authenticated (`unverified` when the
+ * check could not finish, `unbound` otherwise) → not parked (unless
  * the provider has since said the account can run) → has usage left: the
  * provider's own verdict when it gives one, else the five-hour, weekly and
  * effective MiMo allowance windows under 100% → not credits-only when paid credits are disallowed →
@@ -118,7 +119,11 @@ export function accountVetoFor(
     return 'automation-disallowed';
   }
   if (input.exclude?.includes(profile.id)) return 'excluded';
-  if (!input.ignoreBindings && input.bindings.get(profile.id) !== 'authenticated') return 'unbound';
+  if (!input.ignoreBindings) {
+    const binding = input.bindings.get(profile.id);
+    if (binding === 'unavailable') return 'unverified';
+    if (binding !== 'authenticated') return 'unbound';
+  }
   const quota = input.quotaByProfile?.get(profile.id);
   const allowCredits = input.allowCredits ?? true;
   if (

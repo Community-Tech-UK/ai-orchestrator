@@ -856,6 +856,36 @@ describe('UserActionRequestComponent', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Allow Bash?');
   });
 
+  // 3 December 2026: Harness refuses Auto-approve for a session whose scheduled job
+  // forbids it, so the card must not offer a button that would be refused.
+  it.each([
+    { allowed: false, shown: false },
+    { allowed: true, shown: true },
+  ])('offers Auto-approve on a held call only when the job allows it ($allowed)', async ({ allowed, shown }) => {
+    fakeInstanceStore.getInstance.mockReturnValue({
+      yoloMode: false,
+      automationAuthority: { provider: 'claude', model: 'sonnet', modelTier: 'balanced', reasoningEffort: 'high', yoloMode: allowed },
+    });
+    currentInstanceId.set('inst-a');
+    fixture.detectChanges();
+    await settle(fixture);
+
+    onInputRequired({
+      instanceId: 'inst-a',
+      requestId: 'req-held',
+      prompt: 'Allow Bash?',
+      timestamp: 1_900_000_000_000,
+      metadata: { type: 'deferred_permission', tool_use_id: 'toolu_held' },
+    });
+    fixture.detectChanges();
+    await settle(fixture);
+
+    expect(fixture.nativeElement.textContent).toContain('Allow Bash?');
+    expect(fixture.nativeElement.querySelector('.btn-approve')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.btn-yolo') !== null).toBe(shown);
+    expect(fixture.nativeElement.querySelector('.btn-yolo + .scope-write-hint') !== null).toBe(shown);
+  });
+
   it('does not change approve/deny button behaviour for non-deferred requests', async () => {
     currentInstanceId.set('inst-a');
     fixture.detectChanges();

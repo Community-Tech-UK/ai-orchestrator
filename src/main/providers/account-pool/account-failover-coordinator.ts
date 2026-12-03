@@ -11,7 +11,8 @@
  *  - `perform()` is async: under a per-provider lock it re-reads the ledger,
  *    verifies bindings, re-checks the signed-in candidates' usage with the
  *    provider (bounded; the cached numbers can be 15 minutes old), selects the
- *    target, applies a `DesiredRuntime` with
+ *    target (checking again, one at a time, sign-ins whose check ran out of
+ *    time), applies a `DesiredRuntime` with
  *    `accountHandoffKind: 'failover'` through the runtime reconciler, and
  *    re-sends the throttled turn once. With no candidate it hands back to the
  *    caller's park.
@@ -31,7 +32,7 @@ import type {
   PooledProvider,
   ProviderAccountProfile,
 } from '../../../shared/types/provider-account.types';
-import { LEGACY_ACCOUNT_PROFILE_ID, isLogicalMiMoModel, isPooledProvider, pooledProviderLabel } from '../../../shared/types/provider-account.types';
+import { BINDING_CHECK_TIMEOUT, LEGACY_ACCOUNT_PROFILE_ID, isLogicalMiMoModel, isPooledProvider, pooledProviderLabel } from '../../../shared/types/provider-account.types';
 import type { DesiredRuntime, Instance } from '../../../shared/types/instance.types';
 import { isModelSwitchAllowedStatus } from '../../../shared/types/instance-status-policy';
 import { getLogger } from '../../logging/logger';
@@ -43,6 +44,7 @@ import {
 } from './provider-account-selector';
 import type { ProviderAccountStore } from './provider-account-store';
 import type { ProviderAccountBindingService } from './provider-account-binding-service';
+import { recheckTimedOutSignIns } from './provider-account-timed-out-recheck';
 
 const logger = getLogger('AccountFailoverCoordinator');
 
@@ -106,7 +108,11 @@ export type AccountFailoverOutcome =
   | { outcome: 'already-moved'; toProfileId: string; turnNotSent: boolean }
   | {
       outcome: 'not-switched';
-      reason: 'no-pool' | 'mode-off' | 'cap-reached' | 'cooldown' | 'no-candidate' | 'busy' | 'apply-failed' | 'cancelled';
+      /**
+       * `sign-in-unchecked`: no account could be confirmed, but one whose sign-in check ran out of time (a busy
+       * computer) could take the session if it is signed in.
+       */
+      reason: 'no-pool' | 'mode-off' | 'cap-reached' | 'cooldown' | 'no-candidate' | 'sign-in-unchecked' | 'busy' | 'apply-failed' | 'cancelled';
       considered: ConsideredAccount[];
     };
 
@@ -310,17 +316,40 @@ export class AccountFailoverCoordinator {
     // verified by the worker while applying the runtime change, before spawn.
     const remote = this.isRemoteExecution(params.instanceId);
     const bindingStates = new Map<string, AccountBindingState>();
+    const timedOut = new Set<string>();
     if (!remote) {
       await Promise.all(profiles.filter((profile) => profile.enabled && profile.id !== params.exhaustedProfileId)
         .map(async (profile) => {
-          bindingStates.set(profile.id, (await this.deps.bindings().checkBinding(profile)).state);
+          const status = await this.deps.bindings().checkBinding(profile);
+          bindingStates.set(profile.id, status.state);
+          if (status.errorCode === BINDING_CHECK_TIMEOUT) timedOut.add(profile.id);
         }));
     }
     if (signal.aborted) return { outcome: 'not-switched', reason: 'cancelled', considered: [] };
     const cachedQuota = await this.refreshCandidateQuota(params, profiles, bindingStates, remote);
     if (signal.aborted) return { outcome: 'not-switched', reason: 'cancelled', considered: [] };
-    const selection = this.select(params, profiles, { bindingStates, cachedQuota });
+    const selectWith = (bindings: Map<string, AccountBindingState>) => this.select(params, profiles, { bindingStates: bindings, cachedQuota });
+    const lastIds = this.deps.getInstance(params.instanceId)?.accountPreferences?.last ?? [];
+    const selection = await recheckTimedOutSignIns({
+      choice: selectWith(bindingStates), profiles, bindings: bindingStates, timedOut, select: selectWith,
+      describe: (choice) => ({
+        chosenId: choice.profileId,
+        rank: choice.profileId === null ? 3 : lastIds.includes(choice.profileId) ? 1 : 0,
+      }),
+      recheck: async (profile) => {
+        const status = await this.deps.bindings().checkBinding(profile, undefined, { retryTimeout: true });
+        // Fresh usage too, as for the accounts that answered first time.
+        if (status.state === 'authenticated') await this.refreshCandidateQuota(params, [profile], new Map([[profile.id, status.state]]), remote);
+        return status;
+      },
+    });
+    if (signal.aborted) return { outcome: 'not-switched', reason: 'cancelled', considered: selection.considered };
     if (selection.profileId === null) {
+      const hopeful = new Map(bindingStates);
+      for (const id of timedOut) hopeful.set(id, 'authenticated');
+      if (timedOut.size > 0 && selectWith(hopeful).profileId !== null) {
+        return { outcome: 'not-switched', reason: 'sign-in-unchecked', considered: selection.considered };
+      }
       this.emitExhausted(params);
       return { outcome: 'not-switched', reason: 'no-candidate', considered: selection.considered };
     }
@@ -501,8 +530,9 @@ export class AccountFailoverCoordinator {
     const remote = this.isRemoteExecution(params.instanceId);
     if (options.useCachedBindings && !remote) {
       for (const profile of profiles) {
-        // Unknown (not yet checked) counts as signed in here; perform() verifies.
-        bindingStates.set(profile.id, this.deps.bindings().getCached(params.provider, profile.id)?.state ?? 'authenticated');
+        // Unknown (not yet checked, or a check that ran out of time) counts as signed in here; perform() verifies.
+        const cached = this.deps.bindings().getCached(params.provider, profile.id);
+        bindingStates.set(profile.id, !cached || cached.errorCode === BINDING_CHECK_TIMEOUT ? 'authenticated' : cached.state);
       }
     }
     let parked: string[] = [];

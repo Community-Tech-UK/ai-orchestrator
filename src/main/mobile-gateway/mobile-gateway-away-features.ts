@@ -44,7 +44,7 @@ export class MobileGatewayAwayFeatures {
       instanceId: string;
       sessionId: string;
       historyThreadId: string;
-      restoreMode: 'native-resume' | 'resume-unconfirmed' | 'replay-fallback';
+      restoreMode: 'native-resume' | 'resume-unconfirmed' | 'replay-fallback' | 'fresh';
     }>;
     wake(instanceId: string): Promise<void>;
   }) {

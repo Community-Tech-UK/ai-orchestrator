@@ -139,6 +139,13 @@ describe('agent mode change extraction', () => {
     await expect(changeAgentModeImpl(deps, instance.id, 'build')).rejects.toThrow('fixture spawn failure');
     expect(instance.status).toBe('error'); expect(services.release).toHaveBeenCalledOnce();
   });
+  // 3 December 2026: a refused build (an automation's saved limits) left the session stopped and "starting" for minutes.
+  it('ends in error when the replacement cannot be built', async () => {
+    const { instance, deps } = harness();
+    vi.mocked(deps.createRuntimeAdapter).mockRejectedValue(new Error('fixture build refusal'));
+    await expect(changeAgentModeImpl(deps, instance.id, 'build')).rejects.toThrow('fixture build refusal');
+    expect(instance.status).toBe('error'); expect(deps.setAdapter).not.toHaveBeenCalled(); expect(services.release).toHaveBeenCalledOnce();
+  });
   it('does not respawn when the mode already matches', async () => {
     const { instance, old, deps } = harness();
     await changeAgentModeImpl(deps, instance.id, 'plan');

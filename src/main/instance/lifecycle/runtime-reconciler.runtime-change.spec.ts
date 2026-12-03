@@ -15,7 +15,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'events';
-import type { CliAdapter } from '../../cli/adapters/adapter-factory';
+import type { CliAdapter, UnifiedSpawnOptions } from '../../cli/adapters/adapter-factory';
 import type { RtkSpawnConfig } from '../../cli/rtk/rtk-rollout';
 import type { DesiredRuntime, Instance } from '../../../shared/types/instance.types';
 import type { RuntimeReconcilerDeps } from './runtime-reconciler.types';
@@ -71,6 +71,7 @@ vi.mock('../../../shared/utils/id-generator', () => ({
 }));
 
 import { RuntimeReconciler } from './runtime-reconciler';
+import { applyInstanceSpawnPolicy } from './instance-spawn-policy';
 import { getKnownModelsForCli } from './create-validation-helpers';
 import * as providerSwap from './model-change-provider-swap';
 import {
@@ -1545,5 +1546,90 @@ describe('RuntimeReconciler.applyRuntimeChange — account-pool handoff', () => 
 
     expect(createCalls).toHaveLength(1);
     expect(instance).toMatchObject({ accountProfileId: 'b', accountSwitches: 1 });
+  });
+});
+
+// 3 December 2026: an automation session's saved limits forbade Auto-approve. The refusal was only found while
+// building the replacement, after the running CLI had been stopped, and Auto-approve stayed recorded as on, so the
+// session was left with no CLI and every later restart was refused too.
+describe('RuntimeReconciler.applyRuntimeChange — an automation\'s saved limits', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSessionMutex.acquire.mockResolvedValue(vi.fn());
+    _resetAdapterLoansForTesting();
+  });
+  afterEach(() => _resetAdapterLoansForTesting());
+
+  const limits = { provider: 'claude', model: 'sonnet', modelTier: 'balanced', reasoningEffort: 'high', yoloMode: false } as const;
+
+  /** The real adapter construction runs the spawn policy, which enforces the limits. */
+  function limitedHarness(adapters: CliAdapter[]) {
+    const oldAdapter = makeAdapter();
+    const instance = makeInstance({ reasoningEffort: 'high', automationAuthority: limits });
+    const harness = makeHarness(instance, adapters, { getAdapter: () => oldAdapter });
+    const deps = (harness.reconciler as unknown as { deps: RuntimeReconcilerDeps }).deps;
+    const build = deps.createRuntimeAdapter;
+    deps.createRuntimeAdapter = (async (cliType: string, options: UnifiedSpawnOptions, location?: unknown) =>
+      build(cliType as never, applyInstanceSpawnPolicy(cliType, instance, options), location as never)) as never;
+    return { ...harness, oldAdapter };
+  }
+
+  it.each([
+    ['Auto-approve', yoloOnly(true), 'auto-approval'],
+    ['a more capable model', { provider: 'claude', model: 'opus' } as DesiredRuntime, 'model tier'],
+  ])('refuses %s before the running CLI is stopped', async (_label, desired, reason) => {
+    const { reconciler, instance, oldAdapter, createCalls, deleteAdapter, deps } = limitedHarness([makeAdapter()]);
+
+    await expect(reconciler.applyRuntimeChange('inst-1', desired)).rejects.toThrow(reason);
+
+    expect(oldAdapter.terminate).not.toHaveBeenCalled();
+    expect(deleteAdapter).not.toHaveBeenCalled();
+    expect(createCalls).toHaveLength(0);
+    expect(deps.transitionState).not.toHaveBeenCalled();
+    expect(instance).toMatchObject({ status: 'idle', yoloMode: false, currentModel: 'sonnet', sessionId: LIVE_SESSION_ID });
+  });
+
+  it('refuses a more capable model on a running session that could switch live', async () => {
+    const { reconciler, instance, oldAdapter, createCalls } = limitedHarness([makeAdapter()]);
+    const live = oldAdapter as unknown as Record<string, unknown>;
+    live['applyLiveRuntime'] = vi.fn().mockResolvedValue(undefined);
+    live['getAdapterCapabilities'] = () => ({ residentSession: true });
+
+    await expect(reconciler.applyRuntimeChange('inst-1', { provider: 'claude', model: 'opus' } as DesiredRuntime)).rejects.toThrow('model tier');
+
+    expect(live['applyLiveRuntime']).not.toHaveBeenCalled();
+    expect(oldAdapter.terminate).not.toHaveBeenCalled();
+    expect(createCalls).toHaveLength(0);
+    expect(instance).toMatchObject({ status: 'idle', currentModel: 'sonnet' });
+  });
+
+  it('still allows a change within the limits', async () => {
+    const { reconciler, instance, oldAdapter, createCalls } = limitedHarness([makeAdapter()]);
+
+    await reconciler.applyRuntimeChange('inst-1', { provider: 'claude', reasoningEffort: 'medium' } as DesiredRuntime);
+
+    expect(oldAdapter.terminate).toHaveBeenCalled();
+    expect(createCalls).toHaveLength(1);
+    expect(instance).toMatchObject({ status: 'idle', reasoningEffort: 'medium' });
+  });
+
+  it('still allows an automatic move to another account', async () => {
+    const { reconciler, instance, createCalls } = limitedHarness([makeAdapter()]);
+
+    await reconciler.applyRuntimeChange('inst-1', { provider: 'claude', accountProfileId: 'b', accountHandoffKind: 'failover' } as unknown as DesiredRuntime);
+
+    expect(createCalls).toHaveLength(1);
+    expect(instance).toMatchObject({ status: 'idle', accountProfileId: 'b' });
+  });
+
+  it('puts Auto-approve back when the change fails after the CLI was stopped', async () => {
+    const failing = makeAdapter();
+    (failing.spawn as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('spawn failed'));
+    const { reconciler, instance } = makeHarness(makeInstance({ outputBuffer: [] }), [failing]);
+
+    await expect(reconciler.applyRuntimeChange('inst-1', yoloOnly(true))).rejects.toThrow('spawn failed');
+
+    expect(instance.status).toBe('error');
+    expect(instance.yoloMode).toBe(false);
   });
 });

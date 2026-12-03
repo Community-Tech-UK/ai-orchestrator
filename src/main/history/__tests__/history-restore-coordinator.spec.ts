@@ -162,6 +162,67 @@ describe('HistoryRestoreCoordinator', () => {
     expect(queueContinuityPreamble).toHaveBeenCalledWith('fallback-instance', expect.any(String));
   });
 
+  it('starts a session that never got going afresh, with no resume attempt and no restore notice', async () => {
+    // An automation refused before its first turn: the archive holds only the refusal.
+    const refusal = message('e1', 'error', 'This session could not start.');
+    loadConversation.mockResolvedValue({ ...conversation({ messageCount: 1, firstUserMessage: '', lastUserMessage: '' }), messages: [refusal] });
+
+    const result = await coordinator.restore(manager, 'entry-1');
+
+    expect(createInstance).toHaveBeenCalledTimes(1);
+    const config = createInstance.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(config['resume']).toBeUndefined();
+    expect(config['sessionId']).toBeUndefined();
+    // Not a recovery, so the window shows no "condensed context" banner.
+    expect(result.restoreMode).toBe('fresh');
+    expect(result.restoredMessages).toEqual([refusal]);
+    expect(markNativeResumeFailed).not.toHaveBeenCalled();
+    expect(queueContinuityPreamble).not.toHaveBeenCalled();
+  });
+
+  it('starts afresh when the typed first message was refused before the session started', async () => {
+    const typed = message('u1', 'user', 'Fix the build');
+    const refusal: OutputMessage = { ...message('e1', 'error', 'This session could not start.'), metadata: { source: 'session-start-failed' } };
+    loadConversation.mockResolvedValue({ ...conversation(), messages: [typed, refusal] });
+
+    const result = await coordinator.restore(manager, 'entry-1');
+
+    expect(createInstance).toHaveBeenCalledTimes(1);
+    const config = createInstance.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(config['resume']).toBeUndefined();
+    expect(result.restoreMode).toBe('fresh');
+    expect(result.restoredMessages).toEqual([typed, refusal]);
+    expect(markNativeResumeFailed).not.toHaveBeenCalled();
+    // The refused request must not ride along unseen on the next message.
+    expect(queueContinuityPreamble).not.toHaveBeenCalled();
+  });
+
+  it('resumes when a message was sent after a refused start', async () => {
+    const refusal: OutputMessage = { ...message('e1', 'error', 'This session could not start.'), metadata: { source: 'session-start-failed' } };
+    loadConversation.mockResolvedValue({
+      ...conversation(),
+      messages: [message('u1', 'user', 'Fix the build'), refusal, message('u2', 'user', 'Try again')],
+    });
+
+    await coordinator.restore(manager, 'entry-1');
+
+    const config = createInstance.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(config).toMatchObject({ resume: true, sessionId: 'native-session' });
+  });
+
+  it('still resumes a session whose only input came from Harness', async () => {
+    const prompt: OutputMessage = {
+      ...message('s1', 'system', 'Continue the plan'),
+      metadata: { internalInput: { actor: 'harness', source: 'async-work-continuation' } },
+    };
+    loadConversation.mockResolvedValue({ ...conversation(), messages: [prompt] });
+
+    await coordinator.restore(manager, 'entry-1');
+
+    const config = createInstance.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(config).toMatchObject({ resume: true, sessionId: 'native-session' });
+  });
+
   it('forks with new session and history-thread ids', async () => {
     const result = await coordinator.restore(manager, 'entry-1', {
       forkAs: {

@@ -196,9 +196,16 @@ import type { RecentDirectoryEntry } from '../../../../../shared/types/recent-di
     </div>
   `,
   styles: [`
+    /* Fit the room a parent gives (the title bar allows 150px), never overlap. */
+    :host {
+      display: inline-block;
+      max-width: 100%;
+      min-width: 0;
+    }
     .dropdown-container {
       position: relative;
-      display: inline-block;
+      display: block;
+      max-width: 100%;
     }
 
     /* Trigger Button */
@@ -206,7 +213,8 @@ import type { RecentDirectoryEntry } from '../../../../../shared/types/recent-di
       display: flex;
       align-items: center;
       gap: 6px;
-      max-width: 300px;
+      max-width: min(300px, 100%);
+      min-width: 0;
       font-family: var(--font-mono);
       font-size: 11px;
       letter-spacing: 0.02em;

@@ -36,6 +36,9 @@ interface Harness {
   refreshed: string[];
   /** Runs when the coordinator asks for fresh usage; may update `quota`. */
   onRefresh: (id: string) => Promise<void>;
+  /** When set, every sign-in answer (cached or checked); `forced` is a check that skips the cache. */
+  bindingAnswer?: (id: string, forced: boolean) => Partial<AccountBindingStatus>;
+  forcedChecks: string[];
 }
 
 function harness(overrides: Partial<ProviderAccountPoolPolicy> = {}, profiles = [profile('legacy', 0), profile('max-b', 1), profile('max-c', 2)]): Harness {
@@ -56,11 +59,20 @@ function harness(overrides: Partial<ProviderAccountPoolPolicy> = {}, profiles = 
     parkedSince: new Map<string, number>(),
     refreshed: [],
     onRefresh: async () => undefined,
+    forcedChecks: [],
   };
+  const answer = (id: string, forced: boolean) => ({ state: 'authenticated', ...state.bindingAnswer!(id, forced) });
   const store = new ProviderAccountStore({ read: () => ({ profiles, pools }) });
   const bindings = {
-    getCached: (_provider: string, id: string) => (state.bindingStates[id] ? { state: state.bindingStates[id] } : null),
-    checkBinding: async (entry: ProviderAccountProfile) => ({ state: state.bindingStates[entry.id] ?? 'authenticated' }),
+    getCached: (_provider: string, id: string) => (state.bindingAnswer
+      ? answer(id, false)
+      : state.bindingStates[id] ? { state: state.bindingStates[id] } : null),
+    checkBinding: async (entry: ProviderAccountProfile, _nodeId?: string, options: { force?: boolean; retryTimeout?: boolean } = {}) => {
+      if (!state.bindingAnswer) return { state: state.bindingStates[entry.id] ?? 'authenticated' };
+      const forced = options.force === true || options.retryTimeout === true;
+      if (forced) state.forcedChecks.push(entry.id);
+      return answer(entry.id, forced);
+    },
   } as unknown as ProviderAccountBindingService;
   state.coordinator = new AccountFailoverCoordinator({
     store: () => store,
@@ -527,5 +539,56 @@ describe('AccountFailoverCoordinator: account rules', () => {
     h.instances.get('i1')!.accountPreferences = { avoid: [], last: ['max-b'] };
     h.parked = ['max-c'];
     expect(h.coordinator.plan(params('i1', { handoffKind: 'preemptive' }))).toEqual({ kind: 'none', reason: 'no-candidate' });
+  });
+});
+
+describe('AccountFailoverCoordinator: sign-in checks that run out of time', () => {
+  const TIMED_OUT = { state: 'unavailable', errorCode: 'timeout' } as const;
+
+  it('checks a timed-out account again and moves the session to it', async () => {
+    const h = harness();
+    addInstance(h, 'i1');
+    h.bindingAnswer = (id, forced) => (forced && id === 'max-b' ? {} : TIMED_OUT);
+    expect(await h.coordinator.perform(params('i1'))).toMatchObject({ outcome: 'switched', toProfileId: 'max-b' });
+    expect(h.forcedChecks).toEqual(['max-b']);
+  });
+
+  it('says the checks did not finish, not that no account is available, when the second checks time out too', async () => {
+    const h = harness();
+    addInstance(h, 'i1');
+    h.bindingAnswer = () => TIMED_OUT;
+    expect(await h.coordinator.perform(params('i1'))).toMatchObject({ outcome: 'not-switched', reason: 'sign-in-unchecked' });
+    expect(h.forcedChecks).toEqual(['max-b', 'max-c']);
+    expect(events.map((event) => event.event)).not.toContain('account_pool_exhausted');
+  });
+
+  it('still reports no candidate when the timed-out account is at its limit anyway', async () => {
+    const h = harness();
+    addInstance(h, 'i1');
+    h.parked = ['max-b'];
+    h.bindingAnswer = (id) => (id === 'max-b' ? TIMED_OUT : { state: 'unauthenticated' });
+    expect(await h.coordinator.perform(params('i1'))).toMatchObject({ outcome: 'not-switched', reason: 'no-candidate' });
+    expect(h.forcedChecks).toEqual([]);
+  });
+
+  it('checks a timed-out account again rather than settle for a use-last account', async () => {
+    const h = harness();
+    addInstance(h, 'i1');
+    h.instances.get('i1')!.accountPreferences = { avoid: [], last: ['max-c'] };
+    h.bindingAnswer = (id, forced) => (id === 'max-c' || forced ? {} : TIMED_OUT);
+    expect(await h.coordinator.perform(params('i1'))).toMatchObject({ outcome: 'switched', toProfileId: 'max-b' });
+    expect(h.forcedChecks).toEqual(['max-b']);
+  });
+
+  it('re-checks the usage of an account found signed in on the second check, and skips it if it has run out', async () => {
+    const h = harness();
+    addInstance(h, 'i1');
+    h.bindingAnswer = (_id, forced) => (forced ? {} : TIMED_OUT);
+    h.onRefresh = async (id) => {
+      if (id === 'max-b') h.quota['max-b'] = { usable: false };
+    };
+    expect(await h.coordinator.perform(params('i1'))).toMatchObject({ outcome: 'switched', toProfileId: 'max-c' });
+    expect(h.forcedChecks).toEqual(['max-b', 'max-c']);
+    expect(h.refreshed).toEqual(['max-b', 'max-c']);
   });
 });

@@ -155,12 +155,13 @@ export async function changeAgentModeImpl(deps: AgentModeChangeDeps, instanceId:
         rtk: stampRtkArm(instance, deps.spawnConfigBuilder.getRtkSpawnConfig(instance.id), cliType, instance.executionLocation.type === 'local'),
       };
 
-      let adapter = await deps.createRuntimeAdapter(cliType, spawnOptions, instance.executionLocation);
-
-      deps.setupAdapterEvents(instanceId, adapter);
-      deps.setAdapter(instanceId, adapter);
-
       try {
+        // Inside the try: a refused build (an automation's saved limits, say) must
+        // end in `error`, not leave the session stopped and `initializing` (3 December 2026).
+        let adapter = await deps.createRuntimeAdapter(cliType, spawnOptions, instance.executionLocation);
+        deps.setupAdapterEvents(instanceId, adapter);
+        deps.setAdapter(instanceId, adapter);
+
         let pid: number;
         try {
           pid = await adapter.spawn();

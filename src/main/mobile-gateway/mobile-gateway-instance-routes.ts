@@ -99,7 +99,7 @@ export interface GatewayInstanceSource extends EmitterLike {
     instanceId: string;
     sessionId: string;
     historyThreadId: string;
-    restoreMode: 'native-resume' | 'resume-unconfirmed' | 'replay-fallback';
+    restoreMode: 'native-resume' | 'resume-unconfirmed' | 'replay-fallback' | 'fresh';
   }>;
   wakeInstance(instanceId: string): Promise<void>;
 }

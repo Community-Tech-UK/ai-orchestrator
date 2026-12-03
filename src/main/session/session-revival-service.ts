@@ -24,7 +24,7 @@ export interface SessionRevivalResult {
   status: 'live' | 'revived' | 'failed';
   instanceId?: string;
   restoredMessages?: OutputMessage[];
-  restoreMode?: 'native-resume' | 'resume-unconfirmed' | 'replay-fallback';
+  restoreMode?: 'native-resume' | 'resume-unconfirmed' | 'replay-fallback' | 'fresh';
   failureCode?: 'target_missing' | 'target_not_live' | 'resume_failed';
   error?: string;
 }

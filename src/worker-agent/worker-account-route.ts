@@ -22,6 +22,7 @@ import type {
   ResolvedAccountRoute,
 } from '../shared/types/provider-account.types';
 import {
+  BINDING_CHECK_TIMEOUT,
   LEGACY_ACCOUNT_PROFILE_ID,
   OPENCODE_ACCOUNT_REGIONS,
   OPENCODE_ACCOUNT_PROVIDER_PREFIX,
@@ -138,21 +139,24 @@ export async function materializeWorkerAccountRoute(
       ...(expectedIdentity ? { expectedIdentity } : {}),
     };
   }
-  const status = await checkBinding(
-    workerAccountProfile(route.provider, route.profileId, expectedIdentity, route.region),
-    WORKER_ACCOUNT_NODE_ID,
-  );
+  const profile = workerAccountProfile(route.provider, route.profileId, expectedIdentity, route.region);
+  let status = await checkBinding(profile, WORKER_ACCOUNT_NODE_ID);
+  // A check that ran out of time says nothing about the sign-in (a busy computer), so look once more.
+  if (status.errorCode === BINDING_CHECK_TIMEOUT) status = await checkBinding(profile, WORKER_ACCOUNT_NODE_ID);
   if (status.state !== 'authenticated') {
-    const provider = pooledProviderLabel(route.provider);
+    const account = `${pooledProviderLabel(route.provider)} account "${route.profileId}"`;
+    if (status.errorCode === BINDING_CHECK_TIMEOUT) {
+      throw new Error(
+        `Couldn't check the ${account}'s sign-in on this node because the check didn't finish in time. `
+        + 'This usually means the computer is busy, so try again in a moment.',
+      );
+    }
     const remedy = status.state === 'identity-mismatch'
       ? 'it is signed in as a different account on this node'
       : status.state === 'unauthenticated'
         ? 'it is not signed in on this node'
         : `its sign-in could not be read on this node (${status.errorCode ?? 'unavailable'})`;
-    throw new Error(
-      `${provider} account "${route.profileId}" cannot run on this node: ${remedy}. `
-      + 'Sign in for that account on this node, or place the session elsewhere.',
-    );
+    throw new Error(`${account} cannot run on this node: ${remedy}. Sign in for that account on this node, or place the session elsewhere.`);
   }
   return {
     provider: route.provider,

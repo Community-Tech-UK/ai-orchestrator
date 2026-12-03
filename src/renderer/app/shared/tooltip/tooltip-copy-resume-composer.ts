@@ -38,6 +38,7 @@ export const RESUME_COMPOSER_COPY = {
   "composer.voiceStart": { label: "Start voice conversation", meaning: "Start voice conversation" },
   "header.modeLocked": { label: "Change mode", meaning: "Cannot change mode while the session is running or recovering" },
   "header.yoloLocked": { label: "Auto-approve", meaning: "Cannot change Auto-approve while the session is starting or recovering" },
+  "header.yoloForbidden": { label: "Auto-approve", meaning: "Not allowed for this session" },
   "header.yoloPendingOn": { label: "Auto-approve", meaning: "Auto-approve will turn on when the current turn finishes. Click to cancel." },
   "header.yoloPendingOff": { label: "Auto-approve", meaning: "Auto-approve will turn off when the current turn finishes. Click to cancel." },
   "header.yoloOn": { label: "Auto-approve: on", meaning: "Auto-approve is on: runs tools and edits without asking you. Click to turn it off" },

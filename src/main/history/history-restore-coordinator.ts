@@ -78,6 +78,25 @@ type NativeResumeAttempt =
   | { kind: 'infrastructure'; error: string };
 
 /**
+ * Whether any turn reached the provider: the provider answered or used a tool, or James or Harness sent something that
+ * was not refused before the session started. Without one the provider never started a session of its own, so there is
+ * nothing to resume and nothing lost to tell James about (2 December 2026: automations that could not start were
+ * reopened from History). A typed first message stays in the transcript above the notice `retainFailedCreation` posts
+ * (`source: 'session-start-failed'`), so only input after the last such notice counts.
+ */
+function providerTurnRan(messages: readonly OutputMessage[]): boolean {
+  if (messages.some((message) => message.type === 'assistant' || message.type === 'tool_use' || message.type === 'tool_result')) {
+    return true;
+  }
+  let inputSinceStartFailure = false;
+  for (const message of messages) {
+    if (message.type === 'error' && message.metadata?.['source'] === 'session-start-failed') inputSinceStartFailure = false;
+    else if (message.type === 'user' || message.metadata?.internalInput) inputSinceStartFailure = true;
+  }
+  return inputSinceStartFailure;
+}
+
+/**
  * Restore-side hydration-ladder bottom rung (spec item 5): prefer the
  * handoff-document render of the archived transcript when the feature is ON;
  * fall through to the replay preamble otherwise (OFF ⇒ byte-identical).
@@ -259,7 +278,8 @@ export class HistoryRestoreCoordinator {
       requestedAccountProfileId: opts.accountProfileId,
     });
     const restoreAccountProfileId = accountPlan.nativeAccountProfileId;
-    const nativeResumeSessionId = opts.forkAs || opts.forceFallback || accountPlan.forceReplay
+    const turnRan = providerTurnRan(restoreTranscriptMessages);
+    const nativeResumeSessionId = opts.forkAs || opts.forceFallback || accountPlan.forceReplay || !turnRan
       ? undefined
       : getNativeResumeSessionId(data.entry);
     const restoreNodeId = data.entry.executionLocation?.type === 'remote'
@@ -370,6 +390,7 @@ export class HistoryRestoreCoordinator {
       restoreNodeId,
       remoteNodeAvailable,
       canAttemptNativeResume,
+      turnRan,
       nativeResumeSessionId,
       originalSessionId: data.entry.sessionId,
       storedMessages: data.messages,
@@ -574,6 +595,8 @@ export class HistoryRestoreCoordinator {
     restoreNodeId?: string;
     remoteNodeAvailable: boolean;
     canAttemptNativeResume: boolean;
+    /** See `providerTurnRan`: without a turn there was no conversation to lose, so the session simply starts. */
+    turnRan: boolean;
     nativeResumeSessionId?: string;
     originalSessionId: string;
     storedMessages: OutputMessage[];
@@ -627,6 +650,18 @@ export class HistoryRestoreCoordinator {
           },
         );
       }
+    }
+
+    // No condensed transcript either: a refused first message would ride along unseen on the next one and could be
+    // acted on without James sending it again.
+    if (!params.turnRan) {
+      return {
+        instanceId: instance.id,
+        restoredMessages: [...displayMessages],
+        restoreMode: 'fresh',
+        sessionId: params.forkSessionId || instance.sessionId,
+        historyThreadId: params.historyThreadId,
+      };
     }
 
     const replayContinuity = buildRestoreContinuityPreamble(

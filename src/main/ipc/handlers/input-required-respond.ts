@@ -301,6 +301,15 @@ export async function respondToInputRequired(instanceManager: InstanceManager, p
     // A request that timed out or was auto-answered before this reply is
     // stale, not failed: the renderer drops the card instead of erroring.
     const notPending = (error as { code?: unknown }).code === 'INPUT_REQUIRED_NOT_PENDING';
+    // The window shows this error only while its card is open; keep the reason
+    // on record too, or a failed approval leaves no trace once the card closes.
+    if (!notPending) {
+      const ids = payload as { instanceId?: unknown; requestId?: unknown } | null;
+      logger.error('Reply to a held request failed', error instanceof Error ? error : undefined, {
+        instanceId: typeof ids?.instanceId === 'string' ? ids.instanceId : undefined,
+        requestId: typeof ids?.requestId === 'string' ? ids.requestId : undefined,
+      });
+    }
     return {
       success: false,
       error: {

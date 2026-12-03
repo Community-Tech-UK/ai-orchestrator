@@ -182,3 +182,11 @@ export function sessionPostureSentence(
     computerUseMode: instance.computerUseMode ?? settings.computerUseAutonomyLevel,
   });
 }
+
+/**
+ * A scheduled job saved without Auto-approve keeps its session that way: Harness refuses to turn it on
+ * (3 December 2026: the switch looked dead, and an approval card's Auto-approve button stopped the session).
+ */
+export function autoApproveForbidden(instance: Pick<Instance, 'automationAuthority' | 'yoloMode'> | undefined): boolean {
+  return instance?.automationAuthority?.yoloMode === false && !instance.yoloMode;
+}

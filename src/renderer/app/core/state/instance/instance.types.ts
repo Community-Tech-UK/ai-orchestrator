@@ -6,6 +6,7 @@ import type { AgentMode } from '../../../../../shared/types/agent.types';
 import type { ActivityState } from '../../../../../shared/types/activity.types';
 import type { HistoryRestoreMode } from '../../../../../shared/types/history.types';
 import type { ReasoningEffort } from '../../../../../shared/types/provider.types';
+import type { AutomationExecutionAuthority } from '../../../../../shared/types/automation.types';
 import type { CopilotRouteSource } from '../../../../../shared/types/copilot-account.types';
 import type { CopilotNumericUsage } from '../../../../../shared/utils/copilot-usage';
 import type { AccountRouteSource } from '../../../../../shared/types/provider-account.types';
@@ -159,6 +160,8 @@ export interface Instance {
   /** OpenCode workspace folders retained alongside the primary folder. */
   additionalDirectories?: string[];
   yoloMode: boolean;
+  /** Limits saved with the scheduled job that started this session; Harness refuses anything beyond them (wire field). */
+  automationAuthority?: Readonly<AutomationExecutionAuthority>;
   /** Process-local Computer Use policy override for this live session. */
   computerUseMode?: ComputerUseAutonomyLevel;
   /**

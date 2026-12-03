@@ -768,6 +768,9 @@ export class InstanceListStore {
       workingDirectory: d['workingDirectory'] as string,
       additionalDirectories: normalizeOpenCodeAdditionalDirectories(d['additionalDirectories'], providerDetails.provider),
       yoloMode: (d['yoloMode'] as boolean) ?? false,
+      automationAuthority: this.isRecord(d['automationAuthority'])
+        ? (d['automationAuthority'] as unknown as Instance['automationAuthority'])
+        : undefined,
       // LT-161: without this, `canOfferFailover()` (composer-banners.component.ts)
       // can never see a configured fallback list, so the WS7 Phase B "Switch
       // provider" button never renders for any instance.

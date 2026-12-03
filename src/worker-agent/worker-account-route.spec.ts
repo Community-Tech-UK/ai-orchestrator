@@ -11,6 +11,7 @@ vi.mock('../main/logging/logger', () => ({
   getLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }),
 }));
 
+import type { AccountBindingStatus } from '../shared/types/provider-account.types';
 import { setClaudeTokenSource } from '../main/providers/account-pool/claude-token-source';
 import { materializeWorkerAccountRoute, type WorkerBindingCheck } from './worker-account-route';
 
@@ -121,4 +122,26 @@ describe('a Claude account on a handed-in one-year token', () => {
     setClaudeTokenSource(async () => 'sk-ant-oat01-placeholderplaceholderplaceholder');
     await expect(materializeWorkerAccountRoute('codex', { ...route, provider: 'codex' }, unauthenticated)).rejects.toThrow(/not signed in on this node/);
   });
+});
+
+describe('a worker sign-in check that runs out of time', () => {
+  const route = { provider: 'codex', profileId: 'synthetic-b', expectedIdentity: null, source: 'persisted' };
+  const status = (extra: Partial<AccountBindingStatus>) => ({ provider: 'codex', profileId: 'synthetic-b', nodeId: 'worker', state: 'authenticated', checkedAt: 0, ...extra }) as AccountBindingStatus;
+
+  it('looks once more and runs when the second check answers', async () => {
+    const binding = vi.fn<WorkerBindingCheck>()
+      .mockResolvedValueOnce(status({ state: 'unavailable', errorCode: 'timeout' }))
+      .mockResolvedValueOnce(status({}));
+    expect(await materializeWorkerAccountRoute('codex', route, binding)).toMatchObject({ provider: 'codex', profileId: 'synthetic-b' });
+    expect(binding).toHaveBeenCalledTimes(2);
+  });
+
+  it('blames a busy computer, not the sign-in, when both checks run out of time', async () => {
+    const binding = vi.fn<WorkerBindingCheck>(async () => status({ state: 'unavailable', errorCode: 'timeout' }));
+    await expect(materializeWorkerAccountRoute('codex', route, binding)).rejects.toThrow(
+      'Couldn\'t check the Codex account "synthetic-b"\'s sign-in on this node because the check didn\'t finish in time. This usually means the computer is busy, so try again in a moment.',
+    );
+    expect(binding).toHaveBeenCalledTimes(2);
+  });
+
 });

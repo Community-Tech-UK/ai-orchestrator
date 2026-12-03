@@ -23,7 +23,6 @@
 import type {
   AccountBindingState,
   AccountInvocationOrigin,
-  AccountRouteFailure,
   AccountRouteOutcome,
   AccountRouteSource,
   PooledProvider,
@@ -31,6 +30,7 @@ import type {
   ResolvedAccountRoute,
 } from '../../../shared/types/provider-account.types';
 import {
+  BINDING_CHECK_TIMEOUT,
   LEGACY_ACCOUNT_PROFILE_ID,
   isAutomaticAccountOrigin,
   pooledProviderLabel,
@@ -44,6 +44,8 @@ import {
   type ProviderAccountBindingService,
 } from './provider-account-binding-service';
 import { emitProviderAccountEvent } from './provider-account-events';
+import { admissionFailure, avoidedFailure, checksBusyFailure, failure, noAccountFailure } from './provider-account-route-failures';
+import { describeRouteChoice, recheckTimedOutSignIns } from './provider-account-timed-out-recheck';
 import {
   evidenceLiftsPark,
   selectAccount,
@@ -105,6 +107,8 @@ export interface AccountRouteRequest {
   sessionName?: string;
   /** Correlation only. */
   instanceId?: string;
+  /** Check again sign-in checks that ran out of time. Spawns only: other readers would load a busy computer further. */
+  recheckTimedOutSignIns?: boolean;
 }
 
 export interface AccountRoutePreview {
@@ -124,18 +128,6 @@ export interface ProviderAccountRoutingDeps {
   /** Tell the user a restart moved the session off a limited account (the same notice a failover gives). */
   notify?: (input: { kind: string; instanceId: string; title: string; body: string }) => void;
   now?: () => number;
-}
-
-function failure(code: AccountRouteFailure['code'], detail: string, profileId?: string): AccountRouteFailure {
-  return { ok: false, code, detail, ...(profileId ? { profileId } : {}) };
-}
-
-function avoidedFailure(provider: PooledProvider, label: string, profileId: string): AccountRouteFailure {
-  return failure(
-    'automation-disallowed',
-    `The ${label} ${pooledProviderLabel(provider)} account is on your never-use list (Plan Queue page), so this session cannot use it.`,
-    profileId,
-  );
 }
 
 export class ProviderAccountRoutingService {
@@ -187,7 +179,7 @@ export class ProviderAccountRoutingService {
   }
 
   async resolveRouteForSpawn(request: AccountRouteRequest): Promise<AccountRouteOutcome> {
-    const preview = await this.preview(request);
+    const preview = await this.preview({ ...request, recheckTimedOutSignIns: true });
     const outcome = preview.outcome;
     if (outcome.ok) {
       this.noteUsed(request.provider, outcome.route.profileId);
@@ -323,7 +315,7 @@ export class ProviderAccountRoutingService {
       }
       const moved = request.moveOffLimitedAccount ? await this.moveOffParkedPersisted(request, persisted, profiles, nodeId) : null;
       if (moved) return moved;
-      return { outcome: await this.admit(persisted, 'persisted', nodeId), considered: [] };
+      return { outcome: await this.admit(persisted, 'persisted', nodeId, { recheckTimedOut: request.recheckTimedOutSignIns }), considered: [] };
     }
 
     if (request.restrictTo?.length) {
@@ -367,7 +359,7 @@ export class ProviderAccountRoutingService {
           considered: [],
         };
       }
-      return { outcome: await this.admit(explicit, 'explicit', nodeId), considered: [] };
+      return { outcome: await this.admit(explicit, 'explicit', nodeId, { recheckTimedOut: request.recheckTimedOutSignIns }), considered: [] };
     }
 
     return this.resolveDefault(request, profiles, nodeId);
@@ -380,13 +372,22 @@ export class ProviderAccountRoutingService {
   ): Promise<AccountRoutePreview> {
     const remote = nodeId !== LOCAL_ACCOUNT_NODE_ID;
     const bindings = new Map<string, AccountBindingState>();
+    const timedOut = new Set<string>();
     if (!remote) {
       await Promise.all(profiles.filter((profile) => profile.enabled).map(async (profile) => {
         const status = await this.bindings().checkBinding(profile, nodeId);
         bindings.set(profile.id, status.state);
+        if (status.errorCode === BINDING_CHECK_TIMEOUT) timedOut.add(profile.id);
       }));
     }
-    return this.selectDefault(request, profiles, nodeId, bindings);
+    const select = (current: Map<string, AccountBindingState>) => this.selectDefault(request, profiles, nodeId, current, timedOut);
+    const preview = select(bindings);
+    if (!request.recheckTimedOutSignIns) return preview;
+    return recheckTimedOutSignIns({
+      choice: preview, profiles, bindings, timedOut, select,
+      describe: (choice) => describeRouteChoice(choice, request.useLast),
+      recheck: (profile) => this.bindings().checkBinding(profile, nodeId, { retryTimeout: true }),
+    });
   }
 
   /**
@@ -398,6 +399,7 @@ export class ProviderAccountRoutingService {
     profiles: ProviderAccountProfile[],
     nodeId: string,
     bindings: Map<string, AccountBindingState>,
+    timedOut: ReadonlySet<string> = new Set(),
   ): AccountRoutePreview {
     const model = request.model ?? null;
     const remote = nodeId !== LOCAL_ACCOUNT_NODE_ID;
@@ -474,15 +476,16 @@ export class ProviderAccountRoutingService {
         considered: selection.considered,
       };
     }
+    if (selection.considered.some((entry) => entry.vetoReason === 'unverified' && timedOut.has(entry.profileId))) {
+      // Some sign-in checks ran out of time. Blame the busy computer only if one of those accounts could run were it
+      // signed in; otherwise give the reason that would stand anyway.
+      const hopeful = new Map(bindings);
+      for (const id of timedOut) hopeful.set(id, 'authenticated');
+      const hoped = this.selectDefault(request, profiles, nodeId, hopeful);
+      return { outcome: hoped.outcome.ok ? checksBusyFailure(label) : hoped.outcome, considered: selection.considered };
+    }
     const reasons = new Set(selection.considered.map((entry) => entry.vetoReason));
-    const outcome = reasons.has('parked') || reasons.has('exhausted') || reasons.has('credits-only')
-      ? failure('all-profiles-parked', `Every ${label} account in the pool has hit its usage limit.`)
-      : reasons.has('unbound')
-        ? failure('profile-unauthenticated', `No enabled ${label} account is signed in. Verify or sign in to an account in Settings → Accounts.`)
-        : reasons.has('automation-disallowed')
-          ? failure('automation-disallowed', `No enabled ${label} account is allowed for this kind of work. Check account policies in Settings → Accounts.`)
-          : failure('no-profiles', `No ${label} account is available. Enable an account in Settings → Accounts.`);
-    return { outcome, considered: selection.considered };
+    return { outcome: noAccountFailure(reasons, label), considered: selection.considered };
   }
 
   /**
@@ -620,24 +623,24 @@ export class ProviderAccountRoutingService {
     profile: ProviderAccountProfile,
     source: AccountRouteSource,
     nodeId: string = LOCAL_ACCOUNT_NODE_ID,
-    bindingOptions: { force?: boolean } = {},
+    bindingOptions: { force?: boolean; recheckTimedOut?: boolean } = {},
   ): Promise<AccountRouteOutcome> {
     const route = this.buildRoute(profile.provider, profile.id, source, nodeId, [profile]);
     if (nodeId !== LOCAL_ACCOUNT_NODE_ID) {
       // The worker verifies its own binding before it spawns (remote spawn RPC).
       return { ok: true, route };
     }
-    const status = await this.bindings().checkBinding(profile, nodeId, bindingOptions);
-    switch (status.state) {
-      case 'authenticated':
-        return { ok: true, route };
-      case 'unauthenticated':
-        return failure('profile-unauthenticated', `The ${profile.label} account needs sign-in. Open Settings → Accounts and sign in again.`, profile.id);
-      case 'identity-mismatch':
-        return failure('profile-identity-mismatch', `The ${profile.label} account is signed in as a different identity than expected. Verify it in Settings → Accounts.`, profile.id);
-      default:
-        return failure('profile-not-bound-on-node', `The ${profile.label} account could not be verified on this machine (${status.errorCode ?? 'unavailable'}).`, profile.id);
+    let status = await this.bindings().checkBinding(profile, nodeId, { force: bindingOptions.force });
+    if (bindingOptions.recheckTimedOut && status.errorCode === BINDING_CHECK_TIMEOUT) {
+      // Running out of time says nothing about the sign-in, only that the computer was slow: check once more.
+      status = await this.bindings().checkBinding(profile, nodeId, { retryTimeout: true });
     }
+    const refused = admissionFailure(profile, status);
+    if (refused && status.errorCode) {
+      // The refusal James sees is plain words; the check's own reason goes to the log.
+      logger.info('Account sign-in not admitted', { provider: profile.provider, profileId: profile.id, state: status.state, errorCode: status.errorCode });
+    }
+    return refused ?? { ok: true, route };
   }
 
   private buildRoute(

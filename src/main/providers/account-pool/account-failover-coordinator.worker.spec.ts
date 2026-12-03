@@ -268,7 +268,7 @@ describe('AccountFailoverCoordinator worker credential admission', () => {
     const terminate = vi.spyOn(previousAdapter, 'terminate');
     await expect(h.reconciler.applyRuntimeChange(h.instance.id, {
       provider: 'opencode', accountProfileId: 'worker-only-b', accountHandoffKind: 'explicit', accountHandoffConfirmed: true,
-    })).rejects.toThrow(failure === 'unavailable' ? 'could not be verified' : 'needs sign-in');
+    })).rejects.toThrow(failure === 'unavailable' ? "Couldn't verify" : 'needs sign-in');
     expect(h.instance).toMatchObject({ accountProfileId: 'legacy', accountRoutingSource: 'persisted', accountSwitches: 2, status: 'idle' });
     expect(h.state.adapter).toBe(previousAdapter);
     expect(h.state.controllerReads).toBe(2);
@@ -369,7 +369,7 @@ describe('AccountFailoverCoordinator worker credential admission', () => {
     await expect(h.reconciler.applyRuntimeChange(h.instance.id, {
       provider: 'opencode', accountProfileId: 'worker-only-b',
       accountHandoffKind: 'explicit', accountHandoffConfirmed: true,
-    })).rejects.toThrow(failure === 'unavailable' ? 'could not be verified' : 'needs sign-in');
+    })).rejects.toThrow(failure === 'unavailable' ? "Couldn't verify" : 'needs sign-in');
     expect(h.instance).toMatchObject({ accountProfileId: 'legacy', accountRoutingSource: 'persisted', accountSwitches: 2, status: 'error' });
     expect(h.state.controllerReads).toBe(2);
     expect(h.state.workerReads).toBe(0);

@@ -450,7 +450,7 @@ export interface MobileHistoryContinueResponse {
   instanceId: string;
   sessionId: string;
   historyThreadId: string;
-  restoreMode: 'native-resume' | 'resume-unconfirmed' | 'replay-fallback';
+  restoreMode: 'native-resume' | 'resume-unconfirmed' | 'replay-fallback' | 'fresh';
 }
 
 /** Result of POST /api/instances/:id/wake — revives a hibernated instance in place. */

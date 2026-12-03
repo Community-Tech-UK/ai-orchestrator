@@ -3,6 +3,8 @@ import type { Instance } from '../../../../shared/types/instance.types';
 import { ClaudeLivePermissionBroker } from '../../../cli/adapters/claude-live-permission';
 import { ClaudeCliAdapter } from '../../../cli/adapters/claude-cli-adapter';
 import { DeferredPermissionHandler } from '../deferred-permission-handler';
+import { applyInstanceSpawnPolicy } from '../instance-spawn-policy';
+import type { UnifiedSpawnOptions } from '../../../cli/adapters/adapter-factory';
 import { InstanceStateMachine } from '../../instance-state-machine';
 
 function makeInstance(overrides: Partial<Instance> = {}): Instance {
@@ -536,5 +538,126 @@ describe('DeferredPermissionHandler: a loop is awaiting the held call (LT-1133)'
     const s = setup();
     await s.handler.resumeAfterDeferredPermission(s.instance.id, approved, undefined, { autoReason });
     expect(s.services.pauseLoopForDeclinedPermission).not.toHaveBeenCalled();
+  });
+});
+
+describe('DeferredPermissionHandler: a replacement that cannot start (3 December 2026)', () => {
+  function setup(instance: Instance, createCliAdapter: (cliType: string, options: UnifiedSpawnOptions) => Promise<unknown>) {
+    const oldAdapter = {
+      getName: vi.fn().mockReturnValue('claude-cli'),
+      getRuntimeCapabilities: vi.fn().mockReturnValue({ supportsResume: true, supportsDeferPermission: true }),
+      terminate: vi.fn().mockResolvedValue(undefined),
+      getDeferredToolUse: vi.fn().mockReturnValue({ toolName: 'Bash', toolInput: { command: 'date' }, toolUseId: 'tool-1', sessionId: 'session-resume-1', deferredAt: 10 }),
+    };
+    const deps = {
+      getInstance: vi.fn().mockReturnValue(instance), getAdapter: vi.fn().mockReturnValue(oldAdapter),
+      setAdapter: vi.fn(), deleteAdapter: vi.fn().mockReturnValue(true), deleteDiffTracker: vi.fn(), setDiffTracker: vi.fn(),
+      setupAdapterEvents: vi.fn(), queueUpdate: vi.fn(),
+    };
+    const ops = {
+      transitionState: vi.fn((target: Instance, status: Instance['status']) => { target.status = status; }),
+      resolveCliTypeForInstance: vi.fn().mockResolvedValue('claude'),
+      getMcpConfig: vi.fn().mockReturnValue([]),
+      getPermissionHookPath: vi.fn().mockReturnValue('/hook.js'),
+      waitForResumeHealth: vi.fn().mockResolvedValue(true),
+      createCliAdapter: vi.fn(createCliAdapter),
+      acquireSessionMutex: vi.fn().mockResolvedValue(() => undefined),
+    };
+    const services = { writeDecision: vi.fn(), getDecisionDir: vi.fn().mockReturnValue('/tmp/decisions'), createDiffTracker: vi.fn().mockReturnValue({}) };
+    return { oldAdapter, deps, ops, services, handler: new DeferredPermissionHandler(deps, ops as never, services) };
+  }
+
+  it("leaves the held call waiting when an automation's saved limits refuse auto-approve", async () => {
+    // The session a 2am automation started forbids auto-approve; the card's
+    // Auto-approve button asks for it, and the real spawn policy refuses.
+    const instance = makeInstance({
+      currentModel: 'sonnet', reasoningEffort: 'high',
+      automationAuthority: { provider: 'claude', model: 'sonnet', modelTier: 'balanced', reasoningEffort: 'high', yoloMode: false },
+    });
+    const s = setup(instance, async (cliType, options) => applyInstanceSpawnPolicy(cliType, instance, options));
+
+    await expect(s.handler.resumeAfterDeferredPermission(instance.id, true, undefined, { yoloMode: true }))
+      .rejects.toThrow('the resolved auto-approval exceeds the approval snapshot');
+
+    expect(s.oldAdapter.terminate).not.toHaveBeenCalled();
+    expect(s.services.writeDecision).not.toHaveBeenCalled();
+    expect(s.deps.deleteAdapter).not.toHaveBeenCalled();
+    expect(instance.status).toBe('waiting_for_permission');
+    expect(instance.processId).toBe(123);
+    expect(instance.yoloMode).toBe(false);
+  });
+
+  it('forgets the stopped CLI before the new one starts, and settles in error when it cannot', async () => {
+    const instance = makeInstance();
+    const seenPids: (number | null | undefined)[] = [];
+    const s = setup(instance, async () => ({
+      config: {},
+      spawn: vi.fn(async () => { seenPids.push(instance.processId); throw new Error('spawn failed'); }),
+    }));
+
+    await expect(s.handler.resumeAfterDeferredPermission(instance.id, true)).rejects.toThrow('spawn failed');
+
+    expect(s.oldAdapter.terminate).toHaveBeenCalledWith(true);
+    expect(seenPids).toEqual([null]);
+    expect(instance.processId).toBeNull();
+    expect(instance.status).toBe('error');
+  });
+
+  it('builds the replacement, records the answer, stops the held CLI, then starts the new one', async () => {
+    const instance = makeInstance();
+    const newAdapter = { config: {}, spawn: vi.fn().mockResolvedValue(4321), terminate: vi.fn() };
+    const s = setup(instance, async () => newAdapter);
+
+    await s.handler.resumeAfterDeferredPermission(instance.id, true);
+
+    const order = [
+      s.ops.createCliAdapter, s.services.writeDecision, s.oldAdapter.terminate, s.deps.setAdapter, newAdapter.spawn,
+    ].map((fn) => fn.mock.invocationCallOrder[0]);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(newAdapter.terminate).not.toHaveBeenCalled();
+    expect(instance.status).toBe('idle');
+  });
+
+  it('lets a Stop pressed while the replacement is built win, and drops the unused replacement', async () => {
+    const instance = makeInstance();
+    const newAdapter = { config: {}, spawn: vi.fn(), terminate: vi.fn().mockResolvedValue(undefined) };
+    const s = setup(instance, async () => { instance.status = 'interrupting'; return newAdapter; });
+
+    await expect(s.handler.resumeAfterDeferredPermission(instance.id, true)).resolves.toBeUndefined();
+
+    expect(s.services.writeDecision).toHaveBeenCalledWith('tool-1', 'allow', 'User approved via orchestrator UI (interrupt in flight)', undefined);
+    expect(s.oldAdapter.terminate).not.toHaveBeenCalled();
+    expect(newAdapter.spawn).not.toHaveBeenCalled();
+    expect(newAdapter.terminate).toHaveBeenCalledWith(false);
+    expect(instance.status).toBe('interrupting');
+  });
+
+  it('stays quiet when a second Stop cancelled the session while the replacement was built', async () => {
+    const instance = makeInstance();
+    const newAdapter = { config: {}, spawn: vi.fn(), terminate: vi.fn().mockResolvedValue(undefined) };
+    // A second Stop escalates: the adapter is removed and the session cancelled.
+    const s = setup(instance, async () => { instance.status = 'cancelled'; s.deps.getAdapter.mockReturnValue(undefined); return newAdapter; });
+
+    await expect(s.handler.resumeAfterDeferredPermission(instance.id, true)).resolves.toBeUndefined();
+
+    expect(s.services.writeDecision).not.toHaveBeenCalled();
+    expect(s.oldAdapter.terminate).not.toHaveBeenCalled();
+    expect(newAdapter.spawn).not.toHaveBeenCalled();
+    expect(newAdapter.terminate).toHaveBeenCalledWith(false);
+    expect(instance.status).toBe('cancelled');
+  });
+
+  it('refuses when the session changed hands while the replacement was built', async () => {
+    const instance = makeInstance();
+    const newAdapter = { config: {}, spawn: vi.fn(), terminate: vi.fn().mockResolvedValue(undefined) };
+    const s = setup(instance, async () => { s.deps.getAdapter.mockReturnValue({ other: true }); return newAdapter; });
+
+    await expect(s.handler.resumeAfterDeferredPermission(instance.id, true)).rejects.toThrow('changed while its permission answer was applied');
+
+    expect(s.services.writeDecision).not.toHaveBeenCalled();
+    expect(s.oldAdapter.terminate).not.toHaveBeenCalled();
+    expect(newAdapter.spawn).not.toHaveBeenCalled();
+    expect(newAdapter.terminate).toHaveBeenCalledWith(false);
+    expect(instance.status).toBe('waiting_for_permission');
   });
 });

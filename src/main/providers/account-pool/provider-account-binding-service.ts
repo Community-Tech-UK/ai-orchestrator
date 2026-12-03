@@ -31,7 +31,7 @@ import type {
   PooledProvider,
   ProviderAccountProfile,
 } from '../../../shared/types/provider-account.types';
-import { opencodeAccountProviderName } from '../../../shared/types/provider-account.types';
+import { BINDING_CHECK_TIMEOUT, opencodeAccountProviderName } from '../../../shared/types/provider-account.types';
 import { buildCliSpawnOptions } from '../../cli/cli-environment';
 import { resolveAccountProfileHome, type AccountProfileHome } from '../../cli/adapters/account-pool/provider-account-home-resolver';
 import { CLAUDE_STRIPPED_AUTH_ENV_VARS } from '../../cli/adapters/adapter-spawn-helpers';
@@ -159,21 +159,27 @@ export class ProviderAccountBindingService {
     return this.observed.get(this.key(provider, profileId, nodeId)) ?? null;
   }
 
+  /**
+   * `force`: run a new check, ignoring both the cached answer and any check already running (after a sign-in).
+   * `retryTimeout`: a second look after a check ran out of time. A cached timeout is not reused, but any other cached
+   * answer is (another session's second look may just have got one), and a check already running is shared.
+   */
   async checkBinding(
     profile: ProviderAccountProfile,
     nodeId: string = LOCAL_ACCOUNT_NODE_ID,
-    options: { force?: boolean } = {},
+    options: { force?: boolean; retryTimeout?: boolean } = {},
   ): Promise<AccountBindingStatus> {
     const key = this.key(profile.provider, profile.id, nodeId);
     if (!options.force) {
       const cached = this.getCached(profile.provider, profile.id, nodeId);
-      if (cached) return cached;
+      if (cached && !(options.retryTimeout && cached.errorCode === BINDING_CHECK_TIMEOUT)) return cached;
       const pending = this.inFlight.get(key);
       if (pending) return pending;
     }
-    const run = this.runCheck(profile, nodeId)
+    const run: Promise<AccountBindingStatus> = this.runCheck(profile, nodeId)
       .then((status) => {
-        this.cache.set(key, { status, cachedAt: this.now() });
+        // An older check finishing after a newer one must not replace the newer answer.
+        if (this.inFlight.get(key) === run) this.cache.set(key, { status, cachedAt: this.now() });
         emitProviderAccountEvent({
           event: 'account_binding_checked',
           provider: profile.provider,
@@ -183,7 +189,8 @@ export class ProviderAccountBindingService {
         });
         return status;
       })
-      .finally(() => this.inFlight.delete(key));
+      // A forced check can start while another is running: only the newest may clear the entry.
+      .finally(() => { if (this.inFlight.get(key) === run) this.inFlight.delete(key); });
     this.inFlight.set(key, run);
     return run;
   }
@@ -286,7 +293,7 @@ export class ProviderAccountBindingService {
 
     const result = await (this.deps.runClaudeAuthStatus ?? defaultRunClaudeAuthStatus)(env);
     if (result.timedOut) {
-      return this.build(profile, nodeId, 'unavailable', { errorCode: 'timeout' });
+      return this.build(profile, nodeId, 'unavailable', { errorCode: BINDING_CHECK_TIMEOUT });
     }
     let parsed: Record<string, unknown> | null = null;
     try {

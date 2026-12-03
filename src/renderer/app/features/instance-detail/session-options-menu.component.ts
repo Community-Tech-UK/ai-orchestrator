@@ -13,7 +13,7 @@ import { RemoteNodeStore } from '../../core/state/remote-node.store';
 import { SettingsStore } from '../../core/state/settings.store';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { copyFor } from '../../shared/tooltip/tooltip-copy';
-import { agentModeName, sessionPostureSentence } from './instance-header-presentation';
+import { agentModeName, autoApproveForbidden, sessionPostureSentence } from './instance-header-presentation';
 import { SessionComputerUseControlComponent } from './session-computer-use-control.component';
 
 /** The order the mode switch steps through; `instance-detail` cycles the same way. */
@@ -41,11 +41,15 @@ const MODE_AFTER = { Build: 'Plan', Plan: 'Review', Review: 'Build' } as const;
           <small>Click to switch to {{ nextMode() }}</small>
         </div>
         <div class="option">
-          <button type="button" [disabled]="isTogglingYolo()" [appTooltip]="yoloTooltip()" [appTooltipDisabledReason]="recovering() ? copy('header.yoloLocked') : null"
-            (click)="!recovering() && !isTogglingYolo() && toggleYolo.emit()">{{ isTogglingYolo() ? 'Changing…' : 'Auto-approve: ' + (instance().yoloMode ? 'on' : 'off') }}</button>
-          <small>Runs tools and edits without asking you</small>
-          @if (yoloQueued(); as queued) { <small>{{ queued }}</small> }
-          @if (yoloCostNote(); as note) { <small class="header-action-detail">{{ note }}</small> }
+          <button type="button" [disabled]="isTogglingYolo()" [appTooltip]="yoloTooltip()" [appTooltipDisabledReason]="recovering() ? copy('header.yoloLocked') : yoloForbidden() ? copy('header.yoloForbidden') : null"
+            (click)="!recovering() && !yoloForbidden() && !isTogglingYolo() && toggleYolo.emit()">{{ isTogglingYolo() ? 'Changing…' : 'Auto-approve: ' + (instance().yoloMode ? 'on' : 'off') }}</button>
+          @if (yoloForbidden()) {
+            <small>The scheduled job that started this session does not allow Auto-approve</small>
+          } @else {
+            <small>Runs tools and edits without asking you</small>
+            @if (yoloQueued(); as queued) { <small>{{ queued }}</small> }
+            @if (yoloCostNote(); as note) { <small class="header-action-detail">{{ note }}</small> }
+          }
         </div>
         @if (fastUnavailable()) {
           <div class="option">
@@ -110,6 +114,8 @@ export class SessionOptionsMenuComponent {
   protected readonly settings = this.settingsStore.settings;
   /** The session is starting or recovering: nothing about it can change yet. */
   protected readonly recovering = computed(() => ['initializing', 'respawning', 'interrupting', 'cancelling', 'interrupt-escalating'].includes(this.instance().status));
+  /** The scheduled job that started this session was saved without Auto-approve, so Harness would refuse it. */
+  protected readonly yoloForbidden = computed(() => autoApproveForbidden(this.instance()));
   /** Also true mid-turn, when mode and Fast wait for the reply to finish. */
   protected readonly locked = computed(() => this.instance().status === 'busy' || this.recovering());
   protected readonly supportsFast = computed(() => ['claude', 'codex'].includes(this.instance().provider));

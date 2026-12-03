@@ -134,6 +134,14 @@ describe('InstanceListStore', () => {
     expect(instance.currentModel).toBe('gemini-2.5-pro');
   });
 
+  it('keeps the limits of the scheduled job that started a session, so the screen can say what it forbids', () => {
+    const automationAuthority = { provider: 'claude', model: 'sonnet', modelTier: 'balanced', reasoningEffort: 'high', yoloMode: false };
+    const base = { id: 'instance-2', displayName: 'Night job', createdAt: 1, status: 'idle', workingDirectory: '/tmp/project', yoloMode: false, provider: 'claude', outputBuffer: [] };
+
+    expect(store.deserializeInstance({ ...base, automationAuthority }).automationAuthority).toEqual(automationAuthority);
+    expect(store.deserializeInstance(base).automationAuthority).toBeUndefined();
+  });
+
   it('LT-161: carries failoverProviders from the snapshot payload so the WS7 Switch-provider button can render', () => {
     const instance = store.deserializeInstance({
       id: 'instance-failover',

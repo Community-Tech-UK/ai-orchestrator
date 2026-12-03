@@ -121,7 +121,7 @@ describe('ProviderAccountRoutingService', () => {
     });
     const routing = new ProviderAccountRoutingService({ bindingService: new ProviderAccountBindingService() });
     expect(await routing.admit(target, 'explicit', 'local', { force: true }))
-      .toMatchObject({ ok: false, code: 'profile-not-bound-on-node', detail: expect.stringContaining('auth-list-unreadable') });
+      .toMatchObject({ ok: false, code: 'profile-not-bound-on-node', detail: "Couldn't verify the Label max-b account's sign-in on this computer. Check it in Settings → Accounts." });
     expect(execFile).toHaveBeenCalledOnce();
     expect(execFile).toHaveBeenCalledWith('/fixture/selected-opencode', ['auth', 'list'],
       expect.objectContaining({ timeout: 8_000, maxBuffer: 256 * 1024 }), expect.any(Function));
@@ -412,5 +412,172 @@ describe('ProviderAccountRoutingService: restarting a session whose account is l
       provider: 'claude', origin: 'interactive', persistedProfileId: 'max-b', moveOffLimitedAccount: true, restrictTo: ['max-b'],
     });
     expect(onlyOwn).toMatchObject({ ok: true, route: { profileId: 'max-b', source: 'persisted' } });
+  });
+});
+
+describe('ProviderAccountRoutingService sign-in checks that run out of time', () => {
+  const TIMED_OUT = { state: 'unavailable', errorCode: 'timeout' } as const;
+
+  /** A binding service whose answer depends on the account and on whether this is a second check (cache ignored). */
+  function bindingsAnswering(answer: (profileId: string, forced: boolean) => Partial<AccountBindingStatus>) {
+    const forcedChecks: string[] = [];
+    const fake = {
+      invalidate: vi.fn(),
+      checkBinding: vi.fn(async (entry: ProviderAccountProfile, _nodeId?: string, options: { force?: boolean; retryTimeout?: boolean } = {}) => {
+        const forced = options.force === true || options.retryTimeout === true;
+        if (forced) forcedChecks.push(entry.id);
+        return {
+          provider: entry.provider, profileId: entry.id, nodeId: 'local', state: 'authenticated', checkedAt: 1,
+          ...answer(entry.id, forced),
+        } as AccountBindingStatus;
+      }),
+    };
+    return { bindingService: fake as unknown as ProviderAccountBindingService, forcedChecks };
+  }
+
+  beforeEach(() => {
+    profiles = [profile('legacy', 0), profile('max-b', 1), profile('max-c', 2)];
+  });
+
+  it('checks again one account at a time, in choosing order, and routes to the first one signed in', async () => {
+    const { bindingService, forcedChecks } = bindingsAnswering((id, forced) =>
+      (forced && id === 'max-b' ? {} : TIMED_OUT));
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'automation' });
+    expect(outcome).toMatchObject({ ok: true, route: { profileId: 'max-b' } });
+    expect(forcedChecks).toEqual(['legacy', 'max-b']);
+  });
+
+  it('says the check did not finish, not that nobody is signed in, when the second checks time out too', async () => {
+    const { bindingService, forcedChecks } = bindingsAnswering((id) => (id === 'max-c' ? { state: 'unauthenticated' } : TIMED_OUT));
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'automation' });
+    expect(outcome).toMatchObject({ ok: false, code: 'profile-not-bound-on-node' });
+    expect(outcome.ok === false && outcome.detail).toBe(
+      "Couldn't check whether any Claude account is signed in because the check didn't finish in time. This usually means the computer is busy, so try again in a moment.",
+    );
+    // Each second check can take the full time limit, so only two are made.
+    expect(forcedChecks).toEqual(['legacy', 'max-b']);
+  });
+
+  it('re-checks the account that could run, not one at its limit', async () => {
+    parked = ['legacy'];
+    const { bindingService, forcedChecks } = bindingsAnswering((_id, forced) => (forced ? {} : TIMED_OUT));
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'automation' });
+    expect(outcome).toMatchObject({ ok: true, route: { profileId: 'max-b' } });
+    expect(forcedChecks).toEqual(['max-b']);
+  });
+
+  it('checks again rather than settle for an account at its limit when the others timed out', async () => {
+    parked = ['legacy'];
+    const { bindingService, forcedChecks } = bindingsAnswering((id, forced) => (id === 'legacy' || forced ? {} : TIMED_OUT));
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'automation' });
+    expect(outcome).toMatchObject({ ok: true, route: { profileId: 'max-b' } });
+    expect(forcedChecks).toEqual(['max-b']);
+  });
+
+  it('checks again rather than settle for a use-last account when the others timed out', async () => {
+    const { bindingService, forcedChecks } = bindingsAnswering((id, forced) => (id === 'max-c' || forced ? {} : TIMED_OUT));
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'automation', useLast: ['max-c'] });
+    expect(outcome).toMatchObject({ ok: true, route: { profileId: 'legacy' } });
+    expect(forcedChecks).toEqual(['legacy']);
+  });
+
+  it('checks again rather than settle for an account that would bill credits', async () => {
+    profiles = [profile('legacy', 0), profile('max-b', 1)];
+    quota['max-b'] = { usable: true, creditsOnly: true };
+    const { bindingService, forcedChecks } = bindingsAnswering((id, forced) => (id === 'max-b' || forced ? {} : TIMED_OUT));
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'automation' });
+    expect(outcome).toMatchObject({ ok: true, route: { profileId: 'legacy' } });
+    expect(forcedChecks).toEqual(['legacy']);
+  });
+
+  it('checks a timed-out use-last account rather than wait for another account\'s limit to reset', async () => {
+    profiles = [profile('legacy', 0), profile('max-b', 1)];
+    parked = ['legacy'];
+    const { bindingService, forcedChecks } = bindingsAnswering((id, forced) => (id === 'legacy' || forced ? {} : TIMED_OUT));
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'automation', useLast: ['max-b'] });
+    expect(outcome).toMatchObject({ ok: true, route: { profileId: 'max-b' } });
+    expect(forcedChecks).toEqual(['max-b']);
+  });
+
+  it('makes no second check when the timed-out account would only replace one stand-in with another', async () => {
+    parked = ['legacy', 'max-b'];
+    const { bindingService, forcedChecks } = bindingsAnswering((id) => (id === 'max-b' ? TIMED_OUT : {}));
+    profiles = [profile('legacy', 0), profile('max-b', 1)];
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'automation' });
+    expect(outcome).toMatchObject({ ok: true, route: { profileId: 'legacy' } });
+    expect(forcedChecks).toEqual([]);
+  });
+
+  it('blames the timed-out check, not a usage limit, when the rest are at their limit', async () => {
+    parked = ['legacy'];
+    const { bindingService } = bindingsAnswering((id) => (id === 'legacy' ? {} : TIMED_OUT));
+    // A failover respawn excludes the account it is leaving, which skips the wait-for-reset fallback.
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'automation', exclude: ['max-c'] });
+    expect(outcome).toMatchObject({ ok: false, code: 'profile-not-bound-on-node' });
+    expect(outcome.ok === false && outcome.detail).toContain("Couldn't check whether any Claude account is signed in");
+  });
+
+  it('gives the reason that stands anyway when the timed-out accounts could not run even if signed in', async () => {
+    parked = ['legacy', 'max-b'];
+    profiles = [profile('legacy', 0), profile('max-b', 1), profile('max-c', 2)];
+    const { bindingService } = bindingsAnswering((id) => (id === 'max-b' ? TIMED_OUT : {}));
+    // max-c is the account being left; max-b timed out but is at its limit, like legacy.
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'automation', exclude: ['max-c'] });
+    expect(outcome).toMatchObject({ ok: false, code: 'all-profiles-parked' });
+  });
+
+  it('does not check again, or blame a busy computer, when the checks gave a definite answer', async () => {
+    const { bindingService, forcedChecks } = bindingsAnswering((id) => (id === 'legacy'
+      ? { state: 'unavailable', errorCode: 'config-dir-mismatch' }
+      : { state: 'unauthenticated', errorCode: 'not-logged-in' }));
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'interactive' });
+    expect(outcome).toMatchObject({ ok: false, code: 'profile-unauthenticated' });
+    expect(forcedChecks).toEqual([]);
+  });
+
+  it('asks for the accounts to be checked when none could be verified for a lasting reason', async () => {
+    const { bindingService } = bindingsAnswering(() => ({ state: 'unavailable', errorCode: 'not-subscription-auth' }));
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'interactive' });
+    expect(outcome).toMatchObject({ ok: false, code: 'profile-not-bound-on-node' });
+    expect(outcome.ok === false && outcome.detail).toBe(
+      "Couldn't verify the sign-in of any enabled Claude account on this computer. Check the accounts in Settings → Accounts.",
+    );
+  });
+
+  it('only checks again when a session is starting, not for a look-up', async () => {
+    const { bindingService, forcedChecks } = bindingsAnswering(() => TIMED_OUT);
+    const preview = await service({ bindingService }).preview({ provider: 'claude', origin: 'interactive' });
+    expect(preview.outcome).toMatchObject({ ok: false, code: 'profile-not-bound-on-node' });
+    expect(forcedChecks).toEqual([]);
+  });
+
+  it('makes no second check while some account is signed in', async () => {
+    const { bindingService, forcedChecks } = bindingsAnswering((id) => (id === 'max-c' ? {} : TIMED_OUT));
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'interactive' });
+    expect(outcome).toMatchObject({ ok: true, route: { profileId: 'max-c' } });
+    expect(forcedChecks).toEqual([]);
+  });
+
+  it('checks a chosen account once more when its check runs out of time', async () => {
+    const { bindingService, forcedChecks } = bindingsAnswering((_id, forced) => (forced ? {} : TIMED_OUT));
+    const routing = service({ bindingService });
+    expect(await routing.admit(profiles[1]!, 'persisted', 'local', { recheckTimedOut: true })).toMatchObject({ ok: true });
+    expect(forcedChecks).toEqual(['max-b']);
+  });
+
+  it('checks a session\'s own account again when it restarts', async () => {
+    const { bindingService, forcedChecks } = bindingsAnswering((_id, forced) => (forced ? {} : TIMED_OUT));
+    const outcome = await service({ bindingService }).resolveRouteForSpawn({ provider: 'claude', origin: 'interactive', persistedProfileId: 'max-b' });
+    expect(outcome).toMatchObject({ ok: true, route: { profileId: 'max-b', source: 'persisted' } });
+    expect(forcedChecks).toEqual(['max-b']);
+  });
+
+  it('tells a chosen account\'s timed-out check apart from a sign-in problem', async () => {
+    const { bindingService } = bindingsAnswering(() => TIMED_OUT);
+    const outcome = await service({ bindingService }).admit(profiles[1]!, 'persisted');
+    expect(outcome).toMatchObject({ ok: false, code: 'profile-not-bound-on-node', profileId: 'max-b' });
+    expect(outcome.ok === false && outcome.detail).toBe(
+      "Couldn't check the Label max-b account's sign-in because the check didn't finish in time. This usually means the computer is busy, so try again in a moment.",
+    );
   });
 });

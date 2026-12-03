@@ -20,6 +20,16 @@ describe('accountFailoverNote', () => {
     expect(accountFailoverNote({ ...notSwitched, reason: 'busy' }, true)?.content).not.toMatch(/No other account/);
   });
 
+  it('blames a busy computer, not a lack of accounts, when sign-in checks ran out of time', () => {
+    const unchecked = { outcome: 'not-switched' as const, reason: 'sign-in-unchecked' as const, considered: [] };
+    const parked = accountFailoverNote(unchecked, true);
+    expect(parked?.content).toMatch(/didn't finish in time/);
+    expect(parked?.content).toMatch(/parked and will resume when the limit lifts/);
+    expect(parked?.content).not.toMatch(/No other account/);
+    expect(parked?.metadata).toEqual({ providerLimitParked: true, accountFailover: true, accountFailoverOutcome: 'sign-in-unchecked' });
+    expect(accountFailoverNote(unchecked, false)?.content).toMatch(/Switch accounts from the session header in a moment/);
+  });
+
   it('never leaves an offer that arrived mid-switch without a note', () => {
     const offered = { outcome: 'offered' as const, toProfileId: 'max-b' };
     expect(accountFailoverNote(offered, true)?.content).toMatch(/resumes when the limit lifts/);

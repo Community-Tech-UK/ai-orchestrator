@@ -27,7 +27,8 @@ import type { ExecutionLocation, NodePlacementPrefs } from './worker-node.types'
  * Status when the conversation ended
  */
 export type ConversationEndStatus = 'completed' | 'error' | 'terminated';
-export type HistoryRestoreMode = 'native-resume' | 'resume-unconfirmed' | 'replay-fallback';
+/** `fresh`: nothing had reached the provider yet, so a new session started and nothing was resumed or replayed. */
+export type HistoryRestoreMode = 'native-resume' | 'resume-unconfirmed' | 'replay-fallback' | 'fresh';
 
 /**
  * A precomputed transcript snippet attached to a `ConversationHistoryEntry`.

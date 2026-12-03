@@ -38,6 +38,18 @@ export function accountFailoverNote(outcome: AccountFailoverOutcome, parked: boo
         };
   }
   if (outcome.outcome !== 'not-switched') return null;
+  if (outcome.reason === 'sign-in-unchecked') {
+    const unchecked = "Usage limit reached. Couldn't check whether the other accounts in this pool are signed in because the check didn't finish in time, which usually means the computer is busy.";
+    return parked
+      ? {
+          content: `${unchecked} This session is parked and will resume when the limit lifts; to continue sooner, switch accounts from the session header.`,
+          metadata: { providerLimitParked: true, accountFailover: true, accountFailoverOutcome: outcome.reason },
+        }
+      : {
+          content: `${unchecked} Switch accounts from the session header in a moment, or send your message again once the limit resets.`,
+          metadata: { accountFailover: true, accountFailoverOutcome: outcome.reason },
+        };
+  }
   if (parked) {
     return {
       content: outcome.reason === 'no-candidate'

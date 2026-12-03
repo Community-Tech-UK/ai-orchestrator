@@ -249,3 +249,65 @@ describe('Codex binding', () => {
     expect(await bindings.checkBinding(profile('codex', 'pro-b', 'y@example.com'))).toMatchObject({ state: 'identity-mismatch', observedAccountKey: 'acct-1' });
   });
 });
+
+describe('ProviderAccountBindingService checks running side by side', () => {
+  /** A Claude check whose answers arrive only when the test releases them, in any order. */
+  function controlledChecks() {
+    const pending: Array<(result: ClaudeAuthStatusResult) => void> = [];
+    const bindings = new ProviderAccountBindingService({
+      resolveHome: () => ({ kind: 'derived', home: HOME }),
+      runClaudeAuthStatus: () => new Promise<ClaudeAuthStatusResult>((resolve) => { pending.push(resolve); }),
+      now: () => now,
+    });
+    return { bindings, pending };
+  }
+  const signedIn = claudeJson({ loggedIn: true, authMethod: 'claude.ai', configDirectory: HOME });
+  const timedOut: ClaudeAuthStatusResult = { exitCode: null, stdout: '', timedOut: true };
+
+  it('lets a second look share a check already running, run again after a cached timeout, and reuse a clear answer', async () => {
+    const { bindings, pending } = controlledChecks();
+    const target = profile('claude', 'max-b');
+    const first = bindings.checkBinding(target);
+    const secondLook = bindings.checkBinding(target, undefined, { retryTimeout: true });
+    expect(pending).toHaveLength(1);
+    pending[0]!(timedOut);
+    expect(await first).toMatchObject({ errorCode: 'timeout' });
+    expect(await secondLook).toMatchObject({ errorCode: 'timeout' });
+
+    // With nothing running, a second look runs a new check rather than reuse the cached timeout.
+    const fresh = bindings.checkBinding(target, undefined, { retryTimeout: true });
+    expect(pending).toHaveLength(2);
+    pending[1]!(signedIn);
+    expect(await fresh).toMatchObject({ state: 'authenticated' });
+
+    // Another session's second look then reuses that clear answer instead of loading a busy computer again.
+    expect(await bindings.checkBinding(target, undefined, { retryTimeout: true })).toMatchObject({ state: 'authenticated' });
+    expect(pending).toHaveLength(2);
+  });
+
+  it('keeps the newer answer when an older check finishes last', async () => {
+    const { bindings, pending } = controlledChecks();
+    const target = profile('claude', 'max-b');
+    const older = bindings.checkBinding(target);
+    const newer = bindings.checkBinding(target, undefined, { force: true });
+    pending[1]!(signedIn);
+    await newer;
+    pending[0]!(timedOut);
+    await older;
+    expect(bindings.getCached('claude', 'max-b')).toMatchObject({ state: 'authenticated' });
+  });
+
+  it('lets an older check finishing first neither drop the newer check nor cache its stale answer', async () => {
+    const { bindings, pending } = controlledChecks();
+    const target = profile('claude', 'max-b');
+    const older = bindings.checkBinding(target);
+    const newer = bindings.checkBinding(target, undefined, { force: true });
+    pending[0]!(timedOut);
+    await older;
+    expect(bindings.getCached('claude', 'max-b')).toBeNull();
+    const joined = bindings.checkBinding(target, undefined, { retryTimeout: true });
+    expect(pending).toHaveLength(2);
+    pending[1]!(signedIn);
+    expect(await joined).toBe(await newer);
+  });
+});

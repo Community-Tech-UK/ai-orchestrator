@@ -2,8 +2,8 @@
  * DeferredPermissionHandler — Resumes a CLI session after deferred tool-use approval/denial.
  *
  * Extracted from instance-lifecycle.ts to isolate the deferred-permission
- * resume flow (mutex acquire → terminate old adapter → write decision →
- * respawn with --resume → health check).
+ * resume flow (mutex acquire → build the new adapter → write decision →
+ * stop the held CLI → respawn with --resume → health check).
  *
  * Not a singleton — accepts dependencies via constructor injection.
  */
@@ -112,9 +112,10 @@ export class DeferredPermissionHandler {
    * Resume a Claude CLI session after the user approves or denies a deferred tool use.
    *
    * Flow:
-   * 1. Write the user's decision to a file keyed by tool_use_id
-   * 2. Terminate the old (exited) adapter
-   * 3. Spawn a new adapter with --resume pointing to the same session
+   * 1. Build the new adapter with --resume pointing to the same session; a
+   *    refusal stops here and leaves the held CLI waiting
+   * 2. Write the user's decision to a file keyed by tool_use_id
+   * 3. Stop the held CLI and spawn the new adapter
    * 4. The hook is re-invoked, reads the decision file, returns allow/deny (+ updatedInput)
    * 5. Claude CLI continues or receives a denial tool_result
    *
@@ -165,33 +166,7 @@ export class DeferredPermissionHandler {
       if (!latest) {
         throw new Error(`Instance ${instanceId} not found`);
       }
-      if (INTERRUPT_IN_FLIGHT_STATUSES.has(latest.status)) {
-        const pendingAdapter = this.deps.getAdapter(instanceId);
-        const pendingClaudeAdapter = pendingAdapter as unknown as ClaudeCliAdapter | undefined;
-        const pendingDeferred = typeof pendingClaudeAdapter?.getDeferredToolUse === 'function'
-          ? pendingClaudeAdapter.getDeferredToolUse()
-          : null;
-        if (pendingDeferred) {
-          // Still write the decision so the hook/tool call isn't silently
-          // lost, even though we won't respawn to deliver it right now.
-          const decisionVerb: 'allow' | 'deny' | 'modify' =
-            !approved ? 'deny' : updatedInput !== undefined ? 'modify' : 'allow';
-          this.services.writeDecision(
-            pendingDeferred.toolUseId,
-            decisionVerb,
-            approved
-              ? 'User approved via orchestrator UI (interrupt in flight)'
-              : harnessRefusal({ note: options?.denyNote, autoReason: options?.autoReason }, 'User denied via orchestrator UI (interrupt in flight)'),
-            updatedInput,
-          );
-        }
-        logger.warn('Skipping deferred-permission respawn; interrupt already in flight', {
-          instanceId,
-          status: latest.status,
-          approved,
-        });
-        return;
-      }
+      if (this.skipForInterruptInFlight(instanceId, latest.status, approved, updatedInput, options)) return;
 
       const oldAdapter = this.deps.getAdapter(instanceId);
       if (!oldAdapter) {
@@ -255,12 +230,12 @@ export class DeferredPermissionHandler {
         throw new Error(`Deferred permission recovery cannot continue: ${recoveryPlan.kind === 'failed' ? recoveryPlan.reason : recoveryPlan.reason}`);
       }
 
-      // 1. Write decision file for the hook to read on resume.
+      // Write the decision file for the hook to read on resume.
       // When updatedInput is supplied and approved, store a 'modify' decision so
       // the hook can forward the replacement input to the CLI.
       const decisionVerb: 'allow' | 'deny' | 'modify' =
         !approved ? 'deny' : updatedInput !== undefined ? 'modify' : 'allow';
-      this.services.writeDecision(
+      const writeDecision = (): void => this.services.writeDecision(
         deferred.toolUseId,
         decisionVerb,
         approved ? 'User approved via orchestrator UI'
@@ -271,6 +246,7 @@ export class DeferredPermissionHandler {
       // A loop is awaiting this adapter's resident response. Keep its process
       // owner and listeners rather than leaving that promise on a dead adapter.
       if (oldAdapter instanceof ClaudeCliAdapter && oldAdapter.hasPendingResidentRequest()) {
+        writeDecision();
         // Only a person's own refusal pauses the loop; a saved rule or the
         // reviewer refusing (autoReason) is policy the loop can work around.
         if (!approved && !options?.autoReason) this.services.pauseLoopForDeclinedPermission?.(instanceId);
@@ -292,14 +268,10 @@ export class DeferredPermissionHandler {
         return;
       }
 
-      // 2. Terminate old adapter (process already exited, but clean up state)
-      markDeferredPermissionResume(instanceId);
-      this.ops.transitionState(instance, 'respawning');
-      await oldAdapter.terminate(true).catch(() => { /* already exited */ });
-      this.deps.deleteAdapter(instanceId);
-      this.deps.deleteDiffTracker?.(instanceId);
-
-      // 3. Build spawn options with resume
+      // Build the replacement before touching the held CLI. A refusal here (an
+      // automation's saved limits forbidding auto-approve, account routing)
+      // then leaves the call waiting for another answer instead of killing the
+      // CLI and stranding the session in `respawning` (3 December 2026).
       const cliType = await this.ops.resolveCliTypeForInstance(instance);
       const spawnOptions: UnifiedSpawnOptions = applyProviderSessionDurability(cliType, instance, {
         instanceId: instance.id,
@@ -323,25 +295,49 @@ export class DeferredPermissionHandler {
         permissionHookPath: this.ops.getPermissionHookPath(instance.yoloMode),
       });
 
-      // 4. Create and spawn new adapter
       const adapter = await this.ops.createCliAdapter(cliType, spawnOptions, instance.executionLocation);
-
-      // Inject the decision directory into the adapter's environment so the hook
-      // can find the decision file.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (adapter as any).config.env = {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ...(adapter as any).config.env,
-        ORCHESTRATOR_DECISION_DIR: this.services.getDecisionDir(),
-      };
-
-      this.deps.setupAdapterEvents(instanceId, adapter);
-      this.deps.setAdapter(instanceId, adapter);
-      if (this.deps.setDiffTracker) {
-        this.deps.setDiffTracker(instanceId, this.services.createDiffTracker(instance.workingDirectory));
-      }
-
       try {
+        // Building the replacement can wait (account routing). A Stop, a close or
+        // an adapter swap in that time wins over this answer, as at the re-check above.
+        if (this.skipForInterruptInFlight(instanceId, instance.status, approved, updatedInput, options)) {
+          await adapter.terminate(false).catch(() => { /* never spawned */ });
+          return;
+        }
+        if (this.deps.getInstance(instanceId) !== instance || this.deps.getAdapter(instanceId) !== oldAdapter) {
+          throw new Error(`Instance ${instanceId} changed while its permission answer was applied`);
+        }
+
+        // Inject the decision directory into the adapter's environment so the hook
+        // can find the decision file.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (adapter as any).config.env = {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          ...(adapter as any).config.env,
+          ORCHESTRATOR_DECISION_DIR: this.services.getDecisionDir(),
+        };
+
+        writeDecision();
+        markDeferredPermissionResume(instanceId);
+        this.ops.transitionState(instance, 'respawning');
+      } catch (error) {
+        // The replacement never started; drop it rather than leave it registered anywhere.
+        await adapter.terminate(false).catch(() => { /* never spawned */ });
+        throw error;
+      }
+      try {
+        await oldAdapter.terminate(true).catch(() => { /* already exited */ });
+        this.deps.deleteAdapter(instanceId);
+        this.deps.deleteDiffTracker?.(instanceId);
+        // The held process was stopped on purpose. Keeping its pid would let the
+        // stale-runtime check report it as a crash while the new CLI starts.
+        instance.processId = null;
+
+        this.deps.setupAdapterEvents(instanceId, adapter);
+        this.deps.setAdapter(instanceId, adapter);
+        if (this.deps.setDiffTracker) {
+          this.deps.setDiffTracker(instanceId, this.services.createDiffTracker(instance.workingDirectory));
+        }
+
         const pid = await adapter.spawn();
         instance.processId = pid;
         instance.sessionId = deferred.sessionId;
@@ -379,5 +375,45 @@ export class DeferredPermissionHandler {
       clearDeferredPermissionResume(instanceId);
       release?.();
     }
+  }
+
+  /**
+   * An interrupt or cancel that moved the instance off waiting_for_permission
+   * wins over this answer (LT-137): record the decision so the held call is not
+   * silently lost, but do not respawn. Returns true when the resume stops here.
+   */
+  private skipForInterruptInFlight(
+    instanceId: string,
+    status: InstanceStatus,
+    approved: boolean,
+    updatedInput: Record<string, unknown> | undefined,
+    options: ResumeDeferredOptions | undefined,
+  ): boolean {
+    if (!INTERRUPT_IN_FLIGHT_STATUSES.has(status)) return false;
+    const pendingAdapter = this.deps.getAdapter(instanceId);
+    const pendingClaudeAdapter = pendingAdapter as unknown as ClaudeCliAdapter | undefined;
+    const pendingDeferred = typeof pendingClaudeAdapter?.getDeferredToolUse === 'function'
+      ? pendingClaudeAdapter.getDeferredToolUse()
+      : null;
+    if (pendingDeferred) {
+      // Still write the decision so the hook/tool call isn't silently
+      // lost, even though we won't respawn to deliver it right now.
+      const decisionVerb: 'allow' | 'deny' | 'modify' =
+        !approved ? 'deny' : updatedInput !== undefined ? 'modify' : 'allow';
+      this.services.writeDecision(
+        pendingDeferred.toolUseId,
+        decisionVerb,
+        approved
+          ? 'User approved via orchestrator UI (interrupt in flight)'
+          : harnessRefusal({ note: options?.denyNote, autoReason: options?.autoReason }, 'User denied via orchestrator UI (interrupt in flight)'),
+        updatedInput,
+      );
+    }
+    logger.warn('Skipping deferred-permission respawn; interrupt already in flight', {
+      instanceId,
+      status,
+      approved,
+    });
+    return true;
   }
 }

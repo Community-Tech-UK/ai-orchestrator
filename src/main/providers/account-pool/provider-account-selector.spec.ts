@@ -55,6 +55,16 @@ describe('selectAccount', () => {
     expect(selectAccount(input({ bindings, ignoreBindings: true })).profileId).toBe('legacy');
   });
 
+  it('names a sign-in check that gave no clear answer apart from a signed-out account', () => {
+    const bindings = new Map<string, AccountBindingState>([['legacy', 'unavailable'], ['max-b', 'unauthenticated'], ['max-c', 'authenticated']]);
+    const result = selectAccount(input({ bindings }));
+    expect(result.profileId).toBe('max-c');
+    expect(result.considered).toEqual([
+      { profileId: 'legacy', vetoReason: 'unverified' },
+      { profileId: 'max-b', vetoReason: 'unbound' },
+    ]);
+  });
+
   it('never picks disabled-policy profiles, even interactively', () => {
     const result = selectAccount(input({ profiles: [profile('legacy', 0, { automationPolicy: 'disabled' })] }));
     expect(result).toEqual({ profileId: null, considered: [{ profileId: 'legacy', vetoReason: 'automation-disallowed' }] });

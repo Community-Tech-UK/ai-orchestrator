@@ -78,6 +78,28 @@ describe('SessionOptionsMenuComponent', () => {
     expect(events).toEqual(['mode', 'yolo', 'fast']);
   });
 
+  it('says beside the switch when the scheduled job that started the session forbids Auto-approve, and does nothing on click', () => {
+    const automationAuthority = { provider: 'claude', model: 'sonnet', modelTier: 'balanced', reasoningEffort: 'high', yoloMode: false } as const;
+    const fixture = open(session({ yoloMode: false, automationAuthority }));
+    const events: string[] = [];
+    fixture.componentInstance.toggleYolo.subscribe(() => events.push('yolo'));
+    const button = option(fixture, 'Auto-approve: off')!;
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    button.click();
+    expect(events).toEqual([]);
+    expect(fixture.nativeElement.textContent).toContain('The scheduled job that started this session does not allow Auto-approve');
+    expect(fixture.nativeElement.textContent).not.toContain('Runs tools and edits without asking you');
+  });
+
+  it('keeps Auto-approve available when the scheduled job allows it', () => {
+    const automationAuthority = { provider: 'claude', model: 'sonnet', modelTier: 'balanced', reasoningEffort: 'high', yoloMode: true } as const;
+    const fixture = open(session({ yoloMode: false, automationAuthority }));
+    const events: string[] = [];
+    fixture.componentInstance.toggleYolo.subscribe(() => events.push('yolo'));
+    option(fixture, 'Auto-approve: off')!.click();
+    expect(events).toEqual(['yolo']);
+  });
+
   it('holds mode and Fast while a turn runs, and Auto-approve while the session is starting', () => {
     const busy = open(session({ status: 'busy' }));
     const events: string[] = [];

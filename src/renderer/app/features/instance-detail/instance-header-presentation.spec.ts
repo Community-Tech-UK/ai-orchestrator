@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   agentModeName,
+  autoApproveForbidden,
   copilotAccountBadgeFor,
   remoteNodeTooltip,
   waitReasonDetail,
@@ -93,5 +94,20 @@ describe('remoteNodeTooltip', () => {
 
   it('names the computer, never a raw id, when it is no longer registered', () => {
     expect(remoteNodeTooltip(null, 'Windows computer')).toBe('Windows computer is no longer registered');
+  });
+});
+
+describe('autoApproveForbidden', () => {
+  const authority = (yoloMode: boolean) => ({ provider: 'claude', model: 'sonnet', modelTier: 'balanced', reasoningEffort: 'high', yoloMode }) as const;
+
+  it('is true only for a session whose scheduled job was saved without Auto-approve and that has it off', () => {
+    expect(autoApproveForbidden({ yoloMode: false, automationAuthority: authority(false) })).toBe(true);
+    expect(autoApproveForbidden({ yoloMode: false, automationAuthority: authority(true) })).toBe(false);
+    expect(autoApproveForbidden({ yoloMode: false })).toBe(false);
+    expect(autoApproveForbidden(undefined)).toBe(false);
+  });
+
+  it('never traps a session that already has Auto-approve on: turning it off stays possible', () => {
+    expect(autoApproveForbidden({ yoloMode: true, automationAuthority: authority(false) })).toBe(false);
   });
 });

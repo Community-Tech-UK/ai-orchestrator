@@ -163,7 +163,7 @@ describe('tryAccountSwitchInPlace (MiMo multi-account live switch)', () => {
     const calls = deps();
     await expect(tryAccountSwitchInPlace({ instance: target, desired: desired(), adapter, oldAccount: oldAccount(), ...calls }))
       .rejects.toMatchObject({ name: 'AccountRoutingError', code: 'profile-not-bound-on-node',
-        message: expect.stringContaining('auth-list-unreadable') });
+        message: expect.stringContaining("Couldn't verify") });
     expect(execFile).toHaveBeenCalledOnce();
     expect(execFile).toHaveBeenCalledWith('/fixture/selected-opencode', ['auth', 'list'],
       expect.objectContaining({ timeout: 8_000, maxBuffer: 256 * 1024 }), expect.any(Function));

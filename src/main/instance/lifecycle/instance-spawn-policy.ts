@@ -10,9 +10,13 @@ import { createProviderPromptCheckpoint } from './instance-provider-prompt-check
 import { requireOpenCodeNativeForkPlacement } from './opencode-native-fork-placement';
 import { resolveContextCeilingTokens } from '../../cli/adapters/context-ceiling';
 import { resolveClaudeBashOutputMaxChars } from '../../cli/adapters/claude-output-caps';
-export function applyInstanceSpawnPolicy(cliType:string,instance:Pick<Instance,'depth'|'parentId'|'metadata'|'additionalDirectories'|'automationAuthority'> & {id?:string;executionLocation?:Instance['executionLocation']}|undefined,options:UnifiedSpawnOptions,livePermissionPromptsEnabled=false):UnifiedSpawnOptions {
+/** The saved limits of the automation that started this session. A runtime change also asks before it stops the running CLI. */
+export function boundToAutomationAuthority(cliType:string,instance:Pick<Instance,'automationAuthority'> & {executionLocation?:Instance['executionLocation']}|undefined,options:UnifiedSpawnOptions):UnifiedSpawnOptions {
   if (instance?.automationAuthority && instance.executionLocation?.type === 'remote') refuseAutomationAuthority('remote execution cannot enforce the saved limits');
-  options = boundAutomationSpawnOptions(instance?.automationAuthority, cliType, options);
+  return boundAutomationSpawnOptions(instance?.automationAuthority, cliType, options);
+}
+export function applyInstanceSpawnPolicy(cliType:string,instance:Pick<Instance,'depth'|'parentId'|'metadata'|'additionalDirectories'|'automationAuthority'> & {id?:string;executionLocation?:Instance['executionLocation']}|undefined,options:UnifiedSpawnOptions,livePermissionPromptsEnabled=false):UnifiedSpawnOptions {
+  options = boundToAutomationAuthority(cliType, instance, options);
   const m = instance?.metadata;
   const baseReason=machineSessionReasonOf(instance);
   const reason=(baseReason === null || baseReason === 'child') && m?.['loopRunId'] ? 'loop' : baseReason;
