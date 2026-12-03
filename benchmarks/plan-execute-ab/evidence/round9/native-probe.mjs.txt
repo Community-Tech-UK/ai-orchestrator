@@ -1,0 +1,20 @@
+// usage: PLAN_EX_AB_LOCAL_KEY=... node native-probe.mjs <baseUrl> <promptFile> <label> <nPredict> [repeat]
+// Sends uncached native /completion requests (unique nonce each) and prints the server's own timings. Never prints the key.
+import { readFileSync, appendFileSync } from 'node:fs';
+const [base, file, label, nPredict = '256', repeat = '1'] = process.argv.slice(2);
+const key = process.env.PLAN_EX_AB_LOCAL_KEY;
+if (!key) { console.error('no key'); process.exit(9); }
+const text = readFileSync(file, 'utf8');
+for (let i = 0; i < Number(repeat); i++) {
+  const prompt = `probe nonce ${Math.random().toString(36).slice(2, 10)}\n${text}`;
+  const t0 = Date.now();
+  const res = await fetch(`${base}/completion`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body: JSON.stringify({ prompt, n_predict: Number(nPredict), cache_prompt: false, ignore_eos: true, temperature: 0, stream: false }),
+  });
+  const body = await res.json();
+  const t = body.timings ?? {};
+  const row = { label, i, at: new Date().toISOString(), status: res.status, wallMs: Date.now() - t0, prompt_n: t.prompt_n, prompt_ms: t.prompt_ms, prompt_per_second: t.prompt_per_second, predicted_n: t.predicted_n, predicted_ms: t.predicted_ms, predicted_per_second: t.predicted_per_second, cache_n: t.cache_n };
+  console.log(JSON.stringify(row));
+  appendFileSync(new URL('./native-probes.jsonl', import.meta.url), JSON.stringify(row) + '\n');
+}

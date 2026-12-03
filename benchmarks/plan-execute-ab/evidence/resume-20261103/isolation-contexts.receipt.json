@@ -1,0 +1,25 @@
+{
+  "name": "isolation-contexts",
+  "argv": [
+    "rtk",
+    "proxy",
+    "/Users/suas/Applications/Docker.app/Contents/Resources/bin/docker",
+    "context",
+    "ls",
+    "--format",
+    "{{json .}}"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:50:49.748971+00:00",
+  "seconds": 0.134,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-isolation-contexts",
+    "TMPDIR": "/tmp/aio-r4-e8h45wy9"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/isolation-contexts.log",
+  "logBytes": 293,
+  "logSha256": "5bb44c06f885f316a554379b5d34746a1bbfb1903a54495cad86cda4a7dbea99"
+}

@@ -1,0 +1,33 @@
+diff --git a/.github/workflows/model-catalog-watch.yml b/.github/workflows/model-catalog-watch.yml
+index 38ac2e8..d825cb5 100644
+--- a/.github/workflows/model-catalog-watch.yml
++++ b/.github/workflows/model-catalog-watch.yml
+@@ -85,6 +85,3 @@ jobs:
+             gh issue create --title "$issue_title" --body-file "$issue_body_file"
+           fi
+ 
+-      - name: Fail until catalog drift is reviewed
+-        if: steps.refresh.outputs.drift == 'true'
+-        run: exit 1
+diff --git a/scripts/__tests__/release-workflow.spec.ts b/scripts/__tests__/release-workflow.spec.ts
+index e6a1d45..ce5f2c2 100644
+--- a/scripts/__tests__/release-workflow.spec.ts
++++ b/scripts/__tests__/release-workflow.spec.ts
+@@ -84,8 +84,6 @@ describe("Harness release workflow", () => {
+     const install = steps.find((step) => step.name === "Install dependencies");
+     const refresh = steps.find((step) => step.name === "Refresh model-catalog snapshot");
+     const issue = steps.find((step) => step.name === "Open or update drift issue");
+-    const fail = steps.find((step) => step.name === "Fail until catalog drift is reviewed");
+-
+     expect(checkout?.with).toEqual({ "persist-credentials": false });
+     expect(install?.run).toBe("npm ci --ignore-scripts");
+     expect(refresh?.run).toContain("npm run sync:model-catalog");
+@@ -97,8 +95,6 @@ describe("Harness release workflow", () => {
+     expect(issue?.run).toContain("gh issue create");
+     expect(issue?.run).toContain("gh issue edit");
+     expect(issue?.run).toContain("Model catalog drift detected");
+-    expect(fail?.if).toContain("steps.refresh.outputs.drift == 'true'");
+-    expect(fail?.run).toBe("exit 1");
+   });
+ 
+   it("grants write permission only to the final publish job", () => {

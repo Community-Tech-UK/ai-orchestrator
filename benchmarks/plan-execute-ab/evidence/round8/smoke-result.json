@@ -1,0 +1,16 @@
+{
+  "finalText": "Done — here's what happened:\n\n1. **Read `answer.txt`** — it contained `0`.\n2. **Changed its value to `42`** — confirmed in the file.\n3. **Ran `npm test`** — the test passed (1/1).",
+  "usage": {
+    "inputTokens": 18235,
+    "outputTokens": 387,
+    "cacheReadTokens": 54840,
+    "cacheWriteTokens": 0
+  },
+  "turns": 4,
+  "toolErrors": [],
+  "hitTurnCap": false,
+  "durationMs": 5495,
+  "exitCode": 0,
+  "timedOut": false,
+  "rawLogPath": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab/smoke-T9wYY7/agent.log"
+}

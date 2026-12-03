@@ -1,0 +1,1165 @@
+diff --git a/apps/web/src/app/content/content-offline.spec.ts b/apps/web/src/app/content/content-offline.spec.ts
+index 0efa0e0..d507efb 100644
+--- a/apps/web/src/app/content/content-offline.spec.ts
++++ b/apps/web/src/app/content/content-offline.spec.ts
+@@ -821,4 +821,85 @@ describe('ContentService offline', () => {
+       }
+     });
+   });
++
++  describe('write-through waits for delivery', () => {
++    it('resolves a busy write only after the queued replay delivers it', async () => {
++      const harness = configure({ offline: true });
++      await harness.service.save('journal', 'one');
++      harness.goOnline();
++      const inFlight = new Subject<unknown>();
++      let postCount = 0;
++      harness.responders.post = () =>
++        ++postCount === 1 ? inFlight : of({ syncVersion: 3 });
++      const flushing = harness.service.flushOutbox();
++      await vi.waitFor(() => expect(contentWrites(harness.calls)).toHaveLength(1));
++
++      const second = harness.service.save('journal', 'two');
++      let settled = false;
++      void second.then(() => {
++        settled = true;
++      });
++      // Once the change is queued, write-through has reached its wait; it must
++      // not resolve around a replay that has not delivered this change yet.
++      await vi.waitFor(async () => {
++        expect(await harness.outbox.list(USER_ID)).toHaveLength(2);
++      });
++      expect(settled).toBe(false);
++
++      inFlight.next({ syncVersion: 2 });
++      await Promise.all([flushing, second]);
++      expect(settled).toBe(true);
++      expect(harness.service.outboxStatus()).toEqual({ pending: 0, failed: 0 });
++      expect(await harness.outbox.list(USER_ID)).toEqual([]);
++    });
++
++    it('runs an earlier queued change before resolving a deferred write', async () => {
++      const harness = configure({ offline: true });
++      const first = await harness.service.save('journal', 'one');
++      harness.goOnline();
++      harness.responders.post = () => throwError(() => ({ status: 503 }));
++      await harness.service.flushOutbox();
++      expect(harness.service.outboxStatus().pending).toBe(1);
++
++      harness.calls.length = 0;
++      harness.responders.post = () => of({ syncVersion: 4 });
++      const second = await harness.service.save('journal', 'two');
++
++      // The write resolved only once both changes had actually been sent.
++      expect(contentWrites(harness.calls)).toEqual([
++        ['post', '/api/content', expect.objectContaining({ id: first })],
++        ['post', '/api/content', expect.objectContaining({ id: second })],
++      ]);
++      expect(harness.service.outboxStatus()).toEqual({ pending: 0, failed: 0 });
++    });
++
++    it('ignores a stale outbox listing that resolves after a newer one', async () => {
++      const harness = configure();
++      harness.responders.post = () => unreachable();
++      const realList = harness.outbox.list.bind(harness.outbox);
++      let releaseStale: () => void = () => {};
++      const staleGate = new Promise<void>((resolve) => {
++        releaseStale = resolve;
++      });
++      let listCalls = 0;
++      harness.outbox.list = async (userId: string) => {
++        listCalls += 1;
++        const ops = await realList(userId);
++        if (listCalls === 1) await staleGate;
++        return ops;
++      };
++
++      // First refresh: empty outbox, held at its listing.
++      const stale = harness.service.refreshOutboxStatus();
++      expect(listCalls).toBe(1);
++      // A newer refresh sees the change queued meanwhile and writes the count.
++      await harness.service.save('journal', 'queued while the first read hung');
++      expect(harness.service.outboxStatus()).toEqual({ pending: 1, failed: 0 });
++
++      releaseStale();
++      await stale;
++      // The stale (empty) listing resolved last and must not overwrite it.
++      expect(harness.service.outboxStatus()).toEqual({ pending: 1, failed: 0 });
++    });
++  });
+ });
+diff --git a/apps/web/src/app/content/content.service.ts b/apps/web/src/app/content/content.service.ts
+index da5ee7e..e7f3598 100644
+--- a/apps/web/src/app/content/content.service.ts
++++ b/apps/web/src/app/content/content.service.ts
+@@ -272,6 +272,8 @@ export class ContentService {
+   private legacyMigrationAttempts = 0;
+   private legacyMigrationPaused = false;
+   private lifecycleGeneration = 0;
++  /** Only the newest overlapping outbox refresh may write the status. */
++  private outboxRefreshSeq = 0;
+   private globalMemoEpoch = 0;
+   private readonly typeMemoEpochs = new Map<string, number>();
+ 
+@@ -1230,8 +1232,11 @@ export class ContentService {
+   /**
+    * Queue a write on the device, then try to deliver it.
+    *
+-   * Resolves once the change is safe: either the server accepted it, or it is
+-   * stored in the outbox and will be replayed when the server can be reached.
++   * Resolves once the change is safe: the server accepted it, or it is stored
++   * in the outbox for the backoff retry (offline, or a connection that stopped
++   * answering). When an earlier change still has to go first, this waits for
++   * that replay instead of resolving around it, so callers never report a save
++   * as settled while their change is still on its way.
+    * Rejects, exactly as a direct request did, when the server refuses it.
+    *
+    * Without an outbox (no IndexedDB, no account scope) this is the plain
+@@ -1264,14 +1269,16 @@ export class ContentService {
+       // A list loaded while the request was in flight may predate it.
+       this.forget(op.contentType ?? undefined);
+     }
+-    if (generation === this.lifecycleGeneration) {
+-      await this.refreshOutboxStatus();
+-    }
+     if (outcome === 'deferred' || outcome === 'busy') {
+-      // Earlier changes are still queued; deliver in order behind them. A
++      // Earlier changes are still queued; deliver in order behind them, and
++      // only report the save once this change's turn has actually run. A
+       // change that could not go at all is left to the backoff retry instead
+-      // of being re-sent straight into the same dead connection.
+-      void this.flushOutbox();
++      // of being re-sent straight into the same dead connection. The wait is
++      // bounded: every send in the pass carries SEND_TIMEOUT_MS.
++      await this.flushOutbox();
++    }
++    if (generation === this.lifecycleGeneration) {
++      await this.refreshOutboxStatus();
+     }
+   }
+ 
+@@ -1593,9 +1600,13 @@ export class ContentService {
+ 
+   /** Re-read the outbox counts for the signed-in account. */
+   async refreshOutboxStatus(): Promise<void> {
++    // Two refreshes can overlap while their IndexedDB listings are read; a
++    // stale listing resolving late must not overwrite the newer counts.
++    const seq = ++this.outboxRefreshSeq;
+     const generation = this.lifecycleGeneration;
+     const userId = this.auth.getAccountId();
+     const ops = userId && this.outbox.isAvailable() ? await this.outbox.list(userId) : [];
++    if (seq !== this.outboxRefreshSeq) return;
+     if (generation !== this.lifecycleGeneration || this.auth.getAccountId() !== userId) return;
+     const failed = ops.filter((op) => op.status === 'failed').length;
+     const next = { pending: ops.length - failed, failed };
+diff --git a/apps/web/src/app/daily-practice/daily-check-in.component.html b/apps/web/src/app/daily-practice/daily-check-in.component.html
+index f8ddf38..81265cc 100644
+--- a/apps/web/src/app/daily-practice/daily-check-in.component.html
++++ b/apps/web/src/app/daily-practice/daily-check-in.component.html
+@@ -10,7 +10,7 @@
+     <p>{{ 'dailyPractice.checkIn.intro' | transloco }}</p>
+     <p class="privacy-note">{{ 'dailyPractice.common.privacyWrite' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'dailyPractice.common.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/daily-practice/daily-check-in.component.ts b/apps/web/src/app/daily-practice/daily-check-in.component.ts
+index 0b67352..dc17f43 100644
+--- a/apps/web/src/app/daily-practice/daily-check-in.component.ts
++++ b/apps/web/src/app/daily-practice/daily-check-in.component.ts
+@@ -59,7 +59,6 @@ export class DailyCheckInComponent implements OnInit {
+   private readonly autosave = createAutosave(() => this.persistEntry(), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = reloadOnSync([DAILY_CHECKIN_TYPE], () => void this.load());
+ 
+diff --git a/apps/web/src/app/daily-practice/daily-pledge.component.html b/apps/web/src/app/daily-practice/daily-pledge.component.html
+index baa350f..1bdb8b4 100644
+--- a/apps/web/src/app/daily-practice/daily-pledge.component.html
++++ b/apps/web/src/app/daily-practice/daily-pledge.component.html
+@@ -10,7 +10,7 @@
+     <p>{{ 'dailyPractice.pledge.intro' | transloco }}</p>
+     <p class="privacy-note">{{ 'dailyPractice.common.privacyWrite' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'dailyPractice.common.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/daily-practice/gratitude.component.html b/apps/web/src/app/daily-practice/gratitude.component.html
+index d652d19..09f610d 100644
+--- a/apps/web/src/app/daily-practice/gratitude.component.html
++++ b/apps/web/src/app/daily-practice/gratitude.component.html
+@@ -10,7 +10,7 @@
+     <p>{{ 'dailyPractice.gratitude.intro' | transloco }}</p>
+     <p class="privacy-note">{{ 'dailyPractice.common.privacyWrite' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'dailyPractice.common.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/daily-practice/morning-inventory.component.html b/apps/web/src/app/daily-practice/morning-inventory.component.html
+index 131979f..93eef36 100644
+--- a/apps/web/src/app/daily-practice/morning-inventory.component.html
++++ b/apps/web/src/app/daily-practice/morning-inventory.component.html
+@@ -10,7 +10,7 @@
+     <p>{{ 'dailyPractice.morning.intro' | transloco }}</p>
+     <p class="privacy-note">{{ 'dailyPractice.common.privacyWrite' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'dailyPractice.common.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/daily-practice/morning-inventory.component.ts b/apps/web/src/app/daily-practice/morning-inventory.component.ts
+index 26aa404..c387aca 100644
+--- a/apps/web/src/app/daily-practice/morning-inventory.component.ts
++++ b/apps/web/src/app/daily-practice/morning-inventory.component.ts
+@@ -62,7 +62,6 @@ export class MorningInventoryComponent implements OnInit {
+   private readonly autosave = createAutosave(() => this.persistEntry(), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = reloadOnSync([MORNING_INVENTORY_TYPE], () => void this.load());
+ 
+diff --git a/apps/web/src/app/daily-practice/nightly-inventory.component.html b/apps/web/src/app/daily-practice/nightly-inventory.component.html
+index bc325fb..f1bb09d 100644
+--- a/apps/web/src/app/daily-practice/nightly-inventory.component.html
++++ b/apps/web/src/app/daily-practice/nightly-inventory.component.html
+@@ -20,7 +20,7 @@
+       <p>{{ 'dailyPractice.nightly.intro' | transloco }}</p>
+       <p class="privacy-note">{{ 'dailyPractice.common.privacyWrite' | transloco }}</p>
+       <p class="autosave-note">
+-        <app-autosave-indicator [state]="autosaveState()" />
++        <app-autosave-indicator />
+         <span class="autosave-hint">{{ 'dailyPractice.common.autosaveHint' | transloco }}</span>
+       </p>
+     }
+diff --git a/apps/web/src/app/my-lists/my-list-entry.component.html b/apps/web/src/app/my-lists/my-list-entry.component.html
+index d382ed1..76d153b 100644
+--- a/apps/web/src/app/my-lists/my-list-entry.component.html
++++ b/apps/web/src/app/my-lists/my-list-entry.component.html
+@@ -83,7 +83,7 @@
+             </h2>
+           </div>
+           @if (list.cadence === 'daily' && !editingEntry()) {
+-            <app-autosave-indicator [state]="autosaveState()" />
++            <app-autosave-indicator />
+           }
+         </div>
+ 
+diff --git a/apps/web/src/app/my-lists/my-list-entry.component.ts b/apps/web/src/app/my-lists/my-list-entry.component.ts
+index 9f04124..21adfb4 100644
+--- a/apps/web/src/app/my-lists/my-list-entry.component.ts
++++ b/apps/web/src/app/my-lists/my-list-entry.component.ts
+@@ -90,7 +90,6 @@ export class MyListEntryComponent implements OnInit {
+   });
+ 
+   private readonly autosave = createAutosave(() => this.persistDaily());
+-  readonly autosaveState = this.autosave.state;
+   private previousCadence: MyListDefinition['cadence'] | null = null;
+   private lastHistorySignature = '';
+   private lastHydratedItems: string[] = [];
+diff --git a/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts b/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts
+index 1d264b3..b45c4c4 100644
+--- a/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts
++++ b/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts
+@@ -3,7 +3,8 @@ import { TestBed } from '@angular/core/testing';
+ import { Router, RouterOutlet, provideRouter } from '@angular/router';
+ import { RouterTestingHarness } from '@angular/router/testing';
+ import { TranslocoPipe } from '@jsverse/transloco';
+-import { beforeEach, describe, expect, it } from 'vitest';
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++import { ContentOutboxService } from '../../../content/content-outbox.service';
+ import { LANG_PARAM_DROPPED } from '../../../i18n/locale.service';
+ import { SaveFeedbackService } from '../../services/save-feedback.service';
+ import { AutosaveIndicatorComponent } from '../autosave-indicator.component';
+@@ -13,7 +14,7 @@ import { AppShellComponent } from './app-shell.component';
+ @Component({
+   standalone: true,
+   imports: [AutosaveIndicatorComponent],
+-  template: `<app-autosave-indicator state="idle" /><button type="button">Choose</button>`,
++  template: `<app-autosave-indicator /><button type="button">Choose</button>`,
+ })
+ class EditorPage {}
+ 
+@@ -49,26 +50,49 @@ describe('AppShellComponent save outline', () => {
+     return { harness, root, nav };
+   }
+ 
+-  it('mirrors the shared save state on the side menu', async () => {
++  it('mirrors the shared save state on the side menu, snake only for slow requests', async () => {
+     const feedback = TestBed.inject(SaveFeedbackService);
+     const source = TestBed.runInInjectionContext(() => feedback.register(async () => {}));
+     const { nav } = await render();
+     const snake = () => nav().querySelector('.app-shell__nav-snake')!;
++    vi.useFakeTimers();
++    try {
++      expect(nav().getAttribute('data-save-state')).toBe('idle');
++      expect(snake().getAttribute('data-state')).toBe('idle');
+ 
+-    expect(nav().getAttribute('data-save-state')).toBe('idle');
+-    expect(snake().getAttribute('data-state')).toBe('idle');
++      source.set('saving');
++      expect(nav().getAttribute('data-save-state')).toBe('saving');
++      // A request under a second old draws no line.
++      expect(snake().getAttribute('data-state')).toBe('idle');
++      await vi.advanceTimersByTimeAsync(1000);
++      expect(snake().getAttribute('data-state')).toBe('saving');
+ 
++      // Success is the green outline, not the line.
++      source.set('saved');
++      expect(nav().getAttribute('data-save-state')).toBe('saved');
++      expect(snake().getAttribute('data-state')).toBe('idle');
++
++      source.set('error');
++      expect(nav().getAttribute('data-save-state')).toBe('error');
++    } finally {
++      vi.useRealTimers();
++    }
++  });
++
++  it('never shows the save outline as failed while a save is travelling', async () => {
++    const feedback = TestBed.inject(SaveFeedbackService);
++    const outbox = TestBed.inject(ContentOutboxService);
++    const source = TestBed.runInInjectionContext(() => feedback.register(async () => {}));
++    const { nav } = await render();
++
++    outbox.status.set({ pending: 1, failed: 0 });
+     source.set('saving');
+     expect(nav().getAttribute('data-save-state')).toBe('saving');
+-    expect(snake().getAttribute('data-state')).toBe('saving');
+ 
+-    // Success is the green outline, not the line.
++    // Delivered: pending clears before the editor confirms. Never red.
++    outbox.status.set({ pending: 0, failed: 0 });
+     source.set('saved');
+     expect(nav().getAttribute('data-save-state')).toBe('saved');
+-    expect(snake().getAttribute('data-state')).toBe('idle');
+-
+-    source.set('error');
+-    expect(nav().getAttribute('data-save-state')).toBe('error');
+   });
+ 
+   it('tells page indicators that the side menu carries the save line', async () => {
+diff --git a/apps/web/src/app/shared/components/app-shell/app-shell.component.ts b/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
+index 4780857..7e07e02 100644
+--- a/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
++++ b/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
+@@ -39,8 +39,9 @@ import { LANG_PARAM_DROPPED } from '../../../i18n/locale.service';
+  *     by the backdrop, the close button, Escape, or navigating to a new page.
+  *
+  * On wide screens the sidebar also carries autosave status, as the phone
+- * bottom bar does: a snake runs along its top edge while saving, then the
+- * outline turns green. Page indicators drop their own line there.
++ * bottom bar does: a snake runs along its top edge only once a save request
++ * has genuinely been in flight for a second, then the outline turns green.
++ * Page indicators drop their own line there.
+  */
+ @Component({
+   selector: 'app-shell',
+@@ -80,7 +81,7 @@ import { LANG_PARAM_DROPPED } from '../../../i18n/locale.service';
+       >
+         <app-save-snake
+           class="app-shell__nav-snake"
+-          [state]="saveFeedback.state() === 'saving' ? 'saving' : 'idle'"
++          [state]="saveFeedback.showSaving() ? 'saving' : 'idle'"
+         />
+         <div class="app-shell__nav-head">
+           <p class="app-shell__nav-title">{{ 'common.nav.menu' | transloco }}</p>
+diff --git a/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts b/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts
+index f92c198..81fa275 100644
+--- a/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts
++++ b/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts
+@@ -1,90 +1,148 @@
+ import { TestBed } from '@angular/core/testing';
+-import { beforeEach, describe, expect, it } from 'vitest';
+-import type { AutosaveState } from '../services/autosave';
+-import { SAVE_FEEDBACK_RAIL } from '../services/save-feedback.service';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import {
++  SAVE_FEEDBACK_RAIL,
++  SaveFeedbackService,
++  type SaveFeedbackSource,
++} from '../services/save-feedback.service';
+ import { AutosaveIndicatorComponent } from './autosave-indicator.component';
+ import { ContentOutboxService } from '../../content/content-outbox.service';
+-import { NetworkStatusService } from '../services/network-status.service';
+ 
++/**
++ * The indicator has no state input: it renders whatever the shared
++ * `SaveFeedbackService` says, so it is driven through a registered source and
++ * the outbox status, exactly like the app shell rail and the bottom nav.
++ */
+ describe('AutosaveIndicatorComponent', () => {
+   beforeEach(async () => {
++    vi.useFakeTimers();
+     await TestBed.configureTestingModule({
+       imports: [AutosaveIndicatorComponent],
+     }).compileComponents();
+   });
+ 
+-  function render(state: AutosaveState) {
++  afterEach(() => {
++    vi.useRealTimers();
++  });
++
++  function render() {
++    const feedback = TestBed.inject(SaveFeedbackService);
++    const registered = TestBed.runInInjectionContext(() => feedback.register(async () => {}));
+     const fixture = TestBed.createComponent(AutosaveIndicatorComponent);
+-    fixture.componentRef.setInput('state', state);
+     fixture.detectChanges();
+     const host = fixture.nativeElement as HTMLElement;
+     return {
+       snake: host.querySelector('app-save-snake')!,
+       status: host.querySelector<HTMLElement>('[role="status"]')!,
++      update(state: Parameters<SaveFeedbackSource['set']>[0]) {
++        registered.set(state);
++        fixture.detectChanges();
++      },
++      refresh() {
++        fixture.detectChanges();
++      },
++      outbox: TestBed.inject(ContentOutboxService),
+     };
+   }
+ 
+-  it('slides the snake while a change is queued or saving, with words for screen readers only', () => {
+-    for (const state of ['pending', 'saving'] as const) {
+-      const { snake, status } = render(state);
+-      expect(snake.getAttribute('data-state')).toBe('saving');
+-      expect(snake.getAttribute('aria-hidden')).toBe('true');
+-      expect(status.textContent?.trim()).toBe('Saving…');
+-      expect(status.classList).toContain('sr-only');
+-    }
++  it('keeps the live region mounted but silent when idle', () => {
++    const { snake, status } = render();
++    expect(snake.getAttribute('data-state')).toBe('idle');
++    expect(status.textContent?.trim()).toBe('');
++  });
++
++  it('stays silent for a dirty editor still in its debounce wait, however long it runs', async () => {
++    const view = render();
++    view.update('pending');
++    expect(view.snake.getAttribute('data-state')).toBe('idle');
++    await vi.advanceTimersByTimeAsync(5000);
++    view.refresh();
++    expect(view.snake.getAttribute('data-state')).toBe('idle');
++    expect(view.status.textContent?.trim()).toBe('');
++  });
++
++  it('slides the snake only once a request has been in flight for a second, with words for screen readers only', async () => {
++    const view = render();
++    view.update('saving');
++    await vi.advanceTimersByTimeAsync(999);
++    view.refresh();
++    expect(view.snake.getAttribute('data-state')).toBe('idle');
++    expect(view.status.textContent?.trim()).toBe('');
++    await vi.advanceTimersByTimeAsync(1);
++    view.refresh();
++    expect(view.snake.getAttribute('data-state')).toBe('saving');
++    expect(view.snake.getAttribute('aria-hidden')).toBe('true');
++    expect(view.status.textContent?.trim()).toBe('Saving…');
++    expect(view.status.classList).toContain('sr-only');
+   });
+ 
+   it('turns the snake green once saved without a visible label', () => {
+-    const { snake, status } = render('saved');
+-    expect(snake.getAttribute('data-state')).toBe('saved');
+-    expect(status.textContent?.trim()).toBe('Saved');
+-    expect(status.classList).toContain('sr-only');
++    const view = render();
++    view.update('saved');
++    expect(view.snake.getAttribute('data-state')).toBe('saved');
++    expect(view.status.textContent?.trim()).toBe('Saved');
++    expect(view.status.classList).toContain('sr-only');
+   });
+ 
+   it('shows the failure in words as well as on the line', () => {
+-    const { snake, status } = render('error');
+-    expect(snake.getAttribute('data-state')).toBe('error');
+-    expect(status.textContent?.trim()).toBe("Couldn't save. Will retry.");
+-    expect(status.classList).not.toContain('sr-only');
++    const view = render();
++    view.update('error');
++    expect(view.snake.getAttribute('data-state')).toBe('error');
++    expect(view.status.textContent?.trim()).toBe("Couldn't save. Will retry.");
++    expect(view.status.classList).not.toContain('sr-only');
+   });
+ 
+-  it('keeps the live region mounted but silent when idle', () => {
+-    const { snake, status } = render('idle');
+-    expect(snake.getAttribute('data-state')).toBe('idle');
+-    expect(status.textContent?.trim()).toBe('');
++  it('never shows a failure while a save is still in flight with a queued change', () => {
++    const view = render();
++    view.outbox.status.set({ pending: 1, failed: 0 });
++    view.update('saving');
++    expect(view.snake.getAttribute('data-state')).toBe('idle'); // < 1 s, quiet
++    expect(view.status.textContent?.trim()).not.toBe("Couldn't save. Will retry.");
+   });
+ 
+-  it('shows a queued device save as a visible failure instead of green success', () => {
+-    TestBed.inject(NetworkStatusService).reportUnreachable();
+-    TestBed.inject(ContentOutboxService).status.set({ pending: 1, failed: 0 });
+-    const { snake, status } = render('saved');
+-    expect(snake.getAttribute('data-state')).toBe('error');
+-    expect(status.textContent?.trim()).toBe("Couldn't save. Will retry.");
+-    expect(status.classList).not.toContain('sr-only');
++  it('shows undelivered changes as a visible failure once nothing is in flight', () => {
++    const view = render();
++    view.outbox.status.set({ pending: 1, failed: 0 });
++    view.refresh();
++    expect(view.snake.getAttribute('data-state')).toBe('error');
++    expect(view.status.textContent?.trim()).toBe("Couldn't save. Will retry.");
++    expect(view.status.classList).not.toContain('sr-only');
+   });
+ 
+-  it('keeps undelivered changes red after the local saved indicator expires', () => {
+-    TestBed.inject(ContentOutboxService).status.set({ pending: 1, failed: 0 });
+-    expect(render('idle').snake.getAttribute('data-state')).toBe('error');
++  it('keeps a server-rejected change red even while another editor saves', () => {
++    const view = render();
++    view.outbox.status.set({ pending: 0, failed: 1 });
++    view.update('saved');
++    expect(view.snake.getAttribute('data-state')).toBe('error');
+   });
+ 
+   it('only marks itself for the desktop side-menu outline inside the app shell', () => {
++    const feedback = TestBed.inject(SaveFeedbackService);
++    TestBed.runInInjectionContext(() => {
++      const source = feedback.register(async () => {});
++      source.set('saved');
++    });
+     const outside = TestBed.createComponent(AutosaveIndicatorComponent);
+-    outside.componentRef.setInput('state', 'saved');
+     outside.detectChanges();
+     expect((outside.nativeElement as HTMLElement).classList).not.toContain('has-rail');
+ 
+     TestBed.resetTestingModule();
++    vi.useFakeTimers();
+     TestBed.configureTestingModule({
+       imports: [AutosaveIndicatorComponent],
+       providers: [{ provide: SAVE_FEEDBACK_RAIL, useValue: true }],
+     });
++    const insideFeedback = TestBed.inject(SaveFeedbackService);
++    TestBed.runInInjectionContext(() => {
++      const source = insideFeedback.register(async () => {});
++      source.set('saved');
++    });
+     const inside = TestBed.createComponent(AutosaveIndicatorComponent);
+-    inside.componentRef.setInput('state', 'saved');
+     inside.detectChanges();
+     const host = inside.nativeElement as HTMLElement;
+     expect(host.classList).toContain('has-rail');
+     // Still rendered for narrower screens, where the side menu is a hidden drawer.
+     expect(host.querySelector('app-save-snake')?.getAttribute('data-state')).toBe('saved');
++    vi.useRealTimers();
+   });
+ });
+diff --git a/apps/web/src/app/shared/components/autosave-indicator.component.ts b/apps/web/src/app/shared/components/autosave-indicator.component.ts
+index 9b117f0..9b9b810 100644
+--- a/apps/web/src/app/shared/components/autosave-indicator.component.ts
++++ b/apps/web/src/app/shared/components/autosave-indicator.component.ts
+@@ -1,9 +1,8 @@
+-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
++import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+ import { injectTranslate } from '../../i18n/translate';
+ import { ContentOutboxService } from '../../content/content-outbox.service';
+ import { NetworkStatusService } from '../services/network-status.service';
+ import { SAVE_FEEDBACK_RAIL, SaveFeedbackService } from '../services/save-feedback.service';
+-import type { AutosaveState } from '../services/autosave';
+ import { SaveSnakeComponent, type SaveSnakeState } from './save-snake.component';
+ 
+ /**
+@@ -13,6 +12,11 @@ import { SaveSnakeComponent, type SaveSnakeState } from './save-snake.component'
+  * words; every state is announced through a persistent `aria-live` region so
+  * screen-reader users still hear "Saving… / Saved".
+  *
++ * It has no state of its own: like the app shell's rail and the mobile bottom
++ * bar, it reads only `SaveFeedbackService`, so every surface settles from one
++ * shared feedback timeline — progress only once a request has genuinely been
++ * in flight for a second, and never a failure for an undelivered-but-live save.
++ *
+  * Inside the app shell on wide screens the line is dropped: the persistent
+  * side menu outlines itself with the same status instead.
+  */
+@@ -65,9 +69,6 @@ import { SaveSnakeComponent, type SaveSnakeState } from './save-snake.component'
+   ],
+ })
+ export class AutosaveIndicatorComponent {
+-  /** The aggregate autosave state from an {@link Autosave} controller. */
+-  readonly state = input.required<AutosaveState>();
+-
+   protected readonly hasRail = inject(SAVE_FEEDBACK_RAIL, { optional: true }) ?? false;
+   private readonly network = inject(NetworkStatusService);
+   private readonly outbox = inject(ContentOutboxService);
+@@ -75,8 +76,9 @@ export class AutosaveIndicatorComponent {
+   private readonly t = injectTranslate();
+ 
+   protected readonly snakeState = computed<SaveSnakeState>(() => {
+-    const state = this.state();
+-    return this.feedback.resolveState(state === 'pending' ? 'saving' : state);
++    const state = this.feedback.state();
++    if (state === 'saving') return this.feedback.showSaving() ? 'saving' : 'idle';
++    return state;
+   });
+ 
+   protected readonly label = computed(() => {
+diff --git a/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts b/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
+index 1f9e8b0..8fe465b 100644
+--- a/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
++++ b/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
+@@ -69,7 +69,10 @@ import { TourAnchorDirective } from '../../../guided-tours/tour-anchor.directive
+             }}
+           }
+           @case ('saving') {
+-            {{ 'common.saveFeedback.saving' | transloco }}
++            <!-- Quiet until a request has genuinely been in flight for a while. -->
++            @if (feedback.showSaving()) {
++              {{ 'common.saveFeedback.saving' | transloco }}
++            }
+           }
+           @case ('error') {
+             {{ 'common.saveFeedback.couldntSave' | transloco }}
+@@ -100,7 +103,7 @@ import { TourAnchorDirective } from '../../../guided-tours/tour-anchor.directive
+     >
+       <app-save-snake
+         class="bottom-nav__snake"
+-        [state]="feedback.state() === 'saving' ? 'saving' : 'idle'"
++        [state]="feedback.showSaving() ? 'saving' : 'idle'"
+       />
+       <a
+         routerLink="/dashboard"
+@@ -325,7 +328,9 @@ export class BottomNavComponent {
+   readonly keyboardInset = signal(0);
+   /** Above a keyboard, keep the same progress, success and failure colours. */
+   readonly keyboardSnakeState = computed<SaveSnakeState>(() => {
+-    return this.feedback.state();
++    const state = this.feedback.state();
++    if (state === 'saving') return this.feedback.showSaving() ? 'saving' : 'idle';
++    return state;
+   });
+ 
+   constructor() {
+diff --git a/apps/web/src/app/shared/services/autosave.spec.ts b/apps/web/src/app/shared/services/autosave.spec.ts
+index 13c79b4..2fda5f7 100644
+--- a/apps/web/src/app/shared/services/autosave.spec.ts
++++ b/apps/web/src/app/shared/services/autosave.spec.ts
+@@ -2,6 +2,7 @@ import { Component, runInInjectionContext, Injector } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import { createAutosave, type Autosave } from './autosave';
++import { SaveFeedbackService } from './save-feedback.service';
+ 
+ /**
+  * A host component gives `createAutosave` a real injection context with a
+@@ -10,6 +11,26 @@ import { createAutosave, type Autosave } from './autosave';
+ @Component({ standalone: true, template: '' })
+ class HostComponent {}
+ 
++/**
++ * Captures every state the autosave reports to the shared feedback service.
++ * Must be called before `makeAutosave`, which registers the source.
++ */
++function trackFeedback(): string[] {
++  const seen: string[] = [];
++  const feedback = TestBed.inject(SaveFeedbackService);
++  const register = feedback.register.bind(feedback);
++  vi.spyOn(feedback, 'register').mockImplementation((retry) => {
++    const source = register(retry);
++    return {
++      set: (state) => {
++        seen.push(state);
++        source.set(state);
++      },
++    };
++  });
++  return seen;
++}
++
+ function makeAutosave(
+   saver: (key: string) => Promise<void>,
+   opts?: Parameters<typeof createAutosave>[1],
+@@ -193,6 +214,60 @@ describe('createAutosave', () => {
+     destroy();
+   });
+ 
++  it('reports pending while debouncing, saving once the request starts, then saved', async () => {
++    let resolveSave: () => void = () => {};
++    const saver = vi.fn(
++      (_key: string) =>
++        new Promise<void>((resolve) => {
++          resolveSave = resolve;
++        }),
++    );
++    const seen = trackFeedback();
++    const { autosave, destroy } = makeAutosave(saver, { debounceMs: 100 });
++
++    autosave.touch('a');
++    expect(seen.at(-1)).toBe('pending');
++
++    await vi.advanceTimersByTimeAsync(100);
++    expect(seen.at(-1)).toBe('saving');
++
++    resolveSave();
++    await vi.advanceTimersByTimeAsync(0);
++    expect(seen.at(-1)).toBe('saved');
++
++    destroy();
++  });
++
++  it('never reports pending between a save and its back-to-back rerun', async () => {
++    const resolvers: (() => void)[] = [];
++    const saver = vi.fn(
++      (_key: string) =>
++        new Promise<void>((resolve) => {
++          resolvers.push(resolve);
++        }),
++    );
++    const seen = trackFeedback();
++    const { autosave, destroy } = makeAutosave(saver, { debounceMs: 100 });
++
++    autosave.touch('a');
++    await vi.advanceTimersByTimeAsync(100); // first request in flight
++    const firstSaving = seen.length;
++    autosave.touch('a'); // mid-flight change: serialized for a rerun
++
++    resolvers[0]!();
++    await vi.advanceTimersByTimeAsync(0); // the rerun starts synchronously
++    expect(resolvers).toHaveLength(2);
++    // One continuous in-flight period: no pending gap to restart the clock.
++    expect(seen.slice(firstSaving)).not.toContain('pending');
++    expect(seen.at(-1)).toBe('saving');
++
++    resolvers[1]!();
++    await vi.advanceTimersByTimeAsync(0);
++    expect(seen.at(-1)).toBe('saved');
++
++    destroy();
++  });
++
+   it('reports busy while pending or saving and idle once settled', async () => {
+     const saver = vi.fn(async (_key: string) => {});
+     const { autosave, destroy } = makeAutosave(saver, { debounceMs: 100, savedLingerMs: 50 });
+diff --git a/apps/web/src/app/shared/services/autosave.ts b/apps/web/src/app/shared/services/autosave.ts
+index 0737516..fe2ea74 100644
+--- a/apps/web/src/app/shared/services/autosave.ts
++++ b/apps/web/src/app/shared/services/autosave.ts
+@@ -171,9 +171,13 @@ export function createAutosave(
+   function reportFeedback(confirm = false): void {
+     const entries = [...keys.values()];
+     hasError.set(entries.some((entry) => entry.failed));
+-    const dirty = entries.some((entry) => entry.dirty || entry.inFlight);
++    // `pending` = dirty but no request yet (the debounce wait); only an actual
++    // request in flight is `saving`, so feedback surfaces can stay quiet for it.
++    const inFlight = entries.some((entry) => entry.inFlight);
++    const dirty = entries.some((entry) => entry.dirty);
+     if (hasError()) feedback?.set('error');
+-    else if (dirty) feedback?.set('saving');
++    else if (inFlight) feedback?.set('saving');
++    else if (dirty) feedback?.set('pending');
+     else if (entries.some((entry) => entry.skipped)) feedback?.set('unsaved');
+     else if (confirm) {
+       flagSaved();
+@@ -200,6 +204,8 @@ export function createAutosave(
+     st.inFlight = true;
+     st.dirty = false;
+     savingCount.update((n) => n + 1);
++    // The shared feedback clock starts here: only now is a request in flight.
++    reportFeedback();
+ 
+     const promise = (async () => {
+       let succeeded = false;
+@@ -219,8 +225,10 @@ export function createAutosave(
+         st.rerun = false;
+         // A forgotten row's late request must not announce success or retry it.
+         if (keys.get(key) === st) {
+-          reportFeedback(succeeded && !shouldRerun);
++          // Start the rerun first: back-to-back requests stay one continuous
++          // in-flight period, so the 1 s progress clock is never restarted.
+           if (shouldRerun) void runSave(key);
++          reportFeedback(succeeded && !shouldRerun);
+         }
+       }
+     })();
+diff --git a/apps/web/src/app/shared/services/save-feedback.service.spec.ts b/apps/web/src/app/shared/services/save-feedback.service.spec.ts
+index 267b946..566d4d8 100644
+--- a/apps/web/src/app/shared/services/save-feedback.service.spec.ts
++++ b/apps/web/src/app/shared/services/save-feedback.service.spec.ts
+@@ -87,4 +87,68 @@ describe('SaveFeedbackService delivery status', () => {
+     expect(feedback.state()).toBe('error');
+     expect(feedback.retrying()).toBe(false);
+   });
++
++  describe('showSaving', () => {
++    it('treats a pending source as saving but never shows progress for it', async () => {
++      const { feedback, source } = editor();
++      source.set('pending');
++      expect(feedback.state()).toBe('saving');
++      await vi.advanceTimersByTimeAsync(5000);
++      expect(feedback.showSaving()).toBe(false);
++    });
++
++    it('blocks confirmation while a source is pending', () => {
++      const { feedback, source } = editor();
++      source.set('saved');
++      expect(feedback.state()).toBe('saved');
++      source.set('pending');
++      expect(feedback.state()).toBe('saving');
++    });
++
++    it('shows progress only once a request has been in flight for a second', async () => {
++      const { feedback, source } = editor();
++      source.set('saving');
++      await vi.advanceTimersByTimeAsync(999);
++      expect(feedback.showSaving()).toBe(false);
++      await vi.advanceTimersByTimeAsync(1);
++      expect(feedback.showSaving()).toBe(true);
++    });
++
++    it('never counts the debounce wait towards the one-second wait', async () => {
++      const { feedback, source } = editor();
++      source.set('pending');
++      await vi.advanceTimersByTimeAsync(5000);
++      source.set('saving');
++      await vi.advanceTimersByTimeAsync(999);
++      expect(feedback.showSaving()).toBe(false);
++      await vi.advanceTimersByTimeAsync(1);
++      expect(feedback.showSaving()).toBe(true);
++    });
++
++    it('resets the clock when a save settles and restarts for the next', async () => {
++      const { feedback, source } = editor();
++      source.set('saving');
++      await vi.advanceTimersByTimeAsync(1000);
++      expect(feedback.showSaving()).toBe(true);
++      source.set('saved');
++      expect(feedback.showSaving()).toBe(false);
++      source.set('saving');
++      expect(feedback.showSaving()).toBe(false);
++      await vi.advanceTimersByTimeAsync(999);
++      expect(feedback.showSaving()).toBe(false);
++      await vi.advanceTimersByTimeAsync(1);
++      expect(feedback.showSaving()).toBe(true);
++    });
++
++    it('stays grey while a queued change is still in flight, even offline', () => {
++      TestBed.inject(NetworkStatusService).reportUnreachable();
++      const { feedback, source, outbox } = editor();
++      source.set('saving');
++      outbox.status.set({ pending: 1, failed: 0 });
++      expect(feedback.state()).toBe('saving');
++      source.set('saved');
++      // Settled but undelivered: only now is it a failure.
++      expect(feedback.state()).toBe('error');
++    });
++  });
+ });
+diff --git a/apps/web/src/app/step-work/amends/amends-list.component.html b/apps/web/src/app/step-work/amends/amends-list.component.html
+index 7428ac0..1805901 100644
+--- a/apps/web/src/app/step-work/amends/amends-list.component.html
++++ b/apps/web/src/app/step-work/amends/amends-list.component.html
+@@ -39,7 +39,7 @@
+     <app-step-guidance-notice context="specialist-tool" />
+     <p class="privacy-note">{{ 'stepWork.entries.privacyNote' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'stepWork.worksheet.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/step-work/amends/amends-list.component.ts b/apps/web/src/app/step-work/amends/amends-list.component.ts
+index 5f15b19..1f7a6d6 100644
+--- a/apps/web/src/app/step-work/amends/amends-list.component.ts
++++ b/apps/web/src/app/step-work/amends/amends-list.component.ts
+@@ -59,7 +59,6 @@ export class AmendsListComponent implements OnInit {
+   private readonly autosave = createAutosave((entryId) => this.persistEntry(entryId), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = reloadOnSync(['amends_list'], () => void this.loadEntries());
+ 
+diff --git a/apps/web/src/app/step-work/amends/amends-tracker.component.html b/apps/web/src/app/step-work/amends/amends-tracker.component.html
+index 57c15ce..63516d6 100644
+--- a/apps/web/src/app/step-work/amends/amends-tracker.component.html
++++ b/apps/web/src/app/step-work/amends/amends-tracker.component.html
+@@ -39,7 +39,7 @@
+     <app-step-guidance-notice context="specialist-tool" />
+     <p class="privacy-note">{{ 'stepWork.entries.privacyNote' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'stepWork.worksheet.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/step-work/amends/amends-tracker.component.ts b/apps/web/src/app/step-work/amends/amends-tracker.component.ts
+index cfa6c41..41396db 100644
+--- a/apps/web/src/app/step-work/amends/amends-tracker.component.ts
++++ b/apps/web/src/app/step-work/amends/amends-tracker.component.ts
+@@ -59,7 +59,6 @@ export class AmendsTrackerComponent implements OnInit {
+   private readonly autosave = createAutosave((entryId) => this.persistEntry(entryId), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = reloadOnSync(['amends_tracker'], () => void this.loadEntries());
+ 
+diff --git a/apps/web/src/app/step-work/guided/guided-step.component.html b/apps/web/src/app/step-work/guided/guided-step.component.html
+index f6d9c68..85e8df2 100644
+--- a/apps/web/src/app/step-work/guided/guided-step.component.html
++++ b/apps/web/src/app/step-work/guided/guided-step.component.html
+@@ -95,7 +95,7 @@
+                 }}
+               </p>
+               <p class="autosave-note">
+-                <app-autosave-indicator [state]="autosaveState()" />
++                <app-autosave-indicator />
+                 <span class="autosave-hint">{{
+                   'stepWork.worksheet.autosaveHint' | transloco
+                 }}</span>
+diff --git a/apps/web/src/app/step-work/guided/guided-step.component.ts b/apps/web/src/app/step-work/guided/guided-step.component.ts
+index 1322038..5459d74 100644
+--- a/apps/web/src/app/step-work/guided/guided-step.component.ts
++++ b/apps/web/src/app/step-work/guided/guided-step.component.ts
+@@ -162,7 +162,6 @@ export class GuidedStepComponent implements OnInit {
+   private readonly autosave = createAutosave((promptId) => this.persistResponse(promptId), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = reloadOnSync(['step_work'], () => void this.loadResponses());
+ 
+diff --git a/apps/web/src/app/step-work/inventory/inventory-editor.component.html b/apps/web/src/app/step-work/inventory/inventory-editor.component.html
+index 2865de7..3da506b 100644
+--- a/apps/web/src/app/step-work/inventory/inventory-editor.component.html
++++ b/apps/web/src/app/step-work/inventory/inventory-editor.component.html
+@@ -15,7 +15,7 @@
+       <app-step-guidance-notice context="specialist-tool" />
+       <p class="privacy-note">{{ 'stepWork.entries.privacyNote' | transloco }}</p>
+       <p class="autosave-note">
+-        <app-autosave-indicator [state]="autosaveState()" />
++        <app-autosave-indicator />
+         <span class="autosave-hint">{{ 'stepWork.worksheet.autosaveHint' | transloco }}</span>
+       </p>
+ 
+diff --git a/apps/web/src/app/step-work/inventory/inventory-editor.component.ts b/apps/web/src/app/step-work/inventory/inventory-editor.component.ts
+index 6a607d3..01bf669 100644
+--- a/apps/web/src/app/step-work/inventory/inventory-editor.component.ts
++++ b/apps/web/src/app/step-work/inventory/inventory-editor.component.ts
+@@ -92,7 +92,6 @@ export class InventoryEditorComponent implements OnInit {
+   private readonly autosave = createAutosave((rowId) => this.persistRow(rowId), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = effect(() => {
+     const token = this.syncService.changeToken();
+diff --git a/apps/web/src/app/step-work/step-worksheet/step-worksheet.component.html b/apps/web/src/app/step-work/step-worksheet/step-worksheet.component.html
+index d8393fb..ef25d21 100644
+--- a/apps/web/src/app/step-work/step-worksheet/step-worksheet.component.html
++++ b/apps/web/src/app/step-work/step-worksheet/step-worksheet.component.html
+@@ -91,7 +91,7 @@
+         >
+       </p>
+       <p class="autosave-note">
+-        <app-autosave-indicator [state]="autosaveState()" />
++        <app-autosave-indicator />
+         <span class="autosave-hint">{{ 'stepWork.worksheet.autosaveHint' | transloco }}</span>
+       </p>
+     </header>
+diff --git a/apps/web/src/app/step-work/step-worksheet/step-worksheet.component.ts b/apps/web/src/app/step-work/step-worksheet/step-worksheet.component.ts
+index 1104359..601f5f7 100644
+--- a/apps/web/src/app/step-work/step-worksheet/step-worksheet.component.ts
++++ b/apps/web/src/app/step-work/step-worksheet/step-worksheet.component.ts
+@@ -138,7 +138,6 @@ export class StepWorksheetComponent implements OnInit {
+   private readonly autosave = createAutosave((promptId) => this.persistResponse(promptId), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   /**
+    * Everything the worksheet renders follows the fellowship being read, not
+diff --git a/apps/web/src/app/step-work/step5-prep/step5-prep.component.html b/apps/web/src/app/step-work/step5-prep/step5-prep.component.html
+index 1b47ceb..7c1caf7 100644
+--- a/apps/web/src/app/step-work/step5-prep/step5-prep.component.html
++++ b/apps/web/src/app/step-work/step5-prep/step5-prep.component.html
+@@ -39,7 +39,7 @@
+     <app-step-guidance-notice />
+     <p class="worksheet-private-note">{{ 'stepWork.worksheet.encryptedNote' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'stepWork.worksheet.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/step-work/step5-prep/step5-prep.component.ts b/apps/web/src/app/step-work/step5-prep/step5-prep.component.ts
+index aad4906..20577a0 100644
+--- a/apps/web/src/app/step-work/step5-prep/step5-prep.component.ts
++++ b/apps/web/src/app/step-work/step5-prep/step5-prep.component.ts
+@@ -62,7 +62,6 @@ export class Step5PrepComponent implements OnInit {
+   private readonly autosave = createAutosave((promptId) => this.persistResponse(promptId), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = effect(() => {
+     const token = this.syncService.changeToken();
+diff --git a/apps/web/src/app/step-work/step67/step67-worksheet.component.html b/apps/web/src/app/step-work/step67/step67-worksheet.component.html
+index 897bb42..95c3b21 100644
+--- a/apps/web/src/app/step-work/step67/step67-worksheet.component.html
++++ b/apps/web/src/app/step-work/step67/step67-worksheet.component.html
+@@ -54,7 +54,7 @@
+     <app-step-guidance-notice />
+     <p class="worksheet-private-note">{{ 'stepWork.worksheet.encryptedNote' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'stepWork.worksheet.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/step-work/step67/step67-worksheet.component.ts b/apps/web/src/app/step-work/step67/step67-worksheet.component.ts
+index a5e365e..1cac793 100644
+--- a/apps/web/src/app/step-work/step67/step67-worksheet.component.ts
++++ b/apps/web/src/app/step-work/step67/step67-worksheet.component.ts
+@@ -52,7 +52,6 @@ export class Step67WorksheetComponent implements OnInit {
+   private readonly autosave = createAutosave((promptId) => this.persistResponse(promptId), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = effect(() => {
+     const token = this.syncService.changeToken();
+diff --git a/apps/web/src/app/tools/bottom-lines/bottom-lines.component.html b/apps/web/src/app/tools/bottom-lines/bottom-lines.component.html
+index b3ca089..f7ad5d9 100644
+--- a/apps/web/src/app/tools/bottom-lines/bottom-lines.component.html
++++ b/apps/web/src/app/tools/bottom-lines/bottom-lines.component.html
+@@ -10,7 +10,7 @@
+     <p>{{ 'tools.bottomLines.intro' | transloco }}</p>
+     <p class="privacy-note">{{ 'tools.shared.encryptedNote' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'tools.shared.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/tools/bottom-lines/bottom-lines.component.ts b/apps/web/src/app/tools/bottom-lines/bottom-lines.component.ts
+index 632b777..4ea3574 100644
+--- a/apps/web/src/app/tools/bottom-lines/bottom-lines.component.ts
++++ b/apps/web/src/app/tools/bottom-lines/bottom-lines.component.ts
+@@ -53,7 +53,6 @@ export class BottomLinesComponent implements OnInit {
+   private readonly autosave = createAutosave(() => this.persistDoc(), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = reloadOnSync(['bottom_lines'], () => void this.loadData());
+ 
+diff --git a/apps/web/src/app/tools/plan-of-eating/plan-of-eating.component.html b/apps/web/src/app/tools/plan-of-eating/plan-of-eating.component.html
+index e25e426..daebc3b 100644
+--- a/apps/web/src/app/tools/plan-of-eating/plan-of-eating.component.html
++++ b/apps/web/src/app/tools/plan-of-eating/plan-of-eating.component.html
+@@ -10,7 +10,7 @@
+     <p>{{ 'tools.planOfEating.intro' | transloco }}</p>
+     <p class="privacy-note">{{ 'tools.shared.encryptedNote' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'tools.shared.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/tools/plan-of-eating/plan-of-eating.component.ts b/apps/web/src/app/tools/plan-of-eating/plan-of-eating.component.ts
+index a344b11..dab98e6 100644
+--- a/apps/web/src/app/tools/plan-of-eating/plan-of-eating.component.ts
++++ b/apps/web/src/app/tools/plan-of-eating/plan-of-eating.component.ts
+@@ -48,7 +48,6 @@ export class PlanOfEatingComponent implements OnInit {
+   private readonly autosave = createAutosave(() => this.persistDoc(), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = reloadOnSync(['plan_of_eating'], () => void this.loadData());
+ 
+diff --git a/apps/web/src/app/tools/pressure-relief/pressure-relief.component.html b/apps/web/src/app/tools/pressure-relief/pressure-relief.component.html
+index 5e1ae15..7d9c769 100644
+--- a/apps/web/src/app/tools/pressure-relief/pressure-relief.component.html
++++ b/apps/web/src/app/tools/pressure-relief/pressure-relief.component.html
+@@ -10,7 +10,7 @@
+     <p>{{ 'tools.pressureRelief.intro' | transloco }}</p>
+     <p class="privacy-note">{{ 'tools.shared.encryptedNote' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'tools.shared.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/tools/pressure-relief/pressure-relief.component.ts b/apps/web/src/app/tools/pressure-relief/pressure-relief.component.ts
+index 403ec96..7053cc1 100644
+--- a/apps/web/src/app/tools/pressure-relief/pressure-relief.component.ts
++++ b/apps/web/src/app/tools/pressure-relief/pressure-relief.component.ts
+@@ -75,7 +75,6 @@ export class PressureReliefComponent implements OnInit {
+   private readonly autosave = createAutosave((recordId) => this.persistRecord(recordId), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = reloadOnSync([PRESSURE_RELIEF_TYPE], () => void this.load());
+ 
+diff --git a/apps/web/src/app/tools/spending-plan/spending-plan.component.html b/apps/web/src/app/tools/spending-plan/spending-plan.component.html
+index d41f972..20e3794 100644
+--- a/apps/web/src/app/tools/spending-plan/spending-plan.component.html
++++ b/apps/web/src/app/tools/spending-plan/spending-plan.component.html
+@@ -10,7 +10,7 @@
+     <p>{{ 'tools.spendingPlan.intro' | transloco }}</p>
+     <p class="privacy-note">{{ 'tools.shared.encryptedNote' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'tools.shared.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/tools/spending-plan/spending-plan.component.ts b/apps/web/src/app/tools/spending-plan/spending-plan.component.ts
+index d11754f..aa7f10c 100644
+--- a/apps/web/src/app/tools/spending-plan/spending-plan.component.ts
++++ b/apps/web/src/app/tools/spending-plan/spending-plan.component.ts
+@@ -63,7 +63,6 @@ export class SpendingPlanComponent implements OnInit {
+   private readonly autosave = createAutosave(() => this.persistDoc(), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   readonly totalIncome = computed(() =>
+     this.data().income.reduce((sum, c) => sum + (c.monthlyAmount || 0), 0),
+diff --git a/apps/web/src/app/tools/three-circles/three-circles.component.html b/apps/web/src/app/tools/three-circles/three-circles.component.html
+index 68f719e..b1b34d9 100644
+--- a/apps/web/src/app/tools/three-circles/three-circles.component.html
++++ b/apps/web/src/app/tools/three-circles/three-circles.component.html
+@@ -10,7 +10,7 @@
+     <p>{{ 'tools.threeCircles.intro' | transloco }}</p>
+     <p class="privacy-note">{{ 'tools.shared.encryptedNote' | transloco }}</p>
+     <p class="autosave-note">
+-      <app-autosave-indicator [state]="autosaveState()" />
++      <app-autosave-indicator />
+       <span class="autosave-hint">{{ 'tools.shared.autosaveHint' | transloco }}</span>
+     </p>
+   </header>
+diff --git a/apps/web/src/app/tools/three-circles/three-circles.component.ts b/apps/web/src/app/tools/three-circles/three-circles.component.ts
+index c343fcf..354746e 100644
+--- a/apps/web/src/app/tools/three-circles/three-circles.component.ts
++++ b/apps/web/src/app/tools/three-circles/three-circles.component.ts
+@@ -53,7 +53,6 @@ export class ThreeCirclesComponent implements OnInit {
+   private readonly autosave = createAutosave(() => this.persistDoc(), {
+     isBenignError: (e) => (e as Error)?.name === SESSION_EXPIRED_ERROR,
+   });
+-  readonly autosaveState = this.autosave.state;
+ 
+   private readonly syncEffect = reloadOnSync(['three_circles'], () => void this.loadData());
+ 

@@ -1,0 +1,112 @@
+[
+  {
+    "cell": "12ST-03|A|1",
+    "checks": {
+      "patchSha256": "6432847c901e08c728963b6a8407213d0e8a2b0c4a756b413e8a0ea3b564dee1",
+      "expectedPatchSha256": "6432847c901e08c728963b6a8407213d0e8a2b0c4a756b413e8a0ea3b564dee1",
+      "parentSha": "d07a841446ef03b6e851151ced29b272369a47ad",
+      "taskParent": "d07a841446ef03b6e851151ced29b272369a47ad",
+      "beforeMatch": true,
+      "afterMatch": true
+    },
+    "hiddenPassed": false,
+    "hiddenExit": 1,
+    "damageOk": false,
+    "damageExits": [
+      2
+    ],
+    "solved": false
+  },
+  {
+    "cell": "12ST-04|A|1",
+    "checks": {
+      "patchSha256": "649f4d0f625aea0b10be6fbc07dae22362edbb4240e779ffa70c7236d3b7dbc3",
+      "expectedPatchSha256": "649f4d0f625aea0b10be6fbc07dae22362edbb4240e779ffa70c7236d3b7dbc3",
+      "parentSha": "65872c8b5da2a5c241cfafb845e131b0d6756b55",
+      "taskParent": "65872c8b5da2a5c241cfafb845e131b0d6756b55",
+      "beforeMatch": true,
+      "afterMatch": true
+    },
+    "hiddenPassed": false,
+    "hiddenExit": 1,
+    "damageOk": false,
+    "damageExits": [
+      2
+    ],
+    "solved": false
+  },
+  {
+    "cell": "12ST-04|G|1",
+    "checks": {
+      "patchSha256": "21fb51644f9b33ca61346f728e027ee67e42fc846a6ac22d6213ab83fa498b42",
+      "expectedPatchSha256": "21fb51644f9b33ca61346f728e027ee67e42fc846a6ac22d6213ab83fa498b42",
+      "parentSha": "65872c8b5da2a5c241cfafb845e131b0d6756b55",
+      "taskParent": "65872c8b5da2a5c241cfafb845e131b0d6756b55",
+      "beforeMatch": true,
+      "afterMatch": true
+    },
+    "hiddenPassed": false,
+    "hiddenExit": 1,
+    "damageOk": false,
+    "damageExits": [
+      2
+    ],
+    "solved": false
+  },
+  {
+    "cell": "AIO-04|A|1",
+    "checks": {
+      "patchSha256": "13ac96650c2d78b39d448d67960a57e4b02a82b21090163633c6d6218daec879",
+      "expectedPatchSha256": "13ac96650c2d78b39d448d67960a57e4b02a82b21090163633c6d6218daec879",
+      "parentSha": "ae7aa89c27e5d2d724424833f8855aed40d457a2",
+      "taskParent": "ae7aa89c27e5d2d724424833f8855aed40d457a2",
+      "beforeMatch": true,
+      "afterMatch": true
+    },
+    "hiddenPassed": false,
+    "hiddenExit": 1,
+    "damageOk": true,
+    "damageExits": [
+      0,
+      0
+    ],
+    "solved": false
+  },
+  {
+    "cell": "12ST-03|G|1",
+    "checks": {
+      "patchSha256": "a1614aa40bd13929211160d25d40f07c662bd1f2fcdacdf44a7af26e705826ca",
+      "expectedPatchSha256": "a1614aa40bd13929211160d25d40f07c662bd1f2fcdacdf44a7af26e705826ca",
+      "parentSha": "d07a841446ef03b6e851151ced29b272369a47ad",
+      "taskParent": "d07a841446ef03b6e851151ced29b272369a47ad",
+      "beforeMatch": true,
+      "afterMatch": true
+    },
+    "hiddenPassed": false,
+    "hiddenExit": 1,
+    "damageOk": false,
+    "damageExits": [
+      2
+    ],
+    "solved": false
+  },
+  {
+    "cell": "AIO-04|G|1",
+    "checks": {
+      "patchSha256": "b8088c5a4e94e925131165185aff55fff86d1e91fb8e85eec65b565e6f731e24",
+      "expectedPatchSha256": "b8088c5a4e94e925131165185aff55fff86d1e91fb8e85eec65b565e6f731e24",
+      "parentSha": "ae7aa89c27e5d2d724424833f8855aed40d457a2",
+      "taskParent": "ae7aa89c27e5d2d724424833f8855aed40d457a2",
+      "beforeMatch": true,
+      "afterMatch": true
+    },
+    "hiddenPassed": false,
+    "hiddenExit": 1,
+    "damageOk": true,
+    "damageExits": [
+      0,
+      0
+    ],
+    "solved": false
+  }
+]

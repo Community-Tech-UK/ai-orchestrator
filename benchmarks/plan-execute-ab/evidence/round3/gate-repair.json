@@ -1,0 +1,152 @@
+{
+  "recordedAt": "2026-11-02T21:26:51.915Z",
+  "scope": "Verifier finding3: model-token guard and owned dependency-tree repair",
+  "sourceChanges": [
+    "src/main/rlm/frontier-cost-attribution.ts",
+    "src/shared/types/provider.types.ts"
+  ],
+  "sourceBehavior": "Moved existing Opus5.5/Sonnet5.5 IDs into CLAUDE_PINNED_MODELS and reused them in antigravity cost attribution, pricing-only membership and prices; strings/rates and selectable model lists unchanged.",
+  "baseline": {
+    "command": "AIO_TEST_SUMMARY=0 npm run test:quiet -- scripts/__tests__/dependency-compatibility.spec.ts src/shared/types/model-token-guard.spec.ts",
+    "exitCode": 1,
+    "failedTests": 3,
+    "totalTests": 7,
+    "log": "_scratch/test-run.pid-15293.log",
+    "logSha256": "46cde5373a567e104edcdda34b2e6fab52ac6d4c0b0f46dd5394f9ea59baeaf3",
+    "causes": [
+      "Shared root installed glob13.0.6 does not satisfy locked14.0.3 range",
+      "Locked glob nested minimatch11.0.3 missing",
+      "Two raw Claude5.5 model literals in runtime cost attribution"
+    ]
+  },
+  "dependencyRepair": {
+    "method": "APFS private copy-on-write clones; integrity-checked registry tarballs for exact package-lock entries",
+    "materializedTopLevelEntries": 728,
+    "materializedScopedEntries": 352,
+    "rewiredBinLinks": 85,
+    "manifestsChanged": false,
+    "rootTargetsWritten": false,
+    "packages": [
+      {
+        "path": "node_modules/@isaacs/nonrecursive-glob-match",
+        "version": "1.0.3",
+        "expectedVersion": "1.0.3",
+        "resolved": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.0.3.tgz",
+        "expectedIntegrity": "sha512-SI7kyKHq4XXDRozw+r9GlRZkia1ZkFrpLW98r2IC2Bpr8YkFGE3fvjzmxCG0x78A++69HmDNrDvSMYBZmHGpKA==",
+        "downloadIntegrityVerified": true,
+        "worktreeOwned": true,
+        "manifestSha256": "dd7fe938a874149eeb80ab429b30436e3c00190f6e59b549e09e3bb028c40e49"
+      },
+      {
+        "path": "node_modules/follow-redirects",
+        "version": "1.16.2",
+        "expectedVersion": "1.16.2",
+        "resolved": "https://registry.npmjs.org/follow-redirects/-/follow-redirects-1.16.2.tgz",
+        "expectedIntegrity": "sha512-/kVP2U8z596Ia0gwFrwyIeo74ta5aVmSeU1FfAUMAmcEP5EP7zydmag3SLiN64NaRKef3lxsq7i/g7ltJQDGow==",
+        "downloadIntegrityVerified": true,
+        "worktreeOwned": true,
+        "manifestSha256": "04ad04efe80b8a05d7dc20a2b30831a93f22dfe358948eca019f003b71f90026"
+      },
+      {
+        "path": "node_modules/glob",
+        "version": "14.0.3",
+        "expectedVersion": "14.0.3",
+        "resolved": "https://registry.npmjs.org/glob/-/glob-14.0.3.tgz",
+        "expectedIntegrity": "sha512-A1vjIwC3qpdCso45Iw127gnp7sPhqgY8lUQhDrArIs+GbmfaaVPFuoyy7WyLT9EPZCRZ7j7aLdwUhQmHWesEow==",
+        "downloadIntegrityVerified": true,
+        "worktreeOwned": true,
+        "manifestSha256": "89a2a1a6fe096f20e0a4d3d4817c1c487afd1f0bf80d5f73be9085f8e95f2939"
+      },
+      {
+        "path": "node_modules/glob/node_modules/minimatch",
+        "version": "11.0.3",
+        "expectedVersion": "11.0.3",
+        "resolved": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.3.tgz",
+        "expectedIntegrity": "sha512-iny/40PEGkNJQ5/Pv6z3nm6FbRAby32GeZRjCUJk2WnNDbgPSTcdI+DDvLqsgBdD4cD5sMtMheqPPnehCCa8Nw==",
+        "downloadIntegrityVerified": true,
+        "worktreeOwned": true,
+        "manifestSha256": "ef4a771ea995978f41d37b063f9f8c061101ac89d0c53647cf4087df970e7ba5"
+      },
+      {
+        "path": "node_modules/joi",
+        "version": "18.3.1",
+        "expectedVersion": "18.3.1",
+        "resolved": "https://registry.npmjs.org/joi/-/joi-18.3.1.tgz",
+        "expectedIntegrity": "sha512-mV9M4Llh4va3NT90p7KBtQhoZqjs8xLX7EWYE4y/GG3yLF6REbIBEHSUb0UX1JXRht2w5tiLSsvmpYc5akiqIw==",
+        "downloadIntegrityVerified": true,
+        "worktreeOwned": true,
+        "manifestSha256": "0f1d674f6672436b7051341fe307f603f67fb5bf1e47098205e223743117a7f3"
+      },
+      {
+        "path": "node_modules/path-scurry",
+        "version": "3.0.0",
+        "expectedVersion": "3.0.0",
+        "resolved": "https://registry.npmjs.org/path-scurry/-/path-scurry-3.0.0.tgz",
+        "expectedIntegrity": "sha512-1pTbQqH1wIwMi/eleQ5leFTTCkzFsPcgXNjwOA8YGGW/W4/kHT3dssE7Z6NH+zuqNLOzOB0uaD61yl7cAcVhgg==",
+        "downloadIntegrityVerified": true,
+        "worktreeOwned": true,
+        "manifestSha256": "74862badb890fd4ce50af0048f17ffd5ce23f28e998a68134917cb1dce20f3cc"
+      },
+      {
+        "path": "node_modules/readdir-glob/node_modules/minimatch",
+        "version": "11.0.3",
+        "expectedVersion": "11.0.3",
+        "resolved": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.3.tgz",
+        "expectedIntegrity": "sha512-iny/40PEGkNJQ5/Pv6z3nm6FbRAby32GeZRjCUJk2WnNDbgPSTcdI+DDvLqsgBdD4cD5sMtMheqPPnehCCa8Nw==",
+        "downloadIntegrityVerified": true,
+        "worktreeOwned": true,
+        "manifestSha256": "ef4a771ea995978f41d37b063f9f8c061101ac89d0c53647cf4087df970e7ba5"
+      }
+    ],
+    "rootVersionProof": [
+      {
+        "name": "glob",
+        "beforeVersionObservedViaOriginalWorktreeLink": "13.0.6",
+        "afterVersion": "13.0.6",
+        "manifestSha256AfterRepair": "5a28ef9a1f5252feb47ffe288a6350fe99b18311462e6a9cdacbdd0bb4be6be9",
+        "versionUnchanged": true
+      },
+      {
+        "name": "path-scurry",
+        "beforeVersionObservedViaOriginalWorktreeLink": "2.0.2",
+        "afterVersion": "2.0.2",
+        "manifestSha256AfterRepair": "fb54fe908dbe5f288bd1c5d7429f033c4f527f435c3d3a583ee0ce9e78992087",
+        "versionUnchanged": true
+      },
+      {
+        "name": "joi",
+        "beforeVersionObservedViaOriginalWorktreeLink": "18.2.9",
+        "afterVersion": "18.2.9",
+        "manifestSha256AfterRepair": "f7251d28146305cfb8da24c827a160b26484d25f049776b3a85ca8927872a770",
+        "versionUnchanged": true
+      },
+      {
+        "name": "follow-redirects",
+        "beforeVersionObservedViaOriginalWorktreeLink": "1.16.1",
+        "afterVersion": "1.16.1",
+        "manifestSha256AfterRepair": "3b63e57223c63eff7b1c9ecdcd6615af8c6fcbaa9d436e949f02acf2b6dbe588",
+        "versionUnchanged": true
+      }
+    ],
+    "rootHashEvidenceLimit": "Root manifest hashes were captured after repair only; no pre-repair cryptographic comparison is claimed. Before/after version observations and private-path checks support unchanged root targets.",
+    "rootManifestSha256": {
+      "packageJson": "3393f191f632f01d931b80c15817610d7d40ced49ede3bcbeed70f43bbe8daa9",
+      "packageLock": "98971ed6605f01cb77c51ce10fa0c8aa71b6c9607d545c10038ea594ccf2626c"
+    }
+  },
+  "focusedVerification": {
+    "receipt": "gate-repair-focused.receipt.json",
+    "exitCode": 0,
+    "files": 4,
+    "passedTests": 97,
+    "log": "_scratch/test-run.pid-16035.log",
+    "logSha256": "18775e69d7c03602ced5f8793a2bc0436177a5bd4fcba8755027c51bfba7dcae",
+    "checks": [
+      "scripts/__tests__/dependency-compatibility.spec.ts",
+      "src/shared/types/model-token-guard.spec.ts",
+      "src/shared/types/provider.types.spec.ts",
+      "src/shared/data/model-pricing.spec.ts"
+    ]
+  },
+  "remainingVerification": "Parent owns full canonical suite, lint, builds and independent completion review."
+}

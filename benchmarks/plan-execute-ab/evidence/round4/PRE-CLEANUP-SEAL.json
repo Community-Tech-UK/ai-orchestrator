@@ -1,0 +1,20 @@
+{
+  "kind": "pre-cleanup",
+  "wholeExperimentAccepted": false,
+  "files": {
+    "benchmarks/plan-execute-ab/evidence/round4/REPORT.md": "8b05bb5ddeba42fe508d0c5534677aa8af52415197044e203f35cdf38b523570",
+    "benchmarks/plan-execute-ab/evidence/round4/command-output.index.json": "9e4b65cecdf9fa9b966895e6eec08a0fac4c03abbe1950f176e5cc360827a0f3",
+    "benchmarks/plan-execute-ab/evidence/round4/command-output.tar.xz": "6ce1471f46187d6dd3ad9ac8269a0344de6c9761777be1c2542ebb78e13e561a",
+    "benchmarks/plan-execute-ab/evidence/round4/native-output.index.json.gz": "75201128c7952821c290576e20331d9374c009601f86f5667352b338b35c483a",
+    "benchmarks/plan-execute-ab/evidence/round4/native-output.tar.xz": "e3cba06c243b702de7c5ec92c3822c384fbb338444fd3fa4bcb8705f260c9831",
+    "benchmarks/plan-execute-ab/evidence/round4/receipts.json": "22093491c1f65b5b0dcca1fcace80823208e9ddd81fad4157220e3de00dd6b2d"
+  },
+  "canonicalDocuments": {
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan.md": "6c28d1c430eeba028b3e2075deeee36a5759a847da25a62447eb2c693d904cce",
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan_livetest.md": "6b7b736a0d578ba487638b9cc717a8e19823456a3ac83462ef9cac1af9d80ffb"
+  },
+  "sourceFiles": {
+    "benchmarks/plan-execute-ab/evidence/verify_archive.py": "886c468c2226b54737067d1120f6ad2903dd14122d083aebca0432052d7491d1"
+  },
+  "cleanupPerformed": false
+}

@@ -1,0 +1,57 @@
+{
+  "verifiedGates": 10,
+  "gateLogsAndZeroExitsMatch": true,
+  "commands": [
+    {
+      "name": "checks-root-typecheck",
+      "actualExit": 0,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "checks-spec-typecheck",
+      "actualExit": 0,
+      "logSha256": "4e31c408e8be4057c1075f658596af0cb057c7a9329948cca2022b8326a00133"
+    },
+    {
+      "name": "checks-root-lint",
+      "actualExit": 0,
+      "logSha256": "a9f86453985a02868554a836eef151dc9a361f1e39714fc833e0933028e09a98"
+    },
+    {
+      "name": "checks-loc",
+      "actualExit": 0,
+      "logSha256": "73f718920ea45afb6a2fced34873744a58dd42e72a2829238cbc5e33fc837542"
+    },
+    {
+      "name": "checks-ui-hints",
+      "actualExit": 0,
+      "logSha256": "cfae05f028036aa875793a50f5e5465f68de5c3350dcd79a90d6b964e57bbd6b"
+    },
+    {
+      "name": "checks-build-main",
+      "actualExit": 0,
+      "logSha256": "9309a998ae8d1ecd94aef5a2b90d10f9b9c7dc5ac0cc14105f4df14ee39443ac"
+    },
+    {
+      "name": "checks-build-renderer",
+      "actualExit": 0,
+      "logSha256": "58828ad903de46d0408e2385351c0d460c776140e6d5cdc6d15e68484578597f"
+    },
+    {
+      "name": "checks-benchmark-typecheck",
+      "actualExit": 0,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "checks-benchmark-lint",
+      "actualExit": 0,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "checks-benchmark-tests",
+      "actualExit": 0,
+      "logSha256": "b9e1317b2ce1f982e384e3c1f951bf1523bc6eb65173a2a9080e3dbd05203d1a"
+    }
+  ],
+  "fullSuiteRun": false
+}

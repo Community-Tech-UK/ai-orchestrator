@@ -1,0 +1,752 @@
+diff --git a/apps/web/src/app/content/content-offline.spec.ts b/apps/web/src/app/content/content-offline.spec.ts
+index 0efa0e0..1c4ba5c 100644
+--- a/apps/web/src/app/content/content-offline.spec.ts
++++ b/apps/web/src/app/content/content-offline.spec.ts
+@@ -70,6 +70,7 @@ class FakeCache implements Partial<ContentCacheService> {
+ class FakeOutbox implements Partial<ContentOutboxService> {
+   readonly ops = new Map<number, OutboxOp>();
+   readonly status = signal<OutboxStatus>({ pending: 0, failed: 0 });
++  readonly replaying = signal(false);
+   private nextSeq = 1;
+ 
+   isAvailable(): boolean {
+@@ -386,6 +387,18 @@ describe('ContentService offline', () => {
+       expect(harness.service.outboxStatus()).toEqual({ pending: 0, failed: 0 });
+     });
+ 
++    it('reports replaying from the synchronous call until the pass ends', async () => {
++      const harness = configure({ offline: true });
++      await harness.service.save('journal', 'one');
++      harness.goOnline();
++      expect(harness.outbox.replaying()).toBe(false);
++
++      const pass = harness.service.flushOutbox();
++      expect(harness.outbox.replaying()).toBe(true);
++      await pass;
++      expect(harness.outbox.replaying()).toBe(false);
++    });
++
+     it('stops at the first change the server cannot take yet, keeping order', async () => {
+       const harness = configure({ offline: true });
+       await harness.service.save('journal', 'one');
+diff --git a/apps/web/src/app/content/content-outbox.service.ts b/apps/web/src/app/content/content-outbox.service.ts
+index 598d1b0..42a2e98 100644
+--- a/apps/web/src/app/content/content-outbox.service.ts
++++ b/apps/web/src/app/content/content-outbox.service.ts
+@@ -74,6 +74,8 @@ export class ContentOutboxService {
+    * on a service with no dependencies, so status UI can read it cheaply.
+    */
+   readonly status = signal<OutboxStatus>({ pending: 0, failed: 0 });
++  /** True while a background resend pass is running. */
++  readonly replaying = signal(false);
+ 
+   /** False under SSR, without IndexedDB, or after a hard failure. */
+   isAvailable(): boolean {
+diff --git a/apps/web/src/app/content/content.service.ts b/apps/web/src/app/content/content.service.ts
+index da5ee7e..3ec7062 100644
+--- a/apps/web/src/app/content/content.service.ts
++++ b/apps/web/src/app/content/content.service.ts
+@@ -1041,6 +1041,7 @@ export class ContentService {
+     this.knownLocalDays.clear();
+     this.servedFromDevice.clear();
+     this.outbox.status.set({ pending: 0, failed: 0 });
++    this.outbox.replaying.set(false);
+     this.forget();
+   }
+ 
+@@ -1488,6 +1489,8 @@ export class ContentService {
+       this.flushRerun = true;
+       return this.flushInFlight;
+     }
++    // Set synchronously: writeThrough calls this before it resolves.
++    this.outbox.replaying.set(true);
+     this.flushInFlight = (async () => {
+       do {
+         this.flushRerun = false;
+@@ -1495,6 +1498,7 @@ export class ContentService {
+       } while (this.flushRerun);
+     })().finally(() => {
+       this.flushInFlight = null;
++      this.outbox.replaying.set(false);
+     });
+     return this.flushInFlight;
+   }
+diff --git a/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts b/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts
+index 1d264b3..54c9b2f 100644
+--- a/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts
++++ b/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts
+@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
+ import { Router, RouterOutlet, provideRouter } from '@angular/router';
+ import { RouterTestingHarness } from '@angular/router/testing';
+ import { TranslocoPipe } from '@jsverse/transloco';
+-import { beforeEach, describe, expect, it } from 'vitest';
++import { beforeEach, describe, expect, it, vi } from 'vitest';
+ import { LANG_PARAM_DROPPED } from '../../../i18n/locale.service';
+ import { SaveFeedbackService } from '../../services/save-feedback.service';
+ import { AutosaveIndicatorComponent } from '../autosave-indicator.component';
+@@ -58,9 +58,16 @@ describe('AppShellComponent save outline', () => {
+     expect(nav().getAttribute('data-save-state')).toBe('idle');
+     expect(snake().getAttribute('data-state')).toBe('idle');
+ 
+-    source.set('saving');
+-    expect(nav().getAttribute('data-save-state')).toBe('saving');
+-    expect(snake().getAttribute('data-state')).toBe('saving');
++    vi.useFakeTimers();
++    try {
++      source.set('saving');
++      expect(nav().getAttribute('data-save-state')).toBe('saving');
++      expect(snake().getAttribute('data-state')).toBe('idle');
++      vi.advanceTimersByTime(1000);
++      expect(snake().getAttribute('data-state')).toBe('saving');
++    } finally {
++      vi.useRealTimers();
++    }
+ 
+     // Success is the green outline, not the line.
+     source.set('saved');
+diff --git a/apps/web/src/app/shared/components/app-shell/app-shell.component.ts b/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
+index 4780857..a2f78a3 100644
+--- a/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
++++ b/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
+@@ -80,7 +80,7 @@ import { LANG_PARAM_DROPPED } from '../../../i18n/locale.service';
+       >
+         <app-save-snake
+           class="app-shell__nav-snake"
+-          [state]="saveFeedback.state() === 'saving' ? 'saving' : 'idle'"
++          [state]="saveFeedback.showSaving() ? 'saving' : 'idle'"
+         />
+         <div class="app-shell__nav-head">
+           <p class="app-shell__nav-title">{{ 'common.nav.menu' | transloco }}</p>
+diff --git a/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts b/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts
+index f92c198..52fb388 100644
+--- a/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts
++++ b/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts
+@@ -1,7 +1,7 @@
+ import { TestBed } from '@angular/core/testing';
+-import { beforeEach, describe, expect, it } from 'vitest';
++import { beforeEach, describe, expect, it, vi } from 'vitest';
+ import type { AutosaveState } from '../services/autosave';
+-import { SAVE_FEEDBACK_RAIL } from '../services/save-feedback.service';
++import { SAVE_FEEDBACK_RAIL, SaveFeedbackService } from '../services/save-feedback.service';
+ import { AutosaveIndicatorComponent } from './autosave-indicator.component';
+ import { ContentOutboxService } from '../../content/content-outbox.service';
+ import { NetworkStatusService } from '../services/network-status.service';
+@@ -19,18 +19,35 @@ describe('AutosaveIndicatorComponent', () => {
+     fixture.detectChanges();
+     const host = fixture.nativeElement as HTMLElement;
+     return {
++      fixture,
+       snake: host.querySelector('app-save-snake')!,
+       status: host.querySelector<HTMLElement>('[role="status"]')!,
+     };
+   }
+ 
+-  it('slides the snake while a change is queued or saving, with words for screen readers only', () => {
+-    for (const state of ['pending', 'saving'] as const) {
+-      const { snake, status } = render(state);
++  it('stays quiet while a change is only queued', () => {
++    const { snake } = render('pending');
++    expect(snake.getAttribute('data-state')).toBe('idle');
++  });
++
++  it('slides the snake once a request has run for a second, with words for screen readers only', () => {
++    vi.useFakeTimers();
++    try {
++      // The autosave that owns this indicator reports its request to the service.
++      const source = TestBed.runInInjectionContext(() =>
++        TestBed.inject(SaveFeedbackService).register(async () => {}),
++      );
++      source.set('saving');
++      const { snake, status, fixture } = render('saving');
++      expect(snake.getAttribute('data-state')).toBe('idle');
++      vi.advanceTimersByTime(1000);
++      fixture.detectChanges();
+       expect(snake.getAttribute('data-state')).toBe('saving');
+       expect(snake.getAttribute('aria-hidden')).toBe('true');
+       expect(status.textContent?.trim()).toBe('Saving…');
+       expect(status.classList).toContain('sr-only');
++    } finally {
++      vi.useRealTimers();
+     }
+   });
+ 
+diff --git a/apps/web/src/app/shared/components/autosave-indicator.component.ts b/apps/web/src/app/shared/components/autosave-indicator.component.ts
+index 9b117f0..a0da00e 100644
+--- a/apps/web/src/app/shared/components/autosave-indicator.component.ts
++++ b/apps/web/src/app/shared/components/autosave-indicator.component.ts
+@@ -7,7 +7,9 @@ import type { AutosaveState } from '../services/autosave';
+ import { SaveSnakeComponent, type SaveSnakeState } from './save-snake.component';
+ 
+ /**
+- * Quiet status for a debounced autosave (see {@link createAutosave}). Shows a
++ * Quiet status for a debounced autosave (see {@link createAutosave}). Follows
++ * the shared save timeline: the snake appears only once a request has run for
++ * a second, never while typing. Shows a
+  * thin "snake" line that slides while saving and turns green once saved, on
+  * its own row beneath the surrounding header text. Only a failure gets visible
+  * words; every state is announced through a persistent `aria-live` region so
+@@ -75,8 +77,13 @@ export class AutosaveIndicatorComponent {
+   private readonly t = injectTranslate();
+ 
+   protected readonly snakeState = computed<SaveSnakeState>(() => {
+-    const state = this.state();
+-    return this.feedback.resolveState(state === 'pending' ? 'saving' : state);
++    const own = this.state();
++    const shared = this.feedback.state();
++    if (shared === 'error' || own === 'error') return 'error';
++    if (own === 'pending' || own === 'saving' || shared === 'saving') {
++      return this.feedback.showSaving() ? 'saving' : 'idle';
++    }
++    return own === 'saved' ? 'saved' : 'idle';
+   });
+ 
+   protected readonly label = computed(() => {
+diff --git a/apps/web/src/app/shared/components/bottom-nav/bottom-nav-save.spec.ts b/apps/web/src/app/shared/components/bottom-nav/bottom-nav-save.spec.ts
+index 0cc05c0..9831168 100644
+--- a/apps/web/src/app/shared/components/bottom-nav/bottom-nav-save.spec.ts
++++ b/apps/web/src/app/shared/components/bottom-nav/bottom-nav-save.spec.ts
+@@ -70,11 +70,18 @@ describe('mobile save feedback', () => {
+     expect(status()).toBe('');
+     expect(snake()).toBe('idle');
+     autosave.touch('entry');
++    expect(status()).toBe('');
++    expect(snake()).toBe('idle');
++    await vi.advanceTimersByTimeAsync(100);
++    expect(status()).toBe('');
++    expect(snake()).toBe('idle');
++    await vi.advanceTimersByTimeAsync(999);
++    expect(status()).toBe('');
++    await vi.advanceTimersByTimeAsync(1);
+     expect(status()).toContain('Saving');
+     expect(snake()).toBe('saving');
+     expect(label().classList).toContain('sr-only');
+     expect(label().classList).not.toContain('save-feedback__label');
+-    await vi.advanceTimersByTimeAsync(100);
+     complete();
+     await vi.advanceTimersByTimeAsync(0);
+     expect(status()).toContain('Saved');
+@@ -171,6 +178,43 @@ describe('mobile save feedback', () => {
+     expect(status()).toBe('');
+   });
+ 
++  it('never shows the snake for a request that finishes in under a second', async () => {
++    const { autosave, element, status } = render(async () => {
++      await new Promise((resolve) => setTimeout(resolve, 500));
++    });
++    autosave.touch('entry');
++    await vi.advanceTimersByTimeAsync(100);
++    status();
++    expect(element.querySelector('.bottom-nav__snake')?.getAttribute('data-state')).toBe('idle');
++    await vi.advanceTimersByTimeAsync(500);
++    expect(status()).toContain('Saved');
++    expect(element.querySelector('.bottom-nav__snake')?.getAttribute('data-state')).toBe('idle');
++  });
++
++  it('shows no red while a failed key is retried by typing', async () => {
++    let fail = true;
++    let complete = () => {};
++    const { autosave, element, status } = render(() =>
++      fail
++        ? Promise.reject(new Error('nope'))
++        : new Promise<void>((resolve) => {
++            complete = resolve;
++          }),
++    );
++    autosave.touch('entry');
++    await vi.advanceTimersByTimeAsync(100);
++    expect(status()).toContain("Couldn't save");
++    fail = false;
++    autosave.touch('entry');
++    await vi.advanceTimersByTimeAsync(100);
++    status();
++    expect(element.querySelector('.bottom-nav--error')).toBeNull();
++    expect(status()).not.toContain("Couldn't save");
++    complete();
++    await vi.advanceTimersByTimeAsync(0);
++    expect(status()).toContain('Saved');
++  });
++
+   it('moves the save line above an on-screen keyboard that hides the navigation', async () => {
+     const original = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+     Object.defineProperty(window, 'visualViewport', {
+@@ -191,7 +235,7 @@ describe('mobile save feedback', () => {
+       expect(snake()?.getAttribute('data-state')).toBe('idle');
+       autosave.touch('entry');
+       status();
+-      expect(snake()?.getAttribute('data-state')).toBe('saving');
++      expect(snake()?.getAttribute('data-state')).toBe('idle');
+       await vi.advanceTimersByTimeAsync(100);
+       status();
+       expect(snake()?.getAttribute('data-state')).toBe('saved');
+diff --git a/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts b/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
+index 1f9e8b0..2ee6ab1 100644
+--- a/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
++++ b/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
+@@ -69,7 +69,9 @@ import { TourAnchorDirective } from '../../../guided-tours/tour-anchor.directive
+             }}
+           }
+           @case ('saving') {
+-            {{ 'common.saveFeedback.saving' | transloco }}
++            @if (feedback.showSaving()) {
++              {{ 'common.saveFeedback.saving' | transloco }}
++            }
+           }
+           @case ('error') {
+             {{ 'common.saveFeedback.couldntSave' | transloco }}
+@@ -100,7 +102,7 @@ import { TourAnchorDirective } from '../../../guided-tours/tour-anchor.directive
+     >
+       <app-save-snake
+         class="bottom-nav__snake"
+-        [state]="feedback.state() === 'saving' ? 'saving' : 'idle'"
++        [state]="feedback.showSaving() ? 'saving' : 'idle'"
+       />
+       <a
+         routerLink="/dashboard"
+@@ -325,7 +327,8 @@ export class BottomNavComponent {
+   readonly keyboardInset = signal(0);
+   /** Above a keyboard, keep the same progress, success and failure colours. */
+   readonly keyboardSnakeState = computed<SaveSnakeState>(() => {
+-    return this.feedback.state();
++    const state = this.feedback.state();
++    return state === 'saving' ? (this.feedback.showSaving() ? 'saving' : 'idle') : state;
+   });
+ 
+   constructor() {
+diff --git a/apps/web/src/app/shared/services/autosave.spec.ts b/apps/web/src/app/shared/services/autosave.spec.ts
+index 13c79b4..e40c867 100644
+--- a/apps/web/src/app/shared/services/autosave.spec.ts
++++ b/apps/web/src/app/shared/services/autosave.spec.ts
+@@ -2,6 +2,7 @@ import { Component, runInInjectionContext, Injector } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import { createAutosave, type Autosave } from './autosave';
++import { SaveFeedbackService } from './save-feedback.service';
+ 
+ /**
+  * A host component gives `createAutosave` a real injection context with a
+@@ -209,4 +210,47 @@ describe('createAutosave', () => {
+ 
+     destroy();
+   });
++
++  describe('shared feedback', () => {
++    it('reports pending on touch, saving when the request starts and a retry as saving', async () => {
++      let release = () => {};
++      const saver = vi
++        .fn<(key: string) => Promise<void>>()
++        .mockRejectedValueOnce(new Error('boom'))
++        .mockImplementationOnce(
++          () =>
++            new Promise<void>((resolve) => {
++              release = resolve;
++            }),
++        );
++      const fixture = TestBed.createComponent(HostComponent);
++      const feedback = TestBed.inject(SaveFeedbackService);
++      const sets: string[] = [];
++      const real = feedback.register.bind(feedback);
++      vi.spyOn(feedback, 'register').mockImplementation((retry) => {
++        const source = real(retry);
++        return {
++          set: (state) => {
++            sets.push(state);
++            source.set(state);
++          },
++        };
++      });
++      const autosave = runInInjectionContext(fixture.componentRef.injector, () =>
++        createAutosave(saver, { debounceMs: 100 }),
++      );
++
++      autosave.touch('a');
++      expect(sets.at(-1)).toBe('pending');
++      await vi.advanceTimersByTimeAsync(100);
++      expect(sets.at(-1)).toBe('error');
++
++      autosave.touch('a');
++      await vi.advanceTimersByTimeAsync(100);
++      expect(sets.at(-1)).toBe('saving');
++      release();
++      await vi.advanceTimersByTimeAsync(0);
++      expect(sets.at(-1)).toBe('saved');
++    });
++  });
+ });
+diff --git a/apps/web/src/app/shared/services/autosave.ts b/apps/web/src/app/shared/services/autosave.ts
+index 0737516..82ed004 100644
+--- a/apps/web/src/app/shared/services/autosave.ts
++++ b/apps/web/src/app/shared/services/autosave.ts
+@@ -171,9 +171,10 @@ export function createAutosave(
+   function reportFeedback(confirm = false): void {
+     const entries = [...keys.values()];
+     hasError.set(entries.some((entry) => entry.failed));
+-    const dirty = entries.some((entry) => entry.dirty || entry.inFlight);
+-    if (hasError()) feedback?.set('error');
+-    else if (dirty) feedback?.set('saving');
++    // In flight wins over failed: a retry request must not show red while it runs.
++    if (entries.some((entry) => entry.inFlight)) feedback?.set('saving');
++    else if (hasError()) feedback?.set('error');
++    else if (entries.some((entry) => entry.dirty)) feedback?.set('pending');
+     else if (entries.some((entry) => entry.skipped)) feedback?.set('unsaved');
+     else if (confirm) {
+       flagSaved();
+@@ -200,6 +201,7 @@ export function createAutosave(
+     st.inFlight = true;
+     st.dirty = false;
+     savingCount.update((n) => n + 1);
++    reportFeedback();
+ 
+     const promise = (async () => {
+       let succeeded = false;
+diff --git a/apps/web/src/app/shared/services/save-feedback.service.spec.ts b/apps/web/src/app/shared/services/save-feedback.service.spec.ts
+index 267b946..7993f62 100644
+--- a/apps/web/src/app/shared/services/save-feedback.service.spec.ts
++++ b/apps/web/src/app/shared/services/save-feedback.service.spec.ts
+@@ -87,4 +87,87 @@ describe('SaveFeedbackService delivery status', () => {
+     expect(feedback.state()).toBe('error');
+     expect(feedback.retrying()).toBe(false);
+   });
++
++  describe('quiet timeline', () => {
++    const tick = () => TestBed.tick();
++
++    it('counts a pending source as saving but never shows progress for it', async () => {
++      const { feedback, source } = editor();
++      source.set('pending');
++      tick();
++      expect(feedback.state()).toBe('saving');
++      await vi.advanceTimersByTimeAsync(5000);
++      tick();
++      expect(feedback.showSaving()).toBe(false);
++    });
++
++    it('shows progress only after a request has run for a second', async () => {
++      const { feedback, source } = editor();
++      source.set('saving');
++      tick();
++      await vi.advanceTimersByTimeAsync(999);
++      expect(feedback.showSaving()).toBe(false);
++      await vi.advanceTimersByTimeAsync(1);
++      expect(feedback.showSaving()).toBe(true);
++      source.set('saved');
++      tick();
++      expect(feedback.showSaving()).toBe(false);
++    });
++
++    it('does not count the debounce wait towards the second', async () => {
++      const { feedback, source } = editor();
++      source.set('pending');
++      tick();
++      await vi.advanceTimersByTimeAsync(2000);
++      source.set('saving');
++      tick();
++      await vi.advanceTimersByTimeAsync(999);
++      expect(feedback.showSaving()).toBe(false);
++      await vi.advanceTimersByTimeAsync(1);
++      expect(feedback.showSaving()).toBe(true);
++    });
++
++    it('stays grey while offline with a change waiting during a request', () => {
++      const { feedback, source, outbox } = editor();
++      TestBed.inject(NetworkStatusService).reportUnreachable();
++      source.set('saving');
++      outbox.status.set({ pending: 1, failed: 0 });
++      expect(feedback.state()).toBe('saving');
++    });
++
++    it('never goes red when a background resend delivers the save', async () => {
++      const { feedback, source, outbox } = editor();
++      const seen: string[] = [];
++      const note = () => seen.push(feedback.state());
++      source.set('saving');
++      outbox.status.set({ pending: 1, failed: 0 });
++      outbox.replaying.set(true);
++      note();
++      source.set('saved');
++      tick();
++      note();
++      expect(feedback.state()).toBe('saving');
++      outbox.status.set({ pending: 0, failed: 0 });
++      outbox.replaying.set(false);
++      tick();
++      note();
++      expect(feedback.state()).toBe('saved');
++      await vi.advanceTimersByTimeAsync(2000);
++      note();
++      expect(feedback.state()).toBe('idle');
++      expect(seen).not.toContain('error');
++    });
++
++    it('goes red when the resend ends with the change still undelivered', () => {
++      const { feedback, source, outbox } = editor();
++      outbox.status.set({ pending: 1, failed: 0 });
++      outbox.replaying.set(true);
++      source.set('saved');
++      tick();
++      expect(feedback.state()).toBe('saving');
++      outbox.replaying.set(false);
++      tick();
++      expect(feedback.state()).toBe('error');
++    });
++  });
+ });
+diff --git a/apps/web/src/app/shared/services/save-feedback.service.ts b/apps/web/src/app/shared/services/save-feedback.service.ts
+index ba0a1b2..34db010 100644
+--- a/apps/web/src/app/shared/services/save-feedback.service.ts
++++ b/apps/web/src/app/shared/services/save-feedback.service.ts
+@@ -4,12 +4,13 @@ import {
+   InjectionToken,
+   Injector,
+   computed,
++  effect,
+   inject,
+   signal,
++  untracked,
+ } from '@angular/core';
+ import { ContentOutboxService } from '../../content/content-outbox.service';
+ import { ContentService } from '../../content/content.service';
+-import { NetworkStatusService } from './network-status.service';
+ 
+ /**
+  * Provided as `true` by the app shell, whose persistent desktop menu outlines
+@@ -19,21 +20,31 @@ import { NetworkStatusService } from './network-status.service';
+ export const SAVE_FEEDBACK_RAIL = new InjectionToken<boolean>('SAVE_FEEDBACK_RAIL');
+ 
+ export type SaveFeedbackState = 'idle' | 'saving' | 'saved' | 'error';
+-/** Unsaved drafts suppress success without suggesting a request is still running. */
+-type SaveFeedbackSourceState = SaveFeedbackState | 'unsaved';
++/**
++ * What one editor reports. `pending` is dirty but no request has started;
++ * `unsaved` suppresses success without suggesting a request is running.
++ */
++export type SaveFeedbackSourceState = SaveFeedbackState | 'pending' | 'unsaved';
+ 
+ export interface SaveFeedbackSource {
+   set(state: SaveFeedbackSourceState): void;
+ }
+ 
+-/** One mobile confirmation for all active editors; never queues stacks of toasts. */
++/** A request must run this long before any surface shows progress. */
++const SHOW_SAVING_AFTER_MS = 1000;
++const SAVED_FLASH_MS = 2000;
++
++type Confirmation = 'none' | 'held' | 'flashing';
++
++/**
++ * One shared feedback timeline for every save surface. Quiet while writing:
++ * progress shows only once a request has run for a second, and failure shows
++ * only once nothing is still being sent.
++ */
+ @Injectable({ providedIn: 'root' })
+ export class SaveFeedbackService {
+-  private readonly editorState = signal<SaveFeedbackState>('idle');
+   private readonly outbox = inject(ContentOutboxService);
+-  private readonly network = inject(NetworkStatusService);
+   private readonly injector = inject(Injector);
+-  readonly state = computed(() => this.resolveState(this.editorState()));
+   readonly retrying = signal(false);
+   private readonly sources = new Map<
+     symbol,
+@@ -42,10 +53,92 @@ export class SaveFeedbackService {
+       retry: () => Promise<void>;
+     }
+   >();
+-  private timer: ReturnType<typeof setTimeout> | null = null;
++  /** Bumped on every source change so the computeds below re-run. */
++  private readonly version = signal(0);
++  private readonly sourceStates = computed(() => {
++    this.version();
++    return [...this.sources.values()].map((source) => source.state);
++  });
++  private readonly confirmation = signal<Confirmation>('none');
++  private flashTimer: ReturnType<typeof setTimeout> | null = null;
++  private slowTimer: ReturnType<typeof setTimeout> | null = null;
++  private readonly slow = signal(false);
++
++  private readonly phase = computed<SaveFeedbackState>(() => {
++    const states = this.sourceStates();
++    const { pending, failed } = this.outbox.status();
++    if (states.includes('error') || failed > 0) return 'error';
++    if (
++      states.includes('pending') ||
++      states.includes('saving') ||
++      (pending > 0 && this.outbox.replaying())
++    ) {
++      return 'saving';
++    }
++    // Everything has settled and a change is still undelivered.
++    if (pending > 0) return 'error';
++    return 'idle';
++  });
++
++  readonly state = computed<SaveFeedbackState>(() => {
++    const phase = this.phase();
++    if (
++      phase === 'idle' &&
++      this.confirmation() !== 'none' &&
++      !this.sourceStates().includes('unsaved')
++    ) {
++      return 'saved';
++    }
++    return phase;
++  });
++
++  private readonly requestInFlight = computed(
++    () =>
++      this.sourceStates().includes('saving') ||
++      (this.outbox.replaying() && this.outbox.status().pending > 0),
++  );
++
++  /** True only once a request has been in flight for a full second. */
++  readonly showSaving = computed(() => this.requestInFlight() && this.slow());
+ 
+   constructor() {
+-    inject(DestroyRef).onDestroy(() => this.clearTimer());
++    const destroyRef = inject(DestroyRef);
++    destroyRef.onDestroy(() => {
++      this.clearFlashTimer();
++      this.clearSlowTimer();
++    });
++
++    effect(() => {
++      if (this.requestInFlight()) {
++        untracked(() => {
++          if (this.slowTimer === null && !this.slow()) {
++            this.slowTimer = setTimeout(() => {
++              this.slowTimer = null;
++              this.slow.set(true);
++            }, SHOW_SAVING_AFTER_MS);
++          }
++        });
++      } else {
++        untracked(() => {
++          this.clearSlowTimer();
++          this.slow.set(false);
++        });
++      }
++    });
++
++    effect(() => {
++      const phase = this.phase();
++      const blocked = this.sourceStates().some(
++        (s) => s === 'pending' || s === 'saving' || s === 'unsaved',
++      );
++      const confirmation = untracked(() => this.confirmation());
++      untracked(() => {
++        if (confirmation === 'none') return;
++        if (phase === 'error' || blocked) this.dropConfirmation();
++        else if (confirmation === 'held' && phase === 'idle') this.startFlash();
++        else if (confirmation === 'flashing' && phase !== 'idle') this.dropConfirmation();
++      });
++    });
+   }
+ 
+   /** Call in the editor's injection context so its feedback retires with it. */
+@@ -54,26 +147,19 @@ export class SaveFeedbackService {
+     this.sources.set(id, { state: 'idle', retry });
+     inject(DestroyRef).onDestroy(() => {
+       this.sources.delete(id);
+-      this.refresh(false);
++      this.version.update((n) => n + 1);
+     });
+     return {
+       set: (state) => {
+         const source = this.sources.get(id);
+         if (!source) return;
+         source.state = state;
+-        this.refresh(state === 'saved');
++        this.version.update((n) => n + 1);
++        if (state === 'saved') this.confirm();
+       },
+     };
+   }
+ 
+-  /** A durable device copy is not confirmation that the server accepted a save. */
+-  resolveState(state: SaveFeedbackState): SaveFeedbackState {
+-    const { pending, failed } = this.outbox.status();
+-    if (state === 'error' || this.editorState() === 'error' || failed > 0) return 'error';
+-    if (pending > 0 && (state !== 'saving' || !this.network.online())) return 'error';
+-    return state;
+-  }
+-
+   async retry(): Promise<void> {
+     if (this.retrying()) return;
+     this.retrying.set(true);
+@@ -86,43 +172,53 @@ export class SaveFeedbackService {
+               await source.retry();
+             } catch {
+               source.state = 'error';
+-              this.refresh(false);
++              this.version.update((n) => n + 1);
+             }
+           }),
+       );
+       if (this.outbox.status().pending > 0 || this.outbox.status().failed > 0) {
+         // Resolve lazily: content/auth startup must not depend on the feedback UI.
+         await this.injector.get(ContentService).retryFailed();
+-        this.refresh(true);
++        this.confirm();
+       }
+     } finally {
+       this.retrying.set(false);
+     }
+   }
+ 
+-  private refresh(confirm: boolean): void {
+-    const states = [...this.sources.values()].map((source) => source.state);
+-    const blocked = states.includes('error')
+-      ? 'error'
+-      : states.includes('saving')
+-        ? 'saving'
+-        : null;
+-    if (blocked || states.includes('unsaved') || !confirm) {
+-      this.clearTimer();
+-      this.editorState.set(blocked ?? 'idle');
+-      return;
+-    }
+-    // Each confirmation holds `saved` for a fresh two seconds.
+-    this.clearTimer();
+-    this.editorState.set('saved');
+-    this.timer = setTimeout(() => {
+-      this.timer = null;
+-      this.editorState.set('idle');
+-    }, 2000);
++  /** A confirmation waits for background delivery to settle; each starts a fresh window. */
++  private confirm(): void {
++    this.clearFlashTimer();
++    const blocked = this.sourceStates().some(
++      (s) => s === 'pending' || s === 'saving' || s === 'unsaved',
++    );
++    const phase = this.phase();
++    if (blocked || phase === 'error') this.confirmation.set('none');
++    else if (phase === 'saving') this.confirmation.set('held');
++    else this.startFlash();
++  }
++
++  private startFlash(): void {
++    this.clearFlashTimer();
++    this.confirmation.set('flashing');
++    this.flashTimer = setTimeout(() => {
++      this.flashTimer = null;
++      this.confirmation.set('none');
++    }, SAVED_FLASH_MS);
++  }
++
++  private dropConfirmation(): void {
++    this.clearFlashTimer();
++    this.confirmation.set('none');
++  }
++
++  private clearFlashTimer(): void {
++    if (this.flashTimer !== null) clearTimeout(this.flashTimer);
++    this.flashTimer = null;
+   }
+ 
+-  private clearTimer(): void {
+-    if (this.timer !== null) clearTimeout(this.timer);
+-    this.timer = null;
++  private clearSlowTimer(): void {
++    if (this.slowTimer !== null) clearTimeout(this.slowTimer);
++    this.slowTimer = null;
+   }
+ }

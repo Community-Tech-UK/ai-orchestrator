@@ -1,0 +1,24 @@
+{
+  "at": "2026-11-02T21:41:42.855994+00:00",
+  "status": "RUNNING_NO_TERMINAL_RESULT",
+  "toolSessionId": 81637,
+  "quietRunnerPid": 1376,
+  "summaryLog": "_scratch/plan-ex-ab-round3/full-tests.log",
+  "rawLog": "_scratch/test-run.pid-1376.log",
+  "expectedTerminalReceipt": "benchmarks/plan-execute-ab/evidence/round3/full-tests.receipt.json",
+  "sourceHEADUnchanged": "4813258422e03fdce02debaf8bd3c6ca66e28c05",
+  "noCompletionClaim": true,
+  "remainingAfterTerminal": [
+    "Read terminal receipt and full result JSON; investigate any failures rather than assuming pass.",
+    "Follow up fresh_review_round3 to review terminal evidence and finalized plan/report, then replace provisional wording with actual results.",
+    "Update report/plan actual dispositions; only original items1/9 checked, no completed rename or commits.",
+    "Run _scratch/plan-ex-ab-round3/seal.py after successful full gate and final fresh review. It packages/reads back raw outputs, writes PRE-CLEANUP-SEAL, removes only owned runtime/cache/tarball/test-output paths while retaining dependencies, then writes cleanup and FINAL-SEAL. Review script first.",
+    "If full suite fails, do not run seal.py assertion unchanged; fix/reverify required defects before any pass claim."
+  ],
+  "knownRemainingWholeTask": [
+    "Experiment results incomplete",
+    "Seven local controls/eighteen eligible rescores blocked by current isolation/copy boundary",
+    "Three Windows temporary paths remain after ordinary cleanup auto-denial"
+  ],
+  "allRemoteCleanupAgentsTerminated": true
+}

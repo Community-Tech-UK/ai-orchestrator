@@ -54,6 +54,11 @@ export interface TaskDefinition {
   size: TaskSize;
   /** Outcome-framed task text. Must not give away the solution. */
   prompt: string;
+  /**
+   * Recorded wording change to `prompt` (additions only). `originalPrompt` is the text results
+   * were first collected under; those rows stay historical and are never rescored as amended.
+   */
+  promptAmendment?: { version: string; originalPrompt: string; reason: string; decidedAt: string };
   /** Test files added/changed by the commit; withheld from the coder, applied at scoring. */
   hiddenTests: string[];
   /** Command run for hidden-test scoring; run in the workspace after hidden tests are applied. */
@@ -135,7 +140,7 @@ export interface DamageCheckResult {
 
 export interface ScoreBundle {
   /** Absent on historical records; never infer an amended score from those records. */
-  contract?: { version: string; amendmentSha256?: string; dependencyFingerprint: string };
+  contract?: { version: string; amendmentSha256?: string; promptAmendmentVersion?: string; dependencyFingerprint: string };
   hiddenTests: HiddenTestScore;
   damage: DamageCheckResult[];
   damageOk: boolean;
@@ -173,11 +178,13 @@ export interface JudgePairResult {
    * slots; patch paths are `patches/<taskId>-<armId>-run<n>.patch`). The judge
    * compares ONE arm patch against ONE baseline patch, so hidden-test conflict
    * metrics must use these runs' own outcomes, never a majority over other
-   * repeats. Absent on pairs judged before these fields existed — those align
-   * with the run `judgeSession` picked for them (the cell's first record).
+   * repeats. Retained verdicts without identity cannot be compared with tests.
    */
   subjectRunNumber?: number;
   baselineRunNumber?: number;
+  /** SHA-256 of each attribution-stripped patch actually sent to the judge. */
+  subjectPatchSha256?: string;
+  baselinePatchSha256?: string;
 }
 
 export interface RunFlags {
@@ -215,7 +222,11 @@ export interface RunRecord {
   flags: RunFlags;
   score?: ScoreBundle;
   patchPath: string;
+  /** SHA-256 of the attribution-stripped scored patch; absent in retained records. */
+  patchSha256?: string;
   error?: string;
+  /** Infrastructure cleanup failure, separate from the model's scored outcome. */
+  lifecycleError?: string;
   /** Local-server speed capture for local arms (per-second figures from the server). */
   localSpeed?: LocalSpeedSample;
   /**
@@ -246,6 +257,12 @@ export interface SpeedGateSample {
   measuredPromptSpeed: boolean;
   /** How the numbers were obtained (server timings vs wall-clock derivation). */
   source?: 'server-timings' | 'wall-clock' | 'unmeasured';
+  /** Absent on legacy persisted readings; never infer both counts from their aggregate. */
+  promptEvidence?: {
+    kind: 'real-agent-prompt' | 'synthetic';
+    /** Measured prompt tokens for the prompt-only and write probes respectively. */
+    probePromptTokens: [number, number];
+  };
 }
 
 export interface SpeedGateDecision {
@@ -385,6 +402,8 @@ export interface BenchmarkReport {
     bothJudgesCalled: number;
     sameVerdict: number;
     conflictsWithHiddenTests: number;
+    /** Available verdicts whose judged patches cannot be matched to scored runs. */
+    hiddenTestComparisonsUnavailable: number;
   };
   /** The C2 gate decision fed to the decision rules; null until measured. */
   speedGate: SpeedGateDecision | null;

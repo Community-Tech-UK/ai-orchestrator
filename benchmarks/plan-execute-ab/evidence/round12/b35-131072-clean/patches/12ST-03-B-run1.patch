@@ -1,0 +1,623 @@
+diff --git a/apps/web/src/app/home/home.component.html b/apps/web/src/app/home/home.component.html
+index a851d91..bcec47f 100644
+--- a/apps/web/src/app/home/home.component.html
++++ b/apps/web/src/app/home/home.component.html
+@@ -4,6 +4,7 @@
+   <app-language-suggestion />
+ 
+   <main id="main-content" tabindex="-1" class="landing__main">
++    <app-android-test-banner [visible]="showAndroidTestBanner()" />
+     <!-- HERO ------------------------------------------------------------ -->
+     <section class="hero" aria-labelledby="hero-headline" data-testid="hero">
+       <div aria-hidden="true" class="hero__glow hero__glow--primary"></div>
+diff --git a/apps/web/src/app/home/home.component.ts b/apps/web/src/app/home/home.component.ts
+index 1154149..6cb4d00 100644
+--- a/apps/web/src/app/home/home.component.ts
++++ b/apps/web/src/app/home/home.component.ts
+@@ -41,6 +41,9 @@ import { SiteFooterComponent } from '../shared/components/site-footer/site-foote
+ import { LogoComponent } from '../shared/brand/logo.component';
+ import { IconComponent, type IconName } from '../shared/icons/icon.component';
+ import { GUIDE_SUMMARIES_CONTENT, guideSummaryFor } from '../public-guides/guides.i18n';
++import { AndroidTestBannerComponent } from '../shared/components/android-test-banner/android-test-banner.component';
++import { shouldShowAndroidTestBanner } from '../shared/components/android-test-banner/android-test-banner.component';
++import { AndroidTestBannerState } from '../shared/services/android-test-banner-state.service';
+ import { HOME_I18N } from './home.i18n';
+ 
+ interface InsidePoint {
+@@ -89,6 +92,7 @@ const STORE_BADGE_LOCALES: ReadonlySet<string> = new Set(['es', 'pt-BR']);
+     LogoComponent,
+     IconComponent,
+     TurnstileWidgetComponent,
++    AndroidTestBannerComponent,
+   ],
+   templateUrl: './home.component.html',
+   styleUrls: ['./home.component.scss'],
+@@ -102,6 +106,7 @@ export class HomeComponent implements OnInit {
+   private readonly apiErrors = inject(ApiErrorService);
+   private readonly t = injectTranslate();
+   private readonly guideSummaries = injectContent(GUIDE_SUMMARIES_CONTENT);
++  private readonly androidTestBannerState = inject(AndroidTestBannerState);
+   protected readonly i18n = useI18nScope(HOME_I18N);
+ 
+   // ── Android waitlist / closed-test capture ────────────────────────────────
+@@ -221,6 +226,18 @@ export class HomeComponent implements OnInit {
+   /** True while Android is not publicly listed — drives the register-interest UI. */
+   readonly showAndroidInterest = this.androidPlatform?.state !== 'available';
+ 
++  /** Whether the Android closed-test banner should appear on this home page visit. */
++  readonly showAndroidTestBanner = computed(() =>
++    shouldShowAndroidTestBanner({
++      url: this.router.url,
++      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
++      isNative: this.isNativePlatform,
++      dismissed: this.androidTestBannerState.closed(),
++      androidAvailable: true,
++      signedIn: false,
++    }),
++  );
++
+   storeLinkTestId(platform: PlatformAvailability): string {
+     return `store-link-${platform.id}`;
+   }
+@@ -246,6 +263,7 @@ export class HomeComponent implements OnInit {
+ 
+     this.metrics.record('public_view', 'home');
+     void this.loadAndroidInterestConfig();
++    this.androidTestBannerState.load();
+   }
+ 
+   onStoreClick(platform: PlatformAvailability): void {
+diff --git a/apps/web/src/app/i18n/home/en-GB.json b/apps/web/src/app/i18n/home/en-GB.json
+index 2005ec7..2a5a56f 100644
+--- a/apps/web/src/app/i18n/home/en-GB.json
++++ b/apps/web/src/app/i18n/home/en-GB.json
+@@ -52,6 +52,12 @@
+       "title": "Works wherever you are",
+       "copy": "One encrypted account, every device. Pick up your step work on the web, your phone, or your tablet. Changes sync securely across all of them."
+     },
++    "androidBanner": {
++      "title": "Android closed test",
++      "body": "We have a closed test on Google Play you can join.",
++      "cta": "Volunteer to test",
++      "dismissAria": "Dismiss this banner"
++    },
+     "android": {
+       "nativeNote": "The Android app is still in closed testing. On the website you can join the launch waitlist or volunteer to test.",
+       "paused": "Signups are paused while we add a spam check.",
+diff --git a/apps/web/src/app/i18n/home/es.json b/apps/web/src/app/i18n/home/es.json
+index f0b62fe..4558fc8 100644
+--- a/apps/web/src/app/i18n/home/es.json
++++ b/apps/web/src/app/i18n/home/es.json
+@@ -52,6 +52,12 @@
+       "title": "Funciona donde estés",
+       "copy": "Una cuenta cifrada en todos tus dispositivos. Sigue con tu trabajo de los Pasos en la web, el teléfono o la tableta. Los cambios se sincronizan de forma segura en todos."
+     },
++    "androidBanner": {
++      "title": "Prueba cerrada de Android",
++      "body": "Tenemos una prueba cerrada en Google Play a la que puedes unirte.",
++      "cta": "Ofrecerse para probar",
++      "dismissAria": "Ocultar este aviso"
++    },
+     "android": {
+       "nativeNote": "La app de Android sigue en pruebas cerradas. En el sitio web puedes unirte a la lista de espera del lanzamiento u ofrecerte para probarla.",
+       "paused": "Las inscripciones están en pausa mientras agregamos un control contra spam.",
+diff --git a/apps/web/src/app/i18n/home/pt-BR.json b/apps/web/src/app/i18n/home/pt-BR.json
+index d70468e..5142fcc 100644
+--- a/apps/web/src/app/i18n/home/pt-BR.json
++++ b/apps/web/src/app/i18n/home/pt-BR.json
+@@ -52,6 +52,12 @@
+       "title": "Funciona onde você estiver",
+       "copy": "Uma conta criptografada, todos os seus aparelhos. Continue o trabalho dos Passos na web, no celular ou no tablet. As alterações sincronizam com segurança entre todos eles."
+     },
++    "androidBanner": {
++      "title": "Teste fechado do Android",
++      "body": "Temos um teste fechado no Google Play que você pode entrar.",
++      "cta": "Quero testar",
++      "dismissAria": "Fechar este aviso"
++    },
+     "android": {
+       "nativeNote": "O app para Android ainda está em teste fechado. No site, você pode entrar na lista de espera do lançamento ou se oferecer para testar.",
+       "paused": "As inscrições estão pausadas enquanto adicionamos uma verificação contra spam.",
+diff --git a/apps/web/src/app/shared/components/android-test-banner/android-test-banner.component.spec.ts b/apps/web/src/app/shared/components/android-test-banner/android-test-banner.component.spec.ts
+new file mode 100644
+index 0000000..9f40f91
+--- /dev/null
++++ b/apps/web/src/app/shared/components/android-test-banner/android-test-banner.component.spec.ts
+@@ -0,0 +1,263 @@
++import { Component } from '@angular/core';
++import { ComponentFixture, TestBed } from '@angular/core/testing';
++import { provideRouter } from '@angular/router';
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++import { AndroidTestBannerComponent } from './android-test-banner.component';
++import { AndroidTestBannerState } from '../../services/android-test-banner-state.service';
++import { shouldShowAndroidTestBanner } from './android-test-banner.component';
++
++// ── shouldShowAndroidTestBanner ──────────────────────────────────────────────
++
++describe('shouldShowAndroidTestBanner', () => {
++  it('returns false when signed in', () => {
++    expect(
++      shouldShowAndroidTestBanner({
++        url: '/',
++        userAgent: 'Android',
++        isNative: false,
++        dismissed: false,
++        androidAvailable: true,
++        signedIn: true,
++      }),
++    ).toBe(false);
++  });
++
++  it('returns false when dismissed', () => {
++    expect(
++      shouldShowAndroidTestBanner({
++        url: '/',
++        userAgent: 'Android',
++        isNative: false,
++        dismissed: true,
++        androidAvailable: true,
++        signedIn: false,
++      }),
++    ).toBe(false);
++  });
++
++  it('returns false when android is not available', () => {
++    expect(
++      shouldShowAndroidTestBanner({
++        url: '/',
++        userAgent: 'Android',
++        isNative: false,
++        dismissed: false,
++        androidAvailable: false,
++        signedIn: false,
++      }),
++    ).toBe(false);
++  });
++
++  it('returns false when isNative is true', () => {
++    expect(
++      shouldShowAndroidTestBanner({
++        url: '/',
++        userAgent: 'Android',
++        isNative: true,
++        dismissed: false,
++        androidAvailable: true,
++        signedIn: false,
++      }),
++    ).toBe(false);
++  });
++
++  it('returns false when userAgent does not contain Android', () => {
++    expect(
++      shouldShowAndroidTestBanner({
++        url: '/',
++        userAgent: 'iPhone; CPU iPhone OS',
++        isNative: false,
++        dismissed: false,
++        androidAvailable: true,
++        signedIn: false,
++      }),
++    ).toBe(false);
++  });
++
++  it('returns false when not on home page', () => {
++    expect(
++      shouldShowAndroidTestBanner({
++        url: '/dashboard',
++        userAgent: 'Android',
++        isNative: false,
++        dismissed: false,
++        androidAvailable: true,
++        signedIn: false,
++      }),
++    ).toBe(false);
++  });
++
++  it('matches home page path regardless of query string', () => {
++    expect(
++      shouldShowAndroidTestBanner({
++        url: '/?foo=bar',
++        userAgent: 'Android',
++        isNative: false,
++        dismissed: false,
++        androidAvailable: true,
++        signedIn: false,
++      }),
++    ).toBe(true);
++  });
++
++  it('returns true for an Android browser visitor on home', () => {
++    expect(
++      shouldShowAndroidTestBanner({
++        url: '/',
++        userAgent: 'Android',
++        isNative: false,
++        dismissed: false,
++        androidAvailable: true,
++        signedIn: false,
++      }),
++    ).toBe(true);
++  });
++
++  it('returns true when url is empty string (home)', () => {
++    expect(
++      shouldShowAndroidTestBanner({
++        url: '',
++        userAgent: 'Android',
++        isNative: false,
++        dismissed: false,
++        androidAvailable: true,
++        signedIn: false,
++      }),
++    ).toBe(true);
++  });
++
++  it('handles null userAgent gracefully', () => {
++    expect(
++      shouldShowAndroidTestBanner({
++        url: '/',
++        userAgent: null,
++        isNative: false,
++        dismissed: false,
++        androidAvailable: true,
++        signedIn: false,
++      }),
++    ).toBe(false);
++  });
++});
++
++// ── AndroidTestBannerState ──────────────────────────────────────────────────
++
++describe('AndroidTestBannerState', () => {
++  let service: AndroidTestBannerState;
++
++  beforeEach(() => {
++    localStorage.clear();
++    TestBed.resetTestingModule();
++    service = TestBed.runInInjectionContext(() => TestBed.inject(AndroidTestBannerState));
++  });
++
++  it('starts with closed true', () => {
++    expect(service.closed()).toBe(true);
++  });
++
++  it('loads dismissed state from localStorage', () => {
++    localStorage.setItem('12steps.android-test-banner', 'dismissed');
++    service.load();
++    expect(service.closed()).toBe(false);
++  });
++
++  it('loads done state from localStorage', () => {
++    localStorage.setItem('12steps.android-test-banner', 'done');
++    service.load();
++    expect(service.closed()).toBe(false);
++  });
++
++  it('keeps closed true when localStorage key is missing', () => {
++    service.load();
++    expect(service.closed()).toBe(true);
++  });
++
++  it('marks done via markDone()', () => {
++    service.markDone();
++    expect(service.closed()).toBe(true);
++    expect(localStorage.getItem('12steps.android-test-banner')).toBe('done');
++  });
++
++  it('marks dismissed via dismiss()', () => {
++    service.dismiss();
++    expect(service.closed()).toBe(true);
++    expect(localStorage.getItem('12steps.android-test-banner')).toBe('dismissed');
++  });
++
++  it('ignores errors when reading from localStorage', () => {
++    const originalGetItem = localStorage.getItem;
++    vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
++      throw new Error('QuotaExceededError');
++    });
++    service.load();
++    expect(service.closed()).toBe(true);
++    localStorage.getItem = originalGetItem;
++  });
++});
++
++// ── AndroidTestBannerComponent ──────────────────────────────────────────────
++
++@Component({
++  standalone: true,
++  imports: [AndroidTestBannerComponent],
++  template: `<app-android-test-banner [visible]="true" />`,
++})
++class TestHostComponent {}
++
++describe('AndroidTestBannerComponent', () => {
++  let fixture: ComponentFixture<TestHostComponent>;
++  let state: AndroidTestBannerState;
++
++  beforeEach(() => {
++    localStorage.clear();
++    TestBed.resetTestingModule();
++    TestBed.configureTestingModule({
++      imports: [TestHostComponent],
++      providers: [provideRouter([])],
++    });
++
++    TestBed.runInInjectionContext(() => {
++      state = TestBed.inject(AndroidTestBannerState);
++    });
++  });
++
++  async function render(): Promise<HTMLElement> {
++    fixture = TestBed.createComponent(TestHostComponent);
++    fixture.detectChanges();
++    await fixture.whenStable();
++    fixture.detectChanges();
++    return fixture.nativeElement as HTMLElement;
++  }
++
++  it('renders banner markup when visible is true', async () => {
++    const el = await render();
++    const banner = el.querySelector('[data-testid="android-test-banner"]');
++    expect(banner).not.toBeNull();
++    expect(banner!.querySelector('[data-testid="android-test-banner-dismiss"]')).not.toBeNull();
++    expect(banner!.querySelector('[data-testid="android-test-banner-cta"]')).not.toBeNull();
++  });
++
++  it('does not render banner when visible is false', async () => {
++    TestBed.resetTestingModule();
++    @Component({
++      standalone: true,
++      imports: [AndroidTestBannerComponent],
++      template: `<app-android-test-banner [visible]="false" />`,
++    })
++    class HiddenHost {}
++    fixture = TestBed.createComponent(HiddenHost);
++    fixture.detectChanges();
++    await fixture.whenStable();
++    fixture.detectChanges();
++    const banner = fixture.nativeElement.querySelector('[data-testid="android-test-banner"]');
++    expect(banner).toBeNull();
++  });
++
++  it('calls state.dismiss() when dismiss button is clicked', async () => {
++    const dismissSpy = vi.spyOn(state, 'dismiss');
++    await render();
++    const dismissBtn = fixture.nativeElement.querySelector('[data-testid="android-test-banner-dismiss"]');
++    dismissBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
++    expect(dismissSpy).toHaveBeenCalled();
++  });
++});
+diff --git a/apps/web/src/app/shared/components/android-test-banner/android-test-banner.component.ts b/apps/web/src/app/shared/components/android-test-banner/android-test-banner.component.ts
+new file mode 100644
+index 0000000..6f42f06
+--- /dev/null
++++ b/apps/web/src/app/shared/components/android-test-banner/android-test-banner.component.ts
+@@ -0,0 +1,160 @@
++import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
++import { RouterLink } from '@angular/router';
++import { TranslocoPipe } from '@jsverse/transloco';
++import { IconComponent } from '../../icons/icon.component';
++import { AndroidTestBannerState } from '../../services/android-test-banner-state.service';
++
++/**
++ * Pure function that decides whether the Android closed-test banner should appear.
++ *
++ * The banner is shown only to **non-native Android browser visitors** who are
++ * not yet signed in and have not dismissed it.
++ */
++export function shouldShowAndroidTestBanner(input: {
++  url: string;
++  userAgent: string | null;
++  isNative: boolean;
++  dismissed: boolean;
++  androidAvailable: boolean;
++  signedIn: boolean;
++}): boolean {
++  if (input.signedIn) return false;
++  if (input.dismissed) return false;
++  if (!input.androidAvailable) return false;
++  if (input.isNative) return false;
++  const ua = input.userAgent ?? '';
++  if (!/Android/.test(ua)) return false;
++  const path = input.url.split('?')[0].split('#')[0];
++  return path === '/' || path === '';
++}
++
++@Component({
++  selector: 'app-android-test-banner',
++  standalone: true,
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  imports: [RouterLink, IconComponent, TranslocoPipe],
++  template: `
++    @if (visible()) {
++      <aside
++        class="android-test-banner"
++        role="status"
++        aria-labelledby="android-test-banner-title"
++        data-testid="android-test-banner"
++      >
++        <app-icon name="smartphone" [size]="18" aria-hidden="true" />
++        <div class="android-test-banner__body">
++          <p class="android-test-banner__text">
++            <strong id="android-test-banner-title">
++              {{ 'home.androidBanner.title' | transloco }}
++            </strong>
++            {{ 'home.androidBanner.body' | transloco }}
++          </p>
++          <a
++            class="android-test-banner__action"
++            routerLink="/"
++            (click)="goToVolunteer()"
++            data-testid="android-test-banner-cta"
++          >
++            {{ 'home.androidBanner.cta' | transloco }}
++          </a>
++        </div>
++        <button
++          type="button"
++          class="android-test-banner__close"
++          [attr.aria-label]="'home.androidBanner.dismissAria' | transloco"
++          data-testid="android-test-banner-dismiss"
++          (click)="dismiss()"
++        >
++          <app-icon name="x" [size]="16" aria-hidden="true" />
++        </button>
++      </aside>
++    }
++  `,
++  styles: [
++    `
++      .android-test-banner {
++        display: flex;
++        align-items: flex-start;
++        gap: var(--space-sm);
++        margin: 0 auto;
++        max-width: var(--layout-max-content, 1200px);
++        padding: var(--space-sm) var(--space-md);
++        background: var(--color-info-light);
++        border: 1px solid var(--color-border);
++        border-left: 4px solid var(--color-info);
++        border-radius: var(--radius-md);
++        color: var(--color-text-primary);
++      }
++      @media (min-width: 600px) {
++        .android-test-banner {
++          margin-inline: var(--space-xl);
++        }
++      }
++      @media (min-width: 900px) {
++        .android-test-banner {
++          margin-inline: var(--space-xxl);
++        }
++      }
++      @media (min-width: 1200px) {
++        .android-test-banner {
++          margin-right: 0;
++        }
++      }
++      .android-test-banner app-icon {
++        flex-shrink: 0;
++        margin-top: 2px;
++      }
++      .android-test-banner__body {
++        flex: 1;
++        display: flex;
++        flex-wrap: wrap;
++        align-items: baseline;
++        column-gap: var(--space-md);
++        row-gap: var(--space-xs);
++      }
++      .android-test-banner__text {
++        margin: 0;
++        font-size: var(--font-size-sm);
++        line-height: var(--line-height-base);
++      }
++      .android-test-banner__text strong {
++        color: var(--color-text-primary);
++      }
++      .android-test-banner__action {
++        color: var(--color-primary);
++        font-size: var(--font-size-sm);
++        font-weight: var(--font-weight-medium);
++        white-space: nowrap;
++      }
++      .android-test-banner__close {
++        display: inline-flex;
++        flex-shrink: 0;
++        border: 0;
++        background: none;
++        padding: 4px;
++        cursor: pointer;
++        color: var(--color-text-secondary);
++        border-radius: var(--radius-sm);
++      }
++      .android-test-banner__close:focus-visible {
++        outline: 2px solid var(--color-border-focus);
++      }
++    `,
++  ],
++})
++export class AndroidTestBannerComponent {
++  readonly visible = input.required<boolean>();
++
++  private readonly state = inject(AndroidTestBannerState);
++
++  dismiss(): void {
++    this.state.dismiss();
++  }
++
++  goToVolunteer(): void {
++    const el = document.getElementById('android-interest');
++    if (el) {
++      el.scrollIntoView({ behavior: 'smooth' });
++    }
++  }
++}
+diff --git a/apps/web/src/app/shared/services/android-test-banner-state.service.ts b/apps/web/src/app/shared/services/android-test-banner-state.service.ts
+new file mode 100644
+index 0000000..85e0aae
+--- /dev/null
++++ b/apps/web/src/app/shared/services/android-test-banner-state.service.ts
+@@ -0,0 +1,62 @@
++import { Injectable, signal } from '@angular/core';
++
++/** localStorage key for the Android closed-test banner. */
++export const ANDROID_TEST_BANNER_KEY = '12steps.android-test-banner';
++
++/** Persisted state values for the Android closed-test banner. */
++export type AndroidTestBannerValue = 'dismissed' | 'done';
++
++/**
++ * State service for the Android closed-test banner.
++ *
++ * Exposes a `closed` signal that is true until `load()` has read the stored flag,
++ * and true again once the visitor dismisses the banner or volunteers.
++ */
++@Injectable({ providedIn: 'root' })
++export class AndroidTestBannerState {
++  private readonly storage: {
++    getItem: (key: string) => string | null;
++    setItem: (key: string, value: string) => void;
++  } | null =
++    typeof document !== 'undefined'
++      ? document.defaultView?.localStorage ?? null
++      : null;
++
++  /** True until `load()` has read the stored flag, or after the visitor dismisses the banner. */
++  readonly closed = signal<boolean>(true);
++
++  /**
++   * Read the stored banner state from localStorage.
++   *
++   * Call once (e.g. in the home component's `ngOnInit`) to hydrate `closed`.
++   */
++  load(): void {
++    try {
++      const stored = this.storage?.getItem(ANDROID_TEST_BANNER_KEY);
++      this.closed.set(stored !== 'done' && stored !== 'dismissed');
++    } catch {
++      // localStorage unavailable (private mode, etc.) — keep closed true.
++      this.closed.set(true);
++    }
++  }
++
++  /** Mark the banner as done (the visitor volunteered or otherwise accepted). */
++  markDone(): void {
++    this.save('done');
++    this.closed.set(true);
++  }
++
++  /** Dismiss the banner for good on this device. */
++  dismiss(): void {
++    this.save('dismissed');
++    this.closed.set(true);
++  }
++
++  private save(value: AndroidTestBannerValue): void {
++    try {
++      this.storage?.setItem(ANDROID_TEST_BANNER_KEY, value);
++    } catch {
++      // localStorage unavailable — silently ignore.
++    }
++  }
++}

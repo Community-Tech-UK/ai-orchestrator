@@ -1,0 +1,816 @@
+diff --git a/src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts b/src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts
+index 48083c9..c8c961b 100644
+--- a/src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts
++++ b/src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts
+@@ -313,6 +313,13 @@ vi.mock('../lifecycle/memory-pressure-monitor', () => ({
+ 
+ import { InstanceLifecycleManager } from '../instance-lifecycle';
+ import { getDefaultAgent } from '../../../shared/types/agent.types';
++import { InstanceProviderLimitHandler } from '../instance-provider-limit-handler';
++import { createProviderLimitCommunicationCallbacks } from '../instance-provider-limit-runtime';
++import {
++  shouldSkipKnownProviderLimitDispatch,
++  tryParkOnProviderLimit,
++} from '../instance-communication-provider-limit';
++import type { CliAdapter } from '../../cli/adapters/adapter-factory';
+ 
+ interface FakeAdapter {
+   spawn: ReturnType<typeof vi.fn>;
+@@ -609,6 +616,90 @@ describe('createInstance spawn transaction rollback', () => {
+     expect(notice).toBeDefined();
+   });
+ 
++  it('parks the initial prompt when the first turn hits a provider usage limit, and re-sends it once on resume', async () => {
++    const harness = makeHarness();
++    const adapter = makeFakeAdapter();
++    adapter.sendInput.mockRejectedValue(
++      new Error('You have hit your usage limit, try again in 45 minutes'),
++    );
++    mocks.createAdapter.mockReturnValue(adapter);
++
++    // Real park/resume machinery wired exactly like InstanceManager wires it:
++    // the shared funnel callbacks + the handler the create-time initial prompt
++    // now routes through.
++    const handler = new InstanceProviderLimitHandler();
++    const waitReasons: Array<{ id: string; waitReason: unknown }> = [];
++    const resends: string[] = [];
++    handler.configure({
++      isEnabled: () => true,
++      setWaitReason: (id, waitReason) => waitReasons.push({ id, waitReason }),
++      resendInput: (_id, prompt) => { resends.push(prompt); },
++      getQuotaSnapshot: () => null,
++      getWorkspaceCwd: () => '/tmp/project',
++      scheduleResume: () => () => { /* cancel stub */ },
++    });
++    const providerLimitCallbacks = createProviderLimitCommunicationCallbacks((id) => harness.instances.get(id));
++    const funnelDeps: Partial<LifecycleDependencies> = {
++      checkKnownProviderLimitBeforeSend: ({ instance, prompt }) => shouldSkipKnownProviderLimitDispatch(
++        providerLimitCallbacks.checkKnownProviderLimitBeforeSend,
++        {
++          instanceId: instance.id,
++          provider: instance.provider,
++          model: instance.currentModel ?? null,
++          prompt,
++        },
++      ),
++      tryParkInitialPromptOnProviderLimit: ({ instance, prompt, error, errorMessage }) => tryParkOnProviderLimit(
++        {
++          onProviderLimitTurn: providerLimitCallbacks.onProviderLimitTurn,
++          getResumePrompt: () => prompt,
++          addToOutputBuffer: (inst, msg) => { inst.outputBuffer.push(msg); },
++          emitOutput: () => { /* renderer push — not observed here */ },
++          transitionInstanceStatus: (inst) => { inst.status = 'idle'; },
++          queueUpdate: () => { /* batching hop — not observed here */ },
++        },
++        instance.id,
++        instance,
++        adapter as unknown as CliAdapter,
++        error,
++        errorMessage,
++      ),
++      rememberInitialTurn: () => { /* communication bookkeeping — covered by its own unit tests */ },
++      isParkedOnProviderLimit: (id) => handler.isParked(id),
++    };
++    Object.assign(harness.deps, funnelDeps);
++
++    const instance = await harness.manager.createInstance({
++      workingDirectory: '/tmp/project',
++      provider: 'claude',
++      initialPrompt: 'first message',
++    });
++    await expect(instance.readyPromise).resolves.toBeUndefined();
++
++    expect(adapter.sendInput).toHaveBeenCalled();
++
++    // The limit parked the session instead of failing it: idle with a
++    // quota-park countdown, the funnel's park notice in the transcript, and NO
++    // "could not be delivered" failure notice.
++    expect(instance.status).toBe('idle');
++    expect(harness.instances.has(instance.id)).toBe(true);
++    expect(handler.isParked(instance.id)).toBe(true);
++    expect(waitReasons).toContainEqual({
++      id: instance.id,
++      waitReason: { kind: 'quota-park', provider: 'claude', resumeAt: expect.any(Number) },
++    });
++    const buffer = instance.outputBuffer as Array<{ metadata?: Record<string, unknown> }>;
++    expect(buffer.some((m) => m.metadata?.['providerLimitParked'] === true)).toBe(true);
++    expect(buffer.some((m) => m.metadata?.['initialPromptFailed'] === true)).toBe(false);
++
++    // When the limit lifts, the first message itself is re-sent — exactly once.
++    expect(handler.resumeNow(instance.id)).toBe(true);
++    expect(handler.resumeNow(instance.id)).toBe(false); // dedupe window
++    expect(handler.fireScheduled === undefined).toBe(true); // (no timer double-fire path here)
++    expect(resends).toEqual(['first message']);
++    expect(waitReasons.at(-1)).toEqual({ id: instance.id, waitReason: null });
++  });
++
+   it('commits on success and leaves every resource registered', async () => {
+     const harness = makeHarness();
+     const adapter = makeFakeAdapter();
+diff --git a/src/main/instance/instance-communication-provider-limit.ts b/src/main/instance/instance-communication-provider-limit.ts
+index ed7de1a..5199f9d 100644
+--- a/src/main/instance/instance-communication-provider-limit.ts
++++ b/src/main/instance/instance-communication-provider-limit.ts
+@@ -1,9 +1,11 @@
+ /**
+- * Provider-limit park handling shared by the two turn-outcome paths that need
+- * it inside InstanceCommunicationManager: the adapter's `on('error')` event,
+- * and a thrown `sendInput()` rejection (the Codex app-server path — it fails
+- * a throttled turn by rejecting the promise rather than emitting `'error'`,
+- * so the event hook never fires for it).
++ * Provider-limit park handling shared by the three turn-outcome paths that
++ * need it: the adapter's `on('error')` event, a thrown `sendInput()` rejection
++ * inside InstanceCommunicationManager (the Codex app-server path — it fails a
++ * throttled turn by rejecting the promise rather than emitting `'error'`, so
++ * the event hook never fires for it), and the create-time initial prompt
++ * (lifecycle/initial-prompt-recovery.ts, which sends straight to the adapter
++ * and routes its failures back through this funnel).
+  *
+  * Extracted out of instance-communication.ts to keep that file within its
+  * size ceiling (`npm run check:ts-max-loc`) — mirrors why detection logic
+diff --git a/src/main/instance/instance-communication.ts b/src/main/instance/instance-communication.ts
+index c3137ce..63c677b 100644
+--- a/src/main/instance/instance-communication.ts
++++ b/src/main/instance/instance-communication.ts
+@@ -98,7 +98,7 @@ import {
+   getAccumulatedStreamingContent,
+ } from './instance-communication.constants';
+ import { InstanceCommunicationCircuitBreakers } from './instance-communication-circuit-breaker';
+-import { InstanceCommunicationOverflowTracker } from './instance-communication-overflow-tracker';
++import { InstanceCommunicationOverflowTracker, type LastSentTurn } from './instance-communication-overflow-tracker';
+ import { InstanceCommunicationOverflowPolicy } from './instance-communication-overflow-policy';
+ import { reconcileClaudeSafetyRouteModel } from './claude-model-routing';
+ import { bindRawAdapterProviderEvents } from './instance-communication-provider-events';
+@@ -435,6 +435,11 @@ export class InstanceCommunicationManager extends EventEmitter {
+     this.continuityInputQueue.queueContinuity(instanceId, preamble);
+   }
+ 
++  /** Record a turn dispatched outside sendInput() (the initial prompt) so provider-limit parks can re-send it. */
++  rememberDispatchedTurn(instanceId: string, turn: LastSentTurn): void {
++    this.overflow.rememberLastSent(instanceId, turn);
++  }
++
+   private emitAttachmentDropWarnings(
+     instanceId: string,
+     instance: Instance,
+diff --git a/src/main/instance/instance-lifecycle.ts b/src/main/instance/instance-lifecycle.ts
+index f4e78f8..8e8869c 100644
+--- a/src/main/instance/instance-lifecycle.ts
++++ b/src/main/instance/instance-lifecycle.ts
+@@ -234,6 +234,11 @@ export class InstanceLifecycleManager extends EventEmitter {
+     queueUpdate: (instance) => this.deps.queueUpdate(instance.id, instance.status, instance.contextUsage),
+     addToOutputBuffer: (instance, message) => this.deps.addToOutputBuffer(instance, message),
+     emitOutput: (instanceId, message) => this.emit('output', { instanceId, message }),
++    checkKnownLimit: (instance, prompt) => this.deps.checkKnownProviderLimitBeforeSend?.({ instance, prompt }) ?? false,
++    tryParkOnLimit: (instance, prompt, error, errorMessage) =>
++      this.deps.tryParkInitialPromptOnProviderLimit?.({ instance, prompt, error, errorMessage }) ?? false,
++    rememberSent: (instance, prompt, attachments) => this.deps.rememberInitialTurn?.({ instance, prompt, attachments }),
++    isParked: (instanceId) => this.deps.isParkedOnProviderLimit?.(instanceId) ?? false,
+   };
+ 
+   /** Extracted runtime readiness / native-resume health checks. */
+@@ -1700,6 +1705,8 @@ export class InstanceLifecycleManager extends EventEmitter {
+                 attachments: config.attachments,
+               }),
+               this.initialPromptRecoveryDeps,
++              initialUserMessage.content,
++              config.attachments,
+             );
+           }
+         } else {
+@@ -1796,6 +1803,8 @@ export class InstanceLifecycleManager extends EventEmitter {
+                   attachments: config.attachments,
+                 }),
+                 this.initialPromptRecoveryDeps,
++                initialUserMessage.content,
++                config.attachments,
+               );
+             }
+           } catch (error) {
+diff --git a/src/main/instance/instance-lifecycle.types.ts b/src/main/instance/instance-lifecycle.types.ts
+index 48b5363..7aa4161 100644
+--- a/src/main/instance/instance-lifecycle.types.ts
++++ b/src/main/instance/instance-lifecycle.types.ts
+@@ -2,6 +2,7 @@ import type { CliAdapter } from '../cli/adapters/adapter-factory';
+ import type { ExecutionLocation } from '../../shared/types/worker-node.types';
+ import type {
+   ContextUsage,
++  FileAttachment,
+   Instance,
+   InstanceCreateConfig,
+   InstanceStatus,
+@@ -128,6 +129,28 @@ export interface LifecycleDependencies {
+     attachments?: NonNullable<InstanceCreateConfig['attachments']>;
+     seededAlready: true;
+   }) => void;
++  /**
++   * Provider-limit park-and-resume funnel for the create-time initial prompt,
++   * mirroring what the regular send path does for later turns (see
++   * CommunicationDependencies' counterparts). All optional: without wiring,
++   * a limit on the first turn is a plain failure as before.
++   */
++  checkKnownProviderLimitBeforeSend?: (params: {
++    instance: Instance;
++    prompt: string;
++  }) => boolean;
++  tryParkInitialPromptOnProviderLimit?: (params: {
++    instance: Instance;
++    prompt: string;
++    error: unknown;
++    errorMessage: string;
++  }) => boolean;
++  rememberInitialTurn?: (params: {
++    instance: Instance;
++    prompt: string;
++    attachments?: FileAttachment[];
++  }) => void;
++  isParkedOnProviderLimit?: (instanceId: string) => boolean;
+   /**
+    * Narrow dependency interfaces for the core execution loop.
+    * When provided, lifecycle methods should prefer these over direct singleton access.
+diff --git a/src/main/instance/instance-manager.ts b/src/main/instance/instance-manager.ts
+index 00b8080..cc41ab9 100644
+--- a/src/main/instance/instance-manager.ts
++++ b/src/main/instance/instance-manager.ts
+@@ -100,6 +100,7 @@ import { getProviderQuotaService } from '../core/system/provider-quota-service';
+ import { getProviderLimitLedgerPort } from '../core/system/provider-limit-ledger';
+ import { getInstanceProviderLimitHandler } from './instance-provider-limit-handler';
+ import { createProviderLimitCommunicationCallbacks } from './instance-provider-limit-runtime';
++import { shouldSkipKnownProviderLimitDispatch, tryParkOnProviderLimit } from './instance-communication-provider-limit';
+ import { createAuthRepairCommunicationCallbacks } from './instance-auth-repair-runtime';
+ import { getInstanceAuthRepairHandler } from './instance-auth-repair-handler';
+ import {
+@@ -322,6 +323,9 @@ export class InstanceManager extends EventEmitter {
+         this.updateInstanceStatus(id, 'error', { reason: 'runtime_lost' });
+       },
+     });
++    // Shared provider-limit funnel callbacks: the communication send path and
++    // the lifecycle initial-prompt path park through the same handler wiring.
++    const providerLimitCallbacks = createProviderLimitCommunicationCallbacks((id) => this.state.getInstance(id));
+     // Communication manager needs dependencies
+     this.communication = new InstanceCommunicationManager({
+       getInstance: (id) => this.state.getRuntimeInstance(id),
+@@ -402,7 +406,7 @@ export class InstanceManager extends EventEmitter {
+       // needs a loop-ownership guard (e.g. via `this.orchestrationMgr
+       // .hasActiveWork(id)`, already used by StuckProcessDetector above) before
+       // it fires.
+-      ...createProviderLimitCommunicationCallbacks((id) => this.state.getInstance(id)),
++      ...providerLimitCallbacks,
+       ...createAuthRepairCommunicationCallbacks((id) => this.state.getInstance(id)),
+       onAuthRepairReplayComplete: (id) => getInstanceAuthRepairHandler().completeReplay(id),
+       clearProviderLimitAfterSuccessfulTurn: getProviderLimitLedgerPort().clearAfterSuccessfulTurn,
+@@ -591,6 +595,44 @@ export class InstanceManager extends EventEmitter {
+       setStateMachine: (id, machine) => this.state.setStateMachine(id, machine),
+       deleteStateMachine: (id) => this.state.deleteStateMachine(id),
+       queueInitialPromptForRenderer: (payload) => this.queueInitialPromptForRenderer(payload),
++      // Provider-limit funnel for the create-time initial prompt: the first
++      // turn parks/resumes exactly like later turns (see
++      // lifecycle/initial-prompt-recovery.ts). `getResumePrompt` returns the
++      // RAW initial prompt — a resume re-send runs through sendInput(), which
++      // re-adds the runtime context block.
++      checkKnownProviderLimitBeforeSend: (params) => shouldSkipKnownProviderLimitDispatch(
++        providerLimitCallbacks.checkKnownProviderLimitBeforeSend,
++        {
++          instanceId: params.instance.id,
++          provider: params.instance.provider,
++          model: params.instance.currentModel ?? null,
++          prompt: params.prompt,
++        },
++      ),
++      tryParkInitialPromptOnProviderLimit: (params) => {
++        const adapter = this.state.getRuntimeAdapter(params.instance.id);
++        if (!adapter) return false;
++        return tryParkOnProviderLimit(
++          {
++            onProviderLimitTurn: providerLimitCallbacks.onProviderLimitTurn,
++            getResumePrompt: () => params.prompt,
++            addToOutputBuffer: (inst, msg) => this.communication.addToOutputBuffer(inst, msg),
++            emitOutput: (instanceId, msg) => this.publishOutput(instanceId, msg),
++            transitionInstanceStatus: (inst, status) => this.lifecycle.transitionStatePublic(inst, status),
++            queueUpdate: (instanceId, status, contextUsage) => this.state.queueUpdate(instanceId, status, contextUsage),
++          },
++          params.instance.id,
++          params.instance,
++          adapter,
++          params.error,
++          params.errorMessage,
++        );
++      },
++      rememberInitialTurn: (params) => this.communication.rememberDispatchedTurn(params.instance.id, {
++        message: params.prompt,
++        ...(params.attachments?.length ? { attachments: params.attachments } : {}),
++      }),
++      isParkedOnProviderLimit: (instanceId) => getInstanceProviderLimitHandler().isParked(instanceId),
+       coreDeps: (() => {
+         try { return productionCoreDeps(); }
+         catch (error) { logger.warn('productionCoreDeps() failed; using default wiring', { error: error instanceof Error ? error.message : String(error) }); return undefined; }
+diff --git a/src/main/instance/instance-provider-limit-handler.spec.ts b/src/main/instance/instance-provider-limit-handler.spec.ts
+index 3560431..b424142 100644
+--- a/src/main/instance/instance-provider-limit-handler.spec.ts
++++ b/src/main/instance/instance-provider-limit-handler.spec.ts
+@@ -292,6 +292,26 @@ describe('InstanceProviderLimitHandler.resumeNow', () => {
+     expect(resumed).toBe(true);
+     expect(h.resends).toEqual([{ instanceId: 'i-restarted', prompt: 'original turn' }]);
+   });
++
++  it('uses the fallback when the saved prompt is empty — an empty save must not swallow the turn', () => {
++    h.handler.maybePark({ instanceId: 'i1', provider: CLAUDE, resetAtHint: Date.now() + 60_000, reason: 'x', resumePrompt: '' });
++    expect(h.handler.resumeNow('i1', { resumePromptFallback: 'go' })).toBe(true);
++    expect(h.resends).toEqual([{ instanceId: 'i1', prompt: 'go' }]);
++  });
++
++  it('sends nothing when the saved prompt is whitespace-only and there is no fallback, but still clears the park', () => {
++    h.handler.maybePark({ instanceId: 'i1', provider: CLAUDE, resetAtHint: Date.now() + 60_000, reason: 'x', resumePrompt: '   ' });
++    expect(h.handler.resumeNow('i1')).toBe(true);
++    expect(h.resends).toHaveLength(0);
++    expect(h.waitReasons.get('i1')).toBeNull();
++    expect(h.handler.isParked('i1')).toBe(false);
++  });
++
++  it('prefers the saved prompt over a different fallback', () => {
++    h.handler.maybePark({ instanceId: 'i1', provider: CLAUDE, resetAtHint: Date.now() + 60_000, reason: 'x', resumePrompt: 'the real turn' });
++    expect(h.handler.resumeNow('i1', { resumePromptFallback: 'a different turn' })).toBe(true);
++    expect(h.resends).toEqual([{ instanceId: 'i1', prompt: 'the real turn' }]);
++  });
+ });
+ 
+ describe('InstanceProviderLimitHandler.resumeFromAutomation', () => {
+@@ -324,6 +344,28 @@ describe('InstanceProviderLimitHandler.resumeFromAutomation', () => {
+     expect(h.handler.resumeFromAutomation('i1', 'captured turn')).toBe('resent');
+     expect(h.resends).toHaveLength(1); // not re-sent again
+   });
++
++  it('the automation firing first still sends exactly once (the timer dedupes after it)', () => {
++    h.handler.maybePark({ instanceId: 'i1', provider: CLAUDE, resetAtHint: Date.now() + 60_000, reason: 'x', resumePrompt: 'captured turn' });
++    expect(h.handler.resumeFromAutomation('i1', 'captured turn')).toBe('resent');
++    // The in-process timer lands right after the automation — no second send.
++    expect(h.handler.resumeNow('i1')).toBe(false);
++    h.fireScheduled('i1');
++    expect(h.resends).toEqual([{ instanceId: 'i1', prompt: 'captured turn' }]);
++  });
++
++  it('nothing parked and an empty fallback: sends nothing but still reports resent', () => {
++    h.resumableIds.add('i-live');
++    expect(h.handler.resumeFromAutomation('i-live', '')).toBe('resent');
++    expect(h.resends).toHaveLength(0);
++    expect(h.waitReasons.get('i-live')).toBeNull();
++  });
++
++  it('nothing parked and a whitespace-only fallback: sends nothing', () => {
++    h.resumableIds.add('i-live');
++    expect(h.handler.resumeFromAutomation('i-live', '   ')).toBe('resent');
++    expect(h.resends).toHaveLength(0);
++  });
+ });
+ 
+ describe('InstanceProviderLimitHandler.cancel', () => {
+diff --git a/src/main/instance/instance-provider-limit-handler.ts b/src/main/instance/instance-provider-limit-handler.ts
+index 0b1434b..8c8fca0 100644
+--- a/src/main/instance/instance-provider-limit-handler.ts
++++ b/src/main/instance/instance-provider-limit-handler.ts
+@@ -329,9 +329,10 @@ export class InstanceProviderLimitHandler {
+     // Unlike a rejection there is nothing to park on if the switch cannot run:
+     // the turn is simply sent on the current account afterwards.
+     const sendOnCurrentAccount = (): void => {
+-      if (!params.resumePrompt) return;
++      const prompt = pickContinuationPrompt(params.resumePrompt);
++      if (prompt === null) return;
+       this.skipPreemptiveOnce.add(params.instanceId);
+-      this.deps?.resendInput(params.instanceId, params.resumePrompt);
++      this.deps?.resendInput(params.instanceId, prompt);
+     };
+     void coordinator.perform(preemptive).then((outcome) => {
+       if (outcome.outcome === 'not-switched' || outcome.outcome === 'offered') sendOnCurrentAccount();
+@@ -490,8 +491,8 @@ export class InstanceProviderLimitHandler {
+ 
+     deps.setWaitReason(instanceId, null);
+ 
+-    const prompt = entry?.resumePrompt ?? opts?.resumePromptFallback ?? null;
+-    if (prompt !== null && prompt.length > 0) {
++    const prompt = pickContinuationPrompt(entry?.resumePrompt, opts?.resumePromptFallback);
++    if (prompt !== null) {
+       deps.resendInput(instanceId, prompt);
+       logger.info('Resumed regular session after provider quota reset', { instanceId });
+     } else {
+@@ -533,9 +534,8 @@ export class InstanceProviderLimitHandler {
+       this.lastResumeAt.set(instanceId, now);
+       this.clearKnownLimitGate(instanceId);
+       deps.setWaitReason(instanceId, null);
+-      if (fallbackPrompt && fallbackPrompt.length > 0) {
+-        deps.resendInput(instanceId, fallbackPrompt);
+-      }
++      const prompt = pickContinuationPrompt(null, fallbackPrompt);
++      if (prompt !== null) deps.resendInput(instanceId, prompt);
+       return 'resent';
+     }
+     return 'fell-through';
+@@ -734,6 +734,17 @@ export class InstanceProviderLimitHandler {
+   }
+ }
+ 
++/**
++ * The turn to re-send when a park lifts: the parked prompt when it has real
++ * text, else the fallback, else nothing (never send whitespace, never let an
++ * empty saved prompt mask a good fallback).
++ */
++function pickContinuationPrompt(parked: string | null | undefined, fallback?: string | null): string | null {
++  if (parked?.trim()) return parked;
++  if (fallback?.trim()) return fallback;
++  return null;
++}
++
+ function toProviderId(provider: InstanceProvider): ProviderId | null {
+   // `InstanceProvider` adds 'auto' (unresolved) on top of ProviderId; a running
+   // instance always has a concrete provider, but guard anyway.
+diff --git a/src/main/instance/lifecycle/initial-prompt-recovery.spec.ts b/src/main/instance/lifecycle/initial-prompt-recovery.spec.ts
+index 0b209b0..0335132 100644
+--- a/src/main/instance/lifecycle/initial-prompt-recovery.spec.ts
++++ b/src/main/instance/lifecycle/initial-prompt-recovery.spec.ts
+@@ -43,7 +43,7 @@ describe('deliverInitialPromptAfterSpawn', () => {
+     const deps = makeDeps();
+     const send = vi.fn().mockResolvedValue(undefined);
+ 
+-    await deliverInitialPromptAfterSpawn(instance, new AbortController().signal, send, deps);
++    await deliverInitialPromptAfterSpawn(instance, new AbortController().signal, send, deps, 'hello');
+ 
+     expect(send).toHaveBeenCalledOnce();
+     expect(deps.buffered).toHaveLength(0);
+@@ -61,7 +61,7 @@ describe('deliverInitialPromptAfterSpawn', () => {
+ 
+     // Must not throw — the failure is swallowed so the spawn transaction commits.
+     await expect(
+-      deliverInitialPromptAfterSpawn(instance, new AbortController().signal, send, deps),
++      deliverInitialPromptAfterSpawn(instance, new AbortController().signal, send, deps, 'hello'),
+     ).resolves.toBeUndefined();
+ 
+     // Settled back to idle so the user can resend.
+@@ -88,7 +88,7 @@ describe('deliverInitialPromptAfterSpawn', () => {
+     });
+ 
+     await expect(
+-      deliverInitialPromptAfterSpawn(instance, controller.signal, send, deps),
++      deliverInitialPromptAfterSpawn(instance, controller.signal, send, deps, 'hello'),
+     ).rejects.toThrow('aborted mid-turn');
+ 
+     // No preservation side effects on the abort path.
+@@ -101,10 +101,158 @@ describe('deliverInitialPromptAfterSpawn', () => {
+     const deps = makeDeps();
+     const send = vi.fn().mockRejectedValue(new Error('app-server exited unexpectedly during turn'));
+ 
+-    await deliverInitialPromptAfterSpawn(instance, new AbortController().signal, send, deps);
++    await deliverInitialPromptAfterSpawn(instance, new AbortController().signal, send, deps, 'hello');
+ 
+     expect(deps.transitions).toHaveLength(0);
+     expect(instance.status).toBe('error');
+     expect(deps.buffered).toHaveLength(1);
+   });
++
++  describe('provider-limit funnel routing', () => {
++    it('hands the raw initial prompt to rememberSent BEFORE send so error-event parks carry it', async () => {
++      const instance = makeInstance('idle');
++      const deps = makeDeps();
++      const calls: string[] = [];
++      const rememberSent = vi.fn(() => { calls.push('rememberSent'); });
++      const send = vi.fn(async () => { calls.push('send'); });
++
++      await deliverInitialPromptAfterSpawn(
++        instance, new AbortController().signal, send,
++        { ...deps, rememberSent },
++        'fix the bug',
++      );
++
++      expect(rememberSent).toHaveBeenCalledWith(instance, 'fix the bug', undefined);
++      expect(calls).toEqual(['rememberSent', 'send']);
++    });
++
++    it('passes attachments through to rememberSent', async () => {
++      const instance = makeInstance('idle');
++      const deps = makeDeps();
++      const rememberSent = vi.fn();
++      const send = vi.fn().mockResolvedValue(undefined);
++      const attachments = [{ name: 'a.png', type: 'image/png', size: 3, data: 'data:image/png;base64,eA==' }];
++
++      await deliverInitialPromptAfterSpawn(
++        instance, new AbortController().signal, send,
++        { ...deps, rememberSent },
++        'look at this',
++        attachments,
++      );
++
++      expect(rememberSent).toHaveBeenCalledWith(instance, 'look at this', attachments);
++    });
++
++    it('a limit error the funnel handles: no failure notice, idle, funnel got the raw prompt', async () => {
++      const instance = makeInstance('busy');
++      const deps = makeDeps();
++      const limitError = new Error("You've hit your usage limit · resets 6:30pm");
++      const tryParkOnLimit = vi.fn().mockReturnValue(true);
++      const send = vi.fn().mockRejectedValue(limitError);
++
++      await deliverInitialPromptAfterSpawn(
++        instance, new AbortController().signal, send,
++        { ...deps, tryParkOnLimit },
++        'fix the bug',
++      );
++
++      expect(tryParkOnLimit).toHaveBeenCalledWith(instance, 'fix the bug', limitError, limitError.message);
++      // No "could not be delivered" notice — the funnel posts its own park notice.
++      expect(deps.buffered).toHaveLength(0);
++      expect(deps.emitted).toHaveLength(0);
++      expect(instance.status).toBe('idle');
++    });
++
++    it('a limit error the funnel declines: the failure notice still shows', async () => {
++      const instance = makeInstance('idle');
++      const deps = makeDeps();
++      const tryParkOnLimit = vi.fn().mockReturnValue(false);
++      const send = vi.fn().mockRejectedValue(new Error('usage limit reached'));
++
++      await deliverInitialPromptAfterSpawn(
++        instance, new AbortController().signal, send,
++        { ...deps, tryParkOnLimit },
++        'fix the bug',
++      );
++
++      expect(tryParkOnLimit).toHaveBeenCalledOnce();
++      expect(deps.buffered).toHaveLength(1);
++      expect(deps.buffered[0].metadata?.['initialPromptFailed']).toBe(true);
++      expect(deps.buffered[0].content).toContain('usage limit reached');
++    });
++
++    it('a known limit at send time: send is never called and there is no notice', async () => {
++      const instance = makeInstance('idle');
++      const deps = makeDeps();
++      const checkKnownLimit = vi.fn().mockReturnValue(true);
++      const send = vi.fn();
++
++      await deliverInitialPromptAfterSpawn(
++        instance, new AbortController().signal, send,
++        { ...deps, checkKnownLimit },
++        'fix the bug',
++      );
++
++      expect(checkKnownLimit).toHaveBeenCalledWith(instance, 'fix the bug');
++      expect(send).not.toHaveBeenCalled();
++      expect(deps.buffered).toHaveLength(0);
++      expect(deps.emitted).toHaveLength(0);
++      expect(instance.status).toBe('idle');
++    });
++
++    it('a known limit at send time still remembers nothing — the park holds the prompt', async () => {
++      const instance = makeInstance('idle');
++      const deps = makeDeps();
++      const rememberSent = vi.fn();
++      const send = vi.fn();
++
++      await deliverInitialPromptAfterSpawn(
++        instance, new AbortController().signal, send,
++        { ...deps, checkKnownLimit: () => true, rememberSent },
++        'fix the bug',
++      );
++
++      expect(rememberSent).not.toHaveBeenCalled();
++      expect(send).not.toHaveBeenCalled();
++    });
++
++    it('a rejection while already parked: no second funnel call and no extra notice', async () => {
++      const instance = makeInstance('idle');
++      const deps = makeDeps();
++      const tryParkOnLimit = vi.fn().mockReturnValue(true);
++      const send = vi.fn().mockRejectedValue(new Error('usage limit reached'));
++
++      // The adapter error-event path parked while send() was awaiting.
++      await deliverInitialPromptAfterSpawn(
++        instance, new AbortController().signal, send,
++        { ...deps, isParked: () => true, tryParkOnLimit },
++        'fix the bug',
++      );
++
++      expect(tryParkOnLimit).not.toHaveBeenCalled();
++      expect(deps.buffered).toHaveLength(0);
++      expect(deps.emitted).toHaveLength(0);
++    });
++
++    it('abort still rethrows even when the funnel deps are wired', async () => {
++      const instance = makeInstance('idle');
++      const deps = makeDeps();
++      const controller = new AbortController();
++      const tryParkOnLimit = vi.fn().mockReturnValue(true);
++      const send = vi.fn().mockImplementation(async () => {
++        controller.abort();
++        throw new Error('usage limit reached');
++      });
++
++      await expect(
++        deliverInitialPromptAfterSpawn(
++          instance, controller.signal, send,
++          { ...deps, tryParkOnLimit, isParked: () => true },
++          'fix the bug',
++        ),
++      ).rejects.toThrow('usage limit reached');
++
++      expect(tryParkOnLimit).not.toHaveBeenCalled();
++    });
++  });
+ });
+diff --git a/src/main/instance/lifecycle/initial-prompt-recovery.ts b/src/main/instance/lifecycle/initial-prompt-recovery.ts
+index 10db2ed..07b4571 100644
+--- a/src/main/instance/lifecycle/initial-prompt-recovery.ts
++++ b/src/main/instance/lifecycle/initial-prompt-recovery.ts
+@@ -1,4 +1,4 @@
+-import type { Instance, InstanceStatus, OutputMessage } from '../../../shared/types/instance.types';
++import type { FileAttachment, Instance, InstanceStatus, OutputMessage } from '../../../shared/types/instance.types';
+ import { generateId } from '../../../shared/utils/id-generator';
+ import { getLogger } from '../../logging/logger';
+ 
+@@ -9,6 +9,27 @@ export interface InitialPromptRecoveryDeps {
+   queueUpdate(instance: Instance): void;
+   addToOutputBuffer(instance: Instance, message: OutputMessage): void;
+   emitOutput(instanceId: string, message: OutputMessage): void;
++  /**
++   * Provider-limit funnel hooks (optional wiring; with them absent the first
++   * turn behaves exactly as before):
++   * - `checkKnownLimit`: consult the durable known-limit gate before dispatch.
++   *   True = the funnel took the turn over (parked / account switch) before it
++   *   ever reached the adapter, and it holds the prompt for the auto-resume.
++   * - `tryParkOnLimit`: route a first-turn failure through the funnel. True =
++   *   it handled the turn (parked or switched), posting its own notice and
++   *   settling the instance — no failure notice from here.
++   * - `rememberSent`: record the raw prompt as the last-sent turn just before
++   *   dispatch, so a limit that arrives through the adapter's error event or a
++   *   limit-notice completion parks WITH the first message instead of nothing.
++   * - `isParked`: true when the funnel already parked this instance (the error
++   *   event raced the rejection) — suppresses a second funnel call for the
++   *   same turn, which would double the notice and, with account pools, the
++   *   switch and re-send.
++   */
++  checkKnownLimit?: (instance: Instance, prompt: string) => boolean;
++  tryParkOnLimit?: (instance: Instance, prompt: string, error: unknown, errorMessage: string) => boolean;
++  rememberSent?: (instance: Instance, prompt: string, attachments?: FileAttachment[]) => void;
++  isParked?: (instanceId: string) => boolean;
+ }
+ 
+ /**
+@@ -23,7 +44,13 @@ export interface InitialPromptRecoveryDeps {
+  * app-server dropping mid-turn. In every such case we keep the session, surface
+  * the reason, and settle it back to idle so the user can simply resend.
+  *
+- * An in-flight abort is the one exception: it is a deliberate teardown, so we
++ * A first-turn provider usage limit is the exception that is not a plain
++ * failure: it routes through the provider-limit funnel exactly like later
++ * turns, so the initial prompt itself gets parked and re-sent when the limit
++ * lifts (`initialPrompt` is the user's RAW text — the resume re-send goes
++ * through InstanceManager.sendInput, which adds the context block again).
++ *
++ * An in-flight abort is the other exception: it is a deliberate teardown, so we
+  * rethrow and let the caller's rollback path run as before.
+  */
+ export async function deliverInitialPromptAfterSpawn(
+@@ -31,12 +58,37 @@ export async function deliverInitialPromptAfterSpawn(
+   signal: AbortSignal,
+   send: () => Promise<void>,
+   deps: InitialPromptRecoveryDeps,
++  initialPrompt: string,
++  attachments?: FileAttachment[],
+ ): Promise<void> {
++  if (deps.checkKnownLimit?.(instance, initialPrompt)) {
++    // A known limit took ownership of the turn before the adapter ever saw
++    // it; the park holds the prompt. The message is undelivered but not
++    // failed — no notice, just settle back to idle.
++    settleIdle(instance, deps);
++    return;
++  }
++  // Remember the raw prompt before dispatching so a limit that surfaces via
++  // the adapter error event or a limit-notice completion parks with the first
++  // message too, not with an empty resume prompt.
++  deps.rememberSent?.(instance, initialPrompt, attachments);
+   try {
+     await send();
+   } catch (error) {
+     if (signal.aborted) throw error;
++    if (deps.isParked?.(instance.id)) {
++      // The adapter error event already ran this turn through the funnel while
++      // send() was awaiting. The turn is handled; a second funnel call would
++      // post a duplicate notice.
++      return;
++    }
+     const errorMessage = error instanceof Error ? error.message : String(error);
++    if (deps.tryParkOnLimit?.(instance, initialPrompt, error, errorMessage)) {
++      // The funnel parked the turn (or is switching accounts): it posted its
++      // own notice and settled the instance. Skip the failure notice.
++      settleIdle(instance, deps);
++      return;
++    }
+     logger.error(
+       'Initial prompt failed after successful spawn; preserving session',
+       error instanceof Error ? error : undefined,
+@@ -57,19 +109,7 @@ function preserveSession(
+   errorMessage: string,
+   deps: InitialPromptRecoveryDeps,
+ ): void {
+-  if (
+-    instance.status !== 'idle' &&
+-    instance.status !== 'terminated' &&
+-    instance.status !== 'error'
+-  ) {
+-    try {
+-      deps.transitionState(instance, 'idle');
+-    } catch {
+-      // The state machine may forbid the transition from a terminal-ish state;
+-      // the notice below still keeps the user informed.
+-    }
+-  }
+-  deps.queueUpdate(instance);
++  settleIdle(instance, deps);
+ 
+   const notice: OutputMessage = {
+     id: generateId(),
+@@ -84,3 +124,20 @@ function preserveSession(
+   deps.addToOutputBuffer(instance, notice);
+   deps.emitOutput(instance.id, notice);
+ }
++
++/** Settle back to idle without touching the transcript (the funnel's notice, if any, stands). */
++function settleIdle(instance: Instance, deps: InitialPromptRecoveryDeps): void {
++  if (
++    instance.status !== 'idle' &&
++    instance.status !== 'terminated' &&
++    instance.status !== 'error'
++  ) {
++    try {
++      deps.transitionState(instance, 'idle');
++    } catch {
++      // The state machine may forbid the transition from a terminal-ish state;
++      // the caller's messaging still keeps the user informed.
++    }
++  }
++  deps.queueUpdate(instance);
++}
+diff --git a/src/main/providers/account-pool/account-telemetry-bridge.spec.ts b/src/main/providers/account-pool/account-telemetry-bridge.spec.ts
+index 77b1b44..51b5b04 100644
+--- a/src/main/providers/account-pool/account-telemetry-bridge.spec.ts
++++ b/src/main/providers/account-pool/account-telemetry-bridge.spec.ts
+@@ -69,6 +69,39 @@ describe('account telemetry bridge', () => {
+     expect(access?.observedAt).toBeGreaterThanOrEqual(probedAt);
+   });
+ 
++  it('parses a raw rate-limit-reached update: reset times in ms, credits from the raw block', () => {
++    const adapter = new EventEmitter();
++    attachAccountTelemetryBridge(adapter, { provider: 'codex', profileId: 'pro-b', source: 'default', executionNodeId: 'local' }, service);
++    // Exactly the app-server `account/rateLimits/updated` shape: seconds-scale
++    // resetsAt, a rate-limit-reached type, and a raw credits block — no
++    // `creditsAvailable` key. Must go through the parser, not pass through.
++    adapter.emit('account-rate-limits', {
++      primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 1_800_000_000 },
++      rateLimitReachedType: 'rate_limit_reached',
++      credits: { hasCredits: true },
++    });
++    const snapshot = service.getSnapshot('codex', 'pro-b');
++    const window = snapshot?.windows.find((w) => w.id === 'codex.5h');
++    expect(window?.resetsAt).toBe(1_800_000_000_000);
++    expect(snapshot?.usageAccess).toMatchObject({ creditsAvailable: true });
++  });
++
++  it('passes an already-parsed snapshot through unchanged (no seconds re-scale)', () => {
++    const adapter = new EventEmitter();
++    attachAccountTelemetryBridge(adapter, { provider: 'codex', profileId: 'pro-b', source: 'default', executionNodeId: 'local' }, service);
++    // The output shape of parseCodexRateLimitSnapshot: all five parsed keys,
++    // resetsAt already in ms. Re-running the parser would multiply it by 1000.
++    adapter.emit('account-rate-limits', {
++      primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 1_800_000_000_000 },
++      secondary: null,
++      planType: 'pro',
++      rateLimitReachedType: 'rate_limit_reached',
++      creditsAvailable: null,
++    });
++    const window = service.getSnapshot('codex', 'pro-b')?.windows.find((w) => w.id === 'codex.5h');
++    expect(window?.resetsAt).toBe(1_800_000_000_000);
++  });
++
+   it('does nothing without a route', () => {
+     const adapter = new EventEmitter();
+     attachAccountTelemetryBridge(adapter, undefined, service);
+diff --git a/src/main/providers/account-pool/account-telemetry-bridge.ts b/src/main/providers/account-pool/account-telemetry-bridge.ts
+index db4ccf1..5569e6f 100644
+--- a/src/main/providers/account-pool/account-telemetry-bridge.ts
++++ b/src/main/providers/account-pool/account-telemetry-bridge.ts
+@@ -138,6 +138,18 @@ export function attachAccountTelemetryBridge(
+   };
+ }
+ 
++/**
++ * Only the exact output shape of `parseCodexRateLimitSnapshot` counts as
++ * already-parsed. A raw `account/rateLimits/updated` payload carries `primary`
++ * and `rateLimitReachedType` too — but never `creditsAvailable`, and it keeps
++ * reset times in SECONDS plus a raw `credits` block — so requiring all five
++ * parsed keys (and no raw `credits` key) is what keeps those updates flowing
++ * through the parser instead of being mistaken for parsed snapshots.
++ */
+ function isParsedCodexSnapshot(value: unknown): value is CodexRateLimitSnapshot {
+-  return Boolean(value && typeof value === 'object' && 'primary' in value && 'rateLimitReachedType' in value);
++  if (!value || typeof value !== 'object') return false;
++  const record = value as Record<string, unknown>;
++  if ('credits' in record) return false;
++  return ['primary', 'secondary', 'planType', 'rateLimitReachedType', 'creditsAvailable']
++    .every((key) => key in record);
+ }

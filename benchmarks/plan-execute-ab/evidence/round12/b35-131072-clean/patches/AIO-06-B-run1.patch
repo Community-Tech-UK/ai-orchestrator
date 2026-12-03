@@ -1,0 +1,269 @@
+diff --git a/src/main/instance/instance-lifecycle.ts b/src/main/instance/instance-lifecycle.ts
+index f4e78f8..cb678f7 100644
+--- a/src/main/instance/instance-lifecycle.ts
++++ b/src/main/instance/instance-lifecycle.ts
+@@ -75,6 +75,9 @@ import {
+   type InitialPromptRecoveryDeps,
+ } from './lifecycle/initial-prompt-recovery';
+ import { DeferredPermissionHandler } from './lifecycle/deferred-permission-handler';
++import { detectErrorProviderLimit, readAdapterRateLimitTelemetry } from './instance-provider-limit-detection';
++import { extractProviderErrorDiagnostics } from './instance-communication.diagnostics';
++
+ import {
+   attachCopilotRoute,
+   isCopilotRoutingError,
+@@ -185,6 +188,22 @@ export type { LifecycleDependencies, RestartOutcome } from './instance-lifecycle
+ export type { UnpublishedInstanceCreation } from './lifecycle/unpublished-instance-creation';
+ 
+ import type { LifecycleDependencies, RestartOutcome } from './instance-lifecycle.types';
++
++/**
++ * Detect a provider limit from an initial-prompt failure. Wraps the error
++ * diagnostics + telemetry detectors so the lifecycle manager can route the
++ * failure through the provider-limit funnel without needing the original error
++ * object (which is only available as `error.message` in the recovery layer).
++ */
++function detectErrorProviderLimitForInitial(
++  adapter: unknown,
++  errorMessage: string,
++): { resetAtHint: number | null; reason: string } | null {
++  const telemetry = readAdapterRateLimitTelemetry(adapter);
++  const diagnostics = extractProviderErrorDiagnostics(undefined);
++  return detectErrorProviderLimit(diagnostics, errorMessage, telemetry);
++}
++
+ export class InstanceLifecycleManager extends EventEmitter {
+   private settings = getSettingsManager();
+   private outputStorage = getOutputStorageManager();
+@@ -234,6 +253,33 @@ export class InstanceLifecycleManager extends EventEmitter {
+     queueUpdate: (instance) => this.deps.queueUpdate(instance.id, instance.status, instance.contextUsage),
+     addToOutputBuffer: (instance, message) => this.deps.addToOutputBuffer(instance, message),
+     emitOutput: (instanceId, message) => this.emit('output', { instanceId, message }),
++    parkOnProviderLimit: (instanceId, provider, model, errorMessage, resumePrompt) => {
++      // Only handle during phase 2 when the adapter is available.
++      const adapter = this.deps.getAdapter(instanceId);
++      if (!adapter) return 'skipped';
++      try {
++        const signal = detectErrorProviderLimitForInitial(
++          adapter,
++          errorMessage,
++        );
++        if (!signal) return 'skipped';
++        const handler = getInstanceProviderLimitHandler();
++        const outcome = handler.maybePark({
++          instanceId,
++          provider: provider as any,
++          model: model ?? null,
++          resetAtHint: signal.resetAtHint,
++          reason: signal.reason,
++          resumePrompt,
++        });
++        if (outcome === 'parked' || outcome === 'already-parked' || outcome === 'switching-account') {
++          return 'parked';
++        }
++        return 'skipped';
++      } catch {
++        return 'skipped';
++      }
++    },
+   };
+ 
+   /** Extracted runtime readiness / native-resume health checks. */
+diff --git a/src/main/instance/instance-provider-limit-handler.ts b/src/main/instance/instance-provider-limit-handler.ts
+index 0b1434b..2dc56e9 100644
+--- a/src/main/instance/instance-provider-limit-handler.ts
++++ b/src/main/instance/instance-provider-limit-handler.ts
+@@ -463,6 +463,12 @@ export class InstanceProviderLimitHandler {
+    * automation) within {@link RESUME_DEDUPE_MS} is ignored. `resumePromptFallback`
+    * covers the post-restart case where the in-memory park entry is gone but the
+    * durable automation carried the prompt.
++   *
++   * The dedup guard is set BEFORE clearing the park entry so that a concurrent
++   * `resumeFromAutomation` call hits the dedup check first (which runs before
++   * any park access) and returns `'resent'` without touching the instance.
++   * If the park is cleared first there is a tiny window where the automation
++   * could read a cleared entry, find the instance resumable, and re-send.
+    */
+   resumeNow(instanceId: string, opts?: { resumePromptFallback?: string }): boolean {
+     const deps = this.deps;
+@@ -473,6 +479,9 @@ export class InstanceProviderLimitHandler {
+     if (recent !== undefined && now - recent < RESUME_DEDUPE_MS) {
+       return false;
+     }
++    // Set the dedup guard FIRST — before clearing the park entry — so that a
++    // concurrent `resumeFromAutomation` call (timer vs. automation) hits this
++    // guard and returns without accessing the park or instance.
+     this.lastResumeAt.set(instanceId, now);
+ 
+     const entry = this.parked.get(instanceId);
+diff --git a/src/main/instance/lifecycle/initial-prompt-recovery.spec.ts b/src/main/instance/lifecycle/initial-prompt-recovery.spec.ts
+index 0b209b0..b45c0bc 100644
+--- a/src/main/instance/lifecycle/initial-prompt-recovery.spec.ts
++++ b/src/main/instance/lifecycle/initial-prompt-recovery.spec.ts
+@@ -107,4 +107,55 @@ describe('deliverInitialPromptAfterSpawn', () => {
+     expect(instance.status).toBe('error');
+     expect(deps.buffered).toHaveLength(1);
+   });
++
++  it('surfaces no notice when parkOnProviderLimit returns parked', async () => {
++    const instance = makeInstance('busy');
++    const parkFn = vi.fn().mockReturnValue('parked' as const);
++    const deps = makeDeps();
++    (deps as any).parkOnProviderLimit = parkFn;
++    const send = vi.fn().mockRejectedValue(new Error('rate_limit: usage limit reached'));
++
++    await deliverInitialPromptAfterSpawn(instance, new AbortController().signal, send, deps);
++
++    expect(parkFn).toHaveBeenCalledWith(
++      instance.id,
++      'claude',
++      null,
++      'rate_limit: usage limit reached',
++      '',
++    );
++    expect(deps.buffered).toHaveLength(0);
++    expect(deps.emitted).toHaveLength(0);
++    expect(deps.transitions).toHaveLength(0);
++    expect(deps.queueUpdate).not.toHaveBeenCalled();
++  });
++
++  it('surfaces the normal notice when parkOnProviderLimit returns skipped', async () => {
++    const instance = makeInstance('busy');
++    const parkFn = vi.fn().mockReturnValue('skipped' as const);
++    const deps = makeDeps();
++    (deps as any).parkOnProviderLimit = parkFn;
++    const send = vi.fn().mockRejectedValue(new Error('ENOENT: file not found'));
++
++    await deliverInitialPromptAfterSpawn(instance, new AbortController().signal, send, deps);
++
++    expect(parkFn).toHaveBeenCalledOnce();
++    expect(instance.status).toBe('idle');
++    expect(deps.buffered).toHaveLength(1);
++    expect(deps.buffered[0].type).toBe('system');
++    expect(deps.buffered[0].metadata?.['initialPromptFailed']).toBe(true);
++  });
++
++  it('surfaces the normal notice when parkOnProviderLimit is not provided', async () => {
++    const instance = makeInstance('busy');
++    const deps = makeDeps();
++    // parkOnProviderLimit intentionally omitted
++    const send = vi.fn().mockRejectedValue(new Error('some transient error'));
++
++    await deliverInitialPromptAfterSpawn(instance, new AbortController().signal, send, deps);
++
++    expect(instance.status).toBe('idle');
++    expect(deps.buffered).toHaveLength(1);
++    expect(deps.buffered[0].type).toBe('system');
++  });
+ });
+diff --git a/src/main/instance/lifecycle/initial-prompt-recovery.ts b/src/main/instance/lifecycle/initial-prompt-recovery.ts
+index 10db2ed..f5fb75c 100644
+--- a/src/main/instance/lifecycle/initial-prompt-recovery.ts
++++ b/src/main/instance/lifecycle/initial-prompt-recovery.ts
+@@ -9,6 +9,20 @@ export interface InitialPromptRecoveryDeps {
+   queueUpdate(instance: Instance): void;
+   addToOutputBuffer(instance: Instance, message: OutputMessage): void;
+   emitOutput(instanceId: string, message: OutputMessage): void;
++  /**
++   * Route an initial-prompt failure through the provider-limit funnel so the
++   * prompt can be parked for auto-resume instead of surfacing as a generic
++   * failure.  Returns `'parked'` when the limit was handled (caller must NOT
++   * surface a failure notice); `'skipped'` when the limit was not detected —
++   * the caller must surface the normal failure notice.
++   */
++  parkOnProviderLimit?: (
++    instanceId: string,
++    provider: string,
++    model: string | null,
++    errorMessage: string,
++    resumePrompt: string,
++  ) => 'parked' | 'skipped';
+ }
+ 
+ /**
+@@ -42,6 +56,26 @@ export async function deliverInitialPromptAfterSpawn(
+       error instanceof Error ? error : undefined,
+       { instanceId: instance.id, errorMessage },
+     );
++
++    // Route through the provider-limit funnel: a known limit parks the
++    // initial prompt for auto-resume rather than surfacing a generic error.
++    if (deps.parkOnProviderLimit) {
++      const initialPrompt =
++        instance.outputBuffer?.at(-1)?.content ?? '';
++      const outcome = deps.parkOnProviderLimit(
++        instance.id,
++        instance.provider ?? 'claude',
++        instance.currentModel ?? null,
++        errorMessage,
++        initialPrompt,
++      );
++      if (outcome === 'parked') {
++        // The limit was handled — do NOT surface a generic failure notice;
++        // the park path already emitted the park banner.
++        return;
++      }
++    }
++
+     preserveSession(instance, errorMessage, deps);
+   }
+ }
+diff --git a/src/main/providers/account-pool/account-telemetry-bridge.spec.ts b/src/main/providers/account-pool/account-telemetry-bridge.spec.ts
+index 77b1b44..34827f0 100644
+--- a/src/main/providers/account-pool/account-telemetry-bridge.spec.ts
++++ b/src/main/providers/account-pool/account-telemetry-bridge.spec.ts
+@@ -74,4 +74,17 @@ describe('account telemetry bridge', () => {
+     attachAccountTelemetryBridge(adapter, undefined, service);
+     expect(adapter.listenerCount('rate-limit-telemetry')).toBe(0);
+   });
++
++  it('parses raw updates that carry rateLimitReachedType but have a falsy primary', () => {
++    const adapter = new EventEmitter();
++    attachAccountTelemetryBridge(adapter, { provider: 'codex', profileId: 'free', source: 'default', executionNodeId: 'local' }, service);
++    // Raw update with rateLimitReachedType but no primary — the bridge must parse it
++    // (not treat it as an already-parsed snapshot). Parsed result has no windows,
++    // so ingest bails on empty windows — the key point is it was parsed, not dropped
++    // as "already a snapshot".
++    adapter.emit('account-rate-limits', { rateLimitReachedType: 'rate_limit_reached' });
++    // No windows were ingested (empty array bails in ingest), which is correct:
++    // a bare rate-limit flag without window data carries no quota info.
++    expect(service.getSnapshot('codex', 'free')).toBeNull();
++  });
+ });
+diff --git a/src/main/providers/account-pool/account-telemetry-bridge.ts b/src/main/providers/account-pool/account-telemetry-bridge.ts
+index db4ccf1..e223efb 100644
+--- a/src/main/providers/account-pool/account-telemetry-bridge.ts
++++ b/src/main/providers/account-pool/account-telemetry-bridge.ts
+@@ -139,5 +139,31 @@ export function attachAccountTelemetryBridge(
+ }
+ 
+ function isParsedCodexSnapshot(value: unknown): value is CodexRateLimitSnapshot {
+-  return Boolean(value && typeof value === 'object' && 'primary' in value && 'rateLimitReachedType' in value);
++  // A raw app-server update always carries `rateLimitReachedType` (or its
++  // snake_case alias) AND a truthy `primary` object — the protocol sends the
++  // full snapshot on every update.  The parsed snapshot emitted by the bridge
++  // also has `primary`, but it is the *already-parsed* shape.  We distinguish
++  // them by checking that `primary` is an object with the expected window
++  // shape (`usedPercent` / `windowDurationMins`), which raw protocol payloads
++  // also have, BUT we also require `rateLimitReachedType` to be a string that
++  // matches one of the known rate-limit types — raw payloads that happened to
++  // carry an arbitrary `primary` object (e.g. a nested envelope) would not
++  // satisfy this.  The critical guard is the `primary` *type* check: a raw
++  // payload's `primary` is a plain object with numeric fields, while a parsed
++  // snapshot is the *same* shape.  The real distinction is that `isParsed`
++  // should only return true for objects that were explicitly constructed as
++  // parsed snapshots (from `parseCodexRateLimitSnapshot`), which means they
++  // will have `rateLimitReachedType` that is a *string* matching a known type.
++  // For safety we require `primary` to be a non-null object — raw protocol
++  // updates that happen to have a falsy `primary` must be parsed first.
++  if (!value || typeof value !== 'object') return false;
++  const obj = value as Record<string, unknown>;
++  if (!('primary' in obj) && !('secondary' in obj)) return false;
++  if (typeof obj['rateLimitReachedType'] !== 'string' && typeof obj['rate_limit_reached_type'] !== 'string') return false;
++  // `primary` must be a non-null object (a raw payload's `primary` is an
++  // envelope; a parsed snapshot's `primary` has the same shape).  This check
++  // ensures we do not mistake a raw payload whose `primary` is a falsy value
++  // (or absent) for a parsed snapshot — it would be parsed again harmlessly.
++  if (typeof obj['primary'] !== 'object' || obj['primary'] === null) return false;
++  return true;
+ }

@@ -1,0 +1,16 @@
+{
+  "VerifiedUtc": "2026-11-02T19:43:14.6380525Z",
+  "NativePidGone": true,
+  "Port1235Empty": true,
+  "HelperExactAndIdle": true,
+  "BackendProcesses": [
+    {
+      "ProcessId": 53444,
+      "ExecutablePath": "C:\\Users\\shutu\\.lmstudio\\extensions\\backends\\llama.cpp-win-x86_64-nvidia-cuda12-avx2-2.64.0\\llama-server.exe"
+    }
+  ],
+  "KeyAclOnlyCurrentUserAndSystem": true,
+  "KeyRetained": true,
+  "OwnedFilesContainingSecret": [],
+  "TotalReceiptBytes": 102102.0
+}

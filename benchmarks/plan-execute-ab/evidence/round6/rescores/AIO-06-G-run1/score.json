@@ -1,0 +1,48 @@
+{
+  "contract": {
+    "version": "historical-v1",
+    "dependencyFingerprint": "e1d133c807c93f19e3a829999735a3035d38a034ed022bddf18eee8799df94ec"
+  },
+  "hiddenTests": {
+    "passed": false,
+    "command": [
+      "npm",
+      "run",
+      "test:quiet",
+      "--",
+      "src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts",
+      "src/main/instance/instance-communication.spec.ts",
+      "src/main/instance/instance-provider-limit-handler.spec.ts",
+      "src/main/providers/account-pool/account-telemetry-bridge.spec.ts"
+    ],
+    "exitCode": 1,
+    "timedOut": false,
+    "outputTail": "st/runner/dist/chunk-hooks.js:155:11\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20\n        at new ZoneAwarePromise (/private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/zone.js/fesm2015/zone.js:2226:23)\n        at runWithTimeout (file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)\n        at runTest (file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:1574:12)\n        at processTicksAndRejections (node:internal/process/task_queues:104:5)\n\n  ✗ src/main/instance/instance-provider-limit-handler.spec.ts › InstanceProviderLimitHandler.resumeFromAutomation sends the continuation turn post-restart when the automation carried no prompt\n    TypeError: (0 , buildProviderLimitContinuationPrompt) is not a function\n        at /private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/src/main/instance/instance-provider-limit-handler.spec.ts:361:39\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20\n        at new ZoneAwarePromise (/private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/zone.js/fesm2015/zone.js:2226:23)\n        at runWithTimeout (file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)\n        at runTest (file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:1574:12)\n        at processTicksAndRejections (node:internal/process/task_queues:104:5)\n\n  ✗ src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts › createInstance spawn transaction rollback hands an initial-prompt usage-limit error to the provider-limit funnel instead of the failure notice\n    AssertionError: expected \"spy\" to be called with arguments: [ { id: 'x538y2gfs', …(47) }, …(1) ]\u001b[90m\n    \n    Number of calls: \u001b[1m0\u001b[22m\n    \u001b[39m\n        at Proxy.<anonymous> (file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/expect/dist/index.js:1355:10)\n        at Proxy.<anonymous> (file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/expect/dist/index.js:1029:14)\n        at Proxy.methodWrapper (file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/chai/index.js:1686:25)\n        at /private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts:629:33\n        at processTicksAndRejections (node:internal/process/task_queues:104:5)\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20\n\n  ✗ src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts › createInstance spawn transaction rollback does not dispatch the initial prompt when a known provider limit takes the turn\n    AssertionError: expected \"spy\" to be called once, but got 0 times\n        at /private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts:652:33\n        at processTicksAndRejections (node:internal/process/task_queues:104:5)\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-G-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20\n\nfull log: _scratch/test-run.pid-31709.log\n\n✗ FAILED — 7 of 207 tests failed (exit 1).\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+  },
+  "damage": [
+    {
+      "ok": true,
+      "command": [
+        "node",
+        "--max-old-space-size=8192",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "\n"
+    },
+    {
+      "ok": true,
+      "command": [
+        "npm",
+        "run",
+        "lint:fast"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "service.ts:376:16: warning eslint(no-unused-vars): Parameter 'now' is declared but never used. Unused parameters should start with a '_'. help: Consider removing this parameter.\nsrc/main/hooks/hook-engine.ts:13:3: warning eslint(no-unused-vars): Identifier 'ConditionOperator' is imported but never used. help: Consider removing this import.\nsrc/main/memory/cross-project-learner.spec.ts:37:9: warning eslint(no-unused-vars): Variable 'similarEmbedding' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/memory/cross-project-learner.spec.ts:38:9: warning eslint(no-unused-vars): Variable 'differentEmbedding' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/memory/cross-project-learner.spec.ts:350:13: warning eslint(no-unused-vars): Variable 'result' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/memory/cross-project-learner.spec.ts:36:27: warning unicorn(no-new-array): Do not use `new Array(singleArgument)`. help: It's not clear whether the argument is meant to be the length of the array or the only element. If the argument is the array's length, consider using `Array.from({ length: n })`. If the argument is the only element, use `[element]`.\nsrc/main/memory/cross-project-learner.spec.ts:37:28: warning unicorn(no-new-array): Do not use `new Array(singleArgument)`. help: It's not clear whether the argument is meant to be the length of the array or the only element. If the argument is the array's length, consider using `Array.from({ length: n })`. If the argument is the only element, use `[element]`.\nsrc/main/memory/cross-project-learner.spec.ts:38:30: warning unicorn(no-new-array): Do not use `new Array(singleArgument)`. help: It's not clear whether the argument is meant to be the length of the array or the only element. If the argument is the array's length, consider using `Array.from({ length: n })`. If the argument is the only element, use `[element]`.\nsrc/main/memory/cross-project-learner.spec.ts:656:33: warning unicorn(no-new-array): Do not use `new Array(singleArgument)`. help: It's not clear whether the argument is meant to be the length of the array or the only element. If the argument is the array's length, consider using `Array.from({ length: n })`. If the argument is the only element, use `[element]`.\nsrc/main/chats/ledger-record-to-output.ts:22:7: warning unicorn(no-useless-fallback-in-spread): Empty fallbacks in spreads are unnecessary help: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.\nsrc/main/memory/procedural-store.ts:16:3: warning eslint(no-unused-vars): Type 'FailureReason' is imported but never used. help: Consider removing this import.\nsrc/main/instance/instance-orchestration.ts:64:31: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/instance/instance-orchestration.ts:414:47: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/instance/instance-orchestration.ts:535:21: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/memory/proactive-surfacer.spec.ts:10:3: warning eslint(no-unused-vars): Identifier 'ProactiveSuggestion' is imported but never used. help: Consider removing this import.\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    }
+  ],
+  "damageOk": true
+}

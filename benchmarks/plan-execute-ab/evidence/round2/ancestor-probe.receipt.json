@@ -1,0 +1,17 @@
+{
+  "command": [
+    "rtk",
+    "proxy",
+    "node",
+    "--import",
+    "tsx",
+    "--input-type=module",
+    "-e",
+    "import { assertNoAncestorDependencies } from './benchmarks/plan-execute-ab/scoring-setup.ts'; import {createRequire} from 'node:module';import {resolve} from 'node:path';const p=resolve('_scratch/plan-execute-ab-round2/ancestor-probe');let message;try{assertNoAncestorDependencies(p)}catch(e){message=String(e)}if(!message?.includes('ancestor node_modules'))throw Error('Expected ancestor rejection');console.log(JSON.stringify({guardAccepted:false,message,typescriptResolved:createRequire(resolve(p,'package.json')).resolve('typescript/package.json'),historicalInstallStarted:false}));"
+  ],
+  "exitCode": 0,
+  "durationSeconds": 0.15085530281066895,
+  "log": "ancestor-probe.log",
+  "logSha256": "67df09c8f8a58bc5b51ec8455c9efc54bf2b03c2697daab07fe9c70891e3576f",
+  "probeDirectoryRemoved": true
+}

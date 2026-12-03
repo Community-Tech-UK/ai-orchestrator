@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { readConfig, type CliOptions } from './config';
 export { readConfig, type CliOptions } from './config';
@@ -21,24 +21,23 @@ import { loadTaskBank, selectArms, selectTasks } from './task-bank';
 import { applyHiddenTests, capturePatch, exportWorkspace, writePlanFile } from './task-export';
 import { scoreRun } from './scorer';
 import { prepareScoringDependencies, scoringEnvironment } from './scoring-setup';
-import { claudeJudgeRunner, codexJudgeRunner, judgePair, stripIdentifyingText } from './judge';
-import { buildReport, writeReport } from './report';
+import { claudeJudgeRunner, codexJudgeRunner, judgePair, patchDigest, stripIdentifyingText } from './judge';
+import { buildSessionReport, cmdReport } from './runner-report';
 import { COMPLETE_TASKS } from './decision-rules';
-import { readCostEvidence } from './cost';
 import { ModelControl, isModelControlConfigured } from './model-control';
 import { createTakeoverMonitor } from './monitor';
-import { loadSpeedGateLog, probeLocalSpeed, speedGateDecisionFromEntries, speedGateLogPath } from './speed-gate';
+import { probeLocalSpeed } from './speed-gate';
 import { log, parseArgs } from './cli-util';
-import { bestEffortCleanup, finalizeScoredRun, loadRunRecords, openSession, runCellKey, type Session } from './session';
+import { bestEffortCleanup, finalizeScoredRun, loadRunRecords, loadSessionLifecycle, openSession, runCellKey, saveSessionLifecycle, type Session } from './session';
 import type {
   ArmId,
-  BenchmarkReport,
   JudgePairResult,
   RunRecord,
   TaskDefinition,
   TokenUsage,
 } from './types';
 import { emptyUsage } from './types';
+import { executionSignal, throwIfStopped, withExecutionScope } from './execution-lifecycle';
 
 const DEFAULT_CONFIG_PATH = new URL('./runner.config.json', import.meta.url).pathname;
 
@@ -49,6 +48,7 @@ async function ensureFrozenPlan(
   wallClockMs: number,
   plannerCwd: string,
 ): Promise<{ planText: string; usage: TokenUsage; logPath: string; plannedFresh: boolean }> {
+  throwIfStopped();
   const planPath = join(session.plansDir, `${task.id}.md`);
   const usagePath = join(session.plansDir, `${task.id}.usage.json`);
   if (existsSync(planPath)) {
@@ -69,6 +69,7 @@ async function ensureFrozenPlan(
     maxTurns: config.turnCap,
     readOnly: true,
   });
+  throwIfStopped();
   // Only a completed planner run may become a frozen plan: error/exit 1/timeout
   // outcomes (and empty or turn-capped text) must never persist, or every plan
   // arm silently reuses the failed invocation's partial output as its plan.
@@ -91,9 +92,11 @@ interface RunArmOptions {
   config: ReturnType<typeof readConfig>;
   wallClockMs: number;
   modelControl: ModelControl | null;
+  onLifecycleFailure: (message: string) => void;
 }
 
 async function runArm(options: RunArmOptions): Promise<RunRecord> {
+  throwIfStopped();
   const { task, armId, runNumber, session, config, wallClockMs, modelControl } = options;
   const arm = ARMS[armId];
   const startedAt = new Date();
@@ -122,6 +125,7 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
   try {
     const scoringDir = join(session.dir, 'scoring', `${task.id}-${armId}-run${runNumber}`);
     const dependencies = await prepareScoringDependencies(workspace.dir, scoringDir);
+    throwIfStopped();
     if (arm.usesFrozenPlan) {
       const plan = await ensureFrozenPlan(task, session, config, wallClockMs, workspace.dir);
       frozenPlan = plan.planText;
@@ -157,6 +161,7 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
     let localSpeed: Awaited<ReturnType<typeof probeLocalSpeed>> | undefined;
     let agentResult;
     let modelLoaded = false;
+    let lifecycleError: string | undefined;
     try {
       if (isLocal && modelControl && localModelKey) {
         const loaded = await modelControl.loadModel(localModelKey);
@@ -174,8 +179,8 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
           cwd: workspace.dir,
           logPath,
           timeoutMs: wallClockMs,
-          // Same turn cap as every arm (plan fairness controls); `codex exec`
-          // has no flag for it, so runCodexAgent enforces it on the stream.
+          // Bound observed internal cycles. Codex exec has no native turn-budget
+          // flag; stream termination does not establish equal Claude/G budgets.
           maxTurns: config.turnCap,
           env: scoringEnvironment(workspace.dir),
           onEvent,
@@ -197,10 +202,20 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
         });
       }
     } finally {
-      if (modelLoaded && modelControl && localModelKey) {
-        await modelControl.unloadModel(localModelKey);
+      if (modelLoaded && modelControl && localModelKey && !executionSignal()?.aborted) {
+        try {
+          const unloaded = await modelControl.unloadModel(localModelKey);
+          throwIfStopped();
+          if (!unloaded.ok) lifecycleError = `model unload failed for ${localModelKey}: ${unloaded.error ?? 'unknown error'}`;
+        } catch (error) {
+          throwIfStopped();
+          lifecycleError = `model unload failed for ${localModelKey}: ${error instanceof Error ? error.message : String(error)}`;
+        }
+        if (lifecycleError) options.onLifecycleFailure(lifecycleError);
       }
     }
+
+    throwIfStopped();
 
     let takeoverUsage = emptyUsage();
     if (armId === 'F' && (takeoverReason !== '' || agentResult.error !== undefined)) {
@@ -226,23 +241,30 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
           maxTurns: takeoverTurns,
           env: scoringEnvironment(workspace.dir),
         });
+        throwIfStopped();
         takeoverUsage = takeover.usage;
         agentResult = summarizeAgentResult({
           ...agentResult,
           finalText: takeover.finalText || agentResult.finalText,
           turns: agentResult.turns + takeover.turns,
           durationMs: agentResult.durationMs + takeover.durationMs,
+          toolErrors: [...agentResult.toolErrors, ...takeover.toolErrors],
+          hitTurnCap: agentResult.hitTurnCap || takeover.hitTurnCap,
+          timedOut: agentResult.timedOut || takeover.timedOut,
+          exitCode: takeover.exitCode,
           error: takeover.error,
         });
       }
     }
 
     const patch = await capturePatch(workspace);
+    throwIfStopped();
     const patchPath = join(session.patchesDir, `${task.id}-${armId}-run${runNumber}.patch`);
     writeFileSync(patchPath, patch);
 
     applyHiddenTests(repoPath, task.commitSha, task.hiddenTests, workspace.dir);
     const score = await scoreRun(task, { workspaceDir: workspace.dir, timeoutMs: wallClockMs, logDir: scoringDir, dependencies });
+    throwIfStopped();
 
     const record: RunRecord = {
       taskId: task.id,
@@ -265,7 +287,9 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
       },
       score,
       patchPath,
+      patchSha256: patchDigest(patch),
       error: agentResult.error,
+      lifecycleError,
       localSpeed,
       // Fairness control provenance: which serving stack backed a local coder,
       // so a mid-arm server/settings change is detectable in the report.
@@ -284,13 +308,16 @@ async function judgeSession(
   config: ReturnType<typeof readConfig>,
   wallClockMs: number,
 ): Promise<JudgePairResult[]> {
+  throwIfStopped();
   const runs = loadRunRecords(session);
   const pairs: JudgePairResult[] = [];
   for (const task of tasks) {
+    throwIfStopped();
     const baseline = runs.find((run) => run.taskId === task.id && run.armId === 'A');
     if (!baseline || !existsSync(baseline.patchPath)) continue;
     const baselineDiff = stripIdentifyingText(readFileSync(baseline.patchPath, 'utf8'));
     for (const armId of Object.keys(ARMS) as ArmId[]) {
+      throwIfStopped();
       if (armId === 'A') continue;
       const pairPath = join(session.judgeDir, `${task.id}-${armId}.json`);
       // Batches run one arm at a time (model swaps); never judge a pair twice.
@@ -311,6 +338,7 @@ async function judgeSession(
         baselineDiff,
         judgedRuns,
       );
+      throwIfStopped();
       pairs.push(claudePair);
       const codexPair = await judgePair(
         'codex',
@@ -321,37 +349,12 @@ async function judgeSession(
         baselineDiff,
         judgedRuns,
       );
+      throwIfStopped();
       pairs.push(codexPair);
       writeFileSync(pairPath, JSON.stringify([claudePair, codexPair], null, 2));
     }
   }
   return pairs;
-}
-
-function buildSessionReport(
-  session: Session,
-  resultsRoot: string,
-  phase: 'pilot' | 'full',
-  notes: string[],
-  expectedTaskIds?: readonly string[],
-): BenchmarkReport {
-  const runs = loadRunRecords(session);
-  const pairs: JudgePairResult[] = [];
-  for (const file of readdirSync(session.judgeDir)) {
-    if (!file.endsWith('.json')) continue;
-    const parsed = JSON.parse(readFileSync(join(session.judgeDir, file), 'utf8')) as JudgePairResult[];
-    pairs.push(...parsed);
-  }
-  // Gate measurements live in the results root (written by `speed-gate`), so run
-  // and report both retain them and the decision rules see the gate decision.
-  const gateLog = loadSpeedGateLog(speedGateLogPath(resultsRoot));
-  const speedGate = speedGateDecisionFromEntries(gateLog.entries);
-  // Metered cost comes from the session's own agent logs (CLI-reported
-  // total_cost_usd), so "cost per solved task" is measured, not estimated.
-  const costEvidence = readCostEvidence(session.dir);
-  const report = buildReport(session.dir, runs, pairs, speedGate, phase, notes, gateLog.entries, costEvidence, expectedTaskIds);
-  writeReport(session.dir, report);
-  return report;
 }
 
 /**
@@ -370,6 +373,27 @@ function applyTurnCapOverride(config: ReturnType<typeof readConfig>, options: Cl
 
 export async function cmdRun(options: CliOptions): Promise<number> {
   const config = readConfig(options.configPath);
+  const modelControl = isModelControlConfigured(config.modelControl) ? new ModelControl(config.modelControl) : null;
+  return withExecutionScope(() => runBatch(options, config, modelControl), () => withExecutionScope(async () => {
+    log('stop requested: active work has stopped');
+    if (modelControl) {
+      log('restoring helper models');
+      const restored = await modelControl.reloadHelperModels();
+      if (!restored.ok) log(`helper models could not be restored: ${restored.error ?? 'unknown error'}`);
+    }
+    return 130;
+  }, async () => {
+    log('helper model restoration stopped');
+    return 130;
+  }));
+}
+
+async function runBatch(
+  options: CliOptions,
+  config: ReturnType<typeof readConfig>,
+  modelControl: ModelControl | null,
+): Promise<number> {
+  throwIfStopped();
   const turnCapError = applyTurnCapOverride(config, options);
   if (turnCapError) {
     log(turnCapError);
@@ -436,7 +460,6 @@ export async function cmdRun(options: CliOptions): Promise<number> {
 
   const session = openSession(config.resultsRoot, options.session);
   log(`session: ${session.dir}`);
-  const modelControl = isModelControlConfigured(config.modelControl) ? new ModelControl(config.modelControl) : null;
   if (!modelControl && armIds.some((armId) => ARMS[armId].coderKind === 'local-claude-code')) {
     log('WARNING: local arms selected but no modelControl config — model load/unload will not run');
   }
@@ -445,16 +468,9 @@ export async function cmdRun(options: CliOptions): Promise<number> {
     ? ['Local-only mode: existing frozen plans required; judges deferred; no cloud coder or takeover.']
     : [];
   let failedRuns = 0;
-  let interrupted = false;
-  const stop = async (): Promise<void> => {
-    if (interrupted) return;
-    interrupted = true;
-    log('stop requested — reloading helper models (decision 8) and exiting');
-    if (modelControl) await modelControl.reloadHelperModels();
-    process.exit(130);
-  };
-  process.on('SIGINT', () => void stop());
-  process.on('SIGTERM', () => void stop());
+  const lifecycle = loadSessionLifecycle(session);
+  let lifecycleFailed = (Object.keys(lifecycle.unloadErrors).length > 0 && lifecycle.helperRestoration?.ok !== true)
+    || lifecycle.helperRestoration?.ok === false;
 
   // Resume semantics: a run cell (task + arm + numbered slot) with a record is
   // DONE. Re-running it would duplicate the evidence (records are reconciled to
@@ -463,9 +479,13 @@ export async function cmdRun(options: CliOptions): Promise<number> {
   const recordedCells = new Set(
     loadRunRecords(session).map((run) => runCellKey(run.taskId, run.armId, run.runNumber)),
   );
-  for (const task of tasks) {
+  cells: for (const task of tasks) {
+    throwIfStopped();
+    if (lifecycleFailed) break;
     for (const armId of armIds) {
+      throwIfStopped();
       for (let runNumber = 1; runNumber <= runsForArm(armId); runNumber += 1) {
+        throwIfStopped();
         const cell = runCellKey(task.id, armId, runNumber);
         if (recordedCells.has(cell)) {
           log(`skipping ${task.id} arm ${armId} run ${runNumber} — already recorded (quarantine its record to re-run)`);
@@ -473,14 +493,22 @@ export async function cmdRun(options: CliOptions): Promise<number> {
         }
         log(`running ${task.id} arm ${armId} run ${runNumber}`);
         try {
-          await runArm({ task, armId, runNumber, session, config, wallClockMs, modelControl });
+          await runArm({ task, armId, runNumber, session, config, wallClockMs, modelControl, onLifecycleFailure: (message) => {
+            lifecycleFailed = true;
+            lifecycle.unloadErrors[cell] = message;
+            delete lifecycle.helperRestoration;
+            saveSessionLifecycle(session, lifecycle);
+            log(message);
+          } });
           recordedCells.add(cell);
         } catch (error) {
+          throwIfStopped();
           const message = error instanceof Error ? error.message : String(error);
           log(`run failed: ${message}`);
           notes.push(`${task.id}/${armId}/run${runNumber} failed before scoring: ${message}`);
           failedRuns += 1;
         }
+        if (lifecycleFailed) break cells;
       }
     }
     // Judge after every task in every batch: pairs whose baseline arrived
@@ -493,9 +521,22 @@ export async function cmdRun(options: CliOptions): Promise<number> {
   }
 
   if (modelControl) {
-    const reloaded = await modelControl.reloadHelperModels();
-    if (!reloaded.ok) notes.push(`helper model reload failed: ${reloaded.error ?? 'unknown'}`);
+    throwIfStopped();
+    try {
+      const reloaded = await modelControl.reloadHelperModels();
+      throwIfStopped();
+      lifecycle.helperRestoration = { ok: reloaded.ok, note: reloaded.ok
+        ? 'helper models restored' : `helper model reload failed: ${reloaded.error ?? 'unknown error'}` };
+    } catch (error) {
+      throwIfStopped();
+      lifecycle.helperRestoration = { ok: false, note: `helper model reload failed: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    saveSessionLifecycle(session, lifecycle);
+    log(lifecycle.helperRestoration.note);
+    if (!lifecycle.helperRestoration.ok) lifecycleFailed = true;
   }
+
+  throwIfStopped();
 
   const report = buildSessionReport(
     session,
@@ -510,16 +551,22 @@ export async function cmdRun(options: CliOptions): Promise<number> {
   for (const rule of report.decisionRules) {
     log(`[${rule.triggered ? 'TRIGGERED' : 'not triggered'}] ${rule.rule}`);
   }
-  if (failedRuns > 0) {
+  if (failedRuns > 0 || lifecycleFailed) {
     // A run that died before scoring leaves a hole in the matrix; the report is
     // still written (with the failure notes) but the batch must not look green.
-    log(`batch incomplete: ${failedRuns} run(s) failed before scoring — exiting nonzero`);
+    log(lifecycleFailed ? 'batch incomplete: model cleanup failed; no further model cells started'
+      : `batch incomplete: ${failedRuns} run(s) failed before scoring — exiting nonzero`);
     return 1;
   }
   return 0;
 }
 
 export async function cmdPlan(options: CliOptions): Promise<number> {
+  return withExecutionScope(() => planTasks(options), async () => 130);
+}
+
+async function planTasks(options: CliOptions): Promise<number> {
+  throwIfStopped();
   if (options.localOnly) {
     log('local-only mode cannot create cloud plans; use run with an existing session');
     return 1;
@@ -535,6 +582,7 @@ export async function cmdPlan(options: CliOptions): Promise<number> {
   const session = openSession(config.resultsRoot, options.session ?? `plans-${Date.now()}`);
   const wallClockMs = (options.wallMinutes ?? config.wallClockMinutes) * 60_000;
   for (const task of tasks) {
+    throwIfStopped();
     log(`planning ${task.id}`);
     const repoPath = config.repoPaths[task.repoId];
     if (!repoPath) {
@@ -560,34 +608,6 @@ export async function cmdPlan(options: CliOptions): Promise<number> {
     }
     log(`plan written: ${plan.logPath} (${plan.usage.outputTokens} output tokens${plan.plannedFresh ? '' : ', cached'})`);
   }
-  return 0;
-}
-
-function cmdReport(options: CliOptions): number {
-  const config = readConfig(options.configPath);
-  if (!options.session) {
-    log('usage: report --session <session-dir-name>');
-    return 1;
-  }
-  const session: Session = {
-    dir: join(resolve(config.resultsRoot), options.session),
-    runsPath: join(resolve(config.resultsRoot), options.session, 'runs.jsonl'),
-    patchesDir: join(resolve(config.resultsRoot), options.session, 'patches'),
-    plansDir: join(resolve(config.resultsRoot), options.session, 'plans'),
-    judgeDir: join(resolve(config.resultsRoot), options.session, 'judge'),
-  };
-  // Same expected-matrix source as `run` (the bank), so `report` cannot
-  // recommend on a partial matrix that `run` would have withheld.
-  let expectedTaskIds: readonly string[] | undefined;
-  try {
-    const bank = loadTaskBank(options.bankPath ?? config.bankPath);
-    expectedTaskIds = bank.tasks.map((task) => task.id);
-  } catch (error) {
-    log(`note: task bank unavailable (${error instanceof Error ? error.message : String(error)}) — decision rules need complete coverage to trigger`);
-  }
-  const report = buildSessionReport(session, config.resultsRoot, options.phase, [], expectedTaskIds);
-  log(`report: ${join(session.dir, 'report.md')}`);
-  log(`arms summarised: ${report.arms.map((arm) => arm.armId).join(', ') || '(none)'}`);
   return 0;
 }
 
@@ -622,19 +642,19 @@ async function main(): Promise<void> {
       process.exit(await cmdPlan(options));
       break;
     case 'speed-gate':
-      process.exit(await cmdSpeedGate(options));
+      process.exit(await withExecutionScope(() => cmdSpeedGate(options), async () => 130));
       break;
     case 'self-test':
-      process.exit(await cmdSelfTest(options));
+      process.exit(await withExecutionScope(() => cmdSelfTest(options), async () => 130));
       break;
     case 'mine':
-      process.exit(await cmdMine(options));
+      process.exit(await withExecutionScope(() => cmdMine(options), async () => 130));
       break;
     case 'verify-task':
-      process.exit(await cmdVerifyTask(options));
+      process.exit(await withExecutionScope(() => cmdVerifyTask(options), async () => 130));
       break;
     case 'report':
-      process.exit(cmdReport(options));
+      process.exit(await withExecutionScope(async () => cmdReport(options), async () => 130));
       break;
     default:
       log('commands: run | plan | speed-gate | self-test | mine | verify-task | report');

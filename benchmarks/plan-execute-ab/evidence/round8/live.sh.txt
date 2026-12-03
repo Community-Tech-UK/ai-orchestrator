@@ -1,0 +1,23 @@
+#!/bin/zsh
+# usage: live.sh <command...>   Runs the command with PLAN_EX_AB_LOCAL_KEY set from Bitwarden and the translator on 8900.
+set -u
+ROOT="/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde"
+cd "$ROOT"
+BW_DIR="$ROOT/_scratch/a2/bw"; mkdir -p "$BW_DIR"; chmod 700 "$BW_DIR"
+cp "$HOME/Library/Application Support/Bitwarden CLI/data.json" "$BW_DIR/"
+export BITWARDENCLI_APPDATA_DIR="$BW_DIR"
+export BW_SESSION="$(BW_PASSWORD="$(cat /Users/suas/work/creds/bitwarden.txt)" bw unlock --passwordenv BW_PASSWORD --raw </dev/null)"
+export PLAN_EX_AB_LOCAL_KEY="$(bw get password aa6710e9-dbc5-4406-a883-b4f60143671b </dev/null)"
+bw lock </dev/null >/dev/null 2>&1; rm -rf "$BW_DIR"; unset BW_SESSION BITWARDENCLI_APPDATA_DIR
+[ -n "$PLAN_EX_AB_LOCAL_KEY" ] || { echo "no key"; exit 9; }
+export PLAN_EX_AB_CONFIG="$ROOT/_scratch/plan-execute-ab/live-config.json"
+export AIO_TEST_SUMMARY=0
+mkdir -p "$ROOT/_scratch/plan-execute-ab"
+node_modules/.bin/tsx benchmarks/plan-execute-ab/local-anthropic-proxy.ts http://100.113.93.104:1235 8900 "$ROOT/_scratch/plan-execute-ab/proxy-8900.log" &
+PROXY=$!
+sleep 4
+"$@"
+rc=$?
+kill $PROXY; wait $PROXY 2>/dev/null
+kill -0 $PROXY 2>/dev/null && echo "proxy still alive" || echo "proxy gone"
+exit $rc

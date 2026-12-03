@@ -1,0 +1,27 @@
+{
+  "stagedPaths": "",
+  "scratch": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates",
+  "cleanupPerformed": false,
+  "preserveDist": "dist existed before current checks",
+  ".angular": {
+    "exists": false,
+    "files": 0,
+    "bytes": 0
+  },
+  "benchmarks/plan-execute-ab/node_modules/.vite": {
+    "exists": true,
+    "files": 1,
+    "bytes": 1636
+  },
+  "benchmarks/plan-execute-ab/node_modules/.vite-temp": {
+    "exists": false,
+    "files": 0,
+    "bytes": 0
+  },
+  "trackedDiffPathCount": 1079,
+  "sourceCompilerDependencyGeneratorDiff": "",
+  "trackedDiffScopeCounts": {
+    "evidence": 1078,
+    "other": 1
+  }
+}

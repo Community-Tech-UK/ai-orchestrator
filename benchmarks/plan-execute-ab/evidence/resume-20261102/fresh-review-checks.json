@@ -1,0 +1,113 @@
+{
+  "range": "dccbc6e259385cf79559257ce413508eb0470cbe..a3e76eaf414c659131f3bbba04267e0349d61e38",
+  "nonEvidenceDeltaFromPriorCheckpoint": [
+    "benchmarks/plan-execute-ab/README.md"
+  ],
+  "statusAtReview": [
+    " M benchmarks/plan-execute-ab/evidence/README.md",
+    "?? benchmarks/plan-execute-ab/evidence/resume-20261102/"
+  ],
+  "originalGitEvidenceBlobModeMatches": 1078,
+  "archiveMetadataNormalized": true,
+  "logArchiveMembersHashed": 14,
+  "terminalZeroExitReceipts": 11,
+  "focusedTests": {
+    "success": true,
+    "numTotalTests": 320,
+    "numPassedTests": 320,
+    "numFailedTests": 0,
+    "numPendingTests": 0
+  },
+  "fullSuiteRunByReviewer": false,
+  "mergeBaseFiles": 94,
+  "mergeBaseNonEvidenceFiles": 60,
+  "mergeBaseProtectedConfigChanges": [
+    "benchmarks/plan-execute-ab/tsconfig.json",
+    "benchmarks/plan-execute-ab/vitest.config.ts"
+  ],
+  "mergeBaseSuppressionCandidates": [],
+  "mergeBaseSkipExitCandidates": [
+    {
+      "file": "benchmarks/plan-execute-ab/agent-cli.spec.ts",
+      "line": "+      `process.on('SIGTERM', () => process.exit(0));`,"
+    },
+    {
+      "file": "benchmarks/plan-execute-ab/exec.spec.ts",
+      "line": "+      `setTimeout(() => process.exit(0), 900);`,"
+    },
+    {
+      "file": "benchmarks/plan-execute-ab/exec.spec.ts",
+      "line": "+      `process.on('SIGTERM', () => ${reason === 'timeout-hard' ? '{}' : 'process.exit(0)'});`,"
+    },
+    {
+      "file": "benchmarks/plan-execute-ab/exec.spec.ts",
+      "line": "+      reason === 'success' ? `process.exit(0);` : reason === 'cap'"
+    },
+    {
+      "file": "benchmarks/plan-execute-ab/runner-stop.spec.ts",
+      "line": "+      `  process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'fixture terminated' } }) + '\\\\n', () => process.exit(0));`,"
+    },
+    {
+      "file": "benchmarks/plan-execute-ab/runner-stop.spec.ts",
+      "line": "+      `process.on('SIGINT', () => process.exit(0));`,"
+    },
+    {
+      "file": "benchmarks/plan-execute-ab/runner-stop.spec.ts",
+      "line": "+      mode === 'run-restore-stop' ? `process.on('SIGTERM', () => process.exit(0)); fs.writeFileSync(${JSON.stringify(helperPidPath)}, String(process.pid)); setInterval(() => {}, 1000);` : '',"
+    },
+    {
+      "file": "benchmarks/plan-execute-ab/scorer.spec.ts",
+      "line": "+    writeFileSync(join(fixture, 'tool.cjs'), '#!/usr/bin/env node\\nprocess.exit(0);\\n', { mode: 0o755 });"
+    },
+    {
+      "file": "benchmarks/plan-execute-ab/scoring-setup.spec.ts",
+      "line": "+    const source = `console.log(require.resolve('global-fixture')); require(${JSON.stringify(join(process.cwd(), 'benchmarks/plan-execute-ab/scoring-setup.ts'))}).prepareScoringDependencies(${JSON.stringify(dir)}).then(() => process.exit(0), error ="
+    }
+  ],
+  "commandLogTails": {
+    "root-typecheck": [],
+    "spec-typecheck": [
+      "> harness@0.1.0 typecheck:spec",
+      "> node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit -p tsconfig.spec.json",
+      ""
+    ],
+    "root-lint": [
+      "",
+      "All files pass linting.",
+      ""
+    ],
+    "loc": [
+      "  - src/renderer/app/features/worktree/worktree-panel.component.ts is 723 lines \u2014 9 over its 714 ceiling but within the +50 tolerance.",
+      "  - src/shared/types/loop.types.ts is 807 lines \u2014 27 over its 780 ceiling but within the +50 tolerance.",
+      "  - src/worker-agent/worker-agent.ts is 1064 lines \u2014 4 over its 1060 ceiling but within the +50 tolerance."
+    ],
+    "ui-hints": [
+      "> tsx scripts/check-ui-hints.ts",
+      "",
+      "UI hints OK {\"H11\":8}; 14 markers; 245 wording entries (8 retired); 225 advisory reports"
+    ],
+    "build-main": [
+      "",
+      "\u26a1 Done in 14ms",
+      "Preload bundled -> dist/preload/preload.js"
+    ],
+    "build-renderer": [
+      "",
+      "Output location: /Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/dist/renderer",
+      ""
+    ],
+    "benchmark-typecheck": [],
+    "benchmark-lint": [],
+    "benchmark-tests": [
+      "--turn-cap must be a positive integer (got -2)",
+      "--turn-cap must be a positive integer (got 2.5)",
+      "JSON report written to /Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-resume/checks/benchmark-results.json"
+    ],
+    "archive-integrity": [
+      "  \"extractedOrExecutedMembers\": 0,",
+      "  \"experimentAccepted\": false",
+      "}"
+    ]
+  },
+  "checksScript": "import datetime\nimport hashlib\nimport json\nimport os\nfrom pathlib import Path\nimport signal\nimport subprocess\nimport time\n\nroot = Path.cwd()\nout = root / '_scratch/plan-execute-ab-resume/checks'\nout.mkdir(parents=True, exist_ok=True)\nenv = dict(os.environ, AIO_TEST_SUMMARY='0', TSX_DISABLE_CACHE='1',\n           NODE_COMPILE_CACHE=str(out / 'compile-cache'), NG_BUILD_MAX_WORKERS='2')\ncommands = [\n    ('root-typecheck', ['npx', '--no-install', 'tsc', '--noEmit']),\n    ('spec-typecheck', ['npm', 'run', 'typecheck:spec']),\n    ('root-lint', ['npm', 'run', 'lint']),\n    ('loc', ['npm', 'run', 'check:ts-max-loc']),\n    ('ui-hints', ['npm', 'run', 'check:ui-hints']),\n    ('build-main', ['npm', 'run', 'build:main']),\n    ('build-renderer', ['npm', 'run', 'build:renderer']),\n    ('benchmark-typecheck', ['npx', '--no-install', 'tsc', '--noEmit', '-p', 'benchmarks/plan-execute-ab/tsconfig.json']),\n    ('benchmark-lint', ['npx', '--no-install', 'eslint', 'benchmarks/plan-execute-ab', '--ext', '.ts']),\n    ('benchmark-tests', ['npx', '--no-install', 'vitest', 'run', '--config', 'benchmarks/plan-execute-ab/vitest.config.ts', '--reporter=json', '--outputFile=' + str(out / 'benchmark-results.json')]),\n    ('archive-integrity', ['python3', 'benchmarks/plan-execute-ab/evidence/verify_archive.py']),\n]\nreceipts = []\nfor name, args in commands:\n    argv = ['rtk', 'proxy', *args]\n    started = time.monotonic()\n    stamp = datetime.datetime.now(datetime.timezone.utc).isoformat()\n    log = out / (name + '.log')\n    timed_out = False\n    with log.open('wb') as stream:\n        child = subprocess.Popen(argv, cwd=root, env=env, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)\n        try:\n            code = child.wait(timeout=900)\n        except subprocess.TimeoutExpired:\n            timed_out = True\n            os.killpg(child.pid, signal.SIGTERM)\n            try:\n                child.wait(timeout=5)\n            except subprocess.TimeoutExpired:\n                os.killpg(child.pid, signal.SIGKILL)\n                child.wait()\n            code = child.returncode\n        finally:\n            try:\n                os.killpg(child.pid, signal.SIGKILL)\n            except ProcessLookupError:\n                pass\n    receipt = dict(name=name, argv=argv, cwd=str(root), startedAt=stamp,\n                   seconds=round(time.monotonic()-started, 3), exitCode=code,\n                   timedOut=timed_out, log=log.name,\n                   logSha256=hashlib.sha256(log.read_bytes()).hexdigest())\n    if name == 'benchmark-tests' and (out / 'benchmark-results.json').exists():\n        data = json.loads((out / 'benchmark-results.json').read_text())\n        receipt['tests'] = {key: data[key] for key in ['success', 'numTotalTests', 'numPassedTests', 'numFailedTests', 'numPendingTests']}\n        for suite in data.get('testResults', []):\n            for assertion in suite.get('assertionResults', []):\n                if assertion['status'] == 'failed':\n                    print('\\n'.join(assertion.get('failureMessages', [])), flush=True)\n    receipts.append(receipt)\n    (out / 'commands.json').write_text(json.dumps(receipts, indent=2) + '\\n')\n    print(json.dumps(receipt), flush=True)\n    if code or timed_out:\n        print(log.read_text(errors='replace')[-12000:], flush=True)\n        break\nraise SystemExit(1 if any(row['exitCode'] or row['timedOut'] for row in receipts) else 0)\n"
+}

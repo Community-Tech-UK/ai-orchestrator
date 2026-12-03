@@ -1,0 +1,156 @@
+{
+  "outcome": "blocked; deletion stopped without retry",
+  "denial_verbatim": "rejected: blocked by policy",
+  "command": {
+    "cmdlet": "Remove-Item",
+    "LiteralPath": [
+      "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4",
+      "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4.zip",
+      "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-repository-agent-prompt.txt",
+      "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-translator.mjs",
+      "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-security-20261102",
+      "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-execute-ab-private-key-20261102.txt",
+      "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cleanup-20261102.ps1"
+    ],
+    "Recurse": true,
+    "Force": true,
+    "ErrorAction": "Stop",
+    "attempts": 1
+  },
+  "metadata_columns": [
+    "exists",
+    "size_bytes",
+    "reparse"
+  ],
+  "targets": [
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4",
+      "before": [
+        true,
+        null,
+        false
+      ],
+      "after": [
+        true,
+        null,
+        false
+      ]
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4.zip",
+      "before": [
+        true,
+        2127758,
+        false
+      ],
+      "after": [
+        true,
+        2127758,
+        false
+      ]
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-repository-agent-prompt.txt",
+      "before": [
+        true,
+        164954,
+        false
+      ],
+      "after": [
+        true,
+        164954,
+        false
+      ]
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-translator.mjs",
+      "before": [
+        true,
+        6358,
+        false
+      ],
+      "after": [
+        true,
+        6358,
+        false
+      ]
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-security-20261102",
+      "before": [
+        true,
+        null,
+        false
+      ],
+      "after": [
+        true,
+        null,
+        false
+      ]
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-execute-ab-private-key-20261102.txt",
+      "before": [
+        true,
+        65,
+        false
+      ],
+      "after": [
+        true,
+        65,
+        false
+      ]
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cleanup-20261102.ps1",
+      "before": [
+        true,
+        2041,
+        false
+      ],
+      "after": [
+        true,
+        2041,
+        false
+      ]
+    }
+  ],
+  "parents": {
+    "paths": [
+      "C:\\",
+      "C:\\Users",
+      "C:\\Users\\shutu",
+      "C:\\Users\\shutu\\.orchestrator",
+      "C:\\Users\\shutu\\.orchestrator\\_scratch",
+      "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers"
+    ],
+    "each_before": [
+      true,
+      null,
+      false
+    ],
+    "each_after": [
+      true,
+      null,
+      false
+    ]
+  },
+  "recursive_children": {
+    "metadata_captured_before": 223,
+    "metadata_read_back_after": 223,
+    "all_exist": true,
+    "all_sizes_unchanged": true,
+    "reparse_before": 0,
+    "reparse_after": 0
+  },
+  "removed_targets": 0,
+  "removed_including_children": 0,
+  "excluded_receipt_untouched": true,
+  "files_created": 0,
+  "file_contents_read": 0,
+  "subprocesses_left_running": 0,
+  "remoteInstanceId": "xh4f4zc9d",
+  "terminationConfirmed": true,
+  "checkedAt": "2026-11-03T00:42:09.734Z",
+  "primarySystemRejection": "remote-cleanup-primary.json"
+}

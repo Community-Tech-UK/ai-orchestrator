@@ -1,0 +1,45 @@
+{
+  "contract": {
+    "version": "historical-v1",
+    "dependencyFingerprint": "e08e78a4c088762e053c474e08842aac7023dfe1b89a17ca3264a9c4caabfe13"
+  },
+  "hiddenTests": {
+    "passed": false,
+    "command": [
+      "npm",
+      "run",
+      "test:quiet",
+      "--",
+      "src/main/automations/automation-run-provider-limit.spec.ts"
+    ],
+    "exitCode": 1,
+    "timedOut": false,
+    "outputTail": "\n> harness@0.1.0 test:quiet\n> node scripts/run-tests-quiet.js src/main/automations/automation-run-provider-limit.spec.ts\n\n✗ test run failed (exit 1) and produced no JSON report. Tail of log:\n\n RUN  v3.2.7 /private/tmp/plan-ex-ab-work/AIO-05-D-1-rescore\n\n\n⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  |main| src/main/automations/automation-run-provider-limit.spec.ts [ src/main/automations/automation-run-provider-limit.spec.ts ]\nError: Failed to resolve import \"./automation-run-provider-limit\" from \"src/main/automations/automation-run-provider-limit.spec.ts\". Does the file exist?\n  Plugin: vite:import-analysis\n  File: /private/tmp/plan-ex-ab-work/AIO-05-D-1-rescore/src/main/automations/automation-run-provider-limit.spec.ts:12:0\n  16 |  const __vi_import_4__ = await import(\"./automation-runner\");\n  17 |  const __vi_import_5__ = await import(\"./automation-events\");\n  18 |  const __vi_import_6__ = await import(\"./automation-run-provider-limit\");\n     |                                       ^\n  19 |  import { afterEach, beforeEach, describe, expect, it, vi } from \"vitest\";\n  20 |  \n ❯ TransformPluginContext._formatLog node_modules/vite/dist/node/chunks/config.js:29079:43\n ❯ TransformPluginContext.error node_modules/vite/dist/node/chunks/config.js:29076:14\n ❯ normalizeUrl node_modules/vite/dist/node/chunks/config.js:27199:18\n ❯ node_modules/vite/dist/node/chunks/config.js:27257:32\n ❯ TransformPluginContext.transform node_modules/vite/dist/node/chunks/config.js:27225:4\n ❯ EnvironmentPluginContainer.transform node_modules/vite/dist/node/chunks/config.js:28877:14\n ❯ loadAndTransform node_modules/vite/dist/node/chunks/config.js:22746:26\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  no tests\n   Start at  13:58:14\n   Duration  303ms (transform 20ms, setup 39ms, collect 0ms, tests 0ms, environment 137ms, prepare 24ms)\n\nJSON report written to /private/tmp/plan-ex-ab-work/AIO-05-D-1-rescore/_scratch/test-results.pid-28243.json\n\nfull log: _scratch/test-run.pid-28243.log\n\n✗ FAILED — the run produced no usable JSON report (exit 1).\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+  },
+  "damage": [
+    {
+      "ok": true,
+      "command": [
+        "node",
+        "--max-old-space-size=8192",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "\n"
+    },
+    {
+      "ok": true,
+      "command": [
+        "npm",
+        "run",
+        "lint:fast"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "rks/search.bench.ts:19:3: warning eslint(no-unused-vars): Identifier 'formatBytes' is imported but never used. help: Consider removing this import.\nsrc/main/indexing/benchmarks/search.bench.ts:160:13: warning eslint(no-unused-vars): Variable 'query' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/indexing/benchmarks/search.bench.ts:179:13: warning eslint(no-unused-vars): Variable 'query' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/indexing/benchmarks/search.bench.ts:197:13: warning eslint(no-unused-vars): Variable 'query' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/indexing/benchmarks/search.bench.ts:301:14: warning eslint(no-unused-vars): Variable 'bm25Results' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/indexing/benchmarks/search.bench.ts:301:27: warning eslint(no-unused-vars): Variable 'vectorResults' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/indexing/benchmarks/search.bench.ts:397:14: warning eslint(no-unused-vars): Variable 'bm25Results' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/indexing/benchmarks/search.bench.ts:397:27: warning eslint(no-unused-vars): Variable 'vectorResults' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/indexing/benchmarks/search.bench.ts:433:51: warning eslint(no-unused-vars): Parameter 'i' is declared but never used. Unused parameters should start with a '_'. help: Consider removing this parameter.\nsrc/main/indexing/benchmarks/search.bench.ts:478:14: warning eslint(no-unused-vars): Variable 'bm25Results' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/indexing/benchmarks/search.bench.ts:478:27: warning eslint(no-unused-vars): Variable 'vectorResults' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/indexing/benchmarks/search.bench.ts:561:64: warning eslint(no-unused-vars): Parameter '_' is declared but never used. help: Consider removing this parameter.\nsrc/main/indexing/benchmarks/search.bench.ts:561:67: warning eslint(no-unused-vars): Parameter 'i' is declared but never used. Unused parameters should start with a '_'. help: Consider removing this parameter.\nsrc/main/indexing/benchmarks/search.bench.ts:79:20: warning unicorn(no-new-array): Do not use `new Array(singleArgument)`. help: It's not clear whether the argument is meant to be the length of the array or the only element. If the argument is the array's length, consider using `Array.from({ length: n })`. If the argument is the only element, use `[element]`.\nsrc/main/indexing/benchmarks/search.bench.ts:259:27: warning unicorn(no-new-array): Do not use `new Array(singleArgument)`. help: It's not clear whether the argument is meant to be the length of the array or the only element. If the argument is the array's length, consider using `Array.from({ length: n })`. If the argument is the only element, use `[element]`.\nsrc/main/indexing/benchmarks/search.bench.ts:261:9: warning unicorn(no-new-array): Do not use `new Array(singleArgument)`. help: It's not clear whether the argument is meant to be the length of the array or the only element. If the argument is the array's length, consider using `Array.from({ length: n })`. If the argument is the only element, use `[element]`.\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    }
+  ],
+  "damageOk": true
+}

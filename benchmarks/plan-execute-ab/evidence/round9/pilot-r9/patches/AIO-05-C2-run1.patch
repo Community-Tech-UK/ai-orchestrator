@@ -1,0 +1,436 @@
+diff --git a/src/main/automations/automation-run-provider-limit.spec.ts b/src/main/automations/automation-run-provider-limit.spec.ts
+new file mode 100644
+index 0000000..987b16d
+--- /dev/null
++++ b/src/main/automations/automation-run-provider-limit.spec.ts
+@@ -0,0 +1,153 @@
++import { describe, expect, it } from 'vitest';
++import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
++
++describe('classifyFinalOutputProviderLimit', () => {
++  describe('returns null for empty input', () => {
++    it('undefined', () => {
++      expect(classifyFinalOutputProviderLimit(undefined)).toBeNull();
++    });
++
++    it('empty string', () => {
++      expect(classifyFinalOutputProviderLimit('')).toBeNull();
++    });
++
++    it('whitespace only', () => {
++      expect(classifyFinalOutputProviderLimit('   \n\t \n ')).toBeNull();
++    });
++  });
++
++  describe('recognised as provider limits', () => {
++    it("Claude session limit with reset time", () => {
++      const result = classifyFinalOutputProviderLimit(
++        "You've hit your session limit · resets 6:30pm",
++      );
++      expect(result).toBe("provider_limit: You've hit your session limit · resets 6:30pm");
++    });
++
++    it('Claude legacy header', () => {
++      expect(classifyFinalOutputProviderLimit('Claude AI usage limit reached|1767225600')).toBe(
++        'provider_limit: Claude AI usage limit reached|1767225600',
++      );
++    });
++
++    it('Claude N-hour limit', () => {
++      expect(
++        classifyFinalOutputProviderLimit('5-hour limit reached ∙ resets 3pm'),
++      ).toContain('provider_limit:');
++    });
++
++    it('Codex usage limit with error info and surrounding blank lines', () => {
++      const codexNotice = [
++        '',
++        "You've hit your usage limit. Visit https://example.invalid/billing",
++        '  try again at 5:01 PM.',
++        '\t- [codex_error_info: usageLimitExceeded]',
++        '   ',
++      ].join('\n');
++      expect(classifyFinalOutputProviderLimit(codexNotice)).toBe(
++        "provider_limit: You've hit your usage limit. Visit https://example.invalid/billing "
++        + 'try again at 5:01 PM. - [codex_error_info: usageLimitExceeded]',
++      );
++    });
++
++    it("spend limit: You've hit your spend limit", () => {
++      expect(classifyFinalOutputProviderLimit("You've hit your spend limit")).toContain(
++        'provider_limit:',
++      );
++    });
++
++    it('spend limit: spending cap reached', () => {
++      expect(classifyFinalOutputProviderLimit('Spending cap reached resets 9am')).toContain(
++        'provider_limit:',
++      );
++    });
++
++    it('spend limit: monthly spend limit has been reached', () => {
++      expect(
++        classifyFinalOutputProviderLimit('Your monthly spend limit has been reached.'),
++      ).toContain('provider_limit:');
++    });
++
++    it('spend limit: credit balance too low', () => {
++      expect(classifyFinalOutputProviderLimit('Credit balance is too low')).toContain(
++        'provider_limit:',
++      );
++    });
++
++    it('Copilot monthly quota exceeded', () => {
++      expect(
++        classifyFinalOutputProviderLimit('You have exceeded your monthly quota'),
++      ).toContain('provider_limit:');
++    });
++
++    it('Copilot rate-limited apology', () => {
++      expect(
++        classifyFinalOutputProviderLimit('Sorry, you have been rate-limited. Please try later.'),
++      ).toContain('provider_limit:');
++    });
++
++    it('Gemini quota metric notice', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'Quota exceeded for quota metric "Generate requests" and limit "Generate requests per minute".',
++        ),
++      ).toContain('provider_limit:');
++    });
++
++    it('Gemini retriable resource_exhausted error', () => {
++      expect(
++        classifyFinalOutputProviderLimit('Error: RetriableError: [resource_exhausted] Error'),
++      ).toContain('provider_limit:');
++    });
++  });
++
++  describe('stays null for genuine completions', () => {
++    it('report that mentions a quota reset time', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'Done. The nightly report is ready; the API quota resets at 6pm UTC.',
++        ),
++      ).toBeNull();
++    });
++
++    it('commit message about 429 Too Many Requests', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'Fixed the retry handler so it backs off on 429 Too Many Requests.',
++        ),
++      ).toBeNull();
++    });
++
++    it('summary quoting quota wording mid-sentence', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'Summary: quota exceeded errors dropped 40% this week.',
++        ),
++      ).toBeNull();
++    });
++
++    it('test-writing summary quoting the banner text', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          "I added a test for the 'usage limit reached' banner.",
++        ),
++      ).toBeNull();
++    });
++
++    it('reset time on its own', () => {
++      expect(classifyFinalOutputProviderLimit('Next run resets at 9:00 AM.')).toBeNull();
++    });
++
++    it('long multi-paragraph report that quotes a limit notice', () => {
++      const report = [
++        "Here is the weekly summary. I checked every provider for the string \"You've hit your usage limit\".",
++        '',
++        'Claude: no regressions found in the parser tests this week.',
++        'Codex: 12 runs green, 1 flaked on network and was retried successfully.',
++        'Gemini: latency up 4%, still within budget; the spend dashboard shows no alerts.',
++        'Copilot: two new contributors joined; onboarding docs were updated accordingly.',
++      ].join('\n');
++      expect(classifyFinalOutputProviderLimit(report)).toBeNull();
++    });
++  });
++});
+diff --git a/src/main/automations/automation-run-provider-limit.ts b/src/main/automations/automation-run-provider-limit.ts
+new file mode 100644
+index 0000000..6c77f8c
+--- /dev/null
++++ b/src/main/automations/automation-run-provider-limit.ts
+@@ -0,0 +1,81 @@
++/**
++ * Classifying *final* automation output as a provider usage/spend-limit notice.
++ *
++ * When a CLI hits a usage or spend limit it prints the notice as an ordinary
++ * assistant message and exits 0, so the automation runner would otherwise
++ * record the run as succeeded and reset the failure streak. This module turns
++ * such a final output into a `provider_limit: …` error string the runner can
++ * store on a failed run.
++ *
++ * This is deliberately stricter than `isProviderNotice` in
++ * `src/main/cli/provider-notice.ts` (whose other callers want the loose
++ * matching). A one-shot CLI response has little else in it, so that detector
++ * fires on a bare "too many requests", "quota exceeded" or "resets 6pm"
++ * anywhere in the text. Here the text *is* the run's verdict: a real
++ * completion that merely mentions a reset time, quota wording or 429s must
++ * stay a success. So a notice is only recognised when the whole output is
++ * short, and its **first non-empty line** starts with one of the anchored
++ * provider-limit patterns below. "Quota" or "limit" mid-sentence never counts.
++ */
++
++/** Notices are one short status blurb; anything longer is a model answer. */
++const MAX_NOTICE_LENGTH = 600;
++/** A real notice wraps to at most a couple of lines; more is a report. */
++const MAX_NOTICE_LINES = 4;
++
++/**
++ * Patterns matching the *opening line* of a provider limit/spend-limit notice,
++ * anchored to the start of the line so prose mentions never match.
++ */
++export const PROVIDER_LIMIT_NOTICE_PATTERNS: readonly RegExp[] = [
++  // Claude / Codex: "You've hit your session limit · resets 6:30pm"
++  /^you(?:'ve|\s+have)\s+(?:hit|reached)\s+your\s+(?:\w+\s+){0,2}limit\b/i,
++  // Claude legacy: "Claude AI usage limit reached|1767225600"
++  /^claude(?:\s+ai)?\s+usage\s+limit\s+reached\b/i,
++  // Claude legacy: "5-hour limit reached ∙ resets 3pm"
++  /^\d+\s*-?\s*hour\s+limit\s+reached\b/i,
++  // Generic: "Usage limit reached", "Rate limit exceeded", "Spending limit reached"
++  /^(?:usage|session|rate|weekly|daily|monthly|spend(?:ing)?)\s+limit\s+(?:reached|exceeded)\b/i,
++  // Spend limits across providers: "Spending cap reached resets 9am",
++  // "Your monthly spend limit has been reached.", "Budget exceeded".
++  /^(?:(?:you(?:'ve|\s+have)\s+(?:hit|reached|exceeded))\s+your\s+)?(?:your\s+)?(?:monthly\s+|daily\s+|weekly\s+)?(?:spend(?:ing)?\s+(?:limit|cap|budget)|cap|budget)\b.{0,30}?\b(?:reached|exceeded|hit)\b/i,
++  // Spend limits: "Credit balance is too low"
++  /^(?:your\s+)?credit\s+balance\s+is\s+too\s+low\b/i,
++  // Copilot: "You have exceeded your monthly quota"
++  /^you(?:'ve|\s+have)\s+(?:exceeded|reached)\s+your\s+(?:\w+\s+){0,2}(?:quota|limit)\b/i,
++  // Copilot: "Sorry, you have been rate-limited"
++  /^sorry,\s*you\s+have\s+been\s+rate-?limited\b/i,
++  // Gemini: "Quota exceeded for quota metric ..."
++  /^quota\s+exceeded\s+for\s+quota\s+metric\b/i,
++  // Gemini: "Usage limit reached for all ..."
++  /^usage\s+limit\s+reached\s+for\s+all\b/i,
++  // Gemini: "Error: RetriableError: [resource_exhausted] Error"
++  /^(?:error:\s*)?(?:retriableerror:\s*)?\[resource_exhausted\]/i,
++];
++
++/**
++ * Returns `provider_limit: <notice>` when `finalOutput` is a provider limit
++ * notice (usage, rate, quota or spend limit), or `null` when it is ordinary
++ * output — including output that merely mentions a reset time, quota wording
++ * or "too many requests" inside a genuine answer. `undefined`, empty and
++ * whitespace-only input are ordinary output.
++ */
++export function classifyFinalOutputProviderLimit(finalOutput: string | undefined): string | null {
++  if (!finalOutput) {
++    return null;
++  }
++  const trimmed = finalOutput.trim();
++  if (trimmed.length === 0 || trimmed.length > MAX_NOTICE_LENGTH) {
++    return null;
++  }
++  const nonEmptyLines = trimmed.split('\n').filter((line) => line.trim().length > 0);
++  if (nonEmptyLines.length === 0 || nonEmptyLines.length > MAX_NOTICE_LINES) {
++    return null;
++  }
++  const firstLine = nonEmptyLines[0]?.trim() ?? '';
++  if (!PROVIDER_LIMIT_NOTICE_PATTERNS.some((pattern) => pattern.test(firstLine))) {
++    return null;
++  }
++  const notice = trimmed.replace(/\s+/g, ' ');
++  return `provider_limit: ${notice}`;
++}
+diff --git a/src/main/automations/automation-runner.spec.ts b/src/main/automations/automation-runner.spec.ts
+index 429f0f4..c98b0bb 100644
+--- a/src/main/automations/automation-runner.spec.ts
++++ b/src/main/automations/automation-runner.spec.ts
+@@ -4,6 +4,7 @@ import type { Automation, AutomationRun } from '../../shared/types/automation.ty
+ import type { InstanceManager } from '../instance/instance-manager';
+ import type { AutomationStore } from './automation-store';
+ import { AutomationRunner } from './automation-runner';
++import { emitPluginHook } from '../plugins/hook-emitter';
+ 
+ vi.mock('electron', () => ({
+   app: {
+@@ -509,11 +510,16 @@ describe('AutomationRunner thread wakeups', () => {
+       expect(metadata['automationHidden']).toBeUndefined();
+     });
+ 
+-    async function fireHiddenRun(instanceId: string) {
++    async function fireHiddenRun(
++      instanceId: string,
++      assistantOutput = 'done',
++      maxAttempts = 1,
++    ): Promise<{ instance: { id: string; metadata: Record<string, unknown> }; runner: AutomationRunner }> {
+       const run = newInstanceRun(true);
++      run.maxAttempts = maxAttempts;
+       const instance = {
+         id: instanceId,
+-        outputBuffer: [{ type: 'assistant', content: 'done', timestamp: 1 }],
++        outputBuffer: [{ type: 'assistant', content: assistantOutput, timestamp: 1 }],
+         status: 'working',
+         metadata: { automationId: 'automation-1', automationHidden: true } as Record<string, unknown>,
+       };
+@@ -528,11 +534,11 @@ describe('AutomationRunner thread wakeups', () => {
+       const runner = new AutomationRunner(store, undefined, () => 2_000, threadWakeupFactory);
+       runner.initialize(manager);
+       await runner.fire('automation-1', { trigger: 'scheduled', scheduledAt: 2_000 });
+-      return instance;
++      return { instance, runner };
+     }
+ 
+     it('marks a cleanly-finished hidden run as safe to hide once archived', async () => {
+-      const instance = await fireHiddenRun('i-ok');
++      const { instance } = await fireHiddenRun('i-ok');
+ 
+       manager.emit('instance:event', {
+         instanceId: 'i-ok',
+@@ -543,7 +549,7 @@ describe('AutomationRunner thread wakeups', () => {
+     });
+ 
+     it('leaves a failed hidden run unstamped so the rail keeps showing it', async () => {
+-      const instance = await fireHiddenRun('i-fail');
++      const { instance } = await fireHiddenRun('i-fail');
+ 
+       manager.emit('instance:event', {
+         instanceId: 'i-fail',
+@@ -557,7 +563,7 @@ describe('AutomationRunner thread wakeups', () => {
+       // The app-shutdown shape: terminateAll() archives the instance before any
+       // status change reaches this runner, so nothing may have marked it safe
+       // to hide by then.
+-      const instance = await fireHiddenRun('i-shutdown');
++      const { instance } = await fireHiddenRun('i-shutdown');
+ 
+       expect(instance.metadata['automationRunSucceeded']).toBeUndefined();
+ 
+@@ -568,6 +574,63 @@ describe('AutomationRunner thread wakeups', () => {
+ 
+       expect(instance.metadata['automationRunSucceeded']).toBeUndefined();
+     });
++
++    it('records a provider-limit notice as a failed run, unstamped, with no retry', async () => {
++      const notice = "You've hit your usage limit. Visit https://example.invalid and try again later.";
++      // maxAttempts 2: the run *would* retry if it were retryable — it must not.
++      const { instance, runner } = await fireHiddenRun('i-limit', notice, 2);
++      const scheduleRetry = vi.fn();
++      runner.setRetryScheduler(scheduleRetry);
++
++      manager.emit('instance:event', {
++        instanceId: 'i-limit',
++        event: { kind: 'status_changed', status: 'idle' },
++      });
++
++      expect(store.terminalizeRun).toHaveBeenCalledWith(
++        'run-1',
++        'failed',
++        `provider_limit: ${notice}`,
++        notice,
++        expect.objectContaining({ now: 2_000 }),
++      );
++      expect(store.recordRunOutcome).toHaveBeenCalledWith(
++        'automation-1',
++        'failed',
++        `provider_limit: ${notice}`,
++        2_000,
++      );
++      expect(emitPluginHook).toHaveBeenCalledWith(
++        'automation.run.failed',
++        expect.objectContaining({ runId: 'run-1', error: `provider_limit: ${notice}` }),
++      );
++      expect(scheduleRetry).not.toHaveBeenCalled();
++      // Failed hidden runs stay visible in the rail — no success stamp.
++      expect(instance.metadata['automationRunSucceeded']).toBeUndefined();
++    });
++
++    it('stores a run whose output merely mentions a quota reset as succeeded', async () => {
++      const { instance, runner } = await fireHiddenRun(
++        'i-quota-mention',
++        'All checks passed; the quota resets at 6pm.',
++      );
++      const scheduleRetry = vi.fn();
++      runner.setRetryScheduler(scheduleRetry);
++
++      manager.emit('instance:event', {
++        instanceId: 'i-quota-mention',
++        event: { kind: 'status_changed', status: 'idle' },
++      });
++
++      expect(store.terminalizeRun).toHaveBeenCalledWith(
++        'run-1',
++        'succeeded',
++        undefined,
++        'All checks passed; the quota resets at 6pm.',
++        expect.objectContaining({ now: 2_000 }),
++      );
++      expect(instance.metadata['automationRunSucceeded']).toBe(true);
++    });
+   });
+ });
+ 
+diff --git a/src/main/automations/automation-runner.ts b/src/main/automations/automation-runner.ts
+index 6d71b58..7bca1c2 100644
+--- a/src/main/automations/automation-runner.ts
++++ b/src/main/automations/automation-runner.ts
+@@ -15,6 +15,7 @@ import type { ProviderRuntimeEventEnvelope } from '@contracts/types/provider-run
+ import type { InstanceEventEnvelope } from '@contracts/types/instance-events';
+ import { AutomationStore } from './automation-store';
+ import { getAutomationEvents } from './automation-events';
++import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
+ import { ThreadWakeupRunner } from './thread-wakeup-runner';
+ import { SessionRevivalService } from '../session/session-revival-service';
+ import { emitPluginHook } from '../plugins/hook-emitter';
+@@ -509,7 +510,29 @@ export class AutomationRunner {
+     this.trackingByInstance.delete(instanceId);
+     this.instanceByRun.delete(tracking.runId);
+ 
+-    if (status === 'succeeded') {
++    // A CLI that hits a usage/spend limit prints the notice as an ordinary
++    // assistant message and exits 0, so the run would otherwise be stored as
++    // succeeded. Re-classify the final output as a failure instead. Like the
++    // wait-status failures above, this is non-retryable: an immediate retry
++    // would hit the same limit.
++    let runStatus = status;
++    let runError = error;
++    let runOptions = options;
++    const providerLimit = runStatus === 'succeeded'
++      ? classifyFinalOutputProviderLimit(tracking.lastAssistantOutput)
++      : null;
++    if (providerLimit) {
++      runStatus = 'failed';
++      runError = providerLimit;
++      runOptions = { ...runOptions, retryable: false };
++      logger.warn('Automation run treated as failed: provider limit notice in final output', {
++        runId: tracking.runId,
++        automationId: tracking.automationId,
++        instanceId,
++      });
++    }
++
++    if (runStatus === 'succeeded') {
+       // Durably record the *good* outcome on the instance. Archival hides a
+       // hidden automation's thread only when this stamp is present, so every
+       // other ending — failed, cancelled, killed mid-run at app shutdown —
+@@ -536,8 +559,8 @@ export class AutomationRunner {
+     const outputFullRef = writeFullOutput(tracking);
+     const run = this.store.terminalizeRun(
+       tracking.runId,
+-      status,
+-      error,
++      runStatus,
++      runError,
+       tracking.lastAssistantOutput ? tracking.lastAssistantOutput.slice(0, 4000) : undefined,
+       { now: this.now(), outputFullRef },
+     );
+@@ -545,7 +568,7 @@ export class AutomationRunner {
+       return;
+     }
+ 
+-    this.handleTerminalRun(run, options);
++    this.handleTerminalRun(run, runOptions);
+   }
+ 
+   private failTrackedInstance(

@@ -1,0 +1,18 @@
+{
+  "command": [
+    "rtk",
+    "proxy",
+    "npx",
+    "--no-install",
+    "tsc",
+    "--noEmit",
+    "--listFilesOnly"
+  ],
+  "exitCode": 0,
+  "durationSeconds": 3.5906879901885986,
+  "compilerFileCount": 5455,
+  "compilerFileListSha256": "389866d8728d9ff33868e7481815d2adbe15fd29393e0413887c08edec20e85c",
+  "evidenceFilesInRootCompiler": [],
+  "stderr": "",
+  "sourceTreeCopied": false
+}

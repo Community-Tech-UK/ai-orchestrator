@@ -137,6 +137,7 @@ export interface CodexInvocationOptions {
   cwd: string;
   model?: string;
   env?: NodeJS.ProcessEnv;
+  readOnly?: boolean;
   codexCommand?: string;
 }
 
@@ -174,9 +175,13 @@ export function buildCodexInvocation(options: CodexInvocationOptions): Invocatio
     'exec',
     '--json',
     '--skip-git-repo-check',
-    '--dangerously-bypass-approvals-and-sandbox',
     '-C', options.cwd,
   ];
+  if (options.readOnly) {
+    args.push('--sandbox', 'read-only', '-c', 'approval_policy="never"');
+  } else {
+    args.push('--dangerously-bypass-approvals-and-sandbox');
+  }
   if (options.model) args.push('--model', options.model);
   return {
     command: [options.codexCommand ?? 'codex', ...args],

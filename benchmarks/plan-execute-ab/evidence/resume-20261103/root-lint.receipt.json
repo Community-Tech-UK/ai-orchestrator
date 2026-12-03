@@ -1,0 +1,23 @@
+{
+  "name": "root-lint",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "lint"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:43:25.856257+00:00",
+  "seconds": 14.605,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-root-lint",
+    "TMPDIR": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-ex-ab-resume-20261103/tmp"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/root-lint.log",
+  "logBytes": 89,
+  "logSha256": "a9f86453985a02868554a836eef151dc9a361f1e39714fc833e0933028e09a98"
+}

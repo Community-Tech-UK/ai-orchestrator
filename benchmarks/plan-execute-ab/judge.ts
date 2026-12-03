@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { runCodexAgent, runClaudeAgent } from './agent-cli';
 import type { AgentRunResult, ArmId, JudgeOrderResult, JudgePairResult, JudgeScore, JudgeSide, PairVerdict, TaskDefinition } from './types';
 
@@ -17,6 +18,11 @@ export function stripIdentifyingText(diff: string): string {
     .split('\n')
     .filter((line) => line.trim() !== '')
     .join('\n');
+}
+
+/** Bind the judge input to the scored patch after the same attribution removal. */
+export function patchDigest(diff: string): string {
+  return createHash('sha256').update(stripIdentifyingText(diff)).digest('hex');
 }
 
 export function buildJudgePrompt(taskPrompt: string, diffX: string, diffY: string): string {
@@ -58,17 +64,19 @@ export function parseJudgeResponse(text: string): { scores: Record<JudgeSide, Ju
   }
   const side = (key: string): JudgeScore | null => {
     const raw = parsed[key];
-    if (!raw || typeof raw !== 'object') return null;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const obj = raw as Record<string, unknown>;
     const score = (field: string): number => {
-      const value = Number(obj[field]);
-      if (!Number.isFinite(value)) return NaN;
-      return Math.max(0, Math.min(10, value));
+      const value = obj[field];
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 10) return NaN;
+      return value;
     };
     const correctBeyondTests = score('correctBeyondTests');
     const fitsCodebaseStyle = score('fitsCodebaseStyle');
     const noUnrequestedChanges = score('noUnrequestedChanges');
     if ([correctBeyondTests, fitsCodebaseStyle, noUnrequestedChanges].some(Number.isNaN)) return null;
+    if (typeof obj['wouldMergeAsIs'] !== 'boolean') return null;
+    if (obj['notes'] !== undefined && typeof obj['notes'] !== 'string') return null;
     return {
       correctBeyondTests,
       fitsCodebaseStyle,
@@ -79,8 +87,8 @@ export function parseJudgeResponse(text: string): { scores: Record<JudgeSide, Ju
   };
   const x = side('x');
   const y = side('y');
-  const winnerRaw = parsed['winner'];
-  const winner: JudgeSide | 'tie' = winnerRaw === 'x' || winnerRaw === 'y' ? winnerRaw : 'tie';
+  const winner = parsed['winner'];
+  if (winner !== 'x' && winner !== 'y' && winner !== 'tie') return null;
   if (!x || !y) return null;
   return { scores: { x, y }, winner };
 }
@@ -98,6 +106,11 @@ export async function judgeOneOrder(
   const yDiff = subjectSide === 'x' ? baselineDiff : subjectDiff;
   const prompt = buildJudgePrompt(task.prompt, xDiff, yDiff);
   const result = await runJudge(prompt);
+  if (result.error !== undefined || result.timedOut || result.hitTurnCap || result.exitCode !== 0) {
+    const reason = result.error ?? (result.timedOut ? 'timed out'
+      : result.hitTurnCap ? 'hit turn cap' : `exit ${result.exitCode}`);
+    throw new Error(`judge did not complete successfully: ${reason.slice(0, 300)}`);
+  }
   const parsed = parseJudgeResponse(result.finalText);
   if (!parsed) {
     throw new Error(`judge returned no parseable verdict: ${(result.error ?? result.finalText).slice(0, 300)}`);
@@ -141,7 +154,10 @@ export async function judgePair(
   judgedRuns?: JudgedRunNumbers,
 ): Promise<JudgePairResult> {
   const identity = judgedRuns
-    ? { subjectRunNumber: judgedRuns.subjectRunNumber, baselineRunNumber: judgedRuns.baselineRunNumber }
+    ? {
+        subjectRunNumber: judgedRuns.subjectRunNumber, baselineRunNumber: judgedRuns.baselineRunNumber,
+        subjectPatchSha256: patchDigest(subjectDiff), baselinePatchSha256: patchDigest(baselineDiff),
+      }
     : {};
   const orders: JudgeOrderResult[] = [];
   try {
@@ -188,6 +204,7 @@ export function codexJudgeRunner(logPathFor: (order: string) => string, timeoutM
       cwd: process.cwd(),
       logPath: logPathFor(`codex-${counter}`),
       timeoutMs,
+      readOnly: true,
     });
   };
 }

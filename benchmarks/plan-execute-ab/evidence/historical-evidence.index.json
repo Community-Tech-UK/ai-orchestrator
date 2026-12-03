@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "sourceHEAD": "d69d6e71d40788b081d30ce4f5eea6732343c086",
+  "archive": "historical-evidence.tar.xz",
+  "archiveSha256": "4352b800c93ba12328320fbc5f3690017efb2ec55019f7956a1c446d51d7caf4",
+  "archiveBytes": 794416,
+  "manifest": "historical-evidence.manifest.json.gz",
+  "manifestCompressedSha256": "097e133ccc31ca08996c1b9a19a623eb2a66020f090bcb0337b18c9859d963c2",
+  "manifestContentSha256": "0ca1c63056c027a8e46a4c78f120e27cdf238206d0a0456e3d0c5ca366fcedd5",
+  "originalFileCount": 1472,
+  "originalBytes": 12041744,
+  "memberContentAndModeVerified": 1472,
+  "archiveRoot": "Original repository-relative paths",
+  "archivedReceiptStatus": "Historical; no completion claim, new controls, scores or model calls.",
+  "looseHistoricalPayloadRemoved": true,
+  "outsideWorktreeCopiesCreated": false,
+  "metadataNormalization": {
+    "mtime": 0,
+    "uid": 0,
+    "gid": 0,
+    "uname": "",
+    "gname": "",
+    "compressionFormat": "xz",
+    "xzPreset": 6
+  },
+  "topLevelGroups": {
+    "2026-10-27-resume": 2,
+    "2026-10-27-review-fixes": 1,
+    "2026-10-28-repairs": 3,
+    "2026-10-30-followup": 34,
+    "2026-10-30-queue": 293,
+    "2026-10-30-remediation": 50,
+    "2026-10-30-remediation-codex": 15,
+    "2026-10-30-remediation-controls": 63,
+    "2026-10-30-resume": 49,
+    "2026-11-02-queue": 67,
+    "2026-11-02-scoring": 895
+  },
+  "recompression": {
+    "priorArchive": {
+      "archive": "historical-evidence.tar.gz",
+      "archiveSha256": "0986e2ac91e1ff896b2d88c2694f845e4b53d254a9247f96b4b093bdbc4b82be",
+      "archiveBytes": 2065608
+    },
+    "decompressedTarSha256": "56322ec9677eb4596272f8108cafda7fa1eb6b90f82b1da73097e29bcb4296a6",
+    "decompressedTarByteIdentical": true,
+    "memberBytesModesPathsUnchanged": true,
+    "format": "xz"
+  }
+}

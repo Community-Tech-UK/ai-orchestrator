@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * Round 9 driver, run on the Windows PC with its own Node. Plain Node and execFile only, so no shell quoting.
+ *   node round9-window.js stage                      verify and place serving-window.js + the key from the transfer folder
+ *   node round9-window.js discover                   read-only inventory (backend, vendor, models, GPU, PCIe, helpers)
+ *   node round9-window.js open <label> <modelRegex> [--batch N] [--ubatch N] [--ctx N] [--cpu-moe] [--sampler]
+ *                                                    write config-<label>.json, optionally start the GPU sampler, run
+ *                                                    serving-window.js start (the server is left running)
+ *   node round9-window.js logs <label>               filtered native server log of the current run (timings, buffers)
+ *   node round9-window.js gpu                        one reading of memory, PCIe and the video-memory counters
+ *   node round9-window.js close <label>              run serving-window.js stop and print the receipt + helper readback
+ *   node round9-window.js collect <label>            copy the GPU sampler CSV and server log to the transfer folder for download
+ *   node round9-window.js cleanup                    delete the key copy, transfer copies and config files (keeps logs)
+ * Never prints the key. Exit code mirrors the underlying command.
+ */
+const { execFileSync, spawn } = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const HOME = process.env.USERPROFILE;
+const DIR = 'C:\\Users\\shutu\\plan-ex-ab-r9';
+const TRANSFER = path.join(HOME, '.orchestrator', '_scratch', 'aio-transfers');
+const JS_SHA = '0b880b5a8c0253e2b53456f1729c750ad435b2a30f88779a0e057cd7e16e6d3e';
+const KEY_SHA = 'REDACTED-sha256-of-the-benchmark-key-in-the-committed-copy';
+const SW = path.join(DIR, 'serving-window.js');
+const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const run = (file, args, opts = {}) => {
+  try { return { code: 0, out: execFileSync(file, args, { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...opts }) }; }
+  catch (e) { return { code: typeof e.status === 'number' ? e.status : 1, out: String(e.stdout || '') + String(e.stderr || '') }; }
+};
+const newest = (suffix) => fs.readdirSync(TRANSFER).filter((f) => f.endsWith(suffix)).map((f) => path.join(TRANSFER, f))
+  .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+
+function walk(dir, test, out = [], depth = 0) {
+  if (depth > 7) return out;
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p, test, out, depth + 1);
+    else if (test(p)) out.push(p);
+  }
+  return out;
+}
+
+function backend() {
+  const base = path.join(HOME, '.lmstudio', 'extensions', 'backends');
+  const dirs = fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name.endsWith('-2.60.0')).map((e) => path.join(base, e.name));
+  const vendorBase = path.join(base, 'vendor');
+  const vendors = walk(vendorBase, (p) => /^cudart.*\.dll$/i.test(path.basename(p))).map((p) => path.dirname(p));
+  return { dirs, vendors: [...new Set(vendors)] };
+}
+
+function gpuLine() {
+  return run('nvidia-smi', ['--query-gpu=memory.used,memory.total,pcie.link.gen.current,pcie.link.gen.max,pcie.link.width.current,pcie.link.width.max,utilization.gpu,clocks.gr,power.draw', '--format=csv,noheader,nounits']).out.trim();
+}
+
+const PS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+const SAMPLER = `$ErrorActionPreference='SilentlyContinue'
+for ($i=0; $i -lt 1200; $i++) {
+  $ts=(Get-Date).ToUniversalTime().ToString('o')
+  $g=(& nvidia-smi --query-gpu=pcie.link.gen.current,pcie.link.width.current,utilization.gpu,memory.used,memory.total,clocks.gr,power.draw --format=csv,noheader,nounits) -join ''
+  $ded='NA'; $sh='NA'
+  $c=Get-Counter '\\GPU Adapter Memory(*)\\Dedicated Usage','\\GPU Adapter Memory(*)\\Shared Usage'
+  if ($c) {
+    $s=$c.CounterSamples
+    $top=($s | Where-Object { $_.Path -like '*dedicated usage' } | Sort-Object CookedValue -Descending | Select-Object -First 1)
+    if ($top) { $inst=$top.InstanceName; $ded=[math]::Round($top.CookedValue/1MB); $shs=($s | Where-Object { $_.Path -like '*shared usage' -and $_.InstanceName -eq $inst } | Select-Object -First 1); if ($shs) { $sh=[math]::Round($shs.CookedValue/1MB) } }
+  }
+  Add-Content -Path '${DIR}\\gpu-sampler.csv' -Value ($ts + ',' + $g + ',' + $ded + ',' + $sh)
+  Start-Sleep 1
+}
+`;
+
+const [cmd, ...rest] = process.argv.slice(2);
+const flag = (name, def) => { const i = rest.indexOf(name); return i < 0 ? def : Number(rest[i + 1]); };
+
+if (cmd === 'stage') {
+  fs.mkdirSync(DIR, { recursive: true });
+  const js = newest('-serving-window.js'); const key = newest('-bench-input.txt');
+  if (!js || sha(js) !== JS_SHA) { console.log('JS MISMATCH or missing'); process.exit(1); }
+  if (!key || sha(key) !== KEY_SHA) { console.log('KEY MISMATCH or missing'); process.exit(1); }
+  fs.copyFileSync(js, SW);
+  const dest = path.join(DIR, 'server.key');
+  fs.copyFileSync(key, dest); fs.rmSync(key);
+  const user = run('whoami', []).out.trim();
+  run('icacls', [dest, '/inheritance:r']);
+  run('icacls', [dest, '/grant:r', `${user}:F`, 'SYSTEM:F']);
+  console.log(`js ${sha(SW) === JS_SHA ? 'OK' : 'MISMATCH'}; key ${sha(dest) === KEY_SHA ? 'OK' : 'MISMATCH'}`);
+  console.log(run('icacls', [dest]).out.trim().replace(new RegExp(user.replace(/\\/g, '\\\\'), 'g'), '<user>'));
+} else if (cmd === 'discover') {
+  console.log('node', process.version);
+  console.log(JSON.stringify(backend(), null, 1));
+  const models = walk(path.join(HOME, '.lmstudio', 'models'), (p) => p.toLowerCase().endsWith('.gguf'));
+  for (const m of models) console.log(fs.statSync(m).size, m);
+  console.log('gpu: memory.used,total,pcie gen cur,max,width cur,max,util,clock,power =', gpuLine());
+  console.log(run('lms', ['ps', '--json']).out.trim());
+} else if (cmd === 'gpu') {
+  console.log(gpuLine());
+} else if (cmd === 'open') {
+  const [label, modelRegex] = rest;
+  const be = backend();
+  if (be.dirs.length !== 1) { console.log('backend dir not unique', be.dirs); process.exit(1); }
+  const re = new RegExp(modelRegex, 'i');
+  const models = walk(path.join(HOME, '.lmstudio', 'models'), (p) => p.toLowerCase().endsWith('.gguf') && re.test(p)).sort();
+  if (models.length === 0) { console.log('no model matches', modelRegex); process.exit(1); }
+  const config = {
+    windowDir: DIR, backendDir: be.dirs[0], vendorDir: be.vendors.find((v) => /cuda12/i.test(path.basename(v))) || be.vendors[0], modelFile: models[0], keyFile: path.join(DIR, 'server.key'),
+    expectedKeySha256: KEY_SHA, host: '100.113.93.104', port: 1235, ctxSize: flag('--ctx', 65536), parallel: 1,
+    batchSize: flag('--batch', 4096), ubatchSize: flag('--ubatch', 4096), threads: 12,
+  };
+  if (rest.includes('--cpu-moe')) config.cpuMoe = true;
+  if (rest.includes('--max-gpu')) config.maxGpuUsedMiB = flag('--max-gpu', 4096);
+  const cfgFile = path.join(DIR, `config-${label}.json`);
+  fs.writeFileSync(cfgFile, JSON.stringify(config, null, 2));
+  const errLog = path.join(DIR, 'server.stderr.log');
+  if (fs.existsSync(errLog)) fs.renameSync(errLog, path.join(DIR, `server.stderr.before-${label}-${Date.now()}.log`));
+  console.log('config', JSON.stringify({ ...config, keyFile: '<key file>', expectedKeySha256: '<hash>' }));
+  if (rest.includes('--sampler')) {
+    fs.writeFileSync(path.join(DIR, 'sampler.ps1'), SAMPLER);
+    const child = spawn(PS, ['-NoProfile', '-File', path.join(DIR, 'sampler.ps1')], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.unref();
+    console.log('sampler pid', child.pid, '(finite: 1200 passes)');
+  }
+  const r = run('node', [SW, 'start', cfgFile], { timeout: 1_200_000 });
+  console.log(r.out.trim());
+  console.log('serving-window start exit', r.code);
+  console.log('gpu after start:', gpuLine());
+  process.exitCode = r.code;
+} else if (cmd === 'logs') {
+  const text = fs.readFileSync(path.join(DIR, 'server.stderr.log'), 'utf8').split(/\r?\n/);
+  const keep = /eval time|prompt eval|total time|cache_n|n_tokens|offload|buffer size|KV|kv cache|fit|VRAM|memory|graph|n_ctx|n_batch|n_ubatch|slot (launch|release|update)|print_timing|failed|error|warn|swap|oom|alloc/i;
+  console.log(text.filter((l) => keep.test(l)).slice(-120).join('\n'));
+} else if (cmd === 'lmlogs') {
+  // LM Studio server logs: lines about model loads/unloads and who asked, newest files first, from the last N hours.
+  const hours = Number(rest[0] || 12);
+  const base = path.join(HOME, '.lmstudio', 'server-logs');
+  const files = walk(base, (p) => p.endsWith('.log')).map((p) => ({ p, m: fs.statSync(p).mtimeMs })).filter((f) => f.m > Date.now() - hours * 3600e3).sort((a, b) => a.m - b.m);
+  console.log('files', files.map((f) => f.p.replace(base, '')).join(' | '));
+  const keep = /load|unload|JIT|just-in-time|evict|model.*(ready|loaded)|qwen3\.6-35b|\/v1\/(chat|completions|models)|request/i;
+  for (const f of files) {
+    const lines = fs.readFileSync(f.p, 'utf8').split(/\r?\n/).filter((l) => keep.test(l));
+    console.log(`== ${path.basename(f.p)}: ${lines.length} matching lines; showing load/unload/JIT only`);
+    const real = lines.filter((l) => /load|unload|JIT|just-in-time|evict/i.test(l) && !/"state"|loaded_context|not-loaded|"loaded|"isLoaded|loadedInstances/i.test(l));
+    console.log(real.slice(-25).map((l) => l.slice(0, 220)).join('\n'));
+  }
+} else if (cmd === 'sample') {
+  const [label, passes] = rest;
+  const csv = `gpu-sampler-${label}.csv`;
+  const script = SAMPLER.replace('$i -lt 1200', `$i -lt ${Number(passes)}`).replace('gpu-sampler.csv', csv);
+  const file = path.join(DIR, `sampler-${label}.ps1`);
+  fs.writeFileSync(file, script);
+  const r = run(PS, ['-NoProfile', '-File', file], { timeout: 900_000 });
+  const rows = fs.existsSync(path.join(DIR, csv)) ? fs.readFileSync(path.join(DIR, csv), 'utf8').trim().split(/\r?\n/) : [];
+  console.log('exit', r.code, 'rows', rows.length);
+  fs.copyFileSync(path.join(DIR, csv), path.join(TRANSFER, `r9-${csv}`));
+  console.log('copied to transfer folder as', `r9-${csv}`);
+} else if (cmd === 'sampler-test') {
+  const test = SAMPLER.replace('$i -lt 1200', '$i -lt 2').replace("$ErrorActionPreference='SilentlyContinue'", "$ErrorActionPreference='Continue'").replace('gpu-sampler.csv', 'gpu-sampler-test.csv');
+  const file = path.join(DIR, 'sampler-test.ps1');
+  fs.writeFileSync(file, test);
+  const r = run(PS, ['-NoProfile', '-File', file], { timeout: 120_000 });
+  console.log('exit', r.code, r.out.slice(0, 3000));
+  const csv = path.join(DIR, 'gpu-sampler-test.csv');
+  console.log(fs.existsSync(csv) ? fs.readFileSync(csv, 'utf8') : 'no csv written');
+  console.log('files:', fs.readdirSync(DIR).join(', '));
+  console.log('counter sets:', run(PS, ['-NoProfile', '-Command', "(Get-Counter -ListSet 'GPU*' | ForEach-Object { $_.CounterSetName }) -join ';'"]).out.trim());
+} else if (cmd === 'collect') {
+  const label = rest[0];
+  for (const [src, name] of [['gpu-sampler.csv', `r9-gpu-sampler-${label}.csv`], ['server.stderr.log', `r9-server-${label}.log`]]) {
+    const from = path.join(DIR, src);
+    if (fs.existsSync(from)) { fs.copyFileSync(from, path.join(TRANSFER, name)); console.log(name, fs.statSync(from).size, 'bytes'); }
+  }
+} else if (cmd === 'close') {
+  const cfgFile = path.join(DIR, `config-${rest[0]}.json`);
+  const r = run('node', [SW, 'stop', cfgFile], { timeout: 1_200_000 });
+  console.log(r.out.trim());
+  console.log('serving-window stop exit', r.code);
+  console.log('lms ps:', run('lms', ['ps', '--json']).out.trim());
+  console.log('gpu after stop:', gpuLine());
+  process.exitCode = r.code;
+} else if (cmd === 'cleanup') {
+  for (const f of ['server.key']) fs.rmSync(path.join(DIR, f), { force: true });
+  for (const f of fs.readdirSync(DIR)) if (/^config-.*\.json$/.test(f)) fs.rmSync(path.join(DIR, f), { force: true });
+  for (const f of fs.readdirSync(TRANSFER)) if (/-(serving-window\.js|bench-input\.txt)$/.test(f)) fs.rmSync(path.join(TRANSFER, f), { force: true });
+  console.log('left in folder:', fs.readdirSync(DIR).join(', '));
+} else {
+  console.log('usage: stage | discover | gpu | open <label> <modelRegex> [flags] | logs <label> | close <label> | cleanup');
+  process.exitCode = 2;
+}

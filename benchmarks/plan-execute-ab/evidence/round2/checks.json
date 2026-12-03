@@ -1,0 +1,291 @@
+{
+  "commands": [
+    {
+      "name": "checks-root-typecheck",
+      "command": [
+        "rtk",
+        "proxy",
+        "npx",
+        "--no-install",
+        "tsc",
+        "--noEmit"
+      ],
+      "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+      "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+      "startedAtUtc": "2026-11-02T18:50:32.115075+00:00",
+      "durationSeconds": 23.653,
+      "actualExit": 0,
+      "timedOut": false,
+      "cleanupError": null,
+      "log": "checks-root-typecheck.log",
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "envOverrides": {
+        "AIO_TEST_SUMMARY": "0",
+        "TSX_DISABLE_CACHE": "1",
+        "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+        "TMPDIR": "_scratch/plan-execute-ab-round2/gates/tmp",
+        "NG_BUILD_MAX_WORKERS": "2"
+      }
+    },
+    {
+      "name": "checks-spec-typecheck",
+      "command": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "typecheck:spec"
+      ],
+      "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+      "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+      "startedAtUtc": "2026-11-02T18:50:55.769180+00:00",
+      "durationSeconds": 43.798,
+      "actualExit": 0,
+      "timedOut": false,
+      "cleanupError": null,
+      "log": "checks-spec-typecheck.log",
+      "logSha256": "4e31c408e8be4057c1075f658596af0cb057c7a9329948cca2022b8326a00133",
+      "envOverrides": {
+        "AIO_TEST_SUMMARY": "0",
+        "TSX_DISABLE_CACHE": "1",
+        "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+        "TMPDIR": "_scratch/plan-execute-ab-round2/gates/tmp",
+        "NG_BUILD_MAX_WORKERS": "2"
+      }
+    },
+    {
+      "name": "checks-root-lint",
+      "command": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "lint"
+      ],
+      "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+      "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+      "startedAtUtc": "2026-11-02T18:51:39.567767+00:00",
+      "durationSeconds": 10.238,
+      "actualExit": 0,
+      "timedOut": false,
+      "cleanupError": null,
+      "log": "checks-root-lint.log",
+      "logSha256": "a9f86453985a02868554a836eef151dc9a361f1e39714fc833e0933028e09a98",
+      "envOverrides": {
+        "AIO_TEST_SUMMARY": "0",
+        "TSX_DISABLE_CACHE": "1",
+        "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+        "TMPDIR": "_scratch/plan-execute-ab-round2/gates/tmp",
+        "NG_BUILD_MAX_WORKERS": "2"
+      }
+    },
+    {
+      "name": "checks-loc",
+      "command": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "check:ts-max-loc"
+      ],
+      "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+      "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+      "startedAtUtc": "2026-11-02T18:51:49.806744+00:00",
+      "durationSeconds": 0.961,
+      "actualExit": 0,
+      "timedOut": false,
+      "cleanupError": null,
+      "log": "checks-loc.log",
+      "logSha256": "73f718920ea45afb6a2fced34873744a58dd42e72a2829238cbc5e33fc837542",
+      "envOverrides": {
+        "AIO_TEST_SUMMARY": "0",
+        "TSX_DISABLE_CACHE": "1",
+        "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+        "TMPDIR": "_scratch/plan-execute-ab-round2/gates/tmp",
+        "NG_BUILD_MAX_WORKERS": "2"
+      }
+    },
+    {
+      "name": "checks-ui-hints",
+      "command": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "check:ui-hints"
+      ],
+      "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+      "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+      "startedAtUtc": "2026-11-02T18:51:50.768609+00:00",
+      "durationSeconds": 2.719,
+      "actualExit": 0,
+      "timedOut": false,
+      "cleanupError": null,
+      "log": "checks-ui-hints.log",
+      "logSha256": "cfae05f028036aa875793a50f5e5465f68de5c3350dcd79a90d6b964e57bbd6b",
+      "envOverrides": {
+        "AIO_TEST_SUMMARY": "0",
+        "TSX_DISABLE_CACHE": "1",
+        "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+        "TMPDIR": "_scratch/plan-execute-ab-round2/gates/tmp",
+        "NG_BUILD_MAX_WORKERS": "2"
+      }
+    },
+    {
+      "name": "checks-build-main",
+      "command": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "build:main"
+      ],
+      "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+      "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+      "startedAtUtc": "2026-11-02T18:51:53.488858+00:00",
+      "durationSeconds": 30.668,
+      "actualExit": 0,
+      "timedOut": false,
+      "cleanupError": null,
+      "log": "checks-build-main.log",
+      "logSha256": "9309a998ae8d1ecd94aef5a2b90d10f9b9c7dc5ac0cc14105f4df14ee39443ac",
+      "envOverrides": {
+        "AIO_TEST_SUMMARY": "0",
+        "TSX_DISABLE_CACHE": "1",
+        "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+        "TMPDIR": "_scratch/plan-execute-ab-round2/gates/tmp",
+        "NG_BUILD_MAX_WORKERS": "2"
+      }
+    },
+    {
+      "name": "checks-build-renderer",
+      "command": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "build:renderer"
+      ],
+      "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+      "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+      "startedAtUtc": "2026-11-02T18:52:24.157524+00:00",
+      "durationSeconds": 21.98,
+      "actualExit": 0,
+      "timedOut": false,
+      "cleanupError": null,
+      "log": "checks-build-renderer.log",
+      "logSha256": "58828ad903de46d0408e2385351c0d460c776140e6d5cdc6d15e68484578597f",
+      "envOverrides": {
+        "AIO_TEST_SUMMARY": "0",
+        "TSX_DISABLE_CACHE": "1",
+        "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+        "TMPDIR": "_scratch/plan-execute-ab-round2/gates/tmp",
+        "NG_BUILD_MAX_WORKERS": "2"
+      }
+    },
+    {
+      "name": "checks-benchmark-typecheck",
+      "command": [
+        "rtk",
+        "proxy",
+        "npx",
+        "--no-install",
+        "tsc",
+        "--noEmit",
+        "-p",
+        "benchmarks/plan-execute-ab/tsconfig.json"
+      ],
+      "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+      "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+      "startedAtUtc": "2026-11-02T18:52:46.138507+00:00",
+      "durationSeconds": 1.86,
+      "actualExit": 0,
+      "timedOut": false,
+      "cleanupError": null,
+      "log": "checks-benchmark-typecheck.log",
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "envOverrides": {
+        "AIO_TEST_SUMMARY": "0",
+        "TSX_DISABLE_CACHE": "1",
+        "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+        "TMPDIR": "_scratch/plan-execute-ab-round2/gates/tmp",
+        "NG_BUILD_MAX_WORKERS": "2"
+      }
+    },
+    {
+      "name": "checks-benchmark-lint",
+      "command": [
+        "rtk",
+        "proxy",
+        "npx",
+        "--no-install",
+        "eslint",
+        "benchmarks/plan-execute-ab",
+        "--ext",
+        ".ts"
+      ],
+      "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+      "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+      "startedAtUtc": "2026-11-02T18:52:47.998985+00:00",
+      "durationSeconds": 1.995,
+      "actualExit": 0,
+      "timedOut": false,
+      "cleanupError": null,
+      "log": "checks-benchmark-lint.log",
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "envOverrides": {
+        "AIO_TEST_SUMMARY": "0",
+        "TSX_DISABLE_CACHE": "1",
+        "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+        "TMPDIR": "_scratch/plan-execute-ab-round2/gates/tmp",
+        "NG_BUILD_MAX_WORKERS": "2"
+      }
+    },
+    {
+      "name": "checks-benchmark-tests",
+      "command": [
+        "rtk",
+        "proxy",
+        "npx",
+        "--no-install",
+        "vitest",
+        "run",
+        "--config",
+        "benchmarks/plan-execute-ab/vitest.config.ts",
+        "--reporter=json",
+        "--outputFile=/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/benchmark-results.json"
+      ],
+      "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+      "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+      "startedAtUtc": "2026-11-02T18:52:49.994648+00:00",
+      "durationSeconds": 19.595,
+      "actualExit": 0,
+      "timedOut": false,
+      "cleanupError": null,
+      "log": "checks-benchmark-tests.log",
+      "logSha256": "b9e1317b2ce1f982e384e3c1f951bf1523bc6eb65173a2a9080e3dbd05203d1a",
+      "envOverrides": {
+        "AIO_TEST_SUMMARY": "0",
+        "TSX_DISABLE_CACHE": "1",
+        "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+        "TMPDIR": "unset",
+        "NG_BUILD_MAX_WORKERS": "2"
+      },
+      "tests": {
+        "success": true,
+        "numTotalTests": 320,
+        "numPassedTests": 320,
+        "numFailedTests": 0,
+        "numPendingTests": 0
+      },
+      "rawResults": {
+        "path": "checks-benchmark-results.json.gz",
+        "uncompressedSha256": "a661c8b52c8ae44c8d58eef65af669838f3aadddfaf2b7da8d74d6d9afa3a770",
+        "compressedSha256": "3809b0a9922f9ea970318708e6eb10a704bc7b133a94c593f29a375d7e5df87c"
+      }
+    }
+  ],
+  "allExitZero": true,
+  "fullSuiteRun": false,
+  "nativeRebuildRun": false
+}

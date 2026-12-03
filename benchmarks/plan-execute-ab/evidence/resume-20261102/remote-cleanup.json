@@ -1,0 +1,65 @@
+{
+  "checkedAt": "2026-11-02T19:57:00.725Z",
+  "status": "BLOCKED_BY_POLICY",
+  "removedPaths": 0,
+  "requestedPaths": 3,
+  "residuals": [
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-security-20261102",
+      "files": 20,
+      "bytes": 102593,
+      "existsAfter": true
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-execute-ab-private-key-20261102.txt",
+      "files": 1,
+      "bytes": 65,
+      "existsAfter": true,
+      "protectedCurrentUserAndSystemAclVerified": true
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cleanup-20261102.ps1",
+      "files": 1,
+      "bytes": 2041,
+      "existsAfter": true
+    }
+  ],
+  "firstCleanupSpawn": "RPC timeout after 30000ms: instance.spawn (id=coord-396); no instance ID returned.",
+  "uploadedScriptCommand": "exec_on_node refused the command class and directed use of run_on_node; script did not execute.",
+  "normalAgentRemovalRejection": "rejected: blocked by policy",
+  "noAlternateDeletionAttemptAfterRemovalRejection": true,
+  "allSuccessfullyReturnedOwnedTaskIdsTerminated": [
+    "xz9ihdb6g",
+    "xxal3488x",
+    "xlo7o4tfq"
+  ],
+  "capacityObservation": {
+    "checkedAt": "2026-11-02T19:53:46.282Z",
+    "connected": true,
+    "activeInstances": 3,
+    "baselineActiveInstances": 2,
+    "allSuccessfullyReturnedOwnedTaskIdsTerminated": [
+      "xz9ihdb6g",
+      "xxal3488x",
+      "xlo7o4tfq"
+    ],
+    "oneCleanupSpawnTimedOutWithoutAnInstanceId": true
+  },
+  "failedSpawnInvestigation": "Current app log ties coord-396 to a dispatch at 19:46 and a late response for unknown request id; referenced coordinator instance is absent from read_node_output. Shared capacity rose from 2 to 3, but no attribution to an active owned process is established. No unscoped idle sweep or user-process termination.",
+  "primaryToolEvidence": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"instanceId\":\"xlo7o4tfq\",\"status\":\"idle\",\"done\":true,\"messageCount\":12,\"truncated\":true,\"lastSeq\":11,\"messages\":[{\"type\":\"assistant\",\"content\":\"All three paths match the supplied sizes and file counts. None of the paths, their parents, or the directory’s contents are reparse points. I’ll now remove the three paths.\",\"timestamp\":1793649093873,\"seq\":6},{\"type\":\"system\",\"content\":\"[codex] 2026-11-02T19:51:41.215319Z ERROR codex_core::tools::router: error=exec_command failed: CreateProcess { message: \\\"Rejected(\\\\\\\"`\\\\\\\\\\\\\\\"C:\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\Program Files\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\PowerShell\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\7\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\pwsh.exe\\\\\\\\\\\\\\\" -Command '$ErrorActionPreference = '\\\\\\\\\\\\\\\"'Stop'\\\\\\\\n\\\\\\\\\\\\\\\"'$cleanupTargets = @(\\\\\\\\n  @{ Path = '\\\\\\\\\\\\\\\"'C:\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\Users\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\shutu\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\.orchestrator\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_scratch\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\aio-transfers\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\plan-ex-ab-security-20261102'; Directory = \\\\\\\\\\\\\\\"'$true; Files = 20; Bytes = 102593 },\\\\\\\\n  @{ Path = '\\\\\\\\\\\\\\\"'C:\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\Users\\\\\\\\\\\\\\\\\\\\\\\\\\\\…2165 chars truncated… Write-Output \\\\\\\\\\\\\\\"REMOVED: $($cleanupTarget.Path)\\\\\\\\\\\\\\\"\\\\\\\\n  } catch {\\\\\\\\n    Write-Output \\\\\\\\\\\\\\\"REMOVAL FAILED: $($_.Exception.Message)\\\\\\\\\\\\\\\"\\\\\\\\n    Write-Output \\\\\\\\\\\\\\\"ERROR ID: $($_.FullyQualifiedErrorId)\\\\\\\\\\\\\\\"\\\\\\\\n    break\\\\\\\\n  }\\\\\\\\n}\\\\\\\\nforeach ($cleanupTarget in $cleanupTargets) {\\\\\\\\n  [pscustomobject]@{ Path = $cleanupTarget.Path; TestPathAfter = (Test-Path -LiteralPath $cleanupTarget.Path) } | ConvertTo-Json -Compress\\\\\\\\n}'` rejected: blocked by policy\\\\\\\")\\\" }\",\"timestamp\":1793649101215,\"seq\":7},{\"type\":\"assistant\",\"content\":\"Automatic approval review rejected the `Remove-Item` command: ` rejected: blocked by policy`. I won’t try another deletion route. I’ll use ` Test-Path` to report which paths remain.\",\"timestamp\":1793649104985,\"seq\":8},{\"type\":\"tool_use\",\"content\":\"Running command: \\\"C:\\\\\\\\Program Files\\\\\\\\PowerShell\\\\\\\\7\\\\\\\\pwsh.exe\\\" -Command '$ErrorActionPreference = '\\\"'Stop'\\n@(\\n'C:\\\\\\\\Users\\\\\\\\shutu\\\\\\\\.orchestrator\\\\\\\\_scratch\\\\\\\\aio-transfers\\\\\\\\plan-ex-ab-security-20261102',\\n'C:\\\\\\\\Users\\\\\\\\shutu\\\\\\\\.orchestrator\\\\\\\\_scratch\\\\\\\\aio-transfers\\\\\\\\plan-execute-ab-private-key-20261102.txt',\\n'C:\\\\\\\\Users\\\\\\\\shutu\\\\\\\\.orchestrator\\\\\\\\_scratch\\\\\\\\aio-transfers\\\\\\\\plan-ex-ab-cleanup-20261102.ps1'\\n) | ForEach-Object {\\n  \\\"'$cleanupExists = Test-Path -LiteralPath $_\\n  if ($cleanupExists) {\\n    $cleanupItem = Get-Item -LiteralPath $_ -Force\\n    if ($cleanupItem.PSIsContainer) {\\n      $cleanupChildren = @(Get-ChildItem -LiteralPath $_ -Force)\\n      [pscustomobject]@{ Path = $_; TestPathAfter = $true; Attributes = [string]$cleanupItem.Attributes; ReparsePoint = (($cleanupItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0); Files = @($cleanupChildren | Where-Object { -not $_.PSIsContainer }).Count; Bytes = ($cleanupChildren | Measure-Object -Property Length -Sum).Sum } | ConvertTo-Json -Compress\\n    } else {\\n      [pscustomobject]@{ Path = $_; TestPathAfter = $true; Attributes = [string]$cleanupItem.Attributes; ReparsePoint = (($cleanupItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0); Files = 1; Bytes = $cleanupItem.Length } | ConvertTo-Json -Compress\\n    }\\n  } else {\\n    [pscustomobject]@{ Path = $_; TestPathAfter = $false } | ConvertTo-Json -Compress\\n  }\\n}'\",\"timestamp\":1793649109210,\"seq\":9},{\"type\":\"tool_result\",\"content\":\"{\\\"Path\\\":\\\"C:\\\\\\\\Users\\\\\\\\shutu\\\\\\\\.orchestrator\\\\\\\\_scratch\\\\\\\\aio-transfers\\\\\\\\plan-ex-ab-security-20261102\\\",\\\"TestPathAfter\\\":true,\\\"Attributes\\\":\\\"Directory\\\",\\\"ReparsePoint\\\":false,\\\"Files\\\":20,\\\"Bytes\\\":102593.0}\\r\\n{\\\"Path\\\":\\\"C:\\\\\\\\Users\\\\\\\\shutu\\\\\\\\.orchestrator\\\\\\\\_scratch\\\\\\\\aio-transfers\\\\\\\\plan-execute-ab-private-key-20261102.txt\\\",\\\"TestPathAfter\\\":true,\\\"Attributes\\\":\\\"Archive\\\",\\\"ReparsePoint\\\":false,\\\"Files\\\":1,\\\"Bytes\\\":65}\\r\\n{\\\"Path\\\":\\\"C:\\\\\\\\Users\\\\\\\\shutu\\\\\\\\.orchestrator\\\\\\\\_scratch\\\\\\\\aio-transfers\\\\\\\\plan-ex-ab-cleanup-20261102.ps1\\\",\\\"TestPathAfter\\\":true,\\\"Attributes\\\":\\\"Archive\\\",\\\"ReparsePoint\\\":false,\\\"Files\\\":1,\\\"Bytes\\\":2041}\\r\\n\",\"timestamp\":1793649109371,\"seq\":10},{\"type\":\"assistant\",\"content\":\"0 of 3 cleaned. All remain under `C:\\\\Users\\\\shutu\\\\.orchestrator\\\\_scratch\\\\aio-transfers\\\\`:\\n\\n| Residual path | Before → after | ` Test-Path` after |\\n|---|---|---|\\n| ` plan-ex-ab-security-20261102` | 20 files, 102593 bytes → unchanged | ` True` |\\n| ` plan-execute-ab-private-key-20261102.txt` | 65 bytes → unchanged | ` True` |\\n| ` plan-ex-ab-cleanup-20261102.ps1` | 2041 bytes → unchanged | ` True` |\\n\\nMetadata checks found no reparse points in targets, parents or directory contents. No alternate deletion attempted.\\n\\nAutomatic approval review rejected the ` Remove-Item` command with: ` rejected: blocked by policy`.\",\"timestamp\":1793649113017,\"seq\":11}]}"
+      }
+    ]
+  },
+  "terminationEvidence": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"terminated\":[{\"instanceId\":\"xlo7o4tfq\"}],\"skipped\":[]}"
+      }
+    ]
+  }
+}

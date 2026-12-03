@@ -1,0 +1,17 @@
+{
+  "checkedAtUtc": "2026-11-02T18:51:34Z",
+  "sourceHEAD": "d69d6e71d40788b081d30ce4f5eea6732343c086",
+  "gitTrackedHistoricalMembersMatched": 1078,
+  "allGitContentAndModesMatchArchive": true,
+  "gitReadCommands": [
+    "git ls-tree -r -z HEAD -- benchmarks/plan-execute-ab/evidence",
+    "git cat-file --batch"
+  ],
+  "archiveSha256": "0986e2ac91e1ff896b2d88c2694f845e4b53d254a9247f96b4b093bdbc4b82be",
+  "trackedPathsStillLoose": [],
+  "looseMtsFiles": [],
+  "compilerConfigsChanged": "",
+  "runnableBenchmarkTsChanged": "",
+  "noArchiveMembersExtractedOrExecuted": true,
+  "durationSeconds": 0.24744701385498047
+}

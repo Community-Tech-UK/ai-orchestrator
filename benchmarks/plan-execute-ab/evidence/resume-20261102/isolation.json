@@ -1,0 +1,39 @@
+{
+  "at": "2026-11-02T19:25:44.837006+00:00",
+  "argv": [
+    "rtk",
+    "proxy",
+    "node",
+    "--import",
+    "tsx",
+    "-e",
+    "\nconst {createRequire} = require('node:module');\nconst {resolve} = require('node:path');\nconst {assertNoAncestorDependencies} = require('./benchmarks/plan-execute-ab/scoring-setup.ts');\nconst ts = require('typescript');\nconst dir = resolve('_scratch/plan-execute-ab-resume/empty-fixture');\nconst r = createRequire(resolve(dir, 'fixture.cjs'));\nlet rejection;\ntry { assertNoAncestorDependencies(dir); } catch(error) { rejection = error.message; }\nif (!rejection?.includes('ancestor node_modules')) throw new Error('Expected unchanged guard to reject installed ancestor');\nconst bundled = require('esbuild').buildSync({stdin:{contents:'module.exports = require(\"typescript/package.json\");', resolveDir:dir}, bundle:true,platform:'node',write:false,metafile:true});\nconst conf = ts.readConfigFile('tsconfig.json', ts.sys.readFile);\nif (conf.error) throw new Error(ts.flattenDiagnosticMessageText(conf.error.messageText,'\\n'));\nconst parsed = ts.parseJsonConfigFileContent(conf.config, ts.sys, process.cwd());\nif (parsed.errors.length) throw new Error(JSON.stringify(parsed.errors));\nconst compiledHistoricalFiles = parsed.fileNames.filter(p=>p.includes('benchmarks/plan-execute-ab/evidence/'));\nif (compiledHistoricalFiles.length) throw new Error('Evidence is selected by root compiler');\nconsole.log(JSON.stringify({nodeResolved:r.resolve('typescript'),nativeBundlerInputs:Object.keys(bundled.metafile.inputs),guardRejection:rejection,rootCompilerHistoricalSelection:compiledHistoricalFiles}, null,2));\n"
+  ],
+  "exitCode": 0,
+  "stdout": "{\n  \"nodeResolved\": \"/Users/suas/work/orchestrat0r/ai-orchestrator/node_modules/typescript/lib/typescript.js\",\n  \"nativeBundlerInputs\": [\n    \"../../../node_modules/typescript/package.json\",\n    \"<stdin>\"\n  ],\n  \"guardRejection\": \"scoring infrastructure: export has ancestor node_modules: /Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/node_modules; choose a dependency-free export location\",\n  \"rootCompilerHistoricalSelection\": []\n}\n",
+  "stderr": "",
+  "sandbox": {
+    "argv": [
+      "rtk",
+      "proxy",
+      "/usr/bin/sandbox-exec",
+      "-p",
+      "(version 1) (allow default)",
+      "/usr/bin/true"
+    ],
+    "exitCode": 71,
+    "stdout": "",
+    "stderr": "sandbox-exec: sandbox_apply: Operation not permitted\n"
+  },
+  "availableRuntimes": {
+    "docker": null,
+    "podman": null,
+    "colima": null,
+    "limactl": null,
+    "qemu-system-aarch64": null
+  },
+  "outsideWorktreeCopyCreated": false,
+  "historicalExportCreated": false,
+  "guardChanged": false,
+  "fixtureRemoved": true
+}

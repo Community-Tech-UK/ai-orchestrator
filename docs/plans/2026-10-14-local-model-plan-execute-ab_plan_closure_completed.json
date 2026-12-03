@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-14-local-model-plan-execute-ab_plan.md",
+      "sha256": "7e8a9fd99cb2627b0dbe7e8529befbc9701c34c3a6594aa9bf4093cd8dba488e",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-14-local-model-plan-execute-ab_history.md",
+      "sha256": "5dd21a70015e443068b392ef317b53a604c771c0ff7dbfc91542b87a2c5ff1d4",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-14-local-model-plan-execute-ab_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-14-local-model-plan-execute-ab_plan_completed.md",
+      "sha256": "b1c03c2fb815f6968003b3ee6b25262950bb227ac5729b60d2b5f1a628538bdc"
+    },
+    {
+      "relativePath": "2026-10-14-local-model-plan-execute-ab_plan_history_de5d1d6690beb221c4db1771b4176a5b90f058f897e0512b3969da87c72d0cfa_completed.md",
+      "sha256": "085d4630e0daf5afa3135502c2f838c6061050663e86f150c3471e79622f9f6c"
+    }
+  ]
+}

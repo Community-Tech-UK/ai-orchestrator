@@ -1,0 +1,36 @@
+{
+  "canonicalRootDocuments": [
+    {
+      "path": "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan.md",
+      "sha256": "ae9d25bc6bcc76b82bb05231329d887de255a4e25c95bd355db83aa1dd74028a",
+      "missingLocalLinks": []
+    },
+    {
+      "path": "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan_livetest.md",
+      "sha256": "e11447b819c2db7e41fd00624320bcabf68b34bdc2daa119c31f5e63723ffbd3",
+      "missingLocalLinks": []
+    }
+  ],
+  "originalPlanItems": 14,
+  "checkedOriginalItems": [
+    1,
+    9
+  ],
+  "openOriginalItems": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "worktreePlanningSnapshotsEdited": false,
+  "stagedPaths": "",
+  "wholeExperimentComplete": false
+}

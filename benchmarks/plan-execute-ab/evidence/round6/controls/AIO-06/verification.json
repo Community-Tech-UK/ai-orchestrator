@@ -1,0 +1,83 @@
+{
+  "failOnParent": true,
+  "passOnCommit": true,
+  "parentExit": 1,
+  "commitExit": 0,
+  "evidenceDir": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab/mining/AIO-06",
+  "log": [
+    "parent hidden exit 1; damageOk true",
+    "commit hidden exit 0; damageOk true"
+  ],
+  "parentScore": {
+    "contract": {
+      "version": "historical-v1",
+      "dependencyFingerprint": "e1d133c807c93f19e3a829999735a3035d38a034ed022bddf18eee8799df94ec"
+    },
+    "hiddenTests": {
+      "passed": false,
+      "command": [
+        "npm",
+        "run",
+        "test:quiet",
+        "--",
+        "src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts",
+        "src/main/instance/instance-communication.spec.ts",
+        "src/main/instance/instance-provider-limit-handler.spec.ts",
+        "src/main/providers/account-pool/account-telemetry-bridge.spec.ts"
+      ],
+      "exitCode": 1,
+      "timedOut": false,
+      "outputTail": "hunk-hooks.js:1897:20\n        at new ZoneAwarePromise (/private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/zone.js/fesm2015/zone.js:2226:23)\n        at runWithTimeout (file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)\n        at runTest (file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/@vitest/runner/dist/chunk-hooks.js:1574:12)\n        at processTicksAndRejections (node:internal/process/task_queues:104:5)\n\n  ✗ src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts › createInstance spawn transaction rollback hands an initial-prompt usage-limit error to the provider-limit funnel instead of the failure notice\n    AssertionError: expected \"spy\" to be called with arguments: [ { id: 'xhg54iyyd', …(47) }, …(1) ]\u001b[90m\n    \n    Number of calls: \u001b[1m0\u001b[22m\n    \u001b[39m\n        at Proxy.<anonymous> (file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/@vitest/expect/dist/index.js:1355:10)\n        at Proxy.<anonymous> (file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/@vitest/expect/dist/index.js:1029:14)\n        at Proxy.methodWrapper (file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/chai/index.js:1686:25)\n        at /private/tmp/plan-ex-ab-work/AIO-06-verification/src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts:629:33\n        at processTicksAndRejections (node:internal/process/task_queues:104:5)\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20\n\n  ✗ src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts › createInstance spawn transaction rollback does not dispatch the initial prompt when a known provider limit takes the turn\n    AssertionError: expected \"spy\" to be called once, but got 0 times\n        at /private/tmp/plan-ex-ab-work/AIO-06-verification/src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts:652:33\n        at processTicksAndRejections (node:internal/process/task_queues:104:5)\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20\n\n  ✗ src/main/providers/account-pool/account-telemetry-bridge.spec.ts › account telemetry bridge parses a raw app-server update that carries rateLimitReachedType instead of mistaking it for a parsed snapshot\n    AssertionError: expected { ordinaryUsageAllowed: null, …(2) } to match object { ordinaryUsageAllowed: null, …(1) }\n    (1 matching property omitted from actual)\n        at Proxy.<anonymous> (file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/@vitest/expect/dist/index.js:1155:10)\n        at Proxy.<anonymous> (file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/@vitest/expect/dist/index.js:1029:14)\n        at Proxy.methodWrapper (file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/chai/index.js:1686:25)\n        at /private/tmp/plan-ex-ab-work/AIO-06-verification/src/main/providers/account-pool/account-telemetry-bridge.spec.ts:85:35\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20\n        at new ZoneAwarePromise (/private/tmp/plan-ex-ab-work/AIO-06-verification/node_modules/zone.js/fesm2015/zone.js:2226:23)\n        at runWithTimeout (file:///private/tmp/plan-ex\n        …(truncated — see log)\n\nfull log: _scratch/test-run.pid-25154.log\n\n✗ FAILED — 8 of 207 tests failed (exit 1).\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    },
+    "damage": [],
+    "damageOk": true
+  },
+  "commitScore": {
+    "contract": {
+      "version": "historical-v1",
+      "dependencyFingerprint": "e1d133c807c93f19e3a829999735a3035d38a034ed022bddf18eee8799df94ec"
+    },
+    "hiddenTests": {
+      "passed": true,
+      "command": [
+        "npm",
+        "run",
+        "test:quiet",
+        "--",
+        "src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts",
+        "src/main/instance/instance-communication.spec.ts",
+        "src/main/instance/instance-provider-limit-handler.spec.ts",
+        "src/main/providers/account-pool/account-telemetry-bridge.spec.ts"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "\n> harness@0.1.0 test:quiet\n> node scripts/run-tests-quiet.js src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts src/main/instance/instance-communication.spec.ts src/main/instance/instance-provider-limit-handler.spec.ts src/main/providers/account-pool/account-telemetry-bridge.spec.ts\n\n✓ 4 files · 207 tests passed in 5.0s\n  full log: _scratch/test-run.pid-25616.log\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    },
+    "damage": [
+      {
+        "ok": true,
+        "command": [
+          "node",
+          "--max-old-space-size=8192",
+          "node_modules/typescript/bin/tsc",
+          "--noEmit"
+        ],
+        "exitCode": 0,
+        "timedOut": false,
+        "outputTail": "\n"
+      },
+      {
+        "ok": true,
+        "command": [
+          "npm",
+          "run",
+          "lint:fast"
+        ],
+        "exitCode": 0,
+        "timedOut": false,
+        "outputTail": " saw == help: Prefer === operator\nsrc/main/orchestration/loop-context-survival.ts:339:94: warning eslint(eqeqeq): Expected !== and instead saw != help: Prefer !== operator\nsrc/main/local-ai-guard/local-ai-runtime.spec.ts:614:11: warning eslint(prefer-const): `current` is never reassigned. help: Use `const` instead.\nsrc/main/chats/chat-branch-summary.ts:80:61: warning unicorn(no-useless-spread): `Promise.allSettled` accepts an iterable, so it's unnecessary to convert the iterable to an array. help: Consider removing the spread operator.\nsrc/main/orchestration/campaign-loop-status.ts:34:29: warning eslint(eqeqeq): Expected !== and instead saw != help: Prefer !== operator\nsrc/main/orchestration/campaign-loop-status.ts:40:67: warning eslint(eqeqeq): Expected === and instead saw == help: Prefer === operator\nsrc/main/orchestration/campaign-loop-status.ts:63:43: warning eslint(eqeqeq): Expected === and instead saw == help: Prefer === operator\nsrc/main/chats/ledger-record-to-output.ts:22:7: warning unicorn(no-useless-fallback-in-spread): Empty fallbacks in spreads are unnecessary help: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.\nsrc/main/orchestration/task-manager.ts:7:3: warning eslint(no-unused-vars): Identifier 'TaskStatus' is imported but never used. help: Consider removing this import.\nsrc/main/orchestration/loop-start-config.ts:167:5: warning unicorn(no-useless-fallback-in-spread): Empty fallbacks in spreads are unnecessary help: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.\nsrc/main/orchestration/loop-start-config.ts:168:5: warning unicorn(no-useless-fallback-in-spread): Empty fallbacks in spreads are unnecessary help: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.\nsrc/main/instance/instance-manager.ts:1661:9: warning unicorn(no-useless-fallback-in-spread): Empty fallbacks in spreads are unnecessary help: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.\nsrc/main/instance/instance-manager.ts:1677:9: warning unicorn(no-useless-fallback-in-spread): Empty fallbacks in spreads are unnecessary help: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.\nsrc/main/instance/instance-manager.ts:1916:19: warning unicorn(no-useless-fallback-in-spread): Empty fallbacks in spreads are unnecessary help: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.\nsrc/main/instance/instance-manager.ts:2246:21: warning unicorn(no-useless-fallback-in-spread): Empty fallbacks in spreads are unnecessary help: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.\nsrc/main/orchestration/cross-model-review-service.ts:18:3: warning eslint(no-unused-vars): Identifier 'angleForReviewer' is imported but never used. help: Consider removing this import.\nsrc/main/orchestration/debate-coordinator.ts:16:17: warning eslint(no-unused-vars): Type 'DebateRoundType' is imported but never used. help: Consider removing this import.\nsrc/main/orchestration/debate-coordinator.ts:16:67: warning eslint(no-unused-vars): Type 'DebateStatus' is imported but never used. help: Consider removing this import.\nsrc/main/instance/rlm-process-ownership.spec.ts:685:10: warning eslint(no-unused-vars): Function 'sameResolvedSymbol' is declared but never used. help: Consider removing this declaration.\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+      }
+    ],
+    "damageOk": true
+  }
+}

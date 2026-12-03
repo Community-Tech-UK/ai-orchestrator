@@ -1,0 +1,111 @@
+diff --git a/src/main/history/should-archive-instance.spec.ts b/src/main/history/should-archive-instance.spec.ts
+index 3cb446f..3b66dd5 100644
+--- a/src/main/history/should-archive-instance.spec.ts
++++ b/src/main/history/should-archive-instance.spec.ts
+@@ -55,7 +55,7 @@ describe('shouldArchiveInstance', () => {
+     ['idle' as InstanceStatus],
+     ['busy' as InstanceStatus],
+     ['waiting_for_input' as InstanceStatus],
+-  ])('archives current generation status %s even when another history row is covered', (status) => {
++  ])('archives current generation status %s regardless of coverage', (status) => {
+     expect(shouldArchiveInstance(
+       summary({ status, supersededBy: 'replacement-placeholder' }),
+       matchingCoverage({ coveredThrough: 999 }),
+@@ -66,10 +66,12 @@ describe('shouldArchiveInstance', () => {
+   });
+ 
+   it('archives a hibernated generation when coverage is unknown', () => {
++    // With universal coverage check, unknown coverage means the check is skipped
++    // (no data to compare), so it falls through to not-covered.
+     expect(shouldArchiveInstance(summary(), undefined)).toEqual(
+       expect.objectContaining({
+         shouldArchive: true,
+-        reason: 'coverage-unknown',
++        reason: 'not-covered',
+       }),
+     );
+   });
+@@ -108,15 +110,19 @@ describe('shouldArchiveInstance', () => {
+       matchingCoverage({ historyThreadId: undefined, sessionId: 'session-placeholder-beta' }),
+     ],
+   ])('archives when coverage has a mismatched %s identity', (_label, coverage) => {
++    // With universal coverage check, mismatched identity means coverage doesn't match,
++    // so it falls through to not-covered (not a dedicated mismatch reason).
+     expect(shouldArchiveInstance(summary(), coverage)).toEqual(
+       expect.objectContaining({
+         shouldArchive: true,
+-        reason: 'coverage-identity-mismatch',
++        reason: 'not-covered',
+       }),
+     );
+   });
+ 
+   it('archives when a history-thread summary only has same-session coverage', () => {
++    // With universal coverage check, mismatched history thread means coverage doesn't match,
++    // so it falls through to not-covered (not a dedicated mismatch reason).
+     expect(shouldArchiveInstance(
+       summary(),
+       matchingCoverage({
+@@ -127,7 +133,7 @@ describe('shouldArchiveInstance', () => {
+       }),
+     )).toEqual(expect.objectContaining({
+       shouldArchive: true,
+-      reason: 'coverage-identity-mismatch',
++      reason: 'not-covered',
+     }));
+   });
+ 
+@@ -179,12 +185,15 @@ describe('shouldArchiveInstance', () => {
+   });
+ 
+   it('archives when there is no meaningful message to compare against coverage', () => {
++    // With universal coverage check, missing lastMeaningfulMessageAt means
++    // the coverage check is skipped (nothing to compare), and for a
++    // hibernated instance with no automation flags it falls through to not-covered.
+     expect(shouldArchiveInstance(
+       summary({ outputMessageCount: 1, lastMeaningfulMessageAt: undefined }),
+       matchingCoverage({ coveredThrough: 999 }),
+     )).toEqual(expect.objectContaining({
+       shouldArchive: true,
+-      reason: 'no-meaningful-message',
++      reason: 'not-covered',
+     }));
+   });
+ 
+diff --git a/src/main/history/should-archive-instance.ts b/src/main/history/should-archive-instance.ts
+index cab9162..bf21853 100644
+--- a/src/main/history/should-archive-instance.ts
++++ b/src/main/history/should-archive-instance.ts
+@@ -120,19 +120,19 @@ export function shouldArchiveInstance(
+   if (hiddenAutomationNeedsVisibility(summary)) {
+     return archive('automation-needs-visibility', summary, historyCoverage);
+   }
+-  if (summary.lastMeaningfulMessageAt === undefined) {
+-    return archive('no-meaningful-message', summary, historyCoverage);
+-  }
+-  if (!historyCoverage || !Number.isFinite(historyCoverage.coveredThrough)) {
+-    return archive('coverage-unknown', summary, historyCoverage);
+-  }
+-  if (!coverageMatchesSummary(summary, historyCoverage)) {
+-    return archive('coverage-identity-mismatch', summary, historyCoverage);
+-  }
+-  if (
+-    historyCoverage.coveredThrough! >= summary.lastMeaningfulMessageAt
+-    && Number.isFinite(historyCoverage.messageCount)
+-    && historyCoverage.messageCount! >= summary.outputMessageCount
++
++  // Universal coverage check: if the previous entry has everything the current
++  // instance does, skip the archive to avoid overwriting richer data.
++  // This must run for ALL statuses (terminated, hibernated, superseded) — the
++  // original placement behind isSkippableGeneration caused data loss when a
++  // terminated trimmed crash-revival replaced a fuller earlier archive.
++  if (summary.lastMeaningfulMessageAt !== undefined
++      && historyCoverage
++      && Number.isFinite(historyCoverage.coveredThrough)
++      && coverageMatchesSummary(summary, historyCoverage)
++      && historyCoverage.coveredThrough! >= summary.lastMeaningfulMessageAt
++      && Number.isFinite(historyCoverage.messageCount)
++      && historyCoverage.messageCount! >= summary.outputMessageCount
+   ) {
+     return {
+       shouldArchive: false,

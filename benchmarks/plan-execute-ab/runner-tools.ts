@@ -5,6 +5,7 @@ import { log } from './cli-util';
 import { appendSpeedGateRecord, applySpeedGate, measureSpeed, REAL_PROMPT_MIN_TOKENS, speedGateLogPath } from './speed-gate';
 import { renderSelfTest, runSelfTest } from './self-test';
 import type { TaskDefinition } from './types';
+import { throwIfStopped } from './execution-lifecycle';
 
 /**
  * Side tools of the plan/execute benchmark CLI (`speed-gate`, `self-test`,
@@ -28,17 +29,20 @@ export async function cmdSpeedGate(options: CliOptions): Promise<number> {
     log(`probe prompt: ${promptText.length} chars from ${promptPath}`);
   }
   for (const endpoint of endpoints) {
+    throwIfStopped();
     log(`probing ${endpoint.modelKey} at ${endpoint.baseUrl}`);
     const apiKey = process.env[endpoint.apiKeyEnv] ?? 'local-benchmark-key';
     let sample;
     try {
       sample = await measureSpeed({ endpoint, apiKey, promptText });
     } catch (error) {
+      throwIfStopped();
       const message = error instanceof Error ? error.message : String(error);
       log(`- probe failed for ${endpoint.modelKey}: ${message}`);
       if (endpoint.modelKey === 'qwen3.8-flash-next') gateExit = 1;
       continue;
     }
+    throwIfStopped();
     log(
       `prompt ${sample.promptTokensPerSec.toFixed(0)} tok/s (measured ${sample.measuredPromptSpeed}, source ${sample.source ?? 'unknown'}), `
       + `write ${sample.writeTokensPerSec.toFixed(1)} tok/s`,

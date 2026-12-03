@@ -1,0 +1,62 @@
+{
+  "at": "2026-11-02T21:36:56.597496+00:00",
+  "knownLocalRuntimePaths": [
+    {
+      "path": "/Applications/Docker.app",
+      "exists": false,
+      "symlink": false
+    },
+    {
+      "path": "/Applications/OrbStack.app",
+      "exists": false,
+      "symlink": false
+    },
+    {
+      "path": "/Applications/Podman Desktop.app",
+      "exists": false,
+      "symlink": false
+    },
+    {
+      "path": "/Applications/UTM.app",
+      "exists": true,
+      "symlink": false
+    },
+    {
+      "path": "/Applications/VirtualBuddy.app",
+      "exists": false,
+      "symlink": false
+    },
+    {
+      "path": "/Users/suas/.docker/bin/docker",
+      "exists": false,
+      "symlink": false
+    },
+    {
+      "path": "/Users/suas/.docker/run/docker.sock",
+      "exists": true,
+      "symlink": false
+    },
+    {
+      "path": "/Users/suas/.orbstack/run/docker.sock",
+      "exists": false,
+      "symlink": false
+    },
+    {
+      "path": "/var/run/docker.sock",
+      "exists": true,
+      "symlink": true
+    },
+    {
+      "path": "/opt/homebrew/opt/qemu/bin/qemu-system-aarch64",
+      "exists": false,
+      "symlink": false
+    },
+    {
+      "path": "/opt/homebrew/opt/lima/bin/limactl",
+      "exists": false,
+      "symlink": false
+    }
+  ],
+  "scope": "Read-only targeted paths; no application/window/process launched",
+  "absenceClaimLimitedToCheckedPaths": true
+}

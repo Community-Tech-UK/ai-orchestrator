@@ -48,6 +48,19 @@ describe('task bank', () => {
     expect(() => validateTaskBank(leaky)).toThrow(/leaks a commit sha/);
   });
 
+  it('accepts only additive, fully recorded prompt amendments and records them in the committed bank', () => {
+    const original = bank.tasks[0].prompt;
+    const amendment = { version: 'v1', originalPrompt: original, reason: 'names the module', decidedAt: '2026-11-27' };
+    const amended = { ...bank.tasks[0], prompt: `${original} Use src/x.ts.`, promptAmendment: amendment };
+    expect(() => validateTaskBank({ ...bank, tasks: [amended] })).not.toThrow();
+    expect(() => validateTaskBank({ ...bank, tasks: [{ ...amended, prompt: original }] })).toThrow(/only add text/);
+    expect(() => validateTaskBank({ ...bank, tasks: [{ ...amended, prompt: 'Something else entirely.' }] })).toThrow(/only add text/);
+    expect(() => validateTaskBank({ ...bank, tasks: [{ ...amended, promptAmendment: { ...amendment, reason: ' ' } }] }))
+      .toThrow(/invalid prompt amendment/);
+    const committed = loadTaskBank(join(process.cwd(), 'benchmarks/plan-execute-ab/tasks/task-bank.json'));
+    expect(committed.tasks.filter((t) => t.promptAmendment).map((t) => t.id)).toEqual(['AIO-05', '12ST-03', '12ST-04']);
+  });
+
   it('selects tasks and arms by id and fails on unknown ids', () => {
     expect(selectTasks(bank, ['AIO-01'])).toHaveLength(1);
     expect(() => selectTasks(bank, ['NOPE'])).toThrow(/unknown task ids/);

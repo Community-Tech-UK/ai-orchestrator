@@ -1,0 +1,9 @@
+{
+  "sourceEvidenceId": "ea4e83c0-bafa-4a89-bf0e-49e8d7e0f1b6",
+  "startByte": 0,
+  "endByte": 11000,
+  "sourceDigest": "9a5313add8186a5e5d22fe22caf7c301fc8864a394e05dff455029c1b5c773fb",
+  "systemEvent": "[codex] 2026-11-03T00:40:59.427326Z ERROR codex_core::tools::router: error=exec_command failed: CreateProcess { message: \"Rejected(\\\"`\\\\\\\"C:\\\\\\\\\\\\\\\\Program Files\\\\\\\\\\\\\\\\PowerShell\\\\\\\\\\\\\\\\7\\\\\\\\\\\\\\\\pwsh.exe\\\\\\\" -Command \\\\\\\"Remove-Item -LiteralPath 'C:\\\\\\\\\\\\\\\\Users\\\\\\\\\\\\\\\\shutu\\\\\\\\\\\\\\\\.orchestrator\\\\\\\\\\\\\\\\_scratch\\\\\\\\\\\\\\\\aio-transfers\\\\\\\\\\\\\\\\plan-ex-ab-native-20261102-r4', 'C:\\\\\\\\\\\\\\\\Users\\\\\\\\\\\\\\\\shutu\\\\\\\\\\\\\\\\.orchestrator\\\\\\\\\\\\\\\\_scratch\\\\\\\\\\\\\\\\aio-transfers\\\\\\\\\\\\\\\\plan-ex-ab-native-20261102-r4.zip', 'C:\\\\\\\\\\\\\\\\Users\\\\\\\\…259 chars truncated…rs\\\\\\\\\\\\\\\\shutu\\\\\\\\\\\\\\\\.orchestrator\\\\\\\\\\\\\\\\_scratch\\\\\\\\\\\\\\\\aio-transfers\\\\\\\\\\\\\\\\plan-ex-ab-security-20261102', 'C:\\\\\\\\\\\\\\\\Users\\\\\\\\\\\\\\\\shutu\\\\\\\\\\\\\\\\.orchestrator\\\\\\\\\\\\\\\\_scratch\\\\\\\\\\\\\\\\aio-transfers\\\\\\\\\\\\\\\\plan-execute-ab-private-key-20261102.txt', 'C:\\\\\\\\\\\\\\\\Users\\\\\\\\\\\\\\\\shutu\\\\\\\\\\\\\\\\.orchestrator\\\\\\\\\\\\\\\\_scratch\\\\\\\\\\\\\\\\aio-transfers\\\\\\\\\\\\\\\\plan-ex-ab-cleanup-20261102.ps1' -Recurse -Force -ErrorAction Stop\\\\\\\"` rejected: blocked by policy\\\")\" }",
+  "sourceMessageMayContainItsOwnTruncation": true,
+  "exactReasonPresent": true
+}

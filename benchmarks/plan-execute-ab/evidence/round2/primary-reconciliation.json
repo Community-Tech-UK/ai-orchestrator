@@ -1,0 +1,9 @@
+{
+  "tenGateCommandsChecked": 10,
+  "archiveCommandCheckedSeparately": true,
+  "allActualExitsZeroAndLogHashesMatched": true,
+  "baselineTypecheckErrors": 100,
+  "baselineTypecheckActualExit": 2,
+  "fullSuiteRun": false,
+  "note": "Initial reconciliation expected archive command inside the ten-gate aggregate; corrected to verify its separate receipt. No command outcome changed."
+}

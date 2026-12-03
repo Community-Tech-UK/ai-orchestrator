@@ -1,0 +1,23 @@
+{
+ "repoPaths": {
+  "ai-orchestrator": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "12steps": "/Users/suas/work/12steps"
+ },
+ "resultsRoot": "_scratch/plan-execute-ab",
+ "workRoot": "/tmp/aio-r9-work",
+ "bankPath": "benchmarks/plan-execute-ab/tasks/task-bank.json",
+ "wallClockMinutes": 60,
+ "turnCap": 75,
+ "fLocalModelKey": "qwen3.8-27b",
+ "localArms": [
+  {
+   "modelKey": "qwen3.8-flash-next",
+   "servedModelName": "qwen3.8-flash-next",
+   "baseUrl": "http://127.0.0.1:8900",
+   "apiKeyEnv": "PLAN_EX_AB_LOCAL_KEY",
+   "configDir": "/Users/suas/.claude-plan-ex-ab/local-flash-next",
+   "apiStyle": "anthropic",
+   "servingSetup": "llama-server-2.60.0-flash-next-65536-cpu-moe-translator-blocks-v2"
+  }
+ ]
+}

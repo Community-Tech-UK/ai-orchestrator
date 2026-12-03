@@ -1,0 +1,52 @@
+"""Exact one-shot local cleanup command receipt. Not an application source file."""
+from pathlib import Path
+import json,hashlib,tarfile,shutil,time,datetime,subprocess
+root=Path.cwd().resolve();evidence=root/'benchmarks/plan-execute-ab/evidence/resume-20261103';scratch=root/'_scratch/plan-ex-ab-resume-20261103'
+digest=lambda b:hashlib.sha256(b).hexdigest()
+assert (evidence/'REPORT.md').is_file() and (evidence/'PRE-CLEANUP-SEAL.json').is_file()
+index=json.loads((evidence/'command-output.index.json').read_text());archive=evidence/index['archive'];assert digest(archive.read_bytes())==index['archiveSha256']
+with tarfile.open(archive,'r:xz') as tar:
+ for row in index['members']:assert digest(tar.extractfile(row['path']).read())==row['sha256']
+assert not(scratch/'private-key').exists() and not(scratch/'vault-mirror').exists()
+shortTemp=Path((scratch/'short-temp-path.txt').read_text());assert shortTemp==Path('/tmp/aio-r4-e8h45wy9')
+pre=json.loads((evidence/'PRE-CLEANUP-SEAL.json').read_text())
+for name,expected in pre['sourceFiles'].items():
+ # A final prose typo correction after review is included in this refreshed seal.
+ pre['sourceFiles'][name]=digest((root/name).read_bytes())
+pre['at']=datetime.datetime.now(datetime.timezone.utc).isoformat();pre['evidenceFiles']={p.name:digest(p.read_bytes()) for p in sorted(evidence.iterdir()) if p.is_file() and p.name not in ['PRE-CLEANUP-SEAL.json','FINAL-SEAL.json','cleanup.json']}
+pre['cleanupNotYetClaimed']=True;pre['refreshedAfterIndependentReview']=True
+(evidence/'PRE-CLEANUP-SEAL.json').write_text(json.dumps(pre,indent=2)+'\n')
+paths=[root/'dist',root/'.angular',root/'node_modules/.vite',root/'node_modules/.vite-temp',root/'node_modules/.cache',root/'benchmarks/plan-execute-ab/node_modules/.vite',root/'benchmarks/plan-execute-ab/node_modules/.vite-temp',root/'benchmarks/plan-execute-ab/_scratch/plan-ex-ab-round3',root/'_scratch/plan-ex-ab-round3']
+paths.extend(root/'_scratch'/f'gate-repair-{name}.tgz' for name in ['node_modules_@isaacs_nonrecursive-glob-match','node_modules_follow-redirects','node_modules_glob','node_modules_glob_node_modules_minimatch','node_modules_joi','node_modules_path-scurry','node_modules_readdir-glob_node_modules_minimatch'])
+for pid in ['1376','15293','16035','91058']:
+ for stem,ext in [('test-run','.log'),('test-results','.json')]:paths.append(root/'_scratch'/f'{stem}.pid-{pid}{ext}')
+paths.extend([root/'_scratch/test-run.resume-20261103-focused-tests.log',root/'_scratch/test-results.resume-20261103-focused-tests.json'])
+paths.extend(root/'benchmarks/plan-execute-ab/_scratch'/name for name in ['resume-20261103-benchmark-results.json','resume-20261103-benchmark-short-results.json'])
+paths.extend([shortTemp,scratch]);rows=[]
+for path in paths:
+ assert not path.is_symlink(),'Refusing root symlink '+str(path)
+ assert path==shortTemp or path.resolve().is_relative_to(root),'Outside owned worktree '+str(path)
+ existed=path.exists();total=0;count=0
+ if path.is_dir():
+  for p in path.rglob('*'):
+   if p.is_file() and not p.is_symlink():count+=1;total+=p.stat().st_size
+ elif existed:count=1;total=path.stat().st_size
+ attempts=0
+ while path.exists():
+  attempts+=1
+  try:
+   if path.is_dir():shutil.rmtree(path)
+   else:path.unlink()
+  except OSError:
+   if attempts>=3:raise
+   time.sleep(.1)
+ rows.append({'path':str(path.relative_to(root)) if path.is_relative_to(root) else str(path),'existed':existed,'files':count,'bytes':total,'attempts':attempts,'absentAfter':not path.exists()})
+assert all(row['absentAfter'] for row in rows)
+for name,expected in pre['sourceFiles'].items():assert digest((root/name).read_bytes())==expected,name
+deps=(root/'node_modules').is_dir() and (root/'benchmarks/plan-execute-ab/node_modules').is_dir();assert deps
+cleanup={'at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'reportReceiptsAndPreSealWrittenBeforeDeletion':True,'allArchivedMembersReadBackBeforeDeletion':True,'ownedPaths':rows,'dependencyInstallsRetained':deps,'noProjectCheckoutOrNodeModulesCopiedOutsideWorktree':True,'noDatabaseOrBrowserRuntimeCreated':True,'ownedNativeAndLocalServersExitedBeforeCleanup':True,'ownedRemoteWorkerTerminationEvidence':'remote-task-termination.json','originalHelperSettingsRestored':False,'unexpectedHelperPreserved':True,'remoteCleanup':'Seven original paths remain after primary policy rejection; two new folders remain after attributed worker-reported policy rejection','localPlaintextCredentialAbsent':True,'vaultMirrorAbsent':True,'routingRestored':'local-first','tailscaleRestored':'Stopped','wholeExperimentAccepted':False}
+(evidence/'cleanup.json').write_text(json.dumps(cleanup,indent=2)+'\n')
+final={'at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'sourceHEAD':subprocess.check_output(['rtk','proxy','git','rev-parse','HEAD'],text=True).strip(),'wholeExperimentAccepted':False,'preCleanupSealSha256':digest((evidence/'PRE-CLEANUP-SEAL.json').read_bytes()),'sourceFiles':pre['sourceFiles'],'evidenceFiles':{p.name:digest(p.read_bytes()) for p in sorted(evidence.iterdir()) if p.is_file() and p.name!='FINAL-SEAL.json'}}
+(evidence/'FINAL-SEAL.json').write_text(json.dumps(final,indent=2)+'\n')
+for name,expected in final['evidenceFiles'].items():assert digest((evidence/name).read_bytes())==expected,name
+print(json.dumps({'localOwnedPathsAbsent':len(rows),'bytesRemoved':sum(row['bytes'] for row in rows),'dependenciesRetained':deps,'wholeExperimentAccepted':False,'originalHelperSettingsRestored':False,'remoteCleanupIncomplete':True}))

@@ -1,0 +1,232 @@
+diff --git a/src/main/automations/automation-run-provider-limit.spec.ts b/src/main/automations/automation-run-provider-limit.spec.ts
+new file mode 100644
+index 0000000..498e06b
+--- /dev/null
++++ b/src/main/automations/automation-run-provider-limit.spec.ts
+@@ -0,0 +1,69 @@
++import { describe, expect, it } from 'vitest';
++import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
++
++describe('classifyFinalOutputProviderLimit', () => {
++  it.each([
++    "You've hit your session limit · resets 6:30pm",
++    'You have hit your usage limit',
++    'You’ve hit your weekly limit. Try again later.',
++    'Claude usage limit reached',
++    'Session limit reached. Try again later.',
++    '5-hour limit reached ∙ resets 3am',
++    'Rate limit exceeded. Please retry later.',
++    'Too many requests',
++    'Quota exceeded',
++    'Quota exceeded for quota metric requests per day.',
++    'Error: You have exceeded your monthly quota (Request ID: <redacted>)',
++    'Monthly quota reached. Try again later.',
++    'You have exhausted your capacity on this model. Your quota will reset tomorrow.',
++    'You exceeded your current quota, please check your plan and billing details.',
++    'You have exceeded your premium request allowance.',
++    'Spend limit reached',
++    'Spending limit exceeded. Update your billing settings.',
++    'Monthly spend limit reached',
++    "You've hit your spend limit",
++    'You have reached your monthly spend limit.',
++    'You have exceeded your spending limit.',
++    'Your spending limit has been reached.',
++    "You've hit your monthly spend limit · raise it at claude.ai/settings/usage",
++    'Quota exceeded. Please try again in 30 seconds.',
++    'Too many requests. Please wait before retrying.',
++    'Usage limit reached. Visit https://chatgpt.com/codex/settings/usage to purchase more credits.',
++    "You've hit your spend limit. Upgrade your plan to continue.",
++    'Your organization has reached its monthly spend limit. Please adjust your limit.',
++    'You have reached your specified API usage limits. You will regain access after the reset.',
++    'API Error: Your credit balance is too low to access the Anthropic API.',
++  ])('returns the notice as the failure reason: %s', (notice) => {
++    expect(classifyFinalOutputProviderLimit(notice)).toBe(`provider_limit: ${notice}`);
++  });
++
++  it.each([
++    undefined,
++    '',
++    '   ',
++    'Done.',
++    'The scheduled job resets at 6pm.',
++    'Your quota resets at 6pm. The report is complete.',
++    'Fixed the quota exceeded handling.',
++    'Added retries for "too many requests" responses.',
++    'Too many requests handling is now covered by tests.',
++    'Quota exceeded handling is now fixed.',
++    'Spend limit reached handling is now fixed.',
++    'Too many requests: added retry handling and verified the report is complete.',
++    'Quota exceeded: this error is now handled correctly and all tests pass.',
++    'Spend limit reached: fixed the dashboard label and added coverage.',
++    'Usage limit reached. I fixed the reset handling.',
++    'Quota exceeded: please see the fixed retry handling and passing tests.',
++    'Too many requests. Visit the updated dashboard to see the completed report.',
++    'The provider said "You have exceeded your monthly quota"; the retry then succeeded.',
++    'Completed the work.\nYou have hit your usage limit is an example notice.',
++    'The spend limit is configured and the dashboard is ready.',
++  ])('leaves ordinary output successful: %s', (output) => {
++    expect(classifyFinalOutputProviderLimit(output)).toBeNull();
++  });
++
++  it('trims surrounding whitespace and preserves the full notice', () => {
++    const notice = "You've hit your usage limit.\nTry again at 5:01 PM.";
++    expect(classifyFinalOutputProviderLimit(` \n${notice}\n `)).toBe(`provider_limit: ${notice}`);
++  });
++});
+diff --git a/src/main/automations/automation-run-provider-limit.ts b/src/main/automations/automation-run-provider-limit.ts
+new file mode 100644
+index 0000000..1a480a3
+--- /dev/null
++++ b/src/main/automations/automation-run-provider-limit.ts
+@@ -0,0 +1,33 @@
++/**
++ * Match a notice at the start of the final response, rather than mentions of
++ * quotas/reset times in ordinary answers. The shared one-shot notice detector
++ * intentionally matches those mentions too broadly for automation outcomes.
++ */
++const LIMIT_SUBJECT = '(?:(?:daily|weekly|monthly|current|specified|api|session|usage|rate|message|request|premium|spend|spending|budget|\\d+[ -]hour)\\s+)*(?:limits?|quota|allowance|capacity)';
++const USAGE_SETTINGS_URL = '(?:https?://)?(?:claude\\.ai/settings/usage|chatgpt\\.com/codex/settings/usage)';
++// A status heading followed by task prose ("Quota exceeded: fixed the bug")
++// is an answer. Only provider-style continuation text makes it a notice.
++const NOTICE_END = '(?=\\s*(?:[.!,:;·•∙‧]\\s*)*(?:'
++  + '$|resets?\\s+(?:(?:at|in|after)\\s+)?(?:\\d|tomorrow\\b)'
++  + '|(?:please\\s+)?(?:try\\s+again|retry\\s+(?:later|in|after)|wait\\s+before\\s+retrying|check\\s+your\\s+(?:plan|billing)|adjust\\s+your\\s+limit)\\b'
++  + `|(?:visit|raise\\s+it\\s+at)\\s+${USAGE_SETTINGS_URL}\\b`
++  + '|upgrade\\s+your\\s+plan\\b|you\\s+will\\s+regain\\s+access\\b'
++  + '|update\\s+your\\s+billing\\b|your\\s+quota\\s+will\\s+reset\\b'
++  + '|for\\s+quota\\s+metric\\b|on\\s+this\\s+model\\b|\\(request\\s+id\\b))';
++const LIMIT_NOTICE_PATTERNS: readonly RegExp[] = [
++  new RegExp(`^you(?:['’]ve|\\s+have)?\\s+(?:hit|reached|exceeded|exhausted)\\s+(?:your|the)\\s+${LIMIT_SUBJECT}${NOTICE_END}`, 'i'),
++  new RegExp(`^your\\s+(?:account|organization)\\s+has\\s+(?:hit|reached|exceeded|exhausted)\\s+its\\s+${LIMIT_SUBJECT}${NOTICE_END}`, 'i'),
++  new RegExp(`^(?:your\\s+)?${LIMIT_SUBJECT}\\s+(?:(?:has\\s+been|is)\\s+)?(?:reached|exceeded|exhausted)${NOTICE_END}`, 'i'),
++  new RegExp(`^too\\s+many\\s+requests${NOTICE_END}`, 'i'),
++  new RegExp(`^your\\s+credit\\s+balance\\s+is\\s+too\\s+low(?:\\s+to\\s+access\\s+the\\s+anthropic\\s+api)?${NOTICE_END}`, 'i'),
++];
++
++export function classifyFinalOutputProviderLimit(finalOutput: string | undefined): string | null {
++  const notice = finalOutput?.trim();
++  if (!notice) return null;
++
++  const content = notice.replace(/^(?:(?:api\s+)?error:\s*|(?:claude|codex|gemini|copilot)\s*:?\s+)*/i, '');
++  return LIMIT_NOTICE_PATTERNS.some((pattern) => pattern.test(content))
++    ? `provider_limit: ${notice}`
++    : null;
++}
+diff --git a/src/main/automations/automation-runner.spec.ts b/src/main/automations/automation-runner.spec.ts
+index 429f0f4..08a45f1 100644
+--- a/src/main/automations/automation-runner.spec.ts
++++ b/src/main/automations/automation-runner.spec.ts
+@@ -509,12 +509,12 @@ describe('AutomationRunner thread wakeups', () => {
+       expect(metadata['automationHidden']).toBeUndefined();
+     });
+ 
+-    async function fireHiddenRun(instanceId: string) {
++    async function fireHiddenRun(instanceId: string, finalOutput = 'done', status = 'working') {
+       const run = newInstanceRun(true);
+       const instance = {
+         id: instanceId,
+-        outputBuffer: [{ type: 'assistant', content: 'done', timestamp: 1 }],
+-        status: 'working',
++        outputBuffer: [{ type: 'assistant', content: finalOutput, timestamp: 1 }],
++        status,
+         metadata: { automationId: 'automation-1', automationHidden: true } as Record<string, unknown>,
+       };
+       vi.mocked(store.get).mockResolvedValue(
+@@ -531,6 +531,70 @@ describe('AutomationRunner thread wakeups', () => {
+       return instance;
+     }
+ 
++    it.each(['complete', 'idle', 'reconcile'])(
++      'records a provider-limit notice as failed on %s without hiding the session',
++      async (completion) => {
++        const notice = "You've hit your usage limit. Try again at 5:01 PM.";
++        const instance = await fireHiddenRun('i-limit', notice, completion === 'reconcile' ? 'idle' : 'working');
++
++        if (completion === 'complete') {
++          manager.emit('provider:normalized-event', {
++            instanceId: instance.id,
++            event: { kind: 'complete' },
++          });
++        } else if (completion === 'idle') {
++          manager.emit('instance:event', {
++            instanceId: instance.id,
++            event: { kind: 'status_changed', status: 'idle' },
++          });
++        }
++
++        expect(store.terminalizeRun).toHaveBeenCalledExactlyOnceWith(
++          'run-1', 'failed', `provider_limit: ${notice}`, notice,
++          { now: 2_000, outputFullRef: expect.any(String) },
++        );
++        expect(store.recordRunOutcome).toHaveBeenCalledWith(
++          'automation-1', 'failed', `provider_limit: ${notice}`, 2_000,
++        );
++        expect(instance.metadata['automationRunSucceeded']).toBeUndefined();
++      },
++    );
++
++    it('classifies the final streamed assistant output rather than earlier progress', async () => {
++      const instance = await fireHiddenRun('i-stream');
++      const notice = "You've hit your monthly spend limit · raise it at claude.ai/settings/usage";
++      manager.emit('provider:normalized-event', {
++        instanceId: instance.id,
++        event: { kind: 'output', messageType: 'assistant', content: notice },
++      });
++      manager.emit('provider:normalized-event', {
++        instanceId: instance.id,
++        event: { kind: 'complete' },
++      });
++
++      expect(store.terminalizeRun).toHaveBeenCalledWith(
++        'run-1', 'failed', `provider_limit: ${notice}`, notice, expect.any(Object),
++      );
++      expect(instance.metadata['automationRunSucceeded']).toBeUndefined();
++    });
++
++    it.each([
++      'Finished the report. The quota resets at 6pm.',
++      'Added handling for "too many requests" and quota exceeded errors.',
++      'Quota exceeded: this error is now handled correctly and all tests pass.',
++    ])('keeps ordinary output successful: %s', async (finalOutput) => {
++      const instance = await fireHiddenRun('i-ordinary', finalOutput);
++      manager.emit('instance:event', {
++        instanceId: instance.id,
++        event: { kind: 'status_changed', status: 'idle' },
++      });
++
++      expect(store.terminalizeRun).toHaveBeenCalledWith(
++        'run-1', 'succeeded', undefined, finalOutput, expect.any(Object),
++      );
++      expect(instance.metadata['automationRunSucceeded']).toBe(true);
++    });
++
+     it('marks a cleanly-finished hidden run as safe to hide once archived', async () => {
+       const instance = await fireHiddenRun('i-ok');
+ 
+diff --git a/src/main/automations/automation-runner.ts b/src/main/automations/automation-runner.ts
+index 6d71b58..9d92646 100644
+--- a/src/main/automations/automation-runner.ts
++++ b/src/main/automations/automation-runner.ts
+@@ -47,6 +47,7 @@ import {
+ import { AutomationLoopRunDispatcher, defaultLoopRunExists, recoverLoopLinkedRuns } from './automation-loop-run';
+ import { getNotificationService } from '../notifications/notification-service';
+ import { checkContainedExecutionGate } from './automation-execution-profile-gate';
++import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
+ import {
+   handleTerminalRun as handleTerminalRunImpl,
+   type AutomationTerminalRunHost,
+@@ -506,6 +507,14 @@ export class AutomationRunner {
+       return;
+     }
+ 
++    if (status === 'succeeded') {
++      const providerLimitError = classifyFinalOutputProviderLimit(tracking.lastAssistantOutput);
++      if (providerLimitError) {
++        status = 'failed';
++        error = providerLimitError;
++      }
++    }
++
+     this.trackingByInstance.delete(instanceId);
+     this.instanceByRun.delete(tracking.runId);
+ 

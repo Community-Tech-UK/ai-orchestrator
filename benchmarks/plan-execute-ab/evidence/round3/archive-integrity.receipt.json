@@ -1,0 +1,21 @@
+{
+  "name": "archive-integrity",
+  "argv": [
+    "rtk",
+    "proxy",
+    "python3",
+    "benchmarks/plan-execute-ab/evidence/verify_archive.py"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-02T21:23:30.396531+00:00",
+  "seconds": 0.281,
+  "exitCode": 0,
+  "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+  "envOverrides": {
+    "AIO_TEST_SUMMARY": "0",
+    "TMPDIR": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-ex-ab-round3/tmp"
+  },
+  "log": "archive-integrity.log",
+  "logBytes": 257,
+  "logSha256": "06072e60c27a9acc4732904a78d6624ac5f69a9150ff08f84dec1fe50efbf359"
+}

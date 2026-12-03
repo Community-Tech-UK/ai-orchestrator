@@ -1,0 +1,38 @@
+{
+  "candidateArchiveMemberHashesMatched": 7,
+  "exactTranscriptHashesMatched": [
+    {
+      "taskId": "AIO-04",
+      "file": "043b4f65-aacb-42f8-8063-69f45a458fe4.jsonl",
+      "hashMatches": true
+    },
+    {
+      "taskId": "AIO-04",
+      "file": "d5f4cfc4-8278-414f-be29-4dcf68850fec.jsonl",
+      "hashMatches": true
+    },
+    {
+      "taskId": "12ST-03",
+      "file": "070f1d2e-01dd-4988-b261-aa7c38fa85ba.jsonl",
+      "hashMatches": true
+    },
+    {
+      "taskId": "12ST-03",
+      "file": "1b374289-2dce-4f76-9079-85d7eabc67a8.jsonl",
+      "hashMatches": true
+    },
+    {
+      "taskId": "12ST-04",
+      "file": "2493dcb1-f43b-4a2e-9c0e-bb33865669ac.jsonl",
+      "hashMatches": true
+    },
+    {
+      "taskId": "12ST-04",
+      "file": "b6e8d931-b59a-4578-89e7-aaca87f6566f.jsonl",
+      "hashMatches": true
+    }
+  ],
+  "newDescendantTranscripts": [],
+  "trackedNonEvidenceBenchmarkFilesMatchedHEAD": 60,
+  "originalCandidateCommandsExecuted": 0
+}

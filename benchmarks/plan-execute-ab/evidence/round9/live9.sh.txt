@@ -1,0 +1,18 @@
+#!/bin/zsh
+# usage: live9.sh <35b|27b|flash> <command...>  translator on 8900 -> PC native 1235, key in env only
+set -u
+ROOT="/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde"
+cd "$ROOT"
+M="$1"; shift
+export PLAN_EX_AB_CONFIG="$ROOT/_scratch/round9/live-config-$M.json"
+export AIO_TEST_SUMMARY=0
+exec "$ROOT/_scratch/round9/withkey.sh" zsh -c '
+node_modules/.bin/tsx benchmarks/plan-execute-ab/local-anthropic-proxy.ts http://100.113.93.104:1235 8900 "$PWD/_scratch/round9/proxy-8900.log" &
+PROXY=$!
+sleep 4
+"$@"
+rc=$?
+kill $PROXY; wait $PROXY 2>/dev/null
+kill -0 $PROXY 2>/dev/null && echo "proxy still alive" || echo "proxy gone"
+exit $rc
+' live9 "$@"

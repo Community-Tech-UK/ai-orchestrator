@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { createHash } from 'crypto';
 import { createServer } from 'http';
 import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
@@ -8,9 +9,11 @@ import { cmdPlan, cmdRun, cmdSpeedGate, type CliOptions } from './runner';
 import { finalizeScoredRun } from './session';
 import * as agentCli from './agent-cli';
 import * as scoringSetup from './scoring-setup';
+import * as scorer from './scorer';
+import { runCommand } from './exec';
 import { ModelControl } from './model-control';
 import { createFixtureRepo } from './self-test';
-import { emptyUsage, type AgentRunResult, type BenchmarkReport, type RunRecord } from './types';
+import { emptyUsage, type AgentRunResult, type BenchmarkReport, type JudgePairResult, type RunRecord } from './types';
 
 function fixtureBank(taskId: string, repoId = 'ghost-repo', taskCount = 1): Record<string, unknown> {
   const task = (id: string, n: number): Record<string, unknown> => ({
@@ -97,6 +100,123 @@ beforeEach(() => {
 });
 
 describe('runner cmdRun', () => {
+  it.each([
+    { unload: 'nonzero', scoringFails: false }, { unload: 'timeout', scoringFails: false }, { unload: 'throws', scoringFails: false },
+    { unload: 'nonzero', scoringFails: true }, { unload: 'timeout', scoringFails: true }, { unload: 'throws', scoringFails: true },
+  ])('stops after an unload $unload failure, preserving scored evidence when scoringFails=$scoringFails', async ({ unload, scoringFails }) => {
+    const usage = { inputTokens: 11, outputTokens: 12, cacheReadTokens: 13, cacheWriteTokens: 14 };
+    const fixture = fixtureRepoSandbox({ error: undefined, finalText: 'coder completed', usage });
+    const config = JSON.parse(readFileSync(fixture.configPath, 'utf8'));
+    config.modelControl = { remoteArgv: ['fixture', '{cmd}'], loadCommands: {}, unloadCommands: {}, helperReloadCommand: 'fixture' };
+    writeFileSync(fixture.configPath, JSON.stringify(config));
+    const session = join(fixture.resultsRoot, 'unload-failure');
+    mkdirSync(join(session, 'plans'), { recursive: true });
+    writeFileSync(join(session, 'plans', 'SELF-TEST-1.md'), '# frozen plan');
+    const load = vi.spyOn(ModelControl.prototype, 'loadModel').mockResolvedValue({ ok: true, command: 'load-fixture' });
+    const release = vi.spyOn(ModelControl.prototype, 'unloadModel');
+    if (unload === 'throws') release.mockRejectedValue(new Error('fixture unload threw'));
+    else release.mockResolvedValue({ ok: false, command: 'unload-fixture', error: unload === 'timeout' ? 'fixture unload timed out' : 'fixture unload exit 9' });
+    const restore = vi.spyOn(ModelControl.prototype, 'reloadHelperModels').mockResolvedValue({ ok: true, command: 'restore-fixture' });
+    if (scoringFails) vi.spyOn(scorer, 'scoreRun').mockRejectedValueOnce(new Error('fixture scoring failed'));
+
+    expect(await cmdRun(fixture.options({ session: 'unload-failure', arms: ['C1'], tasks: ['SELF-TEST-1'], runs: 2, phase: 'pilot', localOnly: true }))).toBe(1);
+    expect(agentCli.runClaudeAgent).toHaveBeenCalledOnce();
+    expect(load).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledOnce();
+    expect(restore).toHaveBeenCalledOnce();
+    expect(release.mock.invocationCallOrder[0]).toBeLessThan(restore.mock.invocationCallOrder[0]);
+    expect(existsSync(join(session, 'patches', 'SELF-TEST-1-C1-run1.patch'))).toBe(true);
+    const runs: RunRecord[] = existsSync(join(session, 'runs.jsonl'))
+      ? readFileSync(join(session, 'runs.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as RunRecord) : [];
+    expect(runs).toHaveLength(scoringFails ? 0 : 1);
+    if (!scoringFails) {
+      expect(runs[0].score).toBeDefined();
+      expect(runs[0].coderUsage).toEqual(usage);
+      expect(runs[0].lifecycleError).toContain('model unload failed');
+      expect(runs[0].error).toBeUndefined();
+      expect(runs[0].flags).toEqual({ looped: false, toolCallErrors: 0, hitTurnCap: false, gaveUp: false });
+    }
+    const report = JSON.parse(readFileSync(join(session, 'report.json'), 'utf8')) as BenchmarkReport;
+    expect(report.notes.join('\n')).toContain('model unload failed');
+    expect(report.notes.join('\n')).toContain('fixture unload');
+    expect(report.notes.join('\n')).toContain('helper models restored');
+    const regenerated = await runCommand([process.execPath, '--import', 'tsx', new URL('./runner.ts', import.meta.url).pathname,
+      'report', '--config', fixture.configPath, '--session', 'unload-failure'], { timeoutMs: 10_000 });
+    expect(regenerated.exitCode).toBe(0);
+    const refreshed = JSON.parse(readFileSync(join(session, 'report.json'), 'utf8')) as BenchmarkReport;
+    expect(refreshed.notes.join('\n')).toContain('model unload failed');
+    expect(refreshed.notes.join('\n')).toContain('fixture unload');
+    expect(refreshed.notes.join('\n')).toContain('helper models restored');
+  }, 60_000);
+
+  it.each([true, false])('resumes only after helper restoration resolves the prior unload failure: restored=%s', async (restored) => {
+    const fixture = fixtureRepoSandbox({ error: undefined, finalText: 'coder completed' });
+    const config = JSON.parse(readFileSync(fixture.configPath, 'utf8'));
+    config.modelControl = { remoteArgv: ['fixture', '{cmd}'], loadCommands: {}, unloadCommands: {}, helperReloadCommand: 'fixture' };
+    writeFileSync(fixture.configPath, JSON.stringify(config));
+    const session = join(fixture.resultsRoot, 'unload-resume');
+    mkdirSync(join(session, 'plans'), { recursive: true });
+    writeFileSync(join(session, 'plans', 'SELF-TEST-1.md'), '# frozen plan');
+    const load = vi.spyOn(ModelControl.prototype, 'loadModel').mockResolvedValue({ ok: true, command: 'load-fixture' });
+    const unload = vi.spyOn(ModelControl.prototype, 'unloadModel')
+      .mockResolvedValueOnce({ ok: false, command: 'unload-fixture', error: 'fixture unload rejected' })
+      .mockResolvedValue({ ok: true, command: 'unload-fixture' });
+    const restore = vi.spyOn(ModelControl.prototype, 'reloadHelperModels')
+      .mockResolvedValueOnce({ ok: restored, command: 'restore-fixture', error: restored ? undefined : 'fixture restore rejected' })
+      .mockResolvedValue({ ok: true, command: 'restore-fixture' });
+    const options = fixture.options({ session: 'unload-resume', arms: ['C1'], tasks: ['SELF-TEST-1'], runs: 2, phase: 'pilot', localOnly: true });
+    expect(await cmdRun(options)).toBe(1);
+    expect(agentCli.runClaudeAgent).toHaveBeenCalledOnce();
+    vi.mocked(agentCli.runClaudeAgent).mockClear();
+    load.mockClear();
+    unload.mockClear();
+
+    expect(await cmdRun(options)).toBe(restored ? 0 : 1);
+    expect(agentCli.runClaudeAgent).toHaveBeenCalledTimes(restored ? 1 : 0);
+    expect(load).toHaveBeenCalledTimes(restored ? 1 : 0);
+    expect(unload).toHaveBeenCalledTimes(restored ? 1 : 0);
+    expect(restore).toHaveBeenCalledTimes(2);
+    if (!restored) {
+      // The blocked command only restores helpers; the next explicit resume runs the cell.
+      expect(await cmdRun(options)).toBe(0);
+      expect(agentCli.runClaudeAgent).toHaveBeenCalledOnce();
+    }
+    const runs = readFileSync(join(session, 'runs.jsonl'), 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line) as RunRecord);
+    expect(runs.map((run) => run.runNumber)).toEqual([1, 2]);
+    expect(runs[0].lifecycleError).toContain('fixture unload rejected');
+    expect(runs[1].lifecycleError).toBeUndefined();
+    const lifecycle = JSON.parse(readFileSync(join(session, 'lifecycle.json'), 'utf8'));
+    expect(Object.values(lifecycle.unloadErrors)).toEqual([expect.stringContaining('fixture unload rejected')]);
+    expect(lifecycle.helperRestoration.ok).toBe(true);
+    const report = JSON.parse(readFileSync(join(session, 'report.json'), 'utf8')) as BenchmarkReport;
+    expect(report.notes.join('\n')).toContain('fixture unload rejected');
+    expect(report.notes.join('\n')).toContain('helper models restored');
+  });
+
+  it('keeps cancellation during unload separate from cleanup failures and does not score partial work', async () => {
+    const fixture = fixtureRepoSandbox({ error: undefined, finalText: 'coder completed' });
+    const config = JSON.parse(readFileSync(fixture.configPath, 'utf8'));
+    config.modelControl = { remoteArgv: ['fixture', '{cmd}'], loadCommands: {}, unloadCommands: {}, helperReloadCommand: 'fixture' };
+    writeFileSync(fixture.configPath, JSON.stringify(config));
+    const session = join(fixture.resultsRoot, 'unload-stop');
+    mkdirSync(join(session, 'plans'), { recursive: true });
+    writeFileSync(join(session, 'plans', 'SELF-TEST-1.md'), '# frozen plan');
+    vi.spyOn(ModelControl.prototype, 'loadModel').mockResolvedValue({ ok: true, command: 'load-fixture' });
+    vi.spyOn(ModelControl.prototype, 'unloadModel').mockImplementation(async () => {
+      process.emit('SIGTERM');
+      throw new Error('fixture unload interrupted by Stop');
+    });
+    const restore = vi.spyOn(ModelControl.prototype, 'reloadHelperModels').mockResolvedValue({ ok: true, command: 'restore-fixture' });
+    const score = vi.spyOn(scorer, 'scoreRun');
+    expect(await cmdRun(fixture.options({ session: 'unload-stop', arms: ['C1'], tasks: ['SELF-TEST-1'], runs: 2, phase: 'pilot', localOnly: true }))).toBe(130);
+    expect(agentCli.runClaudeAgent).toHaveBeenCalledOnce();
+    expect(score).not.toHaveBeenCalled();
+    expect(restore).toHaveBeenCalledOnce();
+    expect(existsSync(join(session, 'runs.jsonl'))).toBe(false);
+    expect(existsSync(join(session, 'lifecycle.json'))).toBe(false);
+  });
+
   it.each(['rejects', 'returns-failure', 'succeeds'])('unloads a local model only after its load succeeds: %s', async (outcome) => {
     const fixture = fixtureRepoSandbox({});
     const plans = join(fixture.resultsRoot, 'load-ownership/plans');
@@ -499,7 +619,7 @@ interface FTakeoverFixture {
   takeoverCalls: () => { timeoutMs?: number; maxTurns?: number }[];
 }
 
-function fixtureRepoSandbox(coderResult: Partial<AgentRunResult>): FTakeoverFixture {
+function fixtureRepoSandbox(coderResult: Partial<AgentRunResult>, takeoverResult: Partial<AgentRunResult> = {}): FTakeoverFixture {
   const dir = mkdtempSync(join(tmpdir(), 'plan-ex-ab-ftakeover-'));
   sandboxes.push(dir);
   const fixture = createFixtureRepo(dir);
@@ -559,7 +679,7 @@ function fixtureRepoSandbox(coderResult: Partial<AgentRunResult>): FTakeoverFixt
     }
     if (request.prompt.includes('The previous coder stalled')) {
       takeoverCalls.push({ timeoutMs: request.timeoutMs, maxTurns: request.maxTurns });
-      return success({ finalText: 'takeover finished', turns: 2, durationMs: 250 });
+      return success({ finalText: 'takeover finished', turns: 2, durationMs: 250, ...takeoverResult });
     }
     return success({ finalText: 'coder stalled', turns: 3, durationMs: 600, error: 'coder did not finish', ...coderResult });
   });
@@ -581,6 +701,94 @@ function fixtureRepoSandbox(coderResult: Partial<AgentRunResult>): FTakeoverFixt
 }
 
 describe('runner arm F takeover budget (same limits as every arm)', () => {
+  it('completes the current cloud takeover after a remote unload failure, then stops before the next cell', async () => {
+    const coderUsage = { inputTokens: 11, outputTokens: 12, cacheReadTokens: 13, cacheWriteTokens: 14 };
+    const takeoverUsage = { inputTokens: 21, outputTokens: 22, cacheReadTokens: 23, cacheWriteTokens: 24 };
+    const fixture = fixtureRepoSandbox({ usage: coderUsage, toolErrors: ['local tool failed'] }, {
+      usage: takeoverUsage, toolErrors: ['cloud tool failed'], hitTurnCap: true, error: 'cloud reached its turn cap', exitCode: 1,
+    });
+    const config = JSON.parse(readFileSync(fixture.configPath, 'utf8'));
+    config.modelControl = { remoteArgv: ['fixture', '{cmd}'], loadCommands: {}, unloadCommands: {}, helperReloadCommand: 'fixture' };
+    writeFileSync(fixture.configPath, JSON.stringify(config));
+    const session = join(fixture.resultsRoot, 'f-unload');
+    mkdirSync(join(session, 'plans'), { recursive: true });
+    writeFileSync(join(session, 'plans', 'SELF-TEST-1.md'), '# frozen plan');
+    writeFileSync(join(session, 'lifecycle.json'), JSON.stringify({
+      unloadErrors: {}, helperRestoration: { ok: true, note: 'prior helper models restored' },
+    }));
+    const calls: string[] = [];
+    vi.spyOn(ModelControl.prototype, 'loadModel').mockImplementation(async () => {
+      calls.push('load'); return { ok: true, command: 'load-fixture' };
+    });
+    vi.spyOn(ModelControl.prototype, 'unloadModel').mockImplementation(async () => {
+      calls.push('unload'); return { ok: false, command: 'unload-fixture', error: 'fixture unload rejected' };
+    });
+    vi.spyOn(ModelControl.prototype, 'reloadHelperModels').mockImplementation(async () => {
+      calls.push('restore'); return { ok: false, command: 'restore-fixture', error: 'fixture restore rejected' };
+    });
+    const runAgent = vi.mocked(agentCli.runClaudeAgent).getMockImplementation();
+    if (!runAgent) throw new Error('fixture agent implementation missing');
+    vi.mocked(agentCli.runClaudeAgent).mockImplementation(async (request) => {
+      const takeover = request.prompt.includes('The previous coder stalled');
+      calls.push(takeover ? 'takeover' : 'coder');
+      if (takeover) {
+        const lifecycle = JSON.parse(readFileSync(join(session, 'lifecycle.json'), 'utf8'));
+        expect(lifecycle.helperRestoration).toBeUndefined();
+      }
+      return runAgent(request);
+    });
+    const score = vi.spyOn(scorer, 'scoreRun');
+    expect(await cmdRun(fixture.options({ session: 'f-unload', tasks: ['SELF-TEST-1'], arms: ['F'], runs: 2 }))).toBe(1);
+    expect(calls).toEqual(['load', 'coder', 'unload', 'takeover', 'restore']);
+    expect(fixture.takeoverCalls()).toEqual([{ timeoutMs: 59_400, maxTurns: 7 }]);
+    expect(score).toHaveBeenCalledOnce();
+    const runs = readFileSync(join(session, 'runs.jsonl'), 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line) as RunRecord);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      coderUsage, takeoverUsage, turns: 5, durationMs: 850,
+      flags: { toolCallErrors: 2, hitTurnCap: true, looped: false, gaveUp: true },
+      error: 'cloud reached its turn cap', lifecycleError: expect.stringContaining('fixture unload rejected'),
+    });
+    expect(runs[0].score).toBeDefined();
+  });
+
+  it.each([
+    { label: 'failed capped takeover', coderCapped: false, takeoverCapped: true, error: 'takeover reached its turn cap' },
+    { label: 'successful takeover after a capped coder', coderCapped: true, takeoverCapped: false, error: undefined },
+  ])('retains both phases\' failure metrics for a $label', async ({ coderCapped, takeoverCapped, error }) => {
+    const coderUsage = { inputTokens: 11, outputTokens: 12, cacheReadTokens: 13, cacheWriteTokens: 14 };
+    const takeoverUsage = { inputTokens: 21, outputTokens: 22, cacheReadTokens: 23, cacheWriteTokens: 24 };
+    const plannerUsage = { inputTokens: 31, outputTokens: 32, cacheReadTokens: 33, cacheWriteTokens: 34 };
+    const fixture = fixtureRepoSandbox({
+      usage: coderUsage, toolErrors: ['coder failure 1', 'coder failure 2', 'coder failure 3'], hitTurnCap: coderCapped,
+    }, {
+      usage: takeoverUsage, toolErrors: ['takeover failure 1', 'takeover failure 2'], hitTurnCap: takeoverCapped,
+      turns: 5, error, exitCode: error ? 1 : 0,
+    });
+    const session = join(fixture.resultsRoot, 's-f-outcome');
+    mkdirSync(join(session, 'plans'), { recursive: true });
+    writeFileSync(join(session, 'plans', 'SELF-TEST-1.md'), '# frozen plan');
+    writeFileSync(join(session, 'plans', 'SELF-TEST-1.usage.json'), JSON.stringify(plannerUsage));
+
+    expect(await cmdRun(fixture.options({ session: 's-f-outcome', tasks: ['SELF-TEST-1'], arms: ['F'], runs: 1 }))).toBe(0);
+    expect(fixture.takeoverCalls()).toEqual([{ timeoutMs: 59_400, maxTurns: 7 }]);
+    const runs = readFileSync(join(session, 'runs.jsonl'), 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line) as RunRecord);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      durationMs: 850, turns: 8, plannerUsage, coderUsage, takeoverUsage,
+      flags: { toolCallErrors: 5, hitTurnCap: true, looped: true, gaveUp: Boolean(error) },
+    });
+    expect(runs[0].error).toBe(error);
+    expect(runs[0].score).toBeDefined();
+    const report = JSON.parse(readFileSync(join(session, 'report.json'), 'utf8')) as BenchmarkReport;
+    expect(report.notes.some((note) => note.includes('failed before scoring'))).toBe(false);
+    expect(report.arms.find((arm) => arm.armId === 'F')?.failureModes).toEqual({
+      toolCallErrors: 1, hitTurnCap: 1, looped: 1, gaveUp: Number(Boolean(error)), error: Number(Boolean(error)),
+    });
+  }, 60_000);
+
   it('hands the Opus takeover only the remaining wall clock and turns, and counts its time', async () => {
     const fixture = fixtureRepoSandbox({});
     const code = await cmdRun(fixture.options({
@@ -727,6 +935,42 @@ describe('runner arm G turn cap wiring', () => {
       .trim().split('\n').map((line) => JSON.parse(line) as RunRecord);
     expect(runs).toHaveLength(1);
     expect(runs[0].flags.hitTurnCap).toBe(true);
+  }, 60_000);
+});
+
+describe('runner judged patch identity', () => {
+  it('persists the scored patch digests and the selected repeat identities through the real session flow', async () => {
+    const fixture = fixtureRepoSandbox({});
+    vi.spyOn(agentCli, 'runClaudeAgent').mockImplementation(async (request) => ({
+      finalText: request.prompt.includes('independent judges')
+        ? JSON.stringify({
+          x: { correctBeyondTests: 5, fitsCodebaseStyle: 5, noUnrequestedChanges: 5, wouldMergeAsIs: true },
+          y: { correctBeyondTests: 5, fitsCodebaseStyle: 5, noUnrequestedChanges: 5, wouldMergeAsIs: true },
+          winner: 'tie',
+        })
+        : '# plan or coder result',
+      usage: emptyUsage(), turns: 1, toolErrors: [], hitTurnCap: false,
+      durationMs: 1, exitCode: 0, timedOut: false, rawLogPath: '',
+    }));
+    // No external model process: the second judge is unavailable in this fixture,
+    // but its attempted comparison must still retain the same patch identities.
+    const code = await cmdRun(fixture.options({
+      session: 's-identity', tasks: ['SELF-TEST-1'], arms: ['A', 'D'], phase: 'pilot',
+    }));
+    expect(code).toBe(0);
+    const dir = join(fixture.resultsRoot, 's-identity');
+    const runs = readFileSync(join(dir, 'runs.jsonl'), 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line) as RunRecord);
+    const digest = createHash('sha256').update('').digest('hex');
+    expect(runs.map((run) => run.patchSha256)).toEqual([digest, digest]);
+    const pairs = JSON.parse(readFileSync(join(dir, 'judge', 'SELF-TEST-1-D.json'), 'utf8')) as JudgePairResult[];
+    expect(pairs).toHaveLength(2);
+    for (const pair of pairs) {
+      expect(pair.subjectRunNumber).toBe(1);
+      expect(pair.baselineRunNumber).toBe(1);
+      expect(pair.subjectPatchSha256).toBe(digest);
+      expect(pair.baselinePatchSha256).toBe(digest);
+    }
   }, 60_000);
 });
 

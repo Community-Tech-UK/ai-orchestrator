@@ -1,0 +1,23 @@
+{
+  "name": "tailnet-up-preserve-flags",
+  "argv": [
+    "rtk",
+    "proxy",
+    "python3",
+    "-c",
+    "import subprocess,shutil,json,sys; exe=shutil.which(\"tailscale\") or \"/Applications/Tailscale.app/Contents/MacOS/Tailscale\"; r=subprocess.run([\"rtk\",\"proxy\",exe,\"up\",\"--timeout=15s\",\"--accept-routes\"],capture_output=True,text=True,timeout=20); print(json.dumps({\"exitCode\":r.returncode,\"stdoutBytes\":len(r.stdout),\"stderrBytes\":len(r.stderr),\"authOrLoginMentioned\":any(x in (r.stdout+r.stderr).lower() for x in [\"login\",\"authenticate\",\"https://login\"]),\"rawOutputNotLogged\":True,\"preservedExistingNonDefaultFlags\":True})); sys.exit(r.returncode)"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:56:31.930438+00:00",
+  "seconds": 0.475,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-tailnet-up-preserve-flags",
+    "TMPDIR": "/tmp/aio-r4-e8h45wy9"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/tailnet-up-preserve-flags.log",
+  "logBytes": 153,
+  "logSha256": "10ef8b192a608c6c12c668861d469d86bb45be875872fa20a2035d59e97071ad"
+}

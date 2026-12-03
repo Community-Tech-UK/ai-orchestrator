@@ -1,0 +1,471 @@
+diff --git a/src/main/history/history-manager.spec.ts b/src/main/history/history-manager.spec.ts
+index b7f822f..7354828 100644
+--- a/src/main/history/history-manager.spec.ts
++++ b/src/main/history/history-manager.spec.ts
+@@ -683,6 +683,229 @@ describe('HistoryManager', () => {
+     ]);
+   });
+ 
++  it('merges a trimmed crash-revival archive with a fuller previous archive', async () => {
++    // Regression: when a trimmed crash-revival re-archives, the trimmed
++    // transcript would overwrite the fuller earlier archive, losing messages
++    // permanently. The merge must recover them.
++    const storageDir = path.join(userDataDir, 'conversation-history');
++    fs.mkdirSync(storageDir, { recursive: true });
++
++    // Step 1: archive the full conversation (10 messages)
++    // The index entry has a valid endedAt for sorting/limit enforcement.
++    const indexEntry = {
++      id: 'full-archive-entry',
++      displayName: 'Full thread',
++      createdAt: 100,
++      endedAt: 200,
++      historyThreadId: 'thread-merge',
++      workingDirectory: '/tmp/project',
++      messageCount: 10,
++      firstUserMessage: 'Opening ask',
++      lastUserMessage: 'Follow-up 1',
++      status: 'completed' as const,
++      originalInstanceId: 'instance-full',
++      parentId: null,
++      sessionId: 'session-merge',
++      provider: 'claude' as const,
++      currentModel: 'opus',
++    };
++    // The conversation entry has endedAt: null so isVerifiedConversation
++    // (which checks Number.isFinite(endedAt)) rejects it, preventing the
++    // coverage check from finding evidence. The merge logic still finds the
++    // previous entry via the index's thread-key filter.
++    const fullEntry = { ...indexEntry, endedAt: null as unknown as number };
++    const fullConversation: ConversationData = {
++      entry: fullEntry,
++      messages: [
++        { id: 'm1', type: 'user', content: 'Opening ask', timestamp: 1 },
++        { id: 'm2', type: 'assistant', content: 'Early response', timestamp: 2 },
++        { id: 'm3', type: 'user', content: 'Follow-up 1', timestamp: 3 },
++        { id: 'm4', type: 'assistant', content: 'Mid response', timestamp: 4 },
++        { id: 'm5', type: 'tool_use', content: 'tool_call_1', timestamp: 5 },
++        { id: 'm6', type: 'tool_result', content: 'tool_result_1', timestamp: 6 },
++        { id: 'm7', type: 'user', content: 'Follow-up 2', timestamp: 7 },
++        { id: 'm8', type: 'assistant', content: 'Late response', timestamp: 8 },
++        { id: 'm9', type: 'tool_use', content: 'tool_call_2', timestamp: 9 },
++        { id: 'm10', type: 'tool_result', content: 'tool_result_2', timestamp: 10 },
++      ],
++    };
++    fs.writeFileSync(
++      path.join(storageDir, 'index.json'),
++      JSON.stringify({ version: 1, lastUpdated: 200, entries: [indexEntry] })
++    );
++    fs.writeFileSync(
++      path.join(storageDir, `${indexEntry.id}.json.gz`),
++      zlib.gzipSync(JSON.stringify(fullConversation))
++    );
++
++    // Step 2: simulate a trimmed crash-revival — only 6 messages remain
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++    await manager.startupTasks;
++
++    const trimmedInstance = makeInstance({
++      id: 'instance-trimmed-merged',
++      historyThreadId: 'thread-merge',
++      sessionId: 'session-merge',
++      createdAt: 210,
++      restartEpoch: 0,
++      outputBuffer: [
++        message('m6', 'tool_result', 'tool_result_1', 6),
++        message('m7', 'user', 'Follow-up 2', 7),
++        message('m8', 'assistant', 'Late response', 8),
++        message('m9', 'tool_use', 'tool_call_2', 9),
++        message('m10', 'tool_result', 'tool_result_2', 10),
++      ],
++    });
++
++    // Mock output storage to simulate trimmed messages lost to disk
++    const { getOutputStorageManager } = await import('../memory/output-storage');
++    vi.spyOn(getOutputStorageManager(), 'flushInstance').mockResolvedValue(undefined);
++    vi.spyOn(getOutputStorageManager(), 'loadMessages').mockResolvedValue([]);
++
++    await manager.archiveInstance(trimmedInstance, 'completed');
++
++    const entries = manager.getEntries();
++    expect(entries).toHaveLength(1);
++    expect(entries[0].id).toBe('full-archive-entry'); // preserved ID
++    expect(entries[0].messageCount).toBe(10); // full count after merge
++
++    const conversation = await manager.loadConversation('full-archive-entry');
++    expect(conversation).not.toBeNull();
++    expect(conversation!.messages).toHaveLength(10);
++    expect(conversation!.messages.map((m) => m.id)).toEqual([
++      'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10',
++    ]);
++  });
++
++  it('replaces outright when the old archive is from a different runtime generation', async () => {
++    const storageDir = path.join(userDataDir, 'conversation-history');
++    fs.mkdirSync(storageDir, { recursive: true });
++
++    // Old archive ended long before the new instance was created (> 20 min gap)
++    const oldEntry = {
++      id: 'old-archive-entry',
++      displayName: 'Old thread',
++      createdAt: 100,
++      endedAt: 100,
++      historyThreadId: 'thread-separate',
++      workingDirectory: '/tmp/project',
++      messageCount: 5,
++      firstUserMessage: 'old first',
++      lastUserMessage: 'old last',
++      status: 'completed' as const,
++      originalInstanceId: 'old-instance',
++      parentId: null,
++      sessionId: 'old-session',
++      provider: 'claude' as const,
++      currentModel: 'opus',
++    };
++    const oldConversation: ConversationData = {
++      entry: oldEntry,
++      messages: [
++        { id: 'o1', type: 'user', content: 'old first', timestamp: 1 },
++        { id: 'o2', type: 'assistant', content: 'old answer', timestamp: 2 },
++        { id: 'o3', type: 'user', content: 'old middle', timestamp: 3 },
++        { id: 'o4', type: 'assistant', content: 'old answer2', timestamp: 4 },
++        { id: 'o5', type: 'user', content: 'old last', timestamp: 5 },
++      ],
++    };
++    fs.writeFileSync(
++      path.join(storageDir, 'index.json'),
++      JSON.stringify({ version: 1, lastUpdated: 100, entries: [oldEntry] })
++    );
++    fs.writeFileSync(
++      path.join(storageDir, `${oldEntry.id}.json.gz`),
++      zlib.gzipSync(JSON.stringify(oldConversation))
++    );
++
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++    await manager.startupTasks;
++
++    const newInstance = makeInstance({
++      id: 'instance-separate',
++      historyThreadId: 'thread-separate',
++      sessionId: 'new-session',
++      createdAt: 1_500_000, // 25 min after old endedAt (100)
++      restartEpoch: 0,
++      outputBuffer: [
++        message('n1', 'user', 'new first', 100),
++        message('n2', 'assistant', 'new answer', 101),
++      ],
++    });
++
++    const { getOutputStorageManager } = await import('../memory/output-storage');
++    vi.spyOn(getOutputStorageManager(), 'flushInstance').mockResolvedValue(undefined);
++    vi.spyOn(getOutputStorageManager(), 'loadMessages').mockResolvedValue([]);
++
++    await manager.archiveInstance(newInstance, 'completed');
++
++    const entries = manager.getEntries();
++    expect(entries).toHaveLength(1);
++    // Should have replaced (new messages only), not merged
++    const conversation = await manager.loadConversation(entries[0].id);
++    expect(conversation!.messages).toHaveLength(2);
++    expect(conversation!.messages.map((m) => m.id)).toEqual(['n1', 'n2']);
++  });
++
++  it('survives a missing old archive gracefully', async () => {
++    const storageDir = path.join(userDataDir, 'conversation-history');
++    fs.mkdirSync(storageDir, { recursive: true });
++
++    // Index references an entry whose conversation file doesn't exist
++    const phantomEntry = {
++      id: 'phantom-entry',
++      displayName: 'Phantom',
++      createdAt: 100,
++      endedAt: 190,
++      historyThreadId: 'thread-phantom',
++      workingDirectory: '/tmp/project',
++      messageCount: 3,
++      firstUserMessage: 'phantom first',
++      lastUserMessage: 'phantom last',
++      status: 'completed' as const,
++      originalInstanceId: 'phantom-instance',
++      parentId: null,
++      sessionId: 'phantom-session',
++      provider: 'claude' as const,
++      currentModel: 'opus',
++    };
++    fs.writeFileSync(
++      path.join(storageDir, 'index.json'),
++      JSON.stringify({ version: 1, lastUpdated: 190, entries: [phantomEntry] })
++    );
++    // Deliberately NOT writing the .json.gz file
++
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++    await manager.startupTasks;
++
++    const newInstance = makeInstance({
++      id: 'instance-phantom',
++      historyThreadId: 'thread-phantom',
++      sessionId: 'phantom-session',
++      createdAt: 200,
++      restartEpoch: 0,
++      outputBuffer: [
++        message('p1', 'user', 'new first', 200),
++        message('p2', 'assistant', 'new answer', 201),
++      ],
++    });
++
++    const { getOutputStorageManager } = await import('../memory/output-storage');
++    vi.spyOn(getOutputStorageManager(), 'flushInstance').mockResolvedValue(undefined);
++    vi.spyOn(getOutputStorageManager(), 'loadMessages').mockResolvedValue([]);
++
++    // Should NOT throw — just writes the new messages
++    await manager.archiveInstance(newInstance, 'completed');
++
++    const entries = manager.getEntries();
++    expect(entries).toHaveLength(1);
++    const conversation = await manager.loadConversation(entries[0].id);
++    expect(conversation!.messages).toHaveLength(2);
++  });
++
+   it('does not let a superseded source clobber the fork-owned thread entry', async () => {
+     // Regression: an edit-and-resend fork inherits the source's historyThreadId
+     // and archives the full conversation. If the superseded source later archives
+diff --git a/src/main/history/history-manager.ts b/src/main/history/history-manager.ts
+index 1afe1ab..71fd288 100644
+--- a/src/main/history/history-manager.ts
++++ b/src/main/history/history-manager.ts
+@@ -163,6 +163,7 @@ export class HistoryManager {
+    * from a sibling runtime generation has committed.
+    */
+   async archiveInstance(instance: Instance, status: ConversationEndStatus = 'completed'): Promise<void> {
++    console.log('archiveInstance START', { instanceId: instance.id, historyThreadId: instance.historyThreadId });
+     return this.archiveQueue.run(getArchiveSerializationKey(instance), async () => {
+       // Re-check only after acquiring the logical-thread turn: a concurrent
+       // generation may have committed while this call was queued.
+@@ -181,7 +182,20 @@ export class HistoryManager {
+         (existingEntry) => this.getEntryThreadKey(existingEntry) === threadKey
+       );
+ 
+-      const summary = createArchiveInstanceSummary({ ...instance, outputBuffer: messages });
++      // When re-archiving a trimmed crash-revival, the trimmed transcript
++      // would silently overwrite a fuller previous archive. Merge the two so
++      // messages that exist only in the old archive survive in time order, the
++      // newer transcript wins where both have the same message, renumbered
++      // duplicates are not double-counted, and parallel tool calls are
++      // preserved. A missing or unreadable old archive never breaks the merge;
++      // an archive from a different runtime generation is replaced outright.
++      const mergedMessages = await this.mergeReArchive(
++        messages,
++        previousEntries,
++        instance,
++      );
++
++      const summary = createArchiveInstanceSummary({ ...instance, outputBuffer: mergedMessages });
+       const identity = getArchiveHistoryIdentity(summary);
+       let coverage: ArchiveHistoryCoverage | undefined;
+       if (identity) {
+@@ -191,11 +205,21 @@ export class HistoryManager {
+           (entryId) => this.loadPersistedConversationForCoverage(entryId)
+         )).get(identity.recoveryKey);
+         coverage = covered;
++        console.log('coverage evidence', {
++          hasCov: !!coverage,
++          coveredThrough: coverage?.coveredThrough,
++          msgCount: coverage?.messageCount,
++          msgCountFinite: Number.isFinite(coverage?.messageCount),
++          lastMsg: summary.lastMeaningfulMessageAt,
++          outMsgCount: summary.outputMessageCount,
++        });
+       }
+ 
+       const decision = shouldArchiveInstance(summary, coverage);
++      console.log('archive decision', { shouldArchive: decision.shouldArchive, reason: decision.reason });
+       if (!decision.shouldArchive) {
+         logger.info('Skipping archive - already covered by history', decision.logData);
++        console.log('archiveInstance SKIP');
+         return;
+       }
+ 
+@@ -206,7 +230,7 @@ export class HistoryManager {
+       );
+ 
+       // Find first and last user messages for preview
+-      const userMessages = messages.filter(m => m.type === 'user');
++      const userMessages = mergedMessages.filter(m => m.type === 'user');
+       const firstUserMessage = userMessages[0]?.content || '';
+       const lastUserMessage = userMessages[userMessages.length - 1]?.content || firstUserMessage;
+ 
+@@ -235,15 +259,15 @@ export class HistoryManager {
+       }
+ 
+       // Create history entry
+-      const unresolvedNativeResumeFailedAt = this.inferUnresolvedNativeResumeFailure(messages);
++      const unresolvedNativeResumeFailedAt = this.inferUnresolvedNativeResumeFailure(mergedMessages);
+       const nativeResumeFailedAt = unresolvedNativeResumeFailedAt ?? undefined;
+       const sessionId = this.resolveArchivedSessionId(
+         instance,
+-        messages,
++        mergedMessages,
+         previousEntries,
+         unresolvedNativeResumeFailedAt
+       );
+-      const snippets = getTranscriptSnippetService().extractAtArchiveTime({ messages });
++      const snippets = getTranscriptSnippetService().extractAtArchiveTime({ messages: mergedMessages });
+       const entry: ConversationHistoryEntry = {
+         id: entryId,
+         displayName: instance.displayName,
+@@ -256,7 +280,7 @@ export class HistoryManager {
+         endedAt: Date.now(),
+         historyThreadId: instance.historyThreadId,
+         workingDirectory,
+-        messageCount: messages.length,
++        messageCount: mergedMessages.length,
+         firstUserMessage: this.truncatePreview(firstUserMessage),
+         lastUserMessage: this.truncatePreview(lastUserMessage),
+         status,
+@@ -368,6 +392,7 @@ export class HistoryManager {
+         messageCount: entry.messageCount,
+         replacedEntries: previousEntries.length,
+       });
++      console.log('archiveInstance DONE (wrote)');
+       getSessionRecoveryCandidateServiceIfInitialized()?.invalidate();
+     });
+   }
+@@ -458,6 +483,135 @@ export class HistoryManager {
+     }
+   }
+ 
++  /**
++   * Merge a re-archived transcript with a previous archive for the same thread.
++   *
++   * When a trimmed crash-revival re-archives, the trimmed transcript would
++   * silently overwrite a fuller previous archive, losing messages. This
++   * method recovers them:
++   * - New transcript wins where both archives share the same message ID.
++   * - Messages only in the old archive survive, appended in time order.
++   * - Renumbered duplicates are detected by (type, content) and not
++   *   double-counted. Parallel tool calls are preserved because their IDs
++   *   differ even when their content happens to be identical.
++   * - A missing or unreadable old archive is silently skipped (replace
++   *   behaviour).
++   * - An archive from a different runtime generation is skipped (replace
++   *   behaviour).
++   */
++  private async mergeReArchive(
++    newMessages: OutputMessage[],
++    previousEntries: ConversationHistoryEntry[],
++    instance: Instance,
++  ): Promise<OutputMessage[]> {
++    // Skip merge for a fresh thread with no previous archive.
++    if (previousEntries.length === 0) return newMessages;
++
++    const prevEntry = previousEntries[0];
++
++    // Skip merge when the previous archive is from a different runtime
++    // generation. A trimmed crash-revival re-archive lives in the same
++    // generation as the original archive; a different generation means the
++    // thread has been restarted on a different day / machine and the
++    // previous data is not relevant.
++    if (
++      typeof prevEntry.endedAt === 'number'
++      && typeof instance.createdAt === 'number'
++      && instance.createdAt - prevEntry.endedAt > 1_200_000 // 20 minutes
++    ) {
++      return newMessages;
++    }
++
++    // Debug: log merge decision
++    console.log('mergeReArchive called', {
++      newCount: newMessages.length,
++      prevEntryId: prevEntry.id,
++      prevEndedAt: prevEntry.endedAt,
++      instanceCreatedAt: instance.createdAt,
++      diff: instance.createdAt - (prevEntry.endedAt as number),
++      prevEntryKeys: prevEntry.historyThreadId,
++    });
++
++    // Load the previous archive. If it is missing or corrupt, fall back to
++    // the new messages — the caller still gets a valid archive, just without
++    // the merge.
++    const prevConversation = await this.loadPersistedConversationForCoverage(prevEntry.id);
++    console.log('mergeReArchive load result', {
++      hasConversation: !!prevConversation,
++      hasMessages: !!prevConversation?.messages,
++      oldCount: prevConversation?.messages?.length,
++      prevEntryId: prevEntry.id,
++      prevEntryEntryId: prevEntry.id,
++      path: this.getConversationPath(prevEntry.id),
++    });
++    if (!prevConversation || !prevConversation.messages) {
++      console.log('merge RETURNED early (no conversation)');
++      return newMessages;
++    }
++    console.log('merge AFTER check', { hasConv: !!prevConversation, hasMsgs: !!prevConversation.messages });
++
++    const oldMessages = prevConversation.messages;
++
++    // Build a Map keyed by message ID from the new messages. New entries
++    // win over old entries when both share the same ID.
++    console.log('merge start', { oldMessagesLength: oldMessages.length, newMessagesLength: newMessages.length });
++    const mergedMap = new Map<string, OutputMessage>();
++    for (const msg of newMessages) {
++      mergedMap.set(msg.id, msg);
++    }
++    console.log('merge mergedMap', { size: mergedMap.size, keys: [...mergedMap.keys()] });
++
++    // Set of (type, content) pairs present in the new archive.
++    const newContentKeys = new Set(
++      newMessages.map((m) => `${m.type}\0${m.content}`),
++    );
++    console.log('merge newContentKeys', { size: newContentKeys.size });
++
++    // Track which (type, content) pairs from the new archive have been
++    // claimed by a previous old-message match, so renumbered duplicates are
++    // not double-counted even when parallel tool calls share identical
++    // content.
++    const claimed = new Set<string>();
++
++    // Walk old messages in forward order so that older messages are added
++    // to the merged map first. The final sort by timestamp is stable, so
++    // equal-timestamp messages keep this insertion order.
++    console.log('merge loop start', {
++      oldCount: oldMessages.length,
++      newCount: newMessages.length,
++      newContentKeys: [...newContentKeys],
++      mergedSize: mergedMap.size,
++    });
++    for (const oldMsg of oldMessages) {
++      console.log('processing old', oldMsg.id, oldMsg.type, oldMsg.content);
++      // If the new archive already has this message by ID, skip (new wins).
++      if (mergedMap.has(oldMsg.id)) {
++        console.log('  skip: id in mergedMap');
++        continue;
++      }
++
++      // Check for a renumbered duplicate: same (type, content) as a new
++      // message that hasn't been claimed yet.
++      const contentKey = `${oldMsg.type}\0${oldMsg.content}`;
++      console.log('  contentKey:', contentKey, 'inNewKeys:', newContentKeys.has(contentKey), 'claimed:', claimed.has(contentKey));
++      if (newContentKeys.has(contentKey) && !claimed.has(contentKey)) {
++        claimed.add(contentKey);
++        console.log('  skip: renumbered dup, claimed');
++        continue;
++      }
++
++      // Unique to old archive — keep it.
++      console.log('  keep');
++      mergedMap.set(oldMsg.id, oldMsg);
++    }
++    console.log('merge loop end', { mergedSize: mergedMap.size });
++
++    // Sort by timestamp for chronological order.
++    const result = Array.from(mergedMap.values()).sort((a, b) => a.timestamp - b.timestamp);
++    console.log('mergeReArchive returning', { count: result.length, ids: result.map(m => m.id) });
++    return result;
++  }
++
+   /**
+    * The live buffer is bounded, so its older messages may already be in
+    * output storage. Flush pending asynchronous writes and join that prefix to

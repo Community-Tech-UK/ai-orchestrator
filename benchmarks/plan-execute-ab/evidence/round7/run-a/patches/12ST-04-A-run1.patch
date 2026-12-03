@@ -1,0 +1,848 @@
+diff --git a/apps/web/src/app/content/content-offline.spec.ts b/apps/web/src/app/content/content-offline.spec.ts
+index 0efa0e0..17f5b54 100644
+--- a/apps/web/src/app/content/content-offline.spec.ts
++++ b/apps/web/src/app/content/content-offline.spec.ts
+@@ -70,6 +70,7 @@ class FakeCache implements Partial<ContentCacheService> {
+ class FakeOutbox implements Partial<ContentOutboxService> {
+   readonly ops = new Map<number, OutboxOp>();
+   readonly status = signal<OutboxStatus>({ pending: 0, failed: 0 });
++  readonly delivering = signal(false);
+   private nextSeq = 1;
+ 
+   isAvailable(): boolean {
+@@ -386,6 +387,32 @@ describe('ContentService offline', () => {
+       expect(harness.service.outboxStatus()).toEqual({ pending: 0, failed: 0 });
+     });
+ 
++    it('marks the outbox as delivering only while a replay pass runs', async () => {
++      const harness = configure({ offline: true });
++      await harness.service.save('journal', 'one');
++      harness.goOnline();
++
++      const pass = harness.service.flushOutbox();
++      expect(harness.outbox.delivering()).toBe(true);
++      await pass;
++
++      expect(harness.outbox.delivering()).toBe(false);
++      expect(harness.service.outboxStatus()).toEqual({ pending: 0, failed: 0 });
++    });
++
++    it('does not count a change that already failed a send as being delivered', async () => {
++      const harness = configure({ offline: true });
++      await harness.service.save('journal', 'one');
++      harness.goOnline();
++      harness.responders.post = () => throwError(() => ({ status: 503 }));
++      await harness.service.flushOutbox();
++
++      const retry = harness.service.flushOutbox();
++      expect(harness.outbox.delivering()).toBe(false);
++      await retry;
++      expect(harness.service.outboxStatus()).toEqual({ pending: 1, failed: 0 });
++    });
++
+     it('stops at the first change the server cannot take yet, keeping order', async () => {
+       const harness = configure({ offline: true });
+       await harness.service.save('journal', 'one');
+diff --git a/apps/web/src/app/content/content-outbox.service.ts b/apps/web/src/app/content/content-outbox.service.ts
+index 598d1b0..047fc1d 100644
+--- a/apps/web/src/app/content/content-outbox.service.ts
++++ b/apps/web/src/app/content/content-outbox.service.ts
+@@ -75,6 +75,12 @@ export class ContentOutboxService {
+    */
+   readonly status = signal<OutboxStatus>({ pending: 0, failed: 0 });
+ 
++  /**
++   * Queued changes are on their way rather than stuck: ContentService is running
++   * (or waiting to run) a replay pass and none of them has failed a send yet.
++   */
++  readonly delivering = signal(false);
++
+   /** False under SSR, without IndexedDB, or after a hard failure. */
+   isAvailable(): boolean {
+     return !this.unavailable && typeof indexedDB !== 'undefined';
+diff --git a/apps/web/src/app/content/content.service.ts b/apps/web/src/app/content/content.service.ts
+index da5ee7e..c8dfa17 100644
+--- a/apps/web/src/app/content/content.service.ts
++++ b/apps/web/src/app/content/content.service.ts
+@@ -314,6 +314,8 @@ export class ContentService {
+   /** In-tab single flight for outbox replay; other tabs are excluded by a Web Lock. */
+   private flushInFlight: Promise<void> | null = null;
+   private flushRerun = false;
++  /** A queued change has already failed a send (offline, timeout, server error). */
++  private outboxStalled = false;
+ 
+   /** Fallback mutual exclusion where the Web Locks API is missing. */
+   private localReplayLock: Promise<void> = Promise.resolve();
+@@ -1041,6 +1043,8 @@ export class ContentService {
+     this.knownLocalDays.clear();
+     this.servedFromDevice.clear();
+     this.outbox.status.set({ pending: 0, failed: 0 });
++    this.outboxStalled = false;
++    this.updateDelivering();
+     this.forget();
+   }
+ 
+@@ -1489,16 +1493,26 @@ export class ContentService {
+       return this.flushInFlight;
+     }
+     this.flushInFlight = (async () => {
+-      do {
+-        this.flushRerun = false;
+-        await this.withReplayLock(() => this.runFlush(), undefined);
+-      } while (this.flushRerun);
+-    })().finally(() => {
+-      this.flushInFlight = null;
+-    });
++      try {
++        do {
++          this.flushRerun = false;
++          await this.withReplayLock(() => this.runFlush(), undefined);
++        } while (this.flushRerun);
++      } finally {
++        // Cleared in the same step as the last rerun check, so a change queued
++        // now starts a new pass instead of joining one that has finished.
++        this.flushInFlight = null;
++        this.updateDelivering();
++      }
++    })();
++    this.updateDelivering();
+     return this.flushInFlight;
+   }
+ 
++  private updateDelivering(): void {
++    this.outbox.delivering.set(this.flushInFlight !== null && !this.outboxStalled);
++  }
++
+   private async runFlush(): Promise<void> {
+     const generation = this.lifecycleGeneration;
+     const userId = this.auth.getAccountId();
+@@ -1599,6 +1613,8 @@ export class ContentService {
+     if (generation !== this.lifecycleGeneration || this.auth.getAccountId() !== userId) return;
+     const failed = ops.filter((op) => op.status === 'failed').length;
+     const next = { pending: ops.length - failed, failed };
++    this.outboxStalled = ops.some((op) => op.status === 'pending' && op.lastError !== undefined);
++    this.updateDelivering();
+     const current = this.outbox.status();
+     if (current.pending !== next.pending || current.failed !== next.failed) {
+       this.outbox.status.set(next);
+diff --git a/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts b/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts
+index 1d264b3..9b7c3a1 100644
+--- a/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts
++++ b/apps/web/src/app/shared/components/app-shell/app-shell.component.spec.ts
+@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
+ import { Router, RouterOutlet, provideRouter } from '@angular/router';
+ import { RouterTestingHarness } from '@angular/router/testing';
+ import { TranslocoPipe } from '@jsverse/transloco';
+-import { beforeEach, describe, expect, it } from 'vitest';
++import { beforeEach, describe, expect, it, vi } from 'vitest';
+ import { LANG_PARAM_DROPPED } from '../../../i18n/locale.service';
+ import { SaveFeedbackService } from '../../services/save-feedback.service';
+ import { AutosaveIndicatorComponent } from '../autosave-indicator.component';
+@@ -58,9 +58,17 @@ describe('AppShellComponent save outline', () => {
+     expect(nav().getAttribute('data-save-state')).toBe('idle');
+     expect(snake().getAttribute('data-state')).toBe('idle');
+ 
+-    source.set('saving');
+-    expect(nav().getAttribute('data-save-state')).toBe('saving');
+-    expect(snake().getAttribute('data-state')).toBe('saving');
++    vi.useFakeTimers();
++    try {
++      // Quick saves stay quiet: the line runs only after a second in flight.
++      source.set('saving');
++      expect(nav().getAttribute('data-save-state')).toBe('saving');
++      expect(snake().getAttribute('data-state')).toBe('idle');
++      await vi.advanceTimersByTimeAsync(1000);
++      expect(snake().getAttribute('data-state')).toBe('saving');
++    } finally {
++      vi.useRealTimers();
++    }
+ 
+     // Success is the green outline, not the line.
+     source.set('saved');
+diff --git a/apps/web/src/app/shared/components/app-shell/app-shell.component.ts b/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
+index 4780857..a2f78a3 100644
+--- a/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
++++ b/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
+@@ -80,7 +80,7 @@ import { LANG_PARAM_DROPPED } from '../../../i18n/locale.service';
+       >
+         <app-save-snake
+           class="app-shell__nav-snake"
+-          [state]="saveFeedback.state() === 'saving' ? 'saving' : 'idle'"
++          [state]="saveFeedback.showSaving() ? 'saving' : 'idle'"
+         />
+         <div class="app-shell__nav-head">
+           <p class="app-shell__nav-title">{{ 'common.nav.menu' | transloco }}</p>
+diff --git a/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts b/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts
+index f92c198..86e0581 100644
+--- a/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts
++++ b/apps/web/src/app/shared/components/autosave-indicator.component.spec.ts
+@@ -1,7 +1,7 @@
+ import { TestBed } from '@angular/core/testing';
+-import { beforeEach, describe, expect, it } from 'vitest';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import type { AutosaveState } from '../services/autosave';
+-import { SAVE_FEEDBACK_RAIL } from '../services/save-feedback.service';
++import { SAVE_FEEDBACK_RAIL, SaveFeedbackService } from '../services/save-feedback.service';
+ import { AutosaveIndicatorComponent } from './autosave-indicator.component';
+ import { ContentOutboxService } from '../../content/content-outbox.service';
+ import { NetworkStatusService } from '../services/network-status.service';
+@@ -13,20 +13,38 @@ describe('AutosaveIndicatorComponent', () => {
+     }).compileComponents();
+   });
+ 
++  afterEach(() => {
++    vi.useRealTimers();
++  });
++
+   function render(state: AutosaveState) {
+     const fixture = TestBed.createComponent(AutosaveIndicatorComponent);
+     fixture.componentRef.setInput('state', state);
+     fixture.detectChanges();
+     const host = fixture.nativeElement as HTMLElement;
+     return {
++      fixture,
+       snake: host.querySelector('app-save-snake')!,
+       status: host.querySelector<HTMLElement>('[role="status"]')!,
+     };
+   }
+ 
+-  it('slides the snake while a change is queued or saving, with words for screen readers only', () => {
++  it('stays quiet while writing, then slides the snake once a request has run for a second', async () => {
++    vi.useFakeTimers();
++    const feedback = TestBed.inject(SaveFeedbackService);
++    const source = TestBed.runInInjectionContext(() => feedback.register(async () => {}));
+     for (const state of ['pending', 'saving'] as const) {
+-      const { snake, status } = render(state);
++      const { fixture, snake, status } = render(state);
++      expect(snake.getAttribute('data-state')).toBe('idle');
++      expect(status.textContent?.trim()).toBe('');
++      source.set(state);
++      await vi.advanceTimersByTimeAsync(1000);
++      fixture.detectChanges();
++      if (state === 'pending') {
++        // The debounce wait before a request starts never counts.
++        expect(snake.getAttribute('data-state')).toBe('idle');
++        continue;
++      }
+       expect(snake.getAttribute('data-state')).toBe('saving');
+       expect(snake.getAttribute('aria-hidden')).toBe('true');
+       expect(status.textContent?.trim()).toBe('Saving…');
+@@ -34,6 +52,17 @@ describe('AutosaveIndicatorComponent', () => {
+     }
+   });
+ 
++  it('does not show its own queued change as a failure while the save is still running', () => {
++    const feedback = TestBed.inject(SaveFeedbackService);
++    const source = TestBed.runInInjectionContext(() => feedback.register(async () => {}));
++    source.set('saving');
++    const { fixture, snake } = render('saving');
++    TestBed.inject(NetworkStatusService).reportUnreachable();
++    TestBed.inject(ContentOutboxService).status.set({ pending: 1, failed: 0 });
++    fixture.detectChanges();
++    expect(snake.getAttribute('data-state')).not.toBe('error');
++  });
++
+   it('turns the snake green once saved without a visible label', () => {
+     const { snake, status } = render('saved');
+     expect(snake.getAttribute('data-state')).toBe('saved');
+diff --git a/apps/web/src/app/shared/components/autosave-indicator.component.ts b/apps/web/src/app/shared/components/autosave-indicator.component.ts
+index 9b117f0..40076e5 100644
+--- a/apps/web/src/app/shared/components/autosave-indicator.component.ts
++++ b/apps/web/src/app/shared/components/autosave-indicator.component.ts
+@@ -74,9 +74,12 @@ export class AutosaveIndicatorComponent {
+   private readonly feedback = inject(SaveFeedbackService);
+   private readonly t = injectTranslate();
+ 
++  /** Progress waits for the shared one-second clock, so quick saves stay quiet. */
+   protected readonly snakeState = computed<SaveSnakeState>(() => {
+     const state = this.state();
+-    return this.feedback.resolveState(state === 'pending' ? 'saving' : state);
++    const resolved = this.feedback.resolveState(state === 'pending' ? 'saving' : state);
++    if (resolved !== 'saving') return resolved;
++    return this.feedback.showSaving() ? 'saving' : 'idle';
+   });
+ 
+   protected readonly label = computed(() => {
+diff --git a/apps/web/src/app/shared/components/bottom-nav/bottom-nav-save.spec.ts b/apps/web/src/app/shared/components/bottom-nav/bottom-nav-save.spec.ts
+index 0cc05c0..fe0e68d 100644
+--- a/apps/web/src/app/shared/components/bottom-nav/bottom-nav-save.spec.ts
++++ b/apps/web/src/app/shared/components/bottom-nav/bottom-nav-save.spec.ts
+@@ -57,7 +57,7 @@ describe('mobile save feedback', () => {
+     expect(element.querySelector('.bottom-nav--saved')).toBeNull();
+   });
+ 
+-  it('runs the snake while saving and keeps progress text for screen readers only', async () => {
++  it('runs the snake only after a request has been in flight for a second, words for screen readers only', async () => {
+     let complete = () => {};
+     const { autosave, element, status } = render(
+       () =>
+@@ -70,11 +70,18 @@ describe('mobile save feedback', () => {
+     expect(status()).toBe('');
+     expect(snake()).toBe('idle');
+     autosave.touch('entry');
++    // Typing and the debounce wait stay quiet.
++    expect(status()).toBe('');
++    expect(snake()).toBe('idle');
++    await vi.advanceTimersByTimeAsync(100);
++    await vi.advanceTimersByTimeAsync(999);
++    expect(status()).toBe('');
++    expect(snake()).toBe('idle');
++    await vi.advanceTimersByTimeAsync(1);
+     expect(status()).toContain('Saving');
+     expect(snake()).toBe('saving');
+     expect(label().classList).toContain('sr-only');
+     expect(label().classList).not.toContain('save-feedback__label');
+-    await vi.advanceTimersByTimeAsync(100);
+     complete();
+     await vi.advanceTimersByTimeAsync(0);
+     expect(status()).toContain('Saved');
+@@ -127,6 +134,58 @@ describe('mobile save feedback', () => {
+     expect(element.querySelector('.bottom-nav--error')).toBeNull();
+   });
+ 
++  it('times progress from the oldest request still running when fields overlap', async () => {
++    const completions = new Map<string, () => void>();
++    const { autosave, element, status } = render(
++      (key) => new Promise<void>((resolve) => completions.set(key, resolve)),
++    );
++    const snake = () => {
++      status();
++      return element.querySelector('.bottom-nav__snake')?.getAttribute('data-state');
++    };
++    autosave.touch('a');
++    await vi.advanceTimersByTimeAsync(100); // a's request starts
++    await vi.advanceTimersByTimeAsync(500);
++    autosave.touch('b');
++    await vi.advanceTimersByTimeAsync(100); // b's request starts
++    await vi.advanceTimersByTimeAsync(200);
++    completions.get('a')!();
++    await vi.advanceTimersByTimeAsync(0);
++    await vi.advanceTimersByTimeAsync(200);
++    // a would have reached a second by now, but b has only run for 0.4 s.
++    expect(snake()).toBe('idle');
++    await vi.advanceTimersByTimeAsync(599);
++    expect(snake()).toBe('idle');
++    await vi.advanceTimersByTimeAsync(1);
++    expect(snake()).toBe('saving');
++  });
++
++  it('never shows red while a request is in flight, and confirms it once delivered', async () => {
++    let complete = () => {};
++    const { autosave, element, status } = render(
++      () =>
++        new Promise<void>((resolve) => {
++          complete = () => {
++            TestBed.inject(ContentOutboxService).status.set({ pending: 0, failed: 0 });
++            resolve();
++          };
++        }),
++    );
++    autosave.touch('entry');
++    await vi.advanceTimersByTimeAsync(100);
++    TestBed.inject(ContentOutboxService).status.set({ pending: 1, failed: 0 });
++    TestBed.inject(NetworkStatusService).reportUnreachable();
++    for (let i = 0; i < 3; i++) {
++      expect(status()).not.toContain("Couldn't save");
++      expect(element.querySelector('.bottom-nav--error')).toBeNull();
++      await vi.advanceTimersByTimeAsync(1000);
++    }
++    complete();
++    await vi.advanceTimersByTimeAsync(0);
++    expect(status()).toContain('Saved');
++    expect(element.querySelector('.bottom-nav--error')).toBeNull();
++  });
++
+   it('keeps locally queued changes red even when the autosave callback resolves', async () => {
+     const { autosave, element, status } = render(async () => {
+       TestBed.inject(NetworkStatusService).reportUnreachable();
+@@ -191,7 +250,7 @@ describe('mobile save feedback', () => {
+       expect(snake()?.getAttribute('data-state')).toBe('idle');
+       autosave.touch('entry');
+       status();
+-      expect(snake()?.getAttribute('data-state')).toBe('saving');
++      expect(snake()?.getAttribute('data-state')).toBe('idle');
+       await vi.advanceTimersByTimeAsync(100);
+       status();
+       expect(snake()?.getAttribute('data-state')).toBe('saved');
+diff --git a/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts b/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
+index 1f9e8b0..786f907 100644
+--- a/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
++++ b/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
+@@ -44,7 +44,7 @@ import { TourAnchorDirective } from '../../../guided-tours/tour-anchor.directive
+       <app-save-snake
+         class="keyboard-snake"
+         [style.bottom.px]="keyboardInset()"
+-        [state]="keyboardSnakeState()"
++        [state]="displayState()"
+       />
+     }
+     <div
+@@ -57,11 +57,11 @@ import { TourAnchorDirective } from '../../../guided-tours/tour-anchor.directive
+         aria-live="polite"
+         aria-atomic="true"
+         data-testid="save-feedback"
+-        [class.sr-only]="feedback.state() !== 'error'"
+-        [class.save-feedback__label]="feedback.state() === 'error'"
+-        [class.save-feedback__label--error]="feedback.state() === 'error'"
++        [class.sr-only]="displayState() !== 'error'"
++        [class.save-feedback__label]="displayState() === 'error'"
++        [class.save-feedback__label--error]="displayState() === 'error'"
+       >
+-        @switch (feedback.state()) {
++        @switch (displayState()) {
+           @case ('saved') {
+             {{
+               (savedOnDevice() ? 'common.saveFeedback.savedOnDevice' : 'common.saveFeedback.saved')
+@@ -76,7 +76,7 @@ import { TourAnchorDirective } from '../../../guided-tours/tour-anchor.directive
+           }
+         }
+       </span>
+-      @if (feedback.state() === 'error') {
++      @if (displayState() === 'error') {
+         <button
+           type="button"
+           class="save-feedback__retry"
+@@ -93,14 +93,14 @@ import { TourAnchorDirective } from '../../../guided-tours/tour-anchor.directive
+     </div>
+     <nav
+       class="bottom-nav"
+-      [class.bottom-nav--saved]="feedback.state() === 'saved'"
+-      [class.bottom-nav--error]="feedback.state() === 'error'"
++      [class.bottom-nav--saved]="displayState() === 'saved'"
++      [class.bottom-nav--error]="displayState() === 'error'"
+       [attr.aria-label]="'common.nav.primary' | transloco"
+       data-testid="bottom-nav"
+     >
+       <app-save-snake
+         class="bottom-nav__snake"
+-        [state]="feedback.state() === 'saving' ? 'saving' : 'idle'"
++        [state]="displayState() === 'saving' ? 'saving' : 'idle'"
+       />
+       <a
+         routerLink="/dashboard"
+@@ -323,9 +323,13 @@ export class BottomNavComponent {
+     () => !this.network.online() || this.outbox.status().pending > 0,
+   );
+   readonly keyboardInset = signal(0);
+-  /** Above a keyboard, keep the same progress, success and failure colours. */
+-  readonly keyboardSnakeState = computed<SaveSnakeState>(() => {
+-    return this.feedback.state();
++  /**
++   * Progress stays quiet until a request has run for a second (shared clock).
++   * Above a keyboard the line keeps the same progress, success and failure colours.
++   */
++  readonly displayState = computed<SaveSnakeState>(() => {
++    const state = this.feedback.state();
++    return state === 'saving' && !this.feedback.showSaving() ? 'idle' : state;
+   });
+ 
+   constructor() {
+diff --git a/apps/web/src/app/shared/services/autosave.ts b/apps/web/src/app/shared/services/autosave.ts
+index 0737516..9cba956 100644
+--- a/apps/web/src/app/shared/services/autosave.ts
++++ b/apps/web/src/app/shared/services/autosave.ts
+@@ -1,5 +1,5 @@
+ import { DestroyRef, DOCUMENT, Signal, computed, inject, signal } from '@angular/core';
+-import { SaveFeedbackService } from './save-feedback.service';
++import { SAVED_LINGER_MS, SaveFeedbackService } from './save-feedback.service';
+ 
+ /**
+  * Autosave lifecycle state, suitable for driving a small "Saving… / Saved"
+@@ -23,7 +23,7 @@ export interface AutosaveOptions {
+    * continuous typing still persists periodically. Default 8000ms.
+    */
+   maxWaitMs?: number;
+-  /** How long the `saved` state lingers before reverting to `idle`. Default 1800ms. */
++  /** How long the `saved` state lingers before reverting to `idle`. Default: the shared 2000ms. */
+   savedLingerMs?: number;
+   /**
+    * Return `true` for errors that should NOT be surfaced as a failed save —
+@@ -65,6 +65,8 @@ interface KeyState {
+   dirty: boolean;
+   /** A save is currently in flight for this key. */
+   inFlight: boolean;
++  /** When the in-flight save started (epoch ms). */
++  startedAt: number;
+   /** A change arrived during the in-flight save; re-run when it settles. */
+   rerun: boolean;
+   /** Resolves when the in-flight save settles (for flush() awaiting). */
+@@ -97,7 +99,7 @@ export function createAutosave(
+ ): Autosave {
+   const debounceMs = options.debounceMs ?? 300;
+   const maxWaitMs = options.maxWaitMs ?? 8000;
+-  const savedLingerMs = options.savedLingerMs ?? 1800;
++  const savedLingerMs = options.savedLingerMs ?? SAVED_LINGER_MS;
+   const isBenign = options.isBenignError ?? (() => false);
+ 
+   const doc = inject(DOCUMENT);
+@@ -136,6 +138,7 @@ export function createAutosave(
+         pending: false,
+         dirty: false,
+         inFlight: false,
++        startedAt: 0,
+         rerun: false,
+         inFlightPromise: null,
+       };
+@@ -170,10 +173,14 @@ export function createAutosave(
+ 
+   function reportFeedback(confirm = false): void {
+     const entries = [...keys.values()];
++    const running = entries.filter((entry) => entry.inFlight);
+     hasError.set(entries.some((entry) => entry.failed));
+-    const dirty = entries.some((entry) => entry.dirty || entry.inFlight);
++    // `saving` only once a request has started, timed from the oldest one still
++    // running; the debounce wait is `pending`.
+     if (hasError()) feedback?.set('error');
+-    else if (dirty) feedback?.set('saving');
++    else if (running.length > 0) {
++      feedback?.set('saving', Math.min(...running.map((entry) => entry.startedAt)));
++    } else if (entries.some((entry) => entry.dirty)) feedback?.set('pending');
+     else if (entries.some((entry) => entry.skipped)) feedback?.set('unsaved');
+     else if (confirm) {
+       flagSaved();
+@@ -198,8 +205,10 @@ export function createAutosave(
+     if (!st.dirty) return;
+ 
+     st.inFlight = true;
++    st.startedAt = Date.now();
+     st.dirty = false;
+     savingCount.update((n) => n + 1);
++    reportFeedback();
+ 
+     const promise = (async () => {
+       let succeeded = false;
+diff --git a/apps/web/src/app/shared/services/save-feedback.service.spec.ts b/apps/web/src/app/shared/services/save-feedback.service.spec.ts
+index 267b946..146bec5 100644
+--- a/apps/web/src/app/shared/services/save-feedback.service.spec.ts
++++ b/apps/web/src/app/shared/services/save-feedback.service.spec.ts
+@@ -51,6 +51,139 @@ describe('SaveFeedbackService delivery status', () => {
+     expect(feedback.state()).toBe('error');
+   });
+ 
++  it('counts a dirty editor as saving without starting the progress clock', async () => {
++    const { feedback, source } = editor();
++    source.set('pending');
++    expect(feedback.state()).toBe('saving');
++    await vi.advanceTimersByTimeAsync(5000);
++    expect(feedback.showSaving()).toBe(false);
++  });
++
++  it('shows progress only once a request has been in flight for a full second', async () => {
++    const { feedback, source } = editor();
++    source.set('pending');
++    await vi.advanceTimersByTimeAsync(800);
++    source.set('saving');
++    await vi.advanceTimersByTimeAsync(999);
++    expect(feedback.showSaving()).toBe(false);
++    await vi.advanceTimersByTimeAsync(1);
++    expect(feedback.showSaving()).toBe(true);
++    source.set('saved');
++    expect(feedback.showSaving()).toBe(false);
++    // A fresh request starts a fresh clock.
++    source.set('saving');
++    expect(feedback.showSaving()).toBe(false);
++    await vi.advanceTimersByTimeAsync(1000);
++    expect(feedback.showSaving()).toBe(true);
++  });
++
++  it('times each request on its own, so one editor never inherits another clock', async () => {
++    const { feedback, source: first } = editor();
++    const second = TestBed.runInInjectionContext(() => feedback.register(async () => {}));
++    first.set('saving');
++    await vi.advanceTimersByTimeAsync(500);
++    second.set('saving');
++    await vi.advanceTimersByTimeAsync(400);
++    first.set('saved');
++    await vi.advanceTimersByTimeAsync(100);
++    // A has stopped; B has only been in flight for half a second.
++    expect(feedback.showSaving()).toBe(false);
++    await vi.advanceTimersByTimeAsync(499);
++    expect(feedback.showSaving()).toBe(false);
++    await vi.advanceTimersByTimeAsync(1);
++    expect(feedback.showSaving()).toBe(true);
++  });
++
++  it('never flashes red for an in-flight save, even offline with queued changes', () => {
++    const { feedback, source, outbox } = editor();
++    source.set('saving');
++    TestBed.inject(NetworkStatusService).reportUnreachable();
++    outbox.status.set({ pending: 1, failed: 0 });
++    expect(feedback.state()).toBe('saving');
++    source.set('pending');
++    expect(feedback.state()).toBe('saving');
++  });
++
++  it('confirms a delivered save without passing through the failure state', () => {
++    const { feedback, source, outbox } = editor();
++    const seen: string[] = [];
++    const record = () => seen.push(feedback.state());
++    source.set('pending');
++    record();
++    source.set('saving');
++    record();
++    outbox.status.set({ pending: 1, failed: 0 });
++    record();
++    TestBed.inject(NetworkStatusService).reportUnreachable();
++    record();
++    outbox.status.set({ pending: 0, failed: 0 });
++    record();
++    source.set('saved');
++    record();
++    expect(seen).not.toContain('error');
++    expect(feedback.state()).toBe('saved');
++  });
++
++  it('keeps a save handed to the background replay out of red until it is delivered', () => {
++    const { feedback, source, outbox } = editor();
++    source.set('saving');
++    // Another request held the replay lock, so this change was queued and a
++    // replay pass started before the save callback resolved.
++    outbox.status.set({ pending: 1, failed: 0 });
++    outbox.delivering.set(true);
++    source.set('saved');
++    expect(feedback.state()).toBe('saving');
++    outbox.status.set({ pending: 0, failed: 0 });
++    outbox.delivering.set(false);
++    expect(feedback.state()).toBe('saved');
++  });
++
++  it('turns queued changes red once the replay pass stops without delivering them', () => {
++    const { feedback, source, outbox } = editor();
++    outbox.status.set({ pending: 1, failed: 0 });
++    outbox.delivering.set(true);
++    source.set('saved');
++    expect(feedback.state()).toBe('saving');
++    outbox.delivering.set(false);
++    expect(feedback.state()).toBe('error');
++  });
++
++  it('keeps queued changes red while offline, even during a replay pass', () => {
++    const { feedback, source, outbox } = editor();
++    outbox.status.set({ pending: 1, failed: 0 });
++    source.set('saved');
++    TestBed.inject(NetworkStatusService).reportUnreachable();
++    outbox.delivering.set(true);
++    expect(feedback.state()).toBe('error');
++  });
++
++  it('times an editor from the request start it reports, not from when it began saving', async () => {
++    const { feedback, source } = editor();
++    source.set('saving', Date.now());
++    await vi.advanceTimersByTimeAsync(900);
++    // The first field finished; the editor's oldest running request is newer.
++    source.set('saving', Date.now() - 300);
++    await vi.advanceTimersByTimeAsync(699);
++    expect(feedback.showSaving()).toBe(false);
++    await vi.advanceTimersByTimeAsync(1);
++    expect(feedback.showSaving()).toBe(true);
++  });
++
++  it('keeps a stuck queue steadily red while the person keeps writing', () => {
++    const { feedback, source, outbox } = editor();
++    TestBed.inject(NetworkStatusService).reportUnreachable();
++    outbox.status.set({ pending: 1, failed: 0 });
++    expect(feedback.state()).toBe('error');
++    for (const state of ['pending', 'saving', 'saved', 'pending'] as const) {
++      source.set(state);
++      expect(feedback.state()).toBe('error');
++    }
++    // Clears only once the queue drains.
++    outbox.status.set({ pending: 0, failed: 0 });
++    source.set('saved');
++    expect(feedback.state()).toBe('saved');
++  });
++
+   it('does not treat losing the connection as a failed save when no changes are waiting', () => {
+     const { feedback } = editor();
+     TestBed.inject(NetworkStatusService).reportUnreachable();
+diff --git a/apps/web/src/app/shared/services/save-feedback.service.ts b/apps/web/src/app/shared/services/save-feedback.service.ts
+index ba0a1b2..6dd6d51 100644
+--- a/apps/web/src/app/shared/services/save-feedback.service.ts
++++ b/apps/web/src/app/shared/services/save-feedback.service.ts
+@@ -5,6 +5,7 @@ import {
+   Injector,
+   computed,
+   inject,
++  linkedSignal,
+   signal,
+ } from '@angular/core';
+ import { ContentOutboxService } from '../../content/content-outbox.service';
+@@ -19,58 +20,114 @@ import { NetworkStatusService } from './network-status.service';
+ export const SAVE_FEEDBACK_RAIL = new InjectionToken<boolean>('SAVE_FEEDBACK_RAIL');
+ 
+ export type SaveFeedbackState = 'idle' | 'saving' | 'saved' | 'error';
+-/** Unsaved drafts suppress success without suggesting a request is still running. */
+-type SaveFeedbackSourceState = SaveFeedbackState | 'unsaved';
++/**
++ * What one editor reports:
++ *  - `pending`  dirty, but no request has started yet (debounce wait)
++ *  - `saving`   a request is in flight
++ *  - `unsaved`  a draft was deliberately skipped; suppresses success without
++ *               suggesting a request is still running
++ */
++export type SaveFeedbackSourceState = SaveFeedbackState | 'pending' | 'unsaved';
++
++/** How long a request must run before any surface shows progress. */
++export const SHOW_SAVING_AFTER_MS = 1000;
++/** How long one confirmation stays `saved` on every surface. */
++export const SAVED_LINGER_MS = 2000;
+ 
+ export interface SaveFeedbackSource {
+-  set(state: SaveFeedbackSourceState): void;
++  /**
++   * With `saving`, `requestStartedAt` (epoch ms) names when the editor's oldest
++   * running request began; it defaults to when the editor started saving.
++   */
++  set(state: SaveFeedbackSourceState, requestStartedAt?: number): void;
+ }
+ 
+-/** One mobile confirmation for all active editors; never queues stacks of toasts. */
++/**
++ * One shared save timeline for every surface (app shell, bottom nav, page
++ * indicators); never queues stacks of toasts. Autosave stays quiet while the
++ * person writes: progress shows only once a request has run for a second, and
++ * an unfinished save never shows as a failure.
++ */
+ @Injectable({ providedIn: 'root' })
+ export class SaveFeedbackService {
+   private readonly editorState = signal<SaveFeedbackState>('idle');
+   private readonly outbox = inject(ContentOutboxService);
+   private readonly network = inject(NetworkStatusService);
+   private readonly injector = inject(Injector);
++  /**
++   * Queued changes that are not on their way: nothing is saving and no replay
++   * is delivering them. Once shown, it holds until the queue drains, so a
++   * stuck queue stays steadily red while the person keeps typing.
++   */
++  private readonly queueStuck = linkedSignal<
++    { pending: number; active: boolean; delivering: boolean },
++    boolean
++  >({
++    source: () => ({
++      pending: this.outbox.status().pending,
++      active: this.editorState() === 'saving',
++      delivering: this.outbox.delivering() && this.network.online(),
++    }),
++    computation: ({ pending, active, delivering }, previous) =>
++      pending > 0 && (!!previous?.value || (!active && !delivering)),
++  });
++  /** Overall state; a dirty editor (`pending`) counts as `saving`. */
+   readonly state = computed(() => this.resolveState(this.editorState()));
++  private readonly slowRequest = signal(false);
++  /** True only while a save request has been in flight for at least one second. */
++  readonly showSaving = computed(() => this.slowRequest());
+   readonly retrying = signal(false);
+   private readonly sources = new Map<
+     symbol,
+     {
+       state: SaveFeedbackSourceState;
++      /** When this editor's current request started; null when none is in flight. */
++      requestStartedAt: number | null;
+       retry: () => Promise<void>;
+     }
+   >();
+   private timer: ReturnType<typeof setTimeout> | null = null;
++  private slowTimer: ReturnType<typeof setTimeout> | null = null;
+ 
+   constructor() {
+-    inject(DestroyRef).onDestroy(() => this.clearTimer());
++    inject(DestroyRef).onDestroy(() => {
++      this.clearTimer();
++      this.stopSlowTimer();
++    });
+   }
+ 
+   /** Call in the editor's injection context so its feedback retires with it. */
+   register(retry: () => Promise<void>): SaveFeedbackSource {
+     const id = Symbol();
+-    this.sources.set(id, { state: 'idle', retry });
++    this.sources.set(id, { state: 'idle', requestStartedAt: null, retry });
+     inject(DestroyRef).onDestroy(() => {
+       this.sources.delete(id);
+       this.refresh(false);
+     });
+     return {
+-      set: (state) => {
++      set: (state, requestStartedAt) => {
+         const source = this.sources.get(id);
+         if (!source) return;
++        source.requestStartedAt =
++          state === 'saving' ? (requestStartedAt ?? source.requestStartedAt ?? Date.now()) : null;
+         source.state = state;
+         this.refresh(state === 'saved');
+       },
+     };
+   }
+ 
+-  /** A durable device copy is not confirmation that the server accepted a save. */
++  /**
++   * A durable device copy is not confirmation that the server accepted a save,
++   * but an unfinished save is not a failure either: queued changes count as
++   * saving while an editor is saving or a replay is delivering them for the
++   * first time, and turn red once they are stuck (see `queueStuck`).
++   */
+   resolveState(state: SaveFeedbackState): SaveFeedbackState {
+     const { pending, failed } = this.outbox.status();
+-    if (state === 'error' || this.editorState() === 'error' || failed > 0) return 'error';
+-    if (pending > 0 && (state !== 'saving' || !this.network.online())) return 'error';
++    // Always read the latch so it tracks the queue even while another error shows.
++    const stuck = this.queueStuck();
++    if (state === 'error' || this.editorState() === 'error' || failed > 0 || stuck) return 'error';
++    if (pending > 0 && this.editorState() !== 'saving') return 'saving';
+     return state;
+   }
+ 
+@@ -86,6 +143,7 @@ export class SaveFeedbackService {
+               await source.retry();
+             } catch {
+               source.state = 'error';
++              source.requestStartedAt = null;
+               this.refresh(false);
+             }
+           }),
+@@ -102,9 +160,10 @@ export class SaveFeedbackService {
+ 
+   private refresh(confirm: boolean): void {
+     const states = [...this.sources.values()].map((source) => source.state);
++    this.trackRequests();
+     const blocked = states.includes('error')
+       ? 'error'
+-      : states.includes('saving')
++      : states.includes('saving') || states.includes('pending')
+         ? 'saving'
+         : null;
+     if (blocked || states.includes('unsaved') || !confirm) {
+@@ -118,7 +177,32 @@ export class SaveFeedbackService {
+     this.timer = setTimeout(() => {
+       this.timer = null;
+       this.editorState.set('idle');
+-    }, 2000);
++    }, SAVED_LINGER_MS);
++  }
++
++  /** Times the oldest request still in flight; one editor's clock never carries to another's. */
++  private trackRequests(): void {
++    this.stopSlowTimer();
++    const starts = [...this.sources.values()].flatMap((source) =>
++      source.requestStartedAt === null ? [] : [source.requestStartedAt],
++    );
++    if (starts.length === 0) {
++      this.slowRequest.set(false);
++      return;
++    }
++    const remaining = Math.min(...starts) + SHOW_SAVING_AFTER_MS - Date.now();
++    this.slowRequest.set(remaining <= 0);
++    if (remaining > 0) {
++      this.slowTimer = setTimeout(() => {
++        this.slowTimer = null;
++        this.trackRequests();
++      }, remaining);
++    }
++  }
++
++  private stopSlowTimer(): void {
++    if (this.slowTimer !== null) clearTimeout(this.slowTimer);
++    this.slowTimer = null;
+   }
+ 
+   private clearTimer(): void {

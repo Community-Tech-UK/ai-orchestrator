@@ -1,0 +1,23 @@
+{
+  "name": "ui-hints",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "check:ui-hints"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:44:30.651849+00:00",
+  "seconds": 3.091,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-ui-hints",
+    "TMPDIR": "/tmp/aio-r4-e8h45wy9"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/ui-hints.log",
+  "logBytes": 154,
+  "logSha256": "cfae05f028036aa875793a50f5e5465f68de5c3350dcd79a90d6b964e57bbd6b"
+}

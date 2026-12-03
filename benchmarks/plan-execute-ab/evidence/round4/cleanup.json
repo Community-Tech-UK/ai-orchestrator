@@ -1,0 +1,58 @@
+{
+  "at": "2026-11-02T23:25:41.544083+00:00",
+  "reportAndSealsWrittenBeforeDeletion": true,
+  "initialCleanupError": {
+    "path": "dist",
+    "errno": 66,
+    "remainingObservedEntries": [
+      ".DS_Store"
+    ],
+    "boundedRetrySucceeded": true
+  },
+  "localPaths": [
+    {
+      "path": "dist",
+      "existedAtFinalAttempt": true,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": ".angular",
+      "existedAtFinalAttempt": false,
+      "attempts": 0,
+      "absentAfter": true
+    },
+    {
+      "path": "node_modules/.vite",
+      "existedAtFinalAttempt": true,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "node_modules/.vite-temp",
+      "existedAtFinalAttempt": true,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "node_modules/.cache",
+      "existedAtFinalAttempt": true,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/plan-execute-ab-r4",
+      "existedAtFinalAttempt": true,
+      "attempts": 1,
+      "absentAfter": true
+    }
+  ],
+  "dependencyInstallPreserved": true,
+  "historicalCheckoutOrDependenciesCopied": false,
+  "databaseClustersCreated": false,
+  "browserBinariesCreated": false,
+  "remotePathsRemoved": 0,
+  "remoteCleanup": "BLOCKED_BY_AUTOMATIC_APPROVAL_REVIEW",
+  "unknownInitializationWorkerPidSafelyAttributable": false,
+  "unscopedProcessSweepOrKill": false
+}

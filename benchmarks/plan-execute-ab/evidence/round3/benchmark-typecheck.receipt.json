@@ -1,0 +1,24 @@
+{
+  "name": "benchmark-typecheck",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npx",
+    "--no-install",
+    "tsc",
+    "--noEmit",
+    "-p",
+    "benchmarks/plan-execute-ab/tsconfig.json"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-02T21:26:44.675911+00:00",
+  "seconds": 2.358,
+  "exitCode": 0,
+  "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+  "envOverrides": {
+    "AIO_TEST_SUMMARY": "0"
+  },
+  "log": "benchmark-typecheck.log",
+  "logBytes": 0,
+  "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

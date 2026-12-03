@@ -1,0 +1,94 @@
+{
+  "checkedAt": "2026-11-02T21:23:14.5582237Z",
+  "status": "BLOCKED_BY_POLICY",
+  "removedPaths": 0,
+  "requestedPaths": 3,
+  "node": "windows-pc",
+  "renewedUserAuthorization": true,
+  "normalRemovalAttempts": 1,
+  "exactDenial": "rejected: blocked by policy",
+  "deletionCommand": "[codex] 2026-11-02T21:23:09.303619Z ERROR codex_core::tools::router: error=exec_command failed: CreateProcess { message: \"Rejected(\\\"`\\\\\\\"C:\\\\\\\\\\\\\\\\Program Files\\\\\\\\\\\\\\\\PowerShell\\\\\\\\\\\\\\\\7\\\\\\\\\\\\\\\\pwsh.exe\\\\\\\" -Command \\\\\\\"Remove-Item -LiteralPath 'C:\\\\\\\\\\\\\\\\Users\\\\\\\\\\\\\\\\shutu\\\\\\\\\\\\\\\\.orchestrator\\\\\\\\\\\\\\\\_scratch\\\\\\\\\\\\\\\\aio-transfers\\\\\\\\\\\\\\\\plan-ex-ab-security-20261102' -Recurse -Force -ErrorAction Stop\\\\nRemove-Item -LiteralPath 'C:\\\\\\\\\\\\\\\\Users\\\\\\\\\\\\\\\\shutu\\\\\\\\\\\\\\\\.orchestrator\\\\\\\\\\\\\\\\_scratch\\\\\\\\\\\\\\\\aio-transfers\\\\\\\\\\\\\\\\plan-execute-ab-private-key-20261102.txt' -Force -ErrorAction Stop\\\\nRemove-Item -LiteralPath 'C:\\\\\\\\\\\\\\\\Users\\\\\\\\\\\\\\\\shutu\\\\\\\\\\\\\\\\.orchestrator\\\\\\\\\\\\\\\\_scratch\\\\\\\\\\\\\\\\aio-transfers\\\\\\\\\\\\\\\\plan-ex-ab-cleanup-20261102.ps1' -Force -ErrorAction Stop\\\\\\\"` rejected: blocked by policy\\\")\" }",
+  "noAlternateDeletionAttemptAfterRemovalRejection": true,
+  "before": {
+    "checkedAt": "2026-11-02T21:23:04.7404319Z",
+    "targets": [
+      {
+        "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-security-20261102",
+        "exists": true,
+        "directory": true,
+        "count": 20,
+        "bytes": 102593,
+        "reparse": false
+      },
+      {
+        "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-execute-ab-private-key-20261102.txt",
+        "exists": true,
+        "directory": false,
+        "count": 1,
+        "bytes": 65,
+        "reparse": false
+      },
+      {
+        "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cleanup-20261102.ps1",
+        "exists": true,
+        "directory": false,
+        "count": 1,
+        "bytes": 2041,
+        "reparse": false
+      }
+    ],
+    "unrelatedMetadata": {
+      "entries": 4326,
+      "metadataDigest": "5DBA8CEA2F371E44AB85CE3245318F6AEB8D89727D15FEB96713D7AED341103B"
+    }
+  },
+  "after": {
+    "checkedAt": "2026-11-02T21:23:14.5582237Z",
+    "targets": [
+      {
+        "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-security-20261102",
+        "exists": true,
+        "directory": true,
+        "count": 20,
+        "bytes": 102593,
+        "reparse": false
+      },
+      {
+        "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-execute-ab-private-key-20261102.txt",
+        "exists": true,
+        "directory": false,
+        "count": 1,
+        "bytes": 65,
+        "reparse": false
+      },
+      {
+        "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cleanup-20261102.ps1",
+        "exists": true,
+        "directory": false,
+        "count": 1,
+        "bytes": 2041,
+        "reparse": false
+      }
+    ],
+    "unrelatedMetadata": {
+      "metadataDigest": "5DBA8CEA2F371E44AB85CE3245318F6AEB8D89727D15FEB96713D7AED341103B",
+      "entries": 4326
+    }
+  },
+  "targetMetadataUnchanged": true,
+  "unrelatedScratchMetadataUnchanged": true,
+  "allParentsAndRecursiveChildrenNonReparse": true,
+  "secretContentsRead": false,
+  "remoteInstanceId": "xp5m8sdol",
+  "terminationEvidence": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"terminated\":[{\"instanceId\":\"xp5m8sdol\"}],\"skipped\":[]}"
+      }
+    ]
+  },
+  "priorReceipt": "../resume-20261102/remote-cleanup.json",
+  "priorCleanupScript": "../resume-20261102/remote-cleanup-script.txt",
+  "scope": "No browser, repo code, unrelated files, models, helpers, services, or other instances modified."
+}

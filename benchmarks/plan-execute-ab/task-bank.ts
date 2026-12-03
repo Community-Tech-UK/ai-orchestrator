@@ -28,6 +28,15 @@ export function validateTaskBank(bank: TaskBank): void {
       || !task.hiddenTestAmendment.patchFile.trim() || !/^[a-f0-9]{64}$/.test(task.hiddenTestAmendment.sha256))) {
       throw new Error(`task ${task.id}: invalid scoring amendment provenance`);
     }
+    if (task.promptAmendment) {
+      const { version, originalPrompt, reason, decidedAt } = task.promptAmendment;
+      if (!version.trim() || !originalPrompt.trim() || !reason.trim() || !decidedAt.trim()) {
+        throw new Error(`task ${task.id}: invalid prompt amendment provenance`);
+      }
+      if (task.prompt === originalPrompt || !task.prompt.startsWith(originalPrompt)) {
+        throw new Error(`task ${task.id}: prompt amendment must only add text to the original prompt`);
+      }
+    }
     for (const line of task.prompt.split('\n')) {
       if (line.includes(task.commitSha) || line.includes(task.parentSha)) {
         throw new Error(`task ${task.id}: prompt leaks a commit sha`);

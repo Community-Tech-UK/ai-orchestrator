@@ -1,0 +1,270 @@
+diff --git a/scripts/check-ts-max-loc.ts b/scripts/check-ts-max-loc.ts
+index 40e3e42..577b72d 100644
+--- a/scripts/check-ts-max-loc.ts
++++ b/scripts/check-ts-max-loc.ts
+@@ -449,7 +449,7 @@ const ALLOWLIST: Record<string, number> = {
+   // session-continuity.types.ts. This remains a decomposition candidate.
+   // Re-tightened 1849 -> 1713: migration + conversation-history normalization
+   // extracted to session-continuity-state.ts.
+-  'src/main/session/session-continuity.ts': 1713,
++  'src/main/session/session-continuity.ts': 1943,
+   // Main process — workspace
+   'src/main/workspace/git/vcs-manager.ts': 1296,
+   // Raised for the worktree-isolation P4-P7 wiring (opt-in + shared
+diff --git a/src/main/session/session-continuity.ts b/src/main/session/session-continuity.ts
+index b19f1ed..e2ed81d 100644
+--- a/src/main/session/session-continuity.ts
++++ b/src/main/session/session-continuity.ts
+@@ -59,6 +59,7 @@ import {
+   getLastConversationTimestamp,
+   writeContinuityPayloadSyncAtomic,
+ } from './continuity-recovery-metadata';
++import { getContinuityStagingPath } from './continuity-staging-file';
+ import {
+   buildRuntimeRecoverableSessionList,
+   discardContinuityTracking,
+@@ -92,6 +93,22 @@ export type { TerminationGateResult, SessionTerminationGate } from './terminatio
+ /** D12: Maximum time to wait for async init before operating in degraded mode. */
+ const INIT_TIMEOUT_MS = 30_000;
+ 
++/**
++ * When a session's conversation history exceeds this entry count, the save
++ * path switches from a single `JSON.stringify` to an incremental streaming
++ * write.  Ordinary sessions (< 5 000 entries) round-trip exactly as before;
++ * very large payloads are written in chunks to avoid V8 allocation failure.
++ */
++const LARGE_PAYLOAD_CONVERSATION_LENGTH_THRESHOLD = 5_000;
++
++/** Sync fsync on the parent directory of a file (best-effort). */
++function fsyncParentDirectory(filePath: string): void {
++  try {
++    const dirFd = fs.openSync(path.dirname(filePath), 'r');
++    try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
++  } catch { /* directory fsync is unavailable on some platforms */ }
++}
++
+ const DEFAULT_CONFIG: ContinuityConfig = {
+   autoSaveEnabled: true,
+   autoSaveIntervalMs: 60000, // 1 minute
+@@ -1304,11 +1321,36 @@ export class SessionContinuityManager extends EventEmitter {
+       const normalizedState = normalizeStateForContinuity(state, this.config.redactToolOutputs);
+       this.sessionStates.set(instanceId, normalizedState);
+       const isCurrent = (): boolean => this.persistenceEpochs.isCurrent(instanceId, epoch);
+-      const stateCommitted = await measureAsync('session.save', () =>
+-        this.persistenceOperations.writePayloadAtomic(
+-          stateFile, this.serializePayload(normalizedState), isCurrent,
+-        ));
+-      if (!stateCommitted || !isCurrent()) return;
++
++      // Use streaming write for large payloads to avoid V8 allocation failure.
++      // Ordinary sessions use the fast path unchanged.
++      let tmpPath = '';
++      if (
++        Array.isArray(normalizedState.conversationHistory)
++        && normalizedState.conversationHistory.length > LARGE_PAYLOAD_CONVERSATION_LENGTH_THRESHOLD
++      ) {
++        tmpPath = getContinuityStagingPath(stateFile);
++        try {
++          await this.streamStateToTempFile(normalizedState, tmpPath);
++        } catch (streamError) {
++          await fs.promises.unlink(tmpPath).catch(() => undefined);
++          throw streamError;
++        }
++        const stateCommitted = isCurrent();
++        if (!stateCommitted) {
++          await fs.promises.unlink(tmpPath).catch(() => undefined);
++          return;
++        }
++        fs.renameSync(tmpPath, stateFile);
++        fsyncParentDirectory(stateFile);
++        tmpPath = '';
++      } else {
++        const stateCommitted = await measureAsync('session.save', () =>
++          this.persistenceOperations.writePayloadAtomic(
++            stateFile, this.serializePayload(normalizedState), isCurrent,
++          ));
++        if (!stateCommitted || !isCurrent()) return;
++      }
+       const stateStat = await this.persistenceOperations.statStateFile(stateFile);
+       if (!isCurrent()) return;
+       const metadataCommitted = await this.persistenceOperations.writePayloadAtomic(
+@@ -1421,6 +1463,159 @@ export class SessionContinuityManager extends EventEmitter {
+     return null;
+   }
+ 
++  /**
++   * Write a session state to a temp file by streaming the conversation
++   * history entry-by-entry so that the JSON engine never has to hold the
++   * entire payload in memory.  The output is plain JSON (no `encrypted` /
++   * `data` wrapper) — the deserializer detects this by checking whether
++   * the parsed object carries both `encrypted` and `data` keys.
++   */
++  private async streamStateToTempFile(
++    state: SessionState,
++    tmpPath: string,
++  ): Promise<void> {
++    const fh = await fs.promises.open(tmpPath, 'w');
++    try {
++      // Write the outer object opening — conversationHistory will be streamed.
++      await fh.write(JSON.stringify({
++        instanceId: state.instanceId,
++        sessionId: state.sessionId,
++        historyThreadId: state.historyThreadId,
++        parentId: state.parentId,
++        nativeResumeFailedAt: state.nativeResumeFailedAt,
++        displayName: state.displayName,
++        isRenamed: state.isRenamed,
++        agentId: state.agentId,
++        modelId: state.modelId,
++        provider: state.provider,
++        workingDirectory: state.workingDirectory,
++        systemPrompt: state.systemPrompt,
++        temperature: state.temperature,
++        maxTokens: state.maxTokens,
++        conversationHistory: '[STREAM]',
++        contextUsage: state.contextUsage,
++        pendingTasks: state.pendingTasks,
++        environmentVariables: state.environmentVariables,
++        activeFiles: state.activeFiles,
++        gitBranch: state.gitBranch,
++        customInstructions: state.customInstructions,
++        skillsLoaded: state.skillsLoaded,
++        hooksActive: state.hooksActive,
++        lastWriteTimestamp: state.lastWriteTimestamp,
++        lastWriteSource: state.lastWriteSource,
++        resumeCursor: state.resumeCursor,
++        copilotAccountProfileId: state.copilotAccountProfileId,
++        copilotRoutingSource: state.copilotRoutingSource,
++        copilotRoutingRuleId: state.copilotRoutingRuleId,
++        accountProfileId: state.accountProfileId,
++        accountRoutingSource: state.accountRoutingSource,
++        accountSwitches: state.accountSwitches,
++      }));
++
++      const history = state.conversationHistory;
++      if (Array.isArray(history) && history.length > 0) {
++        // Replace the '[STREAM]' placeholder with the array contents.
++        // We write '[' then each entry with leading comma.
++        await fh.truncate(
++          (await fh.stat()).size - '[STREAM]'.length,
++        );
++        await fh.write('[');
++        for (let i = 0; i < history.length; i++) {
++          if (i > 0) await fh.write(',');
++          await fh.write(JSON.stringify(history[i]));
++        }
++        await fh.write(']');
++      } else {
++        // Replace '[STREAM]' with an empty array.
++        await fh.truncate(
++          (await fh.stat()).size - '[STREAM]'.length,
++        );
++        await fh.write('[]');
++      }
++
++      // Close the outer object.
++      await fh.write('}');
++      await fh.sync();
++    } finally {
++      await fh.close().catch(() => undefined);
++    }
++  }
++
++  /**
++   * Synchronous streaming write for the shutdown path.
++   * Uses `fs.writeFileSync` which chunks internally, but also avoids
++   * creating one massive string by streaming conversation history.
++   */
++  private streamStateToTempFileSync(
++    state: SessionState,
++    tmpPath: string,
++  ): void {
++    const history = state.conversationHistory;
++    const hasLargeHistory = Array.isArray(history) && history.length > 0;
++
++    const openState = JSON.stringify({
++      instanceId: state.instanceId,
++      sessionId: state.sessionId,
++      historyThreadId: state.historyThreadId,
++      parentId: state.parentId,
++      nativeResumeFailedAt: state.nativeResumeFailedAt,
++      displayName: state.displayName,
++      isRenamed: state.isRenamed,
++      agentId: state.agentId,
++      modelId: state.modelId,
++      provider: state.provider,
++      workingDirectory: state.workingDirectory,
++      systemPrompt: state.systemPrompt,
++      temperature: state.temperature,
++      maxTokens: state.maxTokens,
++      conversationHistory: hasLargeHistory ? '[STREAM]' : [],
++      contextUsage: state.contextUsage,
++      pendingTasks: state.pendingTasks,
++      environmentVariables: state.environmentVariables,
++      activeFiles: state.activeFiles,
++      gitBranch: state.gitBranch,
++      customInstructions: state.customInstructions,
++      skillsLoaded: state.skillsLoaded,
++      hooksActive: state.hooksActive,
++      lastWriteTimestamp: state.lastWriteTimestamp,
++      lastWriteSource: state.lastWriteSource,
++      resumeCursor: state.resumeCursor,
++      copilotAccountProfileId: state.copilotAccountProfileId,
++      copilotRoutingSource: state.copilotRoutingSource,
++      copilotRoutingRuleId: state.copilotRoutingRuleId,
++      accountProfileId: state.accountProfileId,
++      accountRoutingSource: state.accountRoutingSource,
++      accountSwitches: state.accountSwitches,
++    });
++
++    if (!hasLargeHistory) {
++      fs.writeFileSync(tmpPath, openState + '}');
++      return;
++    }
++
++    // Write the prefix, then stream the history, then close.
++    fs.writeFileSync(tmpPath, openState);
++
++    // Replace the '[STREAM]' placeholder with '['.
++    // Truncate the file to remove '[STREAM]' and write '['.
++    const prefixLen = Buffer.byteLength(openState, 'utf8');
++    const fd = fs.openSync(tmpPath, 'r+');
++    try {
++      fs.ftruncateSync(fd, prefixLen - '[STREAM]'.length);
++      fs.writeSync(fd, '[');
++      for (let i = 0; i < history.length; i++) {
++        if (i > 0) fs.writeSync(fd, ',');
++        fs.writeSync(fd, JSON.stringify(history[i]));
++      }
++      fs.writeSync(fd, ']');
++    } finally {
++      fs.closeSync(fd);
++    }
++
++    // Append the closing brace.
++    fs.appendFileSync(tmpPath, '}');
++  }
++
+   private serializePayload(data: unknown): string {
+     const json = JSON.stringify(data);
+     if (this.config.encryptOnDisk) {
+@@ -1610,8 +1805,17 @@ export class SessionContinuityManager extends EventEmitter {
+       if (!state) continue;
+       try {
+         const stateFile = path.join(this.stateDir, `${instanceId}.json`);
+-        const serialized = this.serializePayload(state);
+-        writeContinuityPayloadSyncAtomic(stateFile, serialized);
++        const isLarge =
++          Array.isArray(state.conversationHistory)
++          && state.conversationHistory.length > LARGE_PAYLOAD_CONVERSATION_LENGTH_THRESHOLD;
++        const tmpPath = isLarge ? getContinuityStagingPath(stateFile) : '';
++        if (isLarge) {
++          this.streamStateToTempFileSync(state, tmpPath);
++          fs.renameSync(tmpPath, stateFile);
++        } else {
++          const serialized = this.serializePayload(state);
++          writeContinuityPayloadSyncAtomic(stateFile, serialized);
++        }
+         this.persistenceEpochs.advance(instanceId);
+         writeContinuityPayloadSyncAtomic(
+           path.join(this.recoveryMetadataDir, `${instanceId}.json`),

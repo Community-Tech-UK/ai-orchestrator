@@ -1,0 +1,13 @@
+{
+  "tool": "mcp__orchestrator__list_remote_nodes",
+  "checkedAt": "2026-11-02T19:29:05.769Z",
+  "node": {
+    "name": "windows-pc",
+    "status": "connected",
+    "connected": true,
+    "lastHeartbeat": 1793647743263,
+    "activeInstances": 2
+  },
+  "modelHealthOrInferenceNotTested": true,
+  "remoteTaskStarted": false
+}

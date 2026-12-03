@@ -1,6 +1,8 @@
 import { createWriteStream, mkdirSync } from 'fs';
 import { dirname } from 'path';
 import { buildClaudeInvocation, buildCodexInvocation, summarizeAgentResult } from './arms';
+import { manageProcessGroup, requireProcessGroups } from './process-group';
+import { executionSignal, registerOwnedProcess, throwIfStopped, withExecutionScope } from './execution-lifecycle';
 import type { AgentRunResult, TokenUsage } from './types';
 import { addUsage, emptyUsage } from './types';
 
@@ -172,17 +174,22 @@ export function parseClaudeStream(lines: string[]): StreamParseState {
  * while processing the prompt"), so counting `turn.started` gave arm G a whole
  * prompt as one turn — no cap at all. The unit that matches `claude
  * --max-turns` (one assistant message = one model invocation) is the internal
- * model/tool cycle: one model response and the tool execution that follows it.
+ * model/tool cycle. Exec does not expose model-response IDs, so this is an
+ * observable proxy, not proof of exact equivalence to Claude's native limit.
  *
  * A cycle opens at a model-produced item (`reasoning`, `agent_message`) or at
  * the first tool item (`command_execution`, `file_change`, `mcp_tool_call`,
- * `web_search`) of a response that produced none; a tool item's completion
- * closes it. `item.started` opens cycles in real streams (so the cap kills the
- * over-budget cycle BEFORE its work runs); completed-only streams (older
- * fixtures) still count the same cycles. `todo_list`/`error` items never count.
+ * `web_search`) of a response that produced none; completion of all dispatched
+ * tools closes it. Exec emits model items only at completion, and tool-start
+ * events describe work already dispatched: a stream kill cannot guarantee
+ * prevention of the over-budget response or its side effects. `todo_list`/
+ * `error` items never count. Retained G comparisons need separate equivalence
+ * evidence before being treated as sharing Claude's execution budget.
  */
 export class CodexTurnCounter {
   private cycleOpen = false;
+  private readonly pendingTools = new Set<string>();
+  private readonly completedTools = new Set<string>();
 
   /** Feed one stream event; returns true when it opens a new model/tool cycle. */
   handle(event: Record<string, unknown>): boolean {
@@ -190,6 +197,8 @@ export class CodexTurnCounter {
     if (type === 'turn.started') {
       // A new prompt is a hard cycle boundary.
       this.cycleOpen = false;
+      this.pendingTools.clear();
+      this.completedTools.clear();
       return false;
     }
     if (type !== 'item.started' && type !== 'item.completed') return false;
@@ -204,8 +213,17 @@ export class CodexTurnCounter {
       || itemType === 'mcp_tool_call'
       || itemType === 'web_search'
     ) {
+      const id = typeof item['id'] === 'string' ? item['id'] : undefined;
+      if (id !== undefined && this.completedTools.has(id)) return false;
       const opened = this.open();
-      if (type === 'item.completed') this.cycleOpen = false;
+      if (id !== undefined && type === 'item.started') this.pendingTools.add(id);
+      if (type === 'item.completed') {
+        if (id !== undefined) {
+          this.pendingTools.delete(id);
+          this.completedTools.add(id);
+        }
+        if (this.pendingTools.size === 0) this.cycleOpen = false;
+      }
       return opened;
     }
     return false;
@@ -267,10 +285,10 @@ export function parseCodexStream(lines: string[]): StreamParseState {
 /**
  * Stream-level turn cap. `claude` enforces its own `--max-turns`; `codex exec`
  * has no such flag, so the shared turn cap ("same limits for every arm") is
- * enforced here: the turn after the last allowed one is killed before it runs.
+ * enforced on observed cycles here: the first over-budget event kills the child.
  * `noteEvent` counts the same unit `parseCodexStream` reports (model/tool
  * cycles — see CodexTurnCounter), so the live cap and the recorded `turns`
- * can never drift apart.
+ * use the same counter. This is not a native pre-execution budget guarantee.
  */
 export interface TurnCapRule {
   maxTurns: number;
@@ -289,19 +307,19 @@ async function runStreamChild(
   onEvent?: (event: Record<string, unknown>) => 'abort' | undefined,
   turnCap?: TurnCapRule,
 ): Promise<AgentRunResult> {
+  throwIfStopped();
+  requireProcessGroups();
+  const [cmd, ...args] = command;
+  if (!cmd) return summarizeAgentResult({ error: 'empty agent command', rawLogPath: logPath });
   const { spawn } = await import('child_process');
+  throwIfStopped();
   const startedAt = Date.now();
   mkdirSync(dirname(logPath), { recursive: true });
   const log = createWriteStream(logPath, { flags: 'a' });
-  log.write(`\n=== ${new Date().toISOString()} ${command.join(' ')} (cwd ${cwd}) ===\n`);
+  const logClosed = new Promise<void>((resolveClose) => log.once('close', resolveClose));
 
   return new Promise<AgentRunResult>((resolve) => {
-    const [cmd, ...args] = command;
-    if (!cmd) {
-      resolve(summarizeAgentResult({ error: 'empty agent command', rawLogPath: logPath }));
-      return;
-    }
-    const child = spawn(cmd, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     const stdoutLines: string[] = [];
     let stderrText = '';
     let stdoutBuffer = '';
@@ -311,58 +329,70 @@ async function runStreamChild(
     let turnStarts = 0;
     let hitTurnCap = false;
     let frozenByTurnCap = false;
+    let logError: string | undefined;
+    const group = manageProcessGroup(child, () => finish(child.exitCode));
+    const settledProcess = registerOwnedProcess(group);
+    const signal = executionSignal();
+
+    const terminate = (): void => {
+      if (settled) return;
+      group.terminate();
+    };
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGTERM');
-      setTimeout(() => child.kill('SIGKILL'), 5_000);
+      terminate();
     }, timeoutMs);
+    log.on('error', (error) => {
+      logError = `raw log failed: ${error.message}`;
+      terminate();
+    });
+    log.write(`\n=== ${new Date().toISOString()} ${command.join(' ')} (cwd ${cwd}) ===\n`);
+
+    const noteLine = (part: string): void => {
+      if (frozenByTurnCap) return;
+      let event: Record<string, unknown> | undefined;
+      try {
+        event = JSON.parse(part) as Record<string, unknown>;
+      } catch {
+        event = undefined;
+      }
+      if (event && turnCap && turnCap.noteEvent(event)) {
+        if (turnStarts >= turnCap.maxTurns) {
+          // Stop when the stream first exposes an over-budget cycle. Its
+          // work may already have begun; excluding it from the parsed result
+          // does not establish execution-budget equivalence with Claude.
+          hitTurnCap = true;
+          frozenByTurnCap = true;
+          terminate();
+          return;
+        }
+        turnStarts += 1;
+      }
+      stdoutLines.push(part);
+      if (event && onEvent) {
+        try {
+          if (onEvent(event) === 'abort') {
+            abortReason = 'aborted by caller (takeover monitor)';
+            terminate();
+          }
+        } catch {
+          // Non-JSON lines are not events; a monitor throw must not kill the run.
+        }
+      }
+    };
 
     child.stdout?.on('data', (data: Buffer) => {
       const text = data.toString();
-      log.write(text);
+      if (!logError) log.write(text);
       stdoutBuffer += text;
       const parts = stdoutBuffer.split('\n');
       stdoutBuffer = parts.pop() ?? '';
-      for (const part of parts) {
-        if (frozenByTurnCap) continue;
-        let event: Record<string, unknown> | undefined;
-        try {
-          event = JSON.parse(part) as Record<string, unknown>;
-        } catch {
-          event = undefined;
-        }
-        if (event && turnCap && turnCap.noteEvent(event)) {
-          if (turnStarts >= turnCap.maxTurns) {
-            // The budget is spent before this turn runs: kill the child and
-            // drop the over-budget turn's events so they can never count —
-            // the cap means at most maxTurns turns execute, same as `claude
-            // --max-turns` (whose runs end with no extra turn either).
-            hitTurnCap = true;
-            frozenByTurnCap = true;
-            child.kill('SIGTERM');
-            setTimeout(() => child.kill('SIGKILL'), 5_000);
-            continue;
-          }
-          turnStarts += 1;
-        }
-        stdoutLines.push(part);
-        if (event && onEvent) {
-          try {
-            if (onEvent(event) === 'abort') {
-              abortReason = 'aborted by caller (takeover monitor)';
-              child.kill('SIGTERM');
-              setTimeout(() => child.kill('SIGKILL'), 5_000);
-            }
-          } catch {
-            // Non-JSON lines are not events; a monitor throw must not kill the run.
-          }
-        }
-      }
+      for (const part of parts) noteLine(part);
     });
     child.stderr?.on('data', (data: Buffer) => {
       const text = data.toString();
-      log.write(`[stderr] ${text}`);
+      if (!logError) log.write(`[stderr] ${text}`);
       stderrText += text;
     });
     child.stdin?.on('error', () => { /* EPIPE is expected if the child exits before reading stdin. */ });
@@ -373,13 +403,15 @@ async function runStreamChild(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (!frozenByTurnCap && stdoutBuffer.trim()) stdoutLines.push(stdoutBuffer);
+      const cleanupError = group.finish();
+      if (stdoutBuffer.trim()) noteLine(stdoutBuffer);
       log.end();
 
       const state = parse(stdoutLines);
       const errorParts: string[] = [];
       if (abortReason) errorParts.push(abortReason);
       if (spawnError) errorParts.push(spawnError);
+      if (cleanupError) errorParts.push(cleanupError);
       if (timedOut) errorParts.push(`timed out after ${timeoutMs}ms`);
       if (state.resultIsError && state.finalText) {
         // The stream itself reported a failed result; that text is the reason.
@@ -392,18 +424,23 @@ async function runStreamChild(
         errorParts.push('no final text parsed from stream');
       }
 
-      resolve(summarizeAgentResult({
-        finalText: state.finalText,
-        usage: state.usage,
-        turns: state.turns,
-        toolErrors: state.toolErrors,
-        hitTurnCap: state.hitTurnCap || hitTurnCap,
-        durationMs: Date.now() - startedAt,
-        exitCode,
-        timedOut,
-        error: errorParts.length > 0 ? errorParts.join(' | ') : undefined,
-        rawLogPath: logPath,
-      }));
+      void logClosed.then(() => {
+        if (logError) errorParts.push(logError);
+        if (signal?.aborted) errorParts.push('benchmark stop requested');
+        settledProcess(cleanupError);
+        resolve(summarizeAgentResult({
+          finalText: state.finalText,
+          usage: state.usage,
+          turns: state.turns,
+          toolErrors: state.toolErrors,
+          hitTurnCap: state.hitTurnCap || hitTurnCap,
+          durationMs: Date.now() - startedAt,
+          exitCode,
+          timedOut,
+          error: errorParts.length > 0 ? errorParts.join(' | ') : undefined,
+          rawLogPath: logPath,
+        }));
+      });
     };
 
     child.on('error', (err) => finish(null, `spawn error: ${err.message}`));
@@ -426,6 +463,10 @@ export interface AgentInvocationRequest {
 }
 
 export async function runClaudeAgent(request: AgentInvocationRequest): Promise<AgentRunResult> {
+  return withExecutionScope(() => runScopedClaudeAgent(request));
+}
+
+async function runScopedClaudeAgent(request: AgentInvocationRequest): Promise<AgentRunResult> {
   const invocation = buildClaudeInvocation({
     prompt: request.prompt,
     cwd: request.cwd,
@@ -448,11 +489,16 @@ export async function runClaudeAgent(request: AgentInvocationRequest): Promise<A
 }
 
 export async function runCodexAgent(request: AgentInvocationRequest): Promise<AgentRunResult> {
+  return withExecutionScope(() => runScopedCodexAgent(request));
+}
+
+async function runScopedCodexAgent(request: AgentInvocationRequest): Promise<AgentRunResult> {
   const invocation = buildCodexInvocation({
     prompt: request.prompt,
     cwd: request.cwd,
     model: request.model,
     env: request.env,
+    readOnly: request.readOnly,
     codexCommand: request.codexCommand,
   });
   const counter = new CodexTurnCounter();
@@ -466,8 +512,8 @@ export async function runCodexAgent(request: AgentInvocationRequest): Promise<Ag
     parseCodexStream,
     request.onEvent,
     // `codex exec` has no `--max-turns`, so the shared turn cap is enforced at
-    // the stream boundary: the model/tool cycle beyond the cap is killed
-    // before its work runs and never counts. `turn.started` is NOT the unit —
+    // the stream boundary: the first observable cycle beyond the cap stops
+    // collection and terminates the child. `turn.started` is NOT the unit —
     // one `codex exec` prompt emits a single `turn.started` around every
     // internal cycle (see CodexTurnCounter) — so the counter tracks the same
     // model/tool cycles `parseCodexStream` reports as `turns`.

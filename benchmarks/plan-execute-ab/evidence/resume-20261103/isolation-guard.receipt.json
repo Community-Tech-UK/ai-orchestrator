@@ -1,0 +1,26 @@
+{
+  "name": "isolation-guard",
+  "argv": [
+    "rtk",
+    "proxy",
+    "node",
+    "--import",
+    "tsx",
+    "--input-type=module",
+    "-e",
+    "import { assertNoAncestorDependencies } from \"./benchmarks/plan-execute-ab/scoring-setup.ts\"; try { assertNoAncestorDependencies(process.cwd()+\"/_scratch/plan-ex-ab-resume-20261103\"); throw Error(\"Expected ancestor rejection missing\"); } catch(e) { if(!String(e.message).startsWith(\"scoring infrastructure: export has ancestor node_modules:\")) throw e; console.log(JSON.stringify({guardRejected:true,error:e.message,sourceExported:false,dependenciesInstalled:false})); }"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:50:50.267880+00:00",
+  "seconds": 0.131,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-isolation-guard",
+    "TMPDIR": "/tmp/aio-r4-e8h45wy9"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/isolation-guard.log",
+  "logBytes": 300,
+  "logSha256": "cff6b2f22c5eb2ad12ac60fb690b39b351cb73156319d69849c7ba92421ca2f5"
+}

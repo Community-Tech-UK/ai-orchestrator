@@ -1,0 +1,201 @@
+{
+  "sessionDir": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab/amended-names-20261127",
+  "createdAt": "2026-11-27T12:14:28.700Z",
+  "arms": [
+    {
+      "armId": "A",
+      "runs": 3,
+      "solved": 0,
+      "solvedRate": 0,
+      "hiddenTestPass": 0,
+      "damageClean": 2,
+      "avgDurationMs": 1305965.3333333333,
+      "avgCoderOutputTokens": 41103.333333333336,
+      "avgClaudeTokens": 8437117.666666666,
+      "avgLocalTokens": 0,
+      "judgeWins": 0,
+      "judgeLosses": 0,
+      "judgeTies": 0,
+      "judgeUnavailable": 0,
+      "failureModes": {
+        "looped": 0,
+        "toolCallErrors": 1,
+        "hitTurnCap": 0,
+        "gaveUp": 0,
+        "error": 0
+      },
+      "tasks": 3,
+      "solvedRateCI95": {
+        "low": 5.551115123125783e-17,
+        "high": 0.5614970317550454
+      },
+      "hiddenTestPassRateCI95": {
+        "low": 5.551115123125783e-17,
+        "high": 0.5614970317550454
+      },
+      "servingSetups": [],
+      "mixedServingSetup": false
+    },
+    {
+      "armId": "D",
+      "runs": 3,
+      "solved": 0,
+      "solvedRate": 0,
+      "hiddenTestPass": 0,
+      "damageClean": 2,
+      "avgDurationMs": 125914.66666666667,
+      "avgCoderOutputTokens": 9814.333333333334,
+      "avgClaudeTokens": 2132657,
+      "avgLocalTokens": 0,
+      "judgeWins": 0,
+      "judgeLosses": 5,
+      "judgeTies": 1,
+      "judgeUnavailable": 0,
+      "failureModes": {
+        "looped": 0,
+        "toolCallErrors": 0,
+        "hitTurnCap": 0,
+        "gaveUp": 0,
+        "error": 0
+      },
+      "tasks": 3,
+      "solvedRateCI95": {
+        "low": 5.551115123125783e-17,
+        "high": 0.5614970317550454
+      },
+      "hiddenTestPassRateCI95": {
+        "low": 5.551115123125783e-17,
+        "high": 0.5614970317550454
+      },
+      "servingSetups": [],
+      "mixedServingSetup": false
+    },
+    {
+      "armId": "G",
+      "runs": 3,
+      "solved": 0,
+      "solvedRate": 0,
+      "hiddenTestPass": 0,
+      "damageClean": 2,
+      "avgDurationMs": 821334,
+      "avgCoderOutputTokens": 23662.666666666668,
+      "avgClaudeTokens": 0,
+      "avgLocalTokens": 0,
+      "judgeWins": 3,
+      "judgeLosses": 2,
+      "judgeTies": 1,
+      "judgeUnavailable": 0,
+      "failureModes": {
+        "looped": 1,
+        "toolCallErrors": 3,
+        "hitTurnCap": 0,
+        "gaveUp": 0,
+        "error": 0
+      },
+      "tasks": 3,
+      "solvedRateCI95": {
+        "low": 5.551115123125783e-17,
+        "high": 0.5614970317550454
+      },
+      "hiddenTestPassRateCI95": {
+        "low": 5.551115123125783e-17,
+        "high": 0.5614970317550454
+      },
+      "servingSetups": [],
+      "mixedServingSetup": false
+    }
+  ],
+  "judgeAgreement": {
+    "bothJudgesCalled": 6,
+    "sameVerdict": 3,
+    "conflictsWithHiddenTests": 0,
+    "hiddenTestComparisonsUnavailable": 0
+  },
+  "speedGate": null,
+  "speedSamples": [],
+  "baselineGaps": [
+    {
+      "armId": "D",
+      "gapPoints": 0,
+      "ci95Points": {
+        "low": -56.14970317550454,
+        "high": 56.14970317550454
+      },
+      "excludesZero": false
+    },
+    {
+      "armId": "G",
+      "gapPoints": 0,
+      "ci95Points": {
+        "low": -56.14970317550454,
+        "high": 56.14970317550454
+      },
+      "excludesZero": false
+    }
+  ],
+  "cost": {
+    "arms": [
+      {
+        "armId": "A",
+        "coderMeteredUsd": 13.819391295000004,
+        "plannerMeteredUsd": 0,
+        "takeoverMeteredUsd": 0,
+        "totalMeteredUsd": 13.819391295000004,
+        "solved": 0,
+        "costPerSolvedUsd": null,
+        "notes": []
+      },
+      {
+        "armId": "D",
+        "coderMeteredUsd": 1.4723029000000003,
+        "plannerMeteredUsd": 3.8537984000000005,
+        "takeoverMeteredUsd": 0,
+        "totalMeteredUsd": 5.326101300000001,
+        "solved": 0,
+        "costPerSolvedUsd": null,
+        "notes": [
+          "includes the Opus planner cost of its tasks (one planner run per task, shared with every plan arm and counted in full, so cost per solved is this workflow standalone)"
+        ]
+      },
+      {
+        "armId": "G",
+        "coderMeteredUsd": 0,
+        "plannerMeteredUsd": 0,
+        "takeoverMeteredUsd": 0,
+        "totalMeteredUsd": 0,
+        "solved": 0,
+        "costPerSolvedUsd": null,
+        "notes": [
+          "Codex runs on ChatGPT plan limits: no metered USD cost"
+        ]
+      }
+    ],
+    "plannerMeteredUsd": 3.8537984000000005,
+    "judgeMeteredUsd": 7.707600600000001,
+    "notes": [
+      "Figures are the CLI-reported total_cost_usd per invocation (what Anthropic billed).",
+      "Plan cost is shared: one Opus planner run per task feeds every plan arm, and each arm is charged its tasks' plans in full — summing arm totals double-counts plans.",
+      "Spend includes runs later quarantined: the money was spent either way."
+    ]
+  },
+  "decisionRules": [
+    {
+      "rule": "speed gate (setup): C2 needs 300+ prompt tok/s and 15+ write tok/s on a real 30k-token prompt",
+      "triggered": false,
+      "detail": "not measured in this session"
+    },
+    {
+      "rule": "pilot stop rule: stop if the better of C1/C2 is more than 25 points behind A on hidden tests",
+      "triggered": false,
+      "detail": "C1/C2 coverage or repeat-run coverage incomplete or unmatched to A — rule not evaluable yet (unless C2 was speed-gated out)"
+    },
+    {
+      "rule": "C1 vs C2: keep C2 in the full run only if it beats C1 clearly (>= 20 points or 2+ tasks)",
+      "triggered": false,
+      "detail": "C1/C2 coverage or repeat-run coverage incomplete or unmatched to A — rule not evaluable yet"
+    }
+  ],
+  "notes": [
+    "Arm G results are descriptive: equivalent execution limits with Claude have not been established. Codex reports completed model output, so stopping its stream cannot guarantee the same pre-execution budget. Do not use retained G comparisons for a quality, speed or subscription recommendation."
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "modelKey": "qwen3.8-27b",
+      "measuredAt": "2026-12-02T11:32:00.058Z",
+      "sample": {
+        "promptTokensPerSec": 2963.0278264253743,
+        "writeTokensPerSec": 49.834533774576606,
+        "promptTokens": 30414,
+        "writeTokens": 256,
+        "durationMs": 25693,
+        "measuredPromptSpeed": true,
+        "source": "wall-clock",
+        "promptEvidence": {
+          "kind": "synthetic",
+          "probePromptTokens": [
+            30454,
+            30414
+          ]
+        }
+      },
+      "decision": null,
+      "note": "synthetic probe prompt (setup reading; the C2 gate requires a real agent prompt via --prompt-file)"
+    },
+    {
+      "modelKey": "qwen3.8-flash-next",
+      "measuredAt": "2026-12-02T12:12:34.281Z",
+      "sample": {
+        "promptTokensPerSec": 686.4941621962764,
+        "writeTokensPerSec": 0,
+        "promptTokens": 30413,
+        "writeTokens": 256,
+        "durationMs": 87379,
+        "measuredPromptSpeed": true,
+        "source": "wall-clock",
+        "promptEvidence": {
+          "kind": "synthetic",
+          "probePromptTokens": [
+            30457,
+            30413
+          ]
+        }
+      },
+      "decision": null,
+      "note": "synthetic probe prompt (setup reading; the C2 gate requires a real agent prompt via --prompt-file)"
+    }
+  ]
+}

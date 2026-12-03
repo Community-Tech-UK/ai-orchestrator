@@ -1,0 +1,26 @@
+{
+  "name": "checks-ui-hints",
+  "command": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "check:ui-hints"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+  "startedAtUtc": "2026-11-02T18:51:50.768609+00:00",
+  "durationSeconds": 2.719,
+  "actualExit": 0,
+  "timedOut": false,
+  "cleanupError": null,
+  "log": "checks-ui-hints.log",
+  "logSha256": "cfae05f028036aa875793a50f5e5465f68de5c3350dcd79a90d6b964e57bbd6b",
+  "envOverrides": {
+    "AIO_TEST_SUMMARY": "0",
+    "TSX_DISABLE_CACHE": "1",
+    "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+    "TMPDIR": "_scratch/plan-execute-ab-round2/gates/tmp",
+    "NG_BUILD_MAX_WORKERS": "2"
+  }
+}

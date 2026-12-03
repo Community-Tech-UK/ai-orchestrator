@@ -1,0 +1,10 @@
+{
+  "baseRevision": "dccbc6e25",
+  "currentHEAD": "d69d6e71d40788b081d30ce4f5eea6732343c086",
+  "previousTrackedEvidenceFiles": 1078,
+  "currentLooseEvidenceFiles": 19,
+  "currentCandidateFiles": 79,
+  "looseHistoricalMts": [],
+  "trackedDiffAgainstBase": "60 files changed, 11832 insertions(+)",
+  "note": "Git diff excludes newly untracked archive/current receipt files until coordinator stages. Candidate-file count includes those files."
+}

@@ -1,0 +1,23 @@
+{
+  "name": "tailnet-up-diagnostic",
+  "argv": [
+    "rtk",
+    "proxy",
+    "python3",
+    "-c",
+    "import subprocess,shutil,json,re,sys; exe=shutil.which(\"tailscale\") or \"/Applications/Tailscale.app/Contents/MacOS/Tailscale\"; r=subprocess.run([\"rtk\",\"proxy\",exe,\"up\",\"--timeout=15s\"],capture_output=True,text=True,timeout=20); text=r.stderr; text=re.sub(r\"https?://\\S+\",\"[URL REDACTED]\",text); text=re.sub(r\"tskey-[A-Za-z0-9-]+\",\"[KEY REDACTED]\",text); print(json.dumps({\"exitCode\":r.returncode,\"stderrSanitized\":text})); sys.exit(r.returncode)"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:56:27.968317+00:00",
+  "seconds": 0.125,
+  "exitCode": 1,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-tailnet-up-diagnostic",
+    "TMPDIR": "/tmp/aio-r4-e8h45wy9"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/tailnet-up-diagnostic.log",
+  "logBytes": 326,
+  "logSha256": "615d6f4bae337d1a844f4ff8a0b472e2ff7f682a11846d3810995fdb8d77945b"
+}

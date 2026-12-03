@@ -1,0 +1,52 @@
+{
+  "StartedUtc": "2026-11-02T19:41:55.9843487Z",
+  "NoInferenceRequests": true,
+  "RoutingManagedByCoordinator": true,
+  "NativePid": 22680,
+  "UnloadedOriginal": true,
+  "Restored": true,
+  "Errors": [],
+  "KeyAcl": {
+    "InheritanceDisabled": true,
+    "AllowedSids": [
+      "S-1-5-18",
+      "S-1-5-21-4256542103-1639699464-978430638-1001"
+    ],
+    "KeyRetained": true
+  },
+  "OriginalProcess": {
+    "ProcessId": 19120,
+    "Name": "llama-server.exe",
+    "ExecutablePath": "C:\\Users\\shutu\\.lmstudio\\extensions\\backends\\llama.cpp-win-x86_64-nvidia-cuda12-avx2-2.64.0\\llama-server.exe"
+  },
+  "PreflightMatched": true,
+  "ReadinessSeconds": 32.31,
+  "ReadyWithin180Seconds": true,
+  "Listener": [
+    {
+      "LocalAddress": "100.113.93.104",
+      "LocalPort": 1235,
+      "OwningProcess": 22680
+    }
+  ],
+  "Authentication": {
+    "MissingCredentialStatus": 401,
+    "InvalidCredentialStatus": 401,
+    "CorrectCredentialStatus": 200,
+    "ReturnedModelIds": [
+      "C:\\Users\\shutu\\.lmstudio\\models\\lmstudio-community\\Qwen3.6-35B-A3B-GGUF\\Qwen3.6-35B-A3B-Q4_K_M.gguf"
+    ]
+  },
+  "AuthenticationDiagnosticPassed": true,
+  "NativePidGone": true,
+  "Port1235Empty": true,
+  "RestoredHelperProcesses": [
+    {
+      "ProcessId": 53444,
+      "Name": "llama-server.exe",
+      "ExecutablePath": "C:\\Users\\shutu\\.lmstudio\\extensions\\backends\\llama.cpp-win-x86_64-nvidia-cuda12-avx2-2.64.0\\llama-server.exe"
+    }
+  ],
+  "FinishedUtc": "2026-11-02T19:42:59.2846679Z",
+  "A2Claimed": false
+}

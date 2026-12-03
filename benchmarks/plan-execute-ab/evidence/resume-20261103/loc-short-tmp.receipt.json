@@ -1,0 +1,23 @@
+{
+  "name": "loc-short-tmp",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "check:ts-max-loc"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:44:29.512210+00:00",
+  "seconds": 1.263,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-loc-short-tmp",
+    "TMPDIR": "/tmp/aio-r4-e8h45wy9"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/loc-short-tmp.log",
+  "logBytes": 9945,
+  "logSha256": "73f718920ea45afb6a2fced34873744a58dd42e72a2829238cbc5e33fc837542"
+}

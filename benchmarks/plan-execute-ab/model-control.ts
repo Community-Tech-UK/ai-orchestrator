@@ -18,10 +18,11 @@ export class ModelControl {
     }
     const result = await runCommand(argv, { timeoutMs: 120_000 });
     return {
-      ok: result.exitCode === 0,
+      ok: result.exitCode === 0 && !result.timedOut,
       command: shellCommand,
       result,
-      error: result.exitCode === 0 ? undefined : `exit ${result.exitCode}: ${result.stderr.slice(0, 300)}`,
+      error: result.timedOut ? `timed out after 120000ms: ${result.stderr.slice(0, 300)}`
+        : result.exitCode === 0 ? undefined : `exit ${result.exitCode}: ${result.stderr.slice(0, 300)}`,
     };
   }
 

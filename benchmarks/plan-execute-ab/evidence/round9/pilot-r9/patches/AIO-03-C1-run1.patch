@@ -1,0 +1,339 @@
+diff --git a/src/main/session/continuity-payload-serializer.ts b/src/main/session/continuity-payload-serializer.ts
+new file mode 100644
+index 0000000..5bed746
+--- /dev/null
++++ b/src/main/session/continuity-payload-serializer.ts
+@@ -0,0 +1,182 @@
++/**
++ * Chunked serializer for continuity payload envelopes.
++ *
++ * The legacy save path ran `JSON.stringify(data)` and then wrapped that result
++ * in a second `JSON.stringify`, so the engine held two full-length copies of a
++ * large session at once, and the second one is LARGER (it is the escaped text
++ * of the first). A 19k-message thread exceeded the V8 allocation limit and
++ * aborted the main process mid-save.
++ *
++ * These pure functions stream the envelope in character chunks instead:
++ * `jsonTextPieces` yields the JSON of `data` fragment by fragment (one
++ * `JSON.stringify` call per leaf, so a single message's content is never
++ * re-serialized as part of the whole state), `batchPieces` joins whole pieces
++ * up to a target size without ever splitting a piece (2-code-unit emoji and
++ * lone surrogates stay intact), and the envelope helpers wrap each batch the
++ * same way the legacy one-shot code wrapped the whole string. Because JSON
++ * escaping is per-character and batches only break between whole pieces, the
++ * plain envelope is byte-identical to the legacy
++ * `JSON.stringify({ encrypted: false, data: JSON.stringify(data) })`.
++ *
++ * No Electron imports: this module must stay loadable from plain Node tests.
++ */
++
++export const CONTINUITY_PAYLOAD_TARGET_CHARS = 1 << 20;
++
++export interface SerializeContinuityPayloadOptions {
++  /**
++   * Encrypts the inner JSON text (Electron `safeStorage` style). When given,
++   * the envelope is `{"encrypted":true,"data":"<base64 ciphertext>"}`.
++   */
++  encrypt?: (plaintext: string) => Buffer;
++  /**
++   * Target size of each emitted chunk in characters. A chunk never exceeds
++   * this plus the largest single piece, and a piece is never split.
++   */
++  targetChars?: number;
++}
++
++function isOmittedValue(value: unknown): boolean {
++  return typeof value === 'undefined' || typeof value === 'function' || typeof value === 'symbol';
++}
++
++/**
++ * JSON.stringify resolves `toJSON` before serializing; the piece walker must
++ * do the same or Date/Buffer/RegExp values would serialize differently than
++ * the legacy one-shot path.
++ */
++function resolveToJSON(value: unknown): unknown {
++  if (value !== null && typeof value === 'object') {
++    const toJSON = (value as { toJSON?: unknown }).toJSON;
++    if (typeof toJSON === 'function') return (toJSON as () => unknown).call(value);
++  }
++  return value;
++}
++
++/**
++ * `JSON.stringify(x)` returns undefined exactly when the once-toJSON-resolved
++ * value is undefined, a function, or a symbol. The legacy envelope in that
++ * case omits `data` entirely: `{"encrypted":false}`.
++ */
++function stringifiesToUndefined(data: unknown): boolean {
++  const resolved = resolveToJSON(data);
++  return isOmittedValue(resolved);
++}
++
++/**
++ * Yields pieces that concatenate to exactly `JSON.stringify(value)`.
++ *
++ * Property enumeration mirrors JSON.stringify: `Object.keys` order (integer
++ * keys ascending, then insertion order) with undefined/function/symbol values
++ * omitted. A string leaf is one piece, so a single message's content is never
++ * split and never re-serialized as part of the whole state.
++ */
++export function* jsonTextPieces(value: unknown): Generator<string> {
++  const resolved = resolveToJSON(value);
++  if (Array.isArray(resolved)) {
++    yield '[';
++    const elements = resolved as unknown[];
++    for (let index = 0; index < elements.length; index += 1) {
++      if (index > 0) yield ',';
++      const element = elements[index];
++      if (isOmittedValue(element)) yield 'null';
++      else yield* jsonTextPieces(element);
++    }
++    yield ']';
++    return;
++  }
++  if (resolved !== null && typeof resolved === 'object') {
++    const record = resolved as Record<string, unknown>;
++    yield '{';
++    let wrote = false;
++    for (const key of Object.keys(record)) {
++      if (isOmittedValue(record[key])) continue;
++      if (wrote) yield ',';
++      wrote = true;
++      yield JSON.stringify(key);
++      yield ':';
++      yield* jsonTextPieces(record[key]);
++    }
++    yield '}';
++    return;
++  }
++  const leaf = JSON.stringify(resolved);
++  if (leaf !== undefined) yield leaf;
++}
++
++/**
++ * Joins whole pieces into batches of about `targetChars` characters. A piece
++ * is never split, so 2-code-unit emoji and lone surrogates cannot be torn
++ * across a batch boundary; the last batch may therefore exceed the target by
++ * up to one piece.
++ */
++export function* batchPieces(
++  pieces: Iterable<string>,
++  targetChars = CONTINUITY_PAYLOAD_TARGET_CHARS,
++): Generator<string> {
++  let batch = '';
++  for (const piece of pieces) {
++    if (batch.length === 0) batch = piece;
++    else if (batch.length + piece.length <= targetChars) batch += piece;
++    else {
++      yield batch;
++      batch = piece;
++    }
++  }
++  if (batch.length > 0) yield batch;
++}
++
++/**
++ * Yields the plain envelope in chunks. Per-batch `JSON.stringify(batch).slice(1, -1)`
++ * equals escaping the whole inner string, because JSON escaping is
++ * per-character and batches only break between whole pieces.
++ */
++export function* plainEnvelopeChunks(
++  data: unknown,
++  targetChars = CONTINUITY_PAYLOAD_TARGET_CHARS,
++): Generator<string> {
++  if (stringifiesToUndefined(data)) {
++    yield '{"encrypted":false}';
++    return;
++  }
++  yield '{"encrypted":false,"data":"';
++  for (const batch of batchPieces(jsonTextPieces(data), targetChars)) {
++    yield JSON.stringify(batch).slice(1, -1);
++  }
++  yield '"}';
++}
++
++export function* encryptedEnvelopeChunks(
++  data: unknown,
++  encrypt: (plaintext: string) => Buffer,
++  targetChars = CONTINUITY_PAYLOAD_TARGET_CHARS,
++): Generator<string> {
++  // Remaining one-string limit: Electron's safeStorage API accepts only the
++  // whole plaintext in a single string, so the inner JSON text is still joined
++  // once before encryption. The base64 ciphertext is emitted in slices with
++  // boundaries on 3-byte multiples (base64 is blockwise: 3 bytes -> 4 chars,
++  // padding only on the final group), so the slices concatenate to the
++  // single-pass encoding and no second full-length escaped copy is held.
++  // Encryption is off by default (`encryptOnDisk: false`).
++  const ciphertext = encrypt([...jsonTextPieces(data)].join(''));
++  const sliceBytes = Math.max(3, Math.floor((targetChars * 3) / 4 / 3) * 3);
++  yield '{"encrypted":true,"data":"';
++  for (let offset = 0; offset < ciphertext.length; offset += sliceBytes) {
++    yield ciphertext.toString('base64', offset, Math.min(offset + sliceBytes, ciphertext.length));
++  }
++  yield '"}';
++}
++
++/**
++ * Returns the envelope for a continuity payload as an iterable of character
++ * chunks whose concatenation equals the legacy one-shot serialized string.
++ * The result is a single-use generator.
++ */
++export function serializeContinuityPayload(
++  data: unknown,
++  options: SerializeContinuityPayloadOptions = {},
++): Iterable<string> {
++  const targetChars = options.targetChars ?? CONTINUITY_PAYLOAD_TARGET_CHARS;
++  if (options.encrypt === undefined) return plainEnvelopeChunks(data, targetChars);
++  return encryptedEnvelopeChunks(data, options.encrypt, targetChars);
++}
+diff --git a/src/main/session/continuity-recovery-metadata.ts b/src/main/session/continuity-recovery-metadata.ts
+index e057d14..d7e880e 100644
+--- a/src/main/session/continuity-recovery-metadata.ts
++++ b/src/main/session/continuity-recovery-metadata.ts
+@@ -147,7 +147,7 @@ function fsyncParentDirectory(filePath: string): void {
+ 
+ export async function writeContinuityPayloadAsyncAtomic(
+   filePath: string,
+-  serialized: string,
++  chunks: Iterable<string>,
+   canCommit: () => boolean = () => true,
+ ): Promise<boolean> {
+   const tmpFile = getContinuityStagingPath(filePath);
+@@ -156,7 +156,12 @@ export async function writeContinuityPayloadAsyncAtomic(
+     return await withLock(`${filePath}.lock`, async () => {
+       const fh = await fs.promises.open(tmpFile, 'w');
+       try {
+-        await fh.writeFile(serialized);
++        // Chunks are written one at a time so a large envelope never needs a
++        // single full-length string held by the engine. The result is
++        // single-use: a generator is exhausted on its first read.
++        for (const chunk of chunks) {
++          await fh.write(chunk);
++        }
+         await fh.sync();
+       } finally {
+         await fh.close();
+@@ -172,12 +177,20 @@ export async function writeContinuityPayloadAsyncAtomic(
+   }
+ }
+ 
+-export function writeContinuityPayloadSyncAtomic(filePath: string, serialized: string): void {
++export function writeContinuityPayloadSyncAtomic(filePath: string, chunks: Iterable<string>): void {
+   const tmpFile = getContinuityStagingPath(filePath);
+   try {
+-    fs.writeFileSync(tmpFile, serialized);
+-    const fd = fs.openSync(tmpFile, 'r');
+-    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
++    const fd = fs.openSync(tmpFile, 'w');
++    try {
++      // Chunks are written one at a time so a large envelope never needs a
++      // single full-length string held by the engine.
++      for (const chunk of chunks) {
++        fs.writeSync(fd, chunk);
++      }
++      fs.fsyncSync(fd);
++    } finally {
++      fs.closeSync(fd);
++    }
+     fs.renameSync(tmpFile, filePath);
+     fsyncParentDirectory(filePath);
+   } catch (error) {
+diff --git a/src/main/session/session-continuity-persistence-operations.ts b/src/main/session/session-continuity-persistence-operations.ts
+index 1ffd271..320174a 100644
+--- a/src/main/session/session-continuity-persistence-operations.ts
++++ b/src/main/session/session-continuity-persistence-operations.ts
+@@ -6,7 +6,7 @@ import { getSessionMutex } from './session-mutex';
+ export interface SessionContinuityPersistenceOperations {
+   writePayloadAtomic(
+     filePath: string,
+-    serialized: string,
++    chunks: Iterable<string>,
+     canCommit?: () => boolean,
+   ): Promise<boolean>;
+   statStateFile(filePath: string): Promise<Stats>;
+diff --git a/src/main/session/session-continuity.spec.ts b/src/main/session/session-continuity.spec.ts
+index 4e382bd..438a1ce 100644
+--- a/src/main/session/session-continuity.spec.ts
++++ b/src/main/session/session-continuity.spec.ts
+@@ -925,13 +925,13 @@ describe('SessionContinuityManager logging', () => {
+     let interceptWrites = false;
+     let intercepted = false;
+     const manager = createManager({}, {
+-      writePayloadAtomic: async (filePath, serialized, canCommit) => {
++      writePayloadAtomic: async (filePath, chunks, canCommit) => {
+         if (interceptWrites && !intercepted && filePath === stateFile) {
+           intercepted = true;
+           opened.resolve();
+           await resume.promise;
+         }
+-        return writeContinuityPayloadAsyncAtomic(filePath, serialized, canCommit);
++        return writeContinuityPayloadAsyncAtomic(filePath, chunks, canCommit);
+       },
+     });
+     await manager.readyPromise;
+@@ -972,13 +972,13 @@ describe('SessionContinuityManager logging', () => {
+     let interceptWrites = false;
+     let intercepted = false;
+     const manager = createManager({}, {
+-      writePayloadAtomic: async (filePath, serialized, canCommit) => {
++      writePayloadAtomic: async (filePath, chunks, canCommit) => {
+         if (interceptWrites && !intercepted && filePath === metadataFile) {
+           intercepted = true;
+           opened.resolve();
+           await resume.promise;
+         }
+-        return writeContinuityPayloadAsyncAtomic(filePath, serialized, canCommit);
++        return writeContinuityPayloadAsyncAtomic(filePath, chunks, canCommit);
+       },
+     });
+     await manager.readyPromise;
+@@ -1097,11 +1097,11 @@ describe('SessionContinuityManager logging', () => {
+       path.join(stateDir, 'normalization-sidecar-failure.json'), createEnvelope(duplicated),
+     );
+     const manager = createManager({}, {
+-      writePayloadAtomic: async (filePath, serialized, canCommit) => {
++      writePayloadAtomic: async (filePath, chunks, canCommit) => {
+         if (filePath.includes(`${path.sep}recovery-metadata${path.sep}`)) {
+           throw Object.assign(new Error('fixture sidecar failure'), { code: 'EIO' });
+         }
+-        return writeContinuityPayloadAsyncAtomic(filePath, serialized, canCommit);
++        return writeContinuityPayloadAsyncAtomic(filePath, chunks, canCommit);
+       },
+     });
+     await manager.readyPromise;
+diff --git a/src/main/session/session-continuity.ts b/src/main/session/session-continuity.ts
+index b19f1ed..47cc449 100644
+--- a/src/main/session/session-continuity.ts
++++ b/src/main/session/session-continuity.ts
+@@ -27,6 +27,7 @@ import { getResumeHintManager } from './resume-hint';
+ import { getLastStopSnapshotIfInitialized } from './last-stop-snapshot';
+ import type { RecoverableSessionSelectionInput } from './recoverable-session-selection';
+ import { getSafeStorage } from './safe-storage-accessor';
++import { serializeContinuityPayload } from './continuity-payload-serializer';
+ import { getProjectStoragePaths } from '../storage/project-storage-paths';
+ import { SessionAutoSaveCoordinator } from './autosave-coordinator';
+ import { getSessionPersistenceQueue } from './session-persistence-queue';
+@@ -1421,18 +1422,18 @@ export class SessionContinuityManager extends EventEmitter {
+     return null;
+   }
+ 
+-  private serializePayload(data: unknown): string {
+-    const json = JSON.stringify(data);
++  private serializePayload(data: unknown): Iterable<string> {
+     if (this.config.encryptOnDisk) {
+       // Lazy access to avoid triggering Keychain usage on startup.
+       // See safe-storage-accessor.ts for the why behind the indirection.
+       const safeStorage = getSafeStorage();
+       if (safeStorage.isEncryptionAvailable()) {
+-        const encrypted = safeStorage.encryptString(json).toString('base64');
+-        return JSON.stringify({ encrypted: true, data: encrypted });
++        return serializeContinuityPayload(data, {
++          encrypt: (plaintext) => safeStorage.encryptString(plaintext),
++        });
+       }
+     }
+-    return JSON.stringify({ encrypted: false, data: json });
++    return serializeContinuityPayload(data);
+   }
+ 
+   private deserializePayload<T>(raw: string, filePath?: string): T | null {

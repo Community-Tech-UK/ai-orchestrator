@@ -1,0 +1,14 @@
+{
+  "command": [
+    "rtk",
+    "proxy",
+    "npx",
+    "--no-install",
+    "tsc",
+    "--noEmit"
+  ],
+  "exitCode": 2,
+  "durationSeconds": 21.357610940933228,
+  "TS4111": 100,
+  "log": "_scratch/plan-execute-ab-round2/baseline-typecheck.log"
+}

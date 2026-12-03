@@ -1,0 +1,12 @@
+{
+  "atUtc": "2026-11-02T18:49:33.704446+00:00",
+  "rootDocumentsBefore": {
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan.md": "b6a96bca377a9d590827ea3db7ee0ecaa3a557cb4d469aa40308affcba7e9aa8",
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan_livetest.md": "119d4b5534eb551c1df903a2f0bb99ea4b99f3c89dbccb2a7226e91e4c8c0fdb"
+  },
+  "worktreePlanningSnapshotsEdited": false,
+  "rootDocumentsAfter": {
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan.md": "ae9d25bc6bcc76b82bb05231329d887de255a4e25c95bd355db83aa1dd74028a",
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan_livetest.md": "e11447b819c2db7e41fd00624320bcabf68b34bdc2daa119c31f5e63723ffbd3"
+  }
+}

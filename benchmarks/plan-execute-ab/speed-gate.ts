@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
+import { isDeepStrictEqual } from 'util';
+import { executionSignal, throwIfStopped } from './execution-lifecycle';
 import type {
   LocalArmEndpoint,
   LocalSpeedSample,
@@ -100,6 +102,7 @@ async function probeRequest(
   prompt: string,
   maxTokens: number,
 ): Promise<ProbeResult> {
+  throwIfStopped();
   const fetchImpl = options.fetchImpl ?? fetch;
   const url = options.endpoint.apiStyle === 'anthropic'
     ? `${options.endpoint.baseUrl.replace(/\/$/, '')}/v1/messages`
@@ -118,13 +121,16 @@ async function probeRequest(
   }
 
   const startedAt = (options.now ?? Date.now)();
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 600_000);
+  const stopSignal = executionSignal();
   const response = await fetchImpl(url, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(options.timeoutMs ?? 600_000),
+    signal: stopSignal ? AbortSignal.any([timeout, stopSignal]) : timeout,
   });
   const jsonText = await response.text();
+  throwIfStopped();
   const durationMs = Math.max((options.now ?? Date.now)() - startedAt, 1);
   if (!response.ok) {
     throw new Error(`speed probe failed: HTTP ${response.status}: ${jsonText.slice(0, 300)}`);
@@ -140,7 +146,7 @@ async function probeRequest(
 }
 
 /**
- * Two probes, both on real ~30k-token agent-style prompts:
+ * Two probes on the supplied real prompt, or a synthetic setup prompt:
  *
  * 1. prompt probe — 30k prompt, 1 output token: wall time is prompt processing.
  * 2. write probe — a *different* 30k prompt (unique nonce in the header, so no
@@ -190,23 +196,37 @@ export async function measureSpeed(options: SpeedProbeOptions): Promise<SpeedGat
   return {
     promptTokensPerSec,
     writeTokensPerSec,
-    promptTokens: Math.max(probeA.timing.promptTokens, probeB.timing.promptTokens),
+    // Both probes must measure the protocol-sized context. Taking the larger
+    // count could approve write speed measured on a short second prompt.
+    promptTokens: Math.min(probeA.timing.promptTokens, probeB.timing.promptTokens),
     writeTokens: probeB.timing.writeTokens,
     durationMs: probeA.durationMs + probeB.durationMs,
     measuredPromptSpeed,
     source,
+    promptEvidence: {
+      kind: options.promptText !== undefined ? 'real-agent-prompt' : 'synthetic',
+      probePromptTokens: [probeA.timing.promptTokens, probeB.timing.promptTokens],
+    },
   };
 }
 
 /**
  * The C2 keep/drop verdict for a real-prompt measurement. Returns null
- * (decision WITHHELD, nothing banked) when the measured prompt is smaller
- * than the protocol's real 30k-token workload: a short prompt cannot prove
- * the 300/15 tok/s floors at the size the gate is written for, and must not
- * be accepted as one. Re-run with a real 30k-token prompt to decide.
+ * (decision WITHHELD, nothing banked) unless retained evidence identifies a
+ * real prompt and both probes measured the protocol's 30k-token workload.
+ * Legacy aggregate-only readings cannot establish both request sizes. Re-run
+ * with a real 30k-token prompt to decide; never infer missing measurements.
  */
 export function applySpeedGate(sample: SpeedGateSample): SpeedGateDecision | null {
-  if (sample.promptTokens < REAL_PROMPT_MIN_TOKENS) return null;
+  const evidence = sample?.promptEvidence;
+  if (evidence?.kind !== 'real-agent-prompt'
+    || !Array.isArray(evidence.probePromptTokens)
+    || evidence.probePromptTokens.length !== 2
+    || !evidence.probePromptTokens.every((count) => Number.isSafeInteger(count) && count >= REAL_PROMPT_MIN_TOKENS)
+    || sample.promptTokens !== Math.min(...evidence.probePromptTokens)
+    || !Number.isFinite(sample.promptTokensPerSec) || sample.promptTokensPerSec < 0
+    || !Number.isFinite(sample.writeTokensPerSec) || sample.writeTokensPerSec < 0
+    || typeof sample.measuredPromptSpeed !== 'boolean') return null;
   const reasons: string[] = [];
   let keepC2 = true;
   if (!sample.measuredPromptSpeed) {
@@ -255,11 +275,16 @@ export function appendSpeedGateRecord(path: string, record: SpeedGateRecord): Sp
   return log;
 }
 
-/** The gate decision session reports use: the newest Flash-Next measurement. */
+/** Recheck retained evidence; a stored verdict or legacy aggregate alone proves nothing. */
 export function speedGateDecisionFromEntries(entries: SpeedGateRecord[]): SpeedGateDecision | null {
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index];
-    if (entry.modelKey === 'qwen3.8-flash-next' && entry.decision) return entry.decision;
+    if (entry.modelKey !== 'qwen3.8-flash-next') continue;
+    if (entry.sample?.promptEvidence?.kind === 'synthetic') continue;
+    // Do not revive an older verdict when the latest real/legacy measurement
+    // is withheld, incomplete or internally contradictory. Keep history intact.
+    if (!entry.decision || !isDeepStrictEqual(entry.sample, entry.decision.sample)) return null;
+    return applySpeedGate(entry.sample);
   }
   return null;
 }
@@ -289,6 +314,7 @@ export async function probeLocalSpeed(
       source: sample.source ?? 'unmeasured',
     };
   } catch (error) {
+    throwIfStopped();
     return {
       promptTokensPerSec: null,
       writeTokensPerSec: null,

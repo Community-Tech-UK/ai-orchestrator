@@ -1,0 +1,31 @@
+{
+  "contract": {
+    "version": "historical-v1",
+    "dependencyFingerprint": "598dc6c3283436556ddffe789e4cc20ab579daa350f0618028b1300b43bfcdce"
+  },
+  "hiddenTests": {
+    "passed": true,
+    "command": [
+      "sh",
+      "-c",
+      "cd apps/web && pnpm run generate:locales && npx ng test --include=\"src/app/prayers/models/prayers.spec.ts\" --watch=false"
+    ],
+    "exitCode": 0,
+    "timedOut": false,
+    "outputTail": "\n> @12steps/web@0.0.0 generate:locales /private/tmp/plan-ex-ab-work/12ST-02-A-1-rescore/apps/web\n> node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-enabled-locales.mjs\n\n❯ Building...\n✔ Building...\nApplication bundle generation complete. [5.584 seconds] - 2026-11-26T13:54:03.744Z\n\n\n\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m \u001b[36mv4.0.18 \u001b[39m\u001b[90m/private/tmp/plan-ex-ab-work/12ST-02-A-1-rescore/apps/web\u001b[39m\n\n \u001b[32m✓\u001b[39m \u001b[30m\u001b[46m web \u001b[49m\u001b[39m src/app/prayers/models/prayers.spec.ts \u001b[2m(\u001b[22m\u001b[2m23 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 6\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m23 passed\u001b[39m\u001b[22m\u001b[90m (23)\u001b[39m\n\u001b[2m   Start at \u001b[22m 13:54:04\n\u001b[2m   Duration \u001b[22m 668ms\u001b[2m (transform 241ms, setup 323ms, import 17ms, tests 6ms, environment 259ms)\u001b[22m\n\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+  },
+  "damage": [
+    {
+      "ok": true,
+      "command": [
+        "sh",
+        "-c",
+        "cd apps/web && pnpm run generate:locales && npx tsc -p tsconfig.spec.json --noEmit"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "\n> @12steps/web@0.0.0 generate:locales /private/tmp/plan-ex-ab-work/12ST-02-A-1-rescore/apps/web\n> node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-enabled-locales.mjs\n\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    }
+  ],
+  "damageOk": true
+}

@@ -1,0 +1,14 @@
+{
+  "command": [
+    "rtk",
+    "proxy",
+    "python3",
+    "benchmarks/plan-execute-ab/evidence/verify_archive.py"
+  ],
+  "startedAtUtc": "2026-11-02T18:50:39.706175+00:00",
+  "durationSeconds": 0.13782501220703125,
+  "actualExit": 0,
+  "log": "checks-archive-verify.log",
+  "logSha256": "06072e60c27a9acc4732904a78d6624ac5f69a9150ff08f84dec1fe50efbf359",
+  "noExtractionOrExecution": true
+}

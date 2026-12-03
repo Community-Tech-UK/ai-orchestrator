@@ -383,6 +383,25 @@ describe('decision rules require matched, complete task coverage', () => {
     expect(stop?.detail).not.toContain('task bank supplies');
   });
 
+  it.each([1, 10, 29])('requires thirty distinct tasks when a supplied matrix repeats %i task IDs', (taskCount) => {
+    const ids = fullTasks('T', taskCount);
+    // Thirty list entries are not thirty tasks: repeats must not turn a small
+    // bank with every repeat slot filled into a full-run recommendation.
+    const suppliedIds = Array.from({ length: 30 }, (_, index) => ids[index % ids.length]);
+    const outcomes = evaluateDecisionRules(
+      [summary('A', taskCount * 3, taskCount * 3, 1_000, 0, taskCount),
+        summary('C1', taskCount * 2, taskCount * 2, 100, 1_000, taskCount)],
+      passGate,
+      'full',
+      { A: fullCloudRuns(taskCount), C1: fullLocalRuns(taskCount) },
+      suppliedIds,
+    );
+    const local = outcomes.find((outcome) => outcome.rule.includes('build plan-locally'));
+    expect(local?.triggered).toBe(false);
+    expect(local?.detail).toContain(`task bank supplies ${taskCount} tasks`);
+    expect(local?.detail).toContain('not evaluable');
+  });
+
   it('withholds rules for an arm that mixes serving setups (fairness control)', () => {
     // Regression (verifier round): C1's retained cells mixed the LM Studio route
     // with the standalone llama-server without the arm restart the fairness

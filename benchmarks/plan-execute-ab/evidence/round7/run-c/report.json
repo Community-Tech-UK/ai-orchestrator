@@ -1,0 +1,88 @@
+{
+  "sessionDir": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab/amended-names-20261127-c",
+  "createdAt": "2026-11-27T12:49:50.146Z",
+  "arms": [
+    {
+      "armId": "A",
+      "runs": 1,
+      "solved": 0,
+      "solvedRate": 0,
+      "hiddenTestPass": 0,
+      "damageClean": 0,
+      "avgDurationMs": 645135,
+      "avgCoderOutputTokens": 24347,
+      "avgClaudeTokens": 4027439,
+      "avgLocalTokens": 0,
+      "judgeWins": 0,
+      "judgeLosses": 0,
+      "judgeTies": 0,
+      "judgeUnavailable": 0,
+      "failureModes": {
+        "looped": 0,
+        "toolCallErrors": 1,
+        "hitTurnCap": 0,
+        "gaveUp": 0,
+        "error": 0
+      },
+      "tasks": 1,
+      "solvedRateCI95": {
+        "low": 0,
+        "high": 0.7934506856227626
+      },
+      "hiddenTestPassRateCI95": {
+        "low": 0,
+        "high": 0.7934506856227626
+      },
+      "servingSetups": [],
+      "mixedServingSetup": false
+    }
+  ],
+  "judgeAgreement": {
+    "bothJudgesCalled": 0,
+    "sameVerdict": 0,
+    "conflictsWithHiddenTests": 0,
+    "hiddenTestComparisonsUnavailable": 0
+  },
+  "speedGate": null,
+  "speedSamples": [],
+  "baselineGaps": [],
+  "cost": {
+    "arms": [
+      {
+        "armId": "A",
+        "coderMeteredUsd": 1.97103511,
+        "plannerMeteredUsd": 0,
+        "takeoverMeteredUsd": 0,
+        "totalMeteredUsd": 1.97103511,
+        "solved": 0,
+        "costPerSolvedUsd": null,
+        "notes": []
+      }
+    ],
+    "plannerMeteredUsd": 0,
+    "judgeMeteredUsd": 0,
+    "notes": [
+      "Figures are the CLI-reported total_cost_usd per invocation (what Anthropic billed).",
+      "Plan cost is shared: one Opus planner run per task feeds every plan arm, and each arm is charged its tasks' plans in full — summing arm totals double-counts plans.",
+      "Spend includes runs later quarantined: the money was spent either way."
+    ]
+  },
+  "decisionRules": [
+    {
+      "rule": "speed gate (setup): C2 needs 300+ prompt tok/s and 15+ write tok/s on a real 30k-token prompt",
+      "triggered": false,
+      "detail": "not measured in this session"
+    },
+    {
+      "rule": "pilot stop rule: stop if the better of C1/C2 is more than 25 points behind A on hidden tests",
+      "triggered": false,
+      "detail": "C1/C2 coverage or repeat-run coverage incomplete or unmatched to A — rule not evaluable yet (unless C2 was speed-gated out)"
+    },
+    {
+      "rule": "C1 vs C2: keep C2 in the full run only if it beats C1 clearly (>= 20 points or 2+ tasks)",
+      "triggered": false,
+      "detail": "C1/C2 coverage or repeat-run coverage incomplete or unmatched to A — rule not evaluable yet"
+    }
+  ],
+  "notes": []
+}

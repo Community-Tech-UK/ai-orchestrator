@@ -1,0 +1,13 @@
+{
+  "checkedAtUtc": "2026-11-02T19:33:15.213799+00:00",
+  "sourceConfigSealHashesMatched": 67,
+  "canonicalDocumentsAtReview": {
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan.md": "d06cadfe1cdf4bf7e11e2a3d19d2a6db7baa5ce156ce45ac237cb9964e16ad7c",
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan_livetest.md": "195a8ae66cc04b2b6200a047591dcc131e469a69329dfc439aaa965cb7bc083d"
+  },
+  "cleanupRemovedPathsAbsent": 5,
+  "dependenciesPresent": true,
+  "buildOutputPresent": true,
+  "reportSha256AtReview": "8d506578d1ba6717fedfa142e924b0b6bcbc72cdf4773b697b5d5336897a776f",
+  "finalSealPresentAtReview": false
+}

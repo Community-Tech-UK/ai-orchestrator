@@ -1,0 +1,50 @@
+{
+  "before": {
+    "key": "auxiliaryLlmRoutingMode",
+    "value": "local-first",
+    "restartRequired": false,
+    "writable": true,
+    "policyTier": "open",
+    "cliWritable": true
+  },
+  "changed": true,
+  "restored": true,
+  "set": {
+    "ok": true,
+    "key": "auxiliaryLlmRoutingMode",
+    "oldValue": "local-first",
+    "newValue": "off",
+    "restartRequired": false
+  },
+  "readback": {
+    "key": "auxiliaryLlmRoutingMode",
+    "value": "off",
+    "restartRequired": false,
+    "writable": true,
+    "policyTier": "open",
+    "cliWritable": true
+  },
+  "beforeRestore": {
+    "key": "auxiliaryLlmRoutingMode",
+    "value": "off",
+    "restartRequired": false,
+    "writable": true,
+    "policyTier": "open",
+    "cliWritable": true
+  },
+  "restore": {
+    "ok": true,
+    "key": "auxiliaryLlmRoutingMode",
+    "oldValue": "off",
+    "newValue": "local-first",
+    "restartRequired": false
+  },
+  "afterRestore": {
+    "key": "auxiliaryLlmRoutingMode",
+    "value": "local-first",
+    "restartRequired": false,
+    "writable": true,
+    "policyTier": "open",
+    "cliWritable": true
+  }
+}

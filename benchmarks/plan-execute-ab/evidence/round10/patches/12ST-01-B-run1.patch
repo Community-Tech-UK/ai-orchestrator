@@ -1,0 +1,155 @@
+diff --git a/apps/web/src/app/shared/components/turnstile-widget.component.spec.ts b/apps/web/src/app/shared/components/turnstile-widget.component.spec.ts
+index f1ed61a..661c147 100644
+--- a/apps/web/src/app/shared/components/turnstile-widget.component.spec.ts
++++ b/apps/web/src/app/shared/components/turnstile-widget.component.spec.ts
+@@ -97,6 +97,40 @@ describe('TurnstileWidgetComponent', () => {
+     );
+   });
+ 
++  it('re-renders the widget when the container width crosses the compact/normal threshold', async () => {
++    const render = vi.fn((
++      _el: HTMLElement,
++      opts: { callback?: (token: string) => void },
++    ) => {
++      opts.callback?.('new-token');
++      return 'widget-2';
++    });
++    const reset = vi.fn();
++    const remove = vi.fn();
++    window.turnstile = {
++      render,
++      reset,
++      remove,
++    } as NonNullable<Window['turnstile']>;
++
++    const fixture = TestBed.createComponent(TurnstileWidgetComponent);
++    fixture.componentRef.setInput('siteKey', 'site-key');
++    fixture.detectChanges();
++    await fixture.whenStable();
++
++    // Trigger a resize that crosses the compact/normal threshold
++    fixture.componentInstance.flushResize(220);
++    await fixture.whenStable();
++
++    expect(remove).toHaveBeenCalledWith('widget-2');
++    expect(reset).not.toHaveBeenCalled();
++    expect(render).toHaveBeenCalledWith(
++      expect.any(HTMLElement),
++      expect.objectContaining({ size: 'compact' }),
++    );
++    expect(fixture.componentInstance.token()).toBe('new-token');
++  });
++
+   it('uses the normal widget when the column is at least 300px', async () => {
+     const render = vi.fn(() => 'widget-1');
+     window.turnstile = {
+diff --git a/apps/web/src/app/shared/components/turnstile-widget.component.ts b/apps/web/src/app/shared/components/turnstile-widget.component.ts
+index 225aee3..91ee0dd 100644
+--- a/apps/web/src/app/shared/components/turnstile-widget.component.ts
++++ b/apps/web/src/app/shared/components/turnstile-widget.component.ts
+@@ -104,13 +104,17 @@ export class TurnstileWidgetComponent implements AfterViewInit, OnDestroy {
+   private widgetId: string | null = null;
+   private mountedKey: string | null = null;
+   private destroyed = false;
++  private resizeObserver: ResizeObserver | null = null;
+ 
+   ngAfterViewInit(): void {
+     void this.mount();
++    this.observeResize();
+   }
+ 
+   ngOnDestroy(): void {
+     this.destroyed = true;
++    this.resizeObserver?.disconnect();
++    this.resizeObserver = null;
+     this.removeWidget();
+   }
+ 
+@@ -122,7 +126,45 @@ export class TurnstileWidgetComponent implements AfterViewInit, OnDestroy {
+     }
+   }
+ 
+-  private async mount(): Promise<void> {
++  /** Flush the ResizeObserver with a width — used by tests in the polyfill environment. */
++  flushResize(width: number): void {
++    const newSize: 'normal' | 'compact' = width >= 300 ? 'normal' : 'compact';
++    if (newSize !== this.currentSize) {
++      this.reRender(width);
++    }
++  }
++
++  private observeResize(): void {
++    const el = this.host()?.nativeElement;
++    if (!el) return;
++    this.resizeObserver = new ResizeObserver(entries => {
++      for (const entry of entries) {
++        const width = entry.contentRect.width;
++        const newSize: 'normal' | 'compact' = width >= 300 ? 'normal' : 'compact';
++        if (newSize !== this.currentSize) {
++          this.reRender(width);
++        }
++      }
++    });
++    this.resizeObserver.observe(el);
++  }
++
++  private get currentSize(): 'normal' | 'compact' | null {
++    return this._currentSize;
++  }
++  private set currentSize(value: 'normal' | 'compact' | null) {
++    this._currentSize = value;
++  }
++  private _currentSize: 'normal' | 'compact' | null = null;
++
++  private reRender(width: number): void {
++    this.token.set('');
++    this.tokenChange.emit('');
++    this.removeWidget();
++    void this.mount(width);
++  }
++
++  private async mount(widthOverride?: number): Promise<void> {
+     const key = this.siteKey();
+     const el = this.host()?.nativeElement;
+     if (!key || !el || this.mountedKey === key) return;
+@@ -139,10 +181,12 @@ export class TurnstileWidgetComponent implements AfterViewInit, OnDestroy {
+       this.loadError.set(true);
+       return;
+     }
++    const size = widthOverride !== undefined
++      ? (widthOverride < 300 ? 'compact' : 'normal')
++      : (el.clientWidth > 0 && el.clientWidth < 300 ? 'compact' : 'normal');
+     this.widgetId = window.turnstile.render(el, {
+       sitekey: key,
+-      // The normal widget is 300px wide and overflows a 320px screen.
+-      size: el.clientWidth > 0 && el.clientWidth < 300 ? 'compact' : 'normal',
++      size,
+       theme: this.theme.theme() === 'dark' ? 'dark' : 'light',
+       language: TURNSTILE_LANGUAGES[this.locale.active()] ?? 'auto',
+       callback: (value) => {
+@@ -160,6 +204,9 @@ export class TurnstileWidgetComponent implements AfterViewInit, OnDestroy {
+       },
+     });
+     this.mountedKey = key;
++    this.currentSize = widthOverride !== undefined
++      ? (widthOverride < 300 ? 'compact' : 'normal')
++      : (el.clientWidth > 0 && el.clientWidth < 300 ? 'compact' : 'normal');
+   }
+ 
+   private removeWidget(): void {
+diff --git a/apps/web/src/test-storage.setup.ts b/apps/web/src/test-storage.setup.ts
+index 9df1a73..62f89d9 100644
+--- a/apps/web/src/test-storage.setup.ts
++++ b/apps/web/src/test-storage.setup.ts
+@@ -1,3 +1,11 @@
++if (typeof globalThis.ResizeObserver === 'undefined') {
++  globalThis.ResizeObserver = class ResizeObserver {
++    observe(_el: HTMLElement): void { /* no-op */ }
++    disconnect(): void { /* no-op */ }
++    unobserve(): void { /* no-op */ }
++  } as unknown as typeof ResizeObserver;
++}
++
+ if (globalThis.localStorage === undefined) {
+   const fallbackInstallerKey = Symbol.for('12steps.test-storage-fallback-installer');
+   const valuesByStorage = new WeakMap<Storage, Map<string, string>>();

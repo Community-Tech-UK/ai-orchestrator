@@ -1,0 +1,21 @@
+{
+  "name": "build-renderer",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "build:renderer"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-02T21:28:16.336975+00:00",
+  "seconds": 29.829,
+  "exitCode": 0,
+  "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+  "envOverrides": {
+    "AIO_TEST_SUMMARY": "0"
+  },
+  "log": "build-renderer.log",
+  "logBytes": 4610,
+  "logSha256": "8eeb1942f94fe162fb693d0103cd012113c42a7f3619f55fe30fc1a37adfbd05"
+}

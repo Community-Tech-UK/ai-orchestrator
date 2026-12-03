@@ -1,0 +1,19 @@
+{
+  "command": [
+    "rtk",
+    "proxy",
+    "python3",
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/benchmarks/plan-execute-ab/evidence/verify_archive.py"
+  ],
+  "exitCode": 0,
+  "stdout": {
+    "archiveVerified": true,
+    "historicalFilesVerified": 1472,
+    "historicalBytesVerified": 12041744,
+    "archiveSha256": "0986e2ac91e1ff896b2d88c2694f845e4b53d254a9247f96b4b093bdbc4b82be",
+    "extractedOrExecutedMembers": 0,
+    "experimentAccepted": false
+  },
+  "stderr": "",
+  "scriptSha256": "dbed6ba38da02113f2d4d65b7f302eaa4ddae3856a335281ff53886befae669b"
+}

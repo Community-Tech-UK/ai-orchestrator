@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "modelKey": "qwen3.6-35b-a3b",
+      "measuredAt": "2026-11-28T02:28:15.957Z",
+      "sample": {
+        "promptTokensPerSec": 11266.272189349113,
+        "writeTokensPerSec": 345.4790823211876,
+        "promptTokens": 30462,
+        "writeTokens": 256,
+        "durationMs": 6149,
+        "measuredPromptSpeed": true,
+        "source": "wall-clock",
+        "promptEvidence": {
+          "kind": "real-agent-prompt",
+          "probePromptTokens": [
+            30464,
+            30462
+          ]
+        }
+      },
+      "decision": null,
+      "note": "real-prompt probe (/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab/real-agent-prompt.txt) — setup reading (the keep/drop gate is for qwen3.8-flash-next only)"
+    },
+    {
+      "modelKey": "qwen3.8-27b",
+      "measuredAt": "2026-11-28T02:28:22.076Z",
+      "sample": {
+        "promptTokensPerSec": 11886.07101053453,
+        "writeTokensPerSec": 258.5858585858586,
+        "promptTokens": 30464,
+        "writeTokens": 256,
+        "durationMs": 6116,
+        "measuredPromptSpeed": true,
+        "source": "wall-clock",
+        "promptEvidence": {
+          "kind": "real-agent-prompt",
+          "probePromptTokens": [
+            30464,
+            30464
+          ]
+        }
+      },
+      "decision": null,
+      "note": "real-prompt probe (/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab/real-agent-prompt.txt) — setup reading (the keep/drop gate is for qwen3.8-flash-next only)"
+    }
+  ]
+}

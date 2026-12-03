@@ -1,0 +1,23 @@
+{
+  "name": "tailnet-restore",
+  "argv": [
+    "rtk",
+    "proxy",
+    "python3",
+    "-c",
+    "import subprocess,shutil,json,sys; exe=shutil.which(\"tailscale\") or \"/Applications/Tailscale.app/Contents/MacOS/Tailscale\"; r=subprocess.run([\"rtk\",\"proxy\",exe,\"down\"],capture_output=True,text=True,timeout=20); print(json.dumps({\"downExitCode\":r.returncode,\"rawBytes\":len(r.stdout)+len(r.stderr)})); assert r.returncode==0; r=subprocess.run([\"rtk\",\"proxy\",exe,\"status\",\"--json\"],capture_output=True,text=True,timeout=15); d=json.loads(r.stdout);print(json.dumps({\"statusExitCode\":r.returncode,\"restoredBackendState\":d.get(\"BackendState\")})); assert r.returncode==0 and d.get(\"BackendState\")==\"Stopped\""
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T01:06:55.247075+00:00",
+  "seconds": 0.709,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-tailnet-restore",
+    "TMPDIR": "/tmp/aio-r4-e8h45wy9"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/tailnet-restore.log",
+  "logBytes": 92,
+  "logSha256": "ea460edad69a8e1d46a7762dc6c6f40c70073e5fd2790adfac0797edbd29e6b8"
+}

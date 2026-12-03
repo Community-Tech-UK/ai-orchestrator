@@ -85,6 +85,17 @@ describe('arms', () => {
     expect(invocation.command).toContain('--dangerously-bypass-approvals-and-sandbox');
   });
 
+  it('keeps a read-only Codex invocation sandboxed without approval escalation', () => {
+    const invocation = buildCodexInvocation({ prompt: 'judge', cwd: '/tmp/x', readOnly: true });
+    const sandboxIndex = invocation.command.indexOf('--sandbox');
+    expect(sandboxIndex).toBeGreaterThan(-1);
+    expect(invocation.command[sandboxIndex + 1]).toBe('read-only');
+    const configIndex = invocation.command.indexOf('-c');
+    expect(configIndex).toBeGreaterThan(-1);
+    expect(invocation.command[configIndex + 1]).toBe('approval_policy="never"');
+    expect(invocation.command).not.toContain('--dangerously-bypass-approvals-and-sandbox');
+  });
+
   it('gives local arms a separate config dir and no attribution header', () => {
     const env = localEndpointEnv({
       modelKey: 'qwen3.8-27b',

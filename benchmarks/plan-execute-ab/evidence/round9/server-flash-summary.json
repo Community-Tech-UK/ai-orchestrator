@@ -1,0 +1,12 @@
+{
+ "label": "flash",
+ "requests": 319,
+ "gen_requests_ge30": 308,
+ "gen_tok_s_median": 21.6,
+ "gen_tok_s_min": 4.78,
+ "cold_prompt_evals_ge1000": 134,
+ "prompt_tok_s_median": 454,
+ "prompt_tok_s_min": 52,
+ "cache_hit_requests_le200_new_tokens": 119,
+ "cache_hit_median_new_tokens": 72
+}

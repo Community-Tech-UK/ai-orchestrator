@@ -1,0 +1,24 @@
+{
+  "name": "root-typecheck",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npx",
+    "--no-install",
+    "tsc",
+    "--noEmit"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:42:21.717888+00:00",
+  "seconds": 30.246,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-root-typecheck",
+    "TMPDIR": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-ex-ab-resume-20261103/tmp"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/root-typecheck.log",
+  "logBytes": 0,
+  "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

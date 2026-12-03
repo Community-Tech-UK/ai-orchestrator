@@ -1,0 +1,243 @@
+{
+  "checkedAtUtc": "2026-11-02T19:26:11.576899+00:00",
+  "scope": "Read-only archive and exact three known original Claude session trees; no historical execution, source exports, wider history search, provider calls or dependency changes.",
+  "archive": {
+    "path": "benchmarks/plan-execute-ab/evidence/historical-evidence.tar.gz",
+    "sha256": "0986e2ac91e1ff896b2d88c2694f845e4b53d254a9247f96b4b093bdbc4b82be"
+  },
+  "archiveMembers": [
+    {
+      "path": "benchmarks/plan-execute-ab/evidence/2026-10-30-remediation-controls/REPORT.md",
+      "sha256": "49d506dd99986883945dba79c35ac7b2531647ed7197f5b77281cf57a7b5604d"
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/evidence/2026-10-30-remediation-controls/claude-action-recovery.json",
+      "sha256": "576ad4352cd1b888acaf0c0625f638112e66661d87c1c776c87a2801cd1667c0"
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/evidence/2026-10-30-remediation-controls/final-source-snapshot-lookup.json",
+      "sha256": "e291be06bf7561efb579ddef65f6f0e40e1b84e92debf28c6d0b0bcef49823b4"
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/evidence/2026-10-30-remediation-controls/find-final-source-snapshots.mjs.txt",
+      "sha256": "e320991a487f1ac9dcd3510227112eacca70231d9c662db2c10bcf07363aa9dd"
+    }
+  ],
+  "candidates": [
+    {
+      "taskId": "AIO-04",
+      "armId": "D",
+      "status": "candidate-only; not eligible for strict acceptance",
+      "candidatePatch": "benchmarks/plan-execute-ab/evidence/2026-10-30-remediation-controls/receipt-derived-candidates/AIO-04-D-run1.patch",
+      "candidateSha256": "1ed8f07d4f55cf147fe0ccc00e9eee0c0ee8e5e493d6347bf387df2099317111",
+      "sourceFileCount": 7,
+      "transcripts": [
+        {
+          "path": "/Users/suas/.claude/projects/-private-tmp-plan-execute-ab-AIO-04-D-1/043b4f65-aacb-42f8-8063-69f45a458fe4.jsonl",
+          "sha256": "ecbf48373bbffe5162a67d3b2bb75fab23d1ce3533405f376e11d0a65281eff2",
+          "matchesSealedHash": true,
+          "jsonRows": 141,
+          "invalidJsonLines": []
+        },
+        {
+          "path": "/Users/suas/.claude/projects/-private-tmp-plan-execute-ab-AIO-04-D-1/d5f4cfc4-8278-414f-be29-4dcf68850fec.jsonl",
+          "sha256": "e54933149d54524413c499e48b764accefa97d1c9db20efdfbe20093bc5bbc6d",
+          "matchesSealedHash": true,
+          "jsonRows": 241,
+          "invalidJsonLines": []
+        }
+      ],
+      "completeSourceObservationsMatchingFinalHash": [],
+      "rawDiffObservations": [],
+      "criticalOriginalOperations": [
+        {
+          "transcript": "/Users/suas/.claude/projects/-private-tmp-plan-execute-ab-AIO-04-D-1/043b4f65-aacb-42f8-8063-69f45a458fe4.jsonl",
+          "commandLine": 59,
+          "resultLine": 60,
+          "toolUseId": "toolu_014EUY3DGxMABSvCoSfQgrek",
+          "eventUuid": "f48174e8-00fc-472f-9bf0-cdee9da34589",
+          "commandSha256": "9882ed07bd18cfc6212941550fdc19a775650a099cc65f98da79e125f38b780f",
+          "stdoutSha256": "db41825aac17ac3cf7e8f83a0245d585545e15cc9e6abd3d2cc3bf9aa8ef3808",
+          "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "toolIsError": false,
+          "interrupted": false,
+          "resultMetadataKeys": [
+            "interrupted",
+            "isImage",
+            "noOutputExpected"
+          ],
+          "hasRecordedExitCode": false,
+          "hasSedFailure": true,
+          "hasTraceback": false,
+          "hasUnconditionalLaterCommands": true
+        }
+      ],
+      "sealedSnapshotAudit": {
+        "member": "benchmarks/plan-execute-ab/evidence/2026-10-30-remediation-controls/final-source-snapshot-lookup.json",
+        "exactFinalReadMatches": 0,
+        "exactFinalCatMatches": 0,
+        "rawDiffOutputs": 0
+      }
+    },
+    {
+      "taskId": "12ST-03",
+      "armId": "D",
+      "status": "candidate-only; not eligible for strict acceptance",
+      "candidatePatch": "benchmarks/plan-execute-ab/evidence/2026-10-30-remediation-controls/receipt-derived-candidates/12ST-03-D-run1.patch",
+      "candidateSha256": "cf135a29e8784bb996d6dc0c9f7007e60715ba560adcf14bb0844892f31c0cf1",
+      "sourceFileCount": 8,
+      "transcripts": [
+        {
+          "path": "/Users/suas/.claude/projects/-private-tmp-plan-execute-ab-12ST-03-D-1/070f1d2e-01dd-4988-b261-aa7c38fa85ba.jsonl",
+          "sha256": "db717e52a7a083000ca64b66c68c7c23fd1b7e7120a8c87f2e3503e30efaf979",
+          "matchesSealedHash": true,
+          "jsonRows": 134,
+          "invalidJsonLines": []
+        },
+        {
+          "path": "/Users/suas/.claude/projects/-private-tmp-plan-execute-ab-12ST-03-D-1/1b374289-2dce-4f76-9079-85d7eabc67a8.jsonl",
+          "sha256": "2797e1e485813e5734d09f6775b8b126314b0d34aac2fb8ecfc1cccd9227785c",
+          "matchesSealedHash": true,
+          "jsonRows": 91,
+          "invalidJsonLines": []
+        }
+      ],
+      "completeSourceObservationsMatchingFinalHash": [],
+      "rawDiffObservations": [],
+      "criticalOriginalOperations": [
+        {
+          "transcript": "/Users/suas/.claude/projects/-private-tmp-plan-execute-ab-12ST-03-D-1/1b374289-2dce-4f76-9079-85d7eabc67a8.jsonl",
+          "commandLine": 72,
+          "resultLine": 75,
+          "toolUseId": "toolu_01XXvmfMsFrCzeR2gk7vZL8j",
+          "eventUuid": "7656d049-0fe1-4507-b1aa-5308731762c5",
+          "commandSha256": "41e72af90c8a00e6bf08a26d318596393f9f12b95c69ffd2aba6711624c09dcc",
+          "stdoutSha256": "1def4c604421accfe98ed365238c5bfbd5156f3d26f2b23d20c238b30648c6d9",
+          "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "toolIsError": false,
+          "interrupted": false,
+          "resultMetadataKeys": [
+            "interrupted",
+            "isImage",
+            "noOutputExpected"
+          ],
+          "hasRecordedExitCode": false,
+          "hasSedFailure": true,
+          "hasTraceback": false,
+          "hasUnconditionalLaterCommands": true
+        },
+        {
+          "transcript": "/Users/suas/.claude/projects/-private-tmp-plan-execute-ab-12ST-03-D-1/1b374289-2dce-4f76-9079-85d7eabc67a8.jsonl",
+          "commandLine": 81,
+          "resultLine": 82,
+          "toolUseId": "toolu_013TKMsWr1drrpraVxdSam28",
+          "eventUuid": "d941e050-9e99-4129-b798-f5a0d46770e4",
+          "commandSha256": "eebb452607ae257605b207389166a0c985e7b0b662473466ed39aff8885fdb16",
+          "stdoutSha256": "a692ce5bf87139b9b20ba9f30a6894600611f6b52a0239aa001f1002029ef17b",
+          "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "toolIsError": false,
+          "interrupted": false,
+          "resultMetadataKeys": [
+            "interrupted",
+            "isImage",
+            "noOutputExpected"
+          ],
+          "hasRecordedExitCode": false,
+          "hasSedFailure": false,
+          "hasTraceback": false,
+          "hasUnconditionalLaterCommands": true
+        }
+      ],
+      "sealedSnapshotAudit": {
+        "member": "benchmarks/plan-execute-ab/evidence/2026-10-30-remediation-controls/final-source-snapshot-lookup.json",
+        "exactFinalReadMatches": 0,
+        "exactFinalCatMatches": 0,
+        "rawDiffOutputs": 0
+      }
+    },
+    {
+      "taskId": "12ST-04",
+      "armId": "D",
+      "status": "candidate-only; not eligible for strict acceptance",
+      "candidatePatch": "benchmarks/plan-execute-ab/evidence/2026-10-30-remediation-controls/receipt-derived-candidates/12ST-04-D-run1.patch",
+      "candidateSha256": "a5e5fec8bd0b70a38e6c47d3247eef8675ef56a60360ebfc22fe0702f791e75a",
+      "sourceFileCount": 13,
+      "transcripts": [
+        {
+          "path": "/Users/suas/.claude/projects/-private-tmp-plan-execute-ab-12ST-04-D-1/2493dcb1-f43b-4a2e-9c0e-bb33865669ac.jsonl",
+          "sha256": "265472703f38e6a119e2abc27bf3598ca244dddbb2f0d2a1169a6091d15c4c46",
+          "matchesSealedHash": true,
+          "jsonRows": 160,
+          "invalidJsonLines": []
+        },
+        {
+          "path": "/Users/suas/.claude/projects/-private-tmp-plan-execute-ab-12ST-04-D-1/b6e8d931-b59a-4578-89e7-aaca87f6566f.jsonl",
+          "sha256": "b948b25e1727055a9099b2aacd5308130723f854ccf6bcb7c7853daa3bb06304",
+          "matchesSealedHash": true,
+          "jsonRows": 124,
+          "invalidJsonLines": []
+        }
+      ],
+      "completeSourceObservationsMatchingFinalHash": [],
+      "rawDiffObservations": [],
+      "criticalOriginalOperations": [
+        {
+          "transcript": "/Users/suas/.claude/projects/-private-tmp-plan-execute-ab-12ST-04-D-1/b6e8d931-b59a-4578-89e7-aaca87f6566f.jsonl",
+          "commandLine": 46,
+          "resultLine": 47,
+          "toolUseId": "toolu_016mPFvpM46UFC4vJ6CH4ZCr",
+          "eventUuid": "8e5983b6-0251-42fe-a3e7-a48506e8aed4",
+          "commandSha256": "fc3e08a2024e7f78bdf1ed44ce70abb83143128d5ee25c6d90b3c06cdfbf8451",
+          "stdoutSha256": "840c01c78690ce88538eb8e75ae31939967eda06f336c9cedd88a6d1d337a5a3",
+          "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "toolIsError": false,
+          "interrupted": false,
+          "resultMetadataKeys": [
+            "interrupted",
+            "isImage",
+            "noOutputExpected"
+          ],
+          "hasRecordedExitCode": false,
+          "hasSedFailure": false,
+          "hasTraceback": true,
+          "hasUnconditionalLaterCommands": true
+        },
+        {
+          "transcript": "/Users/suas/.claude/projects/-private-tmp-plan-execute-ab-12ST-04-D-1/b6e8d931-b59a-4578-89e7-aaca87f6566f.jsonl",
+          "commandLine": 109,
+          "resultLine": 110,
+          "toolUseId": "toolu_015pbEC1djPy321dbFtigDkd",
+          "eventUuid": "d20f7700-1556-4a19-8f55-18f0841fea4f",
+          "commandSha256": "f2d161f3d63018aec9bc2534e56335053b872feb515d11a3fd16b6c45c7b8c81",
+          "stdoutSha256": "517a51254df87aba05fe6ae345488728678fb0ef0840b9edd78de29110d8612d",
+          "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "toolIsError": false,
+          "interrupted": false,
+          "resultMetadataKeys": [
+            "interrupted",
+            "isImage",
+            "noOutputExpected"
+          ],
+          "hasRecordedExitCode": false,
+          "hasSedFailure": true,
+          "hasTraceback": false,
+          "hasUnconditionalLaterCommands": true
+        }
+      ],
+      "sealedSnapshotAudit": {
+        "member": "benchmarks/plan-execute-ab/evidence/2026-10-30-remediation-controls/final-source-snapshot-lookup.json",
+        "exactFinalReadMatches": 0,
+        "exactFinalCatMatches": 0,
+        "rawDiffOutputs": 0
+      }
+    }
+  ],
+  "findings": [
+    "All six current exact original transcript hashes match the sealed receipts; no new transcript bytes or descendant session files were found within these three original trees.",
+    "No complete Read source or whole captured stdout matches any candidate final-file SHA256. No captured raw final Git diff was found. Archived complete Read/cat lookup also records zero final matches.",
+    "12ST-03: formatter calls are followed by unconditionally executed tests/status commands. Formatter stdout is redirected away. Overall non-error tool results do not retain formatter exit metadata. The first compound call also contains recorded sed errors. Passing later tests and matching replay/index identities do not prove formatter completion or exact final source bytes.",
+    "12ST-04: the original Python writer genuinely throws AssertionError after prefix writes. A later sed command genuinely fails. Partial writer replay, later passing commands and index-prefix agreement cannot be relabelled original writer completion. No independent final-source snapshot was found.",
+    "AIO-04: the initial compound writer result records a sed error; subsequent Python and cat phases have no independent captured completion metadata. Later successful operations and archival identity corroborate the candidate, but do not supply the missing exact original completion/final-source proof.",
+    "Strict acceptance would need a complete original final source observation/raw diff or independent original success receipts covering the uncertain mutation phases. Those are absent from the bounded source set checked. Keep all three candidate-only. This is not a global irrecoverability claim."
+  ]
+}

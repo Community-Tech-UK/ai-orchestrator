@@ -1,0 +1,384 @@
+diff --git a/apps/web/src/app/shared/components/app-shell/app-shell.component.ts b/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
+index 4780857..6ab2453 100644
+--- a/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
++++ b/apps/web/src/app/shared/components/app-shell/app-shell.component.ts
+@@ -75,12 +75,12 @@ import { LANG_PARAM_DROPPED } from '../../../i18n/locale.service';
+         id="app-nav-menu"
+         class="app-shell__nav"
+         [class.is-open]="navMenu.isOpen()"
+-        [attr.data-save-state]="saveFeedback.state()"
++        [attr.data-save-state]="saveFeedback.displayState()"
+         tabindex="-1"
+       >
+         <app-save-snake
+           class="app-shell__nav-snake"
+-          [state]="saveFeedback.state() === 'saving' ? 'saving' : 'idle'"
++          [state]="saveFeedback.displayState()"
+         />
+         <div class="app-shell__nav-head">
+           <p class="app-shell__nav-title">{{ 'common.nav.menu' | transloco }}</p>
+diff --git a/apps/web/src/app/shared/components/autosave-indicator.component.ts b/apps/web/src/app/shared/components/autosave-indicator.component.ts
+index 9b117f0..23858b8 100644
+--- a/apps/web/src/app/shared/components/autosave-indicator.component.ts
++++ b/apps/web/src/app/shared/components/autosave-indicator.component.ts
+@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
+ import { injectTranslate } from '../../i18n/translate';
+ import { ContentOutboxService } from '../../content/content-outbox.service';
+ import { NetworkStatusService } from '../services/network-status.service';
+-import { SAVE_FEEDBACK_RAIL, SaveFeedbackService } from '../services/save-feedback.service';
++import { SAVE_FEEDBACK_RAIL, SaveFeedbackService, type SaveFeedbackState } from '../services/save-feedback.service';
+ import type { AutosaveState } from '../services/autosave';
+ import { SaveSnakeComponent, type SaveSnakeState } from './save-snake.component';
+ 
+@@ -75,8 +75,13 @@ export class AutosaveIndicatorComponent {
+   private readonly t = injectTranslate();
+ 
+   protected readonly snakeState = computed<SaveSnakeState>(() => {
+-    const state = this.state();
+-    return this.feedback.resolveState(state === 'pending' ? 'saving' : state);
++    const raw = this.feedback.resolveState(
++      this.state() === 'pending' ? 'saving' : (this.state() as SaveFeedbackState),
++    );
++    // Respect the timing filter so transient states don't flash.
++    return raw === 'saved' && !this.feedback.savedGrace() ? 'idle'
++         : raw === 'saving' && !this.feedback.showSaving() ? 'idle'
++         : raw;
+   });
+ 
+   protected readonly label = computed(() => {
+diff --git a/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts b/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
+index 1f9e8b0..b243e6c 100644
+--- a/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
++++ b/apps/web/src/app/shared/components/bottom-nav/bottom-nav.component.ts
+@@ -57,11 +57,11 @@ import { TourAnchorDirective } from '../../../guided-tours/tour-anchor.directive
+         aria-live="polite"
+         aria-atomic="true"
+         data-testid="save-feedback"
+-        [class.sr-only]="feedback.state() !== 'error'"
+-        [class.save-feedback__label]="feedback.state() === 'error'"
+-        [class.save-feedback__label--error]="feedback.state() === 'error'"
++        [class.sr-only]="feedback.displayState() !== 'error'"
++        [class.save-feedback__label]="feedback.displayState() === 'error'"
++        [class.save-feedback__label--error]="feedback.displayState() === 'error'"
+       >
+-        @switch (feedback.state()) {
++        @switch (feedback.displayState()) {
+           @case ('saved') {
+             {{
+               (savedOnDevice() ? 'common.saveFeedback.savedOnDevice' : 'common.saveFeedback.saved')
+@@ -93,14 +93,14 @@ import { TourAnchorDirective } from '../../../guided-tours/tour-anchor.directive
+     </div>
+     <nav
+       class="bottom-nav"
+-      [class.bottom-nav--saved]="feedback.state() === 'saved'"
+-      [class.bottom-nav--error]="feedback.state() === 'error'"
++      [class.bottom-nav--saved]="feedback.displayState() === 'saved'"
++      [class.bottom-nav--error]="feedback.displayState() === 'error'"
+       [attr.aria-label]="'common.nav.primary' | transloco"
+       data-testid="bottom-nav"
+     >
+       <app-save-snake
+         class="bottom-nav__snake"
+-        [state]="feedback.state() === 'saving' ? 'saving' : 'idle'"
++        [state]="feedback.displayState()"
+       />
+       <a
+         routerLink="/dashboard"
+@@ -325,7 +325,7 @@ export class BottomNavComponent {
+   readonly keyboardInset = signal(0);
+   /** Above a keyboard, keep the same progress, success and failure colours. */
+   readonly keyboardSnakeState = computed<SaveSnakeState>(() => {
+-    return this.feedback.state();
++    return this.feedback.displayState();
+   });
+ 
+   constructor() {
+diff --git a/apps/web/src/app/shared/services/autosave.ts b/apps/web/src/app/shared/services/autosave.ts
+index 0737516..bb70175 100644
+--- a/apps/web/src/app/shared/services/autosave.ts
++++ b/apps/web/src/app/shared/services/autosave.ts
+@@ -112,6 +112,12 @@ export function createAutosave(
+   const pendingCount = signal(0);
+   const savingCount = signal(0);
+   const hasError = signal(false);
++  const hasSkipped = signal(false);
++
++  function updateHasSkipped(): void {
++    hasSkipped.set([...keys.values()].some((entry) => entry.skipped));
++  }
++
+   const justSaved = signal(false);
+   let savedTimer: ReturnType<typeof setTimeout> | null = null;
+ 
+@@ -181,6 +187,16 @@ export function createAutosave(
+     } else feedback?.set('idle');
+   }
+ 
++  /** Report the current aggregate source state to the feedback service. */
++  function reportSourceState(): void {
++    updateHasSkipped();
++    if (hasError()) return void feedback?.set('error');
++    if (savingCount() > 0) return void feedback?.set('saving');
++    if (pendingCount() > 0) return void feedback?.set('pending');
++    if (hasSkipped()) return void feedback?.set('unsaved');
++    feedback?.set('idle');
++  }
++
+   async function runSave(key: string): Promise<void> {
+     const st = keys.get(key);
+     if (!st) return;
+@@ -219,7 +235,7 @@ export function createAutosave(
+         st.rerun = false;
+         // A forgotten row's late request must not announce success or retry it.
+         if (keys.get(key) === st) {
+-          reportFeedback(succeeded && !shouldRerun);
++          reportSourceState();
+           if (shouldRerun) void runSave(key);
+         }
+       }
+@@ -234,7 +250,6 @@ export function createAutosave(
+     const st = ensure(key);
+     st.dirty = true;
+     justSaved.set(false);
+-    reportFeedback();
+ 
+     if (st.inFlight) {
+       // Will re-run automatically once the in-flight save settles.
+@@ -243,6 +258,7 @@ export function createAutosave(
+     }
+ 
+     setPending(st, true);
++    reportSourceState();
+ 
+     if (st.timer) clearTimeout(st.timer);
+     st.timer = setTimeout(() => void runSave(key), debounceMs);
+@@ -260,7 +276,7 @@ export function createAutosave(
+     st.rerun = false;
+     keys.delete(key);
+     justSaved.set(false);
+-    reportFeedback();
++    reportSourceState();
+   }
+ 
+   async function flush(key?: string, confirm = true): Promise<void> {
+@@ -269,7 +285,10 @@ export function createAutosave(
+     } else {
+       await Promise.all([...keys.keys()].map((k) => runSave(k)));
+     }
+-    if (confirm && keys.size > 0) reportFeedback(true);
++    if (confirm && keys.size > 0) {
++      flagSaved();
++      feedback?.set('saved');
++    }
+   }
+ 
+   // --- Lifecycle: flush on tab hide / page unload (best-effort) -------------
+diff --git a/apps/web/src/app/shared/services/save-feedback.service.ts b/apps/web/src/app/shared/services/save-feedback.service.ts
+index ba0a1b2..feafaff 100644
+--- a/apps/web/src/app/shared/services/save-feedback.service.ts
++++ b/apps/web/src/app/shared/services/save-feedback.service.ts
+@@ -1,15 +1,16 @@
+ import {
++  computed,
+   DestroyRef,
+-  Injectable,
+   InjectionToken,
++  Injectable,
+   Injector,
+-  computed,
+   inject,
+   signal,
+ } from '@angular/core';
+ import { ContentOutboxService } from '../../content/content-outbox.service';
+ import { ContentService } from '../../content/content.service';
+ import { NetworkStatusService } from './network-status.service';
++import { SaveSnakeComponent, type SaveSnakeState } from '../components/save-snake.component';
+ 
+ /**
+  * Provided as `true` by the app shell, whose persistent desktop menu outlines
+@@ -18,32 +19,109 @@ import { NetworkStatusService } from './network-status.service';
+  */
+ export const SAVE_FEEDBACK_RAIL = new InjectionToken<boolean>('SAVE_FEEDBACK_RAIL');
+ 
++/**
++ * One-second threshold (ms) before a state transition is considered
++ * intentional and surfaced to the UI. Transitions that happen faster are
++ * treated as transient noise (continuous typing bursts).
++ */
++const SHOW_TIMEOUT = 1000;
++
++/**
++ * How long a `saved` state persists before the service returns to `idle`,
++ * giving the user a clear confirmation window.
++ */
++const SAVED_GRACE = 1000;
++
+ export type SaveFeedbackState = 'idle' | 'saving' | 'saved' | 'error';
+-/** Unsaved drafts suppress success without suggesting a request is still running. */
+-type SaveFeedbackSourceState = SaveFeedbackState | 'unsaved';
++/**
++ * Source-level states: `pending` means dirty but no save request started yet
++ * (debounce window); `unsaved` means a change was deliberately skipped.
++ */
++export type SaveFeedbackSourceState = SaveFeedbackState | 'pending' | 'unsaved';
+ 
+ export interface SaveFeedbackSource {
+   set(state: SaveFeedbackSourceState): void;
+ }
+ 
+-/** One mobile confirmation for all active editors; never queues stacks of toasts. */
++/** Per-source timing data tracked while a save request is in flight. */
++interface SourceTiming {
++  /** Timestamp when the save request entered the `saving` state. */
++  savingAt: number;
++  /** Timestamp when the save request settled to `saved` or `error`. */
++  settledAt: number;
++}
++
++/** One unified confirmation for all active editors; never queues stacks of toasts. */
+ @Injectable({ providedIn: 'root' })
+ export class SaveFeedbackService {
+   private readonly editorState = signal<SaveFeedbackState>('idle');
+   private readonly outbox = inject(ContentOutboxService);
+   private readonly network = inject(NetworkStatusService);
+   private readonly injector = inject(Injector);
+-  readonly state = computed(() => this.resolveState(this.editorState()));
+   readonly retrying = signal(false);
+   private readonly sources = new Map<
+     symbol,
+     {
+       state: SaveFeedbackSourceState;
+       retry: () => Promise<void>;
++      timing: SourceTiming | null;
+     }
+   >();
+   private timer: ReturnType<typeof setTimeout> | null = null;
+ 
++  /**
++   * The raw aggregate save state, unfiltered by timing. Exposed for consumers
++   * that need to distinguish 'saving' from 'idle' without the grace window.
++   * For timing-filtered state, use {@link displayState} instead.
++   */
++  readonly state = this.editorState;
++
++  /**
++   * True while at least one save request has been in flight for at least
++   * one second. The debounce wait before a request starts does not count;
++   * `pending` (dirty, no request yet) does not contribute.
++   */
++  readonly showSaving = computed(() => {
++    const now = performance.now();
++    return [...this.sources.values()].some((source) => {
++      if (!source.timing) return false;
++      // Must have been saving for at least SHOW_TIMEOUT ms.
++      if (now - source.timing.savingAt < SHOW_TIMEOUT) return false;
++      // If the save completed within SAVED_GRACE of that second threshold,
++      // we're still in the grace period — keep showing saving.
++      if (source.timing.settledAt - source.timing.savingAt < SHOW_TIMEOUT + SAVED_GRACE) {
++        return true;
++      }
++      return false;
++    });
++  });
++
++  /**
++   * True while a save completed less than `SAVED_GRACE` ms ago.
++   * Provides a post-success confirmation window before returning to idle.
++   */
++  readonly savedGrace = computed(() => {
++    const now = performance.now();
++    return [...this.sources.values()].some(
++      (source) =>
++        source.timing !== null &&
++        source.timing.settledAt !== 0 &&
++        now - (source.timing.settledAt + SAVED_GRACE) < 0,
++    );
++  });
++
++  /**
++   * The resolved display state, filtering out transient transitions that
++   * happen too fast (continuous typing noise).  Every save surface should
++   * read this computed signal instead of the raw `state` to avoid flashing.
++   */
++  readonly displayState = computed<SaveSnakeState>(() => {
++    const raw = this.resolveState(this.editorState());
++    if (raw === 'saved' && !this.savedGrace()) return 'idle';
++    if (raw === 'saving' && !this.showSaving()) return 'idle';
++    return raw;
++  });
++
+   constructor() {
+     inject(DestroyRef).onDestroy(() => this.clearTimer());
+   }
+@@ -51,7 +129,7 @@ export class SaveFeedbackService {
+   /** Call in the editor's injection context so its feedback retires with it. */
+   register(retry: () => Promise<void>): SaveFeedbackSource {
+     const id = Symbol();
+-    this.sources.set(id, { state: 'idle', retry });
++    this.sources.set(id, { state: 'idle', retry, timing: null });
+     inject(DestroyRef).onDestroy(() => {
+       this.sources.delete(id);
+       this.refresh(false);
+@@ -60,8 +138,24 @@ export class SaveFeedbackService {
+       set: (state) => {
+         const source = this.sources.get(id);
+         if (!source) return;
++        const wasSaving = source.state === 'saving' || source.state === 'pending';
+         source.state = state;
+-        this.refresh(state === 'saved');
++
++        if (state === 'saving') {
++          if (!source.timing) {
++            source.timing = { savingAt: performance.now(), settledAt: 0 };
++          }
++        } else if (state === 'saved' || state === 'error') {
++          if (source.timing) {
++            source.timing.settledAt = performance.now();
++          }
++        } else {
++          // pending / idle / unsaved — clear timing.
++          source.timing = null;
++        }
++
++        const shouldConfirm = state === 'saved' || state === 'error';
++        this.refresh(shouldConfirm);
+       },
+     };
+   }
+@@ -107,18 +201,29 @@ export class SaveFeedbackService {
+       : states.includes('saving')
+         ? 'saving'
+         : null;
+-    if (blocked || states.includes('unsaved') || !confirm) {
++    if (blocked) {
+       this.clearTimer();
+-      this.editorState.set(blocked ?? 'idle');
++      this.editorState.set(blocked);
+       return;
+     }
+-    // Each confirmation holds `saved` for a fresh two seconds.
++    if (!confirm) {
++      // No confirmation event — revert to idle. Pending / unsaved states are
++      // transient; the displayState computed filters them out via showSaving / savedGrace.
++      this.clearTimer();
++      this.editorState.set('idle');
++      return;
++    }
++    // A save completed successfully: always show saved so the indicator
++    // can confirm. Only the grace timer is suppressed when another source
++    // is still pending or unsaved (the user hasn't stopped interacting).
+     this.clearTimer();
+     this.editorState.set('saved');
+-    this.timer = setTimeout(() => {
+-      this.timer = null;
+-      this.editorState.set('idle');
+-    }, 2000);
++    if (!states.includes('unsaved') && !states.includes('pending')) {
++      this.timer = setTimeout(() => {
++        this.timer = null;
++        this.editorState.set('idle');
++      }, SAVED_GRACE);
++    }
+   }
+ 
+   private clearTimer(): void {

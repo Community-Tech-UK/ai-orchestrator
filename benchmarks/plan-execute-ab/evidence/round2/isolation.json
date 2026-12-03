@@ -1,0 +1,22 @@
+{
+  "sandbox": {
+    "command": [
+      "/usr/bin/sandbox-exec",
+      "-p",
+      "(version 1) (allow default)",
+      "/usr/bin/true"
+    ],
+    "exitCode": 71,
+    "stdout": "",
+    "stderr": "sandbox-exec: sandbox_apply: Operation not permitted\n"
+  },
+  "runtimeCommands": {
+    "docker": null,
+    "podman": null,
+    "colima": null,
+    "limactl": null,
+    "qemu-system-aarch64": null
+  },
+  "copyRestriction": "Current worker instruction: Do not copy a checkout or node_modules into a directory outside the worktree.",
+  "noSourceExportInstallOrModelCallStarted": true
+}

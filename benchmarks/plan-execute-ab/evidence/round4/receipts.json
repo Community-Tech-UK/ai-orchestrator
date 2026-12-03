@@ -1,0 +1,493 @@
+{
+  "runtime": {
+    "node": "v24.22.1",
+    "abi": "137",
+    "execPath": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node"
+  },
+  "pinnedChecks": [
+    {
+      "name": "root-typecheck",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npx",
+        "--no-install",
+        "tsc",
+        "--noEmit"
+      ],
+      "startedAt": "2026-11-02T23:01:16.717157+00:00",
+      "seconds": 29.06,
+      "exitCode": 0,
+      "outputSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outputBytes": 0
+    },
+    {
+      "name": "spec-typecheck",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "typecheck:spec"
+      ],
+      "startedAt": "2026-11-02T23:01:45.775558+00:00",
+      "seconds": 51.24,
+      "exitCode": 0,
+      "outputSha256": "4e31c408e8be4057c1075f658596af0cb057c7a9329948cca2022b8326a00133",
+      "outputBytes": 129
+    },
+    {
+      "name": "root-lint",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "lint"
+      ],
+      "startedAt": "2026-11-02T23:02:37.015657+00:00",
+      "seconds": 14.74,
+      "exitCode": 0,
+      "outputSha256": "a9f86453985a02868554a836eef151dc9a361f1e39714fc833e0933028e09a98",
+      "outputBytes": 89
+    },
+    {
+      "name": "benchmark-typecheck",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npx",
+        "--no-install",
+        "tsc",
+        "--noEmit",
+        "-p",
+        "benchmarks/plan-execute-ab/tsconfig.json"
+      ],
+      "startedAt": "2026-11-02T23:02:51.753064+00:00",
+      "seconds": 1.79,
+      "exitCode": 0,
+      "outputSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outputBytes": 0
+    },
+    {
+      "name": "benchmark-lint",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npx",
+        "--no-install",
+        "eslint",
+        "benchmarks/plan-execute-ab/**/*.ts"
+      ],
+      "startedAt": "2026-11-02T23:02:53.541951+00:00",
+      "seconds": 2.34,
+      "exitCode": 0,
+      "outputSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outputBytes": 0
+    },
+    {
+      "name": "benchmark-tests",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npx",
+        "--no-install",
+        "vitest",
+        "run",
+        "--config",
+        "benchmarks/plan-execute-ab/vitest.config.ts",
+        "--reporter=json",
+        "--outputFile=/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-r4/checks/tests.json"
+      ],
+      "startedAt": "2026-11-02T23:02:55.886532+00:00",
+      "seconds": 28.83,
+      "exitCode": 0,
+      "outputSha256": "ea2ab649b3331a5885176a45bb8744f63ef3b13dfae645dde5a9ce1bc3db3a87",
+      "outputBytes": 27673
+    },
+    {
+      "name": "archive-integrity",
+      "argv": [
+        "rtk",
+        "proxy",
+        "python3",
+        "benchmarks/plan-execute-ab/evidence/verify_archive.py"
+      ],
+      "startedAt": "2026-11-02T23:03:24.720617+00:00",
+      "seconds": 0.19,
+      "exitCode": 0,
+      "outputSha256": "06072e60c27a9acc4732904a78d6624ac5f69a9150ff08f84dec1fe50efbf359",
+      "outputBytes": 257
+    },
+    {
+      "name": "loc",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "check:ts-max-loc"
+      ],
+      "startedAt": "2026-11-02T23:03:24.918059+00:00",
+      "seconds": 1.26,
+      "exitCode": 0,
+      "outputSha256": "73f718920ea45afb6a2fced34873744a58dd42e72a2829238cbc5e33fc837542",
+      "outputBytes": 9945
+    },
+    {
+      "name": "ui-hints",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "check:ui-hints"
+      ],
+      "startedAt": "2026-11-02T23:03:26.178824+00:00",
+      "seconds": 3.14,
+      "exitCode": 0,
+      "outputSha256": "cfae05f028036aa875793a50f5e5465f68de5c3350dcd79a90d6b964e57bbd6b",
+      "outputBytes": 154
+    },
+    {
+      "name": "build-main",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "build:main"
+      ],
+      "startedAt": "2026-11-02T23:03:29.319210+00:00",
+      "seconds": 35.03,
+      "exitCode": 0,
+      "outputSha256": "efdd5fd0caef54aa4d6551894607ff3de2353b893802d4069fa78bddccdcea51",
+      "outputBytes": 284
+    },
+    {
+      "name": "build-renderer",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "build:renderer"
+      ],
+      "startedAt": "2026-11-02T23:04:04.347577+00:00",
+      "seconds": 18.24,
+      "exitCode": 0,
+      "outputSha256": "3156d635da78926c9c9f35de3d8286ea2beb3dbea91dcbcda7846be6aa09adf1",
+      "outputBytes": 4610
+    }
+  ],
+  "postArchiveFormatChange": [
+    {
+      "name": "root-typecheck",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npx",
+        "--no-install",
+        "tsc",
+        "--noEmit"
+      ],
+      "exitCode": 0,
+      "seconds": 28.32,
+      "outputSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "root-lint",
+      "argv": [
+        "rtk",
+        "proxy",
+        "npm",
+        "run",
+        "lint"
+      ],
+      "exitCode": 0,
+      "seconds": 14.56,
+      "outputSha256": "a9f86453985a02868554a836eef151dc9a361f1e39714fc833e0933028e09a98"
+    },
+    {
+      "name": "archive-integrity",
+      "argv": [
+        "rtk",
+        "proxy",
+        "python3",
+        "benchmarks/plan-execute-ab/evidence/verify_archive.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.23,
+      "outputSha256": "62ce7b1feb6a8d7f8854b7ccbc562dd6563ffa4ab046a57b16c60a11be5ebb77"
+    }
+  ],
+  "archiveFormatRed": {
+    "argv": [
+      "rtk",
+      "proxy",
+      "python3",
+      "benchmarks/plan-execute-ab/evidence/verify_archive.py"
+    ],
+    "exitCode": 1,
+    "seconds": 0.1,
+    "outputSha256": "c5bb11681b5b679148c81a2ef73e0e6cd70523c985b813d941aa75dd11838437"
+  },
+  "archiveFormatGreen": {
+    "argv": [
+      "rtk",
+      "proxy",
+      "python3",
+      "benchmarks/plan-execute-ab/evidence/verify_archive.py"
+    ],
+    "exitCode": 0,
+    "seconds": 0.22,
+    "outputSha256": "62ce7b1feb6a8d7f8854b7ccbc562dd6563ffa4ab046a57b16c60a11be5ebb77"
+  },
+  "fullRepositorySuiteRun": false,
+  "workerProhibitedFullSuite": true,
+  "historicalRecompression": {
+    "before": {
+      "archive": "historical-evidence.tar.gz",
+      "archiveSha256": "0986e2ac91e1ff896b2d88c2694f845e4b53d254a9247f96b4b093bdbc4b82be",
+      "archiveBytes": 2065608
+    },
+    "after": {
+      "archive": "historical-evidence.tar.xz",
+      "archiveSha256": "4352b800c93ba12328320fbc5f3690017efb2ec55019f7956a1c446d51d7caf4",
+      "archiveBytes": 794416
+    },
+    "decompressedTarBytes": 13424640,
+    "decompressedTarSha256": "56322ec9677eb4596272f8108cafda7fa1eb6b90f82b1da73097e29bcb4296a6",
+    "allTarBytesIdentical": true
+  },
+  "nativeValidation": {
+    "archiveMembersVerified": 202,
+    "requestsVerified": [
+      {
+        "model": "35b",
+        "kind": "cold-1",
+        "totalTokens": 31050,
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 31050,
+          "prompt_ms": 2259.074,
+          "prompt_per_token_ms": 0.07275600644122383,
+          "prompt_per_second": 13744.569677664387,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
+        }
+      },
+      {
+        "model": "35b",
+        "kind": "cold-256",
+        "totalTokens": 31045,
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 31045,
+          "prompt_ms": 2272.735,
+          "prompt_per_token_ms": 0.0732077629247866,
+          "prompt_per_second": 13659.753556837904,
+          "predicted_n": 256,
+          "predicted_ms": 1054.521,
+          "predicted_per_token_ms": 4.135376470588235,
+          "predicted_per_second": 241.81595245613886
+        }
+      },
+      {
+        "model": "35b",
+        "kind": "cache-suffix",
+        "totalTokens": 31063,
+        "timings": {
+          "cache_n": 31041,
+          "prompt_n": 22,
+          "prompt_ms": 78.745,
+          "prompt_per_token_ms": 3.579318181818182,
+          "prompt_per_second": 279.38281795669565,
+          "predicted_n": 256,
+          "predicted_ms": 1045.147,
+          "predicted_per_token_ms": 4.09861568627451,
+          "predicted_per_second": 243.9848174467324
+        }
+      },
+      {
+        "model": "27b",
+        "kind": "cold-1",
+        "totalTokens": 31048,
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 31048,
+          "prompt_ms": 9055.126,
+          "prompt_per_token_ms": 0.29164925276990467,
+          "prompt_per_second": 3428.7761429272214,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
+        }
+      },
+      {
+        "model": "27b",
+        "kind": "cold-256",
+        "totalTokens": 31052,
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 31052,
+          "prompt_ms": 8869.795,
+          "prompt_per_token_ms": 0.2856432757954399,
+          "prompt_per_second": 3500.8700877528736,
+          "predicted_n": 256,
+          "predicted_ms": 4817.27,
+          "predicted_per_token_ms": 18.891254901960785,
+          "predicted_per_second": 52.93454591500995
+        }
+      },
+      {
+        "model": "27b",
+        "kind": "cache-suffix",
+        "totalTokens": 31070,
+        "timings": {
+          "cache_n": 31048,
+          "prompt_n": 22,
+          "prompt_ms": 160.479,
+          "prompt_per_token_ms": 7.2945,
+          "prompt_per_second": 137.0895880457879,
+          "predicted_n": 256,
+          "predicted_ms": 4796.719,
+          "predicted_per_token_ms": 18.81066274509804,
+          "predicted_per_second": 53.16133798957162
+        }
+      },
+      {
+        "model": "flash",
+        "kind": "cold-1",
+        "totalTokens": 31050,
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 31050,
+          "prompt_ms": 153754.901,
+          "prompt_per_token_ms": 4.9518486634460555,
+          "prompt_per_second": 201.94478223494156,
+          "predicted_n": 1,
+          "predicted_ms": 0.001,
+          "predicted_per_token_ms": 0.0,
+          "predicted_per_second": 0.0
+        }
+      },
+      {
+        "model": "flash",
+        "kind": "cold-256",
+        "totalTokens": 31053,
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 31053,
+          "prompt_ms": 39600.732,
+          "prompt_per_token_ms": 1.275262679934306,
+          "prompt_per_second": 784.1521717325832,
+          "predicted_n": 256,
+          "predicted_ms": 13965.811,
+          "predicted_per_token_ms": 54.767886274509806,
+          "predicted_per_second": 18.25887519170924
+        }
+      },
+      {
+        "model": "flash",
+        "kind": "cache-suffix",
+        "totalTokens": 31071,
+        "timings": {
+          "cache_n": 31049,
+          "prompt_n": 22,
+          "prompt_ms": 653.296,
+          "prompt_per_token_ms": 29.69527272727273,
+          "prompt_per_second": 33.6753936959663,
+          "predicted_n": 256,
+          "predicted_ms": 12377.983,
+          "predicted_per_token_ms": 48.54110980392157,
+          "predicted_per_second": 20.60109470177815
+        }
+      }
+    ],
+    "translatorProofVerified": true,
+    "finalStateReceiptVerified": true,
+    "capturedCliPrompt": false,
+    "actualToolSmoke": false,
+    "c2Verdict": null,
+    "wholeExperimentAccepted": false
+  },
+  "routing": {
+    "before": {
+      "key": "auxiliaryLlmRoutingMode",
+      "value": "local-first",
+      "restartRequired": false,
+      "writable": true,
+      "policyTier": "open",
+      "cliWritable": true
+    },
+    "restored": {
+      "ok": true,
+      "key": "auxiliaryLlmRoutingMode",
+      "oldValue": "off",
+      "newValue": "local-first",
+      "restartRequired": false
+    },
+    "readback": {
+      "key": "auxiliaryLlmRoutingMode",
+      "value": "local-first",
+      "restartRequired": false,
+      "writable": true,
+      "policyTier": "open",
+      "cliWritable": true
+    }
+  },
+  "isolation": {
+    "currentCopyExceptionGranted": false,
+    "outsideWorktreeCopiesCreated": false,
+    "guardWeakened": false,
+    "readOnlyChecks": [
+      {
+        "name": "sandbox",
+        "argv": [
+          "rtk",
+          "proxy",
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1) (allow default)",
+          "/usr/bin/true"
+        ],
+        "exitCode": 71,
+        "stdout": "",
+        "stderr": "sandbox-exec: sandbox_apply: Operation not permitted\n"
+      },
+      {
+        "name": "chroot",
+        "argv": [
+          "rtk",
+          "proxy",
+          "/usr/sbin/chroot",
+          "/",
+          "/usr/bin/true"
+        ],
+        "exitCode": 1,
+        "stdout": "",
+        "stderr": "chroot: /: Operation not permitted\n"
+      },
+      {
+        "name": "docker",
+        "argv": [
+          "rtk",
+          "proxy",
+          "/Users/suas/Applications/Docker.app/Contents/Resources/bin/docker",
+          "--host",
+          "unix:///Users/suas/.docker/run/docker.sock",
+          "version",
+          "--format",
+          "{{json .}}"
+        ],
+        "exitCode": 1,
+        "stdout": "{\"Client\":{\"Version\":\"29.6.2\",\"ApiVersion\":\"1.55\",\"DefaultAPIVersion\":\"1.55\",\"GitCommit\":\"dfc4efb\",\"GoVersion\":\"go1.26.5\",\"Os\":\"darwin\",\"Arch\":\"arm64\",\"BuildTime\":\"Thu Jul 16 16:11:17 2026\",\"Context\":\"default\"},\"Server\":null}\n",
+        "stderr": "Cannot connect to the Docker daemon at unix:///Users/suas/.docker/run/docker.sock. Is the docker daemon running?\n"
+      }
+    ]
+  }
+}

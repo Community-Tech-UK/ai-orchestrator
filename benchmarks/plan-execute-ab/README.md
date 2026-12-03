@@ -5,6 +5,18 @@ Runner for the experiment in
 execute plans that Claude writes? Nothing here touches app code; it is a
 self-contained benchmark folder.
 
+Agents and test commands run on a POSIX host (the Mac in this plan); Windows
+model servers remain supported. Each command owns an isolated process group,
+which is stopped on cancellation or leader exit, with a five-second termination
+grace. Windows command execution fails before spawning. Process groups provide
+cleanup, not an OS sandbox against processes that deliberately detach themselves.
+On Stop, the runner cancels active commands, waits for their process groups and
+raw logs to settle, then restores helper models and returns 130. Cancelled
+work cannot start another cell or save a plan/run/judge result as complete.
+Standalone command calls preserve their native signal exit after cleanup. An
+explicit parent exit has a synchronous owned-group kill backstop; SIGKILL
+cannot run JavaScript cleanup, so it has no such guarantee.
+
 ## Historical scoring dependencies and contract versions
 
 The runner and public `verify-task` path install each export with its own frozen
@@ -37,12 +49,22 @@ through a shared cached install. Global Node/npm/pnpm/coder CLIs remain availabl
 `AIO_TEST_SUMMARY=0` is forced for coder tools and scoring, so test failures cannot
 trigger extra model calls through a historical quiet-runner summary stage.
 
-The default export path remains inside the checkout. With the repository's
-dependencies installed, that location now fails the preflight deliberately.
-Using an ancestor-free location must first comply with the user's worktree/copy
-rules; the runner never moves exports elsewhere automatically. The resumed
-pilot still needs a permitted clean location and fresh controls before accepting
-new model scores.
+The default export path remains inside the checkout, whose ancestors have installed
+dependencies, so setup deliberately rejects it. Since 8 November 2026 the plan authorises one
+disposable system-temporary export per cell. Point `workRoot` in a copy of the config at a
+`/tmp` folder (absolute path) and the unchanged guard passes; round 6 ran all ten controls
+and the remaining eighteen strict rescores this way (see
+[round6/REPORT.md](evidence/round6/REPORT.md)). Docker has a CLI but no server, and the
+macOS sandbox/chroot probes fail with permission errors, so system temp is the working route.
+The runner never moves exports elsewhere or weakens the dependency guard automatically. See the
+[archived isolation receipts](evidence/README.md)
+and [archived input inventory](evidence/README.md).
+Historical rescoring also needs replayable original patches: the retained judge
+embeddings omit blank context lines and are not substitutes for captured diffs.
+Original input artifacts and separately labelled replay candidates have been
+recovered with parent-application proofs. Candidates remain outside strict score
+acceptance; source recovery does not validate historical scores. See the
+[archived control and recovery report](evidence/README.md).
 
 No Node/filesystem hooks remain. A standard macOS `sandbox-exec` prototype was
 rejected by the outer sandbox (`sandbox_apply: Operation not permitted`), and an
@@ -64,6 +86,12 @@ New score records carry the contract version, amendment hash and dependency
 fingerprint. Old records without those fields remain historical results; loading
 the new bank does not reclassify or rescore them. AIO typechecks retain the same
 TypeScript program while allowing an 8 GiB heap for the historical graph.
+
+Bank version 3 adds recorded, additions-only prompt amendments (`promptAmendment` in the bank:
+version, original prompt, reason, date) for AIO-05, 12ST-03 and 12ST-04, whose hidden checks rely on
+names the original prompts never stated. New score records carry `contract.promptAmendmentVersion`;
+older rows have none and stay historical. 12ST-03 still pins too many unstated details and is a
+replacement candidate (see [round7/REPORT.md](evidence/round7/REPORT.md)).
 
 ## What it measures
 
@@ -309,12 +337,21 @@ Pilot stop/C1-vs-C2 decisions wait for all ten matching pilot tasks against A; C
 may be absent for the stop rule only after an explicit failed speed gate.
 The stop rule uses hidden-test passes, as specified, rather than tests plus
 damage. Configure one loaded model per invocation and first prove the model
-server's private binding/authentication. The current key-file transfer was
-refused by the file-transfer security filter; no repository prompts were
-sent on the unauthenticated route by the 20 October worker.
+server's private binding/authentication. The 20 October key-file transfer was
+refused by the file-transfer security filter. The 2 November security window
+subsequently transferred a private key and proved native authentication; its
+temporary Windows key file remains after policy-rejected cleanup. That subset
+does not establish current all-model CLI/tool/cache acceptance. See the
+[current continuation report](evidence/resume-20261103/REPORT.md).
+That continuation adds two real 35B CLI tool smokes and one genuine near-30k
+request with native cache/timing evidence. It leaves the 27B/Flash checks and
+C2 decision open after the shared helper state differed at handoff.
 
 Speed probes now include response-body time. Earlier wall-clock readings are
 provisional until repeated with this version. Setup-only readings use synthetic
 agent-like text; they do not prove the real repository-prompt requirement.
 Full-run checks, subscription decisions and any budget overrun remain gated.
-See `evidence/2026-10-20/` for the report, source-evidence hashes and command receipts.
+Historical reports, source identities and command receipts are inert members of the sealed
+archive described in [evidence/README.md](evidence/README.md). New run output remains in
+`_scratch/plan-execute-ab/` until sealed; do not copy runnable historical drivers into the
+TypeScript source tree. The archive index preserves original member paths and exact hashes.

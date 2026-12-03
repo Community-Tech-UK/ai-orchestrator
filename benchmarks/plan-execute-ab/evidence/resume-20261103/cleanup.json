@@ -1,0 +1,260 @@
+{
+  "at": "2026-11-03T01:18:40.428398+00:00",
+  "reportReceiptsAndPreSealWrittenBeforeDeletion": true,
+  "allArchivedMembersReadBackBeforeDeletion": true,
+  "ownedPaths": [
+    {
+      "path": "dist",
+      "existed": true,
+      "files": 22402,
+      "bytes": 103826003,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": ".angular",
+      "existed": false,
+      "files": 0,
+      "bytes": 0,
+      "attempts": 0,
+      "absentAfter": true
+    },
+    {
+      "path": "node_modules/.vite",
+      "existed": true,
+      "files": 1,
+      "bytes": 323284,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "node_modules/.vite-temp",
+      "existed": false,
+      "files": 0,
+      "bytes": 0,
+      "attempts": 0,
+      "absentAfter": true
+    },
+    {
+      "path": "node_modules/.cache",
+      "existed": false,
+      "files": 0,
+      "bytes": 0,
+      "attempts": 0,
+      "absentAfter": true
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/node_modules/.vite",
+      "existed": true,
+      "files": 1,
+      "bytes": 1639,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/node_modules/.vite-temp",
+      "existed": true,
+      "files": 0,
+      "bytes": 0,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/_scratch/plan-ex-ab-round3",
+      "existed": true,
+      "files": 1,
+      "bytes": 107122,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/plan-ex-ab-round3",
+      "existed": true,
+      "files": 547,
+      "bytes": 1573560,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/gate-repair-node_modules_@isaacs_nonrecursive-glob-match.tgz",
+      "existed": true,
+      "files": 1,
+      "bytes": 95322,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/gate-repair-node_modules_follow-redirects.tgz",
+      "existed": true,
+      "files": 1,
+      "bytes": 10606,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/gate-repair-node_modules_glob.tgz",
+      "existed": true,
+      "files": 1,
+      "bytes": 434414,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/gate-repair-node_modules_glob_node_modules_minimatch.tgz",
+      "existed": true,
+      "files": 1,
+      "bytes": 102745,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/gate-repair-node_modules_joi.tgz",
+      "existed": true,
+      "files": 1,
+      "bytes": 417400,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/gate-repair-node_modules_path-scurry.tgz",
+      "existed": true,
+      "files": 1,
+      "bytes": 103785,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/gate-repair-node_modules_readdir-glob_node_modules_minimatch.tgz",
+      "existed": true,
+      "files": 1,
+      "bytes": 102745,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/test-run.pid-1376.log",
+      "existed": true,
+      "files": 1,
+      "bytes": 770928,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/test-results.pid-1376.json",
+      "existed": false,
+      "files": 0,
+      "bytes": 0,
+      "attempts": 0,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/test-run.pid-15293.log",
+      "existed": true,
+      "files": 1,
+      "bytes": 4328,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/test-results.pid-15293.json",
+      "existed": true,
+      "files": 1,
+      "bytes": 7372,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/test-run.pid-16035.log",
+      "existed": true,
+      "files": 1,
+      "bytes": 874,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/test-results.pid-16035.json",
+      "existed": true,
+      "files": 1,
+      "bytes": 31644,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/test-run.pid-91058.log",
+      "existed": true,
+      "files": 1,
+      "bytes": 874,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/test-results.pid-91058.json",
+      "existed": true,
+      "files": 1,
+      "bytes": 31675,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/test-run.resume-20261103-focused-tests.log",
+      "existed": true,
+      "files": 1,
+      "bytes": 893,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/test-results.resume-20261103-focused-tests.json",
+      "existed": true,
+      "files": 1,
+      "bytes": 31672,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/_scratch/resume-20261103-benchmark-results.json",
+      "existed": true,
+      "files": 1,
+      "bytes": 157838,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/_scratch/resume-20261103-benchmark-short-results.json",
+      "existed": true,
+      "files": 1,
+      "bytes": 107088,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "/tmp/aio-r4-e8h45wy9",
+      "existed": true,
+      "files": 1682,
+      "bytes": 12292665,
+      "attempts": 1,
+      "absentAfter": true
+    },
+    {
+      "path": "_scratch/plan-ex-ab-resume-20261103",
+      "existed": true,
+      "files": 3080,
+      "bytes": 17723662,
+      "attempts": 1,
+      "absentAfter": true
+    }
+  ],
+  "dependencyInstallsRetained": true,
+  "noProjectCheckoutOrNodeModulesCopiedOutsideWorktree": true,
+  "noDatabaseOrBrowserRuntimeCreated": true,
+  "ownedNativeAndLocalServersExitedBeforeCleanup": true,
+  "ownedRemoteWorkerTerminationEvidence": "remote-task-termination.json",
+  "originalHelperSettingsRestored": false,
+  "unexpectedHelperPreserved": true,
+  "remoteCleanup": "Seven original paths remain after primary policy rejection; two new folders remain after attributed worker-reported policy rejection",
+  "localPlaintextCredentialAbsent": true,
+  "vaultMirrorAbsent": true,
+  "routingRestored": "local-first",
+  "tailscaleRestored": "Stopped",
+  "wholeExperimentAccepted": false
+}

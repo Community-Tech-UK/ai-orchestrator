@@ -1,0 +1,12 @@
+#!/bin/zsh
+# usage: withkey.sh <command...>  runs the command with PLAN_EX_AB_LOCAL_KEY set from Bitwarden; never prints it
+set -u
+ROOT="/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde"
+BW_DIR="$ROOT/_scratch/a2/bw"; mkdir -p "$BW_DIR"; chmod 700 "$BW_DIR"
+cp "$HOME/Library/Application Support/Bitwarden CLI/data.json" "$BW_DIR/"
+export BITWARDENCLI_APPDATA_DIR="$BW_DIR"
+export BW_SESSION="$(BW_PASSWORD="$(cat /Users/suas/work/creds/bitwarden.txt)" bw unlock --passwordenv BW_PASSWORD --raw </dev/null)"
+export PLAN_EX_AB_LOCAL_KEY="$(bw get password aa6710e9-dbc5-4406-a883-b4f60143671b </dev/null | tr -d '\r\n')"
+bw lock </dev/null >/dev/null 2>&1; rm -rf "$BW_DIR"; unset BW_SESSION BITWARDENCLI_APPDATA_DIR
+[ -n "$PLAN_EX_AB_LOCAL_KEY" ] || { echo "no key"; exit 9; }
+"$@"

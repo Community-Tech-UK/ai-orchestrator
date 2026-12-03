@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { buildJudgePrompt, judgeOneOrder, judgePair, parseJudgeResponse, stripIdentifyingText } from './judge';
+import { createHash } from 'crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as agentCli from './agent-cli';
+import { buildJudgePrompt, codexJudgeRunner, judgeOneOrder, judgePair, parseJudgeResponse, stripIdentifyingText } from './judge';
 import type { JudgeRunner } from './judge';
 import type { AgentRunResult, TaskDefinition } from './types';
 import { emptyUsage } from './types';
@@ -54,7 +56,23 @@ function judgePreferring(preferred: 'subject' | 'baseline' | 'first'): JudgeRunn
   };
 }
 
+afterEach(() => vi.restoreAllMocks());
+
 describe('judge', () => {
+  it('requests read-only execution for every Codex judge order in the real checkout', async () => {
+    const run = vi.spyOn(agentCli, 'runCodexAgent').mockResolvedValue(agentResult(verdictJson('x', 9, 3)));
+    const judge = codexJudgeRunner((order) => `/fixture/${order}.log`, 1234);
+    await judge('first order');
+    await judge('second order');
+    expect(run).toHaveBeenCalledTimes(2);
+    for (const [index, prompt] of ['first order', 'second order'].entries()) {
+      expect(run).toHaveBeenNthCalledWith(index + 1, {
+        prompt, cwd: process.cwd(), logPath: `/fixture/codex-${index + 1}.log`,
+        timeoutMs: 1234, readOnly: true,
+      });
+    }
+  });
+
   it('strips co-author trailers and model-identifying comments but keeps code', () => {
     const diff = [
       'diff --git a/a.ts b/a.ts',
@@ -87,6 +105,45 @@ describe('judge', () => {
     expect(parseJudgeResponse('{"x": {"correctBeyondTests": 1}, "y": null, "winner": "x"}')).toBeNull();
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ['missing winner', { winner: undefined }],
+    ['unknown winner', { winner: 'both' }],
+    ['null score', { x: { correctBeyondTests: null } }],
+    ['string score', { x: { correctBeyondTests: '9' } }],
+    ['boolean score', { x: { correctBeyondTests: true } }],
+    ['score above rubric', { x: { fitsCodebaseStyle: 11 } }],
+    ['score below rubric', { y: { noUnrequestedChanges: -1 } }],
+    ['missing merge answer', { x: { wouldMergeAsIs: undefined } }],
+    ['null merge answer', { x: { wouldMergeAsIs: null } }],
+    ['string merge answer', { y: { wouldMergeAsIs: 'yes' } }],
+    ['non-text notes', { y: { notes: {} } }],
+  ])('withholds an unavailable judge after %s instead of inventing a vote', async (_label, changes) => {
+    const good = JSON.parse(verdictJson('x', 9, 3)) as Record<string, unknown>;
+    const invalid = { ...good, ...changes };
+    for (const side of ['x', 'y'] as const) {
+      if (side in changes) invalid[side] = {
+        ...(good[side] as Record<string, unknown>),
+        ...(changes[side] as Record<string, unknown>),
+      };
+    }
+    const text = JSON.stringify(invalid);
+    expect(parseJudgeResponse(text)).toBeNull();
+    const run = vi.fn(async () => agentResult(text));
+    const pair = await judgePair('codex', run, task, 'D', '+subject', '+baseline');
+    expect(pair.verdict).toBe('judge-unavailable');
+    expect(pair.orders).toEqual([]);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves an explicit tie and genuine numeric zero/false answers', () => {
+    const value = JSON.parse(verdictJson('x', 0, 0));
+    value.winner = 'tie';
+    const parsed = parseJudgeResponse(JSON.stringify(value));
+    expect(parsed?.winner).toBe('tie');
+    expect(parsed?.scores.x.correctBeyondTests).toBe(0);
+    expect(parsed?.scores.y.wouldMergeAsIs).toBe(false);
+  });
+
   it('records which side the subject occupied in each order', async () => {
     const subjectFirst = await judgeOneOrder(judgePreferring('first'), task, '+subject', '+baseline', 'x');
     expect(subjectFirst.subjectSide).toBe('x');
@@ -106,6 +163,16 @@ describe('judge', () => {
   it('returns arm-win when the subject wins both orders', async () => {
     const pair = await judgePair('claude', judgePreferring('subject'), task, 'D', '+subject', '+baseline');
     expect(pair.verdict).toBe('arm-win');
+  });
+
+  it('persists the numbered repeats and exact stripped patch identities for both sides', async () => {
+    const pair = await judgePair('claude', judgePreferring('subject'), task, 'D', '+subject', '+baseline', {
+      subjectRunNumber: 2, baselineRunNumber: 3,
+    });
+    expect(pair.subjectRunNumber).toBe(2);
+    expect(pair.baselineRunNumber).toBe(3);
+    expect(pair.subjectPatchSha256).toBe(createHash('sha256').update('+subject').digest('hex'));
+    expect(pair.baselinePatchSha256).toBe(createHash('sha256').update('+baseline').digest('hex'));
   });
 
   it('returns baseline-win when the baseline wins both orders', async () => {
@@ -132,4 +199,41 @@ describe('judge', () => {
     expect(pair.verdict).toBe('judge-unavailable');
     expect(pair.error).toContain('codex CLI missing');
   });
+
+  it.each([
+    ['reported error', { error: 'fixture failure', exitCode: 0 }, 'fixture failure'],
+    ['error and failed exit', { error: 'fixture failure', exitCode: 1 }, 'fixture failure'],
+    ['timeout', { timedOut: true }, 'timed out'],
+    ['turn cap', { hitTurnCap: true }, 'turn cap'],
+    ['failed exit without error', { exitCode: 1 }, 'exit 1'],
+    ['no completed exit', { exitCode: null }, 'exit null'],
+  ] satisfies [string, Partial<AgentRunResult>, string][])(
+    'rejects valid verdict JSON after %s and retains earlier completed orders and patch identities',
+    async (_label, failure, reason) => {
+      for (const failedOrder of [1, 2]) {
+        const successfulJudge = judgePreferring('subject');
+        let calls = 0;
+        const runJudge = vi.fn(async (prompt: string): Promise<AgentRunResult> => {
+          calls += 1;
+          const result = await successfulJudge(prompt);
+          return calls === failedOrder ? { ...result, ...failure } : result;
+        });
+        const pair = await judgePair('codex', runJudge, task, 'D', '+subject', '+baseline', {
+          subjectRunNumber: 2, baselineRunNumber: 3,
+        });
+        expect(pair.verdict).toBe('judge-unavailable');
+        expect(pair.error).toContain(reason);
+        expect(pair.orders).toHaveLength(failedOrder - 1);
+        expect(runJudge).toHaveBeenCalledTimes(failedOrder);
+        if (failedOrder === 2) {
+          expect(pair.orders[0]?.subjectSide).toBe('x');
+          expect(pair.orders[0]?.winner).toBe('x');
+        }
+        expect(pair.subjectRunNumber).toBe(2);
+        expect(pair.baselineRunNumber).toBe(3);
+        expect(pair.subjectPatchSha256).toBe(createHash('sha256').update('+subject').digest('hex'));
+        expect(pair.baselinePatchSha256).toBe(createHash('sha256').update('+baseline').digest('hex'));
+      }
+    },
+  );
 });

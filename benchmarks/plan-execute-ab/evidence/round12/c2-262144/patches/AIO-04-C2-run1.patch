@@ -1,0 +1,938 @@
+diff --git a/scripts/check-ts-max-loc.ts b/scripts/check-ts-max-loc.ts
+index 40e3e42..8d12863 100644
+--- a/scripts/check-ts-max-loc.ts
++++ b/scripts/check-ts-max-loc.ts
+@@ -208,11 +208,11 @@ const ALLOWLIST: Record<string, number> = {
+   'src/main/core/config/settings-control-policy.ts': 840,
+   'src/main/core/error-recovery.ts': 990,
+   // Main process — history
+-  // Raised from 1582 for the fix to the intermittent "written as 0 bytes" CI
+-  // failure: atomic saveConversation write, the conversationWrites per-entry
+-  // queue that stops the startup backfill overwriting a fresh archive, and the
+-  // stale-temp sweep.
+-  'src/main/history/history-manager.ts': 1735,
++  // Raised from 1582 (the "written as 0 bytes" CI fix: atomic saveConversation,
++  // the conversationWrites queue, the stale-temp sweep), then 1735 -> 1801 for
++  // the re-archive merge wiring in archiveInstance (merge call + log field; the
++  // merge and same-generation loader live in archive-message-merge.ts).
++  'src/main/history/history-manager.ts': 1801,
+   'src/main/history/history-restore-coordinator.ts': 708,
+   // Main process — indexing
+   'src/main/indexing/benchmarks/benchmark-utils.ts': 820,
+diff --git a/src/main/history/archive-message-merge.spec.ts b/src/main/history/archive-message-merge.spec.ts
+new file mode 100644
+index 0000000..086c211
+--- /dev/null
++++ b/src/main/history/archive-message-merge.spec.ts
+@@ -0,0 +1,313 @@
++import { describe, expect, it, vi } from 'vitest';
++import type { ConversationData, ConversationHistoryEntry } from '../../shared/types/history.types';
++import type { Instance, OutputMessage } from '../../shared/types/instance.types';
++import {
++  loadSameGenerationArchiveMessages,
++  mergeArchivedMessages,
++  mergePreviousArchiveIntoInstance,
++} from './archive-message-merge';
++
++const loggerWarnings = vi.hoisted(() => [] as Array<Record<string, unknown>>);
++
++vi.mock('../logging/logger', () => ({
++  getLogger: () => ({
++    info: vi.fn(),
++    warn: (message: string, data?: Record<string, unknown>) => loggerWarnings.push({ message, ...data }),
++    error: vi.fn(),
++    debug: vi.fn(),
++  }),
++}));
++
++function message(
++  id: string,
++  type: OutputMessage['type'],
++  content: string,
++  timestamp: number,
++  metadata?: Record<string, unknown>,
++): OutputMessage {
++  return { id, type, content, timestamp, ...(metadata ? { metadata } : {}) };
++}
++
++describe('mergeArchivedMessages', () => {
++  it('keeps an old-only message in the middle, in time order', () => {
++    const previous = [
++      message('p1', 'user', 'first ask', 1),
++      message('p2', 'assistant', 'old-only reply', 2),
++      message('p3', 'user', 'third ask', 3),
++    ];
++    // Same two outer messages under new ids (renumbered), nothing matching p2.
++    const current = [
++      message('c1', 'user', 'first ask', 1),
++      message('c3', 'user', 'third ask', 3),
++    ];
++
++    expect(mergeArchivedMessages(previous, current).map((m) => m.id)).toEqual(['c1', 'p2', 'c3']);
++  });
++
++  it('puts survivors before current messages when timestamps tie', () => {
++    const previous = [message('p1', 'assistant', 'old-only', 5)];
++    const current = [message('c1', 'assistant', 'current text', 5)];
++
++    expect(mergeArchivedMessages(previous, current).map((m) => m.id)).toEqual(['p1', 'c1']);
++  });
++
++  it('lets the current copy win when the same id carries changed content', () => {
++    const previous = [
++      message('m1', 'user', 'original content', 1),
++      message('m2', 'assistant', 'reply', 2),
++    ];
++    const current = [
++      message('m1', 'user', 'edited content', 1),
++      message('m3', 'assistant', 'follow-up', 3),
++    ];
++
++    const merged = mergeArchivedMessages(previous, current);
++    expect(merged.map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
++    expect(merged[0]?.content).toBe('edited content');
++  });
++
++  it('counts a renumbered copy once', () => {
++    // The hibernate/wake round trip renumbers the id but keeps the fingerprint.
++    const previous = [
++      message('msg-1', 'user', 'Opening ask', 1),
++      message('msg-2', 'assistant', 'answer', 2),
++    ];
++    const current = [
++      message('restored-msg-0', 'user', 'Opening ask', 1),
++      message('restored-msg-1', 'assistant', 'answer', 2),
++      message('fresh', 'user', 'next prompt', 3),
++    ];
++
++    const merged = mergeArchivedMessages(previous, current);
++    expect(merged.map((m) => m.id)).toEqual(['restored-msg-0', 'restored-msg-1', 'fresh']);
++    expect(merged.filter((m) => m.content === 'Opening ask')).toHaveLength(1);
++  });
++
++  it('does not let an id match also cancel a separate copy', () => {
++    // Two identical old copies; the current transcript id-matches only one of
++    // them. The id match already cancels its own old twin — it must not also
++    // cancel the second copy, which has no representation in current.
++    const previous = [
++      message('a', 'user', 'duplicated prompt', 1),
++      message('b', 'user', 'duplicated prompt', 1),
++    ];
++    const current = [message('a', 'user', 'duplicated prompt', 1)];
++
++    expect(mergeArchivedMessages(previous, current)).toHaveLength(2);
++  });
++
++  it('keeps two old copies against one differently-id new copy', () => {
++    const previous = [
++      message('old-1', 'user', 'duplicated prompt', 1),
++      message('old-2', 'user', 'duplicated prompt', 1),
++    ];
++    const current = [message('new-9', 'user', 'duplicated prompt', 1)];
++
++    expect(mergeArchivedMessages(previous, current)).toHaveLength(2);
++  });
++
++  it('preserves parallel tool calls that share a timestamp', () => {
++    const previous = [
++      message('ca', 'tool_use', 'Bash', 5, { id: 'call_1', name: 'Bash' }),
++      message('cb', 'tool_use', 'Read', 5, { id: 'call_2', name: 'Read' }),
++      message('ra', 'tool_result', 'out 1', 6, { tool_use_id: 'call_1' }),
++      message('rb', 'tool_result', 'out 2', 6, { tool_use_id: 'call_2' }),
++    ];
++    // Same four calls/results renumbered in the current transcript.
++    const current = [
++      message('ca2', 'tool_use', 'Bash', 5, { id: 'call_1', name: 'Bash' }),
++      message('cb2', 'tool_use', 'Read', 5, { id: 'call_2', name: 'Read' }),
++      message('ra2', 'tool_result', 'out 1', 6, { tool_use_id: 'call_1' }),
++      message('rb2', 'tool_result', 'out 2', 6, { tool_use_id: 'call_2' }),
++    ];
++
++    const merged = mergeArchivedMessages(previous, current);
++    expect(merged).toHaveLength(4);
++    expect(merged.map((m) => m.id)).toEqual(['ca2', 'cb2', 'ra2', 'rb2']);
++  });
++
++  it('keeps every old-only parallel tool call', () => {
++    const previous = [
++      message('ca', 'tool_use', 'Bash', 5, { id: 'call_1', name: 'Bash' }),
++      message('cb', 'tool_use', 'Read', 5, { id: 'call_2', name: 'Read' }),
++      message('ra', 'tool_result', 'out 1', 6, { tool_use_id: 'call_1' }),
++      message('rb', 'tool_result', 'out 2', 6, { tool_use_id: 'call_2' }),
++    ];
++    const current = [message('fresh', 'user', 'next prompt', 9)];
++
++    expect(mergeArchivedMessages(previous, current).map((m) => m.id))
++      .toEqual(['ca', 'cb', 'ra', 'rb', 'fresh']);
++  });
++
++  it('returns the current list unchanged for an empty previous list', () => {
++    const current = [
++      message('c1', 'user', 'ask', 1),
++      message('c2', 'assistant', 'reply', 2),
++    ];
++
++    expect(mergeArchivedMessages([], current)).toEqual(current);
++  });
++
++  it('never reorders current within itself', () => {
++    // A survivor that ties an interior current message inserts without
++    // disturbing the current order around it.
++    const previous = [
++      message('s1', 'user', 'old survivor', 20),
++      message('s2', 'user', 'old earliest', 1),
++    ];
++    const current = [
++      message('c1', 'user', 'a', 10),
++      message('c2', 'assistant', 'b', 20),
++      message('c3', 'user', 'c', 30),
++    ];
++
++    expect(mergeArchivedMessages(previous, current).map((m) => m.id))
++      .toEqual(['s2', 'c1', 's1', 'c2', 'c3']);
++  });
++});
++
++function entryForMerge(overrides: Partial<ConversationHistoryEntry> = {}): ConversationHistoryEntry {
++  return {
++    id: 'entry-1',
++    displayName: 'Fixture',
++    createdAt: 1,
++    endedAt: 2,
++    historyThreadId: 'thread-1',
++    workingDirectory: '/tmp/project',
++    messageCount: 1,
++    firstUserMessage: 'ask',
++    lastUserMessage: 'ask',
++    status: 'completed',
++    originalInstanceId: 'source-1',
++    parentId: null,
++    sessionId: 'session-1',
++    provider: 'claude',
++    ...overrides,
++  };
++}
++
++function revivedInstance(metadata: Record<string, unknown> | undefined): Instance {
++  return {
++    id: 'revived-1',
++    provider: 'claude',
++    ...(metadata ? { metadata } : {}),
++  } as unknown as Instance;
++}
++
++function conversation(messages: OutputMessage[]): ConversationData {
++  return {
++    entry: entryForMerge(),
++    messages,
++  };
++}
++
++describe('loadSameGenerationArchiveMessages', () => {
++  const REVIVAL_METADATA = { continuityRevival: true, sourceInstanceId: 'source-1' };
++
++  it('loads messages from an entry revived from this lineage', async () => {
++    const previous = [message('p1', 'user', 'ask', 1)];
++    const loaded = await loadSameGenerationArchiveMessages(
++      revivedInstance(REVIVAL_METADATA),
++      [entryForMerge()],
++      'thread-1',
++      async () => conversation(previous),
++    );
++    expect(loaded).toEqual(previous);
++  });
++
++  it('loads messages from an entry whose original instance is this instance', async () => {
++    const loaded = await loadSameGenerationArchiveMessages(
++      revivedInstance(undefined),
++      [entryForMerge({ originalInstanceId: 'revived-1' })],
++      'thread-1',
++      async () => conversation([message('p1', 'user', 'ask', 1)]),
++    );
++    expect(loaded).toHaveLength(1);
++  });
++
++  it('ignores entries from a different runtime generation without loading them', async () => {
++    let loadCount = 0;
++    const loaded = await loadSameGenerationArchiveMessages(
++      revivedInstance({ continuityRevival: true, sourceInstanceId: 'other-source' }),
++      [entryForMerge()],
++      'thread-1',
++      async () => {
++        loadCount += 1;
++        return conversation([message('p1', 'user', 'ask', 1)]);
++      },
++    );
++    expect(loaded).toEqual([]);
++    expect(loadCount).toBe(0);
++  });
++
++  it('skips a non-loadable entry and keeps going with the rest', async () => {
++    const kept = [message('p2', 'user', 'kept', 2)];
++    const loaded = await loadSameGenerationArchiveMessages(
++      revivedInstance(REVIVAL_METADATA),
++      [
++        entryForMerge({ id: 'entry-missing' }),
++        entryForMerge({ id: 'entry-kept' }),
++      ],
++      'thread-1',
++      async (entryId) => {
++        if (entryId === 'entry-missing') throw new Error('ENOENT placeholder');
++        return conversation(kept);
++      },
++    );
++    expect(loaded).toEqual(kept);
++    const warning = loggerWarnings.at(-1);
++    expect(warning).toMatchObject({ reason: 'load-failed' });
++    expect(JSON.stringify(warning)).toContain('sha256:');
++    expect(JSON.stringify(warning)).not.toContain('entry-missing');
++  });
++
++  it('skips entries whose persisted thread, provider, or message shape conflicts', async () => {
++    const messages = [message('p1', 'user', 'ask', 1)];
++    const cases: Array<[ConversationData | null, string]> = [
++      [null, 'not-loadable'],
++      [{ ...conversation(messages), entry: entryForMerge({ historyThreadId: 'thread-other' }) }, 'thread-mismatch'],
++      [{ ...conversation(messages), entry: entryForMerge({ provider: 'gemini' }) }, 'provider-mismatch'],
++      [{ entry: entryForMerge(), messages: 'nope' as unknown as OutputMessage[] }, 'messages-not-an-array'],
++    ];
++
++    for (const [data, reason] of cases) {
++      const loaded = await loadSameGenerationArchiveMessages(
++        revivedInstance(REVIVAL_METADATA),
++        [entryForMerge()],
++        'thread-1',
++        async () => data,
++      );
++      expect(loaded).toEqual([]);
++      expect(loggerWarnings.at(-1)).toMatchObject({ reason });
++    }
++  });
++});
++
++describe('mergePreviousArchiveIntoInstance', () => {
++  it('merges same-generation messages and reports how many were added', async () => {
++    const merged = await mergePreviousArchiveIntoInstance(
++      revivedInstance({ continuityRevival: true, sourceInstanceId: 'source-1' }),
++      [entryForMerge()],
++      'thread-1',
++      [message('c1', 'user', 'new prompt', 9)],
++      async () => conversation([message('p1', 'user', 'ask', 1)]),
++    );
++
++    expect(merged.messages.map((item) => item.id)).toEqual(['p1', 'c1']);
++    expect(merged.mergedCount).toBe(1);
++  });
++
++  it('falls back to the live messages when a corrupt archive breaks the merge', async () => {
++    const live = [message('c1', 'user', 'new prompt', 9)];
++    const merged = await mergePreviousArchiveIntoInstance(
++      revivedInstance({ continuityRevival: true, sourceInstanceId: 'source-1' }),
++      [entryForMerge()],
++      'thread-1',
++      live,
++      async () => conversation([null as unknown as OutputMessage]),
++    );
++
++    expect(merged.messages).toEqual(live);
++    expect(merged.mergedCount).toBe(0);
++  });
++});
+diff --git a/src/main/history/archive-message-merge.ts b/src/main/history/archive-message-merge.ts
+new file mode 100644
+index 0000000..a84b39a
+--- /dev/null
++++ b/src/main/history/archive-message-merge.ts
+@@ -0,0 +1,209 @@
++/**
++ * Merge support for re-archiving a revived transcript onto its thread's
++ * existing archive.
++ *
++ * A revived instance (crash recovery, document-review revival) starts with a
++ * new runtime id and often a trimmed buffer: doc-review revival keeps only the
++ * newest 100 messages, and compaction (`trimBufferRetainingPrompts`) writes
++ * nothing to output storage. Re-archiving such an instance used to overwrite
++ * the fuller earlier archive outright, losing the trimmed-away messages
++ * permanently.
++ *
++ * `mergeArchivedMessages()` re-joins them instead: messages that exist only in
++ * the old archive survive in time order, the newer transcript wins where both
++ * hold the same message id, and renumbered duplicates cancel out exactly once.
++ * A hibernate/wake round trip renumbers ids positionally while keeping
++ * timestamp and content (see `shared/utils/prompt-retention.ts`), so matching
++ * beyond the id runs on a content fingerprint counted per copy — counting
++ * rather than a set, with the tool call id in the fingerprint, keeps parallel
++ * tool calls that share a timestamp as distinct copies.
++ */
++
++import { getLogger } from '../logging/logger';
++import type { Instance, OutputMessage } from '../../shared/types/instance.types';
++import type { ConversationData, ConversationHistoryEntry } from '../../shared/types/history.types';
++import {
++  metadataString,
++  TOOL_CALL_ID_KEYS,
++  TOOL_RESULT_FOR_KEYS,
++} from '../session/continuity-message-projection';
++import { redactArchiveIdentifier } from './should-archive-instance';
++
++const logger = getLogger('ArchiveMessageMerge');
++
++/**
++ * Identity of a message independent of its id. A hibernate/wake round trip
++ * renumbers ids but preserves type, exact timestamp and content; the tool call
++ * id (call side) and the "result for" id (result side) keep parallel calls that
++ * share a timestamp distinct.
++ */
++function messageFingerprint(message: OutputMessage): string {
++  const correlationId = message.type === 'tool_use'
++    ? metadataString(message.metadata, TOOL_CALL_ID_KEYS)
++    : message.type === 'tool_result'
++      ? metadataString(message.metadata, TOOL_RESULT_FOR_KEYS)
++      : undefined;
++  return [
++    message.type,
++    message.timestamp,
++    correlationId ?? '',
++    message.content,
++  ].join('\u0000');
++}
++
++/**
++ * Merge the previous archive's messages into the current transcript.
++ *
++ * - An id present in both keeps only the current copy: the newer wins.
++ * - An old message whose fingerprint still has an unmatched current copy is a
++ *   renumbered duplicate and drops. The fingerprint count only includes current
++ *   messages whose id did NOT match an old id, so an id-matched message cannot
++ *   also cancel a separate copy on top of the one it already matched.
++ * - Survivors are inserted into `current` by timestamp (survivor first on a
++ *   tie); `current`'s own order never changes.
++ */
++export function mergeArchivedMessages(
++  previous: readonly OutputMessage[],
++  current: readonly OutputMessage[],
++): OutputMessage[] {
++  if (previous.length === 0) return [...current];
++
++  const previousIds = new Set<string>(previous.map((message) => message.id));
++  const currentIds = new Set<string>(current.map((message) => message.id));
++
++  const fingerprintCounts = new Map<string, number>();
++  for (const message of current) {
++    if (previousIds.has(message.id)) continue;
++    const fingerprint = messageFingerprint(message);
++    fingerprintCounts.set(fingerprint, (fingerprintCounts.get(fingerprint) ?? 0) + 1);
++  }
++
++  const oldOnly: OutputMessage[] = [];
++  for (const message of previous) {
++    if (currentIds.has(message.id)) continue;
++    const fingerprint = messageFingerprint(message);
++    const count = fingerprintCounts.get(fingerprint) ?? 0;
++    if (count > 0) {
++      fingerprintCounts.set(fingerprint, count - 1);
++      continue;
++    }
++    oldOnly.push(message);
++  }
++  if (oldOnly.length === 0) return [...current];
++
++  // Stable sort: ties among survivors keep their archive order, and the
++  // `<=` insertion puts every survivor ahead of a current message it ties,
++  // while `current`'s own sequence is never reordered.
++  const survivors = oldOnly.slice().sort((a, b) => a.timestamp - b.timestamp);
++  const merged: OutputMessage[] = [];
++  let nextOld = 0;
++  for (const message of current) {
++    while (nextOld < survivors.length && survivors[nextOld].timestamp <= message.timestamp) {
++      merged.push(survivors[nextOld]);
++      nextOld += 1;
++    }
++    merged.push(message);
++  }
++  while (nextOld < survivors.length) {
++    merged.push(survivors[nextOld]);
++    nextOld += 1;
++  }
++  return merged;
++}
++
++/**
++ * Load the messages of earlier archives on this thread that belong to the
++ * archiving instance's runtime generation: the entry's `originalInstanceId` is
++ * either this instance's id or the id of the instance it was revived from
++ * (`metadata.sourceInstanceId`, stamped by both continuity revivals). Anything
++ * else is a different runtime generation and stays replaced outright, as
++ * before. Every skip (missing file, corrupt load, identity mismatch) warns and
++ * continues — a broken old archive must never block the new one.
++ */
++export async function loadSameGenerationArchiveMessages(
++  instance: Instance,
++  previousEntries: readonly ConversationHistoryEntry[],
++  threadKey: string,
++  loadConversation: (entryId: string) => Promise<ConversationData | null>,
++): Promise<OutputMessage[]> {
++  const lineageIds = new Set<string>([instance.id]);
++  if (instance.metadata?.['continuityRevival'] === true) {
++    const sourceId = instance.metadata?.['sourceInstanceId'];
++    if (typeof sourceId === 'string' && sourceId.trim()) {
++      lineageIds.add(sourceId.trim());
++    }
++  }
++
++  const messages: OutputMessage[] = [];
++  for (const entry of previousEntries) {
++    if (!lineageIds.has(entry.originalInstanceId)) continue;
++
++    let conversation: ConversationData | null;
++    try {
++      conversation = await loadConversation(entry.id);
++    } catch (error) {
++      skipMergeSource(entry.id, 'load-failed', {
++        error: error instanceof Error ? error.message : String(error),
++      });
++      continue;
++    }
++    if (!conversation) {
++      skipMergeSource(entry.id, 'not-loadable');
++      continue;
++    }
++    if (conversation.entry?.historyThreadId?.trim() !== threadKey) {
++      skipMergeSource(entry.id, 'thread-mismatch');
++      continue;
++    }
++    if (conversation.entry?.provider && conversation.entry.provider !== instance.provider) {
++      skipMergeSource(entry.id, 'provider-mismatch');
++      continue;
++    }
++    if (!Array.isArray(conversation.messages)) {
++      skipMergeSource(entry.id, 'messages-not-an-array');
++      continue;
++    }
++    for (const message of conversation.messages) {
++      messages.push(message);
++    }
++  }
++  return messages;
++}
++
++function skipMergeSource(
++  entryId: string,
++  reason: string,
++  extra: Record<string, unknown> = {},
++): void {
++  logger.warn('Skipping previous archive in re-archive merge', {
++    reason,
++    entryId: redactArchiveIdentifier(entryId),
++    ...extra,
++  });
++}
++
++/**
++ * Merge the live transcript with the same-generation previous archive of its
++ * thread. Never throws: any failure to read or merge the old archive falls
++ * back to the live messages, so merge work can never block an archive.
++ */
++export async function mergePreviousArchiveIntoInstance(
++  instance: Instance,
++  previousEntries: readonly ConversationHistoryEntry[],
++  threadKey: string,
++  liveMessages: readonly OutputMessage[],
++  loadConversation: (entryId: string) => Promise<ConversationData | null>,
++): Promise<{ messages: OutputMessage[]; mergedCount: number }> {
++  try {
++    const previousMessages = await loadSameGenerationArchiveMessages(
++      instance,
++      previousEntries,
++      threadKey,
++      loadConversation,
++    );
++    const merged = mergeArchivedMessages(previousMessages, liveMessages);
++    return { messages: merged, mergedCount: merged.length - liveMessages.length };
++  } catch {
++    return { messages: [...liveMessages], mergedCount: 0 };
++  }
++}
+diff --git a/src/main/history/history-manager.spec.ts b/src/main/history/history-manager.spec.ts
+index b7f822f..9c71cda 100644
+--- a/src/main/history/history-manager.spec.ts
++++ b/src/main/history/history-manager.spec.ts
+@@ -1646,6 +1646,223 @@ describe('HistoryManager', () => {
+     expect(storageFiles).toHaveLength(1);
+   });
+ 
++  it('merges a trimmed revived transcript into the previous archive instead of replacing it', async () => {
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++    await manager.startupTasks;
++    await manager.archiveInstance(makeInstance({
++      id: 'gen-a',
++      historyThreadId: 'thread-revive-merge',
++      sessionId: 'session-revive-merge',
++      outputBuffer: [
++        message('m1', 'user', 'first prompt', 1),
++        message('m2', 'assistant', 'first reply', 2),
++        message('m3', 'user', 'second prompt', 3),
++        message('m4', 'assistant', 'second reply', 4),
++        message('m5', 'user', 'third prompt', 5),
++        message('m6', 'assistant', 'third reply', 6),
++      ],
++    }));
++
++    // The revived runtime kept only the tail of the transcript.
++    await manager.archiveInstance(makeInstance({
++      id: 'gen-b',
++      historyThreadId: 'thread-revive-merge',
++      sessionId: 'session-revive-merge',
++      metadata: { continuityRevival: true, sourceInstanceId: 'gen-a' },
++      outputBuffer: [
++        message('m5', 'user', 'third prompt', 5),
++        message('m6', 'assistant', 'third reply', 6),
++        message('m7', 'user', 'fourth prompt', 7),
++      ],
++    }));
++
++    const entries = manager.getEntries();
++    expect(entries).toHaveLength(1);
++    expect(entries[0]?.messageCount).toBe(7);
++    const conversation = await manager.loadConversation(entries[0]!.id);
++    expect(conversation?.messages.map((item) => item.id)).toEqual([
++      'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7',
++    ]);
++    const storageFiles = fs
++      .readdirSync(path.join(userDataDir, 'conversation-history'))
++      .filter((file) => file.endsWith('.json.gz'));
++    expect(storageFiles).toHaveLength(1);
++  });
++
++  it('does not double-count a renumbered duplicate when re-archiving a revived transcript', async () => {
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++    await manager.startupTasks;
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-renum-a',
++      historyThreadId: 'thread-merge-renumber',
++      outputBuffer: [
++        message('m1', 'user', 'first prompt', 1),
++        message('m2', 'assistant', 'first reply', 2),
++        message('m3', 'user', 'renumbered prompt', 3),
++        message('m4', 'assistant', 'second reply', 4),
++      ],
++    }));
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-renum-b',
++      historyThreadId: 'thread-merge-renumber',
++      metadata: { continuityRevival: true, sourceInstanceId: 'merge-renum-a' },
++      outputBuffer: [
++        message('m3-restored', 'user', 'renumbered prompt', 3),
++        message('m5', 'user', 'new prompt', 5),
++      ],
++    }));
++
++    const entry = manager.getEntries()[0];
++    expect(entry?.messageCount).toBe(5);
++    const conversation = await manager.loadConversation(entry!.id);
++    expect(conversation?.messages.map((item) => item.id)).toEqual([
++      'm1', 'm2', 'm3-restored', 'm4', 'm5',
++    ]);
++    expect(conversation?.messages.filter((item) => item.content === 'renumbered prompt'))
++      .toHaveLength(1);
++  });
++
++  it('prefers the newer copy when the revived transcript carries changed content under a known id', async () => {
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++    await manager.startupTasks;
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-win-a',
++      historyThreadId: 'thread-merge-win',
++      outputBuffer: [
++        message('m1', 'user', 'original prompt', 1),
++        message('m2', 'assistant', 'older reply', 2),
++      ],
++    }));
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-win-b',
++      historyThreadId: 'thread-merge-win',
++      metadata: { continuityRevival: true, sourceInstanceId: 'merge-win-a' },
++      outputBuffer: [
++        message('m1', 'user', 'edited prompt', 1),
++        message('m3', 'user', 'new prompt', 3),
++      ],
++    }));
++
++    const entry = manager.getEntries()[0];
++    expect(entry?.messageCount).toBe(3);
++    const conversation = await manager.loadConversation(entry!.id);
++    expect(conversation?.messages.map((item) => item.id)).toEqual(['m1', 'm2', 'm3']);
++    expect(conversation?.messages.find((item) => item.id === 'm1')?.content).toBe('edited prompt');
++  });
++
++  it('keeps parallel tool-call pairs that only the previous archive has', async () => {
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++    await manager.startupTasks;
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-parallel-a',
++      historyThreadId: 'thread-merge-parallel',
++      outputBuffer: [
++        message('u1', 'user', 'run two tools', 1),
++        message('call-1', 'tool_use', 'Bash', 2, { id: 'call_1', name: 'Bash' }),
++        message('call-2', 'tool_use', 'Read', 2, { id: 'call_2', name: 'Read' }),
++        message('result-1', 'tool_result', 'out 1', 3, { tool_use_id: 'call_1' }),
++        message('result-2', 'tool_result', 'out 2', 3, { tool_use_id: 'call_2' }),
++      ],
++    }));
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-parallel-b',
++      historyThreadId: 'thread-merge-parallel',
++      metadata: { continuityRevival: true, sourceInstanceId: 'merge-parallel-a' },
++      outputBuffer: [message('u2', 'user', 'new prompt', 9)],
++    }));
++
++    const entry = manager.getEntries()[0];
++    expect(entry?.messageCount).toBe(6);
++    const conversation = await manager.loadConversation(entry!.id);
++    expect(conversation?.messages.map((item) => item.id)).toEqual([
++      'u1', 'call-1', 'call-2', 'result-1', 'result-2', 'u2',
++    ]);
++  });
++
++  it('archives a revived transcript alone when the previous archive file is corrupt', async () => {
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++    await manager.startupTasks;
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-corrupt-a',
++      historyThreadId: 'thread-merge-corrupt',
++      outputBuffer: [message('m1', 'user', 'gone with the file', 1)],
++    }));
++    const entryId = manager.getEntries()[0]!.id;
++    fs.writeFileSync(
++      path.join(userDataDir, 'conversation-history', `${entryId}.json.gz`),
++      'corrupt gzip placeholder',
++    );
++
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-corrupt-b',
++      historyThreadId: 'thread-merge-corrupt',
++      metadata: { continuityRevival: true, sourceInstanceId: 'merge-corrupt-a' },
++      outputBuffer: [message('m2', 'user', 'revived prompt', 2)],
++    }));
++
++    const entry = manager.getEntries()[0];
++    expect(entry?.messageCount).toBe(1);
++    const conversation = await manager.loadConversation(entry!.id);
++    expect(conversation?.messages.map((item) => item.id)).toEqual(['m2']);
++  });
++
++  it('archives a revived transcript alone when the previous archive file is missing', async () => {
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++    await manager.startupTasks;
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-missing-a',
++      historyThreadId: 'thread-merge-missing',
++      outputBuffer: [message('m1', 'user', 'gone with the file', 1)],
++    }));
++    fs.rmSync(path.join(userDataDir, 'conversation-history', `${manager.getEntries()[0]!.id}.json.gz`));
++
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-missing-b',
++      historyThreadId: 'thread-merge-missing',
++      metadata: { continuityRevival: true, sourceInstanceId: 'merge-missing-a' },
++      outputBuffer: [message('m2', 'user', 'revived prompt', 2)],
++    }));
++
++    const entry = manager.getEntries()[0];
++    expect(entry?.messageCount).toBe(1);
++    const conversation = await manager.loadConversation(entry!.id);
++    expect(conversation?.messages.map((item) => item.id)).toEqual(['m2']);
++  });
++
++  it('replaces outright a previous archive reached without a lineage match', async () => {
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++    await manager.startupTasks;
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-lineage-a',
++      historyThreadId: 'thread-merge-lineage',
++      outputBuffer: [message('m1', 'user', 'first prompt', 1)],
++    }));
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-lineage-b',
++      historyThreadId: 'thread-merge-lineage',
++      metadata: { continuityRevival: true, sourceInstanceId: 'unrelated-source' },
++      outputBuffer: [message('m2', 'user', 'other generation', 2)],
++    }));
++    expect(manager.getEntries()[0]?.messageCount).toBe(1);
++
++    await manager.archiveInstance(makeInstance({
++      id: 'merge-lineage-c',
++      historyThreadId: 'thread-merge-lineage',
++      outputBuffer: [message('m3', 'user', 'no lineage', 3)],
++    }));
++    const entry = manager.getEntries()[0];
++    expect(entry?.messageCount).toBe(1);
++    const conversation = await manager.loadConversation(entry!.id);
++    expect(conversation?.messages.map((item) => item.id)).toEqual(['m3']);
++  });
++
+   it('preserves the failed native session id when archiving an unresolved replay fallback', async () => {
+     const { HistoryManager } = await import('./history-manager');
+     const manager = track(new HistoryManager());
+diff --git a/src/main/history/history-manager.ts b/src/main/history/history-manager.ts
+index 1afe1ab..1244e54 100644
+--- a/src/main/history/history-manager.ts
++++ b/src/main/history/history-manager.ts
+@@ -7,6 +7,9 @@
+  * KEY DESIGN DECISIONS:
+  * - archiveInstance() serializes by stable logical identity so concurrent runtime generations
+  *   cannot overwrite a richer archive for the same history thread.
++ * - Re-archiving a same-generation (revived) transcript merges the previous archive's
++ *   messages in instead of replacing them, so a trimmed revival buffer cannot lose history;
++ *   archives from a different runtime generation still replace outright.
+  * - saveIndex() uses a proper serializing queue (not just a single-promise mutex)
+  *   to handle 3+ concurrent callers safely.
+  * - On startup, orphaned .gz files (saved but not indexed) are recovered into the index.
+@@ -44,6 +47,7 @@ import { createArchiveInstanceSummary, getArchiveHistoryIdentity,
+ import { getArchiveSerializationKey, KeyedSerialTaskQueue } from './history-archive-serialization';
+ import { isSameHistoryEntryForIdentityBackfill } from './history-identity-backfill';
+ import { isRecoverySuppressedByHistory, tombstoneDeletedHistoryEntry } from './history-recovery-suppression';
++import { mergePreviousArchiveIntoInstance } from './archive-message-merge';
+ 
+ const gzip = promisify(zlib.gzip);
+ const gunzip = promisify(zlib.gunzip);
+@@ -199,6 +203,20 @@ export class HistoryManager {
+         return;
+       }
+ 
++      // A revived instance (crash recovery / document review) can hold a trimmed
++      // buffer, so re-archiving merges the same-generation previous archive in
++      // instead of letting the shorter live transcript replace it and lose the
++      // trimmed-away messages. Never throws; see archive-message-merge.ts.
++      const previousArchiveMerge = await mergePreviousArchiveIntoInstance(
++        instance,
++        previousEntries,
++        threadKey,
++        messages,
++        (entryId) => this.loadPersistedConversationForCoverage(entryId),
++      );
++      const archiveMessages = previousArchiveMerge.messages;
++      const mergedFromPreviousArchive = previousArchiveMerge.mergedCount;
++
+       const entryId = previousEntries[0]?.id ?? crypto.randomUUID();
+       const createdAt = previousEntries.reduce(
+         (earliest, existingEntry) => Math.min(earliest, existingEntry.createdAt),
+@@ -206,7 +224,7 @@ export class HistoryManager {
+       );
+ 
+       // Find first and last user messages for preview
+-      const userMessages = messages.filter(m => m.type === 'user');
++      const userMessages = archiveMessages.filter(m => m.type === 'user');
+       const firstUserMessage = userMessages[0]?.content || '';
+       const lastUserMessage = userMessages[userMessages.length - 1]?.content || firstUserMessage;
+ 
+@@ -235,15 +253,15 @@ export class HistoryManager {
+       }
+ 
+       // Create history entry
+-      const unresolvedNativeResumeFailedAt = this.inferUnresolvedNativeResumeFailure(messages);
++      const unresolvedNativeResumeFailedAt = this.inferUnresolvedNativeResumeFailure(archiveMessages);
+       const nativeResumeFailedAt = unresolvedNativeResumeFailedAt ?? undefined;
+       const sessionId = this.resolveArchivedSessionId(
+         instance,
+-        messages,
++        archiveMessages,
+         previousEntries,
+         unresolvedNativeResumeFailedAt
+       );
+-      const snippets = getTranscriptSnippetService().extractAtArchiveTime({ messages });
++      const snippets = getTranscriptSnippetService().extractAtArchiveTime({ messages: archiveMessages });
+       const entry: ConversationHistoryEntry = {
+         id: entryId,
+         displayName: instance.displayName,
+@@ -256,7 +274,7 @@ export class HistoryManager {
+         endedAt: Date.now(),
+         historyThreadId: instance.historyThreadId,
+         workingDirectory,
+-        messageCount: messages.length,
++        messageCount: archiveMessages.length,
+         firstUserMessage: this.truncatePreview(firstUserMessage),
+         lastUserMessage: this.truncatePreview(lastUserMessage),
+         status,
+@@ -326,7 +344,7 @@ export class HistoryManager {
+       // Create conversation data
+       const conversationData: ConversationData = {
+         entry,
+-        messages,
++        messages: archiveMessages,
+       };
+ 
+       // Save conversation to disk. Queued so the startup backfill cannot write
+@@ -366,6 +384,7 @@ export class HistoryManager {
+         instanceId: instance.id,
+         entryId: entry.id,
+         messageCount: entry.messageCount,
++        mergedFromPreviousArchive,
+         replacedEntries: previousEntries.length,
+       });
+       getSessionRecoveryCandidateServiceIfInitialized()?.invalidate();
+diff --git a/src/main/instance/lifecycle/continuity-revival.spec.ts b/src/main/instance/lifecycle/continuity-revival.spec.ts
+index 633265d..debda88 100644
+--- a/src/main/instance/lifecycle/continuity-revival.spec.ts
++++ b/src/main/instance/lifecycle/continuity-revival.spec.ts
+@@ -273,6 +273,14 @@ describe('reviveContinuitySession crash recovery', () => {
+       resume: true,
+       isRestoredSession: true,
+     });
++    // History keys re-archive merges on this lineage stamp (mirrors
++    // reviveDocReview); without it a trimmed crash-recovery replacement would
++    // replace the source generation's archive outright.
++    expect(config.metadata).toEqual({
++      continuityRevival: true,
++      sourceInstanceId: 'source-1',
++      reason: 'crash-recovery',
++    });
+     expect(config.initialPrompt).toBeUndefined();
+     expect(config.initialOutputBuffer?.map((message) => message.id)).toEqual([
+       'archived-user',
+diff --git a/src/main/instance/lifecycle/continuity-revival.ts b/src/main/instance/lifecycle/continuity-revival.ts
+index d46833c..fdf972e 100644
+--- a/src/main/instance/lifecycle/continuity-revival.ts
++++ b/src/main/instance/lifecycle/continuity-revival.ts
+@@ -308,6 +308,10 @@ async function reviveCrashRecovery(
+       copilotAccountProfileId: state.copilotAccountProfileId,
+       metadata: {
+         continuityRevival: true,
++        // Records which runtime this replacement revived, mirroring
++        // reviveDocReview. History uses it to merge a re-archived (possibly
++        // trimmed) replacement with the archive of the generation it came from.
++        sourceInstanceId: request.sourceInstanceId,
+         reason: request.reason,
+       },
+     });
+diff --git a/src/main/session/continuity-message-projection.ts b/src/main/session/continuity-message-projection.ts
+index aad314f..12a7ae8 100644
+--- a/src/main/session/continuity-message-projection.ts
++++ b/src/main/session/continuity-message-projection.ts
+@@ -2,7 +2,7 @@ import type { ProviderRuntimeEventEnvelope } from '@contracts/types/provider-run
+ import type { OutputMessage } from '../../shared/types/instance.types';
+ import type { ConversationEntry } from './session-continuity.types';
+ 
+-function metadataString(
++export function metadataString(
+   metadata: Record<string, unknown> | undefined,
+   keys: readonly string[],
+ ): string | undefined {
+@@ -61,8 +61,8 @@ function metadataTokenUsage(
+  * (Copilot, Cursor); without it their calls and results never correlated, and
+  * transcript repair fabricated an "interrupted" result for every call.
+  */
+-const TOOL_CALL_ID_KEYS = ['id', 'toolUseId', 'tool_use_id', 'toolCallId'] as const;
+-const TOOL_RESULT_FOR_KEYS = ['tool_use_id', 'toolUseId', 'toolCallId', 'id'] as const;
++export const TOOL_CALL_ID_KEYS = ['id', 'toolUseId', 'tool_use_id', 'toolCallId'] as const;
++export const TOOL_RESULT_FOR_KEYS = ['tool_use_id', 'toolUseId', 'toolCallId', 'id'] as const;
+ 
+ /** Project a visible runtime message into the typed continuity representation. */
+ export function outputMessageToContinuityEntry(

@@ -1,0 +1,21 @@
+{
+  "name": "ui-hints",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "check:ui-hints"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-02T21:26:44.679625+00:00",
+  "seconds": 4.492,
+  "exitCode": 0,
+  "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+  "envOverrides": {
+    "AIO_TEST_SUMMARY": "0"
+  },
+  "log": "ui-hints.log",
+  "logBytes": 154,
+  "logSha256": "cfae05f028036aa875793a50f5e5465f68de5c3350dcd79a90d6b964e57bbd6b"
+}

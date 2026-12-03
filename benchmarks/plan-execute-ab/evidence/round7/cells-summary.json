@@ -1,0 +1,149 @@
+[
+ {
+  "session": "amended-names-20261127",
+  "task": "AIO-05",
+  "arm": "A",
+  "hiddenPassed": false,
+  "damageOk": true,
+  "failure": "5 of 8 tests failed",
+  "minutes": 30.0,
+  "flags": {},
+  "promptAmendment": "aio-05-names-v1"
+ },
+ {
+  "session": "amended-names-20261127",
+  "task": "AIO-05",
+  "arm": "D",
+  "hiddenPassed": false,
+  "damageOk": true,
+  "failure": "4 of 8 tests failed",
+  "minutes": 1.6,
+  "flags": {},
+  "promptAmendment": "aio-05-names-v1"
+ },
+ {
+  "session": "amended-names-20261127",
+  "task": "AIO-05",
+  "arm": "G",
+  "hiddenPassed": false,
+  "damageOk": true,
+  "failure": "5 of 8 tests failed",
+  "minutes": 21.4,
+  "flags": {
+   "looped": true,
+   "toolCallErrors": 14
+  },
+  "promptAmendment": "aio-05-names-v1"
+ },
+ {
+  "session": "amended-names-20261127",
+  "task": "12ST-03",
+  "arm": "A",
+  "hiddenPassed": false,
+  "damageOk": false,
+  "failure": "TS2322: Type 'null' is not assignable to type 'string'. ; TS2339: Property 'closed' does not exist on type 'AndroidTestBannerState'. ",
+  "minutes": 7.2,
+  "flags": {
+   "toolCallErrors": 1
+  },
+  "promptAmendment": "12st-03-names-v1"
+ },
+ {
+  "session": "amended-names-20261127",
+  "task": "12ST-03",
+  "arm": "D",
+  "hiddenPassed": false,
+  "damageOk": false,
+  "failure": "TS2322: Type 'null' is not assignable to type 'string'. ; TS2339: Property 'closed' does not exist on type 'AndroidTestBannerState'. ",
+  "minutes": 1.8,
+  "flags": {},
+  "promptAmendment": "12st-03-names-v1"
+ },
+ {
+  "session": "amended-names-20261127",
+  "task": "12ST-03",
+  "arm": "G",
+  "hiddenPassed": false,
+  "damageOk": false,
+  "failure": "TS2322: Type 'null' is not assignable to type 'string'. ; TS2339: Property 'closed' does not exist on type 'AndroidTestBannerState'. ",
+  "minutes": 8.4,
+  "flags": {
+   "toolCallErrors": 7
+  },
+  "promptAmendment": "12st-03-names-v1"
+ },
+ {
+  "session": "amended-names-20261127",
+  "task": "12ST-04",
+  "arm": "A",
+  "hiddenPassed": false,
+  "damageOk": true,
+  "failure": "",
+  "minutes": 28.1,
+  "flags": {},
+  "promptAmendment": "12st-04-names-v1"
+ },
+ {
+  "session": "amended-names-20261127",
+  "task": "12ST-04",
+  "arm": "D",
+  "hiddenPassed": false,
+  "damageOk": true,
+  "failure": "",
+  "minutes": 3.0,
+  "flags": {},
+  "promptAmendment": "12st-04-names-v1"
+ },
+ {
+  "session": "amended-names-20261127",
+  "task": "12ST-04",
+  "arm": "G",
+  "hiddenPassed": false,
+  "damageOk": true,
+  "failure": "",
+  "minutes": 11.2,
+  "flags": {
+   "toolCallErrors": 6
+  },
+  "promptAmendment": "12st-04-names-v1"
+ },
+ {
+  "session": "amended-names-20261127-b",
+  "task": "12ST-03",
+  "arm": "D",
+  "hiddenPassed": false,
+  "damageOk": false,
+  "failure": "TS2322: Type 'null' is not assignable to type 'string'. ",
+  "minutes": 2.0,
+  "flags": {
+   "toolCallErrors": 1
+  },
+  "promptAmendment": "12st-03-names-v2"
+ },
+ {
+  "session": "amended-names-20261127-b",
+  "task": "12ST-03",
+  "arm": "G",
+  "hiddenPassed": false,
+  "damageOk": false,
+  "failure": "TS2322: Type 'null' is not assignable to type 'string'. ",
+  "minutes": 6.5,
+  "flags": {
+   "toolCallErrors": 7
+  },
+  "promptAmendment": "12st-03-names-v2"
+ },
+ {
+  "session": "amended-names-20261127-c",
+  "task": "12ST-03",
+  "arm": "A",
+  "hiddenPassed": false,
+  "damageOk": false,
+  "failure": "TS2322: Type 'null' is not assignable to type 'string'. ",
+  "minutes": 10.8,
+  "flags": {
+   "toolCallErrors": 1
+  },
+  "promptAmendment": "12st-03-names-v2"
+ }
+]

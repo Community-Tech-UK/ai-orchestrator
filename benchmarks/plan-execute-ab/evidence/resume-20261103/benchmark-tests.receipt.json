@@ -1,0 +1,28 @@
+{
+  "name": "benchmark-tests",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npx",
+    "--no-install",
+    "vitest",
+    "run",
+    "--config",
+    "benchmarks/plan-execute-ab/vitest.config.ts",
+    "--reporter=json",
+    "--outputFile=_scratch/resume-20261103-benchmark-results.json"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:42:58.914996+00:00",
+  "seconds": 47.132,
+  "exitCode": 1,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-benchmark-tests",
+    "TMPDIR": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-ex-ab-resume-20261103/tmp"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/benchmark-tests.log",
+  "logBytes": 41776,
+  "logSha256": "1ec880ac7951c355b95a2eff56c44557331f92f17f114b96554bdefd1bf7d7a4"
+}

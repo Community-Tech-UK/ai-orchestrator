@@ -1,0 +1,10 @@
+{
+  "nodeResolved": "/Users/suas/work/orchestrat0r/ai-orchestrator/node_modules/typescript/lib/typescript.js",
+  "bundlerInputs": [
+    "../../../node_modules/typescript/package.json",
+    "<stdin>"
+  ],
+  "guardRejection": "scoring infrastructure: export has ancestor node_modules: /Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/node_modules; choose a dependency-free export location",
+  "rootCompilerHistoricalSelection": [],
+  "rootCompilerFileCount": 3838
+}

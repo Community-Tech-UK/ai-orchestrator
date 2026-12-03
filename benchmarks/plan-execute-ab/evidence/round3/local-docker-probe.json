@@ -1,0 +1,16 @@
+{
+  "at": "2026-11-02T21:37:32.080885+00:00",
+  "socket": "/Users/suas/.docker/run/docker.sock",
+  "readOnlyProtocolResults": [
+    {
+      "path": "/_ping",
+      "error": "ConnectionRefusedError: [Errno 61] Connection refused"
+    },
+    {
+      "path": "/version",
+      "error": "ConnectionRefusedError: [Errno 61] Connection refused"
+    }
+  ],
+  "runtimeStarted": false,
+  "sourceCopied": false
+}

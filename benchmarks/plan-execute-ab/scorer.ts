@@ -86,6 +86,7 @@ export async function scoreRun(task: TaskDefinition, options: ScoreOptions): Pro
     contract: {
       version: task.hiddenTestAmendment?.version ?? 'historical-v1',
       amendmentSha256: task.hiddenTestAmendment?.sha256,
+      promptAmendmentVersion: task.promptAmendment?.version,
       dependencyFingerprint: dependencies.fingerprint,
     },
     hiddenTests,

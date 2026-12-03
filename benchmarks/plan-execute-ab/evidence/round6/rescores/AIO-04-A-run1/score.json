@@ -1,0 +1,47 @@
+{
+  "contract": {
+    "version": "historical-v1",
+    "dependencyFingerprint": "358fb1d47cf631b483b17620ed42df68f4dcb19334df3a7aafad3327bbda24c2"
+  },
+  "hiddenTests": {
+    "passed": false,
+    "command": [
+      "npm",
+      "run",
+      "test:quiet",
+      "--",
+      "src/main/history/archive-message-merge.spec.ts",
+      "src/main/history/history-manager-archive-coverage-integrity.spec.ts",
+      "src/main/instance/instance-persistence.spec.ts"
+    ],
+    "exitCode": 1,
+    "timedOut": false,
+    "outputTail": "\n> harness@0.1.0 test:quiet\n> node scripts/run-tests-quiet.js src/main/history/archive-message-merge.spec.ts src/main/history/history-manager-archive-coverage-integrity.spec.ts src/main/instance/instance-persistence.spec.ts\n\n✗ 1 of 26 tests failed in 3.0s:\n\n  ✗ src/main/history/history-manager-archive-coverage-integrity.spec.ts › HistoryManager archive coverage integrity keeps the full archive when a trimmed revival of the same thread is re-archived\n    AssertionError: expected 3 to be 5 // Object.is equality\n        at /private/tmp/plan-ex-ab-work/AIO-04-A-1-rescore/src/main/history/history-manager-archive-coverage-integrity.spec.ts:271:41\n        at file:///private/tmp/plan-ex-ab-work/AIO-04-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20\n\nfull log: _scratch/test-run.pid-22308.log\n\n✗ FAILED — 1 of 26 tests failed (exit 1).\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+  },
+  "damage": [
+    {
+      "ok": true,
+      "command": [
+        "node",
+        "--max-old-space-size=8192",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "\n"
+    },
+    {
+      "ok": true,
+      "command": [
+        "npm",
+        "run",
+        "lint:fast"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "\n> harness@0.1.0 lint:fast\n> oxlint --config .oxlintrc.json src/main src/shared src/preload packages/contracts/src packages/sdk/src\n\nsrc/main/cli/turn-ending-classifier.ts:76:158: warning unicorn(no-useless-spread): Using a spread operator here creates a new object unnecessarily. help: This expression returns a new object. Spreading it into an object expression to create a new object is redundant.\nsrc/main/instance/instance-continuation-overflow-boundary.spec.ts:36:106: warning unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily. help: `for…of` can iterate over iterable, it's unnecessary to convert to an array.\nsrc/main/instance/instance-continuation-codex-boundary.spec.ts:74:29: warning unicorn(no-useless-spread): Using a spread operator here creates a new array unnecessarily. help: `for…of` can iterate over iterable, it's unnecessary to convert to an array.\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    }
+  ],
+  "damageOk": true
+}

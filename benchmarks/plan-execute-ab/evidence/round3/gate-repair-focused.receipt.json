@@ -1,0 +1,27 @@
+{
+  "name": "gate-repair-focused",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "test:quiet",
+    "--",
+    "scripts/__tests__/dependency-compatibility.spec.ts",
+    "src/shared/types/model-token-guard.spec.ts",
+    "src/shared/types/provider.types.spec.ts",
+    "src/shared/data/model-pricing.spec.ts"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-02T21:25:33.857669+00:00",
+  "seconds": 10.701,
+  "exitCode": 0,
+  "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+  "envOverrides": {
+    "AIO_TEST_SUMMARY": "0",
+    "TMPDIR": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-ex-ab-round3/tmp"
+  },
+  "log": "gate-repair-focused.log",
+  "logBytes": 319,
+  "logSha256": "9cb22ee917220928b6e34135689eaf2fd997f973747b1c7e5ffdcb6beb617822"
+}

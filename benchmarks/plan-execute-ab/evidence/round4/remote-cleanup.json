@@ -1,0 +1,490 @@
+{
+  "schemaVersion": 1,
+  "outcome": "cleanup_blocked_by_automatic_review",
+  "receiptPath": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-cleanup-receipt.json",
+  "authorization": "Renewed user authorization for only seven exact targets; normal PowerShell Remove-Item only; stop all deletion on any automatic review rejection.",
+  "removalMethod": "PowerShell Remove-Item -LiteralPath",
+  "removalAttempts": 1,
+  "targetsRemoved": 0,
+  "automaticReviewDenial": {
+    "attemptedTarget": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4",
+    "attemptedCommand": "Remove-Item -LiteralPath 'C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4' -Recurse -Force -ErrorAction Stop",
+    "tool": "exec_command",
+    "errorType": "CreateProcess",
+    "decision": "Rejected",
+    "exactReason": "blocked by policy",
+    "processStarted": false,
+    "furtherDeletionAttempted": false
+  },
+  "allFurtherDeletionStopped": true,
+  "checks": {
+    "preflightPassed": true,
+    "noReparsePointsInTargets": true,
+    "noReparsePointsInAncestors": true,
+    "ports1235And8900ClosedBefore": true,
+    "ports1235And8900ClosedAfter": true,
+    "originalHelperRestoredBefore": true,
+    "originalHelperRestoredAfter": true,
+    "allSevenTargetsStillPresent": true,
+    "allSevenTargetMetadataUnchanged": true,
+    "otherTopLevelMetadataUnchanged": true,
+    "privateKeyContentsRead": false,
+    "inferenceRequestsMade": false,
+    "modelSettingsGitProcessOrDesktopChangesMade": false
+  },
+  "metadataScope": "Per-target root metadata, descendant file and entry counts, total bytes and reparse-point scan. Other top-level entries compared by SHA-256 of sorted metadata, excluding the final receipt. No file contents hashed.",
+  "targetStatuses": [
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4",
+      "status": "removal_rejected_before_process_start",
+      "existsAfter": true,
+      "metadataUnchanged": true
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4.zip",
+      "status": "not_attempted_after_rejection",
+      "existsAfter": true,
+      "metadataUnchanged": true
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-translator.mjs",
+      "status": "not_attempted_after_rejection",
+      "existsAfter": true,
+      "metadataUnchanged": true
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-repository-agent-prompt.txt",
+      "status": "not_attempted_after_rejection",
+      "existsAfter": true,
+      "metadataUnchanged": true
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-security-20261102",
+      "status": "not_attempted_after_rejection",
+      "existsAfter": true,
+      "metadataUnchanged": true
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-execute-ab-private-key-20261102.txt",
+      "status": "not_attempted_after_rejection",
+      "existsAfter": true,
+      "metadataUnchanged": true
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cleanup-20261102.ps1",
+      "status": "not_attempted_after_rejection",
+      "existsAfter": true,
+      "metadataUnchanged": true
+    }
+  ],
+  "before": {
+    "CheckedUtc": "2026-11-02T23:19:59.7896445Z",
+    "Base": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers",
+    "Ancestors": [
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers",
+        "IsDirectory": true,
+        "Length": null,
+        "Attributes": "Directory",
+        "CreationTimeUtc": "2026-07-08T14:45:32.7745224Z",
+        "LastWriteTimeUtc": "2026-11-02T23:03:03.8265324Z"
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch",
+        "IsDirectory": true,
+        "Length": 1,
+        "Attributes": "Directory",
+        "CreationTimeUtc": "2026-07-08T14:45:32.7745224Z",
+        "LastWriteTimeUtc": "2026-11-02T14:25:23.4431096Z"
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator",
+        "IsDirectory": true,
+        "Length": 1,
+        "Attributes": "Directory",
+        "CreationTimeUtc": "2026-04-07T20:10:27.7472131Z",
+        "LastWriteTimeUtc": "2026-11-02T23:19:51.8740678Z"
+      },
+      {
+        "Path": "C:\\Users\\shutu",
+        "IsDirectory": true,
+        "Length": 1,
+        "Attributes": "Directory",
+        "CreationTimeUtc": "2025-02-19T20:50:03.5404532Z",
+        "LastWriteTimeUtc": "2026-11-02T22:07:16.9615472Z"
+      },
+      {
+        "Path": "C:\\Users",
+        "IsDirectory": true,
+        "Length": 1,
+        "Attributes": "ReadOnly, Directory",
+        "CreationTimeUtc": "2024-04-01T07:21:16.1844348Z",
+        "LastWriteTimeUtc": "2026-06-25T19:43:47.7109927Z"
+      },
+      {
+        "Path": "C:\\",
+        "IsDirectory": true,
+        "Length": 1,
+        "Attributes": "Hidden, System, Directory",
+        "CreationTimeUtc": "2025-02-20T04:27:44.5304762Z",
+        "LastWriteTimeUtc": "2026-10-31T03:01:41.7665370Z"
+      }
+    ],
+    "Targets": [
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4",
+          "IsDirectory": true,
+          "Length": null,
+          "Attributes": "Directory",
+          "CreationTimeUtc": "2026-11-02T22:46:26.7262279Z",
+          "LastWriteTimeUtc": "2026-11-02T22:51:30.9307926Z"
+        },
+        "EntryCount": 204,
+        "ReparsePoints": [],
+        "Files": 202,
+        "Bytes": 8040854
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4.zip",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4.zip",
+          "IsDirectory": false,
+          "Length": 2127758,
+          "Attributes": "Archive",
+          "CreationTimeUtc": "2026-11-02T23:03:03.8265324Z",
+          "LastWriteTimeUtc": "2026-11-02T23:03:04.0882288Z"
+        },
+        "EntryCount": 1,
+        "ReparsePoints": [],
+        "Files": 1,
+        "Bytes": 2127758
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-translator.mjs",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-translator.mjs",
+          "IsDirectory": false,
+          "Length": 6358,
+          "Attributes": "Archive",
+          "CreationTimeUtc": "2026-11-02T22:48:25.7865799Z",
+          "LastWriteTimeUtc": "2026-11-02T22:48:25.7865799Z"
+        },
+        "EntryCount": 1,
+        "ReparsePoints": [],
+        "Files": 1,
+        "Bytes": 6358
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-repository-agent-prompt.txt",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-repository-agent-prompt.txt",
+          "IsDirectory": false,
+          "Length": 164954,
+          "Attributes": "Archive",
+          "CreationTimeUtc": "2026-11-02T22:49:43.0328986Z",
+          "LastWriteTimeUtc": "2026-11-02T22:49:43.0328986Z"
+        },
+        "EntryCount": 1,
+        "ReparsePoints": [],
+        "Files": 1,
+        "Bytes": 164954
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-security-20261102",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-security-20261102",
+          "IsDirectory": true,
+          "Length": null,
+          "Attributes": "Directory",
+          "CreationTimeUtc": "2026-11-02T19:40:56.5029202Z",
+          "LastWriteTimeUtc": "2026-11-02T19:43:14.6488155Z"
+        },
+        "EntryCount": 21,
+        "ReparsePoints": [],
+        "Files": 20,
+        "Bytes": 102593
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-execute-ab-private-key-20261102.txt",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-execute-ab-private-key-20261102.txt",
+          "IsDirectory": false,
+          "Length": 65,
+          "Attributes": "Archive",
+          "CreationTimeUtc": "2026-11-02T19:37:45.9112515Z",
+          "LastWriteTimeUtc": "2026-11-02T19:37:45.9122566Z"
+        },
+        "EntryCount": 1,
+        "ReparsePoints": [],
+        "Files": 1,
+        "Bytes": 65
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cleanup-20261102.ps1",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cleanup-20261102.ps1",
+          "IsDirectory": false,
+          "Length": 2041,
+          "Attributes": "Archive",
+          "CreationTimeUtc": "2026-11-02T19:50:26.6086074Z",
+          "LastWriteTimeUtc": "2026-11-02T19:50:26.6086074Z"
+        },
+        "EntryCount": 1,
+        "ReparsePoints": [],
+        "Files": 1,
+        "Bytes": 2041
+      }
+    ],
+    "PreservedTopLevelCount": 429,
+    "PreservedTopLevelMetadataSha256": "76F7100EA32AAC6E456AD02BAE22BB0C9BF5448F4BA202D338A95DF370CCA6B7",
+    "TcpListeners": [],
+    "UdpEndpoints": [],
+    "Helper": [
+      {
+        "type": "llm",
+        "modelKey": "qwen/qwen3.6-35b-a3b",
+        "format": "gguf",
+        "displayName": "Qwen3.6 35B A3B",
+        "publisher": "qwen",
+        "path": "qwen/qwen3.6-35b-a3b",
+        "sizeBytes": 22069769172,
+        "indexedModelIdentifier": "qwen/qwen3.6-35b-a3b",
+        "deviceIdentifier": null,
+        "paramsString": "35B-A3B",
+        "architecture": "qwen35moe",
+        "quantization": {
+          "name": "Q4_K_M",
+          "bits": 4
+        },
+        "variants": [
+          "qwen/qwen3.6-35b-a3b@q4_k_m"
+        ],
+        "selectedVariant": "qwen/qwen3.6-35b-a3b@q4_k_m",
+        "identifier": "qwen/qwen3.6-35b-a3b",
+        "ttlMs": null,
+        "lastUsedTime": 1793661508319,
+        "vision": true,
+        "trainedForToolUse": true,
+        "maxContextLength": 262144,
+        "contextLength": 229376,
+        "status": "idle",
+        "queued": 0,
+        "parallel": 2
+      }
+    ]
+  },
+  "after": {
+    "CheckedUtc": "2026-11-02T23:20:29.1267434Z",
+    "Base": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers",
+    "Ancestors": [
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers",
+        "IsDirectory": true,
+        "Length": null,
+        "Attributes": "Directory",
+        "CreationTimeUtc": "2026-07-08T14:45:32.7745224Z",
+        "LastWriteTimeUtc": "2026-11-02T23:03:03.8265324Z"
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch",
+        "IsDirectory": true,
+        "Length": 1,
+        "Attributes": "Directory",
+        "CreationTimeUtc": "2026-07-08T14:45:32.7745224Z",
+        "LastWriteTimeUtc": "2026-11-02T14:25:23.4431096Z"
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator",
+        "IsDirectory": true,
+        "Length": 1,
+        "Attributes": "Directory",
+        "CreationTimeUtc": "2026-04-07T20:10:27.7472131Z",
+        "LastWriteTimeUtc": "2026-11-02T23:20:21.9054333Z"
+      },
+      {
+        "Path": "C:\\Users\\shutu",
+        "IsDirectory": true,
+        "Length": 1,
+        "Attributes": "Directory",
+        "CreationTimeUtc": "2025-02-19T20:50:03.5404532Z",
+        "LastWriteTimeUtc": "2026-11-02T22:07:16.9615472Z"
+      },
+      {
+        "Path": "C:\\Users",
+        "IsDirectory": true,
+        "Length": 1,
+        "Attributes": "ReadOnly, Directory",
+        "CreationTimeUtc": "2024-04-01T07:21:16.1844348Z",
+        "LastWriteTimeUtc": "2026-06-25T19:43:47.7109927Z"
+      },
+      {
+        "Path": "C:\\",
+        "IsDirectory": true,
+        "Length": 1,
+        "Attributes": "Hidden, System, Directory",
+        "CreationTimeUtc": "2025-02-20T04:27:44.5304762Z",
+        "LastWriteTimeUtc": "2026-10-31T03:01:41.7665370Z"
+      }
+    ],
+    "Targets": [
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4",
+          "IsDirectory": true,
+          "Length": null,
+          "Attributes": "Directory",
+          "CreationTimeUtc": "2026-11-02T22:46:26.7262279Z",
+          "LastWriteTimeUtc": "2026-11-02T22:51:30.9307926Z"
+        },
+        "EntryCount": 204,
+        "ReparsePoints": [],
+        "Files": 202,
+        "Bytes": 8040854
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4.zip",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-native-20261102-r4.zip",
+          "IsDirectory": false,
+          "Length": 2127758,
+          "Attributes": "Archive",
+          "CreationTimeUtc": "2026-11-02T23:03:03.8265324Z",
+          "LastWriteTimeUtc": "2026-11-02T23:03:04.0882288Z"
+        },
+        "EntryCount": 1,
+        "ReparsePoints": [],
+        "Files": 1,
+        "Bytes": 2127758
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-translator.mjs",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-translator.mjs",
+          "IsDirectory": false,
+          "Length": 6358,
+          "Attributes": "Archive",
+          "CreationTimeUtc": "2026-11-02T22:48:25.7865799Z",
+          "LastWriteTimeUtc": "2026-11-02T22:48:25.7865799Z"
+        },
+        "EntryCount": 1,
+        "ReparsePoints": [],
+        "Files": 1,
+        "Bytes": 6358
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-repository-agent-prompt.txt",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-r4-repository-agent-prompt.txt",
+          "IsDirectory": false,
+          "Length": 164954,
+          "Attributes": "Archive",
+          "CreationTimeUtc": "2026-11-02T22:49:43.0328986Z",
+          "LastWriteTimeUtc": "2026-11-02T22:49:43.0328986Z"
+        },
+        "EntryCount": 1,
+        "ReparsePoints": [],
+        "Files": 1,
+        "Bytes": 164954
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-security-20261102",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-security-20261102",
+          "IsDirectory": true,
+          "Length": null,
+          "Attributes": "Directory",
+          "CreationTimeUtc": "2026-11-02T19:40:56.5029202Z",
+          "LastWriteTimeUtc": "2026-11-02T19:43:14.6488155Z"
+        },
+        "EntryCount": 21,
+        "ReparsePoints": [],
+        "Files": 20,
+        "Bytes": 102593
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-execute-ab-private-key-20261102.txt",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-execute-ab-private-key-20261102.txt",
+          "IsDirectory": false,
+          "Length": 65,
+          "Attributes": "Archive",
+          "CreationTimeUtc": "2026-11-02T19:37:45.9112515Z",
+          "LastWriteTimeUtc": "2026-11-02T19:37:45.9122566Z"
+        },
+        "EntryCount": 1,
+        "ReparsePoints": [],
+        "Files": 1,
+        "Bytes": 65
+      },
+      {
+        "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cleanup-20261102.ps1",
+        "Exists": true,
+        "RootMetadata": {
+          "Path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cleanup-20261102.ps1",
+          "IsDirectory": false,
+          "Length": 2041,
+          "Attributes": "Archive",
+          "CreationTimeUtc": "2026-11-02T19:50:26.6086074Z",
+          "LastWriteTimeUtc": "2026-11-02T19:50:26.6086074Z"
+        },
+        "EntryCount": 1,
+        "ReparsePoints": [],
+        "Files": 1,
+        "Bytes": 2041
+      }
+    ],
+    "PreservedTopLevelCount": 429,
+    "PreservedTopLevelMetadataSha256": "76F7100EA32AAC6E456AD02BAE22BB0C9BF5448F4BA202D338A95DF370CCA6B7",
+    "TcpListeners": [],
+    "UdpEndpoints": [],
+    "Helper": [
+      {
+        "type": "llm",
+        "modelKey": "qwen/qwen3.6-35b-a3b",
+        "format": "gguf",
+        "displayName": "Qwen3.6 35B A3B",
+        "publisher": "qwen",
+        "path": "qwen/qwen3.6-35b-a3b",
+        "sizeBytes": 22069769172,
+        "indexedModelIdentifier": "qwen/qwen3.6-35b-a3b",
+        "deviceIdentifier": null,
+        "paramsString": "35B-A3B",
+        "architecture": "qwen35moe",
+        "quantization": {
+          "name": "Q4_K_M",
+          "bits": 4
+        },
+        "variants": [
+          "qwen/qwen3.6-35b-a3b@q4_k_m"
+        ],
+        "selectedVariant": "qwen/qwen3.6-35b-a3b@q4_k_m",
+        "identifier": "qwen/qwen3.6-35b-a3b",
+        "ttlMs": null,
+        "lastUsedTime": 1793661508319,
+        "vision": true,
+        "trainedForToolUse": true,
+        "maxContextLength": 262144,
+        "contextLength": 229376,
+        "status": "idle",
+        "queued": 0,
+        "parallel": 2
+      }
+    ]
+  }
+}

@@ -2,6 +2,7 @@ import { execFileSync } from 'child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { runCommand } from './exec';
+import { throwIfStopped } from './execution-lifecycle';
 
 const GIT_IDENTITY = ['-c', 'user.name=plan-execute-ab', '-c', 'user.email=plan-execute-ab@local'];
 
@@ -32,6 +33,7 @@ export interface Workspace {
 }
 
 export async function exportWorkspace(options: ExportOptions): Promise<Workspace> {
+  throwIfStopped();
   const repoPath = resolve(options.repoPath);
   const dir = join(resolve(options.workRoot), options.workspaceName);
   if (existsSync(dir)) {
@@ -39,31 +41,36 @@ export async function exportWorkspace(options: ExportOptions): Promise<Workspace
   }
   mkdirSync(dir, { recursive: true });
 
-  const tarball = join(resolve(options.workRoot), `${options.workspaceName}.tar`);
   try {
-    execFileSync('git', ['-C', repoPath, 'archive', '--format=tar', '-o', tarball, options.commitSha], {
-      stdio: 'pipe',
-    });
-    const extract = await runCommand(['tar', '-xf', tarball, '-C', dir]);
-    if (extract.exitCode !== 0) {
-      throw new Error(`tar extract failed: ${extract.stderr.slice(0, 400)}`);
+    const tarball = join(resolve(options.workRoot), `${options.workspaceName}.tar`);
+    try {
+      execFileSync('git', ['-C', repoPath, 'archive', '--format=tar', '-o', tarball, options.commitSha], {
+        stdio: 'pipe',
+      });
+      const extract = await runCommand(['tar', '-xf', tarball, '-C', dir]);
+      if (extract.exitCode !== 0) {
+        throw new Error(`tar extract failed: ${extract.stderr.slice(0, 400)}`);
+      }
+    } finally {
+      rmSync(tarball, { force: true });
     }
-  } finally {
-    rmSync(tarball, { force: true });
+
+    const init = await runCommand(['git', ...GIT_IDENTITY, 'init', '-q'], { cwd: dir, env: gitEnv() });
+    if (init.exitCode !== 0) throw new Error(`git init failed: ${init.stderr.slice(0, 400)}`);
+    writeWorkspaceExclude(dir);
+    const add = await runCommand(['git', ...GIT_IDENTITY, 'add', '-A'], { cwd: dir, env: gitEnv() });
+    if (add.exitCode !== 0) throw new Error(`git add failed: ${add.stderr.slice(0, 400)}`);
+    const commit = await runCommand(
+      ['git', ...GIT_IDENTITY, 'commit', '-q', '--no-verify', '-m', 'benchmark baseline'],
+      { cwd: dir, env: gitEnv() },
+    );
+    if (commit.exitCode !== 0) throw new Error(`baseline commit failed: ${commit.stderr.slice(0, 400)}`);
+
+    return { dir, repoPath, commitSha: options.commitSha };
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
   }
-
-  const init = await runCommand(['git', ...GIT_IDENTITY, 'init', '-q'], { cwd: dir, env: gitEnv() });
-  if (init.exitCode !== 0) throw new Error(`git init failed: ${init.stderr.slice(0, 400)}`);
-  writeWorkspaceExclude(dir);
-  const add = await runCommand(['git', ...GIT_IDENTITY, 'add', '-A'], { cwd: dir, env: gitEnv() });
-  if (add.exitCode !== 0) throw new Error(`git add failed: ${add.stderr.slice(0, 400)}`);
-  const commit = await runCommand(
-    ['git', ...GIT_IDENTITY, 'commit', '-q', '--no-verify', '-m', 'benchmark baseline'],
-    { cwd: dir, env: gitEnv() },
-  );
-  if (commit.exitCode !== 0) throw new Error(`baseline commit failed: ${commit.stderr.slice(0, 400)}`);
-
-  return { dir, repoPath, commitSha: options.commitSha };
 }
 
 /**
@@ -78,6 +85,7 @@ export function writeWorkspaceExclude(dir: string): void {
 }
 
 export async function capturePatch(workspace: Workspace): Promise<string> {
+  throwIfStopped();
   const add = await runCommand(['git', '-C', workspace.dir, 'add', '-A'], { env: gitEnv() });
   if (add.exitCode !== 0) throw new Error(`git add for patch capture failed: ${add.stderr.slice(0, 400)}`);
   const diff = await runCommand(['git', '-C', workspace.dir, 'diff', '--cached'], { env: gitEnv() });
@@ -99,6 +107,7 @@ export function applyHiddenTests(
   hiddenTests: string[],
   workspaceDir: string,
 ): void {
+  throwIfStopped();
   for (const relPath of hiddenTests) {
     const content = execFileSync('git', ['-C', resolve(repoPath), 'show', `${commitSha}:${relPath}`], {
       encoding: 'utf8',

@@ -1,0 +1,32 @@
+{
+  "at": "2026-11-02T21:23:19.071533+00:00",
+  "sandbox": {
+    "argv": [
+      "rtk",
+      "proxy",
+      "/usr/bin/sandbox-exec",
+      "-p",
+      "(version 1) (allow default)",
+      "/usr/bin/true"
+    ],
+    "exitCode": 71,
+    "stdout": "",
+    "stderr": "sandbox-exec: sandbox_apply: Operation not permitted\n"
+  },
+  "availableIsolationRuntimes": {
+    "docker": null,
+    "podman": null,
+    "colima": null,
+    "limactl": null,
+    "qemu-system-aarch64": null,
+    "unshare": null,
+    "chroot": "/usr/sbin/chroot"
+  },
+  "effectiveUid": 501,
+  "historicalSourceCopyCreated": false,
+  "guardChanged": false,
+  "outsideWorktreeCopyCreated": false,
+  "localControlsOpen": 7,
+  "eligibleRescoresOpen": 18,
+  "workIsLocalNotLiveDeferral": true
+}

@@ -25,7 +25,7 @@ interface Receipt {
   windowOpen?: boolean; gpuUsedMiBAfterUnload?: number; listenersOnLmStudioPort?: unknown[];
   keyProbe: { missing: number; wrong: number; configured: number };
 }
-interface PsEntry { identifier: string; modelKey: string; path: string; contextLength: number; status: string; queued: number; parallel: number; ttlMs: null | number }
+interface PsEntry { low?: boolean; identifier: string; modelKey: string; path: string; contextLength: number; status: string; queued: number; parallel: number; ttlMs: null | number }
 
 const KEY = 'a-test-key-not-a-real-secret';
 const config = {
@@ -63,6 +63,11 @@ class FakePc {
   killWorks = true;
   pidReusedBy: { exe: string; created: string; cmd: string } | null = null;
   helpersOnReload: Partial<PsEntry> = {};
+  /** How many more reloads come back mostly in system memory (8.4 GB on the GPU instead of 29.7 GB). */
+  lowOffloadLoads = 0;
+  /** How many process checks still see the server after the kill (taskkill returns before the exit completes). */
+  exitsAfterChecks = 0;
+  private killed: FakePc['server'] = null;
 
   deps = {
     now: () => this.clock,
@@ -73,7 +78,7 @@ class FakePc {
     writeFile: (file: string, text: string) => { this.files.set(file, text); },
     remove: (file: string) => { this.log.push(`remove ${file}`); this.files.delete(file); },
     mkdir: () => undefined,
-    gpuUsedMiB: async () => (this.helpers.length > 0 || this.gpuStaysFull ? 29_727 : this.desktopMiB) + (this.server ? 9_000 : 0),
+    gpuUsedMiB: async () => (this.helpers.some((h) => h.low) ? 8_400 : this.helpers.length > 0 || this.gpuStaysFull ? 29_727 : this.desktopMiB) + (this.server ? 9_000 : 0),
     listeners: async () => {
       const rows = [...this.other];
       if (this.server && this.loadingAnswers503 <= 0) {
@@ -84,6 +89,10 @@ class FakePc {
     },
     processInfo: async (pid: number) => {
       if (this.server && this.server.pid === pid) return { executablePath: this.server.exe, commandLine: this.server.cmd, created: this.server.created };
+      if (this.killed && this.killed.pid === pid && this.exitsAfterChecks > 0) {
+        this.exitsAfterChecks -= 1;
+        return { executablePath: this.killed.exe, commandLine: this.killed.cmd, created: this.killed.created };
+      }
       if (this.pidReusedBy && pid === 4242) return { executablePath: this.pidReusedBy.exe, commandLine: this.pidReusedBy.cmd, created: this.pidReusedBy.created };
       return null;
     },
@@ -97,7 +106,7 @@ class FakePc {
     },
     killTree: async (pid: number) => {
       this.log.push(`kill ${pid}`);
-      if (this.killWorks && this.server?.pid === pid) this.server = null;
+      if (this.killWorks && this.server?.pid === pid) { this.killed = this.server; this.server = null; }
     },
     request: async (_host: string, _port: number, key: string | null) => {
       if (!this.server) return { status: 0, body: '' };
@@ -118,7 +127,9 @@ class FakePc {
       if (verb === 'load') {
         if (this.loadFails) return { code: 1, stdout: '', stderr: 'no' };
         const at = (flag: string) => args[args.indexOf(flag) + 1];
-        this.helpers.push(helperEntry({ identifier: at('--identifier'), contextLength: Number(at('--context-length')), parallel: Number(at('--parallel')), ...this.helpersOnReload }));
+        const low = this.lowOffloadLoads > 0;
+        if (low) this.lowOffloadLoads -= 1;
+        this.helpers.push(helperEntry({ identifier: at('--identifier'), contextLength: Number(at('--context-length')), parallel: Number(at('--parallel')), ...this.helpersOnReload, ...(low ? { low: true } : {}) }));
         return { code: 0, stdout: '', stderr: '' };
       }
       return { code: 1, stdout: '', stderr: 'unknown' };
@@ -387,6 +398,30 @@ describe('serving-window start and stop', () => {
     expect(pc.files.has(`${config.windowDir}\\serving-window.json`)).toBe(true);
   });
 
+  it('replaces a helper that LM Studio loaded at its defaults during the window (30 Nov: context 8192, parallel 4)', async () => {
+    const pc = new FakePc();
+    await pc.run('start');
+    pc.helpers.push(helperEntry({ contextLength: 8192, parallel: 4 }));
+    const before = pc.log.length;
+    const stopped = await pc.run('stop');
+    expect(stopped.code).toBe(0);
+    expect(pc.helpers).toHaveLength(1);
+    expect(pc.helpers[0]).toMatchObject({ contextLength: 229376, parallel: 2 });
+    expect(pc.log.slice(before).filter((l) => l.startsWith('lms unload'))).toHaveLength(1);
+  });
+
+  it('does not replace a wrongly loaded helper that is answering a request, and keeps the record', async () => {
+    const pc = new FakePc();
+    await pc.run('start');
+    pc.helpers.push(helperEntry({ contextLength: 8192, parallel: 4, status: 'processing', queued: 1 }));
+    const before = pc.log.length;
+    const failed = await pc.run('stop');
+    expect(failed.code).toBe(1);
+    expect(failed.receipt.error).toMatch(/busy, so it was not replaced/);
+    expect(pc.log.slice(before).filter((l) => l.startsWith('lms unload'))).toHaveLength(0);
+    expect(pc.files.has(`${config.windowDir}\\serving-window.json`)).toBe(true);
+  });
+
   it('keeps the record when the server survives the kill', async () => {
     const pc = new FakePc();
     await pc.run('start');
@@ -394,6 +429,38 @@ describe('serving-window start and stop', () => {
     const failed = await pc.run('stop');
     expect(failed.code).toBe(1);
     expect(failed.receipt.error).toMatch(/still running/);
+    expect(pc.files.has(`${config.windowDir}\\serving-window.json`)).toBe(true);
+  });
+
+  it('waits for the killed server to finish exiting instead of failing at once (round 8: first stop exited 1)', async () => {
+    const pc = new FakePc();
+    await pc.run('start');
+    pc.exitsAfterChecks = 4;
+    const stopped = await pc.run('stop');
+    expect(stopped.code).toBe(0);
+    expect(stopped.receipt).toMatchObject({ serverStopped: true, helpersRestored: true });
+    expect(pc.files.has(`${config.windowDir}\\serving-window.json`)).toBe(false);
+  });
+
+  it('reloads the helper once when it comes back mostly in system memory (round 8: 8.4 GB instead of 29.7 GB)', async () => {
+    const pc = new FakePc();
+    await pc.run('start');
+    pc.lowOffloadLoads = 1;
+    const stopped = await pc.run('stop');
+    expect(stopped.code).toBe(0);
+    expect(pc.log.filter((l) => l.startsWith('lms load'))).toHaveLength(2);
+    expect(pc.log.filter((l) => l.startsWith('lms unload'))).toHaveLength(2);
+    expect(pc.helpers).toHaveLength(1);
+    expect(pc.helpers[0].low).toBeUndefined();
+  });
+
+  it('fails stop and keeps the record when the helper is still low on the GPU after the reload', async () => {
+    const pc = new FakePc();
+    await pc.run('start');
+    pc.lowOffloadLoads = 2;
+    const failed = await pc.run('stop');
+    expect(failed.code).toBe(1);
+    expect(failed.receipt.error).toMatch(/not fully on the GPU/);
     expect(pc.files.has(`${config.windowDir}\\serving-window.json`)).toBe(true);
   });
 

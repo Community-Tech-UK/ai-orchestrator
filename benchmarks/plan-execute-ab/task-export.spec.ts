@@ -112,12 +112,13 @@ describe('task export and scoring', () => {
     writeFileSync(patchFile, patch);
     const amendedTask: TaskDefinition = { ...task, hiddenTestAmendment: {
       version: 'fixture-v2', patchFile, sha256: createHash('sha256').update(patch).digest('hex'),
-    } };
+    }, promptAmendment: { version: 'prompt-v1', originalPrompt: task.prompt, reason: 'fixture', decidedAt: '2026-11-27' } };
     writeFileSync(join(workspace.dir, 'src/lib.js'), 'module.exports = { double: x => 2 * x };');
     const score = await scoreRun(amendedTask, { workspaceDir: workspace.dir });
     expect(score.hiddenTests.exitCode).toBe(3);
     expect(score.contract?.version).toBe('fixture-v2');
     expect(score.contract?.amendmentSha256).toBe(amendedTask.hiddenTestAmendment?.sha256);
+    expect(score.contract?.promptAmendmentVersion).toBe('prompt-v1');
     applyHiddenTests(repoPath, commitSha, task.hiddenTests, workspace.dir);
     writeFileSync(patchFile, patch + '\n');
     await expect(scoreRun(amendedTask, { workspaceDir: workspace.dir })).rejects.toThrow(/hash mismatch/);

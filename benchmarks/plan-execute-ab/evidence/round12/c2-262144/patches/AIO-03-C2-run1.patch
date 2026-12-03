@@ -1,0 +1,806 @@
+diff --git a/src/main/session/continuity-payload-serializer.spec.ts b/src/main/session/continuity-payload-serializer.spec.ts
+new file mode 100644
+index 0000000..178c811
+--- /dev/null
++++ b/src/main/session/continuity-payload-serializer.spec.ts
+@@ -0,0 +1,247 @@
++import { describe, expect, it, vi } from 'vitest';
++import {
++  DEFAULT_BATCH_TARGET_CHARS,
++  batchPieces,
++  jsonTextPieces,
++  plainEnvelopeChunks,
++  serializeContinuityPayload,
++} from './continuity-payload-serializer';
++
++function join(iterable: Iterable<string>): string {
++  return [...iterable].join('');
++}
++
++/** Fixtures that JSON.stringify serializes to a string. */
++const STRINGIFIED_FIXTURES: Array<[string, unknown]> = [
++  ['plain session state', {
++    instanceId: 'sess-1',
++    displayName: 'Session',
++    conversationHistory: [
++      { id: 'entry-1', role: 'user', content: 'hello', timestamp: 123 },
++      { id: 'entry-2', role: 'assistant', content: 'hi', timestamp: 124, thinking: 'x' },
++    ],
++    contextUsage: { used: 1, total: 200000 },
++    pendingTasks: [],
++  }],
++  ['unicode', { text: 'héllo wörld ✓ 日本語 — …' }],
++  ['emoji', { text: 'family 👨‍👩‍👧‍👦 flag 🇯🇵 smile 😀' }],
++  ['lone surrogates', { text: 'lead \ud800 trail \udfff mid A\ud800B' }],
++  ['quotes and backslashes', { 'quote"key': 'back\\slash', 'nl\nkey': 'tab\tsep' }],
++  ['control characters', { text: 'ctl \u0000\u0007\u001b \t\n\r \u007f end' }],
++  ['undefined and function properties', {
++    kept: 1,
++    droppedUndefined: undefined,
++    droppedFunction: () => 'gone',
++    nested: { alsoDropped: undefined, keptToo: 'x' },
++  }],
++  ['symbol property', { sym: Symbol('dropped'), ok: true }],
++  ['array containing undefined and functions', [1, undefined, () => 0, 'x', Symbol('s'), null]],
++  ['nested array holes via undefined', [[undefined, [() => 0]], undefined]],
++  ['date', { at: new Date('2024-01-02T03:04:05.678Z'), list: [new Date(0)] }],
++  ['custom toJSON', {
++    a: { toJSON: (key: string) => ({ viaKey: key, inner: undefined, kept: [1, 2] }) },
++  }],
++  ['NaN and Infinity', { nan: NaN, inf: Infinity, ninf: -Infinity, zero: 0, nzero: -0 }],
++  ['empty object', {}],
++  ['empty array', []],
++  ['nested empty containers', { a: [], b: {}, c: [[], [{}]] }],
++  ['top level array', [1, 'two', null, true, { three: 3 }]],
++  ['top level string', 'hello "world" '],
++  ['top level number', 42],
++  ['top level boolean', false],
++  ['top level null', null],
++];
++
++describe('jsonTextPieces', () => {
++  it('joins to exactly JSON.stringify for every fixture', () => {
++    for (const [name, value] of STRINGIFIED_FIXTURES) {
++      expect(join(jsonTextPieces(value)), name).toBe(JSON.stringify(value));
++    }
++  });
++
++  it('yields nothing for values JSON.stringify leaves undefined', () => {
++    expect([...jsonTextPieces(undefined)]).toEqual([]);
++    expect([...jsonTextPieces(() => 1)]).toEqual([]);
++    expect([...jsonTextPieces(Symbol('s'))]).toEqual([]);
++  });
++
++  it('emits structural pieces without materialising the whole document', () => {
++    const pieces = [...jsonTextPieces({ a: [1, 2], b: 'x' })];
++    expect(pieces).toContain('{');
++    expect(pieces).toContain('}');
++    expect(pieces).toContain('[');
++    expect(pieces).toContain(']');
++    expect(pieces).toContain(':');
++    expect(pieces).toContain(',');
++  });
++});
++
++describe('batchPieces', () => {
++  it('joins whole pieces without splitting any', () => {
++    const pieces = ['alpha', 'bravo', 'charlie'];
++    for (const target of [1, 2, 5, 6, 11, 1000]) {
++      const batches = [...batchPieces(pieces, target)];
++      expect(batches.join(''), `target=${target}`).toBe('alphabravocharlie');
++      // Batches must partition the piece list contiguously: each batch is a
++      // whole number of consecutive pieces, never a cut-through.
++      let index = 0;
++      for (const batch of batches) {
++        let rebuilt = '';
++        while (rebuilt !== batch) {
++          expect(index).toBeLessThan(pieces.length);
++          rebuilt += pieces[index];
++          index += 1;
++        }
++      }
++      expect(index).toBe(pieces.length);
++    }
++  });
++
++  it('never exceeds the target unless a single piece does', () => {
++    const pieces = Array.from({ length: 100 }, (_, i) => `piece-${i}-`);
++    for (const batch of batchPieces(pieces, 32)) {
++      expect(batch.length).toBeLessThanOrEqual(Math.max(32, ...pieces.map((p) => p.length)));
++    }
++  });
++
++  it('yields oversized single pieces on their own', () => {
++    const big = 'x'.repeat(5000);
++    expect([...batchPieces(['ab', big, 'cd'], 100)]).toEqual(['ab', big, 'cd']);
++  });
++
++  it('yields nothing for an empty iterable', () => {
++    expect([...batchPieces([])]).toEqual([]);
++  });
++});
++
++describe('serializeContinuityPayload (plain)', () => {
++  it('matches the legacy envelope byte-for-byte for every fixture', () => {
++    for (const [name, value] of STRINGIFIED_FIXTURES) {
++      const legacy = JSON.stringify({ encrypted: false, data: JSON.stringify(value) });
++      expect(join(serializeContinuityPayload(value, {})), name).toBe(legacy);
++      expect(join(serializeContinuityPayload(value))).toBe(legacy);
++    }
++  });
++
++  it('stays byte-identical when batch boundaries fall inside surrogate pairs and escapes', () => {
++    // A tiny target forces a boundary after almost every character of the
++    // inner JSON text; per-piece escaping must still equal whole-string
++    // escaping because pieces are never split.
++    for (const [name, value] of STRINGIFIED_FIXTURES) {
++      const legacy = JSON.stringify({ encrypted: false, data: JSON.stringify(value) });
++      for (const target of [1, 2, 3, 7, 13]) {
++        expect(join(plainEnvelopeChunks(value, target)), `${name} target=${target}`).toBe(legacy);
++      }
++    }
++  });
++});
++
++describe('serializeContinuityPayload (encrypted)', () => {
++  const encryptors: Array<[string, (json: string) => Buffer]> = [
++    ['utf8 passthrough', (json) => Buffer.from(json, 'utf8')],
++    ['opaque bytes', (json) => Buffer.alloc(json.length * 2 + 1, 0xab)],
++  ];
++
++  it('matches the legacy encrypted envelope across base64 slice boundaries', () => {
++    for (const [encryptorName, encrypt] of encryptors) {
++      for (const size of [0, 1, 2, 3, 4, 297, 298, 299, 300, 301]) {
++        const value = { text: 'x'.repeat(size) };
++        const json = JSON.stringify(value);
++        const legacy = JSON.stringify({
++          encrypted: true,
++          data: encrypt(json).toString('base64'),
++        });
++        expect(join(serializeContinuityPayload(value, { encrypt })), `${encryptorName} size=${size}`)
++          .toBe(legacy);
++      }
++    }
++  });
++
++  it('slices the ciphertext near the 1 MiB base64 boundary', () => {
++    // A ciphertext length just past one aligned slice boundary forces two
++    // base64 slices; concatenation must equal a single-pass base64.
++    const sliceBytes = Math.floor(DEFAULT_BATCH_TARGET_CHARS / 4) * 3;
++    for (const extra of [0, 1, sliceBytes - 1, sliceBytes, sliceBytes + 1]) {
++      const encrypt = (_json: string) => Buffer.alloc(sliceBytes + extra, 65);
++      const joined = join(serializeContinuityPayload({ a: 1 }, { encrypt }));
++      const legacy = JSON.stringify({ encrypted: true, data: encrypt('').toString('base64') });
++      expect(joined, `extra=${extra}`).toBe(legacy);
++    }
++  });
++});
++
++describe('serializeContinuityPayload (large history)', () => {
++  /**
++   * Content is deliberately free of characters that JSON escaping expands
++   * (quotes, backslashes, control characters, lone surrogates), so the
++   * escaped batch length equals the raw batch length and the chunk bound is
++   * the raw batch target. Escape expansion itself is covered by the
++   * byte-identity fixture tests.
++   */
++  function makeBigState(messageCount: number, contentSize: number): {
++    instanceId: string;
++    conversationHistory: Array<{ id: string; role: string; content: string; timestamp: number }>;
++  } {
++    return {
++      instanceId: 'big-session',
++      conversationHistory: Array.from({ length: messageCount }, (_, i) => ({
++        id: `entry-${i}`,
++        role: i % 2 === 0 ? 'user' : 'assistant',
++        content: `msg ${i} payload ç👍`.repeat(Math.ceil(contentSize / 16)),
++        timestamp: 1_000 + i,
++      })),
++    };
++  }
++
++  it('keeps raw batches within the target (largest piece never forces one over)', () => {
++    // This is the batching invariant the memory fix depends on: no single
++    // stringify/concat pass is handed more than ~1 MiB of the payload.
++    const pieces = [...jsonTextPieces(makeBigState(19_000, 2_048))];
++    const largestPiece = pieces.reduce((max, piece) => Math.max(max, piece.length), 0);
++    expect(largestPiece).toBeLessThan(DEFAULT_BATCH_TARGET_CHARS);
++    for (const batch of batchPieces(pieces)) {
++      expect(batch.length).toBeLessThanOrEqual(
++        Math.max(DEFAULT_BATCH_TARGET_CHARS, largestPiece),
++      );
++    }
++  });
++
++  it('streams ~19k messages into many bounded chunks without stringify-ing the whole state', () => {
++    const state = makeBigState(19_000, 2_048);
++    const stringifySpy = vi.spyOn(JSON, 'stringify');
++    const chunks = [...serializeContinuityPayload(state)];
++    const calls = stringifySpy.mock.calls.map((call) => call[0]);
++    stringifySpy.mockRestore();
++
++    const totalChars = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
++    expect(chunks.length).toBeGreaterThan(1);
++    // Chunks are the envelope-escaped form of ~1 MiB batches, so they sit a
++    // little above the raw target (structural quotes double to `\"`), far
++    // below the whole payload, and never near it.
++    for (const chunk of chunks) {
++      expect(chunk.length).toBeLessThanOrEqual(DEFAULT_BATCH_TARGET_CHARS * 2);
++      expect(chunk.length * 4).toBeLessThanOrEqual(totalChars);
++    }
++    // JSON.stringify is never handed the whole state or a whole-state string.
++    expect(calls.some((arg) => arg === state)).toBe(false);
++    expect(calls.some((arg) => typeof arg === 'string' && arg.length > DEFAULT_BATCH_TARGET_CHARS * 2))
++      .toBe(false);
++    // And the bytes are still exactly the legacy envelope.
++    expect(chunks.join('')).toBe(
++      JSON.stringify({ encrypted: false, data: JSON.stringify(state) }),
++    );
++  });
++
++  it('keeps one oversized message as a single chunk', () => {
++    const huge = 'y'.repeat((DEFAULT_BATCH_TARGET_CHARS * 3) + 7);
++    const state = { history: [{ content: huge }, { content: 'small' }] };
++    const chunks = [...serializeContinuityPayload(state)];
++    // Pieces are never split, so the oversized message is one chunk that
++    // exceeds the target rather than being cut mid-content.
++    expect(chunks.some((chunk) => chunk.length > DEFAULT_BATCH_TARGET_CHARS)).toBe(true);
++    expect(chunks.filter((chunk) => chunk.includes('small'))).toHaveLength(1);
++    expect(chunks.join('')).toBe(
++      JSON.stringify({ encrypted: false, data: JSON.stringify(state) }),
++    );
++  });
++});
+diff --git a/src/main/session/continuity-payload-serializer.ts b/src/main/session/continuity-payload-serializer.ts
+new file mode 100644
+index 0000000..8fd9b62
+--- /dev/null
++++ b/src/main/session/continuity-payload-serializer.ts
+@@ -0,0 +1,215 @@
++/**
++ * Chunked continuity payload serializer.
++ *
++ * Session state envelopes are written as `{"encrypted":false,"data":"<inner json>"}`.
++ * Building that file with two `JSON.stringify` passes materialises the whole
++ * inner JSON as one string, plus an escaped copy inside the envelope — for a
++ * 19k-message thread that is two multi-hundred-megabyte allocations in one
++ * synchronous step, which can abort the main process with a V8 allocation
++ * failure. This module produces exactly the same bytes, streamed as small
++ * pieces, so no whole-state string ever exists (plain mode).
++ *
++ * The generators here are one-shot: callers must consume each returned
++ * iterable exactly once.
++ */
++
++/** ~1 MiB batches keep each engine-level string concatenation bounded. */
++export const DEFAULT_BATCH_TARGET_CHARS = 1 << 20;
++
++/** Base64 encodes in 3-byte groups; slices must align to them to concatenate. */
++const BASE64_GROUP_BYTES = 3;
++const BASE64_GROUP_CHARS = 4;
++
++export interface ContinuityPayloadSerializerOptions {
++  /**
++   * Encrypts the inner JSON and returns the ciphertext bytes. When present,
++   * the envelope is `{"encrypted":true,"data":"<base64>"}`.
++   */
++  encrypt?: (json: string) => Buffer;
++}
++
++interface ToJSONContainer {
++  toJSON?: (key: string) => unknown;
++}
++
++function isUnserialized(value: unknown): boolean {
++  return value === undefined || typeof value === 'function' || typeof value === 'symbol';
++}
++
++/**
++ * JSON.stringify applies a `toJSON` hook exactly once, before type dispatch,
++ * for object (and BigInt) values, passing the property key.
++ */
++function applyToJSON(key: string, value: unknown): unknown {
++  if ((value !== null && typeof value === 'object') || typeof value === 'bigint') {
++    const container = value as ToJSONContainer;
++    if (typeof container.toJSON === 'function') {
++      return container.toJSON(key);
++    }
++  }
++  return value;
++}
++
++/**
++ * Serialize a `toJSON`-resolved value. Recurses into members through
++ * {@link memberPieces}, which applies their own `toJSON` hooks — the resolved
++ * value itself is never `toJSON`-checked twice, per spec.
++ */
++function* serializeResolved(resolved: unknown): Generator<string, void, unknown> {
++  if (resolved === null) {
++    yield 'null';
++    return;
++  }
++  const type = typeof resolved;
++  if (type === 'boolean') {
++    yield resolved ? 'true' : 'false';
++    return;
++  }
++  if (type === 'string' || type === 'number' || type === 'bigint') {
++    // One stringify per leaf: escaping (well-formed surrogate handling,
++    // control characters, NaN/Infinity → "null") stays byte-identical to
++    // JSON.stringify of the whole structure.
++    yield JSON.stringify(resolved);
++    return;
++  }
++  if (Array.isArray(resolved)) {
++    yield '[';
++    for (let index = 0; index < resolved.length; index++) {
++      if (index > 0) yield ',';
++      const element = applyToJSON(String(index), resolved[index]);
++      // Array holes keep their slot: unserializable elements become null.
++      if (isUnserialized(element)) {
++        yield 'null';
++      } else {
++        yield* serializeResolved(element);
++      }
++    }
++    yield ']';
++    return;
++  }
++  yield '{';
++  let first = true;
++  for (const propertyKey of Object.keys(resolved as Record<string, unknown>)) {
++    const element = applyToJSON(propertyKey, (resolved as Record<string, unknown>)[propertyKey]);
++    // Object properties whose resolved value is undefined/function/symbol
++    // are dropped entirely.
++    if (isUnserialized(element)) continue;
++    if (!first) yield ',';
++    first = false;
++    yield JSON.stringify(propertyKey);
++    yield ':';
++    yield* serializeResolved(element);
++  }
++  yield '}';
++}
++
++/**
++ * Yield the JSON text of `value` as pieces whose concatenation is exactly
++ * `JSON.stringify(value)`. Composite structures are split at structural
++ * boundaries; scalars are one piece each. Values that JSON.stringify does not
++ * serialize at top level (undefined, functions, symbols) yield no pieces,
++ * matching its `undefined` result (joined output is `""`).
++ */
++export function* jsonTextPieces(value: unknown): Generator<string, void, unknown> {
++  if (isUnserialized(value)) return;
++  yield* serializeResolved(applyToJSON('', value));
++}
++
++/**
++ * Join whole pieces into batches of roughly `targetChars` characters.
++ * Pieces are never split, so multi-code-unit characters (surrogate pairs)
++ * can never be cut in half. A single piece longer than the target is yielded
++ * on its own — one oversized message stays one chunk.
++ */
++export function* batchPieces(
++  pieces: Iterable<string>,
++  targetChars = DEFAULT_BATCH_TARGET_CHARS,
++): Generator<string, void, unknown> {
++  let current = '';
++  for (const piece of pieces) {
++    if (piece === '') continue;
++    if (current !== '' && current.length + piece.length > targetChars) {
++      yield current;
++      current = piece;
++    } else {
++      current += piece;
++    }
++  }
++  if (current !== '') yield current;
++}
++
++const PLAIN_ENVELOPE_PREFIX = '{"encrypted":false,"data":"';
++const ENCRYPTED_ENVELOPE_PREFIX = '{"encrypted":true,"data":"';
++const ENVELOPE_SUFFIX = '"}';
++
++/**
++ * Yield the plain (unencrypted) envelope in chunks: a fixed prefix, the
++ * batch-escaped inner JSON, a fixed suffix. Escaping per batch equals
++ * escaping the whole inner string because batches only break between whole
++ * JSON pieces, so the joined output is byte-identical to
++ * `JSON.stringify({ encrypted: false, data: JSON.stringify(data) })`.
++ */
++export function* plainEnvelopeChunks(
++  data: unknown,
++  targetChars = DEFAULT_BATCH_TARGET_CHARS,
++): Generator<string, void, unknown> {
++  yield PLAIN_ENVELOPE_PREFIX;
++  for (const batch of batchPieces(jsonTextPieces(data), targetChars)) {
++    yield JSON.stringify(batch).slice(1, -1);
++  }
++  yield ENVELOPE_SUFFIX;
++}
++
++/**
++ * Yield the encrypted envelope in chunks. The ciphertext is written as
++ * base64 slices aligned to 3-byte groups, so concatenating the slices equals
++ * the base64 of the whole ciphertext.
++ *
++ * Known limit: `safeStorage.encryptString` only accepts one whole string, so
++ * this path still materialises the inner JSON as a single string before
++ * encrypting. Encryption is off by default (`encryptOnDisk: false`); a very
++ * large session with encryption enabled can still hit the allocation limit.
++ * Removing this would require an encryption seam that accepts chunks.
++ */
++export function* encryptedEnvelopeChunks(
++  data: unknown,
++  encrypt: (json: string) => Buffer,
++  targetChars = DEFAULT_BATCH_TARGET_CHARS,
++): Generator<string, void, unknown> {
++  let json = '';
++  for (const piece of jsonTextPieces(data)) {
++    json += piece;
++  }
++  yield ENCRYPTED_ENVELOPE_PREFIX;
++  const ciphertext = encrypt(json);
++  // Align slices to whole 3-byte groups; the trailing partial group (if any)
++  // is the only slice that carries base64 padding.
++  const sliceBytes = Math.max(
++    BASE64_GROUP_BYTES,
++    Math.floor(targetChars / BASE64_GROUP_CHARS) * BASE64_GROUP_BYTES,
++  );
++  const alignedBytes = ciphertext.length - (ciphertext.length % BASE64_GROUP_BYTES);
++  for (let start = 0; start < alignedBytes; start += sliceBytes) {
++    yield ciphertext.toString('base64', start, Math.min(start + sliceBytes, alignedBytes));
++  }
++  if (alignedBytes < ciphertext.length) {
++    yield ciphertext.toString('base64', alignedBytes);
++  }
++  yield ENVELOPE_SUFFIX;
++}
++
++/**
++ * Serialize a continuity payload to the on-disk envelope format as iterable
++ * chunks (one-shot). With `encrypt` absent the whole session is never built
++ * as one string; with `encrypt` present the inner JSON is still one string
++ * (see {@link encryptedEnvelopeChunks}) but the extra escaped copy is not.
++ */
++export function serializeContinuityPayload(
++  data: unknown,
++  options: ContinuityPayloadSerializerOptions = {},
++): Iterable<string> {
++  if (options.encrypt) {
++    return encryptedEnvelopeChunks(data, options.encrypt);
++  }
++  return plainEnvelopeChunks(data);
++}
+diff --git a/src/main/session/continuity-recovery-metadata.spec.ts b/src/main/session/continuity-recovery-metadata.spec.ts
+index 47753bb..da9e639 100644
+--- a/src/main/session/continuity-recovery-metadata.spec.ts
++++ b/src/main/session/continuity-recovery-metadata.spec.ts
+@@ -8,7 +8,10 @@ import {
+   buildContinuityRecoveryMetadata,
+   enumerateContinuityRecoveryMetadata,
+   readContinuityPayloadReadOnly,
++  writeContinuityPayloadAsyncAtomic,
++  writeContinuityPayloadSyncAtomic,
+ } from './continuity-recovery-metadata';
++import { serializeContinuityPayload } from './continuity-payload-serializer';
+ 
+ const tempDirs: string[] = [];
+ 
+@@ -288,3 +291,81 @@ describe('continuity recovery metadata index', () => {
+     expect(result.skippedCorrupt).toBeGreaterThanOrEqual(mutations.length);
+   });
+ });
++
++describe('chunked continuity payload writes', () => {
++  async function makeTempDir(): Promise<string> {
++    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'continuity-chunked-'));
++    tempDirs.push(dir);
++    return dir;
++  }
++
++  function chunkedValue(messageCount: number): { instanceId: string; conversationHistory: unknown[] } {
++    return {
++      instanceId: 'chunked-round-trip',
++      conversationHistory: Array.from({ length: messageCount }, (_, index) => ({
++        id: `entry-${index}`,
++        role: index % 2 === 0 ? 'user' : 'assistant',
++        content: `msg ${index} héllo 👍 "quoted" \\ back`,
++        timestamp: 1_000 + index,
++      })),
++    };
++  }
++
++  it('writes bytes identical to the legacy single-string envelope', async () => {
++    const dir = await makeTempDir();
++    const value = chunkedValue(50);
++    const legacyPath = path.join(dir, 'legacy.json');
++    const chunkedPath = path.join(dir, 'chunked.json');
++    await fs.promises.writeFile(legacyPath, envelope(value), 'utf8');
++    const committed = await writeContinuityPayloadAsyncAtomic(
++      chunkedPath, serializeContinuityPayload(value),
++    );
++    expect(committed).toBe(true);
++    expect(await fs.promises.readFile(chunkedPath, 'utf8')).toBe(await fs.promises.readFile(legacyPath, 'utf8'));
++
++    const syncPath = path.join(dir, 'sync.json');
++    writeContinuityPayloadSyncAtomic(syncPath, serializeContinuityPayload(value));
++    expect(await fs.promises.readFile(syncPath, 'utf8')).toBe(await fs.promises.readFile(legacyPath, 'utf8'));
++  });
++
++  it('round-trips a multi-chunk payload through the async helper', async () => {
++    const dir = await makeTempDir();
++    const filePath = path.join(dir, 'multi-chunk.json');
++    const value = chunkedValue(20_000);
++    const chunks = [...serializeContinuityPayload(value)];
++    expect(chunks.length).toBeGreaterThan(1);
++    await expect(writeContinuityPayloadAsyncAtomic(filePath, chunks)).resolves.toBe(true);
++    expect(await readContinuityPayloadReadOnly(filePath)).toEqual(value);
++  });
++
++  it('round-trips a multi-chunk payload through the sync helper', async () => {
++    const dir = await makeTempDir();
++    const filePath = path.join(dir, 'multi-chunk-sync.json');
++    const value = chunkedValue(20_000);
++    const chunks = [...serializeContinuityPayload(value)];
++    expect(chunks.length).toBeGreaterThan(1);
++    writeContinuityPayloadSyncAtomic(filePath, chunks);
++    expect(await readContinuityPayloadReadOnly(filePath)).toEqual(value);
++  });
++
++  it('cleans up the staging file when a chunk generator throws', async () => {
++    const dir = await makeTempDir();
++    const filePath = path.join(dir, 'generator-throws.json');
++    function* explodingChunks(): Generator<string> {
++      yield '{"encrypted":false,"data":"';
++      throw new Error('fixture generator failure');
++    }
++    await expect(writeContinuityPayloadAsyncAtomic(filePath, explodingChunks())).rejects
++      .toThrow('fixture generator failure');
++    expect(fs.existsSync(filePath)).toBe(false);
++    const leftovers = (await fs.promises.readdir(dir)).filter((file) => file.includes('.tmp'));
++    expect(leftovers).toEqual([]);
++
++    expect(() => writeContinuityPayloadSyncAtomic(filePath, explodingChunks())).toThrow(
++      'fixture generator failure',
++    );
++    expect(fs.existsSync(filePath)).toBe(false);
++    const syncLeftovers = (await fs.promises.readdir(dir)).filter((file) => file.includes('.tmp'));
++    expect(syncLeftovers).toEqual([]);
++  });
++});
+diff --git a/src/main/session/continuity-recovery-metadata.ts b/src/main/session/continuity-recovery-metadata.ts
+index e057d14..0df0f05 100644
+--- a/src/main/session/continuity-recovery-metadata.ts
++++ b/src/main/session/continuity-recovery-metadata.ts
+@@ -145,9 +145,47 @@ function fsyncParentDirectory(filePath: string): void {
+   } catch { /* directory fsync is unavailable on some platforms */ }
+ }
+ 
++/**
++ * Write the payload to an open handle chunk by chunk at an explicit
++ * position, retrying partial writes. Writing whole-file strings would
++ * require materialising the entire payload up front — see
++ * continuity-payload-serializer.ts for why that is unsafe for large
++ * sessions.
++ */
++async function writeChunksAsync(fh: FileHandle, chunks: Iterable<string>): Promise<void> {
++  let position = 0;
++  for (const chunk of chunks) {
++    if (chunk === '') continue;
++    const buffer = Buffer.from(chunk, 'utf8');
++    let written = 0;
++    while (written < buffer.length) {
++      const result = await fh.write(buffer, written, buffer.length - written, position + written);
++      written += result.bytesWritten;
++    }
++    position += buffer.length;
++  }
++}
++
++function writeChunksSync(fd: number, chunks: Iterable<string>): void {
++  let position = 0;
++  for (const chunk of chunks) {
++    if (chunk === '') continue;
++    const buffer = Buffer.from(chunk, 'utf8');
++    let written = 0;
++    while (written < buffer.length) {
++      written += fs.writeSync(fd, buffer, written, buffer.length - written, position + written);
++    }
++    position += buffer.length;
++  }
++}
++
++/**
++ * `chunks` is consumed once (it is typically a generator); an error partway
++ * through leaves the tmp file uncommitted and cleaned up.
++ */
+ export async function writeContinuityPayloadAsyncAtomic(
+   filePath: string,
+-  serialized: string,
++  chunks: Iterable<string>,
+   canCommit: () => boolean = () => true,
+ ): Promise<boolean> {
+   const tmpFile = getContinuityStagingPath(filePath);
+@@ -156,7 +194,7 @@ export async function writeContinuityPayloadAsyncAtomic(
+     return await withLock(`${filePath}.lock`, async () => {
+       const fh = await fs.promises.open(tmpFile, 'w');
+       try {
+-        await fh.writeFile(serialized);
++        await writeChunksAsync(fh, chunks);
+         await fh.sync();
+       } finally {
+         await fh.close();
+@@ -172,12 +210,16 @@ export async function writeContinuityPayloadAsyncAtomic(
+   }
+ }
+ 
+-export function writeContinuityPayloadSyncAtomic(filePath: string, serialized: string): void {
++export function writeContinuityPayloadSyncAtomic(filePath: string, chunks: Iterable<string>): void {
+   const tmpFile = getContinuityStagingPath(filePath);
+   try {
+-    fs.writeFileSync(tmpFile, serialized);
+-    const fd = fs.openSync(tmpFile, 'r');
+-    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
++    const fd = fs.openSync(tmpFile, 'w');
++    try {
++      writeChunksSync(fd, chunks);
++      fs.fsyncSync(fd);
++    } finally {
++      fs.closeSync(fd);
++    }
+     fs.renameSync(tmpFile, filePath);
+     fsyncParentDirectory(filePath);
+   } catch (error) {
+diff --git a/src/main/session/session-continuity-persistence-operations.ts b/src/main/session/session-continuity-persistence-operations.ts
+index 1ffd271..320174a 100644
+--- a/src/main/session/session-continuity-persistence-operations.ts
++++ b/src/main/session/session-continuity-persistence-operations.ts
+@@ -6,7 +6,7 @@ import { getSessionMutex } from './session-mutex';
+ export interface SessionContinuityPersistenceOperations {
+   writePayloadAtomic(
+     filePath: string,
+-    serialized: string,
++    chunks: Iterable<string>,
+     canCommit?: () => boolean,
+   ): Promise<boolean>;
+   statStateFile(filePath: string): Promise<Stats>;
+diff --git a/src/main/session/session-continuity.spec.ts b/src/main/session/session-continuity.spec.ts
+index 4e382bd..4c09ba7 100644
+--- a/src/main/session/session-continuity.spec.ts
++++ b/src/main/session/session-continuity.spec.ts
+@@ -925,13 +925,13 @@ describe('SessionContinuityManager logging', () => {
+     let interceptWrites = false;
+     let intercepted = false;
+     const manager = createManager({}, {
+-      writePayloadAtomic: async (filePath, serialized, canCommit) => {
++      writePayloadAtomic: async (filePath, chunks, canCommit) => {
+         if (interceptWrites && !intercepted && filePath === stateFile) {
+           intercepted = true;
+           opened.resolve();
+           await resume.promise;
+         }
+-        return writeContinuityPayloadAsyncAtomic(filePath, serialized, canCommit);
++        return writeContinuityPayloadAsyncAtomic(filePath, chunks, canCommit);
+       },
+     });
+     await manager.readyPromise;
+@@ -972,13 +972,13 @@ describe('SessionContinuityManager logging', () => {
+     let interceptWrites = false;
+     let intercepted = false;
+     const manager = createManager({}, {
+-      writePayloadAtomic: async (filePath, serialized, canCommit) => {
++      writePayloadAtomic: async (filePath, chunks, canCommit) => {
+         if (interceptWrites && !intercepted && filePath === metadataFile) {
+           intercepted = true;
+           opened.resolve();
+           await resume.promise;
+         }
+-        return writeContinuityPayloadAsyncAtomic(filePath, serialized, canCommit);
++        return writeContinuityPayloadAsyncAtomic(filePath, chunks, canCommit);
+       },
+     });
+     await manager.readyPromise;
+@@ -1048,6 +1048,47 @@ describe('SessionContinuityManager logging', () => {
+     });
+   });
+ 
++  it('saves and reloads a large multi-chunk session through the queued and shutdown paths', async () => {
++    const state = makeState('large-chunked-save');
++    state.conversationHistory = Array.from({ length: 8_000 }, (_, index) => ({
++      id: `entry-${index}`,
++      role: index % 2 === 0 ? 'user' : 'assistant',
++      content: `msg ${index} héllo 👍 "quoted" \\ back ${'x'.repeat(200)}`,
++      timestamp: 1_000 + index,
++    })) as SessionState['conversationHistory'];
++    const manager = createManager();
++    await manager.readyPromise;
++    await manager.importSession({ state });
++    // Earlier tests in this file shut managers down, which stops the global
++    // persistence queue; the queued save needs a live one.
++    _resetSessionPersistenceQueueForTesting();
++    await manager.queueStateSaveAsync('large-chunked-save');
++
++    const stateFile = path.join(
++      mockState.userDataDir, 'session-continuity', 'states', 'large-chunked-save.json',
++    );
++    const metadataFile = path.join(
++      mockState.userDataDir, 'session-continuity', 'recovery-metadata', 'large-chunked-save.json',
++    );
++    const persisted = await readEnvelope<SessionState>(stateFile);
++    expect(persisted.conversationHistory.length).toBe(8_000);
++    expect(persisted.conversationHistory[0]?.content).toBe(state.conversationHistory[0]?.content);
++    expect(persisted.conversationHistory[7_999]?.content)
++      .toBe(state.conversationHistory[7_999]?.content);
++    const sidecar = await readEnvelope<Record<string, unknown>>(metadataFile);
++    expect(sidecar['messageCount']).toBe(8_000);
++    expect(sidecar['hasAssistantOutput']).toBe(true);
++
++    // The synchronous shutdown path must flush the latest mutation intact.
++    await manager.updateState('large-chunked-save', { displayName: 'Large Final' });
++    manager.shutdown();
++    const afterShutdown = await readEnvelope<SessionState>(stateFile);
++    expect(afterShutdown.displayName).toBe('Large Final');
++    expect(afterShutdown.conversationHistory.length).toBe(8_000);
++    expect(afterShutdown.conversationHistory[7_999]?.content)
++      .toBe(state.conversationHistory[7_999]?.content);
++  });
++
+   it('rewrites the recovery sidecar when startup normalization rewrites state', async () => {
+     const stateDir = path.join(mockState.userDataDir, 'session-continuity', 'states');
+     const metadataDir = path.join(mockState.userDataDir, 'session-continuity', 'recovery-metadata');
+@@ -1097,11 +1138,11 @@ describe('SessionContinuityManager logging', () => {
+       path.join(stateDir, 'normalization-sidecar-failure.json'), createEnvelope(duplicated),
+     );
+     const manager = createManager({}, {
+-      writePayloadAtomic: async (filePath, serialized, canCommit) => {
++      writePayloadAtomic: async (filePath, chunks, canCommit) => {
+         if (filePath.includes(`${path.sep}recovery-metadata${path.sep}`)) {
+           throw Object.assign(new Error('fixture sidecar failure'), { code: 'EIO' });
+         }
+-        return writeContinuityPayloadAsyncAtomic(filePath, serialized, canCommit);
++        return writeContinuityPayloadAsyncAtomic(filePath, chunks, canCommit);
+       },
+     });
+     await manager.readyPromise;
+diff --git a/src/main/session/session-continuity.ts b/src/main/session/session-continuity.ts
+index b19f1ed..3016a33 100644
+--- a/src/main/session/session-continuity.ts
++++ b/src/main/session/session-continuity.ts
+@@ -59,6 +59,7 @@ import {
+   getLastConversationTimestamp,
+   writeContinuityPayloadSyncAtomic,
+ } from './continuity-recovery-metadata';
++import { serializeContinuityPayload } from './continuity-payload-serializer';
+ import {
+   buildRuntimeRecoverableSessionList,
+   discardContinuityTracking,
+@@ -1421,18 +1422,23 @@ export class SessionContinuityManager extends EventEmitter {
+     return null;
+   }
+ 
+-  private serializePayload(data: unknown): string {
+-    const json = JSON.stringify(data);
++  /**
++   * Serialize a payload to the on-disk envelope format as iterable chunks.
++   * The returned iterable is one-shot — every caller must consume it exactly
++   * once (see continuity-payload-serializer.ts).
++   */
++  private serializePayload(data: unknown): Iterable<string> {
+     if (this.config.encryptOnDisk) {
+       // Lazy access to avoid triggering Keychain usage on startup.
+       // See safe-storage-accessor.ts for the why behind the indirection.
+       const safeStorage = getSafeStorage();
+       if (safeStorage.isEncryptionAvailable()) {
+-        const encrypted = safeStorage.encryptString(json).toString('base64');
+-        return JSON.stringify({ encrypted: true, data: encrypted });
++        return serializeContinuityPayload(data, {
++          encrypt: (json) => safeStorage.encryptString(json),
++        });
+       }
+     }
+-    return JSON.stringify({ encrypted: false, data: json });
++    return serializeContinuityPayload(data);
+   }
+ 
+   private deserializePayload<T>(raw: string, filePath?: string): T | null {

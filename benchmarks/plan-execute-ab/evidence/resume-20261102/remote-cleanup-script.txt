@@ -1,0 +1,38 @@
+$ErrorActionPreference = 'Stop'
+$owned = @(
+  'C:\Users\shutu\.orchestrator\_scratch\aio-transfers\plan-ex-ab-security-20261102',
+  'C:\Users\shutu\.orchestrator\_scratch\aio-transfers\plan-execute-ab-private-key-20261102.txt'
+)
+$rows = @()
+foreach ($path in $owned) {
+  $exists = Test-Path -LiteralPath $path
+  $beforeBytes = 0
+  $beforeFiles = 0
+  if ($exists) {
+    $item = Get-Item -LiteralPath $path -Force
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Owned cleanup path is a reparse point' }
+    if ($item.PSIsContainer) {
+      $entries = @(Get-ChildItem -LiteralPath $path -Recurse -Force)
+      if (@($entries | Where-Object {($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0}).Count) { throw 'Owned cleanup directory contains a reparse point' }
+      $files = @($entries | Where-Object {-not $_.PSIsContainer})
+      if ($files.Count -ne 20) { throw 'Owned diagnostic file population changed; refusing cleanup' }
+      $beforeFiles = $files.Count
+      $beforeBytes = ($files | Measure-Object Length -Sum).Sum
+      if ($beforeBytes -ne 102593) { throw 'Owned diagnostic byte population changed; refusing cleanup' }
+    } else {
+      if ($item.Length -ne 65) { throw 'Owned temporary key metadata changed; refusing cleanup' }
+      $beforeFiles = 1
+      $beforeBytes = $item.Length
+    }
+    Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+  }
+  $absent = -not (Test-Path -LiteralPath $path)
+  $rows += [pscustomobject]@{Path=$path;ExistedBefore=$exists;BeforeFiles=$beforeFiles;BeforeBytes=$beforeBytes;AbsentAfter=$absent}
+  if (-not $absent) { throw 'Owned cleanup path remains after removal' }
+}
+$rows | ConvertTo-Json -Depth 4
+# The uploaded, hash-bound cleanup script is owned runtime too.
+$scriptPath = $PSCommandPath
+Remove-Item -LiteralPath $scriptPath -Force -ErrorAction Stop
+if (Test-Path -LiteralPath $scriptPath) { throw 'Owned cleanup script remains' }
+Write-Output 'Owned hash-bound cleanup script removed. No process, model or setting changed.'

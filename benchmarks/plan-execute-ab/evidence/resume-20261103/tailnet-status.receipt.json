@@ -1,0 +1,23 @@
+{
+  "name": "tailnet-status",
+  "argv": [
+    "rtk",
+    "proxy",
+    "python3",
+    "-c",
+    "import subprocess,shutil,json; exe=shutil.which(\"tailscale\") or \"/Applications/Tailscale.app/Contents/MacOS/Tailscale\"; r=subprocess.run([\"rtk\",\"proxy\",exe,\"status\",\"--json\"],capture_output=True,text=True,timeout=15); print(\"exitCode\",r.returncode)\nif r.returncode==0:\n d=json.loads(r.stdout); print(json.dumps({\"backendState\":d.get(\"BackendState\"),\"selfOnline\":d.get(\"Self\",{}).get(\"Online\"),\"windowsPeers\":[{\"host\":x.get(\"HostName\"),\"online\":x.get(\"Online\"),\"active\":x.get(\"Active\"),\"tailscaleIPs\":x.get(\"TailscaleIPs\")} for x in d.get(\"Peer\",{}).values() if x.get(\"HostName\",\"\").lower() in [\"windows-pc\",\"9950x3d\"]]},indent=2))\nelse: print(r.stderr)"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:55:48.079966+00:00",
+  "seconds": 0.107,
+  "exitCode": 1,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-tailnet-status",
+    "TMPDIR": "/tmp/aio-r4-e8h45wy9"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/tailnet-status.log",
+  "logBytes": 800,
+  "logSha256": "3ad4bd8bca8f0e2bb7b2375b3756743918ef9a4a1156bc05ddc3b3722964b24a"
+}

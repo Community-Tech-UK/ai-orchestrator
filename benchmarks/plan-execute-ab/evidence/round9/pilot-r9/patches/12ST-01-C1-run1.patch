@@ -1,0 +1,243 @@
+diff --git a/apps/web/src/app/shared/components/turnstile-widget.component.spec.ts b/apps/web/src/app/shared/components/turnstile-widget.component.spec.ts
+index f1ed61a..d66722c 100644
+--- a/apps/web/src/app/shared/components/turnstile-widget.component.spec.ts
++++ b/apps/web/src/app/shared/components/turnstile-widget.component.spec.ts
+@@ -1,6 +1,6 @@
+ import { signal } from '@angular/core';
+-import { TestBed } from '@angular/core/testing';
+-import { beforeEach, describe, expect, it, vi } from 'vitest';
++import { ComponentFixture, TestBed } from '@angular/core/testing';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import { ThemeService } from '../services/theme.service';
+ import { TurnstileWidgetComponent } from './turnstile-widget.component';
+ 
+@@ -18,6 +18,75 @@ describe('TurnstileWidgetComponent', () => {
+     }).compileComponents();
+   });
+ 
++  afterEach(() => {
++    vi.unstubAllGlobals();
++    vi.restoreAllMocks();
++  });
++
++  interface ResizeObserverStub {
++    callback: ResizeObserverCallback;
++    observe: ReturnType<typeof vi.fn>;
++    disconnect: ReturnType<typeof vi.fn>;
++  }
++
++  function stubResizeObserver(): ResizeObserverStub {
++    const stub: ResizeObserverStub = {
++      callback: () => undefined,
++      observe: vi.fn(),
++      disconnect: vi.fn(),
++    };
++    vi.stubGlobal(
++      'ResizeObserver',
++      class {
++        constructor(callback: ResizeObserverCallback) {
++          stub.callback = callback;
++        }
++        observe = stub.observe;
++        disconnect = stub.disconnect;
++      },
++    );
++    return stub;
++  }
++
++  /**
++   * Creates the widget with a stubbed Turnstile API and a host whose clientWidth can be
++   * driven from the test, and returns the resize observer's captured callback.
++   */
++  function createWidget(initialWidth: number): {
++    fixture: ComponentFixture<TurnstileWidgetComponent>;
++    host: HTMLElement;
++    render: ReturnType<typeof vi.fn>;
++    remove: ReturnType<typeof vi.fn>;
++    resize: ResizeObserverStub;
++    setWidth: (width: number) => void;
++  } {
++    const resize = stubResizeObserver();
++    const render = vi.fn(() => 'widget-1');
++    const remove = vi.fn();
++    window.turnstile = {
++      render,
++      reset: vi.fn(),
++      remove,
++    } as NonNullable<Window['turnstile']>;
++
++    const fixture = TestBed.createComponent(TurnstileWidgetComponent);
++    fixture.componentRef.setInput('siteKey', 'site-key');
++    fixture.detectChanges();
++    const host = fixture.nativeElement.querySelector('.turnstile-widget') as HTMLElement;
++    let width = initialWidth;
++    Object.defineProperty(host, 'clientWidth', { configurable: true, get: () => width });
++    return {
++      fixture,
++      host,
++      render,
++      remove,
++      resize,
++      setWidth: (newWidth: number) => {
++        width = newWidth;
++      },
++    };
++  }
++
+   it('renders an explicit widget host', () => {
+     const fixture = TestBed.createComponent(TurnstileWidgetComponent);
+     fixture.componentRef.setInput('siteKey', 'site-key');
+@@ -117,4 +186,71 @@ describe('TurnstileWidgetComponent', () => {
+       expect.objectContaining({ size: 'normal' }),
+     );
+   });
++
++  it('redraws as compact when the column narrows below 300px', async () => {
++    const { fixture, host, render, remove, resize, setWidth } = createWidget(360);
++    await fixture.whenStable();
++    expect(render).toHaveBeenCalledTimes(1);
++    expect(render).toHaveBeenCalledWith(host, expect.objectContaining({ size: 'normal' }));
++
++    setWidth(220);
++    const emitted: string[] = [];
++    fixture.componentInstance.tokenChange.subscribe((value) => emitted.push(value));
++    resize.callback([], {} as ResizeObserver);
++    await fixture.whenStable();
++
++    expect(remove).toHaveBeenCalledWith('widget-1');
++    expect(render).toHaveBeenCalledTimes(2);
++    expect(render).toHaveBeenLastCalledWith(host, expect.objectContaining({ size: 'compact' }));
++    expect(emitted).toContain('');
++  });
++
++  it('redraws as normal when the column widens back to at least 300px', async () => {
++    const { fixture, host, render, remove, resize, setWidth } = createWidget(220);
++    await fixture.whenStable();
++    expect(render).toHaveBeenCalledTimes(1);
++    expect(render).toHaveBeenCalledWith(host, expect.objectContaining({ size: 'compact' }));
++
++    setWidth(360);
++    resize.callback([], {} as ResizeObserver);
++    await fixture.whenStable();
++
++    expect(remove).toHaveBeenCalledWith('widget-1');
++    expect(render).toHaveBeenCalledTimes(2);
++    expect(render).toHaveBeenLastCalledWith(host, expect.objectContaining({ size: 'normal' }));
++  });
++
++  it('keeps the widget when the width changes within the same size', async () => {
++    const { fixture, render, remove, resize, setWidth } = createWidget(360);
++    await fixture.whenStable();
++
++    setWidth(340);
++    resize.callback([], {} as ResizeObserver);
++    await fixture.whenStable();
++
++    expect(remove).not.toHaveBeenCalled();
++    expect(render).toHaveBeenCalledTimes(1);
++  });
++
++  it('keeps the widget when the column is hidden (width 0)', async () => {
++    const { fixture, render, remove, resize, setWidth } = createWidget(360);
++    await fixture.whenStable();
++
++    setWidth(0);
++    resize.callback([], {} as ResizeObserver);
++    await fixture.whenStable();
++
++    expect(remove).not.toHaveBeenCalled();
++    expect(render).toHaveBeenCalledTimes(1);
++  });
++
++  it('observes the widget host and disconnects the observer on destroy', async () => {
++    const { fixture, host, resize } = createWidget(360);
++    await fixture.whenStable();
++
++    expect(resize.observe).toHaveBeenCalledWith(host);
++
++    fixture.destroy();
++    expect(resize.disconnect).toHaveBeenCalledTimes(1);
++  });
+ });
+diff --git a/apps/web/src/app/shared/components/turnstile-widget.component.ts b/apps/web/src/app/shared/components/turnstile-widget.component.ts
+index 225aee3..9541274 100644
+--- a/apps/web/src/app/shared/components/turnstile-widget.component.ts
++++ b/apps/web/src/app/shared/components/turnstile-widget.component.ts
+@@ -103,14 +103,22 @@ export class TurnstileWidgetComponent implements AfterViewInit, OnDestroy {
+   private readonly locale = inject(LocaleService);
+   private widgetId: string | null = null;
+   private mountedKey: string | null = null;
++  private mountedSize: 'compact' | 'normal' | null = null;
++  private resizeObserver: ResizeObserver | null = null;
+   private destroyed = false;
+ 
+   ngAfterViewInit(): void {
+     void this.mount();
++    const el = this.host()?.nativeElement;
++    if (!el || typeof ResizeObserver === 'undefined') return;
++    this.resizeObserver = new ResizeObserver(() => this.onResize());
++    this.resizeObserver.observe(el);
+   }
+ 
+   ngOnDestroy(): void {
+     this.destroyed = true;
++    this.resizeObserver?.disconnect();
++    this.resizeObserver = null;
+     this.removeWidget();
+   }
+ 
+@@ -139,10 +147,11 @@ export class TurnstileWidgetComponent implements AfterViewInit, OnDestroy {
+       this.loadError.set(true);
+       return;
+     }
++    // The normal widget is 300px wide and overflows a 320px screen.
++    const size = this.sizeFor(el.clientWidth);
+     this.widgetId = window.turnstile.render(el, {
+       sitekey: key,
+-      // The normal widget is 300px wide and overflows a 320px screen.
+-      size: el.clientWidth > 0 && el.clientWidth < 300 ? 'compact' : 'normal',
++      size,
+       theme: this.theme.theme() === 'dark' ? 'dark' : 'light',
+       language: TURNSTILE_LANGUAGES[this.locale.active()] ?? 'auto',
+       callback: (value) => {
+@@ -160,6 +169,33 @@ export class TurnstileWidgetComponent implements AfterViewInit, OnDestroy {
+       },
+     });
+     this.mountedKey = key;
++    this.mountedSize = size;
++  }
++
++  /**
++   * Redraws the widget only when the column crosses the 300px compact/normal boundary,
++   * so a small layout shift does not throw away a challenge the user already solved.
++   */
++  private onResize(): void {
++    if (this.destroyed) return;
++    // widgetId is null while the script is still loading; mount() reads the width itself.
++    if (!this.widgetId) return;
++    const el = this.host()?.nativeElement;
++    if (!el) return;
++    const width = el.clientWidth;
++    // A hidden column (0) keeps its current widget; the next real size decides.
++    if (width === 0) return;
++    const size = this.sizeFor(width);
++    if (size === this.mountedSize) return;
++    // The old widget's token is lost with the widget, so clear it too.
++    this.token.set('');
++    this.tokenChange.emit('');
++    this.removeWidget();
++    void this.mount();
++  }
++
++  private sizeFor(width: number): 'compact' | 'normal' {
++    return width > 0 && width < 300 ? 'compact' : 'normal';
+   }
+ 
+   private removeWidget(): void {
+@@ -168,5 +204,6 @@ export class TurnstileWidgetComponent implements AfterViewInit, OnDestroy {
+     }
+     this.widgetId = null;
+     this.mountedKey = null;
++    this.mountedSize = null;
+   }
+ }

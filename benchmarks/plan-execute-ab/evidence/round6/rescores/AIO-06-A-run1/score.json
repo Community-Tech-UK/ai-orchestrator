@@ -1,0 +1,48 @@
+{
+  "contract": {
+    "version": "historical-v1",
+    "dependencyFingerprint": "e1d133c807c93f19e3a829999735a3035d38a034ed022bddf18eee8799df94ec"
+  },
+  "hiddenTests": {
+    "passed": false,
+    "command": [
+      "npm",
+      "run",
+      "test:quiet",
+      "--",
+      "src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts",
+      "src/main/instance/instance-communication.spec.ts",
+      "src/main/instance/instance-provider-limit-handler.spec.ts",
+      "src/main/providers/account-pool/account-telemetry-bridge.spec.ts"
+    ],
+    "exitCode": 1,
+    "timedOut": false,
+    "outputTail": "/src/main/instance/instance-provider-limit-handler.spec.ts:332:23\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20\n        at new ZoneAwarePromise (/private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/zone.js/fesm2015/zone.js:2226:23)\n        at runWithTimeout (file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)\n        at runTest (file:///p\n        …(truncated — see log)\n\n  ✗ src/main/instance/instance-provider-limit-handler.spec.ts › InstanceProviderLimitHandler.resumeFromAutomation sends the continuation turn post-restart when the automation carried no prompt\n    TypeError: (0 , buildProviderLimitContinuationPrompt) is not a function\n        at /private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/src/main/instance/instance-provider-limit-handler.spec.ts:361:39\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20\n        at new ZoneAwarePromise (/private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/zone.js/fesm2015/zone.js:2226:23)\n        at runWithTimeout (file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:1863:10)\n        at runTest (file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:1574:12)\n        at processTicksAndRejections (node:internal/process/task_queues:104:5)\n\n  ✗ src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts › createInstance spawn transaction rollback hands an initial-prompt usage-limit error to the provider-limit funnel instead of the failure notice\n    AssertionError: expected \"spy\" to be called with arguments: [ { id: 'xuow3vzjz', …(47) }, …(1) ]\u001b[90m\n    \n    Number of calls: \u001b[1m0\u001b[22m\n    \u001b[39m\n        at Proxy.<anonymous> (file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/expect/dist/index.js:1355:10)\n        at Proxy.<anonymous> (file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/expect/dist/index.js:1029:14)\n        at Proxy.methodWrapper (file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/chai/index.js:1686:25)\n        at /private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts:629:33\n        at processTicksAndRejections (node:internal/process/task_queues:104:5)\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20\n\n  ✗ src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts › createInstance spawn transaction rollback does not dispatch the initial prompt when a known provider limit takes the turn\n    AssertionError: expected \"spy\" to be called once, but got 0 times\n        at /private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts:652:33\n        at processTicksAndRejections (node:internal/process/task_queues:104:5)\n        at file:///private/tmp/plan-ex-ab-work/AIO-06-A-1-rescore/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20\n\nfull log: _scratch/test-run.pid-28979.log\n\n✗ FAILED — 7 of 207 tests failed (exit 1).\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+  },
+  "damage": [
+    {
+      "ok": true,
+      "command": [
+        "node",
+        "--max-old-space-size=8192",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "\n"
+    },
+    {
+      "ok": true,
+      "command": [
+        "npm",
+        "run",
+        "lint:fast"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "pec.ts:13:3: warning eslint(no-unused-vars): Type 'BaselineSnapshot' is imported but never used. help: Consider removing this import.\nsrc/main/orchestration/campaign-coordinator.ts:12:3: warning eslint(no-unused-vars): Type 'CampaignStatus' is imported but never used. help: Consider removing this import.\nsrc/main/release/play-developer-client.ts:229:7: warning unicorn(no-useless-fallback-in-spread): Empty fallbacks in spreads are unnecessary help: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.\nsrc/main/learning/strategy-learner.ts:19:3: warning eslint(no-unused-vars): Identifier 'PatternType' is imported but never used. help: Consider removing this import.\nsrc/main/learning/strategy-learner.ts:92:5: warning eslint(no-unused-vars): Parameter 'context' is declared but never used. Unused parameters should start with a '_'. help: Consider removing this parameter.\nsrc/main/learning/strategy-learner.ts:202:5: warning eslint(no-unused-vars): Parameter 'experience' is declared but never used. Unused parameters should start with a '_'. help: Consider removing this parameter.\nsrc/main/learning/strategy-learner.ts:333:30: warning eslint(no-unused-vars): Parameter 'taskType' is declared but never used. Unused parameters should start with a '_'. help: Consider removing this parameter.\nsrc/main/instance/lifecycle/runtime-change-notices.spec.ts:25:7: warning eslint(no-unused-vars): Variable 'instance' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/instance/lifecycle/runtime-change-notices.spec.ts:27:10: warning eslint(no-unused-vars): Function 'makeAdapter' is declared but never used. help: Consider removing this declaration.\nsrc/main/memory/procedural-store.ts:16:3: warning eslint(no-unused-vars): Type 'FailureReason' is imported but never used. help: Consider removing this import.\nsrc/main/instance/lifecycle/provider-session-durability.ts:12:26: warning eslint(eqeqeq): Expected === and instead saw == help: Prefer === operator\nsrc/main/learning/outcome-tracker.ts:22:3: warning eslint(no-unused-vars): Identifier 'ToolUsageRecord' is imported but never used. help: Consider removing this import.\nsrc/main/core/config/claude-md-loader.ts:308:16: warning eslint(no-unused-vars): Catch parameter 'error' is caught but never used. help: Consider handling this error.\nsrc/main/core/config/remote-config.ts:349:16: warning eslint(no-unused-vars): Catch parameter 'error' is caught but never used. help: Consider handling this error.\nsrc/main/core/config/remote-config.ts:416:23: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/memory/context-editing-fallback.ts:319:55: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/memory/governed-proposal-service.ts:376:16: warning eslint(no-unused-vars): Parameter 'now' is declared but never used. Unused parameters should start with a '_'. help: Consider removing this parameter.\nsrc/main/conversation-ledger/internal-orchestrator-conversation-adapter.ts:66:9: warning unicorn(no-useless-fallback-in-spread): Empty fallbacks in spreads are unnecessary help: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.\nsrc/main/instance/rlm-process-ownership.spec.ts:685:10: warning eslint(no-unused-vars): Function 'sameResolvedSymbol' is declared but never used. help: Consider removing this declaration.\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    }
+  ],
+  "damageOk": true
+}

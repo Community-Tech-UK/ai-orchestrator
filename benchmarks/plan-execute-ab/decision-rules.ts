@@ -78,7 +78,7 @@ export function evaluateDecisionRules(
    * run complete (steps 12-13 require thirty tasks), however completely its
    * slots are filled.
    */
-  const expectedList = expectedTaskIds && expectedTaskIds.length > 0 ? [...expectedTaskIds] : [];
+  const expectedList = [...new Set(expectedTaskIds ?? [])];
   const matrixTooSmall = expectedList.length > 0 && expectedList.length < COMPLETE_TASKS[phase];
   const completeFor = (arm: ArmSummary | undefined): boolean => {
     if (!arm || arm.tasks === 0) return false;

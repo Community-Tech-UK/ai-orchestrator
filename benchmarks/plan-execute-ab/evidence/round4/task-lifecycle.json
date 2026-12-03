@@ -1,0 +1,124 @@
+{
+  "records": [
+    {
+      "timestamp": 1793661224519,
+      "subsystem": "InstanceLifecycle",
+      "message": "YOLO mode enabled for instance",
+      "data": {
+        "instanceId": "xxu06qfdc",
+        "parentId": null,
+        "provider": "codex"
+      }
+    },
+    {
+      "timestamp": 1793661224519,
+      "subsystem": "SupervisorTree",
+      "message": "Registered instance",
+      "data": {
+        "instanceId": "xxu06qfdc",
+        "parent": "root"
+      }
+    },
+    {
+      "timestamp": 1793661225983,
+      "subsystem": "WorkerNodeConnection",
+      "message": "Remote node: dispatching work",
+      "data": {
+        "node": "windows-pc",
+        "nodeId": "bb62e3ee-ccd7-4ea4-93f1-4ac0a0cd04be",
+        "method": "instance.spawn",
+        "requestId": "coord-2258",
+        "instanceId": "a6ca235d-6d53-4fce-bd8e-ccb158cad559",
+        "cliType": "codex",
+        "workingDirectory": "C:\\Users\\shutu\\Documents\\Work"
+      }
+    },
+    {
+      "timestamp": 1793661255983,
+      "subsystem": "InstanceLifecycle",
+      "message": "Instance background init failed",
+      "data": {
+        "instanceId": "xxu06qfdc",
+        "retained": true,
+        "errorKind": "Error",
+        "textChars": 57,
+        "textHash": "b203be26c0d8b88f"
+      }
+    },
+    {
+      "timestamp": 1793661256017,
+      "subsystem": "HistoryManager",
+      "message": "Archived instance",
+      "data": {
+        "instanceId": "xxu06qfdc",
+        "entryId": "15a911e7-7aff-43f7-a6c5-92c75f23fc02",
+        "messageCount": 1,
+        "replacedEntries": 0
+      }
+    },
+    {
+      "timestamp": 1793661256018,
+      "subsystem": "SupervisorTree",
+      "message": "Unregistered instance",
+      "data": {
+        "instanceId": "xxu06qfdc"
+      }
+    },
+    {
+      "timestamp": 1793661346991,
+      "subsystem": "WorkerNodeConnection",
+      "message": "Received RPC response for unknown request id",
+      "data": {
+        "id": "coord-2258"
+      }
+    },
+    {
+      "timestamp": 1793661404746,
+      "subsystem": "RemoteCliAdapter",
+      "message": "Remote instance spawned",
+      "data": {
+        "nodeId": "bb62e3ee-ccd7-4ea4-93f1-4ac0a0cd04be",
+        "instanceId": "7c075d38-517b-4b42-869a-105ab9a2e5b3"
+      }
+    },
+    {
+      "timestamp": 1793661505899,
+      "subsystem": "RemoteCliAdapter",
+      "message": "Remote instance terminated",
+      "data": {
+        "nodeId": "bb62e3ee-ccd7-4ea4-93f1-4ac0a0cd04be",
+        "instanceId": "7c075d38-517b-4b42-869a-105ab9a2e5b3"
+      }
+    },
+    {
+      "timestamp": 1793661508583,
+      "subsystem": "RemoteCliAdapter",
+      "message": "Remote instance spawned",
+      "data": {
+        "nodeId": "bb62e3ee-ccd7-4ea4-93f1-4ac0a0cd04be",
+        "instanceId": "0993bd70-5a38-4286-8569-b9740b115d96"
+      }
+    },
+    {
+      "timestamp": 1793661726283,
+      "subsystem": "RemoteCliAdapter",
+      "message": "Remote instance terminated",
+      "data": {
+        "nodeId": "bb62e3ee-ccd7-4ea4-93f1-4ac0a0cd04be",
+        "instanceId": "0993bd70-5a38-4286-8569-b9740b115d96"
+      }
+    }
+  ],
+  "knownSuccessfulTaskIdsTerminated": [
+    "x8btbek67",
+    "xidjkcalu",
+    "xjwb02i57",
+    "xxz98ba43",
+    "xdgyi315y",
+    "xxpl1tcqo"
+  ],
+  "failedInitializationCoordinator": "xxu06qfdc",
+  "failedInitializationWorker": "a6ca235d-6d53-4fce-bd8e-ccb158cad559",
+  "failedInitializationWorkerPidSafelyAttributable": false,
+  "unscopedSweepOrKill": false
+}

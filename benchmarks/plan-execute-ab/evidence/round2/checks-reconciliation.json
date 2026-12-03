@@ -1,0 +1,18 @@
+{
+  "acceptedCommandReceipts": 10,
+  "allActualExitsZero": true,
+  "allLogHashesMatched": true,
+  "focusedTests": {
+    "total": 320,
+    "passed": 320,
+    "failed": 0,
+    "pending": 0,
+    "success": true
+  },
+  "compressedRawResultIntegrityPassed": true,
+  "archiveVerificationActualExit": 0,
+  "sourceCompilerDependencyGeneratorDiff": "",
+  "fullSuiteRun": false,
+  "nativeRebuildRun": false,
+  "cleanupPerformed": false
+}

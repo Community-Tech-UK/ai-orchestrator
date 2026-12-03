@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "modelKey": "qwen3.6-35b-a3b",
+      "measuredAt": "2026-11-27T14:33:17.766Z",
+      "sample": {
+        "promptTokensPerSec": 957.5360588557969,
+        "writeTokensPerSec": 3.408833672885125,
+        "promptTokens": 29671,
+        "writeTokens": 256,
+        "durationMs": 137081,
+        "measuredPromptSpeed": true,
+        "source": "wall-clock",
+        "promptEvidence": {
+          "kind": "real-agent-prompt",
+          "probePromptTokens": [
+            29675,
+            29671
+          ]
+        }
+      },
+      "decision": null,
+      "note": "real-prompt probe (/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab/real-agent-prompt.txt) — setup reading (the keep/drop gate is for qwen3.8-flash-next only)"
+    }
+  ]
+}

@@ -1,0 +1,392 @@
+{
+  "sessionDir": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab/pilot-r9-report",
+  "createdAt": "2026-11-30T03:47:17.434Z",
+  "arms": [
+    {
+      "armId": "C2",
+      "runs": 10,
+      "solved": 3,
+      "solvedRate": 0.3,
+      "hiddenTestPass": 3,
+      "damageClean": 8,
+      "avgDurationMs": 1299245.9,
+      "avgCoderOutputTokens": 13417.5,
+      "avgClaudeTokens": 1225843,
+      "avgLocalTokens": 1085106.7,
+      "judgeWins": 0,
+      "judgeLosses": 0,
+      "judgeTies": 0,
+      "judgeUnavailable": 0,
+      "failureModes": {
+        "looped": 0,
+        "toolCallErrors": 4,
+        "hitTurnCap": 0,
+        "gaveUp": 5,
+        "error": 5
+      },
+      "localSpeed": {
+        "measuredRuns": 8,
+        "unmeasuredRuns": 2,
+        "avgPromptTokensPerSec": 793.4307040043495,
+        "avgWriteTokensPerSec": 48.952711481868384
+      },
+      "tasks": 10,
+      "solvedRateCI95": {
+        "low": 0.10779126740630102,
+        "high": 0.6032218525388546
+      },
+      "hiddenTestPassRateCI95": {
+        "low": 0.10779126740630102,
+        "high": 0.6032218525388546
+      },
+      "servingSetups": [
+        "llama-server-2.60.0-flash-next-65536-cpu-moe-translator-blocks-v2"
+      ],
+      "mixedServingSetup": false
+    },
+    {
+      "armId": "C1",
+      "runs": 10,
+      "solved": 2,
+      "solvedRate": 0.2,
+      "hiddenTestPass": 2,
+      "damageClean": 8,
+      "avgDurationMs": 668435,
+      "avgCoderOutputTokens": 12885,
+      "avgClaudeTokens": 1225843,
+      "avgLocalTokens": 842655.8,
+      "judgeWins": 0,
+      "judgeLosses": 0,
+      "judgeTies": 0,
+      "judgeUnavailable": 0,
+      "failureModes": {
+        "looped": 0,
+        "toolCallErrors": 5,
+        "hitTurnCap": 0,
+        "gaveUp": 5,
+        "error": 7
+      },
+      "localSpeed": {
+        "measuredRuns": 10,
+        "unmeasuredRuns": 0,
+        "avgPromptTokensPerSec": 3028.3496208582415,
+        "avgWriteTokensPerSec": 60.777601812908436
+      },
+      "tasks": 10,
+      "solvedRateCI95": {
+        "low": 0.056682151454375274,
+        "high": 0.5098375284633583
+      },
+      "hiddenTestPassRateCI95": {
+        "low": 0.056682151454375274,
+        "high": 0.5098375284633583
+      },
+      "servingSetups": [
+        "llama-server-2.60.0-27b-65536-translator-blocks-v2"
+      ],
+      "mixedServingSetup": false
+    },
+    {
+      "armId": "B",
+      "runs": 10,
+      "solved": 1,
+      "solvedRate": 0.1,
+      "hiddenTestPass": 1,
+      "damageClean": 9,
+      "avgDurationMs": 343377.8,
+      "avgCoderOutputTokens": 22177.9,
+      "avgClaudeTokens": 0,
+      "avgLocalTokens": 2517078.3,
+      "judgeWins": 0,
+      "judgeLosses": 0,
+      "judgeTies": 0,
+      "judgeUnavailable": 0,
+      "failureModes": {
+        "looped": 1,
+        "toolCallErrors": 7,
+        "hitTurnCap": 0,
+        "gaveUp": 3,
+        "error": 3
+      },
+      "localSpeed": {
+        "measuredRuns": 7,
+        "unmeasuredRuns": 3,
+        "avgPromptTokensPerSec": 9993.63115769417,
+        "avgWriteTokensPerSec": 554.055095631835
+      },
+      "tasks": 10,
+      "solvedRateCI95": {
+        "low": 0.017876213095072896,
+        "high": 0.4041500267952385
+      },
+      "hiddenTestPassRateCI95": {
+        "low": 0.017876213095072896,
+        "high": 0.4041500267952385
+      },
+      "servingSetups": [
+        "llama-server-2.60.0-35b-65536-translator-blocks-v2"
+      ],
+      "mixedServingSetup": false
+    },
+    {
+      "armId": "A",
+      "runs": 7,
+      "solved": 1,
+      "solvedRate": 0.14285714285714285,
+      "hiddenTestPass": 1,
+      "damageClean": 6,
+      "avgDurationMs": 0,
+      "avgCoderOutputTokens": 0,
+      "avgClaudeTokens": 0,
+      "avgLocalTokens": 0,
+      "judgeWins": 0,
+      "judgeLosses": 0,
+      "judgeTies": 0,
+      "judgeUnavailable": 0,
+      "failureModes": {
+        "looped": 0,
+        "toolCallErrors": 0,
+        "hitTurnCap": 0,
+        "gaveUp": 0,
+        "error": 0
+      },
+      "tasks": 7,
+      "solvedRateCI95": {
+        "low": 0.02567962434474358,
+        "high": 0.5131278292743189
+      },
+      "hiddenTestPassRateCI95": {
+        "low": 0.02567962434474358,
+        "high": 0.5131278292743189
+      },
+      "servingSetups": [],
+      "mixedServingSetup": false
+    },
+    {
+      "armId": "D",
+      "runs": 6,
+      "solved": 1,
+      "solvedRate": 0.16666666666666666,
+      "hiddenTestPass": 1,
+      "damageClean": 5,
+      "avgDurationMs": 0,
+      "avgCoderOutputTokens": 0,
+      "avgClaudeTokens": 0,
+      "avgLocalTokens": 0,
+      "judgeWins": 0,
+      "judgeLosses": 0,
+      "judgeTies": 0,
+      "judgeUnavailable": 0,
+      "failureModes": {
+        "looped": 0,
+        "toolCallErrors": 0,
+        "hitTurnCap": 0,
+        "gaveUp": 0,
+        "error": 0
+      },
+      "tasks": 6,
+      "solvedRateCI95": {
+        "low": 0.03005336974830669,
+        "high": 0.5635028221864702
+      },
+      "hiddenTestPassRateCI95": {
+        "low": 0.03005336974830669,
+        "high": 0.5635028221864702
+      },
+      "servingSetups": [],
+      "mixedServingSetup": false
+    },
+    {
+      "armId": "G",
+      "runs": 7,
+      "solved": 1,
+      "solvedRate": 0.14285714285714285,
+      "hiddenTestPass": 1,
+      "damageClean": 6,
+      "avgDurationMs": 0,
+      "avgCoderOutputTokens": 0,
+      "avgClaudeTokens": 0,
+      "avgLocalTokens": 0,
+      "judgeWins": 0,
+      "judgeLosses": 0,
+      "judgeTies": 0,
+      "judgeUnavailable": 0,
+      "failureModes": {
+        "looped": 0,
+        "toolCallErrors": 0,
+        "hitTurnCap": 0,
+        "gaveUp": 0,
+        "error": 0
+      },
+      "tasks": 7,
+      "solvedRateCI95": {
+        "low": 0.02567962434474358,
+        "high": 0.5131278292743189
+      },
+      "hiddenTestPassRateCI95": {
+        "low": 0.02567962434474358,
+        "high": 0.5131278292743189
+      },
+      "servingSetups": [],
+      "mixedServingSetup": false
+    }
+  ],
+  "judgeAgreement": {
+    "bothJudgesCalled": 0,
+    "sameVerdict": 0,
+    "conflictsWithHiddenTests": 0,
+    "hiddenTestComparisonsUnavailable": 0
+  },
+  "speedGate": null,
+  "speedSamples": [],
+  "baselineGaps": [
+    {
+      "armId": "C2",
+      "gapPoints": 15.714285714285714,
+      "ci95Points": {
+        "low": -26.004364564111693,
+        "high": 48.221832945939255
+      },
+      "excludesZero": false
+    },
+    {
+      "armId": "C1",
+      "gapPoints": 5.714285714285716,
+      "ci95Points": {
+        "low": -33.98966710298342,
+        "high": 38.83978418434742
+      },
+      "excludesZero": false
+    },
+    {
+      "armId": "B",
+      "gapPoints": -4.285714285714285,
+      "ci95Points": {
+        "low": -42.212577798988434,
+        "high": 28.30842777145114
+      },
+      "excludesZero": false
+    },
+    {
+      "armId": "D",
+      "gapPoints": 2.380952380952381,
+      "ci95Points": {
+        "low": -37.08594186153277,
+        "high": 43.75842272079571
+      },
+      "excludesZero": false
+    },
+    {
+      "armId": "G",
+      "gapPoints": 0,
+      "ci95Points": {
+        "low": -38.83696075448881,
+        "high": 38.83696075448881
+      },
+      "excludesZero": false
+    }
+  ],
+  "cost": {
+    "arms": [
+      {
+        "armId": "C2",
+        "coderMeteredUsd": 0,
+        "plannerMeteredUsd": 0,
+        "takeoverMeteredUsd": 0,
+        "totalMeteredUsd": 0,
+        "solved": 3,
+        "costPerSolvedUsd": 0,
+        "notes": [
+          "local coder: no metered cost (its logs hold a nominal CLI estimate that is never billed)",
+          "includes the Opus planner cost of its tasks (one planner run per task, shared with every plan arm and counted in full, so cost per solved is this workflow standalone)"
+        ]
+      },
+      {
+        "armId": "C1",
+        "coderMeteredUsd": 0,
+        "plannerMeteredUsd": 0,
+        "takeoverMeteredUsd": 0,
+        "totalMeteredUsd": 0,
+        "solved": 2,
+        "costPerSolvedUsd": 0,
+        "notes": [
+          "local coder: no metered cost (its logs hold a nominal CLI estimate that is never billed)",
+          "includes the Opus planner cost of its tasks (one planner run per task, shared with every plan arm and counted in full, so cost per solved is this workflow standalone)"
+        ]
+      },
+      {
+        "armId": "B",
+        "coderMeteredUsd": 0,
+        "plannerMeteredUsd": 0,
+        "takeoverMeteredUsd": 0,
+        "totalMeteredUsd": 0,
+        "solved": 1,
+        "costPerSolvedUsd": 0,
+        "notes": [
+          "local coder: no metered cost (its logs hold a nominal CLI estimate that is never billed)"
+        ]
+      },
+      {
+        "armId": "A",
+        "coderMeteredUsd": 0,
+        "plannerMeteredUsd": 0,
+        "takeoverMeteredUsd": 0,
+        "totalMeteredUsd": 0,
+        "solved": 1,
+        "costPerSolvedUsd": 0,
+        "notes": []
+      },
+      {
+        "armId": "D",
+        "coderMeteredUsd": 0,
+        "plannerMeteredUsd": 0,
+        "takeoverMeteredUsd": 0,
+        "totalMeteredUsd": 0,
+        "solved": 1,
+        "costPerSolvedUsd": 0,
+        "notes": [
+          "includes the Opus planner cost of its tasks (one planner run per task, shared with every plan arm and counted in full, so cost per solved is this workflow standalone)"
+        ]
+      },
+      {
+        "armId": "G",
+        "coderMeteredUsd": 0,
+        "plannerMeteredUsd": 0,
+        "takeoverMeteredUsd": 0,
+        "totalMeteredUsd": 0,
+        "solved": 1,
+        "costPerSolvedUsd": 0,
+        "notes": [
+          "Codex runs on ChatGPT plan limits: no metered USD cost"
+        ]
+      }
+    ],
+    "plannerMeteredUsd": 0,
+    "judgeMeteredUsd": 0,
+    "notes": [
+      "Figures are the CLI-reported total_cost_usd per invocation (what Anthropic billed).",
+      "Plan cost is shared: one Opus planner run per task feeds every plan arm, and each arm is charged its tasks' plans in full — summing arm totals double-counts plans.",
+      "Spend includes runs later quarantined: the money was spent either way."
+    ]
+  },
+  "decisionRules": [
+    {
+      "rule": "speed gate (setup): C2 needs 300+ prompt tok/s and 15+ write tok/s on a real 30k-token prompt",
+      "triggered": false,
+      "detail": "not measured in this session"
+    },
+    {
+      "rule": "pilot stop rule: stop if the better of C1/C2 is more than 25 points behind A on hidden tests",
+      "triggered": false,
+      "detail": "C1/C2 coverage or repeat-run coverage incomplete or unmatched to A — rule not evaluable yet (unless C2 was speed-gated out)"
+    },
+    {
+      "rule": "C1 vs C2: keep C2 in the full run only if it beats C1 clearly (>= 20 points or 2+ tasks)",
+      "triggered": false,
+      "detail": "C1/C2 coverage or repeat-run coverage incomplete or unmatched to A — rule not evaluable yet"
+    }
+  ],
+  "notes": [
+    "Arm G results are descriptive: equivalent execution limits with Claude have not been established. Codex reports completed model output, so stopping its stream cannot guarantee the same pre-execution budget. Do not use retained G comparisons for a quality, speed or subscription recommendation."
+  ]
+}

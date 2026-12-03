@@ -1,0 +1,28 @@
+{
+  "name": "focused-tests",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "test:quiet",
+    "--",
+    "scripts/__tests__/dependency-compatibility.spec.ts",
+    "src/shared/types/model-token-guard.spec.ts",
+    "src/shared/types/provider.types.spec.ts",
+    "src/shared/data/model-pricing.spec.ts"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:42:10.292956+00:00",
+  "seconds": 10.237,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-focused-tests",
+    "TMPDIR": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-ex-ab-resume-20261103/tmp"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/focused-tests.log",
+  "logBytes": 338,
+  "logSha256": "bc7927ae9380311fb68530438ca97f30d6f945ad79d3c29dc5f6ee80f23a6555"
+}

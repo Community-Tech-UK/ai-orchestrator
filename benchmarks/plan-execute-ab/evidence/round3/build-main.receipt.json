@@ -1,0 +1,21 @@
+{
+  "name": "build-main",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "build:main"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-02T21:26:51.513964+00:00",
+  "seconds": 47.841,
+  "exitCode": 0,
+  "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+  "envOverrides": {
+    "AIO_TEST_SUMMARY": "0"
+  },
+  "log": "build-main.log",
+  "logBytes": 284,
+  "logSha256": "fcf73b60e86872d9d7c59b47afeae3d3167352c0afa97ab833bc5113132551bd"
+}

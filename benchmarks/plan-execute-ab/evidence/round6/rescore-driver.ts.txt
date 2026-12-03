@@ -1,0 +1,66 @@
+// Round-6 strict rescore of recovered original A/D/G patches. Each cell gets a fresh
+// system-temp export, frozen dependency install, patch application with identity checks,
+// hidden-test amendment and unchanged scorer. Nothing links current dependencies.
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+const WT = process.env.WT!;
+const B = `${WT}/benchmarks/plan-execute-ab`;
+const { exportWorkspace, applyHiddenTests } = await import(`${B}/task-export.ts`);
+const { prepareScoringDependencies } = await import(`${B}/scoring-setup.ts`);
+const { scoreRun, isSolved } = await import(`${B}/scorer.ts`);
+const { cleanupWorkspace } = await import(`${B}/task-export.ts`);
+const hist = '/tmp/plan-ex-ab-hist/benchmarks/plan-execute-ab/evidence';
+const preflight = JSON.parse(readFileSync(`${hist}/2026-11-02-scoring/historical/strict-input-preflight.json`, 'utf8'));
+const bank = JSON.parse(readFileSync(`${B}/tasks/task-bank.json`, 'utf8')).tasks;
+const outRoot = process.env.OUT!;
+const workRoot = '/tmp/plan-ex-ab-work';
+const only = (process.env.CELLS ?? '').split(',').filter(Boolean);
+const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
+const done = new Set(['AIO-01', 'AIO-02', 'AIO-03']);
+const results: unknown[] = [];
+for (const e of preflight.eligible) {
+  const [taskId, arm, run] = e.cell.split('|');
+  if (done.has(taskId)) continue;
+  if (only.length && !only.includes(e.cell)) continue;
+  const task = bank.find((t: { id: string }) => t.id === taskId);
+  const repoPath = taskId.startsWith('AIO') ? WT : '/Users/suas/work/12steps';
+  const evidenceDir = join(outRoot, `${taskId}-${arm}-run${run}`);
+  mkdirSync(evidenceDir, { recursive: true });
+  const rec: Record<string, unknown> = { cell: e.cell };
+  const patchPath = join('/tmp/plan-ex-ab-hist', e.source);
+  const patch = readFileSync(patchPath);
+  const checks: Record<string, unknown> = { patchSha256: sha(patch), expectedPatchSha256: e.patchSha256, parentSha: e.parentSha, taskParent: task.parentSha };
+  if (sha(patch) !== e.patchSha256 || e.parentSha !== task.parentSha) { rec.error = 'identity mismatch'; rec.checks = checks; console.log(JSON.stringify(rec)); results.push(rec); continue; }
+  const name = `${taskId}-${arm}-${run}-rescore`;
+  const dir = join(workRoot, name);
+  try {
+    const ws = await exportWorkspace({ repoPath, commitSha: task.parentSha, workRoot, workspaceName: name });
+    const dependencies = await prepareScoringDependencies(ws.dir, evidenceDir);
+    const before: Record<string, string | null> = {};
+    for (const f of Object.keys(e.beforeSha256)) before[f] = existsSync(join(ws.dir, f)) ? sha(readFileSync(join(ws.dir, f))) : null;
+    checks.beforeMatch = Object.keys(e.beforeSha256).every(f => before[f] === e.beforeSha256[f]);
+    for (const args of [['apply', '--check'], ['apply']]) {
+      execFileSync('git', ['-C', ws.dir, ...args, patchPath], { stdio: 'pipe' });
+    }
+    const after: Record<string, string | null> = {};
+    for (const f of Object.keys(e.afterSha256)) after[f] = existsSync(join(ws.dir, f)) ? sha(readFileSync(join(ws.dir, f))) : null;
+    checks.afterMatch = Object.keys(e.afterSha256).every(f => after[f] === e.afterSha256[f]);
+    rec.checks = checks;
+    if (!checks.beforeMatch || !checks.afterMatch) { rec.error = 'source identity mismatch'; console.log(JSON.stringify(rec)); results.push(rec); continue; }
+    applyHiddenTests(repoPath, task.commitSha, task.hiddenTests, ws.dir);
+    const score = await scoreRun(task, { workspaceDir: ws.dir, timeoutMs: 20 * 60_000, logDir: evidenceDir, dependencies });
+    writeFileSync(join(evidenceDir, 'score.json'), JSON.stringify(score, null, 2));
+    rec.hiddenPassed = score.hiddenTests.passed; rec.hiddenExit = score.hiddenTests.exitCode;
+    rec.damageOk = score.damageOk; rec.damageExits = score.damage.map((d: { exitCode: number }) => d.exitCode);
+    rec.solved = isSolved(score);
+  } catch (err) {
+    rec.error = String((err as Error).message).slice(0, 600);
+  } finally {
+    cleanupWorkspace(dir);
+  }
+  console.log(JSON.stringify(rec));
+  results.push(rec);
+}
+writeFileSync(join(outRoot, `rescore-summary-${process.env.BATCH ?? 'all'}.json`), JSON.stringify(results, null, 2));

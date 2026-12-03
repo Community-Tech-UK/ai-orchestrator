@@ -1,0 +1,26 @@
+{
+  "name": "isolation-docker",
+  "argv": [
+    "rtk",
+    "proxy",
+    "/Users/suas/Applications/Docker.app/Contents/Resources/bin/docker",
+    "--host",
+    "unix:///Users/suas/.docker/run/docker.sock",
+    "version",
+    "--format",
+    "{{json .}}"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:50:49.266325+00:00",
+  "seconds": 0.035,
+  "exitCode": 1,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-isolation-docker",
+    "TMPDIR": "/tmp/aio-r4-e8h45wy9"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/isolation-docker.log",
+  "logBytes": 339,
+  "logSha256": "41211626312a7a2fa94ad282c5cd1edfc863a635d6afb9dc789028d89ea30b92"
+}

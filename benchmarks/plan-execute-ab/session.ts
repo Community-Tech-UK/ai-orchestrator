@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { log } from './cli-util';
 import { cleanupWorkspace } from './task-export';
@@ -10,6 +10,20 @@ export interface Session {
   patchesDir: string;
   plansDir: string;
   judgeDir: string;
+}
+
+export interface SessionLifecycle {
+  unloadErrors: Record<string, string>;
+  helperRestoration?: { ok: boolean; note: string };
+}
+
+export function loadSessionLifecycle(session: Session): SessionLifecycle {
+  const path = join(session.dir, 'lifecycle.json');
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as SessionLifecycle : { unloadErrors: {} };
+}
+
+export function saveSessionLifecycle(session: Session, lifecycle: SessionLifecycle): void {
+  writeFileSync(join(session.dir, 'lifecycle.json'), JSON.stringify(lifecycle, null, 2));
 }
 
 export function openSession(resultsRoot: string, name: string | undefined): Session {

@@ -1,0 +1,218 @@
+diff --git a/scripts/check-ts-max-loc.ts b/scripts/check-ts-max-loc.ts
+index 0829681..88511e7 100644
+--- a/scripts/check-ts-max-loc.ts
++++ b/scripts/check-ts-max-loc.ts
+@@ -211,7 +211,9 @@ const ALLOWLIST: Record<string, number> = {
+   // failure: atomic saveConversation write, the conversationWrites per-entry
+   // queue that stops the startup backfill overwriting a fresh archive, and the
+   // stale-temp sweep.
+-  'src/main/history/history-manager.ts': 1735,
++  // Raised 1735 -> 1748: clearAll() now awaits startupTasks before its safety
++  // backup and deletes (startup-race fix), plus the explanatory comment.
++  'src/main/history/history-manager.ts': 1748,
+   'src/main/history/history-restore-coordinator.ts': 708,
+   // Main process — indexing
+   'src/main/indexing/benchmarks/benchmark-utils.ts': 820,
+diff --git a/src/main/history/history-manager.spec.ts b/src/main/history/history-manager.spec.ts
+index 41e51a3..885a663 100644
+--- a/src/main/history/history-manager.spec.ts
++++ b/src/main/history/history-manager.spec.ts
+@@ -209,6 +209,167 @@ describe('HistoryManager', () => {
+     expect(fs.existsSync(path.join(storageDir, `${entry.id}.json.gz`))).toBe(false);
+   });
+ 
++  /**
++   * `clearAll()` must not snapshot and delete while the startup chain
++   * (backfill -> orphan recovery -> native import) is still writing: the
++   * safety copy could capture a half-rewritten file, and the unlinks could
++   * take files the backfill is still updating. While `startupTasks` is
++   * pending, neither `cp` nor `unlink` may be called; once it settles, the
++   * clear proceeds normally.
++   */
++  it('waits for pending startup tasks before clearAll backs up and deletes', async () => {
++    const storageDir = path.join(userDataDir, 'conversation-history');
++    fs.mkdirSync(storageDir, { recursive: true });
++
++    const entry = {
++      id: 'entry-clear-race',
++      displayName: 'Clear race',
++      createdAt: 1,
++      endedAt: 2,
++      workingDirectory: '/tmp/clear-race',
++      messageCount: 1,
++      firstUserMessage: 'hello',
++      lastUserMessage: 'hello',
++      status: 'completed' as const,
++      originalInstanceId: 'instance-clear-race',
++      sessionId: 'session-clear-race',
++    };
++
++    fs.writeFileSync(
++      path.join(storageDir, 'index.json'),
++      JSON.stringify({ version: 1, lastUpdated: Date.now(), entries: [entry] }, null, 2)
++    );
++    fs.writeFileSync(
++      path.join(storageDir, `${entry.id}.json.gz`),
++      zlib.gzipSync(
++        JSON.stringify({
++          entry,
++          messages: [{ id: 'message-1', timestamp: 1, type: 'user', content: 'hello' }],
++        })
++      )
++    );
++
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++    await manager.startupTasks;
++
++    // Make startup look still-running: startupTasks is only awaited, never
++    // reassigned by the manager, so replacing the settled chain is safe.
++    const startup = deferred();
++    Object.defineProperty(manager, 'startupTasks', { value: startup.promise });
++
++    const cpSpy = vi.spyOn(fs.promises, 'cp');
++    const unlinkSpy = vi.spyOn(fs.promises, 'unlink');
++
++    try {
++      const clearing = manager.clearAll();
++      // Real-time wait, not just microtasks: the unfixed clearAll reaches
++      // `cp` only after its `readdir` I/O completes, which no number of
++      // microtask turns would let land.
++      await new Promise<void>((resolve) => setTimeout(resolve, 50));
++      await drainMicrotasks();
++
++      expect(cpSpy).not.toHaveBeenCalled();
++      expect(unlinkSpy).not.toHaveBeenCalled();
++      expect(
++        fs
++          .readdirSync(userDataDir)
++          .filter((name) => name.startsWith('conversation-history.bak-'))
++      ).toEqual([]);
++      expect(fs.existsSync(path.join(storageDir, `${entry.id}.json.gz`))).toBe(true);
++
++      startup.resolve();
++      await clearing;
++    } finally {
++      cpSpy.mockRestore();
++      unlinkSpy.mockRestore();
++    }
++
++    const backupDirs = fs
++      .readdirSync(userDataDir)
++      .filter((name) => name.startsWith('conversation-history.bak-'));
++    expect(backupDirs).toHaveLength(1);
++    expect(fs.existsSync(path.join(userDataDir, backupDirs[0], `${entry.id}.json.gz`))).toBe(true);
++
++    const clearedIndex = JSON.parse(
++      fs.readFileSync(path.join(storageDir, 'index.json'), 'utf-8')
++    ) as { entries: unknown[] };
++    expect(clearedIndex.entries).toEqual([]);
++    expect(fs.existsSync(path.join(storageDir, `${entry.id}.json.gz`))).toBe(false);
++  });
++
++  /**
++   * Same race without any stubbing: a legacy entry (no historyThreadId) makes
++   * the constructor schedule a file-rewriting backfill, and clearAll runs
++   * against that in-flight startup. Waiting for the chain means clearAll only
++   * ever sees settled state: the index ends empty, no conversation or temp
++   * file survives, and the backup's copy is the fully backfilled file.
++   */
++  it('clearAll racing the real startup backfill leaves no partial state behind', async () => {
++    const storageDir = path.join(userDataDir, 'conversation-history');
++    fs.mkdirSync(storageDir, { recursive: true });
++
++    // No historyThreadId -> requiresHistoryThreadIdBackfill() -> startup rewrites this file.
++    const entry = {
++      id: 'entry-clear-backfill',
++      displayName: 'Clear backfill',
++      createdAt: 10,
++      endedAt: 20,
++      workingDirectory: '/tmp/clear-backfill',
++      messageCount: 1,
++      firstUserMessage: 'hello',
++      lastUserMessage: 'hello',
++      status: 'completed' as const,
++      originalInstanceId: 'instance-clear-backfill',
++      parentId: null,
++      sessionId: 'session-clear-backfill',
++    };
++
++    fs.writeFileSync(
++      path.join(storageDir, 'index.json'),
++      JSON.stringify({ version: 1, lastUpdated: Date.now(), entries: [entry] }, null, 2)
++    );
++    fs.writeFileSync(
++      path.join(storageDir, `${entry.id}.json.gz`),
++      zlib.gzipSync(
++        JSON.stringify({
++          entry,
++          messages: [{ id: 'message-1', timestamp: 10, type: 'user', content: 'hello' }],
++        })
++      )
++    );
++
++    const { HistoryManager } = await import('./history-manager');
++    const manager = track(new HistoryManager());
++
++    // Do not await startupTasks first — racing them is the point.
++    const clearing = manager.clearAll();
++    await manager.startupTasks;
++    await clearing;
++
++    const clearedIndex = JSON.parse(
++      fs.readFileSync(path.join(storageDir, 'index.json'), 'utf-8')
++    ) as { entries: unknown[] };
++    expect(clearedIndex.entries).toEqual([]);
++    expect(
++      fs.readdirSync(storageDir).filter((file) => file.endsWith('.json.gz') || file.endsWith('.tmp'))
++    ).toEqual([]);
++
++    const backupDirs = fs
++      .readdirSync(userDataDir)
++      .filter((name) => name.startsWith('conversation-history.bak-'));
++    expect(backupDirs).toHaveLength(1);
++
++    const backedUp = JSON.parse(
++      zlib
++        .gunzipSync(fs.readFileSync(path.join(userDataDir, backupDirs[0], `${entry.id}.json.gz`)))
++        .toString()
++    ) as ConversationData;
++    expect(backedUp.entry.historyThreadId).toEqual(expect.any(String));
++    expect(backedUp.entry.historyThreadId).not.toBe('');
++    expect(backedUp.messages).toHaveLength(1);
++  });
++
+   it('LT-196: folds tool-outcome records into the archive so the miner can read them back', async () => {
+     // This is the seam the whole feature rests on. The record is deliberately
+     // kept out of `outputBuffer` (see `tool-outcome-store.ts`), so the ONLY
+diff --git a/src/main/history/history-manager.ts b/src/main/history/history-manager.ts
+index bd1840b..34a7f52 100644
+--- a/src/main/history/history-manager.ts
++++ b/src/main/history/history-manager.ts
+@@ -112,6 +112,7 @@ export class HistoryManager {
+    * path under the 8s `terminate-instances` budget, which does not cancel its
+    * handler, so blocking it behind the unbounded `importNativeClaudeTranscripts`
+    * scan would trade this race for silently dropping a user's conversation.
++   * (Callers off the quit path — `clearAll` and `getRecoveryCoverage` — do wait.)
+    */
+   private conversationWrites = new KeyedSerialTaskQueue();
+ 
+@@ -701,6 +702,18 @@ export class HistoryManager {
+    * Clear all history
+    */
+   async clearAll(): Promise<void> {
++    // The startup chain (backfill -> orphan recovery -> native import) keeps
++    // writing conversation files and the index in the background once the IPC
++    // handlers are live, and nothing else gates this call. Snapshotting and
++    // deleting mid-chain could back up a half-rewritten file, unlink files the
++    // backfill is still updating, or let later startup writes re-add entries
++    // after the clear. Unlike archiveInstance — which must never wait here
++    // because of the quit-path terminate-instances budget (see the
++    // `conversationWrites` note above) — clearAll is a confirmed user action
++    // with no such budget, and `startupTasks` never rejects (its chain ends in
++    // a logging catch), so waiting is safe.
++    await this.startupTasks;
++
+     await this.createSafetyBackup('clearAll');
+ 
+     // Delete all conversation files

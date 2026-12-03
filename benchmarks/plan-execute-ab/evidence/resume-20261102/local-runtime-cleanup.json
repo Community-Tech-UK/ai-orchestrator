@@ -1,0 +1,14 @@
+{
+  "at": "2026-11-02T19:59:08.991033+00:00",
+  "preCleanupSealWrittenAndVerified": true,
+  "removedOwnedLocalScratch": "_scratch/plan-execute-ab-resume",
+  "removedFiles": 52,
+  "removedBytes": 331070,
+  "localScratchAbsent": true,
+  "priorOwnedCompileCachesAbsent": true,
+  "benchmarkTestCachesAbsent": true,
+  "dependencyInstallPreserved": true,
+  "preexistingBuildOutputPreserved": true,
+  "remoteCleanupStatus": "BLOCKED_BY_POLICY: 0 of 3 paths removed; see remote-cleanup.json",
+  "secretSourcePreservedInBitwarden": true
+}

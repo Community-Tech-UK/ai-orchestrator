@@ -1,0 +1,12 @@
+{
+  "source": "Parent-recorded actual terminate_node_instance results, corroborated by freshly selected app lifecycle archive/unregister events in the command-output archive",
+  "results": [
+    {"terminated":[{"instanceId":"xh4f4zc9d"}],"skipped":[]},
+    {"terminated":[{"instanceId":"xy5t3tfml"}],"skipped":[]},
+    {"terminated":[{"instanceId":"x4777kwyd"}],"skipped":[]},
+    {"terminated":[{"instanceId":"x6hv2xfu5"}],"skipped":[]}
+  ],
+  "corroboratingArchiveMember": "_scratch/plan-ex-ab-resume-20261103/worker-termination-events.json",
+  "unscopedSweepOrKill": false,
+  "failedNativeLaunchIdRecoveredFromCurrentAppLogs": true
+}

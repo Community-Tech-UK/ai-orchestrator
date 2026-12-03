@@ -1,0 +1,31 @@
+{
+  "contract": {
+    "version": "historical-v1",
+    "dependencyFingerprint": "547eb848308b49f8c7f2f80f331f1c8c05ee8cee4b2ee9d4f202711d35e63a58"
+  },
+  "hiddenTests": {
+    "passed": false,
+    "command": [
+      "sh",
+      "-c",
+      "cd apps/web && pnpm run generate:locales && npx ng test --include=\"src/app/home/home.component.spec.ts\" --include=\"src/app/shared/components/android-test-banner/android-test-banner.component.spec.ts\" --watch=false"
+    ],
+    "exitCode": 1,
+    "timedOut": false,
+    "outputTail": "\n> @12steps/web@0.0.0 generate:locales /private/tmp/plan-ex-ab-work/12ST-03-G-1-rescore/apps/web\n> node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-enabled-locales.mjs\n\n❯ Building...\n✔ Building...\nApplication bundle generation failed. [5.303 seconds] - 2026-11-26T13:56:44.961Z\n\n\n✘ [ERROR] Could not resolve \"../shared/components/android-test-banner/android-test-banner.component\"\n\n    src/app/home/home.component.spec.ts:19:7:\n      19 │ } from '../shared/components/android-test-banner/android-test-bann...\n         ╵        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n\n\n✘ [ERROR] TS2307: Cannot find module '../shared/components/android-test-banner/android-test-banner.component' or its corresponding type declarations. [plugin angular-compiler]\n\n    src/app/home/home.component.spec.ts:19:7:\n      19 │ } from '../shared/components/android-test-banner/android-test-bann...\n         ╵        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n\n\n✘ [ERROR] TS18046: 'banner' is of type 'unknown'. [plugin angular-compiler]\n\n    src/app/home/home.component.spec.ts:270:4:\n      270 │     banner.closed.set(false);\n          ╵     ~~~~~~\n\n\n✘ [ERROR] TS18046: 'banner' is of type 'unknown'. [plugin angular-compiler]\n\n    src/app/home/home.component.spec.ts:282:11:\n      282 │     expect(banner.closed()).toBe(false);\n          ╵            ~~~~~~\n\n\n✘ [ERROR] TS18046: 'banner' is of type 'unknown'. [plugin angular-compiler]\n\n    src/app/home/home.component.spec.ts:289:13:\n      289 │       expect(banner.closed()).toBe(true);\n          ╵              ~~~~~~\n\n\n✘ [ERROR] Could not resolve \"./android-test-banner.component\"\n\n    src/app/shared/components/android-test-banner/android-test-banner.component.spec.ts:5:122:\n      5 │ ...uldShowAndroidTestBanner, } from './android-test-banner.component';\n        ╵                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n\n\n✘ [ERROR] TS2307: Cannot find module './android-test-banner.component' or its corresponding type declarations. [plugin angular-compiler]\n\n    src/app/shared/components/android-test-banner/android-test-banner.component.spec.ts:10:7:\n      10 │ } from './android-test-banner.component';\n         ╵        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n\n\n✘ [ERROR] TS2571: Object is of type 'unknown'. [plugin angular-compiler]\n\n    src/app/shared/components/android-test-banner/android-test-banner.component.spec.ts:216:4:\n      216 │     TestBed.inject(AndroidTestBannerState).markDone();\n          ╵     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+  },
+  "damage": [
+    {
+      "ok": false,
+      "command": [
+        "sh",
+        "-c",
+        "cd apps/web && pnpm run generate:locales && npx tsc -p tsconfig.spec.json --noEmit"
+      ],
+      "exitCode": 2,
+      "timedOut": false,
+      "outputTail": "\n> @12steps/web@0.0.0 generate:locales /private/tmp/plan-ex-ab-work/12ST-03-G-1-rescore/apps/web\n> node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-enabled-locales.mjs\n\nsrc/app/home/home.component.spec.ts(19,8): error TS2307: Cannot find module '../shared/components/android-test-banner/android-test-banner.component' or its corresponding type declarations.\nsrc/app/home/home.component.spec.ts(270,5): error TS18046: 'banner' is of type 'unknown'.\nsrc/app/home/home.component.spec.ts(282,12): error TS18046: 'banner' is of type 'unknown'.\nsrc/app/home/home.component.spec.ts(289,14): error TS18046: 'banner' is of type 'unknown'.\nsrc/app/shared/components/android-test-banner/android-test-banner.component.spec.ts(10,8): error TS2307: Cannot find module './android-test-banner.component' or its corresponding type declarations.\nsrc/app/shared/components/android-test-banner/android-test-banner.component.spec.ts(216,5): error TS2571: Object is of type 'unknown'.\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    }
+  ],
+  "damageOk": false
+}

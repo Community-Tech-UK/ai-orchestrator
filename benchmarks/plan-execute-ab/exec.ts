@@ -1,4 +1,6 @@
 import { spawn } from 'child_process';
+import { manageProcessGroup, requireProcessGroups } from './process-group';
+import { executionSignal, registerOwnedProcess, throwIfStopped, withExecutionScope } from './execution-lifecycle';
 import type { CommandResult } from './types';
 
 export interface RunCommandOptions {
@@ -11,33 +13,39 @@ export interface RunCommandOptions {
   onStderr?: (chunk: string) => void;
 }
 
-const KILL_GRACE_MS = 5_000;
-
 export async function runCommand(command: string[], options: RunCommandOptions = {}): Promise<CommandResult> {
+  return withExecutionScope(() => runScopedCommand(command, options));
+}
+
+async function runScopedCommand(command: string[], options: RunCommandOptions): Promise<CommandResult> {
+  throwIfStopped();
   const [cmd, ...args] = command;
   if (!cmd) {
     throw new Error('runCommand: empty command');
   }
+  requireProcessGroups();
   const startedAt = Date.now();
   return new Promise<CommandResult>((resolve) => {
     const child = spawn(cmd, args, {
       cwd: options.cwd,
       env: options.env ?? process.env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      detached: true,
     });
 
     let stdout = '';
     let stderr = '';
     let timedOut = false;
-    let killTimer: NodeJS.Timeout | undefined;
     let settled = false;
+    const group = manageProcessGroup(child, () => finish(child.exitCode));
+    const settledProcess = registerOwnedProcess(group);
+    const signal = executionSignal();
 
     const timeoutMs = options.timeoutMs ?? 0;
     const timer = timeoutMs > 0
       ? setTimeout(() => {
           timedOut = true;
-          child.kill('SIGTERM');
-          killTimer = setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS);
+          group.terminate();
         }, timeoutMs)
       : undefined;
 
@@ -64,10 +72,13 @@ export async function runCommand(command: string[], options: RunCommandOptions =
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      if (killTimer) clearTimeout(killTimer);
+      const cleanupError = group.finish();
+      if (cleanupError) stderr += `\n${cleanupError}`;
+      if (signal?.aborted) stderr += '\nbenchmark stop requested';
+      settledProcess(cleanupError);
       resolve({
         command,
-        exitCode,
+        exitCode: cleanupError || signal?.aborted ? null : exitCode,
         stdout,
         stderr,
         timedOut,

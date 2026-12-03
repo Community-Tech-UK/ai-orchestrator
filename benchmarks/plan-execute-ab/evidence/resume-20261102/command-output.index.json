@@ -1,0 +1,77 @@
+{
+  "archive": "command-output.tar.gz",
+  "sha256": "8b1effbee3747c819d6e67da4f10c554f922693c06fdfd2bcbc47a50b191e674",
+  "bytes": 23485,
+  "files": [
+    {
+      "path": "checks.py",
+      "bytes": 3406,
+      "sha256": "3e320438b89f7e11c3ee43b8d40cfbced5ced2ee05be126482961046425f19be"
+    },
+    {
+      "path": "checks/archive-integrity.log",
+      "bytes": 257,
+      "sha256": "06072e60c27a9acc4732904a78d6624ac5f69a9150ff08f84dec1fe50efbf359"
+    },
+    {
+      "path": "checks/benchmark-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "checks/benchmark-results.json",
+      "bytes": 107065,
+      "sha256": "a4fd2570edc9d2c708243bf2c3e997832ffd06f401691d7bc75dd0321a7d9a79"
+    },
+    {
+      "path": "checks/benchmark-tests.log",
+      "bytes": 27689,
+      "sha256": "03d1e104557b9a2d93e1bd738baf8f4b8fe4fc6db11f20da5d18181ce655b74a"
+    },
+    {
+      "path": "checks/benchmark-typecheck.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "checks/build-main.log",
+      "bytes": 284,
+      "sha256": "bf6fbf95c9b589b9915fabb161bec299a6e2e8104449631968d466da49195716"
+    },
+    {
+      "path": "checks/build-renderer.log",
+      "bytes": 4610,
+      "sha256": "4108d924369c8f9c49cde30fbaba84a63295a26c19327dcb6201c1a1b06b39d0"
+    },
+    {
+      "path": "checks/loc.log",
+      "bytes": 9945,
+      "sha256": "3aedb89e4d20cfe687fe79f4e9b3737067d60b61bd8431149bfd542c6262270d"
+    },
+    {
+      "path": "checks/root-lint.log",
+      "bytes": 89,
+      "sha256": "a9f86453985a02868554a836eef151dc9a361f1e39714fc833e0933028e09a98"
+    },
+    {
+      "path": "checks/root-typecheck.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "checks/spec-typecheck.log",
+      "bytes": 129,
+      "sha256": "4e31c408e8be4057c1075f658596af0cb057c7a9329948cca2022b8326a00133"
+    },
+    {
+      "path": "checks/ui-hints.log",
+      "bytes": 154,
+      "sha256": "cfae05f028036aa875793a50f5e5465f68de5c3350dcd79a90d6b964e57bbd6b"
+    },
+    {
+      "path": "probe.py",
+      "bytes": 2856,
+      "sha256": "25e7d2b650d68265e9015ab9909ade41894f19850208d18df7fe727c2a6102a4"
+    }
+  ]
+}

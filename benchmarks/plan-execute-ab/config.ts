@@ -47,9 +47,8 @@ export function readConfig(path: string): {
     return chosen.startsWith('/') ? chosen : resolve(root, chosen);
   };
   // Relative repo paths resolve against the checkout that carries this config
-  // (LT-709): `.` is "the checkout the benchmark runs from", so workspaces link
-  // ITS node_modules — the install that matches the branch manifests — and can
-  // never silently pick up a foreign checkout's divergent install.
+  // (LT-709): `.` is "the checkout the benchmark runs from". Exported scoring
+  // workspaces install their own dependencies from the task's frozen manifests.
   const rawRepoPaths = (raw['repoPaths'] as Record<string, string>) ?? {};
   const repoPaths = Object.fromEntries(
     Object.entries(rawRepoPaths).map(([repoId, value]) => [repoId, rooted(value, value)]),

@@ -1,0 +1,77 @@
+{
+  "failOnParent": true,
+  "passOnCommit": true,
+  "parentExit": 1,
+  "commitExit": 0,
+  "evidenceDir": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab/mining/AIO-05",
+  "log": [
+    "parent hidden exit 1; damageOk true",
+    "commit hidden exit 0; damageOk true"
+  ],
+  "parentScore": {
+    "contract": {
+      "version": "historical-v1",
+      "dependencyFingerprint": "e08e78a4c088762e053c474e08842aac7023dfe1b89a17ca3264a9c4caabfe13"
+    },
+    "hiddenTests": {
+      "passed": false,
+      "command": [
+        "npm",
+        "run",
+        "test:quiet",
+        "--",
+        "src/main/automations/automation-run-provider-limit.spec.ts"
+      ],
+      "exitCode": 1,
+      "timedOut": false,
+      "outputTail": "\n> harness@0.1.0 test:quiet\n> node scripts/run-tests-quiet.js src/main/automations/automation-run-provider-limit.spec.ts\n\n✗ test run failed (exit 1) and produced no JSON report. Tail of log:\n\n RUN  v3.2.7 /private/tmp/plan-ex-ab-work/AIO-05-verification\n\n\n⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  |main| src/main/automations/automation-run-provider-limit.spec.ts [ src/main/automations/automation-run-provider-limit.spec.ts ]\nError: Failed to resolve import \"./automation-run-provider-limit\" from \"src/main/automations/automation-run-provider-limit.spec.ts\". Does the file exist?\n  Plugin: vite:import-analysis\n  File: /private/tmp/plan-ex-ab-work/AIO-05-verification/src/main/automations/automation-run-provider-limit.spec.ts:12:0\n  16 |  const __vi_import_4__ = await import(\"./automation-runner\");\n  17 |  const __vi_import_5__ = await import(\"./automation-events\");\n  18 |  const __vi_import_6__ = await import(\"./automation-run-provider-limit\");\n     |                                       ^\n  19 |  import { afterEach, beforeEach, describe, expect, it, vi } from \"vitest\";\n  20 |  \n ❯ TransformPluginContext._formatLog node_modules/vite/dist/node/chunks/config.js:29079:43\n ❯ TransformPluginContext.error node_modules/vite/dist/node/chunks/config.js:29076:14\n ❯ normalizeUrl node_modules/vite/dist/node/chunks/config.js:27199:18\n ❯ node_modules/vite/dist/node/chunks/config.js:27257:32\n ❯ TransformPluginContext.transform node_modules/vite/dist/node/chunks/config.js:27225:4\n ❯ EnvironmentPluginContainer.transform node_modules/vite/dist/node/chunks/config.js:28877:14\n ❯ loadAndTransform node_modules/vite/dist/node/chunks/config.js:22746:26\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  no tests\n   Start at  13:41:24\n   Duration  349ms (transform 25ms, setup 47ms, collect 0ms, tests 0ms, environment 154ms, prepare 26ms)\n\nJSON report written to /private/tmp/plan-ex-ab-work/AIO-05-verification/_scratch/test-results.pid-23993.json\n\nfull log: _scratch/test-run.pid-23993.log\n\n✗ FAILED — the run produced no usable JSON report (exit 1).\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    },
+    "damage": [],
+    "damageOk": true
+  },
+  "commitScore": {
+    "contract": {
+      "version": "historical-v1",
+      "dependencyFingerprint": "e08e78a4c088762e053c474e08842aac7023dfe1b89a17ca3264a9c4caabfe13"
+    },
+    "hiddenTests": {
+      "passed": true,
+      "command": [
+        "npm",
+        "run",
+        "test:quiet",
+        "--",
+        "src/main/automations/automation-run-provider-limit.spec.ts"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "\n> harness@0.1.0 test:quiet\n> node scripts/run-tests-quiet.js src/main/automations/automation-run-provider-limit.spec.ts\n\n✓ 1 files · 8 tests passed in 4.7s\n  full log: _scratch/test-run.pid-24530.log\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    },
+    "damage": [
+      {
+        "ok": true,
+        "command": [
+          "node",
+          "--max-old-space-size=8192",
+          "node_modules/typescript/bin/tsc",
+          "--noEmit"
+        ],
+        "exitCode": 0,
+        "timedOut": false,
+        "outputTail": "\n"
+      },
+      {
+        "ok": true,
+        "command": [
+          "npm",
+          "run",
+          "lint:fast"
+        ],
+        "exitCode": 0,
+        "timedOut": false,
+        "outputTail": "k-engine.ts:13:3: warning eslint(no-unused-vars): Identifier 'ConditionOperator' is imported but never used. help: Consider removing this import.\nsrc/main/learning/preference-store.ts:378:19: warning eslint(no-unused-vars): Variable 'mapKey' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/learning/preference-store.ts:607:17: warning eslint(no-unused-vars): Parameter '_' is declared but never used. help: Consider removing this parameter.\nsrc/main/learning/preference-store.ts:608:15: warning eslint(no-unused-vars): Parameter '_' is declared but never used. help: Consider removing this parameter.\nsrc/main/learning/preference-store.ts:144:36: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/learning/preference-store.ts:177:36: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/learning/preference-store.ts:227:36: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/learning/preference-store.ts:263:36: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/shared/constants/feature-flags.spec.ts:2:57: warning eslint(no-unused-vars): Type 'FeatureFlag' is imported but never used. help: Consider removing this import.\nsrc/main/security/network-policy.ts:407:14: warning eslint(no-unused-vars): Catch parameter 'error' is caught but never used. help: Consider handling this error.\nsrc/main/learning/habit-tracker.ts:153:28: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/learning/habit-tracker.ts:267:32: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/learning/habit-tracker.ts:635:32: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/learning/habit-tracker.ts:677:30: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/learning/habit-tracker.ts:708:30: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/learning/outcome-tracker.ts:22:3: warning eslint(no-unused-vars): Identifier 'ToolUsageRecord' is imported but never used. help: Consider removing this import.\nsrc/main/security/permission-manager-extensions.ts:334:17: warning eslint(no-unused-vars): Variable 'key' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/security/permission-manager-extensions.ts:78:5: warning eslint(prefer-const): `suggestionsStats` is never reassigned. help: Use `const` instead.\nsrc/main/security/permission-manager.ts:840:23: warning typescript(no-require-imports): Expected \"import\" statement instead of \"require\" call help: Do not use CommonJS `require` calls\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+      }
+    ],
+    "damageOk": true
+  }
+}

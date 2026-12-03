@@ -1,0 +1,169 @@
+{
+  "checkedAt": "2026-11-02T19:58:16.277203+00:00",
+  "HEAD": "a3e76eaf414c659131f3bbba04267e0349d61e38",
+  "mergeBase": "dccbc6e259385cf79559257ce413508eb0470cbe",
+  "sourceConfigHashes": {
+    "benchmarks/plan-execute-ab/README.md": "99b6f56236b51aa6a54d4898bcb67ff9b8feb6a5748c8df931065ca07d324072",
+    "benchmarks/plan-execute-ab/agent-cli.spec.ts": "b4fe70a65f60f1c7fe2197097188628f8924e9369fc111d250d60709d54743cb",
+    "benchmarks/plan-execute-ab/agent-cli.ts": "ad502a9ea66ecb9d8404398ad6a69ba28ddf221e3463e1bde1df074d9ac599d5",
+    "benchmarks/plan-execute-ab/arms.spec.ts": "0c7158d2fdd35d24f8de032a1a9e03d91e5f245adbf86529786e9b58a5106ebf",
+    "benchmarks/plan-execute-ab/arms.ts": "05f9577289cf6faa65a67494d27db0cae5ac313d76cad3b824ca0e96b96bd0de",
+    "benchmarks/plan-execute-ab/cli-util.ts": "2102112e2cc8e0a75a80f8a512aa60d46f3c11e9b7c70660da01b4b13aa0422f",
+    "benchmarks/plan-execute-ab/config.spec.ts": "51a0a8c21ab8e6dcb30b899c74b95a98183b7e6027d05ad48bf36c513e251f5c",
+    "benchmarks/plan-execute-ab/config.ts": "29ce4a33019eb4ebaeea2dc51f76dd41a3e87f964c44578438380f87758a2815",
+    "benchmarks/plan-execute-ab/cost.spec.ts": "30f71229548fb558308a3232b701a340038fa15c7674cf757b975122bb1cbbeb",
+    "benchmarks/plan-execute-ab/cost.ts": "d0339cc56a4d2c930f32df0c66e611fad774d0c9ccb8139f6fe13b6a2fea60f0",
+    "benchmarks/plan-execute-ab/decision-rules.spec.ts": "b96673c3a2a98b8fe1724cf1fee084cd2d64c4e8138e170ab33ef231afc06549",
+    "benchmarks/plan-execute-ab/decision-rules.ts": "0bb4e9484639e3dfa46ce5d07bd53bd4cc1540e13e20ecf5770efac3a6ef9d79",
+    "benchmarks/plan-execute-ab/exec.spec.ts": "ac77f4164687013507d587c3c9c9d903766270b3b654154ea4fc511e0a2e887e",
+    "benchmarks/plan-execute-ab/exec.ts": "a19a61d3d1d912d55c162a2fef150641e8aeda11f9a70aa38c722002dec0e684",
+    "benchmarks/plan-execute-ab/execution-lifecycle.spec.ts": "480518f2ab8ebf24ced1af25e627008841b8bc0b549417f06c4638caca32a0e1",
+    "benchmarks/plan-execute-ab/execution-lifecycle.ts": "6600079a7e7bd26dbeb44530b5f0a87b09d16017deb34c5a62614bae5214f323",
+    "benchmarks/plan-execute-ab/judge.spec.ts": "a1a185b011ac2ff075c30a650e5a619b37e3ab2134c87601aa9c0ba49e66b3d9",
+    "benchmarks/plan-execute-ab/judge.ts": "6ba22748e626caf5e631c9cadcfd6ea2423614c72302d192a8f7630fe536343a",
+    "benchmarks/plan-execute-ab/local-anthropic-proxy.spec.ts": "8dc0dbfb993da74a7e09ea03df1003e7ee617d7284254f3ec8273969b1b93bca",
+    "benchmarks/plan-execute-ab/local-anthropic-proxy.ts": "9fc57ebf66af002afe75d4eb72c9fd8a558a622c8247bcfa9646331eff0f3769",
+    "benchmarks/plan-execute-ab/mine-tasks.spec.ts": "3a0733054b3323bffea464af7afc3cf58290535b550e93b6c9720fccb9d94805",
+    "benchmarks/plan-execute-ab/mine-tasks.ts": "e5581ccf266d7a42e6c4d3595f53bf08e7f75430056d66c84376dc80813408a4",
+    "benchmarks/plan-execute-ab/model-control.spec.ts": "e2c47c320f32bd028869a4bc460753764b2ecc08432c5017623a8deca6509d3c",
+    "benchmarks/plan-execute-ab/model-control.ts": "7e2bd080dbb9484f88f7382c42a9e2993e826ed799bd6378d7f6e0fc8c7817da",
+    "benchmarks/plan-execute-ab/monitor.spec.ts": "eee7cfd55f561088bf667454dff1374695b9f8f7fa1b023e0e03052b343a17b5",
+    "benchmarks/plan-execute-ab/monitor.ts": "addbce131aae872bf257d0337deea52ef42f03323c9c6807b13be1ece13a75b6",
+    "benchmarks/plan-execute-ab/package.json": "c3960eb0a5234e31fdbf73c11014158c256b6913fa7dd217463db89abe688df0",
+    "benchmarks/plan-execute-ab/process-group.spec.ts": "54062be9b8bfca4e2332dcf6320f5ac3a682599affdf5088f3fde953b1b2a431",
+    "benchmarks/plan-execute-ab/process-group.ts": "771e0bcba56845ea45858021984ac1edabe077dd1e4be6e6363efa65c252223d",
+    "benchmarks/plan-execute-ab/report.spec.ts": "919fefcc68a7f1f74886a375f1d70cbdef13570ce779293777e5bd7f369cab90",
+    "benchmarks/plan-execute-ab/report.ts": "5187bc757c693c71e4ec79d5b31a99e8cda753f04457da39664b2e62f7de73dc",
+    "benchmarks/plan-execute-ab/runner-report.ts": "374dcd0751c34b62bab83005731c2c1232e5c9436d735dae23a0c84b79e8092c",
+    "benchmarks/plan-execute-ab/runner-stop.spec.ts": "e40db9f629e7bc07597913242447433f6cc92db256947989b4ce11e9a8eed79c",
+    "benchmarks/plan-execute-ab/runner-tools.ts": "99d0bed33771d08bb7140e9294e1d79cecec099e9e760557be7cee482284ac8b",
+    "benchmarks/plan-execute-ab/runner.config.json": "bff56831cf1fdd0058dc5f446f4e8027094143a814e7c5d4b53878512010be2b",
+    "benchmarks/plan-execute-ab/runner.config.probe.json": "92869ff462305e8dd5948555b559ee9cdeb394817110a45259c52f28c47b1e28",
+    "benchmarks/plan-execute-ab/runner.spec.ts": "5739883a2577e19942b159ef3000d0ef86d0d9a70de2453afefaf81f9868601a",
+    "benchmarks/plan-execute-ab/runner.ts": "bb0e486feb2e783136a580791313b552a0ce8f2f8aa99d8dd53068735dc6eb85",
+    "benchmarks/plan-execute-ab/scorer.spec.ts": "7da177d1cc25120c83c048504b8a84561d8c006267107bc3c78c94660ffad816",
+    "benchmarks/plan-execute-ab/scorer.ts": "973d293a6c21280cee48b143a1ca44d91d4767a16dddd6fcaf3fea425e643bc5",
+    "benchmarks/plan-execute-ab/scoring-setup.spec.ts": "ab02f2cf39889a695fd62f78185159ba62088329154874b5a650ecf37ee0d81e",
+    "benchmarks/plan-execute-ab/scoring-setup.ts": "a7a51cf3a7f235492eabcbd0aacddeb772ce397ac96994943557a2c952f60b2f",
+    "benchmarks/plan-execute-ab/self-test.spec.ts": "a725996a3b1c3074123b2a200b8ee7af3ca0d7617bf785549cafc4ade23c5403",
+    "benchmarks/plan-execute-ab/self-test.ts": "05a60f10ff882684875ccb573252ad978f7798a40f4dd53b4327d3433a751d73",
+    "benchmarks/plan-execute-ab/session.spec.ts": "a60dc265805e7560fe8e9033ea2265c88273c3d41d33dfe119a126048340f6e8",
+    "benchmarks/plan-execute-ab/session.ts": "7d67a413ab12f7259c91cec0422e38b31a101978055f617b0eaee89d77874a4f",
+    "benchmarks/plan-execute-ab/speed-gate.spec.ts": "284c920b3fc1cdf49c407b8eaef2c8fc19e141997e7fbb4c08fdce5c341772d5",
+    "benchmarks/plan-execute-ab/speed-gate.ts": "a1cafb94459530605ba81259a763ba7634f66756911ce2a72617ed4d283bb2a9",
+    "benchmarks/plan-execute-ab/stats.spec.ts": "8bb1a917c1c20ba7a1b92acacf6984deab65553e7c2d4c336735779cfb1dd987",
+    "benchmarks/plan-execute-ab/stats.ts": "2b0076a2ee176f11608705c9bbf09eff182a87e2734f7f8ead865c68c0e51226",
+    "benchmarks/plan-execute-ab/task-bank.spec.ts": "1b5b8b0f96260273e8458f9bc6e50f1f6ea80ed78ce2f5a38e899d08e6f7b0a6",
+    "benchmarks/plan-execute-ab/task-bank.ts": "8ae91ed4273e63845db3f917abe1c24de353b8fea9b097d040a8eed5b8a5f0f6",
+    "benchmarks/plan-execute-ab/task-export.spec.ts": "95869d087b699f82f3d8d7c03afede644c4e707d5d63b406789546d8c85a4650",
+    "benchmarks/plan-execute-ab/task-export.ts": "e2d69affb3984f4348629abae2e815b06d93858e385600074f4455cf405bcfa8",
+    "benchmarks/plan-execute-ab/tasks/README.md": "bdf1e5e4c3abe2087f0e8e782c6a55f372f2cbfa11ef379f04162cafffb7c460",
+    "benchmarks/plan-execute-ab/tasks/aio-01-scoring-v2.patch": "72340e4eced6987fd6272b57632e926780267452d6c4b057c676c1ff5db2d468",
+    "benchmarks/plan-execute-ab/tasks/task-bank.json": "376c4cf8ecb838eed8f5bcaaea6ead9b04b85eeaad0b0e70da9c5e9c8e7b892a",
+    "benchmarks/plan-execute-ab/tsconfig.json": "f5796cfeba986d451bc76ba4c723e8d03ed64f13622f846b8e086b0a3076ba00",
+    "benchmarks/plan-execute-ab/types.ts": "4f3708e0a58099d867b4461a5130a22792ce76638f98f0bed4272358f2eed83f",
+    "benchmarks/plan-execute-ab/vitest.config.ts": "8ef7070cf5cf024e37cd17fb8057711f90ad98f6a3c22f068c5d48bdcd0c0802",
+    "tsconfig.json": "42a169fcfbf13632ac078dc1cb742fcbfd8ee61d47148dd17b10bb764bbc83bd",
+    "tsconfig.electron.json": "94fc9f75f4dd6f7a503487da6aeb7ebf78892ab04f7f4394130f565b87915564",
+    "tsconfig.spec.json": "eae831e25a546eb2a69d759e14f4597ffd4fdf6b35fa24abc7fe93abf8df001f",
+    "package.json": "3393f191f632f01d931b80c15817610d7d40ced49ede3bcbeed70f43bbe8daa9",
+    "package-lock.json": "98971ed6605f01cb77c51ce10fa0c8aa71b6c9607d545c10038ea594ccf2626c",
+    "eslint.config.js": "f2fbc1fdeca9cd82afe19345ec7325298513689a23bb0ae8a3238e63cb1c01a1",
+    "vitest.config.ts": "7f99cc0abe17c60d7df42f6ffc7b206acfe5eef461a0aef1e369463de55b3152"
+  },
+  "sourceConfigHashesUnchangedDuringResume": true,
+  "canonicalDocumentHashesBefore": {
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan.md": "ae9d25bc6bcc76b82bb05231329d887de255a4e25c95bd355db83aa1dd74028a",
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan_livetest.md": "e11447b819c2db7e41fd00624320bcabf68b34bdc2daa119c31f5e63723ffbd3"
+  },
+  "canonicalDocumentHashes": {
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan.md": "251a877c641b492e8e7b25f0051f3a6af36eccbbab1bad4c50f30697cb346040",
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan_livetest.md": "7158448e1d002f5b3c92276c8c56ed9bb08f80c48d0a8f0f19f06db814eae6ee"
+  },
+  "canonicalDocumentStatus": "M docs/plans/2026-10-14-local-model-plan-execute-ab_plan.md\n M docs/plans/2026-10-14-local-model-plan-execute-ab_plan_livetest.md",
+  "stagedPaths": "",
+  "worktreePlanningSnapshotDiff": "",
+  "runnableSourceConfigDiff": "",
+  "currentCheckActualExits": [
+    {
+      "name": "root-typecheck",
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "name": "spec-typecheck",
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "name": "root-lint",
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "name": "loc",
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "name": "ui-hints",
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "name": "build-main",
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "name": "build-renderer",
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "name": "benchmark-typecheck",
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "name": "benchmark-lint",
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "name": "benchmark-tests",
+      "exitCode": 0,
+      "timedOut": false
+    },
+    {
+      "name": "archive-integrity",
+      "exitCode": 0,
+      "timedOut": false
+    }
+  ],
+  "fullSuiteRun": false,
+  "experimentAccepted": false,
+  "noHistoricalRuntimeCreated": true,
+  "temporaryExportExceptionAnswerReceived": false,
+  "cleanupPerformed": false,
+  "previousDocumentSealHashes": {
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan.md": "d06cadfe1cdf4bf7e11e2a3d19d2a6db7baa5ce156ce45ac237cb9964e16ad7c",
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan_livetest.md": "195a8ae66cc04b2b6200a047591dcc131e469a69329dfc439aaa965cb7bc083d"
+  },
+  "outsideWorktreeCheckoutOrDependencyCopyCreated": false,
+  "newCredentialSourceOfTruth": "Bitwarden",
+  "supportedPrivateKeyTransferSucceeded": true,
+  "nativeAuthenticationStatuses": [
+    401,
+    401,
+    200
+  ],
+  "nativeServerStoppedAndHelperRestored": true,
+  "helperRoutingRestored": true,
+  "inferenceRequestsMade": false,
+  "remoteTemporaryCleanupPending": true,
+  "remoteTemporaryCleanupActualResult": "BLOCKED_BY_POLICY; 0 of 3 paths removed; exact metadata retained in remote-cleanup.json.",
+  "localPlaintextKeyAndVaultMirrorRemoved": true,
+  "allSuccessfullyReturnedRemoteTaskIdsTerminated": true,
+  "failedSpawnWithoutReturnedIdAccountedAsUnresolvedCapacityObservation": true
+}

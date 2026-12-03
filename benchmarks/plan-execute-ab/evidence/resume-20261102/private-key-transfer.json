@@ -1,0 +1,13 @@
+{
+  "toolResult": [
+    {
+      "ok": true,
+      "nodeId": "bb62e3ee-ccd7-4ea4-93f1-4ac0a0cd04be",
+      "nodeName": "windows-pc",
+      "localPath": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-resume/private-server-key.txt",
+      "remotePath": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-execute-ab-private-key-20261102.txt",
+      "size": 65,
+      "sha256": "649c1525a743b8fd709e1d50bf085eb815ec946ef3a9aea33b1baa5394da6bf8"
+    }
+  ]
+}

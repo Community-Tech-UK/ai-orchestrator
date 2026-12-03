@@ -1,0 +1,23 @@
+{
+  "name": "spend-source",
+  "argv": [
+    "rtk",
+    "proxy",
+    "python3",
+    "-c",
+    "import tarfile; t=tarfile.open(\"benchmarks/plan-execute-ab/evidence/historical-evidence.tar.xz\",\"r:xz\"); matches=[m for m in t.getmembers() if m.name.endswith(\"retained-audit.json\")]; print(\"matches\",[m.name for m in matches]); [print(t.extractfile(m).read().decode()) for m in matches]"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:43:00.179525+00:00",
+  "seconds": 0.134,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-spend-source",
+    "TMPDIR": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-ex-ab-resume-20261103/tmp"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/spend-source.log",
+  "logBytes": 11,
+  "logSha256": "5d57e998c7879261f5c6fc414841b24013f7505e2fa0a9fe0172cc0242ec732e"
+}

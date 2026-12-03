@@ -1,0 +1,98 @@
+{
+  "at": "2026-11-03",
+  "wholeExperimentAccepted": false,
+  "finding4Closed": false,
+  "c2Eligibility": "UNKNOWN",
+  "model": "35B",
+  "liveLocalCliSmokes": 2,
+  "meteredPlannerOrJudgeCalls": 0,
+  "validToolSmoke": {
+    "smokeAccepted": true,
+    "resultComplete": true,
+    "toolErrors": [],
+    "testExit": 0,
+    "testUnchanged": true,
+    "sourceUnchanged": true,
+    "moduleChanged": true,
+    "toolsUsed": [
+      "Read",
+      "Read",
+      "Read",
+      "Read",
+      "Read",
+      "Read",
+      "Read",
+      "Read",
+      "Edit",
+      "Bash"
+    ],
+    "capturedRequests": 6,
+    "note": "This is raw CLI/tool evidence. Prompt token size, server cache reuse, native prompt/write speed and acceptance require independent correlation with native server logs."
+  },
+  "realRequest": {
+    "nativeTask": 2446,
+    "sourceKind": "authentic Claude CLI request after six actual repository Read results",
+    "totalInputTokens": 32883,
+    "newlyEvaluatedTokens": 30579,
+    "cachedPrefixTokens": 2304,
+    "fullyCold": false,
+    "promptTiming": {
+      "ms": 2248.86,
+      "tokens": 30579,
+      "tokensPerSecond": 13597.56
+    },
+    "generationTiming": {
+      "ms": 1012.53,
+      "tokens": 240,
+      "tokensPerSecond": 236.04
+    },
+    "naturalTermination": true,
+    "maxTokens": 4096
+  },
+  "nextRequest": {
+    "nativeTask": 2696,
+    "sourceKind": "same CLI conversation after two real fixture Read tool results",
+    "cachedTokens": 33122,
+    "newTokens": 208,
+    "promptTiming": {
+      "ms": 83.27,
+      "tokens": 208,
+      "tokensPerSecond": 2497.99
+    },
+    "generationTiming": {
+      "ms": 4161.89,
+      "tokens": 1012,
+      "tokensPerSecond": 242.92
+    },
+    "promptTimeRatio": 27.00684520235379
+  },
+  "initialLargerRequestPreserved": true,
+  "slotErase": {
+    "status": 501,
+    "actualMessage": "This server does not support slots action. Start it with --slot-save-path",
+    "noColdReplayPerformed": true
+  },
+  "sourceHashes": {
+    "_scratch/plan-ex-ab-resume-20261103/native35b/native.stderr.log": "24b981098b913bf85d5b13e2e7f4b6860a5c4dc1e3820054177754ad69954c74",
+    "_scratch/plan-ex-ab-resume-20261103/model-setup/35b-authentic-30k-2/bodies/003.request.json": "2d3f6c446b968d89a721c3e523561b2f094454f9b14eedcbdc231b8bb85cd14c",
+    "_scratch/plan-ex-ab-resume-20261103/model-setup/35b-authentic-30k-2/bodies/004.request.json": "d4bcc586c153486fb27233c613dacf31697254003adb6d773b1332916728c41f",
+    "_scratch/plan-ex-ab-resume-20261103/model-setup/35b-authentic-30k-2/bodies/003.receipt.json": "a136391a08aa3d6cc7834c5b2be8fff1805999fa40303c7c25d6997061abd700",
+    "_scratch/plan-ex-ab-resume-20261103/model-setup/35b-authentic-30k-2/bodies/004.receipt.json": "dca934e30f6024f21afb15738e578a4ff011b8a87361d701fa801bacef7e0bc7",
+    "_scratch/plan-ex-ab-resume-20261103/model-setup/35b-authentic-30k-2/smoke-receipt.json": "04a403ae91353b3f620f3d1dc40283065aa57aa36fb6255cc9581b743bd4a2d5",
+    "_scratch/plan-ex-ab-resume-20261103/native35b/final-state-check.json": "bd5cc3008884f25bed84acdabe8d17f6fb548b372790a46e0e40a8c2ee281518",
+    "_scratch/plan-ex-ab-resume-20261103/native27b/handoff-stopped.json": "efe7e5d7608c1fbaa33814a49a9fe4f95de69fd93f82747e48ec843c896c5f2f",
+    "_scratch/plan-ex-ab-resume-20261103/native27b/prior-stop-receipt.json": "8e21c2647b2ce3d1331c189180fec49bc48cb17dfbb348fc54d273d28ffe782b"
+  },
+  "27B": "not started: helper restoration differed; stopped before unload/start",
+  "Flash": "not attempted after unexpected shared helper state",
+  "restoration": "owned native PID gone/1235 empty; concurrent helper differs and was preserved; original helper settings NOT restored",
+  "routing": "restored/read back local-first, restartRequired false",
+  "tailnet": "restored to original Stopped state",
+  "limits": [
+    "One near30k live35B reading with cached prefix; not two fully cold readings",
+    "No all-model tool/cache or C2 gate acceptance",
+    "API replay helper was inert-tested only",
+    "No cause inferred for concurrent helper appearance"
+  ],
+  "nativeExitCause": "ordinary coordinator-requested stop of verified idle owned PID, before handoff"
+}

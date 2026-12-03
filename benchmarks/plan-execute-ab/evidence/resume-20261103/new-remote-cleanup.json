@@ -1,0 +1,44 @@
+{
+  "status": "blocked",
+  "denial": "rejected: blocked by policy",
+  "removalAttempts": 1,
+  "reparsePoints": 0,
+  "folders": [
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cli-20261103",
+      "before": {
+        "files": 23,
+        "directories": 1,
+        "bytes": 44170
+      },
+      "after": {
+        "files": 23,
+        "directories": 1,
+        "bytes": 44170
+      }
+    },
+    {
+      "path": "C:\\Users\\shutu\\.orchestrator\\_scratch\\aio-transfers\\plan-ex-ab-cli-20261103-27b",
+      "before": {
+        "files": 3,
+        "directories": 1,
+        "bytes": 4832
+      },
+      "after": {
+        "files": 3,
+        "directories": 1,
+        "bytes": 4832
+      }
+    }
+  ],
+  "namesAndBytesUnchanged": true,
+  "actualRemoved": {
+    "files": 0,
+    "directories": 0
+  },
+  "otherFilesModified": false,
+  "deletionStopped": true,
+  "source": "remote cleanup worker summary and metadata readback; primary command-denial event not included in this bounded response",
+  "remoteInstanceId": "x6hv2xfu5",
+  "workerTerminated": true
+}

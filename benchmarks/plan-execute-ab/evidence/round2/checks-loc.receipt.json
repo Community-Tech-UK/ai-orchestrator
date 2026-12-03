@@ -1,0 +1,26 @@
+{
+  "name": "checks-loc",
+  "command": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "check:ts-max-loc"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+  "startedAtUtc": "2026-11-02T18:51:49.806744+00:00",
+  "durationSeconds": 0.961,
+  "actualExit": 0,
+  "timedOut": false,
+  "cleanupError": null,
+  "log": "checks-loc.log",
+  "logSha256": "73f718920ea45afb6a2fced34873744a58dd42e72a2829238cbc5e33fc837542",
+  "envOverrides": {
+    "AIO_TEST_SUMMARY": "0",
+    "TSX_DISABLE_CACHE": "1",
+    "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+    "TMPDIR": "_scratch/plan-execute-ab-round2/gates/tmp",
+    "NG_BUILD_MAX_WORKERS": "2"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "root-lint",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "lint"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-02T21:26:03.595121+00:00",
+  "seconds": 18.486,
+  "exitCode": 0,
+  "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+  "envOverrides": {
+    "AIO_TEST_SUMMARY": "0"
+  },
+  "log": "root-lint.log",
+  "logBytes": 89,
+  "logSha256": "a9f86453985a02868554a836eef151dc9a361f1e39714fc833e0933028e09a98"
+}

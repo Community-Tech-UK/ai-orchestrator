@@ -1,0 +1,50 @@
+{
+  "at": "2026-11-02T19:31:02.000970+00:00",
+  "reportReceiptsSealWrittenBeforeCleanup": true,
+  "compressedRawOutputVerifiedBeforeCleanup": true,
+  "removedOwnedRuntime": [
+    {
+      "path": "_scratch/plan-execute-ab-resume/checks/compile-cache",
+      "existed": true,
+      "files": 3175,
+      "bytes": 21067772,
+      "removed": true
+    },
+    {
+      "path": "_scratch/plan-execute-ab-round2/gates/compile-cache",
+      "existed": true,
+      "files": 3175,
+      "bytes": 21063172,
+      "removed": true
+    },
+    {
+      "path": "_scratch/plan-execute-ab-round2/gates/tmp",
+      "existed": true,
+      "files": 0,
+      "bytes": 0,
+      "removed": true
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/node_modules/.vite",
+      "existed": true,
+      "files": 1,
+      "bytes": 1634,
+      "removed": true
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/node_modules/.vite-temp",
+      "existed": true,
+      "files": 0,
+      "bytes": 0,
+      "removed": true
+    }
+  ],
+  "existingWorktreeDependenciesPreserved": true,
+  "existingBuildOutputPreserved": true,
+  "historicalExportsOrInstallsCreated": false,
+  "databaseOrBrowserRuntimeCreated": false,
+  "remoteTasksServicesOrTranslatorsStarted": false,
+  "hostGlobalCachesNotDeleted": true,
+  "fullSuiteRun": false,
+  "scope": "Initial owned compile/test-cache cleanup before the subsequent credential/server window; later remote runtime cleanup is recorded separately in remote-cleanup.json."
+}

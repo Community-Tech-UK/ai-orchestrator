@@ -1,0 +1,23 @@
+{
+  "name": "socket-identity",
+  "argv": [
+    "rtk",
+    "proxy",
+    "python3",
+    "-c",
+    "import os,json;from pathlib import Path; print(json.dumps({\"worktreeDependencyInstallReal\":str(Path(\"node_modules\").resolve()),\"worktreeDependencyInstallIsLink\":Path(\"node_modules\").is_symlink(),\"rootDependencyInstallReal\":str(Path(\"/Users/suas/work/orchestrat0r/ai-orchestrator/node_modules\").resolve()),\"unixDockerSocket\":os.path.realpath(\"/var/run/docker.sock\"),\"userDockerSocket\":os.path.realpath(str(Path.home()/\".docker/run/docker.sock\"))}))"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:57:07.046639+00:00",
+  "seconds": 0.037,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-socket-identity",
+    "TMPDIR": "/tmp/aio-r4-e8h45wy9"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/socket-identity.log",
+  "logBytes": 402,
+  "logSha256": "d5ca7d2ddc3ef59b5ca29e1d30e8fd037828fbd1a91263cde246b9fe665b5372"
+}

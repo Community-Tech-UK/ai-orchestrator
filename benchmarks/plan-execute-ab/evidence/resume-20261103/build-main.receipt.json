@@ -1,0 +1,23 @@
+{
+  "name": "build-main",
+  "argv": [
+    "rtk",
+    "proxy",
+    "npm",
+    "run",
+    "build:main"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-03T00:44:47.675598+00:00",
+  "seconds": 44.356,
+  "exitCode": 0,
+  "envOverrides": {
+    "PATHPrefix": "/Users/suas/.nvm/versions/node/v24.22.1/bin",
+    "AIO_TEST_SUMMARY": "0",
+    "AIO_TEST_OUT_SUFFIX": "resume-20261103-build-main",
+    "TMPDIR": "/tmp/aio-r4-e8h45wy9"
+  },
+  "log": "_scratch/plan-ex-ab-resume-20261103/build-main.log",
+  "logBytes": 284,
+  "logSha256": "adaa3f34dfaf999495ea6d16e654da50257e399675bbc663deec138ee354aaf9"
+}

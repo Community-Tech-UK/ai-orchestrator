@@ -1,0 +1,24 @@
+{
+  "name": "isolation-guard",
+  "argv": [
+    "rtk",
+    "proxy",
+    "node",
+    "--import",
+    "tsx",
+    "-e",
+    "const fs=require(\"node:fs\"),p=require(\"node:path\"),m=require(\"node:module\");const {assertNoAncestorDependencies}=require(\"./benchmarks/plan-execute-ab/scoring-setup.ts\");const dir=fs.mkdtempSync(p.resolve(\"_scratch/plan-ex-ab-round3/guard-\"));try{const req=m.createRequire(p.join(dir,\"fixture.cjs\"));let rejection;try{assertNoAncestorDependencies(dir);}catch(e){rejection=e.message;}if(!rejection?.includes(\"ancestor node_modules\"))throw Error(\"Expected ancestor rejection\");const bundled=require(\"esbuild\").buildSync({stdin:{contents:\"module.exports=require(\\\"typescript/package.json\\\");\",resolveDir:dir},bundle:true,platform:\"node\",write:false,metafile:true});console.log(JSON.stringify({nodeResolved:req.resolve(\"typescript\"),nativeBundlerInputs:Object.keys(bundled.metafile.inputs),guardRejection:rejection,sourceExportCreated:false,guardChanged:false},null,2));}finally{fs.rmSync(dir,{recursive:true});}"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "startedAt": "2026-11-02T21:23:29.320209+00:00",
+  "seconds": 0.251,
+  "exitCode": 0,
+  "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+  "envOverrides": {
+    "AIO_TEST_SUMMARY": "0",
+    "TMPDIR": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-ex-ab-round3/tmp"
+  },
+  "log": "isolation-guard.log",
+  "logBytes": 505,
+  "logSha256": "20b4280558e17964f0bf643d5797ec07f38508e64ace4d4b68c459fbf7b35acd"
+}

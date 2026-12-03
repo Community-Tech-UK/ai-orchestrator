@@ -5,6 +5,7 @@ import { summarizeCosts } from './cost';
 import { evaluateDecisionRules } from './decision-rules';
 import { isSolved } from './scorer';
 import { reconcileRunRecords } from './session';
+import { speedGateDecisionFromEntries } from './speed-gate';
 import { newcombeDifferenceInterval, wilsonInterval } from './stats';
 import type {
   ArmId,
@@ -131,7 +132,12 @@ export function buildReport(
   const { records: cellRecords, duplicates } = reconcileRunRecords(runs);
   const reportNotes = duplicates > 0
     ? [...notes, `${duplicates} duplicate run record(s) ignored — one record per task/arm/run cell counts`]
-    : notes;
+    : [...notes];
+  if (cellRecords.some((run) => run.armId === 'G')) {
+    reportNotes.push('Arm G results are descriptive: equivalent execution limits with Claude have not been established. '
+      + 'Codex reports completed model output, so stopping its stream cannot guarantee the same pre-execution budget. '
+      + 'Do not use retained G comparisons for a quality, speed or subscription recommendation.');
+  }
   const armIds = [...new Set(cellRecords.map((run) => run.armId))];
   const arms = armIds.map((armId) => summarizeArm(armId, cellRecords.filter((run) => run.armId === armId), pairs));
 
@@ -180,8 +186,8 @@ export function buildReport(
   // conflict with them; preferring the side the tests mark worse does.
   // Never the majority of different repeat patches: the judged patch has ONE
   // outcome, identified by its run number (`subjectRunNumber`/`baselineRunNumber`
-  // recorded at judging time). Pairs predating those fields are aligned with
-  // the run `judgeSession` actually picked for them — the cell's first record.
+  // recorded at judging time) and its patch digest. Missing identities are
+  // unavailable, never inferred from current record ordering or repeat votes.
   const runsByCell = new Map<string, RunRecord[]>();
   for (const run of cellRecords) {
     const key = `${run.taskId}::${run.armId}`;
@@ -189,18 +195,24 @@ export function buildReport(
     list.push(run);
     runsByCell.set(key, list);
   }
-  const judgedRunOutcome = (taskId: string, armId: ArmId, runNumber?: number): 'pass' | 'fail' | 'unknown' => {
+  const judgedRunOutcome = (taskId: string, armId: ArmId, runNumber?: number, digest?: string): 'pass' | 'fail' | 'unknown' => {
+    if (runNumber === undefined || !digest) return 'unknown';
     const cell = runsByCell.get(`${taskId}::${armId}`) ?? [];
-    const run = runNumber === undefined ? cell[0] : cell.find((entry) => entry.runNumber === runNumber);
-    if (!run || run.score === undefined) return 'unknown';
+    const run = cell.find((entry) => entry.runNumber === runNumber);
+    if (!run || run.score === undefined || run.patchSha256 !== digest) return 'unknown';
     return run.score.hiddenTests.passed ? 'pass' : 'fail';
   };
   let conflictsWithHiddenTests = 0;
+  let hiddenTestComparisonsUnavailable = 0;
   for (const pair of pairs) {
-    if (pair.verdict === 'judge-unavailable' || pair.verdict === 'tie') continue;
-    const subject = judgedRunOutcome(pair.taskId, pair.armId, pair.subjectRunNumber);
-    const baseline = judgedRunOutcome(pair.taskId, 'A', pair.baselineRunNumber);
-    if (subject === 'unknown' || baseline === 'unknown' || subject === baseline) continue;
+    if (pair.verdict === 'judge-unavailable') continue;
+    const subject = judgedRunOutcome(pair.taskId, pair.armId, pair.subjectRunNumber, pair.subjectPatchSha256);
+    const baseline = judgedRunOutcome(pair.taskId, 'A', pair.baselineRunNumber, pair.baselinePatchSha256);
+    if (subject === 'unknown' || baseline === 'unknown') {
+      hiddenTestComparisonsUnavailable += 1;
+      continue;
+    }
+    if (pair.verdict === 'tie' || subject === baseline) continue;
     const testsPreferArm = subject === 'pass';
     if ((pair.verdict === 'arm-win') !== testsPreferArm) conflictsWithHiddenTests += 1;
   }
@@ -213,6 +225,7 @@ export function buildReport(
       bothJudgesCalled: bothCalled,
       sameVerdict,
       conflictsWithHiddenTests,
+      hiddenTestComparisonsUnavailable,
     },
     speedGate,
     speedSamples,
@@ -377,6 +390,7 @@ export function renderReportMarkdown(report: BenchmarkReport): string {
   lines.push(`- Judge pairs with both judges answering: ${report.judgeAgreement.bothJudgesCalled}`);
   lines.push(`- Pairs where both judges gave the same verdict: ${report.judgeAgreement.sameVerdict}`);
   lines.push(`- Judge verdicts that conflict with hidden tests: ${report.judgeAgreement.conflictsWithHiddenTests} (tests never overridden)`);
+  lines.push(`- Judge verdicts that cannot be compared with hidden tests: ${report.judgeAgreement.hiddenTestComparisonsUnavailable} (missing or changed scored patch identity)`);
   lines.push('');
   lines.push('## Local model speeds');
   lines.push('');
@@ -384,9 +398,10 @@ export function renderReportMarkdown(report: BenchmarkReport): string {
     lines.push('| Model | Measured at | Prompt tok/s | Write tok/s | Source | Gate |');
     lines.push('|---|---|---|---|---|---|');
     for (const entry of report.speedSamples) {
-      const gate = entry.decision
-        ? (entry.decision.keepC2 ? 'PASS (keep C2)' : 'FAIL (drop C2)')
-        : 'n/a';
+      const eligibleDecision = speedGateDecisionFromEntries([entry]);
+      const gate = eligibleDecision
+        ? (eligibleDecision.keepC2 ? 'PASS (keep C2)' : 'FAIL (drop C2)')
+        : entry.modelKey === 'qwen3.8-flash-next' ? 'withheld' : 'n/a';
       lines.push(
         `| ${entry.modelKey} | ${entry.measuredAt} | ${entry.sample.promptTokensPerSec.toFixed(0)} | `
         + `${entry.sample.writeTokensPerSec.toFixed(1)} | ${entry.sample.source ?? 'unknown'} | ${gate} |`,
@@ -398,7 +413,9 @@ export function renderReportMarkdown(report: BenchmarkReport): string {
     `- Speed gate (C2 / Flash-Next): ${
       report.speedGate
         ? `${report.speedGate.keepC2 ? 'PASS — keep C2' : 'FAIL — drop C2'} — ${report.speedGate.reasons.join('; ')}`
-        : 'not measured in this session'
+        : report.speedSamples.some((entry) => entry.modelKey === 'qwen3.8-flash-next')
+          ? 'decision withheld: no eligible real 30k-token measurement'
+          : 'not measured in this session'
     }`,
   );
   const armsWithSpeed = report.arms.filter((arm) => arm.localSpeed !== undefined);

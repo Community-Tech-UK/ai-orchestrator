@@ -1,0 +1,13 @@
+{
+  "at": "2026-11-03",
+  "supersedesBudgetCheckCutoff": "budget-reconcile.receipt.json",
+  "recordedMeteredUsd": "66.278098505",
+  "maximumRemainingUsd": "13.721901495",
+  "providerInvoiceVerified": false,
+  "newLocalSmokeCliCalls": 2,
+  "newScoredCells": 0,
+  "newPaidPlannerOrJudgeCalls": 0,
+  "newApiReplayCalls": 0,
+  "budgetOverrunAuthorized": false,
+  "fullRunAuthorized": false
+}

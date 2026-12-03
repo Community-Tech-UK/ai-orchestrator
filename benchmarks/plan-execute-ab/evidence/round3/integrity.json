@@ -1,0 +1,62 @@
+{
+  "sourceHEAD": "4813258422e03fdce02debaf8bd3c6ca66e28c05",
+  "unchangedControls": [
+    {
+      "path": "package.json",
+      "matchesHEAD": true,
+      "sha256": "3393f191f632f01d931b80c15817610d7d40ced49ede3bcbeed70f43bbe8daa9"
+    },
+    {
+      "path": "package-lock.json",
+      "matchesHEAD": true,
+      "sha256": "98971ed6605f01cb77c51ce10fa0c8aa71b6c9607d545c10038ea594ccf2626c"
+    },
+    {
+      "path": "tsconfig.json",
+      "matchesHEAD": true,
+      "sha256": "42a169fcfbf13632ac078dc1cb742fcbfd8ee61d47148dd17b10bb764bbc83bd"
+    },
+    {
+      "path": "tsconfig.spec.json",
+      "matchesHEAD": true,
+      "sha256": "eae831e25a546eb2a69d759e14f4597ffd4fdf6b35fa24abc7fe93abf8df001f"
+    },
+    {
+      "path": "tsconfig.electron.json",
+      "matchesHEAD": true,
+      "sha256": "94fc9f75f4dd6f7a503487da6aeb7ebf78892ab04f7f4394130f565b87915564"
+    },
+    {
+      "path": "vitest.config.ts",
+      "matchesHEAD": true,
+      "sha256": "7f99cc0abe17c60d7df42f6ffc7b206acfe5eef461a0aef1e369463de55b3152"
+    },
+    {
+      "path": "scripts/run-tests-quiet.js",
+      "matchesHEAD": true,
+      "sha256": "c59485cd0d6348f799ec273deafc64af58ae5f2f95063598554163ec4e241f70"
+    },
+    {
+      "path": "scripts/__tests__/dependency-compatibility.spec.ts",
+      "matchesHEAD": true,
+      "sha256": "1ffb4b606a1edb0fe4b040c4017edde62984c96ac95a02b65b1ae8bf94fa3714"
+    },
+    {
+      "path": "src/shared/types/model-token-guard.spec.ts",
+      "matchesHEAD": true,
+      "sha256": "5f84196e505650d36dba9d8019dd7bec9b0054153be1bbb4243a244dfa998bf0"
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/scoring-setup.ts",
+      "matchesHEAD": true,
+      "sha256": "a7a51cf3a7f235492eabcbd0aacddeb772ce397ac96994943557a2c952f60b2f"
+    },
+    {
+      "path": "benchmarks/plan-execute-ab/scorer.ts",
+      "matchesHEAD": true,
+      "sha256": "973d293a6c21280cee48b143a1ca44d91d4767a16dddd6fcaf3fea425e643bc5"
+    }
+  ],
+  "outsideWorktreeCopyCreated": false,
+  "wholeExperimentAccepted": false
+}

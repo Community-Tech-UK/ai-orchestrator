@@ -176,6 +176,11 @@ function snapshotHelpers(psJson) {
   });
 }
 
+/** True when a loaded entry has the context and parallel setting the record asked for. */
+function matchesRecord(entry, helper) {
+  return entry.contextLength === helper.contextLength && (helper.parallel === null || entry.parallel === helper.parallel);
+}
+
 function loadArgs(helper) {
   const args = ['load', helper.model, '--identifier', helper.identifier, '--context-length', String(helper.contextLength)];
   if (helper.parallel !== null) args.push('--parallel', String(helper.parallel));
@@ -341,19 +346,47 @@ class Window {
     };
   }
 
-  /** Reloads every helper in the record that is not loaded, then reads them back idle. Throws if one did not come back. */
+  /**
+   * Reloads every helper in the record that is not loaded, then reads them back idle and checks the GPU holds about as
+   * much as before the window. LM Studio can bring a model back with most of it in system memory and `lms ps` does not
+   * show that, so a low reading triggers one unload and reload with full GPU offload; a second low reading is a failure.
+   * Throws if a helper did not come back.
+   */
   async restoreHelpers(record) {
     const wanted = record.helpers || [];
     const loadedNow = wanted.length === 0 ? [] : JSON.parse(await this.lmsPs());
     const failures = [];
     for (const helper of wanted) {
-      if (loadedNow.some((entry) => entry.identifier === helper.identifier)) {
+      const loaded = loadedNow.find((entry) => entry.identifier === helper.identifier);
+      if (loaded && matchesRecord(loaded, helper)) {
         this.step('helper-already-loaded', helper.identifier);
         continue;
       }
-      const result = await this.deps.run(this.config.lms, loadArgs(helper), { timeoutMs: 600_000 });
-      this.step('helper-load', { identifier: helper.identifier, exit: result.code });
-      if (result.code !== 0) failures.push(`${helper.identifier}: lms load exited ${result.code}`);
+      if (loaded) {
+        // Something else (LM Studio's on-demand load) brought the helper back at its defaults, for example context 8192 and
+        // parallel 4 on 30 Nov. Putting it back exactly means replacing that copy, but never one that is answering a request.
+        if (loaded.status !== 'idle' || loaded.queued !== 0) {
+          failures.push(`${helper.identifier}: loaded with context ${loaded.contextLength}, parallel ${loaded.parallel} but busy, so it was not replaced`);
+          continue;
+        }
+        const unloaded = await this.deps.run(this.config.lms, ['unload', helper.identifier], { timeoutMs: 300_000 });
+        this.step('helper-replace-unload', { identifier: helper.identifier, exit: unloaded.code, contextLength: loaded.contextLength, parallel: loaded.parallel });
+        if (unloaded.code !== 0) { failures.push(`${helper.identifier}: lms unload of the wrongly loaded copy exited ${unloaded.code}`); continue; }
+      }
+      await this.loadHelper(helper, failures);
+    }
+    if (wanted.length > 0 && failures.length === 0 && Number.isFinite(record.gpuUsedMiBBefore)) {
+      let low = await this.gpuTooLow(record);
+      if (low) {
+        for (const helper of wanted) {
+          const unloaded = await this.deps.run(this.config.lms, ['unload', helper.identifier], { timeoutMs: 300_000 });
+          this.step('helper-reload-unload', { identifier: helper.identifier, exit: unloaded.code, gpuUsedMiB: low.used });
+          if (unloaded.code !== 0) failures.push(`${helper.identifier}: lms unload for the offload reload exited ${unloaded.code}`);
+          else await this.loadHelper(helper, failures);
+        }
+        if (failures.length === 0) low = await this.gpuTooLow(record);
+        if (low && failures.length === 0) failures.push(`GPU memory in use is ${low.used} MiB after the reload, below ${low.floor} MiB (75% of the ${record.gpuUsedMiBBefore} MiB before the window); the helper is not fully on the GPU`);
+      }
     }
     if (wanted.length > 0) {
       const after = JSON.parse(await this.lmsPs());
@@ -366,6 +399,30 @@ class Window {
       }
     }
     if (failures.length > 0) throw new Error(`helpers not restored: ${failures.join('; ')}`);
+  }
+
+  async loadHelper(helper, failures) {
+    const result = await this.deps.run(this.config.lms, loadArgs(helper), { timeoutMs: 600_000 });
+    this.step('helper-load', { identifier: helper.identifier, exit: result.code });
+    if (result.code !== 0) failures.push(`${helper.identifier}: lms load exited ${result.code}`);
+  }
+
+  /** null when the GPU holds at least 75% of what it held before the window, otherwise the reading and the floor. */
+  async gpuTooLow(record) {
+    const used = await this.deps.gpuUsedMiB();
+    const floor = Math.floor(record.gpuUsedMiBBefore * 0.75);
+    this.step('helper-gpu-readback', { usedMiB: used, beforeMiB: record.gpuUsedMiBBefore });
+    return used < floor ? { used, floor } : null;
+  }
+
+  /** taskkill returns before the process is gone, so give it a few seconds to exit before calling the kill a failure. */
+  async waitForExit(record, timeoutMs = 15_000) {
+    const deadline = this.deps.now() + timeoutMs;
+    for (;;) {
+      if (!(await this.isOwned(record))) return true;
+      if (this.deps.now() >= deadline) return false;
+      await this.deps.sleep(500);
+    }
   }
 
   async waitForPortEmpty(timeoutMs = 30_000) {
@@ -390,7 +447,7 @@ class Window {
       if (await this.isOwned(record)) {
         await this.deps.killTree(record.server.pid);
         this.step('server-killed', record.server.pid);
-        if (await this.isOwned(record)) throw new Error(`server ${record.server.pid} is still running after the kill; the record was kept`);
+        if (!(await this.waitForExit(record))) throw new Error(`server ${record.server.pid} is still running after the kill; the record was kept`);
         result.serverStopped = true;
       } else {
         // Gone already, or the id now belongs to another program: leave any such program alone.
@@ -431,6 +488,7 @@ class Window {
 
     // Write the way back before changing anything, so an interrupted start can always be recovered with stop.
     const record = { version: 1, openedAt: deps.now(), helpers, server: null, keySha256Prefix: keySha256.slice(0, 8) };
+    if (helpers.length > 0) record.gpuUsedMiBBefore = await deps.gpuUsedMiB();
     this.writeRecord(record);
     const receipt = { helpersUnloaded: helpers.map((h) => h.identifier) };
     try {

@@ -1,0 +1,207 @@
+[
+  {
+    "name": "root-typecheck",
+    "argv": [
+      "rtk",
+      "proxy",
+      "npx",
+      "--no-install",
+      "tsc",
+      "--noEmit"
+    ],
+    "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+    "startedAt": "2026-11-02T19:23:34.198357+00:00",
+    "seconds": 36.43,
+    "exitCode": 0,
+    "timedOut": false,
+    "log": "root-typecheck.log",
+    "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "spec-typecheck",
+    "argv": [
+      "rtk",
+      "proxy",
+      "npm",
+      "run",
+      "typecheck:spec"
+    ],
+    "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+    "startedAt": "2026-11-02T19:24:10.632147+00:00",
+    "seconds": 63.522,
+    "exitCode": 0,
+    "timedOut": false,
+    "log": "spec-typecheck.log",
+    "logSha256": "4e31c408e8be4057c1075f658596af0cb057c7a9329948cca2022b8326a00133"
+  },
+  {
+    "name": "root-lint",
+    "argv": [
+      "rtk",
+      "proxy",
+      "npm",
+      "run",
+      "lint"
+    ],
+    "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+    "startedAt": "2026-11-02T19:25:14.156440+00:00",
+    "seconds": 16.453,
+    "exitCode": 0,
+    "timedOut": false,
+    "log": "root-lint.log",
+    "logSha256": "a9f86453985a02868554a836eef151dc9a361f1e39714fc833e0933028e09a98"
+  },
+  {
+    "name": "loc",
+    "argv": [
+      "rtk",
+      "proxy",
+      "npm",
+      "run",
+      "check:ts-max-loc"
+    ],
+    "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+    "startedAt": "2026-11-02T19:25:30.610347+00:00",
+    "seconds": 1.238,
+    "exitCode": 0,
+    "timedOut": false,
+    "log": "loc.log",
+    "logSha256": "3aedb89e4d20cfe687fe79f4e9b3737067d60b61bd8431149bfd542c6262270d"
+  },
+  {
+    "name": "ui-hints",
+    "argv": [
+      "rtk",
+      "proxy",
+      "npm",
+      "run",
+      "check:ui-hints"
+    ],
+    "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+    "startedAt": "2026-11-02T19:25:31.849755+00:00",
+    "seconds": 3.323,
+    "exitCode": 0,
+    "timedOut": false,
+    "log": "ui-hints.log",
+    "logSha256": "cfae05f028036aa875793a50f5e5465f68de5c3350dcd79a90d6b964e57bbd6b"
+  },
+  {
+    "name": "build-main",
+    "argv": [
+      "rtk",
+      "proxy",
+      "npm",
+      "run",
+      "build:main"
+    ],
+    "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+    "startedAt": "2026-11-02T19:25:35.173373+00:00",
+    "seconds": 43.219,
+    "exitCode": 0,
+    "timedOut": false,
+    "log": "build-main.log",
+    "logSha256": "bf6fbf95c9b589b9915fabb161bec299a6e2e8104449631968d466da49195716"
+  },
+  {
+    "name": "build-renderer",
+    "argv": [
+      "rtk",
+      "proxy",
+      "npm",
+      "run",
+      "build:renderer"
+    ],
+    "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+    "startedAt": "2026-11-02T19:26:18.393767+00:00",
+    "seconds": 25.646,
+    "exitCode": 0,
+    "timedOut": false,
+    "log": "build-renderer.log",
+    "logSha256": "4108d924369c8f9c49cde30fbaba84a63295a26c19327dcb6201c1a1b06b39d0"
+  },
+  {
+    "name": "benchmark-typecheck",
+    "argv": [
+      "rtk",
+      "proxy",
+      "npx",
+      "--no-install",
+      "tsc",
+      "--noEmit",
+      "-p",
+      "benchmarks/plan-execute-ab/tsconfig.json"
+    ],
+    "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+    "startedAt": "2026-11-02T19:26:44.040810+00:00",
+    "seconds": 1.859,
+    "exitCode": 0,
+    "timedOut": false,
+    "log": "benchmark-typecheck.log",
+    "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "benchmark-lint",
+    "argv": [
+      "rtk",
+      "proxy",
+      "npx",
+      "--no-install",
+      "eslint",
+      "benchmarks/plan-execute-ab",
+      "--ext",
+      ".ts"
+    ],
+    "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+    "startedAt": "2026-11-02T19:26:45.900840+00:00",
+    "seconds": 1.901,
+    "exitCode": 0,
+    "timedOut": false,
+    "log": "benchmark-lint.log",
+    "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "benchmark-tests",
+    "argv": [
+      "rtk",
+      "proxy",
+      "npx",
+      "--no-install",
+      "vitest",
+      "run",
+      "--config",
+      "benchmarks/plan-execute-ab/vitest.config.ts",
+      "--reporter=json",
+      "--outputFile=/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-resume/checks/benchmark-results.json"
+    ],
+    "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+    "startedAt": "2026-11-02T19:26:47.802807+00:00",
+    "seconds": 24.091,
+    "exitCode": 0,
+    "timedOut": false,
+    "log": "benchmark-tests.log",
+    "logSha256": "03d1e104557b9a2d93e1bd738baf8f4b8fe4fc6db11f20da5d18181ce655b74a",
+    "tests": {
+      "success": true,
+      "numTotalTests": 320,
+      "numPassedTests": 320,
+      "numFailedTests": 0,
+      "numPendingTests": 0
+    }
+  },
+  {
+    "name": "archive-integrity",
+    "argv": [
+      "rtk",
+      "proxy",
+      "python3",
+      "benchmarks/plan-execute-ab/evidence/verify_archive.py"
+    ],
+    "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+    "startedAt": "2026-11-02T19:27:11.896288+00:00",
+    "seconds": 0.178,
+    "exitCode": 0,
+    "timedOut": false,
+    "log": "archive-integrity.log",
+    "logSha256": "06072e60c27a9acc4732904a78d6624ac5f69a9150ff08f84dec1fe50efbf359"
+  }
+]

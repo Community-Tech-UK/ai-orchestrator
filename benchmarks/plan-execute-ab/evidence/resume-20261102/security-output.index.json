@@ -1,0 +1,109 @@
+{
+  "archive": "security-output.tar.gz",
+  "sha256": "4f55c3b49d2d04074180beda85744e231743948b4028a390a11b1cf75f0b2569",
+  "bytes": 21162,
+  "files": [
+    {
+      "path": "after-unload.ps.json",
+      "bytes": 4,
+      "sha256": "a5338d955b09046ec0b16f3a9625b7955c763aae07dc722e474e6078745f932f"
+    },
+    {
+      "path": "before-restore.ps.json",
+      "bytes": 4,
+      "sha256": "a5338d955b09046ec0b16f3a9625b7955c763aae07dc722e474e6078745f932f"
+    },
+    {
+      "path": "before-restore.runtime.txt",
+      "bytes": 1142,
+      "sha256": "8028cfe9f23fda10ab74563fec058ffecae38e2c7f3d179c5a8b855712c106c9"
+    },
+    {
+      "path": "before-unload.ps.json",
+      "bytes": 636,
+      "sha256": "7343691462193aed19e041a0c094fa06dec1eb0423dceff9ac793de7b7e14d96"
+    },
+    {
+      "path": "before.runtime.txt",
+      "bytes": 1142,
+      "sha256": "8028cfe9f23fda10ab74563fec058ffecae38e2c7f3d179c5a8b855712c106c9"
+    },
+    {
+      "path": "final-independent.ps.json",
+      "bytes": 636,
+      "sha256": "2d0be198277614ccf4cdfd2e74b06a6e505e6de64e5bf4ca90e0434f0d1b25e0"
+    },
+    {
+      "path": "final-verification.json",
+      "bytes": 491,
+      "sha256": "3d730281a3d32f267386298300b0f9124bd0fc7b113793ca8574e4540ae3ccaf"
+    },
+    {
+      "path": "listener.json",
+      "bytes": 91,
+      "sha256": "4c786c9b9253565816999aa306f81a98c2884c15e48639e3b92166c4e517ebb4"
+    },
+    {
+      "path": "native-arguments.json",
+      "bytes": 579,
+      "sha256": "2f83a5713b12fe42ccb365e4ea83fde38502f35ace603f30fd6451b3892d8cb6"
+    },
+    {
+      "path": "native-help.stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "native-help.stdout.log",
+      "bytes": 61953,
+      "sha256": "0bee1a6813efe44aa8177a5631f4391a0086ea1fc8e1a2674be61e5b3e17623f"
+    },
+    {
+      "path": "native.pid.txt",
+      "bytes": 7,
+      "sha256": "ef281752bfb59f58294910cb9c03dd0e2575043d0db4a6e1b05e26ab7e551a91"
+    },
+    {
+      "path": "native.stderr.log",
+      "bytes": 796,
+      "sha256": "a1269c3fab45f22c03f2d8175b6736be722d70524b7b044e35bb658070019fd9"
+    },
+    {
+      "path": "native.stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "receipt.json",
+      "bytes": 1571,
+      "sha256": "584c6334bf995f10d25cb50fc26b341065daec8988b78c52074b3bd8b575df45"
+    },
+    {
+      "path": "restore.log",
+      "bytes": 19048,
+      "sha256": "17309324e5593d882d9c5b819765c5b6db97004a90fcac844fb2b995ff93b9b1"
+    },
+    {
+      "path": "restored.ps.json",
+      "bytes": 636,
+      "sha256": "2d0be198277614ccf4cdfd2e74b06a6e505e6de64e5bf4ca90e0434f0d1b25e0"
+    },
+    {
+      "path": "restored.runtime.txt",
+      "bytes": 1142,
+      "sha256": "8028cfe9f23fda10ab74563fec058ffecae38e2c7f3d179c5a8b855712c106c9"
+    },
+    {
+      "path": "run-diagnostic.ps1",
+      "bytes": 12675,
+      "sha256": "1b6b0be1fd4b671957ae1cc7c63b1392b80b02d99757c3ebd8bf65c228cd66ee"
+    },
+    {
+      "path": "unload.log",
+      "bytes": 40,
+      "sha256": "3a24decd2753e7c8f6ae5fb4fc63d83fdb08d30e07d3ed80ceed73d1ad537af5"
+    }
+  ],
+  "containsNoKeyFile": true,
+  "verifiedMembers": 20
+}

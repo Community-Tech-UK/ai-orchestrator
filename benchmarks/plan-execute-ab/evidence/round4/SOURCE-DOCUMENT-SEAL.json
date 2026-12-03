@@ -1,0 +1,35 @@
+{
+  "kind": "pre-local-runtime-cleanup",
+  "wholeExperimentAccepted": false,
+  "reviewVerdict": "FAIL",
+  "reviewedBeforeLocalCleanup": true,
+  "evidenceFiles": {
+    "benchmarks/plan-execute-ab/evidence/round4/PRE-CLEANUP-SEAL.json": "343f038a53144e1b9a1727bc8f629ae1a437d3e0dc647fac73e4370fc77ff1dc",
+    "benchmarks/plan-execute-ab/evidence/round4/REPORT.md": "8b05bb5ddeba42fe508d0c5534677aa8af52415197044e203f35cdf38b523570",
+    "benchmarks/plan-execute-ab/evidence/round4/command-output.index.json": "9e4b65cecdf9fa9b966895e6eec08a0fac4c03abbe1950f176e5cc360827a0f3",
+    "benchmarks/plan-execute-ab/evidence/round4/command-output.tar.xz": "6ce1471f46187d6dd3ad9ac8269a0344de6c9761777be1c2542ebb78e13e561a",
+    "benchmarks/plan-execute-ab/evidence/round4/fresh-review.md": "4b67b12266f06fd9beeb0b73fedc5f382cfbe7332da890aa9818b335d707d8a7",
+    "benchmarks/plan-execute-ab/evidence/round4/native-output.index.json.gz": "75201128c7952821c290576e20331d9374c009601f86f5667352b338b35c483a",
+    "benchmarks/plan-execute-ab/evidence/round4/native-output.tar.xz": "e3cba06c243b702de7c5ec92c3822c384fbb338444fd3fa4bcb8705f260c9831",
+    "benchmarks/plan-execute-ab/evidence/round4/receipts.json": "22093491c1f65b5b0dcca1fcace80823208e9ddd81fad4157220e3de00dd6b2d",
+    "benchmarks/plan-execute-ab/evidence/round4/remote-cleanup-primary.json": "3ce1852c67422a037cf6c566f62bd4b23e18e028909648585b8469af1d002df0",
+    "benchmarks/plan-execute-ab/evidence/round4/remote-cleanup.json": "5497959420e9179c6e8d936c08c82c76b85ed8a5045ca9a763d5e23b04d6ccb7",
+    "benchmarks/plan-execute-ab/evidence/round4/task-lifecycle.json": "0b6ad7020303da567674247fe9949eca3358c57f1fd696f5aae4da39238241d0"
+  },
+  "sourceFiles": {
+    "benchmarks/plan-execute-ab/evidence/verify_archive.py": "886c468c2226b54737067d1120f6ad2903dd14122d083aebca0432052d7491d1",
+    "benchmarks/plan-execute-ab/evidence/README.md": "5f46876b5f690fe364df4663904f163b932b7601563f97b7594ef396a609fc03",
+    "benchmarks/plan-execute-ab/evidence/historical-evidence.index.json": "64fc0283d31b6b5b24941b1538f9340568b8f8153fdc5e382727beb33576cb07",
+    "benchmarks/plan-execute-ab/evidence/historical-evidence.tar.xz": "4352b800c93ba12328320fbc5f3690017efb2ec55019f7956a1c446d51d7caf4",
+    "benchmarks/plan-execute-ab/evidence/historical-evidence.manifest.json.gz": "097e133ccc31ca08996c1b9a19a623eb2a66020f090bcb0337b18c9859d963c2"
+  },
+  "canonicalDocuments": {
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan.md": "fcc072c02cef70d1b6b3f9be82f7f64d50238d7d392e823cc5fce5a0800bc5a3",
+    "/Users/suas/work/orchestrat0r/ai-orchestrator/docs/plans/2026-10-14-local-model-plan-execute-ab_plan_livetest.md": "8d83c114de54e9ece5878b7059cd26cf55dd232720b1789fc1a826ae86427b0a"
+  },
+  "head": "3a9733b63734d565646d3606806c4407f97926be",
+  "branch": "queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "stagedPaths": [],
+  "localCleanupPerformed": false,
+  "remoteCleanup": "BLOCKED_BY_AUTOMATIC_APPROVAL_REVIEW"
+}

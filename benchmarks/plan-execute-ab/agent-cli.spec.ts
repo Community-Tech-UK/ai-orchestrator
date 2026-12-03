@@ -1,8 +1,11 @@
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import fs, { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { once } from 'events';
+import { syncBuiltinESMExports } from 'module';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { parseClaudeStream, parseCodexStream, runCodexAgent } from './agent-cli';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseClaudeStream, parseCodexStream, runClaudeAgent, runCodexAgent } from './agent-cli';
+import { parseLogCostUsd } from './cost';
 
 function resultEvent(fields: Record<string, unknown>): string {
   return JSON.stringify({ type: 'result', ...fields });
@@ -166,10 +169,9 @@ describe('parseCodexStream usage', () => {
 
 describe('parseCodexStream turns count model/tool cycles, not prompt turns', () => {
   const cycleEvents = (n: number): Record<string, unknown>[] => [
-    { type: 'item.started', item: { id: `r-${n}`, type: 'reasoning', text: '' } },
-    { type: 'item.completed', item: { id: `r-${n}`, type: 'reasoning', text: '' } },
-    { type: 'item.started', item: { id: `c-${n}`, type: 'command_execution', command: `step ${n}`, status: 'in_progress' } },
-    { type: 'item.completed', item: { id: `c-${n}`, type: 'command_execution', command: `step ${n}`, exit_code: 0, status: 'completed' } },
+    { type: 'item.completed', item: { id: `r-${n}`, type: 'reasoning', text: 'checking' } },
+    { type: 'item.started', item: { id: `c-${n}`, type: 'command_execution', aggregated_output: '', command: `step ${n}`, status: 'in_progress' } },
+    { type: 'item.completed', item: { id: `c-${n}`, type: 'command_execution', aggregated_output: '', command: `step ${n}`, exit_code: 0, status: 'completed' } },
   ];
 
   it('counts five internal cycles inside one codex prompt turn as five turns', () => {
@@ -186,12 +188,12 @@ describe('parseCodexStream turns count model/tool cycles, not prompt turns', () 
     expect(state.turns).toBe(5);
   });
 
-  it('counts the same cycles from completed-only streams (older fixtures)', () => {
+  it('counts cycles when tools are reported only at completion', () => {
     const lines = [
       JSON.stringify({ type: 'turn.started' }),
       ...[1, 2, 3].flatMap((n) => [
-        JSON.stringify({ type: 'item.completed', item: { type: 'reasoning', text: '' } }),
-        JSON.stringify({ type: 'item.completed', item: { type: 'command_execution', command: `s${n}`, exit_code: 0 } }),
+        JSON.stringify({ type: 'item.completed', item: { type: 'reasoning', text: 'checking' } }),
+        JSON.stringify({ type: 'item.completed', item: { type: 'command_execution', aggregated_output: '', command: `s${n}`, exit_code: 0 } }),
       ]),
     ];
     expect(parseCodexStream(lines).turns).toBe(3);
@@ -202,18 +204,36 @@ describe('parseCodexStream turns count model/tool cycles, not prompt turns', () 
     // the unit `claude --max-turns` counts (one assistant message).
     const lines = [
       JSON.stringify({ type: 'turn.started' }),
-      JSON.stringify({ type: 'item.started', item: { id: 'r', type: 'reasoning', text: '' } }),
-      JSON.stringify({ type: 'item.started', item: { id: 'm', type: 'agent_message', text: 'looking' } }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'r', type: 'reasoning', text: 'checking' } }),
       JSON.stringify({ type: 'item.completed', item: { id: 'm', type: 'agent_message', text: 'looking' } }),
-      JSON.stringify({ type: 'item.started', item: { id: 'c', type: 'command_execution', command: 'ls', status: 'in_progress' } }),
-      JSON.stringify({ type: 'item.completed', item: { id: 'c', type: 'command_execution', command: 'ls', exit_code: 0, status: 'completed' } }),
+      JSON.stringify({ type: 'item.started', item: { id: 'c', type: 'command_execution', aggregated_output: '', command: 'ls', status: 'in_progress' } }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'c', type: 'command_execution', aggregated_output: '', command: 'ls', exit_code: 0, status: 'completed' } }),
     ];
     expect(parseCodexStream(lines).turns).toBe(1);
+  });
+
+  it('keeps parallel tools in one cycle through out-of-order completions', () => {
+    const lines = [
+      { type: 'turn.started' },
+      { type: 'item.completed', item: { id: 'r', type: 'reasoning', text: 'checking' } },
+      { type: 'item.started', item: { id: 'a', type: 'command_execution', command: 'check', aggregated_output: '', status: 'in_progress' } },
+      { type: 'item.started', item: { id: 'b', type: 'mcp_tool_call', server: 'fixture', tool: 'check', arguments: {}, status: 'in_progress' } },
+      { type: 'item.updated', item: { id: 'a', type: 'command_execution', command: 'check', aggregated_output: '', status: 'in_progress' } },
+      { type: 'item.completed', item: { id: 'b', type: 'mcp_tool_call', server: 'fixture', tool: 'check', arguments: {}, status: 'completed' } },
+      { type: 'item.completed', item: { id: 'a', type: 'command_execution', command: 'check', aggregated_output: '', status: 'completed', exit_code: 0 } },
+      { type: 'item.completed', item: { id: 'a', type: 'command_execution', command: 'check', aggregated_output: '', status: 'completed', exit_code: 0 } },
+      { type: 'item.completed', item: { id: 'final', type: 'agent_message', text: 'done' } },
+      { type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } },
+    ].map((event) => JSON.stringify(event));
+    // One response dispatches both tools; the response after their results is second.
+    expect(parseCodexStream(lines).turns).toBe(2);
   });
 });
 
 const fakeDirs: string[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
+  syncBuiltinESMExports();
   for (const dir of fakeDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -226,38 +246,125 @@ function fakeCodexScript(body: string): { dir: string; script: string } {
   return { dir, script };
 }
 
+describe('agent raw-log completion', () => {
+  it('returns only after the complete raw log is closed and terminal billed cost is readable', async () => {
+    const create = fs.createWriteStream;
+    let stream: fs.WriteStream | undefined;
+    vi.spyOn(fs, 'createWriteStream').mockImplementation((...args) => {
+      stream = create(...args);
+      const write = stream._write.bind(stream);
+      stream._write = (chunk, encoding, callback) => { setTimeout(() => write(chunk, encoding, callback), 250); };
+      return stream;
+    });
+    syncBuiltinESMExports();
+    const terminal = resultEvent({ result: 'fixture done', num_turns: 1, total_cost_usd: 1.25,
+      usage: { input_tokens: 3, output_tokens: 2 } });
+    const { dir, script } = fakeCodexScript(`process.stdout.write(${JSON.stringify(terminal + '\n')});`);
+    const path = join(dir, 'agent.log');
+    try {
+      const result = await runClaudeAgent({ prompt: 'fixture', cwd: dir, logPath: path, timeoutMs: 2000, claudeCommand: script });
+      expect(result.error).toBeUndefined();
+      expect(result.finalText).toBe('fixture done');
+      expect(result.usage.inputTokens).toBe(3);
+      expect(result.usage.outputTokens).toBe(2);
+      expect(parseLogCostUsd(readFileSync(path, 'utf8'))).toBe(1.25);
+      expect(stream?.closed).toBe(true);
+      expect(readFileSync(path, 'utf8')).toContain(terminal);
+    } finally {
+      if (stream && !stream.closed) await once(stream, 'close');
+    }
+  });
+
+  it.each(['open', 'write'] as const)('reports raw-log %s failure and stops the owned child', async (failure) => {
+    const create = fs.createWriteStream;
+    if (failure === 'write') {
+      vi.spyOn(fs, 'createWriteStream').mockImplementation((...args) => {
+        const stream = create(...args);
+        const write = stream._write.bind(stream);
+        stream._write = (chunk, encoding, callback) => {
+          if (String(chunk).includes('fixture log ready')) callback(new Error('fixture log write failure'));
+          else write(chunk, encoding, callback);
+        };
+        return stream;
+      });
+      syncBuiltinESMExports();
+    }
+    const { dir, script } = fakeCodexScript([
+      `import fs from 'node:fs';`,
+      `fs.writeFileSync(process.env.PID_MARKER, String(process.pid));`,
+      `process.on('SIGTERM', () => process.exit(0));`,
+      `process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'fixture log ready' } }) + '\\n');`,
+      `setInterval(() => {}, 1000);`,
+    ].join('\n'));
+    const pidPath = join(dir, 'pid');
+    const result = await runCodexAgent({
+      prompt: 'fixture', cwd: dir, logPath: failure === 'open' ? dir : join(dir, 'agent.log'),
+      timeoutMs: 1000, codexCommand: script, env: { ...process.env, PID_MARKER: pidPath },
+    });
+    expect(result.error).toContain('raw log');
+    expect(result.error).toContain(failure === 'open' ? 'EISDIR' : 'fixture log write failure');
+    expect(result.timedOut).toBe(false);
+    if (existsSync(pidPath)) {
+      const pid = Number(readFileSync(pidPath, 'utf8'));
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 1000, interval: 25 });
+    }
+  });
+});
+
+describe('runCodexAgent permissions', () => {
+  it.each([true, false])('passes readOnly=%s through to the actual child arguments', async (readOnly) => {
+    const { dir, script } = fakeCodexScript([
+      `import fs from 'node:fs';`,
+      `fs.writeFileSync(process.env.ARGV_MARKER, JSON.stringify(process.argv.slice(2)));`,
+      `process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'fixture verdict' } }) + '\\n');`,
+    ].join('\n'));
+    const marker = join(dir, 'argv.json');
+    const result = await runCodexAgent({
+      prompt: 'judge fixture', cwd: dir, logPath: join(dir, 'run.log'),
+      timeoutMs: 15_000, readOnly, codexCommand: script,
+      env: { ...process.env, ARGV_MARKER: marker },
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.finalText).toBe('fixture verdict');
+    const args = JSON.parse(readFileSync(marker, 'utf8')) as string[];
+    expect(args.includes('--dangerously-bypass-approvals-and-sandbox')).toBe(!readOnly);
+    if (readOnly) {
+      expect(args).toContain('--sandbox');
+      expect(args[args.indexOf('--sandbox') + 1]).toBe('read-only');
+      expect(args).toContain('-c');
+      expect(args[args.indexOf('-c') + 1]).toBe('approval_policy="never"');
+    } else {
+      expect(args).not.toContain('--sandbox');
+    }
+  });
+});
+
 function turnEvents(n: number, text: string): Record<string, unknown>[] {
-  // One model/tool cycle inside one `codex exec` prompt turn: the model
-  // reasoned, spoke and ran a tool (the real `reasoning -> message -> command`
-  // response shape). `turn.started`/`turn.completed` wrap the WHOLE prompt.
+  // Exec emits model items only at completion; tool dispatch has a started
+  // event. Prompt events must wrap all cycles, rather than each cycle.
   return [
-    { type: 'turn.started' },
-    { type: 'item.started', item: { id: `r-${n}`, type: 'reasoning', text: '' } },
-    { type: 'item.completed', item: { id: `r-${n}`, type: 'reasoning', text: '' } },
+    { type: 'item.completed', item: { id: `r-${n}`, type: 'reasoning', text: 'checking' } },
     { type: 'item.completed', item: { id: `m-${n}`, type: 'agent_message', text } },
-    { type: 'item.started', item: { id: `c-${n}`, type: 'command_execution', command: `step ${n}`, status: 'in_progress' } },
-    { type: 'item.completed', item: { id: `c-${n}`, type: 'command_execution', command: `step ${n}`, exit_code: 0, status: 'completed' } },
-    { type: 'turn.completed', usage: { input_tokens: n, output_tokens: 1 } },
+    { type: 'item.started', item: { id: `c-${n}`, type: 'command_execution', aggregated_output: '', command: `step ${n}`, status: 'in_progress' } },
+    { type: 'item.completed', item: { id: `c-${n}`, type: 'command_execution', aggregated_output: '', command: `step ${n}`, exit_code: 0, status: 'completed' } },
   ];
 }
 
-describe('runCodexAgent turn cap (same cap as every arm)', () => {
-  it('kills the run before an over-budget turn executes and reports the cap', async () => {
+describe('runCodexAgent observed cycle cap', () => {
+  it('stops at an over-budget model event and prevents later fixture work', async () => {
     // Regression: the Codex arm ignored request.maxTurns entirely, so arm G
     // got a bigger execution budget than the plan's shared turn cap allows.
     const marker = join(tmpdir(), `plan-ex-ab-turn3-ran-${process.pid}-${Date.now()}`);
-    const events = [...turnEvents(1, 'turn-1'), ...turnEvents(2, 'turn-2')];
+    const events = [{ type: 'turn.started' }, ...turnEvents(1, 'turn-1'), ...turnEvents(2, 'turn-2')];
     const { dir, script } = fakeCodexScript([
       `import fs from 'node:fs';`,
       `const events = ${JSON.stringify(events)};`,
       `for (const e of events) process.stdout.write(JSON.stringify(e) + '\\n');`,
-      // The 3rd cycle starts after the 2 allowed ones; its work runs 1s later,
-      // so the marker proves whether the cap killed the child before it executed.
-      `process.stdout.write(JSON.stringify({ type: 'turn.started' }) + '\\n');`,
-      `process.stdout.write(JSON.stringify({ type: 'item.started', item: { id: 'r-3', type: 'reasoning', text: '' } }) + '\\n');`,
+      // The model event is already complete. The delayed marker proves only
+      // that the stream cap prevents later fixture work, not the model call.
+      `process.stdout.write(JSON.stringify({ type: 'item.completed', item: { id: 'r-3', type: 'reasoning', text: 'checking' } }) + '\\n');`,
       `setTimeout(() => {`,
       `  fs.writeFileSync(process.env.EXEC_MARKER, 'ran');`,
-      `  process.stdout.write(JSON.stringify({ type: 'item.completed', item: { id: 'r-3', type: 'reasoning', text: '' } }) + '\\n');`,
       `  process.stdout.write(JSON.stringify({ type: 'item.completed', item: { id: 'm-3', type: 'agent_message', text: 'turn-3' } }) + '\\n');`,
       `  process.stdout.write(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 99, output_tokens: 99 } }) + '\\n');`,
       `}, 1000);`,
@@ -275,55 +382,108 @@ describe('runCodexAgent turn cap (same cap as every arm)', () => {
     expect(result.hitTurnCap).toBe(true);
     expect(result.error).toBeUndefined();
     expect(result.finalText).toBe('turn-2');
-    expect(result.usage.inputTokens).toBe(3);
+    // Exec reports usage at prompt completion, which a cap interruption lacks.
+    expect(result.usage.inputTokens).toBe(0);
     expect(existsSync(marker)).toBe(false);
     rmSync(marker, { force: true });
   });
 
-  it('caps internal cycles when one codex prompt turn runs many of them', async () => {
-    // Regression (verifier round): one `turn.started` with five sequential
-    // reasoning/command cycles completed under maxTurns=2 with turns=1 and
-    // hitTurnCap=false — the cap counted whole prompt turns, not the internal
-    // model/tool cycles the shared limit is written in.
-    const marker = join(tmpdir(), `plan-ex-ab-cycle3-ran-${process.pid}-${Date.now()}`);
-    const cycles = (n: number): Record<string, unknown>[] => [
-      { type: 'item.started', item: { id: `r-${n}`, type: 'reasoning', text: '' } },
-      { type: 'item.completed', item: { id: `r-${n}`, type: 'reasoning', text: '' } },
-      { type: 'item.started', item: { id: `c-${n}`, type: 'command_execution', command: `step ${n}`, status: 'in_progress' } },
-      { type: 'item.completed', item: { id: `c-${n}`, type: 'command_execution', command: `step ${n}`, exit_code: 0, status: 'completed' } },
+  it('caps five protocol-shaped cycles inside one submitted prompt', async () => {
+    // One prompt starts once. Model items are completed-only, commands have
+    // start/completion pairs, and usage appears once at prompt completion.
+    const events = [
+      { type: 'turn.started' },
+      ...[1, 2, 3, 4, 5].flatMap((n) => turnEvents(n, `cycle-${n}`)),
+      { type: 'turn.completed', usage: { input_tokens: 5, output_tokens: 5 } },
     ];
     const { dir, script } = fakeCodexScript([
-      `import fs from 'node:fs';`,
-      `const out = (e) => process.stdout.write(JSON.stringify(e) + '\\n');`,
-      `out({ type: 'turn.started' });`,
-      `for (const e of ${JSON.stringify([...cycles(1), ...cycles(2)])}) out(e);`,
-      `out({ type: 'item.started', item: { id: 'c-3', type: 'command_execution', command: 'step 3', status: 'in_progress' } });`,
-      `setTimeout(() => {`,
-      `  fs.writeFileSync(process.env.EXEC_MARKER, 'ran');`,
-      `  for (const e of ${JSON.stringify([...cycles(4), ...cycles(5)])}) out(e);`,
-      `  out({ type: 'item.completed', item: { id: 'm-5', type: 'agent_message', text: 'done' } });`,
-      `  out({ type: 'turn.completed', usage: { input_tokens: 5, output_tokens: 5 } });`,
-      `}, 1000);`,
+      `const events = ${JSON.stringify(events)};`,
+      `for (const event of events) process.stdout.write(JSON.stringify(event) + '\\n');`,
     ].join('\n'));
     const result = await runCodexAgent({
-      prompt: 'p',
-      cwd: dir,
-      logPath: join(dir, 'logs', 'run.log'),
-      timeoutMs: 15_000,
-      maxTurns: 2,
-      codexCommand: script,
-      env: { ...process.env, EXEC_MARKER: marker },
+      prompt: 'p', cwd: dir, logPath: join(dir, 'run.log'),
+      timeoutMs: 15_000, maxTurns: 2, codexCommand: script,
     });
     expect(result.turns).toBe(2);
     expect(result.hitTurnCap).toBe(true);
+    expect(result.finalText).toBe('cycle-2');
     expect(result.error).toBeUndefined();
-    expect(existsSync(marker)).toBe(false);
-    rmSync(marker, { force: true });
+  });
+
+  it('allows two observed cycles with parallel tools at a two-cycle limit', async () => {
+    const events = [
+      { type: 'turn.started' },
+      { type: 'item.completed', item: { id: 'r', type: 'reasoning', text: 'checking' } },
+      { type: 'item.started', item: { id: 'a', type: 'command_execution', command: 'check', aggregated_output: '', status: 'in_progress' } },
+      { type: 'item.started', item: { id: 'b', type: 'command_execution', command: 'check', aggregated_output: '', status: 'in_progress' } },
+      { type: 'item.completed', item: { id: 'b', type: 'command_execution', command: 'check', aggregated_output: '', status: 'completed', exit_code: 0 } },
+      { type: 'item.completed', item: { id: 'a', type: 'command_execution', command: 'check', aggregated_output: '', status: 'completed', exit_code: 0 } },
+      { type: 'item.completed', item: { id: 'final', type: 'agent_message', text: 'done' } },
+      { type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } },
+    ];
+    const { dir, script } = fakeCodexScript([
+      `const events = ${JSON.stringify(events)};`,
+      `for (const event of events) process.stdout.write(JSON.stringify(event) + '\\n');`,
+    ].join('\n'));
+    const result = await runCodexAgent({
+      prompt: 'p', cwd: dir, logPath: join(dir, 'run.log'),
+      timeoutMs: 15_000, maxTurns: 2, codexCommand: script,
+    });
+    expect(result.turns).toBe(2);
+    expect(result.hitTurnCap).toBe(false);
+    expect(result.finalText).toBe('done');
+    expect(result.usage.inputTokens).toBe(10);
+    expect(result.error).toBeUndefined();
+  });
+
+  it('applies the cap to a final JSON event without a newline', async () => {
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const events = [
+      { type: 'turn.started' },
+      ...turnEvents(1, 'first'),
+      { type: 'item.completed', item: { id: 'final', type: 'agent_message', text: 'over budget' } },
+    ];
+    const { dir, script } = fakeCodexScript(
+      `process.stdout.write(${JSON.stringify(events.map((event) => JSON.stringify(event)).join('\n'))});`,
+    );
+    const result = await runCodexAgent({
+      prompt: 'p', cwd: dir, logPath: join(dir, 'run.log'),
+      timeoutMs: 15_000, maxTurns: 1, codexCommand: script,
+    });
+    expect(result.turns).toBe(1);
+    expect(result.hitTurnCap).toBe(true);
+    expect(result.finalText).toBe('first');
+    expect(result.error).toBeUndefined();
+    expect(timers.mock.calls.filter(([, delay]) => delay === 5_000)).toHaveLength(0);
+  });
+
+  it.each(['timeout', 'cap', 'monitor'] as const)('clears the escalation timer after %s ends the child', async (reason) => {
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const clears = vi.spyOn(globalThis, 'clearTimeout');
+    const event = JSON.stringify({ type: 'item.completed', item: { id: 'r', type: 'reasoning', text: 'checking' } });
+    const { dir, script } = fakeCodexScript([
+      `process.stdout.write(${JSON.stringify(event + '\n')});`,
+      `setInterval(() => {}, 1000);`,
+    ].join('\n'));
+    const result = await runCodexAgent({
+      prompt: 'p', cwd: dir, logPath: join(dir, 'run.log'),
+      timeoutMs: reason === 'timeout' ? 100 : 15_000,
+      maxTurns: reason === 'cap' ? 0 : 2,
+      onEvent: reason === 'monitor' ? () => 'abort' : undefined,
+      codexCommand: script,
+    });
+    expect(result.timedOut).toBe(reason === 'timeout');
+    expect(result.hitTurnCap).toBe(reason === 'cap');
+    const escalations = timers.mock.calls.flatMap(([, delay], index) =>
+      delay === 5_000 ? [timers.mock.results[index]!.value] : [],
+    );
+    expect(escalations).toHaveLength(1);
+    for (const timer of escalations) expect(clears).toHaveBeenCalledWith(timer);
   });
 
   it('runs a short session to completion without touching the cap', async () => {
     const { dir, script } = fakeCodexScript([
-      `const events = ${JSON.stringify([...turnEvents(1, 'first'), ...turnEvents(2, 'final answer')])};`,
+      `const events = ${JSON.stringify([{ type: 'turn.started' }, ...turnEvents(1, 'first'), ...turnEvents(2, 'final answer'), { type: 'turn.completed', usage: { input_tokens: 3, output_tokens: 2 } }])};`,
       `for (const e of events) process.stdout.write(JSON.stringify(e) + '\\n');`,
     ].join('\n'));
     const result = await runCodexAgent({
@@ -343,7 +503,7 @@ describe('runCodexAgent turn cap (same cap as every arm)', () => {
 
   it('does not flag the cap when the session ends exactly at the limit', async () => {
     const { dir, script } = fakeCodexScript([
-      `const events = ${JSON.stringify([...turnEvents(1, 'first'), ...turnEvents(2, 'done')])};`,
+      `const events = ${JSON.stringify([{ type: 'turn.started' }, ...turnEvents(1, 'first'), ...turnEvents(2, 'done'), { type: 'turn.completed', usage: { input_tokens: 3, output_tokens: 2 } }])};`,
       `for (const e of events) process.stdout.write(JSON.stringify(e) + '\\n');`,
     ].join('\n'));
     const result = await runCodexAgent({

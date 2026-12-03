@@ -1,7 +1,10 @@
+import { createHash } from 'crypto';
 import { describe, expect, it } from 'vitest';
 import { buildReport, renderReportMarkdown, summarizeArm } from './report';
 import type { JudgePairResult, RunRecord, SpeedGateSample } from './types';
 import { emptyUsage } from './types';
+
+const fixtureDigest = createHash('sha256').update('+fixture').digest('hex');
 
 function run(armId: RunRecord['armId'], solved: boolean, extra: Partial<RunRecord> = {}): RunRecord {
   return {
@@ -24,12 +27,17 @@ function run(armId: RunRecord['armId'], solved: boolean, extra: Partial<RunRecor
       damageOk: true,
     },
     patchPath: '/tmp/x.patch',
+    patchSha256: fixtureDigest,
     ...extra,
   };
 }
 
 function pair(armId: JudgePairResult['armId'], judge: JudgePairResult['judge'], verdict: JudgePairResult['verdict']): JudgePairResult {
-  return { taskId: 'T-1', armId, judge, orders: [], verdict };
+  return {
+    taskId: 'T-1', armId, judge, orders: [], verdict,
+    subjectRunNumber: 1, baselineRunNumber: 1,
+    subjectPatchSha256: fixtureDigest, baselinePatchSha256: fixtureDigest,
+  };
 }
 
 describe('report', () => {
@@ -348,6 +356,7 @@ describe('report', () => {
     const judged: JudgePairResult = {
       taskId: 'T-1', armId: 'C1', judge: 'claude', orders: [], verdict: 'arm-win',
       subjectRunNumber: 2, baselineRunNumber: 1,
+      subjectPatchSha256: fixtureDigest, baselinePatchSha256: fixtureDigest,
     };
     const report = buildReport('/tmp/session', [
       run('A', true, { taskId: 'T-1', runNumber: 1 }),
@@ -356,8 +365,8 @@ describe('report', () => {
     ], [judged], null, 'pilot');
     expect(report.judgeAgreement.conflictsWithHiddenTests).toBe(1);
 
-    // Pairs predating the run-number fields resolve to the run judgeSession
-    // picked for them — the cell's first record (C1 run 1 passes: no conflict).
+    // Historical verdicts without identity cannot be assigned to a current
+    // record: quarantine, reconstruction or reordered repeats may have changed it.
     const legacy: JudgePairResult = {
       taskId: 'T-1', armId: 'C1', judge: 'claude', orders: [], verdict: 'arm-win',
     };
@@ -367,6 +376,27 @@ describe('report', () => {
       run('C1', false, { taskId: 'T-1', runNumber: 2 }),
     ], [legacy], null, 'pilot');
     expect(legacyReport.judgeAgreement.conflictsWithHiddenTests).toBe(0);
+    expect(legacyReport.judgeAgreement.hiddenTestComparisonsUnavailable).toBe(1);
+    expect(renderReportMarkdown(legacyReport)).toContain('cannot be compared with hidden tests');
+  });
+
+  it('withholds hidden-test comparisons when a repeat slot now holds a different patch', () => {
+    const judged = pair('D', 'claude', 'arm-win');
+    const report = buildReport('/tmp/session', [
+      run('A', true),
+      run('D', false, { patchSha256: createHash('sha256').update('+replacement').digest('hex') }),
+    ], [judged], null, 'pilot');
+    expect(report.judgeAgreement.conflictsWithHiddenTests).toBe(0);
+    expect(report.judgeAgreement.hiddenTestComparisonsUnavailable).toBe(1);
+  });
+
+  it('reports both conflicts even when the other repeat majorities favor the judged loser', () => {
+    const report = buildReport('/tmp/session', [
+      run('A', true), run('A', false, { runNumber: 2 }), run('A', false, { runNumber: 3 }),
+      run('D', false), run('D', true, { runNumber: 2 }), run('D', true, { runNumber: 3 }),
+    ], [pair('D', 'claude', 'arm-win'), pair('D', 'codex', 'arm-win')], null, 'full');
+    expect(report.judgeAgreement.conflictsWithHiddenTests).toBe(2);
+    expect(report.judgeAgreement.hiddenTestComparisonsUnavailable).toBe(0);
   });
 
   it('renders markdown with the decision-rule section', () => {
@@ -378,6 +408,13 @@ describe('report', () => {
     expect(markdown).toContain('Speed gate (C2 / Flash-Next): not measured in this session');
   });
 
+  it('keeps retained G comparisons descriptive until execution limits are shown equivalent', () => {
+    const notes: string[] = [];
+    const report = buildReport('/tmp/session', [run('A', true), run('G', true)], [], null, 'pilot', notes);
+    expect(renderReportMarkdown(report)).toContain('equivalent execution limits with Claude have not been established');
+    expect(notes).toEqual([]);
+  });
+
   it('retains speed-gate results and per-run local speeds in the report', () => {
     const gateSample: SpeedGateSample = {
       promptTokensPerSec: 770,
@@ -387,6 +424,7 @@ describe('report', () => {
       durationMs: 40_000,
       measuredPromptSpeed: true,
       source: 'wall-clock',
+      promptEvidence: { kind: 'real-agent-prompt', probePromptTokens: [30_000, 30_000] },
     };
     const decision = { keepC2: true, sample: gateSample, reasons: ['clears gate'] };
     const report = buildReport(
@@ -420,6 +458,21 @@ describe('report', () => {
     expect(markdown).toContain('PASS — keep C2');
     expect(markdown).toContain('### Per-run probe speeds');
     expect(markdown).toContain('| C1 | 1 | 1 | 1200 | 150.0 |');
+  });
+
+  it('shows retained unproved C2 measurements as withheld instead of repeating a stored pass', () => {
+    const sample: SpeedGateSample = {
+      promptTokensPerSec: 500, writeTokensPerSec: 20, promptTokens: 10,
+      writeTokens: 256, durationMs: 1000, measuredPromptSpeed: true, source: 'server-timings',
+    };
+    const report = buildReport('/tmp/session', [], [], null, 'pilot', [], [{
+      modelKey: 'qwen3.8-flash-next', measuredAt: '2026-10-24T00:00:00Z', sample,
+      decision: { keepC2: true, sample, reasons: ['old unproved pass'] },
+    }]);
+    const markdown = renderReportMarkdown(report);
+    expect(markdown).toContain('| withheld |');
+    expect(markdown).not.toContain('PASS');
+    expect(markdown).toContain('decision withheld');
   });
 
   it('attaches 95% uncertainty ranges per arm, with tasks as the unit', () => {

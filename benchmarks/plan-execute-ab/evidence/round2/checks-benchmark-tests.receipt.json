@@ -1,0 +1,43 @@
+{
+  "name": "checks-benchmark-tests",
+  "command": [
+    "rtk",
+    "proxy",
+    "npx",
+    "--no-install",
+    "vitest",
+    "run",
+    "--config",
+    "benchmarks/plan-execute-ab/vitest.config.ts",
+    "--reporter=json",
+    "--outputFile=/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/benchmark-results.json"
+  ],
+  "cwd": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde",
+  "runtime": "/Users/suas/.nvm/versions/node/v24.22.1/bin/node",
+  "startedAtUtc": "2026-11-02T18:52:49.994648+00:00",
+  "durationSeconds": 19.595,
+  "actualExit": 0,
+  "timedOut": false,
+  "cleanupError": null,
+  "log": "checks-benchmark-tests.log",
+  "logSha256": "b9e1317b2ce1f982e384e3c1f951bf1523bc6eb65173a2a9080e3dbd05203d1a",
+  "envOverrides": {
+    "AIO_TEST_SUMMARY": "0",
+    "TSX_DISABLE_CACHE": "1",
+    "NODE_COMPILE_CACHE": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab-round2/gates/compile-cache",
+    "TMPDIR": "unset",
+    "NG_BUILD_MAX_WORKERS": "2"
+  },
+  "tests": {
+    "success": true,
+    "numTotalTests": 320,
+    "numPassedTests": 320,
+    "numFailedTests": 0,
+    "numPendingTests": 0
+  },
+  "rawResults": {
+    "path": "checks-benchmark-results.json.gz",
+    "uncompressedSha256": "a661c8b52c8ae44c8d58eef65af669838f3aadddfaf2b7da8d74d6d9afa3a770",
+    "compressedSha256": "3809b0a9922f9ea970318708e6eb10a704bc7b133a94c593f29a375d7e5df87c"
+  }
+}

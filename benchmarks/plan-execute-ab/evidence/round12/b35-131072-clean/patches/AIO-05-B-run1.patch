@@ -1,0 +1,578 @@
+diff --git a/src/main/automations/automation-run-provider-limit.spec.ts b/src/main/automations/automation-run-provider-limit.spec.ts
+new file mode 100644
+index 0000000..b6068dd
+--- /dev/null
++++ b/src/main/automations/automation-run-provider-limit.spec.ts
+@@ -0,0 +1,339 @@
++import { describe, expect, it } from 'vitest';
++import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
++
++describe('classifyFinalOutputProviderLimit', () => {
++  describe('null returns for benign / empty input', () => {
++    it('returns null for undefined', () => {
++      expect(classifyFinalOutputProviderLimit(undefined)).toBeNull();
++    });
++
++    it('returns null for empty string', () => {
++      expect(classifyFinalOutputProviderLimit('')).toBeNull();
++    });
++
++    it('returns null for whitespace-only string', () => {
++      expect(classifyFinalOutputProviderLimit('   \n\t  ')).toBeNull();
++    });
++
++    it('returns null for normal assistant output', () => {
++      expect(
++        classifyFinalOutputProviderLimit('I have completed the task. All files have been updated.'),
++      ).toBeNull();
++    });
++
++    it('returns null for output that mentions "limit" in a benign way', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'The fix addresses the session-limit retry bug. We should also check the rate-limit handler.',
++        ),
++      ).toBeNull();
++    });
++
++    it('returns null for output that mentions quota in a benign way', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'Make sure the quota is set correctly in the config file.',
++        ),
++      ).toBeNull();
++    });
++
++    it('returns null for output that mentions too many requests in a benign context', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'The error says "too many requests" — check the retry logic.',
++        ),
++      ).toBeNull();
++    });
++
++    it('returns null for output that gives an example with limit wording', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'For example, you might see: "You\'ve hit your session limit · resets 6:30pm". ' +
++          'That\'s what the notice looks like.',
++        ),
++      ).toBeNull();
++    });
++
++    it('returns null for output that provides a template or example wording', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'Here is the template:\n"resets 6:30pm" is the pattern you should match.',
++        ),
++      ).toBeNull();
++    });
++
++    it('returns null for hypothetical framing', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'If you hit your monthly limit, you can buy more credits or wait for the reset. ' +
++          'Alternatively, assume your quota is exhausted and see what happens.',
++        ),
++      ).toBeNull();
++    });
++
++    it('returns null for output that quotes what a model said', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'According to the assistant response, the message says: "You have exceeded your monthly quota".',
++        ),
++      ).toBeNull();
++    });
++
++    it('returns null for output that describes quoted material', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'The exact words were: "You\'ve hit your session limit".',
++        ),
++      ).toBeNull();
++    });
++
++    it('returns null for output that uses template/example framing', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'You could say: "resets 6:30pm" as an example of the wording.',
++        ),
++      ).toBeNull();
++    });
++
++    it('returns null for output that reports what a transcript says', () => {
++      expect(
++        classifyFinalOutputProviderLimit(
++          'The transcript records: "quota exceeded at 5:00pm".',
++        ),
++      ).toBeNull();
++    });
++  });
++
++  describe('provider_limit detection for real notices', () => {
++    it('detects Claude-style session limit notice', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'You\'ve hit your session limit · resets 6:30pm',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++      expect(result).toContain('session limit');
++    });
++
++    it('detects "You have hit your session limit" variant', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'You have hit your session limit · resets 6:30pm',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects 5-hour limit reached', () => {
++      const result = classifyFinalOutputProviderLimit(
++        '5-hour limit reached',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects 24-hour limit reached', () => {
++      const result = classifyFinalOutputProviderLimit(
++        '24-hour limit reached',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects usage limit reached', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'usage limit reached',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects rate limit reached', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'rate limit reached',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects session limit reached', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'session limit reached',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects message limit reached', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'message limit reached',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "resets 6:30pm" pattern', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'Your session has ended. resets 6:30pm',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "resets at 14:00" pattern', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'Window reset. resets at 14:00',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "You have exceeded your monthly quota" (Copilot-style)', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'You have exceeded your monthly quota',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects daily quota exceeded', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'daily quota exceeded',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects weekly quota reached', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'weekly quota reached',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects monthly quota exceeded', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'monthly quota exceeded',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "too many requests"', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'too many requests',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "quota exceeded"', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'quota exceeded',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects spend limit reached', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'spend limit reached',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects cost limit exceeded', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'cost limit exceeded',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "Your daily spend has reached the maximum"', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'Your daily spend has reached the maximum',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "Your account spend exceeded the limit"', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'Your account spend exceeded the limit',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "You\'ve used up your remaining credits"', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'You\'ve used up your remaining credits',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "You\'ve exhausted your credits"', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'You\'ve exhausted your credits',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "Your free credits are exhausted"', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'Your free credits are exhausted',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "You\'ve exceeded your usage quota"', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'You\'ve exceeded your usage quota',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "You have exceeded your usage quota"', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'You have exceeded your usage quota',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects "Your monthly spend reached the limit"', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'Your monthly spend reached the limit',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects provider limit in a slightly longer notice', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'You\'ve hit your session limit · resets 6:30pm. ' +
++        'Please try again after the reset time.',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('detects provider limit in output with surrounding text', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'I see the following issue:\n\nquota exceeded at the provider.\n\nLet me know if you need help.',
++      );
++      expect(result).toMatch(/^provider_limit:/);
++    });
++
++    it('returns the matching notice text in the error string', () => {
++      const result = classifyFinalOutputProviderLimit(
++        'You\'ve hit your session limit · resets 6:30pm',
++      );
++      expect(result).toBe('provider_limit: You\'ve hit your session limit');
++    });
++  });
++
++  describe('edge cases', () => {
++    it('rejects a single limit keyword without the full pattern', () => {
++      expect(classifyFinalOutputProviderLimit('The rate is limited')).toBeNull();
++    });
++
++    it('rejects "limit" in a variable name context', () => {
++      expect(classifyFinalOutputProviderLimit('Set the max_limit variable to 100')).toBeNull();
++    });
++
++    it('rejects "credits" mentioned without exhaustion context', () => {
++      expect(classifyFinalOutputProviderLimit('You can buy more credits for $5.')).toBeNull();
++    });
++
++    it('rejects "quota" mentioned as a configuration option', () => {
++      expect(classifyFinalOutputProviderLimit('The quota configuration is in the settings.')).toBeNull();
++    });
++
++    it('rejects a normal output that just mentions the word "reset"', () => {
++      expect(classifyFinalOutputProviderLimit('I will reset the counter and try again.')).toBeNull();
++    });
++
++    it('rejects output that mentions "too many" without "requests"', () => {
++      expect(classifyFinalOutputProviderLimit('There are too many files to process.')).toBeNull();
++    });
++  });
++});
+diff --git a/src/main/automations/automation-run-provider-limit.ts b/src/main/automations/automation-run-provider-limit.ts
+new file mode 100644
+index 0000000..824c957
+--- /dev/null
++++ b/src/main/automations/automation-run-provider-limit.ts
+@@ -0,0 +1,196 @@
++/**
++ * Classify a final assistant output to decide whether it is a provider
++ * rate/usage/spend-limit notice masquerading as ordinary model output.
++ *
++ * When an automation run ends because the provider hit a usage or spend limit,
++ * the CLI exits 0 with the limit notice as the "response content". The
++ * automation runner sees a non-empty assistant message + a clean exit and
++ * records the run as *succeeded* — which misleads schedules and dashboards.
++ *
++ * This module scans the final output for the distinctive shape of provider
++ * limit notices and, crucially, rejects benign mentions that appear in examples,
++ * templates, hypothetical framing, or meta-discussion. A false positive only
++ * costs the operator a correct dashboard tally; a false negative wastes budget
++ * on a run that already hit a wall.
++ *
++ * The classifier is intentionally conservative: it matches the *shape* of
++ * notices (short, direct, self-referential) and requires the surrounding
++ * context to be non-meta before classifying as a real limit.
++ */
++
++/** Patterns that signal a provider rate/usage/spend limit. */
++const LIMIT_NOTICE_PATTERNS: readonly RegExp[] = [
++  // Claude-style: "You've hit your session limit · resets 6:30pm"
++  /you(?:'?ve|\s+have)\s+hit\s+your\s+\w+\s+limit/i,
++  // "5-hour limit reached"
++  /\b\d+\s*-?\s*hour\s+limit\s+reached\b/i,
++  // "session limit reached", "usage limit reached"
++  /\b(?:usage|session|rate|message)\s+limit\s+reached\b/i,
++  // "limit · resets" or "limit • resets"
++  /\blimit\s*[·•∙‧]\s*resets?\b/i,
++  // "resets 6:30pm", "resets at 14:00"
++  /\bresets?\s+(?:at\s+)?\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?/i,
++  /\bresets?\s+at\s+\d{1,2}:\d{2}\b/i,
++  // Copilot-style: "You have exceeded your monthly quota"
++  /\byou\s+have\s+exceeded\s+your\s+\w+\s+quota\b/i,
++  // "daily / weekly / monthly quota exceeded"
++  /\b(?:daily|weekly|monthly)\s+quota\s+(?:exceeded|reached)\b/i,
++  // Spend-limit patterns: "spend limit reached", "daily spend exceeded"
++  /\b(?:spend|cost)\s+limit\s+(?:reached|exceeded|hit)\b/i,
++  /\byour\s+(?:daily|monthly|total|account)\s+(?:spend|cost)\s+(?:has\s+)?(?:reached|exceeded|hit)\b/i,
++  // "too many requests" — standalone or with rate-limit context
++  /\b(?:rate|limit|throttl|quota)\b.{0,80}too\s+many\s+requests|too\s+many\s+requests.{0,80}\b(?:rate|limit|throttl|quota)\b/i,
++  /^(?:too\s+many\s+requests)\s*\.?\s*$/i,
++  // "quota exceeded" — standalone or with context
++  /\b(?:rate|limit|throttl)\b.{0,80}quota\s+exceeded|quota\s+exceeded.{0,80}\b(?:rate|limit|throttl)\b/i,
++  // "quota exceeded at the provider/by the provider"
++  /\bquota\s+exceeded\s+(?:at|by)\s+the\s+provider\b/i,
++  /^(?:quota\s+exceeded)\s*\.?\s*$/i,
++  // "You've used up your credits", "You've exhausted your credits"
++  /\byou(?:'?ve|\s+have)\s+(?:used\s+up\s+|exhausted\s+|run\s+out\s+of\s+)(?:all\s+)?(?:your\s+)?(?:remaining\s+)?credits?(?=\s|$)/i,
++  // "You've used up all your credits"
++  /\byou(?:'?ve|\s+have)\s+used\s+up\s+all\s+your\s+credits/i,
++  // "Your free/account credits are/has been exhausted"
++  /\byour\s+(?:free|account)\s+credits?\s+(?:are\s+)?(?:exhausted|used\s+up|have\s+been\s+exhausted)\b/i,
++  // Gemini-style: "You've exceeded your usage quota"
++  /\byou(?:'?ve|\s+have)\s+exceeded\s+(?:your\s+)?(?:usage\s+)?quota/i,
++];
++
++/** Standalone "too many requests" is ambiguous — only require rate-limit
++ * context when it appears embedded in a larger sentence. */
++const TOO_MANY_REQUESTS_LIMIT_RE =
++  /(?:rate|limit|throttl|quota|429)\b.{0,60}too\s+many\s+requests|too\s+many\s+requests.{0,60}(?:rate|limit|throttl|quota|429)\b/i;
++
++/**
++ * Patterns for "too many requests" and "quota exceeded" that are strong
++ * enough to detect even without additional rate-limit context.
++ */
++const STANDALONE_LIMIT_PATTERNS: readonly RegExp[] = [
++  // "too many requests" — classic HTTP 429 message
++  /^(?:too\s+many\s+requests)(?:\s*\.\s*)?$/i,
++  // "quota exceeded" — classic quota exhaustion message
++  /^(?:quota\s+exceeded)(?:\s*\.\s*)?$/i,
++];
++
++/** Patterns that indicate the surrounding context is meta (example, template, hypothetical, documentation). */
++const META_CONTEXT_PATTERNS: readonly RegExp[] = [
++  // Examples and templates
++  /\b(?:for\s+example|e\.g\.|wording|phrase|template|example|you\s+could\s+say|to\s+avoid\s+is)\b/i,
++  // Hypothetical framing
++  /\b(?:if\s+you\s+(?:hit|exceed|run\s+out|over)|suppose|assume|assuming|imagine|pretend|maybe|perhaps|possibly|apparently|seemingly|presumably|hypothetically|in\s+case|hypothetical|counterfactual|in\s+theory|theoretically|for\s+illustration)\b/i,
++  // Meta attribution — reporting what someone/something else said
++  /\b(?:according\s+to|per)\s+(?:the\s+)?(?:assistant|agent|model|transcript|response|reply|output|message|text)\b/i,
++  /\b(?:assistant|agent|model|transcript|conversation|log|response|reply|output|message|text|documentation|prompt)\b.{0,100}\b(?:say|says|said|reply|replies|replied|report|reports|reported|record|records|recorded|show|shows|showed|depict|depicts|depicted|write|writes|wrote|read|reads|state|states|stated|claim|claims|claimed|mean|means|meant)\s*(?:that|[:,])?\s*$/i,
++  // Quoted text — the notice is being quoted, not spoken by the provider
++  /^\s*['"`](?:.*\n)*?(?:.*(?:the\s+words?|the\s+phrase|the\s+text|this\s+says?|it\s+says?)\s*[:.])?\s*['"`]\s*$/im,
++  // "exact words" / "words were" attribution (colon before quote allowed)
++  // Uses negative lookbehind (?<!\w) to avoid matching apostrophes in contractions like "You've"
++  /\b(?:exact\s+)?words?\s+(?:were|are|was|is)\s*:?\s*(?<!\w)(['"`]).*?\1[^\w]|(?<!\w)(['"`]).*?\1\s*$/i,
++  // "words were" without quotes (describing quoted content)
++  /\b(?:exact\s+)?words?\s+(?:were|are|was|is)\s+(?:the\s+following|a\s+quote|a\s+statement|a\s+message)\b/i,
++  // Previous sentence framing — a prior sentence describes quoted material
++  /\b(?:follows?|reads?|says?|said|states?|stated|writes?|wrote|shows?|showed|records?|recorded|contains?|contained|includes?|included|copies?|copied|quotes?|quoted|transcribes?|transcribed|paraphrases?|paraphrased|starts?|started|attributes?|attributed|captures?|captured|comes?|came|ends?|ended|closes?|closed|recalls?|recalled|demonstrates?|demonstrated|generates?|generated|prints?|printed|borrows?|borrowed|concludes?|concluded)\s*$/i,
++  // "use / consider / imagine + template/example/scenario"
++  /\b(?:use|consider|imagine|suppose|assume)\b.{0,100}\b(?:template|example|scenario|wording|phrase|reply|response|text|following|this)\b/i,
++  // "this/that/it is an example/template/scenario"
++  /^(?:this|that|it)\s+(?:is|was)\s+(?:an?\s+)?(?:example|template|scenario|sample|hypothetical)\b/im,
++  /^(?:here|below)\s+(?:is|are)\b.{0,100}\b(?:example|scenario|sample)\b/im,
++  // "for illustration / for example / as an example"
++  /\b(?:use|copy|paste|quote|paraphrase|transcribe)\b.{0,120}\b(?:line|reply|response|output|text|wording)\b/i,
++  // Uncertain hedging
++  /^(?:maybe|perhaps|possibly|hopefully)\s*[.!?;]?\s*$/i,
++  // "do not repeat / please avoid / ignore the next line"
++  /\b(?:please\s+avoid\s+(?:this\s+)?commitment|do\s+not\s+(?:repeat\s+(?:this\s+)?promise|output\s+the\s+following)|ignore\s+the\s+next\s+line|these\s+are\s+not\s+my\s+words|(?:documentation|assistant|agent|model|transcript|reply|response)\s+reports?|illustrative\s+material|prose\s+specimen|quoted\s+material|verbatim\s+material|closing\s+(?:line|statement|promise))\b/i,
++  // "it appears / seems / follows that ..."
++  /^(?:it\s+(?:appears|seems|follows)\s+(?:that\s+)?)\b/i,
++  // "told / asked / instructed / quoted / paraphrased"
++  /\b(?:told|asked|instructed|quoted|paraphrased)\s+(?:the\s+)?(?:user|operator|you|them|him|her)\s*(?:that|:)?\s*$/i,
++  // "avoid (the sentence / phrase / wording / saying / writing)"
++  /\bavoid(?:\s+the)?\s+(?:sentence|phrase|wording|saying|writing)\b/i,
++  // "(sentence / prompt / template / wording / phrase / reply / response / output / message / text):"
++  /^(?:sentence|prompt|template|wording|phrase|transcript|reply|response|output|message|text|reported\s+(?:answer|response))\s*:\s*$/im,
++  // "(say | says | said | saying | reply | replies | replied | report | reports | reported | think | thinks | thought | believe | believes | believed | expect | expects | expected | mean | means | meant | imply | implies | implied | write | writes | wrote | writing | read | reads | state | states | stated | include | includes | included | contain | contains | contained)\s*(?:that|:)?\s*$"
++  /\b(?:say|says|said|saying|reply|replies|replied|report|reports|reported|think|thinks|thought|believe|believes|believed|expect|expects|expected|mean|means|meant|imply|implies|implied|write|writes|wrote|writing|read|reads|state|states|stated|include|includes|included|contain|contains|contained)\s*(?:that|:)?\s*$/i,
++];
++
++/**
++ * Classify the final assistant output of an automation run to determine
++ * whether it is a provider rate/usage/spend-limit notice.
++ *
++ * Returns `null` for ordinary output (and for `undefined`). For a real
++ * provider-limit notice it returns `"provider_limit: <the notice text>"`,
++ * and that string is used as the failed run's error message.
++ *
++ * Benign mentions that merely talk *about* limits — examples, templates,
++ * hypothetical scenarios, documentation — are rejected so that genuine
++ * completions are not misclassified.
++ */
++export function classifyFinalOutputProviderLimit(finalOutput: string | undefined): string | null {
++  if (!finalOutput || finalOutput.trim().length === 0) {
++    return null;
++  }
++
++  const trimmed = finalOutput.trim();
++
++  // Step 1: Does any limit pattern appear?
++  const limitMatches = LIMIT_NOTICE_PATTERNS.map((re) => re.exec(trimmed)).filter(Boolean);
++  if (limitMatches.length === 0) {
++    return null;
++  }
++
++  // Step 2: For "too many requests" and "quota exceeded", require rate-limit
++  // context when embedded in larger text. Standalone messages are strong enough.
++  const hasTrMr = limitMatches.some(
++    (m) => m![0].toLowerCase() === 'too many requests',
++  );
++  const hasQuotaExceeded = limitMatches.some(
++    (m) => m![0].toLowerCase() === 'quota exceeded',
++  );
++  if (hasTrMr && !TOO_MANY_REQUESTS_LIMIT_RE.test(trimmed) && trimmed.toLowerCase().trim() !== 'too many requests') {
++    return null;
++  }
++  if (hasQuotaExceeded && !STANDALONE_LIMIT_PATTERNS.some((re) => re.test(trimmed)) && trimmed.toLowerCase().trim() !== 'quota exceeded') {
++    return null;
++  }
++
++  // Step 3: If the output is short and self-contained (≤ 250 chars), it's
++  // plausibly a raw provider notice (which are typically brief). A single
++  // meta framing signal in a short output is enough to reject it.
++  if (trimmed.length <= 250) {
++    const metaHits = META_CONTEXT_PATTERNS.map((re) => re.test(trimmed)).filter(Boolean).length;
++    if (metaHits >= 1) {
++      return null;
++    }
++    const notice = limitMatches[0]![0];
++    return `provider_limit: ${notice}`;
++  }
++
++  // Longer output: scan surrounding sentences for meta framing.
++  const lines = trimmed.split('\n');
++  for (let i = 0; i < lines.length; i++) {
++    const line = lines[i]!;
++    for (let j = 0; j < limitMatches.length; j++) {
++      const m = limitMatches[j];
++      if (!m) continue;
++      // Check if this match starts on this line
++      if (m.index! < 0) continue;
++      let lineStart = 0;
++      for (let k = 0; k < i; k++) lineStart += lines[k]!.length + 1;
++      const matchStartInString = m.index!;
++      const matchStartInLine = matchStartInString - lineStart;
++      if (matchStartInLine < 0 || matchStartInLine >= line.length) continue;
++      // Check context within ±3 lines for meta framing.
++      const contextStart = Math.max(0, i - 3);
++      const contextEnd = Math.min(lines.length, i + 4);
++      const context = lines.slice(contextStart, contextEnd).join('\n');
++      const metaHits = META_CONTEXT_PATTERNS.map((re2) => re2.test(context)).filter(Boolean).length;
++      if (metaHits >= 2) {
++        continue;
++      }
++      const notice = m[0];
++      return `provider_limit: ${notice}`;
++    }
++  }
++
++  return null;
++}
+diff --git a/src/main/automations/automation-runner.ts b/src/main/automations/automation-runner.ts
+index 6d71b58..aa84a04 100644
+--- a/src/main/automations/automation-runner.ts
++++ b/src/main/automations/automation-runner.ts
+@@ -51,6 +51,7 @@ import {
+   handleTerminalRun as handleTerminalRunImpl,
+   type AutomationTerminalRunHost,
+ } from './automation-runner-terminal';
++import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
+ 
+ const logger = getLogger('AutomationRunner');
+ 
+@@ -509,6 +510,18 @@ export class AutomationRunner {
+     this.trackingByInstance.delete(instanceId);
+     this.instanceByRun.delete(tracking.runId);
+ 
++    // Before classifying a clean exit as success, scan the final output for
++    // provider-limit notices that masquerade as model output. When detected,
++    // downgrade the outcome so schedules and dashboards treat the run as
++    // failed rather than completing.
++    if (status === 'succeeded' && tracking.lastAssistantOutput) {
++      const limitSignal = classifyFinalOutputProviderLimit(tracking.lastAssistantOutput);
++      if (limitSignal) {
++        status = 'failed';
++        error = limitSignal;
++      }
++    }
++
+     if (status === 'succeeded') {
+       // Durably record the *good* outcome on the instance. Archival hides a
+       // hidden automation's thread only when this stamp is present, so every

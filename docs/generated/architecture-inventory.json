@@ -7141,6 +7141,10 @@
       "lines": 1126
     },
     {
+      "path": "benchmarks/plan-execute-ab/runner.spec.ts",
+      "lines": 1125
+    },
+    {
       "path": "src/main/app/compaction-runtime.spec.ts",
       "lines": 1122
     },
@@ -7575,10 +7579,6 @@
     {
       "path": "src/main/event-bus/renderer-event-validation.spec.ts",
       "lines": 882
-    },
-    {
-      "path": "benchmarks/plan-execute-ab/runner.spec.ts",
-      "lines": 881
     },
     {
       "path": "src/renderer/app/app.component.spec.ts",

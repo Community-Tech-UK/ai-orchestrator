@@ -1,0 +1,88 @@
+diff --git a/apps/web/src/app/shared/components/android-test-banner/android-test-banner-state.ts b/apps/web/src/app/shared/components/android-test-banner/android-test-banner-state.ts
+new file mode 100644
+index 0000000..71a3235
+--- /dev/null
++++ b/apps/web/src/app/shared/components/android-test-banner/android-test-banner-state.ts
+@@ -0,0 +1,82 @@
++import { Injectable, DOCUMENT, inject, signal } from '@angular/core';
++
++/**
++ * localStorage key used by AndroidTestBannerState.
++ *
++ * The stored value is either `'dismissed'` or `'done'`.
++ */
++export const ANDROID_TEST_BANNER_KEY = '12steps.android-test-banner';
++
++/**
++ * Injectable state service for the Android closed-test banner.
++ *
++ * The `closed` signal starts as `true` (banner hidden) until `load()` has
++ * finished reading the stored flag. If the stored value is `'dismissed'` or
++ * `'done'` the signal stays `true`; otherwise it flips to `false` so the
++ * banner can appear.  Calling `dismiss()` or `markDone()` flips it back to
++ * `true` and persists the choice.
++ */
++@Injectable({ providedIn: 'root' })
++export class AndroidTestBannerState {
++  private readonly document = inject(DOCUMENT);
++
++  /** `true` while the banner should be hidden. */
++  readonly closed = signal<boolean>(true);
++
++  /**
++   * Read the stored flag from localStorage and update `closed`.
++   *
++   * Safe to call multiple times; the value is only ever read from storage.
++   */
++  load(): void {
++    const win = this.document.defaultView;
++    if (!win) return;
++
++    try {
++      const stored = win.localStorage.getItem(ANDROID_TEST_BANNER_KEY);
++      if (stored !== 'dismissed' && stored !== 'done') {
++        this.closed.set(false);
++      }
++    } catch {
++      // Storage unavailable — banner stays hidden.
++    }
++  }
++
++  /**
++   * Mark the banner as dismissed (will not be shown again this session).
++   *
++   * Persists `'dismissed'` to localStorage and closes the banner.
++   */
++  dismiss(): void {
++    this._store('dismissed');
++    this.closed.set(true);
++  }
++
++  /**
++   * Mark the banner as acted on (visitor submitted the volunteer form).
++   *
++   * Persists `'done'` to localStorage and closes the banner.
++   */
++  markDone(): void {
++    this._store('done');
++    this.closed.set(true);
++  }
++
++  /**
++   * Whether the visitor has previously dismissed or acted on the banner
++   * (convenience alias over `closed`).
++   */
++  isDismissed(): boolean {
++    return this.closed();
++  }
++
++  private _store(value: 'dismissed' | 'done'): void {
++    const win = this.document.defaultView;
++    if (!win) return;
++    try {
++      win.localStorage.setItem(ANDROID_TEST_BANNER_KEY, value);
++    } catch {
++      // Storage unavailable or quota exceeded — silently ignore.
++    }
++  }
++}

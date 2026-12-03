@@ -1,0 +1,61 @@
+{
+  "failOnParent": true,
+  "passOnCommit": true,
+  "parentExit": 1,
+  "commitExit": 0,
+  "evidenceDir": "/Users/suas/work/orchestrat0r/ai-orchestrator/.worktrees/queue/2026-10-14-local-model-plan-ex-7dbbde/_scratch/plan-execute-ab/mining/12ST-02",
+  "log": [
+    "parent hidden exit 1; damageOk true",
+    "commit hidden exit 0; damageOk true"
+  ],
+  "parentScore": {
+    "contract": {
+      "version": "historical-v1",
+      "dependencyFingerprint": "598dc6c3283436556ddffe789e4cc20ab579daa350f0618028b1300b43bfcdce"
+    },
+    "hiddenTests": {
+      "passed": false,
+      "command": [
+        "sh",
+        "-c",
+        "cd apps/web && pnpm run generate:locales && npx ng test --include=\"src/app/prayers/models/prayers.spec.ts\" --watch=false"
+      ],
+      "exitCode": 1,
+      "timedOut": false,
+      "outputTail": "claim the Serenity Prayer is public domain\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m credits the Acceptance passage to Grapevine, not A.A. World Services\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n\u001b[31m     \u001b[31m×\u001b[31m keeps Merton’s trust line in the published word order\u001b[39m\u001b[32m 4\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m names a rights holder on every in-copyright quotation\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m does not attribute the Prayer of St. Francis to St. Francis\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m shows the unscoped prayers to everyone, including before a profile loads\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m keeps \"my alcoholism\" away from members it would misdescribe\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m still shows them to the fellowships whose basic text is the Big Book\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m includes a scoped prayer when any one of the reader’s fellowships qualifies\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m leaves the Third and Seventh Step prayers universal\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m has a title for every prayer, and text only for our own prayers\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m carries only a title for other authors' prayers in es\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m never repeats another author's English text inside es copy\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m carries only a title for other authors' prayers in pt-BR\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n     \u001b[32m✓\u001b[39m never repeats another author's English text inside pt-BR copy\u001b[32m 0\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m\u001b[2m | \u001b[22m\u001b[1m\u001b[32m22 passed\u001b[39m\u001b[22m\u001b[90m (23)\u001b[39m\n\u001b[2m   Start at \u001b[22m 13:44:03\n\u001b[2m   Duration \u001b[22m 680ms\u001b[2m (transform 196ms, setup 296ms, import 13ms, tests 9ms, environment 296ms)\u001b[22m\n\n\n\n\u001b[31m⎯⎯⎯⎯⎯⎯⎯\u001b[39m\u001b[1m\u001b[41m Failed Tests 1 \u001b[49m\u001b[22m\u001b[31m⎯⎯⎯⎯⎯⎯⎯\u001b[39m\n\n\u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m \u001b[30m\u001b[46m web \u001b[49m\u001b[39m src/app/prayers/models/prayers.spec.ts\u001b[2m > \u001b[22mprayer credits\u001b[2m > \u001b[22mkeeps Merton’s trust line in the published word order\n\u001b[31m\u001b[1mAssertionError\u001b[22m: expected 'My Lord God, I have no idea where I a…' to contain 'Therefore will I trust you always'\u001b[39m\n\n\u001b[32m- Expected\u001b[39m\n\u001b[31m+ Received\u001b[39m\n\n\u001b[32m- Therefore will I trust you always\u001b[39m\n\u001b[31m+ My Lord God, I have no idea where I am going. I do not see the road ahead of me. I cannot know for certain where it will end. Nor do I really know myself, and the fact that I think I am following your will does not mean that I am actually doing so.\u001b[39m\n\u001b[31m+\u001b[39m\n\u001b[31m+ But I believe that the desire to please you does in fact please you. And I hope I have that desire in all that I am doing. I hope that I will never do anything apart from that desire. And I know that if I do this you will lead me by the right road, though I may know nothing about it. Therefore I will trust you always, though I may seem to be lost and in the shadow of death. I will not fear, for you are ever with me, and you will never leave me to face my perils alone.\u001b[39m\n\n\u001b[36m \u001b[2m❯\u001b[22m src/app/prayers/models/prayers.spec.ts:\u001b[2m132:26\u001b[22m\u001b[39m\n    \u001b[90m130| \u001b[39m    // I will trust\" is a later smoothing, and it is the one readers n…\n    \u001b[90m131| \u001b[39m    \u001b[35mconst\u001b[39m merton \u001b[33m=\u001b[39m \u001b[33mPRAYERS\u001b[39m\u001b[33m.\u001b[39m\u001b[34mfind\u001b[39m((p) \u001b[33m=>\u001b[39m p\u001b[33m.\u001b[39mid \u001b[33m===\u001b[39m \u001b[32m'thomas_merton'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m132| \u001b[39m    expect(merton?.text).toContain('Therefore will I trust you always'…\n    \u001b[90m   | \u001b[39m                         \u001b[31m^\u001b[39m\n    \u001b[90m133| \u001b[39m    \u001b[34mexpect\u001b[39m(merton\u001b[33m?.\u001b[39mtext)\u001b[33m.\u001b[39mnot\u001b[33m.\u001b[39m\u001b[34mtoContain\u001b[39m(\u001b[32m'Therefore I will trust'\u001b[39m)\u001b[33m;\u001b[39m\n    \u001b[90m134| \u001b[39m  })\u001b[33m;\u001b[39m\n\n\u001b[31m\u001b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\u001b[22m\u001b[39m\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    },
+    "damage": [],
+    "damageOk": true
+  },
+  "commitScore": {
+    "contract": {
+      "version": "historical-v1",
+      "dependencyFingerprint": "598dc6c3283436556ddffe789e4cc20ab579daa350f0618028b1300b43bfcdce"
+    },
+    "hiddenTests": {
+      "passed": true,
+      "command": [
+        "sh",
+        "-c",
+        "cd apps/web && pnpm run generate:locales && npx ng test --include=\"src/app/prayers/models/prayers.spec.ts\" --watch=false"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "\n> @12steps/web@0.0.0 generate:locales /private/tmp/plan-ex-ab-work/12ST-02-verification/apps/web\n> node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-enabled-locales.mjs\n\n❯ Building...\n✔ Building...\nApplication bundle generation complete. [6.065 seconds] - 2026-11-26T13:44:21.719Z\n\n\n\u001b[1m\u001b[46m RUN \u001b[49m\u001b[22m \u001b[36mv4.0.18 \u001b[39m\u001b[90m/private/tmp/plan-ex-ab-work/12ST-02-verification/apps/web\u001b[39m\n\n \u001b[32m✓\u001b[39m \u001b[30m\u001b[46m web \u001b[49m\u001b[39m src/app/prayers/models/prayers.spec.ts \u001b[2m(\u001b[22m\u001b[2m23 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 7\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m23 passed\u001b[39m\u001b[22m\u001b[90m (23)\u001b[39m\n\u001b[2m   Start at \u001b[22m 13:44:22\n\u001b[2m   Duration \u001b[22m 693ms\u001b[2m (transform 236ms, setup 318ms, import 18ms, tests 7ms, environment 283ms)\u001b[22m\n\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    },
+    "damage": [
+      {
+        "ok": true,
+        "command": [
+          "sh",
+          "-c",
+          "cd apps/web && pnpm run generate:locales && npx tsc -p tsconfig.spec.json --noEmit"
+        ],
+        "exitCode": 0,
+        "timedOut": false,
+        "outputTail": "\n> @12steps/web@0.0.0 generate:locales /private/tmp/plan-ex-ab-work/12ST-02-verification/apps/web\n> node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-enabled-locales.mjs\n\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+      }
+    ],
+    "damageOk": true
+  }
+}

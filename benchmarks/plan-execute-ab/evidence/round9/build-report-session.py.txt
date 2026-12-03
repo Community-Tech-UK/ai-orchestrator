@@ -1,0 +1,24 @@
+# Builds _scratch/plan-execute-ab/pilot-r9-report: the real B/C1/C2 rows from pilot-r9 plus the strict A/D/G outcomes
+# (rescore receipts) as outcome-only rows. Time/token/cost for A/D/G are NOT reconstructed (zeros, flagged in notes).
+import json,glob,os,shutil
+base='benchmarks/plan-execute-ab/evidence'
+cells={}
+for f in glob.glob('/tmp/r9-strict.*/**/score.json',recursive=True): cells[f.split('/')[-2]]=json.load(open(f))
+for f in glob.glob(base+'/round6/rescores/*/score.json'): cells[f.split('/')[-2].replace('-run1','-1')]=json.load(open(f))
+amended={}
+for f in sorted(glob.glob(base+'/round7/run-*/runs.jsonl')):
+    for l in open(f):
+        r=json.loads(l); amended[(r['taskId'],r['armId'])]=r['score']
+zero={'inputTokens':0,'outputTokens':0,'cacheReadTokens':0,'cacheWriteTokens':0}
+rows=[]
+tasks=['AIO-01','AIO-02','AIO-03','AIO-04','AIO-05','AIO-06','12ST-01','12ST-02','12ST-03','12ST-04']
+for arm in 'ADG':
+    for t in tasks:
+        score=amended.get((t,arm)) or cells.get(f'{t}-{arm}-1')
+        if score is None: continue   # ineligible D inputs stay excluded
+        rows.append({'taskId':t,'armId':arm,'runNumber':1,'startedAt':'1970-01-01T00:00:00.000Z','completedAt':'1970-01-01T00:00:00.000Z','durationMs':0,'workspaceDir':'','planUsed':arm!='A','plannerUsage':zero,'coderUsage':zero,'takeoverUsage':zero,'turns':0,'flags':{'looped':False,'toolCallErrors':0,'hitTurnCap':False,'gaveUp':False},'score':score,'patchPath':''})
+src='_scratch/plan-execute-ab/pilot-r9'; dst='_scratch/plan-execute-ab/pilot-r9-report'
+shutil.rmtree(dst,ignore_errors=True); shutil.copytree(src,dst,ignore=shutil.ignore_patterns('*.agent.log','*.planner.log','scoring'))
+with open(dst+'/runs.jsonl','a') as f:
+    for r in rows: f.write(json.dumps(r)+'\n')
+print(len(rows),'strict A/D/G rows added;',sum(1 for l in open(dst+'/runs.jsonl')),'rows total')

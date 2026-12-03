@@ -1,0 +1,45 @@
+{
+  "contract": {
+    "version": "historical-v1",
+    "dependencyFingerprint": "e08e78a4c088762e053c474e08842aac7023dfe1b89a17ca3264a9c4caabfe13"
+  },
+  "hiddenTests": {
+    "passed": false,
+    "command": [
+      "npm",
+      "run",
+      "test:quiet",
+      "--",
+      "src/main/automations/automation-run-provider-limit.spec.ts"
+    ],
+    "exitCode": 1,
+    "timedOut": false,
+    "outputTail": "\n> harness@0.1.0 test:quiet\n> node scripts/run-tests-quiet.js src/main/automations/automation-run-provider-limit.spec.ts\n\n✗ test run failed (exit 1) and produced no JSON report. Tail of log:\n\n RUN  v3.2.7 /private/tmp/plan-ex-ab-work/AIO-05-G-1-rescore\n\n\n⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  |main| src/main/automations/automation-run-provider-limit.spec.ts [ src/main/automations/automation-run-provider-limit.spec.ts ]\nError: Failed to resolve import \"./automation-run-provider-limit\" from \"src/main/automations/automation-run-provider-limit.spec.ts\". Does the file exist?\n  Plugin: vite:import-analysis\n  File: /private/tmp/plan-ex-ab-work/AIO-05-G-1-rescore/src/main/automations/automation-run-provider-limit.spec.ts:12:0\n  16 |  const __vi_import_4__ = await import(\"./automation-runner\");\n  17 |  const __vi_import_5__ = await import(\"./automation-events\");\n  18 |  const __vi_import_6__ = await import(\"./automation-run-provider-limit\");\n     |                                       ^\n  19 |  import { afterEach, beforeEach, describe, expect, it, vi } from \"vitest\";\n  20 |  \n ❯ TransformPluginContext._formatLog node_modules/vite/dist/node/chunks/config.js:29079:43\n ❯ TransformPluginContext.error node_modules/vite/dist/node/chunks/config.js:29076:14\n ❯ normalizeUrl node_modules/vite/dist/node/chunks/config.js:27199:18\n ❯ node_modules/vite/dist/node/chunks/config.js:27257:32\n ❯ TransformPluginContext.transform node_modules/vite/dist/node/chunks/config.js:27225:4\n ❯ EnvironmentPluginContainer.transform node_modules/vite/dist/node/chunks/config.js:28877:14\n ❯ loadAndTransform node_modules/vite/dist/node/chunks/config.js:22746:26\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  no tests\n   Start at  13:59:49\n   Duration  309ms (transform 20ms, setup 39ms, collect 0ms, tests 0ms, environment 140ms, prepare 22ms)\n\nJSON report written to /private/tmp/plan-ex-ab-work/AIO-05-G-1-rescore/_scratch/test-results.pid-30096.json\n\nfull log: _scratch/test-run.pid-30096.log\n\n✗ FAILED — the run produced no usable JSON report (exit 1).\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+  },
+  "damage": [
+    {
+      "ok": true,
+      "command": [
+        "node",
+        "--max-old-space-size=8192",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "\n"
+    },
+    {
+      "ok": true,
+      "command": [
+        "npm",
+        "run",
+        "lint:fast"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "outputTail": "t(eqeqeq): Expected !== and instead saw != help: Prefer !== operator\nsrc/preload/domains/learning.preload.ts:1:23: warning eslint(no-unused-vars): Identifier 'IpcRendererEvent' is imported but never used. help: Consider removing this import.\nsrc/main/runtime/__tests__/bounded-async-queue.spec.ts:44:11: warning eslint(no-unused-vars): Variable 'queue' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/shared/utils/cross-model-review-concerns.ts:35:74: warning eslint(eqeqeq): Expected !== and instead saw != help: Prefer !== operator\nsrc/main/orchestration/loop-task-ledger.ts:83:22: warning eslint(no-control-regex): Unexpected control characters help: Avoid matching control characters in regular expressions. If intentional, disable this rule for the expression.\nsrc/main/orchestration/cli-verification-extension.ts:65:7: warning eslint(no-unused-vars): Variable 'CLI_TO_PROVIDER' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.\nsrc/main/orchestration/cli-verification-extension.ts:695:56: warning eslint(no-unused-vars): Parameter 'config' is declared but never used. Unused parameters should start with a '_'. help: Consider removing this parameter.\nsrc/main/orchestration/cli-verification-extension.ts:655:47: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/orchestration/cli-verification-extension.ts:656:22: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/orchestration/cli-verification-extension.ts:695:85: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/orchestration/cli-verification-extension.ts:731:15: warning typescript(no-explicit-any): Unexpected `any`. Specify a different type. help: Use `unknown` instead, this will force you to explicitly, and safely, assert the type is correct.\nsrc/main/security/self-permission-granter.ts:282:9: warning unicorn(no-useless-fallback-in-spread): Empty fallbacks in spreads are unnecessary help: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.\nsrc/preload/domains/session.preload.ts:1:23: warning eslint(no-unused-vars): Identifier 'IpcRendererEvent' is imported but never used. help: Consider removing this import.\nsrc/main/reactions/__tests__/reaction-auto-merge.spec.ts:96:13: warning eslint(no-unsafe-optional-chaining): Unsafe usage of optional chaining help: If this short-circuits with 'undefined' the evaluation will throw TypeError\nsrc/main/reactions/__tests__/reaction-auto-merge.spec.ts:111:13: warning eslint(no-unsafe-optional-chaining): Unsafe usage of optional chaining help: If this short-circuits with 'undefined' the evaluation will throw TypeError\nsrc/main/reactions/__tests__/reaction-auto-merge.spec.ts:124:13: warning eslint(no-unsafe-optional-chaining): Unsafe usage of optional chaining help: If this short-circuits with 'undefined' the evaluation will throw TypeError\nsrc/main/reactions/__tests__/reaction-auto-merge.spec.ts:137:13: warning eslint(no-unsafe-optional-chaining): Unsafe usage of optional chaining help: If this short-circuits with 'undefined' the evaluation will throw TypeError\nsrc/main/mcp/copilot-account-cli.spec.ts:1:32: warning eslint(no-unused-vars): Identifier 'vi' is imported but never used. help: Consider removing this import.\n\nnpm notice\nnpm notice New major version of npm available! 11.19.1 -> 12.2.3\nnpm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3\nnpm notice To update run: npm install -g npm@12.2.3\nnpm notice\n"
+    }
+  ],
+  "damageOk": true
+}
