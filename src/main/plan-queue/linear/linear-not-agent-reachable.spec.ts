@@ -15,11 +15,15 @@ const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
  * - the operator's IPC handlers for the Plan Queue page: they answer the page, never an agent;
  * - the Linear work source (`plan-queue-linear-source.ts`): the queue's own code, run by the app for a Linear run. It
  *   is reached only through `plan-queue-work-sources.ts`, which imports the source file and not the Linear folder, and
- *   nothing under `src/main/mcp/` names it (the second test below), so no tool, command or RPC method can call it.
+ *   nothing under `src/main/mcp/` names it (the second test below), so no tool, command or RPC method can call it;
+ * - the "Spare time" reader and its singleton (`src/main/spare-usage/`): read-only list of labelled tickets for the Plan
+ *   Queue page. Nothing under `src/main/mcp/` names them (the last test below).
  */
 const ALLOWED_IMPORTERS: readonly string[] = [
   join('src', 'main', 'ipc', 'handlers', 'plan-queue-linear-handlers.ts'),
   join('src', 'main', 'plan-queue', 'plan-queue-linear-source.ts'),
+  join('src', 'main', 'spare-usage', 'spare-time-reader.ts'),
+  join('src', 'main', 'spare-usage', 'spare-time-reader-singleton.ts'),
 ];
 const IMPORT = /from\s+['"][^'"]*\/linear\/[^'"]*['"]|from\s+['"]\.\/linear\/|linear-call['"]|linear-connector-address['"]/;
 
@@ -83,6 +87,14 @@ describe('the Linear call is not reachable by agents', () => {
     ]);
     const routes = [...sourceFiles(join(ROOT, 'src/main/mcp')), join(ROOT, 'src/main/plan-queue/plan-queue-tool-operations.ts')]
       .filter((path) => start.test(readFileSync(path, 'utf8')));
+    expect(routes).toEqual([]);
+  });
+
+  it('reaches the "Spare time" reader from no tool, command or RPC method', () => {
+    // The reader holds ticket text in memory for the page. Nothing under src/main/mcp/ may name it.
+    const reader = /spare-time-reader|SpareTimeReader/;
+    const routes = [...sourceFiles(join(ROOT, 'src/main/mcp')), join(ROOT, 'src/main/plan-queue/plan-queue-tool-operations.ts')]
+      .filter((path) => reader.test(readFileSync(path, 'utf8')));
     expect(routes).toEqual([]);
   });
 });

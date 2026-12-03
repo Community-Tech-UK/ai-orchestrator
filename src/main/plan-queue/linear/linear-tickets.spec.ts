@@ -27,8 +27,10 @@ import {
 import {
   LinearCallCounter,
   LinearCallLimitError,
+  countLinearLabelsNamed,
   listLinearTicketComments,
   listLinearTickets,
+  listLinearTicketsByLabel,
   readLinearTicket,
 } from './linear-tickets';
 
@@ -373,6 +375,89 @@ describe('the call counter and its limit', () => {
   it('refuses a limit that is not a whole number', () => {
     expect(() => new LinearCallCounter(-1)).toThrow(RangeError);
     expect(() => new LinearCallCounter(1.5)).toThrow(RangeError);
+  });
+});
+
+describe('listing the tickets that carry one label', () => {
+  const stateOf = (args: Record<string, unknown>) => args['state'] as string;
+  const byState = (pages: Record<string, Record<string, Record<string, unknown>>>): FakeToolHandler => (args) =>
+    structured(pages[stateOf(args)][(args['cursor'] as string | undefined) ?? 'first']);
+  const inState = (identifier: string, statusType: string) => listed(identifier, { statusType, status: statusType, labels: ['Spare time'] });
+
+  it('sends the label, each state kind and the field list, and joins the pages in order', async () => {
+    const { connector, deps } = await setup({
+      list_issues: byState({
+        unstarted: {
+          first: { issues: [inState('COM-1', 'unstarted'), inState('COM-2', 'unstarted')], hasNextPage: true, cursor: 'u2' },
+          u2: { issues: [inState('COM-3', 'unstarted')], hasNextPage: false },
+        },
+        backlog: { first: { issues: [inState('COM-4', 'backlog')], hasNextPage: false } },
+      }),
+    });
+    const result = await listLinearTicketsByLabel('Spare time', new LinearCallCounter(10), deps);
+    expect(result.value.map((ticket) => ticket.identifier)).toEqual(['COM-1', 'COM-2', 'COM-3', 'COM-4']);
+    expect(result.calls).toBe(3);
+    expect(connector.calls.map((call) => ({ ...call.args, fields: undefined }))).toEqual([
+      { label: 'Spare time', state: 'unstarted', limit: 50, fields: undefined },
+      { label: 'Spare time', state: 'unstarted', limit: 50, fields: undefined, cursor: 'u2' },
+      { label: 'Spare time', state: 'backlog', limit: 50, fields: undefined },
+    ]);
+    const fields = connector.calls[0].args['fields'] as string[];
+    expect(fields).toContain('uuid');
+    expect(fields).toContain('labels');
+    expect(fields).not.toContain('description');
+  });
+
+  it('drops a ticket in any other kind (a connector that ignored the filter) and keeps one seen twice once', async () => {
+    const { deps } = await setup({
+      list_issues: () =>
+        structured({
+          issues: [inState('COM-1', 'unstarted'), inState('COM-2', 'started'), inState('COM-3', 'backlog'), inState('COM-4', 'completed')],
+          hasNextPage: false,
+        }),
+    });
+    const { value } = await listLinearTicketsByLabel('Spare time', new LinearCallCounter(10), deps);
+    expect(value.map((ticket) => ticket.identifier)).toEqual(['COM-1', 'COM-3']);
+  });
+
+  it('refuses a call that would pass the limit, and makes no call past it', async () => {
+    const { connector, deps } = await setup({
+      list_issues: byState({
+        unstarted: {
+          first: { issues: [inState('COM-1', 'unstarted')], hasNextPage: true, cursor: 'u2' },
+          u2: { issues: [inState('COM-2', 'unstarted')], hasNextPage: false },
+        },
+        backlog: { first: { issues: [], hasNextPage: false } },
+      }),
+    });
+    const counter = new LinearCallCounter(2);
+    await expect(listLinearTicketsByLabel('Spare time', counter, deps)).rejects.toBeInstanceOf(LinearCallLimitError);
+    expect(connector.calls).toHaveLength(2);
+    expect(counter.calls).toBe(2);
+  });
+
+  it('refuses an empty label name without a call', async () => {
+    const { connector, deps } = await setup({ list_issues: () => structured({ issues: [], hasNextPage: false }) });
+    await expect(listLinearTicketsByLabel('  ', new LinearCallCounter(3), deps)).rejects.toThrow(/label name/);
+    expect(connector.calls).toHaveLength(0);
+  });
+});
+
+describe('counting the labels with one name', () => {
+  it('sends the name and counts only exact matches, across pages', async () => {
+    const { connector, deps } = await setup({
+      list_issue_labels: byCursor({
+        first: { labels: [{ id: 'l1', name: 'Spare time' }, { id: 'l2', name: 'Spare time ideas' }], hasNextPage: true, cursor: 'second' },
+        second: { labels: [{ id: 'l3', name: 'Spare time' }], hasNextPage: false },
+      }),
+    });
+    const counter = new LinearCallCounter(5);
+    expect(await countLinearLabelsNamed('Spare time', counter, deps)).toBe(2);
+    expect(counter.calls).toBe(2);
+    expect(connector.calls.map((call) => call.args)).toEqual([
+      { name: 'Spare time', limit: 50 },
+      { name: 'Spare time', limit: 50, cursor: 'second' },
+    ]);
   });
 });
 

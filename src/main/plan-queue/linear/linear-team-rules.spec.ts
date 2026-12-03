@@ -14,6 +14,7 @@ import {
   type FakeLinearConnector,
   type FakeToolHandler,
 } from './linear-fake-connector.test-helpers';
+import { LinearCallCounter, LinearCallLimitError } from './linear-tickets';
 import { LinearTeamRuleService, type LinearTeamRuleDependencies } from './linear-team-rules';
 
 const fakes: FakeLinearConnector[] = [];
@@ -393,6 +394,20 @@ describe('is this team ready for a Linear run', () => {
     const { service, connector } = await setup({ saved: [orcEntry(), comEntry()] });
     await service.isTeamReady('t-com');
     expect(connector.calls.filter((call) => call.name === 'list_issue_statuses').map((call) => call.args['team'])).toEqual(['t-com']);
+  });
+
+  it('counts every connector call of a check against a shared counter, and stops at its limit', async () => {
+    const counted = await setup({ saved: [orcEntry()] });
+    const counter = new LinearCallCounter(10);
+    await expect(counted.service.isTeamReady('t-orc', counter)).resolves.toEqual({ ready: true });
+    expect(counter.calls).toBe(3);
+    expect(counted.connector.calls.map((call) => call.name).sort()).toEqual(['list_issue_statuses', 'list_teams', 'list_users']);
+
+    const limited = await setup({ saved: [orcEntry()] });
+    const tight = new LinearCallCounter(2);
+    await expect(limited.service.isTeamReady('t-orc', tight)).rejects.toBeInstanceOf(LinearCallLimitError);
+    expect(limited.connector.calls.length).toBeLessThanOrEqual(2);
+    expect(tight.calls).toBe(2);
   });
 
   it('says in Harness\'s own words that it could not check, when Linear cannot be read', async () => {

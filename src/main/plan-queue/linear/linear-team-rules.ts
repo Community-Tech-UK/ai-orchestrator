@@ -29,6 +29,7 @@ import { planQueueProviderChoices } from '../plan-queue-routing';
 import { callLinearTool, type LinearCallDependencies } from './linear-call';
 import { isLinearCallError } from './linear-errors';
 import { readAllLinearPages, toLinearPage } from './linear-paging';
+import type { LinearCallCounter } from './linear-tickets';
 import {
   LinearStatusListSchema,
   LinearTeamsPageSchema,
@@ -175,10 +176,10 @@ export class LinearTeamRuleService {
    * is not ready; neither is one whose live check finds a problem, or an own team that is not confirmed private. A
    * failed read is reported as not ready, in Harness's own words.
    */
-  async isTeamReady(teamId: string): Promise<LinearTeamReadiness> {
+  async isTeamReady(teamId: string, counter?: LinearCallCounter): Promise<LinearTeamReadiness> {
     if (!this.deps.readTeams().some((team) => team.teamId === teamId)) return { ready: false, reasons: [NO_SAVED_RULES_REASON] };
     try {
-      const { checks } = await this.stableCheck(() => this.deps.readTeams().filter((team) => team.teamId === teamId));
+      const { checks } = await this.stableCheck(() => this.deps.readTeams().filter((team) => team.teamId === teamId), counter);
       const check = checks.find((entry) => entry.teamId === teamId);
       if (!check) return { ready: false, reasons: [NO_SAVED_RULES_REASON] };
       return check.ready ? { ready: true } : { ready: false, reasons: check.reasons };
@@ -188,24 +189,24 @@ export class LinearTeamRuleService {
     }
   }
 
-  private async stableCheck(selectSaved: () => readonly PlanQueueLinearTeam[]): Promise<{ checks: PlanQueueLinearTeamCheck[] }> {
+  private async stableCheck(selectSaved: () => readonly PlanQueueLinearTeam[], counter?: LinearCallCounter): Promise<{ checks: PlanQueueLinearTeamCheck[] }> {
     for (let attempt = 0; attempt < MAX_CHECK_ATTEMPTS; attempt += 1) {
       const saved = selectSaved();
       const before = JSON.stringify(saved);
-      const checks = await this.runChecks(saved);
+      const checks = await this.runChecks(saved, counter);
       if (JSON.stringify(selectSaved()) === before) return { checks };
     }
     throw new Error('The team rules changed while they were being checked. Check again.');
   }
 
-  private async runChecks(saved: readonly PlanQueueLinearTeam[]): Promise<PlanQueueLinearTeamCheck[]> {
+  private async runChecks(saved: readonly PlanQueueLinearTeam[], counter?: LinearCallCounter): Promise<PlanQueueLinearTeamCheck[]> {
     if (saved.length === 0) return [];
     const userId = this.deps.readConnection()?.userId ?? '';
-    const teams = await this.listTeams();
+    const teams = await this.listTeams(counter);
     return Promise.all(saved.map(async (entry) => {
       const team = teams.find((candidate) => candidate.id === entry.teamId);
-      const statuses = team ? await this.listStatuses(entry.teamId) : [];
-      const members = team && entry.ownership === 'own' ? await this.listMembers(entry.teamId) : null;
+      const statuses = team ? await this.listStatuses(entry.teamId, counter) : [];
+      const members = team && entry.ownership === 'own' ? await this.listMembers(entry.teamId, counter) : null;
       const facts: LiveTeamFacts = { team, statuses, members };
       return checkTeamFacts(entry, facts, userId);
     }));
@@ -222,21 +223,24 @@ export class LinearTeamRuleService {
     return { teams, statuses };
   }
 
-  private listTeams(): Promise<LinearTeam[]> {
+  private listTeams(counter?: LinearCallCounter): Promise<LinearTeam[]> {
     return readAllLinearPages<LinearTeam>(async (cursor) => {
+      counter?.beforeCall();
       const page = await callLinearTool('list_teams', { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) }, LinearTeamsPageSchema, this.deps.call);
       return toLinearPage(page.teams, page);
     });
   }
 
-  private listStatuses(teamId: string): Promise<LinearStatus[]> {
+  private listStatuses(teamId: string, counter?: LinearCallCounter): Promise<LinearStatus[]> {
+    counter?.beforeCall();
     return callLinearTool('list_issue_statuses', { team: teamId }, LinearStatusListSchema, this.deps.call);
   }
 
   /** The ids of a team's members, or null when the connector cannot list them (a tool or answer it does not have). */
-  private async listMembers(teamId: string): Promise<string[] | null> {
+  private async listMembers(teamId: string, counter?: LinearCallCounter): Promise<string[] | null> {
     try {
       const users = await readAllLinearPages<{ id: string }>(async (cursor) => {
+        counter?.beforeCall();
         const page = await callLinearTool('list_users', { team: teamId, limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) }, LinearUsersPageSchema, this.deps.call);
         return toLinearPage(page.users, page);
       });

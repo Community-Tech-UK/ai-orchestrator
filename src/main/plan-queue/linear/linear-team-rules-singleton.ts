@@ -3,6 +3,7 @@
  * app's singletons. Saves go through the settings manager, which checks the key's schema again.
  */
 import { getSettingsManager } from '../../core/config/settings-manager';
+import type { LinearCallCounter } from './linear-tickets';
 import { LinearTeamRuleService, type LinearTeamReadiness } from './linear-team-rules';
 
 let instance: LinearTeamRuleService | null = null;
@@ -26,8 +27,8 @@ export function getLinearTeamRuleService(): LinearTeamRuleService {
 }
 
 /** For the Linear run source (7.3): is this team ready for a Linear run, and if not, why. */
-export function isLinearTeamReady(teamId: string): Promise<LinearTeamReadiness> {
-  return getLinearTeamRuleService().isTeamReady(teamId);
+export function isLinearTeamReady(teamId: string, counter?: LinearCallCounter): Promise<LinearTeamReadiness> {
+  return getLinearTeamRuleService().isTeamReady(teamId, counter);
 }
 
 export function _resetLinearTeamRuleServiceForTesting(): void {

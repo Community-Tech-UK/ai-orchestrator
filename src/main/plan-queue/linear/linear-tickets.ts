@@ -1,6 +1,6 @@
 /**
- * Reads tickets through Linear's connector: the tickets of one project in one status, one ticket with its relations,
- * and one ticket's comments. All reads, all through `callLinearTool`. Nothing calls these until a later step.
+ * Reads tickets through Linear's connector: the tickets of one project in one status, the tickets that carry one label,
+ * one ticket with its relations, and one ticket's comments. All reads, all through `callLinearTool`.
  *
  * Ticket text is other people's text. It is returned to the caller and goes nowhere else here: no log line, no error
  * message and no `detail` ever holds it. An over-long description or comment is an error naming the ticket's short
@@ -12,6 +12,7 @@
 import { callLinearTool, type LinearCallDependencies } from './linear-call';
 import { LinearCallError } from './linear-errors';
 import { readAllLinearPages, toLinearPage } from './linear-paging';
+import { LinearLabelsPageSchema } from './linear-result-schemas';
 import {
   LINEAR_COMMENT_MAX_CHARS,
   LINEAR_DESCRIPTION_MAX_CHARS,
@@ -162,23 +163,72 @@ export async function listLinearTickets(
   const state = input.statusId ?? input.statusKind;
   if (!input.projectId || !state || (input.statusId && input.statusKind)) throw new Error('A ticket list needs a project id and one status id or kind.');
   const started = counter.calls;
-  const raw = await readAllLinearPages<LinearListedTicketRaw>(async (cursor) => {
+  const raw = await readListPages({ project: input.projectId, state }, counter, dependencies);
+  return { value: raw.map(listedTicket), calls: counter.calls - started };
+}
+
+/** Linear's kind words for the statuses a label list reads: not started, and the backlog. One call set each. */
+const LABEL_LIST_STATE_KINDS = ['unstarted', 'backlog'] as const;
+
+/**
+ * Every ticket that carries one label, in the not-started kind and in the backlog kind, every page of each, the
+ * not-started tickets first. The connector's `state` argument takes one status kind, so each kind is its own read.
+ * A ticket the connector returns in any other kind (it ignored the filter) is dropped, and a ticket seen twice is
+ * kept once, so the list is the same whichever way the connector filtered.
+ */
+export async function listLinearTicketsByLabel(
+  label: string,
+  counter: LinearCallCounter,
+  dependencies?: LinearCallDependencies,
+): Promise<LinearRead<LinearListedTicket[]>> {
+  if (label.trim() === '') throw new Error('A ticket list by label needs a label name.');
+  const started = counter.calls;
+  const tickets = new Map<string, LinearListedTicket>();
+  for (const state of LABEL_LIST_STATE_KINDS) {
+    const raw = await readListPages({ label, state }, counter, dependencies);
+    for (const ticket of raw.map(listedTicket)) {
+      if (ticket.status.kind !== state || tickets.has(ticket.id)) continue;
+      tickets.set(ticket.id, ticket);
+    }
+  }
+  return { value: [...tickets.values()], calls: counter.calls - started };
+}
+
+/** How many labels in the workspace have exactly this name. Every page of the label list is read. */
+export async function countLinearLabelsNamed(
+  name: string,
+  counter: LinearCallCounter,
+  dependencies?: LinearCallDependencies,
+): Promise<number> {
+  const labels = await readAllLinearPages<{ id: string; name: string }>(async (cursor) => {
+    counter.beforeCall();
+    const page = await callLinearTool(
+      'list_issue_labels',
+      { name, limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+      LinearLabelsPageSchema,
+      dependencies,
+    );
+    return toLinearPage(page.labels, page);
+  });
+  return labels.filter((label) => label.name === name).length;
+}
+
+/** Every page of `list_issues` for one filter, each page counted against the limit before it is asked for. */
+function readListPages(
+  filter: { project: string; state: string } | { label: string; state: string },
+  counter: LinearCallCounter,
+  dependencies?: LinearCallDependencies,
+): Promise<LinearListedTicketRaw[]> {
+  return readAllLinearPages<LinearListedTicketRaw>(async (cursor) => {
     counter.beforeCall();
     const page = await callLinearTool(
       'list_issues',
-      {
-        project: input.projectId,
-        state,
-        fields: [...LIST_FIELDS],
-        limit: PAGE_SIZE,
-        ...(cursor ? { cursor } : {}),
-      },
+      { ...filter, fields: [...LIST_FIELDS], limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) },
       LinearTicketsPageSchema,
       dependencies,
     );
     return toLinearPage(page.issues, page);
   });
-  return { value: raw.map(listedTicket), calls: counter.calls - started };
 }
 
 /** One ticket with its full description, relations and attachment names. */

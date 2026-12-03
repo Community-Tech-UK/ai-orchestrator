@@ -10,7 +10,7 @@
  *   dropped at once: nothing here keeps, logs or returns a description.
  */
 import type { PlanQueueLinearFolderReading, PlanQueueLinearProject, PlanQueueLinearTeam } from '@contracts/schemas/plan-queue';
-import { callLinearTool, type LinearCallDependencies } from './linear-call';
+import type { LinearCallDependencies } from './linear-call';
 import {
   HARNESS_LABEL_NAME,
   discoverTickets,
@@ -20,10 +20,9 @@ import {
   type DiscoveryTicket,
 } from './linear-discovery';
 import { isLinearCallError, type LinearFailureCode } from './linear-errors';
-import { readAllLinearPages, toLinearPage } from './linear-paging';
-import { LinearLabelsPageSchema } from './linear-result-schemas';
 import {
   LinearCallCounter,
+  countLinearLabelsNamed,
   isLinearCallLimitError,
   listLinearTickets,
   readLinearTicket,
@@ -33,8 +32,6 @@ import type { LinearTeamReadiness } from './linear-team-rules';
 
 /** One preview may make at most this many connector calls (Step 5 of the plan owns the number; it matches). */
 export const LINEAR_DISCOVERY_CALL_LIMIT = 200;
-
-const PAGE_SIZE = 50;
 
 export type LinearDiscoveryFailureCode =
   | 'not-linked'
@@ -191,17 +188,7 @@ async function readTeams(
 
 /** Whether the workspace has one label named exactly "Harness". Two such labels, or none, tick nothing. */
 async function readHarnessLabel(counter: LinearCallCounter, deps: LinearTicketReaderDependencies): Promise<'one' | 'none' | 'several'> {
-  const labels = await readAllLinearPages<{ id: string; name: string }>(async (cursor) => {
-    counter.beforeCall();
-    const page = await callLinearTool(
-      'list_issue_labels',
-      { name: HARNESS_LABEL_NAME, limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) },
-      LinearLabelsPageSchema,
-      deps.call,
-    );
-    return toLinearPage(page.labels, page);
-  });
-  const exact = labels.filter((label) => label.name === HARNESS_LABEL_NAME).length;
+  const exact = await countLinearLabelsNamed(HARNESS_LABEL_NAME, counter, deps.call);
   return exact === 0 ? 'none' : exact === 1 ? 'one' : 'several';
 }
 
