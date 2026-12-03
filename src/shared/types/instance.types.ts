@@ -578,6 +578,8 @@ export interface Instance extends AutomationAuthorityScope {
   accountRouteOrigin?: AccountInvocationOrigin;
   /** Pool accounts this session may run on, including after failover; absent = any. */
   allowedAccountProfileIds?: string[];
+  /** Set by an account-tied automation job (`automation-account-tied.ts`): the session is fenced in. Its job is over if it ends, it is never rebuilt, it gets no Harness tools or orchestration commands, and its provider and account cannot be changed. */
+  accountTied?: boolean;
   /** Accounts failover and handoffs avoid or use last for this session; read live from here (queue sessions get rule changes pushed in; automation sessions keep the lists their run started with). See `AccountPreferences`. */
   accountPreferences?: AccountPreferences;
   /**
@@ -774,6 +776,8 @@ export interface InstanceCreateConfig extends AutomationAuthorityScope {
   /** See `Instance.accountRouteOrigin` / `Instance.allowedAccountProfileIds`. */
   accountRouteOrigin?: AccountInvocationOrigin;
   allowedAccountProfileIds?: string[];
+  /** See `Instance.accountTied`. */
+  accountTied?: boolean;
   /** See `Instance.accountPreferences`. */
   accountPreferences?: AccountPreferences;
   /** WS7 Phase B — ordered fallback providers; undefined = seed from global `sessionFailoverProviders`. */

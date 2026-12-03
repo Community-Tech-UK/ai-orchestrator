@@ -8,7 +8,7 @@ import type { ProviderAccountStore } from '../../providers/account-pool/provider
 import type { ProviderAccountBindingService } from '../../providers/account-pool/provider-account-binding-service';
 import { ProviderAccountRoutingService } from '../../providers/account-pool/provider-account-routing-service';
 import { RuntimeReconciler } from './runtime-reconciler';
-import { LINEAR_SESSION_PROVIDER_FIXED } from './linear-session-provider-guard';
+import { ACCOUNT_TIED_SESSION_FIXED, LINEAR_SESSION_PROVIDER_FIXED } from './linear-session-provider-guard';
 import type { RuntimeReconcilerDeps } from './runtime-reconciler.types';
 import { attachAccountRoute, persistedAccountProfileId, stampAccountRouteOnInstance } from './account-route-preflight';
 import { _resetAdapterLoansForTesting } from './adapter-loan-registry';
@@ -483,5 +483,24 @@ describe('a Linear run\'s session keeps its provider', () => {
     const h = harness({ metadata: { planQueueRunKind: 'tickets' } });
     await h.reconciler.applyRuntimeChange(h.instance.id, { provider: 'codex', model: 'gpt-6-sol' });
     expect(h.instance.provider).toBe('codex');
+  });
+});
+
+describe('an account-tied job\'s session keeps its provider and its account', () => {
+  it('refuses a move to another provider and a move to another account before anything changes', async () => {
+    for (const change of [{ provider: 'codex', model: 'gpt-6-sol' }, { provider: 'opencode', accountProfileId: 'example-mimo-two', accountHandoffConfirmed: true }] as const) {
+      const h = harness({ accountTied: true }, [profile('codex', 'example-codex'), profile('opencode', 'example-mimo-two')]);
+      await expect(h.reconciler.applyRuntimeChange(h.instance.id, change)).rejects.toThrow(ACCOUNT_TIED_SESSION_FIXED);
+      expect(h.instance).toMatchObject({ provider: 'opencode', status: 'error', accountProfileId: 'example-mimo', accountSwitches: 2 });
+      expect(h.createRuntimeAdapter).not.toHaveBeenCalled();
+      expect(h.adapter.terminate).not.toHaveBeenCalled();
+      expect(h.snapshot).toMatchObject({ provider: 'opencode', accountProfileId: 'example-mimo' });
+    }
+  });
+
+  it('lets an ordinary session make the same account move', async () => {
+    const h = harness({}, [profile('codex', 'example-codex'), profile('opencode', 'example-mimo-two')]);
+    await h.reconciler.applyRuntimeChange(h.instance.id, { provider: 'opencode', accountProfileId: 'example-mimo-two', accountHandoffConfirmed: true });
+    expect(h.instance.accountProfileId).toBe('example-mimo-two');
   });
 });

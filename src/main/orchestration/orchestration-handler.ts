@@ -146,12 +146,13 @@ export class OrchestrationHandler extends EventEmitter {
   /**
    * Register an instance for orchestration
    */
-  registerInstance(instanceId: string, workingDirectory: string, parentId: string | null = null): void {
+  registerInstance(instanceId: string, workingDirectory: string, parentId: string | null = null, accountTied?: boolean): void {
     this.contexts.set(instanceId, {
       instanceId,
       workingDirectory,
       parentId,
-      childrenIds: []
+      childrenIds: [],
+      ...(accountTied ? { accountTied: true } : {}),
     });
   }
 
@@ -389,7 +390,7 @@ export class OrchestrationHandler extends EventEmitter {
       return;
     }
 
-    const capability = evaluateOrchestrationCapability(inferRoleFromContext(ctx.parentId), command);
+    const capability = evaluateOrchestrationCapability(inferRoleFromContext(ctx.parentId, ctx.accountTied), command);
     if (!capability.allowed) {
       this.injectResponse(instanceId, command.action, false, {
         error: capability.reason,

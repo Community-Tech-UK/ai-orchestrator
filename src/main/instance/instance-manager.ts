@@ -624,7 +624,7 @@ export class InstanceManager extends EventEmitter {
       buildWakeContextText: (wing, recordUsage) => this.context.buildWakeContextText(wing, recordUsage),
       buildMcpRuntimeToolContextSelection: (snapshot, query, maxTools) =>
         this.context.buildMcpRuntimeToolContextSelection(snapshot, query, maxTools),
-      registerOrchestration: (id, wd, pid) => this.orchestrationMgr.registerInstance(id, wd, pid),
+      registerOrchestration: (id, wd, pid, tied) => this.orchestrationMgr.registerInstance(id, wd, pid, tied),
       unregisterOrchestration: (id) => this.orchestrationMgr.unregisterInstance(id),
       reconcileOrchestrationChildren: (id) => this.orchestrationMgr.reconcileChildrenAfterRestart(id),
       markInterrupted: (id) => this.communication.markInterrupted(id),

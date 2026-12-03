@@ -53,10 +53,17 @@ import {
   readAutomationModelDefaults,
   resolveAutomationSpawnTarget,
   type AutomationModelDefaults,
-  type AutomationSpawnTarget,
 } from './automation-model-defaults';
 import { AutomationLoopRunDispatcher, defaultLoopRunExists, recoverLoopLinkedRuns } from './automation-loop-run';
-import { checkContainedExecutionGate } from './automation-execution-profile-gate';
+import {
+  automaticProviderExclusionReason,
+  failRunWithoutRetry,
+  refuseExcludedAutomaticProvider,
+  refuseUnsupportedContainedShape,
+  resolveSpawnTargetOrRefuse,
+  type AutomationRefusalHost,
+} from './automation-runner-refusals';
+import { accountTiedSessionConfig, tiedJobSkipReason, tiedProviderRefusal } from './automation-account-tied';
 import {
   handleTerminalRun as handleTerminalRunImpl,
   notifyAutomationDisabled,
@@ -85,6 +92,8 @@ export interface AutomationFireOptions extends FireAutomationOptions {
    * per-run snapshot and is never written to the automation definition.
    */
   webhookPayload?: Record<string, unknown>;
+  /** Replaces the runner's default retry budget for this fire (an account-tied job passes 1: it is never retried). */
+  maxAttempts?: number;
 }
 
 export class AutomationRunner {
@@ -205,7 +214,7 @@ export class AutomationRunner {
       ? renderWebhookPromptTemplate(automation.action.prompt, options.webhookPayload).content
       : undefined;
     const preflightSkipReason = this.hasStoppingRun(automationId) ? 'Previous scheduled job could not be stopped. Stop its sessions before running it again.' : automation
-      ? this.automaticProviderExclusionReason(automation.action, automation.destination.kind)
+      ? tiedJobSkipReason(automation.action, options.trigger) ?? automaticProviderExclusionReason(automation.action, automation.destination.kind, this.automationModelDefaults(), this.isProviderExcluded)
       : undefined;
     const admission = automation ? await this.admissionContext(automation.action, automation.destination.kind) : {};
     const decision = this.store.decideAndInsertRun(
@@ -217,7 +226,7 @@ export class AutomationRunner {
         idempotencyKey: options.idempotencyKey,
         triggerSource: options.triggerSource,
         deliveryMode: options.deliveryMode,
-        maxAttempts: this.maxRetryAttempts,
+        maxAttempts: options.maxAttempts ?? this.maxRetryAttempts,
         attempt: 1,
         promptOverride,
         admissionHeld: !getWorkAdmission().check('automation-run', admission).allowed,
@@ -317,6 +326,24 @@ export class AutomationRunner {
     if (run) this.handleTerminalRun(run, { retryable: false });
   }
 
+  /**
+   * Ends a running run now, as failed and never retried, with `reason`. Harness uses it to stop a job it started itself
+   * (an account-tied job). A run whose session is tracked goes through the run limits, which stop the whole session tree;
+   * a run with no session yet, or one held by "Pause everything" (a session recorded but not tracked), is ended directly
+   * and its recorded session is stopped. False when the run is not running.
+   */
+  stopRun(runId: string, reason: string): boolean {
+    const run = this.store.getRun(runId);
+    if (!run || run.status !== 'running') return false;
+    const tracked = this.instanceByRun.get(runId);
+    if (tracked && this.limits?.stopWith(tracked, reason)) return true;
+    this.pauseStartup.cancel(runId);
+    this.dispatchDeadline?.clear(runId);
+    failRunWithoutRetry(this.refusalHost(), runId, reason);
+    if (run.instanceId) this.instanceManager?.terminateInstance(run.instanceId, false).catch(() => this.reportStopFailure(runId));
+    return true;
+  }
+
   trackLoopRunForGlobalPause(runId: string, loopRunId: string): void {
     this.pauseStartup.resume(runId);
     this.store.setRunPaused(runId, false, this.now());
@@ -370,7 +397,7 @@ export class AutomationRunner {
     if (this.refuseRetryWhileStopping(claimed.run) || this.dispatchDeadline?.expireIfElapsed(claimed.run)) return;
 
     // WS-C7: contained only enforces on a fresh one-shot instance spawn — refuse thread/loop shapes rather than silently ignore the profile.
-    if (this.refuseUnsupportedContainedShape(claimed.snapshot, claimed.run.id)) {
+    if (refuseUnsupportedContainedShape(this.refusalHost(), claimed.snapshot, claimed.run.id)) {
       return;
     }
 
@@ -393,7 +420,7 @@ export class AutomationRunner {
       return;
     }
 
-    if (this.refuseExcludedAutomaticProvider(claimed.snapshot.action, claimed.run.id)) return;
+    if (refuseExcludedAutomaticProvider(this.refusalHost(), claimed.snapshot.action, claimed.run.id, this.automationModelDefaults(), this.isProviderExcluded)) return;
 
     // WS5: loop actions spawn an autonomous loop instead of a one-shot
     // instance. The dispatcher terminalizes the run when the loop ends.
@@ -404,10 +431,13 @@ export class AutomationRunner {
     }
 
     try {
-      const spawnTarget = this.resolveSpawnTargetOrRefuse(claimed.snapshot.action, claimed.run.id);
+      const spawnTarget = resolveSpawnTargetOrRefuse(this.refusalHost(), claimed.snapshot.action, claimed.run.id, this.automationModelDefaults());
       if (!spawnTarget) {
         return;
       }
+      // A job tied to one account never runs on another provider: check what the session would really get first.
+      const tiedRefusal = await tiedProviderRefusal(claimed.snapshot.action, spawnTarget);
+      if (tiedRefusal) return failRunWithoutRetry(this.refusalHost(), claimed.run.id, tiedRefusal);
       // James's never-use and use-last account lists apply to automation sessions too.
       const accountPreferences = await this.accountPreferencesFor(spawnTarget, claimed.snapshot.action.forceNodeId);
       startup.signal.throwIfAborted();
@@ -430,6 +460,7 @@ export class AutomationRunner {
         ...(automationPrefersOtherComputer(claimed.snapshot.action) ? { preferOtherComputer: true, ...computerRuleConfig(claimed.snapshot.action) } : {}),
         ...(context.otherComputer && automationPrefersOtherComputer(claimed.snapshot.action) ? { admittedAsOtherComputer: true } : {}),
         reasoningEffort: claimed.snapshot.action.reasoningEffort,
+        ...accountTiedSessionConfig(claimed.snapshot.action),
         ...(contained ? { containedExecution: true } : {}),
         // Durable provenance so the rail can mark this session as
         // automation-born with a clock indicator. Survives archive into the
@@ -634,22 +665,6 @@ export class AutomationRunner {
     return dispatchAutomationSystemAction(claimed, { store: this.store, now: () => this.now() });
   }
 
-  /** WS-C7: contained has no enforcement path for a thread wakeup or a loop action — refuse rather than silently ignore the profile. Returns true when refused. */
-  private refuseUnsupportedContainedShape(snapshot: ClaimedAutomationRun['snapshot'], runId: string): boolean {
-    if (snapshot.action.executionProfile !== 'contained') {
-      return false;
-    }
-    if (snapshot.destination.kind !== 'thread' && !snapshot.action.loop) {
-      return false;
-    }
-    const reason = 'Contained runs only support a fresh one-shot instance today — thread-wakeup and loop actions cannot be sandboxed, so the run is refused instead of running unsandboxed.';
-    const failed = this.store.terminalizeRun(runId, 'failed', reason, undefined, this.now());
-    if (failed) {
-      this.handleTerminalRun(failed, { retryable: false });
-    }
-    return true;
-  }
-
   /**
    * What admission needs to know about the job: whether it runs on another computer, and, when "Use this Mac" is off,
    * why it must wait for the test Mac. The wait is asked again at every check, so a computer coming free starts it.
@@ -672,38 +687,8 @@ export class AutomationRunner {
     return automationRunsOnOtherComputer(action, defaults, preferences);
   }
 
-  /** WS-C7: resolves + enforces the `contained` gate together so they can never diverge; null = refused (terminalized), do not spawn. */
-  private resolveSpawnTargetOrRefuse(action: AutomationAction, runId: string): AutomationSpawnTarget | null {
-    const spawnTarget = resolveAutomationSpawnTarget(action, this.automationModelDefaults());
-    const gate = checkContainedExecutionGate(action.executionProfile, spawnTarget.provider);
-    if (gate.ok) {
-      return spawnTarget;
-    }
-    logger.warn('Automation run refused by contained-execution gate', { runId, reason: gate.reason });
-    const failed = this.store.terminalizeRun(runId, 'failed', gate.reason, undefined, this.now());
-    if (failed) {
-      this.handleTerminalRun(failed, { retryable: false }); // deterministic refusal — never retry
-    }
-    return null;
-  }
-
-  private automaticProviderExclusionReason(
-    action: AutomationAction,
-    destinationKind: ClaimedAutomationRun['snapshot']['destination']['kind'] = 'newInstance',
-  ): string | undefined {
-    if (destinationKind !== 'newInstance' || action.systemAction) return undefined;
-    if (action.provider && action.provider !== 'auto') return undefined;
-    const resolved = resolveAutomationSpawnTarget(action, this.automationModelDefaults()).provider;
-    if (!resolved || resolved === 'auto' || !this.isProviderExcluded(resolved)) return undefined;
-    return `Resolved provider ${resolved} is excluded from automation`;
-  }
-
-  private refuseExcludedAutomaticProvider(action: AutomationAction, runId: string): boolean {
-    const reason = this.automaticProviderExclusionReason(action);
-    if (!reason) return false;
-    const skipped = this.store.terminalizeRun(runId, 'skipped', reason, undefined, this.now());
-    if (skipped) this.handleTerminalRun(skipped, { retryable: false });
-    return true;
+  private refusalHost(): AutomationRefusalHost {
+    return { store: this.store, now: () => this.now(), handleTerminalRun: (run, options) => this.handleTerminalRun(run, options) };
   }
 
   private requireLoopRunDispatcher(): AutomationLoopRunDispatcher {

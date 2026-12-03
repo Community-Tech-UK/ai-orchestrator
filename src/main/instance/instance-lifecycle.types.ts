@@ -93,7 +93,7 @@ export interface LifecycleDependencies {
     query?: string,
     maxTools?: number,
   ) => Promise<McpRuntimeToolContextSelection | null>;
-  registerOrchestration: (instanceId: string, workingDirectory: string, parentId: string | null) => void;
+  registerOrchestration: (instanceId: string, workingDirectory: string, parentId: string | null, accountTied?: boolean) => void;
   unregisterOrchestration: (instanceId: string) => void;
   /**
    * Optional: reconcile the instance's orchestration children on a

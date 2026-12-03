@@ -82,6 +82,11 @@ function recoveryValidationError(): Error {
   return new Error('Recovery candidate validation failed');
 }
 
+/** A spare-usage job's session is never rebuilt: its job is over, and the ticket goes back on the Spare time list. */
+function refuseAccountTiedRevival(state: { accountTied?: boolean }): void {
+  if (state.accountTied) throw new Error('This session belonged to a job Harness runs on one account, so it is not rebuilt.');
+}
+
 function requireNonEmptyString(value: unknown): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw recoveryValidationError();
@@ -308,6 +313,7 @@ async function reviveCrashRecovery(
   if (!deps.createRecoveryInstance) throw recoveryValidationError();
   const resolved = request.resolvedCandidate;
   const state = resolved.continuityState;
+  refuseAccountTiedRevival(state);
   const executionLocation = normalizeRecoveryExecutionLocation(state.executionLocation);
   let recoveryBuffer: ReturnType<typeof buildRecoveryBuffer>;
   try {
@@ -418,6 +424,7 @@ async function reviveDocReview(
     restoreContext: true,
   });
   if (!state) throw new Error(`No archived continuity state exists for ${request.sourceInstanceId}`);
+  refuseAccountTiedRevival(state);
 
   const { kept, dropped } = selectRestoredEntries(state.conversationHistory, REVIVED_MESSAGES);
   const initialOutputBuffer = restoreHistoryMessages(kept, (entry) => `continuity-${entry.id}`);

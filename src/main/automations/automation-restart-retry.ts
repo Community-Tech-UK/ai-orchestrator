@@ -11,7 +11,7 @@ export const RESTART_CONTINUATION = 'The previous run was cut off by a restart; 
 export function unchangedRestartJob(automation: Automation, run: AutomationRun): boolean {
   const snapshot = run.configSnapshot;
   return Boolean(automation.enabled && automation.active && snapshot
-    && !snapshot.action.systemAction && !snapshot.action.loop && snapshot.destination.kind === 'newInstance'
+    && !snapshot.action.systemAction && !snapshot.action.loop && !snapshot.action.accountProfileId && snapshot.destination.kind === 'newInstance'
     && automation.destination.kind === 'newInstance'
     && isDeepStrictEqual(stripAttachmentData(automation.action), stripAttachmentData(snapshot.action))
     && isDeepStrictEqual(automation.schedule, snapshot.schedule)

@@ -84,6 +84,7 @@ export function instanceToContinuityState(instance: Instance, config: Pick<Conti
     accountSwitches: instance.accountSwitches,
     accountRouteOrigin: instance.accountRouteOrigin,
     allowedAccountProfileIds: instance.allowedAccountProfileIds,
+    accountTied: instance.accountTied,
     accountPreferences: instance.accountPreferences,
     // `instance.metadata` is not copied, so the member's stamp is carried explicitly or a revived session turns into the owner's.
     ...(memberProfileIdOf(instance.metadata) ? { mobileProfileId: memberProfileIdOf(instance.metadata) } : {}),

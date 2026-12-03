@@ -3,6 +3,7 @@ import type { AgentProfile } from '../../shared/types/agent.types';
 import { createInstance } from '../../shared/types/instance.types';
 import { buildInstanceRecord } from '../instance/lifecycle/instance-create-builder';
 import { instanceToContinuityState } from './session-continuity-instance-state';
+import { restoreAccountStamp } from '../instance/lifecycle/account-route-preflight';
 
 const CONFIG = { persistSessionContent: true, redactToolOutputs: false };
 
@@ -87,5 +88,31 @@ describe('instanceToContinuityState', () => {
 
     expect(revived.watcherMuted).toBe(true);
     expect(neverMuted.watcherMuted).toBeUndefined();
+  });
+
+  it('records the account-tied mark from the create config, and nothing for other sessions', () => {
+    const agent = { id: 'build', mode: 'build' } as AgentProfile;
+    const build = (accountTied?: boolean) => buildInstanceRecord(
+      { workingDirectory: '/workspace', provider: 'claude', ...(accountTied ? { accountTied, allowedAccountProfileIds: ['acct-1'] } : {}) }, agent,
+      { defaultYoloMode: false, getParent: () => undefined });
+
+    expect(build(true).accountTied).toBe(true);
+    expect(instanceToContinuityState(build(true), CONFIG)).toMatchObject({ accountTied: true, allowedAccountProfileIds: ['acct-1'] });
+    expect(build().accountTied).toBeUndefined();
+    expect(instanceToContinuityState(build(), CONFIG).accountTied).toBeUndefined();
+  });
+
+  it('keeps the account-tied mark through being put to sleep and woken, so the session is still fenced afterwards', () => {
+    const agent = { id: 'build', mode: 'build' } as AgentProfile;
+    const tied = buildInstanceRecord({ workingDirectory: '/workspace', provider: 'claude', accountTied: true }, agent, { defaultYoloMode: false, getParent: () => undefined });
+    const saved = instanceToContinuityState(tied, CONFIG);
+    // Waking restores the saved account stamp onto the instance; the mark must come back even if the in-memory copy lost it.
+    const woken = buildInstanceRecord({ workingDirectory: '/workspace', provider: 'claude' }, agent, { defaultYoloMode: false, getParent: () => undefined });
+    expect(woken.accountTied).toBeUndefined();
+    restoreAccountStamp(woken, saved);
+    expect(woken.accountTied).toBe(true);
+    const ordinary = buildInstanceRecord({ workingDirectory: '/workspace', provider: 'claude' }, agent, { defaultYoloMode: false, getParent: () => undefined });
+    restoreAccountStamp(ordinary, instanceToContinuityState(ordinary, CONFIG));
+    expect(ordinary.accountTied).toBeUndefined();
   });
 });

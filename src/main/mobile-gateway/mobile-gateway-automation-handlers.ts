@@ -18,6 +18,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import { sendJsonResponse } from './mobile-gateway-http-utils';
 import { withRunLimits } from '../automations/automation-run-policy';
 import { automationRunDeadline, isAutomationRunPaused } from '../automations/automation-run-clock';
+import { isAccountTied } from '../automations/automation-account-tied';
 
 const MAX_AUTOMATION_ID_LENGTH = 100;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 500;
@@ -28,6 +29,7 @@ export const MAX_MOBILE_AUTOMATIONS = 100;
 export interface GatewayAutomationStore {
   list(options?: { limit?: number }): Promise<Automation[]>;
   listLatestRuns(automationIds: readonly string[]): ReadonlyMap<string, AutomationRun>;
+  getRun(runId: string): AutomationRun | null;
 }
 
 export interface GatewayAutomationRunner {
@@ -107,6 +109,8 @@ export class MobileGatewayAutomationHandlers {
   private readonly pushedFailureRunIds = new Set<string>();
   private readonly onTerminal = (event: AutomationEventMap['runTerminal']): void => {
     if (event.status !== 'failed' || this.pushedFailureRunIds.has(event.runId)) return;
+    // A job Harness runs on one account is stopped or reported in Harness; it does not buzz the phone.
+    if (isAccountTied(this.deps.getStore().getRun(event.runId)?.configSnapshot?.action ?? {})) return;
     this.pushedFailureRunIds.add(event.runId);
     if (this.pushedFailureRunIds.size > MAX_PUSH_DEDUPE_RUNS) {
       const oldest = this.pushedFailureRunIds.values().next().value as string | undefined;

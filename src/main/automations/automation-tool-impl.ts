@@ -41,6 +41,7 @@ import type { AutomationEventMap } from './automation-events';
 import { resolveNewAutomationModelSelection } from '../../shared/automations/new-automation-model-default';
 import { assertAgentCadenceAllowed } from '../../shared/automations/automation-cadence';
 import { assertCheckedJobStays } from './automation-pre-check-guard';
+import { assertNotAccountTied } from './automation-account-tied';
 
 /** Minimal scheduler surface the automation tools depend on. */
 export interface AutomationToolScheduler {
@@ -158,7 +159,7 @@ function assertWritablePayload(
 /** Reuse may not silently discard an explicitly requested copy setting. */
 function assertEquivalentCopyChoices(existing: Automation, input: CreateAutomationInput, args: CreateAutomationArgs): void {
   if (existing.destination.kind !== 'newInstance' || existing.action.attachments?.length
-    || (['preCheck', 'loop', 'systemAction', 'executionProfile', 'containedFallback', 'forceNodeId'] as const)
+    || (['preCheck', 'loop', 'systemAction', 'executionProfile', 'containedFallback', 'forceNodeId', 'accountProfileId'] as const)
       .some(key => existing.action[key] !== undefined)) {
     throw new Error('Cannot reuse this automation: it has settings this tool cannot copy. Review it in the Automations form.');
   }
@@ -326,6 +327,7 @@ export function createAutomationToolImplementations(
       if (!existing) {
         throw new Error(`Automation not found: ${args.id}`);
       }
+      assertNotAccountTied(existing);
       const { runningInstanceIds } = await store.delete(args.id);
       runner.untrackInstances(runningInstanceIds);
       scheduler.deactivate(args.id);
@@ -347,6 +349,7 @@ export function createAutomationToolImplementations(
       if (!existing) {
         throw new Error(`Automation not found: ${args.id}`);
       }
+      assertNotAccountTied(existing);
 
       const timezone = args.timezone?.trim() || existing.schedule.timezone || resolveTimezone();
 
@@ -469,6 +472,7 @@ export function createAutomationToolImplementations(
       if (!existing) {
         throw new Error(`Automation not found: ${args.id}`);
       }
+      assertNotAccountTied(existing);
       if (!existing.enabled || !existing.active) {
         throw new Error(
           'Cannot postpone a disabled/inactive automation. Enable it first with update_automation { enabled: true }.',

@@ -50,10 +50,11 @@ function setup(fireOutcome: AutomationFireOutcome = { status: 'started', run: ru
   const listRuns = vi.fn(() => [run()]);
   const list = vi.fn(async (_options?: { limit?: number }) => [automation()]);
   const listLatestRuns = vi.fn((_ids: readonly string[]) => new Map([['daily-review', run()]]));
+  const getRun = vi.fn((_runId: string): AutomationRun | null => null);
   const fire = vi.fn(async () => fireOutcome);
   const sendFailedPush = vi.fn();
   const handlers = new MobileGatewayAutomationHandlers({
-    getStore: () => ({ list, listRuns, listLatestRuns }),
+    getStore: () => ({ list, listRuns, listLatestRuns, getRun }),
     getRunner: () => ({ fire }),
     getEvents: () => events,
     getModelDefaults: () => ({
@@ -62,7 +63,7 @@ function setup(fireOutcome: AutomationFireOutcome = { status: 'started', run: ru
     }),
     sendFailedPush,
   });
-  return { events, fire, handlers, list, listRuns, listLatestRuns, sendFailedPush };
+  return { events, fire, getRun, handlers, list, listRuns, listLatestRuns, sendFailedPush };
 }
 
 describe('MobileGatewayAutomationHandlers', () => {
@@ -175,5 +176,21 @@ describe('MobileGatewayAutomationHandlers', () => {
     handlers.detach();
     events.emit('automation:run-terminal', { ...failed, runId: 'later' });
     expect(sendFailedPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends no failed-run notice for a run of a job tied to one account, and still sends one for an ordinary run', () => {
+    const { events, getRun, handlers, sendFailedPush } = setup();
+    const job = automation();
+    const snapshot = (accountProfileId?: string) => ({ name: job.name, schedule: job.schedule, trigger: job.trigger,
+      concurrencyPolicy: job.concurrencyPolicy, missedRunPolicy: job.missedRunPolicy, destination: job.destination,
+      action: { ...job.action, ...(accountProfileId ? { accountProfileId } : {}) } });
+    getRun.mockImplementation(runId => run({ id: runId, configSnapshot: snapshot(runId === 'run-tied' ? 'acct-1' : undefined) }));
+    handlers.attach();
+    events.emit('automation:run-terminal', { automationId: 'daily-review', runId: 'run-tied', status: 'failed' });
+    expect(sendFailedPush).not.toHaveBeenCalled();
+    events.emit('automation:run-terminal', { automationId: 'daily-review', runId: 'run-plain', status: 'failed' });
+    expect(sendFailedPush).toHaveBeenCalledTimes(1);
+    expect(sendFailedPush).toHaveBeenCalledWith({ automationId: 'daily-review', runId: 'run-plain' });
+    handlers.detach();
   });
 });

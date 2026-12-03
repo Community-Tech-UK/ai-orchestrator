@@ -1,4 +1,5 @@
 import { SESSION_READ_RPC_SPECS } from './orchestrator-session-read-tools';
+import { parseOrchestratorToolsRpcParams, type OrchestratorToolsRpcParams } from './orchestrator-tools-rpc-params';
 /**
  * Parent-side RPC server for the orchestrator-tools MCP surface. Thin stdio
  * forwarders in `aio-mcp` call this socket so native DB modules stay in the
@@ -127,13 +128,6 @@ const MAX_RPC_ENVELOPE_BYTES = 16 * 1024;
 
 type OrchestratorToolsRpcRequest = OrchestratorToolsRpcSocketRequest;
 
-interface OrchestratorToolsRpcParams {
-  instanceId: string;
-  /** Per-spawn capability token (AI_ORCHESTRATOR_ORCHESTRATOR_TOOLS_CAPABILITY). Verified only for requests that arrive over the real socket — see `assertSocketRequestCapability`. */
-  capability?: string;
-  payload: Record<string, unknown>;
-}
-
 export interface ReleaseMutationAuthorizationRequest {
   instanceId: string;
   method: 'orchestrator_tools.execute_android_play_release'
@@ -147,6 +141,8 @@ export interface OrchestratorToolsRpcServerOptions extends FileTransferToolConte
   operatorDbPath?: string;
   userDataPath?: string;
   isKnownLocalInstance?: (instanceId: string) => boolean;
+  /** True for the session of an account-tied job (`Instance.accountTied`): every method is refused for it. */
+  isAccountTiedInstance?: (instanceId: string) => boolean;
   getInstanceGeneration?: (instanceId: string) => string | undefined;
   /** Mint-time check (default `isKnownLocalInstance`). Must also accept unpublished
    *  crash-recovery instances, whose CLI spawns first; requests still use `isKnownLocalInstance`. */
@@ -216,6 +212,7 @@ export class OrchestratorToolsRpcServer {
   private readonly operatorDbPath: string;
   private readonly userDataPath: string;
   private readonly isKnownLocalInstance: (instanceId: string) => boolean;
+  private readonly isAccountTiedInstance: (instanceId: string) => boolean;
   private readonly getInstanceGeneration: (instanceId: string) => string | undefined;
   private readonly canMintInstanceCapability: (instanceId: string) => boolean;
   private readonly maxPayloadBytes: number;
@@ -274,6 +271,7 @@ export class OrchestratorToolsRpcServer {
     this.operatorDbPath = options.operatorDbPath ?? defaultOperatorDbPath();
     this.userDataPath = options.userDataPath ?? app.getPath('userData');
     this.isKnownLocalInstance = options.isKnownLocalInstance ?? (() => false);
+    this.isAccountTiedInstance = options.isAccountTiedInstance ?? (() => false);
     this.getInstanceGeneration = options.getInstanceGeneration ?? (() => undefined);
     this.canMintInstanceCapability = options.canMintInstanceCapability ?? this.isKnownLocalInstance;
     this.maxPayloadBytes = options.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES;
@@ -369,12 +367,14 @@ export class OrchestratorToolsRpcServer {
   }
 
   async handleRequest(request: OrchestratorToolsRpcRequest, abortSignal?: AbortSignal): Promise<unknown> {
-    const params = this.parseParams(request.params);
+    const params = parseOrchestratorToolsRpcParams(request.params);
     const invocation = automationInvocations.get(params.instanceId);
     if (!this.isKnownLocalInstance(params.instanceId) && !invocation) {
       throw new Error('unknown orchestrator-tools instance');
     }
     if (invocation && request.method !== 'orchestrator_tools.automation_result') throw new Error('This scheduled invocation is scoped to automation_result');
+    // A spare-usage job works alone: no Harness tools at all, so no allow-list to keep in step with new tools.
+    if (this.isAccountTiedInstance(params.instanceId)) throw new Error('This job cannot use Harness tools.');
     this.enforceRateLimit(params.instanceId);
     this.enforcePayloadSize(params.payload);
     if (request.method.startsWith('connectors.')) {
@@ -701,7 +701,7 @@ export class OrchestratorToolsRpcServer {
 
   /** Throws (rejecting the request) unless `params.capability` is a valid, matching capability for `params.instanceId`. Missing or wrong — including a child spawned before this capability existed — is rejected; there is no grandfathering. */
   private assertSocketRequestCapability(request: OrchestratorToolsRpcRequest): void {
-    const params = this.parseParams(request.params);
+    const params = parseOrchestratorToolsRpcParams(request.params);
     if (!this.instanceCapabilities.verify(params.instanceId, params.capability)) {
       throw new Error('invalid or missing orchestrator-tools capability token');
     }
@@ -710,24 +710,6 @@ export class OrchestratorToolsRpcServer {
   /** Mints the capability token for a spawned instance, or null if `canMintInstanceCapability` rejects it. */
   getInstanceCapability(instanceId: string): string | null {
     return this.instanceCapabilities.mint(instanceId, id => this.canMintInstanceCapability(id) || !!automationInvocations.get(id));
-  }
-
-  private parseParams(params: unknown): OrchestratorToolsRpcParams {
-    if (!params || typeof params !== 'object') {
-      throw new Error('Orchestrator-tools RPC params are required');
-    }
-    const value = params as Partial<OrchestratorToolsRpcParams>;
-    if (typeof value.instanceId !== 'string' || !value.instanceId) {
-      throw new Error('Orchestrator-tools RPC instanceId is required');
-    }
-    if (!value.payload || typeof value.payload !== 'object' || Array.isArray(value.payload)) {
-      throw new Error('Orchestrator-tools RPC payload is required');
-    }
-    return {
-      instanceId: value.instanceId,
-      ...(typeof value.capability === 'string' ? { capability: value.capability } : {}),
-      payload: value.payload,
-    };
   }
 
   private enforcePayloadSize(payload: Record<string, unknown>): void {

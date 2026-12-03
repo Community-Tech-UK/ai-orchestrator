@@ -369,7 +369,7 @@ describe('MobileGatewayServer', () => {
       recentDirs: fakeRecentDirs,
       apnsSender: sender,
       loopCoordinator: loopSource,
-      automationStore: { list: async () => [], listLatestRuns: () => new Map() },
+      automationStore: { list: async () => [], listLatestRuns: () => new Map(), getRun: () => null },
       automationRunner: { fire: automationFire } as never,
       automationEvents: automationEvents as never,
       automationModelDefaults: () => ({

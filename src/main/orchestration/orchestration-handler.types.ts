@@ -32,6 +32,8 @@ export interface OrchestrationContext {
   workingDirectory: string;
   parentId: string | null;
   childrenIds: string[];
+  /** The session belongs to an account-tied job (`Instance.accountTied`): it is judged as an automation runner. */
+  accountTied?: boolean;
 }
 
 /**

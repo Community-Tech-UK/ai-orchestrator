@@ -6386,7 +6386,7 @@
     },
     {
       "path": "src/main/instance/instance-lifecycle.ts",
-      "lines": 3570
+      "lines": 3572
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-06-08-50-hour-loop-resilience_completed.md",
@@ -6637,16 +6637,16 @@
       "lines": 1730
     },
     {
+      "path": "src/main/instance/__tests__/instance-manager.change-model.spec.ts",
+      "lines": 1722
+    },
+    {
       "path": "src/main/ipc/handlers/__tests__/loop-handlers.spec.ts",
       "lines": 1720
     },
     {
       "path": "src/main/browser-gateway/browser-gateway-rpc-server.spec.ts",
       "lines": 1701
-    },
-    {
-      "path": "src/main/instance/__tests__/instance-manager.change-model.spec.ts",
-      "lines": 1698
     },
     {
       "path": "src/main/browser-gateway/browser-extension-origin-bound-secret.spec.ts",
@@ -6842,7 +6842,7 @@
     },
     {
       "path": "src/main/orchestration/orchestration-handler.ts",
-      "lines": 1332
+      "lines": 1333
     },
     {
       "path": "docs/superpowers/plans/2026-04-02-phase-d-architecture-state_completed.md",
@@ -7397,6 +7397,10 @@
       "lines": 946
     },
     {
+      "path": "src/shared/types/instance.types.ts",
+      "lines": 945
+    },
+    {
       "path": "src/main/plan-queue/plan-queue-item-flow.ts",
       "lines": 944
     },
@@ -7407,10 +7411,6 @@
     {
       "path": "src/main/cli/adapters/codex-cli-adapter.provider-turns.spec.ts",
       "lines": 942
-    },
-    {
-      "path": "src/shared/types/instance.types.ts",
-      "lines": 941
     },
     {
       "path": "src/renderer/app/features/editor/editor-page.component.ts",
@@ -7449,10 +7449,6 @@
       "lines": 930
     },
     {
-      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
-      "lines": 925
-    },
-    {
       "path": "src/preload/domains/orchestration.preload.ts",
       "lines": 922
     },
@@ -7481,15 +7477,15 @@
       "lines": 911
     },
     {
-      "path": "src/main/automations/automation-runner.ts",
-      "lines": 910
-    },
-    {
       "path": "src/renderer/app/features/verification/dashboard/verification-dashboard.component.spec.ts",
       "lines": 908
     },
     {
       "path": "src/main/instance/__tests__/instance-lifecycle-system-prompt-contract.spec.ts",
+      "lines": 907
+    },
+    {
+      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
       "lines": 907
     },
     {
@@ -7535,6 +7531,10 @@
     {
       "path": "src/main/workspace/lsp-manager.ts",
       "lines": 896
+    },
+    {
+      "path": "src/main/automations/automation-runner.ts",
+      "lines": 895
     },
     {
       "path": "src/renderer/app/features/instance-detail/output-stream.component.scss",

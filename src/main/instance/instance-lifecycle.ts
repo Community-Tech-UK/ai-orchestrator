@@ -132,7 +132,8 @@ import { detectAvailableClis } from '../cli/cli-detection';
 import { DesiredRuntimeQueue } from './lifecycle/desired-runtime-queue';
 import { isAdapterOnLoan, onAdapterLoanReleased, warnIfLoanLooksWedged } from './lifecycle/adapter-loan-registry';
 import { describeLoopProviderDivergence } from './lifecycle/loop-provider-divergence';
-import { assertLinearSessionKeepsProvider } from './lifecycle/linear-session-provider-guard';
+import { assertSessionKeepsRoute } from './lifecycle/linear-session-provider-guard';
+import { LEGACY_ACCOUNT_PROFILE_ID } from '../../shared/types/provider-account.types';
 import { RuntimeReconciler } from './lifecycle/runtime-reconciler';
 import type { SwapTargetProvider } from './lifecycle/model-change-provider-swap';
 import { PlanModeManager } from './lifecycle/plan-mode-manager';
@@ -642,7 +643,7 @@ export class InstanceLifecycleManager extends EventEmitter {
     }
     const provider = request.provider === 'auto' ? undefined : request.provider;
     // Refused now, not when the queued change would be applied: the answer reaches the person who asked.
-    if (provider && provider !== instance.provider) assertLinearSessionKeepsProvider(instance);
+    assertSessionKeepsRoute(instance, { providerChanged: Boolean(provider && provider !== instance.provider), accountProfileChanged: request.accountProfileId !== undefined && request.accountProfileId !== (instance.accountProfileId ?? LEGACY_ACCOUNT_PROFILE_ID) });
     return this.desiredRuntimeQueue.requestChange(instanceId, {
       ...request,
       provider: provider ?? instance.provider,
@@ -1416,7 +1417,8 @@ export class InstanceLifecycleManager extends EventEmitter {
     this.deps.registerOrchestration(
       instance.id,
       instance.workingDirectory,
-      instance.parentId
+      instance.parentId,
+      instance.accountTied
     );
     spawnTransaction.addRollback('orchestration-registry', () => { this.deps.unregisterOrchestration(instance.id); });
     if (!deferPublication) {
