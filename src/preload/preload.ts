@@ -24,6 +24,7 @@ import { createPauseDomain } from './domains/pause.preload';
 import { createGlobalPauseDomain } from './domains/global-pause.preload';
 import { createLiveTestQuestionDomain } from './domains/live-test-question.preload';
 import { createSessionWatcherDomain } from './domains/session-watcher.preload';
+import { createSpareTimeDomain } from './domains/spare-time.preload';
 import { createDiagnosticsDomain } from './domains/diagnostics.preload';
 import { createMemoryDomain } from './domains/memory.preload';
 import { createProviderDomain } from './domains/provider.preload';
@@ -89,6 +90,7 @@ const electronAPI = {
   ...createPauseDomain(ipcRenderer, IPC_CHANNELS),
   ...createGlobalPauseDomain(ipcRenderer, IPC_CHANNELS),
   ...createSessionWatcherDomain(ipcRenderer, IPC_CHANNELS),
+  ...createSpareTimeDomain(ipcRenderer, IPC_CHANNELS),
   ...createDiagnosticsDomain(ipcRenderer, IPC_CHANNELS),
   ...createMemoryDomain(ipcRenderer, IPC_CHANNELS),
   ...createProviderDomain(ipcRenderer, IPC_CHANNELS, withAuth),

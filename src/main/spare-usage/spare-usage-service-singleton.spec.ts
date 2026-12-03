@@ -44,10 +44,14 @@ vi.mock('./spare-usage-service', () => ({
   SpareUsageService: class {
     start = vi.fn(async () => { if (hoisted.startError) throw hoisted.startError; });
     shutdown = vi.fn();
+    private listeners = new Map<string, () => void>();
+    on = vi.fn((event: string, listener: () => void) => { this.listeners.set(event, listener); });
+    emit(event: string) { this.listeners.get(event)?.(); }
     constructor(public deps: unknown) { hoisted.services.push(this as never); }
   },
 }));
 
+import { _resetSpareTimeChangesForTesting, onSpareTimeChanged } from './spare-time-changes';
 import {
   _resetSpareUsageServiceForTesting,
   getSpareUsageService,
@@ -91,6 +95,15 @@ describe('starting and stopping with the app', () => {
     await startSpareUsageService(instanceManager);
     expect(hoisted.services[0].shutdown).toHaveBeenCalledOnce();
     expect(getSpareUsageService()).toBe(hoisted.services[1]);
+  });
+
+  it('passes the service\'s changed announcements on to the Spare time page', async () => {
+    const heard = vi.fn();
+    onSpareTimeChanged(heard);
+    await startSpareUsageService(instanceManager);
+    (hoisted.services[0] as unknown as { emit(event: string): void }).emit('changed');
+    expect(heard).toHaveBeenCalledOnce();
+    _resetSpareTimeChangesForTesting();
   });
 
   it('handles its own errors, so a failure never stops Harness opening', async () => {

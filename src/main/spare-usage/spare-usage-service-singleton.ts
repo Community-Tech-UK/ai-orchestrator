@@ -24,6 +24,7 @@ import { getProviderAccountStore } from '../providers/account-pool/provider-acco
 import { getWorkAdmission } from '../work-admission/work-admission';
 import type { ProviderId } from '../../shared/types/provider-quota.types';
 import type { AutomationRun } from '../../shared/types/automation.types';
+import { announceSpareTimeChanged } from './spare-time-changes';
 import { getSpareTimeConfirmService } from './spare-time-confirm-singleton';
 import { realSpareJobFolderOperations, resolveSpareJobFolder } from './spare-time-job';
 import { getSpareTimeTicketStore } from './spare-time-ticket-store-singleton';
@@ -133,7 +134,7 @@ function realDependencies(instanceManager: InstanceManager): SpareUsageDependenc
   };
 }
 
-/** The running service, or null before it started. The Spare time page's handlers (a later step) read it. */
+/** The running service, or null before it started. The Spare time page's IPC handlers read it. */
 export function getSpareUsageService(): SpareUsageService | null {
   return instance;
 }
@@ -143,6 +144,7 @@ export async function startSpareUsageService(instanceManager: InstanceManager): 
   try {
     instance?.shutdown();
     instance = new SpareUsageService(realDependencies(instanceManager));
+    instance.on('changed', announceSpareTimeChanged);
     await instance.start();
   } catch (error) {
     logger.warn('Spare usage service failed to start; spare time jobs will not run', { errorName: error instanceof Error ? error.name : 'unknown' });

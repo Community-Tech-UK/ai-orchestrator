@@ -48,6 +48,7 @@ import { PROVIDER_KEY_CHANNELS } from './provider-key.channels';
 import { CLAUDE_COST_RECONCILE_CHANNELS } from './claude-cost-reconcile.channels';
 import { RUNTIME_CHANGE_PREVIEW_CHANNELS } from './runtime-change-preview.channels';
 import { SESSION_WATCHER_CHANNELS } from './session-watcher.channels';
+import { SPARE_TIME_CHANNELS } from './spare-time.channels';
 
 export {
   INSTANCE_CHANNELS,
@@ -92,6 +93,7 @@ export {
   CLAUDE_COST_RECONCILE_CHANNELS,
   RUNTIME_CHANGE_PREVIEW_CHANNELS,
   SESSION_WATCHER_CHANNELS,
+  SPARE_TIME_CHANNELS,
 };
 
 /**
@@ -141,6 +143,7 @@ export const IPC_CHANNELS = {
   ...CLAUDE_COST_RECONCILE_CHANNELS,
   ...RUNTIME_CHANGE_PREVIEW_CHANNELS,
   ...SESSION_WATCHER_CHANNELS,
+  ...SPARE_TIME_CHANNELS,
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

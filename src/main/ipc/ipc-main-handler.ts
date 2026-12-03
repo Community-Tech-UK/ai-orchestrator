@@ -140,6 +140,7 @@ import { registerUsageInsightHandlers } from './handlers/usage-insight-handlers'
 import { registerTurnBaselineHandlers } from './handlers/turn-baseline-handlers';
 import { registerGlobalPauseHandlers } from './handlers/global-pause-handlers';
 import { registerSessionWatcherHandlers } from './handlers/session-watcher-handlers';
+import { registerSpareTimeHandlers } from './handlers/spare-time-handlers';
 import { registerWorktreeLeftoverHandlers } from './handlers/worktree-leftover-handlers';
 import { initializeRlmStorageMaintenance } from '../rlm/rlm-storage-maintenance-runtime';
 
@@ -591,6 +592,7 @@ export class IpcMainHandler {
     // Plan Queue panel (one worker per plan/livetest document)
     registerPlanQueueHandlers({ windowManager: this.windowManager });
     registerPlanQueueLinearHandlers({ windowManager: this.windowManager });
+    registerSpareTimeHandlers({ windowManager: this.windowManager, ensureTrustedSender: this.ensureTrustedSender.bind(this) });
 
     // Knowledge graph handlers (fact/entity CRUD and queries)
     registerKnowledgeGraphHandlers();

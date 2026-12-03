@@ -25,9 +25,13 @@ const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
  * - the "Spare time" service's singleton: the app's own timer asks Linear whether a ticket is still wanted before it
  *   starts one. It is started from the app's late start-up steps and names no tool; the confirm-calls test above fails
  *   if anything under `src/main/mcp/` imports from the spare-usage folder.
+ * - the "Spare time" IPC handlers (`spare-time-handlers.ts`): they answer the page only, behind the trusted-sender check.
+ *   They tell the connection a Linear read failed and turn a Linear failure into Harness's own words. The confirm-service
+ *   importers test below lists this file as the one place outside the folder that may use the confirm calls.
  */
 const ALLOWED_IMPORTERS: readonly string[] = [
   join('src', 'main', 'ipc', 'handlers', 'plan-queue-linear-handlers.ts'),
+  join('src', 'main', 'ipc', 'handlers', 'spare-time-handlers.ts'),
   join('src', 'main', 'plan-queue', 'plan-queue-linear-source.ts'),
   join('src', 'main', 'spare-usage', 'spare-time-reader.ts'),
   join('src', 'main', 'spare-usage', 'spare-time-reader-singleton.ts'),

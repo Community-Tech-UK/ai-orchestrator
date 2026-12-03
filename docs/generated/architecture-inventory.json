@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "generatedBy": "scripts/generate-architecture-inventory.js",
   "ipc": {
-    "channelCount": 1244,
+    "channelCount": 1252,
     "channels": [
       {
         "name": "INSTANCE_CREATE",
@@ -6223,11 +6223,51 @@
         "name": "SESSION_WATCHER_FLAGS_CHANGED",
         "value": "session-watcher:flags-changed",
         "line": 1687
+      },
+      {
+        "name": "SPARE_TIME_LIST",
+        "value": "spare-time:list",
+        "line": 1689
+      },
+      {
+        "name": "SPARE_TIME_REFRESH",
+        "value": "spare-time:refresh",
+        "line": 1690
+      },
+      {
+        "name": "SPARE_TIME_SHOW",
+        "value": "spare-time:show",
+        "line": 1691
+      },
+      {
+        "name": "SPARE_TIME_CONFIRM",
+        "value": "spare-time:confirm",
+        "line": 1692
+      },
+      {
+        "name": "SPARE_TIME_UNCONFIRM",
+        "value": "spare-time:unconfirm",
+        "line": 1693
+      },
+      {
+        "name": "SPARE_TIME_STOP",
+        "value": "spare-time:stop",
+        "line": 1694
+      },
+      {
+        "name": "SPARE_TIME_ACCOUNTS",
+        "value": "spare-time:accounts",
+        "line": 1695
+      },
+      {
+        "name": "SPARE_TIME_CHANGED",
+        "value": "spare-time:changed",
+        "line": 1696
       }
     ]
   },
   "preload": {
-    "domainCount": 49,
+    "domainCount": 50,
     "domains": [
       "automation.preload.ts",
       "auxiliary-llm.preload.ts",
@@ -6273,6 +6313,7 @@
       "runtime-plugin.preload.ts",
       "session-watcher.preload.ts",
       "session.preload.ts",
+      "spare-time.preload.ts",
       "terminal.preload.ts",
       "voice.preload.ts",
       "workboard.preload.ts",
