@@ -169,6 +169,18 @@ describe('InstanceProviderLimitHandler.maybePark', () => {
     expect(h.waitReasons.get('i1')).toBeUndefined();
   });
 
+  it('never schedules a resume for a job tied to one account, so a limit ends the job instead of reviving it', () => {
+    const withTied = makeHarness({ getProviderModel: (id) => ({ provider: CLAUDE, model: null, accountTied: id === 'tied' }) });
+    const resumeAt = Date.now() + 60_000;
+    expect(withTied.handler.maybePark({ instanceId: 'tied', provider: CLAUDE, resetAtHint: resumeAt, reason: 'limit', resumePrompt: 'go on' })).toBe('skipped');
+    expect(withTied.scheduleCalls).toBe(0);
+    expect(withTied.handler.isParked('tied')).toBe(false);
+    expect(withTied.handler.willAutoResume('tied')).toBe(false);
+    // An ordinary session beside it is parked and resumed as before.
+    expect(withTied.handler.maybePark({ instanceId: 'plain', provider: CLAUDE, resetAtHint: resumeAt, reason: 'limit', resumePrompt: 'go on' })).toBe('parked');
+    expect(withTied.scheduleCalls).toBe(1);
+  });
+
   it('skips a provider that is not resolved (auto)', () => {
     expect(h.handler.maybePark({ instanceId: 'i1', provider: 'auto', resetAtHint: Date.now() + 60_000, reason: 'x', resumePrompt: null })).toBe('skipped');
   });

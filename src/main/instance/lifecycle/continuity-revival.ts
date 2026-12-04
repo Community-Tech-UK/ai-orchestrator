@@ -3,6 +3,7 @@ import { normalizeRecoveryExecutionLocation } from '../../session/session-recove
 import { normalizeOpenCodeAdditionalDirectories } from '../../../shared/utils/opencode-additional-directories';
 import type { Instance, InstanceCreateConfig, OutputMessage } from '../../../shared/types/instance.types';
 import type { ResolvedRecoveryCandidate } from '../../session/session-recovery-candidate-service';
+import { ACCOUNT_TIED_REVIVAL_REFUSAL } from '../../session/account-tied-revival-refusal';
 import { buildReplayContinuityMessage } from '../../session/replay-continuity';
 import { reconcileRecoveryTranscript } from '../../session/recovery-transcript-reconciler';
 import {
@@ -84,7 +85,7 @@ function recoveryValidationError(): Error {
 
 /** A spare-usage job's session is never rebuilt: its job is over, and the ticket goes back on the Spare time list. */
 function refuseAccountTiedRevival(state: { accountTied?: boolean }): void {
-  if (state.accountTied) throw new Error('This session belonged to a job Harness runs on one account, so it is not rebuilt.');
+  if (state.accountTied) throw new Error(ACCOUNT_TIED_REVIVAL_REFUSAL);
 }
 
 function requireNonEmptyString(value: unknown): string {

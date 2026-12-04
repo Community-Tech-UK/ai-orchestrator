@@ -308,6 +308,15 @@ describe('confirming a Spare time ticket', () => {
       expect(store?.get('uuid-COM-1')).toMatchObject({ state: 'running', automationId: 'a1' });
     });
 
+    it('refuses a token shown before the run once the ticket is done, and keeps the result', async () => {
+      const row = await confirmed();
+      const shown = await shownToken();
+      expect(store?.markRunning(row.linearId, { automationId: 'a1', provider: 'claude', accountProfileId: 'acct', startedAt: now })).toBe(true);
+      expect(store?.recordResult(row.linearId, 'The answer', now)).toBe(true);
+      expect(service.confirmTicket(shown.token)).toEqual({ kind: 'refused', reason: 'This ticket is finished. Its result stays.' });
+      expect(store?.get('uuid-COM-1')).toMatchObject({ state: 'done', resultText: 'The answer' });
+    });
+
     it('refuses when the database is not available', async () => {
       const shown = await shownToken();
       store = null;

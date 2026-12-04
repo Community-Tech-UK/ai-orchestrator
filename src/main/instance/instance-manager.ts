@@ -538,7 +538,7 @@ export class InstanceManager extends EventEmitter {
       },
       getProviderModel: (id) => {
         const inst = this.state.getInstance(id);
-        return inst ? { provider: inst.provider, model: inst.currentModel ?? null, accountProfileId: currentAccountProfileId(inst) } : null;
+        return inst ? { provider: inst.provider, model: inst.currentModel ?? null, accountProfileId: currentAccountProfileId(inst), accountTied: inst.accountTied === true } : null;
       },
       isResumable: (id) => { const inst = this.state.getInstance(id); return !!inst && inst.status !== 'terminated' && inst.status !== 'failed'; },
     });

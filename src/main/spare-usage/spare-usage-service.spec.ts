@@ -430,20 +430,66 @@ describe('spare usage service: James\'s own use', () => {
   it('holds new starts after the first message of a new session of his', async () => {
     h.confirm(1);
     await h.open();
-    h.addSession('s2', { provider: 'claude' });
+    h.addSession('s2', { provider: 'claude', status: 'initializing' });
     h.firstMessage.add('s2');
     for (const listener of h.createdListeners) listener('s2');
+    h.changeState('s2', 'idle');
     h.roomyClaude();
     await h.service.pass();
     expect(h.created).toEqual([]);
     expect(h.service.accountStatuses()[0].decision.reason).toBe('in-use');
   });
 
+  it('holds the account the pool picked after the session was created, not the one it was created with', async () => {
+    h.profiles = [profile('claude', 'legacy', { useSpareUsage: false }), profile('claude', 'acct-2')];
+    h.confirm(1);
+    await h.open();
+    // Created with no account chosen and on no account yet; the pool routes it to acct-2 while it starts.
+    h.addSession('fresh', { provider: 'claude', status: 'initializing', accountProfileId: undefined });
+    h.firstMessage.add('fresh');
+    for (const listener of h.createdListeners) listener('fresh');
+    h.changeState('fresh', 'idle', 'acct-2');
+    const pass = async (): Promise<void> => {
+      h.setReading(reading('claude', 'acct-2', { takenAt: h.now - MIN }));
+      await h.service.pass();
+    };
+    await pass();
+    expect(h.created).toEqual([]);
+    h.advance(29 * MIN);
+    await pass();
+    expect(h.created).toEqual([]);
+    h.advance(2 * MIN);
+    await pass();
+    expect(h.created).toHaveLength(1);
+    expect(h.created[0].action).toMatchObject({ accountProfileId: 'acct-2' });
+  });
+
+  it('records the first message when a pass finds the session already started, and none for one that failed to start', async () => {
+    h.profiles = [profile('claude', 'legacy'), profile('claude', 'acct-b')];
+    h.confirm(1);
+    await h.open();
+    h.addSession('missed', { provider: 'claude', status: 'initializing' });
+    h.addSession('broken', { provider: 'claude', status: 'initializing', accountProfileId: 'acct-b' });
+    h.firstMessage.add('missed');
+    h.firstMessage.add('broken');
+    for (const id of ['missed', 'broken']) for (const listener of h.createdListeners) listener(id);
+    h.sessions.get('broken')!.status = 'error';
+    h.sessions.get('missed')!.status = 'idle';
+    h.roomyClaude();
+    h.setReading(reading('claude', 'acct-b', { used: 10, hoursToReset: 20, takenAt: h.now - MIN }));
+    await h.service.pass();
+    const reasons = Object.fromEntries(h.service.accountStatuses().map((status) => [status.accountProfileId, status.decision.reason]));
+    // The session that started holds its account; the one that failed to start holds nothing.
+    expect(reasons['legacy']).toBe('in-use');
+    expect(reasons['acct-b']).not.toBe('in-use');
+  });
+
   it('does not count a new session that was created with no first message', async () => {
     h.confirm(1);
     await h.open();
-    h.addSession('s3', { provider: 'claude' });
+    h.addSession('s3', { provider: 'claude', status: 'initializing' });
     for (const listener of h.createdListeners) listener('s3');
+    h.changeState('s3', 'idle');
     h.roomyClaude();
     await h.service.pass();
     expect(h.created).toHaveLength(1);
@@ -493,6 +539,7 @@ describe('spare usage service: James\'s own use', () => {
     for (const id of ['queue', 'route', 'loop', 'helper']) send(id, false);
     h.firstMessage.add('queue');
     for (const listener of h.createdListeners) listener('queue');
+    h.changeState('queue', 'idle');
     h.roomyClaude();
     await h.service.pass();
     expect(h.created).toHaveLength(1);
@@ -799,11 +846,13 @@ describe('spare usage service: starting and stopping', () => {
     expect(h.quotaListeners.size).toBe(1);
     expect(h.inputListeners.size).toBe(1);
     expect(h.createdListeners.size).toBe(1);
+    expect(h.stateListeners.size).toBe(1);
     expect(h.terminalListeners.size).toBe(1);
     h.service.shutdown();
     expect(h.quotaListeners.size).toBe(0);
     expect(h.inputListeners.size).toBe(0);
     expect(h.createdListeners.size).toBe(0);
+    expect(h.stateListeners.size).toBe(0);
     expect(h.terminalListeners.size).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
   });

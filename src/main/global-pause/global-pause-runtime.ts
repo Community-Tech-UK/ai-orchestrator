@@ -14,6 +14,8 @@ import { getCampaignCoordinator } from '../orchestration/campaign-coordinator';
 import { releaseAutomationOwnership } from '../automations/automation-hidden-outcome';
 import { getAutomationRunner, getAutomationStore } from '../automations';
 import { SessionRevivalService } from '../session/session-revival-service';
+import { ACCOUNT_TIED_REVIVAL_REFUSAL } from '../session/account-tied-revival-refusal';
+import { isAccountTied } from '../automations/automation-account-tied';
 import { getSessionQueueService } from '../session/session-queue-service';
 import { getRepoJobService } from '../repo-jobs/repo-job-service';
 import { globalPauseAutomationResumePrompt, globalPauseNotePrompt, globalPauseResumePrompt } from './global-pause-prompts';
@@ -342,6 +344,12 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
               if (manager.getInstance(session.targetId)) getAutomationRunner().resumeRunForGlobalPause(entry.targetId, session.targetId);
               return;
             }
+          }
+          // A job Harness runs on one account is never rebuilt from History (its fence is not saved there): it ends as
+          // failed and is not retried, and its ticket goes back on the Spare time list.
+          if (run.configSnapshot && isAccountTied(run.configSnapshot.action)) {
+            getAutomationRunner().stopRun(run.id, ACCOUNT_TIED_REVIVAL_REFUSAL);
+            return;
           }
           const controller = new AbortController();
           const pause = GlobalPauseService.peek();

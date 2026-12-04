@@ -45,6 +45,8 @@ export interface SpareUsageInstances {
   isMachineSession(instanceId: string): boolean;
   onInputStarted(listener: (event: { instanceId: string; autoContinuation: boolean }) => void): () => void;
   onCreated(listener: (instanceId: string) => void): () => void;
+  /** A session's status changed. The account of a new session is known once it leaves 'initializing'. */
+  onStateChanged(listener: (instanceId: string) => void): () => void;
 }
 
 export interface SpareUsageDependencies {

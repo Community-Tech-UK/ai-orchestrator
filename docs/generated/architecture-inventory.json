@@ -6531,7 +6531,7 @@
     },
     {
       "path": "src/main/history/history-manager.spec.ts",
-      "lines": 2380
+      "lines": 2405
     },
     {
       "path": "src/main/instance/__tests__/instance-manager.lifecycle.spec.ts",
@@ -6671,7 +6671,7 @@
     },
     {
       "path": "src/main/history/history-manager.ts",
-      "lines": 1784
+      "lines": 1786
     },
     {
       "path": "src/main/orchestration/default-invokers.ts",
@@ -6990,6 +6990,10 @@
       "lines": 1253
     },
     {
+      "path": "src/main/instance/instance-provider-limit-handler.spec.ts",
+      "lines": 1250
+    },
+    {
       "path": "docs/_archive/fable_todo_completed.md",
       "lines": 1246
     },
@@ -7008,10 +7012,6 @@
     {
       "path": "docs/_archive/superpowers/plans/2026-03-21-discord-whatsapp-channels_completed.md",
       "lines": 1239
-    },
-    {
-      "path": "src/main/instance/instance-provider-limit-handler.spec.ts",
-      "lines": 1238
     },
     {
       "path": "docs/superpowers/plans/2026-03-14-session-recovery-features_completed.md",
@@ -7291,7 +7291,7 @@
     },
     {
       "path": "src/main/instance/instance-provider-limit-handler.ts",
-      "lines": 1025
+      "lines": 1026
     },
     {
       "path": "src/main/mcp/mcp-manager.ts",
@@ -7578,6 +7578,10 @@
       "lines": 895
     },
     {
+      "path": "src/main/spare-usage/spare-usage-service.spec.ts",
+      "lines": 895
+    },
+    {
       "path": "src/renderer/app/features/instance-detail/output-stream.component.scss",
       "lines": 895
     },
@@ -7712,10 +7716,6 @@
     {
       "path": "src/renderer/app/features/automations/automations-page.component.ts",
       "lines": 847
-    },
-    {
-      "path": "src/main/spare-usage/spare-usage-service.spec.ts",
-      "lines": 846
     },
     {
       "path": "src/main/cli/adapters/gemini-cli-adapter.ts",

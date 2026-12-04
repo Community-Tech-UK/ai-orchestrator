@@ -88,6 +88,8 @@ export function buildArchiveInstanceFromRecovery(
   instance.lastActivity = resolved.candidate.lastActivityAt;
   instance.currentModel = modelId;
   instance.copilotRoutingSource = state.copilotRoutingSource;
+  // History keeps the mark, so nothing automatic reopens a job Harness ran on one account.
+  if (state.accountTied) instance.accountTied = true;
   instance.accountProfileId = state.accountProfileId;
   instance.accountRoutingSource = state.accountRoutingSource;
   return { instance, toolOutcomes, mergesHistory: resolved.historyConversation !== null };

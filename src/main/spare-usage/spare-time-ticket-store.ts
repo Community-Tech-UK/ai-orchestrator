@@ -178,7 +178,8 @@ export class SpareTimeTicketStore {
 
   /**
    * James confirmed the ticket: a new row, or the existing one put back to `confirmed` with the attempts back to zero and
-   * the last run forgotten. Returns false, and changes nothing, while the ticket is running.
+   * the last run forgotten. Returns false, and changes nothing, while the ticket is running and once it is done: a
+   * finished ticket keeps its result, and a confirmation shown before the run must not run it again.
    */
   confirm(ticket: ConfirmedSpareTimeTicket): boolean {
     return this.db.prepare(`
@@ -194,7 +195,7 @@ export class SpareTimeTicketStore {
         last_stop_reason = NULL, automation_id = NULL, run_id = NULL, instance_id = NULL, provider = NULL,
         account_profile_id = NULL, started_at = NULL, finished_at = NULL, result_text = NULL,
         updated_at = excluded.updated_at
-      WHERE spare_time_tickets.state <> 'running'`).run(
+      WHERE spare_time_tickets.state NOT IN ('running', 'done')`).run(
       ticket.linearId, ticket.identifier, ticket.address, ticket.teamId, ticket.projectId, ticket.priority,
       ticket.title, ticket.brief, ticket.hash, ticket.at, ticket.at).changes > 0;
   }

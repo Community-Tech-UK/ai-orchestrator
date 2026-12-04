@@ -292,6 +292,8 @@ export class HistoryManager {
         executionLocation,
         mobileProfileId: memberProfileIdOf(instance.metadata) ?? previousEntries.find((e) => e.mobileProfileId)?.mobileProfileId,
         planQueueSetAsideFolder: setAsideFolderOf(instance.metadata) ?? previousEntries.find((e) => e.planQueueSetAsideFolder)?.planQueueSetAsideFolder,
+        // Not carried from previous entries: a tied job reopened by hand is James's ordinary session afterwards.
+        accountTied: instance.accountTied || undefined,
         snippets,
         // Net line-change summary for the completed session, shown as the
         // +add/-del badge on the history rail. Falls back to a previous entry's

@@ -87,6 +87,7 @@ interface PendingConfirmation {
   expiresAt: number;
 }
 
+const FINISHED_REASON = 'This ticket is finished. Its result stays.';
 const NO_STORE_REASON = 'Harness cannot save confirmations right now. Restart it and try again.';
 
 export class SpareTimeConfirmService {
@@ -154,7 +155,9 @@ export class SpareTimeConfirmService {
       hash: entry.hash,
       at: this.deps.now(),
     });
-    if (!stored) return refused('This ticket is running now. Stop it first.');
+    if (!stored) {
+      return refused(store.get(entry.linearId)?.state === 'done' ? FINISHED_REASON : 'This ticket is running now. Stop it first.');
+    }
     logger.info('Spare time ticket confirmed', { linearId: entry.linearId });
     return { kind: 'confirmed', linearId: entry.linearId };
   }
@@ -166,7 +169,7 @@ export class SpareTimeConfirmService {
     const row = store.get(linearId);
     if (!row) return refused('This ticket is not confirmed.');
     if (row.state === 'running') return refused('This ticket is running now. Stop it first.');
-    if (row.state === 'done') return refused('This ticket is finished. Its result stays.');
+    if (row.state === 'done') return refused(FINISHED_REASON);
     store.unconfirm(linearId);
     for (const [token, entry] of this.pending) if (entry.linearId === linearId) this.pending.delete(token);
     return { kind: 'taken-back' };

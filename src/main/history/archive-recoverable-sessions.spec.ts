@@ -484,6 +484,19 @@ describe('archiveRecoverableSessionsToHistory', () => {
     expect(byInstance.get('own')?.planQueueSetAsideFolder).toBeUndefined();
   });
 
+  it('files a crash-recovered job Harness ran on one account as tied, so nothing automatic reopens it', async () => {
+    const { history, run } = await setup([
+      continuityState('tied', { accountTied: true }),
+      continuityState('own'),
+    ]);
+
+    await run();
+
+    const byInstance = new Map(history.getEntries().map((item) => [item.originalInstanceId, item]));
+    expect(byInstance.get('tied')?.accountTied).toBe(true);
+    expect(byInstance.get('own')?.accountTied).toBeUndefined();
+  });
+
   it('files crash-recovered automation runs with the labels a clean shutdown would give them', async () => {
     const { history, run } = await setup([
       continuityState('quiet', { automation: { automationId: 'auto-1', hidden: true, runSucceeded: true } }),

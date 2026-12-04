@@ -16,7 +16,7 @@ import { getAutomationEvents } from '../automations/automation-events';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { getProviderQuotaService } from '../core/system/provider-quota-service';
 import { hasConfiguredInitialPrompt } from '../instance/lifecycle/initial-prompt-dispatch';
-import type { InstanceManager } from '../instance/instance-manager';
+import type { InstanceManager, InstanceStateChangedEvent } from '../instance/instance-manager';
 import { getLogger } from '../logging/logger';
 import { isActiveLoopChat } from '../observation/active-loop-chat';
 import { getLinearFolderLinkService } from '../plan-queue/linear/linear-folder-links-singleton';
@@ -117,6 +117,11 @@ function realDependencies(instanceManager: InstanceManager): SpareUsageDependenc
         const onCreated = (payload: { id?: unknown }): void => { if (typeof payload.id === 'string') listener(payload.id); };
         instanceManager.on('instance:created', onCreated);
         return () => { instanceManager.off('instance:created', onCreated); };
+      },
+      onStateChanged: (listener) => {
+        const onChanged = (event: InstanceStateChangedEvent): void => listener(event.instanceId);
+        instanceManager.on('instance:state-changed', onChanged);
+        return () => { instanceManager.off('instance:state-changed', onChanged); };
       },
     },
     // A job tied to one account never runs elsewhere and never waits for a computer, so the runner's own check for it

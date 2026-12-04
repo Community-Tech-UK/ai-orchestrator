@@ -79,6 +79,15 @@ describe('SpareTimeTicketStore confirming', () => {
   });
 });
 
+describe('SpareTimeTicketStore confirming a finished ticket', () => {
+  it('refuses to re-confirm a done ticket and keeps its result', () => {
+    start('lin-6');
+    expect(store.recordResult('lin-6', 'The answer', 300)).toBe(true);
+    expect(store.confirm(confirmed('lin-6', { brief: 'Other brief', at: 999 }))).toBe(false);
+    expect(store.get('lin-6')).toMatchObject({ state: 'done', resultText: 'The answer', approvedBrief: null, finishedAt: 300 });
+  });
+});
+
 describe('SpareTimeTicketStore a job going and ending', () => {
   it('marks a confirmed ticket running with the automation and the account, and only a confirmed one', () => {
     store.confirm(confirmed('lin-1'));

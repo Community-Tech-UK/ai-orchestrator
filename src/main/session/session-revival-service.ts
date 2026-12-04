@@ -6,6 +6,7 @@ import {
 } from '../history/history-restore-coordinator';
 import { getHistoryManager, type HistoryManager } from '../history/history-manager';
 import { isRemoteNodeReachable } from '../ipc/handlers/remote-node-check';
+import { ACCOUNT_TIED_REVIVAL_REFUSAL } from './account-tied-revival-refusal';
 import type { ConversationHistoryEntry } from '../../shared/types/history.types';
 import type { Instance, InstanceStatus, OutputMessage } from '../../shared/types/instance.types';
 
@@ -86,6 +87,13 @@ export class SessionRevivalService {
         status: 'failed',
         failureCode: 'target_not_live',
       };
+    }
+
+    // A job Harness runs on one account is never reopened by anything automatic, whatever the caller: its fence is not in
+    // the saved conversation. Only James reopening it from History by hand is ordinary. A copy that is still open is
+    // judged by itself, since a hand reopen is not tied even when its history row is.
+    if (request.reason !== 'history-restore' && (openCopy ? openCopy.accountTied : entry?.accountTied)) {
+      return { status: 'failed', failureCode: 'resume_failed', error: ACCOUNT_TIED_REVIVAL_REFUSAL };
     }
 
     if (openCopy) {

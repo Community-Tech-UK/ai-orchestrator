@@ -101,6 +101,7 @@ export class Harness {
   readonly stoppedSessions: string[] = [];
   readonly inputListeners = new Set<(event: { instanceId: string; autoContinuation: boolean }) => void>();
   readonly createdListeners = new Set<(instanceId: string) => void>();
+  readonly stateListeners = new Set<(instanceId: string) => void>();
   readonly firstMessage = new Set<string>();
   readonly machineSessions = new Set<string>();
   checkResults = new Map<string, StartCheckResult | 'throw'>();
@@ -158,6 +159,14 @@ export class Harness {
     const session = { id, provider: 'claude', status: 'idle', accountProfileId: undefined, accountRouteOrigin: undefined, metadata: {}, parentId: null, ...over } as SpareUsageSession;
     this.sessions.set(id, session);
     return session;
+  }
+
+  /** A session changes status, as the manager announces it; `accountProfileId` is the account the pool has chosen by then. */
+  changeState(id: string, status: SpareUsageSession['status'], accountProfileId?: string): void {
+    const session = this.sessions.get(id)!;
+    session.status = status;
+    if (accountProfileId) session.accountProfileId = accountProfileId;
+    for (const listener of Array.from(this.stateListeners)) listener(id);
   }
 
   /** The run of an automation, as the runner would hold it. */
@@ -245,6 +254,7 @@ export class Harness {
         isMachineSession: (id) => this.machineSessions.has(id),
         onInputStarted: (listener) => { this.inputListeners.add(listener); return () => { this.inputListeners.delete(listener); }; },
         onCreated: (listener) => { this.createdListeners.add(listener); return () => { this.createdListeners.delete(listener); }; },
+        onStateChanged: (listener) => { this.stateListeners.add(listener); return () => { this.stateListeners.delete(listener); }; },
       },
       admission: () => (this.admissionClosed ? { allowed: false, reason: this.admissionClosed } : { allowed: true }),
       resolveFolder: async (ticket) => { this.foldersResolved.push(ticket.linearId); return `/tmp/spare/${ticket.identifier}`; },

@@ -100,6 +100,7 @@ export interface InstanceProviderLimitHandlerDeps {
     model: string | null;
     /** Account-pool profile (legacy included) for Claude/Codex; null otherwise. */
     accountProfileId?: string | null;
+    accountTied?: boolean; // a job Harness runs on one account: a limit ends it; no resume is ever scheduled
   } | null;
   /**
    * Whether the instance is currently live and can accept a re-sent turn. Used
@@ -503,7 +504,7 @@ export class InstanceProviderLimitHandler {
     const parkAfterFailure = (): boolean => resumeAt !== null && !this.parked.has(params.instanceId)
       && this.park(params, providerId, resumeAt, { ...opts, quiet: true }) === 'parked';
     const noteAfterFailure = (outcome: Parameters<typeof accountFailoverNote>[0], parked: boolean): void => {
-      const autoResuming = parked && this.deps?.isEnabled() === true
+      const autoResuming = parked && this.deps?.isEnabled() === true && this.deps.getProviderModel?.(params.instanceId)?.accountTied !== true
         && Boolean(this.deps?.getWorkspaceCwd(params.instanceId));
       this.emitFailoverNote(params.instanceId, accountFailoverNote(outcome, autoResuming));
     };
@@ -563,7 +564,7 @@ export class InstanceProviderLimitHandler {
     // unconditionally via `forceHold` (the usage-overage stop): stopping a
     // silent money burn must not depend on an opt-in whose documented risk is
     // unattended re-sending, never the holding.
-    const autoResume = deps.isEnabled();
+    const autoResume = deps.isEnabled() && deps.getProviderModel?.(params.instanceId)?.accountTied !== true;
     if (!autoResume && !opts?.forceHold) return 'skipped';
 
     // The working directory only feeds the durable resume automation, so a

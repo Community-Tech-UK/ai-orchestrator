@@ -51,6 +51,7 @@ src/main/
 ├── security/         # Secret detection, path validation, redaction
 ├── session/          # Session continuity, checkpoints, recovery
 ├── session-watcher/  # Judges finished turns of the user's chat sessions: carry on, finished, or needs you
+├── spare-usage/      # Spends an account's unused weekly usage on confirmed "Spare time" Linear tickets near the reset
 ├── skills/           # Extensible skills framework
 ├── tasks/            # Background tasks, todo management
 ├── tools/            # External tools integration
@@ -133,6 +134,15 @@ Located in `src/main/orchestration/` (27 files):
    - Persistence: `plan_queue_runs` / `plan_queue_items` (migration 17 in `loop-schema.ts`, same DB as loops and campaigns). Boot recovery restores relaxed settings, runs the reconciler, re-attaches or respawns workers, re-verifies interrupted verifications and resumes interrupted landings. Migration 23 adds nullable hold timestamps and pending instructions; migration 24 adds each item's nullable worker provider and model, recorded when a worker round ends; migration 25 adds the nullable step-up handover time. Pause stops sessions, checkpoints worker edits, restores interrupted checker trees and retains branches/worktrees in queued or awaiting-slot states. Paused recovery starts no sessions; Resume retries any unfinished hold before reopening scheduling. Landing finishes serially, while landing send-backs wait when paused. Run controls serialize Pause/Resume/Cancel and routing changes, with page-only Pause all/Resume all.
    - Optional per-run relaxation (`plan-queue-relaxation.ts`) of exactly `computerUseAutonomyLevel` and `providersExcludedFromAutomation`, snapshotted on the run row before it is applied and restored at run end and on boot (a value changed by hand during the run is left alone).
    - Surfaces: MCP tools in `src/main/mcp/plan-queue-tools.ts`; IPC in `src/main/ipc/handlers/plan-queue-handlers.ts` (`plan-queue:*` channels); renderer panel under `src/renderer/app/features/plan-queue/`; queue-spawned instances carry `metadata.planQueueRole` for the rail marker. Idle workers hold a reclaim hold (`src/main/process/reclaim-holds.ts`) so the resource governor reclaims other idle instances first.
+
+## Spare weekly usage
+
+Located in `src/main/spare-usage/`. Near an account's weekly reset it runs small research jobs from "Spare time" Linear tickets on that account's unused usage. Stage 1 only reads Linear, only in James's own teams, and only on this Mac.
+
+- **Decision** (`spare-usage-decision.ts`, numbers in `spare-usage-constants.ts`): one pure function per account that says start, wait or stop, with a reason code. From 36 hours before the reset it keeps back a share of the week that shrinks to nothing at the reset. It never starts on stale readings, past the 5-hour and weekly limits, while paid extra credits are allowed, or within 30 minutes of James's own use.
+- **Service** (`spare-usage-service.ts`, started from `late-runtime-initialization-steps.ts`): gathers the facts from quota readings and session events, settles running rows and stops jobs that must stop. A job is an automation tied to exactly one account (`useSpareUsage` on the account profile is the per-account switch, off by default), created by `spare-time-job.ts` and run by the normal automation runner, so "Pause everything" and the workload check still apply. It has no Harness tools, helper agents or other providers.
+- **Tickets** (`spare-time-reader.ts`, `spare-time-ticket-store.ts`, `spare-time-confirm.ts`, `spare-time-changes.ts`): the reader lists labelled tickets, the store keeps one row each (migration 060), and a ticket runs only after James confirms the exact brief shown. A change in Linear after confirming holds it. Confirming is reachable only from the app's own window over IPC (`spare-time-handlers.ts`, `spare-time:*` channels), never from an MCP tool or a session.
+- **Surfaces:** the "Spare time" section of the Plan Queue page and the switch with its status line on Settings, Accounts, backed by `SpareTimeStore` in the renderer.
 
 ## Session-Linked Sidechats
 

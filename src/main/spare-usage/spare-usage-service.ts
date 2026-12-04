@@ -34,6 +34,8 @@ export const PASS_DEBOUNCE_MS = 1_000;
 export const PASS_INTERVAL_MS = 5 * 60 * 1000;
 
 const BUSY_STATUSES: ReadonlySet<string> = new Set(['busy', 'processing', 'thinking_deeply']);
+/** A new session that ends up in one of these never ran on an account. */
+const NEVER_RAN_STATUSES: ReadonlySet<string> = new Set(['error', 'failed', 'terminated', 'cancelled', 'superseded']);
 const WEEK_MS = 7 * 24 * SPARE_USAGE_HOUR_MS;
 
 export const STOP_REASONS: Record<SpareUsageStop, string> = {
@@ -78,6 +80,8 @@ export class SpareUsageService extends EventEmitter {
   private noTicketStore = false;
   private readonly noConfirmed = new Set<string>();
   private lastSignature = '';
+  /** New sessions created with a first message whose account is not chosen yet: the pool picks it while they start up. */
+  private readonly awaitingAccount = new Set<string>();
 
   constructor(private readonly deps: SpareUsageDependencies) { super(); }
 
@@ -91,7 +95,8 @@ export class SpareUsageService extends EventEmitter {
     this.unsubscribers.push(
       this.deps.quota.onUpdated((snapshot) => { if (this.memory.noteReading(snapshot)) this.requestPass(); }),
       this.deps.instances.onInputStarted(({ instanceId, autoContinuation }) => { if (!autoContinuation) this.noteUseBy(instanceId); }),
-      this.deps.instances.onCreated((instanceId) => { if (this.deps.instances.hasFirstMessage(instanceId)) this.noteUseBy(instanceId); }),
+      this.deps.instances.onCreated((instanceId) => { if (this.deps.instances.hasFirstMessage(instanceId)) this.awaitingAccount.add(instanceId); }),
+      this.deps.instances.onStateChanged((instanceId) => this.noteFirstMessageUse(instanceId)),
       this.deps.automations.onRunTerminal(() => this.requestPass()),
     );
     this.timer = setInterval(() => this.requestPass(), PASS_INTERVAL_MS);
@@ -109,6 +114,7 @@ export class SpareUsageService extends EventEmitter {
     if (this.started) logger.info('Spare usage service stopped');
     this.started = false;
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
+    this.awaitingAccount.clear();
     if (this.timer) clearInterval(this.timer);
     if (this.passTimer) clearTimeout(this.passTimer);
     this.timer = undefined;
@@ -190,6 +196,19 @@ export class SpareUsageService extends EventEmitter {
     if (!session || this.isUnattended(instanceId)) return;
     this.memory.stampUse(session.provider, session.accountProfileId ?? LEGACY_ACCOUNT_ID, this.deps.now());
     this.requestPass();
+  }
+
+  /**
+   * The first message of a new session is James's use of the account the session ended up on, not of the one it was created
+   * with: the pool chooses the account while the session starts, after it is created. So the use is recorded once the
+   * session has left 'initializing', and a session that never got going records none.
+   */
+  private noteFirstMessageUse(instanceId: string): void {
+    if (!this.awaitingAccount.has(instanceId)) return;
+    const session = this.deps.instances.get(instanceId);
+    if (session && session.status === 'initializing') return;
+    this.awaitingAccount.delete(instanceId);
+    if (session && !NEVER_RAN_STATUSES.has(session.status)) this.noteUseBy(instanceId);
   }
 
   private isUnattended(instanceId: string): boolean {
@@ -276,6 +295,8 @@ export class SpareUsageService extends EventEmitter {
       return;
     }
     await this.retryDeletes();
+    // A session whose change of status was missed is settled here, before any account is judged.
+    for (const instanceId of Array.from(this.awaitingAccount)) this.noteFirstMessageUse(instanceId);
     await settleRunningRows({
       store,
       automations: this.deps.automations,
