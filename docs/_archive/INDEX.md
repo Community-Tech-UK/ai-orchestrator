@@ -369,3 +369,28 @@ Applied retirement batches are listed below.
 | docs/superpowers/specs/2026-09-02-actionable-model-catalog-and-replacement-safety_spec_completed.md | 2026-09-06 | Actionable Model-Catalog Drift and Replacement Safety |
 | docs/superpowers/specs/2026-09-04-regular-session-announce-then-halt-guard_spec_completed.md | 2026-09-06 | Regular-session announce-then-halt guard specification |
 | docs/superpowers/verifications/2026-04-21-mcp-multi-provider_completed.md | 2026-05-07 | MCP Multi-Provider Verification |
+
+## Batch 2026-12-04
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-09-28-copilot-acp-stdout-eagain_livetest_completed.md | 2026-10-27 | Copilot ACP Exit Recovery — Live Test |
+| docs/plans/2026-10-10-oct-phase4b-tooltips-migration_plan_completed.md | 2026-10-30 | Verifier finding to fix next (23 Oct, coordinator handoff; medium) |
+| docs/plans/2026-10-16-harness-asar-integrity-crash_plan_completed.md | 2026-10-24 | Harness ASAR integrity crash repair plan |
+| docs/plans/2026-10-16-host-process-tools-and-fence-switch_plan_completed.md | 2026-10-24 | Host process tools and signal-fence off switch |
+| docs/plans/2026-10-16-mimo-auto-refresh_plan_completed.md | 2026-10-24 | MiMo automatic usage refresh repair |
+| docs/plans/2026-10-18-ci-plan-queue-recovery_plan_completed.md | 2026-10-24 | CI Plan Queue recovery repair |
+| docs/plans/2026-10-18-mimo-startup-login-warning_plan_completed.md | 2026-10-24 | MiMo startup login warning repair |
+| docs/plans/2026-10-18-plan-queue-pause-and-provider-switch_plan_completed.md | 2026-10-24 | Plan Queue: pause that really stops, and changing a run's provider |
+| docs/plans/2026-10-27-agent-runtime-permission-remediation_plan_completed.md | 2026-10-31 | Agent runtime permission remediation |
+| docs/plans/2026-10-27-agent-runtime-review-remediation_plan_completed.md | 2026-11-03 | Agent runtime review remediation |
+| docs/plans/2026-10-27-automation-account-rules_plan_completed.md | 2026-10-31 | Automations follow the "never use" and "use last" account rules |
+| docs/plans/2026-10-27-browser-login-multi-portal-remediation_plan_completed.md | 2026-11-03 | Separate login recipes for portals sharing one web address |
+| docs/plans/2026-10-27-codex-compaction-lifecycle-followup_plan_completed.md | 2026-10-31 | Codex compaction lifecycle follow-up |
+| docs/plans/2026-10-27-codex-goal-following-remediation_plan_completed.md | 2026-10-31 | Codex native goal following — LT-683 recurrence |
+| docs/plans/2026-10-27-control-surface-route-snapshot-remediation_plan_completed.md | 2026-11-03 | Control Center route snapshot exception — remediation plan |
+| docs/plans/2026-10-27-control-surface-route-snapshot_plan_completed.md | 2026-11-03 | Control-page route snapshot follow-up |
+| docs/plans/2026-10-27-copilot-model-detection_plan_completed.md | 2026-10-31 | Copilot model detection repair |
+| docs/plans/2026-10-27-mimo-campaign-startup-migration-race_plan_completed.md | 2026-11-03 | Startup migration race found during MiMo live testing |
+| docs/plans/2026-10-27-mimo-check-migration-race_plan_completed.md | 2026-11-03 | MiMo live-test startup failures follow-up |
+| docs/plans/2026-10-27-residuals-startup-remediation_plan_completed.md | 2026-11-03 | Residual-campaign startup remediation |
