@@ -67,8 +67,9 @@ export interface ReviewSettings {
    *
    * Contains no token, keychain reference, or filesystem path — the home
    * directory is derived on the execution node from the validated profile ID.
-   * Operator-only: an agent that could add a profile or move the default could
-   * route enterprise code through a personal seat.
+   * Closed to the safe settings tool: an agent that could add a profile or move the
+   * default could route enterprise code through a personal seat. The privileged
+   * settings command writes it only when James asks, under the account store's rules.
    */
   copilotAccountProfiles: CopilotAccountProfile[];
   /**

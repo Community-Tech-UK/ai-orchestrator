@@ -24,11 +24,8 @@ const SETTINGS_METHODS = {
   get: 'orchestrator_tools.settings.privileged_get',
   set: 'orchestrator_tools.settings.privileged_set',
   reset: 'orchestrator_tools.settings.privileged_reset',
-  propose: 'orchestrator_tools.settings.propose',
 } as const;
 
-/** A proposal waits for James's answer, so it outlasts the 10 minute card by a minute. */
-const PROPOSE_TIMEOUT_MS = 11 * 60_000;
 /**
  * A set of a list saved only after a check (`isCheckedChannelOnlySettingKey`) waits for that check's calls to an outside
  * service, each allowed 30 seconds. Every other command, and a set of any other key, gets the usual 10 seconds.
@@ -46,10 +43,9 @@ export async function runSettingsCli(
     return;
   }
 
-  const timeoutMs = command === 'propose' ? PROPOSE_TIMEOUT_MS
-    : command === 'set' && isCheckedChannelOnlySettingKey(argv.slice(1).find((arg) => arg !== '--json') ?? '')
-      ? CHECKED_SET_TIMEOUT_MS
-      : 10_000;
+  const timeoutMs = command === 'set' && isCheckedChannelOnlySettingKey(argv.slice(1).find((arg) => arg !== '--json') ?? '')
+    ? CHECKED_SET_TIMEOUT_MS
+    : 10_000;
   const client = deps.client ?? new OrchestratorToolsRpcClient({ timeoutMs });
   switch (command) {
     case 'list': {
@@ -79,15 +75,6 @@ export async function runSettingsCli(
         : formatSettingsMutation(checked));
       return;
     }
-    case 'propose': {
-      const parsed = parseSetArgs(argv.slice(1), 'propose');
-      const result = await client.call(SETTINGS_METHODS.propose, parsed.payload);
-      const checked = assertSettingsMutationResult(result);
-      stdout(parsed.json
-        ? `${JSON.stringify(checked, null, 2)}\n`
-        : `James approved the change.\n${formatSettingsMutation(checked)}`);
-      return;
-    }
     case 'reset': {
       const parsed = parseKeyArgs(argv.slice(1), 'reset');
       const result = await client.call(SETTINGS_METHODS.reset, parsed.payload);
@@ -110,16 +97,15 @@ export function formatSettingsListTable(result: SettingsToolListResult): string 
     String(setting.key),
     formatCliValue(setting.value),
     setting.policyTier,
-    formatCliWritable(setting.cliWritable),
     setting.restartRequired ? 'yes' : 'no',
     setting.category,
   ]);
   return [
     `Settings: ${result.count}`,
-    formatTable(['Key', 'Value', 'Policy', 'CLI-Write', 'Restart', 'Category'], rows),
+    formatTable(['Key', 'Value', 'Policy', 'Restart', 'Category'], rows),
     '',
-    'Policy is the safe MCP tool tier. CLI-Write is whether this CLI can change '
-      + 'the key; read-only-tier keys are usually CLI-writable.',
+    'Policy is the safe MCP tool tier. This CLI can change every key, including '
+      + 'read-only-tier keys.',
     '',
   ].join('\n');
 }
@@ -127,24 +113,10 @@ export function formatSettingsListTable(result: SettingsToolListResult): string 
 function formatSettingsGet(result: SettingsToolGetResult): string {
   return [
     `${String(result.key)}: ${formatCliValue(result.value)}`,
-    `policy=${result.policyTier} cliWritable=${formatCliWritable(result.cliWritable)} `
-      + `toolWritable=${result.writable ? 'yes' : 'no'} `
+    `policy=${result.policyTier} toolWritable=${result.writable ? 'yes' : 'no'} `
       + `restartRequired=${result.restartRequired ? 'yes' : 'no'}`,
     '',
   ].join('\n');
-}
-
-/**
- * `cliWritable` is absent when the parent Harness app predates it (the app and
- * this SEA are built by separate steps). Report that honestly rather than
- * falling back to the narrower tool-tier flag, which would understate what the
- * CLI can change — the exact confusion this column exists to remove.
- */
-function formatCliWritable(cliWritable: boolean | undefined): string {
-  if (cliWritable === undefined) {
-    return 'unknown';
-  }
-  return cliWritable ? 'yes' : 'no';
 }
 
 function formatSettingsMutation(result: SettingsToolSetResult): string {
@@ -212,7 +184,7 @@ function parseKeyArgs(
   return { json, payload: { key } };
 }
 
-function parseSetArgs(argv: readonly string[], command: 'set' | 'propose' = 'set'): ParsedCommand<{
+function parseSetArgs(argv: readonly string[]): ParsedCommand<{
   key: string;
   value: unknown;
 }> {
@@ -228,12 +200,12 @@ function parseSetArgs(argv: readonly string[], command: 'set' | 'propose' = 'set
     } else if (positionals.length < 2) {
       positionals.push(arg);
     } else {
-      throw new Error(`Unexpected settings ${command} argument: ${arg}`);
+      throw new Error(`Unexpected settings set argument: ${arg}`);
     }
   }
   const [key, rawValue] = positionals;
   if (!key || rawValue === undefined) {
-    throw new Error(`settings ${command} requires <key> <json-value>`);
+    throw new Error('settings set requires <key> <json-value>');
   }
   return { json, payload: { key, value: parseJsonFirst(rawValue) } };
 }
@@ -266,8 +238,7 @@ function assertSettingsGetResult(value: unknown): SettingsToolGetResult {
     !hasOwn(value, 'value') ||
     typeof value['restartRequired'] !== 'boolean' ||
     typeof value['writable'] !== 'boolean' ||
-    !isSettingsPolicyTier(value['policyTier']) ||
-    !isOptionalBoolean(value['cliWritable'])) {
+    !isSettingsPolicyTier(value['policyTier'])) {
     throw new Error('privileged_get returned an invalid result');
   }
   return {
@@ -276,9 +247,6 @@ function assertSettingsGetResult(value: unknown): SettingsToolGetResult {
     restartRequired: value['restartRequired'],
     writable: value['writable'],
     policyTier: value['policyTier'],
-    ...(typeof value['cliWritable'] === 'boolean'
-      ? { cliWritable: value['cliWritable'] }
-      : {}),
   };
 }
 
@@ -310,14 +278,9 @@ function assertSettingsListItem(value: unknown): asserts value is SettingsToolLi
     typeof value['writable'] !== 'boolean' ||
     typeof value['restartRequired'] !== 'boolean' ||
     typeof value['description'] !== 'string' ||
-    !isSettingsPolicyTier(value['policyTier']) ||
-    !isOptionalBoolean(value['cliWritable'])) {
+    !isSettingsPolicyTier(value['policyTier'])) {
     throw new Error('privileged_list returned an invalid result');
   }
-}
-
-function isOptionalBoolean(value: unknown): boolean {
-  return value === undefined || typeof value === 'boolean';
 }
 
 function isSettingsPolicyTier(value: unknown): value is SettingsToolListResult['settings'][number]['policyTier'] {
@@ -349,26 +312,19 @@ function formatSettingsHelp(): string {
     '  get <key> [--json]',
     '  set <key> <json-value> [--json]',
     '  reset <key> [--json]',
-    '  propose <key> <json-value> [--json]',
     '',
-    'This CLI is a trusted local repair surface. It can set and reset almost',
-    'every setting, including read-only-tier and secret-tier keys that the safe',
-    'set_setting MCP tool refuses. The exceptions are a small set of',
-    'operator-only authorization anchors, which report CLI-Write=no and fail',
-    'with an "operator-only" error.',
+    'This CLI is a trusted local repair surface. It can set and reset every',
+    'setting, including read-only-tier and secret-tier keys that the safe',
+    'set_setting MCP tool refuses. Change a setting only when James asks.',
     '',
-    'Read the CLI-Write column (cliWritable in --json) to decide whether this',
-    'CLI can change a key. Policy/policyTier describes the safe MCP tool surface',
-    'instead, so a read-only tier there does not mean read-only here.',
+    'A setting the Settings page changes under extra rules gets the same rules',
+    'here, and a refused change stores nothing: the Claude, Codex and MiMo',
+    'account lists and pools, the Copilot accounts and routing rules, and the',
+    'Microsoft 365 "Always allow" list.',
     '',
     'The Plan Queue team rules and folder links are saved only after the checks the',
     'Plan Queue page makes. set refuses the whole list, with a reason per row, when',
     'a check fails, and stores nothing.',
-    '',
-    'propose asks James to approve a change to an operator-only setting. It waits',
-    'for his answer, shows him the exact before and after, and changes nothing if',
-    'he declines or the request expires. It is off until he turns on "Let agents',
-    'propose changes to protected settings".',
     '',
   ].join('\n');
 }

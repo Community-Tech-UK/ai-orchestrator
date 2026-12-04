@@ -5,11 +5,10 @@ import { getPermissionRegistry } from '../orchestration/permission-registry';
 import { MobileRouteError, readJsonBody, sendJsonResponse } from './mobile-gateway-http-utils';
 
 /**
- * The permission-queue requests that also reach James's phone: an agent's proposal to change a protected setting and
- * its request for an administrator action. Everything else in the queue stays on the desktop card.
+ * The permission-queue request that also reaches James's phone: an agent's request for an administrator action.
+ * Everything else in the queue stays on the desktop card.
  */
 const PHONE_PROTECTED_ACTIONS: Record<string, string> = {
-  settings_change_proposal: 'Change to a protected setting',
   admin_action_run: 'Administrator action on your computer',
 };
 
@@ -40,9 +39,6 @@ function line(label: string, value: unknown): MobileProtectedDetailDto[] {
 
 function detailsFor(request: PermissionRequest): MobileProtectedDetailDto[] {
   const details = request.details ?? {};
-  if (request.action === 'settings_change_proposal') {
-    return [...line('Setting', details['setting']), ...line('Before', details['before']), ...line('After', details['after'])];
-  }
   return [...line('Computer', details['node']), ...line('Action', details['action']), ...line('Folder', details['path'])];
 }
 

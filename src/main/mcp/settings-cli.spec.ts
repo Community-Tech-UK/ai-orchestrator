@@ -211,24 +211,11 @@ describe('settings-cli', () => {
     expect(output).not.toContain('redaction-test-value');
   });
 
-  it('sends a proposal for an operator-only setting and says James approved it', async () => {
-    const stdout = vi.fn();
-    const client = clientReturning({
-      ok: true, key: 'keepSessionsGoing', oldValue: 'off', newValue: 'flag-only', restartRequired: false,
-    });
-
-    await runSettingsCli(['propose', 'keepSessionsGoing', '"flag-only"'], { client, stdout });
-
-    expect(client.call).toHaveBeenCalledWith('orchestrator_tools.settings.propose', {
-      key: 'keepSessionsGoing', value: 'flag-only',
-    });
-    expect(stdoutText(stdout)).toContain('James approved the change.');
-  });
-
-  it('passes on a refusal and needs a key and a value', async () => {
-    const client = { call: vi.fn(async () => { throw new Error('keepSessionsGoing was not changed: James did not approve it.'); }) };
-    await expect(runSettingsCli(['propose', 'keepSessionsGoing', '{}'], { client, stdout: vi.fn() })).rejects.toThrow('did not approve');
-    await expect(runSettingsCli(['propose', 'keepSessionsGoing'], { client, stdout: vi.fn() })).rejects.toThrow('settings propose requires <key> <json-value>');
+  it('has no propose command', async () => {
+    const client = clientReturning({});
+    await expect(runSettingsCli(['propose', 'keepSessionsGoing', '"flag-only"'], { client, stdout: vi.fn() }))
+      .rejects.toThrow('Unknown settings command: propose');
+    expect(client.call).not.toHaveBeenCalled();
   });
 
   it('validates mutation results before printing JSON output', async () => {
@@ -278,48 +265,7 @@ describe('settings-cli', () => {
     expect(formatSettingsListTable({ count: 0, settings: [] })).toContain('No settings matched');
   });
 
-  it('reports a read-only-tier key as CLI-writable so agents do not refuse it', () => {
-    const output = formatSettingsListTable({
-      count: 2,
-      settings: [
-        {
-          key: 'pauseDetectorDiagnostics',
-          value: false,
-          defaultValue: false,
-          type: 'boolean',
-          category: 'network',
-          writable: false,
-          restartRequired: false,
-          description: 'Pause detector diagnostics.',
-          policyTier: 'read-only',
-          cliWritable: true,
-        },
-        {
-          key: 'browserAllowSharedTabCredentialFill',
-          value: false,
-          defaultValue: false,
-          type: 'boolean',
-          category: 'general',
-          writable: false,
-          restartRequired: false,
-          description: 'Shared tab credential fill.',
-          policyTier: 'read-only',
-          cliWritable: false,
-        },
-      ],
-    });
-
-    expect(output).toContain('CLI-Write');
-    const [diagnostics, operatorOnly] = output
-      .split('\n')
-      .filter((line) => line.startsWith('pauseDetectorDiagnostics')
-        || line.startsWith('browserAllowSharedTabCredentialFill'));
-    // Same read-only policy tier, opposite CLI answers.
-    expect(diagnostics).toMatch(/read-only\s+yes\s/);
-    expect(operatorOnly).toMatch(/read-only\s+no\s/);
-  });
-
-  it('reports unknown CLI writability when the parent app omits the field', () => {
+  it('lists the tool tier and no per-key CLI column, since the command can change every key', () => {
     const output = formatSettingsListTable({
       count: 1,
       settings: [{
@@ -335,10 +281,12 @@ describe('settings-cli', () => {
       }],
     });
 
-    expect(output).toMatch(/read-only\s+unknown\s/);
+    expect(output).not.toContain('CLI-Write');
+    expect(output).toMatch(/pauseDetectorDiagnostics\s+false\s+read-only\s+no\s+network/);
+    expect(output).toContain('This CLI can change every key');
   });
 
-  it('distinguishes CLI writability from tool writability in get output', async () => {
+  it('shows the tool tier in get output, without a CLI flag', async () => {
     const stdout = vi.fn();
     const client = clientReturning({
       key: 'pauseDetectorDiagnostics',
@@ -346,80 +294,24 @@ describe('settings-cli', () => {
       restartRequired: false,
       writable: false,
       policyTier: 'read-only',
-      cliWritable: true,
     });
 
     await runSettingsCli(['get', 'pauseDetectorDiagnostics'], { client, stdout });
 
     const output = stdoutText(stdout);
-    expect(output).toContain('cliWritable=yes');
     expect(output).toContain('toolWritable=no');
+    expect(output).not.toContain('cliWritable');
   });
 
-  it('preserves cliWritable through privileged_get JSON output', async () => {
-    const stdout = vi.fn();
-    const client = clientReturning({
-      key: 'pauseDetectorDiagnostics',
-      value: false,
-      restartRequired: false,
-      writable: false,
-      policyTier: 'read-only',
-      cliWritable: true,
-    });
-
-    await runSettingsCli(['get', 'pauseDetectorDiagnostics', '--json'], { client, stdout });
-
-    expect(JSON.parse(stdoutText(stdout))).toMatchObject({ cliWritable: true });
-  });
-
-  it('rejects a non-boolean cliWritable from the parent RPC server', async () => {
-    const stdout = vi.fn();
-    const client = clientReturning({
-      count: 1,
-      settings: [{
-        key: 'theme',
-        value: 'dark',
-        defaultValue: 'dark',
-        type: 'select',
-        category: 'display',
-        writable: true,
-        restartRequired: false,
-        description: 'Color theme.',
-        policyTier: 'open',
-        cliWritable: 'yes',
-      }],
-    });
-
-    await expect(runSettingsCli(['list', '--json'], { client, stdout })).rejects.toThrow(
-      /privileged_list returned an invalid result/,
-    );
-    expect(stdout).not.toHaveBeenCalled();
-  });
-
-  it('rejects a non-boolean cliWritable from privileged_get', async () => {
-    const stdout = vi.fn();
-    const client = clientReturning({
-      key: 'theme',
-      value: 'dark',
-      restartRequired: false,
-      writable: true,
-      policyTier: 'open',
-      cliWritable: 'yes',
-    });
-
-    await expect(runSettingsCli(['get', 'theme', '--json'], { client, stdout })).rejects.toThrow(
-      /privileged_get returned an invalid result/,
-    );
-    expect(stdout).not.toHaveBeenCalled();
-  });
-
-  it('explains the two write surfaces in help output', async () => {
+  it('says in help that the command can change every setting, and has no propose command', async () => {
     const stdout = vi.fn();
 
     await runSettingsCli(['--help'], { client: clientReturning({}), stdout });
 
     const output = stdoutText(stdout);
-    expect(output).toContain('CLI-Write');
-    expect(output).toContain('operator-only');
+    expect(output).toContain('can set and reset every');
+    expect(output).not.toContain('CLI-Write');
+    expect(output).not.toContain('operator-only');
+    expect(output).not.toContain('propose');
   });
 });

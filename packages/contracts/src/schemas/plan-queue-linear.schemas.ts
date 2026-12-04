@@ -2,7 +2,7 @@
  * Plan Queue schemas for James's saved Linear settings: which Harness connector is Linear's and who he is on it
  * (`planQueueLinearConnection`), which Linear projects belong to which project folder
  * (`planQueueLinearFolderLinks`), and each team's status mapping and the providers allowed to see its ticket text
- * (`planQueueLinearTeams`). All three are operator-only. Re-exported from `plan-queue.schemas.ts`, so callers import
+ * (`planQueueLinearTeams`). All three are closed to the safe settings tool. Re-exported from `plan-queue.schemas.ts`, so callers import
  * them from `@contracts/schemas/plan-queue`.
  *
  * These schemas check shape only. Whether a status, team or project still exists in Linear is checked live and shown

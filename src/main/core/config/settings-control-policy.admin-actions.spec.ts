@@ -4,7 +4,6 @@ import { ADVANCED_SECTION_DEFINITIONS } from '../../../renderer/app/features/set
 import { SETTING_SURFACING } from '../../../shared/types/settings-surfacing';
 import { isPortableSettingKey } from './settings-export';
 import {
-  assertPrivilegedSettingsCliWritable,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
 } from './settings-control-policy';
@@ -15,7 +14,6 @@ describe('agent administrator actions', () => {
   it('stays off until James turns it on; an agent can switch it only through the settings command', () => {
     expect(DEFAULT_SETTINGS.agentAdminActionsEnabled).toBe(false);
     expect(() => coerceWritableSettingValue(KEY, true)).toThrow(/read-only/);
-    expect(() => assertPrivilegedSettingsCliWritable(KEY)).not.toThrow();
     expect(coerceRendererSettingValue(KEY, true)).toEqual({ key: KEY, value: true });
     expect(isPortableSettingKey(KEY)).toBe(false);
   });

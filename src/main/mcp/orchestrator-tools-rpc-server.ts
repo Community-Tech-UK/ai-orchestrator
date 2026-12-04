@@ -109,7 +109,6 @@ import {
 import { dispatchLocalAiCliRpc, isLocalAiCliRpcMethod, type LocalAiCliOperations } from './orchestrator-tools-rpc-local-ai';
 import { dispatchLoopCliRpc, isLoopCliMutationMethod, isLoopCliRpcMethod, type LoopCliOperations } from './orchestrator-tools-rpc-loop';
 import { dispatchPauseCliRpc, isPauseCliRpcMethod } from './orchestrator-tools-rpc-pause';
-import { dispatchSettingsProposalRpc, SETTINGS_PROPOSE_METHOD } from './orchestrator-tools-rpc-settings-proposal';
 import { dispatchMicrosoft365CliRpc, isMicrosoft365CliRpcMethod } from './orchestrator-tools-rpc-microsoft365';
 import { dispatchAdminActionCliRpc, isAdminActionCliRpcMethod } from './orchestrator-tools-rpc-admin-action';
 import { dispatchHomeBaseCliRpc, isHomeBaseCliRpcMethod } from './orchestrator-tools-rpc-home-base';
@@ -172,6 +171,10 @@ export interface OrchestratorToolsRpcServerOptions extends FileTransferToolConte
   updateNodeConfig?: UpdateNodeConfigFn | null;
   /** The account ids live sessions use; the privileged settings write of the account list must not remove one. */
   accountProfilesInUse?: SettingsToolContext['accountProfilesInUse'];
+  /** The Copilot account ids live sessions use; the privileged settings write of the Copilot accounts must not remove one. */
+  copilotProfilesInUse?: SettingsToolContext['copilotProfilesInUse'];
+  /** The connected Microsoft 365 account emails; the privileged settings write of "Always allow" is checked against them. */
+  connectedGraphAccountEmails?: SettingsToolContext['connectedGraphAccountEmails'];
   automationResult?: AutomationToolContext['automationResult'];
   beforeExternalMutation?: (instanceId: string) => void;
   /** Backs `create_automation`. */
@@ -237,6 +240,8 @@ export class OrchestratorToolsRpcServer {
   private readonly broadcastSettingsChange: SettingsChangeBroadcaster | null;
   private readonly updateNodeConfig: UpdateNodeConfigFn | null;
   private readonly accountProfilesInUse: SettingsToolContext['accountProfilesInUse'];
+  private readonly copilotProfilesInUse: SettingsToolContext['copilotProfilesInUse'];
+  private readonly connectedGraphAccountEmails: SettingsToolContext['connectedGraphAccountEmails'];
   private readonly automationResult: AutomationToolContext['automationResult'];
   private readonly beforeExternalMutation: OrchestratorToolsRpcServerOptions['beforeExternalMutation'];
   private readonly createAutomation: CreateAutomationFn | null;
@@ -306,6 +311,8 @@ export class OrchestratorToolsRpcServer {
     this.broadcastSettingsChange = options.broadcastSettingsChange ?? null;
     this.updateNodeConfig = options.updateNodeConfig ?? null;
     this.accountProfilesInUse = options.accountProfilesInUse ?? null;
+    this.copilotProfilesInUse = options.copilotProfilesInUse ?? null;
+    this.connectedGraphAccountEmails = options.connectedGraphAccountEmails ?? null;
     this.automationResult = options.automationResult;
     this.beforeExternalMutation = options.beforeExternalMutation;
     this.createAutomation = options.createAutomation ?? null;
@@ -396,7 +403,6 @@ export class OrchestratorToolsRpcServer {
     }
     if (isToolRevealRpcMethod(request.method)) return dispatchToolRevealRpc(this.toolReveals, request.method, params.instanceId, params.payload);
     if (isPauseCliRpcMethod(request.method)) return dispatchPauseCliRpc(request.method, params.payload, params.instanceId);
-    if (request.method === SETTINGS_PROPOSE_METHOD) return dispatchSettingsProposalRpc(params.instanceId, params.payload, this.getSettingsContext(), abortSignal);
     if (isHomeBaseCliRpcMethod(request.method)) return dispatchHomeBaseCliRpc(request.method, params.instanceId, params.payload);
     if (isMicrosoft365CliRpcMethod(request.method)) return dispatchMicrosoft365CliRpc(request.method, params.instanceId, params.payload, abortSignal);
     if (isAdminActionCliRpcMethod(request.method)) return dispatchAdminActionCliRpc(request.method, params.instanceId, params.payload, abortSignal);
@@ -676,6 +682,8 @@ export class OrchestratorToolsRpcServer {
       broadcastSettingsChange: this.broadcastSettingsChange,
       updateNodeConfig: this.updateNodeConfig,
       accountProfilesInUse: this.accountProfilesInUse,
+      copilotProfilesInUse: this.copilotProfilesInUse,
+      connectedGraphAccountEmails: this.connectedGraphAccountEmails,
     };
   }
 

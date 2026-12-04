@@ -85,7 +85,7 @@ export class InstancePermissionRequestFlow {
 
     // Operator switches for the workspace secret card. `workspaceSecretsEnabled`
     // is the master switch and `workspaceSecretsAllowAgentRequests` bars agents
-    // from raising the card; both are documented as operator-only. Refuse here,
+    // from raising the card; both are changed only by James (or a session he asks to use the privileged settings command). Refuse here,
     // in main, so the card never reaches the renderer, and answer the agent so
     // it is not left waiting on a prompt nobody will see.
     if (metaType === 'secret_required' && !areAgentSecretCardRequestsAllowed()) {

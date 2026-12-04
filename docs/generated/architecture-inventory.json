@@ -7135,7 +7135,7 @@
     },
     {
       "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1153
+      "lines": 1158
     },
     {
       "path": "src/main/instance/instance-orchestration.ts",
@@ -7458,6 +7458,10 @@
       "lines": 942
     },
     {
+      "path": "src/main/mcp/orchestrator-settings-tools.spec.ts",
+      "lines": 942
+    },
+    {
       "path": "src/renderer/app/features/editor/editor-page.component.ts",
       "lines": 940
     },
@@ -7494,6 +7498,10 @@
       "lines": 930
     },
     {
+      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
+      "lines": 925
+    },
+    {
       "path": "src/preload/domains/orchestration.preload.ts",
       "lines": 922
     },
@@ -7504,10 +7512,6 @@
     {
       "path": "src/main/memory/skills-loader.spec.ts",
       "lines": 919
-    },
-    {
-      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
-      "lines": 917
     },
     {
       "path": "src/main/plan-queue/plan-queue-pause-control.spec.ts",
@@ -7524,10 +7528,6 @@
     {
       "path": "src/main/plan-queue/plan-queue-coordinator.ts",
       "lines": 911
-    },
-    {
-      "path": "src/main/mcp/orchestrator-settings-tools.spec.ts",
-      "lines": 908
     },
     {
       "path": "src/renderer/app/features/verification/dashboard/verification-dashboard.component.spec.ts",
@@ -7726,10 +7726,6 @@
       "lines": 847
     },
     {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 845
-    },
-    {
       "path": "src/main/cli/adapters/gemini-cli-adapter.ts",
       "lines": 845
     },
@@ -7799,6 +7795,10 @@
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-07-04-back-navigation-hotfix-plan_completed.md",
+      "lines": 826
+    },
+    {
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
       "lines": 826
     },
     {

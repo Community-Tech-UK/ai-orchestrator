@@ -33,7 +33,6 @@ const RISK_BY_ACTION: Record<string, PermissionRiskInfo> = {
   microsoft365_add_account: { label: 'Add a Microsoft 365 account', tier: 'warning' },
   microsoft365_mutation: { label: 'Microsoft 365 change', tier: 'warning' },
   admin_action_run: { label: 'Administrator action on your computer', tier: 'critical' },
-  settings_change_proposal: { label: 'Change to a protected setting', tier: 'warning' },
 };
 
 export function classifyPermissionRisk(action: string): PermissionRiskInfo {
@@ -54,7 +53,6 @@ export interface ApprovalScopeInfo {
 /** Each of these asks again for the next operation, so one approval covers one operation. */
 const ONE_OPERATION_ACTIONS = new Set([
   'store_release_mutation', 'calendar_mutation', 'calendar_account_connect', 'microsoft365_mutation', 'admin_action_run',
-  'settings_change_proposal',
 ]);
 
 /** The "Always allow" button, offered only when the request says what it would cover. */

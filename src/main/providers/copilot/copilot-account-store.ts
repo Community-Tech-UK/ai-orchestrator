@@ -2,9 +2,9 @@
  * Profile and routing-rule mutation for GitHub Copilot account routing.
  *
  * The single write path for `copilotAccountProfiles` and
- * `copilotAccountRoutingRules`. Both settings are operator-only
- * (`PRIVILEGED_CLI_OPERATOR_ONLY_KEYS`), so this is reached from the Settings
- * UI over IPC — never from an agent tool or the repair CLI.
+ * `copilotAccountRoutingRules`. The Settings page reaches it over IPC. The
+ * privileged settings command writes both settings whole instead, and applies
+ * this store's rules to the whole change (`copilot-account-list-rules.ts`).
  *
  * Every mutation re-validates the WHOLE resulting array through the shared Zod
  * schema before persisting, so an invariant (one default, default is
@@ -108,6 +108,22 @@ export interface CreateCopilotProfileInput {
   makeDefault?: boolean;
 }
 
+/**
+ * Drop cached routing decisions and binding health after the Copilot accounts or rules change. The store calls it for
+ * every change it makes, and the app's settings-change hook calls it for a write that did not go through the store
+ * (the privileged settings command).
+ */
+export function notifyCopilotAccountsChanged(): void {
+  try {
+    getCopilotAccountRoutingService().invalidate();
+    getCopilotAccountBindingService().invalidate();
+  } catch (error) {
+    logger.warn('Could not invalidate Copilot routing caches after a settings change', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 export class CopilotAccountStore {
   constructor(private readonly deps: CopilotAccountStoreDeps = {}) {}
 
@@ -174,14 +190,7 @@ export class CopilotAccountStore {
   }
 
   private invalidateCaches(): void {
-    try {
-      getCopilotAccountRoutingService().invalidate();
-      getCopilotAccountBindingService().invalidate();
-    } catch (error) {
-      logger.warn('Could not invalidate Copilot routing caches after a settings change', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
+    notifyCopilotAccountsChanged();
   }
 
   listProfiles(): CopilotAccountProfile[] {

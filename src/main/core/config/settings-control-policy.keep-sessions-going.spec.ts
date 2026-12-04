@@ -1,13 +1,12 @@
 /**
- * `keepSessionsGoing` decides what Harness approves on the user's behalf, so it
- * must be writable only from the Settings screen: never the safe settings tool,
- * never the privileged `aio-mcp settings` repair CLI. An agent that could raise
- * it would be approving its own work.
+ * `keepSessionsGoing` decides what Harness approves on the user's behalf, so the
+ * safe settings tool refuses it: an agent that could raise it would be approving
+ * its own work. Since 2026-12-04 the privileged `aio-mcp settings` command writes
+ * it when James asks (covered in orchestrator-settings-tools.spec.ts).
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../../shared/types/settings-defaults';
 import {
-  assertPrivilegedSettingsCliWritable,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
@@ -26,10 +25,6 @@ describe('keepSessionsGoing settings control policy', () => {
 
   it('rejects the safe settings tool', () => {
     expect(() => coerceWritableSettingValue('keepSessionsGoing', 'own-suggestions')).toThrow(/read-only/);
-  });
-
-  it('rejects the privileged repair CLI', () => {
-    expect(() => assertPrivilegedSettingsCliWritable('keepSessionsGoing')).toThrow(/operator-only/);
   });
 
   it.each(['off', 'flag-only', 'planned-work', 'clear-choices', 'own-suggestions'])('accepts %s from the Settings screen', (value) => {

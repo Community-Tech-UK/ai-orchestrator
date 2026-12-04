@@ -144,6 +144,29 @@ describe('context evidence provider mode production normalization', () => {
   });
 });
 
+describe('a settings file that still holds a removed setting', () => {
+  beforeEach(() => {
+    for (const key of Object.keys(mocks.store)) delete mocks.store[key];
+    mocks.setCalls.length = 0;
+    mocks.storeSet.mockClear();
+  });
+
+  // `agentSettingProposalsEnabled` was removed on 2026-12-04 with setting proposals. The store has no schema, so an old
+  // file keeps the stale value; loading and writing other settings must not care.
+  it('loads, reads and writes other settings without error', () => {
+    mocks.store['agentSettingProposalsEnabled'] = true;
+    mocks.store['theme'] = 'light';
+
+    const manager = new SettingsManager(evidenceRegistry(['claude']));
+
+    expect(manager.get('theme')).toBe('light');
+    expect(() => manager.getAll()).not.toThrow();
+    expect(() => manager.set('theme', 'dark')).not.toThrow();
+    expect(manager.get('theme')).toBe('dark');
+    expect(() => manager.resetOne('theme')).not.toThrow();
+  });
+});
+
 describe('reviewer model defaults backfill', () => {
   beforeEach(() => {
     for (const key of Object.keys(mocks.store)) delete mocks.store[key];

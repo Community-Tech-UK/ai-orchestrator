@@ -147,7 +147,6 @@ export const SETTING_SURFACING = {
   browserLocalComputerEnabled: 'tab',
   agentAdminActionsEnabled: 'tab',
   agentSafeRestartEnabled: 'tab',
-  agentSettingProposalsEnabled: 'tab',
   homeBasePairingEnabled: 'tab',
   homeBaseOperatorEnabled: 'tab',
   workspaceSecretsEnabled: 'tab',

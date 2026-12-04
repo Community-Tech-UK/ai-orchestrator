@@ -264,7 +264,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   browserLocalComputerEnabled: false,
   agentAdminActionsEnabled: false,
   agentSafeRestartEnabled: false,
-  agentSettingProposalsEnabled: false,
   workspaceSecretsEnabled: true,
   workspaceSecretsAllowAgentRequests: true,
   providerSignalFenceEnabled: true,

@@ -2,13 +2,13 @@
  * Contracts for `aio-mcp copilot-account` — the READ surface over GitHub
  * Copilot account routing.
  *
- * Read-only by design, and that is a security boundary rather than an
- * oversight. `copilotAccountProfiles` and `copilotAccountRoutingRules` are
- * `PRIVILEGED_CLI_OPERATOR_ONLY_KEYS`: they decide WHICH GitHub identity
- * services a repository, and this CLI cannot tell the operator apart from an
- * agent (`$AIO_MCP` is injected into every agent shell). An agent able to add a
- * profile or move the default could route enterprise code through a personal
- * seat — the exact mistake the routing feature exists to prevent.
+ * Read-only by design: `copilotAccountProfiles` and `copilotAccountRoutingRules`
+ * decide WHICH GitHub identity services a repository, and this CLI cannot tell
+ * the operator apart from an agent (`$AIO_MCP` is injected into every agent
+ * shell). Changes go through `aio-mcp settings set`, only when James asks, and
+ * with the Copilot account store's rules applied. A profile or default moved by
+ * mistake could route enterprise code through a personal seat — the exact
+ * mistake the routing feature exists to prevent.
  *
  * Inspecting the routing is safe and is the thing that is actually hard to do
  * today, so that is what this exposes. Every result below is field-picked to

@@ -25,13 +25,11 @@ import {
   type AppSettings,
 } from '../../shared/types/settings.types';
 import {
-  assertPrivilegedSettingsCliWritable,
   assertReadableSetting,
   assertWritableSetting,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
-  isPrivilegedSettingsCliWritable,
   requireKnownSettingsToolKey,
   settingsValueForTool,
   type SettingsToolPolicy,
@@ -40,6 +38,8 @@ import {
 import { isCheckedChannelOnlySettingKey } from '../core/config/settings-privileged-keys';
 import { getLogger } from '../logging/logger';
 import { accountListRefusals } from '../providers/account-pool/provider-account-list-rules';
+import { copilotListRefusals, copilotRulesAfterAccountsWrite } from '../providers/copilot/copilot-account-list-rules';
+import { alwaysAllowedChangesRefusals } from '../graph/graph-settings-rules';
 import type { PooledProvider } from '../../shared/types/provider-account.types';
 import type { McpServerToolDefinition } from './mcp-server-tools';
 
@@ -81,6 +81,10 @@ export interface SettingsToolContext {
   updateNodeConfig?: UpdateNodeConfigFn | null;
   /** The account ids live sessions are using, so a privileged write of the account list cannot remove one. */
   accountProfilesInUse?: ((provider: PooledProvider) => readonly string[]) | null;
+  /** The Copilot account ids running sessions use, so a privileged write of the Copilot accounts cannot remove one. */
+  copilotProfilesInUse?: (() => readonly string[]) | null;
+  /** The emails of the connected Microsoft 365 accounts, so a privileged write cannot give "Always allow" to one that is not. */
+  connectedGraphAccountEmails?: (() => readonly string[]) | null;
 }
 
 export interface SettingsToolListItem {
@@ -94,12 +98,6 @@ export interface SettingsToolListItem {
   restartRequired: boolean;
   description: string;
   policyTier: SettingsToolPolicyTier;
-  /**
-   * Writable through the privileged `aio-mcp settings` CLI, which is broader
-   * than `writable`. Only the privileged RPC methods populate this, so the safe
-   * MCP tool output is unchanged.
-   */
-  cliWritable?: boolean;
 }
 
 export interface SettingsToolListResult {
@@ -114,8 +112,6 @@ export interface SettingsToolGetResult {
   /** Writable through the safe `set_setting` MCP tool (open tier only). */
   writable: boolean;
   policyTier: SettingsToolPolicyTier;
-  /** Writable through the privileged CLI; see {@link SettingsToolListItem}. */
-  cliWritable?: boolean;
 }
 
 export interface SettingsToolSetResult {
@@ -368,41 +364,27 @@ export function privilegedListSettings(
   context: SettingsToolContext,
   args: SettingsPrivilegedListArgs,
 ): SettingsToolListResult {
-  // `args.all` used to be accepted and then discarded here, so `--all` looked
-  // supported and silently did nothing. The privileged listing already returns
-  // every setting the caller may see, so the flag has no work to do — it is
-  // honoured as a no-op explicitly rather than swallowed.
-  const base = listSettingsForTools(context, args);
-  return {
-    count: base.count,
-    settings: base.settings.map((setting) => ({
-      ...setting,
-      cliWritable: isPrivilegedSettingsCliWritable(setting.key),
-    })),
-  };
+  // `args.all` is accepted and does nothing: the listing already returns every setting the caller may see.
+  return listSettingsForTools(context, args);
 }
 
 export function privilegedGetSetting(
   context: SettingsToolContext,
   args: SettingsPrivilegedGetArgs,
 ): SettingsToolGetResult {
-  const result = getSettingForTools(context, args);
-  return { ...result, cliWritable: isPrivilegedSettingsCliWritable(result.key) };
+  return getSettingForTools(context, args);
 }
 
 export function privilegedSetSetting(
   context: SettingsToolContext,
   args: SettingsPrivilegedSetArgs,
 ): SettingsToolSetResult {
-  // Authorize before parsing the caller-supplied value, so an operator-only key
-  // always reports the operator-only refusal rather than leaking a value-shape
-  // error for a write that was never permitted in the first place.
   const key = requireKnownSettingsToolKey(args.key);
-  assertPrivilegedSettingsCliWritable(key);
   const { value } = coerceRendererSettingValue(key, args.value);
   const policy = getSettingsToolPolicy(key);
   const manager = requireSettingsManager(context);
-  assertAccountRulesKept(context, manager, key, value);
+  assertSettingRulesKept(context, manager, key, value);
+  writeFollowOnSettings(context, manager, key, value);
   const oldRaw = manager.get(key);
   setManagerValue(manager, key, value);
   const persistedRaw = manager.get(key);
@@ -412,27 +394,82 @@ export function privilegedSetSetting(
 }
 
 /**
- * The Accounts page changes the account list one step at a time through the account store, which refuses a step that
- * breaks one of its rules. The privileged command writes the list or the pool settings whole, so the same rules are
- * applied to the whole change here, and a refused change stores nothing.
+ * The Settings pages change some of these settings one step at a time through a store or service that refuses a step
+ * that breaks a rule the schema cannot see. The privileged command writes the setting whole, so the same rules are
+ * applied to the whole change here (see each rules module), and a refused change stores nothing:
+ * the Claude/Codex/MiMo account lists and pools, the Copilot accounts and routing rules, and Microsoft 365 "Always
+ * allow". Every other key is checked by its schema only, as the Settings page does.
  */
-function assertAccountRulesKept(
+function assertSettingRulesKept(
   context: SettingsToolContext,
   manager: SettingsManagerForTools,
   key: keyof AppSettings,
   value: unknown,
 ): void {
-  if (key !== 'providerAccountProfiles' && key !== 'providerAccountPools') return;
-  const inUse = context.accountProfilesInUse;
-  if (!inUse) throw new Error(`${key} was not changed: the running sessions' accounts could not be checked.`);
-  const reasons = accountListRefusals({
-    current: { profiles: manager.get('providerAccountProfiles'), pools: manager.get('providerAccountPools') },
-    ...(key === 'providerAccountProfiles'
-      ? { profiles: value as AppSettings['providerAccountProfiles'] }
-      : { pools: value as AppSettings['providerAccountPools'] }),
-    inUse,
-  });
+  const reasons = settingRuleRefusals(context, manager, key, value);
   if (reasons.length > 0) throw new Error(`${key} was not changed. ${reasons.join(' ')}`);
+}
+
+function settingRuleRefusals(
+  context: SettingsToolContext,
+  manager: SettingsManagerForTools,
+  key: keyof AppSettings,
+  value: unknown,
+): string[] {
+  if (key === 'providerAccountProfiles' || key === 'providerAccountPools') {
+    const inUse = context.accountProfilesInUse;
+    if (!inUse) return [`The running sessions' accounts could not be checked.`];
+    return accountListRefusals({
+      current: { profiles: manager.get('providerAccountProfiles'), pools: manager.get('providerAccountPools') },
+      ...(key === 'providerAccountProfiles'
+        ? { profiles: value as AppSettings['providerAccountProfiles'] }
+        : { pools: value as AppSettings['providerAccountPools'] }),
+      inUse,
+    });
+  }
+  if (key === 'copilotAccountProfiles' || key === 'copilotAccountRoutingRules') {
+    const inUse = context.copilotProfilesInUse;
+    if (!inUse) return [`The running sessions' Copilot accounts could not be checked.`];
+    const current = { profiles: manager.get('copilotAccountProfiles'), rules: manager.get('copilotAccountRoutingRules') };
+    if (key === 'copilotAccountProfiles') {
+      const profiles = value as AppSettings['copilotAccountProfiles'];
+      return copilotListRefusals({ current, profiles, rules: copilotRulesAfterAccountsWrite(current, profiles), inUse: inUse() });
+    }
+    return copilotListRefusals({ current, rules: value as AppSettings['copilotAccountRoutingRules'], inUse: inUse() });
+  }
+  if (key === 'graphAlwaysAllowedChanges') {
+    const connected = context.connectedGraphAccountEmails;
+    if (!connected) return [`The connected Microsoft 365 accounts could not be checked.`];
+    return alwaysAllowedChangesRefusals(
+      value as AppSettings['graphAlwaysAllowedChanges'],
+      manager.get('graphAlwaysAllowedChanges'),
+      connected(),
+    );
+  }
+  return [];
+}
+
+/**
+ * Store the other settings a page change of `key` changes with it, before `key` itself, so no step leaves the two
+ * disagreeing. Removing a Copilot account removes its routing rules, as the page's Remove does. Each follow-on write is
+ * announced and logged like the command's own write. Called only after `assertSettingRulesKept` passed.
+ */
+function writeFollowOnSettings(
+  context: SettingsToolContext,
+  manager: SettingsManagerForTools,
+  key: keyof AppSettings,
+  value: unknown,
+): void {
+  if (key !== 'copilotAccountProfiles') return;
+  const rulesKey = 'copilotAccountRoutingRules';
+  const current = { profiles: manager.get('copilotAccountProfiles'), rules: manager.get(rulesKey) };
+  const rules = copilotRulesAfterAccountsWrite(current, value as AppSettings['copilotAccountProfiles']);
+  if (rules.length === current.rules.length) return;
+  const policy = getSettingsToolPolicy(rulesKey);
+  setManagerValue(manager, rulesKey, rules);
+  const persistedRaw = manager.get(rulesKey);
+  context.broadcastSettingsChange?.({ key: rulesKey, value: persistedRaw });
+  logSettingMutation('privileged_set', 'privileged-settings-cli', rulesKey, current.rules, persistedRaw, policy);
 }
 
 /** What a checked save reports: stored, or refused with one plain reason per problem. Nothing is stored on a refusal. */
@@ -458,7 +495,6 @@ export async function privilegedSetCheckedSetting(
   save: CheckedSettingSaver = defaultCheckedSettingSaver,
 ): Promise<SettingsToolSetResult> {
   const key = requireKnownSettingsToolKey(args.key);
-  assertPrivilegedSettingsCliWritable(key);
   if (!isCheckedChannelOnlySettingKey(key)) {
     throw new Error(`${key} has no checked save; use the ordinary privileged write.`);
   }
@@ -480,10 +516,10 @@ export function privilegedResetSetting(
   args: SettingsPrivilegedResetArgs,
 ): SettingsToolSetResult {
   const key = requireKnownSettingsToolKey(args.key);
-  assertPrivilegedSettingsCliWritable(key);
   const policy = getSettingsToolPolicy(key);
   const manager = requireSettingsManager(context);
-  assertAccountRulesKept(context, manager, key, DEFAULT_SETTINGS[key]);
+  assertSettingRulesKept(context, manager, key, DEFAULT_SETTINGS[key]);
+  writeFollowOnSettings(context, manager, key, DEFAULT_SETTINGS[key]);
   const oldRaw = manager.get(key);
   manager.resetOne(key);
   const nextRaw = manager.get(key);

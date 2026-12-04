@@ -66,6 +66,10 @@ import { createDefaultHostProcessRuntime, listHostProcesses, stopLeftoverProcess
 import { createInstanceManagerHostProcessHooks } from '../process/host-process-instance-hooks';
 import { startAccountTrial } from './account-trial-wiring';
 import { notifyProviderAccountsChanged } from '../providers/account-pool/provider-account-store';
+import { notifyCopilotAccountsChanged } from '../providers/copilot/copilot-account-store';
+import { getCliMcpConfigService } from '../mcp/mcp-multi-provider-singletons';
+import { GraphConnectorService } from '../graph/graph-connector-service';
+import { IPC_CHANNELS } from '../../shared/types/ipc.types';
 import { accountProfilesInUse } from '../providers/account-pool/provider-account-list-rules';
 import { isResumingAfterDeferredPermission } from '../instance/lifecycle/deferred-permission-resume-registry';
 import { runAutomaticStartup } from '../work-admission/automatic-startup';
@@ -527,10 +531,23 @@ export function createOrchestratorToolsStep(
         },
         settingsManager: getSettingsManager(),
         accountProfilesInUse: (provider) => accountProfilesInUse(instanceManager.getAllInstances(), provider),
+        copilotProfilesInUse: () => instanceManager.getAllInstances()
+          .map((instance) => instance.copilotAccountProfileId)
+          .filter((profileId): profileId is string => Boolean(profileId)),
+        connectedGraphAccountEmails: () => GraphConnectorService.getInstance().connectedAccountEmails(),
         broadcastSettingsChange: (payload) => {
           broadcastSettingsChanged(windowManager, payload);
-          // The settings command writes the account list without the account store, so tell what listens to the store.
+          // The settings command writes these without the store or service the Settings pages use, so tell what
+          // listens to them: the account stores' listeners, the Copilot routing caches, and the Connectors page.
           if (payload.key === 'providerAccountProfiles' || payload.key === 'providerAccountPools') notifyProviderAccountsChanged();
+          if (payload.key === 'copilotAccountProfiles' || payload.key === 'copilotAccountRoutingRules') notifyCopilotAccountsChanged();
+          if (payload.key === 'graphAgentWritableAccountsJson' || payload.key === 'graphAlwaysAllowedChanges') {
+            void getCliMcpConfigService().getMultiProviderState()
+              .then((state) => windowManager.sendToRenderer(IPC_CHANNELS.MCP_MULTI_PROVIDER_STATE_CHANGED, state))
+              .catch((error: unknown) => logger.warn('Could not refresh the Connectors page after a settings change', {
+                error: error instanceof Error ? error.message : String(error),
+              }));
+          }
         },
         updateNodeConfig: async (args) => {
           const registry = getWorkerNodeRegistry();

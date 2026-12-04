@@ -3,16 +3,12 @@
  * `allowPrCreation` fix (settings-control-policy.pr-creation.spec.ts):
  * `providersExcludedFromAutomation` is the licence guardrail that keeps an
  * operator-excluded provider (e.g. a work-only Copilot seat) out of every
- * automatic selection path. It was marked `readOnly()` — which blocks the
- * safe MCP `set_setting` tool — but was never added to
- * `PRIVILEGED_CLI_OPERATOR_ONLY_KEYS`, so the privileged `aio-mcp settings
- * set` CLI (routinely used by agent sessions per AGENTS.md) could still
- * clear or edit it, defeating the entire guardrail the plan exists to
- * provide.
+ * automatic selection path. It is `readOnly()`, which blocks the safe MCP
+ * `set_setting` tool. Since 2026-12-04 the privileged `aio-mcp settings set`
+ * command can write it when James asks (covered in orchestrator-settings-tools.spec.ts).
  */
 import { describe, expect, it } from 'vitest';
 import {
-  assertPrivilegedSettingsCliWritable,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
@@ -28,11 +24,6 @@ describe('providersExcludedFromAutomation settings control policy', () => {
   it('rejects the safe MCP tool surface outright', () => {
     expect(() => coerceWritableSettingValue('providersExcludedFromAutomation', ['copilot']))
       .toThrow(/read-only/);
-  });
-
-  it('rejects the privileged aio-mcp settings CLI (operator-only anchor)', () => {
-    expect(() => assertPrivilegedSettingsCliWritable('providersExcludedFromAutomation'))
-      .toThrow(/operator-only/);
   });
 
   it('accepts a well-formed renderer write (Settings UI is the trusted human surface)', () => {

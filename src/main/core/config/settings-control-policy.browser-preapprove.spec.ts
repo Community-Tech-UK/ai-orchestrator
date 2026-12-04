@@ -6,11 +6,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  assertPrivilegedSettingsCliWritable,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
-  isPrivilegedSettingsCliWritable,
 } from './settings-control-policy';
 import { SETTINGS_METADATA } from '../../../shared/types/settings.types';
 import { DEFAULT_SETTINGS } from '../../../shared/types/settings-defaults';
@@ -26,8 +24,6 @@ describe('agent-folder saved-login pre-approval setting policy', () => {
   it('stays closed to the safe settings tool but opens to the privileged repair CLI', () => {
     expect(getSettingsToolPolicy(KEY).tier).toBe('read-only');
     expect(() => coerceWritableSettingValue(KEY, true)).toThrow(/read-only/);
-    expect(isPrivilegedSettingsCliWritable(KEY)).toBe(true);
-    expect(() => assertPrivilegedSettingsCliWritable(KEY)).not.toThrow();
   });
 
   it('shows on the Advanced settings tab and accepts the window\'s boolean write', () => {

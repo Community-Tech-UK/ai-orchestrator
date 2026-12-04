@@ -49,7 +49,6 @@ const MACHINE_LOCAL_SETTING_KEYS = new Set<keyof AppSettings>([
   'browserLocalComputerEnabled',
   'agentAdminActionsEnabled',
   'agentSafeRestartEnabled',
-  'agentSettingProposalsEnabled',
   'providerSignalFenceEnabled',
   'workspaceSecretsEnabled',
   'workspaceSecretsAllowAgentRequests',

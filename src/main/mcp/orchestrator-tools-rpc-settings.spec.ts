@@ -138,7 +138,7 @@ describe('OrchestratorToolsRpcServer settings integration', () => {
     expect(JSON.stringify(result)).not.toContain('redaction-test-value');
   });
 
-  it('privileged_list reports CLI writability over the wire, not just the tool tier', async () => {
+  it('privileged_list reports the tool tier over the wire, with no per-key CLI flag', async () => {
     const server = new OrchestratorToolsRpcServer({
       userDataPath: os.tmpdir(),
       isKnownLocalInstance: (id) => id === KNOWN_INSTANCE,
@@ -153,21 +153,16 @@ describe('OrchestratorToolsRpcServer settings integration', () => {
       method: 'orchestrator_tools.settings.privileged_list',
       params: { instanceId: KNOWN_INSTANCE, payload: {} },
     }) as {
-      settings: { key: keyof AppSettings; writable: boolean; cliWritable?: boolean }[];
+      settings: { key: keyof AppSettings; writable: boolean; policyTier: string }[];
     };
 
     const byKey = new Map(result.settings.map((setting) => [setting.key, setting]));
-    // Read-only to the safe tool, writable by this CLI: the distinction the
-    // CLI's CLI-Write column depends on.
-    expect(byKey.get('defaultYoloMode')).toMatchObject({ writable: false, cliWritable: true });
-    expect(byKey.get('computerUseEnabled')).toMatchObject({ cliWritable: false });
-    // Widened 2026-08-29. This key used to be the `cliWritable: false` case
-    // here; it is now closed to the safe tool but open to this CLI.
-    expect(byKey.get('browserAllowSharedTabCredentialFill'))
-      .toMatchObject({ writable: false, cliWritable: true });
+    expect(byKey.get('defaultYoloMode')).toMatchObject({ writable: false, policyTier: 'read-only' });
+    expect(byKey.get('computerUseEnabled')).toMatchObject({ writable: false, policyTier: 'read-only' });
+    expect(result.settings.every((setting) => !('cliWritable' in setting))).toBe(true);
   });
 
-  it('privileged_get reports CLI writability over the wire', async () => {
+  it('privileged_get reports the tool tier over the wire, with no per-key CLI flag', async () => {
     const server = new OrchestratorToolsRpcServer({
       userDataPath: os.tmpdir(),
       isKnownLocalInstance: (id) => id === KNOWN_INSTANCE,
@@ -187,8 +182,8 @@ describe('OrchestratorToolsRpcServer settings integration', () => {
       key: 'defaultYoloMode',
       policyTier: 'read-only',
       writable: false,
-      cliWritable: true,
     });
+    expect(result).not.toHaveProperty('cliWritable');
   });
 
   it('privileged_get refuses secret keys instead of returning their value', async () => {
@@ -316,11 +311,8 @@ describe('OrchestratorToolsRpcServer settings integration', () => {
   });
 
   it('lets the privileged CLI write the credential-vault unlock keys (2026-08-29 widening)', async () => {
-    // These three were operator-only anchors and this test asserted the
-    // refusal. The operator authorised the widening so unattended portal
-    // logins need no GUI step, so the test now pins the write actually
-    // landing. Its sibling below still proves the remaining anchors refuse,
-    // which is what stops this becoming a blanket opening.
+    // The operator authorised the widening so unattended portal logins need
+    // no GUI step; this pins the write actually landing.
     const settingsManager = makeSettingsManager({
       browserVaultMasterPasswordFile: '',
       browserVaultAutoUnlock: false,
@@ -387,22 +379,24 @@ describe('OrchestratorToolsRpcServer settings integration', () => {
     expect(settingsManager.set).not.toHaveBeenCalled();
   });
 
-  it('keeps Computer Use policy operator-only in privileged mode', async () => {
+  it('lets the privileged command write the Computer Use policy, and logs it through the settings hooks', async () => {
     const settingsManager = makeSettingsManager({
       computerUseEnabled: false,
       computerUseRequireApprovalForInput: true,
     });
+    const broadcastSettingsChange = vi.fn();
     const server = new OrchestratorToolsRpcServer({
       userDataPath: os.tmpdir(),
       isKnownLocalInstance: (id) => id === KNOWN_INSTANCE,
       settingsManager,
+      broadcastSettingsChange,
       registerCleanup: () => undefined,
       toolFactory: () => [],
     });
 
     for (const [key, value] of [
       ['computerUseEnabled', true],
-      ['computerUseAllowedAppsJson', '["com.example.untrusted"]'],
+      ['computerUseAllowedAppsJson', '["com.example.editor"]'],
       ['computerUseDeniedAppsJson', '[]'],
       ['computerUseRequireApprovalForInput', false],
       ['computerUseStoreScreenshotsForEscalations', true],
@@ -415,10 +409,49 @@ describe('OrchestratorToolsRpcServer settings integration', () => {
           instanceId: KNOWN_INSTANCE,
           payload: { key, value },
         },
-      })).rejects.toThrow(/operator-only/);
+      })).resolves.toMatchObject({ ok: true, key, newValue: value });
+      expect(settingsManager.set).toHaveBeenCalledWith(key, value);
+      expect(broadcastSettingsChange).toHaveBeenCalledWith({ key, value });
     }
+  });
 
+  it('privileged_set and privileged_reset check the Copilot accounts against the accounts live sessions use', async () => {
+    const profile = (id: string, isDefault: boolean) => ({
+      id, label: id, expectedLogin: null, host: 'github.com', accountKind: 'personal' as const,
+      scopePolicy: 'default-eligible' as const, automationPolicy: 'allow-routed' as const, isDefault, createdAt: 1, updatedAt: 1,
+    });
+    const profiles = [profile('work', true), profile('home', false)];
+    const settingsManager = makeSettingsManager({ copilotAccountProfiles: profiles });
+    const serverWith = (options: { copilotProfilesInUse?: () => string[] }) => new OrchestratorToolsRpcServer({
+      userDataPath: os.tmpdir(),
+      isKnownLocalInstance: (id) => id === KNOWN_INSTANCE,
+      settingsManager,
+      registerCleanup: () => undefined,
+      toolFactory: () => [],
+      ...options,
+    });
+    const request = (server: OrchestratorToolsRpcServer, method: 'privileged_set' | 'privileged_reset') => server.handleRequest({
+      jsonrpc: '2.0',
+      id: 61,
+      method: `orchestrator_tools.settings.${method}`,
+      params: {
+        instanceId: KNOWN_INSTANCE,
+        payload: method === 'privileged_set'
+          ? { key: 'copilotAccountProfiles', value: [profiles[0]] }
+          : { key: 'copilotAccountProfiles' },
+      },
+    });
+
+    await expect(request(serverWith({ copilotProfilesInUse: () => ['home'] }), 'privileged_set'))
+      .rejects.toThrow(/in use by a running session/);
+    await expect(request(serverWith({ copilotProfilesInUse: () => ['home'] }), 'privileged_reset'))
+      .rejects.toThrow(/in use by a running session/);
+    await expect(request(serverWith({}), 'privileged_set')).rejects.toThrow(/could not be checked/);
     expect(settingsManager.set).not.toHaveBeenCalled();
+    expect(settingsManager.resetOne).not.toHaveBeenCalled();
+
+    await request(serverWith({ copilotProfilesInUse: () => ['work'] }), 'privileged_set');
+    expect(settingsManager.set).toHaveBeenCalledWith('copilotAccountProfiles', [profiles[0]]);
   });
 
   it('privileged_set redacts secret old and new values in results and logs', async () => {

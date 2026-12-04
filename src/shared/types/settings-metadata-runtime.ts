@@ -292,14 +292,14 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'workspaceSecretsAllowAgentRequests',
     label: 'Allow agents to request workspace secrets',
-    description: 'When on, an agent can raise the secure secret card. When off, existing stored secrets still work for main-process consumers, but no new card is shown. Operator-only; agents cannot change this.',
+    description: 'When on, an agent can raise the secure secret card. When off, existing stored secrets still work for main-process consumers, but no new card is shown. An agent can change it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'boolean',
     category: 'advanced',
   },
   {
     key: 'providerSignalFenceEnabled',
     label: 'Stop sessions from closing each other\'s programs (macOS)',
-    description: 'When on (default), each session can only stop programs it started itself, so one agent cannot kill another live session. Turning this off lets sessions started afterwards stop any program you own, including other sessions. You can also turn it off for a single new session from the composer. Agents can always clean up their own leftovers through Harness\'s process tools. Operator-only; agents cannot change this.',
+    description: 'When on (default), each session can only stop programs it started itself, so one agent cannot kill another live session. Turning this off lets sessions started afterwards stop any program you own, including other sessions. You can also turn it off for a single new session from the composer. Agents can always clean up their own leftovers through Harness\'s process tools. An agent can change it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'boolean',
     category: 'advanced',
   },
@@ -313,7 +313,7 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'browserLocalComputerEnabled',
     label: "This computer's Chrome is a browser computer",
-    description: "Let Browser Gateway choose this computer's Chrome alongside your paired computers. Agents may use its signed-in tabs without asking to use this computer first. Off by default; only you can change this.",
+    description: "Let Browser Gateway choose this computer's Chrome alongside your paired computers. Agents may use its signed-in tabs without asking to use this computer first. Off by default; an agent can switch it only through the Harness repair command-line tool when you ask it to, and each change is logged.",
     type: 'boolean',
     category: 'advanced',
     requiresRestart: true,
@@ -330,7 +330,7 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'browserSecretObservationProtectionEnabled',
     label: 'Lock shared tabs after a credential fill',
-    description: 'When on (default), filling a password or secret on a shared Chrome tab locks that site so agents cannot read or download from it. The lock lifts by itself once the page has moved on and the secret is no longer in it (agents can still click the form\'s sign-in button), or when you approve a request in Harness to restore access, or reset protection in the Harness extension popup. Turn this off for procurement work that must read and download from the same origin immediately after sign-in. If several Harnesses share this Chrome, protection stays on until all of them turn it off. Off clears protection flags only; it does not delete cookies, passwords, or site data, and it does not change vault binding or origin authorisation. Operator-only; agents cannot change this.',
+    description: 'When on (default), filling a password or secret on a shared Chrome tab locks that site so agents cannot read or download from it. The lock lifts by itself once the page has moved on and the secret is no longer in it (agents can still click the form\'s sign-in button), or when you approve a request in Harness to restore access, or reset protection in the Harness extension popup. Turn this off for procurement work that must read and download from the same origin immediately after sign-in. If several Harnesses share this Chrome, protection stays on until all of them turn it off. Off clears protection flags only; it does not delete cookies, passwords, or site data, and it does not change vault binding or origin authorisation. An agent can change it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'boolean',
     category: 'advanced',
   },

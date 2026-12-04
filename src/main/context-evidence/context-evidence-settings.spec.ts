@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  assertPrivilegedSettingsCliWritable,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
@@ -113,10 +112,6 @@ describe('contextEvidenceModeByProvider control-policy and settings-tool exposur
     expect(getSettingsToolPolicy('contextEvidenceModeByProvider')).toMatchObject({ tier: 'read-only' });
     expect(() => coerceWritableSettingValue('contextEvidenceModeByProvider', { codex: 'shadow' }))
       .toThrow(/read-only/);
-  });
-
-  it('is writable on the privileged aio-mcp CLI path (opened 2026-12-04), though not by the safe tool', () => {
-    expect(() => assertPrivilegedSettingsCliWritable('contextEvidenceModeByProvider')).not.toThrow();
   });
 
   it('is writable by the trusted operator renderer surface, normalized through the Task 7 helper', () => {

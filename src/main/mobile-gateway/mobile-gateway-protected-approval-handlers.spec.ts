@@ -16,11 +16,11 @@ import { MobileGatewayHomeBaseHandlers } from './mobile-gateway-home-base-handle
 
 function request(overrides: Partial<PermissionRequest> = {}): PermissionRequest {
   return {
-    id: 'settings_proposal_1',
+    id: 'admin_action_1',
     instanceId: 'agent-1',
-    action: 'settings_change_proposal',
-    description: 'An agent asks to change the protected setting "Plan Queue account rules". Nothing changes unless you approve this.',
-    details: { setting: 'planQueueAccountRules', before: '{"never":[]}', after: '{"never":["a"]}' },
+    action: 'admin_action_run',
+    description: 'Turn off automatic macOS updates on ct-test-mac.',
+    details: { node: 'ct-test-mac', action: 'macos-auto-updates-off' },
     createdAt: 1,
     timeoutMs: 600_000,
     ...overrides,
@@ -28,26 +28,8 @@ function request(overrides: Partial<PermissionRequest> = {}): PermissionRequest 
 }
 
 describe('protected-change approvals on the phone', () => {
-  it('shows a setting proposal with its exact before and after', () => {
-    expect(projectProtectedPrompt(request())).toMatchObject({
-      id: 'settings_proposal_1',
-      kind: 'protected',
-      title: 'Change to a protected setting',
-      protectedDetails: [
-        { label: 'Setting', value: 'planQueueAccountRules' },
-        { label: 'Before', value: '{"never":[]}' },
-        { label: 'After', value: '{"never":["a"]}' },
-      ],
-    });
-  });
-
   it('shows an administrator action with the computer and action named', () => {
-    const prompt = projectProtectedPrompt(request({
-      id: 'admin_action_1',
-      action: 'admin_action_run',
-      description: 'Turn off automatic macOS updates on ct-test-mac.',
-      details: { node: 'ct-test-mac', action: 'macos-auto-updates-off' },
-    }));
+    const prompt = projectProtectedPrompt(request());
     expect(prompt?.title).toBe('Administrator action on your computer');
     expect(prompt?.protectedDetails).toEqual([
       { label: 'Computer', value: 'ct-test-mac' },
@@ -57,10 +39,11 @@ describe('protected-change approvals on the phone', () => {
 
   it('leaves every other permission request on the desktop card', () => {
     expect(projectProtectedPrompt(request({ action: 'store_release_mutation' }))).toBeNull();
+    expect(projectProtectedPrompt(request({ action: 'settings_change_proposal' }))).toBeNull();
   });
 
   it('cuts a very long line so the card still fits', () => {
-    const prompt = projectProtectedPrompt(request({ details: { setting: 'k', before: 'x'.repeat(9_000), after: 'y' } }));
+    const prompt = projectProtectedPrompt(request({ details: { node: 'k', action: 'x'.repeat(9_000) } }));
     expect(prompt?.protectedDetails?.[1].value.length).toBeLessThan(4_100);
   });
 
@@ -123,18 +106,18 @@ describe('protected-change approvals on the phone', () => {
     it('shows a new request, pushes once, and a tap on Allow answers it as the person', async () => {
       handlers.attach();
       const decision = registry.requestPermission(request());
-      expect(prompts.values().map((p) => p.id)).toEqual(['settings_proposal_1']);
+      expect(prompts.values().map((p) => p.id)).toEqual(['admin_action_1']);
       expect(sent).toHaveLength(1);
-      const response = await answer('settings_proposal_1', 'allow');
+      const response = await answer('admin_action_1', 'allow');
       expect(response.status).toBe(200);
       await expect(decision).resolves.toMatchObject({ granted: true, decidedBy: 'user' });
       expect(prompts.values()).toEqual([]);
     });
 
-    it('a tap on Deny declines it, so the setting stays as it was', async () => {
+    it('a tap on Deny declines it', async () => {
       handlers.attach();
       const decision = registry.requestPermission(request());
-      expect((await answer('settings_proposal_1', 'deny')).status).toBe(200);
+      expect((await answer('admin_action_1', 'deny')).status).toBe(200);
       await expect(decision).resolves.toMatchObject({ granted: false, decidedBy: 'user' });
     });
 
@@ -147,18 +130,18 @@ describe('protected-change approvals on the phone', () => {
     it('takes the card away when the desktop answers first or the request expires', async () => {
       handlers.attach();
       void registry.requestPermission(request());
-      registry.resolve('settings_proposal_1', false, 'timeout');
+      registry.resolve('admin_action_1', false, 'timeout');
       expect(prompts.values()).toEqual([]);
-      expect((await answer('settings_proposal_1', 'allow')).status).toBe(404);
+      expect((await answer('admin_action_1', 'allow')).status).toBe(404);
     });
 
     it('refuses an answer that is not allow or deny, and ids it never showed', async () => {
       handlers.attach();
       const decision = registry.requestPermission(request());
-      expect((await answer('settings_proposal_1', 'maybe')).status).toBe(400);
-      expect(registry.getPending('settings_proposal_1')).toBeDefined();
+      expect((await answer('admin_action_1', 'maybe')).status).toBe(400);
+      expect(registry.getPending('admin_action_1')).toBeDefined();
       expect((await answer('nope', 'allow')).status).toBe(404);
-      registry.resolve('settings_proposal_1', false, 'timeout');
+      registry.resolve('admin_action_1', false, 'timeout');
       await decision;
     });
 

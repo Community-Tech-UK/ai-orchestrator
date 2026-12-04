@@ -31,12 +31,12 @@ export interface MobileGatewaySettings {
   /** true → api.push.apple.com, false → api.sandbox.push.apple.com. */
   mobileGatewayApnsProduction: boolean;
   /**
-   * Operator-only. This Harness is a home base: another Harness the owner controls may pair with it
+   * This Harness is a home base: another Harness the owner controls may pair with it
    * from a one-time code made at this computer's command line, then start sessions here.
    */
   homeBasePairingEnabled: boolean;
   /**
-   * Operator-only. Agents here may pair with a home base, start and check sessions on it, and invite the
+   * Agents here may pair with a home base, start and check sessions on it, and invite the
    * owner's phone to pair with it. Removing a pairing is always allowed.
    */
   homeBaseOperatorEnabled: boolean;

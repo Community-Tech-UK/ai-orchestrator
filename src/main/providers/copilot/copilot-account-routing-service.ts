@@ -526,8 +526,9 @@ export class CopilotAccountRoutingService {
     // scopes, matched-only profiles, ambiguity detection, per-profile
     // automation policy — is expressed in terms of configured profiles and
     // rules. With none configured there is no second account to leak to, and
-    // profile/rule mutation is operator-only, so an agent cannot reach this
-    // state by clearing settings. Admission checks are skipped for the same
+    // clearing the profiles (the Settings page, or the privileged settings
+    // command when James asks for it) returns to this single-account state
+    // on purpose. Admission checks are skipped for the same
     // reason: gating on a binding AIO never asked the user to establish would
     // break working installs at upgrade time.
     if (settings.profiles.length === 0) {

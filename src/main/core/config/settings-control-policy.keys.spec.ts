@@ -7,11 +7,9 @@ import { SETTING_SURFACING } from '../../../shared/types/settings-surfacing';
 import type { TokenTrialSettings } from '../../../shared/types/token-trial-settings.types';
 import { ADVANCED_SECTION_DEFINITIONS } from '../../../renderer/app/features/settings/advanced-settings-sections';
 import {
-  assertPrivilegedSettingsCliWritable,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
-  isPrivilegedSettingsCliWritable,
 } from './settings-control-policy';
 import { PAUSE_SETTING_VALIDATORS } from './settings-validators';
 
@@ -32,11 +30,6 @@ describe('context evidence settings control policy', () => {
       key: 'contextEvidenceModeByProvider',
       value: { claude: 'shadow' },
     });
-  });
-
-  it('lets the privileged settings command change rollout mode, which James asked for on 2026-12-04', () => {
-    expect(isPrivilegedSettingsCliWritable('contextEvidenceModeByProvider')).toBe(true);
-    expect(() => assertPrivilegedSettingsCliWritable('contextEvidenceModeByProvider')).not.toThrow();
   });
 });
 
@@ -138,12 +131,6 @@ describe('workspace secret settings policy', () => {
     }
   });
 
-  it('refuses the privileged settings CLI so an agent cannot widen its own access', () => {
-    for (const key of WORKSPACE_SECRET_KEYS) {
-      expect(isPrivilegedSettingsCliWritable(key), key).toBe(false);
-      expect(() => assertPrivilegedSettingsCliWritable(key), key).toThrow(/operator-only/);
-    }
-  });
 });
 
 describe('Linear folder links settings control policy', () => {

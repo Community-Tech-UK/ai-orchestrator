@@ -63,7 +63,7 @@ interface RuleGroup {
             Decide which GitHub account Copilot uses for which repositories. Each
             account signs in separately and keeps its own Copilot state, so two
             sessions can run side by side under different accounts without one
-            switching the other. Only you can change these — agents cannot.
+            switching the other. An agent can change these only through the Harness repair command-line tool, when you ask it to.
           </p>
         </div>
         <div class="header-actions">

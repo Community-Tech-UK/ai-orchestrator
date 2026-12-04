@@ -1,17 +1,16 @@
 /**
- * 2026-10-16: the macOS session signal fence switch is James-only.
+ * 2026-10-16: the macOS session signal fence switch.
  *
  * `providerSignalFenceEnabled` lets sessions signal programs outside their own
- * sandbox. An agent that could flip it could kill sibling sessions. Closed on
- * both the safe `set_setting` surface and the privileged repair CLI.
+ * sandbox. An agent that could flip it could kill sibling sessions, so the safe
+ * `set_setting` surface refuses it. Since 2026-12-04 the privileged repair command
+ * can write it when James asks (covered in orchestrator-settings-tools.spec.ts).
  */
 import { describe, expect, it } from 'vitest';
 import {
-  assertPrivilegedSettingsCliWritable,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
-  isPrivilegedSettingsCliWritable,
 } from './settings-control-policy';
 import { SETTINGS_METADATA } from '../../../shared/types/settings.types';
 import { tabForSetting } from '../../../shared/types/settings-search-catalog';
@@ -23,11 +22,6 @@ describe('provider signal fence setting policy', () => {
     expect(getSettingsToolPolicy(KEY).tier).toBe('read-only');
     expect(() => coerceWritableSettingValue(KEY, false)).toThrow(/read-only/);
     expect(() => coerceWritableSettingValue(KEY, true)).toThrow(/read-only/);
-  });
-
-  it('refuses the privileged settings CLI so an agent cannot lift the fence', () => {
-    expect(isPrivilegedSettingsCliWritable(KEY)).toBe(false);
-    expect(() => assertPrivilegedSettingsCliWritable(KEY)).toThrow(/operator-only/);
   });
 
   it('surfaces on the Advanced settings tab so search can land on the row', () => {

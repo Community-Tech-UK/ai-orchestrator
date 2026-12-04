@@ -162,12 +162,13 @@ and `=` forms work; `--origin` with no value is an error rather than a silent
 fallback.
 
 **There are deliberately no write commands.** `copilotAccountProfiles` and
-`copilotAccountRoutingRules` are operator-only anchors: they decide which GitHub
-identity services a repository, and this CLI cannot tell the operator apart from
-an agent — `$AIO_MCP` is injected into every agent shell. An agent able to add a
-profile or move the default could route enterprise code through a personal seat,
-which is the exact mistake Copilot account routing exists to prevent. Changes are
-made in **Settings › GitHub Copilot Accounts**.
+`copilotAccountRoutingRules` decide which GitHub identity services a repository,
+and this CLI cannot tell the operator apart from an agent — `$AIO_MCP` is
+injected into every agent shell. An agent able to add a profile or move the
+default could route enterprise code through a personal seat, which is the exact
+mistake Copilot account routing exists to prevent. Changes are made in
+**Settings › GitHub Copilot Accounts**, or, only when James asks, with
+`$AIO_MCP settings set` (see Settings Safety, which lists the rules that apply).
 
 Results are re-parsed through `.strict()` schemas on the way out, so a Copilot
 profile home path or a token cannot reach a terminal, a pipe, or a log even if a
@@ -228,7 +229,6 @@ $AIO_MCP settings list [--json] [--category <category>] [--all]
 $AIO_MCP settings get <key> [--json]
 $AIO_MCP settings set <key> <json-value> [--json]
 $AIO_MCP settings reset <key> [--json]
-$AIO_MCP settings propose <key> <json-value> [--json]
 ```
 
 Examples:
@@ -278,41 +278,52 @@ Because of that, the two surfaces have different write boundaries:
 | Surface | Boundary |
 | --- | --- |
 | `set_setting` / `reset_setting` MCP tools | `open`-tier keys only. |
-| `$AIO_MCP settings set` / `reset` | Every key except the operator-only anchors. |
-| `$AIO_MCP settings propose` | An operator-only key, but only if James approves a card showing the exact before and after. |
+| `$AIO_MCP settings set` / `reset` | Every key. Change one only when James asks you to. |
 
-The `CLI-Write` column (`cliWritable` under `--json`) answers "can this CLI
-change it". The `Policy` column reports the safe MCP tool tier instead, so a
-`read-only` policy does not imply the CLI is blocked. `CLI-Write: no` marks the
-21 operator-only authorization anchors: the six Computer Use policy keys, the
-five Microsoft Graph keys (OAuth, the calendar allowlist and the "Always allow" change list), the two Workspace Secret
-Card keys (`workspaceSecretsEnabled`, `workspaceSecretsAllowAgentRequests`), the post-fill observation lock
-(`browserSecretObservationProtectionEnabled`), permission to use this computer's
-Chrome (`browserLocalComputerEnabled`), the WS-B1 per-project PR-creation opt-in map
-(`allowPrCreation`), the licence-scoping automation-provider block-list
-(`providersExcludedFromAutomation`), the two GitHub Copilot account-routing keys
-(`copilotAccountProfiles`, `copilotAccountRoutingRules`), the macOS session signal
-fence (`providerSignalFenceEnabled`), and how far Harness may keep sessions going without
-the user (`keepSessionsGoing`).
+There is no per-key "can the CLI change it" answer any more: since 4 December 2026 James decides every setting through
+this command as well as the Settings page ("All of them via the CLI"). The `Policy` column reports the safe MCP tool tier
+only, so a `read-only` policy does not mean this CLI is blocked. Every write is logged as `privileged_set` /
+`privileged_reset`, and the app's settings-change hooks run for it, so the Settings page and the parts of Harness that
+cache a value pick up the change. The safe tools still refuse the keys that were closed to them, and secret-tier keys
+stay unreadable by `get`.
 
-On 4 December 2026 James asked to change "any settings" through this command, and 13 keys that had been anchors became
-writable here (`CLI-Write` is `yes`): the two account-pool keys (`providerAccountProfiles`, `providerAccountPools`,
-covering Claude, Codex and MiMo), the Plan Queue provider-and-account choice (`planQueueRouting`), the never-use and
-use-last account lists (`planQueueAccountRules`), the checklist for each project folder (`planQueueFolderChecklists`),
-the three Plan Queue Linear settings (`planQueueLinearConnection`, `planQueueLinearFolderLinks`, `planQueueLinearTeams`),
-automatic Codex backup deletion (`codexBackupKeepThree`), the context-evidence rollout mode
-(`contextEvidenceModeByProvider`) and the three Local AI Guard fallback-policy and budget keys. They stay closed to the
-safe `set_setting` / `reset_setting` tools, each write is logged as `privileged_set` / `privileged_reset`, and
-`settings propose` no longer applies to them (a proposal is only for a key `settings set` refuses). Change them only when
-James asks you to. The Accounts page's rules apply to a write or reset of either account key: each provider that has an enabled
-account keeps one, no account is turned on beside or in place of another until James has confirmed on the Accounts page
-that he pays for every account in that pool (the command can neither confirm nor withdraw that), a one-year token's switch can be turned on only once
-Harness has minted the token (the token's record cannot be written or removed, only its switch), and an account a running session is using cannot
-be removed. A change that breaks one is refused with the reason and nothing is stored.
+Some settings are changed on their own page one step at a time, under rules the schema cannot see. This command writes
+the whole value, so it applies the same rules to the whole change, refuses with the reason and stores nothing:
 
-The six switches for agent powers added on 1 December 2026 (`agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`, `homeBasePairingEnabled`, `homeBaseOperatorEnabled`, `agentSafeRestartEnabled`, `agentSettingProposalsEnabled`) are not anchors since 2 December 2026: `CLI-Write` is `yes` for them, so a session James asks can switch one with `settings set` and `settings reset`, and each write is logged as `privileged_set` / `privileged_reset`. They stay closed to the safe `set_setting` / `reset_setting` tools. Only turn one on when James has asked you to.
+- **Claude, Codex and MiMo accounts** (`providerAccountProfiles`, `providerAccountPools`): each provider that has an
+  enabled account keeps one; no account is turned on beside or in place of another until James has confirmed on the
+  Accounts page that he pays for every account in that pool (the command can neither confirm nor withdraw that); a
+  one-year token's switch can be turned on only once Harness has minted the token (the token's record cannot be written
+  or removed, only its switch); an account a running session is using cannot be removed.
+- **GitHub Copilot accounts** (`copilotAccountProfiles`, `copilotAccountRoutingRules`): an account a running session
+  uses cannot be removed ("That Copilot account is in use by a running session. End or switch that session first."), and
+  a routing rule cannot name an account that is not in the list ("Routing rule X references unknown profile Y").
+  Removing an account from `copilotAccountProfiles` also removes that account's routing rules, as the page's Remove
+  does; that rules change is stored, announced and logged as its own `privileged_set`. The list's own schema keeps one
+  default account and no duplicate rule target. The page's click-through confirmation for moving a protected rule to
+  another account is not applied: the page lets you delete a rule without one, so the same result is open here.
+  Resetting `copilotAccountProfiles` clears every account and rule, so it is refused while a session uses an account;
+  resetting `copilotAccountRoutingRules` clears the rules only.
+- **Microsoft 365 "Always allow"** (`graphAlwaysAllowedChanges`): each tool must be one of the six Microsoft 365 change
+  tools ("Not a Microsoft 365 change: X"), and each key must be a trimmed, lower-case account email, which is how the
+  card stores it and how a connected account is matched. A tool newly added for an account that is not connected is
+  refused, as the card does; approvals the map already holds stay writable if their account has since been removed.
+- **Plan Queue Linear team rules and folder links**: saved only after the checks the Plan Queue page makes (below).
 
-The anchors are changed from the Settings UI by the operator, never directly by an agent. An agent can put a change to most of them in front of him with `settings propose`: it shows an approval card with the exact before and after, waits up to ten minutes, and writes the value only if he approves that card. A declined, expired or withdrawn request changes nothing, and so does a setting that moved while the card was open. It is refused for the six agent-power switches, for secret-tier keys and for a value too long to show in full, and is off until James turns on "Let agents propose changes to protected settings" (`agentSettingProposalsEnabled`). Each approved change is logged as approved by James.
+Every other key is checked by its own schema only, the same as the Settings page's write of it. That covers the six
+Computer Use keys, the other Microsoft Graph keys (`graphClientId`, `graphAuthority`, `graphScopesJson` and
+`graphAgentWritableAccountsJson` are read when the Microsoft connector first starts, so changing them needs a restart;
+a malformed JSON value there breaks or disables the connector), the two Workspace Secret Card keys, the post-fill
+observation lock, `browserLocalComputerEnabled` (restart needed), `allowPrCreation`, `providersExcludedFromAutomation`,
+`keepSessionsGoing` and `providerSignalFenceEnabled` (applies to sessions started afterwards).
+
+The 13 keys opened first on 4 December 2026 (`providerAccountProfiles`, `providerAccountPools`, `planQueueRouting`,
+`planQueueAccountRules`, `planQueueFolderChecklists`, the three Plan Queue Linear settings, `codexBackupKeepThree`,
+`contextEvidenceModeByProvider` and the three Local AI Guard fallback-policy and budget keys) and the six switches for
+agent powers added on 1 December 2026 (`agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`,
+`homeBasePairingEnabled`, `homeBaseOperatorEnabled`, `agentSafeRestartEnabled`) work the same way. There is no
+`settings propose`: it existed only for a key `settings set` refused, so it and its approval card are gone, together
+with the `agentSettingProposalsEnabled` setting.
 `planQueueAccountRules` is the never-use and use-last account list for Plan Queue
 sessions and automation runs: a never-use account is never started on, switched to or
 woken on by the queue or a fresh automation session, and a use-last account is used
@@ -331,7 +342,7 @@ the folders already there.
 `planQueueLinearConnection`, `planQueueLinearFolderLinks` and `planQueueLinearTeams` are the Plan Queue's saved
 Linear settings: the Harness connector Linear is reached through together with the Linear user James confirmed, which
 Linear projects belong to which project folder, and each Linear team's status mapping and the providers allowed to see its
-ticket text. They are not anchors since 4 December 2026: a session James asks can write them with `settings set`, and they
+ticket text. A session James asks can write them with `settings set` (since 4 December 2026), and they
 stay closed to the safe `set_setting` tool. Two of them keep their checks. `planQueueLinearTeams` (each status must be one
 of the Linear team's statuses, with the kind that was saved) and `planQueueLinearFolderLinks` (each folder must be the top
 folder of a Git project) are saved only after the same checks the Plan Queue page makes, through the same services. If a
@@ -342,7 +353,7 @@ has given you the connector and the user.
 `planQueueFolders` is the saved Plan Queue folder list: the project folders a session may
 start a run in from another folder, with the `workspace` argument of `plan_queue_start`. Any
 folder that is neither on the list nor linked to a Linear project (`planQueueLinearFolderLinks`, a separate list that is read beside this one and never copied into it) is refused with a plain reason, and a folder inside a project (not its
-top folder) is refused too. It is not an anchor: James edits it on the Plan Queue page, or a
+top folder) is refused too. James edits it on the Plan Queue page, or a
 session he asks adds a folder with this CLI. Add a folder only when James asks, because a run
 works in the folder it starts in, with commands that run in a shell. `settings set` replaces the
 whole list, so read it first and keep the folders already there:
@@ -356,26 +367,21 @@ It stays closed to the safe `set_setting` MCP tool.
 
 On 2026-08-29 the two credential-vault unlock keys
 (`browserVaultMasterPasswordFile`, `browserVaultAutoUnlock`) and the shared-tab
-credential-fill switch (`browserAllowSharedTabCredentialFill`) were deliberately
-removed from this set, on the operator's instruction, so that unattended portal
-logins do not require a GUI step. They remain closed to the safe `set_setting`
-MCP tool and are writable only through this privileged CLI. On 2026-11-14
-`planQueueFolders` was removed the same way, on the operator's instruction, so a
-session he asks can add a Plan Queue folder without him finding the Plan Queue page.
-`PRIVILEGED_CLI_OPERATOR_ONLY_KEYS` in
-`src/main/core/config/settings-privileged-keys.ts` is the authoritative list.
+credential-fill switch (`browserAllowSharedTabCredentialFill`) were opened to this
+CLI on the operator's instruction, so that unattended portal logins do not
+require a GUI step. They remain closed to the safe `set_setting` MCP tool.
 
 Secret-tier keys are not readable through `settings get`, so `settings list` is
-the only place their `CLI-Write` value appears. All of them are writable,
+the only place their redacted value appears. All of them are writable,
 including `browserVaultMasterPasswordFile`, which is secret-tier (so its value
-is redacted in `list` and refused by `get`) but no longer operator-only.
+is redacted in `list` and refused by `get`).
 
 Secret-tier values are not printed:
 
 - `list` shows redacted secret values.
 - `get` refuses secret keys.
-- `set` and `reset` can operate on secret keys other than the operator-only
-  anchors, but report only redacted old and new values.
+- `set` and `reset` can operate on secret keys, but report only redacted old and
+  new values.
 
 Do not paste CLI output into issues, docs, or chat if it contains local paths,
 hostnames, socket paths, or any value you have not checked. The command is
@@ -1099,7 +1105,7 @@ adds email search, reading, drafting and sending to the calendar tools. Run it o
 
 The new connector reaches sessions started afterwards, not ones already running. Whether agents may write (calendar
 changes, sending mail) stays James's switch on the connector; this command cannot set it, and the Microsoft sign-in
-settings remain operator-only. Another organisation may require its IT administrator to approve the app before anyone
+settings are James's to change. Another organisation may require its IT administrator to approve the app before anyone
 there can sign in, and the sign-in then fails. Report what Microsoft said; do not try to work around it.
 
 ## Administrator actions (test Mac and Windows PC)
@@ -1136,8 +1142,7 @@ $AIO_MCP home-base list|pair|start|status|revoke|invite-phone ... [--json]
 ```
 
 A home base is another Harness James owns. It must have "Let another of my Harnesses control this one" on and its
-phone connection running; the main Harness needs "Let agents here use my other Harnesses" on (both are operator-only,
-off by default; an agent may change them only through `settings set`, and only when James has asked it to). `code` talks to the running Harness through a file in its data
+phone connection running; the main Harness needs "Let agents here use my other Harnesses" on (both are off by default; an agent may change them only through `settings set`, and only when James has asked it to). `code` talks to the running Harness through a file in its data
 folder that only that user can open, prints the home base's address and a one-time code (works once, ten minutes) and
 logs only who asked. On the main Harness: `pair --name <n> --url <address> --code <code>` pairs once; `start --name <n>
 --dir <folder> [--provider <p>] [--model <m>] [--prompt <text>]` starts a session on the home base, which can then run

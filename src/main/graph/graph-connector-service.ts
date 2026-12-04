@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { getOperatorDatabase } from '../operator/operator-database';
 import { getMcpSecretStorage } from '../mcp/secret-storage';
@@ -11,15 +10,7 @@ import {
 import { GraphAuthManager, GraphReauthRequiredError, type GraphAccountStatus } from './graph-auth';
 import { GraphClient, type GraphRequestContext } from './graph-client';
 import { GraphTokenStore, type GraphAccount } from './graph-token-store';
-
-const MUTATION_TOOLS = new Set([
-  'graph_calendar_create_event', 'graph_calendar_update_event', 'graph_calendar_delete_event',
-  'graph_mail_create_draft', 'graph_mail_send', 'graph_mail_delete_draft',
-]);
-
-/** Account email (lower case) to the change tools James chose "Always allow" for. */
-export type AlwaysAllowedChanges = Record<string, string[]>;
-const AlwaysAllowedChangesSchema = z.record(z.string(), z.array(z.string()));
+import { AlwaysAllowedChangesSchema, GRAPH_MUTATION_TOOLS, type AlwaysAllowedChanges } from './graph-settings-rules';
 
 export interface GraphConnectorServiceOptions {
   authManager: Pick<GraphAuthManager, 'connectAccount' | 'listAccounts' | 'removeAccount'>;
@@ -101,6 +92,11 @@ export class GraphConnectorService {
     return this.options.listStoredAccounts().find((candidate) => candidate.accountKey === accountKey)?.username;
   }
 
+  /** The emails of every connected account, as stored (the "Always allow" map is keyed by them, lower case). */
+  connectedAccountEmails(): string[] {
+    return this.options.listStoredAccounts().map((account) => account.username);
+  }
+
   isAlwaysAllowed(accountKey: string, toolName: string): boolean {
     return this.listAlwaysAllowed(accountKey).includes(toolName);
   }
@@ -111,7 +107,7 @@ export class GraphConnectorService {
   }
 
   allowAlways(accountKey: string, toolName: string): void {
-    if (!MUTATION_TOOLS.has(toolName)) throw new Error(`Not a Microsoft 365 change: ${toolName}`);
+    if (!GRAPH_MUTATION_TOOLS.has(toolName)) throw new Error(`Not a Microsoft 365 change: ${toolName}`);
     const email = this.accountEmail(accountKey)?.trim().toLowerCase();
     if (!email) throw new Error('This Microsoft 365 account is not connected. Sign in again in Settings → Connectors.');
     const changes = this.options.alwaysAllowedChanges();
@@ -161,7 +157,7 @@ export class GraphConnectorService {
       assertActive: () => {
         requestContext.signal?.throwIfAborted();
         requestContext.assertActive?.();
-        if (MUTATION_TOOLS.has(toolName)) {
+        if (GRAPH_MUTATION_TOOLS.has(toolName)) {
           const account = this.options.listStoredAccounts().find((candidate) => candidate.accountKey === accountKey);
           if (!account || !this.options.writableAccountEmails().some((email) => email.trim().toLowerCase() === account.username.toLowerCase())) {
             throw new Error('Microsoft 365 changes are not permitted for this account.');

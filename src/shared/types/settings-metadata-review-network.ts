@@ -71,7 +71,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'providersExcludedFromAutomation',
     label: 'Never auto-pick these providers',
-    description: 'Providers the app must never choose on its own. A ticked provider is skipped by every automatic path — second-opinion and ping-pong review, consensus, verification panels, scaffolding, magic prompts, and any "auto" session — but stays available whenever you pick it yourself for a session. Use this for a seat whose licence is limited to certain work, such as a work Copilot subscription that must not touch other repositories. Set only from here — not changeable by agents.',
+    description: 'Providers the app must never choose on its own. A ticked provider is skipped by every automatic path — second-opinion and ping-pong review, consensus, verification panels, scaffolding, magic prompts, and any "auto" session — but stays available whenever you pick it yourself for a session. Use this for a seat whose licence is limited to certain work, such as a work Copilot subscription that must not touch other repositories. Change it here; an agent can change it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'multi-select',
     category: 'review',
     options: AUTOMATION_PROVIDER_DEFINITIONS.map(({ id, label }) => ({
@@ -85,7 +85,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
     // list so a raw JSON edit can't create a profile that was never signed in.
     key: 'copilotAccountProfiles',
     label: 'Copilot account profiles',
-    description: 'Which GitHub accounts Harness may use for Copilot, each with its own isolated sign-in. Managed from the GitHub Copilot Accounts section. Set only from there — not changeable by agents.',
+    description: 'Which GitHub accounts Harness may use for Copilot, each with its own isolated sign-in. Managed from the GitHub Copilot Accounts section; an agent can change it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'json',
     category: 'review',
     hidden: true,
@@ -93,7 +93,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'copilotAccountRoutingRules',
     label: 'Copilot routing rules',
-    description: 'Which GitHub repositories, owners, and work folders go to which Copilot account. Managed from the GitHub Copilot Accounts section. Set only from there — not changeable by agents.',
+    description: 'Which GitHub repositories, owners, and work folders go to which Copilot account. Managed from the GitHub Copilot Accounts section; an agent can change it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'json',
     category: 'review',
     hidden: true,

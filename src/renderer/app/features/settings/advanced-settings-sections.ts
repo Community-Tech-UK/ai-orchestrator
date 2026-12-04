@@ -253,13 +253,12 @@ export const ADVANCED_SECTION_DEFINITIONS: readonly AdvancedSectionDefinition[] 
   },
   {
     id: 'agent-setup-powers-heading',
-    title: 'Restarts and protected settings',
-    description: 'Let agents restart Harness safely, or put a change to a protected setting in front of you to approve.',
+    title: 'Restarts',
+    description: 'Let agents restart Harness safely.',
     group: 'security',
     dangerous: true,
     keys: [
       'agentSafeRestartEnabled',
-      'agentSettingProposalsEnabled',
     ],
   },
   {

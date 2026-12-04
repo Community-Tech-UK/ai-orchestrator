@@ -7,7 +7,6 @@ import {
 import { createAgentSetupSettingsPolicy } from './settings-agent-setup-policy';
 import { createAuxiliarySettingsPolicy } from './settings-auxiliary-policy';
 import { createPlanQueueSettingsPolicy } from './settings-plan-queue-policy';
-import { PRIVILEGED_CLI_OPERATOR_ONLY_KEYS, isCheckedChannelOnlySettingKey } from './settings-privileged-keys';
 import { COMPUTER_USE_AUTONOMY_LEVELS } from '../../../shared/types/desktop-gateway-settings.types';
 import { REMOTE_REVIEWER_PROVIDER_IDS } from '../../../shared/types/reviewer-provider.types';
 import { AUTOMATION_PROVIDER_IDS } from '../../../shared/types/automation-provider.types';
@@ -19,6 +18,8 @@ import {
   ProviderAccountPoolsSchema,
   ProviderAccountProfilesSchema,
 } from '@contracts/schemas/provider-account';
+import { isCheckedChannelOnlySettingKey } from './settings-privileged-keys';
+import { AlwaysAllowedChangesSchema } from '../../graph/graph-settings-rules';
 
 export type SettingsToolPolicyTier = 'open' | 'read-only' | 'secret';
 
@@ -303,7 +304,7 @@ export const SETTINGS_TOOL_POLICY = {
   claudeFallbackModel: open(z.string().max(100)),
   claudeBashOutputMaxChars: open(z.number().int().min(0).max(128_000)
     .refine(value => value === 0 || value >= 4_000, 'Use 0 or 4,000 to 128,000 characters')),
-  // WS14: env scrub can break hook/RTK env passthrough — operator-only.
+  // WS14: env scrub can break hook/RTK env passthrough, so only the Settings page and the privileged command change it.
   claudeSubprocessEnvScrub: readOnly(),
   // Diagnostic only: Claude Code's per-session debug log (no behaviour change).
   claudeCliDebugLogging: open(z.boolean()),
@@ -318,10 +319,9 @@ export const SETTINGS_TOOL_POLICY = {
   // gate; only the operator changes the mode.
   instructionTrustGate: readOnly(),
   // Security-sensitive: authorizes autonomous credential fills on the user's
-  // real shared browser. Still closed to the safe settings tool, but since
-  // 2026-08-29 an agent CAN enable it through the privileged repair CLI (see
-  // the widening note on PRIVILEGED_CLI_OPERATOR_ONLY_KEYS). Compensating
-  // control: the standing warning on the Browser screen's vault card.
+  // real shared browser. Closed to the safe settings tool; the privileged
+  // command can write it. Compensating control: the standing warning on the
+  // Browser screen's vault card.
   browserAllowSharedTabCredentialFill: readOnly(),
   browserSecretObservationProtectionEnabled: readOnly(),
   browserPreApproveAgentFolderLogins: readOnly(),
@@ -335,8 +335,8 @@ export const SETTINGS_TOOL_POLICY = {
   instanceProviderLimitResumeEnabled: open(z.boolean()),
   loopAllowProviderOverage: open(z.boolean()),
   sessionAllowProviderOverage: open(z.boolean()),
-  // An agent that could switch this on, or raise it, would be approving its own work. Also listed in
-  // PRIVILEGED_CLI_OPERATOR_ONLY_KEYS, because `readOnly()` alone leaves the repair CLI able to write it.
+  // An agent that could switch this on, or raise it, would be approving its own work, so the safe tool refuses it. The
+  // privileged command writes it when James asks.
   keepSessionsGoing: readOnly(false, z.enum(['off', 'flag-only', 'planned-work', 'clear-choices', 'own-suggestions'])),
   codebaseAutoIndexMaxFiles: open(numberSettingSchema('codebaseAutoIndexMaxFiles')),
   codebaseAutoIndexMaxBytes: open(numberSettingSchema('codebaseAutoIndexMaxBytes')),
@@ -369,18 +369,14 @@ export const SETTINGS_TOOL_POLICY = {
   crossModelReviewLocalMaxToolRounds: open(z.number().finite().int().min(1).max(32)),
   // Licence guardrail: this list is what stops an automatic path from calling a
   // provider the operator may only use in a specific context (e.g. a work-only
-  // Copilot seat). An agent that could edit it could grant itself the very
-  // access the operator withheld, so it is operator-only. (This used to argue
-  // by analogy to browserAllowSharedTabCredentialFill, which stopped being an
-  // anchor on 2026-08-29; the reasoning stands on its own.)
+  // Copilot seat). It is closed to the safe tool so an agent cannot grant itself
+  // access the operator withheld; the privileged command writes it when James asks.
   providersExcludedFromAutomation: readOnly(
     false,
     z.array(z.enum(AUTOMATION_PROVIDER_IDS)).max(AUTOMATION_PROVIDER_IDS.length),
   ),
-  // Copilot account routing. Read-only to the safe tool surface AND listed in
-  // PRIVILEGED_CLI_OPERATOR_ONLY_KEYS (settings-privileged-keys.ts), because
-  // `readOnly()` alone still leaves the privileged repair CLI able to write —
-  // same precedent as providersExcludedFromAutomation. The explicit schema also keeps these
+  // Copilot account routing. Read-only to the safe tool surface; the privileged command writes them
+  // through the Copilot account store's rules. The explicit schema also keeps these
   // array-of-object settings off `coerceRendererSettingValue`'s primitive-only
   // fallback, which refuses non-primitive closed-tier keys outright.
   copilotAccountProfiles: readOnly(false, CopilotAccountProfilesSchema),
@@ -450,7 +446,7 @@ export const SETTINGS_TOOL_POLICY = {
   graphAuthority: readOnly(true),
   graphScopesJson: readOnly(true),
   graphAgentWritableAccountsJson: readOnly(true),
-  graphAlwaysAllowedChanges: readOnly(),
+  graphAlwaysAllowedChanges: readOnly(false, AlwaysAllowedChangesSchema),
   computerUseEnabled: readOnly(),
   computerUseAllowedAppsJson: readOnly(),
   computerUseDeniedAppsJson: readOnly(),
@@ -544,24 +540,6 @@ export function assertWritableSetting(
   }
   if (policy.tier === 'read-only') {
     throw new Error(`Setting is read-only via tools: ${key}`);
-  }
-}
-
-/**
- * The privileged `aio-mcp settings` CLI is a trusted local repair surface, so
- * its write boundary is NOT the `policyTier` used by the safe MCP tools: it can
- * write every key except the operator-only authorization anchors above. Callers
- * that report writability to a human or an agent must use this, not
- * `policy.tier === 'open'`, or read-only-tier keys look unchangeable when the
- * CLI can in fact change them.
- */
-export function isPrivilegedSettingsCliWritable(key: keyof AppSettings): boolean {
-  return !PRIVILEGED_CLI_OPERATOR_ONLY_KEYS.has(key);
-}
-
-export function assertPrivilegedSettingsCliWritable(key: keyof AppSettings): void {
-  if (!isPrivilegedSettingsCliWritable(key)) {
-    throw new Error(`Setting is operator-only and cannot be changed by agents: ${key}`);
   }
 }
 

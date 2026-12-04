@@ -26,7 +26,6 @@ const METHODS = [
   ['send_session_message', 'orchestrator_tools.send_session_message'],
   ['postpone_automation', 'orchestrator_tools.postpone_automation'],
   ['a settings change', 'orchestrator_tools.set_setting'],
-  ['a settings proposal', 'orchestrator_tools.settings.propose'],
   ['a read-only tool (list_automations)', 'orchestrator_tools.list_automations'],
   ['connectors.before_tool_call', 'connectors.before_tool_call'],
 ] as const;

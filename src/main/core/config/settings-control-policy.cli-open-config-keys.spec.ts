@@ -1,20 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type AppSettings } from '../../../shared/types/settings.types';
-import { PRIVILEGED_CLI_OPERATOR_ONLY_KEYS, isCheckedChannelOnlySettingKey } from './settings-privileged-keys';
+import { isCheckedChannelOnlySettingKey } from './settings-privileged-keys';
 import {
-  assertPrivilegedSettingsCliWritable,
   assertWritableSetting,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
-  isPrivilegedSettingsCliWritable,
 } from './settings-control-policy';
 
 /**
- * 2026-12-04: James asked for "any settings" to be changeable through the privileged `aio-mcp settings` command. Thirteen
- * keys with no reason beyond "James decides" were opened; the 21 whose reason is a real boundary stay closed. The opened
- * keys stay closed to the safe `set_setting` / `reset_setting` tools, and every write is logged (see
- * orchestrator-settings-tools.spec.ts).
+ * 2026-12-04: James asked for "any settings" to be changeable through the privileged `aio-mcp settings` command, then
+ * for "all of them" (the 21 that had stayed closed). All 34 keys stay closed to the safe `set_setting` / `reset_setting`
+ * tools; the command writes and resets each of them and logs it (see orchestrator-settings-tools.spec.ts).
  */
 const OPENED = [
   'providerAccountProfiles',
@@ -32,7 +29,8 @@ const OPENED = [
   'localAiGuardConfirmAboveInputTokens',
 ] as const satisfies readonly (keyof AppSettings)[];
 
-const STILL_CLOSED = [
+/** The 21 keys opened on 2026-12-04, after the 13 above. */
+const OPENED_LATER = [
   // Control of this Mac's desktop.
   'computerUseEnabled',
   'computerUseAllowedAppsJson',
@@ -63,13 +61,7 @@ const STILL_CLOSED = [
   'providerSignalFenceEnabled',
 ] as const satisfies readonly (keyof AppSettings)[];
 
-describe.each(OPENED)('%s (opened to the settings command on 2026-12-04)', (key) => {
-  it('can be changed through the privileged settings command', () => {
-    expect(PRIVILEGED_CLI_OPERATOR_ONLY_KEYS.has(key)).toBe(false);
-    expect(isPrivilegedSettingsCliWritable(key)).toBe(true);
-    expect(() => assertPrivilegedSettingsCliWritable(key)).not.toThrow();
-  });
-
+describe.each([...OPENED, ...OPENED_LATER])('%s (changeable through the privileged settings command)', (key) => {
   it('stays closed to the safe set_setting and reset_setting tools', () => {
     const policy = getSettingsToolPolicy(key);
     expect(policy.tier).toBe('read-only');
@@ -78,22 +70,16 @@ describe.each(OPENED)('%s (opened to the settings command on 2026-12-04)', (key)
   });
 
   it('still checks every written value against its own schema', () => {
-    // A value of the wrong kind for the key: a bare word where the key holds a list, object, flag or number.
-    expect(() => coerceRendererSettingValue(key, 'not-a-valid-value')).toThrow();
+    // A value of the wrong kind for the key: a number where the key holds text, a bare word anywhere else.
+    expect(() => coerceRendererSettingValue(key, typeof DEFAULT_SETTINGS[key] === 'string' ? 42 : 'not-a-valid-value')).toThrow();
   });
 });
 
-describe('the settings still closed to the privileged settings command', () => {
-  it.each(STILL_CLOSED)('%s is refused with the operator-only message', (key) => {
-    expect(PRIVILEGED_CLI_OPERATOR_ONLY_KEYS.has(key)).toBe(true);
-    expect(isPrivilegedSettingsCliWritable(key)).toBe(false);
-    expect(() => assertPrivilegedSettingsCliWritable(key)).toThrow(/operator-only/);
-  });
-
-  it('are exactly these 21, and none of the 13 opened keys is among them', () => {
-    expect(STILL_CLOSED).toHaveLength(21);
-    expect([...PRIVILEGED_CLI_OPERATOR_ONLY_KEYS].sort()).toEqual([...STILL_CLOSED].sort());
-    for (const key of OPENED) expect(PRIVILEGED_CLI_OPERATOR_ONLY_KEYS.has(key)).toBe(false);
+describe('the keys opened on 2026-12-04', () => {
+  it('are 13 and 21, with no key in both lists', () => {
+    expect(OPENED).toHaveLength(13);
+    expect(OPENED_LATER).toHaveLength(21);
+    for (const key of OPENED_LATER) expect((OPENED as readonly string[]).includes(key)).toBe(false);
   });
 });
 

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/types/settings.types';
-import { assertPrivilegedSettingsCliWritable } from '../core/config/settings-control-policy';
 
 const loggerMocks = vi.hoisted(() => ({
   info: vi.fn(),
@@ -19,6 +18,7 @@ import {
   SETTINGS_TOOL_POLICY,
   createSettingsToolDefinitions,
   getSettingsToolPolicy,
+  listSettingsForTools,
   privilegedGetSetting,
   privilegedListSettings,
   privilegedResetSetting,
@@ -449,220 +449,294 @@ describe('orchestrator settings MCP tools', () => {
   });
 });
 
-describe('privileged settings CLI writability reporting', () => {
+/** One valid, non-default value for each of the 21 settings James opened to the command on 2026-12-04 (after the 13). */
+const copilotProfile = (id: string, isDefault = false) => ({
+  id, label: id, expectedLogin: null, host: 'github.com', accountKind: 'personal' as const,
+  scopePolicy: 'default-eligible' as const, automationPolicy: 'allow-routed' as const, isDefault, createdAt: 1, updatedAt: 1,
+});
+const copilotRule = (id: string, profileId: string, owner = 'acme') => ({
+  id, profileId, matcher: { type: 'owner' as const, host: 'github.com', owner }, isProtected: false, createdAt: 1, updatedAt: 1,
+});
+const SECOND_ROUND_VALUES = {
+  computerUseEnabled: true,
+  computerUseAllowedAppsJson: '["com.example.Editor"]',
+  computerUseDeniedAppsJson: '["com.example.Terminal"]',
+  computerUseRequireApprovalForInput: false,
+  computerUseStoreScreenshotsForEscalations: true,
+  computerUseAutonomyLevel: 'guarded',
+  graphClientId: 'client-id-placeholder',
+  graphAuthority: 'https://login.microsoftonline.com/common',
+  graphScopesJson: '["User.Read"]',
+  graphAgentWritableAccountsJson: '["someone@example.test"]',
+  graphAlwaysAllowedChanges: { 'someone@example.test': ['graph_mail_send'] },
+  workspaceSecretsEnabled: false,
+  workspaceSecretsAllowAgentRequests: false,
+  browserSecretObservationProtectionEnabled: false,
+  browserLocalComputerEnabled: true,
+  allowPrCreation: { '/work/shop': true },
+  providersExcludedFromAutomation: ['copilot'],
+  copilotAccountProfiles: [copilotProfile('work-ab12', true)],
+  copilotAccountRoutingRules: [copilotRule('rule-1', 'work-ab12')],
+  keepSessionsGoing: 'flag-only',
+  providerSignalFenceEnabled: false,
+} as const satisfies Partial<AppSettings>;
+
+describe('the privileged settings command', () => {
   function privilegedList() {
     const settings = makeSettingsManager();
     const result = privilegedListSettings({ settingsManager: settings }, {});
     return new Map(result.settings.map((setting) => [setting.key, setting]));
   }
+  const commandContext = (settings: ReturnType<typeof makeSettingsManager>) => ({
+    settingsManager: settings,
+    accountProfilesInUse: () => [],
+    copilotProfilesInUse: () => [],
+    connectedGraphAccountEmails: () => ['someone@example.test'],
+  });
 
-  it('reports read-only-tier keys as CLI-writable', () => {
+  it('reports the safe tool tier for read-only and secret-tier keys, with no per-key CLI flag', () => {
     const byKey = privilegedList();
 
-    // The tool tier says read-only; the privileged CLI can still write these.
-    expect(byKey.get('defaultYoloMode')).toMatchObject({
-      policyTier: 'read-only',
-      writable: false,
-      cliWritable: true,
-    });
-    expect(byKey.get('remoteNodesEnabled')).toMatchObject({
-      policyTier: 'read-only',
-      cliWritable: true,
-    });
+    expect(byKey.get('defaultYoloMode')).toMatchObject({ policyTier: 'read-only', writable: false });
+    expect(byKey.get('remoteNodesEnrollmentToken')).toMatchObject({ policyTier: 'secret', value: '[redacted]', writable: false });
+    expect([...byKey.values()].every((setting) => !('cliWritable' in setting))).toBe(true);
+    expect(privilegedGetSetting({ settingsManager: makeSettingsManager() }, { key: 'computerUseEnabled' }))
+      .not.toHaveProperty('cliWritable');
   });
 
-  it('reports secret-tier keys as CLI-writable while keeping values redacted', () => {
-    expect(privilegedList().get('remoteNodesEnrollmentToken')).toMatchObject({
-      policyTier: 'secret',
-      value: '[redacted]',
-      writable: false,
-      cliWritable: true,
-    });
-  });
-
-  it('reports the 2026-08-29 widened browser credential keys as CLI-writable', () => {
-    // Deliberate widening, authorised by the operator: these three were the
-    // only settings blocking an unattended portal login. They stay closed-tier
-    // to the safe MCP tool surface; only the privileged repair CLI may write
-    // them. See the note on PRIVILEGED_CLI_OPERATOR_ONLY_KEYS.
-    const byKey = privilegedList();
-
-    for (const key of [
-      'browserAllowSharedTabCredentialFill',
-      'browserVaultAutoUnlock',
-      'browserVaultMasterPasswordFile',
-    ] as const) {
-      expect(byKey.get(key)?.cliWritable, key).toBe(true);
-      expect(byKey.get(key)?.writable, key).toBe(false);
-    }
-  });
-
-  it('reports operator-only anchors as not CLI-writable', () => {
-    const byKey = privilegedList();
-
-    for (const key of [
-      'computerUseEnabled',
-      'graphAgentWritableAccountsJson',
-      'copilotAccountProfiles',
-      'keepSessionsGoing',
-      'browserLocalComputerEnabled',
-    ] as const) {
-      expect(byKey.get(key)?.cliWritable, key).toBe(false);
-    }
-  });
-
-  it('reports the 13 keys opened on 2026-12-04 as CLI-writable and still closed to the safe tools', () => {
-    const byKey = privilegedList();
-
-    for (const key of [
-      'providerAccountProfiles',
-      'providerAccountPools',
-      'planQueueRouting',
-      'planQueueAccountRules',
-      'planQueueFolderChecklists',
-      'planQueueLinearConnection',
-      'planQueueLinearTeams',
-      'planQueueLinearFolderLinks',
-      'codexBackupKeepThree',
-      'contextEvidenceModeByProvider',
-      'localAiGuardDefaultFallbackPolicy',
-      'localAiGuardDailyFallbackBudgetUsd',
-      'localAiGuardConfirmAboveInputTokens',
-    ] as const) {
-      expect(byKey.get(key), key).toMatchObject({ cliWritable: true, writable: false, policyTier: 'read-only' });
-    }
-  });
-
-  it('agrees with the mutation guard for every classified key', () => {
-    // The reported column and the guard that actually refuses the write must
-    // never drift apart, or the CLI advertises a write it then rejects.
-    for (const setting of privilegedList().values()) {
-      let mutationAllowed = true;
-      try {
-        assertPrivilegedSettingsCliWritable(setting.key);
-      } catch {
-        mutationAllowed = false;
-      }
-      expect(setting.cliWritable, setting.key).toBe(mutationAllowed);
-    }
-  });
-
-  it('keeps CLI writability a superset of safe-tool writability', () => {
-    // Both docs tell agents to ignore the policy tier and read CLI-Write. That
-    // advice is only sound while every open-tier key is also CLI-writable; an
-    // open-tier key added to the operator-only denylist would silently make it
-    // wrong.
-    for (const setting of privilegedList().values()) {
-      if (setting.writable) {
-        expect(setting.cliWritable, setting.key).toBe(true);
-      }
-    }
-  });
-
-  it('holds the operator-only anchor count the docs quote', () => {
-    // docs/AIO_MCP_CLI.md states 21 anchors, and it and
-    // docs/llm/AIO_MCP_CLI_REFERENCE.md enumerate them by group. History: the count reached 21 on
-    // 2026-08-26 (`computerUseAutonomyLevel` took the Computer Use group from
-    // five keys to six, after Copilot account routing added two on 2026-08-25,
-    // `providersExcludedFromAutomation` on 2026-08-19 and `allowPrCreation`
-    // under WS-B1 phase 1). On 2026-08-29 the operator authorised removing the
-    // two credential-vault unlock keys and the shared-tab credential-fill
-    // switch so unattended logins need no GUI step, taking it to 18. On
-    // 2026-09-02 Workspace Secret Card added `workspaceSecretsEnabled` and
-    // `workspaceSecretsAllowAgentRequests`, taking it to 20. On 2026-09-10
-    // `browserSecretObservationProtectionEnabled` became the 21st so agents
-    // cannot disable post-fill observation lock. That is pinned separately in
-    // settings-control-policy.browser-secret-observation.spec.ts. On 2026-09-15
-    // Claude/Codex account pools added `providerAccountProfiles` and
-    // `providerAccountPools`, taking it to 23: they decide which subscription a
-    // conversation runs under, like the Copilot pair. On 2026-10-13
-    // `planQueueRouting` became the 24th: it decides which of those accounts
-    // unattended Plan Queue sessions may spend. On 2026-10-16
-    // `providerSignalFenceEnabled` became the 25th: an agent that could turn
-    // the macOS signal fence off could kill sibling sessions. On 2026-10-27
-    // `planQueueAccountRules` became the 26th: it decides which accounts
-    // unattended Plan Queue sessions must avoid or use last. On 2026-11-04
-    // `planQueueFolderChecklists` became the 27th: its commands run in a shell,
-    // so an agent that could edit them could run anything. On 2026-11-08
-    // `graphAlwaysAllowedChanges` became the 28th: an agent that could add to it
-    // could send mail or change calendars as James without anyone being asked.
-    // `codexBackupKeepThree` is the 29th: it authorizes deletion of backup copies
-    // and remains controlled by the operator. On 2026-11-08 `planQueueFolders`
-    // became the 30th: it decides which project folders a session may start a
-    // Plan Queue run in, from another folder. On 2026-11-14 the operator had it
-    // removed so a session he asks can add a folder from its shell, taking the
-    // count back to 29. On 2026-11-15 the three Plan Queue Linear settings
-    // (`planQueueLinearConnection`, `planQueueLinearFolderLinks`,
-    // `planQueueLinearTeams`) became the 30th to 32nd: they decide who the queue
-    // acts as in Linear, which projects a folder takes tickets from, and which
-    // providers may read client ticket text. Also on 2026-11-15 `keepSessionsGoing`
-    // became the 33rd: it decides what the session watcher approves on the user's
-    // behalf, so an agent that could raise it would be approving its own work, and
-    // `browserLocalComputerEnabled` became the 34th: only the operator may let
-    // agents use this computer's Chrome. On 2026-11-17
-    // `browserPreApproveAgentFolderLogins` became the 35th; on 2026-11-18 the
-    // operator had it opened to this CLI, taking the count back to 34. On
-    // 2026-12-01 six switches for agent powers took it to 40:
-    // `agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`,
-    // `homeBasePairingEnabled`, `homeBaseOperatorEnabled`,
-    // `agentSafeRestartEnabled` and `agentSettingProposalsEnabled`. Turning a
-    // power on is James's choice, so an agent must not be able to do it. On
-    // 2026-12-02 James asked for those six to be writable through this CLI, taking
-    // the count back to 34; they stay closed to the safe set_setting tool and off
-    // the proposal cards (see the agent power switches test below). On
-    // 2026-12-04 James asked to change "any settings" through this CLI, and 13
-    // keys were opened (the account list and pools, the Plan Queue routing, account
-    // rules, folder checklists and three Linear settings, `codexBackupKeepThree`,
-    // `contextEvidenceModeByProvider` and the three Local AI Guard fallback
-    // settings), taking the count to 21: the six Computer Use keys, the five
-    // Microsoft Graph keys, the two workspace-secret keys,
-    // `browserSecretObservationProtectionEnabled`, `browserLocalComputerEnabled`,
-    // `allowPrCreation`, `providersExcludedFromAutomation`, the two Copilot account
-    // keys, `keepSessionsGoing` and `providerSignalFenceEnabled`. Each stays closed
-    // for a real boundary; the exact list is pinned in
-    // settings-control-policy.cli-open-config-keys.spec.ts.
-    // Fail here if a 22nd is added, or one is removed, without updating the
-    // prose.
-    const anchors = [...privilegedList().values()].filter((setting) => !setting.cliWritable);
-
-    expect(anchors).toHaveLength(21);
-  });
-
-  it.each([
-    ['agentSafeRestartEnabled', true],
-    ['agentSettingProposalsEnabled', true],
-    ['agentAdminActionsEnabled', true],
-    ['agentDeviceSignInGithubAccount', 'octo-user'],
-    ['homeBasePairingEnabled', true],
-    ['homeBaseOperatorEnabled', true],
-  ] as const)('lets the privileged CLI, but not the safe tools, switch %s, and logs each write', async (key, value) => {
+  it('lists the same rows as the safe list, so nothing is hidden or marked refused', () => {
     const settings = makeSettingsManager();
-    const before = DEFAULT_SETTINGS[key];
+    const safe = listSettingsForTools({ settingsManager: settings }, {});
+    expect(privilegedListSettings({ settingsManager: settings }, {})).toEqual(safe);
+  });
 
-    // Reported as CLI-writable, so the CLI-Write column agrees with the guard.
-    expect(privilegedGetSetting({ settingsManager: settings }, { key })).toMatchObject({ cliWritable: true });
+  it('has a sample value for each of the 21 keys that differs from its default', () => {
+    expect(Object.keys(SECOND_ROUND_VALUES)).toHaveLength(21);
+    for (const [key, value] of Object.entries(SECOND_ROUND_VALUES)) {
+      expect(value, key).not.toEqual(DEFAULT_SETTINGS[key as keyof AppSettings]);
+    }
+  });
 
-    // The safe tools stay closed (the agent-power switches are read-only tier).
-    await expect(toolByName('set_setting', settings).tool.handler({ key, value })).rejects.toThrow(/read-only/);
-    await expect(toolByName('reset_setting', settings).tool.handler({ key })).rejects.toThrow(/read-only/);
+  it.each(Object.entries(SECOND_ROUND_VALUES) as [keyof AppSettings, unknown][])(
+    'writes and resets %s, logs each write, and leaves the safe tools closed to it',
+    async (key, value) => {
+      // A routing rule needs the account it names to exist.
+      const settings = makeSettingsManager(key === 'copilotAccountRoutingRules'
+        ? { copilotAccountProfiles: [copilotProfile('work-ab12', true)] }
+        : {});
+      const context = commandContext(settings);
+      const before = DEFAULT_SETTINGS[key];
+
+      // The safe tools stay closed: these keys are read-only tier.
+      await expect(toolByName('set_setting', settings).tool.handler({ key, value })).rejects.toThrow(/read-only/);
+      await expect(toolByName('reset_setting', settings).tool.handler({ key })).rejects.toThrow(/read-only/);
+      expect(settings.set).not.toHaveBeenCalled();
+      expect(settings.resetOne).not.toHaveBeenCalled();
+
+      loggerMocks.info.mockClear();
+      expect(privilegedSetSetting(context, { key, value: value as NonNullable<unknown> })).toMatchObject({ key, newValue: value });
+      expect(settings.values[key]).toEqual(value);
+      expect(loggerMocks.info).toHaveBeenLastCalledWith(
+        'Setting changed via privileged settings CLI',
+        expect.objectContaining({ action: 'privileged_set', source: 'privileged-settings-cli', key }),
+      );
+
+      loggerMocks.info.mockClear();
+      privilegedResetSetting(context, { key });
+      expect(settings.values[key]).toEqual(before);
+      expect(loggerMocks.info).toHaveBeenLastCalledWith(
+        'Setting changed via privileged settings CLI',
+        expect.objectContaining({ action: 'privileged_reset', source: 'privileged-settings-cli', key }),
+      );
+    },
+  );
+
+  it('still checks a written value against the key\'s own schema', () => {
+    const settings = makeSettingsManager();
+    const context = commandContext(settings);
+
+    expect(() => privilegedSetSetting(context, { key: 'computerUseEnabled', value: 'not-a-boolean' })).toThrow(/Invalid value/);
+    expect(() => privilegedSetSetting(context, { key: 'keepSessionsGoing', value: 'always' })).toThrow(/Invalid value/);
+    expect(() => privilegedSetSetting(context, { key: 'computerUseAutonomyLevel', value: 'reckless' })).toThrow(/Invalid value/);
+    expect(() => privilegedSetSetting(context, { key: 'graphAlwaysAllowedChanges', value: ['graph_mail_send'] })).toThrow(/Invalid value/);
     expect(settings.set).not.toHaveBeenCalled();
-    expect(settings.resetOne).not.toHaveBeenCalled();
+  });
 
-    loggerMocks.info.mockClear();
-    expect(privilegedSetSetting({ settingsManager: settings }, { key, value })).toMatchObject({ key, newValue: value });
-    expect(settings.values[key]).toBe(value);
-    expect(loggerMocks.info).toHaveBeenLastCalledWith(
-      'Setting changed via privileged settings CLI',
-      expect.objectContaining({ action: 'privileged_set', source: 'privileged-settings-cli', key, newValue: value }),
-    );
+  it('writes the agent-power switches and the browser credential keys, and logs each write', () => {
+    for (const [key, value] of [
+      ['agentSafeRestartEnabled', true],
+      ['agentAdminActionsEnabled', true],
+      ['agentDeviceSignInGithubAccount', 'octo-user'],
+      ['homeBasePairingEnabled', true],
+      ['homeBaseOperatorEnabled', true],
+      ['browserAllowSharedTabCredentialFill', true],
+    ] as const) {
+      const settings = makeSettingsManager();
+      loggerMocks.info.mockClear();
+      expect(privilegedSetSetting({ settingsManager: settings }, { key, value })).toMatchObject({ key, newValue: value });
+      expect(loggerMocks.info).toHaveBeenLastCalledWith(
+        'Setting changed via privileged settings CLI',
+        expect.objectContaining({ action: 'privileged_set', key }),
+      );
+    }
+  });
 
-    loggerMocks.info.mockClear();
-    privilegedResetSetting({ settingsManager: settings }, { key });
-    expect(settings.values[key]).toBe(before);
-    expect(loggerMocks.info).toHaveBeenLastCalledWith(
-      'Setting changed via privileged settings CLI',
-      expect.objectContaining({ action: 'privileged_reset', source: 'privileged-settings-cli', key, newValue: before }),
-    );
+  it('has no proposal path: the setting for it is gone from the defaults and the policy', () => {
+    expect('agentSettingProposalsEnabled' in DEFAULT_SETTINGS).toBe(false);
+    expect('agentSettingProposalsEnabled' in SETTINGS_TOOL_POLICY).toBe(false);
+  });
+
+  describe('the Copilot account rules the Copilot accounts page applies', () => {
+    const work = copilotProfile('work-ab12', true);
+    const home = copilotProfile('home-cd34');
+    const rule = copilotRule('rule-1', 'home-cd34');
+
+    it('refuses a list that drops an account a running session uses, and stores nothing', () => {
+      const settings = makeSettingsManager({ copilotAccountProfiles: [work, home] });
+      const context = { settingsManager: settings, copilotProfilesInUse: () => ['home-cd34'] };
+
+      expect(() => privilegedSetSetting(context, { key: 'copilotAccountProfiles', value: [work] }))
+        .toThrow('copilotAccountProfiles was not changed. That Copilot account is in use by a running session. End or switch that session first.');
+      expect(() => privilegedResetSetting(context, { key: 'copilotAccountProfiles' }))
+        .toThrow(/in use by a running session/);
+      expect(settings.set).not.toHaveBeenCalled();
+      expect(settings.resetOne).not.toHaveBeenCalled();
+      expect(settings.values.copilotAccountProfiles).toEqual([work, home]);
+    });
+
+    it('accepts the edit the page allows: renaming an account a session uses', () => {
+      const settings = makeSettingsManager({ copilotAccountProfiles: [work, home] });
+      const context = { settingsManager: settings, copilotProfilesInUse: () => ['home-cd34'] };
+
+      privilegedSetSetting(context, { key: 'copilotAccountProfiles', value: [work, { ...home, label: 'Home seat' }] });
+      expect(settings.values.copilotAccountProfiles).toEqual([work, { ...home, label: 'Home seat' }]);
+    });
+
+    it('accepts dropping an account no session uses', () => {
+      const settings = makeSettingsManager({ copilotAccountProfiles: [work, home] });
+      const context = { settingsManager: settings, copilotProfilesInUse: () => ['work-ab12'] };
+
+      privilegedSetSetting(context, { key: 'copilotAccountProfiles', value: [work] });
+      expect(settings.values.copilotAccountProfiles).toEqual([work]);
+    });
+
+    it('removes an unused account together with its routing rules, as the page\'s Remove does', () => {
+      const workRule = copilotRule('rule-0', 'work-ab12', 'octo');
+      const settings = makeSettingsManager({ copilotAccountProfiles: [work, home], copilotAccountRoutingRules: [workRule, rule] });
+      const broadcastSettingsChange = vi.fn();
+      const context = { settingsManager: settings, copilotProfilesInUse: () => [], broadcastSettingsChange };
+      loggerMocks.info.mockClear();
+
+      privilegedSetSetting(context, { key: 'copilotAccountProfiles', value: [work] });
+      expect(settings.values.copilotAccountProfiles).toEqual([work]);
+      expect(settings.values.copilotAccountRoutingRules).toEqual([workRule]);
+      // The rules are stored first, so no step leaves a rule naming a removed account.
+      expect(settings.set.mock.calls.map(([key]) => key)).toEqual(['copilotAccountRoutingRules', 'copilotAccountProfiles']);
+      expect(broadcastSettingsChange.mock.calls.map(([payload]) => payload.key))
+        .toEqual(['copilotAccountRoutingRules', 'copilotAccountProfiles']);
+      expect(loggerMocks.info).toHaveBeenCalledWith(
+        'Setting changed via privileged settings CLI',
+        expect.objectContaining({ action: 'privileged_set', key: 'copilotAccountRoutingRules' }),
+      );
+    });
+
+    it('resets the accounts together with every routing rule when no session uses them', () => {
+      const settings = makeSettingsManager({ copilotAccountProfiles: [work, home], copilotAccountRoutingRules: [rule] });
+      const context = { settingsManager: settings, copilotProfilesInUse: () => [] };
+
+      privilegedResetSetting(context, { key: 'copilotAccountProfiles' });
+      expect(settings.values.copilotAccountProfiles).toEqual([]);
+      expect(settings.values.copilotAccountRoutingRules).toEqual([]);
+    });
+
+    it('leaves the routing rules alone when the account list keeps every account', () => {
+      const settings = makeSettingsManager({ copilotAccountProfiles: [work, home], copilotAccountRoutingRules: [rule] });
+      const context = { settingsManager: settings, copilotProfilesInUse: () => [] };
+
+      privilegedSetSetting(context, { key: 'copilotAccountProfiles', value: [work, { ...home, label: 'Home seat' }] });
+      expect(settings.values.copilotAccountRoutingRules).toEqual([rule]);
+      expect(settings.set.mock.calls.map(([key]) => key)).toEqual(['copilotAccountProfiles']);
+    });
+
+    it('refuses removing an account a session uses even when it has rules, and stores neither list', () => {
+      const settings = makeSettingsManager({ copilotAccountProfiles: [work, home], copilotAccountRoutingRules: [rule] });
+      const context = { settingsManager: settings, copilotProfilesInUse: () => ['home-cd34'] };
+
+      expect(() => privilegedSetSetting(context, { key: 'copilotAccountProfiles', value: [work] }))
+        .toThrow('copilotAccountProfiles was not changed. That Copilot account is in use by a running session. End or switch that session first.');
+      expect(settings.set).not.toHaveBeenCalled();
+      expect(settings.values.copilotAccountRoutingRules).toEqual([rule]);
+    });
+
+    it('still refuses an account list when a kept rule already names a missing account', () => {
+      const orphan = copilotRule('rule-9', 'ghost-9', 'other');
+      const settings = makeSettingsManager({ copilotAccountProfiles: [work, home], copilotAccountRoutingRules: [orphan] });
+      const context = { settingsManager: settings, copilotProfilesInUse: () => [] };
+
+      expect(() => privilegedSetSetting(context, { key: 'copilotAccountProfiles', value: [work] }))
+        .toThrow('copilotAccountProfiles was not changed. Routing rule rule-9 references unknown profile ghost-9');
+      expect(settings.set).not.toHaveBeenCalled();
+    });
+
+    it('refuses a routing rule that names a missing account, and accepts one that names a stored account', () => {
+      const settings = makeSettingsManager({ copilotAccountProfiles: [work, home] });
+      const context = { settingsManager: settings, copilotProfilesInUse: () => [] };
+
+      expect(() => privilegedSetSetting(context, { key: 'copilotAccountRoutingRules', value: [copilotRule('rule-2', 'ghost-9')] }))
+        .toThrow('copilotAccountRoutingRules was not changed. Routing rule rule-2 references unknown profile ghost-9');
+      expect(settings.values.copilotAccountRoutingRules).toEqual([]);
+
+      privilegedSetSetting(context, { key: 'copilotAccountRoutingRules', value: [rule] });
+      expect(settings.values.copilotAccountRoutingRules).toEqual([rule]);
+      // Removing the rules is always allowed.
+      privilegedResetSetting(context, { key: 'copilotAccountRoutingRules' });
+      expect(settings.values.copilotAccountRoutingRules).toEqual([]);
+    });
+
+    it('refuses an account write when the running sessions cannot be checked', () => {
+      const settings = makeSettingsManager({ copilotAccountProfiles: [work, home] });
+      expect(() => privilegedSetSetting({ settingsManager: settings }, { key: 'copilotAccountProfiles', value: [work, home] }))
+        .toThrow(/running sessions' Copilot accounts could not be checked/);
+      expect(settings.set).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the Microsoft 365 rules the "Always allow" card and Connectors row apply', () => {
+    const email = 'someone@example.test';
+
+    it('refuses a tool that is not a Microsoft 365 change, and an email that would never match, and stores nothing', () => {
+      const settings = makeSettingsManager();
+      const context = commandContext(settings);
+
+      expect(() => privilegedSetSetting(context, { key: 'graphAlwaysAllowedChanges', value: { [email]: ['run_on_node'] } }))
+        .toThrow('graphAlwaysAllowedChanges was not changed. Not a Microsoft 365 change: run_on_node');
+      expect(() => privilegedSetSetting(context, { key: 'graphAlwaysAllowedChanges', value: { 'Someone@Example.test': ['graph_mail_send'] } }))
+        .toThrow(/not a trimmed, lower-case account email/);
+      expect(settings.set).not.toHaveBeenCalled();
+      expect(settings.values.graphAlwaysAllowedChanges).toEqual({});
+    });
+
+    it('refuses a new approval for an account that is not connected, or when the accounts cannot be checked', () => {
+      const settings = makeSettingsManager();
+      const value = { 'other@example.test': ['graph_mail_send'] };
+
+      expect(() => privilegedSetSetting(commandContext(settings), { key: 'graphAlwaysAllowedChanges', value }))
+        .toThrow(/other@example.test is not a connected Microsoft 365 account/);
+      expect(() => privilegedSetSetting({ settingsManager: settings }, { key: 'graphAlwaysAllowedChanges', value }))
+        .toThrow(/connected Microsoft 365 accounts could not be checked/);
+      expect(settings.set).not.toHaveBeenCalled();
+    });
+
+    it('accepts what the card stores, and clearing the list', () => {
+      const settings = makeSettingsManager();
+      const context = commandContext(settings);
+      const value = { [email]: ['graph_mail_send', 'graph_calendar_create_event'] };
+
+      privilegedSetSetting(context, { key: 'graphAlwaysAllowedChanges', value });
+      expect(settings.values.graphAlwaysAllowedChanges).toEqual(value);
+      privilegedResetSetting(context, { key: 'graphAlwaysAllowedChanges' });
+      expect(settings.values.graphAlwaysAllowedChanges).toEqual({});
+    });
   });
 
   it('lets the privileged CLI, but not the safe tools, write the saved Plan Queue folder checklists (2026-12-04)', async () => {
@@ -835,12 +909,10 @@ describe('privileged settings CLI writability reporting', () => {
       expect(loggerMocks.info).not.toHaveBeenCalled();
     });
 
-    it('is refused for an operator-only key and for a key with no checked save, before any save runs', async () => {
+    it('is refused for a key with no checked save, before any save runs', async () => {
       const settings = makeSettingsManager();
       const save = vi.fn(async () => ({ saved: true as const }));
 
-      await expect(privilegedSetCheckedSetting({ settingsManager: settings }, { key: 'computerUseEnabled', value: true }, save))
-        .rejects.toThrow(/operator-only/);
       await expect(privilegedSetCheckedSetting({ settingsManager: settings }, { key: 'planQueueRouting', value: {} }, save))
         .rejects.toThrow(/no checked save/);
       expect(save).not.toHaveBeenCalled();
@@ -865,43 +937,5 @@ describe('privileged settings CLI writability reporting', () => {
     expect(() => privilegedSetSetting({ settingsManager: settings }, { key: 'planQueueFolders', value: ['/work/shop', '/work/shop/'] }))
       .toThrow();
     expect(settings.values.planQueueFolders).toEqual(value);
-  });
-
-  it('refuses an operator-only key before parsing the supplied value', () => {
-    const settings = makeSettingsManager();
-
-    // A badly typed value on an operator-only key must still report the
-    // authorization refusal the docs promise, not a value-shape error.
-    expect(() => privilegedSetSetting(
-      { settingsManager: settings },
-      { key: 'computerUseEnabled', value: 'not-a-boolean' },
-    )).toThrow(/operator-only/);
-    expect(settings.set).not.toHaveBeenCalled();
-  });
-
-  it('populates cliWritable on privileged_get', () => {
-    const settings = makeSettingsManager();
-
-    expect(privilegedGetSetting({ settingsManager: settings }, { key: 'defaultYoloMode' }))
-      .toMatchObject({ policyTier: 'read-only', writable: false, cliWritable: true });
-    expect(privilegedGetSetting(
-      { settingsManager: settings },
-      { key: 'computerUseEnabled' },
-    )).toMatchObject({ cliWritable: false });
-    // Widened 2026-08-29: this key used to be the `false` case here.
-    expect(privilegedGetSetting(
-      { settingsManager: settings },
-      { key: 'browserAllowSharedTabCredentialFill' },
-    )).toMatchObject({ cliWritable: true });
-  });
-
-  it('leaves the safe list_settings tool output free of cliWritable', async () => {
-    const { tool } = toolByName('list_settings');
-
-    const result = await tool.handler({}) as {
-      settings: Record<string, unknown>[];
-    };
-
-    expect(result.settings.every((setting) => !('cliWritable' in setting))).toBe(true);
   });
 });

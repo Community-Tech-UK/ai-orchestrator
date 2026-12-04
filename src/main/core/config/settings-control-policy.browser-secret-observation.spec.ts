@@ -1,18 +1,16 @@
 /**
- * 2026-09-10: post-fill observation lock is James-only.
+ * 2026-09-10: post-fill observation lock.
  *
  * `browserSecretObservationProtectionEnabled` disables the extension taint that
- * blocks snapshot/click/download after a vault fill. An agent that could flip
- * it would unlock secret-bearing tabs without the operator. Closed on both
- * the safe `set_setting` surface and the privileged repair CLI.
+ * blocks snapshot/click/download after a vault fill. Closed to the safe
+ * `set_setting` surface; since 2026-12-04 the privileged repair command can
+ * write it when James asks (covered in orchestrator-settings-tools.spec.ts).
  */
 import { describe, expect, it } from 'vitest';
 import {
-  assertPrivilegedSettingsCliWritable,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
-  isPrivilegedSettingsCliWritable,
 } from './settings-control-policy';
 import { SETTINGS_METADATA } from '../../../shared/types/settings.types';
 import { tabForSetting } from '../../../shared/types/settings-search-catalog';
@@ -24,11 +22,6 @@ describe('browser secret observation protection setting policy', () => {
     expect(getSettingsToolPolicy(KEY).tier).toBe('read-only');
     expect(() => coerceWritableSettingValue(KEY, false)).toThrow(/read-only/);
     expect(() => coerceWritableSettingValue(KEY, true)).toThrow(/read-only/);
-  });
-
-  it('refuses the privileged settings CLI so an agent cannot disable the lock', () => {
-    expect(isPrivilegedSettingsCliWritable(KEY)).toBe(false);
-    expect(() => assertPrivilegedSettingsCliWritable(KEY)).toThrow(/operator-only/);
   });
 
   it('surfaces on the Advanced settings tab so search can land on the row', () => {

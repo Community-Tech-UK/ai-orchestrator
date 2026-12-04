@@ -1,6 +1,6 @@
 /**
  * Plan Queue relaxation profile — the per-run settings overrides James
- * approved (review decision 1, option c): exactly two operator-only settings.
+ * approved (review decision 1, option c): exactly two settings that are closed to the safe settings tool.
  *
  * Lifecycle: `plan()` reads the current values into a snapshot, the caller
  * persists it on the run row, then `apply()` writes the relaxed values. At run
@@ -8,7 +8,7 @@
  * the setting still holds the value the run applied. A value James changed by
  * hand during the run is his decision and is left alone.
  *
- * These keys are operator-only for agent, MCP and CLI writers
+ * These keys are closed to the safe `set_setting` tool
  * (settings-control-policy.ts). This is a main-process SettingsManager write
  * made by the coordinator on James's explicit opt-in, which that policy does
  * not govern; SettingsManager emits its usual change events for it.

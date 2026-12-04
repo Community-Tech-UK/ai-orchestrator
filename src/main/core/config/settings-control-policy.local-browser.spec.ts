@@ -3,7 +3,6 @@ import { DEFAULT_SETTINGS, SETTINGS_METADATA } from '../../../shared/types/setti
 import { ADVANCED_SECTION_DEFINITIONS } from '../../../renderer/app/features/settings/advanced-settings-sections';
 import { isPortableSettingKey } from './settings-export';
 import {
-  assertPrivilegedSettingsCliWritable,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
 } from './settings-control-policy';
@@ -14,7 +13,6 @@ describe('offering this computer as a browser computer', () => {
   it('requires an operator choice on each computer', () => {
     expect(DEFAULT_SETTINGS.browserLocalComputerEnabled).toBe(false);
     expect(() => coerceWritableSettingValue(KEY, true)).toThrow(/read-only/);
-    expect(() => assertPrivilegedSettingsCliWritable(KEY)).toThrow(/operator-only/);
     expect(coerceRendererSettingValue(KEY, true)).toEqual({ key: KEY, value: true });
     expect(isPortableSettingKey(KEY)).toBe(false);
   });

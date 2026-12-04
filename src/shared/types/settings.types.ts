@@ -143,7 +143,7 @@ export interface AppSettings
    * `run_on_node` spawn path. 0 = unbounded. See claude2_todo #18.
    */
   maxSpawnDepth: number;
-  /** Operator-only: revive a terminal chat to deliver a submitted doc review. */
+  /** Revive a terminal chat to deliver a submitted doc review. */
   docReviewResumeOnSubmit: boolean;
   defaultMissedRunPolicy: DefaultMissedRunPolicy;
 
@@ -329,8 +329,8 @@ export interface AppSettings
    * CredentialAuthorization also covers the node-scoped profile + live origin +
    * purpose. Default OFF: shared tabs stay fully locked to manual login. The
    * secret is still resolved in-process and typed straight into the page; it
-   * never enters model context or the audit log. Operator-only (not agent
-   * writable via the safe settings tool). See
+   * never enters model context or the audit log. Not writable via the safe
+   * settings tool. See
    * bigchange_shared-tab-autonomous-login_2026-07-10.md.
    */
   browserAllowSharedTabCredentialFill: boolean;
@@ -341,13 +341,13 @@ export interface AppSettings
    * release), the user approves an agent's recovery request in Harness, or
    * resets protection in the extension popup. When false,
    * fills do not taint and existing taint flags for that browser profile are
-   * cleared (flags only). Operator-only: agents cannot change this via MCP
-   * or the privileged settings CLI. Does not weaken vault binding or origin
+   * cleared (flags only). Closed to the safe settings tool; the privileged
+   * settings command can change it. Does not weaken vault binding or origin
    * authorisation.
    */
   browserSecretObservationProtectionEnabled: boolean;
   /**
-   * Operator-only (17 Nov 2026). When true, a saved-login request for an item
+   * (17 Nov 2026) When true, a saved-login request for an item
    * already in the agent vault folder, on a website that exact item lists, is
    * approved without a prompt on any connected browser computer. Items outside
    * the folder, other sites and emailed-code reads still ask, and so does a
@@ -355,24 +355,24 @@ export interface AppSettings
    * the agent, and each use is recorded in the browser audit.
    */
   browserPreApproveAgentFolderLogins: boolean;
-  /** Operator-only: include this computer's Chrome in Browser Gateway routing. */
+  /** Include this computer's Chrome in Browser Gateway routing. */
   browserLocalComputerEnabled: boolean;
   /**
    * Master switch for the workspace secret card. When false, agents cannot
-   * request a secret and stored references fail closed. Operator-only.
+   * request a secret and stored references fail closed.
    */
   workspaceSecretsEnabled: boolean;
   /**
    * When false, agents cannot raise a `secret_required` card. Existing stored
-   * secrets remain usable by main-process consumers. Operator-only.
+   * secrets remain usable by main-process consumers.
    */
   workspaceSecretsAllowAgentRequests: boolean;
   /**
    * macOS signal fence for provider CLIs (`src/main/sandbox/signal-fence.ts`).
    * When true (default), a session can only stop programs it started itself.
    * When false, sessions started afterwards can stop any program the user
-   * owns, including other live sessions. Read at spawn time. Operator-only:
-   * agents cannot change this via MCP or the privileged settings CLI.
+   * owns, including other live sessions. Read at spawn time. Closed to the safe
+   * settings tool; the privileged settings command can change it.
    */
   providerSignalFenceEnabled: boolean;
 
@@ -418,7 +418,8 @@ export interface AppSettings
    * for (`planned-work`), also with one clear recommendation or the user's own
    * earlier answer (`clear-choices`), also with a next step the agent itself
    * proposes that stays on the user's own computers and can be undone
-   * (`own-suggestions`). Agents cannot change it.
+   * (`own-suggestions`). Closed to the safe settings tool; the privileged settings
+   * command changes it when James asks.
    */
   keepSessionsGoing: 'off' | 'flag-only' | 'planned-work' | 'clear-choices' | 'own-suggestions';
   /** Enable early warnings when known quota windows are consumed ahead of time. */

@@ -1,12 +1,11 @@
 /**
  * WS-B1 phase 1 fresh-eyes CRITICAL fix (2026-07-31): `allowPrCreation` must
- * be schema-validated (not a weak `typeof` fallback) and writable ONLY
- * through the renderer Settings-UI IPC path — never the safe MCP tools,
- * never the privileged `aio-mcp settings` CLI.
+ * be schema-validated (not a weak `typeof` fallback) and closed to the safe MCP
+ * tools. Since 2026-12-04 the privileged `aio-mcp settings` command can write it
+ * when James asks (covered in orchestrator-settings-tools.spec.ts).
  */
 import { describe, expect, it } from 'vitest';
 import {
-  assertPrivilegedSettingsCliWritable,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
@@ -22,11 +21,6 @@ describe('allowPrCreation settings control policy', () => {
   it('rejects the safe MCP tool surface outright', () => {
     expect(() => coerceWritableSettingValue('allowPrCreation', { '/repo': true }))
       .toThrow(/read-only/);
-  });
-
-  it('rejects the privileged aio-mcp settings CLI (operator-only anchor)', () => {
-    expect(() => assertPrivilegedSettingsCliWritable('allowPrCreation'))
-      .toThrow(/operator-only/);
   });
 
   it('accepts a well-formed renderer write', () => {
