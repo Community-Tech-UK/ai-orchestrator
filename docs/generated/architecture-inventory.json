@@ -7462,6 +7462,10 @@
       "lines": 940
     },
     {
+      "path": "docs/plans/2026-12-03-spare-weekly-usage_plan_completed.md",
+      "lines": 939
+    },
+    {
       "path": "src/renderer/app/features/instance-detail/user-action-request.component.ts",
       "lines": 938
     },
@@ -7538,6 +7542,10 @@
       "lines": 905
     },
     {
+      "path": "src/main/spare-usage/spare-usage-service.spec.ts",
+      "lines": 905
+    },
+    {
       "path": "src/renderer/app/shared/components/provider-quota-chip/provider-quota-chip.component.spec.ts",
       "lines": 904
     },
@@ -7575,10 +7583,6 @@
     },
     {
       "path": "src/main/automations/automation-runner.ts",
-      "lines": 895
-    },
-    {
-      "path": "src/main/spare-usage/spare-usage-service.spec.ts",
       "lines": 895
     },
     {
@@ -7748,6 +7752,10 @@
     {
       "path": "src/main/orchestration/child-result-storage.ts",
       "lines": 839
+    },
+    {
+      "path": "docs/plans/2026-12-03-spare-weekly-usage_history_completed.md",
+      "lines": 838
     },
     {
       "path": "src/main/indexing/benchmarks/benchmark-utils.ts",

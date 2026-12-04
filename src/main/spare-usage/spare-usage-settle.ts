@@ -7,6 +7,7 @@
  */
 import { getLogger } from '../logging/logger';
 import type { AutomationRun } from '../../shared/types/automation.types';
+import { TIED_JOB_NOT_STARTED_REASON } from '../automations/automation-account-tied';
 import type { SpareTimeTicketStore, SpareTimeTicketSummary } from './spare-time-ticket-store';
 import type { SpareUsageAutomations, SpareUsageInstances } from './spare-usage-service-types';
 
@@ -99,7 +100,7 @@ async function settleRow(ctx: SettleContext, row: SpareTimeTicketSummary): Promi
   if (run.status === 'succeeded') {
     const answer = (await ctx.readAnswer(run).catch(() => null)) ?? run.outputSummary;
     ctx.store.recordResult(row.linearId, answer && answer.trim() ? answer : NO_ANSWER_TEXT, now);
-  } else if (run.error === NO_SESSION_REASON) {
+  } else if (run.error === NO_SESSION_REASON || run.error === TIED_JOB_NOT_STARTED_REASON) {
     ctx.store.putBack(row.linearId, now);
   } else {
     ctx.store.recordStoppedAttempt(row.linearId, plainReason(run), now);

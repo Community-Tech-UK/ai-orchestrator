@@ -22,6 +22,12 @@ export const TIED_JOB_RUN_BY_HARNESS = 'This job is run by Harness';
 /** Why an edit, postpone or delete from the page, the phone or an agent is refused. */
 export const TIED_JOB_EDIT_REFUSAL = `${TIED_JOB_RUN_BY_HARNESS}. Stop it from the Spare time list on the Plan Queue page.`;
 
+/**
+ * Why a tied job that never got a session is stopped when "Resume everything" reaches it, instead of being started then.
+ * Its start rules are judged again, so a run that ends with this reason puts its ticket back with no attempt counted.
+ */
+export const TIED_JOB_NOT_STARTED_REASON = 'Stopped: everything was paused before the job got a session';
+
 type TiedAction = Pick<AutomationAction, 'accountProfileId'>;
 
 export function isAccountTied(action: TiedAction): boolean {

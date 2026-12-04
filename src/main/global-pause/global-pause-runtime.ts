@@ -15,7 +15,7 @@ import { releaseAutomationOwnership } from '../automations/automation-hidden-out
 import { getAutomationRunner, getAutomationStore } from '../automations';
 import { SessionRevivalService } from '../session/session-revival-service';
 import { ACCOUNT_TIED_REVIVAL_REFUSAL } from '../session/account-tied-revival-refusal';
-import { isAccountTied } from '../automations/automation-account-tied';
+import { isAccountTied, TIED_JOB_NOT_STARTED_REASON } from '../automations/automation-account-tied';
 import { getSessionQueueService } from '../session/session-queue-service';
 import { getRepoJobService } from '../repo-jobs/repo-job-service';
 import { globalPauseAutomationResumePrompt, globalPauseNotePrompt, globalPauseResumePrompt } from './global-pause-prompts';
@@ -328,7 +328,11 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
             const lost = threadOwnershipLoss(run);
             if (lost) { getAutomationRunner().cancelRunForGlobalPause(run.id, lost); return; }
           }
+          const tied = Boolean(run.configSnapshot && isAccountTied(run.configSnapshot.action));
           if (!run?.instanceId) {
+            // A job Harness runs on one account that never got a session is not started now: its start rules (usage
+            // left, James's own use, Harness just opened) are judged again, and its ticket goes back with no attempt.
+            if (tied) { getAutomationRunner().stopRun(run.id, TIED_JOB_NOT_STARTED_REASON); return; }
             if (run?.loopRunId) {
               getAutomationRunner().trackLoopRunForGlobalPause(entry.targetId, run.loopRunId);
               const outcome = await resumeLoopRun(getLoopCoordinator(), getLoopStore(), run.loopRunId);
@@ -344,12 +348,6 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
               if (manager.getInstance(session.targetId)) getAutomationRunner().resumeRunForGlobalPause(entry.targetId, session.targetId);
               return;
             }
-          }
-          // A job Harness runs on one account is never rebuilt from History (its fence is not saved there): it ends as
-          // failed and is not retried, and its ticket goes back on the Spare time list.
-          if (run.configSnapshot && isAccountTied(run.configSnapshot.action)) {
-            getAutomationRunner().stopRun(run.id, ACCOUNT_TIED_REVIVAL_REFUSAL);
-            return;
           }
           const controller = new AbortController();
           const pause = GlobalPauseService.peek();
@@ -368,8 +366,17 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
             changed(); if (ownershipLost) return;
             const restored = await withOperationDeadline({ name: 'global-pause-automation-revival', owner: run.id,
               deadlineMs: 180_000, signal: controller.signal,
-              operation: () => revival.revive({ instanceId: run.instanceId!, reviveIfArchived: true, reason: 'global-pause-resume' }) });
+              operation: () => revival.revive({ instanceId: run.instanceId!, reviveIfArchived: !tied, reason: 'global-pause-resume' }) });
             changed(); if (ownershipLost) return;
+            // A job Harness runs on one account carries on only in its own session, still open and still fenced: not in
+            // another open copy of the same conversation, such as one James reopened from History by hand. It is never
+            // rebuilt from History (its fence is not saved there): it ends as failed and is not retried, and its ticket
+            // goes back on the Spare time list.
+            if (tied && (restored.status !== 'live' || restored.instanceId !== run.instanceId
+              || manager.getInstance(run.instanceId)?.accountTied !== true)) {
+              getAutomationRunner().stopRun(run.id, ACCOUNT_TIED_REVIVAL_REFUSAL);
+              return;
+            }
             if (!restored.instanceId || restored.status === 'failed') throw new Error('Scheduled job could not be reopened from History');
             getAutomationRunner().resumeRunForGlobalPause(entry.targetId, restored.instanceId);
             const beforeProviderDispatch = (): void => { changed(); controller.signal.throwIfAborted(); };

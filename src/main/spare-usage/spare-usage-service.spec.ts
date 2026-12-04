@@ -8,6 +8,7 @@ import {
   STOP_REASONS,
 } from './spare-usage-service';
 import { NO_SESSION_REASON } from './spare-usage-settle';
+import { TIED_JOB_NOT_STARTED_REASON } from '../automations/automation-account-tied';
 import { FORCED_READING_INTERVAL_MS, SPARE_TICKET_RESULT_MAX_CHARS } from './spare-usage-constants';
 import { Harness, HOUR, MIN, confirmedTicket, profile, reading, team } from './spare-usage-service.test-helpers';
 
@@ -702,6 +703,15 @@ describe('spare usage service: when a job ends', () => {
     h.advance(3 * MIN);
     await h.service.pass();
     expect(h.stopped).toEqual([{ runId, reason: NO_SESSION_REASON }]);
+    h.admissionClosed = 'Holding new work.';
+    await h.service.pass();
+    expect(h.store.get('lin-1')).toMatchObject({ state: 'confirmed', attempts: 0, automationId: null, runId: null });
+    expect(h.removed).toEqual(['auto-1']);
+  });
+
+  it('puts the ticket back with no attempt when Resume everything stopped its job before it got a session', async () => {
+    const { runId } = await startOneJob();
+    h.endRun(runId, 'failed', TIED_JOB_NOT_STARTED_REASON);
     h.admissionClosed = 'Holding new work.';
     await h.service.pass();
     expect(h.store.get('lin-1')).toMatchObject({ state: 'confirmed', attempts: 0, automationId: null, runId: null });
