@@ -66,6 +66,7 @@ import { createDefaultHostProcessRuntime, listHostProcesses, stopLeftoverProcess
 import { createInstanceManagerHostProcessHooks } from '../process/host-process-instance-hooks';
 import { startAccountTrial } from './account-trial-wiring';
 import { notifyProviderAccountsChanged } from '../providers/account-pool/provider-account-store';
+import { accountProfilesInUse } from '../providers/account-pool/provider-account-list-rules';
 import { isResumingAfterDeferredPermission } from '../instance/lifecycle/deferred-permission-resume-registry';
 import { runAutomaticStartup } from '../work-admission/automatic-startup';
 import { reserveHelperAdmission } from '../work-admission/helper-admission';
@@ -525,6 +526,7 @@ export function createOrchestratorToolsStep(
           });
         },
         settingsManager: getSettingsManager(),
+        accountProfilesInUse: (provider) => accountProfilesInUse(instanceManager.getAllInstances(), provider),
         broadcastSettingsChange: (payload) => {
           broadcastSettingsChanged(windowManager, payload);
           // The settings command writes the account list without the account store, so tell what listens to the store.

@@ -1,12 +1,12 @@
 /**
  * Profile and pool-policy mutation for provider account pools.
  *
- * The single write path for `providerAccountProfiles` and
+ * The Accounts page's write path for `providerAccountProfiles` and
  * `providerAccountPools`. Both settings are closed to the safe `set_setting`
  * tool, so the Settings UI reaches this over IPC. The privileged settings
  * command (opened 2026-12-04) writes the two keys whole, after the same schema
- * checks, and the app's settings-change hook then calls
- * `notifyProviderAccountsChanged` for it.
+ * checks and this store's rules (`provider-account-list-rules.ts`), and the
+ * app's settings-change hook then calls `notifyProviderAccountsChanged` for it.
  *
  * Every mutation re-validates the WHOLE resulting array through the shared Zod
  * schema before persisting, so a pool invariant (unique priority, legacy id,

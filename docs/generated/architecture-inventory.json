@@ -6511,7 +6511,7 @@
     },
     {
       "path": "src/main/app/orchestrator-tools-step.spec.ts",
-      "lines": 2536
+      "lines": 2548
     },
     {
       "path": "src/main/instance/instance-manager.ts",
@@ -7134,12 +7134,12 @@
       "lines": 1161
     },
     {
-      "path": "src/main/instance/instance-orchestration.ts",
-      "lines": 1152
+      "path": "docs/AIO_MCP_CLI.md",
+      "lines": 1153
     },
     {
-      "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1147
+      "path": "src/main/instance/instance-orchestration.ts",
+      "lines": 1152
     },
     {
       "path": "docs/_archive/plans/completed/claude2_completed.md",
@@ -7506,6 +7506,10 @@
       "lines": 919
     },
     {
+      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
+      "lines": 917
+    },
+    {
       "path": "src/main/plan-queue/plan-queue-pause-control.spec.ts",
       "lines": 917
     },
@@ -7514,16 +7518,16 @@
       "lines": 915
     },
     {
-      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
-      "lines": 912
-    },
-    {
       "path": "src/main/ipc/learning-ipc-handler.spec.ts",
       "lines": 911
     },
     {
       "path": "src/main/plan-queue/plan-queue-coordinator.ts",
       "lines": 911
+    },
+    {
+      "path": "src/main/mcp/orchestrator-settings-tools.spec.ts",
+      "lines": 908
     },
     {
       "path": "src/renderer/app/features/verification/dashboard/verification-dashboard.component.spec.ts",
@@ -7674,10 +7678,6 @@
       "lines": 862
     },
     {
-      "path": "src/main/mcp/orchestrator-settings-tools.spec.ts",
-      "lines": 861
-    },
-    {
       "path": "src/main/orchestration/loop-stage-machine.spec.ts",
       "lines": 860
     },
@@ -7726,6 +7726,10 @@
       "lines": 847
     },
     {
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "lines": 845
+    },
+    {
       "path": "src/main/cli/adapters/gemini-cli-adapter.ts",
       "lines": 845
     },
@@ -7744,10 +7748,6 @@
     {
       "path": "src/renderer/app/features/review/review-results.component.ts",
       "lines": 841
-    },
-    {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 840
     },
     {
       "path": "src/main/bootstrap/capability-probe.spec.ts",

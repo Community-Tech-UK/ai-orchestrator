@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type AppSettings } from '../../../shared/types/settings.types';
-import { PRIVILEGED_CLI_OPERATOR_ONLY_KEYS } from './settings-privileged-keys';
+import { PRIVILEGED_CLI_OPERATOR_ONLY_KEYS, isCheckedChannelOnlySettingKey } from './settings-privileged-keys';
 import {
   assertPrivilegedSettingsCliWritable,
   assertWritableSetting,
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
-  isCheckedChannelOnlySettingKey,
   isPrivilegedSettingsCliWritable,
 } from './settings-control-policy';
 

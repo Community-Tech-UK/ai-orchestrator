@@ -79,7 +79,8 @@ export interface ReviewSettings {
    */
   copilotAccountRoutingRules: CopilotAccountRoutingRule[];
 
-  // Provider account pools (2026-09-13 spec). Operator-only; no tokens or paths.
+  // Provider account pools (2026-09-13 spec). No tokens or paths. Closed to the safe set_setting tool; the privileged
+  // settings command writes them under the Accounts page's rules (2026-12-04).
   providerAccountProfiles: ProviderAccountProfile[];
   providerAccountPools: ProviderAccountPools;
 

@@ -252,6 +252,45 @@ describe('OrchestratorToolsRpcServer settings integration', () => {
     });
   });
 
+  it('privileged_set and privileged_reset check the account list against the accounts live sessions use', async () => {
+    const account = (id: string, priority: number) => ({
+      id, provider: 'claude' as const, label: id, expectedIdentity: null, expectedAccountKey: null, planLabel: null, priority,
+      enabled: true, automationPolicy: 'allow-routed' as const, isLegacy: false, createdAt: 1, updatedAt: 1,
+    });
+    const profiles = [account('work', 0), account('home', 1)];
+    const request = (server: OrchestratorToolsRpcServer, method: 'privileged_set' | 'privileged_reset') => server.handleRequest({
+      jsonrpc: '2.0',
+      id: 41,
+      method: `orchestrator_tools.settings.${method}`,
+      params: {
+        instanceId: KNOWN_INSTANCE,
+        payload: method === 'privileged_set'
+          ? { key: 'providerAccountProfiles', value: [profiles[1]] }
+          : { key: 'providerAccountProfiles' },
+      },
+    });
+    const serverWith = (options: { accountProfilesInUse?: () => string[] }) => new OrchestratorToolsRpcServer({
+      userDataPath: os.tmpdir(),
+      isKnownLocalInstance: (id) => id === KNOWN_INSTANCE,
+      settingsManager,
+      registerCleanup: () => undefined,
+      toolFactory: () => [],
+      ...options,
+    });
+    const settingsManager = makeSettingsManager({ providerAccountProfiles: profiles });
+
+    await expect(request(serverWith({ accountProfilesInUse: () => ['work'] }), 'privileged_set'))
+      .rejects.toThrow(/"work" is in use by a running session/);
+    await expect(request(serverWith({ accountProfilesInUse: () => ['work'] }), 'privileged_reset'))
+      .rejects.toThrow(/"work" is in use by a running session/);
+    await expect(request(serverWith({}), 'privileged_set')).rejects.toThrow(/could not be checked/);
+    expect(settingsManager.set).not.toHaveBeenCalled();
+    expect(settingsManager.resetOne).not.toHaveBeenCalled();
+
+    await request(serverWith({ accountProfilesInUse: () => ['home'] }), 'privileged_set');
+    expect(settingsManager.set).toHaveBeenCalledWith('providerAccountProfiles', [profiles[1]]);
+  });
+
   it('privileged_set validates payloads before invoking SettingsManager', async () => {
     const settingsManager = makeSettingsManager({ theme: 'dark' });
     const server = new OrchestratorToolsRpcServer({

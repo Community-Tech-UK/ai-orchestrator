@@ -230,8 +230,11 @@ Thirteen keys were anchors until 4 December 2026, when James asked to change "an
 them, each write is logged as `privileged_set` / `privileged_reset`, and they stay closed to the safe `set_setting` /
 `reset_setting` tools. `settings propose` no longer applies to them: a proposal is only for a key `settings set` refuses.
 Change them only when James has asked you to. `providerAccountProfiles` is the whole account list, so `get` it, change
-only what is needed and write the whole list back; a list that would break an account rule is refused and nothing is
-stored.
+only what is needed and write the whole list back. The Accounts page's rules apply to a write or reset of either account key: each provider that has an enabled
+account keeps one, no account is turned on beside or in place of another until James has confirmed on the Accounts page
+that he pays for every account in that pool (the command can neither confirm nor withdraw that), a one-year token's switch can be turned on only once
+Harness has minted the token (the token's record cannot be written or removed, only its switch), and an account a running session is using cannot
+be removed. A change that breaks one is refused with the reason and nothing is stored.
 
 The six switches for agent powers added on 1 December 2026 (`agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`, `homeBasePairingEnabled`, `homeBaseOperatorEnabled`, `agentSafeRestartEnabled`, `agentSettingProposalsEnabled`) are not anchors since 2 December 2026: `CLI-Write` is `yes` for them, so a session James asks can switch one with `settings set` and `settings reset`, and each write is logged as `privileged_set` / `privileged_reset`. They stay closed to the safe `set_setting` / `reset_setting` tools. Only turn one on when James has asked you to.
 
@@ -363,8 +366,10 @@ LIST=$($AIO_MCP settings get providerAccountProfiles --json | node -e 'let t="";
 $AIO_MCP settings set providerAccountProfiles "$LIST" --json
 ```
 
-Replace `claude` and `work-ab12` with the account's provider and id. The write is checked against the account list's own
-rules, so a malformed list is refused and nothing is stored. Check the result with `settings get providerAccountProfiles`.
+Replace `claude` and `work-ab12` with the account's provider and id. A malformed list, or one that breaks an Accounts
+page rule (at least one enabled account per provider stays enabled, no turning on another account before James confirms ownership, no made-up
+one-year token, no removing an account a session is using), is refused and nothing is stored. Check the result with
+`settings get providerAccountProfiles`.
 
 **Add a Linear team as one of James's own.** `planQueueLinearTeams` is the whole list of team rules, so read it and keep
 the teams already there. An entry needs the team's id and key, its name, `"ownership": "own"`, the four statuses as

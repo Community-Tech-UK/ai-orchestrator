@@ -34,7 +34,7 @@ import type {
   PooledProvider,
   ProviderAccountProfile,
 } from '../../../shared/types/provider-account.types';
-import { LEGACY_ACCOUNT_PROFILE_ID, POOLED_PROVIDERS, isLogicalMiMoModel, isPooledProvider } from '../../../shared/types/provider-account.types';
+import { POOLED_PROVIDERS, isPooledProvider } from '../../../shared/types/provider-account.types';
 import type { Instance, RuntimeChangeRequest } from '../../../shared/types/instance.types';
 import {
   CLAUDE_PROFILES_ROOT_DIR,
@@ -47,6 +47,7 @@ import { buildProviderAccountDoctorReport } from '../../providers/account-pool/p
 import { getProviderAccountBindingService } from '../../providers/account-pool/provider-account-binding-service';
 import { getProviderAccountRoutingService } from '../../providers/account-pool/provider-account-routing-service';
 import { getProviderAccountStore, type ProviderAccountStore } from '../../providers/account-pool/provider-account-store';
+import { accountProfilesInUse } from '../../providers/account-pool/provider-account-list-rules';
 import { copyAccountProfileLoginCommand, launchProviderLogin } from '../../providers/provider-login-launcher';
 import { validatedHandler, type IpcResponse } from '../validated-handler';
 import { getMimoUsageLogin, type MimoUsageLogin } from '../../core/system/provider-quota/mimo-usage-login';
@@ -192,15 +193,7 @@ export function registerProviderAccountHandlers(deps: RegisterProviderAccountHan
     return status;
   };
 
-  // A session with no account recorded runs on the existing sign-in, except an
-  // OpenCode session on a non-MiMo model, which never gets an account at all.
-  // An OpenCode session whose model is unknown counts, to be safe.
-  const inUse = (provider: PooledProvider): string[] =>
-    (deps.getInstances?.() ?? [])
-      .filter((instance) => instance.provider === provider && instance.status !== 'terminated')
-      .filter((instance) => instance.accountProfileId || provider !== 'opencode'
-        || !instance.currentModel || isLogicalMiMoModel(instance.currentModel))
-      .map((instance) => instance.accountProfileId ?? LEGACY_ACCOUNT_PROFILE_ID);
+  const inUse = (provider: PooledProvider): string[] => accountProfilesInUse(deps.getInstances?.() ?? [], provider);
 
   handle(
     IPC_CHANNELS.PROVIDER_ACCOUNT_LIST,

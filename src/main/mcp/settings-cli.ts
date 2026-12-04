@@ -2,6 +2,7 @@ import {
   OrchestratorToolsRpcClient,
   type OrchestratorToolsRpcClientLike,
 } from './orchestrator-tools-rpc-client';
+import { isCheckedChannelOnlySettingKey } from '../core/config/settings-privileged-keys';
 import type {
   SettingsToolGetResult,
   SettingsToolListResult,
@@ -28,8 +29,11 @@ const SETTINGS_METHODS = {
 
 /** A proposal waits for James's answer, so it outlasts the 10 minute card by a minute. */
 const PROPOSE_TIMEOUT_MS = 11 * 60_000;
-/** A set of a list saved only after a check waits for that check's calls to an outside service, each allowed 30 seconds. */
-const SET_TIMEOUT_MS = 2 * 60_000;
+/**
+ * A set of a list saved only after a check (`isCheckedChannelOnlySettingKey`) waits for that check's calls to an outside
+ * service, each allowed 30 seconds. Every other command, and a set of any other key, gets the usual 10 seconds.
+ */
+const CHECKED_SET_TIMEOUT_MS = 2 * 60_000;
 
 export async function runSettingsCli(
   argv: readonly string[],
@@ -42,7 +46,11 @@ export async function runSettingsCli(
     return;
   }
 
-  const client = deps.client ?? new OrchestratorToolsRpcClient({ timeoutMs: command === 'propose' ? PROPOSE_TIMEOUT_MS : command === 'set' ? SET_TIMEOUT_MS : 10_000 });
+  const timeoutMs = command === 'propose' ? PROPOSE_TIMEOUT_MS
+    : command === 'set' && isCheckedChannelOnlySettingKey(argv.slice(1).find((arg) => arg !== '--json') ?? '')
+      ? CHECKED_SET_TIMEOUT_MS
+      : 10_000;
+  const client = deps.client ?? new OrchestratorToolsRpcClient({ timeoutMs });
   switch (command) {
     case 'list': {
       const parsed = parseListArgs(argv.slice(1));

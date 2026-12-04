@@ -31,14 +31,16 @@ import {
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
-  isCheckedChannelOnlySettingKey,
   isPrivilegedSettingsCliWritable,
   requireKnownSettingsToolKey,
   settingsValueForTool,
   type SettingsToolPolicy,
   type SettingsToolPolicyTier,
 } from '../core/config/settings-control-policy';
+import { isCheckedChannelOnlySettingKey } from '../core/config/settings-privileged-keys';
 import { getLogger } from '../logging/logger';
+import { accountListRefusals } from '../providers/account-pool/provider-account-list-rules';
+import type { PooledProvider } from '../../shared/types/provider-account.types';
 import type { McpServerToolDefinition } from './mcp-server-tools';
 
 const logger = getLogger('SettingsTools');
@@ -77,6 +79,8 @@ export interface SettingsToolContext {
   settingsManager?: SettingsManagerForTools | null;
   broadcastSettingsChange?: SettingsChangeBroadcaster | null;
   updateNodeConfig?: UpdateNodeConfigFn | null;
+  /** The account ids live sessions are using, so a privileged write of the account list cannot remove one. */
+  accountProfilesInUse?: ((provider: PooledProvider) => readonly string[]) | null;
 }
 
 export interface SettingsToolListItem {
@@ -398,12 +402,37 @@ export function privilegedSetSetting(
   const { value } = coerceRendererSettingValue(key, args.value);
   const policy = getSettingsToolPolicy(key);
   const manager = requireSettingsManager(context);
+  assertAccountRulesKept(context, manager, key, value);
   const oldRaw = manager.get(key);
   setManagerValue(manager, key, value);
   const persistedRaw = manager.get(key);
   context.broadcastSettingsChange?.({ key, value: persistedRaw });
   logSettingMutation('privileged_set', 'privileged-settings-cli', key, oldRaw, persistedRaw, policy);
   return mutationResult(key, oldRaw, persistedRaw, policy);
+}
+
+/**
+ * The Accounts page changes the account list one step at a time through the account store, which refuses a step that
+ * breaks one of its rules. The privileged command writes the list or the pool settings whole, so the same rules are
+ * applied to the whole change here, and a refused change stores nothing.
+ */
+function assertAccountRulesKept(
+  context: SettingsToolContext,
+  manager: SettingsManagerForTools,
+  key: keyof AppSettings,
+  value: unknown,
+): void {
+  if (key !== 'providerAccountProfiles' && key !== 'providerAccountPools') return;
+  const inUse = context.accountProfilesInUse;
+  if (!inUse) throw new Error(`${key} was not changed: the running sessions' accounts could not be checked.`);
+  const reasons = accountListRefusals({
+    current: { profiles: manager.get('providerAccountProfiles'), pools: manager.get('providerAccountPools') },
+    ...(key === 'providerAccountProfiles'
+      ? { profiles: value as AppSettings['providerAccountProfiles'] }
+      : { pools: value as AppSettings['providerAccountPools'] }),
+    inUse,
+  });
+  if (reasons.length > 0) throw new Error(`${key} was not changed. ${reasons.join(' ')}`);
 }
 
 /** What a checked save reports: stored, or refused with one plain reason per problem. Nothing is stored on a refusal. */
@@ -454,6 +483,7 @@ export function privilegedResetSetting(
   assertPrivilegedSettingsCliWritable(key);
   const policy = getSettingsToolPolicy(key);
   const manager = requireSettingsManager(context);
+  assertAccountRulesKept(context, manager, key, DEFAULT_SETTINGS[key]);
   const oldRaw = manager.get(key);
   manager.resetOne(key);
   const nextRaw = manager.get(key);

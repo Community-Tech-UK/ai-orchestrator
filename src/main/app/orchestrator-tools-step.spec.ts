@@ -30,6 +30,7 @@ const captured = vi.hoisted(() => ({
     prepareEvidenceSource?: (instanceId: string) => Promise<void>;
     isKnownLocalInstance?: (instanceId: string) => boolean;
     broadcastSettingsChange?: (payload: { key: string; value: unknown }) => void;
+    accountProfilesInUse?: (provider: string) => readonly string[];
     getInstanceGeneration?: (instanceId: string) => string | undefined;
     localAiGuardOperations?: {
       list: () => Promise<unknown>;
@@ -221,6 +222,17 @@ describe('createOrchestratorToolsStep settings node-config integration', () => {
     } finally {
       stop();
     }
+  });
+
+  it('gives the settings command the accounts live sessions use, so it cannot remove one of them', async () => {
+    await startStep({
+      getAllInstances: () => [
+        { provider: 'claude', accountProfileId: 'work-ab12', status: 'idle' },
+        { provider: 'claude', accountProfileId: 'old-ef56', status: 'terminated' },
+        { provider: 'codex', accountProfileId: 'cx-1', status: 'busy' },
+      ],
+    });
+    expect(captured.initializeOptions?.accountProfilesInUse?.('claude')).toEqual(['work-ab12']);
   });
 
   it('leaves Microsoft 365 authentication and calendar tools to account connectors', async () => {

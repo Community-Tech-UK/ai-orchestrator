@@ -91,7 +91,7 @@ import {
   privilegedSetCheckedSetting,
   privilegedSetSetting,
 } from './orchestrator-settings-tools';
-import { isCheckedChannelOnlySettingKey } from '../core/config/settings-control-policy';
+import { isCheckedChannelOnlySettingKey } from '../core/config/settings-privileged-keys';
 import type { McpServerToolDefinition } from './mcp-server-tools';
 import { createToolsetRegistry } from '../tools/toolsets';
 import {
@@ -170,6 +170,8 @@ export interface OrchestratorToolsRpcServerOptions extends FileTransferToolConte
   broadcastSettingsChange?: SettingsChangeBroadcaster | null;
   /** Sends service-scoped config.update RPCs for update_node_config. */
   updateNodeConfig?: UpdateNodeConfigFn | null;
+  /** The account ids live sessions use; the privileged settings write of the account list must not remove one. */
+  accountProfilesInUse?: SettingsToolContext['accountProfilesInUse'];
   automationResult?: AutomationToolContext['automationResult'];
   beforeExternalMutation?: (instanceId: string) => void;
   /** Backs `create_automation`. */
@@ -234,6 +236,7 @@ export class OrchestratorToolsRpcServer {
   private readonly settingsManager: SettingsManagerForTools | null;
   private readonly broadcastSettingsChange: SettingsChangeBroadcaster | null;
   private readonly updateNodeConfig: UpdateNodeConfigFn | null;
+  private readonly accountProfilesInUse: SettingsToolContext['accountProfilesInUse'];
   private readonly automationResult: AutomationToolContext['automationResult'];
   private readonly beforeExternalMutation: OrchestratorToolsRpcServerOptions['beforeExternalMutation'];
   private readonly createAutomation: CreateAutomationFn | null;
@@ -302,6 +305,7 @@ export class OrchestratorToolsRpcServer {
     this.settingsManager = options.settingsManager ?? null;
     this.broadcastSettingsChange = options.broadcastSettingsChange ?? null;
     this.updateNodeConfig = options.updateNodeConfig ?? null;
+    this.accountProfilesInUse = options.accountProfilesInUse ?? null;
     this.automationResult = options.automationResult;
     this.beforeExternalMutation = options.beforeExternalMutation;
     this.createAutomation = options.createAutomation ?? null;
@@ -671,6 +675,7 @@ export class OrchestratorToolsRpcServer {
       settingsManager: this.settingsManager,
       broadcastSettingsChange: this.broadcastSettingsChange,
       updateNodeConfig: this.updateNodeConfig,
+      accountProfilesInUse: this.accountProfilesInUse,
     };
   }
 

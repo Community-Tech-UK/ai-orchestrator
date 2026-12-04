@@ -7,7 +7,7 @@ import {
 import { createAgentSetupSettingsPolicy } from './settings-agent-setup-policy';
 import { createAuxiliarySettingsPolicy } from './settings-auxiliary-policy';
 import { createPlanQueueSettingsPolicy } from './settings-plan-queue-policy';
-import { PRIVILEGED_CLI_OPERATOR_ONLY_KEYS } from './settings-privileged-keys';
+import { PRIVILEGED_CLI_OPERATOR_ONLY_KEYS, isCheckedChannelOnlySettingKey } from './settings-privileged-keys';
 import { COMPUTER_USE_AUTONOMY_LEVELS } from '../../../shared/types/desktop-gateway-settings.types';
 import { REMOTE_REVIEWER_PROVIDER_IDS } from '../../../shared/types/reviewer-provider.types';
 import { AUTOMATION_PROVIDER_IDS } from '../../../shared/types/automation-provider.types';
@@ -587,15 +587,6 @@ export function coerceWritableSettingValue(
   };
 }
 
-/**
- * Settings whose value depends on a check the schema cannot make, so only the service that makes the check may write
- * them: the folder links (each folder must be a real Git project on disk) and the team rules (each status must exist in
- * Linear). The renderer's general write would store an unchecked entry; the privileged command writes them through the
- * same checks (`privilegedSetCheckedSetting`).
- */
-const CHECKED_CHANNEL_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set(['planQueueLinearFolderLinks', 'planQueueLinearTeams']);
-
-export const isCheckedChannelOnlySettingKey = (key: string): boolean => CHECKED_CHANNEL_ONLY_SETTING_KEYS.has(key);
 
 /**
  * Renderer (IPC) coercion. Policy tiers gate the MCP *tool* surface only —
@@ -611,7 +602,7 @@ export function coerceRendererSettingValue(
   value: unknown,
 ): { key: keyof AppSettings; value: AppSettings[keyof AppSettings] } {
   const typedKey = requireKnownSettingsToolKey(key);
-  if (CHECKED_CHANNEL_ONLY_SETTING_KEYS.has(typedKey)) {
+  if (isCheckedChannelOnlySettingKey(typedKey)) {
     throw new Error(
       `Setting ${typedKey} is saved only through its own checked channel; the general settings write refuses it.`,
     );

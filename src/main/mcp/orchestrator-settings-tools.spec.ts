@@ -696,12 +696,13 @@ describe('privileged settings CLI writability reporting', () => {
     });
     const before = [account('legacy', 0), account('work-ab12', 1), account('home-cd34', 2)];
     const settings = makeSettingsManager({ providerAccountProfiles: before });
+    const context = { settingsManager: settings, accountProfilesInUse: () => [] };
 
     // The command's reference tells the caller to read the list, change one account and write the whole list back.
-    const current = privilegedGetSetting({ settingsManager: settings }, { key: 'providerAccountProfiles' }).value as typeof before;
+    const current = privilegedGetSetting(context, { key: 'providerAccountProfiles' }).value as typeof before;
     const next = current.map((entry) => (entry.id === 'work-ab12' ? { ...entry, useSpareUsage: true } : entry));
     loggerMocks.info.mockClear();
-    privilegedSetSetting({ settingsManager: settings }, { key: 'providerAccountProfiles', value: next });
+    privilegedSetSetting(context, { key: 'providerAccountProfiles', value: next });
 
     expect(settings.values.providerAccountProfiles).toEqual([before[0], { ...before[1], useSpareUsage: true }, before[2]]);
     expect(loggerMocks.info).toHaveBeenLastCalledWith(
@@ -711,11 +712,57 @@ describe('privileged settings CLI writability reporting', () => {
 
     // A malformed list is refused whole by the account list's own schema, and nothing is stored.
     const stored = settings.values.providerAccountProfiles;
-    expect(() => privilegedSetSetting({ settingsManager: settings }, {
+    expect(() => privilegedSetSetting(context, {
       key: 'providerAccountProfiles',
       value: next.map((entry) => (entry.id === 'home-cd34' ? { ...entry, useSpareUsage: 'yes' } : entry)),
     })).toThrow(/Invalid value for providerAccountProfiles/);
     expect(settings.values.providerAccountProfiles).toEqual(stored);
+  });
+
+  describe('the account rules the Accounts page applies', () => {
+    const account = (id: string, priority: number, enabled = true) => ({
+      id, provider: 'claude' as const, label: id, expectedIdentity: null, expectedAccountKey: null, planLabel: null, priority,
+      enabled, automationPolicy: 'allow-routed' as const, isLegacy: false, createdAt: 1, updatedAt: 1,
+    });
+    const before = [account('work-ab12', 0), account('home-cd34', 1, false)];
+
+    it('refuses a list that turns every account off or drops one a session is using, and stores nothing', () => {
+      const settings = makeSettingsManager({ providerAccountProfiles: before });
+      const context = { settingsManager: settings, accountProfilesInUse: () => ['work-ab12'] };
+
+      expect(() => privilegedSetSetting(context, {
+        key: 'providerAccountProfiles', value: before.map((entry) => ({ ...entry, enabled: false })),
+      })).toThrow('providerAccountProfiles was not changed. At least one Claude account must stay enabled.');
+      expect(() => privilegedSetSetting(context, { key: 'providerAccountProfiles', value: [before[1]] }))
+        .toThrow(/"work-ab12" is in use by a running session/);
+      expect(() => privilegedResetSetting(context, { key: 'providerAccountProfiles' }))
+        .toThrow(/At least one Claude account must stay enabled/);
+      expect(settings.set).not.toHaveBeenCalled();
+      expect(settings.resetOne).not.toHaveBeenCalled();
+      expect(settings.values.providerAccountProfiles).toEqual(before);
+    });
+
+    it('refuses a made-up one-year token and a pool write that confirms ownership', () => {
+      const settings = makeSettingsManager({ providerAccountProfiles: before });
+      const context = { settingsManager: settings, accountProfilesInUse: () => [] };
+
+      expect(() => privilegedSetSetting(context, {
+        key: 'providerAccountProfiles',
+        value: [{ ...before[0], claudeToken: { mintedAt: 1, expiresAt: 2, switchedOver: true } }, before[1]],
+      })).toThrow(/has no one-year token yet/);
+      const pools = { ...DEFAULT_SETTINGS.providerAccountPools };
+      pools.claude = { ...pools.claude, acknowledgedOwnershipAt: 1 };
+      expect(() => privilegedSetSetting(context, { key: 'providerAccountPools', value: pools }))
+        .toThrow(/is done on the Accounts page/);
+      expect(settings.set).not.toHaveBeenCalled();
+    });
+
+    it('refuses an account write when the running sessions cannot be checked', () => {
+      const settings = makeSettingsManager({ providerAccountProfiles: before });
+      expect(() => privilegedSetSetting({ settingsManager: settings }, { key: 'providerAccountProfiles', value: before }))
+        .toThrow(/running sessions' accounts could not be checked/);
+      expect(settings.set).not.toHaveBeenCalled();
+    });
   });
 
   it('lets the privileged CLI write the Linear connection, but not the safe tools, and logs the write', async () => {

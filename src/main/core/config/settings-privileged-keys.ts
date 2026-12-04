@@ -11,7 +11,7 @@ export const PRIVILEGED_CLI_OPERATOR_ONLY_KEYS = new Set<keyof AppSettings>([
   // (their policy tier is unchanged), they are not on proposal cards (a proposal is only for a key that is still in this
   // set), and every write logs `privileged_set` / `privileged_reset`. `planQueueLinearTeams` and
   // `planQueueLinearFolderLinks` are still written only after the checks the Plan Queue page makes (see
-  // CHECKED_CHANNEL_ONLY_SETTING_KEYS in settings-control-policy.ts).
+  // CHECKED_CHANNEL_ONLY_SETTING_KEYS at the end of this file).
   //
   // The 21 keys below stay closed, each for a real boundary (listed here once, in one line each):
   // - Computer Use (6 keys): control of this Mac's desktop.
@@ -106,3 +106,13 @@ export const AGENT_POWER_SWITCH_KEYS = new Set<keyof AppSettings>([
   'homeBasePairingEnabled',
   'homeBaseOperatorEnabled',
 ]);
+
+/**
+ * Settings whose value depends on a check the schema cannot make, so only the service that makes the check may write
+ * them: the folder links (each folder must be a real Git project on disk) and the team rules (each status must exist in
+ * Linear). The renderer's general write would store an unchecked entry; the privileged command writes them through the
+ * same checks (`privilegedSetCheckedSetting`).
+ */
+const CHECKED_CHANNEL_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set<keyof AppSettings>(['planQueueLinearFolderLinks', 'planQueueLinearTeams']);
+
+export const isCheckedChannelOnlySettingKey = (key: string): boolean => CHECKED_CHANNEL_ONLY_SETTING_KEYS.has(key);

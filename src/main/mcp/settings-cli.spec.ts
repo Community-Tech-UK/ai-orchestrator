@@ -2,6 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { formatSettingsListTable, runSettingsCli } from './settings-cli';
 import type { OrchestratorToolsRpcClientLike } from './orchestrator-tools-rpc-client';
 
+const rpc = vi.hoisted(() => ({ timeouts: [] as number[] }));
+vi.mock('./orchestrator-tools-rpc-client', () => ({
+  OrchestratorToolsRpcClient: class {
+    constructor(options: { timeoutMs: number }) { rpc.timeouts.push(options.timeoutMs); }
+    async call(_method: string, payload: { key: string }) {
+      return { ok: true, key: payload.key, oldValue: [], newValue: [], restartRequired: false };
+    }
+  },
+}));
+
 function stdoutText(stdout: ReturnType<typeof vi.fn>): string {
   return stdout.mock.calls.map((call) => String(call[0])).join('');
 }
@@ -234,6 +244,15 @@ describe('settings-cli', () => {
       runSettingsCli(['set', 'theme', 'light', '--json'], { client, stdout }),
     ).rejects.toThrow(/settings mutation returned an invalid result/);
     expect(stdout).not.toHaveBeenCalled();
+  });
+
+  it('waits two minutes only for a set of a list saved after its checks, and ten seconds for any other set', async () => {
+    rpc.timeouts.length = 0;
+    await runSettingsCli(['set', 'planQueueLinearTeams', '[]'], { stdout: vi.fn() });
+    await runSettingsCli(['set', '--json', 'planQueueLinearFolderLinks', '[]'], { stdout: vi.fn() });
+    await runSettingsCli(['set', 'providerAccountProfiles', '[]'], { stdout: vi.fn() });
+    await runSettingsCli(['reset', 'planQueueLinearTeams'], { stdout: vi.fn() });
+    expect(rpc.timeouts).toEqual([120_000, 120_000, 10_000, 10_000]);
   });
 
   it('calls privileged_reset for a single key', async () => {
