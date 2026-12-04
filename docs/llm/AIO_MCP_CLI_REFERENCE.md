@@ -211,45 +211,56 @@ them are writable, including `browserVaultMasterPasswordFile`: it is
 secret-tier, so its value is redacted, but since 2026-08-29 it is no longer
 operator-only. See "Redaction And Secrets" below.
 
-The 34 operator-only anchors are the six Computer Use policy keys, the five Microsoft
-Graph keys (OAuth, the calendar allowlist and the "Always allow" change list), the context-evidence rollout mode,
-the three Local AI Guard fallback-policy and budget keys, the WS-B1
-per-project PR-creation opt-in map (`allowPrCreation`), the licence-scoping
-automation-provider block-list (`providersExcludedFromAutomation`), the two GitHub
-Copilot account-routing keys (`copilotAccountProfiles`, `copilotAccountRoutingRules`),
-the two account-pool keys (`providerAccountProfiles`,
-`providerAccountPools`, covering Claude, Codex and MiMo), the Plan Queue
-provider-and-account choice (`planQueueRouting`), the Plan Queue never-use and use-last account lists (`planQueueAccountRules`), the Plan Queue checklist for each project folder (`planQueueFolderChecklists`), the three Plan Queue Linear settings (`planQueueLinearConnection`, `planQueueLinearFolderLinks`, `planQueueLinearTeams`), the two Workspace Secret Card keys (`workspaceSecretsEnabled`,
-`workspaceSecretsAllowAgentRequests`), the post-fill observation lock
-(`browserSecretObservationProtectionEnabled`), permission to use this computer's
-Chrome (`browserLocalComputerEnabled`), the macOS session signal
-fence (`providerSignalFenceEnabled`), automatic Codex backup deletion
-(`codexBackupKeepThree`), and how far Harness may keep sessions going without
-the user (`keepSessionsGoing`).
+The 21 operator-only anchors are the six Computer Use policy keys, the five Microsoft
+Graph keys (OAuth, the calendar allowlist and the "Always allow" change list), the two
+Workspace Secret Card keys (`workspaceSecretsEnabled`, `workspaceSecretsAllowAgentRequests`),
+the post-fill observation lock (`browserSecretObservationProtectionEnabled`), permission to use
+this computer's Chrome (`browserLocalComputerEnabled`), the WS-B1 per-project PR-creation opt-in
+map (`allowPrCreation`), the licence-scoping automation-provider block-list
+(`providersExcludedFromAutomation`), the two GitHub Copilot account-routing keys
+(`copilotAccountProfiles`, `copilotAccountRoutingRules`), the macOS session signal fence
+(`providerSignalFenceEnabled`), and how far Harness may keep sessions going without the user
+(`keepSessionsGoing`).
+
+Thirteen keys were anchors until 4 December 2026, when James asked to change "any settings" through this CLI:
+`providerAccountProfiles` and `providerAccountPools` (Claude, Codex and MiMo accounts), `planQueueRouting`,
+`planQueueAccountRules`, `planQueueFolderChecklists`, the three Plan Queue Linear settings
+(`planQueueLinearConnection`, `planQueueLinearFolderLinks`, `planQueueLinearTeams`), `codexBackupKeepThree`,
+`contextEvidenceModeByProvider` and the three Local AI Guard fallback-policy and budget keys. `CLI-Write` is `yes` for
+them, each write is logged as `privileged_set` / `privileged_reset`, and they stay closed to the safe `set_setting` /
+`reset_setting` tools. `settings propose` no longer applies to them: a proposal is only for a key `settings set` refuses.
+Change them only when James has asked you to. `providerAccountProfiles` is the whole account list, so `get` it, change
+only what is needed and write the whole list back; a list that would break an account rule is refused and nothing is
+stored.
 
 The six switches for agent powers added on 1 December 2026 (`agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`, `homeBasePairingEnabled`, `homeBaseOperatorEnabled`, `agentSafeRestartEnabled`, `agentSettingProposalsEnabled`) are not anchors since 2 December 2026: `CLI-Write` is `yes` for them, so a session James asks can switch one with `settings set` and `settings reset`, and each write is logged as `privileged_set` / `privileged_reset`. They stay closed to the safe `set_setting` / `reset_setting` tools. Only turn one on when James has asked you to.
 
 `PRIVILEGED_CLI_OPERATOR_ONLY_KEYS` in
-`src/main/core/config/settings-control-policy.ts` is the authoritative list.
-`planQueueAccountRules` (26th anchor) is the never-use and use-last account list for
-Plan Queue sessions and fresh automation sessions: operator-only, read live, not
-changeable by agents, and it does not affect sessions James opens himself, loops, or
+`src/main/core/config/settings-privileged-keys.ts` is the authoritative list.
+`planQueueAccountRules` is the never-use and use-last account list for
+Plan Queue sessions and fresh automation sessions: read live, set on the Plan Queue page or by a session James asks
+with `settings set` (since 4 December 2026), and it does not affect sessions James opens himself, loops, or
 automations that wake an existing session.
-`planQueueFolderChecklists` (27th anchor) is the saved per-folder checklist for Plan Queue
-checks and post-merge commands: operator-only, and it overrides the `verifier_gates` and
+`planQueueFolderChecklists` is the saved per-folder checklist for Plan Queue
+checks and post-merge commands: it overrides the `verifier_gates` and
 `post_merge_gate` a session passes to `plan_queue_start` (callers may add gates only where no
-list is saved).
-`graphAlwaysAllowedChanges` (28th anchor) lists the Microsoft 365 changes, per account email,
+list is saved). Since 4 December 2026 a session James asks can write it with `settings set`; the commands run in a shell,
+so write one only when he asks, and `get` the list first because `set` replaces all of it.
+`graphAlwaysAllowedChanges` (still an anchor) lists the Microsoft 365 changes, per account email,
 that James chose "Always allow" for on the approval card: those connector calls no longer ask.
 It is written by that button and cleared with "Ask every time" on the connector in Settings → MCP Servers → Connectors;
 agents cannot add to it.
-`planQueueLinearConnection`, `planQueueLinearFolderLinks` and `planQueueLinearTeams` (30th to 32nd anchors)
-are the Plan Queue's saved Linear settings: the Harness connector Linear is reached through together with the
-Linear user James confirmed, which Linear projects belong to which project folder, and each Linear team's status
-mapping and the providers allowed to see its ticket text. They are operator-only on both surfaces: neither the safe
-`set_setting` tool nor this CLI can change them, because they decide whose account the queue acts as, which
-projects a folder takes tickets from, and which providers can read client ticket text. They are set from the Plan
-Queue page.
+`planQueueLinearConnection`, `planQueueLinearFolderLinks` and `planQueueLinearTeams` are the Plan Queue's saved Linear
+settings: the Harness connector Linear is reached through together with the Linear user James confirmed, which Linear
+projects belong to which project folder, and each Linear team's status mapping and the providers allowed to see its
+ticket text. They are not anchors since 4 December 2026: a session James asks can write them with `settings set`, and
+they stay closed to the safe `set_setting` tool. Two of them keep their checks. `planQueueLinearTeams` (each status must
+be one of the Linear team's statuses, with the kind that was saved) and `planQueueLinearFolderLinks` (each folder must be
+the top folder of a Git project) are saved only after the same checks the Plan Queue page makes, through the same
+services. If a check fails, `settings set` refuses the whole list, gives a reason for each row and stores nothing. The
+checks read Linear through the connection James confirmed and write nothing to Linear. `planQueueLinearConnection`
+records the Linear user James confirmed: a write through this command is that session's word, not his click on the page,
+so write it only when he has given you the connector and the user.
 `planQueueFolders` is the saved Plan Queue folder list: the only folders a session may
 name with the `workspace` argument of `plan_queue_start`, besides the folders James linked to Linear projects (`planQueueLinearFolderLinks`, read separately, never copied into this list); any other folder is refused with a plain
 reason. It was the 30th anchor until 2026-11-14, when the operator had it opened to this CLI. Add a
@@ -335,6 +346,42 @@ Secret-tier settings are intentionally protected:
 
 Never print, summarize, or infer secret values from settings output, local files,
 logs, process environments, screenshots, or shell history.
+
+## Setting up Spare time from the command
+
+Both commands change a setting for James, so run them only when he asks. Each write is logged as `privileged_set`.
+
+**Switch "Use what's left before the weekly reset" on for one account.** The switch is the `useSpareUsage` field of one
+entry in `providerAccountProfiles`, which is the whole account list. `settings set` replaces the whole list, so read it,
+change only that account and write it back. Take the account's `provider` and `id` from the `get` output (the Claude and
+Codex accounts that use the default sign-in both have the id `legacy`). Off is the absence of the field, never `false`, so
+to switch it off remove the field.
+
+```bash
+$AIO_MCP settings get providerAccountProfiles --json
+LIST=$($AIO_MCP settings get providerAccountProfiles --json | node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>{const list=JSON.parse(t).value.map(a=>a.provider==="claude"&&a.id==="work-ab12"?{...a,useSpareUsage:true}:a);process.stdout.write(JSON.stringify(list))})')
+$AIO_MCP settings set providerAccountProfiles "$LIST" --json
+```
+
+Replace `claude` and `work-ab12` with the account's provider and id. The write is checked against the account list's own
+rules, so a malformed list is refused and nothing is stored. Check the result with `settings get providerAccountProfiles`.
+
+**Add a Linear team as one of James's own.** `planQueueLinearTeams` is the whole list of team rules, so read it and keep
+the teams already there. An entry needs the team's id and key, its name, `"ownership": "own"`, the four statuses as
+`{ "id", "name", "kind" }` copied from Linear (`startedStatus` of kind `started`, `handBackStatus` of kind `unstarted`,
+`landedStatus` of kind `started`, and `doneStatus` of kind `completed`, which is for his own teams only), and the
+`providers` allowed to see its ticket text. Linear's own list of teams and statuses (the Linear connector's
+`list_teams` and `list_issue_statuses`) gives the ids.
+
+```bash
+$AIO_MCP settings get planQueueLinearTeams --json
+$AIO_MCP settings set planQueueLinearTeams '[{"teamId":"<team id>","teamKey":"ORC","teamName":"orchestrat0r","ownership":"own","startedStatus":{"id":"<id>","name":"In Progress","kind":"started"},"handBackStatus":{"id":"<id>","name":"Todo","kind":"unstarted"},"landedStatus":{"id":"<id>","name":"Ready for QA/Test","kind":"started"},"doneStatus":{"id":"<id>","name":"Done","kind":"completed"},"providers":["claude"]}]' --json
+```
+
+Add the new team to the list you read, as one more entry, instead of writing the new one alone. The write makes the same
+checks as the Plan Queue page: each team must be in Linear and each status must be one of its statuses, with the kind that
+was saved. If a check fails, the command refuses the whole list, gives a reason for each row (`Row 2: ...`) and stores
+nothing. `planQueueLinearFolderLinks` is checked the same way: each folder must be the top folder of a Git project.
 
 ## Categories
 

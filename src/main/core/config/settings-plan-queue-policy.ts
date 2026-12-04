@@ -11,8 +11,9 @@ interface PolicyBuilders {
 }
 
 /**
- * Pure policy group for the Plan Queue settings; the facade supplies the shared builders. Every operator-only key here
- * is also in PRIVILEGED_CLI_OPERATOR_ONLY_KEYS (settings-privileged-keys.ts) except `planQueueFolders`.
+ * Pure policy group for the Plan Queue settings; the facade supplies the shared builders. Every key here is closed to the
+ * safe `set_setting` tool. None is in PRIVILEGED_CLI_OPERATOR_ONLY_KEYS (settings-privileged-keys.ts) any more, so the
+ * privileged settings command can write them (the two with a check go through that check).
  */
 export function createPlanQueueSettingsPolicy({ open, readOnly }: PolicyBuilders) {
   return {

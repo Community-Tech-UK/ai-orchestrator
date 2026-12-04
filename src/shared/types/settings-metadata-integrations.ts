@@ -255,7 +255,7 @@ export const INTEGRATION_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'agentSettingProposalsEnabled',
     label: 'Let agents propose changes to protected settings',
-    description: 'An agent can ask to change a setting only you may change, such as an account profile or a switching rule. Harness shows you a card with the exact before and after, and nothing changes unless you approve it. Declined or expired requests change nothing, and every approved change is logged. Off by default; an agent can switch it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
+    description: 'An agent can ask to change a setting only you may change, such as a Copilot account profile or a Copilot routing rule. Harness shows you a card with the exact before and after, and nothing changes unless you approve it. Declined or expired requests change nothing, and every approved change is logged. Off by default; an agent can switch it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'boolean',
     category: 'advanced',
     keywords: ['propose', 'approve', 'protected', 'operator', 'agent'],

@@ -43,11 +43,11 @@ describe('Local AI Guard settings defaults and control policy', () => {
     });
   });
 
-  it('keeps fallback controls operator-only on both agent mutation surfaces', () => {
+  it('keeps fallback controls closed to the safe tool and open to the privileged settings command (2026-12-04)', () => {
     for (const key of GUARD_SETTING_KEYS) {
       expect(getSettingsToolPolicy(key)).toMatchObject({ tier: 'read-only' });
       expect(() => coerceWritableSettingValue(key, DEFAULT_SETTINGS[key])).toThrow(/read-only/);
-      expect(() => assertPrivilegedSettingsCliWritable(key)).toThrow(/operator-only/);
+      expect(() => assertPrivilegedSettingsCliWritable(key)).not.toThrow();
     }
   });
 

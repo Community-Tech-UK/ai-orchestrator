@@ -9,10 +9,10 @@ import { PermissionRegistry, getPermissionRegistry } from '../orchestration/perm
 import { dispatchSettingsProposalRpc, type SettingsProposalDeps } from './orchestrator-tools-rpc-settings-proposal';
 import type { SettingsToolContext } from './orchestrator-settings-tools';
 
-const KEY = 'planQueueAccountRules';
+const KEY = 'providersExcludedFromAutomation';
 const SESSION = 'session-1';
-const NEXT = { never: [{ provider: 'claude', accountId: 'account-1' }], last: [] };
-const OTHER = { never: [], last: [{ provider: 'codex', accountId: 'account-2' }] };
+const NEXT = ['copilot'];
+const OTHER = ['grok'];
 
 /** A settings store that records every write, so "unchanged" can be asserted rather than assumed. */
 function fakeManager(initial: Partial<AppSettings> = {}) {
@@ -108,6 +108,20 @@ describe('agent proposals for operator-only settings', () => {
     ['homeBasePairingEnabled', true, 'switches on an agent power'],
     ['homeBaseOperatorEnabled', true, 'switches on an agent power'],
     ['theme', 'light', 'not operator-only'],
+    // Opened to the settings command on 2026-12-04, so they are no longer proposals (`aio-mcp settings set` changes them).
+    ['providerAccountProfiles', [], 'not operator-only'],
+    ['providerAccountPools', {}, 'not operator-only'],
+    ['planQueueRouting', {}, 'not operator-only'],
+    ['planQueueAccountRules', { never: [], last: [] }, 'not operator-only'],
+    ['planQueueFolderChecklists', [], 'not operator-only'],
+    ['planQueueLinearConnection', null, 'not operator-only'],
+    ['planQueueLinearTeams', [], 'not operator-only'],
+    ['planQueueLinearFolderLinks', [], 'not operator-only'],
+    ['codexBackupKeepThree', true, 'not operator-only'],
+    ['contextEvidenceModeByProvider', {}, 'not operator-only'],
+    ['localAiGuardDefaultFallbackPolicy', 'require-confirmation', 'not operator-only'],
+    ['localAiGuardDailyFallbackBudgetUsd', 1, 'not operator-only'],
+    ['localAiGuardConfirmAboveInputTokens', 1, 'not operator-only'],
     ['notARealSetting', 1, 'Unknown setting key'],
   ])('refuses %s before any card is shown', async (key, value, words) => {
     const { manager, writes } = fakeManager();
@@ -126,8 +140,7 @@ describe('agent proposals for operator-only settings', () => {
 
   it('refuses a value too long to show on the card in full', async () => {
     const { manager, writes } = fakeManager();
-    const huge = { never: Array.from({ length: 50 }, (_, index) => ({ provider: 'claude', accountId: `${index}`.padEnd(100, 'x') })), last: [] };
-    await expect(propose({ settingsManager: manager }, { key: KEY, value: huge })).rejects.toThrow('too long');
+    await expect(propose({ settingsManager: manager }, { key: 'computerUseAllowedAppsJson', value: 'x'.repeat(5_000) })).rejects.toThrow('too long');
     expect(getPermissionRegistry().getPendingCount()).toBe(0);
     expect(writes).toEqual([]);
   });

@@ -2,9 +2,11 @@
  * Profile and pool-policy mutation for provider account pools.
  *
  * The single write path for `providerAccountProfiles` and
- * `providerAccountPools`. Both settings are operator-only
- * (`PRIVILEGED_CLI_OPERATOR_ONLY_KEYS`), so this is reached from the Settings
- * UI over IPC, never from an agent tool or the repair CLI.
+ * `providerAccountPools`. Both settings are closed to the safe `set_setting`
+ * tool, so the Settings UI reaches this over IPC. The privileged settings
+ * command (opened 2026-12-04) writes the two keys whole, after the same schema
+ * checks, and the app's settings-change hook then calls
+ * `notifyProviderAccountsChanged` for it.
  *
  * Every mutation re-validates the WHOLE resulting array through the shared Zod
  * schema before persisting, so a pool invariant (unique priority, legacy id,
@@ -59,6 +61,22 @@ const changeListeners = new Set<ChangeListener>();
 export function onProviderAccountsChanged(listener: ChangeListener): () => void {
   changeListeners.add(listener);
   return () => changeListeners.delete(listener);
+}
+
+/**
+ * Tell the listeners the profiles or pool policy changed. The store does it after its own writes; the privileged
+ * settings command writes the two keys without the store, so the app's settings-change hook calls this for it.
+ */
+export function notifyProviderAccountsChanged(): void {
+  for (const listener of changeListeners) {
+    try {
+      listener();
+    } catch (error) {
+      logger.warn('Account pool change listener failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
 }
 
 function defaultRandomSuffix(): string {
@@ -173,15 +191,7 @@ export class ProviderAccountStore {
       if (update.pools) manager.set('providerAccountPools', parsedPools.data);
     }
 
-    for (const listener of changeListeners) {
-      try {
-        listener();
-      } catch (error) {
-        logger.warn('Account pool change listener failed', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
+    notifyProviderAccountsChanged();
   }
 
   /** Profiles, optionally for one provider, in priority order. */

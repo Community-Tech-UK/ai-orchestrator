@@ -202,8 +202,8 @@ export const SETTINGS_TOOL_POLICY = {
   modelUsageByKey: open(modelUsageByKeySchema),
   modelPickerFavorites: open(z.array(z.string().min(1).max(768)).max(50)),
   claudeLivePermissionPrompts: readOnly(false, z.boolean()),
-  // Rollout posture is a trusted operator decision. Agents may inspect it but
-  // cannot silently advance a provider from off/shadow to enforce mid-run.
+  // Rollout posture is a trusted operator decision. Agents may inspect it but cannot advance a
+  // provider from off/shadow to enforce mid-run via the safe tool; the privileged command may (opened 2026-12-04).
   // Schema-gated (2026-07-31 hardening) even though `normalizeContextEvidenceModeByProvider`
   // already sanitizes malformed values downstream — belt and suspenders at
   // the write boundary too.
@@ -385,7 +385,7 @@ export const SETTINGS_TOOL_POLICY = {
   // fallback, which refuses non-primitive closed-tier keys outright.
   copilotAccountProfiles: readOnly(false, CopilotAccountProfilesSchema),
   copilotAccountRoutingRules: readOnly(false, CopilotAccountRoutingRulesSchema),
-  // Provider account pools: same reasoning as the Copilot keys above.
+  // Provider account pools: closed to the safe tool, writable through the privileged command (opened 2026-12-04).
   providerAccountProfiles: readOnly(false, ProviderAccountProfilesSchema),
   providerAccountPools: readOnly(false, ProviderAccountPoolsSchema),
   ...createPlanQueueSettingsPolicy({ open, readOnly }),
@@ -590,9 +590,12 @@ export function coerceWritableSettingValue(
 /**
  * Settings whose value depends on a check the schema cannot make, so only the service that makes the check may write
  * them: the folder links (each folder must be a real Git project on disk) and the team rules (each status must exist in
- * Linear). The renderer's general write would store a well-formed entry that was never checked.
+ * Linear). The renderer's general write would store an unchecked entry; the privileged command writes them through the
+ * same checks (`privilegedSetCheckedSetting`).
  */
 const CHECKED_CHANNEL_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set(['planQueueLinearFolderLinks', 'planQueueLinearTeams']);
+
+export const isCheckedChannelOnlySettingKey = (key: string): boolean => CHECKED_CHANNEL_ONLY_SETTING_KEYS.has(key);
 
 /**
  * Renderer (IPC) coercion. Policy tiers gate the MCP *tool* surface only —

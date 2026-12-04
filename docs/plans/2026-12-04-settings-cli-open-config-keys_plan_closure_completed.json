@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-04-settings-cli-open-config-keys_plan.md",
+      "sha256": "d538a9af76f74fb6badbb3e0cfb85d8de1b0fc996a9425e68f3dd8b048707418",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-04-settings-cli-open-config-keys_history.md",
+      "sha256": "7efe04a33b12fe20b3bab9f952c86dec18eb02583adefb43e740ebc5a2a1f8ea",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-04-settings-cli-open-config-keys_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-04-settings-cli-open-config-keys_plan_completed.md",
+      "sha256": "7b89e31fdaf68d36189c164aeefebd6dd760f856cfa5b1c61021be7581d3bbd6"
+    },
+    {
+      "relativePath": "2026-12-04-settings-cli-open-config-keys_plan_history_c5603ed20578b806fe9ea96d298f5ab23ad0a64a73cc56f965fa24122fdf07e6_completed.md",
+      "sha256": "9d13545318d9f45003d34a0d9f17d447eb5e1ddc966fa36b254cb09b35c26b01"
+    }
+  ]
+}

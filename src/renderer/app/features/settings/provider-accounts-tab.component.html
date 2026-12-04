@@ -1,8 +1,8 @@
 <div class="provider-accounts-tab">
   <div class="tab-intro">
     <p class="section-desc">
-      New sessions use the first available account in each list. Only you can change
-      these settings; agents cannot.
+      New sessions use the first available account in each list. A session changes
+      these settings only when you ask it to.
     </p>
     <button type="button" class="btn btn-secondary" (click)="refresh()" [disabled]="busy()">
       {{ busy() ? 'Working…' : 'Refresh' }}

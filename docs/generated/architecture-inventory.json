@@ -6510,16 +6510,16 @@
       "lines": 2551
     },
     {
+      "path": "src/main/app/orchestrator-tools-step.spec.ts",
+      "lines": 2536
+    },
+    {
       "path": "src/main/instance/instance-manager.ts",
       "lines": 2531
     },
     {
       "path": "docs/superpowers/plans/2026-04-07-remote-folder-browsing_completed.md",
       "lines": 2522
-    },
-    {
-      "path": "src/main/app/orchestrator-tools-step.spec.ts",
-      "lines": 2519
     },
     {
       "path": "scripts/__tests__/codex-helper-trial-report.spec.ts",
@@ -7138,6 +7138,10 @@
       "lines": 1152
     },
     {
+      "path": "docs/AIO_MCP_CLI.md",
+      "lines": 1147
+    },
+    {
       "path": "docs/_archive/plans/completed/claude2_completed.md",
       "lines": 1145
     },
@@ -7216,10 +7220,6 @@
     {
       "path": "docs/_archive/superpowers/plans/2026-04-02-context-token-management.COMPLETED.md",
       "lines": 1104
-    },
-    {
-      "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1100
     },
     {
       "path": "docs/plans/livetest-backlog.md",
@@ -7514,6 +7514,10 @@
       "lines": 915
     },
     {
+      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
+      "lines": 912
+    },
+    {
       "path": "src/main/ipc/learning-ipc-handler.spec.ts",
       "lines": 911
     },
@@ -7527,10 +7531,6 @@
     },
     {
       "path": "src/main/instance/__tests__/instance-lifecycle-system-prompt-contract.spec.ts",
-      "lines": 907
-    },
-    {
-      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
       "lines": 907
     },
     {
@@ -7674,6 +7674,10 @@
       "lines": 862
     },
     {
+      "path": "src/main/mcp/orchestrator-settings-tools.spec.ts",
+      "lines": 861
+    },
+    {
       "path": "src/main/orchestration/loop-stage-machine.spec.ts",
       "lines": 860
     },
@@ -7740,6 +7744,10 @@
     {
       "path": "src/renderer/app/features/review/review-results.component.ts",
       "lines": 841
+    },
+    {
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "lines": 840
     },
     {
       "path": "src/main/bootstrap/capability-probe.spec.ts",

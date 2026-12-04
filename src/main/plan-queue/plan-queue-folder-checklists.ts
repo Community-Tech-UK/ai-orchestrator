@@ -4,8 +4,10 @@
  * The commands a run's gates execute come from this saved list when the run's
  * folder has one. A caller of `plan_queue_start` can name gates only for a
  * folder with no saved list: it can never replace a saved one, because the
- * post-merge commands run in a shell. The setting is operator-only (see
- * `settings-control-policy.ts`), so an agent cannot edit the list either.
+ * post-merge commands run in a shell. The setting is closed to the safe
+ * `set_setting` tool (see `settings-control-policy.ts`); only James, in
+ * Settings or through a session he asks to use the privileged settings
+ * command (opened 2026-12-04), can edit the list.
  */
 
 import {

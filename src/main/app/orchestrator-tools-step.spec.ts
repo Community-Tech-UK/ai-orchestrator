@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { clearDeferredPermissionResume, markDeferredPermissionResume } from '../instance/lifecycle/deferred-permission-resume-registry';
+import { onProviderAccountsChanged } from '../providers/account-pool/provider-account-store';
 
 const captured = vi.hoisted(() => ({
   initializeOptions: null as null | {
@@ -28,6 +29,7 @@ const captured = vi.hoisted(() => ({
     resolveContextEvidence?: (instanceId: string) => unknown;
     prepareEvidenceSource?: (instanceId: string) => Promise<void>;
     isKnownLocalInstance?: (instanceId: string) => boolean;
+    broadcastSettingsChange?: (payload: { key: string; value: unknown }) => void;
     getInstanceGeneration?: (instanceId: string) => string | undefined;
     localAiGuardOperations?: {
       list: () => Promise<unknown>;
@@ -204,6 +206,21 @@ describe('createOrchestratorToolsStep settings node-config integration', () => {
         }
       : { ok: true });
     captured.roster.list.mockImplementation(() => captured.registry.getAllNodes());
+  });
+
+  it('tells the account listeners when the settings command writes the account list or pool policy, and only then', async () => {
+    await startStep();
+    const listener = vi.fn();
+    const stop = onProviderAccountsChanged(listener);
+    try {
+      captured.initializeOptions?.broadcastSettingsChange?.({ key: 'providerAccountProfiles', value: [] });
+      captured.initializeOptions?.broadcastSettingsChange?.({ key: 'providerAccountPools', value: {} });
+      expect(listener).toHaveBeenCalledTimes(2);
+      captured.initializeOptions?.broadcastSettingsChange?.({ key: 'theme', value: 'dark' });
+      expect(listener).toHaveBeenCalledTimes(2);
+    } finally {
+      stop();
+    }
   });
 
   it('leaves Microsoft 365 authentication and calendar tools to account connectors', async () => {

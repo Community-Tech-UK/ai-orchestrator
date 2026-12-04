@@ -31,6 +31,7 @@ import {
   coerceRendererSettingValue,
   coerceWritableSettingValue,
   getSettingsToolPolicy,
+  isCheckedChannelOnlySettingKey,
   isPrivilegedSettingsCliWritable,
   requireKnownSettingsToolKey,
   settingsValueForTool,
@@ -399,6 +400,46 @@ export function privilegedSetSetting(
   const manager = requireSettingsManager(context);
   const oldRaw = manager.get(key);
   setManagerValue(manager, key, value);
+  const persistedRaw = manager.get(key);
+  context.broadcastSettingsChange?.({ key, value: persistedRaw });
+  logSettingMutation('privileged_set', 'privileged-settings-cli', key, oldRaw, persistedRaw, policy);
+  return mutationResult(key, oldRaw, persistedRaw, policy);
+}
+
+/** What a checked save reports: stored, or refused with one plain reason per problem. Nothing is stored on a refusal. */
+export type CheckedSettingSaver = (
+  key: string,
+  value: unknown,
+) => Promise<{ saved: true } | { saved: false; reasons: string[] }>;
+
+/** The real checked saves, loaded on use so the app's services stay out of this module's graph. */
+const defaultCheckedSettingSaver: CheckedSettingSaver = async (key, value) => {
+  const { saveCheckedPlanQueueSetting } = await import('../plan-queue/plan-queue-checked-saves');
+  return saveCheckedPlanQueueSetting(key, value);
+};
+
+/**
+ * The privileged write of a setting that is saved only after a check the schema cannot make (see
+ * `isCheckedChannelOnlySettingKey`). The checked service writes the list, so a refused list stores nothing and the
+ * refusal says why in the service's own words. The write is logged and announced like any other privileged write.
+ */
+export async function privilegedSetCheckedSetting(
+  context: SettingsToolContext,
+  args: SettingsPrivilegedSetArgs,
+  save: CheckedSettingSaver = defaultCheckedSettingSaver,
+): Promise<SettingsToolSetResult> {
+  const key = requireKnownSettingsToolKey(args.key);
+  assertPrivilegedSettingsCliWritable(key);
+  if (!isCheckedChannelOnlySettingKey(key)) {
+    throw new Error(`${key} has no checked save; use the ordinary privileged write.`);
+  }
+  const policy = getSettingsToolPolicy(key);
+  const manager = requireSettingsManager(context);
+  const oldRaw = manager.get(key);
+  const outcome = await save(key, args.value);
+  if (!outcome.saved) {
+    throw new Error(`${key} was not changed. ${outcome.reasons.join(' ')}`);
+  }
   const persistedRaw = manager.get(key);
   context.broadcastSettingsChange?.({ key, value: persistedRaw });
   logSettingMutation('privileged_set', 'privileged-settings-cli', key, oldRaw, persistedRaw, policy);

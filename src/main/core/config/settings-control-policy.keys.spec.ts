@@ -34,9 +34,9 @@ describe('context evidence settings control policy', () => {
     });
   });
 
-  it('does not let the privileged agent CLI silently change rollout mode during a run', () => {
-    expect(() => assertPrivilegedSettingsCliWritable('contextEvidenceModeByProvider'))
-      .toThrow(/operator-only/);
+  it('lets the privileged settings command change rollout mode, which James asked for on 2026-12-04', () => {
+    expect(isPrivilegedSettingsCliWritable('contextEvidenceModeByProvider')).toBe(true);
+    expect(() => assertPrivilegedSettingsCliWritable('contextEvidenceModeByProvider')).not.toThrow();
   });
 });
 

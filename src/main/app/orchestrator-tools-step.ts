@@ -65,6 +65,7 @@ import { flushChatTranscriptSource } from '../chats/chat-transcript-bridge';
 import { createDefaultHostProcessRuntime, listHostProcesses, stopLeftoverProcesses } from '../process/host-process-inspector';
 import { createInstanceManagerHostProcessHooks } from '../process/host-process-instance-hooks';
 import { startAccountTrial } from './account-trial-wiring';
+import { notifyProviderAccountsChanged } from '../providers/account-pool/provider-account-store';
 import { isResumingAfterDeferredPermission } from '../instance/lifecycle/deferred-permission-resume-registry';
 import { runAutomaticStartup } from '../work-admission/automatic-startup';
 import { reserveHelperAdmission } from '../work-admission/helper-admission';
@@ -524,7 +525,11 @@ export function createOrchestratorToolsStep(
           });
         },
         settingsManager: getSettingsManager(),
-        broadcastSettingsChange: (payload) => broadcastSettingsChanged(windowManager, payload),
+        broadcastSettingsChange: (payload) => {
+          broadcastSettingsChanged(windowManager, payload);
+          // The settings command writes the account list without the account store, so tell what listens to the store.
+          if (payload.key === 'providerAccountProfiles' || payload.key === 'providerAccountPools') notifyProviderAccountsChanged();
+        },
         updateNodeConfig: async (args) => {
           const registry = getWorkerNodeRegistry();
           const server = getWorkerNodeConnectionServer();

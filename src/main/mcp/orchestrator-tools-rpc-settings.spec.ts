@@ -18,6 +18,9 @@ vi.mock('../logging/logger', () => ({
   }),
 }));
 
+const checkedSave = vi.hoisted(() => ({ run: vi.fn() }));
+vi.mock('../plan-queue/plan-queue-checked-saves', () => ({ saveCheckedPlanQueueSetting: checkedSave.run }));
+
 vi.mock('../db/better-sqlite3-driver', () => ({
   defaultDriverFactory: vi.fn(() => {
     throw new Error('better-sqlite3 should not be touched when toolFactory is injected');
@@ -313,6 +316,36 @@ describe('OrchestratorToolsRpcServer settings integration', () => {
     expect(settingsManager.set).toHaveBeenCalledWith('browserVaultAutoUnlock', true);
     expect(settingsManager.resetOne).toHaveBeenCalledWith('browserVaultMasterPasswordFile');
     expect(settingsManager.values.browserVaultAutoUnlock).toBe(true);
+  });
+
+  it('sends a privileged write of a setting saved only after a check through that check', async () => {
+    const settingsManager = makeSettingsManager();
+    const server = new OrchestratorToolsRpcServer({
+      userDataPath: os.tmpdir(),
+      isKnownLocalInstance: (id) => id === KNOWN_INSTANCE,
+      settingsManager,
+      registerCleanup: () => undefined,
+      toolFactory: () => [],
+    });
+    const write = (value: unknown) => server.handleRequest({
+      jsonrpc: '2.0',
+      id: 'checked-write',
+      method: 'orchestrator_tools.settings.privileged_set',
+      params: { instanceId: KNOWN_INSTANCE, payload: { key: 'planQueueLinearTeams', value } },
+    });
+
+    checkedSave.run.mockResolvedValueOnce({ saved: false, reasons: ['Row 1: not a team in Linear.'] });
+    await expect(write([{ teamId: 't1' }])).rejects.toThrow('planQueueLinearTeams was not changed. Row 1: not a team in Linear.');
+    expect(checkedSave.run).toHaveBeenCalledWith('planQueueLinearTeams', [{ teamId: 't1' }]);
+    expect(settingsManager.set).not.toHaveBeenCalled();
+
+    // The checked service does the storing itself; the command only reports what it stored.
+    checkedSave.run.mockImplementationOnce(async (_key: string, value: unknown) => {
+      settingsManager.values.planQueueLinearTeams = value as AppSettings['planQueueLinearTeams'];
+      return { saved: true };
+    });
+    await expect(write([])).resolves.toMatchObject({ ok: true, key: 'planQueueLinearTeams' });
+    expect(settingsManager.set).not.toHaveBeenCalled();
   });
 
   it('keeps Computer Use policy operator-only in privileged mode', async () => {

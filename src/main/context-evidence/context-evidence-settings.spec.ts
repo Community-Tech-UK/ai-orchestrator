@@ -115,9 +115,8 @@ describe('contextEvidenceModeByProvider control-policy and settings-tool exposur
       .toThrow(/read-only/);
   });
 
-  it('is operator-only even on the privileged aio-mcp CLI path', () => {
-    expect(() => assertPrivilegedSettingsCliWritable('contextEvidenceModeByProvider'))
-      .toThrow(/operator-only/);
+  it('is writable on the privileged aio-mcp CLI path (opened 2026-12-04), though not by the safe tool', () => {
+    expect(() => assertPrivilegedSettingsCliWritable('contextEvidenceModeByProvider')).not.toThrow();
   });
 
   it('is writable by the trusted operator renderer surface, normalized through the Task 7 helper', () => {

@@ -22,6 +22,7 @@ import {
   privilegedGetSetting,
   privilegedListSettings,
   privilegedResetSetting,
+  privilegedSetCheckedSetting,
   privilegedSetSetting,
   type SettingsManagerForTools,
 } from './orchestrator-settings-tools';
@@ -502,12 +503,33 @@ describe('privileged settings CLI writability reporting', () => {
     for (const key of [
       'computerUseEnabled',
       'graphAgentWritableAccountsJson',
-      'contextEvidenceModeByProvider',
-      'localAiGuardDailyFallbackBudgetUsd',
-      'codexBackupKeepThree',
+      'copilotAccountProfiles',
+      'keepSessionsGoing',
       'browserLocalComputerEnabled',
     ] as const) {
       expect(byKey.get(key)?.cliWritable, key).toBe(false);
+    }
+  });
+
+  it('reports the 13 keys opened on 2026-12-04 as CLI-writable and still closed to the safe tools', () => {
+    const byKey = privilegedList();
+
+    for (const key of [
+      'providerAccountProfiles',
+      'providerAccountPools',
+      'planQueueRouting',
+      'planQueueAccountRules',
+      'planQueueFolderChecklists',
+      'planQueueLinearConnection',
+      'planQueueLinearTeams',
+      'planQueueLinearFolderLinks',
+      'codexBackupKeepThree',
+      'contextEvidenceModeByProvider',
+      'localAiGuardDefaultFallbackPolicy',
+      'localAiGuardDailyFallbackBudgetUsd',
+      'localAiGuardConfirmAboveInputTokens',
+    ] as const) {
+      expect(byKey.get(key), key).toMatchObject({ cliWritable: true, writable: false, policyTier: 'read-only' });
     }
   });
 
@@ -538,7 +560,7 @@ describe('privileged settings CLI writability reporting', () => {
   });
 
   it('holds the operator-only anchor count the docs quote', () => {
-    // docs/AIO_MCP_CLI.md states 34 anchors, and it and
+    // docs/AIO_MCP_CLI.md states 21 anchors, and it and
     // docs/llm/AIO_MCP_CLI_REFERENCE.md enumerate them by group. History: the count reached 21 on
     // 2026-08-26 (`computerUseAutonomyLevel` took the Computer Use group from
     // five keys to six, after Copilot account routing added two on 2026-08-25,
@@ -587,12 +609,23 @@ describe('privileged settings CLI writability reporting', () => {
     // power on is James's choice, so an agent must not be able to do it. On
     // 2026-12-02 James asked for those six to be writable through this CLI, taking
     // the count back to 34; they stay closed to the safe set_setting tool and off
-    // the proposal cards (see the agent power switches test below).
-    // Fail here if a 41st is added, or one is removed, without updating the
+    // the proposal cards (see the agent power switches test below). On
+    // 2026-12-04 James asked to change "any settings" through this CLI, and 13
+    // keys were opened (the account list and pools, the Plan Queue routing, account
+    // rules, folder checklists and three Linear settings, `codexBackupKeepThree`,
+    // `contextEvidenceModeByProvider` and the three Local AI Guard fallback
+    // settings), taking the count to 21: the six Computer Use keys, the five
+    // Microsoft Graph keys, the two workspace-secret keys,
+    // `browserSecretObservationProtectionEnabled`, `browserLocalComputerEnabled`,
+    // `allowPrCreation`, `providersExcludedFromAutomation`, the two Copilot account
+    // keys, `keepSessionsGoing` and `providerSignalFenceEnabled`. Each stays closed
+    // for a real boundary; the exact list is pinned in
+    // settings-control-policy.cli-open-config-keys.spec.ts.
+    // Fail here if a 22nd is added, or one is removed, without updating the
     // prose.
     const anchors = [...privilegedList().values()].filter((setting) => !setting.cliWritable);
 
-    expect(anchors).toHaveLength(34);
+    expect(anchors).toHaveLength(21);
   });
 
   it.each([
@@ -632,36 +665,139 @@ describe('privileged settings CLI writability reporting', () => {
     );
   });
 
-  it('keeps the saved Plan Queue folder checklists out of reach of every agent-reachable settings tool', async () => {
+  it('lets the privileged CLI, but not the safe tools, write the saved Plan Queue folder checklists (2026-12-04)', async () => {
     const settings = makeSettingsManager();
     const value = [{ folder: '/work/shop', verifierGates: ['echo hi'], postMergeGate: ['echo hi'] }];
 
-    // The safe set_setting tool, and the privileged repair CLI that agent sessions use.
     await expect(toolByName('set_setting', settings).tool.handler({ key: 'planQueueFolderChecklists', value }))
       .rejects.toThrow(/read-only/);
-    expect(() => privilegedSetSetting({ settingsManager: settings }, { key: 'planQueueFolderChecklists', value }))
-      .toThrow(/operator-only/);
+    await expect(toolByName('reset_setting', settings).tool.handler({ key: 'planQueueFolderChecklists' }))
+      .rejects.toThrow(/read-only/);
     expect(settings.set).not.toHaveBeenCalled();
     expect(settings.values.planQueueFolderChecklists).toEqual([]);
+
+    loggerMocks.info.mockClear();
+    privilegedSetSetting({ settingsManager: settings }, { key: 'planQueueFolderChecklists', value });
+    expect(settings.values.planQueueFolderChecklists).toEqual(value);
+    expect(loggerMocks.info).toHaveBeenLastCalledWith(
+      'Setting changed via privileged settings CLI',
+      expect.objectContaining({ action: 'privileged_set', key: 'planQueueFolderChecklists' }),
+    );
+    // The list's own schema still applies.
+    expect(() => privilegedSetSetting({ settingsManager: settings }, { key: 'planQueueFolderChecklists', value: 'not-a-list' }))
+      .toThrow(/Invalid value/);
+    expect(settings.values.planQueueFolderChecklists).toEqual(value);
+  });
+
+  it('switches Use what\'s left on for one account and leaves the others as they were', () => {
+    const account = (id: string, priority: number) => ({
+      id, provider: 'claude' as const, label: id, expectedIdentity: null, expectedAccountKey: null, planLabel: null, priority,
+      enabled: true, automationPolicy: 'allow-routed' as const, isLegacy: id === 'legacy', createdAt: 1, updatedAt: 1,
+    });
+    const before = [account('legacy', 0), account('work-ab12', 1), account('home-cd34', 2)];
+    const settings = makeSettingsManager({ providerAccountProfiles: before });
+
+    // The command's reference tells the caller to read the list, change one account and write the whole list back.
+    const current = privilegedGetSetting({ settingsManager: settings }, { key: 'providerAccountProfiles' }).value as typeof before;
+    const next = current.map((entry) => (entry.id === 'work-ab12' ? { ...entry, useSpareUsage: true } : entry));
+    loggerMocks.info.mockClear();
+    privilegedSetSetting({ settingsManager: settings }, { key: 'providerAccountProfiles', value: next });
+
+    expect(settings.values.providerAccountProfiles).toEqual([before[0], { ...before[1], useSpareUsage: true }, before[2]]);
+    expect(loggerMocks.info).toHaveBeenLastCalledWith(
+      'Setting changed via privileged settings CLI',
+      expect.objectContaining({ action: 'privileged_set', key: 'providerAccountProfiles' }),
+    );
+
+    // A malformed list is refused whole by the account list's own schema, and nothing is stored.
+    const stored = settings.values.providerAccountProfiles;
+    expect(() => privilegedSetSetting({ settingsManager: settings }, {
+      key: 'providerAccountProfiles',
+      value: next.map((entry) => (entry.id === 'home-cd34' ? { ...entry, useSpareUsage: 'yes' } : entry)),
+    })).toThrow(/Invalid value for providerAccountProfiles/);
+    expect(settings.values.providerAccountProfiles).toEqual(stored);
+  });
+
+  it('lets the privileged CLI write the Linear connection, but not the safe tools, and logs the write', async () => {
+    const settings = makeSettingsManager();
+    const value = { connectorId: 'c', userId: 'u', userName: 'n', workspaceName: 'w', confirmedAt: 1794703053785 };
+
+    await expect(toolByName('set_setting', settings).tool.handler({ key: 'planQueueLinearConnection', value }))
+      .rejects.toThrow(/read-only/);
+    expect(settings.set).not.toHaveBeenCalled();
+
+    loggerMocks.info.mockClear();
+    privilegedSetSetting({ settingsManager: settings }, { key: 'planQueueLinearConnection', value });
+    expect(settings.values.planQueueLinearConnection).toEqual(value);
+    expect(loggerMocks.info).toHaveBeenLastCalledWith(
+      'Setting changed via privileged settings CLI',
+      expect.objectContaining({ action: 'privileged_set', key: 'planQueueLinearConnection' }),
+    );
+    expect(() => privilegedSetSetting({ settingsManager: settings }, { key: 'planQueueLinearConnection', value: 'not-valid' }))
+      .toThrow(/Invalid value/);
+    expect(settings.values.planQueueLinearConnection).toEqual(value);
   });
 
   it.each([
-    ['planQueueLinearConnection', { connectorId: 'c', userId: 'u', userName: 'n', workspaceName: 'w', confirmedAt: 1794703053785 }, null],
-    ['planQueueLinearFolderLinks', [{ folder: '/work/shop', privateProject: { id: 'p', name: 'P', teamId: 't', teamKey: 'T' }, clientProjects: [] }], []],
-    ['planQueueLinearTeams', [], []],
-  ] as const)('keeps %s out of reach of every agent-reachable settings tool', async (key, value, expectedDefault) => {
+    ['planQueueLinearFolderLinks', [{ folder: '/work/shop', privateProject: { id: 'p', name: 'P', teamId: 't', teamKey: 'T' }, clientProjects: [] }]],
+    ['planQueueLinearTeams', []],
+  ] as const)('refuses the ordinary privileged write of %s, which is saved only through its checks', async (key, value) => {
     const settings = makeSettingsManager();
 
-    // The safe set_setting tool, and the privileged repair CLI that agent sessions use.
-    await expect(toolByName('set_setting', settings).tool.handler({ key, value }))
-      .rejects.toThrow(/read-only/);
+    await expect(toolByName('set_setting', settings).tool.handler({ key, value })).rejects.toThrow(/read-only/);
     expect(() => privilegedSetSetting({ settingsManager: settings }, { key, value }))
-      .toThrow(/operator-only/);
-    // Refused before the value is read: a badly typed value reports the same refusal.
-    expect(() => privilegedSetSetting({ settingsManager: settings }, { key, value: 'not-valid' }))
-      .toThrow(/operator-only/);
+      .toThrow(/only through its own checked channel/);
     expect(settings.set).not.toHaveBeenCalled();
-    expect(settings.values[key]).toEqual(expectedDefault);
+    // A reset needs no check because the default is the empty list, which the checked save would also accept.
+    expect(DEFAULT_SETTINGS[key]).toEqual([]);
+  });
+
+  describe('the checked privileged write', () => {
+    const key = 'planQueueLinearTeams' as const;
+    const rows = [{ teamId: 't1' }];
+
+    it('stores what the checked save stored, announces it and logs privileged_set', async () => {
+      const settings = makeSettingsManager();
+      const broadcast = vi.fn();
+      const save = vi.fn(async (_key: string, value: unknown) => {
+        settings.values.planQueueLinearTeams = value as AppSettings['planQueueLinearTeams'];
+        return { saved: true as const };
+      });
+
+      loggerMocks.info.mockClear();
+      await expect(privilegedSetCheckedSetting({ settingsManager: settings, broadcastSettingsChange: broadcast }, { key, value: rows }, save))
+        .resolves.toMatchObject({ ok: true, key, oldValue: [], newValue: rows });
+      expect(save).toHaveBeenCalledWith(key, rows);
+      expect(broadcast).toHaveBeenCalledWith({ key, value: rows });
+      expect(loggerMocks.info).toHaveBeenLastCalledWith(
+        'Setting changed via privileged settings CLI',
+        expect.objectContaining({ action: 'privileged_set', source: 'privileged-settings-cli', key }),
+      );
+    });
+
+    it('refuses with the check\'s reasons and stores and announces nothing', async () => {
+      const settings = makeSettingsManager();
+      const broadcast = vi.fn();
+      const save = vi.fn(async () => ({ saved: false as const, reasons: ['Row 1: The "work started" status "X" is not one of ORC\'s statuses.'] }));
+
+      loggerMocks.info.mockClear();
+      await expect(privilegedSetCheckedSetting({ settingsManager: settings, broadcastSettingsChange: broadcast }, { key, value: rows }, save))
+        .rejects.toThrow('planQueueLinearTeams was not changed. Row 1: The "work started" status "X" is not one of ORC\'s statuses.');
+      expect(settings.set).not.toHaveBeenCalled();
+      expect(broadcast).not.toHaveBeenCalled();
+      expect(loggerMocks.info).not.toHaveBeenCalled();
+    });
+
+    it('is refused for an operator-only key and for a key with no checked save, before any save runs', async () => {
+      const settings = makeSettingsManager();
+      const save = vi.fn(async () => ({ saved: true as const }));
+
+      await expect(privilegedSetCheckedSetting({ settingsManager: settings }, { key: 'computerUseEnabled', value: true }, save))
+        .rejects.toThrow(/operator-only/);
+      await expect(privilegedSetCheckedSetting({ settingsManager: settings }, { key: 'planQueueRouting', value: {} }, save))
+        .rejects.toThrow(/no checked save/);
+      expect(save).not.toHaveBeenCalled();
+    });
   });
 
   it('lets the privileged CLI, but not the safe set_setting tool, change the Plan Queue folder list', async () => {

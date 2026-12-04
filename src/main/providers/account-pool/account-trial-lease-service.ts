@@ -2,7 +2,7 @@
  * Trial account leases: the agent-usable way to reserve provider accounts for a
  * trial and put them back afterwards.
  *
- * `providerAccountProfiles` is operator-only, so an agent has no way to stop
+ * `providerAccountProfiles` is closed to the safe agent tools, so an agent has no way to stop
  * automatic routing from picking an account it wants to keep for a trial, or to
  * start a chat on an account whose policy is `disabled`. A lease is the narrow,
  * logged substitute: it saves each named profile's `automationPolicy`, sets it

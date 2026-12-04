@@ -1,6 +1,30 @@
 import type { AppSettings } from '../../../shared/types/settings.types';
 
 export const PRIVILEGED_CLI_OPERATOR_ONLY_KEYS = new Set<keyof AppSettings>([
+  // 2026-12-04 DELIBERATE WIDENING, at the operator's request ("Any settings, you should be able to change via the CLI
+  // please"). Thirteen keys left this set and are now writable through the privileged `aio-mcp settings` CLI:
+  // `providerAccountProfiles`, `providerAccountPools`, `planQueueRouting`, `planQueueAccountRules`,
+  // `planQueueFolderChecklists`, `planQueueLinearConnection`, `planQueueLinearTeams`, `planQueueLinearFolderLinks`,
+  // `codexBackupKeepThree`, `contextEvidenceModeByProvider`, `localAiGuardDefaultFallbackPolicy`,
+  // `localAiGuardDailyFallbackBudgetUsd` and `localAiGuardConfirmAboveInputTokens`. They are configuration with no reason
+  // beyond "James decides", and he decides through the command. They stay closed to `set_setting` and `reset_setting`
+  // (their policy tier is unchanged), they are not on proposal cards (a proposal is only for a key that is still in this
+  // set), and every write logs `privileged_set` / `privileged_reset`. `planQueueLinearTeams` and
+  // `planQueueLinearFolderLinks` are still written only after the checks the Plan Queue page makes (see
+  // CHECKED_CHANNEL_ONLY_SETTING_KEYS in settings-control-policy.ts).
+  //
+  // The 21 keys below stay closed, each for a real boundary (listed here once, in one line each):
+  // - Computer Use (6 keys): control of this Mac's desktop.
+  // - Microsoft Graph (5 keys): sign-in, and which calendars and changes go out without anyone being asked.
+  // - `workspaceSecretsEnabled`, `workspaceSecretsAllowAgentRequests`: secrets.
+  // - `browserSecretObservationProtectionEnabled`: credential fills.
+  // - `browserLocalComputerEnabled`: this Mac's own Chrome, which James's browser rule keeps agents off.
+  // - `allowPrCreation`: publishing outside Harness.
+  // - `providersExcludedFromAutomation`, `copilotAccountProfiles`, `copilotAccountRoutingRules`: the work-only Copilot
+  //   licence.
+  // - `keepSessionsGoing`: an agent approving its own work.
+  // - `providerSignalFenceEnabled`: an agent that could turn it off could stop other sessions.
+  //
   // 2026-08-29 DELIBERATE WIDENING, authorised by the operator in session.
   //
   // `browserVaultMasterPasswordFile`, `browserVaultAutoUnlock` and
@@ -40,31 +64,8 @@ export const PRIVILEGED_CLI_OPERATOR_ONLY_KEYS = new Set<keyof AppSettings>([
   // surfaces.
   'copilotAccountProfiles',
   'copilotAccountRoutingRules',
-  // Provider account pools (2026-09-13). Decide WHICH Claude/ChatGPT
-  // subscription a conversation runs on and whether it may move between them.
-  // An agent that could add a profile, reorder the pool or acknowledge
-  // ownership could spend accounts the user never approved.
-  'providerAccountProfiles',
-  'providerAccountPools',
-  // Plan Queue routing (2026-10-13): which of those accounts unattended queue
-  // sessions may spend. Same authority class as the pool keys above.
-  'planQueueRouting',
-  // Plan Queue account rules (2026-10-27): which accounts unattended queue and
-  // automation sessions must avoid or use last. Same authority class as the routing list.
-  'planQueueAccountRules',
-  // Plan Queue folder checklists (2026-11-04): the commands the queue runs in a
-  // shell for a folder. An agent that could write them could run any command.
-  'planQueueFolderChecklists',
-  // Plan Queue Linear settings (2026-11-15): who Harness acts as in Linear and through which connector, which
-  // projects a folder may take tickets from, and which providers may read client ticket text. An agent that could
-  // write them could redirect the queue to another account or send a client's text to a provider he excluded.
-  'planQueueLinearConnection',
-  'planQueueLinearFolderLinks',
-  'planQueueLinearTeams',
   // `planQueueFolders` left this set on 2026-11-14 at the operator's request, so a session he asks can add a folder
   // via this CLI; it stays closed to `set_setting`. Controls: the `privileged_set` log and the Plan Queue page list.
-  // Authorizes automatic deletion of backup copies; the operator decides.
-  'codexBackupKeepThree',
   'computerUseEnabled',
   'computerUseAllowedAppsJson',
   'computerUseDeniedAppsJson',
@@ -83,7 +84,6 @@ export const PRIVILEGED_CLI_OPERATOR_ONLY_KEYS = new Set<keyof AppSettings>([
   'computerUseRequireApprovalForInput',
   'computerUseStoreScreenshotsForEscalations',
   'computerUseAutonomyLevel',
-  'contextEvidenceModeByProvider',
   'graphClientId',
   'graphAuthority',
   'graphScopesJson',
@@ -91,9 +91,6 @@ export const PRIVILEGED_CLI_OPERATOR_ONLY_KEYS = new Set<keyof AppSettings>([
   // Standing "Always allow" answers for Microsoft 365 changes. An agent that
   // could add one could send mail as James without anyone being asked.
   'graphAlwaysAllowedChanges',
-  'localAiGuardDefaultFallbackPolicy',
-  'localAiGuardDailyFallbackBudgetUsd',
-  'localAiGuardConfirmAboveInputTokens',
 ]);
 
 /**

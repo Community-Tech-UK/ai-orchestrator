@@ -15,6 +15,11 @@ const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
 /**
  * Files outside the Linear folder that may import it, each on purpose:
  * - the operator's IPC handlers for the Plan Queue page: they answer the page, never an agent;
+ * - the checked saves for the team rules and folder links (`plan-queue-checked-saves.ts`): the page's handlers and
+ *   the privileged settings command both save those two lists through it, so the command makes the checks the page makes
+ *   (2026-12-04). It reads Linear only through the team-rule service's own calls. The command reaches it by a lazy
+ *   import of a path that names no Linear folder, and nothing under `src/main/mcp/` names Linear (the second test below
+ *   still holds), so no tool, command or RPC method can call the Linear read directly;
  * - the Linear work source (`plan-queue-linear-source.ts`): the queue's own code, run by the app for a Linear run. It
  *   is reached only through `plan-queue-work-sources.ts`, which imports the source file and not the Linear folder, and
  *   nothing under `src/main/mcp/` names it (the second test below), so no tool, command or RPC method can call it;
@@ -32,6 +37,7 @@ const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
 const ALLOWED_IMPORTERS: readonly string[] = [
   join('src', 'main', 'ipc', 'handlers', 'plan-queue-linear-handlers.ts'),
   join('src', 'main', 'ipc', 'handlers', 'spare-time-handlers.ts'),
+  join('src', 'main', 'plan-queue', 'plan-queue-checked-saves.ts'),
   join('src', 'main', 'plan-queue', 'plan-queue-linear-source.ts'),
   join('src', 'main', 'spare-usage', 'spare-time-reader.ts'),
   join('src', 'main', 'spare-usage', 'spare-time-reader-singleton.ts'),

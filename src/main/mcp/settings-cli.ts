@@ -28,6 +28,8 @@ const SETTINGS_METHODS = {
 
 /** A proposal waits for James's answer, so it outlasts the 10 minute card by a minute. */
 const PROPOSE_TIMEOUT_MS = 11 * 60_000;
+/** A set of a list saved only after a check waits for that check's calls to an outside service, each allowed 30 seconds. */
+const SET_TIMEOUT_MS = 2 * 60_000;
 
 export async function runSettingsCli(
   argv: readonly string[],
@@ -40,7 +42,7 @@ export async function runSettingsCli(
     return;
   }
 
-  const client = deps.client ?? new OrchestratorToolsRpcClient({ timeoutMs: command === 'propose' ? PROPOSE_TIMEOUT_MS : 10_000 });
+  const client = deps.client ?? new OrchestratorToolsRpcClient({ timeoutMs: command === 'propose' ? PROPOSE_TIMEOUT_MS : command === 'set' ? SET_TIMEOUT_MS : 10_000 });
   switch (command) {
     case 'list': {
       const parsed = parseListArgs(argv.slice(1));
@@ -350,6 +352,10 @@ function formatSettingsHelp(): string {
     'Read the CLI-Write column (cliWritable in --json) to decide whether this',
     'CLI can change a key. Policy/policyTier describes the safe MCP tool surface',
     'instead, so a read-only tier there does not mean read-only here.',
+    '',
+    'The Plan Queue team rules and folder links are saved only after the checks the',
+    'Plan Queue page makes. set refuses the whole list, with a reason per row, when',
+    'a check fails, and stores nothing.',
     '',
     'propose asks James to approve a change to an operator-only setting. It waits',
     'for his answer, shows him the exact before and after, and changes nothing if',

@@ -25,6 +25,7 @@ import { getPlanQueueCoordinator } from '../../plan-queue/plan-queue-coordinator
 import { getSettingsManager } from '../../core/config/settings-manager';
 import { getLinearConnectionService } from '../../plan-queue/linear/linear-connection-singleton';
 import { isLinearCallError } from '../../plan-queue/linear/linear-errors';
+import { readLinearNotingFailure } from '../../plan-queue/plan-queue-checked-saves';
 import { getLinearFolderLinkService } from '../../plan-queue/linear/linear-folder-links-singleton';
 import { listLinearProjectChoices } from '../../plan-queue/linear/linear-project-list';
 import { getLinearPreviewService } from '../../plan-queue/linear/linear-preview-singleton';
@@ -74,20 +75,9 @@ export function registerPlanQueueLinearHandlers(deps: { windowManager: Pick<Wind
 
   const links = getLinearFolderLinkService();
 
-  // A failed Linear read is checked again at once, as every Linear caller does, and only Harness's own words go back.
-  const readLinear = async <T>(read: () => Promise<T>): Promise<T> => {
-    try {
-      return await read();
-    } catch (error) {
-      if (!isLinearCallError(error)) throw error;
-      if (error.code !== 'not-set-up') service.noteCallFailure();
-      throw new Error(error.message);
-    }
-  };
-
   handle(IPC_CHANNELS.PLAN_QUEUE_LINEAR_PROJECTS, 'PLAN_QUEUE_LINEAR_PROJECTS_FAILED', (payload) => {
     validateIpcPayload(PlanQueueLinearNoPayloadSchema, payload ?? {}, 'PLAN_QUEUE_LINEAR_PROJECTS');
-    return readLinear(() => listLinearProjectChoices());
+    return readLinearNotingFailure(() => listLinearProjectChoices());
   });
 
   handle(IPC_CHANNELS.PLAN_QUEUE_LINEAR_LINKS, 'PLAN_QUEUE_LINEAR_LINKS_FAILED', (payload) => {
@@ -111,17 +101,17 @@ export function registerPlanQueueLinearHandlers(deps: { windowManager: Pick<Wind
 
   handle(IPC_CHANNELS.PLAN_QUEUE_LINEAR_TEAM_CHOICES, 'PLAN_QUEUE_LINEAR_TEAM_CHOICES_FAILED', (payload) => {
     validateIpcPayload(PlanQueueLinearNoPayloadSchema, payload ?? {}, 'PLAN_QUEUE_LINEAR_TEAM_CHOICES');
-    return readLinear(() => teams.choices());
+    return readLinearNotingFailure(() => teams.choices());
   });
 
   handle(IPC_CHANNELS.PLAN_QUEUE_LINEAR_TEAMS_CHECK, 'PLAN_QUEUE_LINEAR_TEAMS_CHECK_FAILED', (payload) => {
     validateIpcPayload(PlanQueueLinearNoPayloadSchema, payload ?? {}, 'PLAN_QUEUE_LINEAR_TEAMS_CHECK');
-    return readLinear(() => teams.checkTeams());
+    return readLinearNotingFailure(() => teams.checkTeams());
   });
 
   handle(IPC_CHANNELS.PLAN_QUEUE_LINEAR_TEAMS_SAVE, 'PLAN_QUEUE_LINEAR_TEAMS_SAVE_FAILED', async (payload) => {
     const validated = validateIpcPayload(PlanQueueLinearTeamsSavePayloadSchema, payload, 'PLAN_QUEUE_LINEAR_TEAMS_SAVE');
-    const result = await readLinear(() => teams.save(validated.teams));
+    const result = await readLinearNotingFailure(() => teams.save(validated.teams));
     if (result.saved) {
       broadcastSettingsChanged(deps.windowManager, {
         key: 'planQueueLinearTeams',

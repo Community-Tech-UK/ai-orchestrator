@@ -204,21 +204,21 @@ describe('settings-cli', () => {
   it('sends a proposal for an operator-only setting and says James approved it', async () => {
     const stdout = vi.fn();
     const client = clientReturning({
-      ok: true, key: 'planQueueAccountRules', oldValue: { never: [], last: [] }, newValue: { never: [{ provider: 'claude', accountId: 'a' }], last: [] }, restartRequired: false,
+      ok: true, key: 'keepSessionsGoing', oldValue: 'off', newValue: 'flag-only', restartRequired: false,
     });
 
-    await runSettingsCli(['propose', 'planQueueAccountRules', '{"never":[{"provider":"claude","accountId":"a"}],"last":[]}'], { client, stdout });
+    await runSettingsCli(['propose', 'keepSessionsGoing', '"flag-only"'], { client, stdout });
 
     expect(client.call).toHaveBeenCalledWith('orchestrator_tools.settings.propose', {
-      key: 'planQueueAccountRules', value: { never: [{ provider: 'claude', accountId: 'a' }], last: [] },
+      key: 'keepSessionsGoing', value: 'flag-only',
     });
     expect(stdoutText(stdout)).toContain('James approved the change.');
   });
 
   it('passes on a refusal and needs a key and a value', async () => {
-    const client = { call: vi.fn(async () => { throw new Error('planQueueAccountRules was not changed: James did not approve it.'); }) };
-    await expect(runSettingsCli(['propose', 'planQueueAccountRules', '{}'], { client, stdout: vi.fn() })).rejects.toThrow('did not approve');
-    await expect(runSettingsCli(['propose', 'planQueueAccountRules'], { client, stdout: vi.fn() })).rejects.toThrow('settings propose requires <key> <json-value>');
+    const client = { call: vi.fn(async () => { throw new Error('keepSessionsGoing was not changed: James did not approve it.'); }) };
+    await expect(runSettingsCli(['propose', 'keepSessionsGoing', '{}'], { client, stdout: vi.fn() })).rejects.toThrow('did not approve');
+    await expect(runSettingsCli(['propose', 'keepSessionsGoing'], { client, stdout: vi.fn() })).rejects.toThrow('settings propose requires <key> <json-value>');
   });
 
   it('validates mutation results before printing JSON output', async () => {
