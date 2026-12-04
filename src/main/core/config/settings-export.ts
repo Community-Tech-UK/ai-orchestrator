@@ -52,6 +52,10 @@ const MACHINE_LOCAL_SETTING_KEYS = new Set<keyof AppSettings>([
   'providerSignalFenceEnabled',
   'workspaceSecretsEnabled',
   'workspaceSecretsAllowAgentRequests',
+  // The mailboxes agents may change and the standing Microsoft 365 approvals belong to this Mac's signed-in accounts and
+  // must not arrive by import.
+  'graphAgentWritableAccountsJson',
+  'graphAlwaysAllowedChanges',
   'voiceLocalSttWorkerNodeId',
   'remoteNodesEnabled',
   // Node ids mean nothing on another Mac.

@@ -224,13 +224,14 @@ change, refuses with the reason and stores nothing:
   Approvals the map already holds stay writable if their account has since been removed.
 - **Plan Queue Linear team rules and folder links**: saved only after the checks the Plan Queue page makes (below).
 
-Every other key is checked by its own schema only, as the Settings page does. `graphClientId`, `graphAuthority`,
-`graphScopesJson` and `graphAgentWritableAccountsJson` are read when the Microsoft connector first starts, so changing
-them needs a restart (and malformed JSON there breaks or disables the connector); `browserLocalComputerEnabled` also
-needs a restart; `providerSignalFenceEnabled` applies to sessions started afterwards.
+Every other key is checked by its own schema only, as the Settings page does. `graphClientId`, `graphAuthority` and
+`graphScopesJson` are read when the Microsoft connector first starts, so changing them needs a restart (and malformed
+JSON there breaks the connector). `graphAgentWritableAccountsJson`, the mailboxes agents may change, takes effect on the
+next Microsoft 365 call; a malformed value there lets no mailbox be changed. `browserLocalComputerEnabled` needs a
+restart; `providerSignalFenceEnabled` applies to sessions started afterwards.
 
 `settings propose` and its approval card are gone, together with the `agentSettingProposalsEnabled` setting: they existed
-only for a key `settings set` refused, and none is left. The six switches for agent powers from 1 December 2026
+only for a key `settings set` refused, and none is left. The five switches for agent powers from 1 December 2026
 (`agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`, `homeBasePairingEnabled`, `homeBaseOperatorEnabled`,
 `agentSafeRestartEnabled`) stay closed to the safe tools and are written the same way; only turn one on when James has
 asked you to.
@@ -576,7 +577,8 @@ named Codex profile is already in the trusted account pool, enabled, non-legacy,
 profile has no identity, so start is refused until one is set. The only route
 today is the app's create call (preload `createProviderAccount({provider:
 'codex', label, expectedIdentity})`, callable from an owned test app over its debugging port); the Accounts
-settings form has no field for it yet, and the settings CLI cannot write it. Its
+settings form has no field for it yet; when James asks, `$AIO_MCP settings set providerAccountProfiles` can set it on
+an existing profile (read the list first and write it back whole). Its
 native profile directory must be fresh, so a failed, cancelled or expired
 attempt needs a new profile id for the next try. After `submitted`, reads depend
 only on the native worker (and the owner): closing the tab or losing a separate
@@ -604,7 +606,8 @@ without it every sign-in asks. The code has the shape `ABCD-1234`.
    operation, identity, origin, tab and generation, and the use is written to the
    audit log; nothing changes for the caller, and withdrawing the approval stops
    an operation that has not yet released its code. The approval covers sign-ins
-   only, never another secret, and an agent cannot give it to itself.
+   only, never another secret. The safe settings tools cannot give it; set it with
+   `$AIO_MCP settings set providerAccountProfiles` only when James asks you to.
 3. Retry fill with the **same handle and target** after approval. Do not pass
    `requestId`; it is not an accepted argument. Fill securely fills and submits
    once, returning `{status: "submitted", operation}`. Do not click submit again.

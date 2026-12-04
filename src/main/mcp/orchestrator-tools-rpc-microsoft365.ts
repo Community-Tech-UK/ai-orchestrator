@@ -21,8 +21,9 @@ export function isMicrosoft365CliRpcMethod(method: string): boolean {
 
 /**
  * Agents may start adding an account, but the operator approves it before any
- * browser opens, and Microsoft sign-in itself stays with the operator. Agents
- * cannot change sign-in settings or which accounts they may write to.
+ * browser opens, and Microsoft sign-in itself stays with the operator. These
+ * commands cannot change sign-in settings or which accounts agents may write to
+ * (the privileged settings command can, when James asks).
  */
 export async function dispatchMicrosoft365CliRpc(
   method: string,

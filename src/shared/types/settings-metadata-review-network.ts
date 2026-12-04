@@ -104,7 +104,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
     // profile that was never signed in.
     key: 'providerAccountProfiles',
     label: 'Claude and Codex account profiles',
-    description: 'Which Claude and ChatGPT subscriptions Harness may use, each with its own isolated sign-in. Managed from the Accounts section. Set only from there — not changeable by agents.',
+    description: 'Which Claude and ChatGPT subscriptions Harness may use, each with its own isolated sign-in. Managed from the Accounts section.',
     type: 'json',
     category: 'review',
     hidden: true,
@@ -112,7 +112,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'providerAccountPools',
     label: 'Account pool policy',
-    description: 'How Harness moves a session to another of your accounts when one hits its usage limit. Managed from the Accounts section. Set only from there — not changeable by agents.',
+    description: 'How Harness moves a session to another of your accounts when one hits its usage limit. Managed from the Accounts section.',
     type: 'json',
     category: 'review',
     hidden: true,
@@ -120,7 +120,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'planQueueRouting',
     label: 'Plan Queue providers and accounts',
-    description: 'Which providers and accounts Plan Queue workers and checkers use, each in preference order. Managed from the Plan Queue page. Set only from there — not changeable by agents.',
+    description: 'Which providers and accounts Plan Queue workers and checkers use, each in preference order. Managed from the Plan Queue page.',
     type: 'json',
     category: 'review',
     hidden: true,
@@ -128,7 +128,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'planQueueAccountRules',
     label: 'Plan Queue and automation account rules',
-    description: 'Accounts Plan Queue sessions and new automation sessions must never use, and accounts they use only when nothing else can run. Managed from the Plan Queue page. Set only from there — not changeable by agents.',
+    description: 'Accounts Plan Queue sessions and new automation sessions must never use, and accounts they use only when nothing else can run. Managed from the Plan Queue page.',
     type: 'json',
     category: 'review',
     hidden: true,
@@ -136,7 +136,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'planQueueFolderChecklists',
     label: 'Plan Queue checklist for each project folder',
-    description: 'The commands Plan Queue runs to check work in a project folder, and after merging a moved base branch. A saved checklist wins over any commands a session passes when it starts a run. Managed from the Plan Queue page. Set only from there — not changeable by agents.',
+    description: 'The commands Plan Queue runs to check work in a project folder, and after merging a moved base branch. A saved checklist wins over any commands a session passes when it starts a run. Managed from the Plan Queue page.',
     type: 'json',
     category: 'review',
     hidden: true,
@@ -152,7 +152,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'planQueueLinearConnection',
     label: 'Plan Queue Linear connection',
-    description: 'Which Harness connector Plan Queue reaches Linear through, and the Linear user James confirmed he is. Saved together so the user can never belong to a different connector. Set only from the Plan Queue page — not changeable by agents.',
+    description: 'Which Harness connector Plan Queue reaches Linear through, and the Linear user James confirmed he is. Saved together so the user can never belong to a different connector.',
     type: 'json',
     category: 'review',
     hidden: true,
@@ -160,7 +160,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'planQueueLinearFolderLinks',
     label: 'Plan Queue Linear project links',
-    description: 'Which Linear projects belong to which project folder. A ticket whose project is not linked is never shown. Set only from the Plan Queue page — not changeable by agents.',
+    description: 'Which Linear projects belong to which project folder. A ticket whose project is not linked is never shown.',
     type: 'json',
     category: 'review',
     hidden: true,
@@ -168,7 +168,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'planQueueLinearTeams',
     label: 'Plan Queue Linear team rules',
-    description: 'For each Linear team: the status Plan Queue sets when work starts, when it hands a ticket back and when the code lands, and the providers allowed to see that team\'s ticket text. Set only from the Plan Queue page — not changeable by agents.',
+    description: 'For each Linear team: the status Plan Queue sets when work starts, when it hands a ticket back and when the code lands, and the providers allowed to see that team\'s ticket text.',
     type: 'json',
     category: 'review',
     hidden: true,

@@ -223,7 +223,8 @@ export const SETTINGS_TOOL_POLICY = {
   outputBufferSize: open(numberSettingSchema('outputBufferSize')),
   enableDiskStorage: open(z.boolean()),
   maxDiskStorageMB: open(numberSettingSchema('maxDiskStorageMB')),
-  // Governs deleting folders, so only the user changes it (Settings screen).
+  // Governs deleting folders, so the safe tool refuses it; James changes it in Settings, or through the privileged
+  // settings command when he asks.
   scratchRetentionDays: readOnly(),
   memoryWarningThresholdMB: open(numberSettingSchema('memoryWarningThresholdMB')),
   autoTerminateOnMemoryPressure: open(z.boolean()),
@@ -275,12 +276,10 @@ export const SETTINGS_TOOL_POLICY = {
   broadRootFileThreshold: open(numberSettingSchema('broadRootFileThreshold')),
   chromeDevtoolsAttachEnabled: readOnly(true),
   chromeDevtoolsAttachProfileId: readOnly(true),
-  // Authorization anchors for credential-vault unlock. NOT agent-writable — a
-  // tool-call must never repoint the master-password source or enable
-  // hands-free unlock (this tree runs many autonomous agents). The local
-  // operator sets these from the UI/preferences, or via the operator-owned
-  // AIO_BW_MASTER_PASSWORD_FILE launch env var. The path is redacted + excluded
-  // from settings export; the password itself is never stored here or logged.
+  // Credential-vault unlock. The safe tool refuses both, so an ordinary tool call cannot repoint the master-password
+  // source or turn on hands-free unlock; James sets them in Settings, through the privileged command when he asks, or
+  // with the AIO_BW_MASTER_PASSWORD_FILE launch env var. The path is redacted and excluded from settings export; the
+  // password itself is never stored here or logged.
   browserVaultMasterPasswordFile: secret(),
   browserVaultAutoUnlock: readOnly(),
   // Where new agent-created logins are saved. Closed to `set_setting`; writable
@@ -315,8 +314,8 @@ export const SETTINGS_TOOL_POLICY = {
   ),
   sessionFailoverMaxSwitches: open(numberSettingSchema('sessionFailoverMaxSwitches')),
   sessionFailoverOfferAfterMinutes: open(numberSettingSchema('sessionFailoverOfferAfterMinutes')),
-  // WS12: a prompt-injected agent must never soften the instruction trust
-  // gate; only the operator changes the mode.
+  // WS12: a prompt-injected agent must never soften the instruction trust gate, so the safe tool refuses it; James
+  // changes the mode in Settings, or through the privileged settings command when he asks.
   instructionTrustGate: readOnly(),
   // Security-sensitive: authorizes autonomous credential fills on the user's
   // real shared browser. Closed to the safe settings tool; the privileged
@@ -439,21 +438,22 @@ export const SETTINGS_TOOL_POLICY = {
   mcpCleanupBackupsOnQuit: open(z.boolean()),
   mcpDisableProviderBackups: readOnly(),
   mcpAllowWorldWritableParent: readOnly(),
-  // Identity configuration and the calendar write allowlist are operator-owned.
-  // Agents may inspect them through status tools but cannot widen consent or
-  // authorize another calendar through the generic settings mutation surface.
+  // Identity configuration and the mailbox write allowlist are James's. The safe set_setting tool refuses them, so an
+  // ordinary tool call cannot widen consent or authorize another mailbox; the privileged settings command writes them
+  // when he asks.
   graphClientId: readOnly(true),
   graphAuthority: readOnly(true),
   graphScopesJson: readOnly(true),
-  graphAgentWritableAccountsJson: readOnly(true),
+  // Read on every Microsoft 365 call, so a change needs no restart.
+  graphAgentWritableAccountsJson: readOnly(),
   graphAlwaysAllowedChanges: readOnly(false, AlwaysAllowedChangesSchema),
   computerUseEnabled: readOnly(),
   computerUseAllowedAppsJson: readOnly(),
   computerUseDeniedAppsJson: readOnly(),
   computerUseRequireApprovalForInput: readOnly(),
   computerUseStoreScreenshotsForEscalations: readOnly(),
-  // Human/GUI-only like every other computerUse* key. An agent that could raise
-  // its own autonomy level would make the level meaningless.
+  // An agent that could raise its own autonomy level would make the level meaningless, so the safe tool refuses it,
+  // like every other computerUse* key. The privileged command writes it when James asks.
   computerUseAutonomyLevel: readOnly(false, z.enum(COMPUTER_USE_AUTONOMY_LEVELS)),
   rtkEnabled: open(z.boolean()),
   rtkBundledOnly: open(z.boolean()),
@@ -480,12 +480,9 @@ export const SETTINGS_TOOL_POLICY = {
   // settings surface, but the schema still gates it defensively (see the
   // Record-valued closed-key note above).
   projectPluginTrust: readOnly(false, projectPluginTrustMapSchema),
-  // WS-B1 phase 1: per-project PR-creation opt-in is a human/GUI decision,
-  // not an agent-tool-writable setting — mirrors projectPluginTrust. Schema-
-  // gated (Record<string,boolean>, no typeof fallback) AND excluded from the
-  // privileged `aio-mcp settings` CLI below, so the ONLY write path is the
-  // renderer Settings-UI IPC a human drives — never an agent/MCP tool call,
-  // never the privileged repair CLI.
+  // WS-B1 phase 1: per-project PR-creation opt-in is James's decision, so the safe tool refuses it (like
+  // projectPluginTrust). Schema-gated (Record<string,boolean>, no typeof fallback). He sets it in Settings, or through
+  // the privileged command when he asks (4 December 2026).
   allowPrCreation: readOnly(false, allowPrCreationMapSchema),
   quotaPacingWarningEnabled: open(z.boolean()),
   quotaPacingUtilizationThresholdPercent: open(z.number().finite().min(0).max(100)),
@@ -497,8 +494,8 @@ export const SETTINGS_TOOL_POLICY = {
   // Cross-session messaging — security-sensitive gate. Visible to agents via
   // get_setting/list_settings for diagnosis, but not writable through
   // set_setting: an agent must not be able to self-escalate its own ability
-  // to inject text into another instance's context. Only the renderer
-  // Settings UI (a human action) may change it.
+  // to inject text into another instance's context. James changes it in
+  // Settings, or through the privileged settings command when he asks.
   interSessionMessaging: readOnly(false, interSessionMessagingSchema),
 
   // WS-C10 — flagged transcript DOM virtualization prototype (off by default)

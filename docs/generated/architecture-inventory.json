@@ -7135,7 +7135,7 @@
     },
     {
       "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1158
+      "lines": 1159
     },
     {
       "path": "src/main/instance/instance-orchestration.ts",
@@ -7786,6 +7786,10 @@
       "lines": 833
     },
     {
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "lines": 829
+    },
+    {
       "path": "docs/plans/2026-10-22-aio-tidies-up-after-itself_plan_completed.md",
       "lines": 829
     },
@@ -7795,10 +7799,6 @@
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-07-04-back-navigation-hotfix-plan_completed.md",
-      "lines": 826
-    },
-    {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
       "lines": 826
     },
     {

@@ -311,16 +311,17 @@ the whole value, so it applies the same rules to the whole change, refuses with 
 - **Plan Queue Linear team rules and folder links**: saved only after the checks the Plan Queue page makes (below).
 
 Every other key is checked by its own schema only, the same as the Settings page's write of it. That covers the six
-Computer Use keys, the other Microsoft Graph keys (`graphClientId`, `graphAuthority`, `graphScopesJson` and
-`graphAgentWritableAccountsJson` are read when the Microsoft connector first starts, so changing them needs a restart;
-a malformed JSON value there breaks or disables the connector), the two Workspace Secret Card keys, the post-fill
+Computer Use keys, the other Microsoft Graph keys (`graphClientId`, `graphAuthority` and `graphScopesJson` are read
+when the Microsoft connector first starts, so changing them needs a restart, and malformed JSON there breaks the
+connector; `graphAgentWritableAccountsJson`, the mailboxes agents may change, takes effect on the next Microsoft 365
+call, and a malformed value there lets no mailbox be changed), the two Workspace Secret Card keys, the post-fill
 observation lock, `browserLocalComputerEnabled` (restart needed), `allowPrCreation`, `providersExcludedFromAutomation`,
 `keepSessionsGoing` and `providerSignalFenceEnabled` (applies to sessions started afterwards).
 
 The 13 keys opened first on 4 December 2026 (`providerAccountProfiles`, `providerAccountPools`, `planQueueRouting`,
 `planQueueAccountRules`, `planQueueFolderChecklists`, the three Plan Queue Linear settings, `codexBackupKeepThree`,
-`contextEvidenceModeByProvider` and the three Local AI Guard fallback-policy and budget keys) and the six switches for
-agent powers added on 1 December 2026 (`agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`,
+`contextEvidenceModeByProvider` and the three Local AI Guard fallback-policy and budget keys) and the five switches
+for agent powers added on 1 December 2026 (`agentDeviceSignInGithubAccount`, `agentAdminActionsEnabled`,
 `homeBasePairingEnabled`, `homeBaseOperatorEnabled`, `agentSafeRestartEnabled`) work the same way. There is no
 `settings propose`: it existed only for a key `settings set` refused, so it and its approval card are gone, together
 with the `agentSettingProposalsEnabled` setting.

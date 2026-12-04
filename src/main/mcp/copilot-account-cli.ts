@@ -1,9 +1,9 @@
 /**
  * `aio-mcp copilot-account` — inspect GitHub Copilot account routing.
  *
- * Read-only. Writes stay in Settings because this CLI cannot distinguish the
- * operator from an agent; see `copilot-account-cli-contracts.ts` for the full
- * reasoning.
+ * Read-only. Writes go through Settings, or `aio-mcp settings set` when James
+ * asks, because this CLI cannot distinguish the operator from an agent; see
+ * `copilot-account-cli-contracts.ts` for the full reasoning.
  */
 
 import { ZodError, type ZodType } from 'zod';

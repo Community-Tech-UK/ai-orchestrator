@@ -3,9 +3,9 @@
  *
  * Global controls for the cross-session messaging feature (see
  * `src/main/instance/cross-session-messaging.ts`), plus the per-instance
- * "allow incoming session messages" consent list. Settings themselves are
- * intentionally read-only to agents (see `settings-control-policy.ts`) —
- * only this human-facing UI can change them.
+ * "allow incoming session messages" consent list. The safe `set_setting` tool
+ * refuses these settings (see `settings-control-policy.ts`); James changes them
+ * here, or through the privileged settings command when he asks.
  */
 
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';

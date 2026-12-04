@@ -88,7 +88,7 @@ export interface ProviderAccountProfile {
    * Epoch ms when James gave the standing sign-in approval for this account; absent when he hasn't, or has withdrawn it.
    * While it is set, Harness may sign this account in on every connected computer (Route A key minting and hand-in,
    * Route B logins) without asking each time. It covers sign-ins only, never reading or filling another secret, and
-   * withdrawing it stops new sign-ins but signs nothing out. Only the Settings page writes it.
+   * withdrawing it stops new sign-ins but signs nothing out. Written by the Settings page, or by the privileged settings command when James asks.
    */
   signInApprovedAt?: number;
   /**
@@ -99,7 +99,7 @@ export interface ProviderAccountProfile {
   /**
    * James lets Harness spend this account's spare weekly usage on confirmed "Spare time" jobs near the weekly reset.
    * Absent means off; switching off removes the field, so it is never stored as `false` (an older build's strict
-   * schema would refuse to save accounts while any record carries an unknown field). Only the Settings page writes it.
+   * schema would refuse to save accounts while any record carries an unknown field). Written by the Settings page, or by the privileged settings command when James asks.
    */
   useSpareUsage?: boolean;
   createdAt: number;
@@ -112,7 +112,7 @@ export interface ClaudeOneYearTokenRecord {
   expiresAt: number;
   /**
    * James switched this account over: sessions get the token instead of the stored login. Off until he has checked
-   * model choice, usage reporting and connectors on this account (plan Step 5). Only the Settings page writes it.
+   * model choice, usage reporting and connectors on this account (plan Step 5). Written by the Settings page, or by the privileged settings command when James asks.
    */
   switchedOver: boolean;
 }

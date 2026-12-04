@@ -100,6 +100,25 @@ describe('settings export/import', () => {
     });
   });
 
+  it('keeps the Microsoft 365 mailboxes agents may change and standing approvals out of an export and an import', () => {
+    const approvals = { 'james@example.com': ['send_mail'] };
+    const mailboxes = '["james@example.com"]';
+    settingsMocks.allSettings = {
+      ...settingsMocks.allSettings, graphAlwaysAllowedChanges: approvals, graphAgentWritableAccountsJson: mailboxes,
+    } as AppSettings;
+    expect(buildExportData().appSettings).not.toHaveProperty('graphAlwaysAllowedChanges');
+    expect(buildExportData().appSettings).not.toHaveProperty('graphAgentWritableAccountsJson');
+
+    applyImport({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      appVersion: '1.2.3',
+      appSettings: { theme: 'dark', graphAlwaysAllowedChanges: approvals, graphAgentWritableAccountsJson: mailboxes } as unknown as Partial<AppSettings>,
+      skippedSettings: [],
+    });
+    expect(settingsMocks.update).toHaveBeenCalledWith({ theme: 'dark' });
+  });
+
   it('imports an export written before Plan Queue workers became a ranked list', () => {
     const result = applyImport({
       version: 1,

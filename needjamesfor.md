@@ -88,8 +88,8 @@ the last two sections.
 ## 🟡 Historical sit-down requests
 
 - [ ] **One Computer Use approvals sitting** (~30 min at your Mac, agent driving).
-      You click Approve on the real banner about five times and change one operator-only setting
-      twice. Each grant has a **60-second decision window**, which is why this has to be a sitting
+      You click Approve on the real banner about five times and the Computer Use autonomy setting is
+      changed twice. Each grant has a **60-second decision window**, which is why this has to be a sitting
       rather than something an agent asks for while you are elsewhere.
       → Unblocks `computer-use-autonomy-level` (4 checks), `session-scoped-computer-use-autonomy`
       (1) and `computer-use-consent-and-targeting` (1). `browser-harness-group-lifecycle` (4) needs
@@ -101,12 +101,13 @@ the last two sections.
       Order, because check 4 quits the app and the setting gates the rest:
       1. **Agent, before you sit:** rebuild and restart Harness from this checkout — the installed
          app predates the change.
-      2. **You:** set Computer Use autonomy to **Trusted** in Settings. `computerUseAutonomyLevel`
-         is operator-only even through the privileged CLI
-         (`settings-control-policy.ts:97`), so no agent can set it.
+      2. **Agent, when James says so:** set Computer Use autonomy to **Trusted** with
+         `$AIO_MCP settings set computerUseAutonomyLevel trusted` (any setting can be changed that
+         way since 4 December 2026), or James sets it in Settings.
       3. Approve a **TextEdit** grant → checks 3 (Space/Enter reach the app) and 6 (a high-entropy
          string types, and the audit row shows `[redacted]`).
-      4. Check 4 first half: Cmd-Q is refused at Trusted. **You:** switch to **Unrestricted**;
+      4. Check 4 first half: Cmd-Q is refused at Trusted. When James says so, an agent switches to **Unrestricted**
+         (`$AIO_MCP settings set computerUseAutonomyLevel unrestricted`), or James does it in Settings;
          repeat and TextEdit really quits. Do this last, it closes the app.
       5. Approve a **Terminal** grant, then a **System Settings** grant → check 2. The System
          Settings one also matters for the clean-TCC job below.

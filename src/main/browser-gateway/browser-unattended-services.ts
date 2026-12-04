@@ -264,9 +264,9 @@ export function lockBrowserCredentialVault(): void {
 export async function maybeAutoUnlockBrowserCredentialVault(
   options: { force?: boolean } = {},
 ): Promise<void> {
-  // Two operator-owned opt-ins, neither agent-writable: the UI-set
-  // `browserVaultAutoUnlock` flag, or the launch env var (which, when set, is
-  // itself the intent to auto-unlock). A tool-call can set neither.
+  // Two opt-ins James owns: the `browserVaultAutoUnlock` flag (set in Settings, or through the privileged settings
+  // command when he asks; the safe tool refuses it), or the launch env var (which, when set, is itself the intent to
+  // auto-unlock).
   const envConfigured = Boolean(process.env['AIO_BW_MASTER_PASSWORD_FILE']?.trim());
   let flagEnabled = false;
   try {

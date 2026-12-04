@@ -14,7 +14,7 @@ import {
 export const ACCOUNT_TRIAL_TOOL = 'account_trial';
 
 const DESCRIPTION =
-  'Reserve AI accounts for a trial and start chat sessions on them (account settings are read-only to agents). '
+  'Reserve AI accounts for a trial and start chat sessions on them (this tool changes no account setting except the trial policy below). '
   + `Actions: reserve {profiles:[{provider,profileId}], ttlMinutes?} saves each account's automation policy and sets it to "${ACCOUNT_TRIAL_POLICY}" `
   + `(the only value it can set; default ${ACCOUNT_TRIAL_DEFAULT_TTL_MINUTES} min, max ${ACCOUNT_TRIAL_MAX_TTL_MINUTES}, up to ${ACCOUNT_TRIAL_MAX_PROFILES} accounts), returns leaseId; `
   + `start_session {leaseId,provider,profileId,prompt,model?,workingDirectory?,name?} starts a fresh chat on an account in your lease (max ${ACCOUNT_TRIAL_MAX_SESSIONS}) and returns instanceId once its CLI is up, not when the first turn ends; `

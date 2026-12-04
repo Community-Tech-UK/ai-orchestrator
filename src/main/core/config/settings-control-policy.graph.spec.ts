@@ -15,6 +15,13 @@ describe('Microsoft Graph settings control policy', () => {
     expect(() => coerceWritableSettingValue(key, key === 'graphAlwaysAllowedChanges' ? {} : 'x')).toThrow(/read-only/);
   });
 
+  it('reports a restart only for the keys read when the connector starts', () => {
+    for (const key of ['graphClientId', 'graphAuthority', 'graphScopesJson'] as const) {
+      expect(getSettingsToolPolicy(key).restartRequired, key).toBe(true);
+    }
+    expect(getSettingsToolPolicy('graphAgentWritableAccountsJson').restartRequired).toBe(false);
+  });
+
   it('writes the "Always allow" map through a real schema, so the command can set and clear it', () => {
     const value = { 'james@example.test': ['graph_mail_send'] };
     expect(coerceRendererSettingValue('graphAlwaysAllowedChanges', value)).toEqual({ key: 'graphAlwaysAllowedChanges', value });
