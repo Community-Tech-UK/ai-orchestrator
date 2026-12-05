@@ -17,6 +17,7 @@ import { attachAccountRoute } from './account-route-preflight';
 import { isAccountPoolActive } from '../../providers/account-pool/provider-account-store';
 import { attachUsageOverageStopGuard } from '../instance-usage-overage-wiring';
 import { isInstanceTaskTools } from './task-tools-scoping';
+import { isInstanceLinearRun } from './linear-run-session-scoping';
 import { isSignalFenceSettingEnabled } from '../../sandbox/signal-fence-setting';
 import { DEFAULT_DISALLOWED_TOOLS } from '../../cli/adapters/host-cli-tool-policy';
 
@@ -114,6 +115,8 @@ export class InstanceSpawnPreflightChain {
       || copilotRouteRequired
       || accountRouteRequired
       || isInstanceTaskTools(spawnOptions.instanceId)
+      // A Linear ticket session's denials and connector list are fixed when its own process starts.
+      || isInstanceLinearRun(spawnOptions.instanceId)
       || instance.bareMode === true,
     );
 

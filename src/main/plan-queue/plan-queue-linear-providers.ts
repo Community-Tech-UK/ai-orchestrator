@@ -4,6 +4,9 @@
  * run allows, read live each time it is needed, so a change James makes takes effect at the next session and stops
  * nothing that is running.
  *
+ * Only Claude and Codex can work on a Linear ticket at all: Harness can take Linear's tools away from their sessions
+ * and from no other provider's (`linear-run-session.ts`). A team's saved list cannot widen that.
+ *
  * Three places enforce it, each with the same fixed-words refusal that names the provider's label and a team key and
  * nothing else from Linear:
  *  1. `assertRoutingAllowed`: when a run's routing is chosen (Start) and when it is changed (`set-routing`);
@@ -19,6 +22,7 @@ import { getPlanQueueLinearTicketStore } from './plan-queue-linear-ticket-store-
 import { canonicalProvider } from '../../shared/utils/plan-queue-provider-id';
 import { planQueueProviderChoices, PlanQueueRoutingError, type PlanQueueParentRoute } from './plan-queue-routing';
 import type { PlanQueueRun } from './plan-queue.types';
+import { canRunLinearTickets, linearRunProviderRefusal } from '../../shared/utils/linear-run-session';
 
 /** A Linear team with a ticket in the run. The key is the prefix of the ticket's short address (`COM` in `COM-12`). */
 export interface LinearRunTeam {
@@ -59,10 +63,13 @@ export class LinearProviderPolicy {
     return [...this.deps.teamsOfRun(runId)].sort((a, b) => a.teamKey.localeCompare(b.teamKey) || a.teamId.localeCompare(b.teamId));
   }
 
-  /** The providers one team allows, as ids the routing uses. A team with no entry, or an empty list, allows none. */
+  /**
+   * The providers one team allows, as ids the routing uses. A team with no entry, or an empty list, allows none, and
+   * no team can allow a provider Harness cannot take Linear's tools away from (`canRunLinearTickets`).
+   */
   private allowedByTeam(teamId: string): Set<string> {
     const saved = this.deps.readTeams().find((team) => team.teamId === teamId);
-    return new Set((saved?.providers ?? []).map(canonicalProvider));
+    return new Set((saved?.providers ?? []).map(canonicalProvider).filter(canRunLinearTickets));
   }
 
   /** The providers every team allows, in the order the app lists providers. Empty when there is no team. */
@@ -82,6 +89,7 @@ export class LinearProviderPolicy {
     if (!first) throw new PlanQueueProviderNotAllowed(NO_TICKETS_REFUSAL);
     const named = provider?.trim() ? canonicalProvider(provider) : null;
     if (!named || named === 'auto') throw new PlanQueueProviderNotAllowed(notNamed(first.teamKey));
+    if (!canRunLinearTickets(named)) throw new PlanQueueProviderNotAllowed(linearRunProviderRefusal([labelOf(named)]));
     for (const team of ordered) {
       if (!this.allowedByTeam(team.teamId).has(named)) throw new PlanQueueProviderNotAllowed(notAllowed(named, team.teamKey));
     }
@@ -119,12 +127,41 @@ function defaultDeps(): LinearProviderDeps {
   };
 }
 
+/** Every provider the app knows that cannot work on a Linear ticket (`canRunLinearTickets`). */
+export function providersWithoutLinearRun(): string[] {
+  return planQueueProviderChoices().map((choice) => choice.id).filter((id) => !canRunLinearTickets(canonicalProvider(id)));
+}
+
+const NO_PROVIDER_FOR_LINEAR_RUN_SESSION =
+  'This run was started by a session working on a Linear ticket, so each of its sessions needs a named provider, Claude or Codex. Choose one for the run on the Plan Queue page.';
+
 /**
- * The providers automatic checker choice leaves out for this run: a capability repair's frozen exclusions, and for a
- * Linear run every provider its teams do not all allow. Undefined when the run leaves none out.
+ * For a run a Linear run session started (`linearRunSession` in its config): refuses unless `provider` is Claude or
+ * Codex, the only providers Harness can take Linear's tools away from. `auto` and no provider are refused.
+ */
+export function assertLinearRunSessionProvider(provider: string | null | undefined): void {
+  const named = provider?.trim() ? canonicalProvider(provider) : null;
+  if (!named || named === 'auto') throw new PlanQueueProviderNotAllowed(NO_PROVIDER_FOR_LINEAR_RUN_SESSION);
+  if (!canRunLinearTickets(named)) throw new PlanQueueProviderNotAllowed(linearRunProviderRefusal([labelOf(named)]));
+}
+
+/** `assertLinearRunSessionProvider` for every choice of a run's routing, as `assertRoutingAllowed` reads them. */
+export function assertLinearRunSessionRouting(routing: PlanQueueRouting, startingSession: PlanQueueParentRoute): void {
+  for (const choice of [
+    ...(routing.workers.length > 0 ? routing.workers : [{ provider: startingSession.provider ?? '' }]),
+    ...(routing.stepUp ? [routing.stepUp] : []),
+    ...routing.verifiers,
+  ]) assertLinearRunSessionProvider(choice.provider);
+}
+
+/**
+ * The providers automatic checker choice leaves out for this run: a capability repair's frozen exclusions, for a
+ * Linear run every provider its teams do not all allow, and for a run a Linear run session started every provider
+ * other than Claude and Codex. Undefined when the run leaves none out.
  */
 export function excludedProvidersForRun(run: PlanQueueRun): string[] | undefined {
   const frozen = run.config.capabilityRepairExcludedProviders;
+  if (run.kind !== 'tickets' && run.config.linearRunSession) return [...new Set([...(frozen ?? []), ...providersWithoutLinearRun()])];
   if (run.kind !== 'tickets') return frozen ? [...frozen] : undefined;
   const policy = getLinearProviderPolicy();
   return [...new Set([...(frozen ?? []), ...policy.checkerExclusions(policy.teamsOf(run.id))])];

@@ -23,6 +23,8 @@
  */
 import type { InstanceStatus } from '@contracts/types/instance-events';
 import type { CanonicalCliType } from '../../shared/types/settings.types';
+import { canRunLinearTickets, isLinearRunSession, linearRunProviderRefusal, linearRunSessionMark } from '../../shared/utils/linear-run-session';
+import { providerToolName } from '../../shared/display-names';
 import { getLogger } from '../logging/logger';
 import { hardenedChildRefusal } from '../orchestration/hardened-child-gate';
 import type { PlanQueueInstancePort, PlanQueueInstanceRecord } from './plan-queue-host';
@@ -74,6 +76,10 @@ export class LivetestChildService {
     const provider = args.provider as CanonicalCliType;
     const refusal = hardenedChildRefusal({ hardened: true, provider }, { provider: caller.provider, executionLocation: caller.executionLocation });
     if (refusal) throw new Error(`Cannot start a hardened test child: ${refusal}`);
+    // The child of a session working on a Linear ticket is one too, so it must run where Linear's tools can be taken away.
+    if (isLinearRunSession(caller.metadata) && !canRunLinearTickets(provider)) {
+      throw new Error(`Cannot start a hardened test child: ${linearRunProviderRefusal([providerToolName(provider)])}`);
+    }
     if (this.host.isProviderExcluded(provider) || run?.config.capabilityRepairExcludedProviders?.includes(provider)) {
       throw new Error(`Cannot start a hardened test child: ${provider} is on the "never auto-pick these providers" list for this work.`);
     }
@@ -91,7 +97,10 @@ export class LivetestChildService {
       yoloMode: false,
       accountRouteOrigin: 'automation',
       failoverProviders: [],
-      metadata: { [LIVETEST_CHILD_OWNER_KEY]: callerId, spendPurpose: 'plan-queue' },
+      metadata: {
+        [LIVETEST_CHILD_OWNER_KEY]: callerId, spendPurpose: 'plan-queue',
+        ...linearRunSessionMark(isLinearRunSession(caller.metadata)),
+      },
     });
     logger.info('Live-test hardened child started', { ownerId: callerId, childId: child.id, provider });
     return {

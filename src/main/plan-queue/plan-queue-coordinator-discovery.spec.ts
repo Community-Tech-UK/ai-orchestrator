@@ -84,9 +84,25 @@ describe('coordinator document selection', () => {
     expect(run.config.capabilityRepairExcludedProviders).toBeUndefined();
   });
   it.each([{ capabilityRepairId: 'forged' }, { capabilityRepairAccountRules: { never: [], last: [] } },
-    { startingProviderExclusions: [] }, { capabilityRepairExcludedProviders: [] }])('refuses caller-supplied repair identity or frozen policy: %j', async config => {
+    { startingProviderExclusions: [] }, { capabilityRepairExcludedProviders: [] }, { linearRunSession: true as const }])('refuses caller-supplied repair identity or frozen policy: %j', async config => {
     await expect(coordinator.startRun({ parentInstanceId: 'parent', kind: 'livetests', config })).rejects.toThrow(/coordinator/);
     expect(store.listRunSnapshots(20)).toEqual([]);
+  });
+
+  it('records that a session working on a Linear ticket started the run, and holds its routing to Claude and Codex', async () => {
+    vi.spyOn(coordinator, 'requestPump').mockImplementation(() => undefined);
+    instances.getInstance('parent')!.metadata = { linearRunSession: true };
+    await expect(coordinator.startRun({ parentInstanceId: 'parent', kind: 'livetests', routing: { workers: [{ provider: 'copilot' }] } }))
+      .rejects.toThrow("GitHub Copilot can't be used for Linear tickets");
+    expect(store.listRunSnapshots(20)).toEqual([]);
+    const { run } = await coordinator.startRun({ parentInstanceId: 'parent', kind: 'livetests' });
+    expect(new PlanQueueStore(db).getRun(run.id)?.config.linearRunSession).toBe(true);
+  });
+
+  it('leaves the record off a run an ordinary session starts', async () => {
+    vi.spyOn(coordinator, 'requestPump').mockImplementation(() => undefined);
+    const { run } = await coordinator.startRun({ parentInstanceId: 'parent', kind: 'livetests' });
+    expect(new PlanQueueStore(db).getRun(run.id)?.config.linearRunSession).toBeUndefined();
   });
 
   it('records repair permission only for the canonical repository of the run', async () => {

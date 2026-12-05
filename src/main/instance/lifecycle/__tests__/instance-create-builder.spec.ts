@@ -302,6 +302,30 @@ describe('buildInstanceRecord', () => {
     expect(instance.agentId).toBe('parent-agent');
     expect(instance.yoloMode).toBe(true);
   });
+
+  describe('Linear run mark inheritance', () => {
+    const build = (parentMetadata: Record<string, unknown> | undefined, config: Partial<InstanceCreateConfig>) =>
+      buildInstanceRecord(buildConfig({ provider: 'claude', ...config }), buildAgent(), {
+        defaultYoloMode: false,
+        getParent: (id) => id === 'parent-1' ? ({ depth: 0, metadata: parentMetadata } as Instance) : undefined,
+      });
+
+    it('gives a child of a marked parent the mark and keeps its own metadata keys', () => {
+      const instance = build({ linearRunSession: true }, { parentId: 'parent-1', metadata: { own: 'kept' } });
+      expect(instance.metadata).toEqual({ own: 'kept', linearRunSession: true });
+    });
+
+    it('gives a marked parent\'s child with no metadata the mark', () => {
+      expect(build({ linearRunSession: true }, { parentId: 'parent-1' }).metadata).toEqual({ linearRunSession: true });
+    });
+
+    it('leaves metadata exactly as passed for an unmarked parent or no parent', () => {
+      const metadata = { own: 'kept' };
+      expect(build({ other: true }, { parentId: 'parent-1', metadata }).metadata).toBe(metadata);
+      expect(build({ linearRunSession: true }, { metadata }).metadata).toBe(metadata);
+      expect(build(undefined, { parentId: 'parent-1' }).metadata).toBeUndefined();
+    });
+  });
 });
 
 

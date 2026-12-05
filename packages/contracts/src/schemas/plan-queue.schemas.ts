@@ -325,6 +325,11 @@ export const PlanQueueRunConfigSchema = z.object({
   startingProviderExclusions: z.array(z.string().trim().min(1).max(50)).max(50).optional(),
   /** Coordinator-owned exclusions inherited by a derived repair, alongside current settings. */
   capabilityRepairExcludedProviders: z.array(z.string().trim().min(1).max(50)).max(50).optional(),
+  /**
+   * Coordinator-owned: a session working on a Linear ticket started the run, so its sessions get no Linear tools either
+   * and run only on Claude or Codex. Never accepted from an agent's start arguments.
+   */
+  linearRunSession: z.literal(true).optional(),
   glob: z.string().max(1000).optional(),
   workerSlots: z.number().int().min(1).max(8),
   verificationSlots: z.number().int().min(1).max(8),

@@ -17,6 +17,8 @@ import { currentBranch, repositoryRoot } from './plan-queue-git';
 import { assertRoutingInstalled, resolveRunRouting, type PlanQueuePin, type PlanQueueRoutingOverride, type ResolvedRunRouting } from './plan-queue-routing';
 import type { PlanQueueInstanceRecord } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
+import { assertLinearRunSessionRouting, providersWithoutLinearRun } from './plan-queue-linear-providers';
+import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import type { VerifierSelectInput, VerifierSelection } from './plan-queue-verifier-select';
 
 const logger = getLogger('PlanQueueCoordinator');
@@ -118,7 +120,8 @@ export async function createPlanQueueRun(input: StartRunInput, host: RunCreateHo
   // First, before anything is read: a Linear run is made by its own function (Step 11), never from these arguments.
   if (input.kind === 'tickets' || input.config?.linear !== undefined) throw new Error(LINEAR_RUN_PAGE_ONLY_MESSAGE);
   if (input.config?.capabilityRepairId !== undefined || input.config?.capabilityRepairAccountRules !== undefined
-    || input.config?.startingProviderExclusions !== undefined || input.config?.capabilityRepairExcludedProviders !== undefined) {
+    || input.config?.startingProviderExclusions !== undefined || input.config?.capabilityRepairExcludedProviders !== undefined
+    || input.config?.linearRunSession !== undefined) {
     throw new Error('Repair identity and inherited account restrictions are assigned only by the coordinator.');
   }
   const startingProviderExclusions = currentProviderExclusions(host);
@@ -132,8 +135,17 @@ export async function createPlanQueueRun(input: StartRunInput, host: RunCreateHo
   });
   const { repoRoot, parent } = place;
   const glob = input.glob ?? input.config?.glob;
+  // A run a Linear run session starts is part of that session's work: its sessions lose Linear too
+  // (`linear-run-session.ts`), so its routing is held to Claude and Codex from the start.
+  const linearRun = isLinearRunSession(parent.metadata);
   const { config, routing, setAside, accountNotes, checklistSetAside } = await prepareRunConfig(place, input, host, {
-    startingProviderExclusions, extra: repair.repository === undefined ? {} : { capabilityRepairRepository: repair.repository } });
+    startingProviderExclusions,
+    extra: { ...(repair.repository === undefined ? {} : { capabilityRepairRepository: repair.repository }), ...(linearRun ? { linearRunSession: true } : {}) },
+    ...(linearRun ? {
+      checkRouting: (routing: PlanQueueRouting) => assertLinearRunSessionRouting(routing, parent),
+      excludedProviders: providersWithoutLinearRun(),
+    } : {}),
+  });
   const documents = await workSourceForRun({ kind: input.kind }).discover(repoRoot, { kind: input.kind, glob });
   // No await from here until the items are written: reading the owned set and
   // claiming documents is atomic on the main thread, so two concurrent starts

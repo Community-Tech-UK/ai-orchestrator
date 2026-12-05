@@ -19,11 +19,12 @@ import type { InstanceCreateConfig } from '../../shared/types/instance.types';
 import { selectCurrentQueueVerifier } from './plan-queue-checker-routing';
 import type { PlanQueueFlowHost, PlanQueueInstancePort } from './plan-queue-host';
 import {
-  _setLinearProviderPolicyForTesting, excludedProvidersForRun, LinearProviderPolicy, PlanQueueProviderNotAllowed,
-  type LinearRunTeam,
+  _setLinearProviderPolicyForTesting, assertLinearRunSessionProvider, assertLinearRunSessionRouting, excludedProvidersForRun,
+  LinearProviderPolicy, PlanQueueProviderNotAllowed, providersWithoutLinearRun, type LinearRunTeam,
 } from './plan-queue-linear-providers';
 import { changeRunRouting } from './plan-queue-run-routing-change';
 import { planQueueProviderChoices, type PlanQueueRoutingDeps } from './plan-queue-routing';
+import { canRunLinearTickets, linearRunProviderRefusal } from '../../shared/utils/linear-run-session';
 import { spawnQueueInstance } from './plan-queue-spawn';
 import { newPlanQueueItem } from './plan-queue-state';
 import { selectPlanQueueVerifier } from './plan-queue-verifier-select';
@@ -32,7 +33,11 @@ import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 const COM: LinearRunTeam = { teamId: 'team-com', teamKey: 'COM' };
 const ORC: LinearRunTeam = { teamId: 'team-orc', teamKey: 'ORC' };
 const labelOf = (id: string): string => planQueueProviderChoices().find((choice) => choice.id === id)!.label;
-const refusal = (provider: string, key: string): RegExp => new RegExp(`^${labelOf(provider)} is not allowed to see tickets from the ${key} team\\.`);
+/** The refusal a provider gets: Claude and Codex by the team's list, every other provider because Harness cannot take Linear's tools away. */
+const refusal = (provider: string, key: string): string | RegExp =>
+  canRunLinearTickets(provider)
+    ? new RegExp(`^${labelOf(provider)} is not allowed to see tickets from the ${key} team\\.`)
+    : linearRunProviderRefusal([labelOf(provider)]);
 
 let saved: { teamId: string; providers: string[] }[];
 let runTeams: LinearRunTeam[];
@@ -49,11 +54,11 @@ afterEach(() => _setLinearProviderPolicyForTesting(null));
 describe('the list for a run', () => {
   it('is the providers every team with a ticket in the run allows, not the union', () => {
     saved = [
-      { teamId: COM.teamId, providers: ['claude', 'codex', 'copilot'] },
-      { teamId: ORC.teamId, providers: ['codex', 'copilot', 'cursor'] },
+      { teamId: COM.teamId, providers: ['claude', 'codex'] },
+      { teamId: ORC.teamId, providers: ['codex'] },
     ];
-    expect(policy.allowedProviders([COM])).toEqual(['claude', 'codex', 'copilot']);
-    expect(policy.allowedProviders([COM, ORC])).toEqual(['codex', 'copilot']);
+    expect(policy.allowedProviders([COM])).toEqual(['claude', 'codex']);
+    expect(policy.allowedProviders([COM, ORC])).toEqual(['codex']);
   });
 
   it('is empty for a team with no saved entry and for a team whose list is empty', () => {
@@ -69,11 +74,11 @@ describe('the list for a run', () => {
     expect(() => policy.assertProviderAllowed([], 'claude')).toThrow('This Linear run has no tickets, so no provider is allowed for it.');
   });
 
-  it('compares through the provider ids the routing uses, so openai is codex and gemini is antigravity', () => {
+  it('compares through the provider ids the routing uses, so openai is codex, and gemini is antigravity, which is never allowed', () => {
     saved = [{ teamId: COM.teamId, providers: ['codex', 'antigravity'] }];
     expect(() => policy.assertProviderAllowed([COM], 'openai')).not.toThrow();
     expect(() => policy.assertProviderAllowed([COM], ' Codex ')).not.toThrow();
-    expect(() => policy.assertProviderAllowed([COM], 'gemini')).not.toThrow();
+    expect(() => policy.assertProviderAllowed([COM], 'gemini')).toThrow(refusal('antigravity', 'COM'));
     expect(() => policy.assertProviderAllowed([COM], 'claude')).toThrow(PlanQueueProviderNotAllowed);
   });
 
@@ -97,6 +102,49 @@ describe('the list for a run', () => {
   });
 });
 
+describe('providers Harness cannot take Linear\'s tools away from', () => {
+  const others = ['antigravity', 'copilot', 'cursor', 'grok', 'opencode'];
+  const present = others.filter((id) => planQueueProviderChoices().some((choice) => choice.id === id));
+
+  it('has providers to test against', () => {
+    expect(present.length).toBeGreaterThan(0);
+  });
+
+  it('refuses them with the shared sentence even when every team saves them', () => {
+    saved = [{ teamId: COM.teamId, providers: ['claude', 'codex', ...others] }];
+    for (const provider of present) {
+      expect(() => policy.assertProviderAllowed([COM], provider)).toThrow(PlanQueueProviderNotAllowed);
+      let message = '';
+      try { policy.assertProviderAllowed([COM], provider); } catch (error) { message = (error as Error).message; }
+      expect(message).toBe(linearRunProviderRefusal([labelOf(provider)]));
+    }
+  });
+
+  it('never lists them as allowed, even when saved, and lists them as checker exclusions', () => {
+    saved = [{ teamId: COM.teamId, providers: ['claude', 'codex', ...others] }];
+    expect(policy.allowedProviders([COM])).toEqual(['claude', 'codex']);
+    const excluded = policy.checkerExclusions([COM]);
+    for (const provider of present) expect(excluded).toContain(provider);
+    expect(excluded).not.toContain('claude');
+    expect(excluded).not.toContain('codex');
+  });
+
+  it('still lets Claude and Codex through when saved', () => {
+    saved = [{ teamId: COM.teamId, providers: ['claude', 'codex', ...others] }];
+    expect(() => policy.assertProviderAllowed([COM], 'claude')).not.toThrow();
+    expect(() => policy.assertProviderAllowed([COM], 'codex')).not.toThrow();
+  });
+
+  it('refuses a routing whose checker is one of them, with the shared sentence', () => {
+    saved = [{ teamId: COM.teamId, providers: ['claude', 'codex', ...others] }];
+    const provider = present[0]!;
+    const routing: PlanQueueRouting = { workers: [{ provider: 'claude' }], verifiers: [{ provider }] } as PlanQueueRouting;
+    expect(() => policy.assertRoutingAllowed([COM], routing, { provider: 'claude' })).toThrow(
+      linearRunProviderRefusal([labelOf(provider)]),
+    );
+  });
+});
+
 describe('when routing is chosen or changed', () => {
   const parent = { provider: 'claude' };
   const routing = (value: Partial<PlanQueueRouting>): PlanQueueRouting => ({ workers: [], verifiers: [], ...value });
@@ -106,15 +154,21 @@ describe('when routing is chosen or changed', () => {
   });
 
   it.each([
-    ['a worker choice', { workers: [{ provider: 'claude' }, { provider: 'cursor' }] }, 'cursor'],
-    ['the step-up choice', { workers: [{ provider: 'claude' }], stepUp: { provider: 'copilot' } }, 'copilot'],
-    ['a checker choice', { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'codex' }, { provider: 'grok' }] }, 'grok'],
+    ['a worker choice', { workers: [{ provider: 'claude' }, { provider: 'codex' }] }, 'codex'],
+    ['the step-up choice', { workers: [{ provider: 'claude' }], stepUp: { provider: 'codex' } }, 'codex'],
+    ['a checker choice', { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'claude' }, { provider: 'codex' }] }, 'codex'],
+    ['a worker choice that Linear work is never allowed on', { workers: [{ provider: 'claude' }, { provider: 'cursor' }] }, 'cursor'],
+    ['the step-up choice that Linear work is never allowed on', { workers: [{ provider: 'claude' }], stepUp: { provider: 'copilot' } }, 'copilot'],
+    ['a checker choice that Linear work is never allowed on', { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'claude' }, { provider: 'grok' }] }, 'grok'],
   ] as const)('refuses %s that is not on the list', (_name, value, provider) => {
+    saved = [{ teamId: COM.teamId, providers: ['claude'] }];
     expect(() => policy.assertRoutingAllowed([COM], routing(value as unknown as Partial<PlanQueueRouting>), parent)).toThrow(refusal(provider, 'COM'));
   });
 
   it('uses the starting session\'s provider when there is no worker choice, so that provider must be on the list', () => {
-    expect(() => policy.assertRoutingAllowed([COM], routing({}), { provider: 'codex' })).not.toThrow();
+    saved = [{ teamId: COM.teamId, providers: ['claude'] }];
+    expect(() => policy.assertRoutingAllowed([COM], routing({}), { provider: 'claude' })).not.toThrow();
+    expect(() => policy.assertRoutingAllowed([COM], routing({}), { provider: 'codex' })).toThrow(refusal('codex', 'COM'));
     expect(() => policy.assertRoutingAllowed([COM], routing({}), { provider: 'cursor' })).toThrow(refusal('cursor', 'COM'));
     expect(() => policy.assertRoutingAllowed([COM], routing({}), {})).toThrow(/no named provider/);
     expect(() => policy.assertRoutingAllowed([COM], routing({}), { provider: 'auto' })).toThrow(/no named provider/);
@@ -171,6 +225,22 @@ describe('automatic checker choice', () => {
   it('leaves a plans run exactly as it was', () => {
     expect(excludedProvidersForRun({ ...ticketsRun(), kind: 'plans' })).toBeUndefined();
     expect(excludedProvidersForRun({ ...ticketsRun({ capabilityRepairExcludedProviders: ['grok'] }), kind: 'plans' })).toEqual(['grok']);
+  });
+
+  it('leaves every provider but Claude and Codex out of a run a Linear run session started, with its repair exclusions', () => {
+    const excluded = excludedProvidersForRun({ ...ticketsRun({ linearRunSession: true, capabilityRepairExcludedProviders: ['codex'] }), kind: 'plans' })!;
+    expect(excluded).toEqual(expect.arrayContaining(['codex', ...providersWithoutLinearRun()]));
+    expect(excluded).not.toContain('claude');
+    expect(providersWithoutLinearRun()).toEqual(planQueueProviderChoices().map((choice) => choice.id).filter((id) => !canRunLinearTickets(id)));
+  });
+
+  it('holds a run a Linear run session started to named Claude or Codex choices', () => {
+    expect(() => assertLinearRunSessionRouting({ workers: [{ provider: 'codex' }], verifiers: [{ provider: 'claude' }] }, {})).not.toThrow();
+    expect(() => assertLinearRunSessionRouting({ workers: [], verifiers: [] }, { provider: 'claude' })).not.toThrow();
+    expect(() => assertLinearRunSessionRouting({ workers: [], verifiers: [] }, {})).toThrow(PlanQueueProviderNotAllowed);
+    expect(() => assertLinearRunSessionRouting({ workers: [{ provider: 'claude' }], verifiers: [], stepUp: { provider: 'grok' } }, {}))
+      .toThrow(linearRunProviderRefusal([planQueueProviderChoices().find((choice) => choice.id === 'grok')!.label]));
+    expect(() => assertLinearRunSessionProvider('auto')).toThrow(/needs a named provider, Claude or Codex/);
   });
 
   it('turns a failure to read the run\'s teams into a refusal with the reason, so the item parks instead of hanging', async () => {
@@ -358,6 +428,16 @@ describe('when any session is created', () => {
     expect(vi.mocked(instances.createInstance).mock.calls.at(-1)![0].metadata).not.toHaveProperty('planQueueRunKind');
   });
 
+  it.each(['worker', 'triage', 'verifier'])('marks a Linear run\'s %s session as a Linear run session, and a plans run\'s none', async role => {
+    await spawnQueueInstance(config(role, role === 'verifier' ? 'codex' : undefined), spawnHost());
+    expect(vi.mocked(instances.createInstance).mock.calls.at(-1)![0].metadata).toMatchObject({ planQueueRunKind: 'tickets', linearRunSession: true });
+    run = { ...run, kind: 'plans' };
+    await spawnQueueInstance(config(role, role === 'verifier' ? 'codex' : undefined), spawnHost());
+    const plain = vi.mocked(instances.createInstance).mock.calls.at(-1)![0].metadata;
+    expect(plain).not.toHaveProperty('linearRunSession');
+    expect(plain).not.toHaveProperty('planQueueRunKind');
+  });
+
   it('a failure to read the run\'s teams stops the session with the reason instead of starting it', async () => {
     _setLinearProviderPolicyForTesting(new LinearProviderPolicy({ readTeams: () => saved, teamsOfRun: () => { throw new Error('table unavailable'); } }));
     await expect(spawnQueueInstance(config('worker'), spawnHost())).rejects.toThrow('table unavailable');
@@ -386,6 +466,9 @@ describe('after set-routing', () => {
 
   it.each(['panel', 'parent'] as const)('a change to a provider that is not on the list is refused and nothing is saved, from the %s', async (actor) => {
     const { run, host, deps } = fixture();
+    saved = [{ teamId: COM.teamId, providers: ['claude'] }];
+    await expect(changeRunRouting(host, run, { workers: [{ provider: 'codex' }], verifiers: [] }, actor, false, deps)).rejects.toThrow(refusal('codex', 'COM'));
+    expect(host.upsertRun).not.toHaveBeenCalled();
     const before = JSON.stringify(run.config.routing);
     await expect(changeRunRouting(host, run, { workers: [{ provider: 'cursor' }], verifiers: [] }, actor, false, deps)).rejects.toThrow(refusal('cursor', 'COM'));
     expect(host.upsertRun).not.toHaveBeenCalled();
@@ -396,6 +479,9 @@ describe('after set-routing', () => {
 
   it('refuses a checker choice and a step-up choice that are not on the list', async () => {
     const { run, host, deps } = fixture();
+    saved = [{ teamId: COM.teamId, providers: ['claude'] }];
+    await expect(changeRunRouting(host, run, { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'codex' }] }, 'panel', false, deps)).rejects.toThrow(refusal('codex', 'COM'));
+    await expect(changeRunRouting(host, run, { workers: [{ provider: 'claude' }], verifiers: [], stepUp: { provider: 'codex' } }, 'panel', false, deps)).rejects.toThrow(refusal('codex', 'COM'));
     await expect(changeRunRouting(host, run, { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'cursor' }] }, 'panel', false, deps)).rejects.toThrow(refusal('cursor', 'COM'));
     await expect(changeRunRouting(host, run, { workers: [{ provider: 'claude' }], verifiers: [], stepUp: { provider: 'copilot' } }, 'panel', false, deps)).rejects.toThrow(refusal('copilot', 'COM'));
     expect(host.upsertRun).not.toHaveBeenCalled();
@@ -403,6 +489,9 @@ describe('after set-routing', () => {
 
   it('refuses an empty worker list when the starting session is on a provider that is not on the list', async () => {
     const { run, host, deps } = fixture();
+    saved = [{ teamId: COM.teamId, providers: ['claude'] }];
+    host.parentRoute = () => ({ provider: 'codex' });
+    await expect(changeRunRouting(host, run, { workers: [], verifiers: [] }, 'panel', false, deps)).rejects.toThrow(refusal('codex', 'COM'));
     host.parentRoute = () => ({ provider: 'cursor' });
     await expect(changeRunRouting(host, run, { workers: [], verifiers: [] }, 'panel', false, deps)).rejects.toThrow(refusal('cursor', 'COM'));
     expect(host.upsertRun).not.toHaveBeenCalled();

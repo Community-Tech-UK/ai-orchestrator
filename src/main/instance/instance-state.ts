@@ -25,6 +25,7 @@ import type { InstanceRuntimeSummary } from '../../shared/types/local-model-runt
 import type { ExecutionLocation } from '../../shared/types/worker-node.types';
 import type { ActivityState } from '../../shared/types/activity.types';
 import { SET_ASIDE_FOLDER_METADATA, setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
+import { isLinearRunSession, linearRunSessionMark } from '../../shared/utils/linear-run-session';
 import { LIMITS } from '../../shared/constants/limits';
 import {
   getRecoverySensitiveValues,
@@ -583,6 +584,8 @@ export class InstanceStateManager extends EventEmitter {
                   ...(metadata['continuityRevival'] === true ? { continuityRevival: true } : {}),
                   // A folder path, not an identity: the Plan Queue page uses it to recognise a revived Set aside agent.
                   ...(setAsideFolderOf(metadata) ? { [SET_ASIDE_FOLDER_METADATA]: setAsideFolderOf(metadata) } : {}),
+                  // A flag, not an identity: a revived Linear ticket session must still get no Linear tools.
+                  ...linearRunSessionMark(isLinearRunSession(metadata)),
                 }
               : metadata,
           }

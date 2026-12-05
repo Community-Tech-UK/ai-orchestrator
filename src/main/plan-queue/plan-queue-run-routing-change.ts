@@ -5,7 +5,7 @@ import {
   assertRoutingInstalled, defaultPlanQueueRoutingDeps, describeRouting, resolveRunRouting,
   type PlanQueueParentRoute, type PlanQueueRoutingDeps, PlanQueueRoutingError,
 } from './plan-queue-routing';
-import { getLinearProviderPolicy } from './plan-queue-linear-providers';
+import { assertLinearRunSessionRouting, getLinearProviderPolicy } from './plan-queue-linear-providers';
 import type { PlanQueueRun } from './plan-queue.types';
 
 const logger = getLogger('PlanQueueRunRoutingChange');
@@ -44,10 +44,14 @@ export async function changeRunRouting(
   }, { ...deps, readSaved: () => ({
     workers: choice.workers, verifiers: actor === 'parent' ? [] : choice.verifiers, ...(choice.stepUp ? { stepUp: choice.stepUp } : {}),
   }) });
-  // A Linear run's tickets go only to providers every one of its teams allows. Checked again just before saving,
-  // because the teams' lists can change while the checks below wait; a refused change saves nothing.
+  // A Linear run's tickets go only to providers every one of its teams allows, and a run a Linear run session started
+  // stays on Claude and Codex. Checked again just before saving, because the teams' lists can change while the checks
+  // below wait; a refused change saves nothing.
   const assertLinearProviders = (): void => {
-    if (run.kind !== 'tickets') return;
+    if (run.kind !== 'tickets') {
+      if (run.config.linearRunSession) assertLinearRunSessionRouting(routing, host.parentRoute(run));
+      return;
+    }
     const policy = getLinearProviderPolicy();
     policy.assertRoutingAllowed(policy.teamsOf(run.id), routing, host.parentRoute(run));
   };

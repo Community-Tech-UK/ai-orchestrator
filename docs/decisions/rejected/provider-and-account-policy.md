@@ -13,6 +13,20 @@ Source: October 10 and October 20 research lists (`claude_oct-todo.md`, “Previ
 - Stance: Rejected.
 - Reason: Decision 2 on 10 October declined this change.
 - Reopen when: James explicitly changes that decision.
+- Exception (Decision 4, 8 November 2026; built 5 December 2026): a session that works on a Linear ticket (every
+  session of a Plan Queue run of Linear tickets, from the page or spare time, and every session one of those starts)
+  gets no Linear tools by any route. Linear signs every call in as James, and moving a ticket to a team's ready status
+  approves it for Harness to build, so such a session could approve or change tickets as him. Its Claude sessions deny
+  every Linear server, Claude in Chrome included; its Codex sessions run with Codex's app connectors switched off
+  (switching off only the Linear app does not remove its tools) and without Linear servers; Harness's own Linear
+  connectors, the Browser Gateway and desktop control are left out; it runs only on this Mac; and no other provider may
+  work on a Linear ticket. It cannot hand work to a session that keeps Linear: it may not write scheduled jobs, start
+  a session on another computer, or message a session that has Linear's tools. `scripts/probe-linear-tools.ts` proves
+  the tool removal with the installed CLIs.
+- Every other session keeps Linear and James's other plugins and servers: his own chats, automations (several use
+  Linear on purpose, for example the BinsOut checks that comment on COM tickets), Plan Queue runs of plan and
+  live-test files that no Linear ticket session started, loops, and their children. The exposure that leaves (an agent in one of those moving a ticket to a
+  ready status) is accepted; agents are told never to do it in `~/.claude/docs/linear-ticket-writing.md`.
 
 ## Claude mcp_toggle as a session-only control
 

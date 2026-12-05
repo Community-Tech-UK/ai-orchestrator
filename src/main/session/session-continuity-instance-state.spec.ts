@@ -54,6 +54,14 @@ describe('instanceToContinuityState', () => {
     expect('planQueueSetAsideFolder' in instanceToContinuityState(other, CONFIG)).toBe(false);
   });
 
+  it('records the Linear run mark, so a revived ticket session gets no Linear tools, and nothing for other sessions', () => {
+    const marked = createInstance({ workingDirectory: '/workspace', metadata: { linearRunSession: true } });
+    const plain = createInstance({ workingDirectory: '/workspace', metadata: { other: 1 } });
+
+    expect(instanceToContinuityState(marked, CONFIG).linearRunSession).toBe(true);
+    expect('linearRunSession' in instanceToContinuityState(plain, CONFIG)).toBe(false);
+  });
+
   it('leaves the flag off ordinary and automation sessions', () => {
     const own = createInstance({ workingDirectory: '/workspace' });
     const automation = createInstance({

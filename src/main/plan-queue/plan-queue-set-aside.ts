@@ -18,6 +18,7 @@ import type { PlanQueueControlPayload } from '@contracts/schemas/plan-queue';
 import { AUTOMATION_FAILURE_STATUSES } from '../../shared/types/instance-status-policy';
 import { planQueueIsDiscarded } from '../../shared/utils/plan-queue-discarded';
 import { SET_ASIDE_FOLDER_METADATA, setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
+import { canRunLinearTickets } from '../../shared/utils/linear-run-session';
 import { getLogger } from '../logging/logger';
 import { ORCHESTRATOR_TOOL_DESCRIBE_NAME, ORCHESTRATOR_TOOL_SEARCH_NAME } from '../mcp/orchestrator-mcp-deferral';
 import { gitExec } from '../workspace/git/git-exec';
@@ -171,6 +172,8 @@ export interface PlanQueueSetAsideDeps {
   discard(itemId: string, actor: string): Promise<void>;
   /** True when discarding the job would cancel a capability repair whose own job has not finished. */
   lastCheckOfUnfinishedRepair(itemId: string): boolean;
+  /** The `defaultCli` setting when it names a provider; null for 'auto'. */
+  defaultProvider(): string | null;
   /** Harness's own source folder, if Harness can find it; the agent may fix Harness bugs there. */
   harnessSource?: () => Promise<string | undefined>;
   /** Runs bulk changes with one page update per run instead of one per save. */
@@ -206,10 +209,15 @@ export class PlanQueueSetAsideAgents {
     const working = this.deps.instances.getAllInstances().find(({ id }) => this.folderOf(id) === folder && this.isWorking(id));
     if (working) return working.id;
     const harnessSource = await this.deps.harnessSource?.();
+    // The agent works through whatever is set aside in the folder, Linear tickets included, and a ticket can be set
+    // aside after it starts. So its folder marker makes it a Linear run session (`isLinearRunSession`), and it runs on
+    // a provider Linear's tools can be taken away from.
+    const preferred = this.deps.defaultProvider();
     const { id } = await this.deps.instances.createInstance({
       workingDirectory: folder,
       displayName: `Sort out set-aside work: ${path.basename(folder)}`,
       initialPrompt: setAsideAgentBrief(folder, jobs, harnessSource),
+      provider: preferred && canRunLinearTickets(preferred) ? preferred : 'claude',
       metadata: { [SET_ASIDE_FOLDER_METADATA]: folder },
     });
     this.kept(id);

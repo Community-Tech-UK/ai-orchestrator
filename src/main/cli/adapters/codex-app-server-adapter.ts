@@ -364,9 +364,9 @@ export abstract class CodexAppServerAdapter extends CodexExecAdapter {
     const hardenedMode = this.isHardenedModeConfigured();
     const appServerAvailable =
       Boolean(status.metadata?.['appServerAvailable']) && !hardenedMode;
-    if (this.cliConfig.mcpServersConfigToml) {
-      this.prepareCodexHome(appServerAvailable ? 'app-server' : 'exec');
-    } else if (!this.config.env?.['CODEX_HOME']) {
+    // A Linear run session always gets the home Harness prepares, never one already set, since only that home has the
+    // Linear servers left out (`codex-linear-servers.ts`).
+    if (this.cliConfig.mcpServersConfigToml || this.cliConfig.dropLinearServers || !this.config.env?.['CODEX_HOME']) {
       this.prepareCodexHome(appServerAvailable ? 'app-server' : 'exec');
     }
 

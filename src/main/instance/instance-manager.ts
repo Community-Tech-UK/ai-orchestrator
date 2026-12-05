@@ -31,6 +31,7 @@ import { removeInstanceComputerUseMode } from './lifecycle/computer-use-scoping'
 import { removeInstanceHardened } from './lifecycle/hardened-mode-scoping';
 import { removeInstanceSignalFence } from './lifecycle/signal-fence-scoping';
 import { removeInstanceContainedExecution } from './lifecycle/contained-execution-scoping';
+import { removeInstanceLinearRun } from './lifecycle/linear-run-session-scoping';
 import { removeInstanceTaskTools } from './lifecycle/task-tools-scoping';
 import { getHandoffStateService } from '../session/handoff-state-service';
 import { getSessionQueueService } from '../session/session-queue-service';
@@ -798,6 +799,7 @@ export class InstanceManager extends EventEmitter {
       removeInstanceHardened(instanceId);
       removeInstanceSignalFence(instanceId);
       removeInstanceContainedExecution(instanceId);
+      removeInstanceLinearRun(instanceId);
       getInputTurnRegistry().forget(instanceId);
       removeInstanceTaskTools(instanceId);
       getHandoffStateService().removeInstance(instanceId);

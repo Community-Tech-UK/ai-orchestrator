@@ -1345,6 +1345,28 @@ describe('HistoryManager', () => {
     expect(manualEntry?.isAutomation).toBeUndefined();
   });
 
+  it('writes the Linear run mark on the entry, keeps it through a later unmarked archive of the thread, and adds none otherwise', async () => {
+    const { HistoryManager } = await import('./history-manager');
+    const manager = track(new HistoryManager());
+    const base = (id: string, thread: string, metadata?: Record<string, unknown>) => makeInstance({
+      id,
+      historyThreadId: thread,
+      sessionId: `session-${id}`,
+      ...(metadata ? { metadata } : {}),
+      outputBuffer: [message(`m-${id}`, 'user', `work on ${id}`, 10)],
+    });
+
+    await manager.archiveInstance(base('marked', 'thread-marked', { linearRunSession: true }), 'completed');
+    await manager.archiveInstance(base('plain', 'thread-plain'), 'completed');
+    const find = (thread: string) => manager.getEntries().find((e) => e.historyThreadId === thread);
+    expect(find('thread-marked')?.linearRunSession).toBe(true);
+    expect(find('thread-plain')?.linearRunSession).toBeUndefined();
+
+    // The same thread, archived again from a session that no longer carries the mark.
+    await manager.archiveInstance(base('marked-again', 'thread-marked'), 'completed');
+    expect(find('thread-marked')?.linearRunSession).toBe(true);
+  });
+
   it('carries hidden-automation visibility into the archived entry', async () => {
     const { HistoryManager } = await import('./history-manager');
     const manager = track(new HistoryManager());

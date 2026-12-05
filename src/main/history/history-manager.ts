@@ -36,6 +36,7 @@ import { recoverFalseMissingOpeningPromptRepair } from './native-claude-false-re
 import { projectMemoryKeysEqual } from '../memory/project-memory-key';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
+import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { archiveHistoryEntry, unarchiveHistoryEntry } from './history-archive-state';
 import { getCompleteInstanceMessages } from './complete-instance-messages';
 import { isSessionNotFoundText } from '../cli/adapters/resume-error-classifier';
@@ -292,6 +293,7 @@ export class HistoryManager {
         executionLocation,
         mobileProfileId: memberProfileIdOf(instance.metadata) ?? previousEntries.find((e) => e.mobileProfileId)?.mobileProfileId,
         planQueueSetAsideFolder: setAsideFolderOf(instance.metadata) ?? previousEntries.find((e) => e.planQueueSetAsideFolder)?.planQueueSetAsideFolder,
+        ...(isLinearRunSession(instance.metadata) || previousEntries.some((e) => e.linearRunSession) ? { linearRunSession: true } : {}),
         snippets,
         // Net line-change summary for the completed session, shown as the
         // +add/-del badge on the history rail. Falls back to a previous entry's

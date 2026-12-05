@@ -13,6 +13,7 @@ import { getSeededInitialUserMessage } from './initial-user-message';
 import { markFreshInitialSubmission } from './initial-submission-capture';
 import { crossPlatformBasename } from '../../../shared/utils/cross-platform-path';
 import { normalizeOpenCodeAdditionalDirectories } from '../../../shared/utils/opencode-additional-directories';
+import { isLinearRunSession, linearRunSessionMark } from '../../../shared/utils/linear-run-session';
 import {
   generateId,
   generateInstanceId,
@@ -176,10 +177,20 @@ export function buildInstanceRecord(
     errorCount: 0,
     restartCount: 0,
     ...(config.automationAuthority ? { automationAuthority: Object.freeze({ ...config.automationAuthority }) } : {}),
-    metadata: config.metadata,
+    metadata: inheritLinearRunMark(config, options),
   };
   if (isFreshSession && currentSubmission) markFreshInitialSubmission(instance, currentSubmission);
   return instance;
+}
+
+/** A session a Linear run session starts is one too, at any depth (`linear-run-session.ts`). */
+function inheritLinearRunMark(
+  config: InstanceCreateConfig,
+  options: BuildInstanceRecordOptions,
+): InstanceCreateConfig['metadata'] {
+  const parent = config.parentId ? options.getParent(config.parentId) : undefined;
+  if (!isLinearRunSession(parent?.metadata) || isLinearRunSession(config.metadata)) return config.metadata;
+  return { ...config.metadata, ...linearRunSessionMark(true) };
 }
 
 function getLocalModelRuntimeTarget(

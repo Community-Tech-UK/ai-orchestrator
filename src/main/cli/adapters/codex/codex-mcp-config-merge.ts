@@ -27,8 +27,13 @@ export function mergeCodexMcpConfig(userConfig: string, injectedConfig: string, 
     } else collect(entry, []);
   }
 
+  const merged = removeCodexMcpServers(userConfig, (name) => stripUserServers || ownedNames.has(name));
+  return [merged.trimEnd(), injectedConfig.trim()].filter(Boolean).join('\n\n');
+}
+
+/** Remove the `mcp_servers` entries `ownsName` picks, keeping everything else verbatim. */
+export function removeCodexMcpServers(userConfig: string, ownsName: (name: string) => boolean): string {
   const edits: Edit[] = [];
-  const ownsName = (name: string): boolean => stripUserServers || ownedNames.has(name);
   const removeOwned = (node: AST.TOMLKeyValue, base: (string | number)[]): void => {
     const path = [...base, ...keyParts(node.key)];
     if (path[0] !== 'mcp_servers') return;
@@ -56,5 +61,5 @@ export function mergeCodexMcpConfig(userConfig: string, injectedConfig: string, 
   edits.sort((left, right) => right.start - left.start);
   let merged = userConfig;
   for (const edit of edits) merged = merged.slice(0, edit.start) + edit.text + merged.slice(edit.end);
-  return [merged.trimEnd(), injectedConfig.trim()].filter(Boolean).join('\n\n');
+  return merged;
 }

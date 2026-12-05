@@ -179,6 +179,8 @@ export interface SessionState {
   mobileProfileId?: string;
   /** The folder this session sorts out as the Plan Queue's Set aside agent; a revived agent keeps its tools. */
   planQueueSetAsideFolder?: string;
+  /** The session works on a Linear ticket, so a revived session still gets no Linear tools (`linear-run-session.ts`). */
+  linearRunSession?: boolean;
   /** Failover preferences (Plan Queue account rules); see `Instance.accountPreferences`. */
   accountPreferences?: AccountPreferences;
   /**

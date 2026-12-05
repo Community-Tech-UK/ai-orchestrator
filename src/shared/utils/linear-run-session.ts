@@ -1,0 +1,49 @@
+/**
+ * Marks a session that works on a Linear ticket: every session of a Plan Queue run of Linear tickets (started from the
+ * page or by spare time), and every session one of those starts. Such a session gets no Linear tools by any route,
+ * because Linear signs every call in as James and moving a ticket to the team's ready status approves it for Harness
+ * to build (spec: 2026-12-05 sessions working on a Linear ticket get no Linear tools).
+ *
+ * The queue sets it (`plan-queue-spawn.ts`), for a ticket run and for a run a Linear run session started, which records
+ * that in its config (`plan-queue-run-create.ts`). Every Set aside agent counts as one by its folder marker. A child
+ * gets it from its parent (`instance-create-builder.ts`, `plan-queue-livetest-child.ts`), and session continuity and
+ * History carry it, because a revived or reopened session gets new metadata.
+ */
+import { setAsideFolderOf } from './plan-queue-set-aside-agent';
+
+export const LINEAR_RUN_SESSION_METADATA = 'linearRunSession';
+
+/**
+ * A Set aside agent is always one (`plan-queue-set-aside.ts`), including one started or saved before the mark existed,
+ * whose folder marker is all it carries.
+ */
+export function isLinearRunSession(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
+  return metadata?.[LINEAR_RUN_SESSION_METADATA] === true || setAsideFolderOf(metadata) !== undefined;
+}
+
+/** The metadata entry that marks a session, to spread into a create config's metadata. */
+export function linearRunSessionMark(marked: boolean): Record<string, true> {
+  return marked ? { [LINEAR_RUN_SESSION_METADATA]: true } : {};
+}
+
+/**
+ * The providers whose sessions Harness can take every Linear tool away from, proved on 5 December 2026: Claude by
+ * denying each Linear server (`claude-linear-denials.ts`), Codex by switching its app connectors off and leaving
+ * Linear servers out of the configuration Harness builds for it. No other provider may work on a Linear ticket.
+ */
+export const LINEAR_RUN_PROVIDERS = ['claude', 'codex'] as const;
+
+export function canRunLinearTickets(provider: string): provider is (typeof LINEAR_RUN_PROVIDERS)[number] {
+  return (LINEAR_RUN_PROVIDERS as readonly string[]).includes(provider);
+}
+
+/** The refusal for any other provider, or several at once (the Plan Queue page), with names as the app shows them. */
+export function linearRunProviderRefusal(providerLabels: readonly string[]): string {
+  const last = providerLabels[providerLabels.length - 1] ?? '';
+  const names = providerLabels.length > 1 ? `${providerLabels.slice(0, -1).join(', ')} and ${last}` : last;
+  return `${names} can't be used for Linear tickets: Harness can't take Linear's tools away from ${providerLabels.length > 1 ? 'their' : 'its'} sessions.`;
+}
+
+/** The refusal for a Linear run session placed on another computer, where Harness can't take Linear's tools away. */
+export const LINEAR_RUN_REMOTE_REFUSAL =
+  'This session works on a Linear ticket, so it can only run on this Mac, where Harness can take Linear\'s tools away from it.';

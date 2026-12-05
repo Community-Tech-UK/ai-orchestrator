@@ -12,8 +12,9 @@ import type { PlanQueueItem, PlanQueueWorkerSession, PlanQueueRun } from './plan
 import { PlanQueueSpawnStoppedByUser } from './plan-queue-user-close';
 import { isProviderExcludedFromAutomation } from '../providers/automation-provider-exclusions';
 import { mergePlanQueueAccountRules } from './plan-queue-account-rules';
-import { getLinearProviderPolicy } from './plan-queue-linear-providers';
+import { assertLinearRunSessionProvider, getLinearProviderPolicy } from './plan-queue-linear-providers';
 import { workSourceFor } from './plan-queue-work-sources';
+import { linearRunSessionMark } from '../../shared/utils/linear-run-session';
 
 /** How long work that found no usage left waits before the queue looks again. */
 export const USAGE_RECHECK_MS = 5 * 60_000;
@@ -93,13 +94,20 @@ export async function spawnQueueInstance(
     }
     // A Linear run's text goes only to providers every one of its teams allows, as that list stands now. Every role,
     // a respawn and a reopened conversation pass through here, and a missing or `auto` provider is refused.
+    // A run a Linear run session started runs only on Claude or Codex, like a ticket run.
     const run = runOf();
     if (run?.kind === 'tickets') {
       const policy = getLinearProviderPolicy();
       policy.assertProviderAllowed(policy.teamsOf(run.id), chosenRoute.provider);
+    } else if (run?.config.linearRunSession) {
+      assertLinearRunSessionProvider(chosenRoute.provider);
     }
-    // The mark stops a live move to another provider (`linear-session-provider-guard.ts`).
-    const kindMark = run?.kind === 'tickets' ? { planQueueRunKind: 'tickets' } : {};
+    // The kind mark stops a live move to another provider (`linear-session-provider-guard.ts`); the Linear run mark
+    // takes Linear's tools away from the session and every session it starts (`linear-run-session.ts`). The run's own
+    // record carries the mark, so a session started after the starting session has gone gets it too.
+    const kindMark = run?.kind === 'tickets'
+      ? { planQueueRunKind: 'tickets', ...linearRunSessionMark(true) }
+      : linearRunSessionMark(run?.config.linearRunSession === true);
     return { ...chosenRoute, metadata: { ...chosenRoute.metadata, unattended: true, ...kindMark } };
   };
   // Choosing and checking usage yield; repeat them if James changes the run's

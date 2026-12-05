@@ -54,6 +54,7 @@ import type { WorkerNodeInfo } from '../../shared/types/worker-node.types';
 import type { InstanceManager } from '../instance/instance-manager';
 import type { WindowManager } from '../window-manager';
 import { getLogger } from '../logging/logger';
+import { isLinearRunSession, LINEAR_RUN_REMOTE_REFUSAL } from '../../shared/utils/linear-run-session';
 import { broadcastSettingsChanged } from '../ipc/handlers/settings-broadcast';
 import type { AppInitializationStep } from './initialization-steps';
 import { resolveOrchestratorToolsEvidenceContext } from './orchestrator-tools-evidence-context';
@@ -329,6 +330,11 @@ export function createOrchestratorToolsStep(
               reason: spawnDecision.reason,
             });
             throw new Error(`run_on_node blocked: ${spawnDecision.reason}`);
+          }
+          // A session on another computer keeps whatever Linear tools that computer has, so a session working on a
+          // Linear ticket never starts one (`linear-run-session.ts`).
+          if (isLinearRunSession(callerInstance?.metadata)) {
+            throw new Error(`run_on_node blocked: ${LINEAR_RUN_REMOTE_REFUSAL}`);
           }
 
           const registry = getWorkerNodeRegistry();

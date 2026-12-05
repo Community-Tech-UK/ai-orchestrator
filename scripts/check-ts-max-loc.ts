@@ -302,7 +302,8 @@ const ALLOWLIST: Record<string, number> = {
   // instance-permission-request-flow.ts (architecture-quality 2.1).
   // Raised 2417 -> 2472: earlier creep up to the slack edge plus hasRuntimeInstance()
   // for minting MCP capabilities while crash recovery is unpublished (2026-10-18).
-  'src/main/instance/instance-manager.ts': 2480,
+  // Raised 2480 -> 2482 (2026-12-05): removing a session's Linear run scope when it is removed (import and call).
+  'src/main/instance/instance-manager.ts': 2482,
   // Raised 1068 -> 1105 (2026-07-17 loop-issue fixes).
   'src/main/instance/instance-orchestration.ts': 1105,
   // Raised 715 -> 935 for the session usage-overage stop (maybeParkOnUsageLimit,

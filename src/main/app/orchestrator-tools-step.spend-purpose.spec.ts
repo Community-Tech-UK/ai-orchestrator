@@ -6,9 +6,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * files the turns of that session under "Remote machines" only while the tag
  * is on the config handed to `createInstance`. The mock block mirrors
  * `orchestrator-tools-step.spec.ts`, trimmed to what this one path needs.
+ * The same path refuses a caller working on a Linear ticket: a session on
+ * another computer keeps that computer's Linear tools.
  */
 const captured = vi.hoisted(() => ({
-  spawnRemoteInstance: null as null | ((args: { node?: string; prompt: string }) => Promise<unknown>),
+  spawnRemoteInstance: null as null | ((
+    args: { node?: string; prompt: string },
+    meta?: { callerInstanceId?: string },
+  ) => Promise<unknown>),
   node: {
     id: 'node-1',
     name: 'windows-pc',
@@ -111,7 +116,7 @@ import {
 } from '../instance/cross-session-messaging';
 import { createOrchestratorToolsStep } from './orchestrator-tools-step';
 
-describe('run_on_node spend purpose (Step 6, A0-S)', () => {
+describe('run_on_node session config (Step 6, A0-S; Linear run refusal)', () => {
   beforeEach(() => {
     captured.spawnRemoteInstance = null;
     _resetCrossSessionMessagingServiceForTesting();
@@ -149,5 +154,19 @@ describe('run_on_node spend purpose (Step 6, A0-S)', () => {
     const config = createInstance.mock.calls[0]![0] as { metadata?: Record<string, unknown> };
     expect(config.metadata).toMatchObject({ spendPurpose: 'remote-node' });
     expect(resolveSpendPurpose({ metadata: config.metadata }).purpose).toBe('remote-node');
+  });
+
+  it('refuses a caller working on a Linear ticket before starting anything', async () => {
+    const createInstance = vi.fn();
+    const instanceManager = {
+      getAllInstances: vi.fn(() => []),
+      getInstance: vi.fn((id: string) => (id === 'caller' ? { id, metadata: { linearRunSession: true } } : undefined)),
+      createInstance,
+    };
+    await createOrchestratorToolsStep(instanceManager as never, { sendToRenderer: vi.fn() } as never).fn();
+
+    await expect(captured.spawnRemoteInstance!({ node: 'windows-pc', prompt: 'run the checks' }, { callerInstanceId: 'caller' }))
+      .rejects.toThrow('run_on_node blocked: This session works on a Linear ticket, so it can only run on this Mac');
+    expect(createInstance).not.toHaveBeenCalled();
   });
 });

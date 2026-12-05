@@ -1393,7 +1393,7 @@ describe('InstanceManager', () => {
       const instance = await manager.createInstance({
         workingDirectory: TEST_WORKING_DIR,
         modelOverride: 'sonnet',
-        metadata: { planQueueRunId: 'run', planQueueRole: 'worker', planQueueRunKind: 'tickets' },
+        metadata: { planQueueRunId: 'run', planQueueRole: 'worker', planQueueRunKind: 'tickets', linearRunSession: true },
       });
       await instance.readyPromise;
       manager.updateInstanceStatus(instance.id, 'ready');
@@ -1401,7 +1401,7 @@ describe('InstanceManager', () => {
       mockCreateCliAdapter.mockClear();
 
       await expect(manager.requestModelChange(instance.id, { provider: 'codex', model: 'gpt-5.5' }))
-        .rejects.toThrow('cannot be changed while it runs');
+        .rejects.toThrow("can't be changed while it runs");
       expect(instance.desiredRuntime).toBeUndefined();
       expect(instance.provider).toBe('claude');
 

@@ -104,6 +104,23 @@ describe('LivetestChildService', () => {
       expect(config['metadata']).not.toHaveProperty('planQueueRunId');
     });
 
+    it('gives the child the Linear run mark from a marked caller, and none from an unmarked one', async () => {
+      const marked = setup({ owner: { metadata: { planQueueRole: 'worker', planQueueRunId: 'run-1', linearRunSession: true } } });
+      await marked.service.start(OWNER, START);
+      expect(marked.host.instances.createInstance.mock.calls[0]![0].metadata).toMatchObject({ linearRunSession: true });
+
+      const plain = setup();
+      await plain.service.start(OWNER, START);
+      expect(plain.host.instances.createInstance.mock.calls[0]![0].metadata).not.toHaveProperty('linearRunSession');
+    });
+
+    it('refuses a child on a provider Linear tools cannot be taken from when the caller works on a Linear ticket', async () => {
+      const { service, host } = setup({ owner: { metadata: { planQueueRole: 'worker', planQueueRunId: 'run-1', linearRunSession: true } } });
+      await expect(service.start(OWNER, { ...START, provider: 'copilot' }))
+        .rejects.toThrow("Cannot start a hardened test child: GitHub Copilot can't be used for Linear tickets");
+      expect(host.instances.createInstance).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['auto', /must name its provider/],
       ['gemini', /not supported/],

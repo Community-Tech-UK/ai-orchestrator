@@ -485,3 +485,51 @@ describe('sweepStaleCodexTempHomes', () => {
     expect(sweepStaleCodexTempHomes(0, join(tmpdir(), 'codex-sweep-spec-missing'))).toBe(0);
   });
 });
+
+describe('CodexHomeManager for a session working on a Linear ticket', () => {
+  const originalHome = process.env['HOME'];
+  const roots: string[] = [];
+
+  afterEach(() => {
+    if (originalHome === undefined) delete process.env['HOME'];
+    else process.env['HOME'] = originalHome;
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
+
+  const homeWithLinearServer = (): void => {
+    const home = join(tmpdir(), `codex-home-linear-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    roots.push(home);
+    mkdirSync(join(home, '.codex'), { recursive: true });
+    writeFileSync(join(home, '.codex', 'config.toml'), [
+      '[mcp_servers.linear]',
+      'url = "https://mcp.linear.app/mcp"',
+      '',
+      '[mcp_servers.user_server]',
+      'command = "user-mcp"',
+    ].join('\n'), 'utf-8');
+    process.env['HOME'] = home;
+  };
+
+  const prepares: [string, (manager: CodexHomeManager) => string | null][] = [
+    ['app-server', (manager) => manager.prepareSessionIsolatedHome()],
+    ['injected servers', (manager) => manager.prepareHomeWithMcpConfig('[mcp_servers.harness]\ncommand = "PLACEHOLDER_HARNESS"', 'app-server')],
+  ];
+
+  it.each(prepares)('leaves the Linear server out and keeps the rest (%s)', (_label, prepare) => {
+    homeWithLinearServer();
+    const manager = new CodexHomeManager({ dropLinearServers: true });
+    const generated = prepare(manager);
+    const config = readFileSync(join(generated!, 'config.toml'), 'utf-8');
+    expect(config).not.toContain('linear');
+    expect(config).toContain('[mcp_servers.user_server]');
+    manager.cleanup();
+  });
+
+  it.each(prepares)('keeps the Linear server for every other session (%s)', (_label, prepare) => {
+    homeWithLinearServer();
+    const manager = new CodexHomeManager();
+    const generated = prepare(manager);
+    expect(readFileSync(join(generated!, 'config.toml'), 'utf-8')).toContain('[mcp_servers.linear]');
+    manager.cleanup();
+  });
+});

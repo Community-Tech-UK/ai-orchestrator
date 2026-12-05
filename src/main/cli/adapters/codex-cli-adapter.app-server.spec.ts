@@ -2189,6 +2189,21 @@ describe('CodexCliAdapter', () => {
       }
     });
 
+    it('prepares its own CODEX_HOME for a Linear run session even when one is already set', async () => {
+      const prepare = vi.spyOn(CodexHomeManager.prototype, 'prepareMcpFreeHome').mockReturnValue(null);
+      const adapter = new CodexCliAdapter({ env: { CODEX_HOME: '/tmp/already-set-codex-home' }, dropLinearServers: true });
+      vi.spyOn(adapter, 'checkStatus').mockResolvedValue({
+        available: true,
+        authenticated: true,
+        path: 'codex',
+        version: '0.107.0',
+        metadata: { appServerAvailable: false },
+      });
+
+      await expect(adapter.spawn()).rejects.toThrow('isolated CODEX_HOME');
+      expect(prepare).toHaveBeenCalled();
+    });
+
     it('aborts spawn when an isolated CODEX_HOME cannot be prepared', async () => {
       vi.spyOn(CodexHomeManager.prototype, 'prepareMcpFreeHome').mockReturnValue(null);
       const adapter = new CodexCliAdapter();

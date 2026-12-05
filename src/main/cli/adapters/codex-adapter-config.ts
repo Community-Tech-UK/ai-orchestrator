@@ -44,6 +44,8 @@ export interface CodexCliConfig {
   authSourceDir?: string;
   /** `-c key=value` overrides added to every app-server and exec invocation. */
   configOverrides?: readonly string[];
+  /** A session working on a Linear ticket: Linear servers are left out of the configuration Harness writes. */
+  dropLinearServers?: boolean;
   /** Variables removed from the child env after the ambient merge. */
   envRemove?: readonly string[];
   browserGatewayInstanceId?: string;

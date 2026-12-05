@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { CliAdapter, UnifiedSpawnOptions } from '../../../cli/adapters/adapter-factory';
 import { InstanceSpawnPreflightChain } from '../instance-spawn-preflight-chain';
+import { _resetLinearRunScopingForTesting, setInstanceLinearRun } from '../linear-run-session-scoping';
 import { removeInstanceTaskTools, setInstanceTaskTools } from '../task-tools-scoping';
 import { _setSignalFenceSettingForTesting } from '../../../sandbox/signal-fence-setting';
 
@@ -190,6 +191,29 @@ describe('InstanceSpawnPreflightChain', () => {
 
     expect(result.kind).toBe('fresh');
     expect(deps.consumeWarmAdapter).not.toHaveBeenCalled();
+  });
+
+  it('refuses the warm adapter for a Linear run session, whose denials are fixed at its own process start', async () => {
+    _resetLinearRunScopingForTesting();
+    try {
+      const deps = makeDeps();
+      deps.consumeWarmAdapter.mockReturnValue({ getName: () => 'claude' } as CliAdapter);
+      const chain = new InstanceSpawnPreflightChain(deps);
+      const input = (instanceId: string) => ({
+        config: { workingDirectory: '/tmp/project', provider: 'claude' as const },
+        instance: { workingDirectory: '/tmp/project', bareMode: false },
+        provider: 'claude' as const,
+        spawnOptions: makeSpawnOptions({ browserGatewayMcp: undefined, instanceId }),
+      });
+
+      setInstanceLinearRun('linear-1', true);
+      expect((await chain.prepare(input('linear-1'))).kind).toBe('fresh');
+      expect(deps.consumeWarmAdapter).not.toHaveBeenCalled();
+
+      expect((await chain.prepare(input('ordinary-1'))).kind).toBe('warm');
+    } finally {
+      _resetLinearRunScopingForTesting();
+    }
   });
 
   it('refuses a warm adapter when the create requests yolo permissions', async () => {

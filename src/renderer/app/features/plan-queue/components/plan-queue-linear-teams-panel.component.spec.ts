@@ -543,6 +543,54 @@ describe('PlanQueueLinearTeamsPanelComponent', () => {
     });
   });
 
+  describe('providers Harness cannot take Linear\'s tools away from', () => {
+    const MIXED: PlanQueueLinearTeamChoices = {
+      ...CHOICES,
+      providers: [{ id: 'claude', label: 'Claude' }, { id: 'copilot', label: 'Copilot' }, { id: 'codex', label: 'Codex' }, { id: 'cursor', label: 'Cursor' }],
+      routingProviders: ['copilot', 'codex', 'cursor'],
+    };
+    const boxValues = (): string[] => qa<HTMLInputElement>('.pq-teams-row:first-child input.pq-teams-provider').map((input) => input.value);
+
+    it('lists only Claude and Codex as boxes, and names the others in one line with the reason', async () => {
+      await mount({ saved: [COM_SAVED], choices: MIXED });
+      expect(boxValues()).toEqual(['claude', 'codex']);
+      expect(qa('.pq-teams-provider-refused')).toHaveLength(1);
+      expect(text('.pq-teams-provider-refused')).toBe(
+        "Copilot and Cursor can't be used for Linear tickets: Harness can't take Linear's tools away from their sessions.",
+      );
+    });
+
+    it('shows no such line when every choice is Claude or Codex', async () => {
+      await mount({ saved: [COM_SAVED] });
+      expect(boxValues()).toEqual(['claude', 'codex']);
+      expect(qa('.pq-teams-provider-refused')).toHaveLength(0);
+    });
+
+    it('leaves a saved provider that is not Claude or Codex out of the read-only summary', async () => {
+      await mount({ saved: [{ ...COM_SAVED, providers: ['claude', 'copilot'] }], state: NOT_USABLE, choices: MIXED });
+      // Not usable means no choices are read, so the summary falls back to raw ids: the filter must still apply.
+      const summary = texts('.pq-teams-readonly .pq-teams-row')[0];
+      expect(summary).toContain('Ticket text may go to: claude.');
+      expect(summary).not.toContain('copilot');
+    });
+
+    it('shows a team saved with only other providers as having none ticked, and is not changed by loading it', async () => {
+      await mount({ saved: [{ ...COM_SAVED, providers: ['copilot'] }], choices: MIXED });
+      expect(ticked()).toEqual([]);
+      expect(text('.pq-teams-provider-note')).toContain('With none ticked, no provider is sent it');
+      expect(q<HTMLButtonElement>('.pq-teams-reset')?.disabled).toBe(true);
+    });
+
+    it('starts a team made one of his own on only the Claude and Codex of the saved routing', async () => {
+      await mount({ choices: MIXED });
+      await click('.pq-teams-setup', 1);
+      expect(ticked()).toEqual([]);
+      q<HTMLInputElement>('.pq-teams-own')?.click();
+      await flush();
+      expect(ticked()).toEqual(['codex']);
+    });
+  });
+
   describe('without a usable connection', () => {
     it('gives the connection\'s reason, shows the saved rules read-only and offers to check again', async () => {
       await mount({ saved: [COM_SAVED, ORC_SAVED], state: NOT_USABLE });

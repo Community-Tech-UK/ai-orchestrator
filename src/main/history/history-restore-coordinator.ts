@@ -6,6 +6,7 @@ import {
 import type { Instance, OutputMessage } from '../../shared/types/instance.types';
 import type { MemberSessionPolicy } from '../mobile-gateway/mobile-gateway-member-session';
 import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
+import { linearRunSessionMark } from '../../shared/utils/linear-run-session';
 import { resolveMemberRestore } from './history-restore-member';
 import { isToolOutcomeMessage } from '../../shared/types/tool-outcome';
 import { normalizeRecoveryNodePlacement } from '../session/session-recovery-node-placement';
@@ -293,8 +294,13 @@ export class HistoryRestoreCoordinator {
     if (problem) throw new HistoryRestoreError(problem.code, problem.message);
     // The Sort out agent reopened from History keeps its Plan Queue tools. A fork is a new conversation, not that agent.
     const setAsideFolder = opts.forkAs ? undefined : data.entry.planQueueSetAsideFolder;
-    const sessionPolicy: Partial<MemberSessionPolicy> | undefined = setAsideFolder
-      ? { ...memberPolicy, metadata: { ...memberPolicy?.metadata, [SET_ASIDE_FOLDER_METADATA]: setAsideFolder } }
+    // A conversation that worked on a Linear ticket stays without Linear's tools, a fork too: it holds the same text.
+    const restoredMarks = {
+      ...(setAsideFolder ? { [SET_ASIDE_FOLDER_METADATA]: setAsideFolder } : {}),
+      ...linearRunSessionMark(data.entry.linearRunSession === true),
+    };
+    const sessionPolicy: Partial<MemberSessionPolicy> | undefined = Object.keys(restoredMarks).length > 0
+      ? { ...memberPolicy, metadata: { ...memberPolicy?.metadata, ...restoredMarks } }
       : memberPolicy;
 
     if (!remoteNodeAvailable && restoreAdditionalDirectories?.length) {

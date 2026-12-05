@@ -132,6 +132,9 @@
               }
               <span class="pq-teams-note pq-teams-provider-note">Sessions on these providers will be sent this team's ticket text.
                 @if (team.providers.length === 0) { With none ticked, no provider is sent it and the team is not ready. }</span>
+              @if (refusedProviders(); as refused) {
+                <span class="pq-teams-note pq-teams-provider-refused">{{ refused }}</span>
+              }
             </fieldset>
 
             @for (reason of reasonsFor(index); track reason) {

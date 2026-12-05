@@ -80,6 +80,7 @@ export abstract class CodexBaseAdapter extends BaseCliAdapter {
     this.ephemeralUsage = new CodexEphemeralUsageTracker(this.cliConfig, this.usageAccounting);
     this.codexHome = new CodexHomeManager({
       ...(config.authSourceDir ? { authSourceDir: config.authSourceDir } : {}),
+      ...(config.dropLinearServers ? { dropLinearServers: true } : {}),
       ...(config.env ? { harnessCliEnv: Object.fromEntries(
         Object.entries(config.env).filter(([key]) => !config.envRemove?.includes(key)),
       ) } : {}),

@@ -12,6 +12,7 @@
  * existing import sites keep working.
  */
 
+import { homedir } from 'os';
 import { ClaudeCliAdapter, ClaudeCliSpawnOptions } from './claude-cli-adapter';
 import { CodexCliAdapter, CodexCliConfig } from './codex-cli-adapter';
 import { GeminiCliAdapter, GeminiCliConfig } from './gemini-cli-adapter';
@@ -39,6 +40,10 @@ import { isInstanceHardened } from '../../instance/lifecycle/hardened-mode-scopi
 import { isInstanceSignalFenceDisabled } from '../../instance/lifecycle/signal-fence-scoping';
 import { BaseCliAdapter } from './base-cli-adapter';
 import { isInstanceContainedExecution } from '../../instance/lifecycle/contained-execution-scoping';
+import { isInstanceLinearRun } from '../../instance/lifecycle/linear-run-session-scoping';
+import { canRunLinearTickets, LINEAR_RUN_REMOTE_REFUSAL, linearRunProviderRefusal } from '../../../shared/utils/linear-run-session';
+import { claudeLinearDenyRules } from './claude-linear-denials';
+import { CODEX_APPS_OFF_OVERRIDE } from './codex/codex-linear-servers';
 import { getPermissionRegistry } from '../../orchestration/permission-registry';
 import { getProviderConcurrencyLimiter } from '../provider-concurrency-limiter';
 import {
@@ -231,6 +236,8 @@ export function createClaudeAdapter(options: UnifiedSpawnOptions): ClaudeCliAdap
   const accountEnv = resolveClaudeAccountSpawnEnv(options);
   const env = { ...options.env, ...accountEnv.env };
   applyClaudeTaskToolsEnv(env, options.instanceId);
+  // Linear ticket sessions: every Linear server is denied (`claude-linear-denials.ts`), on every spawn and respawn.
+  const linearRun = isInstanceLinearRun(options.instanceId);
   const claudeOptions: ClaudeCliSpawnOptions = {
     ...(options.accountRoute && options.accountRoute.provider === 'claude' && !isLegacyAccountProfileId(options.accountRoute.profileId)
       ? { accountProfileId: options.accountRoute.profileId } : {}),
@@ -251,7 +258,16 @@ export function createClaudeAdapter(options: UnifiedSpawnOptions): ClaudeCliAdap
     noSessionPersistence: options.noSessionPersistence,
     yoloMode: options.yoloMode,
     allowedTools: options.allowedTools,
-    disallowedTools: options.disallowedTools,
+    disallowedTools: linearRun
+      ? [...(options.disallowedTools ?? []), ...claudeLinearDenyRules({
+        // The profile folder the child will read: the route's, or the ambient one unless the route strips it.
+        configDir: accountEnv.envRemove.includes('CLAUDE_CONFIG_DIR')
+          ? undefined
+          : env['CLAUDE_CONFIG_DIR'] ?? process.env['CLAUDE_CONFIG_DIR'],
+        homeDir: homedir(),
+        workingDirectory: options.workingDirectory,
+      })]
+      : options.disallowedTools,
     resume: options.resume,
     forkSession: options.forkSession,
     mcpConfig: buildClaudeMcpConfig(options, accountEnv),
@@ -282,6 +298,7 @@ export function createClaudeAdapter(options: UnifiedSpawnOptions): ClaudeCliAdap
  */
 export function createCodexAdapter(options: UnifiedSpawnOptions): CodexCliAdapter {
   const account = resolveCodexAccountSpawnConfig(options);
+  const linearRun = isInstanceLinearRun(options.instanceId);
   const codexTomlBlocks = [
     options.browserGatewayMcp
       ? buildBrowserGatewayCodexConfigToml(
@@ -330,7 +347,10 @@ export function createCodexAdapter(options: UnifiedSpawnOptions): CodexCliAdapte
     ...(mcpServersConfigToml ? { mcpServersConfigToml } : {}),
     ...(account.authSourceDir ? { authSourceDir: account.authSourceDir } : {}),
     ...(account.envRemove.length > 0 ? { envRemove: account.envRemove } : {}),
-    ...(account.configOverrides.length > 0 ? { configOverrides: account.configOverrides } : {}),
+    ...(account.configOverrides.length > 0 || linearRun
+      ? { configOverrides: [...account.configOverrides, ...(linearRun ? [CODEX_APPS_OFF_OVERRIDE] : [])] }
+      : {}),
+    ...(linearRun ? { dropLinearServers: true } : {}),
   };
   return new CodexCliAdapter(codexConfig);
 }
@@ -691,6 +711,10 @@ export function createCliAdapter(
     );
   }
 
+  // A session working on a Linear ticket gets no Linear tools. Only Claude and Codex can be stripped of them, and only
+  // here, where Harness builds their configuration; a worker builds its own, so such a session stays on this Mac.
+  if (isInstanceLinearRun(effectiveOptions.instanceId)) assertLinearRunPlacement(cliType, runtimeTarget, executionLocation);
+
   if (runtimeTarget?.kind === 'local-model') {
     if (executionLocation?.type === 'remote') {
       if (runtimeTarget.source !== 'worker-node' || !runtimeTarget.nodeId) {
@@ -790,6 +814,19 @@ export function createCliAdapter(
     adapter.disableSessionSignalFence();
   }
   return adapter;
+}
+
+function assertLinearRunPlacement(
+  cliType: CliType,
+  runtimeTarget: UnifiedSpawnOptions['modelRuntimeTarget'],
+  executionLocation: ExecutionLocation | undefined,
+): void {
+  if (runtimeTarget?.kind === 'local-model' || !canRunLinearTickets(cliType)) {
+    throw new Error(linearRunProviderRefusal([getCliDisplayName(cliType)]));
+  }
+  if (executionLocation?.type === 'remote') {
+    throw new Error(LINEAR_RUN_REMOTE_REFUSAL);
+  }
 }
 
 /**

@@ -5,6 +5,7 @@ import { normalizeRecoveryNodePlacement } from '../session/session-recovery-node
 import { normalizeRecoveryExecutionLocation } from '../session/session-recovery-execution-location';
 import { automationMetadataFromProvenance } from '../session/continuity-automation-provenance';
 import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
+import { linearRunSessionMark } from '../../shared/utils/linear-run-session';
 import type { ArchiveInstanceOptions, ArchiveInstanceOutcome } from './should-archive-instance';
 import type {
   ResolvedRecoveryCandidate,
@@ -60,6 +61,7 @@ export function buildArchiveInstanceFromRecovery(
     ...(state.hideFromProjectRail === true ? { hideFromProjectRail: true } : {}),
     ...automationMetadataFromProvenance(state.automation),
     ...(state.planQueueSetAsideFolder ? { [SET_ASIDE_FOLDER_METADATA]: state.planQueueSetAsideFolder } : {}),
+    ...linearRunSessionMark(state.linearRunSession === true),
   };
   const instance = createInstance({
     displayName: state.displayName,

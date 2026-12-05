@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ORCHESTRATOR_TOOL_DESCRIBE_NAME } from '../mcp/orchestrator-mcp-deferral';
 import { PLAN_QUEUE_TOOL_NAMES } from '../mcp/plan-queue-tools';
 import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
+import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { inspectSetAsideWork, PlanQueueSetAsideAgents, setAsideAgentBrief, type PlanQueueSetAsideDeps } from './plan-queue-set-aside';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import { useGitRepoTemplate } from '../workspace/git/git-repo-template.test-helpers';
@@ -124,6 +125,7 @@ describe('PlanQueueSetAsideAgents', () => {
   let sessions: Map<string, { status: string; metadata?: Record<string, unknown> }>;
   let quietly: ReturnType<typeof vi.fn>;
   let getRun: ReturnType<typeof vi.fn>;
+  let defaultProvider: ReturnType<typeof vi.fn>;
   let agents: PlanQueueSetAsideAgents;
 
   beforeEach(() => {
@@ -135,6 +137,7 @@ describe('PlanQueueSetAsideAgents', () => {
     discard = vi.fn(async (id: string) => { jobs = jobs.filter((job) => job.id !== id); });
     quietly = vi.fn((work: () => Promise<unknown>) => work());
     getRun = vi.fn(run);
+    defaultProvider = vi.fn(() => 'codex');
     agents = new PlanQueueSetAsideAgents({
       store: {
         listParkedInFolder: () => jobs.map((job) => ({ item: job, landedLater: false })),
@@ -155,6 +158,7 @@ describe('PlanQueueSetAsideAgents', () => {
       lastCheckOfUnfinishedRepair: (id: string) => waitedOn.has(id),
       quietly,
       now: () => clock,
+      defaultProvider,
     } as unknown as PlanQueueSetAsideDeps);
   });
 
@@ -336,6 +340,26 @@ describe('PlanQueueSetAsideAgents', () => {
     await agents.start(repo);
     const [config] = vi.mocked(deps.instances.createInstance).mock.calls[0];
     expect(config.initialPrompt).toContain('whose source is at /src/harness');
+  });
+
+  it('starts every agent as a Linear run session by its folder marker, on the default provider only when it can run Linear tickets', async () => {
+    sessions.get(AGENT)!.status = 'idle';
+    jobs = [item({ id: 'a' })];
+    const first = await agents.start(repo);
+    expect(sessions.get(first)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo });
+    expect(isLinearRunSession(sessions.get(first)!.metadata)).toBe(true);
+    const create = vi.mocked((agents as unknown as { deps: PlanQueueSetAsideDeps }).deps.instances.createInstance);
+    expect(create.mock.calls[0][0].provider).toBe('codex');
+
+    sessions.get(first)!.status = 'idle';
+    defaultProvider.mockReturnValue('gemini');
+    await agents.start(repo);
+    expect(create.mock.calls[1][0].provider).toBe('claude');
+
+    sessions.forEach((session) => { session.status = 'idle'; });
+    defaultProvider.mockReturnValue(null);
+    await agents.start(repo);
+    expect(create.mock.calls[2][0].provider).toBe('claude');
   });
 
   it('will not start with nothing set aside', async () => {

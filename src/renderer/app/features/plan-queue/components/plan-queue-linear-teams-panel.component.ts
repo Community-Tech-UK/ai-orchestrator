@@ -15,6 +15,7 @@ import {
 import { PlanQueueIpcService } from '../../../core/services/ipc/plan-queue-ipc.service';
 import { SettingsStore } from '../../../core/state/settings.store';
 import { presentError } from '../../../../../shared/present-error';
+import { canRunLinearTickets, linearRunProviderRefusal } from '../../../../../shared/utils/linear-run-session';
 
 interface StatusLine {
   readonly kind: 'success' | 'error';
@@ -85,7 +86,10 @@ function withSpareTime(team: DraftTeam, readyStatus: PlanQueueLinearStatus | und
     ...(namedMembers && namedMembers.length > 0 ? { namedMembers } : {}),
   };
 }
-const toDraft = (team: PlanQueueLinearTeam): DraftTeam => withSpareTime({ ...team }, team.readyStatus, team.namedMembers);
+// A provider saved before only Claude and Codex were allowed is left out, as the main process ignores it
+// (`canRunLinearTickets`), so the row shows what applies and the next save drops it.
+const toDraft = (team: PlanQueueLinearTeam): DraftTeam =>
+  withSpareTime({ ...team, providers: team.providers.filter(canRunLinearTickets) }, team.readyStatus, team.namedMembers);
 
 /**
  * The rules for each Linear team that has a linked project: whether it is one of James's own teams or a client team,
@@ -158,7 +162,12 @@ export class PlanQueueLinearTeamsPanelComponent {
   private readonly myUserId = computed(() => this.settingsStore.settings().planQueueLinearConnection?.userId ?? '');
 
   protected readonly maxNamed = MAX_PLAN_QUEUE_LINEAR_NAMED_MEMBERS;
-  protected readonly providers = computed(() => this.choices()?.providers ?? []);
+  /** Only providers Harness can take Linear's tools away from may be ticked; the rest are named with the reason. */
+  protected readonly providers = computed(() => (this.choices()?.providers ?? []).filter((provider) => canRunLinearTickets(provider.id)));
+  protected readonly refusedProviders = computed(() => {
+    const refused = (this.choices()?.providers ?? []).filter((provider) => !canRunLinearTickets(provider.id));
+    return refused.length > 0 ? linearRunProviderRefusal(refused.map((provider) => provider.label)) : null;
+  });
 
   /** Rows that still need a status chosen, by row, in words. */
   private readonly missing = computed(() => this.draft().map((team) => STATUS_FIELDS
@@ -295,7 +304,7 @@ export class PlanQueueLinearTeamsPanelComponent {
   /** A saved team's row, as text, for the read-only view. */
   protected savedSummary(team: PlanQueueLinearTeam): string {
     const names = this.choices()?.providers ?? [];
-    const allowed = team.providers.map((id) => names.find((provider) => provider.id === id)?.label ?? id);
+    const allowed = team.providers.filter(canRunLinearTickets).map((id) => names.find((provider) => provider.id === id)?.label ?? id);
     const providers = allowed.length > 0 ? `Ticket text may go to: ${allowed.join(', ')}.` : 'No provider may see this team\'s ticket text.';
     const ready = team.readyStatus ? ` Tickets moved to ${team.readyStatus.name} are approved for Harness.` : '';
     const people = team.namedMembers?.length ? ` Others who may approve: ${team.namedMembers.map((member) => member.name).join(', ')}.` : '';
@@ -437,7 +446,7 @@ export class PlanQueueLinearTeamsPanelComponent {
       if (ownership === 'client') return withSpareTime({ ...team, ownership, doneStatus: null }, undefined, undefined);
       const offered = this.choiceFor(team)?.offered;
       // His saved routing is only a starting point for the providers; he still has to save.
-      const start = team.providers.length === 0 ? (this.choices()?.routingProviders ?? []) : team.providers;
+      const start = team.providers.length === 0 ? (this.choices()?.routingProviders ?? []).filter(canRunLinearTickets) : team.providers;
       const next = { ...team, ownership, doneStatus: team.doneStatus ?? offered?.doneStatus ?? null, providers: start };
       // The ready status starts as the one Linear offers; blank is a choice he can still make.
       return withSpareTime(next, team.readyStatus ?? offered?.readyStatus ?? undefined, team.namedMembers);

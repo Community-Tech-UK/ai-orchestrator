@@ -116,6 +116,29 @@ it('rechecks changed account rules after an asynchronous usage check', async () 
   }));
 });
 
+describe('a run a session working on a Linear ticket started', () => {
+  it('marks each session from the run\'s own record, without the ticket-run kind', async () => {
+    run.config.linearRunSession = true;
+    await spawnQueueInstance(config, host(Promise.resolve()));
+    const created = vi.mocked(instances.createInstance).mock.calls[0]![0];
+    expect(created.metadata).toMatchObject({ linearRunSession: true });
+    expect(created.metadata).not.toHaveProperty('planQueueRunKind');
+  });
+
+  it('refuses a session on a provider Linear\'s tools cannot be taken from, and starts nothing', async () => {
+    run.config.linearRunSession = true;
+    run.config.routing = { workers: [{ provider: 'copilot' }], verifiers: [] };
+    await expect(spawnQueueInstance(config, host(Promise.resolve())))
+      .rejects.toThrow("GitHub Copilot can't be used for Linear tickets");
+    expect(instances.createInstance).not.toHaveBeenCalled();
+  });
+
+  it('marks nothing on an ordinary run', async () => {
+    await spawnQueueInstance(config, host(Promise.resolve()));
+    expect(vi.mocked(instances.createInstance).mock.calls[0]![0].metadata).not.toHaveProperty('linearRunSession');
+  });
+});
+
 describe('Plan Queue asynchronous spawn fences', () => {
   it('marks every queue role as unattended without changing its prompt or authority', async () => {
     await spawnQueueInstance(config, host(Promise.resolve()));

@@ -733,6 +733,8 @@ export const CrossSessionMessageRejectionReasonSchema = z.enum([
   'feature-disabled',
   'consent-disabled',
   'cross-project-not-allowed',
+  /** A session working on a Linear ticket may message only another one: every other session has Linear's tools. */
+  'linear-run-session',
   'self-send',
   'target-terminated',
   'rate-limited',
@@ -791,6 +793,7 @@ export const MessageableSessionReasonSchema = z.enum([
   'feature-disabled',
   'consent-disabled',
   'cross-project-not-allowed',
+  'linear-run-session',
   'self',
 ]);
 export type MessageableSessionReason = z.infer<typeof MessageableSessionReasonSchema>;

@@ -6405,19 +6405,19 @@
     },
     {
       "path": "src/main/cli/adapters/codex-cli-adapter.app-server.spec.ts",
-      "lines": 3715
+      "lines": 3730
     },
     {
       "path": "src/main/instance/rlm-process-ownership.spec.ts",
       "lines": 3694
     },
     {
-      "path": "src/main/cli/adapters/acp-cli-adapter.spec.ts",
-      "lines": 3573
+      "path": "src/main/instance/instance-lifecycle.ts",
+      "lines": 3575
     },
     {
-      "path": "src/main/instance/instance-lifecycle.ts",
-      "lines": 3570
+      "path": "src/main/cli/adapters/acp-cli-adapter.spec.ts",
+      "lines": 3573
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-06-08-50-hour-loop-resilience_completed.md",
@@ -6505,7 +6505,7 @@
     },
     {
       "path": "src/main/instance/instance-manager.ts",
-      "lines": 2531
+      "lines": 2533
     },
     {
       "path": "docs/superpowers/plans/2026-04-07-remote-folder-browsing_completed.md",
@@ -6521,7 +6521,7 @@
     },
     {
       "path": "src/main/history/history-manager.spec.ts",
-      "lines": 2380
+      "lines": 2402
     },
     {
       "path": "src/main/instance/__tests__/instance-manager.lifecycle.spec.ts",
@@ -6661,7 +6661,7 @@
     },
     {
       "path": "src/main/history/history-manager.ts",
-      "lines": 1784
+      "lines": 1786
     },
     {
       "path": "src/main/orchestration/default-invokers.ts",
@@ -7564,12 +7564,12 @@
       "lines": 899
     },
     {
-      "path": "src/worker-agent/worker-self-update.spec.ts",
+      "path": "src/main/plan-queue/plan-queue-coordinator.ts",
       "lines": 899
     },
     {
-      "path": "src/main/plan-queue/plan-queue-coordinator.ts",
-      "lines": 898
+      "path": "src/worker-agent/worker-self-update.spec.ts",
+      "lines": 899
     },
     {
       "path": "src/main/workspace/lsp-manager.ts",
@@ -7744,6 +7744,10 @@
       "lines": 840
     },
     {
+      "path": "src/main/cli/adapters/adapter-factory.ts",
+      "lines": 839
+    },
+    {
       "path": "src/main/orchestration/child-result-storage.ts",
       "lines": 839
     },
@@ -7812,16 +7816,16 @@
       "lines": 817
     },
     {
+      "path": "packages/contracts/src/schemas/instance.schemas.ts",
+      "lines": 816
+    },
+    {
       "path": "src/main/remote-node/remote-node-file-transfer-mcp-service.ts",
       "lines": 816
     },
     {
       "path": "docs/_archive/superpowers/specs/2026-05-06-claude-code-feature-harvest-design_completed.md",
       "lines": 814
-    },
-    {
-      "path": "packages/contracts/src/schemas/instance.schemas.ts",
-      "lines": 813
     },
     {
       "path": "src/shared/types/loop.types.ts",
@@ -7870,10 +7874,6 @@
     {
       "path": "src/renderer/app/features/remote-config/remote-config-page.component.ts",
       "lines": 803
-    },
-    {
-      "path": "src/main/cli/adapters/adapter-factory.ts",
-      "lines": 802
     },
     {
       "path": "src/renderer/app/core/state/loop.store.ts",

@@ -1,0 +1,34 @@
+/**
+ * Whether a tool server reaches Linear, for taking Linear's tools away from a session that works on a Linear ticket
+ * (`linear-run-session.ts`). Wider than `isLinearConnectorRecord`, which decides the one connector Harness itself may
+ * sign in through: here any address at linear.app or one of its subdomains counts, read-only and switched-off ones
+ * included, and so does a local program started with such an address (for example `mcp-remote https://mcp.linear.app/sse`).
+ */
+const LINEAR_HOST = /(^|\.)linear\.app$/i;
+const LINEAR_ADDRESS_IN_TEXT = /(^|[^A-Za-z0-9-])([A-Za-z0-9-]+\.)*linear\.app(?![A-Za-z0-9-])/i;
+
+function isLinearAddress(value: string): boolean {
+  try {
+    return LINEAR_HOST.test(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** A server entry as the CLIs and Harness store it: an address, or a program with its arguments. */
+export function serverReachesLinear(server: unknown): boolean {
+  if (!server || typeof server !== 'object') return false;
+  const { url, command, args } = server as { url?: unknown; command?: unknown; args?: unknown };
+  if (typeof url === 'string' && isLinearAddress(url)) return true;
+  const words = [command, ...(Array.isArray(args) ? args : [])].filter((word): word is string => typeof word === 'string');
+  return words.some((word) => LINEAR_ADDRESS_IN_TEXT.test(word));
+}
+
+/**
+ * For servers in a CLI's own configuration, a server named for Linear counts too, whatever its address: those entries
+ * are James's, and one called "linear" is Linear however it gets there. Harness's own connectors are matched by address
+ * only (`serverReachesLinear`), as the spec asks.
+ */
+export function cliServerReachesLinear(name: string, server: unknown): boolean {
+  return /linear/i.test(name) || serverReachesLinear(server);
+}

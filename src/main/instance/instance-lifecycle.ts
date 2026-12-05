@@ -119,6 +119,8 @@ import {
 import { removeInstanceHardened, setInstanceHardened } from './lifecycle/hardened-mode-scoping';
 import { configureInstanceTaskTools, removeInstanceTaskTools } from './lifecycle/task-tools-scoping';
 import { removeInstanceContainedExecution, setInstanceContainedExecution } from './lifecycle/contained-execution-scoping';
+import { removeInstanceLinearRun, setInstanceLinearRun } from './lifecycle/linear-run-session-scoping';
+import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { removeInstanceSignalFence, setInstanceSignalFence } from './lifecycle/signal-fence-scoping';
 import { isLiveTestQuestionFolder } from '../cli/adapters/live-test-question-fixtures';
 import { attemptInstanceFailover } from './instance-failover';
@@ -1326,6 +1328,8 @@ export class InstanceLifecycleManager extends EventEmitter {
     // WS-C7: register the contained execution profile before the first
     // adapter build reads it (same registry-lookup shape as hardened mode).
     setInstanceContainedExecution(instance.id, instance.containedExecution);
+    // Before the first adapter and connector build: a Linear ticket session gets no Linear tools.
+    setInstanceLinearRun(instance.id, isLinearRunSession(instance.metadata));
     recordInitialPromptIntent(instance, config);
     const abortController = instance.abortController!;
     const isCrashRecoveryCreation = config.metadata?.['reason'] === 'crash-recovery';
@@ -1339,6 +1343,7 @@ export class InstanceLifecycleManager extends EventEmitter {
       removeInstanceHardened(instance.id);
       removeInstanceSignalFence(instance.id);
       removeInstanceContainedExecution(instance.id);
+      removeInstanceLinearRun(instance.id);
       removeInstanceTaskTools(instance.id);
       this.activityDetectors.delete(instance.id);
       this.lateEnricherPreambles.delete(instance.id);

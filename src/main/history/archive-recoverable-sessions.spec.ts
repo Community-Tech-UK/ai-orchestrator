@@ -484,6 +484,19 @@ describe('archiveRecoverableSessionsToHistory', () => {
     expect(byInstance.get('own')?.planQueueSetAsideFolder).toBeUndefined();
   });
 
+  it('files a crash-recovered Linear run session with its mark, so reopening it keeps Linear\'s tools away', async () => {
+    const { history, run } = await setup([
+      continuityState('ticket', { linearRunSession: true }),
+      continuityState('own'),
+    ]);
+
+    await run();
+
+    const byInstance = new Map(history.getEntries().map((item) => [item.originalInstanceId, item]));
+    expect(byInstance.get('ticket')?.linearRunSession).toBe(true);
+    expect(byInstance.get('own')?.linearRunSession).toBeUndefined();
+  });
+
   it('files crash-recovered automation runs with the labels a clean shutdown would give them', async () => {
     const { history, run } = await setup([
       continuityState('quiet', { automation: { automationId: 'auto-1', hidden: true, runSucceeded: true } }),

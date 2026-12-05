@@ -10,6 +10,7 @@ import { normalizeOpenCodeAdditionalDirectories } from '../../shared/utils/openc
 import { normalizeRecoveryNodePlacement } from '../session/session-recovery-node-placement';
 import { normalizeRecoveryExecutionLocation } from '../session/session-recovery-execution-location';
 import { requireOpenCodeNativeForkPlacement } from './lifecycle/opencode-native-fork-placement';
+import { isLinearRunSession, linearRunSessionMark } from '../../shared/utils/linear-run-session';
 import type {
   Instance,
   InstanceCreateConfig,
@@ -144,8 +145,10 @@ export class InstancePersistenceManager {
       // A fork is a new branch, never a crash revival. The revival marker lets
       // re-archiving restore a trimmed transcript (archive-message-merge.ts),
       // which would resurrect the branch an edit-and-resend discarded.
+      // A fork that starts over on default settings still works on the source's Linear ticket, if any, so it keeps
+      // the Linear run mark (`linear-run-session.ts`).
       metadata: config.preserveRuntimeSettings === false || !sourceInstance.metadata
-        ? undefined
+        ? (isLinearRunSession(sourceInstance.metadata) ? linearRunSessionMark(true) : undefined)
         : withoutContinuityRevivalMarker(sourceInstance.metadata),
       initialOutputBuffer: forkedMessages,
       initialRetainedPrompts: inheritedPrompts,

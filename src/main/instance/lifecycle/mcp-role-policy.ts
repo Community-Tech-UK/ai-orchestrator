@@ -16,6 +16,7 @@
 
 import { readFileSync } from 'fs';
 import { getLogger } from '../../logging/logger';
+import { isLinearRunSession } from '../../../shared/utils/linear-run-session';
 
 export type RoleSkippableMcpServer = 'browser' | 'desktop' | 'imap' | 'codemem';
 
@@ -29,14 +30,25 @@ const LEAN_QUEUE_ROLES: ReadonlySet<string> = new Set(['verifier', 'triage']);
 const NOTHING: ReadonlySet<RoleSkippableMcpServer> = new Set();
 const EXPENSIVE: ReadonlySet<RoleSkippableMcpServer> = new Set(['browser', 'desktop', 'imap', 'codemem']);
 const NOT_FOR_LIVE_CHECKS: ReadonlySet<RoleSkippableMcpServer> = new Set(['desktop', 'imap', 'codemem']);
+const NOT_FOR_LINEAR_RUN: readonly RoleSkippableMcpServer[] = ['browser', 'desktop'];
 
 /** Server names in `config/mcp-servers.json` that belong to a skippable class. */
 const STATIC_SERVER_CLASS: Readonly<Record<string, RoleSkippableMcpServer>> = { imap: 'imap' };
 
-/** Servers to leave out for this instance. Unknown or role-less instances skip none. */
+/**
+ * Servers to leave out for this instance. Unknown or role-less instances skip none. A session working on a Linear
+ * ticket, in any role, gets no browser and no desktop control: the Browser Gateway drives James's own Chrome, and desktop
+ * control can drive any app on this Mac, both signed in to Linear as him, and neither can refuse one address for one
+ * session (`linear-run-session.ts`).
+ */
 export function mcpServersSkippedForRole(
   subject: McpRoleSubject | undefined,
 ): ReadonlySet<RoleSkippableMcpServer> {
+  const skipped = skippedForQueueRole(subject);
+  return isLinearRunSession(subject?.metadata) ? new Set([...skipped, ...NOT_FOR_LINEAR_RUN]) : skipped;
+}
+
+function skippedForQueueRole(subject: McpRoleSubject | undefined): ReadonlySet<RoleSkippableMcpServer> {
   const role = subject?.metadata?.['planQueueRole'];
   if (typeof role !== 'string' || !LEAN_QUEUE_ROLES.has(role)) return NOTHING;
   return subject?.metadata?.['planQueueLiveChecks'] === true ? NOT_FOR_LIVE_CHECKS : EXPENSIVE;

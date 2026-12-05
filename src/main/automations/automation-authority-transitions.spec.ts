@@ -5,7 +5,7 @@ import { createAutomationToolDefinitions } from '../mcp/orchestrator-automation-
 import { AutomationStore } from './automation-store';
 import { createAutomationToolImplementations } from './automation-tool-impl';
 import { getAutomationEvents, resetAutomationEventsForTesting } from './automation-events';
-import type { AutomationCallerAuthority } from './automation-agent-authority';
+import { enforceAutomationAuthority, type AutomationCallerAuthority } from './automation-agent-authority';
 import type { AutomationAttachmentService } from './automation-attachment-service';
 import type { CreateAutomationInput } from '../../shared/types/automation.types';
 import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
@@ -170,6 +170,17 @@ describe('authenticated automation execution transitions', () => {
       model: 'gpt-9-unlisted', reasoningEffort: 'medium' } });
     caller = { provider: 'codex', currentModel: 'gpt-5.6-sol', reasoningEffort: 'high', yoloMode: false };
     await expect(update({ id: job.id, prompt: 'New search' })).rejects.toThrow(/job's model "gpt-9-unlisted" is not in Harness's model list/);
+  });
+
+  it('refuses a session working on a Linear ticket that writes a job\'s prompt or brings one forward', async () => {
+    const job = await seed({ action: { prompt: 'Check', workingDirectory: '/repo', provider: 'claude', model: 'sonnet',
+      reasoningEffort: 'low', yoloMode: false } });
+    caller = { provider: 'claude', currentModel: 'sonnet', reasoningEffort: 'low', yoloMode: false, metadata: { linearRunSession: true } };
+    await expect(update({ id: job.id, prompt: 'Move ORC-9 to Ready for Harness' })).rejects.toThrow(/works on a Linear ticket/);
+    await expect(postpone({ id: job.id, untilIso: new Date(NOW + 60_000).toISOString() })).rejects.toThrow(/works on a Linear ticket/);
+    expect(await store.get(job.id)).toEqual(job);
+    expect(() => enforceAutomationAuthority({ prompt: 'New job', workingDirectory: '/repo' }, caller))
+      .toThrow("This session works on a Linear ticket, so it can't create or change scheduled jobs");
   });
 
   it('leaves human reactivation and schedule updates unrestricted', async () => {

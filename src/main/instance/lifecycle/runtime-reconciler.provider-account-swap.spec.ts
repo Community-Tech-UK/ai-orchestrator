@@ -460,7 +460,8 @@ describe('a session parked on a provider limit', () => {
 });
 
 describe('a Linear run\'s session keeps its provider', () => {
-  const linear = { planQueueRunId: 'run', planQueueRole: 'worker', planQueueRunKind: 'tickets' };
+  // The queue marks every session of a Linear run with both keys; the Linear run mark is the one the guard reads.
+  const linear = { planQueueRunId: 'run', planQueueRole: 'worker', planQueueRunKind: 'tickets', linearRunSession: true };
 
   it('refuses a move to another provider before anything changes', async () => {
     const h = harness({ metadata: linear });
@@ -479,7 +480,7 @@ describe('a Linear run\'s session keeps its provider', () => {
     }
   });
 
-  it('does not treat the mark alone, without a queue role, as a queue session', async () => {
+  it('does not treat the run kind alone, without the Linear run mark, as a Linear run session', async () => {
     const h = harness({ metadata: { planQueueRunKind: 'tickets' } });
     await h.reconciler.applyRuntimeChange(h.instance.id, { provider: 'codex', model: 'gpt-6-sol' });
     expect(h.instance.provider).toBe('codex');

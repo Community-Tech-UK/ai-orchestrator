@@ -2,12 +2,14 @@ import type { AutomationAction, AutomationReasoningEffort } from '../../shared/t
 import { getDefaultReasoningEffort } from '../../shared/types/provider.types';
 import { boundAutomationSpawnOptions, verifiedAutomationModel } from './automation-execution-authority';
 import { assertAutomationLoopShape } from './automation-loop-authority';
+import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 
 export interface AutomationCallerAuthority {
   provider: string;
   currentModel?: string;
   reasoningEffort?: AutomationReasoningEffort;
   yoloMode: boolean;
+  metadata?: Record<string, unknown>;
 }
 const EFFORTS: AutomationReasoningEffort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'workflow'];
 const TIERS = { fast: 0, balanced: 1, powerful: 2 };
@@ -18,6 +20,11 @@ export function enforceAutomationAuthority(action: AutomationAction, caller: Aut
     throw new Error(`Cannot raise scheduled job ${field} above the calling session. Use this session's model, effort and auto-approval limits, or ask the user to change the job in the Automations form.`);
   };
   if (!caller) return refuse('authority (the calling session could not be resolved)');
+  // A scheduled job's sessions keep Linear's tools, so a session working on a Linear ticket may not write one
+  // (`linear-run-session.ts`).
+  if (isLinearRunSession(caller.metadata)) {
+    throw new Error('This session works on a Linear ticket, so it can\'t create or change scheduled jobs: their sessions have Linear\'s tools.');
+  }
   if (action.yoloMode && !caller.yoloMode) refuse('auto-approval');
   const ceilingEffort = caller.reasoningEffort ?? getDefaultReasoningEffort(caller.provider, caller.currentModel);
   if (!ceilingEffort || !EFFORTS.includes(ceilingEffort)) refuse('effort (the effective effort is unknown)');

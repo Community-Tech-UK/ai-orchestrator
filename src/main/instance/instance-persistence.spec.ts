@@ -156,6 +156,16 @@ describe('InstancePersistenceManager', () => {
     expect(createInstanceMock.mock.calls[1][0].additionalDirectories).toBeUndefined();
   });
 
+  it('keeps the Linear run mark on a fork that starts over on default settings, and adds none otherwise', async () => {
+    loadMessagesMock.mockResolvedValue([]);
+    sourceInstance.metadata = { linearRunSession: true, planQueueRole: 'worker' };
+    await manager.forkInstance({ instanceId: sourceInstance.id, preserveRuntimeSettings: false });
+    expect(createInstanceMock.mock.calls[0][0].metadata).toEqual({ linearRunSession: true });
+    sourceInstance.metadata = { planQueueRole: 'worker' };
+    await manager.forkInstance({ instanceId: sourceInstance.id, preserveRuntimeSettings: false });
+    expect(createInstanceMock.mock.calls[1][0].metadata).toBeUndefined();
+  });
+
   it.each([{ atMessageIndex: 1 }, { supersedeSource: true }, { preserveRuntimeSettings: false }])('keeps historical/edit/runtime-reset forks on replay: %o', async (request) => {
     sourceInstance.provider = 'opencode';
     loadMessagesMock.mockResolvedValue([]);

@@ -4,6 +4,7 @@ import { normalizeOpenCodeAdditionalDirectories } from '../../shared/utils/openc
 import { isProjectRailHiddenSession } from '../../shared/utils/project-rail-hidden-session';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
+import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { hasFreshInitialSubmission } from '../instance/lifecycle/initial-submission-capture';
 import { retainedPromptsMissingFrom } from '../instance/prompt-retention';
 import { automationProvenanceFromMetadata } from './continuity-automation-provenance';
@@ -89,6 +90,8 @@ export function instanceToContinuityState(instance: Instance, config: Pick<Conti
     ...(memberProfileIdOf(instance.metadata) ? { mobileProfileId: memberProfileIdOf(instance.metadata) } : {}),
     // Likewise the Set aside agent's folder, or a restart would leave James to press Sort out again.
     ...(setAsideFolderOf(instance.metadata) ? { planQueueSetAsideFolder: setAsideFolderOf(instance.metadata) } : {}),
+    // And the Linear run mark, or a revived ticket session would get Linear's tools back.
+    ...(isLinearRunSession(instance.metadata) ? { linearRunSession: true } : {}),
   };
 
   return normalizeStateForContinuity(state, config.redactToolOutputs);

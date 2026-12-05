@@ -112,6 +112,31 @@ describe('HistoryRestoreCoordinator for the Sort out agent', () => {
     expect(setAsideFolderOf(configs()[0]!.metadata)).toBeUndefined();
   });
 
+  it('passes the Linear run mark on a native resume, a replay and a fork, and none for an unmarked entry', async () => {
+    loadConversation.mockResolvedValue(conversation({ planQueueSetAsideFolder: undefined, linearRunSession: true }));
+
+    await coordinator.restore(manager, 'entry-1');
+    await coordinator.restore(manager, 'entry-1', { forceFallback: true });
+    await coordinator.restore(manager, 'entry-1', { forkAs: { sessionId: 'fork-session', historyThreadId: 'fork-thread' } });
+
+    expect(configs()).toHaveLength(3);
+    for (const config of configs()) expect(config.metadata).toMatchObject({ linearRunSession: true });
+
+    createInstance.mockClear();
+    loadConversation.mockResolvedValue(conversation());
+    await coordinator.restore(manager, 'entry-1');
+    expect(configs()[0]!.metadata).not.toHaveProperty('linearRunSession');
+  });
+
+  it('keeps the Linear run mark on a fork even though the fork drops the set-aside folder', async () => {
+    loadConversation.mockResolvedValue(conversation({ linearRunSession: true }));
+
+    await coordinator.restore(manager, 'entry-1', { forkAs: { sessionId: 'fork-session', historyThreadId: 'fork-thread' } });
+
+    expect(setAsideFolderOf(configs()[0]!.metadata)).toBeUndefined();
+    expect(configs()[0]!.metadata).toMatchObject({ linearRunSession: true });
+  });
+
   it('keeps a phone member stamp alongside the folder', async () => {
     const member: MobileMemberProfile = {
       profileId: 'member-1',

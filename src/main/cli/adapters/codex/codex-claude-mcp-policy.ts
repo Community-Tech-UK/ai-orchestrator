@@ -26,11 +26,11 @@ function keyParts(key: AST.TOMLKey): string[] {
 }
 
 /** Use parser-decoded leaves, never whole-object conversion of untrusted keys. */
-function stringValue(value: AST.TOMLContentNode | undefined): string | undefined {
+export function stringValue(value: AST.TOMLContentNode | undefined): string | undefined {
   return value?.type === 'TOMLValue' && value.kind === 'string' ? value.value : undefined;
 }
 
-function stringArray(value: AST.TOMLContentNode | undefined): string[] | undefined {
+export function stringArray(value: AST.TOMLContentNode | undefined): string[] | undefined {
   if (value?.type !== 'TOMLArray') return undefined;
   const result: string[] = [];
   for (const element of value.elements) {
@@ -41,7 +41,8 @@ function stringArray(value: AST.TOMLContentNode | undefined): string[] | undefin
   return result;
 }
 
-function collectServers(program: AST.TOMLProgram): Map<string, ServerProperties> {
+/** Each `mcp_servers.<name>` entry's own keys, from table and inline forms alike. */
+export function collectServers(program: AST.TOMLProgram): Map<string, ServerProperties> {
   const servers = new Map<string, ServerProperties>();
   const visit = (node: AST.TOMLKeyValue, base: (string | number)[], inline: boolean): void => {
     const relativeKey = keyParts(node.key);

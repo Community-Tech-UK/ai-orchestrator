@@ -194,6 +194,12 @@ export interface ConversationHistoryEntry {
    */
   planQueueSetAsideFolder?: string;
 
+  /**
+   * The conversation worked on a Linear ticket (a Plan Queue Linear run session or one it started). Reopening or
+   * forking it keeps it without Linear's tools. Absent on every other conversation.
+   */
+  linearRunSession?: boolean;
+
   /** Precomputed transcript snippets for advanced search. Capped at 5 per entry. */
   snippets?: HistorySnippet[];
 

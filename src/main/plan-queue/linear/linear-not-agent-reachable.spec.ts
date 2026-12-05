@@ -80,9 +80,16 @@ describe('the Linear call is not reachable by agents', () => {
   });
 
   it('registers no tool, command or RPC method named for it', () => {
+    // Two connector builders name Linear only to leave its connectors out of a session working on a Linear ticket
+    // (2026-12-05). They import no Linear call and register nothing.
+    const takesLinearAway = [
+      join('src', 'main', 'mcp', 'orchestrator-injection-reader.ts'),
+      join('src', 'main', 'mcp', 'workspace-mcp-connector-materialize.ts'),
+    ];
     const agentRoutes = sourceFiles(join(ROOT, 'src/main/mcp'))
       .map((path) => relative(ROOT, path))
-      .filter((path) => /linear/i.test(readFileSync(join(ROOT, path), 'utf8')));
+      .filter((path) => /linear/i.test(readFileSync(join(ROOT, path), 'utf8')))
+      .filter((path) => !takesLinearAway.includes(path));
     expect(agentRoutes).toEqual([]);
   });
 

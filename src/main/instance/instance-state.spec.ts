@@ -88,7 +88,25 @@ describe('InstanceStateManager', () => {
       communicationTokens: new Map(),
     });
 
-    expect(state.serializeForIpc(instance)['metadata']).toEqual({ reason: 'crash-recovery', continuityRevival: true, planQueueSetAsideFolder: '/repo' });
+    // The folder marker makes it a Linear run session too, so the mark is written out with it.
+    expect(state.serializeForIpc(instance)['metadata']).toEqual({ reason: 'crash-recovery', continuityRevival: true, planQueueSetAsideFolder: '/repo', linearRunSession: true });
+    state.destroy();
+  });
+
+  it('keeps the Linear run mark on crash-recovery metadata, and adds none to an unmarked session', () => {
+    const state = new InstanceStateManager();
+    const sourceInstanceId = 'source-instance-placeholder';
+    const marked = makeInstance({
+      metadata: { reason: 'crash-recovery', continuityRevival: true, linearRunSession: true, sourceInstanceId },
+      communicationTokens: new Map(),
+    });
+    const plain = makeInstance({
+      metadata: { reason: 'crash-recovery', continuityRevival: true, sourceInstanceId },
+      communicationTokens: new Map(),
+    });
+
+    expect(state.serializeForIpc(marked)['metadata']).toEqual({ reason: 'crash-recovery', continuityRevival: true, linearRunSession: true });
+    expect(state.serializeForIpc(plain)['metadata']).toEqual({ reason: 'crash-recovery', continuityRevival: true });
     state.destroy();
   });
 

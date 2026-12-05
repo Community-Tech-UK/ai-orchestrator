@@ -3,6 +3,8 @@ import type { OrchestratorRuntimeInjectionProvider } from '../../shared/types/mc
 import type { OrchestratorMcpRepository } from './orchestrator-mcp-repository';
 import { connectorAccessRegistry } from './connector-access';
 import { resolveAioMcpCliPath } from '../util/aio-mcp-cli-path';
+import { isInstanceLinearRun } from '../instance/lifecycle/linear-run-session-scoping';
+import { serverReachesLinear } from '../../shared/utils/linear-reach';
 
 export interface ConnectorBridgeRuntime {
   command: string;
@@ -11,8 +13,8 @@ export interface ConnectorBridgeRuntime {
 }
 function resolveBridge(instanceId: string): ConnectorBridgeRuntime | null {
   // Loaded at spawn, after the parent socket has started.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const rpc =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     require('./orchestrator-tools-rpc-server') as typeof import('./orchestrator-tools-rpc-server');
   const command = resolveAioMcpCliPath();
   const socketPath = rpc.getOrchestratorToolsRpcSocketPath();
@@ -29,9 +31,13 @@ export class OrchestratorInjectionReader {
     provider: OrchestratorRuntimeInjectionProvider,
     instanceId: string,
   ): McpInjectionBundle {
+    // A session working on a Linear ticket gets no connector at Linear's address, so it can neither see one nor be
+    // granted its address and sign-in (`linear-run-session.ts`).
+    const linearRun = isInstanceLinearRun(instanceId);
     const entries = this.repo
       .list()
-      .filter((entry) => entry.record.autoConnect && entry.injectInto.includes(provider));
+      .filter((entry) => entry.record.autoConnect && entry.injectInto.includes(provider))
+      .filter((entry) => !linearRun || !serverReachesLinear(entry.record));
     const remote = entries.filter(
       (entry) => entry.record.transport !== 'stdio' || entry.record.kind === 'microsoft365',
     );

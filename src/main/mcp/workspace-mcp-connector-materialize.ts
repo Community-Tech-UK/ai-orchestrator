@@ -6,6 +6,8 @@ import { isUnscopedWorkspace, toSecretWorkspaceId } from '../secrets/secret-work
 import { getWorkspaceSecretStore } from '../secrets/workspace-secret-store';
 import { isWorkspaceSecretRef } from './reject-workspace-secret-ref';
 import type { WorkspaceMcpConnectorRepository } from './workspace-mcp-connector-repository';
+import { isInstanceLinearRun } from '../instance/lifecycle/linear-run-session-scoping';
+import { serverReachesLinear } from '../../shared/utils/linear-reach';
 
 const logger = getLogger('WorkspaceMcpConnectorMaterialize');
 
@@ -45,7 +47,10 @@ export function materializeWorkspaceMcpConnectors(
     return [];
   }
 
-  const records = input.repository.list(workspaceId, input.provider);
+  // A session working on a Linear ticket gets no connector at Linear's address (`linear-run-session.ts`).
+  const linearRun = isInstanceLinearRun(input.instanceId);
+  const records = input.repository.list(workspaceId, input.provider)
+    .filter((record) => !linearRun || !serverReachesLinear(record));
   const resolveSecret = input.resolveSecret
     ?? ((ref, opts) => getWorkspaceSecretStore().resolve(ref, opts));
   return records.map((record) => buildInlineConfig(

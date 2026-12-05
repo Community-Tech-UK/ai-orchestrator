@@ -250,6 +250,19 @@ describe('reviveContinuitySession session watcher mute', () => {
     expect('watcherMuted' in createInstance.mock.calls[0][0]).toBe(false);
   });
 
+  it('keeps the Linear run mark on a session woken by a document review, and gives none to any other', async () => {
+    const marked = makeDeps(10);
+    marked.deps.resumeSession.mockResolvedValueOnce({
+      sessionId: 'sess-1', workingDirectory: '/repo', displayName: 'Revived', conversationHistory: history(10), linearRunSession: true,
+    } as unknown as SessionState);
+    await reviveContinuitySession(marked.deps, { sourceInstanceId: 'src-1', initialPrompt: 'continue', reason: 'doc-review-submission' });
+    expect(marked.createInstance.mock.calls[0][0].metadata).toMatchObject({ linearRunSession: true, continuityRevival: true });
+
+    const plain = makeDeps(10);
+    await reviveContinuitySession(plain.deps, { sourceInstanceId: 'src-1', initialPrompt: 'continue', reason: 'doc-review-submission' });
+    expect(plain.createInstance.mock.calls[0][0].metadata).not.toHaveProperty('linearRunSession');
+  });
+
   it('recovers a crashed session whose saved state an older build marked as a job tied to one account', async () => {
     const { deps, createRecoveryInstance } = makeCrashDeps();
     const oldState = { accountTied: true } as Partial<SessionState>;
@@ -449,6 +462,16 @@ describe('reviveContinuitySession crash recovery', () => {
     await reviveContinuitySession(deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolved });
 
     expect(createRecoveryInstance.mock.calls[0][0].metadata).toMatchObject({ planQueueSetAsideFolder: '/repo', continuityRevival: true });
+  });
+
+  it('revives a Linear run session with its mark, and gives none to any other', async () => {
+    const marked = makeCrashDeps();
+    await reviveContinuitySession(marked.deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolvedCandidate({ state: { linearRunSession: true } }) });
+    expect(marked.createRecoveryInstance.mock.calls[0][0].metadata).toMatchObject({ linearRunSession: true, continuityRevival: true });
+
+    const plain = makeCrashDeps();
+    await reviveContinuitySession(plain.deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolvedCandidate() });
+    expect(plain.createRecoveryInstance.mock.calls[0][0].metadata).not.toHaveProperty('linearRunSession');
   });
 
   it('gives no other revived session the Set aside marker', async () => {

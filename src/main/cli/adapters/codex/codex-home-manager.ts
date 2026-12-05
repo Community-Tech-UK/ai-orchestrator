@@ -18,6 +18,7 @@ import { getLogger } from '../../../logging/logger';
 import { preserveHarnessCliShellPolicy } from './codex-harness-shell-policy';
 import { disableClaudeToolsCodexCannotUse } from './codex-claude-mcp-policy';
 import { mergeCodexMcpConfig } from './codex-mcp-config-merge';
+import { dropLinearMcpServers } from './codex-linear-servers';
 import { applyCodexLiveTestOverlay, readCodexLiveTestOverlay } from './codex-live-test-overlay';
 
 const logger = getLogger('CodexHomeManager');
@@ -71,6 +72,8 @@ export interface CodexHomeManagerOptions {
    * everything else still come from `~/.codex`.
    */
   authSourceDir?: string;
+  /** A session working on a Linear ticket: every Linear server is left out of its configuration. */
+  dropLinearServers?: boolean;
 }
 
 export class CodexHomeManager {
@@ -105,12 +108,12 @@ export class CodexHomeManager {
       const configContent = existsSync(configPath) ? readFileSync(configPath, 'utf-8') : null;
       const stripConfig = opts.stripUserMcp && configContent !== null;
       const overlay = readCodexLiveTestOverlay();
-      const nextConfig = preserveHarnessCliShellPolicy(
+      const nextConfig = this.withoutLinearServers(preserveHarnessCliShellPolicy(
         stripConfig
           ? applyCodexLiveTestOverlay(stripMcpServers(configContent), overlay)
           : disableClaudeToolsCodexCannotUse(applyCodexLiveTestOverlay(configContent ?? '', overlay)),
         this.options.harnessCliEnv,
-      );
+      ));
       const writePrivateConfig = stripConfig || nextConfig !== (configContent ?? '');
 
       tempDir = mkdtempSync(join(tmpdir(), opts.stripUserMcp ? 'codex-nomcp-' : 'codex-aio-'));
@@ -158,11 +161,11 @@ export class CodexHomeManager {
       const baseConfig = existsSync(configPath)
         ? readFileSync(configPath, 'utf-8')
         : '';
-      const nextConfig = preserveHarnessCliShellPolicy(
+      const nextConfig = this.withoutLinearServers(preserveHarnessCliShellPolicy(
         disableClaudeToolsCodexCannotUse(applyCodexLiveTestOverlay(
           mergeCodexMcpConfig(baseConfig, mcpConfigToml, mode === 'exec'), readCodexLiveTestOverlay(),
         )), this.options.harnessCliEnv,
-      );
+      ));
       writeFileSync(join(tempDir, 'config.toml'), nextConfig, { encoding: 'utf-8', mode: 0o600 });
       this.linkSessionStore(tempDir);
       this.linkThreadStateStore(tempDir);
@@ -180,6 +183,10 @@ export class CodexHomeManager {
       });
       return null;
     }
+  }
+
+  private withoutLinearServers(config: string): string {
+    return this.options.dropLinearServers ? dropLinearMcpServers(config) : config;
   }
 
   cleanup(): void {

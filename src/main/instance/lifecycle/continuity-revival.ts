@@ -22,6 +22,7 @@ import { computeResumeConfigFingerprint } from './session-recovery';
 import { getMobileDeviceRegistry } from '../../mobile-gateway/mobile-device-registry';
 import { memberSessionPolicy } from '../../mobile-gateway/mobile-gateway-member-session';
 import { SET_ASIDE_FOLDER_METADATA } from '../../../shared/utils/plan-queue-set-aside-agent';
+import { linearRunSessionMark } from '../../../shared/utils/linear-run-session';
 import { restoreHistoryMessages, selectRestoredEntries } from './wake-buffer-restore';
 
 /** Messages a document-review revival restores into its visible buffer. */
@@ -354,6 +355,7 @@ async function reviveCrashRecovery(
       metadata: {
         ...memberPolicy?.metadata,
         ...(state.planQueueSetAsideFolder ? { [SET_ASIDE_FOLDER_METADATA]: state.planQueueSetAsideFolder } : {}),
+        ...linearRunSessionMark(state.linearRunSession === true),
         continuityRevival: true,
         reason: request.reason,
         transcriptKnown: hasCompleteCheckpoint(state, initialOutputBuffer, resolved.candidate.recoveredMessageCount),
@@ -460,6 +462,7 @@ async function reviveDocReview(
     provider: state.provider,
     modelOverride: state.modelId || undefined,
     metadata: {
+      ...linearRunSessionMark(state.linearRunSession === true),
       continuityRevival: true,
       sourceInstanceId: request.sourceInstanceId,
       reason: request.reason,

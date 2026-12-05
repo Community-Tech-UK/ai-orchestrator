@@ -157,6 +157,23 @@ describe('CrossSessionMessagingService', () => {
     expect(result).toMatchObject({ outcome: 'rejected', reason: 'cross-project-not-allowed' });
   });
 
+  it('lets a session working on a Linear ticket message only another one', async () => {
+    const source = makeInstance({ id: 'src', metadata: { linearRunSession: true } });
+    const plain = makeInstance({ id: 'plain', allowIncomingSessionMessages: true });
+    const marked = makeInstance({ id: 'marked', allowIncomingSessionMessages: true, metadata: { linearRunSession: true } });
+    const sendInput = vi.fn().mockResolvedValue(undefined);
+    const service = new CrossSessionMessagingService(makeDeps([source, plain, marked], makeSettings(), sendInput));
+
+    expect(await service.sendMessage({ sourceInstanceId: 'src', targetNameOrId: 'plain', message: 'move ORC-9' }))
+      .toMatchObject({ outcome: 'rejected', reason: 'linear-run-session' });
+    expect(await service.sendMessage({ sourceInstanceId: 'src', targetNameOrId: 'marked', message: 'hi' }))
+      .toMatchObject({ outcome: 'delivered' });
+    expect(sendInput).toHaveBeenCalledTimes(1);
+    const reasons = new Map(service.listMessageableSessions('src').map((s) => [s.instanceId, s.reason]));
+    expect(reasons.get('plain')).toBe('linear-run-session');
+    expect(reasons.get('marked')).toBe('reachable');
+  });
+
   it('allows cross-project delivery when explicitly enabled', async () => {
     const source = makeInstance({ id: 'src', workingDirectory: '/repo-a' });
     const target = makeInstance({ id: 'tgt', workingDirectory: '/repo-b', allowIncomingSessionMessages: true });

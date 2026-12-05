@@ -41,6 +41,25 @@ describe('mcpServersSkippedForRole', () => {
   });
 });
 
+describe('mcpServersSkippedForRole for a Linear run session', () => {
+  const linear = { linearRunSession: true };
+
+  it.each([
+    ['worker', { planQueueRole: 'worker' }, ['browser', 'desktop']],
+    ['verifier', { planQueueRole: 'verifier' }, ['browser', 'codemem', 'desktop', 'imap']],
+    ['triage', { planQueueRole: 'triage' }, ['browser', 'codemem', 'desktop', 'imap']],
+    ['live-check verifier', { planQueueRole: 'verifier', planQueueLiveChecks: true }, ['browser', 'codemem', 'desktop', 'imap']],
+    ['session with no role', {}, ['browser', 'desktop']],
+  ])('skips the browser and desktop control for a %s and keeps the role\'s other skips', (_label, role, expected) => {
+    expect([...mcpServersSkippedForRole({ metadata: { ...role, ...linear } })].sort()).toEqual(expected);
+  });
+
+  it('does not skip the browser when linearRunSession is not exactly true', () => {
+    expect(mcpServersSkippedForRole({ metadata: { linearRunSession: 'true' } }).size).toBe(0);
+    expect(mcpServersSkippedForRole({ metadata: { linearRunSession: false, planQueueRole: 'worker' } }).size).toBe(0);
+  });
+});
+
 describe('staticMcpConfigEntries', () => {
   let dir: string;
   let configPath: string;
