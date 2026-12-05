@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,6 +47,17 @@ describe('adapter factory - a session working on a Linear ticket', () => {
     const config = codexConfigOf(createCliAdapter('codex', { instanceId: 'ticket', workingDirectory: '/tmp' }));
     expect(config.configOverrides).toContain('features.apps=false');
     expect(config.dropLinearServers).toBe(true);
+  });
+
+  it('refuses a Codex session whose project configuration adds a Linear server, and only that session', () => {
+    const project = mkdtempSync(join(tmpdir(), 'aio-linear-run-project-'));
+    dirs.push(project);
+    mkdirSync(join(project, '.codex'));
+    writeFileSync(join(project, '.codex', 'config.toml'), '[mcp_servers.tracker]\nurl = "https://mcp.linear.app/sse"\n');
+    setInstanceLinearRun('ticket', true);
+    expect(() => createCliAdapter('codex', { instanceId: 'ticket', workingDirectory: project }))
+      .toThrow(/adds a Linear tool server or plugin Harness can't take away/);
+    expect(() => createCliAdapter('codex', { instanceId: 'ordinary', workingDirectory: project })).not.toThrow();
   });
 
   it('leaves another Codex session\'s app connectors and servers alone', () => {

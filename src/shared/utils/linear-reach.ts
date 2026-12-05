@@ -24,11 +24,16 @@ export function serverReachesLinear(server: unknown): boolean {
   return words.some((word) => LINEAR_ADDRESS_IN_TEXT.test(word));
 }
 
+/** "linear" anywhere, or the start of a Linear API key or OAuth token. */
+const LINEAR_MENTION = /linear|lin_api_|lin_oauth_/i;
+
 /**
- * For servers in a CLI's own configuration, a server named for Linear counts too, whatever its address: those entries
- * are James's, and one called "linear" is Linear however it gets there. Harness's own connectors are matched by address
- * only (`serverReachesLinear`), as the spec asks.
+ * For servers in a CLI's own configuration, any mention of Linear in the entry counts: its name, program, arguments,
+ * address, environment or headers, keys and values alike. So a local Linear server started under another name with a
+ * `LINEAR_API_KEY` is found, and an unrelated server that happens to mention Linear is only left out of a Linear run
+ * session. `server` is the entry as the CLI stores it (an object, or for Codex the entry's own TOML text). Harness's
+ * own connectors are matched by address only (`serverReachesLinear`), as the spec asks.
  */
 export function cliServerReachesLinear(name: string, server: unknown): boolean {
-  return /linear/i.test(name) || serverReachesLinear(server);
+  return LINEAR_MENTION.test(name) || serverReachesLinear(server) || LINEAR_MENTION.test(JSON.stringify(server) ?? '');
 }

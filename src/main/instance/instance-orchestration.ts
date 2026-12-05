@@ -58,6 +58,7 @@ import { runHelperStartup } from '../work-admission/helper-startup';
 import { ownedByEngine } from '../work-admission/engine-ownership';
 import { geminiHelperRefusal } from '../providers/gemini-retirement-record';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
+import { LINEAR_HELPER_MESSAGE_REFUSAL, reachesLinearTools } from '../../shared/utils/linear-run-session';
 import {
   routeRole,
   decideDelegation,
@@ -406,6 +407,8 @@ export class InstanceOrchestrationManager {
     this.orchestration.on(
       'message-child',
       async (parentId: string, command: MessageChildCommand) => {
+        const linearReach = reachesLinearTools(this.deps.getInstance(parentId)?.metadata, this.deps.getInstance(command.childId)?.metadata);
+        if (linearReach) return this.orchestration.notifyError(parentId, LINEAR_HELPER_MESSAGE_REFUSAL);
         try {
           // The parent agent wrote this, not the human user (LT-657).
           await this.deps.sendInput(command.childId, command.message, { internalSource: 'parent-agent-message' });

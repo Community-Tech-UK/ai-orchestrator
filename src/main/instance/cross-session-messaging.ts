@@ -11,7 +11,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { getLogger } from '../logging/logger';
-import { isLinearRunSession } from '../../shared/utils/linear-run-session';
+import { reachesLinearTools } from '../../shared/utils/linear-run-session';
 import { getOperatorDatabase } from '../operator/operator-database';
 import type { AppSettings } from '../../shared/types/settings.types';
 import type { Instance } from '../../shared/types/instance.types';
@@ -26,14 +26,6 @@ import { CrossSessionRateLimiter } from './cross-session-messaging-rate-limiter'
 import type { InstanceSendInputOptions } from './instance-input-cancellation';
 
 const logger = getLogger('CrossSessionMessagingService');
-
-/**
- * A session working on a Linear ticket may not message one that has Linear's tools: the ticket's text could ask that
- * session to make a Linear change as James (`linear-run-session.ts`).
- */
-function linearToolsWithinReach(source: Instance, target: Instance): boolean {
-  return isLinearRunSession(source.metadata) && !isLinearRunSession(target.metadata);
-}
 
 export interface CrossSessionMessagingDeps {
   getAllInstances: () => Instance[];
@@ -166,7 +158,7 @@ export class CrossSessionMessagingService {
     if (source.workingDirectory !== target.workingDirectory && !settings.allowCrossProject) {
       return { outcome: 'rejected', reason: 'cross-project-not-allowed', targetInstanceId: target.id, targetDisplayName: target.displayName };
     }
-    if (linearToolsWithinReach(source, target)) {
+    if (reachesLinearTools(source.metadata, target.metadata)) {
       return { outcome: 'rejected', reason: 'linear-run-session', targetInstanceId: target.id, targetDisplayName: target.displayName };
     }
 
@@ -220,7 +212,7 @@ export class CrossSessionMessagingService {
     if (source && source.workingDirectory !== target.workingDirectory && !settings.allowCrossProject) {
       return 'cross-project-not-allowed';
     }
-    if (source && linearToolsWithinReach(source, target)) return 'linear-run-session';
+    if (source && reachesLinearTools(source.metadata, target.metadata)) return 'linear-run-session';
     return 'reachable';
   }
 

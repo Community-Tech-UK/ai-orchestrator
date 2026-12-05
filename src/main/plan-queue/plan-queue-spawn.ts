@@ -14,7 +14,7 @@ import { isProviderExcludedFromAutomation } from '../providers/automation-provid
 import { mergePlanQueueAccountRules } from './plan-queue-account-rules';
 import { assertLinearRunSessionProvider, getLinearProviderPolicy } from './plan-queue-linear-providers';
 import { workSourceFor } from './plan-queue-work-sources';
-import { linearRunSessionMark } from '../../shared/utils/linear-run-session';
+import { isLinearRunSession, linearRunSessionMark } from '../../shared/utils/linear-run-session';
 
 /** How long work that found no usage left waits before the queue looks again. */
 export const USAGE_RECHECK_MS = 5 * 60_000;
@@ -94,12 +94,15 @@ export async function spawnQueueInstance(
     }
     // A Linear run's text goes only to providers every one of its teams allows, as that list stands now. Every role,
     // a respawn and a reopened conversation pass through here, and a missing or `auto` provider is refused.
-    // A run a Linear run session started runs only on Claude or Codex, like a ticket run.
+    // A run a Linear run session started runs only on Claude or Codex, like a ticket run. So does a run one owns,
+    // such as a Set aside agent that took it over: its sessions start under the owner and take its mark
+    // (`instance-create-builder.ts`), and only those providers can run with it.
     const run = runOf();
+    const parent = chosenRoute.parentId ? host.instances.getInstance(chosenRoute.parentId) : undefined;
     if (run?.kind === 'tickets') {
       const policy = getLinearProviderPolicy();
       policy.assertProviderAllowed(policy.teamsOf(run.id), chosenRoute.provider);
-    } else if (run?.config.linearRunSession) {
+    } else if (run?.config.linearRunSession || isLinearRunSession(parent?.metadata)) {
       assertLinearRunSessionProvider(chosenRoute.provider);
     }
     // The kind mark stops a live move to another provider (`linear-session-provider-guard.ts`); the Linear run mark

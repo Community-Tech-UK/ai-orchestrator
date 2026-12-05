@@ -133,6 +133,20 @@ describe('a run a session working on a Linear ticket started', () => {
     expect(instances.createInstance).not.toHaveBeenCalled();
   });
 
+  it('refuses the same provider on an ordinary run a Set aside agent owns, whose sessions take its mark', async () => {
+    run.config.routing = { workers: [{ provider: 'copilot' }], verifiers: [] };
+    vi.mocked(instances.getInstance).mockReturnValue({ id: 'parent', metadata: { planQueueSetAsideFolder: '/queue-test' } } as never);
+    await expect(spawnQueueInstance({ ...config, parentId: 'parent' }, host(Promise.resolve())))
+      .rejects.toThrow("GitHub Copilot can't be used for Linear tickets");
+    expect(instances.createInstance).not.toHaveBeenCalled();
+  });
+
+  it('starts Claude on an ordinary run a Set aside agent owns', async () => {
+    vi.mocked(instances.getInstance).mockReturnValue({ id: 'parent', metadata: { planQueueSetAsideFolder: '/queue-test' } } as never);
+    await spawnQueueInstance({ ...config, parentId: 'parent' }, host(Promise.resolve()));
+    expect(instances.createInstance).toHaveBeenCalledWith(expect.objectContaining({ provider: 'claude', parentId: 'parent' }));
+  });
+
   it('marks nothing on an ordinary run', async () => {
     await spawnQueueInstance(config, host(Promise.resolve()));
     expect(vi.mocked(instances.createInstance).mock.calls[0]![0].metadata).not.toHaveProperty('linearRunSession');

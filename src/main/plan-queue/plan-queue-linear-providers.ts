@@ -133,11 +133,11 @@ export function providersWithoutLinearRun(): string[] {
 }
 
 const NO_PROVIDER_FOR_LINEAR_RUN_SESSION =
-  'This run was started by a session working on a Linear ticket, so each of its sessions needs a named provider, Claude or Codex. Choose one for the run on the Plan Queue page.';
+  'This run belongs to a session working on a Linear ticket, or was started by one, so each of its sessions needs a named provider, Claude or Codex. Choose one for the run on the Plan Queue page.';
 
 /**
- * For a run a Linear run session started (`linearRunSession` in its config): refuses unless `provider` is Claude or
- * Codex, the only providers Harness can take Linear's tools away from. `auto` and no provider are refused.
+ * For a run a Linear run session started (`linearRunSession` in its config) or owns: refuses unless `provider` is
+ * Claude or Codex, the only providers Harness can take Linear's tools away from. `auto` and no provider are refused.
  */
 export function assertLinearRunSessionProvider(provider: string | null | undefined): void {
   const named = provider?.trim() ? canonicalProvider(provider) : null;

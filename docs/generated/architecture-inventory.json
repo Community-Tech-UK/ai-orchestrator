@@ -7129,7 +7129,7 @@
     },
     {
       "path": "src/main/instance/instance-orchestration.ts",
-      "lines": 1152
+      "lines": 1155
     },
     {
       "path": "docs/_archive/plans/completed/claude2_completed.md",
@@ -7740,12 +7740,12 @@
       "lines": 840
     },
     {
-      "path": "src/main/orchestration/default-invokers.spec.ts",
+      "path": "src/main/cli/adapters/adapter-factory.ts",
       "lines": 840
     },
     {
-      "path": "src/main/cli/adapters/adapter-factory.ts",
-      "lines": 839
+      "path": "src/main/orchestration/default-invokers.spec.ts",
+      "lines": 840
     },
     {
       "path": "src/main/orchestration/child-result-storage.ts",

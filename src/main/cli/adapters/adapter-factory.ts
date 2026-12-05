@@ -43,7 +43,7 @@ import { isInstanceContainedExecution } from '../../instance/lifecycle/contained
 import { isInstanceLinearRun } from '../../instance/lifecycle/linear-run-session-scoping';
 import { canRunLinearTickets, LINEAR_RUN_REMOTE_REFUSAL, linearRunProviderRefusal } from '../../../shared/utils/linear-run-session';
 import { claudeLinearDenyRules } from './claude-linear-denials';
-import { CODEX_APPS_OFF_OVERRIDE } from './codex/codex-linear-servers';
+import { assertNoProjectLinearServers, CODEX_APPS_OFF_OVERRIDE } from './codex/codex-linear-servers';
 import { getPermissionRegistry } from '../../orchestration/permission-registry';
 import { getProviderConcurrencyLimiter } from '../provider-concurrency-limiter';
 import {
@@ -299,6 +299,7 @@ export function createClaudeAdapter(options: UnifiedSpawnOptions): ClaudeCliAdap
 export function createCodexAdapter(options: UnifiedSpawnOptions): CodexCliAdapter {
   const account = resolveCodexAccountSpawnConfig(options);
   const linearRun = isInstanceLinearRun(options.instanceId);
+  if (linearRun) assertNoProjectLinearServers(options.workingDirectory ?? process.cwd());
   const codexTomlBlocks = [
     options.browserGatewayMcp
       ? buildBrowserGatewayCodexConfigToml(

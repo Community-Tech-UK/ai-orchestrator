@@ -54,7 +54,8 @@ decision document with the reason, and agents are told never to do it in `~/.cla
 2. Harness's per-folder workspace connectors whose address is Linear's.
 3. Claude's own servers: claude.ai account connectors (tools named `mcp__claude_ai_Linear__*`), and Linear servers in
    the user's or the project's Claude configuration.
-4. Codex's own servers in the user's `config.toml`, and any account connectors Codex offers.
+4. Codex's own servers in the user's `config.toml` and in a project's `.codex/config.toml`, and any account connectors
+   Codex offers.
 5. Every other provider's own configuration and account connectors.
 6. The Browser Gateway, if Linear run sessions get it: Linear's web addresses (`linear.app`) are refused for them.
 7. Remote computers (the Windows PC, the test Mac): each rule above applies there too.

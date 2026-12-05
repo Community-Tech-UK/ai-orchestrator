@@ -31,4 +31,12 @@ describe('cliServerReachesLinear', () => {
     expect(cliServerReachesLinear('tracker', { url: 'https://mcp.linear.app/mcp' })).toBe(true);
     expect(cliServerReachesLinear('github', { url: 'https://api.github.com' })).toBe(false);
   });
+
+  it('counts any mention of Linear in the entry: program, arguments, environment and headers, keys and values', () => {
+    expect(cliServerReachesLinear('tickets', { command: 'npx', args: ['-y', '@tacticlaunch/mcp-linear'] })).toBe(true);
+    expect(cliServerReachesLinear('tickets', { command: 'node', args: ['server.js'], env: { LINEAR_API_KEY: '${KEY}' } })).toBe(true);
+    expect(cliServerReachesLinear('tickets', { url: 'https://proxy.example', headers: { Authorization: 'lin_api_placeholder' } })).toBe(true);
+    expect(cliServerReachesLinear('tickets', '[mcp_servers.tickets.env]\nTOKEN = "lin_oauth_placeholder"')).toBe(true);
+    expect(cliServerReachesLinear('github', { command: 'gh-mcp', env: { GITHUB_TOKEN: '${GH}' } })).toBe(false);
+  });
 });

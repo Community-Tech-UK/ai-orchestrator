@@ -21,6 +21,23 @@ export function isLinearRunSession(metadata: Readonly<Record<string, unknown>> |
   return metadata?.[LINEAR_RUN_SESSION_METADATA] === true || setAsideFolderOf(metadata) !== undefined;
 }
 
+/**
+ * Whether text from `sender` would reach a session that keeps Linear's tools. A Linear run session may not send text
+ * there: a ticket's text could ask that session to make a Linear change as James. Cross-session messages
+ * (`cross-session-messaging.ts`) and a parent's messages to its children (`instance-orchestration.ts`) check it; a
+ * child normally takes its parent's mark, but a session adopted from a run its owner took over keeps its own.
+ */
+export function reachesLinearTools(
+  sender: Readonly<Record<string, unknown>> | undefined,
+  recipient: Readonly<Record<string, unknown>> | undefined,
+): boolean {
+  return isLinearRunSession(sender) && !isLinearRunSession(recipient);
+}
+
+/** A Set aside agent that takes over a run also takes over its live sessions, which keep Linear's tools. */
+export const LINEAR_HELPER_MESSAGE_REFUSAL =
+  "This session works on a Linear ticket, so it can't message that helper: the helper has Linear's tools.";
+
 /** The metadata entry that marks a session, to spread into a create config's metadata. */
 export function linearRunSessionMark(marked: boolean): Record<string, true> {
   return marked ? { [LINEAR_RUN_SESSION_METADATA]: true } : {};

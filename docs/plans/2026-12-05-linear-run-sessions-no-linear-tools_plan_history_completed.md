@@ -101,3 +101,46 @@ entries in the draft it saves (they are filtered out wherever the list is read).
 
 No actionable findings. Its nits: the spec's acceptance order (fixed), and the Build hand-off from a plan, which James
 starts from the page, not an agent (left as it is).
+
+## Automatic security review of the commit, 5 December 2026
+
+Three findings, fixed in a follow-up commit (the second in a narrower form than first reported):
+
+1. Codex 0.174.0 also reads `.codex/config.toml` in a trusted project's folders (the binary says so, and
+   `config/read` with `includeLayers` showed a project layer). A session flag cannot simply switch a project server
+   off: `-c mcp_servers.<name>.enabled=false` alone makes Codex refuse to start ("invalid transport") when the project
+   layer is not loaded, and a placeholder of the wrong kind fails too ("url is not supported for stdio"). So a Codex
+   Linear run session now refuses to start when its working folder or any folder above it has a project
+   configuration naming a Linear server, or one Harness cannot read (`assertNoProjectLinearServers`). Both the folder
+   as given and its real path (through any link) are walked. The home folder is skipped unless it is the working
+   folder or has a `.git`: its `.codex` is James's own configuration, which reaches the session through its private
+   Codex home without Linear servers, and Codex 0.174.0 reads project folders only from the nearest `.git` folder down
+   (`project_root_markers = [".git"]` in the binary). A project configuration that switches on a plugin named for
+   Linear is refused too (third fresh review): James's own `linear@openai-curated` plugin gives no tools with app
+   connectors off, as the probe shows, but a plugin a project switches on is not proved.
+2. A Linear run session could take over (adopt, or be handed) an ordinary run. A first fix refused that, but it undid
+   James's direct decision of 21 November (commit 70b9fdd2a) that a Set aside agent, always a Linear run session, may
+   own a stranded run, and on a closer look ownership opens no route for its text: an owner sends the run only ids
+   and picks among fixed answer choices. The run's sessions start under their live owner and take its mark
+   (`instance-create-builder.ts`), so under a Set aside agent they have no Linear tools either. The real gap was that
+   one on another provider then failed at the adapter with a plain error. `spawnQueueInstance` now applies the
+   Claude-or-Codex check when the live owner is a Linear run session too, so such a job stops with the usual
+   `PlanQueueProviderNotAllowed` question for James instead. Once the owner has gone, later sessions are ordinary
+   again, as the run itself is. The next fresh review found one text route after all: taking over a run also adopts
+   its live sessions as the owner's helpers, unmarked, and `message_child` reached them. A parent working on a Linear
+   ticket may no longer message a helper that keeps Linear's tools (`reachesLinearTools`, shared with
+   cross-session messaging), and is told why.
+3. Detection in a CLI's own configuration matched only a Linear name or address. It now counts any mention of Linear,
+   or the start of a Linear key or token, anywhere in the entry, environment and headers included, so a local Linear
+   server under another name is found. A Codex entry is matched on its decoded values as well as its source, so a TOML
+   escape (`lin\u0065ar`) hides nothing (found by the second fresh review). The probe re-run afterwards still passes
+   with the same two Claude deny entries.
+
+Checked and left alone: `codex-cli-provider.ts` and `claude-cli-provider.ts` build an adapter without
+`createCliAdapter`. Their only callers are the CLI verification panel (`cli-verification-extension.ts`, working folder
+`process.cwd()`, no instance id) and the one-message IPC (`runtime-provider-session-handlers.ts`, a fresh random
+instance id). Both start only from the app's own screens, never from a session's tools, so no Linear run session
+reaches them.
+
+Not fixed, and outside what tool settings can do: an agent can write files, so it could leave instructions in a file
+a later session reads. The spec's "Not in scope" covers a determined agent using the computer directly.
