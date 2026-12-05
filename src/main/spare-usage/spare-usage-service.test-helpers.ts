@@ -375,6 +375,8 @@ export class Harness {
         sendDue: () => this.sender.sendDue(),
         openWrites: (linearId) => this.outbox.listForTicket(linearId)
           .filter((row) => row.state === 'pending' || row.state === 'sending').map((row) => ({ claimId: row.claimId, op: row.op })),
+        gaveUpWrites: (linearId) => this.outbox.listForTicket(linearId)
+          .filter((row) => row.state === 'dropped' && row.result === 'gave-up').map((row) => ({ claimId: row.claimId, op: row.op })),
       },
       planQueue: {
         startRun: (input) => this.startRun(input),

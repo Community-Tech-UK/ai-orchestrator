@@ -145,6 +145,21 @@ describe('what a comment never holds', () => {
     expect(body).toContain('https://example.test/a/b');
   });
 
+  it('removes network (UNC) paths and paths that climb out with ../, and keeps a bare .. and an ellipsis', () => {
+    const body = landedComment({
+      ...landed,
+      summary: 'Read \\\\fileserver\\share\\keys\\id.txt, //nas/backup/db.sql, ../../etc/passwd, src/../../outside/x.txt and ..\\secret\\a.txt and done.. then wait... ok.',
+    });
+    expect(body).not.toContain('fileserver');
+    expect(body).not.toContain('keys');
+    expect(body).not.toContain('nas/backup');
+    expect(body).not.toContain('passwd');
+    expect(body).not.toContain('outside');
+    expect(body).not.toContain('secret');
+    expect(body.match(/\[path removed\]/g)).toHaveLength(5);
+    expect(body).toContain(' and done.. then wait... ok.');
+  });
+
   it('leaves ordinary text with slashes alone', () => {
     const body = landedComment({ ...landed, branch: 'queue/2026-12-04-x', summary: 'Handled and/or cases, 1/2 done.' });
     expect(body).toContain('branch queue/2026-12-04-x.');

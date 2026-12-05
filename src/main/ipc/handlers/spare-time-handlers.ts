@@ -22,13 +22,14 @@ import {
   type SpareTimeStopResult,
 } from '@contracts/schemas/spare-time';
 import type { IpcResponse } from '../../../shared/types/ipc.types';
+import { getLogger } from '../../logging/logger';
 import { getSettingsManager } from '../../core/config/settings-manager';
 import { getProviderAccountStore } from '../../providers/account-pool/provider-account-store';
 import { getLinearConnectionService } from '../../plan-queue/linear/linear-connection-singleton';
 import { isLinearCallError } from '../../plan-queue/linear/linear-errors';
 import { getPlanQueueLinearTicketStore } from '../../plan-queue/plan-queue-linear-ticket-store-singleton';
 import type { SpareTimeClaimStore } from '../../spare-usage/spare-time-claim-store';
-import { getSpareTimeClaimStore } from '../../spare-usage/spare-time-claim-store-singleton';
+import { getSpareTimeClaimStore, getSpareTimeOutboxStore } from '../../spare-usage/spare-time-claim-store-singleton';
 import { onSpareTimeChanged } from '../../spare-usage/spare-time-changes';
 import type { SpareQueue } from '../../spare-usage/spare-time-queue';
 import { readSpareQueue } from '../../spare-usage/spare-time-queue-singleton';
@@ -36,6 +37,8 @@ import { buildSpareTimeList } from '../../spare-usage/spare-time-view';
 import { getSpareUsageService } from '../../spare-usage/spare-usage-service-singleton';
 import type { SpareUsageService } from '../../spare-usage/spare-usage-service';
 import type { WindowManager } from '../../window-manager';
+
+const logger = getLogger('SpareTimeHandlers');
 
 /** What the handlers need; the tests give fakes and the app gives the real ones. */
 export interface SpareTimeHandlerDeps {
@@ -49,6 +52,8 @@ export interface SpareTimeHandlerDeps {
   teamName(teamId: string): string | null;
   /** The claimed ticket's title as it was frozen when the run was made, or null. */
   ticketTitle(itemId: string): string | null;
+  /** The claims whose Linear writes Harness gave up on. */
+  linearWritesGivenUp(): ReadonlySet<string>;
   /** A failed Linear read is checked again at once, as every Linear caller does. */
   noteLinearFailure(): void;
 }
@@ -69,8 +74,10 @@ export async function listSpareTime(deps: SpareTimeHandlerDeps, payload: unknown
     queue = { status: 'unreadable', note: error.message || LINEAR_FAILED_NOTE };
   }
   const service = deps.service();
+  const givenUp = deps.linearWritesGivenUp();
   return SpareTimeListSchema.parse(buildSpareTimeList({
     queue,
+    linearWriteGaveUp: (claimId) => givenUp.has(claimId),
     claims: deps.claims()?.list() ?? [],
     accountStatuses: service?.accountStatuses() ?? [],
     accountLabel: deps.accountLabel,
@@ -93,8 +100,16 @@ export function spareTimeAccounts(deps: SpareTimeHandlerDeps, payload: unknown):
   return SpareTimeAccountsSchema.parse({ accounts: deps.service()?.accountStatuses() ?? [] });
 }
 
-function failure(code: string, error: unknown): IpcResponse {
-  return { success: false, error: { code, message: error instanceof Error ? error.message : String(error), timestamp: Date.now() } };
+const FAILED_MESSAGE = 'Spare time could not do that just now. Try again in a moment.';
+
+/**
+ * Fixed words only. A Linear call error's message is already fixed words written by Harness (its connector detail is kept
+ * apart), so it is kept; anything else is replaced, and only its type goes to the log, never its text.
+ */
+export function failure(code: string, error: unknown): IpcResponse {
+  logger.warn('A spare time request failed', { code, errorName: error instanceof Error ? error.name : 'unknown' });
+  const message = isLinearCallError(error) && error.message ? error.message : FAILED_MESSAGE;
+  return { success: false, error: { code, message, timestamp: Date.now() } };
 }
 
 function realDependencies(): SpareTimeHandlerDeps {
@@ -106,6 +121,7 @@ function realDependencies(): SpareTimeHandlerDeps {
       getProviderAccountStore().listProfiles().find((profile) => profile.provider === provider && profile.id === accountProfileId)?.label ?? null,
     teamName: (teamId) => (getSettingsManager().getAll().planQueueLinearTeams ?? []).find((team) => team.teamId === teamId)?.teamName ?? null,
     ticketTitle: (itemId) => getPlanQueueLinearTicketStore()?.get(itemId)?.approvedTitle ?? null,
+    linearWritesGivenUp: () => getSpareTimeOutboxStore()?.gaveUpClaimIds() ?? new Set<string>(),
     noteLinearFailure: () => getLinearConnectionService().noteCallFailure(),
   };
 }

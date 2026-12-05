@@ -57,6 +57,9 @@ function realDependencies(instanceManager: InstanceManager): SpareUsageDependenc
       openWrites: (linearId) => (getSpareTimeOutboxStore()?.listForTicket(linearId) ?? [])
         .filter((row) => row.state === 'pending' || row.state === 'sending')
         .map((row) => ({ claimId: row.claimId, op: row.op })),
+      gaveUpWrites: (linearId) => (getSpareTimeOutboxStore()?.listForTicket(linearId) ?? [])
+        .filter((row) => row.state === 'dropped' && row.result === 'gave-up')
+        .map((row) => ({ claimId: row.claimId, op: row.op })),
     },
     planQueue: {
       startRun: async (input) => {

@@ -128,8 +128,12 @@ export { field as safeCommentField };
 const WINDOWS_PATH = /\b[A-Za-z]:[\\/][^\s"'<>|]*/g;
 const HOME_PATH = /(?<![\w.:/~-])~[\\/][^\s"'<>|]*/g;
 const POSIX_PATH = /(?<![\w.:/~-])\/(?:[\w.@+-]+\/)*[\w.@+-]+\/?/g;
+/** `\\host\share\...` and `//host/share/...`. */
+const UNC_PATH = /(?:(?<![\w.:~\\-])\\\\|(?<![\w.:/~-])\/\/)[^\s"'<>|\\/]+(?:[\\/][^\s"'<>|]*)?/g;
+/** A relative path that climbs out of where it starts, such as `../x` or `src/../../x`. A bare `..` is not one. */
+const PARENT_PATH = /(?<![\w.:/~-])(?:[\w.@+-]+[\\/])*\.\.[\\/][^\s"'<>|]*/g;
 
-/** Paths inside the project become relative; every other absolute path goes. No path outside the project is shown. */
+/** Paths inside the project become relative; every other absolute, network (UNC) or `../` path goes. No path outside the project is shown. */
 function removePaths(text: string, projectRoot?: string): string {
   let result = text;
   const root = projectRoot?.replace(/[\\/]+$/, '');
@@ -137,5 +141,6 @@ function removePaths(text: string, projectRoot?: string): string {
     const separators = root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\\/]/g, '[\\\\/]');
     result = result.replace(new RegExp(`${separators}(?:[\\\\/]|(?![\\w.-]))`, 'gi'), '');
   }
-  return result.replace(WINDOWS_PATH, REMOVED_PATH).replace(HOME_PATH, REMOVED_PATH).replace(POSIX_PATH, REMOVED_PATH);
+  return result.replace(UNC_PATH, REMOVED_PATH).replace(WINDOWS_PATH, REMOVED_PATH).replace(HOME_PATH, REMOVED_PATH)
+    .replace(POSIX_PATH, REMOVED_PATH).replace(PARENT_PATH, REMOVED_PATH);
 }

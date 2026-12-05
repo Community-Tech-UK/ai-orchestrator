@@ -20,13 +20,13 @@ const CLAIM_COLUMNS = ['id', 'linear_id', 'identifier', 'attempt', 'team_id', 'p
   'account_profile_id', 'run_id', 'item_id', 'state', 'reason', 'last_set_status_id', 'claimed_at', 'finished_at', 'updated_at'];
 const OUTBOX_COLUMNS = ['id', 'claim_id', 'linear_id', 'identifier', 'team_id', 'seq', 'op', 'target_status_id',
   'allowed_status_ids_json', 'comment_text', 'fallback_comment', 'after_move_id', 'state', 'attempts', 'next_try_at', 'result',
-  'created_at', 'updated_at'];
+  'created_at', 'updated_at', 'failures'];
 
 describe('migration 061, the spare-time claims and outbox', () => {
-  it('is registered under its own number and name, just before migration 062', () => {
+  it('is registered under its own number and name, before migrations 062 and 063', () => {
     expect(SPARE_TIME_CLAIM_MIGRATION).toMatchObject({ version: 61, name: '061_spare_time_claims_and_outbox' });
-    expect(LOOP_SCHEMA_VERSION).toBe(62);
-    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 2]).toBe(SPARE_TIME_CLAIM_MIGRATION);
+    expect(LOOP_SCHEMA_VERSION).toBe(63);
+    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 3]).toBe(SPARE_TIME_CLAIM_MIGRATION);
   });
 
   it('creates both tables with every column of the plan', () => {

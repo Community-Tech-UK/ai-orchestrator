@@ -10,6 +10,12 @@ export const SPARE_TIME_PARENT_ID = 'spare-time';
 export const SPARE_TIME_ACTOR = 'spare-time';
 
 /**
+ * Said when anything tries to restart or land a spare-time job. Once a run is handed back its ticket is back with Linear, so
+ * the way on is a new approval there, which makes a new run. The page's buttons carry the same sentence as their reason.
+ */
+export const SPARE_TIME_APPROVE_AGAIN = 'Approve it again in Linear: move the ticket to Ready for Harness.';
+
+/**
  * True for a run made for spare time. Runs saved before spare time existed have no flag and are page runs. A stand-in run
  * with no config at all (the authority specs use them) is not a spare-time run either.
  */

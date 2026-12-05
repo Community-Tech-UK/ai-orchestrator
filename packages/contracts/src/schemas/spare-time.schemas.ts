@@ -64,6 +64,8 @@ export const SpareTimeClaimRowSchema = z.object({
   runId: z.string(),
   /** Only a handed-back row has one: the reason, in Harness's words. */
   reason: z.string().nullable(),
+  /** True when Harness gave up writing to this ticket in Linear (the status move or a comment), so Linear may not show what happened. */
+  linearWriteFailed: z.boolean(),
   claimedAt: z.number(),
   finishedAt: z.number().nullable(),
 }).strict();

@@ -48,3 +48,10 @@ export const MAX_SPARE_JOBS_PER_ACCOUNT = 1;
 
 /** At most one forced usage reading per account in this time. */
 export const FORCED_READING_INTERVAL_MS = 5 * MINUTE_MS;
+
+/**
+ * A Linear write that has failed this many times in a row is given up on (dropped), so one stuck write cannot hold the
+ * ticket's later ones for ever. With the sender's back-off (1, 2, 4, 8 minutes, then 10 minutes each) the 147 waits
+ * before the 148th failure add up to 1,445 minutes, a little over a day.
+ */
+export const OUTBOX_MAX_FAILURES = 148;

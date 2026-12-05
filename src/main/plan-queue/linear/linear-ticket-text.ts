@@ -20,6 +20,10 @@ import {
  * The last line of every comment Harness writes on a ticket (`harnessRefLine` in `spare-time-comments.ts`). Harness posts
  * through James's own Linear sign-in, so Linear shows him as the author: the line is how its own comments are told from
  * a person's. Without it, the start comment would change the hash and look like an edit to the text a run was started with.
+ *
+ * It applies to every ticket, a page-started run's and a client team's included, not only spare-time ones: any comment
+ * ending in this line is left out of the approved hash, the brief and edit detection. That is acceptable because the brief
+ * leaves such a comment out too, so hiding a comment this way cannot put its text in front of a session.
  */
 const HARNESS_REF_LINE = /(?:^|\n)Harness ref: [A-Za-z0-9]{1,8}\s*$/;
 

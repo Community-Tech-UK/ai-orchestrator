@@ -23,11 +23,12 @@ export type SpareTimeOutboxState = 'pending' | 'sending' | 'sent' | 'dropped';
  * sent), `person-moved` (a person had moved the ticket, so the fallback comment was posted and no move made), `posted`,
  * `found` (the comment was already on the ticket, found by its `Harness ref:` line). `dropped` rows, nothing was sent:
  * `refused-team` (not one of James's own teams), `refused-target` (not a status Harness may move a ticket to), `ticket-gone`,
- * `move-not-made` (the comment belongs to a move that was not made, and its fallback comment said so).
+ * `move-not-made` (the comment belongs to a move that was not made, and its fallback comment said so), `gave-up` (the write
+ * failed too many times in a row, so Harness stopped trying: the ticket in Linear may not say what Harness did).
  */
 export type SpareTimeOutboxResult =
   | 'moved' | 'already-there' | 'person-moved' | 'posted' | 'found'
-  | 'refused-team' | 'refused-target' | 'ticket-gone' | 'move-not-made';
+  | 'refused-team' | 'refused-target' | 'ticket-gone' | 'move-not-made' | 'gave-up';
 
 export interface SpareTimeOutboxRow {
   /** Random, and the source of the `Harness ref:` line in this row's comment. */
@@ -52,6 +53,8 @@ export interface SpareTimeOutboxRow {
   state: SpareTimeOutboxState;
   /** How many times the row was marked `sending`. Above zero means a call may already have been made. */
   attempts: number;
+  /** How many tries failed, whether or not a call was made (a ticket whose status cannot be read never reaches `attempts`). */
+  failures: number;
   nextTryAt: number;
   result: SpareTimeOutboxResult | null;
   createdAt: number;
@@ -93,6 +96,7 @@ interface Row {
   after_move_id: string | null;
   state: SpareTimeOutboxState;
   attempts: number;
+  failures: number;
   next_try_at: number;
   result: SpareTimeOutboxResult | null;
   created_at: number;
@@ -105,7 +109,7 @@ function toRow(row: Row): SpareTimeOutboxRow {
     op: row.op, targetStatusId: row.target_status_id,
     allowedStatusIds: row.allowed_status_ids_json ? (JSON.parse(row.allowed_status_ids_json) as string[]) : [],
     commentText: row.comment_text, fallbackComment: row.fallback_comment, afterMoveId: row.after_move_id, state: row.state,
-    attempts: row.attempts, nextTryAt: row.next_try_at, result: row.result, createdAt: row.created_at, updatedAt: row.updated_at,
+    attempts: row.attempts, failures: row.failures, nextTryAt: row.next_try_at, result: row.result, createdAt: row.created_at, updatedAt: row.updated_at,
   };
 }
 
@@ -169,6 +173,12 @@ export class SpareTimeOutboxStore {
       ORDER BY o.created_at, o.seq`).all<Row>(now).map(toRow);
   }
 
+  /** The claims that have a write Harness gave up on, for the page. */
+  gaveUpClaimIds(): Set<string> {
+    return new Set(this.db.prepare("SELECT DISTINCT claim_id FROM spare_time_outbox WHERE state = 'dropped' AND result = 'gave-up'")
+      .all<{ claim_id: string }>().map(({ claim_id }) => claim_id));
+  }
+
   /** Rows still to send, for the page and for tests. */
   openCount(): number {
     return this.db.prepare(`SELECT COUNT(*) AS n FROM spare_time_outbox WHERE ${OPEN}`).get<{ n: number }>()?.n ?? 0;
@@ -190,9 +200,9 @@ export class SpareTimeOutboxStore {
       .run(result, at, id).changes > 0;
   }
 
-  /** Linear could not be reached, or a write failed: the row goes back to `pending` for `nextTryAt`. Its attempts are kept. */
+  /** Linear could not be reached, or a write failed: the row goes back to `pending` for `nextTryAt`, and the failure is counted. */
   markBackoff(id: string, nextTryAt: number, at: number): boolean {
-    return this.db.prepare(`UPDATE spare_time_outbox SET state = 'pending', next_try_at = ?, updated_at = ? WHERE id = ? AND ${OPEN}`)
+    return this.db.prepare(`UPDATE spare_time_outbox SET state = 'pending', failures = failures + 1, next_try_at = ?, updated_at = ? WHERE id = ? AND ${OPEN}`)
       .run(nextTryAt, at, id).changes > 0;
   }
 

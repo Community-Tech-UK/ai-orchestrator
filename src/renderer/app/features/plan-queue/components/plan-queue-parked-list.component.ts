@@ -7,6 +7,7 @@ import { PlanQueueStore } from '../../../core/state/plan-queue.store';
 import { planQueueDocumentBasename } from './plan-queue-item-list.component';
 
 import { planQueueDisplayParkReason, planQueueParkReasonLabel, type PlanQueueParkReasonDisplay } from '../plan-queue-park-reason-help';
+import { isSpareTimeRun, SPARE_TIME_APPROVE_AGAIN } from '../../../../../shared/utils/spare-time-run';
 import { foldDetail, planQueueTicketAnswerBlock, planQueueWaitsForTicketAnswer, pluralise } from '../../../../../shared/utils/plan-queue-item-display';
 import { planQueueBulkResumePreview, planQueueBulkRetryPreview, type PlanQueueBulkPreview } from '../plan-queue-bulk-preview';
 
@@ -177,8 +178,8 @@ export class PlanQueueParkedListComponent {
   protected readonly bulkView = computed<PlanQueueBulkPreview | null>(() => {
     const opened = this.bulkPreview();
     if (!opened) return null;
-    const live = opened.reason ? planQueueBulkResumePreview(this.items(), opened.reason, this.busyDocuments(), this.newestMerged())
-      : planQueueBulkRetryPreview(this.documents().filter(document => document.latest.sectionKey === READY_SECTION).map(document => document.latest.item), this.busyDocuments(), this.pausedRuns());
+    const live = opened.reason ? planQueueBulkResumePreview(this.items(), opened.reason, this.busyDocuments(), this.newestMerged(), this.spareTimeRunIds())
+      : planQueueBulkRetryPreview(this.documents().filter(document => document.latest.sectionKey === READY_SECTION).map(document => document.latest.item), this.busyDocuments(), this.pausedRuns(), this.spareTimeRunIds());
     const stillResumable = new Set(live.willChange.map(item => item.id));
     const { willChange, leftAlone, notApplicable } = opened.preview;
     return {
@@ -211,13 +212,13 @@ export class PlanQueueParkedListComponent {
     if (!this.isOpen(section.key)) this.toggleSection(section.key);
     const items = section.documents.flatMap(document => [document.latest, ...document.older].map(row => row.item));
     this.bulkPreview.set({ sectionKey: section.key, reason: section.reason,
-      preview: planQueueBulkResumePreview(items, section.reason, this.busyDocuments(), this.newestMerged()) });
+      preview: planQueueBulkResumePreview(items, section.reason, this.busyDocuments(), this.newestMerged(), this.spareTimeRunIds()) });
   }
 
   previewRetry(section: ParkedSection): void {
     if (!this.isOpen(section.key)) this.toggleSection(section.key);
     this.bulkPreview.set({ sectionKey: section.key, reason: null,
-      preview: planQueueBulkRetryPreview(section.documents.map(document => document.latest.item), this.busyDocuments(), this.pausedRuns()) });
+      preview: planQueueBulkRetryPreview(section.documents.map(document => document.latest.item), this.busyDocuments(), this.pausedRuns(), this.spareTimeRunIds()) });
   }
 
   isReady(section: ParkedSection): boolean {
@@ -323,20 +324,29 @@ export class PlanQueueParkedListComponent {
     return item.state === 'parked' && item.parkReason === 'land-blocked' && Boolean(item.branchName) && item.verdict?.verdict === 'PASS';
   }
 
-  /** A job waiting on its Linear ticket's question: Resume, Try merging again and Merge without checks are off, with this reason. */
-  protected readonly ticketAnswerBlock = planQueueTicketAnswerBlock;
   protected readonly waitsForTicketAnswer = planQueueWaitsForTicketAnswer;
 
+  private readonly spareTimeRunIds = computed(() => new Set(this.runs().filter(run => isSpareTimeRun(run)).map(run => run.id)));
+
+  /**
+   * Why Resume, Try merging again and Merge without checks are off for a job, or null. A job waiting on its Linear ticket's
+   * question needs that answer first. A spare-time job cannot be restarted from here at all: its ticket went back to Linear,
+   * and approving it there again makes a new run.
+   */
+  protected actionBlock(item: PlanQueueItemDto): string | null {
+    return this.spareTimeRunIds().has(item.runId) ? SPARE_TIME_APPROVE_AGAIN : planQueueTicketAnswerBlock(item);
+  }
+
   onRetryLanding(item: PlanQueueItemDto): void {
-    if (this.canRetryLanding(item) && !planQueueWaitsForTicketAnswer(item)) this.retryLanding.emit(item.id);
+    if (this.canRetryLanding(item) && this.actionBlock(item) === null) this.retryLanding.emit(item.id);
   }
 
   onResume(itemId: string): void {
-    if (!this.waitsOnItsTicket(itemId)) this.resumeItem.emit(itemId);
+    if (!this.isBlocked(itemId)) this.resumeItem.emit(itemId);
   }
 
-  private waitsOnItsTicket(itemId: string): boolean {
-    return this.items().some(item => item.id === itemId && planQueueWaitsForTicketAnswer(item));
+  private isBlocked(itemId: string): boolean {
+    return this.items().some(item => item.id === itemId && this.actionBlock(item) !== null);
   }
 
   isConfirming(itemId: string, action: ParkedAction): boolean {
@@ -345,7 +355,7 @@ export class PlanQueueParkedListComponent {
   }
 
   requestConfirm(itemId: string, action: ParkedAction): void {
-    if (action === 'land-anyway' && this.waitsOnItsTicket(itemId)) return;
+    if (action === 'land-anyway' && this.isBlocked(itemId)) return;
     this.confirming.set({ itemId, action });
   }
 

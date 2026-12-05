@@ -40,6 +40,7 @@ const input = (over: Partial<SpareTimeViewInput> = {}): SpareTimeViewInput => ({
   teamName: (teamId) => (teamId === 't-1' ? 'Own team' : null),
   ticketTitle: (itemId) => `Frozen ${itemId}`,
   skipReason: () => null,
+  linearWriteGaveUp: () => false,
   ...over,
 });
 
@@ -85,6 +86,14 @@ describe('buildSpareTimeList', () => {
   it('falls back to the identifier when no title is held, and to a null label for an account that is gone', () => {
     const list = buildSpareTimeList(input({ claims: [claim(1, 'landed', { accountProfileId: 'gone' })], ticketTitle: () => null }));
     expect(list.landed[0]).toMatchObject({ title: 'ORC-1', account: { label: null } });
+  });
+
+  it('marks the claims whose Linear writes were given up on', () => {
+    const list = buildSpareTimeList(input({
+      claims: [claim(1, 'running'), claim(2, 'handed-back')], linearWriteGaveUp: (claimId) => claimId === 'c2',
+    }));
+    expect(list.running[0]?.linearWriteFailed).toBe(false);
+    expect(list.handedBack[0]?.linearWriteFailed).toBe(true);
   });
 
   it('lists only the latest of each finished kind', () => {

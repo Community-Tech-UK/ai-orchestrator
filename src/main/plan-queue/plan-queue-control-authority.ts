@@ -20,6 +20,8 @@
  * session ever has. So nothing above applies to them: every action that carries a caller session id is refused (adopt,
  * cancel, handover, the Set aside agent's actions and discard included), and set-routing is refused for every caller, the
  * panel's too, because the run is pinned to one account. Only the panel (no caller) and the spare-time service act.
+ * Nothing restarts or lands a spare-time job either, for the panel as well: its claim is handed back and the ticket is back
+ * with Linear, so a restarted job would run unreported and block the next approval. Approving again in Linear is the way on.
  *
  * Set aside agent: the session James starts from the Set aside tab may also skip,
  * resume, retry the merge of, or merge without checks any job, in any folder.
@@ -30,7 +32,7 @@
 
 import type { PlanQueueControlPayload } from '@contracts/schemas/plan-queue';
 import { getLogger } from '../logging/logger';
-import { isSpareTimeRun, SPARE_TIME_ACTOR } from '../../shared/utils/spare-time-run';
+import { isSpareTimeRun, SPARE_TIME_ACTOR, SPARE_TIME_APPROVE_AGAIN } from '../../shared/utils/spare-time-run';
 import type { PlanQueueRun } from './plan-queue.types';
 
 const logger = getLogger('PlanQueueControlAuthority');
@@ -40,6 +42,13 @@ export const SPARE_TIME_NO_SESSION_CONTROL = 'A spare-time run belongs to Harnes
 export const SPARE_TIME_NO_REROUTE = 'A spare-time run stays on the one account it was started on, so its routing cannot be changed.';
 
 type PlanQueueControlAction = PlanQueueControlPayload['action'];
+
+/** Control actions that would start a job's work again or merge it. */
+const RESTART_OR_LAND_ACTIONS: ReadonlySet<PlanQueueControlAction> = new Set<PlanQueueControlAction>([
+  'resume-item',
+  'retry-landing',
+  'land-anyway',
+]);
 
 /** Control actions another session may take once a run's parent session is gone. */
 export const STRANDED_RESCUE_ACTIONS: ReadonlySet<PlanQueueControlAction> = new Set<PlanQueueControlAction>([
@@ -89,6 +98,7 @@ export function authorizePlanQueueControl(
   if (isSpareTimeRun(run)) {
     if (callerInstanceId !== undefined) throw new Error(SPARE_TIME_NO_SESSION_CONTROL);
     if (action === 'set-routing') throw new Error(SPARE_TIME_NO_REROUTE);
+    if (RESTART_OR_LAND_ACTIONS.has(action)) throw new Error(SPARE_TIME_APPROVE_AGAIN);
   }
   if (action === 'request-handover') {
     if (!callerInstanceId || !lookup.instanceExists(callerInstanceId) || lookup.isQueueInstance(callerInstanceId)) {

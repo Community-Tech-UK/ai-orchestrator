@@ -18,6 +18,7 @@ import {
 import { _setPlanQueueDataDirForTesting } from './plan-queue-data-dir';
 import { SpareTimeClaimStore } from '../spare-usage/spare-time-claim-store';
 import { SpareTimeOutboxStore } from '../spare-usage/spare-time-outbox-store';
+import { SPARE_TIME_APPROVE_AGAIN } from '../../shared/utils/spare-time-run';
 import { SPARE_TIME_NO_REROUTE, SPARE_TIME_NO_SESSION_CONTROL } from './plan-queue-control-authority';
 import { _setLinearProviderPolicyForTesting, LinearProviderPolicy } from './plan-queue-linear-providers';
 import { linearStartAlreadyInARun, linearStartClientTeam, linearStartTeamNotReady } from './plan-queue-linear-run-create';
@@ -320,6 +321,30 @@ describe('a spare-time run has no owner', { timeout: 60_000 }, () => {
     const normal = await coordinator.startRun({ parentInstanceId: parent.id, kind: 'plans', workspaceCwd: repo });
     await expect(coordinator.stopSpareTimeRun(normal.run.id, 'x')).rejects.toThrow('only stop a spare-time run');
     expect(store.getRun(normal.run.id)?.status).not.toBe('cancelled');
+  });
+});
+
+describe('a handed-back spare-time job', { timeout: 60_000 }, () => {
+  it('cannot be resumed, merged again or landed from the page; approving the ticket again in Linear makes a new run', async () => {
+    fake.scripts.worker = async (instance, message, f) => { build(instance, message, f); await never(instance, message, f); };
+    const { run } = await start();
+    const itemId = store.listItems(run.id)[0].id;
+    await vi.waitFor(() => expect(workers()).toHaveLength(1), { timeout: 30_000, interval: 25 });
+
+    // What the service does when it stops a run: the claim is handed back (the ticket goes back to Linear), then the run is stopped.
+    claims.recordHandedBack(claims.forItem(itemId)!.id, 'The run was stopped.', { comment: () => 'handed back' }, Date.now());
+    await coordinator.stopSpareTimeRun(run.id, 'The run was stopped.');
+    expect(store.getItem(itemId)?.state).toBe('parked');
+
+    for (const action of ['resume-item', 'retry-landing', 'land-anyway'] as const) {
+      await expect(coordinator.control({ action, itemId }), action).rejects.toThrow(SPARE_TIME_APPROVE_AGAIN);
+    }
+    expect(store.getItem(itemId)?.state).toBe('parked');
+    expect(table().findUnfinishedItem(ORC12.uuid)).toBeUndefined();
+
+    const again = await start();
+    expect(again.run.id).not.toBe(run.id);
+    expect(claims.latestForTicket(ORC12.uuid)).toMatchObject({ runId: again.run.id, attempt: 2, state: 'running' });
   });
 });
 

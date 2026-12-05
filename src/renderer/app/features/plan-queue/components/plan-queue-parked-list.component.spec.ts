@@ -635,6 +635,47 @@ describe('PlanQueueParkedListComponent', () => {
     expect(fixture.nativeElement.querySelector('.pq-bulk-preview').textContent).toContain('The saved retry is never resumed.');
   });
 
+  describe('a job of a spare-time run', () => {
+    const again = 'Approve it again in Linear: move the ticket to Ready for Harness.';
+    const passed = { verdict: 'PASS' as const, findings: [], gatesRun: [], documentComplete: true, needJames: [] };
+    const emitted = { resume: [] as string[], retry: [] as string[], land: [] as string[], discard: [] as string[] };
+    const button = (selector: string) => fixture.nativeElement.querySelector(selector) as HTMLButtonElement;
+
+    beforeEach(() => {
+      for (const list of Object.values(emitted)) list.length = 0;
+      fixture.componentInstance.resumeItem.subscribe(id => emitted.resume.push(id));
+      fixture.componentInstance.retryLanding.subscribe(id => emitted.retry.push(id));
+      fixture.componentInstance.landAnyway.subscribe(id => emitted.land.push(id));
+      fixture.componentInstance.discardItem.subscribe(id => emitted.discard.push(id));
+      fixture.componentRef.setInput('runs', [{ id: 'run-1', workspaceCwd: '/work/alpha', config: { linear: { spareTime: true } }, items: [] }]);
+    });
+
+    it('turns Resume, Try merging again and Merge without checks off with the approve-again reason, and nothing is sent', () => {
+      fixture.componentRef.setInput('items', [makeItem({ parkReason: 'land-blocked', verdict: passed })]); fixture.detectChanges();
+      const controls = ['.pq-resume-item', '.pq-retry-landing', '.pq-merge-without-checks'].map(selector => button(selector));
+      expect(fixture.componentInstance['actionBlock'](fixture.componentInstance.items()[0])).toBe(again);
+      expect(controls.every(control => control.getAttribute('aria-disabled') === 'true')).toBe(true);
+      for (const control of controls) control.click();
+      fixture.componentInstance.onResume('item-1');
+      fixture.componentInstance.onRetryLanding(fixture.componentInstance.items()[0]);
+      fixture.componentInstance.requestConfirm('item-1', 'land-anyway'); fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.pq-parked-confirm')).toBeNull();
+      expect(emitted).toMatchObject({ resume: [], retry: [], land: [] });
+    });
+
+    it('leaves Discard working, and leaves a page run\'s Resume working', () => {
+      fixture.componentRef.setInput('items', [makeItem({ id: 'item-1', runId: 'run-1' }), makeItem({ id: 'item-2', runId: 'run-2' })]);
+      fixture.componentRef.setInput('runs', [
+        { id: 'run-1', workspaceCwd: '/work/alpha', config: { linear: { spareTime: true } }, items: [] },
+        { id: 'run-2', workspaceCwd: '/work/alpha', config: {}, items: [] },
+      ]);
+      fixture.detectChanges();
+      fixture.componentInstance.onResume('item-2');
+      expect(emitted.resume).toEqual(['item-2']);
+      expect(fixture.componentInstance['actionBlock'](fixture.componentInstance.items()[1])).toBeNull();
+    });
+  });
+
   describe('a job waiting for the answer about its Linear ticket', () => {
     const sentence = 'ORC-12 changed in Linear. Answer on the Plan Queue page.';
     const question = { question: sentence, options: [{ id: 'stop', label: 'Stop work on this ticket' }, { id: 'leave-waiting', label: 'Leave it waiting' }], jamesOnly: true };
@@ -681,7 +722,7 @@ describe('PlanQueueParkedListComponent', () => {
     it('gives the reason in words beside the controls, not only in a tooltip', () => {
       fixture.componentRef.setInput('items', [makeItem({ parkReason: 'land-blocked', verdict: passed, question })]); fixture.detectChanges();
       const buttons = ['.pq-resume-item', '.pq-retry-landing', '.pq-merge-without-checks'].map(selector => button(selector));
-      expect(fixture.componentInstance['ticketAnswerBlock'](fixture.componentInstance.items()[0])).toBe(reason);
+      expect(fixture.componentInstance['actionBlock'](fixture.componentInstance.items()[0])).toBe(reason);
       expect(buttons.every(control => control.classList.contains('aio-reason-disabled'))).toBe(true);
       expect(fixture.nativeElement.textContent).toContain('Waiting for your answer.');
     });

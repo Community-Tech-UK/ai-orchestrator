@@ -91,6 +91,8 @@ export interface SpareUsageDependencies {
     sendDue(): Promise<void>;
     /** The ticket's writes that are not yet sent. */
     openWrites(linearId: string): readonly { claimId: string; op: 'move' | 'comment' }[];
+    /** The ticket's writes Harness gave up on after they kept failing. */
+    gaveUpWrites(linearId: string): readonly { claimId: string; op: 'move' | 'comment' }[];
   };
   planQueue: SpareUsagePlanQueue;
   quota: {

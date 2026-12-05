@@ -52,9 +52,13 @@ export async function handBackAndStop(
   return true;
 }
 
-/** Whether the ticket's start move is still waiting in the outbox: until it is sent the ticket is legitimately still in its old status. */
-function startMoveUnsent(deps: SpareUsageDependencies, claim: SpareTimeClaim): boolean {
-  return deps.outbox.openWrites(claim.linearId).some((write) => write.claimId === claim.id && write.op === 'move');
+/**
+ * Whether the ticket's start move has not been made: still waiting in the outbox, or given up on after it kept failing.
+ * Either way the ticket is legitimately still in its old status, so that is not a person moving it.
+ */
+function startMoveNotMade(deps: SpareUsageDependencies, claim: SpareTimeClaim): boolean {
+  const isStartMove = (write: { claimId: string; op: 'move' | 'comment' }): boolean => write.claimId === claim.id && write.op === 'move';
+  return deps.outbox.openWrites(claim.linearId).some(isStartMove) || deps.outbox.gaveUpWrites(claim.linearId).some(isStartMove);
 }
 
 /** Returns true when it handed at least one claim back. */
@@ -93,7 +97,7 @@ function judge(
   const live = read.ticket;
   if (live.hash !== record.approvedHash || live.teamId !== record.teamId || live.projectId !== record.projectId) return changed;
   // A person moved the ticket out of the status Harness put it in. Linear sent no status at all: nothing to conclude.
-  if (live.statusId !== null && live.statusId !== claim.lastSetStatusId && !startMoveUnsent(deps, claim)) {
+  if (live.statusId !== null && live.statusId !== claim.lastSetStatusId && !startMoveNotMade(deps, claim)) {
     return { kind: 'person-moved', reason: TICKET_MOVED_REASON };
   }
   return null;

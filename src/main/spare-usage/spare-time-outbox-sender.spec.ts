@@ -9,6 +9,7 @@ import {
   handBackWrites, landedWrites, newLoopDb, newStores, ownTeam,
 } from './spare-time-outbox.test-helpers';
 import { harnessRefLine } from './spare-time-comments';
+import { OUTBOX_MAX_FAILURES } from './spare-usage-constants';
 
 let db: SqliteDriver;
 let claims: SpareTimeClaimStore;
@@ -271,6 +272,64 @@ describe('Linear unreachable for an hour', () => {
   it('doubles the delay after each failed send, and stops at ten minutes', () => {
     expect([1, 2, 3, 4, 5, 6, 7].map(outboxBackoffMs)).toEqual([60_000, 120_000, 240_000, 480_000, 600_000, 600_000, 600_000]);
     expect(outboxBackoffMs(0)).toBe(OUTBOX_BACKOFF_BASE_MS);
+  });
+});
+
+describe('Linear failing for good', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  /** Runs a pass whenever the ticket's next row is due, until it has no open rows. Returns the time that passed. */
+  async function runUntilDropped(sender: SpareTimeOutboxSender, linearId: string): Promise<number> {
+    const start = clock.ms;
+    for (let pass = 0; pass < OUTBOX_MAX_FAILURES + 5; pass += 1) {
+      await sender.sendDue();
+      const head = outbox.nextRow(linearId);
+      if (!head) break;
+      clock.advance(Math.max(head.nextTryAt - clock.ms, 0));
+    }
+    return clock.ms - start;
+  }
+
+  it('gives up on a write whose ticket cannot be read for about a day, and does not hold the ticket\'s later rows', async () => {
+    const claim = claimedTicket('ORC-1');
+    linear.down = true;
+    const sender = newSender();
+    const waited = await runUntilDropped(sender, 'lin-ORC-1');
+
+    expect(waited).toBeGreaterThanOrEqual(DAY_MS);
+    expect(rows('lin-ORC-1').map((row) => [row.state, row.result])).toEqual([['dropped', 'gave-up'], ['dropped', 'move-not-made']]);
+    // The failure that ends the row is the limit's last one; it is dropped, not counted again.
+    expect(rows('lin-ORC-1')[0]?.failures).toBe(OUTBOX_MAX_FAILURES - 1);
+    expect(outbox.gaveUpClaimIds()).toEqual(new Set([claim.id]));
+
+    claims.recordLanded(claim.id, landedWrites, clock.ms);
+    linear.down = false;
+    linear.status.set('ORC-1', STARTED);
+    await newSender().sendDue();
+    expect(linear.applied).toEqual([`move ORC-1 ${LANDED}`, 'comment ORC-1']);
+    expect(states('lin-ORC-1').slice(2)).toEqual(['sent', 'sent']);
+  });
+
+  it('gives up on a move whose call keeps failing, after the same number of failures', async () => {
+    claimedTicket('ORC-1');
+    // The status read works; only the move itself fails.
+    const failing = new SpareTimeOutboxSender({
+      store: outbox, ...linear.deps, moveTicket: async () => { throw new Error('refused'); }, readTeams: () => teams, now: clock.now,
+    });
+    await runUntilDropped(failing, 'lin-ORC-1');
+    expect(rows('lin-ORC-1')[0]).toMatchObject({ state: 'dropped', result: 'gave-up', failures: OUTBOX_MAX_FAILURES - 1 });
+  });
+
+  it('does not give up before the limit', async () => {
+    claimedTicket('ORC-1');
+    linear.down = true;
+    const sender = newSender();
+    for (let pass = 0; pass < OUTBOX_MAX_FAILURES - 1; pass += 1) {
+      await sender.sendDue();
+      clock.advance(OUTBOX_BACKOFF_MAX_MS);
+    }
+    expect(states('lin-ORC-1')).toEqual(['pending', 'pending']);
+    expect(outbox.gaveUpClaimIds().size).toBe(0);
   });
 });
 

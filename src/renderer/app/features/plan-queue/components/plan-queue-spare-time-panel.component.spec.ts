@@ -29,7 +29,7 @@ function waiting(overrides: Partial<SpareTimeWaitingRow> = {}): SpareTimeWaiting
 function claim(overrides: Partial<SpareTimeClaimRow> = {}): SpareTimeClaimRow {
   return {
     claimId: 'claim-1', linearId: 'lin-1', identifier: 'COM-1', title: 'Look at the login page', teamName: 'Community Tech', priority: 0,
-    account: { provider: 'claude', accountProfileId: 'acc', label: 'Work Claude' }, runId: 'run-1', reason: null, claimedAt: 1, finishedAt: null,
+    account: { provider: 'claude', accountProfileId: 'acc', label: 'Work Claude' }, runId: 'run-1', reason: null, linearWriteFailed: false, claimedAt: 1, finishedAt: null,
     ...overrides,
   };
 }
@@ -262,6 +262,16 @@ describe('PlanQueueSpareTimePanelComponent', () => {
       const reasons = Array.from(el().querySelectorAll('.pq-spare-handed-back-reason'), (node) => node.textContent?.trim());
       expect(reasons).toEqual(['This ticket changed while Harness was working on it.', 'No reason was recorded.']);
       expect(el().querySelectorAll('.pq-spare-stop, .pq-spare-show-run')).toHaveLength(0);
+    });
+
+    it('says on the ticket\'s row when Harness could not update it in Linear, and only there', async () => {
+      await open(list({ handedBack: [
+        claim({ claimId: 'c-1', identifier: 'COM-1', reason: 'Stopped.', linearWriteFailed: true, finishedAt: 5 }),
+        claim({ claimId: 'c-2', linearId: 'lin-2', identifier: 'COM-2', reason: 'Stopped.', finishedAt: 4 }),
+      ] }));
+      const rows = Array.from(el().querySelectorAll('.pq-spare-row[data-state="handed-back"]'));
+      expect(rows.map((row) => row.querySelector('.pq-spare-linear-write-failed')?.textContent?.trim() ?? null))
+        .toEqual(['Harness could not update this ticket in Linear.', null]);
     });
 
     it('leaves out a section that has nothing in it', async () => {

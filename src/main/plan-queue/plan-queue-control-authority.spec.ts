@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PlanQueueControlPayloadSchema } from '@contracts/schemas/plan-queue';
+import { SPARE_TIME_APPROVE_AGAIN } from '../../shared/utils/spare-time-run';
 import { authorizePlanQueueControl, authorizeSpareTimeStop, SPARE_TIME_NO_REROUTE, SPARE_TIME_NO_SESSION_CONTROL } from './plan-queue-control-authority';
 import type { PlanQueueRun } from './plan-queue.types';
 const run = { id: 'run', parentInstanceId: 'parent', workspaceCwd: '/repo' } as PlanQueueRun;
@@ -99,9 +100,16 @@ describe('a spare-time run has no owner', () => {
   });
 
   it('lets the panel, which has no caller, pause, resume, cancel, skip and discard', () => {
-    for (const action of ['pause', 'resume', 'cancel', 'skip-item', 'resume-item', 'land-anyway', 'retry-landing', 'discard-item', 'restore-discarded', 'recheck-readiness'] as const) {
+    for (const action of ['pause', 'resume', 'cancel', 'skip-item', 'discard-item', 'restore-discarded', 'recheck-readiness'] as const) {
       expect(authorizePlanQueueControl(spare, action, undefined, lookup), action).toBe('James');
     }
+  });
+
+  it('refuses the panel too when it would restart or land the job, and says to approve it again in Linear', () => {
+    for (const action of ['resume-item', 'retry-landing', 'land-anyway'] as const) {
+      expect(() => authorizePlanQueueControl(spare, action, undefined, lookup), action).toThrow(SPARE_TIME_APPROVE_AGAIN);
+    }
+    expect(SPARE_TIME_APPROVE_AGAIN).toBe('Approve it again in Linear: move the ticket to Ready for Harness.');
   });
 
   it('refuses set-routing for the panel too, because the run is pinned to one account', () => {
@@ -115,6 +123,7 @@ describe('a spare-time run has no owner', () => {
   it('changes nothing for a page run or a run saved before spare time existed', () => {
     for (const other of [pageRun, oldRun]) {
       expect(authorizePlanQueueControl(other, 'set-routing', undefined, lookup)).toBe('James');
+      for (const action of ['resume-item', 'retry-landing', 'land-anyway'] as const) expect(authorizePlanQueueControl(other, action, undefined, lookup)).toBe('James');
       expect(authorizePlanQueueControl(other, 'cancel', 'parent', lookup)).toBe('James');
       expect(authorizePlanQueueControl(other, 'adopt', 'rescuer', { ...gone, instanceExists: (id: string) => id === 'rescuer' })).toContain('session rescuer');
       expect(() => authorizePlanQueueControl(other, 'cancel', 'agent', lookup)).toThrow('Only the session that started');

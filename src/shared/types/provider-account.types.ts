@@ -97,7 +97,7 @@ export interface ProviderAccountProfile {
    */
   claudeToken?: ClaudeOneYearTokenRecord;
   /**
-   * James lets Harness spend this account's spare weekly usage on confirmed "Spare time" jobs near the weekly reset.
+   * James lets Harness spend this account's spare weekly usage near the weekly reset on tickets approved for Harness in Linear (the "Spare time" list on the Plan Queue page).
    * Absent means off; switching off removes the field, so it is never stored as `false` (an older build's strict
    * schema would refuse to save accounts while any record carries an unknown field). Written by the Settings page, or by the privileged settings command when James asks.
    */

@@ -411,6 +411,18 @@ describe('a person moving a running ticket (spec acceptance 12)', () => {
     expect(h.claimOf(1).state).toBe('running');
   });
 
+  it('does not take the ticket still being in the ready status as a person\'s move when Harness gave up on its start move', async () => {
+    h.linear.downFor.add('ORC-1');
+    await h.startOneRun();
+    for (const row of h.outbox.listForTicket('lin-ORC-1')) h.outbox.markDropped(row.id, row.op === 'move' ? 'gave-up' : 'move-not-made', h.now);
+    expect(h.rowsOf(1)).toEqual(['move:dropped', 'comment:dropped']);
+    h.advance(FIVE);
+    h.roomyClaude();
+    await h.service.pass();
+    expect(h.stops).toEqual([]);
+    expect(h.claimOf(1).state).toBe('running');
+  });
+
   it('does nothing when Linear names no status for the ticket', async () => {
     await h.startOneRun();
     h.statusUnknown.add('ORC-1');

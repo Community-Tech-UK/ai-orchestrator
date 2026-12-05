@@ -10,7 +10,7 @@ vi.mock('../../core/config/settings-manager', () => ({ getSettingsManager: () =>
 vi.mock('../../providers/account-pool/provider-account-store', () => ({ getProviderAccountStore: () => ({ listProfiles: () => [] }) }));
 vi.mock('../../plan-queue/linear/linear-connection-singleton', () => ({ getLinearConnectionService: () => ({ noteCallFailure: vi.fn() }) }));
 vi.mock('../../plan-queue/plan-queue-linear-ticket-store-singleton', () => ({ getPlanQueueLinearTicketStore: () => null }));
-vi.mock('../../spare-usage/spare-time-claim-store-singleton', () => ({ getSpareTimeClaimStore: () => null }));
+vi.mock('../../spare-usage/spare-time-claim-store-singleton', () => ({ getSpareTimeClaimStore: () => null, getSpareTimeOutboxStore: () => null }));
 vi.mock('../../spare-usage/spare-time-queue-singleton', () => ({ readSpareQueue: async () => ({ status: 'held', reason: 'unused' }) }));
 vi.mock('../../spare-usage/spare-usage-service-singleton', () => ({ getSpareUsageService: () => null }));
 
@@ -47,6 +47,7 @@ describe('Spare time handlers', () => {
   let queueError: Error | null;
   let queueCalls: { refresh: boolean }[];
   let failures: number;
+  let givenUp: Set<string>;
   let stopTicket: ReturnType<typeof vi.fn>;
   let service: ReturnType<SpareTimeHandlerDeps['service']>;
   let deps: SpareTimeHandlerDeps;
@@ -65,6 +66,7 @@ describe('Spare time handlers', () => {
     queueError = null;
     queueCalls = [];
     failures = 0;
+    givenUp = new Set<string>();
     stopTicket = vi.fn().mockResolvedValue({ kind: 'stopping' });
     service = { stopTicket: stopTicket as never, accountStatuses: () => [accountStatus()], skipReasonFor: () => null };
     deps = {
@@ -78,6 +80,7 @@ describe('Spare time handlers', () => {
       accountLabel: (provider, id) => (provider === 'claude' && id === 'acc-1' ? 'Work Claude' : null),
       teamName: (teamId) => (teamId === 't-orc' ? 'Saved team' : null),
       ticketTitle: (itemId) => (itemId === 'item-1' ? 'Frozen title of ORC-1' : null),
+      linearWritesGivenUp: () => givenUp,
       noteLinearFailure: () => { failures += 1; },
     };
     vi.mocked(ipcMain.handle).mockClear();
@@ -104,6 +107,14 @@ describe('Spare time handlers', () => {
       expect(list.landed.map((row) => row.identifier)).toEqual(['ORC-2']);
       // A claim whose held title is gone shows its identifier, never nothing.
       expect(list.landed[0].title).toBe('ORC-2');
+    });
+
+    it('flags a claim whose Linear writes Harness gave up on, and no other', async () => {
+      claim(1);
+      claim(2);
+      givenUp.add(claims!.latestForTicket('lin-ORC-2')!.id);
+      const list = await listSpareTime(deps, {}, false);
+      expect(list.running.map((row) => [row.identifier, row.linearWriteFailed])).toEqual([['ORC-1', false], ['ORC-2', true]]);
     });
 
     it('asks the queue for the cached read on List and a new read on Refresh', async () => {
@@ -215,6 +226,17 @@ describe('Spare time handlers', () => {
       const handlers = registered();
       expect(await handlers.get(IPC_CHANNELS.SPARE_TIME_LIST)?.({}, {})).toMatchObject({ success: true, data: { status: 'read' } });
       expect(await handlers.get(IPC_CHANNELS.SPARE_TIME_STOP)?.({}, { linearId: 5 })).toMatchObject({ success: false, error: { code: 'SPARE_TIME_STOP_FAILED' } });
+    });
+
+    it('answers an error that is not Linear\'s in fixed words, and keeps a Linear call error\'s own fixed words', async () => {
+      registerSpareTimeHandlers({ windowManager: { sendToRenderer: vi.fn() }, ensureTrustedSender: trusted, handlerDeps: deps });
+      const handlers = registered();
+      queueError = new Error('Linear said: secret ticket text ORC-99');
+      const odd = await handlers.get(IPC_CHANNELS.SPARE_TIME_LIST)?.({}, {});
+      expect(odd).toMatchObject({ success: false, error: { code: 'SPARE_TIME_LIST_FAILED' } });
+      expect(JSON.stringify(odd)).not.toContain('secret ticket text');
+      const bad = await handlers.get(IPC_CHANNELS.SPARE_TIME_STOP)?.({}, { linearId: 5 });
+      expect(JSON.stringify(bad)).not.toContain('linearId');
     });
 
     it('tells the window a change happened, with no ticket text', () => {

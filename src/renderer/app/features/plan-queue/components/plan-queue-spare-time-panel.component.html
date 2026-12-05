@@ -81,6 +81,9 @@
                 @if (claimReason(section.kind, row); as reasonText) {
                   <span class="pq-spare-reason pq-spare-handed-back-reason">{{ reasonText }}</span>
                 }
+                @if (row.linearWriteFailed) {
+                  <span class="pq-spare-reason pq-spare-linear-write-failed">Harness could not update this ticket in Linear.</span>
+                }
               </div>
               @if (section.kind === 'running') {
                 <div class="pq-spare-actions">

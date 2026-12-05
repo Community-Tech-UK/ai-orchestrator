@@ -231,6 +231,17 @@ describe('the real wiring', () => {
     expect(wired.outbox.openWrites('lin-1')).toEqual([{ claimId: 'c1', op: 'move' }, { claimId: 'c1', op: 'comment' }]);
   });
 
+  it('lists only a ticket\'s writes that were given up on', async () => {
+    const wired = await deps();
+    hoisted.outboxStore = {
+      listForTicket: () => [
+        { claimId: 'c1', op: 'move', state: 'dropped', result: 'gave-up' }, { claimId: 'c1', op: 'comment', state: 'dropped', result: 'move-not-made' },
+        { claimId: 'c0', op: 'move', state: 'sent', result: 'moved' }, { claimId: 'c0', op: 'comment', state: 'pending', result: null },
+      ],
+    };
+    expect(wired.outbox.gaveUpWrites('lin-1')).toEqual([{ claimId: 'c1', op: 'move' }]);
+  });
+
   it('judges a team\'s provider list, with no team meaning no', async () => {
     const wired = await deps();
     expect(wired.settings.providerAllowed(undefined, 'claude')).toBe(false);

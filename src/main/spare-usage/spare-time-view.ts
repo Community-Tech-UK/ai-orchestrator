@@ -30,6 +30,8 @@ export interface SpareTimeViewInput {
   teamName(teamId: string): string | null;
   /** The claimed ticket's title as it was frozen, or null when no row is held. */
   ticketTitle(itemId: string): string | null;
+  /** Whether Harness gave up on a Linear write for this claim's ticket. */
+  linearWriteGaveUp(claimId: string): boolean;
   /** Why the service passed a queued ticket over at its last live look, or null. */
   skipReason(linearId: string, queueReadAt: number | null): string | null;
 }
@@ -76,6 +78,7 @@ export function buildSpareTimeList(input: SpareTimeViewInput): SpareTimeList {
     account: { provider: claim.provider, accountProfileId: claim.accountProfileId, label: input.accountLabel(claim.provider, claim.accountProfileId) },
     runId: claim.runId,
     reason: claim.state === 'handed-back' ? claim.reason : null,
+    linearWriteFailed: input.linearWriteGaveUp(claim.id),
     claimedAt: claim.claimedAt,
     finishedAt: claim.finishedAt,
   });

@@ -16,6 +16,8 @@
  *   A move is looked at again through the status read (already in the target status: nothing to send). A comment is looked
  *   for by its `Harness ref:` line and posted only when it is not there.
  * - Linear unreachable: the row waits with a growing delay, and the ticket's later rows wait behind it. Other tickets go on.
+ *   After `OUTBOX_MAX_FAILURES` failures (about a day) the row is dropped as `gave-up`, so the ticket's later rows go on, and
+ *   the page says Harness could not update the ticket.
  * - A deleted or archived ticket drops the row.
  *
  * Nothing here logs ticket text or puts it in a result.
@@ -23,6 +25,10 @@
 import type { PlanQueueLinearTeam } from '@contracts/schemas/plan-queue';
 import { harnessRefLine } from './spare-time-comments';
 import type { SpareTimeOutboxResult, SpareTimeOutboxRow, SpareTimeOutboxStore } from './spare-time-outbox-store';
+import { OUTBOX_MAX_FAILURES } from './spare-usage-constants';
+import { getLogger } from '../logging/logger';
+
+const logger = getLogger('SpareTimeOutboxSender');
 
 /** What Linear says about a ticket's status: its id, or that the ticket no longer exists. A failed read throws. */
 export type SpareTimeTicketStatusRead = { kind: 'status'; statusId: string } | { kind: 'gone' };
@@ -41,9 +47,9 @@ export interface SpareTimeOutboxSenderDependencies {
 export const OUTBOX_BACKOFF_BASE_MS = 60_000;
 export const OUTBOX_BACKOFF_MAX_MS = 10 * 60_000;
 
-/** One minute after the first failure, doubling, never more than ten minutes. `attempts` is how often the row was sent. */
-export function outboxBackoffMs(attempts: number): number {
-  return Math.min(OUTBOX_BACKOFF_BASE_MS * 2 ** Math.max(attempts - 1, 0), OUTBOX_BACKOFF_MAX_MS);
+/** One minute after the first failure, doubling, never more than ten minutes. `failures` is how often the row has failed. */
+export function outboxBackoffMs(failures: number): number {
+  return Math.min(OUTBOX_BACKOFF_BASE_MS * 2 ** Math.max(failures - 1, 0), OUTBOX_BACKOFF_MAX_MS);
 }
 
 /** `done`: the row is finished (sent or dropped). `waiting`: it backed off, so the ticket's later rows wait. */
@@ -159,9 +165,12 @@ export class SpareTimeOutboxSender {
 
   private backOff(row: SpareTimeOutboxRow): RowOutcome {
     const at = this.deps.now();
-    // `attempts` as read before this try is one behind when the row was marked `sending` during it.
-    const attempts = this.deps.store.get(row.id)?.attempts ?? row.attempts;
-    this.deps.store.markBackoff(row.id, at + outboxBackoffMs(attempts), at);
+    const failures = row.failures + 1;
+    if (failures >= OUTBOX_MAX_FAILURES) {
+      logger.warn('A spare time Linear write failed too many times and was given up', { op: row.op, failures });
+      return this.drop(row, 'gave-up');
+    }
+    this.deps.store.markBackoff(row.id, at + outboxBackoffMs(failures), at);
     return 'waiting';
   }
 }

@@ -73,7 +73,7 @@ describe('SpareTimeStore', () => {
     const waiting = { linearId: 'lin-1', identifier: 'COM-1', title: 'First', teamName: null, priority: 2, position: 1, reason: null };
     const claim = {
       claimId: 'c-1', linearId: 'lin-2', identifier: 'COM-2', title: 'Second', teamName: 'Team', priority: 0,
-      account: { provider: 'claude', accountProfileId: 'a', label: 'Work Claude' }, runId: 'run-1', reason: null, claimedAt: 1, finishedAt: null,
+      account: { provider: 'claude', accountProfileId: 'a', label: 'Work Claude' }, runId: 'run-1', reason: null, linearWriteFailed: false, claimedAt: 1, finishedAt: null,
     };
     ipc.list.mockResolvedValue({ success: true, data: listing(null, { waiting: [waiting], running: [claim], landed: [claim], handedBack: [{ ...claim, reason: 'Changed.' }] }) });
     await store.load();
