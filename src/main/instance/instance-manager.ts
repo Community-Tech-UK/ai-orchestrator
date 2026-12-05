@@ -538,7 +538,7 @@ export class InstanceManager extends EventEmitter {
       },
       getProviderModel: (id) => {
         const inst = this.state.getInstance(id);
-        return inst ? { provider: inst.provider, model: inst.currentModel ?? null, accountProfileId: currentAccountProfileId(inst), accountTied: inst.accountTied === true } : null;
+        return inst ? { provider: inst.provider, model: inst.currentModel ?? null, accountProfileId: currentAccountProfileId(inst) } : null;
       },
       isResumable: (id) => { const inst = this.state.getInstance(id); return !!inst && inst.status !== 'terminated' && inst.status !== 'failed'; },
     });
@@ -624,7 +624,7 @@ export class InstanceManager extends EventEmitter {
       buildWakeContextText: (wing, recordUsage) => this.context.buildWakeContextText(wing, recordUsage),
       buildMcpRuntimeToolContextSelection: (snapshot, query, maxTools) =>
         this.context.buildMcpRuntimeToolContextSelection(snapshot, query, maxTools),
-      registerOrchestration: (id, wd, pid, tied) => this.orchestrationMgr.registerInstance(id, wd, pid, tied),
+      registerOrchestration: (id, wd, pid) => this.orchestrationMgr.registerInstance(id, wd, pid),
       unregisterOrchestration: (id) => this.orchestrationMgr.unregisterInstance(id),
       reconcileOrchestrationChildren: (id) => this.orchestrationMgr.reconcileChildrenAfterRestart(id),
       markInterrupted: (id) => this.communication.markInterrupted(id),

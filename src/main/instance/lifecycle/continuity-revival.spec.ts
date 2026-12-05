@@ -250,6 +250,15 @@ describe('reviveContinuitySession session watcher mute', () => {
     expect('watcherMuted' in createInstance.mock.calls[0][0]).toBe(false);
   });
 
+  it('recovers a crashed session whose saved state an older build marked as a job tied to one account', async () => {
+    const { deps, createRecoveryInstance } = makeCrashDeps();
+    const oldState = { accountTied: true } as Partial<SessionState>;
+
+    await reviveContinuitySession(deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolvedCandidate({ state: oldState }) });
+
+    expect(createRecoveryInstance).toHaveBeenCalledOnce();
+  });
+
   it('carries the mute onto a crash-recovered session', async () => {
     const { deps, createRecoveryInstance } = makeCrashDeps();
 
@@ -431,29 +440,6 @@ describe('reviveContinuitySession crash recovery', () => {
       .rejects.toThrow('Recovery candidate validation failed');
     expect(createRecoveryInstance).not.toHaveBeenCalled();
     revivalMembers.clear();
-  });
-
-  it('does not recover a crashed session whose saved state is an account-tied job, and still recovers an ordinary one', async () => {
-    const tied = makeCrashDeps();
-    await expect(reviveContinuitySession(tied.deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery',
-      resolvedCandidate: resolvedCandidate({ state: { accountTied: true } }) })).rejects.toThrow(/not rebuilt/);
-    expect(tied.createRecoveryInstance).not.toHaveBeenCalled();
-
-    const ordinary = makeCrashDeps();
-    await reviveContinuitySession(ordinary.deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolvedCandidate() });
-    expect(ordinary.createRecoveryInstance).toHaveBeenCalledOnce();
-  });
-
-  it('does not revive an account-tied job for a document review, and still revives an ordinary session', async () => {
-    const { deps, createInstance } = makeDeps(3);
-    deps.resumeSession.mockResolvedValueOnce({ sessionId: 'sess-1', workingDirectory: '/repo', displayName: 'Spare job', accountTied: true,
-      conversationHistory: history(3) } as unknown as SessionState);
-    await expect(reviveContinuitySession(deps, { sourceInstanceId: 'source-1', reason: 'doc-review-submission', initialPrompt: 'Reviewed' }))
-      .rejects.toThrow(/not rebuilt/);
-    expect(createInstance).not.toHaveBeenCalled();
-
-    await reviveContinuitySession(deps, { sourceInstanceId: 'source-1', reason: 'doc-review-submission', initialPrompt: 'Reviewed' });
-    expect(createInstance).toHaveBeenCalledOnce();
   });
 
   it('revives the Set aside agent as the Set aside agent for its folder', async () => {

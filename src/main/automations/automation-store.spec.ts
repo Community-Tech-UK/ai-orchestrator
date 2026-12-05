@@ -79,6 +79,16 @@ describe('AutomationStore', () => {
     expect(await boundedStore.list({ limit: 0 })).toEqual([]);
   });
 
+  it('loads a job saved by spare time\'s first version, whose action still carries the old account key', async () => {
+    const saved = await store.create({ name: 'Spare time: ORC-9', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, action: { prompt: 'Check', workingDirectory: '/tmp' } }, 100);
+    db.prepare("UPDATE automations SET action_json=json_set(action_json,'$.accountProfileId','acct-1') WHERE id=?").run(saved.id);
+    const loaded = await store.get(saved.id);
+    expect(loaded).toMatchObject({ id: saved.id, action: { prompt: 'Check', workingDirectory: '/tmp' } });
+    // The key is kept as stored, so the one-time clear-up (`spare-usage-service-singleton.ts`) can still find the job.
+    expect((loaded!.action as unknown as Record<string, unknown>)['accountProfileId']).toBe('acct-1');
+    expect((await store.list()).map(item => item.id)).toEqual([saved.id]);
+  });
+
   it('joins one latest run per requested automation in a single SQL query', async () => {
     const items = [];
     for (const name of ['A', 'B', 'No runs']) items.push(await store.create({ name, schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, action: { prompt: 'Check', workingDirectory: '/tmp' } }, 100));

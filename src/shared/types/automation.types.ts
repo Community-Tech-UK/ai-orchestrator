@@ -141,12 +141,6 @@ export interface AutomationAction {
   yoloMode?: boolean;
   reasoningEffort?: AutomationReasoningEffort;
   forceNodeId?: string;
-  /**
-   * Ties the job to one provider account (see `automation-account-tied.ts`). Only main-process code sets it, for jobs
-   * Harness runs itself (the Spare time list). It is deliberately absent from the automation schemas and the automation
-   * tool's arguments, so no page, phone or agent can create or edit a tied job.
-   */
-  accountProfileId?: string;
   attachments?: FileAttachment[];
   /** WS5: when present, the action spawns a loop instead of a one-shot instance. */
   loop?: AutomationLoopAction;

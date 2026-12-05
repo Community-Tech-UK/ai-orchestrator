@@ -56,11 +56,10 @@ export function automationComputerRule(action: AutomationAction): InstanceCreate
  * Whether a scheduled job's session should ask for a computer that takes agent sessions. Only a plain one-shot job that
  * names no computer: a job with its own execution rules (a contained run, an authority grant), a resume the system
  * sends, or a loop depends on this Mac, so it never asks. It asks when the setting is on, and always when "Use this Mac"
- * is off, because that switch means jobs go to the test Mac. A job tied to one account (see `automation-account-tied.ts`)
- * never asks: the account fence is checked on this Mac's pool, so it stays here.
+ * is off, because that switch means jobs go to the test Mac.
  */
 export function automationPrefersOtherComputer(action: AutomationAction): boolean {
-  return !action.forceNodeId && !action.accountProfileId && !action.executionAuthority && action.executionProfile !== 'contained'
+  return !action.forceNodeId && !action.executionAuthority && action.executionProfile !== 'contained'
     && !action.systemAction && !action.loop && (readSettings().on || automationComputerRule(action) !== undefined);
 }
 

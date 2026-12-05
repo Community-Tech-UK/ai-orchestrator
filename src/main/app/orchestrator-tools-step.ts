@@ -189,7 +189,6 @@ export function createOrchestratorToolsStep(
             (resumingApprovedCall || !RPC_INACTIVE_STATUSES.has(instance.status)) &&
             instance.waitReason?.kind !== 'terminating' && !instance.abortController?.signal.aborted);
         },
-        isAccountTiedInstance: (instanceId) => instanceManager.getInstance(instanceId)?.accountTied === true,
         getInstanceGeneration: (instanceId) => {
           const instance = instanceManager.getInstance(instanceId);
           return instance ? `${instance.restartEpoch}:${instance.adapterGeneration ?? 0}` : undefined;

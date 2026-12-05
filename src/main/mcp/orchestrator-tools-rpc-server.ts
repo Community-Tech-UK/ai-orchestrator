@@ -142,8 +142,6 @@ export interface OrchestratorToolsRpcServerOptions extends FileTransferToolConte
   operatorDbPath?: string;
   userDataPath?: string;
   isKnownLocalInstance?: (instanceId: string) => boolean;
-  /** True for the session of an account-tied job (`Instance.accountTied`): every method is refused for it. */
-  isAccountTiedInstance?: (instanceId: string) => boolean;
   getInstanceGeneration?: (instanceId: string) => string | undefined;
   /** Mint-time check (default `isKnownLocalInstance`). Must also accept unpublished
    *  crash-recovery instances, whose CLI spawns first; requests still use `isKnownLocalInstance`. */
@@ -219,7 +217,6 @@ export class OrchestratorToolsRpcServer {
   private readonly operatorDbPath: string;
   private readonly userDataPath: string;
   private readonly isKnownLocalInstance: (instanceId: string) => boolean;
-  private readonly isAccountTiedInstance: (instanceId: string) => boolean;
   private readonly getInstanceGeneration: (instanceId: string) => string | undefined;
   private readonly canMintInstanceCapability: (instanceId: string) => boolean;
   private readonly maxPayloadBytes: number;
@@ -281,7 +278,6 @@ export class OrchestratorToolsRpcServer {
     this.operatorDbPath = options.operatorDbPath ?? defaultOperatorDbPath();
     this.userDataPath = options.userDataPath ?? app.getPath('userData');
     this.isKnownLocalInstance = options.isKnownLocalInstance ?? (() => false);
-    this.isAccountTiedInstance = options.isAccountTiedInstance ?? (() => false);
     this.getInstanceGeneration = options.getInstanceGeneration ?? (() => undefined);
     this.canMintInstanceCapability = options.canMintInstanceCapability ?? this.isKnownLocalInstance;
     this.maxPayloadBytes = options.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES;
@@ -386,8 +382,6 @@ export class OrchestratorToolsRpcServer {
       throw new Error('unknown orchestrator-tools instance');
     }
     if (invocation && request.method !== 'orchestrator_tools.automation_result') throw new Error('This scheduled invocation is scoped to automation_result');
-    // A spare-usage job works alone: no Harness tools at all, so no allow-list to keep in step with new tools.
-    if (this.isAccountTiedInstance(params.instanceId)) throw new Error('This job cannot use Harness tools.');
     this.enforceRateLimit(params.instanceId);
     this.enforcePayloadSize(params.payload);
     if (request.method.startsWith('connectors.')) {

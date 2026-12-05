@@ -142,8 +142,8 @@ export class InstanceOrchestrationManager {
   /**
    * Register an instance with orchestration
    */
-  registerInstance(instanceId: string, workingDirectory: string, parentId: string | null, accountTied?: boolean): void {
-    this.orchestration.registerInstance(instanceId, workingDirectory, parentId, accountTied);
+  registerInstance(instanceId: string, workingDirectory: string, parentId: string | null): void {
+    this.orchestration.registerInstance(instanceId, workingDirectory, parentId);
   }
 
   setOrchestrationParent(instanceId: string, parentId: string): void {

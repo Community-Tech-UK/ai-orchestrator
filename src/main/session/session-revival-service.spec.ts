@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Instance } from '../../shared/types/instance.types';
 import type { InstanceManager } from '../instance/instance-manager';
-import { ACCOUNT_TIED_REVIVAL_REFUSAL } from './account-tied-revival-refusal';
 import { SessionRevivalService } from './session-revival-service';
 
 function liveInstance(overrides: Partial<Instance> = {}): Instance {
@@ -292,42 +291,11 @@ describe('SessionRevivalService', () => {
     });
   });
 
-  describe('a job Harness runs on one account', () => {
-    const tiedEntry = { id: 'history-tied', originalInstanceId: 'tied-1', historyThreadId: 'thread-tied', sessionId: 'session-tied', accountTied: true };
-
-    it.each(['global-pause-resume', 'thread-wakeup', 'source-update'] as const)(
-      'is never reopened from History by the automatic caller %s, and no session is started',
-      async (reason) => {
-        getInstance.mockReturnValue(undefined);
-        getEntries.mockReturnValue([tiedEntry]);
-        await expect(service.revive({ instanceId: 'tied-1', historyEntryId: 'thread-tied', reviveIfArchived: true, reason }))
-          .resolves.toMatchObject({ status: 'failed', failureCode: 'resume_failed', error: ACCOUNT_TIED_REVIVAL_REFUSAL });
-        expect(restore).not.toHaveBeenCalled();
-        expect(restartInstance).not.toHaveBeenCalled();
-      },
-    );
-
-    it('is not restarted in place by an automatic caller when its own copy is tied', async () => {
-      getInstance.mockReturnValue(liveInstance({ id: 'tied-1', status: 'error', accountTied: true }));
-      await expect(service.revive({ instanceId: 'tied-1', reviveIfArchived: true, reason: 'global-pause-resume' }))
-        .resolves.toMatchObject({ status: 'failed', error: ACCOUNT_TIED_REVIVAL_REFUSAL });
-      expect(restartInstance).not.toHaveBeenCalled();
-    });
-
-    it('is reopened when James picks it from History by hand', async () => {
-      getInstance.mockReturnValue(undefined);
-      getEntries.mockReturnValue([tiedEntry]);
-      restore.mockResolvedValue({ instanceId: 'by-hand', restoredMessages: [], restoreMode: 'replay-fallback' });
-      await expect(service.revive({ historyEntryId: 'history-tied', reviveIfArchived: true, reason: 'history-restore' }))
-        .resolves.toMatchObject({ status: 'revived', instanceId: 'by-hand' });
-    });
-
-    it('does not stop an ordinary session being revived by an automatic caller', async () => {
-      getInstance.mockReturnValue(undefined);
-      getEntries.mockReturnValue([{ ...tiedEntry, accountTied: undefined }]);
-      restore.mockResolvedValue({ instanceId: 'ordinary', restoredMessages: [], restoreMode: 'native-resume' });
-      await expect(service.revive({ instanceId: 'tied-1', historyEntryId: 'thread-tied', reviveIfArchived: true, reason: 'global-pause-resume' }))
-        .resolves.toMatchObject({ status: 'revived', instanceId: 'ordinary' });
-    });
+  it('revives a conversation an older build marked as a job tied to one account like any other', async () => {
+    getInstance.mockReturnValue(undefined);
+    getEntries.mockReturnValue([{ id: 'history-old', originalInstanceId: 'old-1', historyThreadId: 'thread-old', sessionId: 'session-old', accountTied: true }]);
+    restore.mockResolvedValue({ instanceId: 'revived', restoredMessages: [], restoreMode: 'native-resume' });
+    await expect(service.revive({ instanceId: 'old-1', historyEntryId: 'thread-old', reviveIfArchived: true, reason: 'global-pause-resume' }))
+      .resolves.toMatchObject({ status: 'revived', instanceId: 'revived' });
   });
 });

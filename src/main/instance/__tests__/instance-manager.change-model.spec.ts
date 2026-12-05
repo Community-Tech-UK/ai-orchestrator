@@ -1410,30 +1410,6 @@ describe('InstanceManager', () => {
       expect(mockCreateCliAdapter).not.toHaveBeenCalled();
     });
 
-    it('refuses a provider change and an account change for an account-tied job\'s session at once, and still queues a model change on its provider and account', async () => {
-      const instance = await manager.createInstance({
-        workingDirectory: TEST_WORKING_DIR,
-        modelOverride: 'sonnet',
-        accountTied: true,
-      });
-      await instance.readyPromise;
-      manager.updateInstanceStatus(instance.id, 'ready');
-      manager.updateInstanceStatus(instance.id, 'busy');
-      mockCreateCliAdapter.mockClear();
-      expect(instance.accountTied).toBe(true);
-
-      await expect(manager.requestModelChange(instance.id, { provider: 'codex', model: 'gpt-5.5' }))
-        .rejects.toThrow('one account');
-      await expect(manager.requestModelChange(instance.id, { provider: 'claude', accountProfileId: 'example-other-account' }))
-        .rejects.toThrow('one account');
-      expect(instance.desiredRuntime).toBeUndefined();
-      expect(instance.provider).toBe('claude');
-
-      const queued = await manager.requestModelChange(instance.id, { provider: 'claude', model: 'opus' });
-      expect(queued.desiredRuntime).toEqual({ provider: 'claude', model: 'opus' });
-      expect(mockCreateCliAdapter).not.toHaveBeenCalled();
-    });
-
     it('cancels a queued change when the live config is re-selected', async () => {
       const instance = await manager.createInstance({
         workingDirectory: TEST_WORKING_DIR,

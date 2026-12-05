@@ -75,7 +75,7 @@ export function refuseExcludedAutomaticProvider(
   return true;
 }
 
-/** Fails a run that has not started a session, with a plain reason and no retry. Used by the account-tied checks. */
+/** Fails a run with a plain reason and no retry. Used by `AutomationRunner.stopRun`. */
 export function failRunWithoutRetry(host: AutomationRefusalHost, runId: string, reason: string): void {
   const failed = host.store.terminalizeRun(runId, 'failed', reason, undefined, host.now());
   if (failed) host.handleTerminalRun(failed, { retryable: false });

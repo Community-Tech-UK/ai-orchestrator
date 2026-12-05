@@ -63,7 +63,6 @@ import {
   resolveSpawnTargetOrRefuse,
   type AutomationRefusalHost,
 } from './automation-runner-refusals';
-import { accountTiedSessionConfig, tiedJobSkipReason, tiedProviderRefusal } from './automation-account-tied';
 import {
   handleTerminalRun as handleTerminalRunImpl,
   notifyAutomationDisabled,
@@ -92,8 +91,6 @@ export interface AutomationFireOptions extends FireAutomationOptions {
    * per-run snapshot and is never written to the automation definition.
    */
   webhookPayload?: Record<string, unknown>;
-  /** Replaces the runner's default retry budget for this fire (an account-tied job passes 1: it is never retried). */
-  maxAttempts?: number;
 }
 
 export class AutomationRunner {
@@ -214,7 +211,7 @@ export class AutomationRunner {
       ? renderWebhookPromptTemplate(automation.action.prompt, options.webhookPayload).content
       : undefined;
     const preflightSkipReason = this.hasStoppingRun(automationId) ? 'Previous scheduled job could not be stopped. Stop its sessions before running it again.' : automation
-      ? tiedJobSkipReason(automation.action, options.trigger) ?? automaticProviderExclusionReason(automation.action, automation.destination.kind, this.automationModelDefaults(), this.isProviderExcluded)
+      ? automaticProviderExclusionReason(automation.action, automation.destination.kind, this.automationModelDefaults(), this.isProviderExcluded)
       : undefined;
     const admission = automation ? await this.admissionContext(automation.action, automation.destination.kind) : {};
     const decision = this.store.decideAndInsertRun(
@@ -226,7 +223,7 @@ export class AutomationRunner {
         idempotencyKey: options.idempotencyKey,
         triggerSource: options.triggerSource,
         deliveryMode: options.deliveryMode,
-        maxAttempts: options.maxAttempts ?? this.maxRetryAttempts,
+        maxAttempts: this.maxRetryAttempts,
         attempt: 1,
         promptOverride,
         admissionHeld: !getWorkAdmission().check('automation-run', admission).allowed,
@@ -327,8 +324,8 @@ export class AutomationRunner {
   }
 
   /**
-   * Ends a running run now, as failed and never retried, with `reason`. Harness uses it to stop a job it started itself
-   * (an account-tied job). A run whose session is tracked goes through the run limits, which stop the whole session tree;
+   * Ends a running run now, as failed and never retried, with `reason`. Spare time uses it once, to clear away the
+   * automations its first version left behind. A run whose session is tracked goes through the run limits, which stop the whole session tree;
    * a run with no session yet, or one held by "Pause everything" (a session recorded but not tracked), is ended directly
    * and its recorded session is stopped. False when the run is not running.
    */
@@ -435,9 +432,6 @@ export class AutomationRunner {
       if (!spawnTarget) {
         return;
       }
-      // A job tied to one account never runs on another provider: check what the session would really get first.
-      const tiedRefusal = await tiedProviderRefusal(claimed.snapshot.action, spawnTarget);
-      if (tiedRefusal) return failRunWithoutRetry(this.refusalHost(), claimed.run.id, tiedRefusal);
       // James's never-use and use-last account lists apply to automation sessions too.
       const accountPreferences = await this.accountPreferencesFor(spawnTarget, claimed.snapshot.action.forceNodeId);
       startup.signal.throwIfAborted();
@@ -460,7 +454,6 @@ export class AutomationRunner {
         ...(automationPrefersOtherComputer(claimed.snapshot.action) ? { preferOtherComputer: true, ...computerRuleConfig(claimed.snapshot.action) } : {}),
         ...(context.otherComputer && automationPrefersOtherComputer(claimed.snapshot.action) ? { admittedAsOtherComputer: true } : {}),
         reasoningEffort: claimed.snapshot.action.reasoningEffort,
-        ...accountTiedSessionConfig(claimed.snapshot.action),
         ...(contained ? { containedExecution: true } : {}),
         // Durable provenance so the rail can mark this session as
         // automation-born with a clock indicator. Survives archive into the

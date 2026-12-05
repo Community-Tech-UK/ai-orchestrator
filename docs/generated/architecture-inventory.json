@@ -6417,7 +6417,7 @@
     },
     {
       "path": "src/main/instance/instance-lifecycle.ts",
-      "lines": 3572
+      "lines": 3570
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-06-08-50-hour-loop-resilience_completed.md",
@@ -6521,7 +6521,7 @@
     },
     {
       "path": "src/main/history/history-manager.spec.ts",
-      "lines": 2405
+      "lines": 2380
     },
     {
       "path": "src/main/instance/__tests__/instance-manager.lifecycle.spec.ts",
@@ -6661,15 +6661,11 @@
     },
     {
       "path": "src/main/history/history-manager.ts",
-      "lines": 1786
+      "lines": 1784
     },
     {
       "path": "src/main/orchestration/default-invokers.ts",
       "lines": 1730
-    },
-    {
-      "path": "src/main/instance/__tests__/instance-manager.change-model.spec.ts",
-      "lines": 1722
     },
     {
       "path": "src/main/ipc/handlers/__tests__/loop-handlers.spec.ts",
@@ -6678,6 +6674,10 @@
     {
       "path": "src/main/browser-gateway/browser-gateway-rpc-server.spec.ts",
       "lines": 1701
+    },
+    {
+      "path": "src/main/instance/__tests__/instance-manager.change-model.spec.ts",
+      "lines": 1698
     },
     {
       "path": "src/main/browser-gateway/browser-extension-origin-bound-secret.spec.ts",
@@ -6877,7 +6877,7 @@
     },
     {
       "path": "src/main/orchestration/orchestration-handler.ts",
-      "lines": 1333
+      "lines": 1332
     },
     {
       "path": "docs/superpowers/plans/2026-04-02-phase-d-architecture-state_completed.md",
@@ -6980,10 +6980,6 @@
       "lines": 1253
     },
     {
-      "path": "src/main/instance/instance-provider-limit-handler.spec.ts",
-      "lines": 1250
-    },
-    {
       "path": "docs/_archive/fable_todo_completed.md",
       "lines": 1246
     },
@@ -7002,6 +6998,10 @@
     {
       "path": "docs/_archive/superpowers/plans/2026-03-21-discord-whatsapp-channels_completed.md",
       "lines": 1239
+    },
+    {
+      "path": "src/main/instance/instance-provider-limit-handler.spec.ts",
+      "lines": 1238
     },
     {
       "path": "docs/superpowers/plans/2026-03-14-session-recovery-features_completed.md",
@@ -7285,7 +7285,7 @@
     },
     {
       "path": "src/main/instance/instance-provider-limit-handler.ts",
-      "lines": 1026
+      "lines": 1025
     },
     {
       "path": "src/main/mcp/mcp-manager.ts",
@@ -7436,10 +7436,6 @@
       "lines": 947
     },
     {
-      "path": "src/shared/types/instance.types.ts",
-      "lines": 945
-    },
-    {
       "path": "src/main/plan-queue/plan-queue-item-flow.ts",
       "lines": 944
     },
@@ -7454,6 +7450,10 @@
     {
       "path": "src/main/mcp/orchestrator-settings-tools.spec.ts",
       "lines": 942
+    },
+    {
+      "path": "src/shared/types/instance.types.ts",
+      "lines": 941
     },
     {
       "path": "src/renderer/app/features/editor/editor-page.component.ts",
@@ -7492,16 +7492,16 @@
       "lines": 930
     },
     {
-      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
-      "lines": 925
-    },
-    {
       "path": "src/preload/domains/orchestration.preload.ts",
       "lines": 922
     },
     {
       "path": "src/main/automations/automation-store.ts",
       "lines": 920
+    },
+    {
+      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
+      "lines": 919
     },
     {
       "path": "src/main/memory/skills-loader.spec.ts",
@@ -7576,10 +7576,6 @@
       "lines": 896
     },
     {
-      "path": "src/main/automations/automation-runner.ts",
-      "lines": 895
-    },
-    {
       "path": "src/renderer/app/features/instance-detail/output-stream.component.scss",
       "lines": 895
     },
@@ -7600,7 +7596,15 @@
       "lines": 888
     },
     {
+      "path": "src/main/automations/automation-runner.ts",
+      "lines": 888
+    },
+    {
       "path": "scripts/run-tests-quiet.js",
+      "lines": 886
+    },
+    {
+      "path": "src/main/automations/automation-store.spec.ts",
       "lines": 886
     },
     {
@@ -7637,10 +7641,6 @@
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-02-error-recovery-resilience.COMPLETED.md",
-      "lines": 876
-    },
-    {
-      "path": "src/main/automations/automation-store.spec.ts",
       "lines": 876
     },
     {

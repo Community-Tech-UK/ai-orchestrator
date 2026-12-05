@@ -46,7 +46,6 @@ describe('automationPrefersOtherComputer', () => {
     ['an authority grant', { executionAuthority: {} as never }],
     ['a system resume', { systemAction: { type: 'loopProviderLimitResume' as const, loopRunId: 'loop' } }],
     ['a loop', { loop: {} as never }],
-    ['a job tied to one account', { accountProfileId: 'acct-1' }],
   ])('never asks for %s', (_name, extra) => {
     expect(automationPrefersOtherComputer(action(extra))).toBe(false);
   });
@@ -139,19 +138,5 @@ describe('with "Use this Mac when the others are busy or away" off', () => {
   it('never waits for a job pinned to a computer', () => {
     settings.mightWait = true;
     expect(automationWaitReason(action({ workingDirectory: folder, forceNodeId: 'windows-pc' }), defaults)).toBeNull();
-  });
-
-  it('asks for no other computer for a job tied to one account, whether "prefer other computers" is on or "Use this Mac" is off', () => {
-    const tied = action({ workingDirectory: folder, accountProfileId: 'acct-1' });
-    for (const preferOn of [false, true]) {
-      settings.on = preferOn;
-      settings.placed = 'remote'; // a computer could take it; it still must not ask
-      expect(automationPrefersOtherComputer(tied)).toBe(false);
-      expect(automationRunsOnOtherComputer(tied, defaults)).toBe(false);
-      settings.mightWait = true;
-      expect(automationWaitReason(tied, defaults)).toBeNull();
-    }
-    // The same job without the tie does ask, so the answers above come from the tie.
-    expect(automationPrefersOtherComputer({ ...tied, accountProfileId: undefined })).toBe(true);
   });
 });

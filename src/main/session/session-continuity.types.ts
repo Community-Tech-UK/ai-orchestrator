@@ -175,8 +175,6 @@ export interface SessionState {
   /** Routing origin and account fence (Plan Queue sessions); see the matching `Instance` fields. */
   accountRouteOrigin?: AccountInvocationOrigin;
   allowedAccountProfileIds?: string[];
-  /** An account-tied job's session (see `Instance.accountTied`): never rebuilt from this state. */
-  accountTied?: boolean;
   /** The phone-app member this session belongs to; absent for the owner's. A revived session stays theirs. */
   mobileProfileId?: string;
   /** The folder this session sorts out as the Plan Queue's Set aside agent; a revived agent keeps its tools. */

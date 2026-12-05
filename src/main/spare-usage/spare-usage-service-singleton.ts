@@ -10,7 +10,6 @@
  */
 import { DEFAULT_PLAN_QUEUE_ACCOUNT_RULES } from '@contracts/schemas/plan-queue';
 import { getAutomationRunner, getAutomationScheduler, getAutomationStore } from '../automations';
-import { isAccountTied } from '../automations/automation-account-tied';
 import { getAutomationEvents } from '../automations/automation-events';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { getProviderQuotaService } from '../core/system/provider-quota-service';
@@ -103,7 +102,7 @@ function realDependencies(instanceManager: InstanceManager): SpareUsageDependenc
     },
     // Only to clear up what stage 1 left behind: spare time makes no automation now.
     automations: {
-      listTied: async () => (await getAutomationStore().list()).filter((automation) => isAccountTied(automation.action)),
+      listTied: async () => (await getAutomationStore().list()).filter((automation) => wasTiedToAnAccount(automation.action)),
       remove: async (automationId) => {
         // The page's own delete, in its order.
         const { runningInstanceIds } = await getAutomationStore().delete(automationId);
@@ -149,6 +148,15 @@ function realDependencies(instanceManager: InstanceManager): SpareUsageDependenc
 /** The running service, or null before it started. The Spare time page's IPC handlers read it. */
 export function getSpareUsageService(): SpareUsageService | null {
   return instance;
+}
+
+/**
+ * Whether a stored automation is one spare time's first version made: its saved action carries the `accountProfileId`
+ * key, which only that version wrote and which is no longer part of `AutomationAction`. Read from the raw stored action.
+ */
+function wasTiedToAnAccount(action: object): boolean {
+  const accountProfileId = (action as { accountProfileId?: unknown }).accountProfileId;
+  return typeof accountProfileId === 'string' && accountProfileId !== '';
 }
 
 /** Starts the service with the app. Handles its own errors: a failure is logged and Harness carries on. */

@@ -23,7 +23,6 @@ import {
 } from '../../automations';
 import { listAutomationTemplates } from '../../automations/automation-templates';
 import { getAutomationEvents } from '../../automations/automation-events';
-import { assertNotAccountTied } from '../../automations/automation-account-tied';
 import {
   createAutomationWithScheduling,
   handlePastOneTimeAutomation,
@@ -87,7 +86,6 @@ export function registerAutomationHandlers(): void {
         if (!existing) {
           return { success: false, error: { code: 'AUTOMATION_NOT_FOUND', message: 'Automation not found', timestamp: Date.now() } };
         }
-        assertNotAccountTied(existing);
         // Validate the complete next job: a partial schedule edit must not
         // bypass restrictions on the check already stored with its action.
         validateIpcPayload(AutomationCreatePayloadSchema, { ...existing, ...validated.updates }, 'AUTOMATION_UPDATE');
@@ -124,8 +122,6 @@ export function registerAutomationHandlers(): void {
     async (_event: IpcMainInvokeEvent, payload: unknown): Promise<IpcResponse> => {
       try {
         const validated = validateIpcPayload(AutomationDeletePayloadSchema, payload, 'AUTOMATION_DELETE');
-        const existing = await store.get(validated.id);
-        if (existing) assertNotAccountTied(existing);
         const { runningInstanceIds } = await store.delete(validated.id);
         runner.untrackInstances(runningInstanceIds);
         scheduler.deactivate(validated.id);

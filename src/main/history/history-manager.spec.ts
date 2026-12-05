@@ -1345,31 +1345,6 @@ describe('HistoryManager', () => {
     expect(manualEntry?.isAutomation).toBeUndefined();
   });
 
-  it('marks the entry of a job Harness runs on one account, and not one reopened from it by hand', async () => {
-    const { HistoryManager } = await import('./history-manager');
-    const manager = track(new HistoryManager());
-    const entryOf = (threadId: string) => manager.getEntries().find((e) => e.historyThreadId === threadId);
-
-    await manager.archiveInstance(makeInstance({
-      id: 'instance-tied', historyThreadId: 'thread-tied', sessionId: 'session-tied', accountTied: true,
-      outputBuffer: [message('m-tied', 'user', 'work through the ticket', 10)],
-    }), 'completed');
-    await manager.archiveInstance(makeInstance({
-      id: 'instance-plain', historyThreadId: 'thread-plain', sessionId: 'session-plain',
-      outputBuffer: [message('m-plain', 'user', 'fix the login bug', 10)],
-    }), 'completed');
-    expect(entryOf('thread-tied')?.accountTied).toBe(true);
-    expect(entryOf('thread-plain')?.accountTied).toBeUndefined();
-
-    // The same thread reopened by hand is an ordinary session, so its next archive replaces the entry unmarked.
-    await manager.archiveInstance(makeInstance({
-      id: 'instance-hand', historyThreadId: 'thread-tied', sessionId: 'session-tied',
-      outputBuffer: [message('m-tied', 'user', 'work through the ticket', 10), message('m-hand', 'user', 'carry on', 20)],
-    }), 'completed');
-    expect(entryOf('thread-tied')?.originalInstanceId).toBe('instance-hand');
-    expect(entryOf('thread-tied')?.accountTied).toBeUndefined();
-  });
-
   it('carries hidden-automation visibility into the archived entry', async () => {
     const { HistoryManager } = await import('./history-manager');
     const manager = track(new HistoryManager());

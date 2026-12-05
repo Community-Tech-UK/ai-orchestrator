@@ -51,11 +51,10 @@ export function persistedAccountProfileId(
 
 /** Restore the account-pool stamp, routing origin, account fence and account preferences from persisted session state (wake). */
 export function restoreAccountStamp(
-  instance: Pick<Instance, 'accountProfileId' | 'accountRoutingSource' | 'accountSwitches' | 'accountRouteOrigin' | 'allowedAccountProfileIds' | 'accountTied' | 'accountPreferences'>,
-  state: Pick<Instance, 'accountProfileId' | 'accountRoutingSource' | 'accountSwitches' | 'accountRouteOrigin' | 'allowedAccountProfileIds' | 'accountTied' | 'accountPreferences'>,
+  instance: Pick<Instance, 'accountProfileId' | 'accountRoutingSource' | 'accountSwitches' | 'accountRouteOrigin' | 'allowedAccountProfileIds' | 'accountPreferences'>,
+  state: Pick<Instance, 'accountProfileId' | 'accountRoutingSource' | 'accountSwitches' | 'accountRouteOrigin' | 'allowedAccountProfileIds' | 'accountPreferences'>,
 ): void {
   if (state.accountRouteOrigin) instance.accountRouteOrigin = state.accountRouteOrigin;
-  if (state.accountTied) instance.accountTied = true;
   if (state.allowedAccountProfileIds?.length) instance.allowedAccountProfileIds = [...state.allowedAccountProfileIds];
   if (state.accountPreferences) {
     instance.accountPreferences = { avoid: [...state.accountPreferences.avoid], last: [...state.accountPreferences.last] };

@@ -249,8 +249,6 @@ export function classifyToolCategory(toolId: string): RoleToolCategory {
   return 'unknown';
 }
 
-export function inferRoleFromContext(parentId: string | null, accountTied?: boolean): OrchestrationRole {
-  // A spare-usage job's session works alone: it is never a parent orchestrator.
-  if (accountTied) return 'automation_runner';
+export function inferRoleFromContext(parentId: string | null): OrchestrationRole {
   return parentId ? 'worker' : 'parent_orchestrator';
 }

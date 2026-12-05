@@ -194,13 +194,6 @@ export interface ConversationHistoryEntry {
    */
   planQueueSetAsideFolder?: string;
 
-  /**
-   * True when the session was a job Harness ran on one account (`Instance.accountTied`). Nothing automatic reopens it
-   * (Resume everything, a provider-limit resume, a thread wake-up); reopening it by hand from History is ordinary and
-   * makes an ordinary session. Absent on every other conversation.
-   */
-  accountTied?: boolean;
-
   /** Precomputed transcript snippets for advanced search. Capped at 5 per entry. */
   snippets?: HistorySnippet[];
 

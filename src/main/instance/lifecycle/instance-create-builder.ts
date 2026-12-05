@@ -123,7 +123,6 @@ export function buildInstanceRecord(
     ...(config.accountProfileId ? { accountProfileId: config.accountProfileId } : {}),
     ...(config.accountRouteOrigin ? { accountRouteOrigin: config.accountRouteOrigin } : {}),
     ...(config.allowedAccountProfileIds?.length ? { allowedAccountProfileIds: [...config.allowedAccountProfileIds] } : {}),
-    ...(config.accountTied ? { accountTied: true } : {}),
     ...(config.accountPreferences
       ? { accountPreferences: { avoid: [...config.accountPreferences.avoid], last: [...config.accountPreferences.last] } }
       : {}),
