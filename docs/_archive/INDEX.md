@@ -394,3 +394,19 @@ Applied retirement batches are listed below.
 | docs/plans/2026-10-27-mimo-campaign-startup-migration-race_plan_completed.md | 2026-11-03 | Startup migration race found during MiMo live testing |
 | docs/plans/2026-10-27-mimo-check-migration-race_plan_completed.md | 2026-11-03 | MiMo live-test startup failures follow-up |
 | docs/plans/2026-10-27-residuals-startup-remediation_plan_completed.md | 2026-11-03 | Residual-campaign startup remediation |
+
+## Batch 2026-12-05
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-11-04-pq-a1-migration-numbers_plan_completed.md | 2026-11-05 | Plan Queue programme: reconcile queue migration numbers — implementation plan |
+| docs/plans/2026-11-04-pq-a1-migration-numbers_plan_history_87321e1347df7418083193c3bfa7b6df4fd36c9f233b5ae07bd7b87da518dd48_completed.md | 2026-11-05 | Verification run by the worker |
+| docs/plans/2026-11-04-pq-a2-planning-files_plan_completed.md | 2026-11-05 | Plan Queue programme: planning files never reach a landing commit — implementati |
+| docs/plans/2026-11-04-pq-a2-planning-files_plan_history_c3acbbe6ff4e44d7463f69c4c68728cc5368223eec3085d74d1ff5d1fd039df2_completed.md | 2026-11-05 | Decisions where the step text left a choice |
+| docs/plans/2026-11-04-pq-a3-generated-files_plan_completed.md | 2026-11-05 | Plan Queue programme: generated files no longer block promotion — implementation |
+| docs/plans/2026-11-04-pq-a3-generated-files_plan_history_f82ceca4786c66087a26f3b267187316ea2a90f70ce95d575903da0ce37ba24f_completed.md | 2026-11-05 | Verification run |
+| docs/plans/2026-11-04-pq-a4-folder-checklists_plan_history_c60c0ed5616308b6d693ca4a19ec0f04f62856f3049cd344baa30cb7c2a8fede_completed.md | 2026-11-05 |  |
+| docs/plans/2026-11-04-pq-a5-measure_plan_completed.md | 2026-11-05 | Plan Queue programme: measure the queue (Phase 2) — implementation plan |
+| docs/plans/2026-11-04-pq-a5-measure_plan_history_c140b45082584b9765b1970a6b6ff15defdb1f2e65b2db48ce7edf090e4f96c8_completed.md | 2026-11-05 | Snapshot of 2026-11-04-pq-a5-measure_history.md |
+| docs/plans/2026-11-04-pq-b4-remote-push-guard_plan_completed.md | 2026-11-05 | Plan Queue programme: queue sessions on remote machines cannot push — implementa |
+| docs/plans/2026-11-04-pq-b4-remote-push-guard_plan_history_36eb3e41de9d7cb1e9a88eb401b0104585953dfb9e38eb3edd82b10a10662a16_completed.md | 2026-11-05 | Tests (all pass) |
