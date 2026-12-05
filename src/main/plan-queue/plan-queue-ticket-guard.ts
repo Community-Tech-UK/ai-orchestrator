@@ -8,6 +8,10 @@
  * the ticket as it is now. It is opened the same way whoever made the change: the
  * connector cannot say who did, and another session using his Linear tools would look like him.
  *
+ * A spare-time run asks nobody: there is no person to answer and no owner to tell. For it, a change, a gone ticket, cleared text
+ * or an unconfirmed hash opens no question. The check calls `onSpareTimeChange` once for the job (the spare-time service, which
+ * stops the run and hands the ticket back), and refuses with one fixed sentence every time it finds the change.
+ *
  * Reading Linear is injected, so this file imports nothing from the Linear folder. Ticket text is other people's text:
  * the held text goes into the ticket table and nowhere else, and no sentence, log line or error here holds any of it.
  */
@@ -15,7 +19,8 @@ import { getLogger } from '../logging/logger';
 import { createdOrder, normaliseTicketLineEndings, type TicketText } from './plan-queue-linear-ticket-hash';
 import type { OpenTicketAsk, OpenTicketAskKind, PlanQueueLinearTicketStore, TicketChangeKind } from './plan-queue-linear-ticket-store';
 import type { ApprovedTicketText } from './plan-queue-ticket-approved-text';
-import { PlanQueueTicketHeld, ticketAskQuestion, ticketAskSentence, ticketUnreadableSentence } from './plan-queue-ticket-ask';
+import { PlanQueueTicketHeld, ticketAskQuestion, ticketAskSentence, ticketSpareTimeStopSentence, ticketUnreadableSentence } from './plan-queue-ticket-ask';
+import { isSpareTimeRun } from '../../shared/utils/spare-time-run';
 import { TicketTextUnavailable } from './plan-queue-ticket-round';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import type { WorkItemHold } from './plan-queue-work-source';
@@ -25,12 +30,21 @@ const logger = getLogger('PlanQueueTicketGuard');
 /** A ticket as Linear holds it now. */
 export interface LiveTicket {
   title: string;
+  /** The ticket's web address, kept in the ticket table with the text when a spare-time run is made from this read. */
+  address: string;
   /** The held text a question would carry: what James is shown if he chooses to use the ticket as it is. */
   text: ApprovedTicketText;
   /** The hash of the title, description and people's comments, worked out the way the approved hash is. */
   hash: string;
   teamId: string;
   projectId: string | null;
+  /**
+   * The status the ticket is in now, from the open stay in its state history (Linear's ticket reads send a status name
+   * and kind but no id). Null when Linear sent no history Harness can read. Nothing in the guard uses it.
+   */
+  statusId: string | null;
+  /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. Nothing in the guard uses it. */
+  priority: number;
 }
 
 /** `gone`: Linear has no such ticket now (deleted or archived). A ticket that cannot be read at all throws instead. */
@@ -45,6 +59,12 @@ export interface TicketGuardDependencies {
   /** Tells the connection a read failed, so it checks itself again. */
   noteReadFailure(error: unknown): void;
   now(): number;
+  /**
+   * A spare-time run's ticket changed, went, lost its text or could not be confirmed: told once for each job (until the app
+   * restarts), before the check refuses. Later checks of the same job refuse the same way and tell no one again; the service's
+   * own pass over its running tickets is the backstop if this one call is lost.
+   */
+  onSpareTimeChange?(itemId: string, kind: OpenTicketAskKind): void;
 }
 
 /** How long a job whose ticket could not be read waits before the pump tries it again. */
@@ -84,6 +104,8 @@ export interface TicketGuard {
 export function createTicketGuard(deps: TicketGuardDependencies): TicketGuard {
   /** Jobs whose ticket could not be read, and when the pump may try them again. Memory only: a restart tries at once. */
   const unreadableUntil = new Map<string, number>();
+  /** Spare-time jobs the service has been told about. Memory only: a restart tells it again, which the service tolerates. */
+  const spareTimeTold = new Set<string>();
 
   const requireTable = (): PlanQueueLinearTicketStore => {
     const table = deps.table();
@@ -94,8 +116,18 @@ export function createTicketGuard(deps: TicketGuardDependencies): TicketGuard {
   const held = (identifier: string, kind: OpenTicketAskKind): PlanQueueTicketHeld =>
     new PlanQueueTicketHeld(ticketAskSentence(identifier, kind), identifier, kind);
 
-  /** Opens the question for this job and returns the refusal. Synchronous after the read, so two checks never open two. */
-  const ask = (table: PlanQueueLinearTicketStore, itemId: string, identifier: string, opened: OpenTicketAsk): PlanQueueTicketHeld => {
+  /**
+   * Opens the question for this job and returns the refusal. Synchronous after the read, so two checks never open two. A spare-time
+   * run opens nothing: it tells the service and refuses with a fixed sentence that is not a question.
+   */
+  const ask = (table: PlanQueueLinearTicketStore, itemId: string, identifier: string, opened: OpenTicketAsk, run: Pick<PlanQueueRun, 'config'>): PlanQueueTicketHeld => {
+    if (isSpareTimeRun(run)) {
+      if (!spareTimeTold.has(itemId)) {
+        spareTimeTold.add(itemId);
+        deps.onSpareTimeChange?.(itemId, opened.kind);
+      }
+      return new PlanQueueTicketHeld(ticketSpareTimeStopSentence(identifier), identifier, null);
+    }
     table.openAsk(itemId, opened);
     return held(identifier, opened.kind);
   };
@@ -127,19 +159,19 @@ export function createTicketGuard(deps: TicketGuardDependencies): TicketGuard {
     const now = deps.now();
 
     if (read.kind === 'gone' || read.ticket.teamId !== record.teamId || read.ticket.projectId !== record.projectId) {
-      throw ask(table, item.id, record.identifier, { kind: 'gone', openedAt: now });
+      throw ask(table, item.id, record.identifier, { kind: 'gone', openedAt: now }, run);
     }
     const live = read.ticket;
     if (!record.approvedText) {
       // Cleared on purpose (`plan-queue-ticket-retention.ts`): nothing can be built from it, so he reads the ticket again.
       if (record.textClearedAt === null) throw new TicketTextUnavailable();
-      throw ask(table, item.id, record.identifier, { kind: 'cleared', heldTitle: live.title, heldText: live.text, heldHash: live.hash, openedAt: now });
+      throw ask(table, item.id, record.identifier, { kind: 'cleared', heldTitle: live.title, heldText: live.text, heldHash: live.hash, openedAt: now }, run);
     }
 
     // At the claim, what James approved must still be what the run was started with: the hash saved with the run.
     if (record.claimedAt === null) {
       const pin = run.config.linear?.tickets.find((ticket) => ticket.linearId === record.linearId)?.previewHash;
-      if (pin !== record.approvedHash) throw ask(table, item.id, record.identifier, { kind: 'unconfirmed', openedAt: now });
+      if (pin !== record.approvedHash) throw ask(table, item.id, record.identifier, { kind: 'unconfirmed', openedAt: now }, run);
     }
 
     if (live.hash === record.approvedHash || live.hash === record.leftOutHash) {
@@ -158,7 +190,7 @@ export function createTicketGuard(deps: TicketGuardDependencies): TicketGuard {
         comments: live.text.comments.map(({ id, authorId, body, createdAt, fromBot }) => ({ id, authorId, body, createdAt, fromBot })),
       }),
       openedAt: now,
-    });
+    }, run);
   }
 
   function itemHold(item: PlanQueueItem, runItems: readonly PlanQueueItem[]): WorkItemHold | null {

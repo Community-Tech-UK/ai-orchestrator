@@ -12,6 +12,7 @@ import type {
   PlanQueueLinearTeamCheck,
   PlanQueueLinearTeamChoice,
   PlanQueueLinearTeamChoices,
+  PlanQueueLinearTeamMember,
 } from '@contracts/schemas/plan-queue';
 import { PlanQueueIpcService } from '../../../core/services/ipc/plan-queue-ipc.service';
 import { SettingsStore } from '../../../core/state/settings.store';
@@ -44,13 +45,14 @@ const NOT_USABLE = connection({
 const status = (id: string, name: string, kind: string): PlanQueueLinearStatus => ({ id, name, kind });
 const COM_STATUSES = [status('com-todo', 'Todo', 'unstarted'), status('com-progress', 'In Progress', 'started'),
   status('com-review', 'In Review', 'started'), status('com-done', 'Done', 'completed')];
-const ORC_STATUSES = [...COM_STATUSES.map((entry) => ({ ...entry, id: entry.id.replace('com', 'orc') })), status('orc-qa', 'Ready for QA/Test', 'started')];
+const ORC_STATUSES = [...COM_STATUSES.map((entry) => ({ ...entry, id: entry.id.replace('com', 'orc') })), status('orc-qa', 'Ready for QA/Test', 'started'), status('orc-ready', 'Ready for Harness', 'unstarted'), status('orc-backlog', 'Backlog', 'unstarted')];
 
 const offered = (statuses: PlanQueueLinearStatus[], landed: string): PlanQueueLinearTeamChoice['offered'] => ({
   startedStatus: statuses.find((entry) => entry.name === 'In Progress') ?? null,
   handBackStatus: statuses.find((entry) => entry.name === 'Todo') ?? null,
   landedStatus: statuses.find((entry) => entry.name === landed) ?? null,
   doneStatus: statuses.find((entry) => entry.name === 'Done') ?? null,
+  readyStatus: statuses.find((entry) => entry.name === 'Ready for Harness') ?? null,
 });
 const COM_CHOICE: PlanQueueLinearTeamChoice = { teamId: 't-com', teamKey: 'COM', teamName: 'Community Tech', exists: true, statuses: COM_STATUSES, offered: offered(COM_STATUSES, 'In Review') };
 const ORC_CHOICE: PlanQueueLinearTeamChoice = { teamId: 't-orc', teamKey: 'ORC', teamName: 'orchestrat0r', exists: true, statuses: ORC_STATUSES, offered: offered(ORC_STATUSES, 'Ready for QA/Test') };
@@ -59,6 +61,13 @@ const CHOICES: PlanQueueLinearTeamChoices = {
   providers: [{ id: 'claude', label: 'Claude' }, { id: 'codex', label: 'Codex' }],
   routingProviders: ['codex'],
 };
+
+const JAMES_ID = 'u-james';
+const MEMBERS: PlanQueueLinearTeamMember[] = [
+  { userId: JAMES_ID, name: 'Pat Example' },
+  { userId: 'u-jim', name: 'Jim Example' },
+  { userId: 'u-sam', name: 'Sam Example' },
+];
 
 const link = (...teams: [string, string][]): PlanQueueLinearFolderLink => ({
   folder: '/work/shop', privateProject: null,
@@ -82,7 +91,7 @@ const healthy = (teamId: string): PlanQueueLinearTeamCheck => ({
 describe('PlanQueueLinearTeamsPanelComponent', () => {
   let fixture: ComponentFixture<PlanQueueLinearTeamsPanelComponent>;
   let settings: ReturnType<typeof signal<{ planQueueLinearTeams?: PlanQueueLinearTeam[]; planQueueLinearFolderLinks?: PlanQueueLinearFolderLink[]; planQueueLinearConnection?: unknown }>>;
-  let ipc: Record<'linearList' | 'linearCheck' | 'linearTeamChoices' | 'linearTeamsCheck' | 'linearTeamsSave', Mock>;
+  let ipc: Record<'linearList' | 'linearCheck' | 'linearTeamChoices' | 'linearTeamMembers' | 'linearTeamsCheck' | 'linearTeamsSave', Mock>;
 
   async function flush(): Promise<void> {
     await new Promise((done) => setTimeout(done, 0));
@@ -97,7 +106,11 @@ describe('PlanQueueLinearTeamsPanelComponent', () => {
     choices?: PlanQueueLinearTeamChoices;
     checks?: PlanQueueLinearTeamCheck[];
   } = {}): Promise<void> {
-    settings.set({ planQueueLinearTeams: options.saved ?? [], planQueueLinearFolderLinks: options.links ?? LINKS });
+    settings.set({
+      planQueueLinearTeams: options.saved ?? [],
+      planQueueLinearFolderLinks: options.links ?? LINKS,
+      planQueueLinearConnection: { connectorId: 'c1', userId: JAMES_ID, userName: 'Pat Example', workspaceName: 'Example Workspace', confirmedAt: 1 },
+    });
     ipc.linearList.mockResolvedValue(ok({ connectors: [], connection: options.state ?? connection() }));
     ipc.linearTeamChoices.mockResolvedValue(ok(options.choices ?? CHOICES));
     ipc.linearTeamsCheck.mockResolvedValue(ok({ checkedAt: 1, teams: options.checks ?? (options.saved ?? []).map((team) => healthy(team.teamId)) }));
@@ -149,6 +162,7 @@ describe('PlanQueueLinearTeamsPanelComponent', () => {
       linearList: vi.fn(),
       linearCheck: vi.fn().mockResolvedValue(ok(connection())),
       linearTeamChoices: vi.fn(),
+      linearTeamMembers: vi.fn().mockResolvedValue(ok({ members: MEMBERS })),
       linearTeamsCheck: vi.fn(),
       linearTeamsSave: vi.fn(),
     };
@@ -383,6 +397,149 @@ describe('PlanQueueLinearTeamsPanelComponent', () => {
       settings.set({ planQueueLinearTeams: [COM_SAVED, { ...ORC_SAVED, providers: ['claude'] }], planQueueLinearFolderLinks: LINKS });
       await flush();
       expect(ticked(0)).toEqual(['claude', 'codex']);
+    });
+  });
+
+  describe('ready status and people who may approve', () => {
+    const memberBoxes = (row = 0): HTMLInputElement[] => Array.from(qa<HTMLElement>('.pq-teams-row')[row].querySelectorAll<HTMLInputElement>('input.pq-teams-member'));
+    const memberNames = (row = 0): string[] => memberBoxes(row).map((box) => box.closest('label')?.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+    const tickedMembers = (row = 0): string[] => memberBoxes(row).filter((box) => box.checked).map((box) => box.value);
+    const sentTeams = (): PlanQueueLinearTeam[] => ipc.linearTeamsSave.mock.calls[0][0] as PlanQueueLinearTeam[];
+    const READY = status('orc-ready', 'Ready for Harness', 'unstarted');
+
+    it('offers the Ready for Harness status when a team is made one of his own, and saves it', async () => {
+      await mount();
+      await click('.pq-teams-setup', 1);
+      expect(qa('.pq-teams-pick-readyStatus')).toHaveLength(0);
+      q<HTMLInputElement>('.pq-teams-own')?.click();
+      await flush();
+      expect(chosen('readyStatus')).toBe('Ready for Harness (not started)');
+      ipc.linearTeamsSave.mockImplementation(async (teams: PlanQueueLinearTeam[]) => ok({ saved: true, teams }));
+      await click('.pq-teams-save');
+      expect(sentTeams()[0].readyStatus).toEqual(READY);
+    });
+
+    it('shows a saved ready status, lets another be chosen, and says what blank means', async () => {
+      await mount({ saved: [{ ...ORC_SAVED, readyStatus: READY }] });
+      expect(chosen('readyStatus')).toBe('Ready for Harness (not started)');
+      await pick('readyStatus', 'Backlog (not started)');
+      ipc.linearTeamsSave.mockImplementation(async (teams: PlanQueueLinearTeam[]) => ok({ saved: true, teams }));
+      await click('.pq-teams-save');
+      expect(sentTeams()[0].readyStatus).toEqual(ORC_STATUSES[6]);
+      expect(qa<HTMLOptionElement>('.pq-teams-pick-readyStatus option')[0].textContent?.trim()).toBe('No spare-time queue for this team');
+    });
+
+    it('leaves the ready status out of the save when it is cleared, never sending null', async () => {
+      await mount({ saved: [{ ...ORC_SAVED, readyStatus: READY }] });
+      await pick('readyStatus', 'No spare-time queue for this team');
+      ipc.linearTeamsSave.mockImplementation(async (teams: PlanQueueLinearTeam[]) => ok({ saved: true, teams }));
+      await click('.pq-teams-save');
+      expect('readyStatus' in sentTeams()[0]).toBe(false);
+      expect('namedMembers' in sentTeams()[0]).toBe(false);
+    });
+
+    it('lists the team\'s current members without James, from Linear\'s list for that team', async () => {
+      await mount({ saved: [ORC_SAVED] });
+      expect(ipc.linearTeamMembers).toHaveBeenCalledWith('t-orc');
+      expect(ipc.linearTeamMembers).toHaveBeenCalledTimes(1);
+      expect(memberNames()).toEqual(['Jim Example', 'Sam Example']);
+      expect(tickedMembers()).toEqual([]);
+    });
+
+    it('saves a ticked person with their name, and leaves the list out once none is ticked', async () => {
+      await mount({ saved: [ORC_SAVED] });
+      memberBoxes()[0].click();
+      await flush();
+      ipc.linearTeamsSave.mockImplementation(async (teams: PlanQueueLinearTeam[]) => ok({ saved: true, teams }));
+      await click('.pq-teams-save');
+      expect(sentTeams()[0].namedMembers).toEqual([{ userId: 'u-jim', name: 'Jim Example' }]);
+      expect(tickedMembers()).toEqual(['u-jim']);
+    });
+
+    it('leaves the list out of the save once the last person is un-ticked', async () => {
+      await mount({ saved: [{ ...ORC_SAVED, namedMembers: [{ userId: 'u-jim', name: 'Jim Example' }] }] });
+      memberBoxes()[0].click();
+      await flush();
+      ipc.linearTeamsSave.mockImplementation(async (teams: PlanQueueLinearTeam[]) => ok({ saved: true, teams }));
+      await click('.pq-teams-save');
+      expect('namedMembers' in sentTeams()[0]).toBe(false);
+    });
+
+    it('shows saved named people ticked, and a named person who has left as such', async () => {
+      const named = [{ userId: 'u-jim', name: 'Jim Example' }, { userId: 'u-gone', name: 'Gone Example' }];
+      await mount({ saved: [{ ...ORC_SAVED, namedMembers: named }] });
+      expect(memberNames()).toEqual(['Jim Example', 'Sam Example', 'Gone Example (no longer in this team)']);
+      expect(tickedMembers()).toEqual(['u-jim', 'u-gone']);
+      expect(saveButton().disabled).toBe(true);
+    });
+
+    it('refuses a ticked box beyond ten people', async () => {
+      const many = Array.from({ length: 11 }, (_, at) => ({ userId: `u-${at}`, name: `Person ${at}` }));
+      ipc.linearTeamMembers.mockResolvedValue(ok({ members: many }));
+      await mount({ saved: [{ ...ORC_SAVED, namedMembers: many.slice(0, 10) }] });
+      expect(memberBoxes().filter((box) => box.disabled).map((box) => box.value)).toEqual(['u-10']);
+      expect(text('.pq-teams-member-note')).toContain('up to 10 people');
+    });
+
+    it('gives a client team neither the ready status nor the people list, and drops them when a team becomes a client', async () => {
+      await mount({ saved: [COM_SAVED, { ...ORC_SAVED, readyStatus: READY, namedMembers: [{ userId: 'u-jim', name: 'Jim Example' }] }] });
+      expect(qa<HTMLElement>('.pq-teams-row')[0].querySelector('.pq-teams-pick-readyStatus')).toBeNull();
+      expect(qa<HTMLElement>('.pq-teams-row')[0].querySelector('.pq-teams-member')).toBeNull();
+      expect(qa('.pq-teams-pick-readyStatus')).toHaveLength(1);
+      expect(ipc.linearTeamMembers).toHaveBeenCalledTimes(1);
+      qa<HTMLInputElement>('.pq-teams-client')[1].click();
+      await flush();
+      expect(qa('.pq-teams-pick-readyStatus')).toHaveLength(0);
+      ipc.linearTeamsSave.mockImplementation(async (teams: PlanQueueLinearTeam[]) => ok({ saved: true, teams }));
+      await click('.pq-teams-save');
+      expect('readyStatus' in sentTeams()[1]).toBe(false);
+      expect('namedMembers' in sentTeams()[1]).toBe(false);
+    });
+
+    it('reads the members of an own team only, when a client team is made one of his own', async () => {
+      await mount({ saved: [COM_SAVED] });
+      expect(ipc.linearTeamMembers).not.toHaveBeenCalled();
+      q<HTMLInputElement>('.pq-teams-own')?.click();
+      await flush();
+      expect(ipc.linearTeamMembers).toHaveBeenCalledWith('t-com');
+      expect(memberNames()).toEqual(['Jim Example', 'Sam Example']);
+    });
+
+    it('shows names with markup as typed, never as markup', async () => {
+      ipc.linearTeamMembers.mockResolvedValue(ok({ members: [{ userId: 'u-x', name: '<b>Bold</b> <img src=x onerror=alert(1)>' }] }));
+      await mount({ saved: [ORC_SAVED] });
+      expect(memberNames()).toEqual(['<b>Bold</b> <img src=x onerror=alert(1)>']);
+      const row = qa<HTMLElement>('.pq-teams-row')[0];
+      expect(row.querySelector('.pq-teams-member')?.closest('label')?.querySelector('b, img')).toBeNull();
+    });
+
+    it('says so when Linear does not list the members, and when the read fails', async () => {
+      ipc.linearTeamMembers.mockResolvedValue(ok({ members: null }));
+      await mount({ saved: [ORC_SAVED] });
+      expect(text('.pq-teams-member-problem')).toContain('Linear did not list this team\'s members');
+      expect(memberBoxes()).toHaveLength(0);
+      ipc.linearTeamMembers.mockResolvedValue(failed('Linear could not be reached.'));
+      settings.set({ ...settings(), planQueueLinearFolderLinks: [] });
+      await flush();
+      expect(text('.pq-teams-member-problem')).toContain('Could not read this team\'s members: Linear could not be reached.');
+    });
+
+    it('shows the reason for each refused row beside the row, as for any other refused save', async () => {
+      await mount({ saved: [ORC_SAVED] });
+      memberBoxes()[0].click();
+      await flush();
+      ipc.linearTeamsSave.mockResolvedValue(ok({ saved: false, refused: [{ index: 0, reason: '1 other person is a member of this team and is not on its list.' }] }));
+      await click('.pq-teams-save');
+      expect(text('.pq-teams-row-error')).toContain('1 other person is a member of this team and is not on its list.');
+      expect(tickedMembers()).toEqual(['u-jim']);
+    });
+
+    it('shows the ready status and named people in the read-only view', async () => {
+      await mount({ saved: [{ ...ORC_SAVED, readyStatus: READY, namedMembers: [{ userId: 'u-jim', name: 'Jim Example' }] }], state: NOT_USABLE });
+      const summary = texts('.pq-teams-readonly .pq-teams-row')[0];
+      expect(summary).toContain('Tickets moved to Ready for Harness are approved for Harness.');
+      expect(summary).toContain('Others who may approve: Jim Example.');
+      expect(ipc.linearTeamMembers).not.toHaveBeenCalled();
     });
   });
 

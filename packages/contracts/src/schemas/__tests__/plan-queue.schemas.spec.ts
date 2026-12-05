@@ -283,6 +283,17 @@ describe('Plan Queue Linear run kind and query', () => {
     expect(PlanQueueLinearRunQuerySchema.safeParse({ ...query, description: 'text' }).success).toBe(false);
   });
 
+  it('loads a run saved before spare-time runs existed, and marks a spare-time run with spareTime: true only', () => {
+    // An old run has no spareTime: it parses, and nothing is added.
+    const old = PlanQueueRunConfigSchema.parse({ ...DEFAULT_PLAN_QUEUE_CONFIG.tickets, linear: query });
+    expect(old.linear).toEqual(query);
+    expect(old.linear).not.toHaveProperty('spareTime');
+    expect(PlanQueueRunConfigSchema.parse({ ...DEFAULT_PLAN_QUEUE_CONFIG.tickets, linear: { ...query, spareTime: true } }).linear?.spareTime).toBe(true);
+    // Only true is a value: false or a word would leave a run that looks half spare-time.
+    expect(PlanQueueLinearRunQuerySchema.safeParse({ ...query, spareTime: false }).success).toBe(false);
+    expect(PlanQueueLinearRunQuerySchema.safeParse({ ...query, spareTime: 'yes' }).success).toBe(false);
+  });
+
   it('refuses a run with no project, too many tickets, a bad address or a bad hash', () => {
     expect(PlanQueueLinearRunQuerySchema.safeParse({ ...query, projects: [] }).success).toBe(false);
     const ticket = query.tickets[0];

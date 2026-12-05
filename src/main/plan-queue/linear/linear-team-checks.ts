@@ -23,7 +23,8 @@ const findByName = (statuses: readonly LinearStatus[], name: string, kind: strin
 
 /**
  * What the panel offers for a team, and James confirms (Decision 5): started is "In Progress", handed back is "Todo",
- * landed is "Ready for QA/Test" where the team has it and otherwise "In Review", and done is "Done". A name that exists
+ * landed is "Ready for QA/Test" where the team has it and otherwise "In Review", done is "Done", and ready is "Ready for
+ * Harness" (the status a person moves a spare-time ticket to). A name that exists
  * with the wrong kind is not offered, so an offer always passes the schema's kind rules.
  */
 export function offerTeamStatuses(statuses: readonly LinearStatus[]): PlanQueueLinearOfferedStatuses {
@@ -32,6 +33,7 @@ export function offerTeamStatuses(statuses: readonly LinearStatus[]): PlanQueueL
     handBackStatus: findByName(statuses, 'Todo', 'unstarted'),
     landedStatus: findByName(statuses, 'Ready for QA/Test', 'started') ?? findByName(statuses, 'In Review', 'started'),
     doneStatus: findByName(statuses, 'Done', 'completed'),
+    readyStatus: findByName(statuses, 'Ready for Harness', 'unstarted'),
   };
 }
 
@@ -42,12 +44,13 @@ export interface LiveTeamFacts {
   members: readonly string[] | null;
 }
 
-type StatusRole = 'startedStatus' | 'handBackStatus' | 'landedStatus' | 'doneStatus';
+type StatusRole = 'startedStatus' | 'handBackStatus' | 'landedStatus' | 'doneStatus' | 'readyStatus';
 const STATUS_LINES: readonly { id: PlanQueueLinearTeamCheckLine['id']; role: StatusRole; words: string }[] = [
   { id: 'started', role: 'startedStatus', words: 'work started' },
   { id: 'handBack', role: 'handBackStatus', words: 'handed back' },
   { id: 'landed', role: 'landedStatus', words: 'code landed' },
   { id: 'done', role: 'doneStatus', words: 'done' },
+  { id: 'ready', role: 'readyStatus', words: 'ready for Harness' },
 ];
 
 /** Linear's visibility words that mean the team is not open to the whole workspace. Anything else is not guessed at. */
@@ -96,21 +99,39 @@ export function checkTeamFacts(entry: PlanQueueLinearTeam, facts: LiveTeamFacts,
       lines.push({ id: 'private', result: 'ok', text: 'Linear reports this team as private.' });
     }
 
-    if (facts.members === null) {
-      // Not a reason to stop: whether the connector can list members is not guaranteed.
-      lines.push({ id: 'members', result: 'cannot-be-checked', text: 'Linear did not list this team\'s members, so it cannot be checked whether you are the only one.' });
-    } else {
-      const others = facts.members.filter((member) => member !== userId).length;
-      if (others > 0) {
-        problem({ id: 'members', result: 'problem', text: `${others === 1 ? '1 other person is' : `${others} other people are`} a member of this team, so it is not private to you.` });
-      } else if (!facts.members.includes(userId)) {
-        problem({ id: 'members', result: 'problem', text: 'You are not listed as a member of this team.' });
-      } else {
-        lines.push({ id: 'members', result: 'ok', text: 'You are the only member.' });
-      }
-    }
+    checkMembers(entry, facts.members, userId, problem, lines);
   }
   return finish(entry, lines, reasons);
+}
+
+/**
+ * Who can approve spare-time tickets in an own team: its members must be James and the people he named, nobody else.
+ * A list Linear did not give cannot show that, so it counts against the team. A named person who has left is fine.
+ * One `members` line, so the page shows one row; the problems found are joined in it.
+ */
+function checkMembers(
+  entry: PlanQueueLinearTeam,
+  members: readonly string[] | null,
+  userId: string,
+  problem: (line: PlanQueueLinearTeamCheckLine) => void,
+  lines: PlanQueueLinearTeamCheckLine[],
+): void {
+  if (members === null) {
+    problem({ id: 'members', result: 'cannot-be-checked', text: 'Linear did not list this team\'s members, so it cannot be checked who can approve tickets.' });
+    return;
+  }
+  const named = new Set((entry.namedMembers ?? []).map((member) => member.userId));
+  const outsiders = members.filter((member) => member !== userId && !named.has(member)).length;
+  const problems: string[] = [];
+  if (outsiders > 0) {
+    problems.push(`${outsiders === 1 ? '1 other person is a member' : `${outsiders} other people are members`} of this team and ${outsiders === 1 ? 'is' : 'are'} not on its list.`);
+  }
+  if (!members.includes(userId)) problems.push('You are not listed as a member of this team.');
+  if (problems.length > 0) {
+    problem({ id: 'members', result: 'problem', text: problems.join(' ') });
+  } else {
+    lines.push({ id: 'members', result: 'ok', text: named.size > 0 ? 'Everyone in this team is you or is on its list.' : 'You are the only member.' });
+  }
 }
 
 function finish(entry: PlanQueueLinearTeam, lines: PlanQueueLinearTeamCheckLine[], reasons: string[]): PlanQueueLinearTeamCheck {

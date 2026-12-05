@@ -18,6 +18,7 @@ import {
   type PlanQueueLinearTeam,
   type PlanQueueLinearTeamChoice,
   type PlanQueueLinearTeamChoices,
+  type PlanQueueLinearTeamMember,
   type PlanQueueLinearTeamCheck,
   type PlanQueueLinearTeamRefusal,
   type PlanQueueLinearTeamsCheck,
@@ -36,6 +37,7 @@ import {
   LinearUsersPageSchema,
   type LinearStatus,
   type LinearTeam,
+  type LinearUser,
 } from './linear-result-schemas';
 import {
   NO_SAVED_RULES_REASON,
@@ -90,7 +92,7 @@ export class LinearTeamRuleService {
       if (!found) {
         return {
           teamId, teamKey: shown.key, teamName: shown.name, exists: false, statuses: [],
-          offered: { startedStatus: null, handBackStatus: null, landedStatus: null, doneStatus: null },
+          offered: { startedStatus: null, handBackStatus: null, landedStatus: null, doneStatus: null, readyStatus: null },
         };
       }
       const statuses = await this.listStatuses(teamId);
@@ -110,6 +112,15 @@ export class LinearTeamRuleService {
       routingProviders: [...new Set(this.deps.readRoutingProviders().map(canonicalProvider))]
         .filter((id) => planQueueProviderChoices().some((provider) => provider.id === id)),
     };
+  }
+
+  /**
+   * The people Linear lists as members of a team, with their names, for the panel's "people who may approve" list. `null`
+   * when the connector does not list members. A sign-in or reach problem throws, as every other read does. Names are
+   * for the panel only and are never put in a sentence.
+   */
+  listTeamMembers(teamId: string, counter?: LinearCallCounter): Promise<PlanQueueLinearTeamMember[] | null> {
+    return this.listMembers(teamId, counter);
   }
 
   // --- Saving -------------------------------------------------------------------------------------------------------
@@ -163,7 +174,7 @@ export class LinearTeamRuleService {
 
   /**
    * Checks every saved team against Linear now: the team is there, each saved status is there with the same kind, one of
-   * James's own teams is private, and whether he is its only member. If a save lands while it runs, it runs again on the
+   * James's own teams is private, and whether its members are only him and the people he named. If a save lands while it runs, it runs again on the
    * new list, so it never reports against an entry that has been replaced.
    */
   async checkTeams(): Promise<PlanQueueLinearTeamsCheck> {
@@ -206,7 +217,8 @@ export class LinearTeamRuleService {
     return Promise.all(saved.map(async (entry) => {
       const team = teams.find((candidate) => candidate.id === entry.teamId);
       const statuses = team ? await this.listStatuses(entry.teamId, counter) : [];
-      const members = team && entry.ownership === 'own' ? await this.listMembers(entry.teamId, counter) : null;
+      const listed = team && entry.ownership === 'own' ? await this.listMembers(entry.teamId, counter) : null;
+      const members = listed?.map((member) => member.userId) ?? null;
       const facts: LiveTeamFacts = { team, statuses, members };
       return checkTeamFacts(entry, facts, userId);
     }));
@@ -236,15 +248,15 @@ export class LinearTeamRuleService {
     return callLinearTool('list_issue_statuses', { team: teamId }, LinearStatusListSchema, this.deps.call);
   }
 
-  /** The ids of a team's members, or null when the connector cannot list them (a tool or answer it does not have). */
-  private async listMembers(teamId: string, counter?: LinearCallCounter): Promise<string[] | null> {
+  /** A team's members with their names, or null when the connector cannot list them (a tool or answer it does not have). */
+  private async listMembers(teamId: string, counter?: LinearCallCounter): Promise<PlanQueueLinearTeamMember[] | null> {
     try {
-      const users = await readAllLinearPages<{ id: string }>(async (cursor) => {
+      const users = await readAllLinearPages<LinearUser>(async (cursor) => {
         counter?.beforeCall();
         const page = await callLinearTool('list_users', { team: teamId, limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) }, LinearUsersPageSchema, this.deps.call);
         return toLinearPage(page.users, page);
       });
-      return users.map((user) => user.id);
+      return users.map((user) => ({ userId: user.id, name: user.name }));
     } catch (error) {
       // A sign-in or reach problem is the whole check's problem; only "the connector does not answer this" is a gap.
       if (isLinearCallError(error) && error.code === 'unexpected-result') return null;
@@ -287,14 +299,18 @@ function confirmEntry(entry: PlanQueueLinearTeam, team: LinearTeam | undefined, 
     }
     return toStatus(live);
   };
+  // The two spare-time fields are left out when empty, never saved as null or an empty list.
+  const { readyStatus, namedMembers, ...rest } = entry;
   const next: PlanQueueLinearTeam = {
-    ...entry,
+    ...rest,
     teamKey: team.key,
     teamName: team.name,
     startedStatus: confirm(entry.startedStatus, 'work started'),
     handBackStatus: confirm(entry.handBackStatus, 'handed back'),
     landedStatus: confirm(entry.landedStatus, 'code landed'),
     doneStatus: entry.doneStatus ? confirm(entry.doneStatus, 'done') : null,
+    ...(readyStatus ? { readyStatus: confirm(readyStatus, 'ready for Harness') } : {}),
+    ...(namedMembers && namedMembers.length > 0 ? { namedMembers } : {}),
   };
   return reasons.length > 0 ? { ok: false, reasons } : { ok: true, entry: next };
 }

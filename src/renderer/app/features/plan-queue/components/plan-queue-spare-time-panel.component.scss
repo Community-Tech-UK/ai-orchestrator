@@ -13,7 +13,6 @@
 
 .pq-spare-age,
 .pq-spare-note,
-.pq-spare-seen,
 .pq-spare-consequence,
 .pq-spare-reason {
   margin: 0;
@@ -64,38 +63,38 @@
 
 .pq-spare-state-text { font-weight: 600; overflow-wrap: anywhere; }
 
-.pq-spare-actions,
-.pq-spare-confirm-row {
+.pq-spare-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
 }
 
-.pq-spare-reading {
-  border-top: 1px solid var(--border-color);
-  padding-top: 8px;
+.pq-spare-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
-.pq-spare-reading-title,
-.pq-spare-result h4 {
+.pq-spare-section h3 {
   margin: 0;
   font-size: 1em;
-  overflow-wrap: anywhere;
 }
 
-/* Other people's words: line breaks kept, long words wrapped, nothing interpreted. */
-.pq-spare-plain {
+.pq-spare-teams {
+  list-style: none;
   margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.pq-spare-brief,
-.pq-spare-result .pq-spare-plain {
-  max-height: 24em;
-  overflow: auto;
+.pq-spare-team-blocked {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
+
+.pq-spare-team-name { font-weight: 600; overflow-wrap: anywhere; }
+.pq-spare-reason { overflow-wrap: anywhere; }

@@ -49,6 +49,8 @@ export const PLAN_QUEUE_CHANNELS = {
   PLAN_QUEUE_LINEAR_LINKS_SAVE: 'plan-queue:linear-links-save',
   /** The teams with a linked project or saved rules, with their statuses as Linear lists them and what is offered. */
   PLAN_QUEUE_LINEAR_TEAM_CHOICES: 'plan-queue:linear-team-choices',
+  /** The people Linear lists as members of one team, with their names, for the panel's "people who may approve" list. */
+  PLAN_QUEUE_LINEAR_TEAM_MEMBERS: 'plan-queue:linear-team-members',
   /** Check every saved team against Linear now. */
   PLAN_QUEUE_LINEAR_TEAMS_CHECK: 'plan-queue:linear-teams-check',
   /** Check every row of the whole team list against Linear, then save all of it or none of it. */

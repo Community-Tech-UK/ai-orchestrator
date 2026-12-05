@@ -1,12 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import type {
-  SpareTimeAccounts,
-  SpareTimeConfirmResult,
-  SpareTimeList,
-  SpareTimeShowResult,
-  SpareTimeStopResult,
-  SpareTimeUnconfirmResult,
-} from '@contracts/schemas/spare-time';
+import type { SpareTimeAccounts, SpareTimeList, SpareTimeStopResult } from '@contracts/schemas/spare-time';
 import { ElectronIpcService, type IpcResponse } from './electron-ipc.service';
 
 function notInElectron<T>(): IpcResponse<T> {
@@ -24,34 +17,19 @@ export class SpareTimeIpcService {
   private get api() { return this.base.getApi(); }
   private get zone() { return this.base.getNgZone(); }
 
-  /** The list from the last read of Linear when it is under 15 minutes old, otherwise from a new read. */
+  /** The queue and the claims, from the last read of Linear when it is under 15 minutes old, otherwise from a new read. */
   async list(): Promise<IpcResponse<SpareTimeList>> {
     if (!this.api) return notInElectron();
     return (await this.api.spareTimeList()) as IpcResponse<SpareTimeList>;
   }
 
-  /** The list from a new read of Linear. */
+  /** The queue and the claims, from a new read of Linear. */
   async refresh(): Promise<IpcResponse<SpareTimeList>> {
     if (!this.api) return notInElectron();
     return (await this.api.spareTimeRefresh()) as IpcResponse<SpareTimeList>;
   }
 
-  /** Reads one ticket and returns the exact text an AI would be given, with the token that confirms exactly that. */
-  async show(linearId: string): Promise<IpcResponse<SpareTimeShowResult>> {
-    if (!this.api) return notInElectron();
-    return (await this.api.spareTimeShow({ linearId })) as IpcResponse<SpareTimeShowResult>;
-  }
-
-  async confirm(token: string): Promise<IpcResponse<SpareTimeConfirmResult>> {
-    if (!this.api) return notInElectron();
-    return (await this.api.spareTimeConfirm({ token })) as IpcResponse<SpareTimeConfirmResult>;
-  }
-
-  async unconfirm(linearId: string): Promise<IpcResponse<SpareTimeUnconfirmResult>> {
-    if (!this.api) return notInElectron();
-    return (await this.api.spareTimeUnconfirm({ linearId })) as IpcResponse<SpareTimeUnconfirmResult>;
-  }
-
+  /** Stops a running ticket: its run is set aside and its ticket handed back in Linear. */
   async stop(linearId: string): Promise<IpcResponse<SpareTimeStopResult>> {
     if (!this.api) return notInElectron();
     return (await this.api.spareTimeStop({ linearId })) as IpcResponse<SpareTimeStopResult>;

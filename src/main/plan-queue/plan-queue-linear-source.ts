@@ -23,7 +23,7 @@ import { realLinearTicketReaderDependencies } from './linear/linear-ticket-reade
 import { readLiveTicket } from './linear/linear-ticket-live-read';
 import { LinearCallCounter } from './linear/linear-tickets';
 import { getPlanQueueLinearTicketStore } from './plan-queue-linear-ticket-store-singleton';
-import type { LinearTicketNames } from './plan-queue-linear-ticket-store';
+import type { LinearTicketNames, OpenTicketAskKind } from './plan-queue-linear-ticket-store';
 import { buildStepUpInstruction } from './plan-queue-prompts';
 import { createTicketGuard, type LiveTicketRead, type TicketGuard } from './plan-queue-ticket-guard';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
@@ -188,8 +188,19 @@ export function _setLinearTicketReadForTesting(read: ((identifier: string) => Pr
   readForTesting = read;
 }
 
+/**
+ * The spare-time service's handler for a spare-time run whose ticket changed, went or lost its text (see
+ * `onSpareTimeChange` in `plan-queue-ticket-guard.ts`). The service sets it when it starts and clears it when it stops.
+ * Until it is set, the guard still refuses such a run and opens nothing.
+ */
+let spareTimeChange: ((itemId: string, kind: OpenTicketAskKind) => void) | null = null;
+export function setSpareTimeChangeHandler(handler: ((itemId: string, kind: OpenTicketAskKind) => void) | null): void {
+  spareTimeChange = handler;
+}
+
 function newTicketGuard(): TicketGuard {
   return createTicketGuard({
+    onSpareTimeChange: (itemId, kind) => spareTimeChange?.(itemId, kind),
     table: getPlanQueueLinearTicketStore,
     read: (identifier) => (readForTesting ?? ((id) => readLiveTicket(id)))(identifier),
     connectionReason: () => getLinearConnectionService().reasonToHold(),

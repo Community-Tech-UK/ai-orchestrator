@@ -20,7 +20,7 @@ import { PlanQueueRouteChoiceSchema, type PlanQueueControlPayload, type PlanQueu
 import { harnessLiveTestDataPath } from '../app/live-test-context';
 import { getLogger } from '../logging/logger';
 import { gitExec } from '../workspace/git/git-exec';
-import type { StartRunInput } from './plan-queue-coordinator';
+import type { StartRunInput } from './plan-queue-start.types';
 
 const logger = getLogger('PlanQueueLiveTestFixture');
 

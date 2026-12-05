@@ -16,6 +16,11 @@
  * A sleeping, idle or failed retained owner keeps the run; handover requires
  * that owner's explicit control or the operator panel.
  *
+ * Spare-time runs have no owner: Harness made them, and their `parentInstanceId` is the constant `spare-time`, which no
+ * session ever has. So nothing above applies to them: every action that carries a caller session id is refused (adopt,
+ * cancel, handover, the Set aside agent's actions and discard included), and set-routing is refused for every caller, the
+ * panel's too, because the run is pinned to one account. Only the panel (no caller) and the spare-time service act.
+ *
  * Set aside agent: the session James starts from the Set aside tab may also skip,
  * resume, retry the merge of, or merge without checks any job, in any folder.
  * Otherwise it is an ordinary session: it may start runs, adopt a run whose parent
@@ -25,11 +30,14 @@
 
 import type { PlanQueueControlPayload } from '@contracts/schemas/plan-queue';
 import { getLogger } from '../logging/logger';
+import { isSpareTimeRun, SPARE_TIME_ACTOR } from '../../shared/utils/spare-time-run';
 import type { PlanQueueRun } from './plan-queue.types';
 
 const logger = getLogger('PlanQueueControlAuthority');
 
 const NOT_PARENT = 'Only the session that started this Plan Queue run may do that';
+export const SPARE_TIME_NO_SESSION_CONTROL = 'A spare-time run belongs to Harness and has no session that owns it. Only the Plan Queue page can control it.';
+export const SPARE_TIME_NO_REROUTE = 'A spare-time run stays on the one account it was started on, so its routing cannot be changed.';
 
 type PlanQueueControlAction = PlanQueueControlPayload['action'];
 
@@ -78,6 +86,10 @@ export function authorizePlanQueueControl(
   callerInstanceId: string | undefined,
   lookup: PlanQueueCallerLookup,
 ): string {
+  if (isSpareTimeRun(run)) {
+    if (callerInstanceId !== undefined) throw new Error(SPARE_TIME_NO_SESSION_CONTROL);
+    if (action === 'set-routing') throw new Error(SPARE_TIME_NO_REROUTE);
+  }
   if (action === 'request-handover') {
     if (!callerInstanceId || !lookup.instanceExists(callerInstanceId) || lookup.isQueueInstance(callerInstanceId)) {
       throw new Error('A handover request requires a live session that the queue did not spawn');
@@ -113,4 +125,10 @@ export function authorizePlanQueueControl(
   throw new Error(strandedRescuer
     ? `${NOT_PARENT}. That session no longer exists. Use action "adopt" to take over the run so its items keep going; cancel only if James asked you to stop it.`
     : NOT_PARENT);
+}
+
+/** The service's own stop of a spare-time run, named in the items' audit detail. Any other run or action is refused. */
+export function authorizeSpareTimeStop(run: PlanQueueRun, action: PlanQueueControlAction): string {
+  if (!isSpareTimeRun(run) || action !== 'cancel') throw new Error('The spare-time service may only stop a spare-time run.');
+  return SPARE_TIME_ACTOR;
 }

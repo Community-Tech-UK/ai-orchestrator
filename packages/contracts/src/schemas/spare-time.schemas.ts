@@ -1,119 +1,98 @@
 /**
  * The "Spare time" calls between the pages and the main process.
  *
- * Ticket text is other people's text. The results here carry none except where a page has to show it: the show call
- * returns the brief, a done row carries its result, and every row carries its title, which the page shows as plain text.
- * Every object is strict, so a field added in the main process without being named here fails the parse instead of
- * reaching the page.
+ * The page is read-only: it lists what Harness may take from Linear, what it is doing, and how each ticket ended, and it
+ * can stop a running ticket. Approving is done in Linear, so there is no confirm call.
+ *
+ * Ticket text is other people's text. The results here carry a ticket's title and nothing else of it: never the
+ * description, the comments or the brief. A title is shown as plain text. Every object is strict, so a field added in the
+ * main process without being named here fails the parse instead of reaching the page.
  */
 import { z } from 'zod';
 
-/** Linear's long id for a ticket, or a one-use confirmation token. Both are opaque text from Harness's own side. */
+/** Linear's long id for a ticket: opaque text from Harness's own side. */
 const TicketIdSchema = z.string().trim().min(1).max(200);
-const TokenSchema = z.string().trim().min(1).max(200);
 
 export const SpareTimeNoPayloadSchema = z.object({}).strict();
 export type SpareTimeNoPayload = z.infer<typeof SpareTimeNoPayloadSchema>;
 
-/** Show one ticket: reads it, and returns the exact text an AI would be given, with a token that confirms exactly it. */
-export const SpareTimeShowPayloadSchema = z.object({ linearId: TicketIdSchema }).strict();
-export type SpareTimeShowPayload = z.infer<typeof SpareTimeShowPayloadSchema>;
-
-export const SpareTimeConfirmPayloadSchema = z.object({ token: TokenSchema }).strict();
-export type SpareTimeConfirmPayload = z.infer<typeof SpareTimeConfirmPayloadSchema>;
-
-export const SpareTimeUnconfirmPayloadSchema = z.object({ linearId: TicketIdSchema }).strict();
-export type SpareTimeUnconfirmPayload = z.infer<typeof SpareTimeUnconfirmPayloadSchema>;
-
 export const SpareTimeStopPayloadSchema = z.object({ linearId: TicketIdSchema }).strict();
 export type SpareTimeStopPayload = z.infer<typeof SpareTimeStopPayloadSchema>;
 
-/**
- * Where a ticket stands, in the words the list uses:
- * - `waiting`: on the list, not yet confirmed (`canRead` says whether it can be);
- * - `cannot-confirm`: on the list, and `reason` says why it cannot be confirmed;
- * - the rest are the ticket table's own states.
- */
-export const SPARE_TIME_VIEW_STATES = ['waiting', 'cannot-confirm', 'confirmed', 'running', 'done', 'changed', 'stopped', 'removed'] as const;
-export const SpareTimeViewStateSchema = z.enum(SPARE_TIME_VIEW_STATES);
-export type SpareTimeViewState = z.infer<typeof SpareTimeViewStateSchema>;
+/** An own team with a ready status, and whether its tickets can be taken. `reasons` are Harness's own sentences. */
+export const SpareTimeTeamViewSchema = z.object({
+  teamName: z.string(),
+  ready: z.boolean(),
+  reasons: z.array(z.string()),
+}).strict();
+export type SpareTimeTeamView = z.infer<typeof SpareTimeTeamViewSchema>;
 
-export const SpareTimeTicketViewSchema = z.object({
+/** A ticket in a ready status that Harness has not taken. */
+export const SpareTimeWaitingRowSchema = z.object({
   linearId: z.string(),
   /** The short address, such as `COM-123`. */
   identifier: z.string(),
   /** From Linear. Shown as plain text, never as markup. */
   title: z.string(),
-  /** The ticket's address in Linear's web app. */
-  address: z.string(),
   /** The team's name when it is known, otherwise null. */
   teamName: z.string().nullable(),
   /** Linear's own number: 1 urgent to 4 low, 0 for none. */
   priority: z.number().int(),
-  state: SpareTimeViewStateSchema,
-  /** The reason it cannot be confirmed, or the reason the last attempt stopped. Words written by Harness. */
+  /** Its place in the queue (1 is next); null for a ticket Harness cannot take, with `reason` saying why. */
+  position: z.number().int().min(1).nullable(),
+  /** Why this ticket cannot be taken, or why Harness passed it over the last time it looked. Words written by Harness. */
   reason: z.string().nullable(),
-  /** Stopped attempts so far, 0 to 3. */
-  attempts: z.number().int().min(0),
-  /** The "Read and confirm" control may be offered: the ticket can be shown now. */
-  canRead: z.boolean(),
-  /** Set while the ticket is running. The label is the account's name on the Accounts page, or null if it is gone. */
-  runningOn: z.object({
+}).strict();
+export type SpareTimeWaitingRow = z.infer<typeof SpareTimeWaitingRowSchema>;
+
+/** A ticket Harness took: running, landed, or handed back. */
+export const SpareTimeClaimRowSchema = z.object({
+  claimId: z.string(),
+  linearId: z.string(),
+  identifier: z.string(),
+  /** From Linear, as it was when Harness took the ticket. Shown as plain text, never as markup. */
+  title: z.string(),
+  teamName: z.string().nullable(),
+  priority: z.number().int(),
+  /** The account the run used. The label is its name on the Accounts page, or null if it is gone. */
+  account: z.object({
     provider: z.string(),
     accountProfileId: z.string(),
     label: z.string().nullable(),
-  }).strict().nullable(),
-  startedAt: z.number().nullable(),
+  }).strict(),
+  /** The Plan Queue run that is doing, or did, the work. */
+  runId: z.string(),
+  /** Only a handed-back row has one: the reason, in Harness's words. */
+  reason: z.string().nullable(),
+  claimedAt: z.number(),
   finishedAt: z.number().nullable(),
-  /** Only a done row has one. */
-  result: z.string().nullable(),
 }).strict();
-export type SpareTimeTicketView = z.infer<typeof SpareTimeTicketViewSchema>;
+export type SpareTimeClaimRow = z.infer<typeof SpareTimeClaimRowSchema>;
 
 export const SpareTimeListSchema = z.object({
   /**
-   * `listed`: the list is from Linear. `held`: Linear work is held and `note` says why. `label-problem`: `note` says
-   * what is wrong with the label. When it is not `listed`, only tickets Harness already holds are returned.
+   * `read`: the queue is from Linear. `held`: Linear work is held and `note` says why. `unreadable`: Linear could not be
+   * read and `note` says so. When it is not `read`, `teams` and `waiting` are empty; the claims are still listed.
    */
-  status: z.enum(['listed', 'held', 'label-problem']),
+  status: z.enum(['read', 'held', 'unreadable']),
   note: z.string().nullable(),
-  /** When the list was read from Linear, and how old it is; null when it was not read. */
+  /** When the queue was read from Linear, and how old it is; null when it was not read. */
   readAt: z.number().nullable(),
   ageMs: z.number().nullable(),
-  tickets: z.array(SpareTimeTicketViewSchema),
+  /** Why nothing is starting right now, in Harness's words; null when an account can start or nothing is waiting. */
+  startNote: z.string().nullable(),
+  /** The earliest time an account that is waiting for its window is expected to be able to start, or null. */
+  nextStartAt: z.number().nullable(),
+  teams: z.array(SpareTimeTeamViewSchema),
+  /** Tickets Harness can take first, in order, then the ones it cannot. */
+  waiting: z.array(SpareTimeWaitingRowSchema),
+  running: z.array(SpareTimeClaimRowSchema),
+  /** The latest ones, newest first. */
+  landed: z.array(SpareTimeClaimRowSchema),
+  /** The latest ones, newest first. */
+  handedBack: z.array(SpareTimeClaimRowSchema),
 }).strict();
 export type SpareTimeList = z.infer<typeof SpareTimeListSchema>;
-
-/** The show call's answer. The brief is in no other result. */
-export const SpareTimeShowResultSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('shown'),
-    token: z.string(),
-    title: z.string(),
-    brief: z.string(),
-    expiresAt: z.number(),
-  }).strict(),
-  z.object({
-    kind: z.literal('too-long'),
-    title: z.string(),
-    brief: z.string(),
-    message: z.string(),
-  }).strict(),
-  z.object({ kind: z.literal('refused'), reason: z.string() }).strict(),
-]);
-export type SpareTimeShowResult = z.infer<typeof SpareTimeShowResultSchema>;
-
-export const SpareTimeConfirmResultSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('confirmed'), linearId: z.string() }).strict(),
-  z.object({ kind: z.literal('refused'), reason: z.string() }).strict(),
-]);
-export type SpareTimeConfirmResult = z.infer<typeof SpareTimeConfirmResultSchema>;
-
-export const SpareTimeUnconfirmResultSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('taken-back') }).strict(),
-  z.object({ kind: z.literal('refused'), reason: z.string() }).strict(),
-]);
-export type SpareTimeUnconfirmResult = z.infer<typeof SpareTimeUnconfirmResultSchema>;
 
 export const SpareTimeStopResultSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('stopping') }).strict(),
@@ -139,7 +118,7 @@ export const SpareAccountStatusViewSchema = z.object({
     stop: z.enum(['five-hour', 'week', 'paid-credits']).nullable(),
   }).strict(),
   held: z.object({ reason: z.string() }).strict().nullable(),
-  noConfirmedTickets: z.boolean(),
+  noApprovedTickets: z.boolean(),
   linearProblem: z.string().nullable(),
   noTicketStore: z.boolean(),
   runningJobs: z.number().int().min(0),

@@ -82,6 +82,45 @@
               }
             </div>
 
+            @if (team.ownership === 'own') {
+              <div class="pq-teams-approval">
+                <label class="pq-teams-field">
+                  <span>Ready for Harness status</span>
+                  <select class="pq-teams-pick pq-teams-pick-readyStatus" [attr.aria-label]="'Ready for Harness status in ' + team.teamKey"
+                    (change)="setReadyStatus(index, $any($event.target).value)">
+                    <option value="" [selected]="chosenId(team, 'readyStatus') === ''">No spare-time queue for this team</option>
+                    @for (option of statusOptions(team, 'readyStatus'); track option.id) {
+                      <option [value]="option.id" [selected]="option.id === chosenId(team, 'readyStatus')">{{ option.label }}</option>
+                    }
+                  </select>
+                </label>
+                <span class="pq-teams-note pq-teams-ready-note">A ticket moved to this status is approved for Harness to build when an account has spare usage.</span>
+
+                <fieldset class="pq-teams-group">
+                  <legend>People who may approve</legend>
+                  @if (memberProblem(team); as problem) {
+                    <span class="pq-teams-problem pq-teams-member-problem" role="alert">{{ problem }}</span>
+                  } @else if (membersLoading(team)) {
+                    <span class="pq-teams-note pq-teams-member-loading">Reading this team's members…</span>
+                  }
+                  @for (option of memberOptions(team); track option.userId) {
+                    <label class="pq-teams-choice">
+                      <input type="checkbox" class="pq-teams-member" [value]="option.userId" [checked]="option.ticked"
+                        [disabled]="!option.ticked && memberLimitReached(team)"
+                        (change)="setNamedMember(index, option, $any($event.target).checked)" />
+                      {{ option.name }}@if (option.left) { (no longer in this team)}
+                    </label>
+                  }
+                  @if (!membersLoading(team) && !memberProblem(team) && memberOptions(team).length === 0) {
+                    <span class="pq-teams-note pq-teams-member-none">You are the only member of this team.</span>
+                  }
+                  <span class="pq-teams-note pq-teams-member-note">You can always approve. Tick anyone else who may be in this team and approve tickets.
+                    If anyone who is not ticked is in the team, Harness takes nothing from it.
+                    @if (memberLimitReached(team)) { You can name up to {{ maxNamed }} people. }</span>
+                </fieldset>
+              </div>
+            }
+
             <fieldset class="pq-teams-group">
               <legend>Providers that may see this team's ticket text</legend>
               @for (provider of providers(); track provider.id) {

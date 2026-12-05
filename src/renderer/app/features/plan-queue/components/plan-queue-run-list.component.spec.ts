@@ -95,6 +95,14 @@ describe('PlanQueueRunListComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('/repo-b');
   });
 
+  it('gives each run card an address built from the run id, so the Spare time list can scroll to it', () => {
+    fixture.componentRef.setInput('runs', [makeRun({ id: 'run-a' }), makeRun({ id: 'run-b' })]);
+    fixture.detectChanges();
+
+    const ids = Array.from(fixture.nativeElement.querySelectorAll('.pq-run') as NodeListOf<HTMLElement>, (card) => card.id);
+    expect(ids).toEqual(['pq-run-run-a', 'pq-run-run-b']);
+  });
+
   it.each([
     [{ runs: 3, jobs: 10 }, '3 test runs covered 10 jobs'],
     [{ runs: 1, jobs: 1 }, '1 test run covered 1 job'],

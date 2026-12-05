@@ -10,6 +10,7 @@ import type {
   PlanQueueLinearPreviewLoadPayload,
   PlanQueueLinearPreviewTextPayload,
   PlanQueueLinearStartPayload,
+  PlanQueueLinearTeamMembersPayload,
   PlanQueueLinearTeamsSavePayload,
   PlanQueuePreviewPayload,
   PlanQueueRouteChoice,
@@ -81,6 +82,9 @@ export function createPlanQueueDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_C
       ipcRenderer.invoke(ch.PLAN_QUEUE_LINEAR_LINKS_SAVE, payload),
 
     planQueueLinearTeamChoices: (): Promise<IpcResponse> => ipcRenderer.invoke(ch.PLAN_QUEUE_LINEAR_TEAM_CHOICES, {}),
+
+    planQueueLinearTeamMembers: (payload: PlanQueueLinearTeamMembersPayload): Promise<IpcResponse> =>
+      ipcRenderer.invoke(ch.PLAN_QUEUE_LINEAR_TEAM_MEMBERS, payload),
 
     planQueueLinearTeamsCheck: (): Promise<IpcResponse> => ipcRenderer.invoke(ch.PLAN_QUEUE_LINEAR_TEAMS_CHECK, {}),
 

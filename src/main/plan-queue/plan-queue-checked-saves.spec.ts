@@ -41,7 +41,7 @@ beforeEach(() => held.noteCallFailure.mockClear());
 
 const st = (id: string, name: string, type: string) => ({ id, name, type });
 const ORC_STATUSES = [st('orc-todo', 'Todo', 'unstarted'), st('orc-progress', 'In Progress', 'started'), st('orc-qa', 'Ready for QA/Test', 'started'),
-  st('orc-review', 'In Review', 'started'), st('orc-done', 'Done', 'completed')];
+  st('orc-review', 'In Review', 'started'), st('orc-done', 'Done', 'completed'), st('orc-ready', 'Ready for Harness', 'unstarted')];
 
 const orcEntry = (overrides: Partial<PlanQueueLinearTeam> = {}): PlanQueueLinearTeam => ({
   teamId: 't-orc', teamKey: 'ORC', teamName: 'orchestrat0r', ownership: 'own',
@@ -72,7 +72,7 @@ async function teamsWorld(tools: Record<string, FakeToolHandler> = {}) {
     tools: {
       list_teams: () => structured({ teams: [{ id: 't-orc', key: 'ORC', name: 'orchestrat0r', visibility: 'restricted' }], hasNextPage: false }),
       list_issue_statuses: () => jsonText(ORC_STATUSES),
-      list_users: () => structured({ users: [{ id: 'me', name: 'me' }], hasNextPage: false }),
+      list_users: () => structured({ users: [{ id: 'me', name: 'me' }, { id: 'jim', name: 'Jim' }], hasNextPage: false }),
       ...tools,
     },
   });
@@ -131,6 +131,40 @@ describe('the settings command writing the Linear team rules', () => {
       .rejects.toThrow('Row 1: GONE is not a team in Linear, so its rules cannot be saved.');
     expect(manager.set).not.toHaveBeenCalled();
     expect(values.planQueueLinearTeams).toEqual([]);
+  });
+
+  it('stores a ready status and named members through the same checks, and refuses a ready status Linear does not have', async () => {
+    const { values, manager } = await teamsWorld();
+    const entry = orcEntry({ readyStatus: { id: 'orc-ready', name: 'Ready for Harness', kind: 'unstarted' }, namedMembers: [{ userId: 'jim', name: 'Jim' }] });
+
+    await expect(privilegedSetCheckedSetting({ settingsManager: manager }, { key: 'planQueueLinearTeams', value: [entry] }))
+      .resolves.toMatchObject({ ok: true, newValue: [entry] });
+    expect(values.planQueueLinearTeams).toEqual([entry]);
+
+    const stale = orcEntry({ readyStatus: { id: 'com-todo', name: 'Ready for Harness', kind: 'unstarted' } });
+    await expect(privilegedSetCheckedSetting({ settingsManager: manager }, { key: 'planQueueLinearTeams', value: [stale] }))
+      .rejects.toThrow(/Row 1: The "ready for Harness" status "Ready for Harness" is not one of ORC's statuses/);
+    expect(manager.set).toHaveBeenCalledTimes(1);
+    expect(values.planQueueLinearTeams).toEqual([entry]);
+  });
+
+  it('refuses a ready status the same as the hand-back status, and both fields on a client team, and stores nothing', async () => {
+    const { values, manager } = await teamsWorld();
+
+    await expect(privilegedSetCheckedSetting({ settingsManager: manager }, { key: 'planQueueLinearTeams', value: [orcEntry({ readyStatus: { id: 'orc-todo', name: 'Todo', kind: 'unstarted' } })] }))
+      .rejects.toThrow(/Row 1: The ready status must be a different status from the one used when a ticket is handed back/);
+    const client = { ...orcEntry({ ownership: 'client', doneStatus: null }), namedMembers: [{ userId: 'jim', name: 'Jim' }] };
+    await expect(privilegedSetCheckedSetting({ settingsManager: manager }, { key: 'planQueueLinearTeams', value: [client] }))
+      .rejects.toThrow(/Row 1: A client team has no list of people who may approve tickets/);
+    expect(manager.set).not.toHaveBeenCalled();
+    expect(values.planQueueLinearTeams).toEqual([]);
+  });
+
+  it('leaves empty ready and named-member fields out of what it stores', async () => {
+    const { values, manager } = await teamsWorld();
+    await privilegedSetCheckedSetting({ settingsManager: manager }, { key: 'planQueueLinearTeams', value: [{ ...orcEntry(), namedMembers: [] }] });
+    expect(values.planQueueLinearTeams).toEqual([orcEntry()]);
+    expect(Object.keys((values.planQueueLinearTeams ?? [])[0])).not.toContain('namedMembers');
   });
 
   it('refuses a malformed row with a plain sentence, and a value that is not a list', async () => {

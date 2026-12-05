@@ -5,11 +5,12 @@
 
 import type { SqliteDriver } from '../db/sqlite-driver';
 import { PLAN_QUEUE_CHECKLIST_EVENT_INDEX_MIGRATION, PLAN_QUEUE_LINEAR_TICKET_MIGRATION, PLAN_QUEUE_LIVETEST_PORT_MIGRATION, PLAN_QUEUE_MIGRATIONS } from '../plan-queue/plan-queue-migrations';
-import { SPARE_TIME_TICKET_MIGRATION } from '../spare-usage/spare-time-ticket-migration';
+import { SPARE_TIME_CLAIM_MIGRATION } from '../spare-usage/spare-time-claim-migration';
+import { SPARE_TIME_TICKET_DROP_MIGRATION } from '../spare-usage/spare-time-ticket-drop-migration';
 import { addPlanQueueSections } from '../plan-queue/plan-queue-section-migration';
 import { PLAN_QUEUE_CAPABILITY_MIGRATION } from '../plan-queue/plan-queue-capability-migration';
 
-export const LOOP_SCHEMA_VERSION = 60;
+export const LOOP_SCHEMA_VERSION = 62;
 
 export interface LoopMigration {
   version: number;
@@ -630,7 +631,8 @@ export const LOOP_MIGRATIONS: readonly LoopMigration[] = [
   PLAN_QUEUE_CAPABILITY_MIGRATION,
   PLAN_QUEUE_CHECKLIST_EVENT_INDEX_MIGRATION,
   PLAN_QUEUE_LINEAR_TICKET_MIGRATION,
-  SPARE_TIME_TICKET_MIGRATION,
+  SPARE_TIME_CLAIM_MIGRATION,
+  SPARE_TIME_TICKET_DROP_MIGRATION,
 ];
 
 export function createLoopMigrationsTable(db: SqliteDriver): void {

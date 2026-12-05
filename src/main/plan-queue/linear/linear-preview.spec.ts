@@ -162,7 +162,7 @@ const ticketRead = (identifier: string, over: Partial<LinearTicket> = {}): Ticke
     id: `uuid-${identifier}`, identifier, title: `Title of ${identifier}`, url: '', status: { name: 'Todo', kind: 'unstarted' },
     priority: 3, assignee: null, labels: ['Harness'], project: { id: 'project-orc', name: 'Orchestrator' },
     team: { id: 'team-orc', name: 'Orchestrator' }, parentId: null, description: 'A description.',
-    relations: { blocks: [], blockedBy: [], related: [], duplicateOf: [] }, attachmentNames: [], ...over,
+    relations: { blocks: [], blockedBy: [], related: [], duplicateOf: [] }, attachmentNames: [], stateHistory: null, ...over,
   };
   return { ticket, comments: [], hash: `hash-of-${identifier}` };
 };

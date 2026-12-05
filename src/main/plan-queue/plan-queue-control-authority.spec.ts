@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { authorizePlanQueueControl } from './plan-queue-control-authority';
+import { PlanQueueControlPayloadSchema } from '@contracts/schemas/plan-queue';
+import { authorizePlanQueueControl, authorizeSpareTimeStop, SPARE_TIME_NO_REROUTE, SPARE_TIME_NO_SESSION_CONTROL } from './plan-queue-control-authority';
 import type { PlanQueueRun } from './plan-queue.types';
 const run = { id: 'run', parentInstanceId: 'parent', workspaceCwd: '/repo' } as PlanQueueRun;
 describe('routing authority', () => {
@@ -66,5 +67,64 @@ describe('Set aside agent authority', () => {
     for (const action of ['skip-item', 'discard-item', 'land-anyway'] as const) {
       expect(authorizePlanQueueControl(owned, action, 'agent', lookup)).toBe('the Set aside agent (session agent)');
     }
+  });
+});
+
+describe('a spare-time run has no owner', () => {
+  const spare = { id: 'spare-run', parentInstanceId: 'spare-time', workspaceCwd: '/repo', config: { linear: { projects: [], previewLoadedAt: 1, tickets: [], spareTime: true } } } as unknown as PlanQueueRun;
+  const pageRun = { ...spare, id: 'page-run', parentInstanceId: 'parent', config: { linear: { projects: [], previewLoadedAt: 1, tickets: [] } } } as unknown as PlanQueueRun;
+  const oldRun = { ...spare, id: 'old-run', parentInstanceId: 'parent', config: {} } as unknown as PlanQueueRun;
+  /** Every action a run or a job can be controlled with; the two that name no run are decided before authority is asked. */
+  const actions = PlanQueueControlPayloadSchema.options.map((option) => option.shape.action.value).filter((action) => action !== 'pause-all' && action !== 'resume-all');
+  // The callers an agent could be: a live session, a queue session, the Set aside agent, and a session named like the run's own owner id.
+  const lookup = {
+    instanceExists: () => true,
+    isQueueInstance: (id: string) => id === 'queue-worker',
+    setAsideFolder: (id: string) => (id === 'set-aside-agent' ? '/repo' : undefined),
+  };
+  const gone = { ...lookup, instanceExists: () => false };
+
+  it('lists every control action, so a new one is covered here too', () => {
+    expect(actions).toEqual(expect.arrayContaining(['adopt', 'cancel', 'skip-item', 'resume', 'land-anyway', 'set-routing', 'handover', 'request-handover', 'discard-item']));
+  });
+
+  it('refuses every action that carries a caller session id, whoever the caller is and whether or not any session is alive', () => {
+    for (const host of [lookup, gone]) {
+      for (const caller of ['agent', 'rescuer', 'queue-worker', 'set-aside-agent', 'spare-time']) {
+        for (const action of actions) {
+          expect(() => authorizePlanQueueControl(spare, action, caller, host), `${action} by ${caller}`).toThrow(SPARE_TIME_NO_SESSION_CONTROL);
+        }
+      }
+    }
+  });
+
+  it('lets the panel, which has no caller, pause, resume, cancel, skip and discard', () => {
+    for (const action of ['pause', 'resume', 'cancel', 'skip-item', 'resume-item', 'land-anyway', 'retry-landing', 'discard-item', 'restore-discarded', 'recheck-readiness'] as const) {
+      expect(authorizePlanQueueControl(spare, action, undefined, lookup), action).toBe('James');
+    }
+  });
+
+  it('refuses set-routing for the panel too, because the run is pinned to one account', () => {
+    expect(() => authorizePlanQueueControl(spare, 'set-routing', undefined, lookup)).toThrow(SPARE_TIME_NO_REROUTE);
+  });
+
+  it('never lets the panel adopt it: adopting needs a session', () => {
+    expect(() => authorizePlanQueueControl(spare, 'adopt', undefined, gone)).toThrow('Adopt requires a live session');
+  });
+
+  it('changes nothing for a page run or a run saved before spare time existed', () => {
+    for (const other of [pageRun, oldRun]) {
+      expect(authorizePlanQueueControl(other, 'set-routing', undefined, lookup)).toBe('James');
+      expect(authorizePlanQueueControl(other, 'cancel', 'parent', lookup)).toBe('James');
+      expect(authorizePlanQueueControl(other, 'adopt', 'rescuer', { ...gone, instanceExists: (id: string) => id === 'rescuer' })).toContain('session rescuer');
+      expect(() => authorizePlanQueueControl(other, 'cancel', 'agent', lookup)).toThrow('Only the session that started');
+    }
+  });
+
+  it('names the spare-time service for its own stop, and refuses it for any other run or action', () => {
+    expect(authorizeSpareTimeStop(spare, 'cancel')).toBe('spare-time');
+    expect(() => authorizeSpareTimeStop(pageRun, 'cancel')).toThrow('only stop a spare-time run');
+    expect(() => authorizeSpareTimeStop(oldRun, 'cancel')).toThrow('only stop a spare-time run');
+    expect(() => authorizeSpareTimeStop(spare, 'skip-item')).toThrow('only stop a spare-time run');
   });
 });

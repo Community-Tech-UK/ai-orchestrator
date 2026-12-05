@@ -43,14 +43,8 @@ export const OTHER_ACCOUNT_FRESH_READING_MS = 30 * MINUTE_MS;
 /** No new job on an account within this long of James's own use of it. */
 export const OWN_USE_QUIET_MS = 30 * MINUTE_MS;
 
-export const MAX_SPARE_JOBS_PER_ACCOUNT = 2;
-export const MAX_ATTEMPTS_PER_TICKET = 3;
+/** One run at a time on an account: a build is heavy, and a stopped one is handed back, not retried. */
+export const MAX_SPARE_JOBS_PER_ACCOUNT = 1;
 
 /** At most one forced usage reading per account in this time. */
 export const FORCED_READING_INTERVAL_MS = 5 * MINUTE_MS;
-
-/** A spare ticket that has been stopped this many times waits for James to confirm it again (rule 15). */
-export const SPARE_TICKET_MAX_ATTEMPTS = 3;
-
-/** The longest result kept for a finished spare ticket. */
-export const SPARE_TICKET_RESULT_MAX_CHARS = 20_000;

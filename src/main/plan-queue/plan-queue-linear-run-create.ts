@@ -14,6 +14,11 @@
  * one ticket row each. The preview is dropped once the run is written, so a second start from it is told the list is out
  * of date. Nothing here reads Linear: the claim happens at each ticket's first session (`plan-queue-ticket-guard.ts`).
  *
+ * A spare-time run (`plan-queue-spare-time-run.ts`) is made from the same pieces: the client-team refusal, the team
+ * readiness check, the provider check with the run's routing and config, and the one-transaction write are the exported
+ * helpers below (`refuseClientTeam`, `refuseTeamsNotReady`, `prepareTicketRunConfig`, `writeTicketRun`), so a rule added to
+ * one start is a rule of the other.
+ *
  * This file imports nothing from the Linear folder. The page's handler hands it the preview, James's saved team rules,
  * the team readiness check and the connection's reason, so no route an agent can call reaches Linear from here. The
  * provider policy (Step 6) and the ticket table come from their own singletons, as they do for every session.
@@ -21,10 +26,12 @@
 import { normalizeChecklistFolder, PLAN_QUEUE_LINEAR_RUN_MAX_TICKETS } from '@contracts/schemas/plan-queue';
 import type { PlanQueueLinearPreview, PlanQueueLinearPreviewRow, PlanQueueLinearTeam, PlanQueueRouting } from '@contracts/schemas/plan-queue';
 import { getLogger } from '../logging/logger';
-import type { StartRunResult } from './plan-queue-coordinator';
+import type { StartRunResult } from './plan-queue-start.types';
 import { getLinearProviderPolicy, type LinearRunTeam } from './plan-queue-linear-providers';
+import type { PlanQueuePin } from './plan-queue-routing';
+import type { PlanQueueLinearTicketStore } from './plan-queue-linear-ticket-store';
 import { getPlanQueueLinearTicketStore } from './plan-queue-linear-ticket-store-singleton';
-import { currentProviderExclusions, locateRun, prepareRunConfig, type RunCreateHost } from './plan-queue-run-create';
+import { currentProviderExclusions, locateRun, prepareRunConfig, type PreparedRunConfig, type RunCreateHost, type StartingPlace } from './plan-queue-run-create';
 import { buildSortKey } from './plan-queue-sort-key';
 import { newPlanQueueItem } from './plan-queue-state';
 import type { ApprovedTicketText } from './plan-queue-ticket-approved-text';
@@ -99,7 +106,7 @@ function refuseUnstartable(preview: PlanQueueLinearPreview, ticked: readonly Tic
     // Client teams are checked in the preview and again against the rules James has saved now.
     const rules = saved.find((team) => team.teamId === row.teamId);
     const project = preview.projects.find((candidate) => candidate.projectId === row.projectId);
-    if (project?.ownership === 'client' || rules?.ownership === 'client') throw new Error(linearStartClientTeam(row.identifier));
+    refuseClientTeam(row.identifier, [project?.ownership, rules?.ownership]);
     if (sources.preview.shownText(preview.previewId, row.id) === null) throw new Error(linearStartNotShown(row.identifier));
   }
 }
@@ -112,6 +119,109 @@ function teamsOf(preview: PlanQueueLinearPreview, ticked: readonly TickedTicket[
     teams.set(row.teamId, { teamId: row.teamId, teamKey: key });
   }
   return [...teams.values()];
+}
+
+/** A client team's ticket is refused, whichever record says the team is a client's. Nothing has been written. */
+export function refuseClientTeam(identifier: string, ownerships: readonly (PlanQueueLinearTeam['ownership'] | null | undefined)[]): void {
+  if (ownerships.includes('client')) throw new Error(linearStartClientTeam(identifier));
+}
+
+/** Every team is asked again now, not trusted from a list: a team's rules or Linear can have changed since. */
+export async function refuseTeamsNotReady(teams: readonly LinearRunTeam[], isTeamReady: LinearStartSources['isTeamReady']): Promise<void> {
+  for (const team of teams) {
+    const readiness = await isTeamReady(team.teamId);
+    if (!readiness.ready) throw new Error(linearStartTeamNotReady(team.teamKey, readiness.reasons));
+  }
+}
+
+/**
+ * The run's routing, checks and config, with the providers its teams allow checked before anything is installed or tried.
+ * `pinned` (spare time) fixes the worker's provider and account instead of the saved and inherited ones.
+ */
+export function prepareTicketRunConfig(place: StartingPlace, teams: readonly LinearRunTeam[], host: RunCreateHost, pinned?: PlanQueuePin): Promise<PreparedRunConfig> {
+  const providers = getLinearProviderPolicy();
+  return prepareRunConfig(place, { kind: 'tickets' }, host, {
+    startingProviderExclusions: currentProviderExclusions(host),
+    checkRouting: (routing: PlanQueueRouting) => providers.assertRoutingAllowed(teams, routing, place.parent ?? {}),
+    excludedProviders: providers.checkerExclusions(teams),
+    ...(pinned ? { pinned } : {}),
+  });
+}
+
+/** One ticket as a run is written from it: the text James saw, or, for spare time, the text read live at the claim. */
+export interface TicketRunTicket {
+  linearId: string;
+  identifier: string;
+  address: string;
+  teamId: string;
+  projectId: string;
+  priority: number;
+  title: string;
+  text: ApprovedTicketText;
+  hash: string;
+}
+
+export interface TicketRunWrite {
+  host: RunCreateHost;
+  table: PlanQueueLinearTicketStore;
+  place: StartingPlace;
+  configured: PreparedRunConfig;
+  parentInstanceId: string;
+  /** Unix milliseconds when the tickets were listed or read. */
+  loadedAt: number;
+  tickets: readonly TicketRunTicket[];
+  /** Marks a spare-time run in its config. */
+  spareTime?: true;
+  /** Written in the same transaction, after the run and its rows (a spare-time run's claim and its outbox rows). */
+  alsoWrite?: (run: PlanQueueRun, itemIds: readonly string[]) => void;
+}
+
+/**
+ * Writes the run, one queued job per ticket and one ticket row each, in one database transaction with no await inside:
+ * what the caller read and what is written cannot be separated by another start. Each ticket's hash is also pinned in the
+ * run's config, which is what the first check before a session compares the approved text with.
+ */
+export function writeTicketRun({ host, table, place, configured, parentInstanceId, loadedAt, tickets, spareTime, alsoWrite }: TicketRunWrite): PlanQueueRun {
+  const now = host.now();
+  const run: PlanQueueRun = {
+    id: host.newId(),
+    parentInstanceId,
+    parentHistoryThreadId: place.parent?.historyThreadId?.trim() || null,
+    kind: 'tickets',
+    workspaceCwd: place.repoRoot,
+    status: 'running',
+    config: {
+      ...configured.config,
+      keepOnThisMac: true,
+      linear: {
+        projects: [...new Map(tickets.map((ticket) => [ticket.projectId, { projectId: ticket.projectId, teamId: ticket.teamId }])).values()],
+        previewLoadedAt: loadedAt,
+        tickets: tickets.map((ticket) => ({ linearId: ticket.linearId, identifier: ticket.identifier, previewHash: ticket.hash })),
+        ...(spareTime ? { spareTime } : {}),
+      },
+    },
+    relaxation: null,
+    workerProvider: configured.routing.workers[0]?.provider ?? null,
+    workerModel: configured.routing.workers[0]?.model ?? null,
+    startedAt: now,
+    endedAt: null,
+  };
+  host.store.inTransaction(() => {
+    host.store.upsertRun(run);
+    const itemIds = tickets.map((ticket, slot) => {
+      const item = newPlanQueueItem(host.newId(), run.id, `linear:${ticket.linearId}`, now + slot, {
+        sourceKind: 'linear', state: 'queued', sortKey: buildSortKey({ priority: ticket.priority, discoveryIndex: slot }),
+      });
+      host.store.upsertItem(item);
+      table.insert({
+        itemId: item.id, linearId: ticket.linearId, identifier: ticket.identifier, address: ticket.address, teamId: ticket.teamId, projectId: ticket.projectId,
+        approvedTitle: ticket.title, approvedText: ticket.text, approvedHash: ticket.hash, approvedAt: now,
+      });
+      return item.id;
+    });
+    alsoWrite?.(run, itemIds);
+  });
+  return run;
 }
 
 export async function createLinearRun(
@@ -130,16 +240,8 @@ export async function createLinearRun(
 
   // Asked again now, not trusted from the preview: a team's rules or Linear can have changed since it was loaded.
   const teams = teamsOf(first, firstTicked);
-  for (const team of teams) {
-    const readiness = await sources.isTeamReady(team.teamId);
-    if (!readiness.ready) throw new Error(linearStartTeamNotReady(team.teamKey, readiness.reasons));
-  }
-  const providers = getLinearProviderPolicy();
-  const configured = await prepareRunConfig(place, { kind: 'tickets' }, host, {
-    startingProviderExclusions: currentProviderExclusions(host),
-    checkRouting: (routing: PlanQueueRouting) => providers.assertRoutingAllowed(teams, routing, place.parent),
-    excludedProviders: providers.checkerExclusions(teams),
-  });
+  await refuseTeamsNotReady(teams, sources.isTeamReady);
+  const configured = await prepareTicketRunConfig(place, teams, host);
 
   // No await from here to the end: what is read and what is written cannot be separated by another start.
   const preview = sources.preview.current(input.previewId);
@@ -153,42 +255,12 @@ export async function createLinearRun(
   const starting = ticked.filter((entry) => !taken.includes(entry));
   if (starting.length === 0) throw new Error(linearStartAlreadyInARun(taken.map(({ row }) => row.identifier)));
 
-  const now = host.now();
-  const run: PlanQueueRun = {
-    id: host.newId(),
-    parentInstanceId: input.parentInstanceId,
-    parentHistoryThreadId: place.parent.historyThreadId?.trim() || null,
-    kind: 'tickets',
-    workspaceCwd: place.repoRoot,
-    status: 'running',
-    config: {
-      ...configured.config,
-      keepOnThisMac: true,
-      linear: {
-        projects: [...new Map(starting.map(({ row }) => [row.projectId, { projectId: row.projectId, teamId: row.teamId }])).values()],
-        previewLoadedAt: preview.loadedAt,
-        tickets: starting.map(({ row }) => ({ linearId: row.id, identifier: row.identifier, previewHash: held.get(row.id)!.hash })),
-      },
-    },
-    relaxation: null,
-    workerProvider: configured.routing.workers[0]?.provider ?? null,
-    workerModel: configured.routing.workers[0]?.model ?? null,
-    startedAt: now,
-    endedAt: null,
-  };
-  host.store.inTransaction(() => {
-    host.store.upsertRun(run);
-    starting.forEach(({ row }, slot) => {
+  const run = writeTicketRun({
+    host, table, place, configured, parentInstanceId: input.parentInstanceId, loadedAt: preview.loadedAt,
+    tickets: starting.map(({ row }) => {
       const text = held.get(row.id)!;
-      const item = newPlanQueueItem(host.newId(), run.id, `linear:${row.id}`, now + slot, {
-        sourceKind: 'linear', state: 'queued', sortKey: buildSortKey({ priority: row.priority, discoveryIndex: slot }),
-      });
-      host.store.upsertItem(item);
-      table.insert({
-        itemId: item.id, linearId: row.id, identifier: row.identifier, address: text.address, teamId: row.teamId, projectId: row.projectId,
-        approvedTitle: text.title, approvedText: text.text, approvedHash: text.hash, approvedAt: now,
-      });
-    });
+      return { linearId: row.id, identifier: row.identifier, address: text.address, teamId: row.teamId, projectId: row.projectId, priority: row.priority, title: text.title, text: text.text, hash: text.hash };
+    }),
   });
   sources.preview.drop(preview.previewId);
   logger.info('Linear run started', { runId: run.id, tickets: starting.length, alreadyInARun: taken.length });

@@ -413,3 +413,99 @@ describe('what the pump may start', () => {
     expect(guard.itemHold(stray, [stray])).toBeNull();
   });
 });
+
+describe('a spare-time run asks nobody', () => {
+  const spareRun = (tickets: readonly TestTicket[] = [ORC12]): PlanQueueRun => {
+    const run = runWithPins(tickets);
+    return { ...run, parentInstanceId: 'spare-time', config: { ...run.config, linear: { ...run.config.linear!, spareTime: true } } };
+  };
+  let changes: [string, string][];
+  beforeEach(() => {
+    changes = [];
+    guard = createTicketGuard({
+      table: () => table, read: (identifier) => linear.read(identifier), connectionReason: () => connectionReason, noteReadFailure: (error) => { failures.push(error); }, now: () => clock,
+      onSpareTimeChange: (itemId, kind) => { changes.push([itemId, kind]); },
+    });
+  });
+
+  it('on a changed ticket refuses with a fixed sentence, opens no question, and tells the service once', async () => {
+    const item = addTicket(ORC12);
+    linear.change('ORC-12', { description: HELD_WORDS });
+    const held = await refusal(guard.check(item, spareRun()));
+
+    expect(changes).toEqual([[item.id, 'changed']]);
+    expect(table.get(item.id)).toMatchObject({ openAsk: null, claimedAt: null });
+    expect(held.askKind).toBeNull();
+    expect(held.question).toBeNull();
+    expect(held.message).toBe('ORC-12 was changed, removed or moved in Linear, so Harness is stopping work on it.');
+    // No ticket text anywhere in the refusal, and no hold the page could answer.
+    expect(JSON.stringify([held.message, held.question])).not.toContain(HELD_WORDS);
+    expect(guard.itemHold(item, [item])).toBeNull();
+  });
+
+  it('on a ticket that is gone, or whose text was cleared, does the same', async () => {
+    const gone = addTicket(ORC12);
+    linear.gone('ORC-12');
+    await refusal(guard.check(gone, spareRun()));
+    expect(changes).toEqual([[gone.id, 'gone']]);
+    expect(table.get(gone.id)?.openAsk).toBeNull();
+
+    changes.length = 0;
+    const cleared = addTicket(ORC13);
+    table.clearText(cleared.id, 500);
+    await refusal(guard.check(cleared, spareRun([ORC12, ORC13])));
+    expect(changes).toEqual([[cleared.id, 'cleared']]);
+    expect(table.get(cleared.id)?.openAsk).toBeNull();
+  });
+
+  it('on a hash that is not the one the run was started with, does the same', async () => {
+    const item = addTicket(ORC12);
+    const run = spareRun();
+    const pinned = { ...run, config: { ...run.config, linear: { ...run.config.linear!, tickets: [{ ...run.config.linear!.tickets[0]!, previewHash: 'f'.repeat(64) }] } } };
+    await refusal(guard.check(item, pinned));
+    expect(changes).toEqual([[item.id, 'unconfirmed']]);
+    expect(table.get(item.id)?.openAsk).toBeNull();
+  });
+
+  it('carries on, and tells no one, for a ticket that has not changed', async () => {
+    const item = addTicket(ORC12);
+    await guard.check(item, spareRun());
+    expect(changes).toEqual([]);
+    expect(table.get(item.id)?.claimedAt).toBe(1_000);
+  });
+
+  it('tells the service once for a job however many checks find the change, and every check still refuses and opens nothing', async () => {
+    const item = addTicket(ORC12);
+    linear.change('ORC-12', { description: HELD_WORDS });
+    await refusal(guard.check(item, spareRun()));
+    await refusal(guard.check(item, spareRun()));
+    await refusal(guard.check(item, spareRun()));
+    expect(changes).toEqual([[item.id, 'changed']]);
+    expect(table.get(item.id)?.openAsk).toBeNull();
+  });
+
+  it('tells the service about each job separately', async () => {
+    const first = addTicket(ORC12);
+    const second = addTicket(ORC13);
+    linear.change('ORC-12', { description: HELD_WORDS });
+    linear.change('ORC-13', { description: HELD_WORDS });
+    await refusal(guard.check(first, spareRun([ORC12, ORC13])));
+    await refusal(guard.check(second, spareRun([ORC12, ORC13])));
+    expect(changes.map(([itemId]) => itemId)).toEqual([first.id, second.id]);
+  });
+
+  it('keeps asking for a run James started from the page, whatever hook is wired', async () => {
+    const item = addTicket(ORC12);
+    linear.change('ORC-12', { description: HELD_WORDS });
+    const held = await refusal(guard.check(item, runWithPins([ORC12])));
+
+    expect(changes).toEqual([]);
+    expect(held.askKind).toBe('changed');
+    expect(table.get(item.id)?.openAsk).toMatchObject({ kind: 'changed' });
+  });
+
+  it('treats its refusal sentence as a hold note, never an instruction to a worker', async () => {
+    const { isTicketHoldNote, ticketSpareTimeStopSentence } = await import('./plan-queue-ticket-ask');
+    expect(isTicketHoldNote(ticketSpareTimeStopSentence('ORC-12'))).toBe(true);
+  });
+});

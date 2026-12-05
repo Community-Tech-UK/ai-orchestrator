@@ -15,7 +15,8 @@ const COM_STATUSES = [
   status('s-done', 'Done', 'completed'),
   status('s-canceled', 'Canceled', 'canceled'),
 ];
-const ORC_STATUSES = [...COM_STATUSES, status('s-qa', 'Ready for QA/Test', 'started')];
+const ORC_STATUSES = [...COM_STATUSES, status('s-qa', 'Ready for QA/Test', 'started'), status('s-ready', 'Ready for Harness', 'unstarted')];
+const READY = { id: 's-ready', name: 'Ready for Harness', kind: 'unstarted' };
 
 describe('the statuses the panel offers', () => {
   it('offers Ready for QA/Test as landed where the team has it, and In Review otherwise', () => {
@@ -24,17 +25,24 @@ describe('the statuses the panel offers', () => {
       handBackStatus: { id: 's-todo', name: 'Todo', kind: 'unstarted' },
       landedStatus: { id: 's-qa', name: 'Ready for QA/Test', kind: 'started' },
       doneStatus: { id: 's-done', name: 'Done', kind: 'completed' },
+      readyStatus: READY,
     });
     expect(offerTeamStatuses(COM_STATUSES).landedStatus).toEqual({ id: 's-review', name: 'In Review', kind: 'started' });
   });
 
   it('offers nothing for a status the team does not have, and nothing whose kind would break the schema rules', () => {
     const offered = offerTeamStatuses([status('s-1', 'In Progress', 'unstarted'), status('s-2', 'Done', 'started')]);
-    expect(offered).toEqual({ startedStatus: null, handBackStatus: null, landedStatus: null, doneStatus: null });
+    expect(offered).toEqual({ startedStatus: null, handBackStatus: null, landedStatus: null, doneStatus: null, readyStatus: null });
   });
 
   it('matches the names without regard to capital letters', () => {
     expect(offerTeamStatuses([status('s-1', 'in progress', 'started')]).startedStatus?.id).toBe('s-1');
+    expect(offerTeamStatuses([status('s-2', 'READY FOR HARNESS', 'unstarted')]).readyStatus?.id).toBe('s-2');
+  });
+
+  it('offers Ready for Harness only when the team has it as an unstarted status', () => {
+    expect(offerTeamStatuses(COM_STATUSES).readyStatus).toBeNull();
+    expect(offerTeamStatuses([status('s-3', 'Ready for Harness', 'started')]).readyStatus).toBeNull();
   });
 });
 
@@ -104,9 +112,10 @@ describe('the checks on a saved team', () => {
 
   it('reports a second member of an own team, and says how many', () => {
     const check = checkTeamFacts(own(), facts({ members: ['me', 'jim'] }), 'me');
-    expect(line(check, 'members')).toMatchObject({ result: 'problem', text: '1 other person is a member of this team, so it is not private to you.' });
+    expect(line(check, 'members')).toMatchObject({ result: 'problem', text: '1 other person is a member of this team and is not on its list.' });
     expect(check.ready).toBe(false);
-    expect(line(checkTeamFacts(own(), facts({ members: ['me', 'a', 'b'] }), 'me'), 'members')?.text).toContain('2 other people are');
+    expect(check.reasons).toContain('1 other person is a member of this team and is not on its list.');
+    expect(line(checkTeamFacts(own(), facts({ members: ['me', 'a', 'b'] }), 'me'), 'members')?.text).toBe('2 other people are members of this team and are not on its list.');
     expect(line(checkTeamFacts(own(), facts({ members: ['jim'] }), 'me'), 'members')?.result).toBe('problem');
   });
 
@@ -123,10 +132,23 @@ describe('the checks on a saved team', () => {
     expect(check.ready).toBe(false);
   });
 
-  it('says "cannot be checked" for members when the connector lists none, and stays ready', () => {
+  it('is not ready when the connector lists no members, because nobody can show who may approve tickets', () => {
     const check = checkTeamFacts(own(), facts({ members: null }), 'me');
-    expect(line(check, 'members')?.result).toBe('cannot-be-checked');
-    expect(check.ready).toBe(true);
+    expect(line(check, 'members')).toEqual({ id: 'members', result: 'cannot-be-checked', text: 'Linear did not list this team\'s members, so it cannot be checked who can approve tickets.' });
+    expect(check.ready).toBe(false);
+    expect(check.reasons).toContain('Linear did not list this team\'s members, so it cannot be checked who can approve tickets.');
+  });
+
+  it('is not ready when James is not a member, even with nobody else in the team', () => {
+    const check = checkTeamFacts(own(), facts({ members: [] }), 'me');
+    expect(line(check, 'members')).toMatchObject({ result: 'problem', text: 'You are not listed as a member of this team.' });
+    expect(check.ready).toBe(false);
+  });
+
+  it('says both things when other people are members and James is not', () => {
+    const check = checkTeamFacts(own(), facts({ members: ['jim'] }), 'me');
+    expect(line(check, 'members')?.text).toBe('1 other person is a member of this team and is not on its list. You are not listed as a member of this team.');
+    expect(check.lines.filter((entry) => entry.id === 'members')).toHaveLength(1);
   });
 
   it('asks nothing about privacy or members of a client team, and has no done line', () => {
@@ -146,6 +168,63 @@ describe('the checks on a saved team', () => {
     const renamed = ORC_STATUSES.map((entry) => (entry.id === 's-qa' ? { ...entry, name: 'LINEAR-LIVE-NAME', type: 'completed' } : entry));
     const check = checkTeamFacts(own(), facts({ statuses: renamed, team: { id: 't-orc', key: 'ORC', name: 'LINEAR-LIVE-TEAM', visibility: 'public' } }), 'me');
     expect(JSON.stringify(check)).not.toContain('LINEAR-LIVE');
+  });
+});
+
+const jim = { userId: 'jim', name: 'Jim' };
+
+describe('the people James has named as allowed to approve', () => {
+  it('does not count a named member as an outsider, and says so when everyone is James or named', () => {
+    const check = checkTeamFacts(own({ namedMembers: [jim] }), facts({ members: ['me', 'jim'] }), 'me');
+    expect(line(check, 'members')).toEqual({ id: 'members', result: 'ok', text: 'Everyone in this team is you or is on its list.' });
+    expect(check.ready).toBe(true);
+  });
+
+  it('still counts a member who is not on the list, and counts only those', () => {
+    const check = checkTeamFacts(own({ namedMembers: [jim] }), facts({ members: ['me', 'jim', 'kim'] }), 'me');
+    expect(line(check, 'members')).toMatchObject({ result: 'problem', text: '1 other person is a member of this team and is not on its list.' });
+    expect(check.ready).toBe(false);
+    expect(line(checkTeamFacts(own({ namedMembers: [jim] }), facts({ members: ['me', 'jim', 'kim', 'lee'] }), 'me'), 'members')?.text)
+      .toBe('2 other people are members of this team and are not on its list.');
+  });
+
+  it('is fine when a named person is not in the team (they left)', () => {
+    const check = checkTeamFacts(own({ namedMembers: [jim] }), facts({ members: ['me'] }), 'me');
+    expect(line(check, 'members')?.result).toBe('ok');
+    expect(check.ready).toBe(true);
+  });
+
+  it('still needs James to be a member when someone is named', () => {
+    const check = checkTeamFacts(own({ namedMembers: [jim] }), facts({ members: ['jim'] }), 'me');
+    expect(line(check, 'members')).toMatchObject({ result: 'problem', text: 'You are not listed as a member of this team.' });
+    expect(check.ready).toBe(false);
+  });
+
+  it('keeps a named person\'s name out of every sentence', () => {
+    const check = checkTeamFacts(own({ namedMembers: [{ userId: 'jim', name: 'NAMED-PERSON' }] }), facts({ members: ['me', 'jim', 'kim'] }), 'me');
+    expect(JSON.stringify(check)).not.toContain('NAMED-PERSON');
+  });
+});
+
+describe('the ready status check', () => {
+  it('adds a ready line, after done, when a ready status is saved and is still there', () => {
+    const check = checkTeamFacts(own({ readyStatus: READY }), facts(), 'me');
+    expect(check.lines.map((entry) => entry.id)).toEqual(['team', 'started', 'handBack', 'landed', 'done', 'ready', 'private', 'members']);
+    expect(line(check, 'ready')).toEqual({ id: 'ready', result: 'ok', text: 'The "ready for Harness" status "Ready for Harness" is still there.' });
+    expect(check.ready).toBe(true);
+  });
+
+  it('adds no ready line when none is saved', () => {
+    expect(line(checkTeamFacts(own(), facts(), 'me'), 'ready')).toBeUndefined();
+  });
+
+  it('reports a ready status deleted in Linear, and one whose kind changed', () => {
+    const deleted = checkTeamFacts(own({ readyStatus: READY }), facts({ statuses: ORC_STATUSES.filter((entry) => entry.id !== 's-ready') }), 'me');
+    expect(line(deleted, 'ready')).toMatchObject({ result: 'problem', text: 'The "ready for Harness" status "Ready for Harness" is no longer in this team.' });
+    expect(deleted.ready).toBe(false);
+    const changed = checkTeamFacts(own({ readyStatus: READY }), facts({ statuses: ORC_STATUSES.map((entry) => (entry.id === 's-ready' ? { ...entry, type: 'started' } : entry)) }), 'me');
+    expect(line(changed, 'ready')).toMatchObject({ result: 'problem', text: 'The "ready for Harness" status "Ready for Harness" has changed to a different kind in Linear.' });
+    expect(changed.ready).toBe(false);
   });
 });
 

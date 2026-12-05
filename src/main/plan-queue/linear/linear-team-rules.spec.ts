@@ -26,7 +26,9 @@ const st = (id: string, name: string, type: string) => ({ id, name, type });
 const COM_STATUSES = [st('com-backlog', 'Backlog', 'backlog'), st('com-todo', 'Todo', 'unstarted'), st('com-progress', 'In Progress', 'started'),
   st('com-review', 'In Review', 'started'), st('com-done', 'Done', 'completed')];
 const ORC_STATUSES = [st('orc-todo', 'Todo', 'unstarted'), st('orc-progress', 'In Progress', 'started'), st('orc-qa', 'Ready for QA/Test', 'started'),
-  st('orc-review', 'In Review', 'started'), st('orc-done', 'Done', 'completed')];
+  st('orc-review', 'In Review', 'started'), st('orc-done', 'Done', 'completed'), st('orc-ready', 'Ready for Harness', 'unstarted')];
+const READY = { id: 'orc-ready', name: 'Ready for Harness', kind: 'unstarted' };
+const JIM = { userId: 'jim', name: 'Jim' };
 
 const orcEntry = (overrides: Partial<PlanQueueLinearTeam> = {}): PlanQueueLinearTeam => ({
   teamId: 't-orc', teamKey: 'ORC', teamName: 'orchestrat0r', ownership: 'own',
@@ -48,7 +50,7 @@ const comEntry = (overrides: Partial<PlanQueueLinearTeam> = {}): PlanQueueLinear
 });
 
 interface World {
-  teams: Array<Record<string, unknown>>;
+  teams: Record<string, unknown>[];
   statuses: Record<string, ReturnType<typeof st>[]>;
   members: Record<string, string[]>;
 }
@@ -66,7 +68,7 @@ async function setup(options: { world?: World; saved?: PlanQueueLinearTeam[]; li
   const tools: Record<string, FakeToolHandler> = {
     list_teams: () => structured({ teams: world.teams, hasNextPage: false }),
     list_issue_statuses: (args) => jsonText(world.statuses[args['team'] as string] ?? []),
-    list_users: (args) => structured({ users: (world.members[args['team'] as string] ?? []).map((id) => ({ id, name: id })), hasNextPage: false }),
+    list_users: (args) => structured({ users: (world.members[args['team'] as string] ?? []).map((id) => ({ id, name: `Name of ${id}` })), hasNextPage: false }),
     ...options.tools,
   };
   const connector = await startFakeLinearConnector({ acceptedToken: 'PLACEHOLDER_TOKEN', tools });
@@ -97,7 +99,7 @@ async function setup(options: { world?: World; saved?: PlanQueueLinearTeam[]; li
 }
 
 const project = (teamId: string, teamKey: string) => ({ id: `p-${teamKey}`, name: `Project ${teamKey}`, teamId, teamKey });
-const linkTo = (folder: string, ...teams: Array<[string, string]>): PlanQueueLinearFolderLink => ({
+const linkTo = (folder: string, ...teams: [string, string][]): PlanQueueLinearFolderLink => ({
   folder, privateProject: null, clientProjects: teams.map(([id, key]) => project(id, key)),
 });
 
@@ -110,6 +112,8 @@ describe('what the panel is offered', () => {
     expect(com.offered.landedStatus?.name).toBe('In Review');
     expect(orc.offered.landedStatus?.name).toBe('Ready for QA/Test');
     expect(orc.offered.doneStatus?.name).toBe('Done');
+    expect(orc.offered.readyStatus).toEqual(READY);
+    expect(com.offered.readyStatus).toBeNull();
     expect(orc.statuses).toContainEqual({ id: 'orc-qa', name: 'Ready for QA/Test', kind: 'started' });
   });
 
@@ -258,6 +262,88 @@ describe('saving the team rules', () => {
   });
 });
 
+describe('the team\'s members, with names, for the panel', () => {
+  it('lists each member\'s id and name', async () => {
+    const { service, world } = await setup();
+    world.members['t-orc'] = ['me', 'jim'];
+    await expect(service.listTeamMembers('t-orc')).resolves.toEqual([{ userId: 'me', name: 'Name of me' }, { userId: 'jim', name: 'Name of jim' }]);
+  });
+
+  it('gives null when the connector does not list members, and passes a reach problem on', async () => {
+    const none = await setup({ tools: { list_users: () => toolError('no such tool') } });
+    await expect(none.service.listTeamMembers('t-orc')).resolves.toBeNull();
+    const down = await setup({ timeoutMs: 150, tools: { list_users: () => 'hang' } });
+    await expect(down.service.listTeamMembers('t-orc')).rejects.toMatchObject({ code: 'unreachable' });
+  });
+});
+
+describe('saving the ready status and the named members', () => {
+  it('saves a ready status and named members on an own team, and confirms the ready status against Linear\'s spelling', async () => {
+    const { service, store, world } = await setup();
+    world.statuses['t-orc'] = ORC_STATUSES.map((entry) => (entry.id === 'orc-ready' ? { ...entry, name: 'Ready for Harness!' } : entry));
+    const result = await service.save([orcEntry({ readyStatus: READY, namedMembers: [JIM] })]);
+    expect(result.saved).toBe(true);
+    expect(store.saved[0].readyStatus).toEqual({ id: 'orc-ready', name: 'Ready for Harness!', kind: 'unstarted' });
+    expect(store.saved[0].namedMembers).toEqual([JIM]);
+  });
+
+  it('refuses a ready status that is not one of the team\'s statuses, or that was deleted in Linear', async () => {
+    const { service, store, world } = await setup();
+    const other = await service.save([orcEntry({ readyStatus: { id: 'com-todo', name: 'Ready for Harness', kind: 'unstarted' } })]);
+    expect(other).toMatchObject({ saved: false, refused: [{ index: 0, reason: expect.stringContaining('"ready for Harness" status "Ready for Harness" is not one of ORC\'s statuses') }] });
+    world.statuses['t-orc'] = ORC_STATUSES.filter((entry) => entry.id !== 'orc-ready');
+    const deleted = await service.save([orcEntry({ readyStatus: READY })]);
+    expect(deleted.saved).toBe(false);
+    expect(store.saved).toEqual([]);
+  });
+
+  it('refuses a ready status whose kind has changed in Linear', async () => {
+    const { service, world } = await setup();
+    world.statuses['t-orc'] = ORC_STATUSES.map((entry) => (entry.id === 'orc-ready' ? { ...entry, type: 'started' } : entry));
+    const result = await service.save([orcEntry({ readyStatus: READY })]);
+    expect(result).toMatchObject({ saved: false, refused: [{ index: 0, reason: expect.stringContaining('has changed to a different kind in Linear') }] });
+  });
+
+  it('refuses a ready status of the wrong kind and one that is the hand-back status, with the schema\'s words', async () => {
+    const { service, store } = await setup();
+    const wrongKind = await service.save([orcEntry({ readyStatus: { id: 'orc-progress', name: 'In Progress', kind: 'started' } })]);
+    expect(wrongKind).toMatchObject({ saved: false, refused: [{ index: 0, reason: expect.stringContaining('must be of the unstarted kind') }] });
+    const same = await service.save([orcEntry({ readyStatus: { id: 'orc-todo', name: 'Todo', kind: 'unstarted' } })]);
+    expect(same).toMatchObject({ saved: false, refused: [{ index: 0, reason: expect.stringContaining('different status from the one used when a ticket is handed back') }] });
+    expect(store.saved).toEqual([]);
+  });
+
+  it('refuses both fields on a client team, and more than ten or repeated named members', async () => {
+    const { service, store } = await setup();
+    const client = await service.save([comEntry({ readyStatus: { id: 'com-ready', name: 'Ready for Harness', kind: 'unstarted' }, namedMembers: [JIM] })]);
+    expect(client.saved).toBe(false);
+    if (!client.saved) expect(client.refused.map((refusal) => refusal.reason)).toEqual([expect.stringContaining('A client team has no ready status'), expect.stringContaining('A client team has no list of people')]);
+    const eleven = Array.from({ length: 11 }, (_, index) => ({ userId: `u${index}`, name: `U${index}` }));
+    expect((await service.save([orcEntry({ namedMembers: eleven })])).saved).toBe(false);
+    expect(await service.save([orcEntry({ namedMembers: [JIM, JIM] })])).toMatchObject({ saved: false, refused: [{ index: 0, reason: 'List each person once.' }] });
+    expect(store.saved).toEqual([]);
+  });
+
+  it('leaves both fields out when they are empty, and never saves null or an empty list', async () => {
+    const { service, store } = await setup();
+    const result = await service.save([orcEntry({ namedMembers: [] })]);
+    expect(result.saved).toBe(true);
+    expect(Object.keys(store.saved[0])).not.toContain('namedMembers');
+    expect(Object.keys(store.saved[0])).not.toContain('readyStatus');
+    const nulled = await service.save([{ ...orcEntry(), readyStatus: null }]);
+    expect(nulled.saved).toBe(false);
+  });
+
+  it('loads a team saved before these fields existed and saves it again unchanged', async () => {
+    const before = JSON.parse(JSON.stringify(orcEntry())) as PlanQueueLinearTeam;
+    const { service, store } = await setup({ saved: [before] });
+    expect((await service.checkTeams()).teams[0].ready).toBe(true);
+    expect((await service.save(store.saved)).saved).toBe(true);
+    expect(store.saved).toEqual([before]);
+    expect(JSON.stringify(store.saved)).toBe(JSON.stringify([before]));
+  });
+});
+
 describe('checking the saved teams', () => {
   it('passes a healthy own team and a healthy client team', async () => {
     const { service } = await setup({ saved: [orcEntry(), comEntry()] });
@@ -300,12 +386,34 @@ describe('checking the saved teams', () => {
     expect(connector.calls.filter((call) => call.name === 'list_users').map((call) => call.args['team'])).toEqual(['t-orc']);
   });
 
-  it('says "cannot be checked" for the members when the connector cannot list them, and still checks privacy', async () => {
+  it('says "cannot be checked" for the members when the connector cannot list them, still checks privacy, and is not ready', async () => {
     const { service } = await setup({ saved: [orcEntry()], tools: { list_users: () => toolError('no such tool') } });
     const [team] = (await service.checkTeams()).teams;
     expect(team.lines.find((line) => line.id === 'members')?.result).toBe('cannot-be-checked');
     expect(team.lines.find((line) => line.id === 'private')?.result).toBe('ok');
-    expect(team.ready).toBe(true);
+    expect(team.ready).toBe(false);
+    expect(team.reasons).toEqual(['Linear did not list this team\'s members, so it cannot be checked who can approve tickets.']);
+  });
+
+  it('counts a named member as allowed, finds a third member who is not on the list, and accepts a named member who left', async () => {
+    const { service, world } = await setup({ saved: [orcEntry({ namedMembers: [JIM] })] });
+    world.members['t-orc'] = ['me', 'jim'];
+    expect((await service.checkTeams()).teams[0].ready).toBe(true);
+    world.members['t-orc'] = ['me', 'jim', 'kim'];
+    const [outsider] = (await service.checkTeams()).teams;
+    expect(outsider.ready).toBe(false);
+    expect(outsider.reasons).toEqual(['1 other person is a member of this team and is not on its list.']);
+    world.members['t-orc'] = ['me'];
+    expect((await service.checkTeams()).teams[0].ready).toBe(true);
+  });
+
+  it('checks a saved ready status against Linear', async () => {
+    const { service, world } = await setup({ saved: [orcEntry({ readyStatus: READY })] });
+    expect((await service.checkTeams()).teams[0].ready).toBe(true);
+    world.statuses['t-orc'] = ORC_STATUSES.filter((entry) => entry.id !== 'orc-ready');
+    const [team] = (await service.checkTeams()).teams;
+    expect(team.ready).toBe(false);
+    expect(team.lines.find((line) => line.id === 'ready')?.result).toBe('problem');
   });
 
   it('passes a sign-in or reach problem on as the whole check\'s problem, not as a gap in the members line', async () => {
@@ -372,6 +480,23 @@ describe('is this team ready for a Linear run', () => {
     await expect(empty.service.isTeamReady('t-com')).resolves.toEqual({ ready: false, reasons: ['No provider is allowed to see this team\'s ticket text.'] });
     const one = await setup({ saved: [comEntry({ providers: ['claude'] })] });
     await expect(one.service.isTeamReady('t-com')).resolves.toEqual({ ready: true });
+  });
+
+  it('is not ready when the member list cannot be read, so a page-started run of an own team is held too', async () => {
+    const { service } = await setup({ saved: [orcEntry()], tools: { list_users: () => toolError('no such tool') } });
+    await expect(service.isTeamReady('t-orc')).resolves.toEqual({
+      ready: false,
+      reasons: ['Linear did not list this team\'s members, so it cannot be checked who can approve tickets.'],
+    });
+  });
+
+  it('is not ready when a third person is a member and is not on the list', async () => {
+    const { service, world } = await setup({ saved: [orcEntry({ namedMembers: [JIM] })] });
+    world.members['t-orc'] = ['me', 'jim', 'kim'];
+    await expect(service.isTeamReady('t-orc')).resolves.toEqual({
+      ready: false,
+      reasons: ['1 other person is a member of this team and is not on its list.'],
+    });
   });
 
   it('is not ready when a live check finds a problem, and gives the reason', async () => {

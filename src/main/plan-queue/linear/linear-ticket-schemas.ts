@@ -67,6 +67,21 @@ export const LinearTicketsPageSchema = z.object({
   ...pageFields,
 });
 
+/** The most state changes one ticket's history is read for; a longer one is treated as unreadable. */
+const LINEAR_STATE_HISTORY_MAX_ITEMS = 500;
+
+/** One stay in a status, as `get_issue` reports it with `fields: ['stateHistory']`: oldest first, no person. */
+const StateHistoryEntry = z.object({
+  state: z.object({ id: Id, name: Name, type: z.string().min(1).max(40) }),
+  startedAt: Timestamp,
+  endedAt: Timestamp.nullish(),
+});
+export const LinearStateHistorySchema = z.array(StateHistoryEntry).max(LINEAR_STATE_HISTORY_MAX_ITEMS);
+export type LinearStateHistoryRaw = z.infer<typeof LinearStateHistorySchema>;
+
+/** What a `get_issue` asked only for `stateHistory` returns. Other fields the connector adds are ignored. */
+export const LinearStateHistoryReadSchema = z.object({ stateHistory: LinearStateHistorySchema });
+
 const RelatedTicket = z.object({ id: Identifier, title: Title });
 /** `duplicateOf` is one ticket or none; a list is accepted too, because the connector does not say. */
 const Duplicates = z
@@ -92,6 +107,8 @@ export const LinearTicketDetailSchema = z.object({
   description: z.string().nullish(),
   relations: LinearRelationsSchema,
   attachments: z.array(AttachmentName).max(500),
+  /** Absent, or in a shape Harness does not read, is no history: the ticket's own text still reads. */
+  stateHistory: LinearStateHistorySchema.nullish().catch(undefined),
 });
 export type LinearTicketDetailRaw = z.infer<typeof LinearTicketDetailSchema>;
 

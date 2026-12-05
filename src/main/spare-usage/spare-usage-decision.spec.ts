@@ -171,7 +171,7 @@ describe('accountHasUsageToFallBackOn', () => {
 
 describe('decideSpareUsage: the start rule (spec rule 4 table)', () => {
   // [hours to reset, left needed with no other account, left needed with another account]
-  const TABLE: ReadonlyArray<readonly [number, number, number]> = [
+  const TABLE: readonly (readonly [number, number, number])[] = [
     [36, 72, 36],
     [24, 48, 24],
     [12, 24, 12],
@@ -372,9 +372,9 @@ describe('decideSpareUsage: reason codes, each alone', () => {
     expect(decideSpareUsage(input({ lastUsedByUserAt: NOW }), NOW).reason).toBe('in-use');
   });
 
-  it('at-capacity: two jobs already running, not one', () => {
-    expect(decideSpareUsage(input({ runningJobs: 1 }), NOW).mayStart).toBe(true);
-    const full = decideSpareUsage(input({ runningJobs: 2 }), NOW);
+  it('at-capacity: one run already going on the account (a build is heavy), none is room', () => {
+    expect(decideSpareUsage(input({ runningJobs: 0 }), NOW).mayStart).toBe(true);
+    const full = decideSpareUsage(input({ runningJobs: 1 }), NOW);
     expect(full.reason).toBe('at-capacity');
     expect(full.estimatedStartAt).toBeNull();
   });

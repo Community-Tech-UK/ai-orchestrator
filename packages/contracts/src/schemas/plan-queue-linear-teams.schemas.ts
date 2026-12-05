@@ -14,12 +14,31 @@ import type { PlanQueueLinearStatus, PlanQueueLinearTeam } from './plan-queue-li
 export const PlanQueueLinearTeamsSavePayloadSchema = z.object({ teams: z.array(z.unknown()).max(51) }).strict();
 export type PlanQueueLinearTeamsSavePayload = z.infer<typeof PlanQueueLinearTeamsSavePayloadSchema>;
 
-/** The four statuses Harness sets, and what the panel offers for each as a starting point. `null` when the team has none. */
+/** Members: one team's id. Read-only; nothing is saved. */
+export const PlanQueueLinearTeamMembersPayloadSchema = z.object({ teamId: z.string().trim().min(1).max(200) }).strict();
+export type PlanQueueLinearTeamMembersPayload = z.infer<typeof PlanQueueLinearTeamMembersPayloadSchema>;
+
+/**
+ * The statuses Harness sets or reads, and what the panel offers for each as a starting point. `null` when the team has
+ * none. `readyStatus` is the one a person moves a ticket to, to approve it; the panel uses it for an own team only.
+ */
 export interface PlanQueueLinearOfferedStatuses {
   startedStatus: PlanQueueLinearStatus | null;
   handBackStatus: PlanQueueLinearStatus | null;
   landedStatus: PlanQueueLinearStatus | null;
   doneStatus: PlanQueueLinearStatus | null;
+  readyStatus: PlanQueueLinearStatus | null;
+}
+
+/** One person Linear lists as a member of a team: the id to save, and the name to show as plain text. */
+export interface PlanQueueLinearTeamMember {
+  userId: string;
+  name: string;
+}
+
+/** A team's members as Linear lists them now. `members` is null when the connector does not list members. */
+export interface PlanQueueLinearTeamMembers {
+  members: PlanQueueLinearTeamMember[] | null;
 }
 
 /** One team the panel has a row for: its statuses as Linear lists them now, and what is offered. */
@@ -58,7 +77,7 @@ export type PlanQueueLinearTeamsSaveResult =
   | { saved: false; refused: PlanQueueLinearTeamRefusal[] };
 
 /** One thing checked about a saved team. `cannot-be-checked` means the connector did not say. */
-export type PlanQueueLinearTeamCheckLineId = 'team' | 'started' | 'handBack' | 'landed' | 'done' | 'private' | 'members';
+export type PlanQueueLinearTeamCheckLineId = 'team' | 'started' | 'handBack' | 'landed' | 'done' | 'ready' | 'private' | 'members';
 export type PlanQueueLinearTeamCheckResult = 'ok' | 'problem' | 'cannot-be-checked';
 
 export interface PlanQueueLinearTeamCheckLine {

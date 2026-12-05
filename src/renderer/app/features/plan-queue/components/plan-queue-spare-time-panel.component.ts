@@ -1,25 +1,20 @@
+import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import type { SpareTimeTicketView } from '@contracts/schemas/spare-time';
+import type { SpareTimeClaimRow, SpareTimeWaitingRow } from '@contracts/schemas/spare-time';
 import { SpareTimeStore } from '../../../core/state/spare-time.store';
+import { dayAndTime } from '../../settings/spare-usage-status-line';
 import { pluralise } from '../../../../../shared/utils/plan-queue-item-display';
+
+type ClaimKind = 'running' | 'landed' | 'handed-back';
 
 /** How often the age of the list is worked out again. */
 const AGE_TICK_MS = 30_000;
 
 /**
- * The ticket James is reading before he confirms it. The brief is other people's text: it lives in this signal and
- * nowhere else, and only a `shown` reading holds the token that confirms exactly the text on screen.
- */
-type Reading =
-  | { readonly kind: 'loading'; readonly linearId: string; readonly identifier: string }
-  | { readonly kind: 'shown'; readonly linearId: string; readonly identifier: string; readonly title: string; readonly brief: string; readonly token: string }
-  | { readonly kind: 'too-long'; readonly linearId: string; readonly identifier: string; readonly title: string; readonly brief: string; readonly message: string }
-  | { readonly kind: 'refused'; readonly linearId: string; readonly identifier: string; readonly reason: string };
-
-/**
- * The "Spare time" section on the Plan Queue page: the tickets with the "Spare time" label and the ones Harness holds,
- * one row each with its state in words. James reads the exact text an AI would be given and confirms it here; nothing
- * runs before that. Titles, the brief and a result are other people's text: they are shown as plain text through
+ * The "Spare time" section on the Plan Queue page. It only shows: the approved tickets waiting (with their place in the
+ * queue and why one is not starting), the ones running, the ones that landed and the ones handed back with their
+ * reason. A ticket is approved in Linear, so there is nothing to confirm here. The one action is Stop on a running row.
+ * Titles and reasons are other people's text or Harness's own sentences: they are shown as plain text through
  * interpolation only, never as markup, a link or an image.
  */
 @Component({
@@ -31,19 +26,35 @@ type Reading =
 })
 export class PlanQueueSpareTimePanelComponent {
   protected readonly store = inject(SpareTimeStore);
+  private readonly document = inject(DOCUMENT);
 
   private readonly now = signal(Date.now());
-  protected readonly reading = signal<Reading | null>(null);
-  protected readonly confirming = signal(false);
-  /** Tickets with a take-back or stop in flight. */
+  /** Tickets with a stop in flight. */
   protected readonly busy = signal<ReadonlySet<string>>(new Set());
-  /** The reason the last take-back or stop was refused, for the row it was on. */
+  /** The reason the last Stop or Show run did not work, for the row it was on. */
   protected readonly rowProblem = signal<{ readonly linearId: string; readonly text: string } | null>(null);
-  private readCount = 0;
 
-  protected readonly tickets = computed(() => this.store.list()?.tickets ?? []);
-  protected readonly listStatus = computed(() => this.store.list()?.status ?? null);
   protected readonly note = computed(() => this.store.list()?.note ?? null);
+  protected readonly startNote = computed(() => this.store.list()?.startNote ?? null);
+  protected readonly waiting = computed(() => this.store.list()?.waiting ?? []);
+  /** Teams whose tickets cannot be taken yet, each with Harness's own sentences saying why. */
+  protected readonly blockedTeams = computed(() => (this.store.list()?.teams ?? []).filter((team) => !team.ready));
+  protected readonly claimSections = computed(() => {
+    const list = this.store.list();
+    if (!list) return [];
+    const sections: readonly { readonly kind: ClaimKind; readonly heading: string; readonly rows: readonly SpareTimeClaimRow[] }[] = [
+      { kind: 'running', heading: 'Running', rows: list.running },
+      { kind: 'landed', heading: 'Landed', rows: list.landed },
+      { kind: 'handed-back', heading: 'Handed back', rows: list.handedBack },
+    ];
+    return sections.filter((section) => section.rows.length > 0);
+  });
+
+  /** "Next start expected about Saturday 14:00": only while that time is still to come. */
+  protected readonly nextStartText = computed(() => {
+    const at = this.store.list()?.nextStartAt ?? null;
+    return at !== null && at > this.now() ? `Next start expected about ${dayAndTime(at)}.` : null;
+  });
 
   /** "Read from Linear 5 minutes ago", or why there is no reading. */
   protected readonly ageText = computed(() => {
@@ -62,100 +73,70 @@ export class PlanQueueSpareTimePanelComponent {
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
 
-  /** One state in words. A reason is Harness's own sentence about the ticket. */
-  protected stateText(ticket: SpareTimeTicketView): string {
-    switch (ticket.state) {
-      case 'waiting': return 'Waiting for your OK';
-      case 'cannot-confirm': return ticket.reason ?? 'It cannot be confirmed right now';
-      case 'confirmed': return 'Confirmed';
-      case 'running': return ticket.runningOn?.label ? `Running on ${ticket.runningOn.label}` : 'Running on an account that is no longer listed';
-      case 'done': return 'Done';
-      case 'changed': return 'Changed since you confirmed it';
-      case 'stopped': return `Stopped after three tries: ${ticket.reason ?? 'no reason was recorded'}`;
-      case 'removed': return 'No longer on the Spare time list';
-    }
+  /** Where a waiting ticket stands. */
+  protected waitingText(row: SpareTimeWaitingRow): string {
+    if (row.position === null) return 'Not starting yet';
+    return row.position === 1 ? 'Next in the queue' : `Number ${row.position} in the queue`;
   }
 
-  /** What a confirmed ticket last stopped for, when it is waiting for another try. */
-  protected extraReason(ticket: SpareTimeTicketView): string | null {
-    return ticket.state === 'confirmed' ? ticket.reason : null;
+  /** Why a waiting ticket is not starting: Harness's reason, or a plain line when it gave none. */
+  protected waitingReason(row: SpareTimeWaitingRow): string | null {
+    return row.reason ?? (row.position === null ? 'Harness cannot take it right now.' : null);
   }
 
-  protected problemFor(ticket: SpareTimeTicketView): string | null {
+  /** What a ticket Harness took is doing or how it ended. */
+  protected claimText(kind: ClaimKind, row: SpareTimeClaimRow): string {
+    if (kind === 'landed') return 'Landed';
+    if (kind === 'handed-back') return 'Handed back';
+    return row.account.label ? `Running on ${row.account.label}` : 'Running on an account that is no longer listed';
+  }
+
+  /** The account a landed or handed-back ticket used, when it is still listed. */
+  protected usedAccount(kind: ClaimKind, row: SpareTimeClaimRow): string | null {
+    return kind !== 'running' && row.account.label ? `Used ${row.account.label}.` : null;
+  }
+
+  /** A handed-back ticket always says why; the main process gives a reason, and this covers a gap. */
+  protected claimReason(kind: ClaimKind, row: SpareTimeClaimRow): string | null {
+    return kind === 'handed-back' ? (row.reason ?? 'No reason was recorded.') : null;
+  }
+
+  protected problemFor(linearId: string): string | null {
     const problem = this.rowProblem();
-    return problem?.linearId === ticket.linearId ? problem.text : null;
+    return problem?.linearId === linearId ? problem.text : null;
   }
 
-  protected isBusy(ticket: SpareTimeTicketView): boolean {
-    return this.busy().has(ticket.linearId);
+  protected isBusy(linearId: string): boolean {
+    return this.busy().has(linearId);
   }
 
   protected onRefresh(): void {
     void this.store.load(true);
   }
 
-  /** Reads the ticket and opens exactly the text an AI would be given. Reading a second ticket closes the first. */
-  protected async onRead(ticket: SpareTimeTicketView): Promise<void> {
-    const mine = ++this.readCount;
-    const { linearId, identifier } = ticket;
+  /** Scrolls to the run under "Runs" on this page and moves focus to it. */
+  protected onShowRun(row: SpareTimeClaimRow): void {
     this.rowProblem.set(null);
-    this.reading.set({ kind: 'loading', linearId, identifier });
-    const result = await this.store.show(linearId);
-    if (mine !== this.readCount) return;
-    switch (result.kind) {
-      case 'shown':
-        this.reading.set({ kind: 'shown', linearId, identifier, title: result.title, brief: result.brief, token: result.token });
-        break;
-      case 'too-long':
-        this.reading.set({ kind: 'too-long', linearId, identifier, title: result.title, brief: result.brief, message: result.message });
-        break;
-      case 'refused':
-        this.reading.set({ kind: 'refused', linearId, identifier, reason: result.reason });
-        break;
+    const run = this.document.getElementById(`pq-run-${row.runId}`);
+    if (!run) {
+      this.rowProblem.set({ linearId: row.linearId, text: 'This run is not in the Runs list right now.' });
+      return;
     }
+    run.scrollIntoView({ block: 'start' });
+    run.focus({ preventScroll: true });
   }
 
-  protected onCloseReading(): void {
-    this.readCount++;
-    this.reading.set(null);
-  }
-
-  /** Sends the token of the text on screen. A refusal spends it: James reads the ticket again to get another. */
-  protected async onConfirm(): Promise<void> {
-    const current = this.reading();
-    if (current?.kind !== 'shown' || this.confirming()) return;
-    const mine = ++this.readCount;
-    this.confirming.set(true);
-    try {
-      const result = await this.store.confirm(current.token);
-      if (mine !== this.readCount) return;
-      this.reading.set(result.kind === 'confirmed'
-        ? null
-        : { kind: 'refused', linearId: current.linearId, identifier: current.identifier, reason: result.reason });
-    } finally {
-      this.confirming.set(false);
-    }
-  }
-
-  protected async onTakeBack(ticket: SpareTimeTicketView): Promise<void> {
-    await this.rowAction(ticket, () => this.store.unconfirm(ticket.linearId));
-  }
-
-  protected async onStop(ticket: SpareTimeTicketView): Promise<void> {
-    await this.rowAction(ticket, () => this.store.stop(ticket.linearId));
-  }
-
-  private async rowAction(ticket: SpareTimeTicketView, run: () => Promise<string | null>): Promise<void> {
-    if (this.isBusy(ticket)) return;
+  protected async onStop(row: SpareTimeClaimRow): Promise<void> {
+    if (this.isBusy(row.linearId)) return;
     this.rowProblem.set(null);
-    this.busy.update((old) => new Set(old).add(ticket.linearId));
+    this.busy.update((old) => new Set(old).add(row.linearId));
     try {
-      const reason = await run();
-      if (reason !== null) this.rowProblem.set({ linearId: ticket.linearId, text: reason });
+      const reason = await this.store.stop(row.linearId);
+      if (reason !== null) this.rowProblem.set({ linearId: row.linearId, text: reason });
     } finally {
       this.busy.update((old) => {
         const next = new Set(old);
-        next.delete(ticket.linearId);
+        next.delete(row.linearId);
         return next;
       });
     }

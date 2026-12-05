@@ -7,6 +7,7 @@
 import type { LiveTicketRead } from '../plan-queue-ticket-guard';
 import type { LinearCallDependencies } from './linear-call';
 import { isLinearCallError } from './linear-errors';
+import { currentStatusId } from './linear-state-history';
 import { approvedTextOf, readTicketText } from './linear-ticket-text';
 import { LinearCallCounter } from './linear-tickets';
 
@@ -27,11 +28,14 @@ export async function readLiveTicket(
       kind: 'ticket',
       ticket: {
         title: read.ticket.title,
+        address: read.ticket.url,
         // Related tickets are named by address alone: a title Linear sends with a relation may be a team James never chose.
         text: approvedTextOf(read, { linkedProjectIds: new Set(), tickets: [] }),
         hash: read.hash,
         teamId: read.ticket.team.id,
         projectId: read.ticket.project?.id ?? null,
+        statusId: currentStatusId(read.ticket.stateHistory),
+        priority: read.ticket.priority,
       },
     };
   } catch (error) {

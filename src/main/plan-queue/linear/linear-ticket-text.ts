@@ -16,9 +16,16 @@ import {
   type LinearTicket,
 } from './linear-tickets';
 
-/** A comment written by an agent or integration, or one Linear names no author for. The programme ignores these. */
+/**
+ * The last line of every comment Harness writes on a ticket (`harnessRefLine` in `spare-time-comments.ts`). Harness posts
+ * through James's own Linear sign-in, so Linear shows him as the author: the line is how its own comments are told from
+ * a person's. Without it, the start comment would change the hash and look like an edit to the text a run was started with.
+ */
+const HARNESS_REF_LINE = /(?:^|\n)Harness ref: [A-Za-z0-9]{1,8}\s*$/;
+
+/** A comment written by an agent, an integration or Harness itself, or one Linear names no author for. The programme ignores these. */
 export function isBotComment(comment: LinearComment): boolean {
-  return comment.author === null || comment.onBehalfOf !== null;
+  return comment.author === null || comment.onBehalfOf !== null || HARNESS_REF_LINE.test(comment.body);
 }
 
 export function ticketTextOf(ticket: LinearTicket, comments: readonly LinearComment[]): TicketText {

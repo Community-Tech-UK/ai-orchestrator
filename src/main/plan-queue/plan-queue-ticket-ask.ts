@@ -16,6 +16,14 @@ const ASK_PHRASE: Record<OpenTicketAskKind, string> = {
   unconfirmed: 'has no text Harness can confirm you approved.',
 };
 
+/** A spare-time run asks nobody: when its ticket changes, goes or loses its text, this is the whole note and the run is stopped. */
+const SPARE_TIME_STOP_PHRASE = 'was changed, removed or moved in Linear, so Harness is stopping work on it.';
+
+/** The note on a spare-time job whose ticket may no longer be sent to a session. Fixed words and the ticket's short address. */
+export function ticketSpareTimeStopSentence(identifier: string): string {
+  return `${identifier} ${SPARE_TIME_STOP_PHRASE}`;
+}
+
 /** What the item's `answer` records: the fixed sentence and the choice, never any ticket text. "ORC-12 changed in Linear → Use the ticket as it is now". */
 export function ticketAnswerRecord(identifier: string, kind: OpenTicketAskKind, choiceLabel: string): string {
   return `${identifier} ${ASK_PHRASE[kind].replace(/\.$/, '')} → ${choiceLabel}`;
@@ -54,6 +62,7 @@ export function isTicketHoldNote(detail: string | null | undefined): boolean {
   if (!detail) return false;
   return detail.startsWith(CONNECTION_PREFIX)
     || detail.endsWith(UNREADABLE_TAIL)
+    || detail.endsWith(` ${SPARE_TIME_STOP_PHRASE}`)
     || Object.values(ASK_PHRASE).some((phrase) => detail.endsWith(` ${phrase}${ASK_TAIL}`));
 }
 

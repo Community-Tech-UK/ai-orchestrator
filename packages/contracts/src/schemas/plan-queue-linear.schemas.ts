@@ -82,9 +82,25 @@ export const PlanQueueLinearStatusSchema = z.object({
 }).strict();
 
 /**
+ * A person James has named as allowed to approve spare-time tickets in one of his own teams. The name is kept so the
+ * panel can show who it is; it is plain text and never part of a sentence a session reads.
+ */
+export const PlanQueueLinearNamedMemberSchema = z.object({
+  userId: LinearIdSchema,
+  name: LinearNameSchema,
+}).strict();
+
+/** The most people James can name for one team. */
+export const MAX_PLAN_QUEUE_LINEAR_NAMED_MEMBERS = 10;
+
+/**
  * One Linear team's rules: whether it is James's own team or a client team, the status Harness sets when work starts,
  * when it hands a ticket back, and when the code lands (and the done status, for James's own teams only), and the
  * providers allowed to see this team's ticket text. An empty provider list is valid and means no provider.
+ *
+ * `readyStatus` (the status a person moves a ticket to, to approve it for spare-time building) and `namedMembers` (the
+ * people other than James who may approve) are for James's own teams only. Both are left out when there is nothing to
+ * say, never saved as `null` or an empty list, so a settings file written before they existed loads and saves unchanged.
  */
 export const PlanQueueLinearTeamSchema = z.object({
   teamId: LinearIdSchema,
@@ -97,6 +113,8 @@ export const PlanQueueLinearTeamSchema = z.object({
   /** Set for James's own teams only: a client team has no done status, because Harness never closes client work. */
   doneStatus: PlanQueueLinearStatusSchema.nullable(),
   providers: z.array(z.string().trim().min(1).max(50)).max(20),
+  readyStatus: PlanQueueLinearStatusSchema.optional(),
+  namedMembers: z.array(PlanQueueLinearNamedMemberSchema).max(MAX_PLAN_QUEUE_LINEAR_NAMED_MEMBERS).optional(),
 }).strict().superRefine((team, ctx) => {
   if (team.startedStatus.kind !== 'started') {
     ctx.addIssue({ code: 'custom', path: ['startedStatus'], message: 'The status for work that has started must be of the started kind.' });
@@ -119,6 +137,25 @@ export const PlanQueueLinearTeamSchema = z.object({
   if (new Set(team.providers).size !== team.providers.length) {
     ctx.addIssue({ code: 'custom', path: ['providers'], message: 'List each provider once.' });
   }
+  if (team.readyStatus !== undefined) {
+    if (team.readyStatus.kind !== 'unstarted') {
+      ctx.addIssue({ code: 'custom', path: ['readyStatus'], message: 'The status for a ticket that is ready must be of the unstarted kind.' });
+    }
+    if (team.readyStatus.id === team.handBackStatus.id) {
+      ctx.addIssue({ code: 'custom', path: ['readyStatus'], message: 'The ready status must be a different status from the one used when a ticket is handed back, or a handed-back ticket would be taken again at once.' });
+    }
+  }
+  if (team.ownership === 'client') {
+    if (team.readyStatus !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['readyStatus'], message: 'A client team has no ready status: Harness does not build client tickets in spare time.' });
+    }
+    if (team.namedMembers !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['namedMembers'], message: 'A client team has no list of people who may approve tickets.' });
+    }
+  }
+  if (team.namedMembers && new Set(team.namedMembers.map((member) => member.userId)).size !== team.namedMembers.length) {
+    ctx.addIssue({ code: 'custom', path: ['namedMembers'], message: 'List each person once.' });
+  }
 });
 
 export const PlanQueueLinearTeamsSchema = z.array(PlanQueueLinearTeamSchema).max(50).superRefine((teams, ctx) => {
@@ -137,4 +174,5 @@ export type PlanQueueLinearConnection = z.infer<typeof PlanQueueLinearConnection
 export type PlanQueueLinearProject = z.infer<typeof PlanQueueLinearProjectSchema>;
 export type PlanQueueLinearFolderLink = z.infer<typeof PlanQueueLinearFolderLinkSchema>;
 export type PlanQueueLinearStatus = z.infer<typeof PlanQueueLinearStatusSchema>;
+export type PlanQueueLinearNamedMember = z.infer<typeof PlanQueueLinearNamedMemberSchema>;
 export type PlanQueueLinearTeam = z.infer<typeof PlanQueueLinearTeamSchema>;

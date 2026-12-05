@@ -43,8 +43,9 @@ export interface LiveChange {
 function liveRead(ticket: TestTicket, change: LiveChange = {}): LiveTicketRead {
   const title = change.title ?? ticket.title;
   const text = { ...ticket.text, description: change.description ?? ticket.text.description, comments: change.comments ?? ticket.text.comments };
-  return { kind: 'ticket', ticket: { title, text, hash: hashTicketText({ title, description: text.description, comments: text.comments }),
-    teamId: change.teamId ?? 'team-orc', projectId: change.projectId === undefined ? 'project-1' : change.projectId } };
+  return { kind: 'ticket', ticket: { title, address: `https://linear.example.test/issue/${ticket.identifier}`, text, hash: hashTicketText({ title, description: text.description, comments: text.comments }),
+    teamId: change.teamId ?? 'team-orc', projectId: change.projectId === undefined ? 'project-1' : change.projectId,
+    statusId: null, priority: ticket.text.priority } };
 }
 
 /**

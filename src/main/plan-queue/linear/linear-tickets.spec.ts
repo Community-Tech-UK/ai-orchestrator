@@ -31,6 +31,7 @@ import {
   listLinearTicketComments,
   listLinearTickets,
   listLinearTicketsByLabel,
+  listLinearTicketsByTeamStatus,
   readLinearTicket,
 } from './linear-tickets';
 
@@ -375,6 +376,50 @@ describe('the call counter and its limit', () => {
   it('refuses a limit that is not a whole number', () => {
     expect(() => new LinearCallCounter(-1)).toThrow(RangeError);
     expect(() => new LinearCallCounter(1.5)).toThrow(RangeError);
+  });
+});
+
+describe('listing the tickets of one team in one status', () => {
+  it('sends the team, the status id and the field list, joins the pages in order, and counts each page', async () => {
+    const { connector, deps } = await setup({
+      list_issues: byCursor({
+        first: { issues: [listed('COM-1'), listed('COM-2')], hasNextPage: true, cursor: 'second' },
+        second: { issues: [listed('COM-3')], hasNextPage: false },
+      }),
+    });
+    const result = await listLinearTicketsByTeamStatus('team-1', 'status-ready', new LinearCallCounter(5), deps);
+    expect(result.value.map((ticket) => ticket.identifier)).toEqual(['COM-1', 'COM-2', 'COM-3']);
+    expect(result.calls).toBe(2);
+    expect(connector.calls.map((call) => ({ ...call.args, fields: undefined }))).toEqual([
+      { team: 'team-1', state: 'status-ready', limit: 50, fields: undefined },
+      { team: 'team-1', state: 'status-ready', limit: 50, fields: undefined, cursor: 'second' },
+    ]);
+    expect(connector.calls[0].args['fields']).toEqual(expect.arrayContaining(['uuid', 'priority', 'project', 'projectId', 'team', 'teamId']));
+    expect(connector.calls[0].args['fields']).not.toContain('description');
+  });
+
+  it('drops a ticket of another team or another kind, and keeps one seen twice once', async () => {
+    const { deps } = await setup({
+      list_issues: () => structured({
+        issues: [listed('COM-1'), listed('OTH-1', { teamId: 'team-2' }), listed('COM-2', { statusType: 'started' }), listed('COM-1')],
+        hasNextPage: false,
+      }),
+    });
+    const { value } = await listLinearTicketsByTeamStatus('team-1', 'status-ready', new LinearCallCounter(5), deps);
+    expect(value.map((ticket) => ticket.identifier)).toEqual(['COM-1']);
+  });
+
+  it('stops at the call limit, and refuses a call with no team or no status', async () => {
+    const { connector, deps } = await setup({
+      list_issues: byCursor({
+        first: { issues: [listed('COM-1')], hasNextPage: true, cursor: 'second' },
+        second: { issues: [listed('COM-2')], hasNextPage: false },
+      }),
+    });
+    await expect(listLinearTicketsByTeamStatus('team-1', 'status-ready', new LinearCallCounter(1), deps)).rejects.toBeInstanceOf(LinearCallLimitError);
+    expect(connector.calls).toHaveLength(1);
+    await expect(listLinearTicketsByTeamStatus('', 'status-ready', new LinearCallCounter(5), deps)).rejects.toThrow(/team id and a status id/);
+    await expect(listLinearTicketsByTeamStatus('team-1', '', new LinearCallCounter(5), deps)).rejects.toThrow(/team id and a status id/);
   });
 });
 

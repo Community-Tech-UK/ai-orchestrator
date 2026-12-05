@@ -1,9 +1,7 @@
-import Database from 'better-sqlite3';
 import { ipcMain } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IPC_CHANNELS } from '@contracts/channels';
-import type { PlanQueueLinearTeam } from '@contracts/schemas/plan-queue';
-import { SpareTimeChangedEventSchema } from '@contracts/schemas/spare-time';
+import { SpareTimeChangedEventSchema, SpareTimeListSchema } from '@contracts/schemas/spare-time';
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }));
 vi.mock('../../logging/logger', () => ({ getLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }) }));
@@ -11,305 +9,182 @@ vi.mock('../../logging/logger', () => ({ getLogger: () => ({ info: vi.fn(), warn
 vi.mock('../../core/config/settings-manager', () => ({ getSettingsManager: () => ({ getAll: () => ({}) }) }));
 vi.mock('../../providers/account-pool/provider-account-store', () => ({ getProviderAccountStore: () => ({ listProfiles: () => [] }) }));
 vi.mock('../../plan-queue/linear/linear-connection-singleton', () => ({ getLinearConnectionService: () => ({ noteCallFailure: vi.fn() }) }));
-vi.mock('../../spare-usage/spare-time-confirm-singleton', () => ({ getSpareTimeConfirmService: () => ({}) }));
-vi.mock('../../spare-usage/spare-time-reader-singleton', () => ({ getSpareTimeReader: () => ({}) }));
-vi.mock('../../spare-usage/spare-time-ticket-store-singleton', () => ({ getSpareTimeTicketStore: () => null }));
+vi.mock('../../plan-queue/plan-queue-linear-ticket-store-singleton', () => ({ getPlanQueueLinearTicketStore: () => null }));
+vi.mock('../../spare-usage/spare-time-claim-store-singleton', () => ({ getSpareTimeClaimStore: () => null }));
+vi.mock('../../spare-usage/spare-time-queue-singleton', () => ({ readSpareQueue: async () => ({ status: 'held', reason: 'unused' }) }));
 vi.mock('../../spare-usage/spare-usage-service-singleton', () => ({ getSpareUsageService: () => null }));
 
 import type { SqliteDriver } from '../../db/sqlite-driver';
-import { runLoopMigrations } from '../../orchestration/loop-schema';
 import { LinearCallError } from '../../plan-queue/linear/linear-errors';
-import type { LinearListedTicket } from '../../plan-queue/linear/linear-tickets';
-import { hashTicketText } from '../../plan-queue/plan-queue-linear-ticket-hash';
-import type { LiveTicketRead } from '../../plan-queue/plan-queue-ticket-guard';
-import {
-  _resetSpareTimeChangesForTesting,
-  announceSpareTimeChanged,
-} from '../../spare-usage/spare-time-changes';
-import { SpareTimeConfirmService } from '../../spare-usage/spare-time-confirm';
-import {
-  SPARE_TIME_LABEL_NAME,
-  spareTimeCandidates,
-  type SpareTimeListing,
-} from '../../spare-usage/spare-time-reader';
-import { SpareTimeTicketStore } from '../../spare-usage/spare-time-ticket-store';
+import type { SpareTimeClaimStore } from '../../spare-usage/spare-time-claim-store';
+import { newLoopDb, newStores, READY, STARTED } from '../../spare-usage/spare-time-outbox.test-helpers';
+import { _resetSpareTimeChangesForTesting, announceSpareTimeChanged } from '../../spare-usage/spare-time-changes';
+import type { SpareQueue, SpareQueueRow } from '../../spare-usage/spare-time-queue';
 import type { SpareAccountStatus } from '../../spare-usage/spare-usage-service-types';
-import {
-  confirmSpareTime,
-  listSpareTime,
-  registerSpareTimeHandlers,
-  showSpareTime,
-  spareTimeAccounts,
-  stopSpareTime,
-  unconfirmSpareTime,
-  type SpareTimeHandlerDeps,
-} from './spare-time-handlers';
+import { listSpareTime, registerSpareTimeHandlers, spareTimeAccounts, stopSpareTime, type SpareTimeHandlerDeps } from './spare-time-handlers';
 
-/** Text that must reach the page only through the show call. It is invented. */
-const BRIEF_MARKER = 'BRIEF-MARKER-invented-description-text';
-const RESULT_TEXT = 'The report is slow because of the join.';
-
-const status = (id: string, kind: string) => ({ id: `status-${id}`, name: id, kind });
-const ownTeam = (teamId: string): PlanQueueLinearTeam => ({
-  teamId, teamKey: 'COM', teamName: 'Saved team', ownership: 'own',
-  startedStatus: status('doing', 'started'), handBackStatus: status('todo', 'unstarted'),
-  landedStatus: status('landed', 'started'), doneStatus: status('done', 'completed'), providers: ['claude', 'codex'],
-});
-
-const listedTicket = (identifier: string): LinearListedTicket => ({
-  id: `uuid-${identifier}`, identifier, title: `Title of ${identifier}`, url: `https://linear.example.test/issue/${identifier}`,
-  status: { name: 'Todo', kind: 'unstarted' }, priority: 2, assignee: null, labels: [SPARE_TIME_LABEL_NAME],
-  project: null, team: { id: 'team-a', name: 'Team A' }, parentId: null,
-});
-
-function liveRead(): LiveTicketRead {
-  return {
-    kind: 'ticket',
-    ticket: {
-      title: 'Look into the slow report',
-      text: { description: BRIEF_MARKER, comments: [], labels: [SPARE_TIME_LABEL_NAME], priority: 2, projectName: null, relatedTickets: [], attachmentNames: [] },
-      hash: hashTicketText({ title: 'Look into the slow report', description: BRIEF_MARKER, comments: [] }),
-      teamId: 'team-a',
-      projectId: null,
-    },
-  };
-}
+/** Text that must never reach the page. It is invented. */
+const SECRET_BRIEF = 'BRIEF-MARKER-invented-description-text';
 
 const accountStatus = (): SpareAccountStatus => ({
   provider: 'claude', accountProfileId: 'acc-1', label: 'Work Claude',
   decision: { mayStart: false, reason: 'outside-window', keptBackPercent: null, usageLeftPercent: 60, windowOpensAt: 1_000, estimatedStartAt: null, stop: null },
-  held: null, noConfirmedTickets: false, linearProblem: null, noTicketStore: false, runningJobs: 0, finishedThisWeek: 2,
+  held: null, noApprovedTickets: false, linearProblem: null, noTicketStore: false, runningJobs: 0, finishedThisWeek: 2,
+});
+
+const queueRow = (identifier: string, queued: boolean, position = 1): SpareQueueRow => ({
+  ticket: {
+    identifier, linearId: `lin-${identifier}`, team: { id: 't-orc', key: 'ORC' }, project: { id: 'p-1', name: 'Website' }, priority: 2,
+    title: `Title of ${identifier}`, folder: '/work/project', readySince: null,
+  },
+  verdict: queued ? { queued: true, position } : { queued: false, code: 'no-folder', reason: 'This ticket\'s Linear project is not linked to a folder.' },
 });
 
 describe('Spare time handlers', () => {
   let db: SqliteDriver;
-  let store: SpareTimeTicketStore | null;
-  let now: number;
-  let tokens: number;
-  let tickets: LinearListedTicket[];
-  let listing: SpareTimeListing | null;
-  let listError: Error | null;
-  let listCalls: { refresh?: boolean }[];
+  let claims: SpareTimeClaimStore | null;
+  let queue: SpareQueue;
+  let queueError: Error | null;
+  let queueCalls: { refresh: boolean }[];
   let failures: number;
-  let announced: number;
   let stopTicket: ReturnType<typeof vi.fn>;
-  let service: SpareTimeHandlerDeps['service'] extends () => infer R ? R : never;
+  let service: ReturnType<SpareTimeHandlerDeps['service']>;
   let deps: SpareTimeHandlerDeps;
 
-  beforeEach(() => {
-    db = new Database(':memory:') as unknown as SqliteDriver;
-    runLoopMigrations(db);
-    store = new SpareTimeTicketStore(db);
-    now = 5_000_000;
-    tokens = 0;
-    tickets = [listedTicket('COM-1'), listedTicket('COM-2')];
-    listing = null;
-    listError = null;
-    listCalls = [];
-    failures = 0;
-    announced = 0;
-    stopTicket = vi.fn().mockReturnValue({ kind: 'stopping' });
-    service = { stopTicket: stopTicket as never, accountStatuses: () => [accountStatus()] };
-    const reader = {
-      list: async (options: { refresh?: boolean } = {}): Promise<SpareTimeListing> => {
-        listCalls.push(options);
-        if (listError) throw listError;
-        return listing ?? { status: 'listed', rows: spareTimeCandidates(tickets, [ownTeam('team-a')], new Set(['team-a'])).map((c) => ({ ...c, folder: null })), readAt: now, ageMs: 0 };
-      },
-    };
-    const confirm = new SpareTimeConfirmService({
-      reader,
-      store: () => store,
-      readTicket: async () => liveRead(),
-      noteReadFailure: () => { failures += 1; },
-      readTeams: () => [ownTeam('team-a')],
-      now: () => now,
-      newToken: () => `token-${++tokens}`,
-    });
-    deps = {
-      reader,
-      confirm,
-      store: () => store,
-      service: () => service,
-      accountLabel: (provider, accountProfileId) => (accountProfileId === 'acc-1' ? `${provider} account` : null),
-      teamName: () => 'Saved team',
-      noteLinearFailure: () => { failures += 1; },
-      announce: () => { announced += 1; },
-    };
-  });
+  const claim = (n: number): void => {
+    claims!.claimTicket({
+      linearId: `lin-ORC-${n}`, identifier: `ORC-${n}`, teamId: 't-orc', projectId: 'p-1', priority: 2, provider: 'claude', accountProfileId: 'acc-1',
+      runId: `run-${n}`, itemId: `item-${n}`, at: 1_000 + n,
+    }, { readyStatusId: READY, startedStatusId: STARTED, comment: () => 'c', fallbackComment: () => 'f' });
+  };
 
+  beforeEach(() => {
+    db = newLoopDb();
+    ({ claims } = newStores(db));
+    queue = { status: 'read', rows: [queueRow('ORC-5', true, 1), queueRow('ORC-6', false)], teams: [{ teamId: 't-orc', teamKey: 'ORC', teamName: 'Saved team', ready: true, reasons: [] }], readAt: 5_000, ageMs: 0 };
+    queueError = null;
+    queueCalls = [];
+    failures = 0;
+    stopTicket = vi.fn().mockResolvedValue({ kind: 'stopping' });
+    service = { stopTicket: stopTicket as never, accountStatuses: () => [accountStatus()], skipReasonFor: () => null };
+    deps = {
+      readQueue: async (options) => {
+        queueCalls.push(options);
+        if (queueError) throw queueError;
+        return queue;
+      },
+      claims: () => claims,
+      service: () => service,
+      accountLabel: (provider, id) => (provider === 'claude' && id === 'acc-1' ? 'Work Claude' : null),
+      teamName: (teamId) => (teamId === 't-orc' ? 'Saved team' : null),
+      ticketTitle: (itemId) => (itemId === 'item-1' ? 'Frozen title of ORC-1' : null),
+      noteLinearFailure: () => { failures += 1; },
+    };
+    vi.mocked(ipcMain.handle).mockClear();
+    _resetSpareTimeChangesForTesting();
+  });
   afterEach(() => {
     db.close();
     _resetSpareTimeChangesForTesting();
-    vi.mocked(ipcMain.handle).mockClear();
-  });
-
-  async function confirmed(linearId = 'uuid-COM-1'): Promise<void> {
-    const shown = await showSpareTime(deps, { linearId });
-    if (shown.kind !== 'shown') throw new Error('expected a shown ticket');
-    expect(confirmSpareTime(deps, { token: shown.token })).toEqual({ kind: 'confirmed', linearId });
-  }
-
-  describe('payloads', () => {
-    it('refuses a payload that is not exactly the call\'s own fields', async () => {
-      await expect(showSpareTime(deps, {})).rejects.toThrow('IPC validation failed');
-      await expect(showSpareTime(deps, { linearId: '' })).rejects.toThrow('IPC validation failed');
-      await expect(showSpareTime(deps, { linearId: 'uuid-COM-1', extra: true })).rejects.toThrow('IPC validation failed');
-      await expect(showSpareTime(deps, { linearId: 'x'.repeat(201) })).rejects.toThrow('IPC validation failed');
-      expect(() => confirmSpareTime(deps, {})).toThrow('IPC validation failed');
-      expect(() => confirmSpareTime(deps, { token: 5 })).toThrow('IPC validation failed');
-      expect(() => confirmSpareTime(deps, { token: 'token-1', linearId: 'uuid-COM-1' })).toThrow('IPC validation failed');
-      expect(() => unconfirmSpareTime(deps, { token: 'token-1' })).toThrow('IPC validation failed');
-      expect(() => unconfirmSpareTime(deps, null)).toThrow('IPC validation failed');
-      expect(() => stopSpareTime(deps, { linearId: '' })).toThrow('IPC validation failed');
-      expect(() => stopSpareTime(deps, undefined)).toThrow('IPC validation failed');
-      await expect(listSpareTime(deps, { refresh: true }, false)).rejects.toThrow('IPC validation failed');
-      await expect(listSpareTime(deps, { refresh: true }, true)).rejects.toThrow('IPC validation failed');
-      expect(() => spareTimeAccounts(deps, { all: true })).toThrow('IPC validation failed');
-      // Nothing was asked of Linear, the table or the service for any of them.
-      expect(listCalls).toEqual([]);
-      expect(stopTicket).not.toHaveBeenCalled();
-      expect(store?.list()).toEqual([]);
-    });
-
-    it('takes no payload for the list, the refresh and the accounts', async () => {
-      await expect(listSpareTime(deps, undefined, false)).resolves.toMatchObject({ status: 'listed' });
-      await expect(listSpareTime(deps, {}, true)).resolves.toMatchObject({ status: 'listed' });
-      expect(spareTimeAccounts(deps, undefined).accounts).toHaveLength(1);
-    });
-  });
-
-  describe('an unknown ticket id', () => {
-    it('is refused by show, unconfirm and stop, and changes nothing', async () => {
-      expect(await showSpareTime(deps, { linearId: 'uuid-nope' })).toEqual({ kind: 'refused', reason: 'This ticket is not on the Spare time list. Refresh the list.' });
-      expect(unconfirmSpareTime(deps, { linearId: 'uuid-nope' })).toEqual({ kind: 'refused', reason: 'This ticket is not confirmed.' });
-      // The real service says "This ticket is not running."; here the handler hands the id on and returns the answer unchanged.
-      stopTicket.mockReturnValue({ kind: 'refused', reason: 'This ticket is not running.' });
-      expect(stopSpareTime(deps, { linearId: 'uuid-nope' })).toEqual({ kind: 'refused', reason: 'This ticket is not running.' });
-      expect(stopTicket).toHaveBeenCalledWith('uuid-nope');
-      expect(store?.list()).toEqual([]);
-      expect(announced).toBe(0);
-    });
-
-    it('is refused by confirm when the token is not one that was shown', () => {
-      expect(confirmSpareTime(deps, { token: 'token-9' })).toMatchObject({ kind: 'refused' });
-      expect(store?.list()).toEqual([]);
-      expect(announced).toBe(0);
-    });
-  });
-
-  describe('which call carries the brief', () => {
-    it('is the show call alone; no other result holds the ticket text', async () => {
-      const shown = await showSpareTime(deps, { linearId: 'uuid-COM-1' });
-      expect(shown.kind).toBe('shown');
-      expect(JSON.stringify(shown)).toContain(BRIEF_MARKER);
-
-      const others: unknown[] = [];
-      if (shown.kind === 'shown') others.push(confirmSpareTime(deps, { token: shown.token }));
-      others.push(await listSpareTime(deps, {}, false), await listSpareTime(deps, {}, true), spareTimeAccounts(deps, {}));
-      stopTicket.mockReturnValue({ kind: 'refused', reason: 'This ticket is not running.' });
-      others.push(stopSpareTime(deps, { linearId: 'uuid-COM-1' }));
-      others.push(unconfirmSpareTime(deps, { linearId: 'uuid-COM-1' }));
-      // The row was in the table, brief and all, while the list and the refresh ran; taking it back deleted it.
-      expect(store?.get('uuid-COM-1')).toBeUndefined();
-      for (const result of others) expect(JSON.stringify(result)).not.toContain(BRIEF_MARKER);
-    });
-
-    it('stays out of the list while the ticket is confirmed, and out of the list of a held or labelless Linear', async () => {
-      await confirmed();
-      expect(store?.get('uuid-COM-1')?.approvedBrief).toContain(BRIEF_MARKER);
-      for (const refresh of [false, true]) expect(JSON.stringify(await listSpareTime(deps, {}, refresh))).not.toContain(BRIEF_MARKER);
-      listing = { status: 'held', reason: 'Linear needs you to sign in again.' };
-      expect(JSON.stringify(await listSpareTime(deps, {}, false))).not.toContain(BRIEF_MARKER);
-      listing = { status: 'label-problem', note: 'No label.' };
-      expect(JSON.stringify(await listSpareTime(deps, {}, false))).not.toContain(BRIEF_MARKER);
-    });
-
-    it('shows a done ticket\'s result in the list, and nothing of its brief', async () => {
-      await confirmed();
-      store?.markRunning('uuid-COM-1', { automationId: 'auto-1', provider: 'claude', accountProfileId: 'acc-1', startedAt: now });
-      store?.recordResult('uuid-COM-1', RESULT_TEXT, now + 1);
-      const list = await listSpareTime(deps, {}, false);
-      const done = list.tickets.find((ticket) => ticket.linearId === 'uuid-COM-1');
-      expect(done).toMatchObject({ state: 'done', result: RESULT_TEXT });
-      expect(JSON.stringify(list)).not.toContain(BRIEF_MARKER);
-    });
   });
 
   describe('the list', () => {
-    it('merges Linear\'s list with the table, and a refresh reads Linear again', async () => {
-      await confirmed();
+    it('lists the queue in order with the skipped tickets and the team, and the claims by state', async () => {
+      claim(1);
+      claim(2);
+      claims!.recordLanded(claims!.latestForTicket('lin-ORC-2')!.id, { landedStatusId: 'st-landed', comment: () => 'l', fallbackComment: () => 'f' }, 2_000);
       const list = await listSpareTime(deps, {}, false);
-      expect(list.tickets.map((ticket) => [ticket.identifier, ticket.state, ticket.canRead])).toEqual([['COM-1', 'confirmed', true], ['COM-2', 'waiting', true]]);
-      expect(listCalls.at(-1)).toEqual({});
+      expect(SpareTimeListSchema.safeParse(list).success).toBe(true);
+      expect(list.status).toBe('read');
+      expect(list.waiting.map((row) => [row.identifier, row.position])).toEqual([['ORC-5', 1], ['ORC-6', null]]);
+      expect(list.waiting[0]).toMatchObject({ title: 'Title of ORC-5', teamName: 'Saved team' });
+      expect(list.waiting[1].reason).toBe('This ticket\'s Linear project is not linked to a folder.');
+      expect(list.teams).toEqual([{ teamName: 'Saved team', ready: true, reasons: [] }]);
+      expect(list.running.map((row) => [row.identifier, row.title, row.account.label])).toEqual([['ORC-1', 'Frozen title of ORC-1', 'Work Claude']]);
+      expect(list.landed.map((row) => row.identifier)).toEqual(['ORC-2']);
+      // A claim whose held title is gone shows its identifier, never nothing.
+      expect(list.landed[0].title).toBe('ORC-2');
+    });
+
+    it('asks the queue for the cached read on List and a new read on Refresh', async () => {
+      await listSpareTime(deps, {}, false);
       await listSpareTime(deps, {}, true);
-      expect(listCalls.at(-1)).toEqual({ refresh: true });
+      expect(queueCalls).toEqual([{ refresh: false }, { refresh: true }]);
     });
 
-    it('still lists what Harness holds when the table is the only thing it has', async () => {
-      await confirmed();
-      store?.markRunning('uuid-COM-1', { automationId: 'auto-1', provider: 'claude', accountProfileId: 'acc-1', startedAt: now });
-      listing = { status: 'held', reason: 'Linear needs you to sign in again.' };
+    it('turns a Linear failure into the list\'s own note, still lists the claims, and asks for a quicker recheck', async () => {
+      claim(1);
+      queueError = new LinearCallError('unreachable', 'Linear could not be reached.');
+      const list = await listSpareTime(deps, {}, true);
+      expect(list).toMatchObject({ status: 'unreadable', note: 'Linear could not be reached.', waiting: [], teams: [], readAt: null, ageMs: null });
+      expect(list.running).toHaveLength(1);
+      expect(failures).toBe(1);
+    });
+
+    it('does not count "Linear is not set up" as a failure', async () => {
+      queueError = new LinearCallError('not-set-up', 'Linear is not connected.');
       const list = await listSpareTime(deps, {}, false);
-      expect(list).toMatchObject({ status: 'held', note: 'Linear needs you to sign in again.' });
-      expect(list.tickets).toHaveLength(1);
-      expect(list.tickets[0]).toMatchObject({ state: 'running', runningOn: { label: 'claude account' } });
+      expect(list.status).toBe('unreadable');
+      expect(failures).toBe(0);
     });
 
-    it('lists no held tickets when the table is not available', async () => {
-      store = null;
+    it('lets an error that is not Linear\'s reach the caller', async () => {
+      queueError = new Error('boom');
+      await expect(listSpareTime(deps, {}, false)).rejects.toThrow('boom');
+    });
+
+    it('says a held Linear is held, with the connection\'s own sentence', async () => {
+      queue = { status: 'held', reason: 'Linear work is paused.' };
+      expect(await listSpareTime(deps, {}, false)).toMatchObject({ status: 'held', note: 'Linear work is paused.', waiting: [], teams: [] });
+    });
+
+    it('lists with no claim table and no service as an empty page, not an error', async () => {
+      claims = null;
+      service = null;
       const list = await listSpareTime(deps, {}, false);
-      expect(list.tickets.map((ticket) => ticket.state)).toEqual(['waiting', 'waiting']);
+      expect(list.running).toEqual([]);
+      expect(list.waiting).toHaveLength(2);
     });
 
-    it('answers a Linear failure in Harness\'s own words, and asks the connection to check itself', async () => {
-      listError = new LinearCallError('needs-sign-in', 'Linear needs you to sign in again.', { detail: 'TEXT-FROM-LINEAR' });
-      await expect(listSpareTime(deps, {}, false)).rejects.toThrow(new Error('Linear needs you to sign in again.'));
-      expect(failures).toBe(1);
-      listError = new LinearCallError('not-set-up', 'Linear is not set up yet.');
-      await expect(listSpareTime(deps, {}, true)).rejects.toThrow('Linear is not set up yet.');
-      expect(failures).toBe(1);
-      listError = new Error('a fault');
-      await expect(listSpareTime(deps, {}, false)).rejects.toThrow('a fault');
-      expect(failures).toBe(1);
+    it('carries no ticket text but the titles, whatever the queue or the claims hold', async () => {
+      claim(1);
+      const text = JSON.stringify(await listSpareTime(deps, {}, false));
+      expect(text).not.toContain(SECRET_BRIEF);
+      expect(text).not.toContain('https://');
+    });
+
+    it('refuses a payload that is not empty', async () => {
+      await expect(listSpareTime(deps, { linearId: 'x' }, false)).rejects.toThrow();
     });
   });
 
-  describe('show, confirm, take back and stop', () => {
-    it('does not show a ticket that is running or finished', async () => {
-      await confirmed();
-      store?.markRunning('uuid-COM-1', { automationId: 'auto-1', provider: 'claude', accountProfileId: 'acc-1', startedAt: now });
-      const reason = 'This ticket is already running or finished.';
-      expect(await showSpareTime(deps, { linearId: 'uuid-COM-1' })).toEqual({ kind: 'refused', reason });
-      store?.recordResult('uuid-COM-1', RESULT_TEXT, now + 1);
-      expect(await showSpareTime(deps, { linearId: 'uuid-COM-1' })).toEqual({ kind: 'refused', reason });
-      expect(store?.get('uuid-COM-1')?.resultText).toBe(RESULT_TEXT);
+  describe('Stop', () => {
+    it('asks the service to stop the ticket and returns its answer', async () => {
+      expect(await stopSpareTime(deps, { linearId: 'lin-ORC-1' })).toEqual({ kind: 'stopping' });
+      expect(stopTicket).toHaveBeenCalledWith('lin-ORC-1');
+      stopTicket.mockResolvedValue({ kind: 'refused', reason: 'This ticket is not running.' });
+      expect(await stopSpareTime(deps, { linearId: 'lin-ORC-1' })).toEqual({ kind: 'refused', reason: 'This ticket is not running.' });
     });
 
-    it('announces a change after a confirm and a take back, and after nothing that was refused', async () => {
-      await confirmed();
-      expect(announced).toBe(1);
-      expect(unconfirmSpareTime(deps, { linearId: 'uuid-COM-1' })).toEqual({ kind: 'taken-back' });
-      expect(announced).toBe(2);
-      expect(unconfirmSpareTime(deps, { linearId: 'uuid-COM-1' })).toMatchObject({ kind: 'refused' });
-      expect(confirmSpareTime(deps, { token: 'token-1' })).toMatchObject({ kind: 'refused' });
-      expect(announced).toBe(2);
-    });
-
-    it('hands a stop to the service, and refuses plainly when there is no table or no service yet', () => {
-      expect(stopSpareTime(deps, { linearId: 'uuid-COM-1' })).toEqual({ kind: 'stopping' });
-      expect(stopTicket).toHaveBeenCalledWith('uuid-COM-1');
-      stopTicket.mockClear();
-      deps = { ...deps, service: () => null };
-      expect(stopSpareTime(deps, { linearId: 'uuid-COM-1' })).toMatchObject({ kind: 'refused' });
-      store = null;
-      expect(stopSpareTime(deps, { linearId: 'uuid-COM-1' })).toMatchObject({ kind: 'refused' });
+    it('is refused, with a plain reason, before the service has started or without a claim table', async () => {
+      service = null;
+      expect(await stopSpareTime(deps, { linearId: 'lin-ORC-1' })).toMatchObject({ kind: 'refused', reason: expect.stringContaining('not started') });
+      service = { stopTicket: stopTicket as never, accountStatuses: () => [], skipReasonFor: () => null };
+      claims = null;
+      expect(await stopSpareTime(deps, { linearId: 'lin-ORC-1' })).toMatchObject({ kind: 'refused', reason: expect.stringContaining('cannot save') });
       expect(stopTicket).not.toHaveBeenCalled();
     });
 
-    it('lists the accounts the service reports, and none before it has started', () => {
+    it.each([[{}], [{ linearId: '' }], [{ linearId: 5 }], [{ linearId: 'x', extra: 1 }]])('refuses the payload %j', async (payload) => {
+      await expect(stopSpareTime(deps, payload)).rejects.toThrow();
+      expect(stopTicket).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('accounts', () => {
+    it('returns the service\'s statuses, or none before it has started', () => {
       expect(spareTimeAccounts(deps, {}).accounts).toEqual([accountStatus()]);
-      deps = { ...deps, service: () => null };
+      service = null;
       expect(spareTimeAccounts(deps, {})).toEqual({ accounts: [] });
     });
   });
@@ -318,33 +193,31 @@ describe('Spare time handlers', () => {
     const trusted = () => null;
     const registered = () => new Map(vi.mocked(ipcMain.handle).mock.calls.map(([channel, listener]) => [channel, listener as (event: unknown, payload: unknown) => Promise<{ success: boolean; data?: unknown; error?: { code: string } }>]));
 
-    it('registers the seven calls, each behind the trusted-sender check', async () => {
+    it('registers the four calls and no other, each behind the trusted-sender check', async () => {
       const denied = { success: false, error: { code: 'UNTRUSTED_SENDER', message: 'no', timestamp: 1 } };
       const ensureTrustedSender = vi.fn().mockReturnValue(denied);
       registerSpareTimeHandlers({ windowManager: { sendToRenderer: vi.fn() }, ensureTrustedSender, handlerDeps: deps });
       const handlers = registered();
-      const channels = [
-        IPC_CHANNELS.SPARE_TIME_LIST, IPC_CHANNELS.SPARE_TIME_REFRESH, IPC_CHANNELS.SPARE_TIME_SHOW, IPC_CHANNELS.SPARE_TIME_CONFIRM,
-        IPC_CHANNELS.SPARE_TIME_UNCONFIRM, IPC_CHANNELS.SPARE_TIME_STOP, IPC_CHANNELS.SPARE_TIME_ACCOUNTS,
-      ];
+      const channels = [IPC_CHANNELS.SPARE_TIME_LIST, IPC_CHANNELS.SPARE_TIME_REFRESH, IPC_CHANNELS.SPARE_TIME_STOP, IPC_CHANNELS.SPARE_TIME_ACCOUNTS];
       expect([...handlers.keys()].sort()).toEqual([...channels].sort());
-      for (const channel of channels) {
-        expect(await handlers.get(channel)?.({}, {})).toEqual(denied);
-      }
-      expect(listCalls).toEqual([]);
-      expect(store?.list()).toEqual([]);
+      for (const channel of channels) expect(await handlers.get(channel)?.({}, {})).toEqual(denied);
+      expect(queueCalls).toEqual([]);
+      expect(stopTicket).not.toHaveBeenCalled();
+    });
+
+    it('has no confirm, show or unconfirm channel at all: approving a ticket is a person\'s move in Linear', () => {
+      const names = Object.keys(IPC_CHANNELS).filter((name) => name.startsWith('SPARE_TIME_')).sort();
+      expect(names).toEqual(['SPARE_TIME_ACCOUNTS', 'SPARE_TIME_CHANGED', 'SPARE_TIME_LIST', 'SPARE_TIME_REFRESH', 'SPARE_TIME_STOP']);
     });
 
     it('answers in the shared response shape, with a plain failure code for a bad payload', async () => {
       registerSpareTimeHandlers({ windowManager: { sendToRenderer: vi.fn() }, ensureTrustedSender: trusted, handlerDeps: deps });
       const handlers = registered();
-      const ok = await handlers.get(IPC_CHANNELS.SPARE_TIME_LIST)?.({}, {});
-      expect(ok).toMatchObject({ success: true, data: { status: 'listed' } });
-      const bad = await handlers.get(IPC_CHANNELS.SPARE_TIME_SHOW)?.({}, { linearId: 5 });
-      expect(bad).toMatchObject({ success: false, error: { code: 'SPARE_TIME_SHOW_FAILED' } });
+      expect(await handlers.get(IPC_CHANNELS.SPARE_TIME_LIST)?.({}, {})).toMatchObject({ success: true, data: { status: 'read' } });
+      expect(await handlers.get(IPC_CHANNELS.SPARE_TIME_STOP)?.({}, { linearId: 5 })).toMatchObject({ success: false, error: { code: 'SPARE_TIME_STOP_FAILED' } });
     });
 
-    it('tells the window a change happened, with no ticket text, and stops when asked again after a reset', () => {
+    it('tells the window a change happened, with no ticket text', () => {
       const sendToRenderer = vi.fn();
       registerSpareTimeHandlers({ windowManager: { sendToRenderer }, ensureTrustedSender: trusted, handlerDeps: deps });
       announceSpareTimeChanged();

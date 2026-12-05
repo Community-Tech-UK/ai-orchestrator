@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { OrchestratorMcpServer } from '../../../shared/types/mcp-orchestrator.types';
+import { harnessRefLine } from '../../spare-usage/spare-time-comments';
 import { hashTicketText } from '../plan-queue-linear-ticket-hash';
 import type { LinearCallDependencies } from './linear-call';
 import { isLinearCallError } from './linear-errors';
@@ -67,6 +68,27 @@ describe('reading a ticket as Linear holds it now', () => {
     expect(connector.calls.slice(0, 2).map((call) => call.name)).toEqual(['get_issue', 'list_comments']);
   });
 
+  it('gives the ticket\'s priority and the status it is in now, from the stay that has not ended', async () => {
+    const stateHistory = [
+      { state: { id: 'status-ready', name: 'Ready', type: 'unstarted' }, startedAt: '2026-12-01T09:00:00Z', endedAt: '2026-12-02T09:00:00Z' },
+      { state: { id: 'status-doing', name: 'Doing', type: 'started' }, startedAt: '2026-12-02T09:00:00Z', endedAt: null },
+    ];
+    const { connector, deps } = await setup({ get_issue: () => structured(detail({ stateHistory })), list_comments: () => structured({ comments: [], hasNextPage: false }) });
+    const read = await readLiveTicket('ORC-12', deps);
+    expect(read.kind === 'ticket' && [read.ticket.statusId, read.ticket.priority]).toEqual(['status-doing', 2]);
+    // The ticket's web address comes with the read: a spare-time run keeps it in the ticket table.
+    expect(read.kind === 'ticket' && read.ticket.address).toBe('https://linear.example.test/issue/ORC-12');
+    expect(connector.calls[0].args['fields']).toContain('stateHistory');
+  });
+
+  it('gives no status id when Linear sends no history, or one Harness cannot read, and still reads the text', async () => {
+    for (const stateHistory of [undefined, null, 'not a list', [{ state: { name: 'no id' } }]]) {
+      const { deps } = await setup({ get_issue: () => structured(detail({ stateHistory })), list_comments: () => structured({ comments: [], hasNextPage: false }) });
+      const read = await readLiveTicket('ORC-12', deps);
+      expect(read.kind === 'ticket' && [read.ticket.statusId, read.ticket.title]).toEqual([null, 'Make the sign in button work']);
+    }
+  });
+
   it('names a related ticket by its address alone: a title sent with a relation is never used', async () => {
     const { deps } = await setup(tools());
     const read = await readLiveTicket('ORC-12', deps);
@@ -84,6 +106,19 @@ describe('reading a ticket as Linear holds it now', () => {
     expect(await hashOf([comment('c1', 'Reproduced on Chrome, not Safari.')])).not.toBe(base);
     expect(await hashOf([comment('c1', 'Reproduced on Chrome too.')], { title: 'A new title' })).not.toBe(base);
     expect(await hashOf([comment('c1', 'Reproduced on Chrome too.'), comment('b1', 'Preview deployed.', { author: null })])).toBe(base);
+  });
+
+  it('does not count a comment Harness itself wrote, though Linear shows James as its author, so the start comment never looks like an edit', async () => {
+    const hashOf = async (comments: ReturnType<typeof comment>[]) => {
+      const { deps } = await setup({ get_issue: () => structured(detail()), list_comments: () => structured({ comments, hasNextPage: false }) });
+      const read = await readLiveTicket('ORC-12', deps);
+      return read.kind === 'ticket' ? read.ticket.hash : null;
+    };
+    const base = await hashOf([comment('c1', 'Reproduced on Chrome too.')]);
+    const own = harnessRefLine('0a1b2c3d-aaaa-bbbb-cccc-000000000000');
+    expect(await hashOf([comment('c1', 'Reproduced on Chrome too.'), comment('h1', `Harness has started on this using spare usage on Claude Max.\n\n${own}`)])).toBe(base);
+    // A person's comment that only mentions the marker mid-text is still theirs.
+    expect(await hashOf([comment('c1', 'Reproduced on Chrome too.'), comment('c2', `see "${own}" above, then retry`)])).not.toBe(base);
   });
 
   it.each([

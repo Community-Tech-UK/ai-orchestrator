@@ -1,7 +1,8 @@
 /** Validate and create a run without yielding between document ownership checks and item writes. */
 import { realpathSync } from 'node:fs';
 import type { PlanQueueKind, PlanQueueRouting, PlanQueueRunConfig } from '@contracts/schemas/plan-queue';
-import type { PlanQueueCoordinatorDeps, StartRunInput, StartRunResult } from './plan-queue-coordinator';
+import type { PlanQueueCoordinatorDeps } from './plan-queue-coordinator';
+import type { StartRunInput, StartRunResult } from './plan-queue-start.types';
 import { getLogger } from '../logging/logger';
 import { AUTOMATION_PROVIDER_IDS } from '../../shared/types/automation-provider.types';
 import { isProviderExcludedFromAutomation } from '../providers/automation-provider-exclusions';
@@ -13,7 +14,7 @@ import { defaultRunConfigFor } from './plan-queue-default-gates';
 import { resolveRunGates, savedChecklistFor } from './plan-queue-folder-checklists';
 import { isExactPlanQueueSelection } from './plan-queue-discovery-paths';
 import { currentBranch, repositoryRoot } from './plan-queue-git';
-import { assertRoutingInstalled, resolveRunRouting, type PlanQueueRoutingOverride, type ResolvedRunRouting } from './plan-queue-routing';
+import { assertRoutingInstalled, resolveRunRouting, type PlanQueuePin, type PlanQueueRoutingOverride, type ResolvedRunRouting } from './plan-queue-routing';
 import type { PlanQueueInstanceRecord } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
 import type { VerifierSelectInput, VerifierSelection } from './plan-queue-verifier-select';
@@ -29,30 +30,40 @@ export type RunCreateHost = Pick<PlanQueueCoordinatorDeps, 'store' | 'instances'
 /** Both `plan_queue_start` and the page's ordinary Start reach `createPlanQueueRun`, so this one sentence covers both. */
 export const LINEAR_RUN_PAGE_ONLY_MESSAGE = 'Linear runs start only on the Plan Queue page, where James ticks the tickets.';
 
-/** The session starting a run and the repository it works in, checked the way every start checks them. */
+/**
+ * The repository a run works in and the session starting it, checked the way every start checks them. A pinned run
+ * (spare time) has no starting session: its pin names the worker.
+ */
 export interface StartingPlace {
-  parent: PlanQueueInstanceRecord;
+  parent?: PlanQueueInstanceRecord;
   startFolder: string;
   repoRoot: string;
   baseBranch: string;
+}
+
+/** The repository a folder is in and the branch it is on: the branch the run lands its work on. */
+export async function locateFolder(
+  startFolder: string,
+  afterRepositoryRoot: (repoRoot: string) => Promise<void> = async () => undefined,
+): Promise<Omit<StartingPlace, 'parent'>> {
+  const repoRoot = await repositoryRoot(startFolder);
+  await afterRepositoryRoot(repoRoot);
+  const baseBranch = await currentBranch(repoRoot);
+  if (!baseBranch) throw new Error(`${repoRoot} is not on a branch; the queue lands work on the checked-out branch`);
+  return { startFolder, repoRoot, baseBranch };
 }
 
 export async function locateRun(
   input: { parentInstanceId: string; workspaceCwd?: string },
   host: RunCreateHost,
   afterRepositoryRoot: (repoRoot: string) => Promise<void> = async () => undefined,
-): Promise<StartingPlace> {
+): Promise<StartingPlace & { parent: PlanQueueInstanceRecord }> {
   const parent = host.instances.getInstance(input.parentInstanceId);
   if (!parent) throw new Error(`Parent session not found: ${input.parentInstanceId}`);
   if (host.isQueueInstance(input.parentInstanceId)) {
     throw new Error('A Plan Queue worker, verifier or triage session cannot start another queue run');
   }
-  const startFolder = input.workspaceCwd ?? parent.workingDirectory ?? process.cwd();
-  const repoRoot = await repositoryRoot(startFolder);
-  await afterRepositoryRoot(repoRoot);
-  const baseBranch = await currentBranch(repoRoot);
-  if (!baseBranch) throw new Error(`${repoRoot} is not on a branch; the queue lands work on the checked-out branch`);
-  return { parent, startFolder, repoRoot, baseBranch };
+  return { parent, ...await locateFolder(input.workspaceCwd ?? parent.workingDirectory ?? process.cwd(), afterRepositoryRoot) };
 }
 
 export interface PreparedRunConfig {
@@ -66,7 +77,8 @@ export interface PreparedRunConfig {
 /**
  * A run's routing, checks and config: fixed now, validated now, so a choice the queue cannot honour refuses the run. A Linear
  * run passes `checkRouting` (the providers its teams allow, checked before anything is installed or tried) and
- * `excludedProviders` (left out when a checker is chosen), and its own entries in `extra`.
+ * `excludedProviders` (left out when a checker is chosen), and its own entries in `extra`. A spare-time run passes `pinned`
+ * and has no starting session in `place`.
  */
 export async function prepareRunConfig(
   place: StartingPlace,
@@ -77,20 +89,22 @@ export async function prepareRunConfig(
     extra?: Partial<PlanQueueRunConfig>;
     checkRouting?: (routing: PlanQueueRouting) => void;
     excludedProviders?: readonly string[];
+    pinned?: PlanQueuePin;
   },
 ): Promise<PreparedRunConfig> {
   const { parent, startFolder, repoRoot, baseBranch } = place;
-  const { routing, setAside, accountNotes } = resolveRunRouting(parent, { ...input.routing, relaxExclusions: input.config?.relaxSettings === true, workspaceCwd: repoRoot }, host.routing);
+  const { routing, setAside, accountNotes } = resolveRunRouting(parent, {
+    ...input.routing, relaxExclusions: input.config?.relaxSettings === true, workspaceCwd: repoRoot, ...(options.pinned ? { pinned: options.pinned } : {}) }, host.routing);
   options.checkRouting?.(routing);
   await assertRoutingInstalled(routing, host.routing ?? {});
-  await preflightPlanQueueRun({ routing, workspaceCwd: repoRoot, workerProvider: parent.provider ?? 'claude', workerModel: parent.currentModel ?? null,
+  await preflightPlanQueueRun({ routing, workspaceCwd: repoRoot, workerProvider: options.pinned?.provider ?? parent?.provider ?? 'claude', workerModel: parent?.currentModel ?? null,
     ...(options.excludedProviders ? { excludedProviders: options.excludedProviders } : {}),
     selectVerifier: selection => host.selectVerifier(selection) });
   const glob = input.glob ?? input.config?.glob;
   const defaults = await defaultRunConfigFor(repoRoot, input.kind, host.thisRepositoryRootCommit);
   const { callerGatesSetAside, ...gates } = resolveRunGates(defaults, input.config, savedChecklistFor(host.folderChecklists(), repoRoot, startFolder));
   const config: PlanQueueRunConfig = { ...defaults, ...input.config, ...gates, glob, baseBranch, routing, startingProviderExclusions: options.startingProviderExclusions, ...options.extra,
-    startingSessionRoute: { provider: parent.provider, currentModel: parent.currentModel, accountProfileId: parent.accountProfileId, copilotAccountProfileId: parent.copilotAccountProfileId } };
+    ...(parent ? { startingSessionRoute: { provider: parent.provider, currentModel: parent.currentModel, accountProfileId: parent.accountProfileId, copilotAccountProfileId: parent.copilotAccountProfileId } } : {}) };
   await assertRunReady(repoRoot, [...config.verifierGates, ...config.postMergeGate]);
   return { config, routing, setAside, accountNotes, checklistSetAside: callerGatesSetAside };
 }

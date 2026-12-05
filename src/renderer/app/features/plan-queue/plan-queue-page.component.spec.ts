@@ -416,6 +416,15 @@ describe('PlanQueuePageComponent', () => {
     expect(fixture.nativeElement.querySelector('.pq-section-linear app-plan-queue-linear-teams-panel')).not.toBeNull();
   });
 
+  it('has a read-only Spare time section: no confirm and no Take back, and its purpose line says approval is in Linear', async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const section = fixture.nativeElement.querySelector('.pq-section-spare-time') as HTMLElement;
+    expect(section.querySelector('.pq-purpose')?.textContent).toContain('move it to its team\'s ready status in Linear');
+    expect(section.textContent).not.toMatch(/confirm|take back|read and/i);
+    expect(Array.from(section.querySelectorAll('button'), (button) => button.textContent?.trim())).toEqual(['Refresh']);
+  });
+
   it('shows the surfaced error from the store', async () => {
     store.lastError.set('Failed to start plan queue run');
     fixture.detectChanges();

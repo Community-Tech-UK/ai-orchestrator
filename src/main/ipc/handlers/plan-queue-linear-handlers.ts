@@ -19,6 +19,7 @@ import {
   PlanQueueLinearPreviewLoadPayloadSchema,
   PlanQueueLinearPreviewTextPayloadSchema,
   PlanQueueLinearStartPayloadSchema,
+  PlanQueueLinearTeamMembersPayloadSchema,
   PlanQueueLinearTeamsSavePayloadSchema,
 } from '@contracts/schemas/plan-queue';
 import { getPlanQueueCoordinator } from '../../plan-queue/plan-queue-coordinator';
@@ -102,6 +103,11 @@ export function registerPlanQueueLinearHandlers(deps: { windowManager: Pick<Wind
   handle(IPC_CHANNELS.PLAN_QUEUE_LINEAR_TEAM_CHOICES, 'PLAN_QUEUE_LINEAR_TEAM_CHOICES_FAILED', (payload) => {
     validateIpcPayload(PlanQueueLinearNoPayloadSchema, payload ?? {}, 'PLAN_QUEUE_LINEAR_TEAM_CHOICES');
     return readLinearNotingFailure(() => teams.choices());
+  });
+
+  handle(IPC_CHANNELS.PLAN_QUEUE_LINEAR_TEAM_MEMBERS, 'PLAN_QUEUE_LINEAR_TEAM_MEMBERS_FAILED', (payload) => {
+    const validated = validateIpcPayload(PlanQueueLinearTeamMembersPayloadSchema, payload, 'PLAN_QUEUE_LINEAR_TEAM_MEMBERS');
+    return readLinearNotingFailure(async () => ({ members: await teams.listTeamMembers(validated.teamId) }));
   });
 
   handle(IPC_CHANNELS.PLAN_QUEUE_LINEAR_TEAMS_CHECK, 'PLAN_QUEUE_LINEAR_TEAMS_CHECK_FAILED', (payload) => {

@@ -17,6 +17,7 @@ import type {
   PlanQueueLinearProjectChoices,
   PlanQueueLinearStartPayload,
   PlanQueueLinearTeamChoices,
+  PlanQueueLinearTeamMembers,
   PlanQueueLinearTeamsCheck,
   PlanQueueLinearTeamsSaveResult,
   PlanQueueStateChangedEvent,
@@ -148,6 +149,12 @@ export class PlanQueueIpcService {
   async linearTeamChoices(): Promise<IpcResponse<PlanQueueLinearTeamChoices>> {
     if (!this.api) return notInElectron();
     return (await this.api.planQueueLinearTeamChoices()) as IpcResponse<PlanQueueLinearTeamChoices>;
+  }
+
+  /** The people Linear lists as members of one team, with their names. `members` is null when it cannot list them. */
+  async linearTeamMembers(teamId: string): Promise<IpcResponse<PlanQueueLinearTeamMembers>> {
+    if (!this.api) return notInElectron();
+    return (await this.api.planQueueLinearTeamMembers({ teamId })) as IpcResponse<PlanQueueLinearTeamMembers>;
   }
 
   /** Checks every saved team against Linear now. */

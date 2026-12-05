@@ -9,7 +9,7 @@ import type { SpareAccountStatusView } from '@contracts/schemas/spare-time';
 const tickets = (count: number): string => `${count} ${count === 1 ? 'ticket' : 'tickets'}`;
 
 /** "Saturday 14:00": the weekday and the 24-hour time in the user's own time zone. */
-function dayAndTime(at: number): string {
+export function dayAndTime(at: number): string {
   const when = new Date(at);
   const day = when.toLocaleDateString('en-GB', { weekday: 'long' });
   const time = when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -37,7 +37,7 @@ export function spareUsageStatusLine(status: SpareAccountStatusView, now: number
   if (decision.mayStart) {
     if (status.linearProblem) return status.linearProblem;
     if (status.held) return 'Paused with everything else';
-    if (status.noConfirmedTickets) return 'No confirmed tickets waiting';
+    if (status.noApprovedTickets) return 'No approved tickets waiting';
     const at = decision.estimatedStartAt;
     return at !== null && at > now ? `Can start from about ${dayAndTime(at)}` : 'Can start now';
   }

@@ -10,19 +10,19 @@ describe('spare time preload domain', () => {
     await api.spareTimeList();
     await api.spareTimeRefresh();
     await api.spareTimeAccounts();
-    await api.spareTimeShow({ linearId: 'uuid-1' });
-    await api.spareTimeConfirm({ token: 'token-1' });
-    await api.spareTimeUnconfirm({ linearId: 'uuid-1' });
     await api.spareTimeStop({ linearId: 'uuid-1' });
     expect(invoke.mock.calls).toEqual([
       ['spare-time:list', {}],
       ['spare-time:refresh', {}],
       ['spare-time:accounts', {}],
-      ['spare-time:show', { linearId: 'uuid-1' }],
-      ['spare-time:confirm', { token: 'token-1' }],
-      ['spare-time:unconfirm', { linearId: 'uuid-1' }],
       ['spare-time:stop', { linearId: 'uuid-1' }],
     ]);
+  });
+
+  it('has no call that approves or un-approves a ticket: that is a person\'s move in Linear', () => {
+    const api = createSpareTimeDomain({ invoke: vi.fn() } as unknown as IpcRenderer, IPC_CHANNELS);
+    expect(Object.keys(api).sort()).toEqual(['onSpareTimeChanged', 'spareTimeAccounts', 'spareTimeList', 'spareTimeRefresh', 'spareTimeStop']);
+    expect(Object.values(IPC_CHANNELS)).not.toContain('spare-time:confirm');
   });
 
   it('owns the listener cleanup for the changed event', () => {

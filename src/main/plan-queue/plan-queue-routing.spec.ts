@@ -232,6 +232,59 @@ describe('resolveRunRouting — checkers that could never check the work', () =>
   });
 });
 
+describe('resolveRunRouting — a pinned run (spare time)', () => {
+  const pin = { provider: 'claude', accountProfileId: 'max-b' };
+  const pools = () => [pool('max-a', 'claude'), pool('max-b', 'claude'), pool('pro-1', 'codex')];
+
+  it('is exactly the one provider and account, with no starting session and nothing inherited', () => {
+    const resolved = resolveRunRouting(undefined, { pinned: pin }, deps({ pool: pools(), defaultProvider: 'codex' }));
+    expect(resolved).toEqual({ routing: { workers: [{ provider: 'claude', accountProfileIds: ['max-b'] }], verifiers: [] }, setAside: [], accountNotes: [] });
+  });
+
+  it('keeps the pin over James\'s saved workers and over a per-run worker list', () => {
+    const saved: PlanQueueRouting = { workers: [{ provider: 'codex', accountProfileIds: ['pro-1'] }, { provider: 'claude', accountProfileIds: ['max-a'] }], verifiers: [] };
+    const workers = resolveRouting(undefined, { pinned: pin, workers: [{ provider: 'cursor' }] }, deps({ saved, pool: pools() })).workers;
+    expect(workers).toEqual([{ provider: 'claude', accountProfileIds: ['max-b'] }]);
+  });
+
+  it('drops a saved step-up worker and a per-run one: a step-up goes to another provider', () => {
+    const saved: PlanQueueRouting = { workers: [], verifiers: [], stepUp: { provider: 'codex', accountProfileIds: ['pro-1'] } };
+    expect(resolveRouting(undefined, { pinned: pin, stepUp: { provider: 'cursor' } }, deps({ saved, pool: pools() })).stepUp).toBeUndefined();
+    expect(resolveRunRouting(undefined, { pinned: pin, stepUp: { provider: 'cursor' } }, deps({ saved, pool: pools() })).setAside).toEqual([]);
+  });
+
+  it('leaves the checkers on James\'s saved choice, so a different maker still checks the work', () => {
+    const saved: PlanQueueRouting = { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'codex' }] };
+    expect(resolveRouting(undefined, { pinned: pin }, deps({ saved, pool: pools() })))
+      .toEqual({ workers: [{ provider: 'claude', accountProfileIds: ['max-b'] }], verifiers: [{ provider: 'codex' }], checkersChosenBy: 'saved' });
+    // A checker on the pinned worker's own provider, with no model from another maker, could not check it: the run is refused.
+    expect(() => resolveRouting(undefined, { pinned: pin }, deps({ saved: { workers: [], verifiers: [{ provider: 'claude' }] }, pool: pools() }))).toThrow('None of the chosen checkers can check');
+  });
+
+  it.each([
+    ['an account that does not exist', { provider: 'claude', accountProfileId: 'nope' }, /there is no claude account "nope"/],
+    ['an account that is turned off', { provider: 'claude', accountProfileId: 'off' }, /turned off/],
+    ['an account kept for manual use', { provider: 'claude', accountProfileId: 'manual' }, /manual only/],
+    ['a provider with no account pool', { provider: 'cursor', accountProfileId: 'any' }, /no account pool/],
+    ['an account of another provider', { provider: 'codex', accountProfileId: 'max-b' }, /there is no codex account "max-b"/],
+  ])('refuses %s', (_label, bad, message) => {
+    const pool_ = [...pools(), pool('off', 'claude', { enabled: false }), pool('manual', 'claude', { automationPolicy: 'manual-only' })];
+    expect(() => resolveRunRouting(undefined, { pinned: bad }, deps({ pool: pool_ }))).toThrow(message);
+  });
+
+  it('is refused on a provider James keeps out of automatic work, as any worker choice is', () => {
+    expect(() => resolveRunRouting(undefined, { pinned: pin }, deps({ pool: pools(), excluded: ['claude'] }))).toThrow('never auto-pick');
+  });
+
+  it('puts the account fence and no failover on every worker session the run starts', () => {
+    const { routing } = resolveRunRouting(undefined, { pinned: pin }, deps({ pool: pools() }));
+    const run = { config: { routing } } as unknown as PlanQueueRun;
+    const spawn = { provider: 'codex', metadata: { planQueueRunId: 'run-1', planQueueRole: 'worker' } } as unknown as InstanceCreateConfig;
+    const routed = routeQueueSpawn(spawn, () => run, routing.workers[0]!, () => false, { never: [], last: [] });
+    expect(routed).toMatchObject({ provider: 'claude', accountRouteOrigin: 'automation', allowedAccountProfileIds: ['max-b'], failoverProviders: [] });
+  });
+});
+
 describe('resolveRunRouting — the work Copilot seat', () => {
   it('refuses a per-run checker list where a work Copilot rule applies, but not the saved list', () => {
     const saved: PlanQueueRouting = { workers: [], verifiers: [{ provider: 'claude' }] };

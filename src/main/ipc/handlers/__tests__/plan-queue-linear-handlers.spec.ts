@@ -21,7 +21,7 @@ const state = vi.hoisted(() => ({
   coordinator: { startLinearRun: vi.fn() },
   links: { readAll: vi.fn(), save: vi.fn() },
   projects: vi.fn(),
-  teams: { choices: vi.fn(), checkTeams: vi.fn(), save: vi.fn(), isTeamReady: vi.fn() },
+  teams: { choices: vi.fn(), listTeamMembers: vi.fn(), checkTeams: vi.fn(), save: vi.fn(), isTeamReady: vi.fn() },
   preview: { load: vi.fn(), loadText: vi.fn() },
 }));
 vi.mock('electron', () => ({
@@ -81,6 +81,7 @@ describe('Plan Queue Linear channels, from the preload to the connection service
       IPC_CHANNELS.PLAN_QUEUE_LINEAR_LINKS,
       IPC_CHANNELS.PLAN_QUEUE_LINEAR_LINKS_SAVE,
       IPC_CHANNELS.PLAN_QUEUE_LINEAR_TEAM_CHOICES,
+      IPC_CHANNELS.PLAN_QUEUE_LINEAR_TEAM_MEMBERS,
       IPC_CHANNELS.PLAN_QUEUE_LINEAR_TEAMS_CHECK,
       IPC_CHANNELS.PLAN_QUEUE_LINEAR_TEAMS_SAVE,
       IPC_CHANNELS.PLAN_QUEUE_LINEAR_PREVIEW_LOAD,
@@ -206,6 +207,36 @@ describe('Plan Queue team-rule channels, from the preload to the team service', 
     state.teams.checkTeams.mockResolvedValue({ checkedAt: 1, teams: [] });
     await expect(domain.planQueueLinearTeamChoices()).resolves.toEqual({ success: true, data: { teams: [], providers: [], routingProviders: [] } });
     await expect(domain.planQueueLinearTeamsCheck()).resolves.toEqual({ success: true, data: { checkedAt: 1, teams: [] } });
+  });
+
+  it('returns one team\'s members with their names, or null when the connector does not list them', async () => {
+    const domain = api();
+    state.teams.listTeamMembers.mockResolvedValueOnce([{ userId: 'u1', name: 'Jim Example' }]);
+    await expect(domain.planQueueLinearTeamMembers({ teamId: 't1' })).resolves.toEqual({
+      success: true,
+      data: { members: [{ userId: 'u1', name: 'Jim Example' }] },
+    });
+    expect(state.teams.listTeamMembers).toHaveBeenCalledWith('t1');
+    state.teams.listTeamMembers.mockResolvedValueOnce(null);
+    await expect(domain.planQueueLinearTeamMembers({ teamId: 't1' })).resolves.toEqual({ success: true, data: { members: null } });
+  });
+
+  it('refuses a members request that is not just a team id, before the service is touched', async () => {
+    const domain = api();
+    expect((await domain.planQueueLinearTeamMembers({ teamId: '' })).success).toBe(false);
+    expect((await domain.planQueueLinearTeamMembers({ teamId: 't1', extra: 1 } as never)).success).toBe(false);
+    expect(state.teams.listTeamMembers).not.toHaveBeenCalled();
+  });
+
+  it('answers a failed members read with the fixed words only, and asks for a fresh connection check', async () => {
+    const domain = api();
+    state.teams.listTeamMembers.mockRejectedValue(
+      new LinearCallError('needs-sign-in', 'The Linear connector needs to be signed in again.', { detail: 'LINEAR-SAYS-SECRET-WORDS' }),
+    );
+    const response = await domain.planQueueLinearTeamMembers({ teamId: 't1' });
+    expect(response).toMatchObject({ success: false, error: { message: 'The Linear connector needs to be signed in again.' } });
+    expect(JSON.stringify(response)).not.toContain('LINEAR-SAYS-SECRET-WORDS');
+    expect(state.service.noteCallFailure).toHaveBeenCalledTimes(1);
   });
 
   it('answers a failed read with the fixed words only, and asks for a fresh connection check', async () => {

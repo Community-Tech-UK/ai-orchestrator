@@ -17,6 +17,7 @@ import { randomUUID } from 'crypto';
 import { preflightResumedRun, preflightRunRouting } from './plan-queue-run-preflight';
 import { createPlanQueueRun } from './plan-queue-run-create';
 import { createLinearRun, type LinearStartInput, type LinearStartSources } from './plan-queue-linear-run-create';
+import { createSpareTimeRun, type SpareTimeRunInput, type SpareTimeRunSources } from './plan-queue-spare-time-run';
 import { rememberJamesAnswer } from './plan-queue-triage-memory';
 import { recheckReadiness } from './plan-queue-recheck-readiness';
 import { getTicketRetention } from './plan-queue-ticket-retention';
@@ -32,10 +33,8 @@ import {
   type PlanQueueControlPayload,
   type PlanQueueFolderChecklist,
   type PlanQueueItemState,
-  type PlanQueueKind,
   type PlanQueueReportTriageArgs,
   type PlanQueueReportVerdictArgs,
-  type PlanQueueRunConfig,
   type PlanQueueRunDto,
   type PlanQueueStateChangedEvent,
   triageRecordRef,
@@ -45,7 +44,7 @@ import { applyLiveAccountRules, liveQueueSessionsHost, type PlanQueueAccountRule
 import { getWorkAdmission } from '../work-admission/work-admission';
 import { queueAdmission } from '../work-admission/queue-admission';
 import { pumpPlanQueue } from './plan-queue-pump';
-import { assertPlanQueueParent, authorizePlanQueueControl } from './plan-queue-control-authority';
+import { assertPlanQueueParent, authorizePlanQueueControl, authorizeSpareTimeStop } from './plan-queue-control-authority';
 import { authorizeLandAnyway } from './plan-queue-land-anyway-authority';
 import { getInputTurnRegistry, type InputTurnRegistry } from '../instance/input-turn-registry';
 import { adoptRunParent } from './plan-queue-run-parent';
@@ -78,7 +77,8 @@ import { reconcilePlanQueueWorktrees } from './plan-queue-reconciler';
 import { recoverPlanQueue } from './plan-queue-recovery';
 import { applyTriageRecords, PRE_START_STATES } from './plan-queue-readiness';
 import type { PlanQueueRelaxation } from './plan-queue-relaxation';
-import { defaultPlanQueueRoutingDeps, type PlanQueueRoutingDeps, type PlanQueueRoutingOverride, type ResolvedRunRouting } from './plan-queue-routing';
+import { defaultPlanQueueRoutingDeps, type PlanQueueRoutingDeps } from './plan-queue-routing';
+import type { StartRunInput, StartRunResult } from './plan-queue-start.types';
 import { assertItemTransition, isTerminalItemState, itemHoldsWorktree } from './plan-queue-state';
 import type { PlanQueueStore } from './plan-queue-store';
 import { PlanQueueWorktreeService, type PlanQueueWorktreeCreator } from './plan-queue-worktree';
@@ -117,26 +117,6 @@ export interface PlanQueueCoordinatorDeps extends Pick<PlanQueueSetAsideDeps, 'h
   personTurns?: Pick<InputTurnRegistry, 'checkPersonTurn'>;
   postNote?: (parentId: string, text: string) => void; // a status line in the parent chat that starts no turn
   questionsToParent?: () => boolean; // James chose to have queue questions sent to the chat that started the run
-}
-export interface StartRunInput {
-  parentInstanceId: string;
-  kind: PlanQueueKind;
-  workspaceCwd?: string;
-  glob?: string;
-  config?: Partial<PlanQueueRunConfig>;
-  /** Per-run provider/account choices (`plan_queue_start`), used where James saved none. */
-  routing?: PlanQueueRoutingOverride;
-}
-export interface StartRunResult {
-  run: PlanQueueRunDto;
-  /** Documents already owned by another active run. */
-  excluded: string[];
-  /** Roles whose per-run choice gave way to James's saved list. */
-  routingSetAside: ResolvedRunRouting['setAside'];
-  /** Account-rule effects on the run's starting route (see `ResolvedRunRouting.accountNotes`). */
-  accountNotes: string[];
-  /** Gates the caller passed that the folder's saved checklist replaced. */
-  checklistSetAside: boolean;
 }
 interface ResolvedDeps {
   store: PlanQueueStore;
@@ -456,6 +436,13 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
   async startRun(input: StartRunInput): Promise<StartRunResult> { return this.startedRun(await createPlanQueueRun(input, this.runCreateHost())); }
   /** A Linear run, started from the ticked tickets of a preview. Only the Plan Queue page's handler calls this. */
   async startLinearRun(input: LinearStartInput, sources: LinearStartSources): Promise<StartRunResult> { return this.startedRun(await createLinearRun(input, sources, this.runCreateHost())); }
+  /** A spare-time run: one ticket, on one account, with no owning session. Only the spare-usage service calls this; no tool, command or RPC method does. */
+  async startSpareTimeRun(input: SpareTimeRunInput, sources: SpareTimeRunSources): Promise<StartRunResult> { return this.startedRun(await createSpareTimeRun(input, sources, this.runCreateHost())); }
+  /** Stops a spare-time run and sets its work aside, keeping the branch (the Cancel control, by the service). `reason` is Harness's own words: it is logged. */
+  stopSpareTimeRun(runId: string, reason: string): Promise<void> {
+    logger.info('Plan queue: the spare-time service stopped a run', { runId, reason });
+    return this.control({ action: 'cancel', runId }, undefined, 'spare-time');
+  }
   getRunDto(runId: string): PlanQueueRunDto | null {
     const run = this.requireDeps().store.getRun(runId);
     if (!run) return null;
@@ -553,7 +540,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     for (const runId of ids) await this.control({ action: 'pause', runId });
     return ids;
   }
-  async control(payload: PlanQueueControlPayload, callerInstanceId?: string, source: 'operator' | 'capability' = 'operator'): Promise<void> {
+  async control(payload: PlanQueueControlPayload, callerInstanceId?: string, source: 'operator' | 'capability' | 'spare-time' = 'operator'): Promise<void> {
     const flow = this.requireFlow();
     if (payload.action === 'pause-all' || payload.action === 'resume-all') {
       if (callerInstanceId) throw new Error('Only James in the Plan Queue page can control all runs');
@@ -567,7 +554,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       await this.runControl.control(payload, callerInstanceId, {
         getRun: (id) => this.require(this.parents).follow(this.getRun(id)),
         hasParkedWork: (run) => this.store.listItems(run.id).some(item => item.state === 'parked'),
-        authorize: (run, action, caller) => { const actor = this.authorizeControl(run, action, caller); if (source === 'operator' && action !== 'resume') noteCapabilityControl(this, run.id, action); return actor; },
+        authorize: (run, action, caller) => { const actor = source === 'spare-time' ? authorizeSpareTimeStop(run, action) : this.authorizeControl(run, action, caller); if (source === 'operator' && action !== 'resume') noteCapabilityControl(this, run.id, action); return actor; },
         upsertRun: (run) => { this.saveRun(run); },
         preflightRun: run => preflightRunRouting(run, input => this.selectVerifier(input)),
         preflightResume: run => preflightResumedRun(run, input => this.selectVerifier(input)),

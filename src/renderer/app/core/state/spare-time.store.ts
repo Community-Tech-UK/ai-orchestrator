@@ -1,10 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import type {
-  SpareAccountStatusView,
-  SpareTimeConfirmResult,
-  SpareTimeList,
-  SpareTimeShowResult,
-} from '@contracts/schemas/spare-time';
+import type { SpareAccountStatusView, SpareTimeList } from '@contracts/schemas/spare-time';
 import type { IpcResponse } from '../services/ipc/electron-ipc.service';
 import { SpareTimeIpcService } from '../services/ipc/spare-time-ipc.service';
 import { presentError } from '../../../../shared/present-error';
@@ -14,8 +9,9 @@ const failureReason = (res: IpcResponse<unknown>, fallback: string): string => p
 
 /**
  * Signal store for the "Spare time" section of the Plan Queue page and the status lines on the Accounts page. It holds
- * the list and the account statuses Harness last returned and keeps them current from the `spare-time:changed` push. The text of a ticket is other people's text: the list carries titles
- * and a done row's result, and the brief passes through `show` to the caller and is kept nowhere here.
+ * the list and the account statuses Harness last returned and keeps them current from the `spare-time:changed` push. It
+ * is read-only apart from Stop: a ticket is approved by a person's move in Linear. The text of a ticket is other people's
+ * text: the list carries titles only, never a description or a brief.
  */
 @Injectable({ providedIn: 'root' })
 export class SpareTimeStore {
@@ -105,25 +101,6 @@ export class SpareTimeStore {
     } finally {
       if (request === this.requestCount) this.loadingSignal.set(false);
     }
-  }
-
-  async show(linearId: string): Promise<SpareTimeShowResult> {
-    const res = await this.ipc.show(linearId);
-    return res.success && res.data ? res.data : { kind: 'refused', reason: failureReason(res, 'Harness could not read this ticket.') };
-  }
-
-  /** The list changes through the push after a confirmation; a refusal leaves it as it was. */
-  async confirm(token: string): Promise<SpareTimeConfirmResult> {
-    const res = await this.ipc.confirm(token);
-    return res.success && res.data ? res.data : { kind: 'refused', reason: failureReason(res, 'Harness could not confirm this ticket.') };
-  }
-
-  /** Null when the confirmation was taken back; otherwise the reason it was not. A refusal reads the list again. */
-  async unconfirm(linearId: string): Promise<string | null> {
-    const res = await this.ipc.unconfirm(linearId);
-    if (res.success && res.data?.kind === 'taken-back') return null;
-    void this.load();
-    return res.success && res.data?.kind === 'refused' ? res.data.reason : failureReason(res, 'Harness could not take this back.');
   }
 
   /** Null when the job is stopping; otherwise the reason it was not. A refusal reads the list again. */

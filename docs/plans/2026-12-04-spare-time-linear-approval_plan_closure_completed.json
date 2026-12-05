@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-04-spare-time-linear-approval_plan.md",
+      "sha256": "bb5a3d0a138224b4a105403f69705cb29cd2701335474c79586e7e2728ba159e",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-04-spare-time-linear-approval_spec_planned.md",
+      "sha256": "a389cb4572faf4110c486ccf7fca0b7efbf604605603937a29cc2f40e66c8913",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-04-spare-time-linear-approval_history.md",
+      "sha256": "a0db1bab64cdaf8c24772925b4f85415548207e27812c91b79d7bc6472e5035c",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-04-spare-time-linear-approval_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-04-spare-time-linear-approval_plan_completed.md",
+      "sha256": "5c47a6cfe8ba26d1045473a091f0f32e8b3ae33c137c875ee3f23d8d67d7e3a0"
+    },
+    {
+      "relativePath": "2026-12-04-spare-time-linear-approval_plan_history_7f8b16b7853abdd10b99cdd44c6deef22aee01aa689c18b27a20750ffec81baf_completed.md",
+      "sha256": "6837d265072d77e729bf315adc218f4d092207de5200e7463d7246814c413dee"
+    },
+    {
+      "relativePath": "2026-12-04-spare-time-linear-approval_spec_completed.md",
+      "sha256": "a7edd5af6407d5aba09514e957ce5c2bdfe8a95f7c77d78ceeaef1682e70f45b"
+    }
+  ]
+}

@@ -417,14 +417,21 @@ the teams already there. An entry needs the team's id and key, its name, `"owner
 `providers` allowed to see its ticket text. Linear's own list of teams and statuses (the Linear connector's
 `list_teams` and `list_issue_statuses`) gives the ids.
 
+Two more fields are for his own teams only, and are left out when there is nothing to put in them (never `null` or `[]`).
+`readyStatus` is the status a person moves a ticket to, to approve it for spare-time building: `{ "id", "name", "kind" }`
+of kind `unstarted`, and not the same status as `handBackStatus` (the usual one is "Ready for Harness"). `namedMembers`
+is a list of up to 10 people besides James who may approve tickets, each `{ "userId", "name" }` with the user id from
+Linear's `list_users` for the team. A team's members must be James and the people on that list: any other member, or a
+member list Linear does not give, makes the team not ready. A client team cannot have either field.
+
 ```bash
 $AIO_MCP settings get planQueueLinearTeams --json
 $AIO_MCP settings set planQueueLinearTeams '[{"teamId":"<team id>","teamKey":"ORC","teamName":"orchestrat0r","ownership":"own","startedStatus":{"id":"<id>","name":"In Progress","kind":"started"},"handBackStatus":{"id":"<id>","name":"Todo","kind":"unstarted"},"landedStatus":{"id":"<id>","name":"Ready for QA/Test","kind":"started"},"doneStatus":{"id":"<id>","name":"Done","kind":"completed"},"providers":["claude"]}]' --json
 ```
 
 Add the new team to the list you read, as one more entry, instead of writing the new one alone. The write makes the same
-checks as the Plan Queue page: each team must be in Linear and each status must be one of its statuses, with the kind that
-was saved. If a check fails, the command refuses the whole list, gives a reason for each row (`Row 2: ...`) and stores
+checks as the Plan Queue page: each team must be in Linear and each status (the ready status too) must be one of its
+statuses, with the kind that was saved. If a check fails, the command refuses the whole list, gives a reason for each row (`Row 2: ...`) and stores
 nothing. `planQueueLinearFolderLinks` is checked the same way: each folder must be the top folder of a Git project.
 
 ## Remote Nodes

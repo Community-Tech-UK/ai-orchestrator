@@ -429,7 +429,7 @@ describe('migration 059, the ticket table', () => {
     expect(db.prepare('SELECT * FROM plan_queue_runs ORDER BY id').all()).toEqual(before.runs);
     expect(db.prepare('SELECT * FROM plan_queue_item_events ORDER BY id').all()).toEqual(before.events);
     expect(db.prepare('SELECT name FROM loop_migrations WHERE version = 59').get<{ name: string }>()?.name).toBe('059_plan_queue_linear_tickets');
-    expect(LOOP_SCHEMA_VERSION).toBe(60);
+    expect(LOOP_SCHEMA_VERSION).toBe(62);
     expect(db.prepare('SELECT COUNT(*) AS n FROM plan_queue_linear_tickets').get<{ n: number }>()?.n).toBe(0);
     expect(new PlanQueueStore(db).getItem('old-job')?.state).toBe('landed');
   });

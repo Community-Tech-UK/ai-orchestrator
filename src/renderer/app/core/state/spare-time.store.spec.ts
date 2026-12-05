@@ -4,11 +4,15 @@ import type { SpareTimeList } from '@contracts/schemas/spare-time';
 import { SpareTimeIpcService } from '../services/ipc/spare-time-ipc.service';
 import { SpareTimeStore } from './spare-time.store';
 
-const listing = (note: string | null): SpareTimeList => ({ status: 'listed', note, readAt: 1, ageMs: 0, tickets: [] });
+const listing = (note: string | null, overrides: Partial<SpareTimeList> = {}): SpareTimeList => ({
+  status: 'read', note, readAt: 1, ageMs: 0, startNote: null, nextStartAt: null,
+  teams: [], waiting: [], running: [], landed: [], handedBack: [],
+  ...overrides,
+});
 
 describe('SpareTimeStore', () => {
   const ipc = {
-    list: vi.fn(), refresh: vi.fn(), accounts: vi.fn(), show: vi.fn(), confirm: vi.fn(), unconfirm: vi.fn(), stop: vi.fn(),
+    list: vi.fn(), refresh: vi.fn(), accounts: vi.fn(), stop: vi.fn(),
     onChanged: vi.fn(),
   };
   let changed: () => void;
@@ -65,24 +69,38 @@ describe('SpareTimeStore', () => {
     expect(store.isLoading()).toBe(false);
   });
 
-  it('turns a failed call into a refusal in the main process\'s words', async () => {
-    ipc.show.mockResolvedValue({ success: false, error: { message: 'Linear is not connected yet.' } });
-    expect(await store.show('lin-1')).toEqual({ kind: 'refused', reason: 'Linear is not connected yet.' });
-    ipc.confirm.mockResolvedValue({ success: true, data: { kind: 'refused', reason: 'Expired.' } });
-    expect(await store.confirm('tok')).toEqual({ kind: 'refused', reason: 'Expired.' });
+  it('keeps the queue, the running jobs, the landed ones and the handed-back ones as the main process sent them', async () => {
+    const waiting = { linearId: 'lin-1', identifier: 'COM-1', title: 'First', teamName: null, priority: 2, position: 1, reason: null };
+    const claim = {
+      claimId: 'c-1', linearId: 'lin-2', identifier: 'COM-2', title: 'Second', teamName: 'Team', priority: 0,
+      account: { provider: 'claude', accountProfileId: 'a', label: 'Work Claude' }, runId: 'run-1', reason: null, claimedAt: 1, finishedAt: null,
+    };
+    ipc.list.mockResolvedValue({ success: true, data: listing(null, { waiting: [waiting], running: [claim], landed: [claim], handedBack: [{ ...claim, reason: 'Changed.' }] }) });
+    await store.load();
+    expect(store.list()?.waiting).toEqual([waiting]);
+    expect(store.list()?.running).toEqual([claim]);
+    expect(store.list()?.landed).toEqual([claim]);
+    expect(store.list()?.handedBack[0].reason).toBe('Changed.');
   });
 
-  it.each([
-    ['unconfirm', 'taken-back', 'unconfirm' as const],
-    ['stop', 'stopping', 'stop' as const],
-  ])('%s answers null when it worked and reads the list again when it was refused', async (_name, okKind, method) => {
-    ipc[method].mockResolvedValueOnce({ success: true, data: { kind: okKind } });
-    expect(await store[method]('lin-1')).toBeNull();
+  it('answers null when a stop worked and does not read the list again', async () => {
+    ipc.stop.mockResolvedValueOnce({ success: true, data: { kind: 'stopping' } });
+    expect(await store.stop('lin-1')).toBeNull();
+    expect(ipc.stop).toHaveBeenCalledWith('lin-1');
     expect(ipc.list).not.toHaveBeenCalled();
-    ipc[method].mockResolvedValueOnce({ success: true, data: { kind: 'refused', reason: 'Not now.' } });
+  });
+
+  it('gives the reason and reads the list again when a stop is refused', async () => {
+    ipc.stop.mockResolvedValueOnce({ success: true, data: { kind: 'refused', reason: 'Not now.' } });
     ipc.list.mockResolvedValue({ success: true, data: listing(null) });
-    expect(await store[method]('lin-1')).toBe('Not now.');
+    expect(await store.stop('lin-1')).toBe('Not now.');
     await vi.waitFor(() => expect(ipc.list).toHaveBeenCalledTimes(1));
+  });
+
+  it('gives the main process\'s words when the stop call itself fails', async () => {
+    ipc.stop.mockResolvedValueOnce({ success: false, error: { message: 'Harness is not ready.' } });
+    ipc.list.mockResolvedValue({ success: true, data: listing(null) });
+    expect(await store.stop('lin-1')).toBe('Harness is not ready.');
   });
 
   describe('account statuses', () => {

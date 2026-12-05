@@ -7,8 +7,12 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PlanQueueStartArgsSchema } from '@contracts/schemas/plan-queue';
 import { ORCHESTRATOR_CORE_TOOL_NAMES } from '../../mcp/orchestrator-mcp-deferral';
 import { PLAN_QUEUE_TOOL_NAMES } from '../../mcp/plan-queue-tools';
+import type { PlanQueueCoordinator } from '../plan-queue-coordinator';
+import { createPlanQueueRun, LINEAR_RUN_PAGE_ONLY_MESSAGE, type RunCreateHost } from '../plan-queue-run-create';
+import { createPlanQueueToolOperations } from '../plan-queue-tool-operations';
 
 const ROOT = join(__dirname, '..', '..', '..', '..');
 const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
@@ -23,26 +27,35 @@ const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
  * - the Linear work source (`plan-queue-linear-source.ts`): the queue's own code, run by the app for a Linear run. It
  *   is reached only through `plan-queue-work-sources.ts`, which imports the source file and not the Linear folder, and
  *   nothing under `src/main/mcp/` names it (the second test below), so no tool, command or RPC method can call it;
- * - the "Spare time" reader and its singleton (`src/main/spare-usage/`): read-only list of labelled tickets for the Plan
- *   Queue page. Nothing under `src/main/mcp/` names them (the last test below);
- * - the "Spare time" confirm service's singleton: it reads one ticket for the page's confirm step, on James's click.
- *   Nothing under `src/main/mcp/` names it either, and the last test lists who may import the service.
- * - the "Spare time" service's singleton: the app's own timer asks Linear whether a ticket is still wanted before it
- *   starts one. It is started from the app's late start-up steps and names no tool; the confirm-calls test above fails
- *   if anything under `src/main/mcp/` imports from the spare-usage folder.
+ * - the spare-time queue and its singleton (`spare-time-queue*.ts`): a read-only list of the tickets in a team's ready status for
+ *   the app's own claim step and the Plan Queue page. Nothing under `src/main/mcp/` names them.
+ * - the "Spare time" service's singleton: the app's own timer reads a ticket live, and its status, before it starts one and
+ *   while it runs. It is started from the app's late start-up steps and names no tool; the approval test below fails if
+ *   anything under `src/main/mcp/` names the spare-usage folder, the spare-time files or the Stop call. There is no confirm
+ *   call at all (a ticket is approved by a person's move in Linear), and the same test fails if one is added.
+ * - the Linear write (`linear-write.ts`) is inside the Linear folder, so the first test does not list it; the write test
+ *   at the end names every file that may mention the write tools or that file, on purpose. `spare-time-comments.ts` only
+ *   makes text and imports nothing from the Linear folder, so it is not an importer either.
+ * - the spare-time outbox sender's wiring (`spare-time-outbox-sender-singleton.ts`): the one file outside the Linear folder
+ *   that names `linear-write`. It hands the sender plain functions for the move, the comment and the comment list, so
+ *   `spare-time-outbox-sender.ts` itself imports nothing from the Linear folder, and it is on both lists on purpose.
+ * - the spare-time run's own file (`plan-queue-spare-time-run.ts`) imports nothing from the Linear folder: the service hands it the
+ *   team rules, the readiness check and the connection's reason, as the page's handler does for the page's run. It is not an
+ *   importer, but it imports `plan-queue-linear-run-create.ts` for the helpers both starts share, so it is on the
+ *   "starts a Linear run" list below on purpose, and the spare-time start test names who may call it.
  * - the "Spare time" IPC handlers (`spare-time-handlers.ts`): they answer the page only, behind the trusted-sender check.
- *   They tell the connection a Linear read failed and turn a Linear failure into Harness's own words. The confirm-service
- *   importers test below lists this file as the one place outside the folder that may use the confirm calls.
+ *   They tell the connection a Linear read failed and turn a Linear failure into Harness's own words. Their one action is Stop,
+ *   which only the app's own window can send.
  */
 const ALLOWED_IMPORTERS: readonly string[] = [
   join('src', 'main', 'ipc', 'handlers', 'plan-queue-linear-handlers.ts'),
   join('src', 'main', 'ipc', 'handlers', 'spare-time-handlers.ts'),
   join('src', 'main', 'plan-queue', 'plan-queue-checked-saves.ts'),
   join('src', 'main', 'plan-queue', 'plan-queue-linear-source.ts'),
-  join('src', 'main', 'spare-usage', 'spare-time-reader.ts'),
-  join('src', 'main', 'spare-usage', 'spare-time-reader-singleton.ts'),
-  join('src', 'main', 'spare-usage', 'spare-time-confirm-singleton.ts'),
+  join('src', 'main', 'spare-usage', 'spare-time-queue.ts'),
+  join('src', 'main', 'spare-usage', 'spare-time-queue-singleton.ts'),
   join('src', 'main', 'spare-usage', 'spare-usage-service-singleton.ts'),
+  join('src', 'main', 'spare-usage', 'spare-time-outbox-sender-singleton.ts'),
 ];
 const IMPORT = /from\s+['"][^'"]*\/linear\/[^'"]*['"]|from\s+['"]\.\/linear\/|linear-call['"]|linear-connector-address['"]/;
 
@@ -101,6 +114,7 @@ describe('the Linear call is not reachable by agents', () => {
       join('src', 'main', 'ipc', 'handlers', 'plan-queue-linear-handlers.ts'),
       join('src', 'main', 'plan-queue', 'plan-queue-coordinator.ts'),
       join('src', 'main', 'plan-queue', 'plan-queue-linear-run-create.ts'),
+      join('src', 'main', 'plan-queue', 'plan-queue-spare-time-run.ts'),
       join('src', 'preload', 'domains', 'plan-queue.preload.ts'),
       join('src', 'preload', 'generated', 'channels.ts'),
     ]);
@@ -109,23 +123,56 @@ describe('the Linear call is not reachable by agents', () => {
     expect(routes).toEqual([]);
   });
 
-  it('reaches the "Spare time" reader from no tool, command or RPC method', () => {
-    // The reader holds ticket text in memory for the page. Nothing under src/main/mcp/ may name it.
-    const reader = /spare-time-reader|SpareTimeReader/;
+  it('starts and stops a spare-time run only from the coordinator and its own file, and from no tool, command, RPC method or page route', () => {
+    // Making a run with no preview and no owner is the step that turns a ticket into work without a person. Nothing under
+    // src/main/mcp/ (the tools, the aio-mcp command, the session RPC and the tools server), no tool operation, no IPC handler,
+    // preload or renderer-facing contract may name it. The spare-usage service's wiring is the one caller outside the Plan Queue.
+    const spare = /createSpareTimeRun|startSpareTimeRun|stopSpareTimeRun|plan-queue-spare-time-run['"]/;
+    const reachers = ['src/main', 'src/preload', 'src/shared', 'packages']
+      .flatMap((folder) => sourceFiles(join(ROOT, folder)))
+      .map((path) => relative(ROOT, path))
+      .filter((path) => !path.endsWith('.test-helpers.ts'))
+      .filter((path) => spare.test(readFileSync(join(ROOT, path), 'utf8')))
+      .sort();
+    expect(reachers).toEqual([
+      join('src', 'main', 'plan-queue', 'plan-queue-coordinator.ts'),
+      join('src', 'main', 'plan-queue', 'plan-queue-spare-time-run.ts'),
+      join('src', 'main', 'spare-usage', 'spare-usage-service-singleton.ts'),
+      join('src', 'main', 'spare-usage', 'spare-usage-service-types.ts'),
+    ]);
     const routes = [...sourceFiles(join(ROOT, 'src/main/mcp')), join(ROOT, 'src/main/plan-queue/plan-queue-tool-operations.ts')]
-      .filter((path) => reader.test(readFileSync(path, 'utf8')));
+      .filter((path) => spare.test(readFileSync(path, 'utf8')) || /spare-time-run|spareTime/.test(readFileSync(path, 'utf8')));
     expect(routes).toEqual([]);
   });
 
-  it('reaches the "Spare time" confirm calls from no tool, command or RPC method', () => {
-    // Confirming is James's own click. A tool, command or RPC method that could confirm would let an agent approve a
-    // ticket's text for him, so nothing under src/main/mcp/ may name the service, import from the spare-usage folder or name the table.
-    const confirm = /spare-time-confirm|SpareTimeConfirm|spare_time_tickets|confirmTicket|unconfirmTicket|showTicket|from\s+['"][^'"]*\/spare-usage\//;
+  it('still refuses plan_queue_start for kind tickets, so no tool starts a Linear or spare-time run through the ordinary Start', async () => {
+    // The tool operation ends in `createPlanQueueRun`, which refuses the kind before it reads anything (the host is never touched).
+    const coordinator = { startRun: (input: Parameters<PlanQueueCoordinator['startRun']>[0]) => createPlanQueueRun(input, {} as RunCreateHost) } as unknown as PlanQueueCoordinator;
+    const operations = createPlanQueueToolOperations(() => coordinator);
+    await expect(operations.start('session-1', PlanQueueStartArgsSchema.parse({ kind: 'tickets' }))).rejects.toThrow(LINEAR_RUN_PAGE_ONLY_MESSAGE);
+    // A spare-time marker smuggled into a plans run's config is refused the same way.
+    await expect(createPlanQueueRun({ parentInstanceId: 'session-1', kind: 'plans', config: { linear: { projects: [{ projectId: 'p', teamId: 't' }], previewLoadedAt: 1, tickets: [], spareTime: true } } }, {} as RunCreateHost))
+      .rejects.toThrow(LINEAR_RUN_PAGE_ONLY_MESSAGE);
+  });
+
+  it('reaches the "Spare time" queue from no tool, command or RPC method', () => {
+    // The queue holds ticket titles in memory for the page. Nothing under src/main/mcp/ may name it.
+    const queue = /spare-time-queue|SpareTimeQueue|readSpareQueue/;
+    const routes = [...sourceFiles(join(ROOT, 'src/main/mcp')), join(ROOT, 'src/main/plan-queue/plan-queue-tool-operations.ts')]
+      .filter((path) => queue.test(readFileSync(path, 'utf8')));
+    expect(routes).toEqual([]);
+  });
+
+  it('lets no agent route name spare time, approve a ticket for a person, or stop a run', () => {
+    // A ticket is approved by a person's move in Linear and stopped by the page's own Stop. A tool, an `aio-mcp` command
+    // (including the privileged settings command), a session RPC method or the tools server that could name spare time would
+    // let an agent do either, so nothing under src/main/mcp/ may name the folder, its files, its calls or its channels.
+    const spareTime = /spare-usage\/|spare-time|SpareTime|spare_time|SPARE_TIME|getSpareUsageService|stopTicket|spareTimeAccounts/;
     const routes = [...sourceFiles(join(ROOT, 'src/main/mcp')), join(ROOT, 'src/main/plan-queue/plan-queue-tool-operations.ts')]
       .map((path) => relative(ROOT, path))
-      .filter((path) => confirm.test(readFileSync(join(ROOT, path), 'utf8')));
+      .filter((path) => spareTime.test(readFileSync(join(ROOT, path), 'utf8')));
     expect(routes).toEqual([]);
-    // The registered tool names the agent-facing code lists: none is about spare time or confirming a ticket.
+    // The registered tool names the agent-facing code lists: none is about spare time.
     const names = [...PLAN_QUEUE_TOOL_NAMES, ...ORCHESTRATOR_CORE_TOOL_NAMES];
     expect(names.length).toBeGreaterThan(10);
     expect(names.filter((name) => /spare|confirm/i.test(name))).toEqual([]);
@@ -136,13 +183,43 @@ describe('the Linear call is not reachable by agents', () => {
     expect(methods.filter((method) => /spare|confirm/i.test(method))).toEqual([]);
   });
 
-  it('imports the "Spare time" confirm service only from its own folder and the page\'s handler', () => {
-    const service = /spare-time-confirm/;
-    const importers = ['src/main', 'src/preload', 'src/shared', 'packages']
+  it('has no confirm channel, call or table anywhere, so nothing can approve a ticket but a person in Linear', () => {
+    const confirm = /spare-time-confirm|SpareTimeConfirm|spare_time_tickets|SPARE_TIME_(CONFIRM|UNCONFIRM|SHOW)|confirmTicket|unconfirmTicket|spare-time:(confirm|unconfirm|show)/;
+    // The renderer is scanned too: the page is read-only and has no confirm, take-back or read-and-confirm call.
+    const found = ['src/main', 'src/preload', 'src/shared', 'src/renderer', 'packages']
       .flatMap((folder) => sourceFiles(join(ROOT, folder)))
       .map((path) => relative(ROOT, path))
-      .filter((path) => !path.startsWith(join('src', 'main', 'spare-usage') + sep))
-      .filter((path) => service.test(readFileSync(join(ROOT, path), 'utf8')));
-    expect(importers.filter((path) => path !== join('src', 'main', 'ipc', 'handlers', 'spare-time-handlers.ts'))).toEqual([]);
+      // The migration that drops the old table has to name it.
+      .filter((path) => !path.endsWith('spare-time-ticket-drop-migration.ts'))
+      .filter((path) => confirm.test(readFileSync(join(ROOT, path), 'utf8')));
+    expect(found).toEqual([]);
+  });
+
+  it('names the Linear write tools only in the call and the write file, and in no tool, command or RPC method', () => {
+    // A write changes a ticket in James's name. Only Harness's own code may do it, one file at a time: the outbox sender's
+    // wiring file is on this list on purpose, and the sender itself is given the functions and names none of these.
+    const write = /callLinearWriteTool|LINEAR_WRITE_TOOLS|save_issue|save_comment|moveLinearTicket|postLinearComment|linear-write['"]/;
+    const reachers = ['src/main', 'src/preload', 'src/shared', 'packages']
+      .flatMap((folder) => sourceFiles(join(ROOT, folder)))
+      .map((path) => relative(ROOT, path))
+      .filter((path) => write.test(readFileSync(join(ROOT, path), 'utf8')))
+      .sort();
+    expect(reachers).toEqual([
+      join('src', 'main', 'plan-queue', 'linear', 'linear-call.ts'),
+      join('src', 'main', 'plan-queue', 'linear', 'linear-write.ts'),
+      join('src', 'main', 'spare-usage', 'spare-time-outbox-sender-singleton.ts'),
+    ]);
+    const routes = [...sourceFiles(join(ROOT, 'src/main/mcp')), join(ROOT, 'src/main/plan-queue/plan-queue-tool-operations.ts')]
+      .filter((path) => write.test(readFileSync(path, 'utf8')) || /spare-time-(comments|claim|outbox)|SpareTime(Claim|Outbox)/.test(readFileSync(path, 'utf8')));
+    expect(routes).toEqual([]);
+  });
+
+  it('keeps the read call read-only and the comment wording free of the Linear folder', () => {
+    const call = readFileSync(join(ROOT, 'src/main/plan-queue/linear/linear-call.ts'), 'utf8');
+    const listed = /export const LINEAR_TOOLS = \[([^\]]*)\]/.exec(call)?.[1] ?? '';
+    expect(listed).toContain('whoami');
+    expect(listed).not.toMatch(/save_|delete_|create_|update_/);
+    const comments = readFileSync(join(ROOT, 'src/main/spare-usage/spare-time-comments.ts'), 'utf8');
+    expect(IMPORT.test(comments)).toBe(false);
   });
 });

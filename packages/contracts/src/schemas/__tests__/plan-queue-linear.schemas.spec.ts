@@ -117,6 +117,51 @@ describe('Plan Queue Linear team rules', () => {
     expect(PlanQueueLinearTeamsSchema.safeParse([team({ providers: [' '] })]).success).toBe(false);
   });
 
+  describe('ready status and named members', () => {
+    const jim = { userId: 'u-jim', name: 'Jim' };
+
+    it('accepts them on an own team, and an old team with neither', () => {
+      expect(PlanQueueLinearTeamsSchema.safeParse([team({ readyStatus: status('r1', 'unstarted'), namedMembers: [jim] })]).success).toBe(true);
+      expect(PlanQueueLinearTeamsSchema.safeParse([team()]).success).toBe(true);
+    });
+
+    it('refuses a ready status that is not of the unstarted kind', () => {
+      expect(PlanQueueLinearTeamsSchema.safeParse([team({ readyStatus: status('r1', 'started') })]).success).toBe(false);
+      expect(PlanQueueLinearTeamsSchema.safeParse([team({ readyStatus: status('r1', 'backlog') })]).success).toBe(false);
+    });
+
+    it('refuses a ready status that is the hand-back status', () => {
+      expect(PlanQueueLinearTeamsSchema.safeParse([team({ readyStatus: status('s2', 'unstarted') })]).success).toBe(false);
+    });
+
+    it('refuses both on a client team, even when empty', () => {
+      expect(PlanQueueLinearTeamsSchema.safeParse([clientTeam({ readyStatus: status('r1', 'unstarted') })]).success).toBe(false);
+      expect(PlanQueueLinearTeamsSchema.safeParse([clientTeam({ namedMembers: [jim] })]).success).toBe(false);
+      expect(PlanQueueLinearTeamsSchema.safeParse([clientTeam({ namedMembers: [] })]).success).toBe(false);
+    });
+
+    it('allows at most ten named members, each once, with a name', () => {
+      const many = (count: number) => Array.from({ length: count }, (_, index) => ({ userId: `u${index}`, name: `U${index}` }));
+      expect(PlanQueueLinearTeamsSchema.safeParse([team({ namedMembers: many(10) })]).success).toBe(true);
+      expect(PlanQueueLinearTeamsSchema.safeParse([team({ namedMembers: many(11) })]).success).toBe(false);
+      expect(PlanQueueLinearTeamsSchema.safeParse([team({ namedMembers: [jim, jim] })]).success).toBe(false);
+      expect(PlanQueueLinearTeamsSchema.safeParse([team({ namedMembers: [{ userId: 'u1', name: ' ' }] })]).success).toBe(false);
+      expect(PlanQueueLinearTeamsSchema.safeParse([team({ namedMembers: [{ userId: 'u1', name: 'A', extra: 1 }] })]).success).toBe(false);
+    });
+
+    it('refuses null for either field, so an empty one is left out and never stored as null', () => {
+      expect(PlanQueueLinearTeamsSchema.safeParse([team({ readyStatus: null })]).success).toBe(false);
+      expect(PlanQueueLinearTeamsSchema.safeParse([team({ namedMembers: null })]).success).toBe(false);
+    });
+
+    it('loads a team saved before the fields existed and gives it back unchanged', () => {
+      const before = team();
+      const parsed = PlanQueueLinearTeamsSchema.safeParse([before]);
+      expect(parsed.success).toBe(true);
+      expect(parsed.success && JSON.stringify(parsed.data)).toBe(JSON.stringify([before]));
+    });
+  });
+
   it('checks shape only, so a status that no longer exists in Linear is still accepted', () => {
     expect(PlanQueueLinearTeamsSchema.safeParse([team({ startedStatus: status('deleted-in-linear', 'started') })]).success).toBe(true);
   });

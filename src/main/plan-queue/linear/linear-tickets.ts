@@ -24,6 +24,7 @@ import {
   type LinearListedTicketRaw,
   type LinearTicketDetailRaw,
 } from './linear-ticket-schemas';
+import { statusStays, type LinearStatusStay } from './linear-state-history';
 
 /** Linear's most results per page for the list and comment tools is 250; 50 matches the project list. */
 const PAGE_SIZE = 50;
@@ -46,7 +47,7 @@ const LIST_FIELDS = [
   'teamId',
 ] as const;
 
-const DETAIL_FIELDS = [...LIST_FIELDS, 'description', 'relations', 'attachments'] as const;
+const DETAIL_FIELDS = [...LIST_FIELDS, 'description', 'relations', 'attachments', 'stateHistory'] as const;
 
 /** A call that would pass the limit. Not a `LinearCallError`: it is Harness's own budget, not a Linear failure. */
 export class LinearCallLimitError extends Error {
@@ -123,6 +124,8 @@ export interface LinearTicket extends LinearListedTicket {
   description: string;
   relations: LinearTicketRelations;
   attachmentNames: string[];
+  /** Each stay in a status, oldest first; null when Linear sent no history Harness can read. */
+  stateHistory: LinearStatusStay[] | null;
 }
 
 export interface LinearComment {
@@ -165,6 +168,29 @@ export async function listLinearTickets(
   const started = counter.calls;
   const raw = await readListPages({ project: input.projectId, state }, counter, dependencies);
   return { value: raw.map(listedTicket), calls: counter.calls - started };
+}
+
+/**
+ * Every ticket of one team in one status, every page. `statusId` is the status id James saved for the team. The connector
+ * is asked for the team and the status, and the result is checked again: a ticket of any other team, or of a kind other
+ * than not-started (a ready status is always of that kind), is dropped, and one seen twice is kept once, so the list
+ * is the same if the connector ignored a filter.
+ */
+export async function listLinearTicketsByTeamStatus(
+  teamId: string,
+  statusId: string,
+  counter: LinearCallCounter,
+  dependencies?: LinearCallDependencies,
+): Promise<LinearRead<LinearListedTicket[]>> {
+  if (!teamId || !statusId) throw new Error('A ticket list by team needs a team id and a status id.');
+  const started = counter.calls;
+  const raw = await readListPages({ team: teamId, state: statusId }, counter, dependencies);
+  const tickets = new Map<string, LinearListedTicket>();
+  for (const ticket of raw.map(listedTicket)) {
+    if (ticket.team.id !== teamId || ticket.status.kind !== 'unstarted' || tickets.has(ticket.id)) continue;
+    tickets.set(ticket.id, ticket);
+  }
+  return { value: [...tickets.values()], calls: counter.calls - started };
 }
 
 /** Linear's kind words for the statuses a label list reads: not started, and the backlog. One call set each. */
@@ -215,7 +241,7 @@ export async function countLinearLabelsNamed(
 
 /** Every page of `list_issues` for one filter, each page counted against the limit before it is asked for. */
 function readListPages(
-  filter: { project: string; state: string } | { label: string; state: string },
+  filter: { project: string; state: string } | { label: string; state: string } | { team: string; state: string },
   counter: LinearCallCounter,
   dependencies?: LinearCallDependencies,
 ): Promise<LinearListedTicketRaw[]> {
@@ -316,6 +342,7 @@ function detailedTicket(raw: LinearTicketDetailRaw): LinearTicket {
       duplicateOf: related(raw.relations.duplicateOf),
     },
     attachmentNames: raw.attachments.filter((name) => name !== ''),
+    stateHistory: statusStays(raw.stateHistory),
   };
 }
 

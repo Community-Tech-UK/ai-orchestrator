@@ -35,6 +35,11 @@ export const PlanQueueLinearRunQuerySchema = z.object({
   /** Unix milliseconds when the preview was loaded. */
   previewLoadedAt: z.number().int().positive(),
   tickets: z.array(PlanQueueLinearRunTicketSchema).max(PLAN_QUEUE_LINEAR_RUN_MAX_TICKETS),
+  /**
+   * True for a spare-time run: one ticket, one account, no owning session and no question to James (`plan-queue-spare-time-run.ts`).
+   * Absent on every run that came before, and on every run James starts from the page.
+   */
+  spareTime: z.literal(true).optional(),
 }).strict();
 
 export type PlanQueueLinearRunProject = z.infer<typeof PlanQueueLinearRunProjectSchema>;

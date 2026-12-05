@@ -51,7 +51,7 @@ src/main/
 ├── security/         # Secret detection, path validation, redaction
 ├── session/          # Session continuity, checkpoints, recovery
 ├── session-watcher/  # Judges finished turns of the user's chat sessions: carry on, finished, or needs you
-├── spare-usage/      # Spends an account's unused weekly usage on confirmed "Spare time" Linear tickets near the reset
+├── spare-usage/      # Spends an account's unused weekly usage on "Ready" Linear tickets in James's own teams near the reset
 ├── skills/           # Extensible skills framework
 ├── tasks/            # Background tasks, todo management
 ├── tools/            # External tools integration
@@ -137,11 +137,12 @@ Located in `src/main/orchestration/` (27 files):
 
 ## Spare weekly usage
 
-Located in `src/main/spare-usage/`. Near an account's weekly reset it runs small research jobs from "Spare time" Linear tickets on that account's unused usage. Stage 1 only reads Linear, only in James's own teams, and only on this Mac.
+Located in `src/main/spare-usage/`. Near an account's weekly reset it works on the most urgent ticket in a ready status in James's own Linear teams, using that account's unused usage, one run per account. Only on this Mac.
 
 - **Decision** (`spare-usage-decision.ts`, numbers in `spare-usage-constants.ts`): one pure function per account that says start, wait or stop, with a reason code. From 36 hours before the reset it keeps back a share of the week that shrinks to nothing at the reset. It never starts on stale readings, past the 5-hour and weekly limits, while paid extra credits are allowed, or within 30 minutes of James's own use.
-- **Service** (`spare-usage-service.ts`, started from `late-runtime-initialization-steps.ts`): gathers the facts from quota readings and session events, settles running rows and stops jobs that must stop. A job is an automation tied to exactly one account (`useSpareUsage` on the account profile is the per-account switch, off by default), created by `spare-time-job.ts` and run by the normal automation runner, so "Pause everything" and the workload check still apply. It has no Harness tools, helper agents or other providers.
-- **Tickets** (`spare-time-reader.ts`, `spare-time-ticket-store.ts`, `spare-time-confirm.ts`, `spare-time-changes.ts`): the reader lists labelled tickets, the store keeps one row each (migration 060), and a ticket runs only after James confirms the exact brief shown. A change in Linear after confirming holds it. Confirming is reachable only from the app's own window over IPC (`spare-time-handlers.ts`, `spare-time:*` channels), never from an MCP tool or a session.
+- **Service** (`spare-usage-service.ts`, with `spare-usage-running.ts`; started from `late-runtime-initialization-steps.ts`): gathers the facts from quota readings and session events. A pass settles ended claims, applies the stop lines, re-reads running tickets (at most every 4 minutes), then starts. Starting reads the queue (`spare-time-queue.ts`) and then each candidate ticket live: it must still be in the team's ready status, in the same team and project, with a brief that fits. The Plan Queue then makes the run (`plan-queue-spare-time-run.ts`) and, in one transaction, the claim row and its two Linear writes (move to In Progress, comment). `useSpareUsage` on the account profile is the per-account switch, off by default. A leftover stage 1 automation is stopped and deleted at start-up.
+- **Linear writes** (`spare-time-claim-store.ts`, `spare-time-outbox-store.ts`, `spare-time-outbox-sender.ts`, `spare-time-outcome.ts`): every write is recorded before it is sent and sent in order, so a crash or a Linear outage loses none and repeats none. A landed ticket goes to Ready for QA/Test with the commit; a stopped, edited or failed one goes back to Todo with its reason. Nothing is ever moved to Done. An edit, a team or project change, or a person's move stops the run.
+- **Page** (`spare-time-view.ts`, `spare-time-handlers.ts`, `spare-time:*` channels; `spare-time-changes.ts` announces changes): the list and Stop are reachable only from the app's own window over IPC, never from an MCP tool or a session.
 - **Surfaces:** the "Spare time" section of the Plan Queue page and the switch with its status line on Settings, Accounts, backed by `SpareTimeStore` in the renderer.
 
 ## Session-Linked Sidechats

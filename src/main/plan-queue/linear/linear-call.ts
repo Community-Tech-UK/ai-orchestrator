@@ -6,8 +6,9 @@
  *   point elsewhere is refused before any request is made.
  * - The token is attached only by `connectRemoteConnector`, which refuses other origins and never follows redirects.
  *   This file never reads, copies, logs or stores it: it passes `getAccessToken` straight through.
- * - Only reads are in the tool list. No agent can reach this: nothing registers it as an MCP tool, `aio-mcp` command
- *   or session RPC method.
+ * - `callLinearTool` sends reads only. The two writes (a status move and a comment) have their own list and their own
+ *   function, `callLinearWriteTool`, which only `linear-write.ts` calls. No agent can reach either: nothing registers
+ *   them as an MCP tool, `aio-mcp` command or session RPC method.
  */
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SseError } from '@modelcontextprotocol/sdk/client/sse.js';
@@ -25,7 +26,7 @@ import { LinearCallError, type LinearConnectorProblem } from './linear-errors';
 
 const logger = getLogger('PlanQueueLinear');
 
-/** Every tool Harness calls on Linear's connector. All reads; writes arrive with the write-back phase. */
+/** Every tool `callLinearTool` sends to Linear's connector. All reads: a write is refused here. */
 export const LINEAR_TOOLS = [
   'whoami',
   'list_teams',
@@ -38,6 +39,10 @@ export const LINEAR_TOOLS = [
   'list_comments',
 ] as const;
 export type LinearTool = (typeof LINEAR_TOOLS)[number];
+
+/** The only writes Harness makes: move a ticket to a status, and post a comment. Sent by `callLinearWriteTool` alone. */
+export const LINEAR_WRITE_TOOLS = ['save_issue', 'save_comment'] as const;
+export type LinearWriteTool = (typeof LINEAR_WRITE_TOOLS)[number];
 
 export const LINEAR_CALL_TIMEOUT_MS = 30_000;
 const DETAIL_LIMIT = 500;
@@ -83,6 +88,24 @@ export async function callLinearTool<T>(
 }
 
 /**
+ * Sends one write to the connector in the saved Linear connection, through the same address checks as a read. Only
+ * `save_issue` and `save_comment` pass. Which tickets may be written to is decided by the code that calls
+ * `linear-write.ts`, not here.
+ */
+export async function callLinearWriteTool<T>(
+  tool: LinearWriteTool,
+  args: Record<string, unknown>,
+  resultSchema: z.ZodType<T>,
+  dependencies?: LinearCallDependencies,
+): Promise<T> {
+  if (!LINEAR_WRITE_TOOLS.includes(tool)) throw new Error(`Harness does not write to Linear with "${String(tool)}".`);
+  const deps = dependencies ?? (await defaultDependencies());
+  const connection = deps.readConnection();
+  if (!connection) throw new LinearCallError('not-set-up', 'No Linear connection has been set up.');
+  return callAllowedTool(connection.connectorId, tool, args, resultSchema, deps);
+}
+
+/**
  * Calls a tool on a named connector, for choosing and confirming a connection before anything is saved. It passes the
  * same address check as a saved connection.
  */
@@ -95,6 +118,17 @@ export async function callLinearToolOnConnector<T>(
 ): Promise<T> {
   if (!LINEAR_TOOLS.includes(tool)) throw new Error(`Harness does not call the Linear tool "${String(tool)}".`);
   const deps = dependencies ?? (await defaultDependencies());
+  return callAllowedTool(connectorId, tool, args, resultSchema, deps);
+}
+
+/** The call itself, after the caller has checked the tool against its own list. */
+async function callAllowedTool<T>(
+  connectorId: string,
+  tool: LinearTool | LinearWriteTool,
+  args: Record<string, unknown>,
+  resultSchema: z.ZodType<T>,
+  deps: LinearCallDependencies,
+): Promise<T> {
   const started = Date.now();
   try {
     const result = await runCall(deps, connectorId, tool, args, resultSchema);
@@ -129,7 +163,7 @@ function connectorUnavailable(problem: LinearConnectorProblem): LinearCallError 
 async function runCall<T>(
   deps: LinearCallDependencies,
   connectorId: string,
-  tool: LinearTool,
+  tool: LinearTool | LinearWriteTool,
   args: Record<string, unknown>,
   resultSchema: z.ZodType<T>,
 ): Promise<T> {

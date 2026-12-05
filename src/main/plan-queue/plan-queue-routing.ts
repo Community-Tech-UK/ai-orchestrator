@@ -8,7 +8,8 @@
  * are automatic. Workers are a ranked list: each new worker session starts on
  * the first choice with usage left (`plan-queue-route-usage.ts`). An optional
  * step-up choice takes over a document, once, when its worker fails every
- * verification round (`plan-queue-step-up.ts`). Explicit
+ * verification round (`plan-queue-step-up.ts`). A pinned run (spare time) is the one exception to that order: its worker is
+ * the pinned provider and account whatever is saved, with no step-up. Explicit
  * choices are validated up front so a bad choice refuses the run with a plain
  * reason instead of parking every item later.
  *
@@ -90,6 +91,12 @@ export interface PlanQueueParentRoute {
   copilotAccountProfileId?: string;
 }
 
+/** One provider and one account: a pinned run's worker, whatever James saved for workers (`plan-queue-spare-time-run.ts`). */
+export interface PlanQueuePin {
+  provider: string;
+  accountProfileId: string;
+}
+
 /** An agent's per-run choices; each applies only where James's saved list for that role is empty. */
 export interface PlanQueueRoutingOverride {
   workers?: PlanQueueRouteChoice[];
@@ -99,6 +106,11 @@ export interface PlanQueueRoutingOverride {
   relaxExclusions?: boolean;
   /** The run's repository root; a per-run checker list is refused where a work Copilot rule applies. */
   workspaceCwd?: string;
+  /**
+   * Replaces the saved and per-run workers with this one provider and account, and drops every step-up worker (a step-up
+   * goes to another provider). Checkers stay on James's saved or automatic choice.
+   */
+  pinned?: PlanQueuePin;
 }
 
 /** Thrown when an explicit choice cannot be honoured; the message is for James. */
@@ -301,18 +313,20 @@ function assertChoices(choices: readonly PlanQueueRouteChoice[], role: 'worker' 
 
 /** The routing a new run fixes. Throws `PlanQueueRoutingError` for an explicit choice it cannot honour. */
 export function resolveRunRouting(
-  parent: PlanQueueParentRoute,
+  /** The session that starts the run; a pinned run has none, since the pin names its worker. */
+  parent: PlanQueueParentRoute | undefined,
   override: PlanQueueRoutingOverride | undefined,
   deps: PlanQueueRoutingDeps = defaultPlanQueueRoutingDeps(),
 ): ResolvedRunRouting {
   const saved = deps.readSaved();
   const relax = override?.relaxExclusions === true;
-  const savedWorkers = saved.workers.length > 0;
+  const pin = override?.pinned;
+  const savedWorkers = !pin && saved.workers.length > 0;
   const savedCheckers = saved.verifiers.length > 0;
   const setAside: ResolvedRunRouting['setAside'] = [
     ...(savedWorkers && override?.workers !== undefined ? ['workers' as const] : []),
     ...(savedCheckers && override?.verifiers !== undefined ? ['checkers' as const] : []),
-    ...(saved.stepUp && override?.stepUp ? ['step-up' as const] : []),
+    ...(!pin && saved.stepUp && override?.stepUp ? ['step-up' as const] : []),
   ];
   const chosenVerifiers = savedCheckers ? saved.verifiers : override?.verifiers ?? [];
   assertChoices(chosenVerifiers, 'verifier', deps, relax);
@@ -325,19 +339,19 @@ export function resolveRunRouting(
     );
   }
   const checkersChosenBy = verifiers.length === 0 ? {} : { checkersChosenBy: perRunCheckers ? 'run' as const : 'saved' as const };
-  const explicitWorkers = savedWorkers ? saved.workers : override?.workers ?? [];
+  const explicitWorkers = pin ? [{ provider: pin.provider, accountProfileIds: [pin.accountProfileId] }] : savedWorkers ? saved.workers : override?.workers ?? [];
   let workers: PlanQueueRouteChoice[];
   const accountNotes: string[] = [];
   if (explicitWorkers.length > 0) {
     assertChoices(explicitWorkers, 'worker', deps, relax);
     workers = explicitWorkers.map(normalizeChoice);
   } else {
-    const inherited = inheritedWorker(parent, deps, relax);
+    const inherited = inheritedWorker(parent ?? {}, deps, relax);
     workers = inherited ? [inherited.choice] : [];
     if (inherited?.note) accountNotes.push(inherited.note);
   }
   if (workers.length === 0 && deps.readAccountRules().never.length > 0) throw new PlanQueueRoutingError(NO_PROVIDER_FOR_NEVER_USE);
-  const chosenStepUp = saved.stepUp ?? override?.stepUp;
+  const chosenStepUp = pin ? undefined : saved.stepUp ?? override?.stepUp;
   if (chosenStepUp) assertRouteChoice(chosenStepUp, 'step-up', deps, relax);
   const stepUp = chosenStepUp ? normalizeChoice(chosenStepUp) : undefined;
   if (override?.workspaceCwd) assertWorkerCopilotSeat(workers, override.workspaceCwd, deps, stepUp);

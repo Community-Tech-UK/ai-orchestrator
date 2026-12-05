@@ -1,14 +1,13 @@
 /**
- * The app's one spare-usage service, wired to the real usage service, account store, settings, automation runner,
- * "Pause everything"/workload gates, sessions, confirm service and folder links. Kept apart from the service so its
- * tests never load the app's singletons.
+ * The app's one spare-usage service, wired to the real usage service, account store, settings, Plan Queue, Linear queue
+ * and live ticket read, claim and outbox tables, "Pause everything"/workload gates and sessions. Kept apart from the
+ * service so its tests never load the app's singletons. This is the one place the service meets Linear (the live read of
+ * a ticket and of its status) and the Plan Queue's spare-time start, so it is on the "not reachable by an agent" lists on
+ * purpose (`linear-not-agent-reachable.spec.ts`).
  *
  * `startSpareUsageService` is the one line the late start-up list calls; it handles its own errors, so a failure here
  * never stops Harness opening. `stopSpareUsageService` is called where the Plan Queue's own shutdown is.
  */
-import { app } from 'electron';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { DEFAULT_PLAN_QUEUE_ACCOUNT_RULES } from '@contracts/schemas/plan-queue';
 import { getAutomationRunner, getAutomationScheduler, getAutomationStore } from '../automations';
 import { isAccountTied } from '../automations/automation-account-tied';
@@ -19,36 +18,27 @@ import { hasConfiguredInitialPrompt } from '../instance/lifecycle/initial-prompt
 import type { InstanceManager, InstanceStateChangedEvent } from '../instance/instance-manager';
 import { getLogger } from '../logging/logger';
 import { isActiveLoopChat } from '../observation/active-loop-chat';
-import { getLinearFolderLinkService } from '../plan-queue/linear/linear-folder-links-singleton';
+import { getLinearConnectionService } from '../plan-queue/linear/linear-connection-singleton';
+import { isProviderAllowedForTeam } from '../plan-queue/linear/linear-team-checks';
+import { isLinearTeamReady } from '../plan-queue/linear/linear-team-rules-singleton';
+import { readLiveTicket } from '../plan-queue/linear/linear-ticket-live-read';
+import { readTicketStatus } from '../plan-queue/linear/linear-ticket-status';
+import { getPlanQueueCoordinator } from '../plan-queue/plan-queue-coordinator';
+import { setSpareTimeChangeHandler } from '../plan-queue/plan-queue-linear-source';
+import { getPlanQueueLinearTicketStore } from '../plan-queue/plan-queue-linear-ticket-store-singleton';
 import { getProviderAccountStore } from '../providers/account-pool/provider-account-store';
 import { getWorkAdmission } from '../work-admission/work-admission';
 import type { ProviderId } from '../../shared/types/provider-quota.types';
-import type { AutomationRun } from '../../shared/types/automation.types';
 import { announceSpareTimeChanged } from './spare-time-changes';
-import { getSpareTimeConfirmService } from './spare-time-confirm-singleton';
-import { realSpareJobFolderOperations, resolveSpareJobFolder } from './spare-time-job';
-import { getSpareTimeTicketStore } from './spare-time-ticket-store-singleton';
+import { getSpareTimeClaimStore, getSpareTimeOutboxStore } from './spare-time-claim-store-singleton';
+import { getSpareTimeOutboxSender } from './spare-time-outbox-sender-singleton';
+import { readSpareQueue } from './spare-time-queue-singleton';
 import type { SpareUsageDependencies } from './spare-usage-service-types';
-import { SpareUsageService } from './spare-usage-service';
+import { NO_STORE_NOTE, SpareUsageService } from './spare-usage-service';
 
 const logger = getLogger('SpareUsage');
-const OUTPUT_FOLDER_NAME = 'automation-run-output';
 
 let instance: SpareUsageService | null = null;
-
-/** The run's final answer, read from its output file. Only a file inside the runner's own output folder is read. */
-async function readFinalAnswer(run: AutomationRun): Promise<string | null> {
-  if (!run.outputFullRef) return null;
-  const folder = path.join(app.getPath('userData'), OUTPUT_FOLDER_NAME) + path.sep;
-  const file = path.resolve(run.outputFullRef);
-  if (!file.startsWith(folder)) return null;
-  try {
-    const text: unknown = (JSON.parse(await readFile(file, 'utf-8')) as { lastAssistantOutput?: unknown }).lastAssistantOutput;
-    return typeof text === 'string' && text.trim() ? text : null;
-  } catch {
-    return null;
-  }
-}
 
 function realDependencies(instanceManager: InstanceManager): SpareUsageDependencies {
   const settings = getSettingsManager();
@@ -56,8 +46,43 @@ function realDependencies(instanceManager: InstanceManager): SpareUsageDependenc
   const quota = getProviderQuotaService();
   return {
     now: () => Date.now(),
-    store: getSpareTimeTicketStore,
-    confirm: getSpareTimeConfirmService(),
+    claims: getSpareTimeClaimStore,
+    queue: { read: readSpareQueue },
+    linear: {
+      readTicket: (identifier) => readLiveTicket(identifier),
+      noteReadFailure: () => getLinearConnectionService().noteCallFailure(),
+    },
+    outbox: {
+      sendDue: () => getSpareTimeOutboxSender(readTicketStatus)?.sendDue() ?? Promise.resolve(),
+      openWrites: (linearId) => (getSpareTimeOutboxStore()?.listForTicket(linearId) ?? [])
+        .filter((row) => row.state === 'pending' || row.state === 'sending')
+        .map((row) => ({ claimId: row.claimId, op: row.op })),
+    },
+    planQueue: {
+      startRun: async (input) => {
+        const claims = getSpareTimeClaimStore();
+        if (!claims) throw new Error(NO_STORE_NOTE);
+        await getPlanQueueCoordinator().startSpareTimeRun(input, {
+          readTeams: () => settings.getAll().planQueueLinearTeams ?? [],
+          isTeamReady: (teamId) => isLinearTeamReady(teamId),
+          connectionReason: () => getLinearConnectionService().reasonToHold(),
+          claims,
+        });
+      },
+      stopRun: (runId, reason) => getPlanQueueCoordinator().stopSpareTimeRun(runId, reason),
+      getRun: (runId) => getPlanQueueCoordinator().store.getRun(runId),
+      getItem: (itemId) => getPlanQueueCoordinator().store.getItem(itemId),
+      ticketRecord: (itemId) => {
+        const record = getPlanQueueLinearTicketStore()?.get(itemId);
+        return record && { approvedHash: record.approvedHash, approvedTitle: record.approvedTitle, teamId: record.teamId, projectId: record.projectId };
+      },
+      onChanged: (listener) => {
+        const coordinator = getPlanQueueCoordinator();
+        coordinator.on('state-changed', listener);
+        return () => { coordinator.off('state-changed', listener); };
+      },
+      setChangeHandler: setSpareTimeChangeHandler,
+    },
     quota: {
       snapshot: (provider, accountProfileId) => quota.getSnapshot(provider as ProviderId, accountProfileId),
       refresh: (provider, accountProfileId) => quota.refresh(provider as ProviderId, accountProfileId, { force: true }),
@@ -71,15 +96,11 @@ function realDependencies(instanceManager: InstanceManager): SpareUsageDependenc
       paidCreditsAllowed: () => settings.get('sessionAllowProviderOverage') === true,
       accountRules: () => settings.getAll().planQueueAccountRules ?? DEFAULT_PLAN_QUEUE_ACCOUNT_RULES,
       teams: () => settings.getAll().planQueueLinearTeams ?? [],
+      providerAllowed: (team, provider) => team !== undefined && isProviderAllowedForTeam(team, provider),
     },
+    // Only to clear up what stage 1 left behind: spare time makes no automation now.
     automations: {
-      create: async (input) => {
-        // No next fire time: the scheduler never picks the job up. Announced as the Automations page's create does.
-        const automation = await getAutomationStore().create(input, null);
-        events.emitChanged({ automation, automationId: automation.id, type: 'created' });
-        return automation;
-      },
-      get: (automationId) => getAutomationStore().get(automationId),
+      listTied: async () => (await getAutomationStore().list()).filter((automation) => isAccountTied(automation.action)),
       remove: async (automationId) => {
         // The page's own delete, in its order.
         const { runningInstanceIds } = await getAutomationStore().delete(automationId);
@@ -87,18 +108,8 @@ function realDependencies(instanceManager: InstanceManager): SpareUsageDependenc
         getAutomationScheduler().deactivate(automationId);
         events.emitChanged({ automation: null, automationId, type: 'deleted' });
       },
-      listTied: async () => (await getAutomationStore().list()).filter((automation) => isAccountTied(automation.action)),
-      runsOf: (automationId) => getAutomationStore().listRuns({ automationId, limit: 5 }),
-      getRun: (runId) => getAutomationStore().getRun(runId),
-      cancelPending: (automationId) => {
-        for (const run of getAutomationStore().cancelPending(automationId)) events.emitRunChanged({ automationId, run });
-      },
-      fire: (automationId, options) => getAutomationRunner().fire(automationId, options),
+      runsOf: (automationId) => getAutomationStore().listRuns({ automationId, limit: 20 }),
       stopRun: (runId, reason) => getAutomationRunner().stopRun(runId, reason),
-      onRunTerminal: (listener) => {
-        events.on('automation:run-terminal', listener);
-        return () => { events.off('automation:run-terminal', listener); };
-      },
     },
     instances: {
       get: (instanceId) => instanceManager.getInstance(instanceId),
@@ -124,18 +135,11 @@ function realDependencies(instanceManager: InstanceManager): SpareUsageDependenc
         return () => { instanceManager.off('instance:state-changed', onChanged); };
       },
     },
-    // A job tied to one account never runs elsewhere and never waits for a computer, so the runner's own check for it
-    // carries no computer context: the same two gates, "Pause everything" and the workload level.
+    // The same two gates as before a scheduled job: "Pause everything" and the workload level.
     admission: () => {
       const decision = getWorkAdmission().check('automation-run', {});
       return decision.allowed ? { allowed: true } : { allowed: false, reason: decision.detail };
     },
-    resolveFolder: (ticket) => resolveSpareJobFolder(ticket, {
-      readLinks: () => getLinearFolderLinkService().readAll(),
-      userDataPath: () => app.getPath('userData'),
-      ...realSpareJobFolderOperations,
-    }),
-    readAnswer: readFinalAnswer,
   };
 }
 
@@ -152,11 +156,11 @@ export async function startSpareUsageService(instanceManager: InstanceManager): 
     instance.on('changed', announceSpareTimeChanged);
     await instance.start();
   } catch (error) {
-    logger.warn('Spare usage service failed to start; spare time jobs will not run', { errorName: error instanceof Error ? error.name : 'unknown' });
+    logger.warn('Spare usage service failed to start; spare time will not start any work', { errorName: error instanceof Error ? error.name : 'unknown' });
   }
 }
 
-/** Stops the service at quit. A job already running is left to the runner. */
+/** Stops the service at quit. A run already going is left to the Plan Queue. */
 export function stopSpareUsageService(): void {
   instance?.shutdown();
 }
