@@ -215,6 +215,59 @@ describe('requestLiveTitle', () => {
       expect(recordModelCall).not.toHaveBeenCalled();
     });
 
+    it('asks the replacement process when an account switch ends the first one mid-request', async () => {
+      // Real channels: the first process exits before replying, as when a new
+      // session is moved to another account seconds after it starts.
+      const firstChannel = new ClaudeControlChannel();
+      const first = {
+        requestControl: (subtype: string, fields: Record<string, unknown>, timeoutMs: number) =>
+          firstChannel.request({ sendControlRequest: async () => {
+            queueMicrotask(() => firstChannel.failAll('process-exited'));
+          } }, subtype, fields, { timeoutMs }),
+        getAdapterCapabilities: () => ({ residentSession: true }),
+      };
+      const second = channelAdapter(() => ({
+        type: 'control_response',
+        response: { subtype: 'success', response: { title: 'Busy day planning' } },
+      }));
+      const state = { adapter: first as unknown, instance: { provider: 'claude', status: 'busy', isRenamed: false } };
+      const source = { getAdapter: () => state.adapter, getInstance: () => state.instance };
+
+      const pending = requestLiveTitle(source, 'one', 'x');
+      await vi.advanceTimersByTimeAsync(0);
+      // The switch removes the old adapter, then installs the new one.
+      state.adapter = undefined;
+      state.instance.status = 'initializing';
+      await vi.advanceTimersByTimeAsync(2_000);
+      state.adapter = second;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await pending).toBe('Busy day planning');
+      expect(recordModelCall.mock.calls.map(([row]) => row.outcome)).toEqual(['error', 'success']);
+    });
+
+    it('does not ask a process that already went away again, and retries only once', async () => {
+      const gone = vi.fn().mockResolvedValue({ ok: false, code: 'process-exited', message: 'exited' });
+      const stale = { requestControl: gone, getAdapterCapabilities: () => ({ residentSession: true }) };
+      const source = { getAdapter: () => stale,
+        getInstance: () => ({ provider: 'claude', status: 'busy', isRenamed: false }) };
+      const pending = requestLiveTitle(source, 'one', 'x');
+      await vi.advanceTimersByTimeAsync(130_000);
+      expect(await pending).toBeNull();
+      expect(gone).toHaveBeenCalledTimes(1);
+
+      const replacements = Array.from({ length: 3 }, () => ({
+        requestControl: vi.fn().mockResolvedValue({ ok: false, code: 'not-running', message: 'not running' }),
+        getAdapterCapabilities: () => ({ residentSession: true }),
+      }));
+      let next = 0;
+      const cycling = { getAdapter: () => replacements[Math.min(next++, 2)],
+        getInstance: () => ({ provider: 'claude', status: 'busy', isRenamed: false }) };
+      const twice = requestLiveTitle(cycling, 'one', 'x');
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await twice).toBeNull();
+      expect(replacements.filter((adapter) => adapter.requestControl.mock.calls.length > 0)).toHaveLength(2);
+    });
+
     it('gives up after the wait limit', async () => {
       const { requestControl, source } = creating();
       const pending = requestLiveTitle(source, 'one', 'x');

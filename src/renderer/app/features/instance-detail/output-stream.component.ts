@@ -44,8 +44,10 @@ import { ContextMenuComponent, ContextMenuItem } from '../../shared/components/c
 import {
   buildFileMenuItems,
   buildMessageContextMenuItems,
+  getLinkUrlFromTarget,
   getSelectedTextInItem,
   visibleFailedImages,
+  withLinkItem,
   withSelectionItem,
 } from './output-stream-context-menu';
 import { CompactionRecoveryController } from './output-stream-compaction-recovery';
@@ -1075,10 +1077,15 @@ export class OutputStreamComponent {
       ? this.buildFileContextMenuItems(linkedFileTarget)
       : this.buildContextMenuItems(item);
     const selectedText = getSelectedTextInItem(event.target, window.getSelection());
+    const withSelection = withSelectionItem(selectedText, menuItems, (text) => {
+      void this.copyPlainText(text, 'selection');
+      this.closeContextMenu();
+    });
+    const linkUrl = linkedFileTarget ? '' : getLinkUrlFromTarget(event.target);
     this.showContextMenu(
       event,
-      withSelectionItem(selectedText, menuItems, (text) => {
-        void this.copyPlainText(text, 'selection');
+      withLinkItem(linkUrl, withSelection, (url) => {
+        void this.copyPlainText(url, 'link');
         this.closeContextMenu();
       }),
     );

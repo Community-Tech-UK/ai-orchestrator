@@ -9,7 +9,8 @@ import type { LinkedFileTarget } from './output-stream.types';
  * Right-clicking a message offers "Copy message", which copies the whole
  * message. When the user has highlighted part of a message, they almost always
  * want just that part, so the menu grows a "Copy selection" entry above the
- * existing items.
+ * existing items. Right-clicking a web link likewise adds "Copy link" at the
+ * top, copying the link's address rather than its text.
  */
 
 /** The transcript row that owns a message's context menu. */
@@ -63,14 +64,47 @@ export function withSelectionItem(
     return items;
   }
 
-  const selectionItem: ContextMenuItem = {
-    id: 'copy-selection',
-    label: 'Copy selection',
-    action: () => copySelection(selectedText),
-  };
+  return prependGroup(
+    { id: 'copy-selection', label: 'Copy selection', action: () => copySelection(selectedText) },
+    items,
+  );
+}
 
+/** Link schemes worth offering to copy; anything else is not a web address. */
+const COPYABLE_LINK_PROTOCOLS = new Set(['http:', 'https:']);
+
+/**
+ * The web address of the link the right-click landed on, or '' when the click
+ * was not on a link or the link is not an http(s) address. Linked file paths
+ * carry `data-file-path` and get their own menu, so the caller checks for
+ * those first.
+ */
+export function getLinkUrlFromTarget(eventTarget: EventTarget | null): string {
+  const anchor = (eventTarget as Element | null)?.closest?.('a[href]');
+  const href = anchor?.getAttribute('href')?.trim();
+  const protocol = href ? URL.parse(href)?.protocol : undefined;
+  return href && protocol && COPYABLE_LINK_PROTOCOLS.has(protocol) ? href : '';
+}
+
+/** Prepend a "Copy link" entry when the right-click landed on a web link. */
+export function withLinkItem(
+  url: string,
+  items: ContextMenuItem[],
+  copyLink: (url: string) => void,
+): ContextMenuItem[] {
+  if (!url) {
+    return items;
+  }
+  return prependGroup({ id: 'copy-link', label: 'Copy link', action: () => copyLink(url) }, items);
+}
+
+/**
+ * Put `leading` at the top of the menu as its own group: the item that follows
+ * it gains a divider.
+ */
+function prependGroup(leading: ContextMenuItem, items: ContextMenuItem[]): ContextMenuItem[] {
   const [first, ...rest] = items;
-  return first ? [selectionItem, { ...first, divider: true }, ...rest] : [selectionItem];
+  return first ? [leading, { ...first, divider: true }, ...rest] : [leading];
 }
 
 /** Actions backing the menu shown when right-clicking a linked file path. */

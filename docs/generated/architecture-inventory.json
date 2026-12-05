@@ -7012,12 +7012,12 @@
       "lines": 1233
     },
     {
-      "path": "src/renderer/app/core/state/local-ai-guard.store.spec.ts",
-      "lines": 1227
+      "path": "src/renderer/app/features/instance-detail/output-stream.component.ts",
+      "lines": 1228
     },
     {
-      "path": "src/renderer/app/features/instance-detail/output-stream.component.ts",
-      "lines": 1221
+      "path": "src/renderer/app/core/state/local-ai-guard.store.spec.ts",
+      "lines": 1227
     },
     {
       "path": "src/main/orchestration/debate-coordinator.ts",

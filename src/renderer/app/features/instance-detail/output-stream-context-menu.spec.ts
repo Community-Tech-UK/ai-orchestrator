@@ -2,8 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   buildFileMenuItems,
   buildMessageContextMenuItems,
+  getLinkUrlFromTarget,
   getSelectedTextInItem,
   visibleFailedImages,
+  withLinkItem,
   withSelectionItem,
 } from './output-stream-context-menu';
 import type { DisplayItem } from './display-item.types';
@@ -139,6 +141,75 @@ describe('withSelectionItem', () => {
     const result = withSelectionItem('selected', [], vi.fn());
 
     expect(result.map((i) => i.label)).toEqual(['Copy selection']);
+  });
+});
+
+describe('getLinkUrlFromTarget', () => {
+  /** Render `html` and return the element matching `selector` inside it. */
+  function renderTarget(html: string, selector: string): Element {
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    const target = host.querySelector(selector);
+    if (!target) throw new Error(`No element matches ${selector}`);
+    return target;
+  }
+
+  it('returns the address, not the text, of a right-clicked web link', () => {
+    const link = renderTarget(
+      '<a href="https://secure.backblaze.com/billing.htm?enterPaymentMethod=true">add a card</a>',
+      'a',
+    );
+    expect(getLinkUrlFromTarget(link)).toBe('https://secure.backblaze.com/billing.htm?enterPaymentMethod=true');
+  });
+
+  it('finds the link when the click lands on formatting inside it', () => {
+    const bold = renderTarget('<a href="http://example.com/docs"><strong>docs</strong></a>', 'strong');
+    expect(getLinkUrlFromTarget(bold)).toBe('http://example.com/docs');
+  });
+
+  it('returns "" when the click is not on a link', () => {
+    expect(getLinkUrlFromTarget(renderTarget('<p>plain text</p>', 'p'))).toBe('');
+    expect(getLinkUrlFromTarget(null)).toBe('');
+  });
+
+  it('returns "" for links that are not web addresses', () => {
+    expect(getLinkUrlFromTarget(renderTarget('<a href="docs/plan.md">plan</a>', 'a'))).toBe('');
+    expect(getLinkUrlFromTarget(renderTarget('<a href="#section">jump</a>', 'a'))).toBe('');
+    expect(getLinkUrlFromTarget(renderTarget('<a href="javascript:void(0)">x</a>', 'a'))).toBe('');
+  });
+});
+
+describe('withLinkItem', () => {
+  const baseItems: ContextMenuItem[] = [
+    { label: 'Copy message', action: vi.fn() },
+    { label: 'Fork from here', divider: true, action: vi.fn() },
+  ];
+
+  it('leaves the menu untouched when the click was not on a link', () => {
+    expect(withLinkItem('', baseItems, vi.fn())).toEqual(baseItems);
+  });
+
+  it('puts "Copy link" first, divided from the message actions', () => {
+    const result = withLinkItem('https://example.com', baseItems, vi.fn());
+
+    expect(result.map((i) => i.label)).toEqual(['Copy link', 'Copy message', 'Fork from here']);
+    expect(result[0].divider).toBeUndefined();
+    expect(result[1].divider).toBe(true);
+    expect(baseItems[0].divider).toBeUndefined();
+  });
+
+  it('copies the link address', () => {
+    const copyLink = vi.fn();
+    withLinkItem('https://example.com/a', baseItems, copyLink)[0].action();
+
+    expect(copyLink).toHaveBeenCalledWith('https://example.com/a');
+  });
+
+  it('sits above "Copy selection" when the link is inside a selection', () => {
+    const withSelection = withSelectionItem('selected', baseItems, vi.fn());
+    const result = withLinkItem('https://example.com', withSelection, vi.fn());
+
+    expect(result.map((i) => i.label)).toEqual(['Copy link', 'Copy selection', 'Copy message', 'Fork from here']);
   });
 });
 

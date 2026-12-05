@@ -31,6 +31,37 @@ The coordinator never opens a direct connection to `127.0.0.1:11434` on the work
 
 ---
 
+## Windows PC LM Studio Helper (`qwen/qwen3.6-35b-a3b`)
+
+The enrolled helper on `windows-pc` is LM Studio on `127.0.0.1:1234`, reached through the worker agent like Ollama.
+Its PC-side setup lives in `%USERPROFILE%\.lmstudio\aio-loader\` and is not in this repository:
+
+- `start-aio-models.ps1` / `load-models.mjs` load the model at context 229,376, parallel 2, with no idle time-to-live.
+  A logon scheduled task runs it.
+- Scheduled task **AIO LM Studio context check** (every 5 minutes, `check-aio-context.vbs` → `check-aio-context.ps1`,
+  log `check-aio-context.log`, `-DryRun` to test) reloads the model only when it is loaded below 229,376. It leaves an
+  unloaded model alone. Since 2 Dec 2026 it also does nothing while a `plan-ex-ab-*` serving window is open (the
+  folder's `serving-window.json` exists and its llama-server is running). The previous version is
+  `check-aio-context.ps1.bak-20261202`.
+- LM Studio's just-in-time loading is on: any chat request for an unloaded model loads it at LM Studio's default
+  context (8192). Harness's health check sends such a request every 10 to 15 minutes.
+
+**Before any job that unloads this model to use the GPU itself**, pause the target so the health check stops, and
+re-enrol it afterwards:
+
+```bash
+$AIO_MCP local-ai list --json        # target id
+$AIO_MCP local-ai set-lifecycle <target-id> paused --json
+# ... GPU job ...
+$AIO_MCP local-ai set-lifecycle <target-id> enrolled --json
+```
+
+Turning auxiliary routing `off` is not enough: it stops helper jobs but not the health check. On 2 Dec 2026 the check's
+request reloaded the model beside the plan-execute experiment's own copy; the context check then raised it to full size,
+and with two 22 GB copies on the 32 GB card both slowed to 20 to 30 seconds for a one-word reply.
+
+---
+
 ## Direct Endpoint Setup (Trusted LAN / Tailscale Only)
 
 Use this only when you want direct HTTP access from the coordinator to Ollama. Requires a private network — never expose unauthenticated Ollama to the public internet.

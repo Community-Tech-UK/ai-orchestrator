@@ -42,19 +42,21 @@ function isUnresolvedProvider(provider: string | undefined): boolean {
  * Resolves the resident adapter, waiting while a Claude session is still being
  * created, including while its provider is still unresolved. Returns undefined
  * when there is none and none is coming: a provider resolved to another CLI, a
- * missing or ended instance, a rename, or the wait ran out.
+ * missing or ended instance, a rename, or the wait ran out. `replaced` is an
+ * adapter whose process already went away; only a different one is returned.
  */
 async function awaitResidentAdapter(
   source: LiveTitleAdapterSource,
   instanceId: string,
+  deadline: number,
+  replaced?: ResidentAdapter,
 ): Promise<ResidentAdapter | undefined> {
-  const deadline = Date.now() + RESIDENT_WAIT_MS;
   for (;;) {
     const adapter = source.getAdapter(instanceId) as ControlCapableAdapter | undefined;
     const instance = source.getInstance?.(instanceId);
     // The user's name wins: do not spend a request on a title nobody will use.
     if (instance?.isRenamed) return undefined;
-    if (isResident(adapter)) return adapter;
+    if (isResident(adapter) && adapter !== replaced) return adapter;
     if (!instance || SESSION_GONE.has(instance.status ?? '')) return undefined;
     // `createInstance` seeds the provider as 'auto' and writes the real one
     // later, during init; stop only once it is known not to be Claude.
@@ -64,33 +66,62 @@ async function awaitResidentAdapter(
   }
 }
 
-/**
- * Returns the title, or null when none was produced. The `helper/claude`
- * ledger row is recorded here, where it is known a request actually went to
- * the resident session: a chat with no resident Claude channel (a Codex chat,
- * a stopped session) makes no request and must leave no row behind.
- */
-export async function requestLiveTitle(
-  source: LiveTitleAdapterSource,
-  instanceId: string,
-  description: string,
-): Promise<string | null> {
-  const adapter = await awaitResidentAdapter(source, instanceId);
-  if (!isResident(adapter)) return null;
+interface AskOutcome {
+  title: string | null;
+  /**
+   * The process went away before replying: the request never reached it, or it
+   * exited mid-request. An account switch replaces the process this way, often
+   * seconds after a new session starts, exactly when its title is requested.
+   */
+  processGone: boolean;
+}
+
+async function askForTitle(adapter: ResidentAdapter, instanceId: string, description: string): Promise<AskOutcome> {
   let title: string | null = null;
+  let processGone = false;
   try {
     const reply = await adapter.requestControl('generate_session_title',
       { description, persist: false }, 30_000);
-    // `not-running` means the request never reached the CLI.
-    if (!reply.ok && reply.code === 'not-running') return null;
+    // `not-running` means the request never reached the CLI: nothing to record.
+    if (!reply.ok && reply.code === 'not-running') return { title: null, processGone: true };
     if (reply.ok) {
       const candidate = reply.payload['title'];
       title = typeof candidate === 'string' && candidate.trim() ? candidate : null;
+    } else {
+      processGone = reply.code === 'process-exited';
     }
   } catch {
     title = null;
   }
   recordModelCall({ purpose: 'helper', taskType: 'aux:titleGeneration',
     provider: 'claude', instanceId, outcome: title ? 'success' : 'error' });
-  return title;
+  return { title, processGone };
+}
+
+/**
+ * Returns the title, or null when none was produced. The `helper/claude`
+ * ledger row is recorded per request actually sent to a resident session: a
+ * chat with no resident Claude channel (a Codex chat, a stopped session) makes
+ * no request and must leave no row behind.
+ *
+ * When the process goes away before replying, the replacement process is asked
+ * once more within the same wait. The title is only ever requested once per
+ * session, so without this an account switch at the start of a session left it
+ * with its first-message title for good.
+ */
+export async function requestLiveTitle(
+  source: LiveTitleAdapterSource,
+  instanceId: string,
+  description: string,
+): Promise<string | null> {
+  const deadline = Date.now() + RESIDENT_WAIT_MS;
+  let replaced: ResidentAdapter | undefined;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const adapter = await awaitResidentAdapter(source, instanceId, deadline, replaced);
+    if (!adapter) return null;
+    const { title, processGone } = await askForTitle(adapter, instanceId, description);
+    if (!processGone) return title;
+    replaced = adapter;
+  }
+  return null;
 }

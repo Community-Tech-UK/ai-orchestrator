@@ -250,23 +250,44 @@ export interface ConversationData {
 
 const UNTITLED_THREAD_TITLE = 'Untitled thread';
 
-function normalizeGeneratedHistoryTitlePart(value: string | null | undefined): string {
+/**
+ * Prepare a non-rename title candidate for display, or return `''` when it
+ * cannot name a session at all.
+ *
+ * `source` says where the text came from, because only one source can be
+ * narration:
+ * - `'model'` — an AI title (`aiTitle`). A model can answer with a numbered
+ *   list, a "Title:" label or a sentence about itself ("I've fixed …"), so
+ *   that shape is rejected.
+ * - `'name'` — the session's own stored name, or a title cut from the user's
+ *   own message. An automatic stored name is either the user's opening words
+ *   or an AI title that already passed `validateGeneratedTitle` before it was
+ *   saved; other stored names were given deliberately at creation (a fork, a
+ *   build handoff, a child an orchestrating session named).
+ *   People open with "I think …" or "1) …", so the narration check is NOT
+ *   applied: it used to blank those names to "Untitled thread", and the rail
+ *   then rebuilt a title from whatever transcript was loaded, so the name
+ *   changed by itself across hibernate and wake. Measured on the live history
+ *   (2026-12): every stored name the check rejected was the user's own text.
+ */
+function normalizeTitleCandidate(value: string | null | undefined, source: 'model' | 'name'): string {
+  const isModel = source === 'model';
   // Resolver path: the input may already be a rail-truncated title, so its
   // trailing `...` is a truncation marker to keep, not punctuation to strip.
   const cleaned = sanitizeGeneratedTitle(value, {
-    preserveTruncationMarker: true, rejectInvalidPresentation: true,
+    preserveTruncationMarker: true, rejectInvalidPresentation: isModel,
   });
-  // Generated titles are capped at the rail budget. A model that ignores the
-  // "3-6 words" instruction — or leaks its reasoning into the answer — must not
-  // be able to push a 190-character paragraph into a 60-character rail.
+  // Titles are capped at the rail budget. A model that ignores the "3-6 words"
+  // instruction must not be able to push a 190-character paragraph into a
+  // 60-character rail.
   const title = cleaned ? truncateForRail(cleaned) : '';
-  // Old names may carry lead-ins that expose invalid structure when removed.
-  // Check that form too, while returning useful established names unchanged.
-  const plainTitle = sanitizeGeneratedTitle(frontLoadTitle(title), { rejectInvalidPresentation: true });
-  // These cannot identify an automatic title even as the last fallback. Keep
-  // ordinary filler words eligible below to preserve established names when
-  // no useful alternative exists; explicit user renames bypass this helper.
-  return title && plainTitle && /\p{L}/u.test(title) && !isBareIdentifierLine(title) ? title : '';
+  // Old model titles may carry lead-ins that expose invalid structure when
+  // removed. Check that form too, while returning the title unchanged.
+  if (isModel && !sanitizeGeneratedTitle(frontLoadTitle(title), { rejectInvalidPresentation: true })) return '';
+  // These cannot identify a session even as the last fallback. Ordinary filler
+  // words stay eligible below so an established name with no useful
+  // alternative is kept; explicit user renames bypass this helper.
+  return title && /\p{L}/u.test(title) && !isBareIdentifierLine(title) ? title : '';
 }
 
 
@@ -374,12 +395,12 @@ export function getConversationHistoryTitle(
   // Every non-rename candidate goes through the same display normalization the
   // live resolver applies, so the two surfaces cannot differ by so much as a
   // trailing full stop.
-  const stored = normalizeGeneratedHistoryTitlePart(entry.displayName);
-  const derivedFirst = normalizeGeneratedHistoryTitlePart(deriveRailTitle(entry.firstUserMessage));
+  const stored = normalizeTitleCandidate(entry.displayName, 'name');
+  const derivedFirst = normalizeTitleCandidate(deriveRailTitle(entry.firstUserMessage), 'name');
   // A known generic opener still anchors the task. The last preview is only
   // evidence of the original request when that request is entirely unknown.
   const derivedLast = !(entry.firstUserMessage ?? '').trim() && options.allowLastMessageFallback !== false
-    ? normalizeGeneratedHistoryTitlePart(deriveRailTitle(entry.lastUserMessage))
+    ? normalizeTitleCandidate(deriveRailTitle(entry.lastUserMessage), 'name')
     : '';
 
   // `stored` outranks re-derivation, and that is deliberate (LT-534b).
@@ -427,7 +448,7 @@ export function getConversationHistoryTitle(
   // identifiers were excluded during normalization and cannot be a fallback.
   const candidates = [
     stored,
-    normalizeGeneratedHistoryTitlePart(entry.aiTitle),
+    normalizeTitleCandidate(entry.aiTitle, 'model'),
     derivedFirst,
     derivedLast,
   ].filter(Boolean);
@@ -468,7 +489,7 @@ export function resolveEffectiveInstanceTitle(
 
   // Useful live titles remain stable. Only invalid/low-signal automatic names
   // consult fallbacks, so transcript updates cannot rewrite established names.
-  const generatedTitle = normalizeGeneratedHistoryTitlePart(instance.displayName);
+  const generatedTitle = normalizeTitleCandidate(instance.displayName, 'name');
   if (generatedTitle && !isLowSignalTitle(generatedTitle)) return generatedTitle;
 
   // Both buffers are chronological. Retained prompts usually precede the live
@@ -494,10 +515,10 @@ export function resolveEffectiveInstanceTitle(
     return historyTitle;
   }
   const openingTitle = openingMessage
-    ? normalizeGeneratedHistoryTitlePart(deriveRailTitle(
+    ? normalizeTitleCandidate(deriveRailTitle(
       openingMessage.content,
       openingMessage.attachments?.map((attachment) => attachment.name),
-    ))
+    ), 'name')
     : '';
   if (openingTitle && !isLowSignalTitle(openingTitle)) return openingTitle;
 

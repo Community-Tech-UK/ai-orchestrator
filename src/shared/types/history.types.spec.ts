@@ -50,20 +50,56 @@ describe('history title helpers', () => {
     "Title — Work Finder watchdog",
     "I've fixed Work Finder watchdog",
     "1– Work Finder watchdog",
-  ])('recovers malformed automatic title %j across live and saved candidates', (bad) => {
+  ])('rejects malformed AI title %j but shows the same text as a stored name', (bad) => {
+    // A model can answer with a list, a label or narration, so an AI title of
+    // that shape never wins.
     const entry = makeEntry({
       displayName: 'Work Finder watchdog faults', aiTitle: bad,
       firstUserMessage: 'Work Finder watchdog faults', lastUserMessage: 'yes',
     });
     expect(getConversationHistoryTitle(entry)).toBe('Work Finder watchdog faults');
-    expect(getConversationHistoryTitle({ ...entry, displayName: bad, aiTitle: undefined }))
-      .toBe('Work Finder watchdog faults');
-    expect(resolveEffectiveInstanceTitle({ displayName: bad }, entry)).toBe('Work Finder watchdog faults');
+    expect(getConversationHistoryTitle({ ...entry, displayName: '', firstUserMessage: '' })).toBe('Yes');
+    // A stored name is the user's own opening words or an AI title validated
+    // before it was saved, so it is shown as stored and the transcript cannot
+    // replace it.
+    const shown = truncateForRail(sanitizeGeneratedTitle(bad, { preserveTruncationMarker: true })!);
+    expect(getConversationHistoryTitle({ ...entry, displayName: bad, aiTitle: undefined })).toBe(shown);
+    expect(resolveEffectiveInstanceTitle({ displayName: bad }, entry)).toBe(shown);
     expect(resolveEffectiveInstanceTitle({ displayName: bad,
-      outputBuffer: [message('user', 'Work Finder watchdog faults')] })).toBe('Work Finder watchdog faults');
+      outputBuffer: [message('user', 'Work Finder watchdog faults')] })).toBe(shown);
     expect(resolveEffectiveInstanceTitle({ displayName: bad, isRenamed: true }, entry)).toBe(bad);
     expect(getConversationHistoryTitle({ ...entry, displayName: bad, isRenamed: true }))
       .toBe(bad.replace(/\s+/g, ' ').trim());
+  });
+
+  it.each([
+    "I'm going to be quite busy today - and it might feel like...",
+    "I think part/most of the problem is that we've not actually...",
+    '1) Titles keep vanishing from the rail',
+    'You are on the Windows PC.',
+  ])('keeps a first-message name that reads like a sentence: %j', (displayName) => {
+    // Real names that used to render as "Untitled thread", after which the rail
+    // rebuilt a title from whatever transcript was loaded (so it changed on wake).
+    const shown = truncateForRail(sanitizeGeneratedTitle(displayName, { preserveTruncationMarker: true })!);
+    const opener = message('user', 'Something else entirely about Work Finder');
+    expect(resolveEffectiveInstanceTitle({ displayName })).toBe(shown);
+    expect(resolveEffectiveInstanceTitle({ displayName, outputBuffer: [opener] },
+      makeEntry({ displayName, aiTitle: 'Work Finder watchdog faults' }))).toBe(shown);
+    expect(getConversationHistoryTitle(makeEntry({ displayName, aiTitle: 'Work Finder watchdog faults' })))
+      .toBe(shown);
+    // A title cut from such an opening message is the user's words too.
+    expect(getConversationHistoryTitle(makeEntry({ displayName: '', firstUserMessage: displayName })))
+      .not.toBe('Untitled thread');
+  });
+
+  it('shows the exact stored text of real sentence-shaped names', () => {
+    expect(resolveEffectiveInstanceTitle({
+      displayName: "I'm going to be quite busy today - and it might feel like...",
+    })).toBe("I'm going to be quite busy today - and it might feel like...");
+    expect(resolveEffectiveInstanceTitle({ displayName: 'You are on the Windows PC.' }))
+      .toBe('You are on the Windows PC');
+    expect(getConversationHistoryTitle(makeEntry({ displayName: '1) Titles keep vanishing from the rail' })))
+      .toBe('1) Titles keep vanishing from the rail');
   });
 
   it.each([
@@ -353,7 +389,7 @@ describe('history title helpers', () => {
     //
     // The load-bearing assertion here is `endsWith('...')`. The `live === hist`
     // check is true by construction — both resolvers now route through the same
-    // `normalizeGeneratedHistoryTitlePart` — so it documents the shared path
+    // `normalizeTitleCandidate` — so it documents the shared path
     // rather than proving the fix; only the marker assertion discriminates it.
     // Exercised through the RE-DERIVATION path (no stored title), which is where
     // the sanitize/truncate ordering can still diverge. With a stored title
