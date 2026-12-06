@@ -100,7 +100,7 @@ export class BrowserCredentialAccessService {
           approval = this.deps.store.updateCredentialAccess(current.requestId, { ...m, sessionName: session.sessionName }, { instanceId: session.instanceId, profileId: input.profileId, targetId: input.targetId }) ?? current;
           return preApprovable && !m.afterDenial ? await this.preApprove(approval, context) : this.report(approval, context, 'requires_user', 'awaiting_approval');
         }
-        if (current.status === 'approved' && subject.reusable) return this.report(current, context, 'allowed', 'existing_permission');
+        if (current.status === 'approved' && subject.reusable) return this.report(this.withStandingSenders(current), context, 'allowed', 'existing_permission');
         // A plain "no" stands until it expires, so an agent cannot ask again at once.
         // A request that had already failed before it was denied gets a fresh one.
         if (current.status === 'denied' && current.expiresAt > this.deps.now() && !current.credentialAccess?.operationError) {
@@ -124,7 +124,7 @@ export class BrowserCredentialAccessService {
           const auth = this.deps.authorizations.find(id)!;
           this.deps.store.updateCredentialAccess(approval.requestId, { ...metadata, authorizationId: id, permission: auth.taskScope ? 'task' : 'remember', permissionExpiresAt: auth.expiresAt });
           approval = this.deps.store.resolveCredentialAccessRequest(approval.requestId, 'pending', { status: 'approved' })!;
-          return this.report(approval, context, 'allowed', 'existing_permission');
+          return this.report(this.withStandingSenders(approval), context, 'allowed', 'existing_permission');
         }
       }
       if (preApprovable) return await this.preApprove(approval, context);
@@ -132,6 +132,19 @@ export class BrowserCredentialAccessService {
     } catch (error) {
       return this.report(approval ?? null, context, 'denied', this.safeError(error));
     }
+  }
+
+  /**
+   * A standing permission answers a request whatever senders it names, so the result says which:
+   * the agent cannot know them otherwise, and a request that names one outside the list asks again.
+   * Shown in the reply only; the stored request keeps what was asked, which is how it is found again.
+   */
+  private withStandingSenders(request: BrowserApprovalRequest): BrowserApprovalRequest {
+    const m = request.credentialAccess;
+    if (!m?.purposes.includes('email_code')) return request;
+    const standing = this.deps.authorizations.check({ profileId: m.scope, origin: m.origin, purpose: 'email_code', taskScope: m.taskScope, vaultItemRef: m.vaultItemRef, computerId: m.computerId });
+    const senderDomains = standing.authorized ? standing.allowedSenderDomains : undefined;
+    return senderDomains ? { ...request, credentialAccess: { ...m, senderDomains } } : request;
   }
 
   private async savedLoginSubject(item: string, origin: string): Promise<CredentialSubject> {

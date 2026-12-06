@@ -92,6 +92,27 @@ describe('findExistingTabCandidate', () => {
 
     expect(result?.targetId).toBe('unloaded-exact');
   });
+
+  it('never matches a protected tab by URL, only an unprotected tab of the same site', () => {
+    const protectedTab = makeTab({
+      targetId: 'protected',
+      // A protected tab reports only its site, so any page of the site would match it.
+      url: 'https://app.example.com',
+      title: 'Secret-filled tab',
+      inspectionState: 'secret_tainted',
+      updatedAt: 30,
+    });
+    const ordinary = makeTab({
+      targetId: 'ordinary',
+      url: 'https://app.example.com/account',
+      updatedAt: 10,
+    });
+
+    expect(findExistingTabCandidate([protectedTab, ordinary], 'https://app.example.com/Page/Login.aspx', undefined)?.targetId)
+      .toBe('ordinary');
+    expect(findExistingTabCandidate([protectedTab], 'https://app.example.com/', undefined)).toBeNull();
+    expect(findExistingTabCandidate([protectedTab], undefined, 'secret-filled')).toBeNull();
+  });
 });
 
 function makeTab(

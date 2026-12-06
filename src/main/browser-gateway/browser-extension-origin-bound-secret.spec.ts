@@ -35,6 +35,11 @@ const secretAutoReleasedOrigins = new Set();
 async function loadSecretAutoReleased() {}
 function secretValuesKnown() { return false; }
 async function releaseSecretProtectionIfClear() {}
+// Masked reads (browser-secret-masked-reads.spec.ts covers them): inert here.
+const SECRET_MASKED_READ_COMMANDS = new Set();
+const maskedSecretReads = new WeakMap();
+async function maskableSecretOrigins() { return null; }
+async function maskedSecretReadResult(result) { return result; }
 async function withheldIfSecretReturned() { return null; }
 `;
 

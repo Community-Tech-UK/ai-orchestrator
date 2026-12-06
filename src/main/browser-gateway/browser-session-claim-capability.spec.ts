@@ -30,7 +30,7 @@ describe('session ownership on mixed extension versions', () => {
           } });
         } else {
           const bridge = new RemoteBrowserExtensionBridge({
-            service: { attachExistingTab: vi.fn() }, commandStore: store,
+            service: { attachExistingTab: vi.fn(), reconcileEmptyTabInventory: vi.fn() }, commandStore: store,
             contactState,
             registry: { getNode: () => undefined },
             tabStore: { suspendNode: vi.fn(), restoreNode: vi.fn(() => 0) },

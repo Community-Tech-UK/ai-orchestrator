@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import type { BrowserExistingTabAttachment } from './browser-extension-tab-store';
 import { tryParseWebUrl } from './browser-gateway-service-helpers';
-import { isPageTextUnreadableReason } from './browser-target-inspection';
+import { deriveBrowserTargetInspectionState, isPageTextUnreadableReason } from './browser-target-inspection';
 
 export function findExistingTabCandidate(
   tabs: BrowserExistingTabAttachment[],
@@ -12,7 +12,10 @@ export function findExistingTabCandidate(
   const parsedUrl = url ? tryParseWebUrl(url) : null;
   // Within each match below, a copy of the page Chrome can read beats a newer
   // one it cannot, such as a tab Chrome has unloaded to save memory.
+  // A protected tab never matches: it reports only its site, so any page of that
+  // site would match it. A caller that wants that exact tab uses its target id.
   const candidates = tabs
+    .filter((tab) => deriveBrowserTargetInspectionState(tab) !== 'secret_tainted')
     .filter((tab) => options.minUpdatedAt === undefined || tab.updatedAt >= options.minUpdatedAt)
     .sort((a, b) => unreadableRank(a) - unreadableRank(b) || b.updatedAt - a.updatedAt);
 

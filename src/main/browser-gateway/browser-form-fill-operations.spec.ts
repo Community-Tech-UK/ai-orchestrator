@@ -1199,3 +1199,82 @@ describe('fillCredentialOperation email_code failures', () => {
     expect(JSON.stringify(loggerWarn.mock.calls)).not.toContain('604213');
   });
 });
+
+describe('fillCredentialOperation stale protected tabs', () => {
+  const request: BrowserGatewayFillCredentialRequest = {
+    profileId: 'existing-tab:node-1:42',
+    targetId: 'existing-tab:node-1:42:target',
+    vaultItemRef: 'opaque-vault-ref',
+    fields: [{ selector: '#password', kind: 'password' }],
+  };
+  const makeDeps = (extra: Partial<FillOperationDeps>, order: string[] = []) => {
+    const deps: FillOperationDeps = {
+      result: (<T>(input: unknown) => input as BrowserGatewayResult<T>) as FillOperationDeps['result'],
+      hasExistingTab: () => true,
+      sharedTabCredentialFillAllowed: () => true,
+      sharedTabSecureCredentialFillSupported: () => true,
+      resolveCredentialProfileScope: () => 'node-1',
+      type: vi.fn(),
+      select: vi.fn(),
+      click: vi.fn(),
+      readControl: vi.fn(),
+      driverType: vi.fn(async () => { order.push('write'); return { valueApplied: true }; }),
+      httpAuthNavigate: vi.fn(),
+      refreshTargetOrigin: vi.fn(async () => ORIGIN),
+      credentialVault: {
+        getSecretForFill: vi.fn(async () => 'NON_SECRET_TEST_PLACEHOLDER'),
+        createAgentCredential: vi.fn(),
+        getGenericSecretForFill: vi.fn(),
+      } as unknown as FillOperationDeps['credentialVault'],
+      credentialAuthorizations: {
+        check: vi.fn(() => ({ authorized: true as const })),
+      } as unknown as FillOperationDeps['credentialAuthorizations'],
+      ...extra,
+    };
+    return { deps };
+  };
+
+  it('clears idle protected tabs on the site before anything is written, for the tab being filled', async () => {
+    const order: string[] = [];
+    const closeIdleLockHolders = vi.fn(async () => { order.push('close'); });
+    const { deps } = makeDeps({ closeIdleLockHolders }, order);
+
+    await fillCredentialOperation(deps, request);
+
+    expect(closeIdleLockHolders).toHaveBeenCalledWith(request.profileId, request.targetId);
+    expect(order).toEqual(['close', 'write']);
+  });
+
+  it('does not clear tabs when the login is refused', async () => {
+    const closeIdleLockHolders = vi.fn(async () => undefined);
+    const { deps } = makeDeps({
+      closeIdleLockHolders,
+      credentialAuthorizations: {
+        check: vi.fn(() => ({ authorized: false as const, reason: 'origin_not_authorized' })),
+      } as unknown as FillOperationDeps['credentialAuthorizations'],
+    });
+
+    expect(await fillCredentialOperation(deps, request)).toMatchObject({ decision: 'denied' });
+    expect(closeIdleLockHolders).not.toHaveBeenCalled();
+  });
+
+  it('names the other tabs holding the lock in the result the agent reads', async () => {
+    const { deps } = makeDeps({
+      describeLockHolders: vi.fn(() => 'Other tabs that agents opened on this site hold the same lock: TEST_TARGET_ONE.'),
+    });
+
+    const result = await fillCredentialOperation(deps, request);
+
+    expect(result).toMatchObject({
+      decision: 'allowed',
+      outcome: 'succeeded',
+      reason: expect.stringContaining('TEST_TARGET_ONE'),
+    });
+  });
+
+  it('adds no reason when no other tab holds the lock', async () => {
+    const { deps } = makeDeps({ describeLockHolders: vi.fn(() => undefined) });
+
+    expect(await fillCredentialOperation(deps, request)).not.toHaveProperty('reason');
+  });
+});

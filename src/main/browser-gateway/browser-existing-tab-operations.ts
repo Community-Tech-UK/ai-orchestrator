@@ -32,6 +32,7 @@ import { existingTabGrantNodeId } from './browser-grant-scope';
 import { browserSnapshotText } from './browser-snapshot-text';
 import { postTimeoutMutationProbe } from './browser-existing-tab-timeout-probe';
 import type { BrowserReliabilityEvents } from './browser-reliability-events';
+import type { BrowserProtectedTabHygiene } from './browser-protected-tab-hygiene';
 import { guardAppStateMutation } from './browser-app-write-guard';
 import {
   isAppStateMutatingCommand,
@@ -65,6 +66,8 @@ interface BrowserExistingTabOperationsDeps {
   /** Last channel disconnect for this attachment's node ('local' when none). */
   getLastChannelDisconnectAt?: (nodeId: string | undefined) => number | undefined;
   reliabilityEvents?: Pick<BrowserReliabilityEvents, 'record'>;
+  /** Adds the other agent-opened tabs holding a site's lock to a refused read. */
+  protectedTabs?: Pick<BrowserProtectedTabHygiene, 'adviseOnBlockedRead'>;
 }
 
 export class BrowserExistingTabOperations {
@@ -346,6 +349,10 @@ export class BrowserExistingTabOperations {
       // timeout (safe to retry) plus the "not a permission problem" note.
       const message = error instanceof Error ? error.message : String(error);
       const channel = this.describeChannel(attachment.nodeId);
+      const blockedRead = this.deps.protectedTabs?.adviseOnBlockedRead(attachment.profileId, attachment.targetId, message);
+      if (blockedRead) {
+        throw new Error(blockedRead);
+      }
       if (isMissingExtensionTabError(message)) {
         this.deps.extensionTabStore.detachTab(attachment.profileId, attachment.targetId);
         throw error instanceof Error ? error : new Error(message);

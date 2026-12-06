@@ -54,6 +54,7 @@ import {
 } from './browser-target-preflight';
 import { describeInferredWorkerAgentSkew } from './browser-worker-agent-skew';
 import type { BrowserAuditStore } from './browser-audit-store';
+import type { BrowserAgentTabLedger } from './browser-agent-tab-ledger';
 import { chooseChromeProfileForRequest, EXISTING_TAB_CONFIRMATION_HORIZON_MS } from './browser-chrome-profile-selection';
 import {
   describeChromeProfileChoice,
@@ -74,6 +75,8 @@ interface BrowserTargetDiscoveryDeps {
     & Partial<Pick<BrowserExtensionCommandStore, 'listRecentExtensionInstances'>>;
   /** Agent history per Chrome profile, for choosing where a tab opens. */
   chromeProfileUsage: Pick<BrowserAuditStore, 'countChromeProfileUse'>;
+  /** Records the tabs this operation opens for a session, so they can be tidied up when it ends. */
+  agentTabs?: Pick<BrowserAgentTabLedger, 'recordOpened'>;
   extensionContactState: BrowserExtensionContactStateReader;
   getWorkerNodes: () => WorkerNodeInfo[];
   getWorkerNode: (nodeId: string) => WorkerNodeInfo | undefined;
@@ -552,6 +555,7 @@ export class BrowserTargetDiscoveryOperations {
         ...(node?.name || target.nodeName ? { nodeName: node?.name ?? target.nodeName } : {}),
         ...(openedByInstanceId ? { extensionInstanceId: openedByInstanceId } : {}),
       });
+      if (request.instanceId) this.deps.agentTabs?.recordOpened(attachment.targetId, request.instanceId);
       const profileNote = describeChromeProfileChoice(profileChoice, attachment.extensionInstanceId, siteOf(url));
       return this.deps.result({
         context: request,
@@ -626,6 +630,7 @@ export class BrowserTargetDiscoveryOperations {
         listTabs: () => this.deps.extensionTabStore.listTabs(),
       });
       if (recovered) {
+        if (request.instanceId) this.deps.agentTabs?.recordOpened(recovered.targetId, request.instanceId);
         const note = describeChromeProfileChoice(profileChoice, recovered.extensionInstanceId, siteOf(url));
         return this.deps.result(recoveredFindOrOpenResultInput(request, recovered, note));
       }

@@ -27,6 +27,7 @@ import {
   type BrowserExtensionRuntimeRecord,
 } from './browser-extension-contact-state';
 import {
+  BrowserEmptyTabInventoryRequestSchema,
   browserExtensionInstanceIdFromPayload,
   validateExtensionCommandResultPayload,
   validateExtensionPollPayload,
@@ -448,13 +449,17 @@ export class BrowserGatewayRpcServer {
     if (!this.recordLocalExtensionContact(params.payload)) {
       throw new Error('browser_extension_runtime_incompatible');
     }
-    const result = BrowserAttachExistingTabRequestSchema.safeParse(
-      withoutBrowserExtensionRuntimeEvidence(params.payload),
-    );
+    const payload = withoutBrowserExtensionRuntimeEvidence(params.payload);
+    const extensionInstanceId = browserExtensionInstanceIdFromPayload(params.payload);
+    if (BrowserEmptyTabInventoryRequestSchema.safeParse(payload).success) {
+      return this.requireMethod('reconcileEmptyTabInventory')({
+        ...(extensionInstanceId ? { extensionInstanceId } : {}),
+      });
+    }
+    const result = BrowserAttachExistingTabRequestSchema.safeParse(payload);
     if (!result.success) {
       throw new Error('Invalid browser gateway RPC payload');
     }
-    const extensionInstanceId = browserExtensionInstanceIdFromPayload(params.payload);
     return this.requireMethod('attachExistingTab')({
       ...result.data,
       provider: 'orchestrator',

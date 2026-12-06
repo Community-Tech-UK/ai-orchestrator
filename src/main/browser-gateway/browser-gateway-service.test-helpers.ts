@@ -374,6 +374,7 @@ export function makeService(overrides: {
         : [],
     ),
     detachTab: vi.fn(),
+    reconcileInventory: vi.fn(() => 0),
   };
   const serviceOptions: BrowserGatewayServiceOptions = {
     profileStore,

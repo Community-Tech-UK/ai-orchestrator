@@ -227,6 +227,7 @@ export async function initializeBrowserGatewayRuntime(
   }
   const service = initializeBrowserGatewayService({
     autoApproveRequests: withLocalBrowserAutoApproval(options.autoApproveRequests),
+    ...(options.isKnownLocalInstance ? { isSessionLive: options.isKnownLocalInstance } : {}),
     ...credentials,
     // Operator opt-in for autonomous credential fills on the user's shared
     // existing tabs. Global flag today (the standing authorization supplies the
@@ -262,6 +263,8 @@ export async function initializeBrowserGatewayRuntime(
       return undefined;
     },
   });
+  // A session that ends leaves no one to clear the protected tabs it opened (see browser-protected-tab-hygiene).
+  options.onSessionRemoved?.((instanceId) => void service.closeEndedSessionTabs(instanceId));
   const server = await initializeBrowserGatewayRpcServer({
     ...options,
     service: options.service ?? service,

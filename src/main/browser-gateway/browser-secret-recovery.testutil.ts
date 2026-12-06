@@ -34,7 +34,7 @@ interface RecoveryStatus {
 interface Runtime {
   assertSecretObservationAllowed: (command: TestCommand) => Promise<void>;
   secretTaintOriginForTab: (tab: TestTab) => Promise<string | null>;
-  buildTabPayload: (tab: TestTab, options: { includeText: boolean; includeScreenshot?: boolean }) => Promise<Record<string, unknown>>;
+  buildTabPayload: (tab: TestTab, options: { includeText: boolean; includeScreenshot?: boolean; maskedSecretRead?: boolean }) => Promise<Record<string, unknown>>;
   markSecretTaint: (tabId: number, origin: string) => Promise<void>;
   clearSecretTaint: (tabId: number) => Promise<void>;
   targetSecretTaintOrigin: (command: TestCommand) => Promise<string | null>;
@@ -57,12 +57,17 @@ interface Runtime {
   writeGeneration: () => string | null;
 }
 
-export function recoveryHarness(stored: unknown = { version: 2, origins: [PROTECTED_ORIGIN], tabs: {} }, gatewayLoad?: Promise<boolean>) {
+export function recoveryHarness(
+  stored: unknown = { version: 2, origins: [PROTECTED_ORIGIN], tabs: {} },
+  gatewayLoad?: Promise<boolean>,
+  /** What session storage already holds, as after a service-worker restart. */
+  sessionStored: Record<string, unknown> = {},
+) {
   const tabs = new Map<number, TestTab>([[42, {
     id: 42, windowId: 7, url: PUBLIC_ORIGIN + '/', title: 'Test page',
   }]]);
   const storage: Record<string, unknown> = { browserGatewayEnabled: false, browserGatewaySecretTaints: stored };
-  const sessionStorage: Record<string, unknown> = {};
+  const sessionStorage: Record<string, unknown> = structuredClone(sessionStored);
   const event = () => ({ addListener: vi.fn(), removeListener: vi.fn() });
   const nativeMessages: Array<Record<string, unknown>> = [];
   const chrome = {
@@ -87,6 +92,7 @@ export function recoveryHarness(stored: unknown = { version: 2, origins: [PROTEC
       session: {
         get: vi.fn(async (key: string) => (key in sessionStorage ? { [key]: structuredClone(sessionStorage[key]) } : {})),
         set: vi.fn(async (values: Record<string, unknown>) => { Object.assign(sessionStorage, structuredClone(values)); }),
+        remove: vi.fn(async (key: string) => { delete sessionStorage[key]; }),
       },
     },
     tabs: {
@@ -160,7 +166,7 @@ export function recoveryHarness(stored: unknown = { version: 2, origins: [PROTEC
     if (!result) throw new Error('no command_result for ' + command.id);
     return result;
   };
-  return { ...runtime, advanceTime: (ms: number) => { now += ms; }, context, chrome, storage, tabs, timers, nativeMessages, send, status, reset, run };
+  return { ...runtime, advanceTime: (ms: number) => { now += ms; }, context, chrome, storage, sessionStorage, tabs, timers, nativeMessages, send, status, reset, run };
 }
 
 export async function settle() {

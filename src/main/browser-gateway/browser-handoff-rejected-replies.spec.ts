@@ -36,7 +36,7 @@ describe('browser reply evidence before rejection', () => {
       resolveCommand: vi.fn(), markReceived: vi.fn(), rejectQueue: vi.fn(),
     };
     const bridge = new RemoteBrowserExtensionBridge({
-      service: { attachExistingTab: vi.fn(async () => ({ decision: 'allowed' as const, outcome: 'succeeded' as const, auditId: 'placeholder' })) },
+      service: { attachExistingTab: vi.fn(async () => ({ decision: 'allowed' as const, outcome: 'succeeded' as const, auditId: 'placeholder' })), reconcileEmptyTabInventory: vi.fn(() => ({ pruned: 0 })) },
       commandStore, tabStore: { suspendNode: () => 0, restoreNode: () => 0 },
       registry: { getNode: () => makeRelayNode() },
       contactState: new BrowserExtensionContactState({ now: () => 1_000 }),

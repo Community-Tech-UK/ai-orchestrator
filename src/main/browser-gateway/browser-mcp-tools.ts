@@ -203,7 +203,8 @@ const TOOL_SCHEMAS: Record<BrowserMcpToolName, Record<string, unknown>> = {
       type: 'array',
       items: stringProp,
       description: 'With email_code only: domains that send this website\'s codes when they are not the website\'s own '
-        + '(read the From address of a real code email, e.g. britishcouncil.org for tap.tcsapps.com). The approver sees each one.',
+        + '(read the From address of a real code email, e.g. britishcouncil.org for tap.tcsapps.com). The approver sees each one. '
+        + 'Leave it out to reuse a saved permission; the result lists its senders.',
     },
   }, ['profileId', 'targetId', 'reason']),
   'browser.get_credential_access_status': objectSchema({ requestId: requestIdProp }, ['requestId']),
@@ -877,7 +878,8 @@ function toolDescription(name: BrowserMcpToolName): string {
   }
   if (name === 'browser.fill_credential') {
     return `${UNTRUSTED_WARNING} Fill an approved saved login; the secret never reaches you. `
-      + 'Next, click the form\'s submit button by selector before any page read.';
+      + 'Next, click the form\'s submit button by selector before any page read. '
+      + 'If other tabs hold the site\'s lock, close them first.';
   }
   if (name === 'browser.get_credential_access_status') return 'Read this task’s saved-login request status: pending, approved, denied or expired. Only approved means credential authorisation; a manual handoff never does.';
   if (name === 'browser.fill_http_auth') {

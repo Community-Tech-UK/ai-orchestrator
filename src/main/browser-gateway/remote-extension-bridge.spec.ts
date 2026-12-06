@@ -21,6 +21,7 @@ function makeBridge(overrides: { tabStore?: BrowserExtensionTabStore } = {}) {
       auditId: 'audit-1',
       data: request,
     })),
+    reconcileEmptyTabInventory: vi.fn(() => ({ pruned: 0 })),
   };
   const commandStore = {
     pollCommand: vi.fn(async (_queueKey: string, _request?: BrowserExtensionPollRequest) => null),
@@ -123,7 +124,7 @@ describe('RemoteBrowserExtensionBridge', () => {
       },
     });
 
-    expect(result.decision).toBe('allowed');
+    expect(result).toMatchObject({ decision: 'allowed' });
     expect(service.attachExistingTab).toHaveBeenCalledWith({
       tabId: 42,
       windowId: 7,
@@ -134,6 +135,39 @@ describe('RemoteBrowserExtensionBridge', () => {
       nodeId: 'node-1',
       nodeName: 'Windows PC',
     });
+  });
+
+  it('passes the full tab list of an inventory on to the gateway with the node and Chrome profile', async () => {
+    const { bridge, service } = makeBridge();
+    const inventory = {
+      tabs: [{ windowId: 7, tabId: 41 }, { windowId: 7, tabId: 42 }, { windowId: 7, tabId: 43 }],
+      attached: [{ windowId: 7, tabId: 41 }, { windowId: 7, tabId: 42 }],
+    };
+
+    await bridge.attachTab('node-1', {
+      extensionVersion: '0.2.18',
+      extensionStartedAt: 1_000,
+      extensionInstanceId: 'profilea0001',
+      payload: { tabId: 42, windowId: 7, url: 'https://example.com/page', inventory },
+    });
+
+    expect(service.attachExistingTab).toHaveBeenCalledWith(expect.objectContaining({
+      tabId: 42, nodeId: 'node-1', extensionInstanceId: 'profilea0001', inventory,
+    }));
+  });
+
+  it('drops the node and Chrome profile tabs when the relay reports an empty inventory', async () => {
+    const { bridge, service } = makeBridge();
+
+    await bridge.attachTab('node-1', {
+      extensionVersion: '0.2.63',
+      extensionStartedAt: 1_000,
+      extensionInstanceId: 'profilea0001',
+      payload: { emptyInventory: true },
+    });
+
+    expect(service.reconcileEmptyTabInventory).toHaveBeenCalledWith({ nodeId: 'node-1', extensionInstanceId: 'profilea0001' });
+    expect(service.attachExistingTab).not.toHaveBeenCalled();
   });
 
   it('routes command polling and results through the node queue key', async () => {

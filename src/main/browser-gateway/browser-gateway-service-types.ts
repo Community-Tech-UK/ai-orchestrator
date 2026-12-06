@@ -277,7 +277,7 @@ export interface BrowserGatewayServiceOptions {
   >;
   extensionTabStore?: Pick<
     BrowserExtensionTabStore,
-    'attachTab' | 'getTab' | 'detachTab' | 'listTabs'
+    'attachTab' | 'getTab' | 'detachTab' | 'listTabs' | 'reconcileInventory'
   >;
   extensionCommandStore?: Pick<BrowserExtensionCommandStore, 'sendCommand'>;
   extensionContactState?: BrowserExtensionContactStateReader;
@@ -351,6 +351,11 @@ export interface BrowserGatewayServiceOptions {
    * standing CredentialAuthorization is still required on top of this flag.
    */
   allowSharedTabCredentialFill?: (profileId: string) => boolean;
+  /**
+   * Whether a session still exists. A tab a live session used within 15 minutes is never
+   * closed to clear a site's secret protection. Absent = every session counts as live.
+   */
+  isSessionLive?: (instanceId: string) => boolean;
   autoApproveRequests?: BrowserAutoApprovePredicate;
   /**
    * Resolve a pinned CDP debug port for a profile launch, or undefined to use a

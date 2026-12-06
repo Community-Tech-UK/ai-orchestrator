@@ -40,13 +40,17 @@ export interface BrowserGatewayResultInput<T> {
   recordAudit?: boolean;
 }
 
+// The reason is the one text the agent reads for how to proceed (the summary goes only to the
+// audit record), so it has the summary's room: a refused read can carry a long repair instruction.
+const REASON_MAX_CHARS = 2_000;
+
 export class BrowserGatewayResultRecorder {
   constructor(private readonly auditStore: Pick<BrowserAuditStore, 'record'>) {}
 
   record<T>(params: BrowserGatewayResultInput<T>): BrowserGatewayResult<T> {
     const safeSummary = this.safeAgentString(params.summary, 2_000);
     const safeReason = params.reason
-      ? this.safeAgentString(params.reason, 1_000)
+      ? this.safeAgentString(params.reason, REASON_MAX_CHARS)
       : undefined;
     const auditInput: BrowserAuditEntryInput = {
       instanceId: params.context.instanceId,

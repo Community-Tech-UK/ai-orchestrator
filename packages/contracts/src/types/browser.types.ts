@@ -317,6 +317,12 @@ export interface BrowserAttachExistingTabRequest {
   allowedOrigins?: BrowserAllowedOrigin[];
   extensionOrigin?: string;
   /**
+   * Only on the last tab of a full tab inventory. `tabs`: every web tab open
+   * when the extension finished building it (the gateway drops tabs of that
+   * profile missing from it). `attached`: the tabs this inventory attached.
+   */
+  inventory?: { tabs: { windowId: number; tabId: number }[]; attached: { windowId: number; tabId: number }[] };
+  /**
    * A Chrome HTTP Basic/Digest prompt waiting on this tab. Recorded without
    * credentials, only for tabs the gateway controls or has shared; answer it
    * with browser.fill_http_auth. Absent when no prompt is waiting.

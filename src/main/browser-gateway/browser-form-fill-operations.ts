@@ -193,6 +193,14 @@ export interface FillOperationDeps {
     instanceId?: string;
     reference: string;
   }) => string;
+  /**
+   * Before a login is written to a shared tab's site: close the protected tabs
+   * agents opened there that no live session used lately, which would keep the
+   * site's secret protection on. Never the tab being filled.
+   */
+  closeIdleLockHolders?: (profileId: string, targetId: string) => Promise<void>;
+  /** What to do about the other agent-opened tabs still holding that site's lock; undefined when none. */
+  describeLockHolders?: (profileId: string, targetId: string) => string | undefined;
 }
 
 export async function executeFillPlanOperation(
@@ -445,6 +453,9 @@ export async function fillCredentialOperation(
     }
   }
 
+  if (isExistingTab) {
+    await deps.closeIdleLockHolders?.(request.profileId, request.targetId);
+  }
   let filled = 0;
   let secretObservationBlocked = false;
   let step: CredentialFillStep = 'fill_guard';
@@ -571,6 +582,7 @@ export async function fillCredentialOperation(
   if (request.fields.some((field) => field.kind === 'email_code' || field.kind === 'totp')) {
     deps.recordOneTimeCodeFill?.({ instanceId: request.instanceId, profileId: request.profileId, targetId: request.targetId, origin: pageOrigin });
   }
+  const lockHolders = isExistingTab ? deps.describeLockHolders?.(request.profileId, request.targetId) : undefined;
   return deps.result({
     context,
     profileId: request.profileId,
@@ -579,6 +591,8 @@ export async function fillCredentialOperation(
     toolName,
     actionClass: 'credential', decision: 'allowed', outcome: 'succeeded',
     ...(origin ? { origin } : {}),
+    // The agent reads `reason`, not `summary`.
+    ...(lockHolders ? { reason: lockHolders } : {}),
     summary: `Filled ${filled} credential field(s) from the vault${secretObservationBlocked && isExistingTab ? NEXT_AFTER_SECRET_FILL : ''}`,
     data: { filled },
   });

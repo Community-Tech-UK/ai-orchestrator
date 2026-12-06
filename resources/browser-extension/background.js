@@ -34,6 +34,8 @@ const RECONNECT_MAX_MS = 30000;
 const NATIVE_HOST_EXIT_RECONNECT_MAX_MS = 5000;
 const MAX_OUTBOX = 50;
 const MAX_INVENTORY_TABS = 40;
+// The most tabs the inventory's fresh open-tab list may name (the gateway schema allows 200); more sends no list.
+const MAX_INVENTORY_OPEN_TABS = 200;
 const MAX_SHARED_TABS = 12;
 const CONTROL_GROUP_TITLE = 'Harness';
 const DEFAULT_COMMAND_TIMEOUT_MS = 30000;
@@ -207,9 +209,32 @@ const SECRET_AUTO_RELEASED_STORAGE_KEY = 'browserGatewaySecretAutoReleasedOrigin
 const secretAutoReleasedOrigins = new Set();
 let secretAutoReleasedLoaded = false;
 const SECRET_DEEP_READ_COMMANDS = new Set(['evaluate', 'console_messages', 'network_requests', 'download_file']);
+// Masked reads (5 Dec 2026). On a protected tab whose written values are all
+// known, these structured reads run and every known value in the result is
+// replaced by a fixed marker before the result leaves the extension. The other
+// observation commands stay refused until release: they return page memory,
+// logs, traffic, files or pixels, which cannot be scanned this way.
+const SECRET_MASKED_READ_COMMANDS = new Set(['snapshot', 'query_elements', 'accessibility_snapshot', 'wait_for']);
+const SECRET_MASK_MARKER = '[saved secret]';
+// The lengths the page-side read scripts cut strings to (element text, control
+// values, selectors, accessibility names, page text). A string exactly this long
+// may have been cut, so the whole result is refused rather than masked.
+const SECRET_MASK_CUT_LENGTHS = new Set([120, 200, 300, 500, 1000, 2000, 120000]);
+// A result with more text than this is refused rather than scanned.
+const SECRET_MASK_CHAR_LIMIT = 8000000;
+// command -> the origins whose written values its result is masked with.
+const maskedSecretReads = new WeakMap();
 // Rolling fingerprint: a prime under 2^26 keeps every product exact in a double.
 const SECRET_SCAN_PRIME = 67108859;
-const SECRET_SCAN_BASE = 257 + Math.floor(Math.random() * 60000000);
+// Replaced by the stored one when a restarted worker takes its checks back (loadSecretValueChecks).
+let secretScanBase = 257 + Math.floor(Math.random() * 60000000);
+// The written-value checks also live in session storage: memory only, never
+// written to disk, cleared when Chrome quits, and out of reach of page and
+// content scripts. A service-worker restart between a fill and its release
+// would otherwise forget them and leave the site locked until a person lifts it.
+const SECRET_VALUE_CHECKS_SESSION_KEY = 'browserGatewaySecretValueChecks';
+// Measurement (plan 5 Dec 2026, Stage 4): how often a worker starts with a site locked.
+const WORKER_RESTART_STATS_STORAGE_KEY = 'browserGatewayWorkerRestartStats';
 
 // HTTP authentication prompts (Chrome's own Basic/Digest sign-in box, not a
 // page form). Two in-memory maps, never chrome.storage:
@@ -1717,6 +1742,8 @@ async function loadSecretTaints() {
             .slice(-SECRET_RECOVERY_RECEIPT_LIMIT);
         }
       }
+      await loadSecretValueChecks();
+      if (secretTaintedOrigins.size > 0 || secretTaintedTabs.size > 0) await recordLockedWorkerStart();
       secretTaintsLoaded = true;
     })().finally(() => {
       secretTaintLoadPromise = null;
@@ -1967,6 +1994,7 @@ async function handleSecretProtectionMessage(message, sender) {
       secretTaintedOrigins.clear();
       secretAutoReleasedOrigins.clear();
       secretValueChecks.clear();
+      await persistSecretValueChecks();
       return { ok: true };
     } finally {
       secretRecoveryInProgress = false;
@@ -2106,6 +2134,7 @@ function releaseSecretProtection(command) {
       secretAutoReleasedOrigins.delete(origin);
       secretValueChecks.delete(origin);
     }
+    await persistSecretValueChecks();
     // Remove only what was reviewed from the live state. A read outside this
     // boundary can add an inherited mark while storage is being written, and
     // replacing the live state with the snapshot would silently drop it.
@@ -2139,6 +2168,81 @@ function secretRecoveryOrigins(value) {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.filter((origin) => typeof origin === 'string'
     && normalizeCredentialOrigin(origin) === origin))].sort().slice(0, 16);
+}
+
+/**
+ * Writes every site's checks to session storage; a failure only loses restart
+ * survival. A record left from an earlier write would be missing the newest
+ * value, and a restart would take it back as complete, so a failed write
+ * removes it: the sites stay locked after a restart, as before.
+ */
+async function persistSecretValueChecks() {
+  try {
+    await chrome.storage.session?.set({
+      [SECRET_VALUE_CHECKS_SESSION_KEY]: {
+        base: secretScanBase,
+        sites: [...secretValueChecks].map(([origin, record]) => ({
+          origin, complete: record.complete, allKnown: record.allKnown, values: record.values,
+        })),
+      },
+    });
+  } catch {
+    try {
+      await chrome.storage.session?.remove(SECRET_VALUE_CHECKS_SESSION_KEY);
+    } catch {
+      // Nothing more can be done; the stored record may be stale.
+    }
+  }
+}
+
+/**
+ * Takes the checks of an earlier worker life back from session storage. Only
+ * well-formed entries are kept; anything else is dropped, which only keeps a
+ * site locked. Runs once, before any check is made in this life.
+ */
+async function loadSecretValueChecks() {
+  if (secretValueChecks.size > 0) return;
+  try {
+    const stored = (await chrome.storage.session?.get(SECRET_VALUE_CHECKS_SESSION_KEY))?.[SECRET_VALUE_CHECKS_SESSION_KEY];
+    if (!stored || !Number.isInteger(stored.base) || stored.base < 257 || stored.base > 60000257 || !Array.isArray(stored.sites)) return;
+    const sites = [];
+    for (const site of stored.sites.slice(0, SECRET_VALUE_CHECK_LIMIT)) {
+      if (typeof site?.origin !== 'string' || normalizeCredentialOrigin(site.origin) !== site.origin
+        || !Array.isArray(site.values) || site.values.length === 0 || site.values.length > 32) continue;
+      const values = site.values.filter((check) => Number.isInteger(check?.length) && check.length > 0
+        && Number.isInteger(check.fingerprint) && typeof check.digest === 'string'
+        && /^[0-9a-f]{64}$/.test(check.digest))
+        .map((check) => ({ length: check.length, fingerprint: check.fingerprint, digest: check.digest }));
+      // A site with a lost check is no longer fully known.
+      sites.push([site.origin, {
+        complete: site.complete === true && values.length === site.values.length,
+        allKnown: site.allKnown === true && values.length === site.values.length,
+        values,
+      }]);
+    }
+    if (sites.length === 0) return;
+    secretScanBase = stored.base;
+    for (const [origin, record] of sites) secretValueChecks.set(origin, record);
+  } catch {
+    // Nothing usable stored: sites stay locked until a person lifts them.
+  }
+}
+
+/** Counts a worker start that found a protected site: the Stage 4 measurement. */
+async function recordLockedWorkerStart() {
+  try {
+    const stored = (await chrome.storage.local.get(WORKER_RESTART_STATS_STORAGE_KEY))?.[WORKER_RESTART_STATS_STORAGE_KEY];
+    const count = Number.isInteger(stored?.lockedStarts) && stored.lockedStarts >= 0 ? stored.lockedStarts : 0;
+    const restoredSites = secretValueChecks.size;
+    await chrome.storage.local.set({
+      [WORKER_RESTART_STATS_STORAGE_KEY]: {
+        lockedStarts: count + 1, lastAt: Date.now(), lastWorkerStartedAt: SW_STARTED_AT, lastRestoredSites: restoredSites,
+      },
+    });
+    console.info('Harness browser extension started with protected sites', { lockedStarts: count + 1, restoredSites });
+  } catch {
+    // Measurement only.
+  }
 }
 
 // Automatic release, step 0: remember how to recognise a value about to be
@@ -2177,6 +2281,7 @@ function rememberSecretValueCheck(origin, value) {
     while (secretValueChecks.size > SECRET_VALUE_CHECK_LIMIT) {
       secretValueChecks.delete(secretValueChecks.keys().next().value);
     }
+    await persistSecretValueChecks();
   });
 }
 
@@ -2208,7 +2313,7 @@ async function writtenSecretOriginIn(texts) {
 function secretScanFingerprint(text, start, length) {
   let hash = 0;
   for (let index = 0; index < length; index++) {
-    hash = (hash * SECRET_SCAN_BASE + text.charCodeAt(start + index)) % SECRET_SCAN_PRIME;
+    hash = (hash * secretScanBase + text.charCodeAt(start + index)) % SECRET_SCAN_PRIME;
   }
   return hash;
 }
@@ -2222,7 +2327,7 @@ async function secretValueDigest(text) {
 async function textsContainWrittenSecret(texts, origin) {
   for (const check of secretValueChecks.get(origin)?.values ?? []) {
     let power = 1;
-    for (let index = 1; index < check.length; index++) power = (power * SECRET_SCAN_BASE) % SECRET_SCAN_PRIME;
+    for (let index = 1; index < check.length; index++) power = (power * secretScanBase) % SECRET_SCAN_PRIME;
     let confirmations = 0;
     for (const text of texts) {
       if (typeof text !== 'string' || text.length < check.length) continue;
@@ -2235,7 +2340,7 @@ async function textsContainWrittenSecret(texts, origin) {
         }
         if (start + check.length >= text.length) break;
         hash = (hash - (text.charCodeAt(start) * power) % SECRET_SCAN_PRIME + SECRET_SCAN_PRIME) % SECRET_SCAN_PRIME;
-        hash = (hash * SECRET_SCAN_BASE + text.charCodeAt(start + check.length)) % SECRET_SCAN_PRIME;
+        hash = (hash * secretScanBase + text.charCodeAt(start + check.length)) % SECRET_SCAN_PRIME;
       }
     }
   }
@@ -2256,6 +2361,137 @@ function collectResultStrings(value, out = [], depth = 0) {
     for (const item of Object.values(value)) collectResultStrings(item, out, depth + 1);
   }
   return out;
+}
+
+/**
+ * The origins whose written values mask a read of this protected tab: the one
+ * that marked it and every protected origin with a frame in it. Null when any
+ * of them has a value this worker does not know, or the tab cannot be checked.
+ */
+async function maskableSecretOrigins(tabId, markedOrigin) {
+  // Nothing is run in the page for a site whose values are not known.
+  if (!secretValuesKnown(markedOrigin)) return null;
+  try {
+    const origins = [markedOrigin];
+    for (const origin of await taintedFrameOriginsForTabId(tabId)) {
+      if (!origins.includes(origin)) origins.push(origin);
+    }
+    return origins.every((origin) => secretValuesKnown(origin)) ? origins : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where each written value in `checks` occurs in `text`, as [start, end)
+ * ranges. Null when fingerprint collisions are too many to be sure.
+ */
+async function writtenSecretRanges(text, checks) {
+  const ranges = [];
+  for (const check of checks) {
+    if (check.length === 0 || text.length < check.length) continue;
+    let power = 1;
+    for (let index = 1; index < check.length; index++) power = (power * secretScanBase) % SECRET_SCAN_PRIME;
+    let hash = secretScanFingerprint(text, 0, check.length);
+    let collisions = 0;
+    for (let start = 0; ; start++) {
+      if (hash === check.fingerprint) {
+        if (await secretValueDigest(text.slice(start, start + check.length)) === check.digest) {
+          ranges.push([start, start + check.length]);
+        } else if (++collisions > 64) {
+          return null;
+        }
+      }
+      if (start + check.length >= text.length) break;
+      hash = (hash - (text.charCodeAt(start) * power) % SECRET_SCAN_PRIME + SECRET_SCAN_PRIME) % SECRET_SCAN_PRIME;
+      hash = (hash * secretScanBase + text.charCodeAt(start + check.length)) % SECRET_SCAN_PRIME;
+    }
+  }
+  return ranges;
+}
+
+/**
+ * A copy of a command result with every written value of these origins (as
+ * typed, URL-encoded, form-encoded or JSON-escaped) replaced by a fixed
+ * marker, in strings and in object keys. Null when the result cannot be
+ * checked whole (too deep, too many strings, too much text, too many
+ * collisions) or still holds a value after masking: the caller refuses it.
+ */
+async function maskWrittenSecrets(value, origins) {
+  const checks = origins.flatMap((origin) => secretValueChecks.get(origin)?.values ?? []);
+  if (checks.length === 0) return null;
+  let strings = 0;
+  let characters = 0;
+  const maskString = async (text) => {
+    strings += 1;
+    characters += text.length;
+    if (strings > 20000 || characters > SECRET_MASK_CHAR_LIMIT) return null;
+    // The page cut this string to a fixed length before it got here, and a value
+    // split by the cut would leave a fragment no scan can recognise.
+    if (SECRET_MASK_CUT_LENGTHS.has(text.length)) return null;
+    const ranges = await writtenSecretRanges(text, checks);
+    if (ranges === null) return null;
+    if (ranges.length === 0) return text;
+    ranges.sort((a, b) => a[0] - b[0]);
+    // Overlapping matches become one, so the marker appears once per stretch.
+    const merged = [];
+    for (const [start, end] of ranges) {
+      const last = merged[merged.length - 1];
+      if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+      else merged.push([start, end]);
+    }
+    let masked = '';
+    let position = 0;
+    for (const [start, end] of merged) {
+      masked += text.slice(position, start) + SECRET_MASK_MARKER;
+      position = end;
+    }
+    return masked + text.slice(position);
+  };
+  const walk = async (item, depth) => {
+    if (typeof item === 'string') return maskString(item);
+    if (!item || typeof item !== 'object') return item;
+    if (depth >= 12) return null;
+    if (Array.isArray(item)) {
+      const items = [];
+      for (const entry of item) {
+        const masked = await walk(entry, depth + 1);
+        if (masked === null && entry !== null) return null;
+        items.push(masked);
+      }
+      return items;
+    }
+    const copy = {};
+    for (const [key, entry] of Object.entries(item)) {
+      // Pixels cannot be scanned for a typed value, so an image never leaves.
+      if (key === 'screenshotBase64') return null;
+      const maskedKey = await maskString(key);
+      const masked = await walk(entry, depth + 1);
+      if (maskedKey === null || (masked === null && entry !== null)) return null;
+      copy[maskedKey] = masked;
+    }
+    return copy;
+  };
+  const masked = await walk(value, 0);
+  if (masked === null && value !== null) return null;
+  // A second look at the finished copy: a value that survived must never leave.
+  const remaining = collectResultStrings(masked);
+  if (remaining.truncated === true) return null;
+  for (const origin of origins) {
+    if (await textsContainWrittenSecret(remaining, origin)) return null;
+  }
+  return { masked };
+}
+
+/** The masked result of a read allowed on a protected tab, or the guard error that refuses it. */
+async function maskedSecretReadResult(result, origins) {
+  const masked = await maskWrittenSecrets(result, origins);
+  if (masked) return masked.masked;
+  const error = new Error('browser_secret_observation_blocked_for_tainted_origin: result withheld. '
+    + 'It was too large, too deep or cut short to check for the secret Harness typed on this site. '
+    + 'Read a smaller part of the page (a selector, or fewer elements), or wait until protection lifts.');
+  secretObservationGuardErrors.add(error);
+  throw error;
 }
 
 async function loadSecretAutoReleased() {
@@ -2537,6 +2773,14 @@ async function assertSecretObservationAllowed(command) {
     message = 'browser_secret_inspection_unavailable: command not run. '
       + 'The extension could not check this tab safely. Let the tab finish loading '
       + 'and check extension site access before retrying the read.';
+  }
+  if (typeof origin === 'string' && SECRET_MASKED_READ_COMMANDS.has(command.command)) {
+    // Every written value known: run the read and mask its result (runBrowserCommand).
+    const maskOrigins = await maskableSecretOrigins(tabId, origin);
+    if (maskOrigins) {
+      maskedSecretReads.set(command, maskOrigins);
+      return;
+    }
   }
   if (typeof origin === 'string') {
     message = 'browser_secret_observation_blocked_for_tainted_origin: command not run. '
@@ -2882,6 +3126,9 @@ async function runBrowserCommand(command, bridge) {
       secretTaintOrigin = await targetSecretTaintOrigin(command);
     }
     const result = await runCommandWithWatchdog(command);
+    // A read allowed on a protected tab leaves only with its written values masked.
+    const maskOrigins = maskedSecretReads.get(command);
+    const maskedResult = maskOrigins ? await maskedSecretReadResult(result, maskOrigins) : undefined;
     if (secretTaintOrigin === null && !reloadCommand) {
       const withheld = await withheldIfSecretReturned(command, result);
       if (withheld instanceof Error) throw withheld;
@@ -2921,6 +3168,8 @@ async function runBrowserCommand(command, bridge) {
       // frames, which is the case it exists for.
       : command?.command === 'http_auth_challenge'
       ? sanitizeHttpAuthChallengeResult(result)
+      : maskOrigins
+      ? maskedResult
       : !reloadCommand
       && (typeof secretTaintOrigin === 'string' || sensitiveOriginBoundType)
       ? {
@@ -2929,7 +3178,8 @@ async function runBrowserCommand(command, bridge) {
           ...(httpAuthOutcome ? { httpAuth: httpAuthOutcome } : {}),
         }
       : result;
-    if (isTabPayload(safeResult)) {
+    // A masked read is not broadcast: the next inventory reports the tab as protected.
+    if (!maskOrigins && isTabPayload(safeResult)) {
       broadcastNativeMessage({ type: 'attach_tab', tab: safeResult });
     }
     postNativeMessage(bridge, {
@@ -3092,10 +3342,25 @@ async function reportTabInventory() {
         maxPageWorkMs: BRIEF_PAGE_WORK_MS,
       }));
     }
-    if (tabPayloads.length > 0) {
+    // Building the payloads takes seconds per tab, so a tab opened meanwhile is
+    // missing from `tabs`. The gateway drops tabs Chrome closed using this list,
+    // read fresh now, so it must not drop one that opened during the build.
+    let openTabs;
+    try {
+      const open = (await chrome.tabs.query({})).filter(isWebTab);
+      if (open.length <= MAX_INVENTORY_OPEN_TABS) {
+        openTabs = open.map((tab) => ({ windowId: tab.windowId, tabId: tab.id }));
+      }
+    } catch {
+      // No list: the gateway drops nothing this time.
+    }
+    // With no web tab left at all the list is empty and there is no tab to carry it, so it
+    // is sent on its own: the gateway then drops every tab it still holds for this profile.
+    if (tabPayloads.length > 0 || (openTabs && openTabs.length === 0)) {
       broadcastNativeMessage({
         type: 'tab_inventory',
         tabs: tabPayloads,
+        ...(openTabs ? { openTabs } : {}),
       });
     }
   })();
@@ -3459,6 +3724,8 @@ async function executeBrowserCommand(command, deadlineAt) {
         return buildTabPayload(tab, {
           includeText: true,
           pageWorkDeadlineAt: deadlineAt,
+          // Set by assertSecretObservationAllowed for a protected tab; the result is masked after.
+          maskedSecretRead: maskedSecretReads.has(command),
           ...(typeof command.payload?.selector === 'string'
             ? { selector: command.payload.selector }
             : {}),
@@ -6542,6 +6809,10 @@ async function buildTabPayloadLocked(tab, options = {}) {
     // No page-controlled metadata is safe while inspection is unavailable.
     inspectionUnavailable = true;
   }
+  // A masked read captures the page of a protected tab; runBrowserCommand masks
+  // the payload before it leaves, and it is still reported as protected.
+  const maskedRead = options.maskedSecretRead === true && secretTainted && !inspectionUnavailable;
+  if (maskedRead) secretTainted = false;
   // Chrome unloads background tabs to save memory, and a restored session
   // leaves tabs unloaded until they are shown. Such a tab has no page to read,
   // and Chrome refuses an injection into it with its missing-host-permission
@@ -6591,7 +6862,7 @@ async function buildTabPayloadLocked(tab, options = {}) {
       ]).finally(() => clearTimeout(screenshotTimer));
   }
   let observedTab = tab;
-  if (!secretTainted && !inspectionUnavailable) {
+  if (!secretTainted && !inspectionUnavailable && !maskedRead) {
     // Close the in-flight inventory race: this payload may have started before
     // markSecretTaint tagged sibling tabs, then captured page text while the
     // secret-bearing input handler was running. Recheck after every page read
@@ -6682,10 +6953,10 @@ async function buildTabPayloadLocked(tab, options = {}) {
     || page.textUnavailableReason === 'dialog_open';
   const inspectionState = inspectionUnavailable || pageUnreadable
     ? 'inspection_unavailable'
-    : secretTainted ? 'secret_tainted' : 'readable';
+    : secretTainted || maskedRead ? 'secret_tainted' : 'readable';
   // A tab found protected above reports nothing about its prompt either. One
   // that could not be checked is judged by what is known about it instead.
-  const httpAuthChallenge = secretTainted && !inspectionUnavailable
+  const httpAuthChallenge = (secretTainted || maskedRead) && !inspectionUnavailable
     ? undefined
     : await pendingHttpAuthChallenge(tab.id);
 

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type {
   BrowserExtensionCommandResult,
   BrowserExtensionPollRequest,
@@ -6,6 +7,12 @@ import { normalizeBrowserExtensionInstanceId } from './browser-extension-contact
 
 // Validation for the local extension native-host RPC payloads. The remote
 // relay path validates the same messages with Zod in remote-node/rpc-schemas.
+
+/**
+ * A full tab inventory taken when Chrome has no web tab open at all. There is no tab to carry the open-tab list, so
+ * this says so on its own: the gateway drops every tab it still holds for that Chrome profile.
+ */
+export const BrowserEmptyTabInventoryRequestSchema = z.object({ emptyInventory: z.literal(true) }).strict();
 
 /**
  * A worker can briefly run a native host newer than its relay process (bundle

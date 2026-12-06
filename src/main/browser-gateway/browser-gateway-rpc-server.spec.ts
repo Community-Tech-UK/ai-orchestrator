@@ -550,6 +550,34 @@ describe('BrowserGatewayRpcServer', () => {
     });
   });
 
+  it('routes an empty tab inventory to the gateway reconcile with the reporting Chrome profile', async () => {
+    const reconcileEmptyTabInventory = vi.fn().mockReturnValue({ pruned: 1 });
+    const attachExistingTab = vi.fn();
+    const server = new BrowserGatewayRpcServer({
+      service: { attachExistingTab, reconcileEmptyTabInventory },
+      userDataPath: '/tmp',
+      extensionToken: 'native-token',
+      registerCleanup: vi.fn(),
+    });
+
+    await expect(server.handleRequest({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'browser.extension_attach_tab',
+      params: {
+        extensionToken: 'native-token',
+        payload: {
+          emptyInventory: true,
+          extensionVersion: '0.2.63',
+          extensionStartedAt: 1_700_000_000_000,
+          extensionInstanceId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa',
+        },
+      },
+    })).resolves.toEqual({ pruned: 1 });
+    expect(reconcileEmptyTabInventory).toHaveBeenCalledWith({ extensionInstanceId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa' });
+    expect(attachExistingTab).not.toHaveBeenCalled();
+  });
+
   it('lets an authorized extension native host poll queued commands and report results', async () => {
     const extensionCommandStore = {
       pollCommand: vi.fn().mockResolvedValue({
@@ -1054,6 +1082,43 @@ describe('BrowserGatewayRpcServer', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('passes the full tab list of an inventory on to the gateway and refuses a malformed one', async () => {
+    const attachExistingTab = vi.fn().mockReturnValue({ ok: true });
+    const server = new BrowserGatewayRpcServer({
+      service: { attachExistingTab },
+      userDataPath: '/tmp',
+      extensionToken: 'native-token',
+      extensionCommandStore: { pollCommand: vi.fn(), resolveCommand: vi.fn(), markReceived: vi.fn(), validateCommandHandoff: vi.fn() },
+      registerCleanup: vi.fn(),
+    });
+    const attach = (inventory: unknown) => server.handleRequest({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'browser.extension_attach_tab',
+      params: {
+        extensionToken: 'native-token',
+        payload: {
+          tabId: 42, windowId: 7, url: 'https://example.com/', inventory,
+          extensionVersion: '0.2.42', extensionStartedAt: 100, extensionInstanceId: 'profilea0001',
+        },
+      },
+    });
+
+    const inventory = {
+      tabs: [{ windowId: 7, tabId: 41 }, { windowId: 7, tabId: 42 }, { windowId: 7, tabId: 43 }],
+      attached: [{ windowId: 7, tabId: 41 }, { windowId: 7, tabId: 42 }],
+    };
+    await attach(inventory);
+    expect(attachExistingTab).toHaveBeenCalledWith(expect.objectContaining({
+      extensionInstanceId: 'profilea0001',
+      inventory,
+    }));
+
+    await expect(attach({ ...inventory, tabs: [{ windowId: 7, tabId: -1 }] })).rejects.toThrow('Invalid browser gateway RPC payload');
+    await expect(attach({ tabs: inventory.tabs })).rejects.toThrow('Invalid browser gateway RPC payload');
+    expect(attachExistingTab).toHaveBeenCalledTimes(1);
   });
 
   it('records local extension contact and build evidence on every authenticated message', async () => {

@@ -51,6 +51,7 @@ interface RemoteExtensionBridgeService {
   attachExistingTab(
     request: BrowserGatewayAttachExistingTabRequest,
   ): Promise<BrowserGatewayResult<unknown>>;
+  reconcileEmptyTabInventory(request: { nodeId: string; extensionInstanceId?: string }): { pruned: number };
 }
 
 interface RemoteExtensionCommandStore {
@@ -170,7 +171,7 @@ export class RemoteBrowserExtensionBridge {
   async attachTab(
     nodeId: string,
     params: BrowserExtAttachTabParams,
-  ): Promise<BrowserGatewayResult<unknown>> {
+  ): Promise<BrowserGatewayResult<unknown> | { pruned: number }> {
     this.consumeRateLimit(nodeId, 'bulk');
     const node = this.registry.getNode(nodeId);
     if (!node) {
@@ -178,6 +179,14 @@ export class RemoteBrowserExtensionBridge {
     }
     if (!this.recordExtensionContact(nodeId, params)) {
       throw new Error(this.denyBrowserCommandsReason(nodeId, params));
+    }
+
+    const reportingInstanceId = normalizeBrowserExtensionInstanceId(params.extensionInstanceId);
+    if ('emptyInventory' in params.payload) {
+      return this.service.reconcileEmptyTabInventory({
+        nodeId,
+        ...(reportingInstanceId ? { extensionInstanceId: reportingInstanceId } : {}),
+      });
     }
 
     const {
@@ -188,14 +197,13 @@ export class RemoteBrowserExtensionBridge {
       ...payload
     } = params.payload as typeof params.payload & { extensionInstanceId?: unknown };
     const extensionOrigin = params.extensionOrigin ?? payloadExtensionOrigin;
-    const extensionInstanceId = normalizeBrowserExtensionInstanceId(params.extensionInstanceId);
     return this.service.attachExistingTab({
       ...payload,
       ...(extensionOrigin ? { extensionOrigin } : {}),
       provider: 'orchestrator',
       nodeId,
       ...(node.name ? { nodeName: node.name } : {}),
-      ...(extensionInstanceId ? { extensionInstanceId } : {}),
+      ...(reportingInstanceId ? { extensionInstanceId: reportingInstanceId } : {}),
     });
   }
 

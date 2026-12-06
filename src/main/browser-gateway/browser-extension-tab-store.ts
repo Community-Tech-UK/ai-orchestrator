@@ -45,6 +45,14 @@ export const SUSPENDED_ATTACHMENT_GRACE_MS = 15 * 60_000;
  */
 export const SUPERSEDED_ATTACHMENT_LAG_MS = 10 * 60_000;
 
+/**
+ * A tab attached this close to the start of an inventory (the tab the gateway
+ * itself just opened, or one an event just reported) may have opened after the
+ * extension built that inventory, so the inventory says nothing about it. The
+ * next inventory settles it.
+ */
+export const INVENTORY_PRUNE_GRACE_MS = 5_000;
+
 export interface BrowserExistingTabAttachment {
   profileId: string;
   targetId: string;
@@ -202,6 +210,58 @@ export class BrowserExtensionTabStore {
   listTabs(): BrowserExistingTabAttachment[] {
     this.sweepExpiredSuspensions();
     return Array.from(this.attachments.values());
+  }
+
+  /**
+   * A full tab inventory from one Chrome profile (node + extension install) has
+   * just been attached tab by tab. Every attachment of that profile that the
+   * inventory does not list is a tab Chrome has closed: drop it, protected or
+   * not, so it can no longer be listed, matched or driven.
+   *
+   * The list is the extension's fresh read of every open tab, taken after it
+   * built the attachments, so a tab opened during a slow inventory is on it.
+   * An empty list means Chrome has no web tab open, so it prunes every attachment of the profile except those
+   * attached within the grace window. The extension sends no list at all when it could not read the open tabs.
+   * Another profile's tabs are never touched.
+   */
+  reconcileInventory(input: {
+    nodeId?: string;
+    extensionInstanceId?: string;
+    tabs: readonly { windowId: number; tabId: number }[];
+    /** The tabs this inventory attached, just before this call. */
+    attached: readonly { windowId: number; tabId: number }[];
+  }): number {
+    const instanceId = normalizeBrowserExtensionInstanceId(input.extensionInstanceId);
+    const inScope = Array.from(this.attachments.values()).filter((attachment) =>
+      attachment.nodeId === input.nodeId && attachment.extensionInstanceId === instanceId);
+    const listed = new Set(input.tabs.map((tab) => `${tab.windowId}:${tab.tabId}`));
+    const isListed = (attachment: BrowserExistingTabAttachment): boolean =>
+      listed.has(`${attachment.windowId}:${attachment.tabId}`);
+    // The tabs this inventory attached were updated just before this call, so
+    // the earliest of them marks when it began to be processed.
+    const attachedKeys = new Set(input.attached.map((tab) => `${tab.windowId}:${tab.tabId}`));
+    const beganAt = Math.min(
+      this.now(),
+      ...inScope
+        .filter((attachment) => attachedKeys.has(`${attachment.windowId}:${attachment.tabId}`))
+        .map((attachment) => attachment.updatedAt),
+    );
+    let pruned = 0;
+    for (const attachment of inScope) {
+      if (isListed(attachment) || attachment.updatedAt >= beganAt - INVENTORY_PRUNE_GRACE_MS) {
+        continue;
+      }
+      this.attachments.delete(attachment.targetId);
+      this.targetRegistry.markClosed(attachment.targetId);
+      pruned += 1;
+    }
+    if (pruned > 0) {
+      this.reliabilityEvents.record('attachment_superseded', {
+        ...(input.nodeId ? { nodeId: input.nodeId } : {}),
+        detail: { count: pruned, via: 'inventory' },
+      });
+    }
+    return pruned;
   }
 
   /**

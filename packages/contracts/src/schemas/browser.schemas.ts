@@ -394,6 +394,8 @@ export const BrowserCreateProfileRequestSchema = z
   .strict();
 export type BrowserCreateProfileRequest = z.infer<typeof BrowserCreateProfileRequestSchema>;
 
+const InventoryTabRefsSchema = z.array(z.object({ windowId: z.number().int(), tabId: z.number().int().nonnegative() }).strict()).max(200);
+
 export const BrowserAttachExistingTabRequestSchema = z
   .object({
     tabId: z.number().int().nonnegative(),
@@ -410,6 +412,9 @@ export const BrowserAttachExistingTabRequestSchema = z
     capturedAt: z.number().int().nonnegative().optional(),
     allowedOrigins: z.array(BrowserAllowedOriginSchema).optional(),
     extensionOrigin: z.string().min(1).max(200).optional(),
+    // Only on the last tab of a full tab inventory: every web tab the extension had open when it finished building the
+    // inventory, and the tabs that inventory attached.
+    inventory: z.object({ tabs: InventoryTabRefsSchema, attached: InventoryTabRefsSchema }).strict().optional(),
   })
   .strict();
 export type BrowserAttachExistingTabRequest = z.infer<typeof BrowserAttachExistingTabRequestSchema>;

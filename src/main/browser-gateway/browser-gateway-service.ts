@@ -193,6 +193,8 @@ import { getWorkerNodeRegistry } from '../remote-node/worker-node-registry';
 import { stageBrowserUploadOnNode } from './browser-remote-upload-staging';
 import { BrowserTargetDiscoveryOperations } from './browser-target-discovery-operations';
 import { BrowserCloseTabOperations } from './browser-close-tab-operations';
+import { BrowserAgentTabLedger } from './browser-agent-tab-ledger';
+import { BrowserProtectedTabHygiene } from './browser-protected-tab-hygiene';
 import type { BrowserTargetPreflightResult } from './browser-target-preflight';
 import { withBrowserSnapshotLiveness } from './browser-target-liveness';
 import { BrowserReloadOperation } from './browser-reload-operation';
@@ -273,7 +275,7 @@ export class BrowserGatewayService {
   >;
   private readonly extensionTabStore: Pick<
     BrowserExtensionTabStore,
-    'attachTab' | 'getTab' | 'detachTab' | 'listTabs'
+    'attachTab' | 'getTab' | 'detachTab' | 'listTabs' | 'reconcileInventory'
   >;
   private readonly extensionCommandStore: Pick<BrowserExtensionCommandStore, 'sendCommand'>;
   private readonly extensionContactState: BrowserExtensionContactStateReader;
@@ -298,6 +300,9 @@ export class BrowserGatewayService {
   private readonly existingTabOperations: BrowserExistingTabOperations;
   private readonly targetDiscoveryOperations: BrowserTargetDiscoveryOperations;
   private readonly closeTabOperations: BrowserCloseTabOperations;
+  private readonly agentTabs = new BrowserAgentTabLedger();
+  private readonly protectedTabs: BrowserProtectedTabHygiene;
+  private isSessionLive: (instanceId: string) => boolean;
   private readonly approvalOperations: BrowserGatewayApprovalOperations;
   private readonly grantRequestOperations: BrowserGrantRequestOperations;
   private readonly manualHandoffOperations: BrowserManualHandoffOperations;
@@ -338,7 +343,15 @@ export class BrowserGatewayService {
       ? getBrowserWriteJournal()
       : options.writeJournal;
     this.reliabilityEvents = options.reliabilityEvents ?? getBrowserReliabilityEvents();
+    // Without a live-session check no session counts as ended, so nothing is closed for idleness.
+    this.isSessionLive = options.isSessionLive ?? (() => true);
+    this.protectedTabs = new BrowserProtectedTabHygiene({
+      tabs: this.extensionTabStore, ledger: this.agentTabs,
+      isSessionLive: (instanceId) => this.isSessionLive(instanceId),
+      closeTab: (request) => this.closeTab(request),
+    });
     this.existingTabOperations = new BrowserExistingTabOperations({
+      protectedTabs: this.protectedTabs,
       extensionCommandStore: this.extensionCommandStore,
       extensionTabStore: this.extensionTabStore,
       isRemoteExtensionContactFresh: (nodeId, instanceId) => isRemoteExtensionContactFresh(nodeId, { extensionContactState: this.extensionContactState }, instanceId),
@@ -362,6 +375,7 @@ export class BrowserGatewayService {
       extensionTabStore: this.extensionTabStore,
       extensionCommandStore: this.extensionCommandStore,
       chromeProfileUsage: this.auditStore,
+      agentTabs: this.agentTabs,
       extensionContactState: this.extensionContactState,
       getWorkerNodes: () => getWorkerNodeRegistry().getAllNodes(),
       getWorkerNode: (nodeId) => getWorkerNodeRegistry().getNode(nodeId),
@@ -471,6 +485,7 @@ export class BrowserGatewayService {
     this.credentialAuthorizations = options.credentialAuthorizations ?? this.credentialAuthorizations;
     this.emailCodeReader = options.emailCodeReader ?? this.emailCodeReader;
     this.allowSharedTabCredentialFill = options.allowSharedTabCredentialFill ?? this.allowSharedTabCredentialFill;
+    this.isSessionLive = options.isSessionLive ?? this.isSessionLive;
     if (options.autoApproveRequests) {
       this.autoApproveRequests = options.autoApproveRequests;
     }
@@ -530,7 +545,7 @@ export class BrowserGatewayService {
   async attachExistingTab(
     request: BrowserGatewayAttachExistingTabRequest,
   ): Promise<BrowserGatewayResult<ReturnType<typeof toAgentSafeTarget> | null>> {
-    const { instanceId, provider, nodeId, nodeName, extensionInstanceId, ...input } = request;
+    const { instanceId, provider, nodeId, nodeName, extensionInstanceId, inventory, ...input } = request;
     try {
       const attachment = this.extensionTabStore.attachTab(input, { nodeId, nodeName, extensionInstanceId });
       return this.result({
@@ -568,7 +583,18 @@ export class BrowserGatewayService {
         // LT-217: see the success branch above.
         recordAudit: false,
       });
+    } finally {
+      if (inventory) {
+        this.extensionTabStore.reconcileInventory({
+          nodeId, extensionInstanceId, tabs: inventory.tabs, attached: inventory.attached,
+        });
+      }
     }
+  }
+
+  /** The extension found no web tab open in its Chrome profile: drop every tab held for it (its own bookkeeping, not an agent action). */
+  reconcileEmptyTabInventory(request: { nodeId?: string; extensionInstanceId?: string }): { pruned: number } {
+    return { pruned: this.extensionTabStore.reconcileInventory({ ...request, tabs: [], attached: [] }) };
   }
 
   async updateProfile(
@@ -736,6 +762,11 @@ export class BrowserGatewayService {
     request: BrowserGatewayFindOrOpenRequest,
   ): Promise<BrowserGatewayResult<ReturnType<typeof toAgentSafeTarget> | null>> {
     return this.targetDiscoveryOperations.findOrOpen(request);
+  }
+
+  /** A session has ended: close the protected tabs it opened (agent-opened tabs only). */
+  closeEndedSessionTabs(instanceId: string): Promise<void> {
+    return this.protectedTabs.closeEndedSessionTabs(instanceId);
   }
 
   async closeTab(
@@ -1799,6 +1830,8 @@ export class BrowserGatewayService {
       ...(this.emailCodeReader ? { emailCodeReader: this.emailCodeReader } : {}),
       recordOneTimeCodeFill: (scope) => this.oneTimeCodeFills.record(scope),
       recordNewAccount: (request) => getBrowserCampaignRuntime()?.recordNewAccount(request),
+      closeIdleLockHolders: (profileId, targetId) => this.protectedTabs.closeIdleLockHolders(profileId, targetId),
+      describeLockHolders: (profileId, targetId) => this.protectedTabs.lockAdvice(profileId, targetId),
     };
   }
 
@@ -2634,6 +2667,7 @@ export class BrowserGatewayService {
   }
 
   private result<T>(params: BrowserGatewayResultInput<T>): BrowserGatewayResult<T> {
+    if (params.targetId && params.context.instanceId) this.agentTabs.recordUsed(params.targetId, params.context.instanceId);
     return this.resultRecorder.record(params);
   }
 

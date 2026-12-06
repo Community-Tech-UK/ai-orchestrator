@@ -17,7 +17,7 @@ import {
 } from '../../shared/validation/remote-fs-schemas';
 import { FileAttachmentSchema } from '@contracts/schemas/common';
 import { BrowserAttachExistingTabRequestSchema } from '@contracts/schemas/browser';
-import { withoutNestedExtensionInstanceId } from '../browser-gateway/browser-extension-rpc-payloads';
+import { BrowserEmptyTabInventoryRequestSchema, withoutNestedExtensionInstanceId } from '../browser-gateway/browser-extension-rpc-payloads';
 import { WorkerAgentBuildSummarySchema } from './worker-agent-build-schema';
 import { WorkerAccountProfileIdsSchema, WorkerCopilotSignInsSchema, WorkerSignInsSchema } from './worker-account-capability-schemas';
 import {
@@ -447,7 +447,10 @@ export const BrowserExtAttachTabParamsSchema = z.object({
   token: z.string().optional(),
   extensionOrigin: z.string().min(1).max(200).optional(),
   // Tolerates an install id nested by an older relay (see the helper).
-  payload: z.preprocess(withoutNestedExtensionInstanceId, BrowserAttachExistingTabRequestSchema),
+  payload: z.preprocess(
+    withoutNestedExtensionInstanceId,
+    z.union([BrowserAttachExistingTabRequestSchema, BrowserEmptyTabInventoryRequestSchema]),
+  ),
 });
 
 export const BrowserExtPollCommandParamsSchema = z.object({

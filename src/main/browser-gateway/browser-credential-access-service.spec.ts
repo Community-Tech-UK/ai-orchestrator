@@ -378,6 +378,83 @@ describe('saved login access for emailed sign-in codes', () => {
   });
 });
 
+describe('saved login access: a standing permission that names senders', () => {
+  const standing = (h: ReturnType<typeof harness>) => {
+    h.inspect.mockResolvedValue({
+      vaultItemRef: 'vault-placeholder', title: 'Saved test login', folderName: 'AIO-Agent', requiresMoveIntoFolder: false,
+      existingBinding: { origin: 'https://login.example.test', createdAt: 1 }, savedOrigins: [],
+    });
+    h.auth.create({
+      profileId: 'node-placeholder', allowedOrigins: [{ scheme: 'https', hostPattern: 'login.example.test', includeSubdomains: false }],
+      purposes: ['login', 'email_code'], vaultFolder: 'AIO-Agent', expiresAt: Date.now() + 86_400_000,
+      allowedSenderDomains: ['mailer.example.org', 'notify.example.net'],
+    }, 'standing-placeholder');
+  };
+  const codeRequest = (h: ReturnType<typeof harness>, senderDomains?: string[]) => ({
+    ...h.input, purposes: ['login' as const, 'email_code' as const], ...(senderDomains ? { senderDomains } : {}),
+  });
+
+  it('approves a request that names no senders at once and lists the senders the permission names', async () => {
+    const h = harness();
+    standing(h);
+
+    const result = await h.service.request(codeRequest(h), h.context());
+
+    expect(result).toMatchObject({
+      decision: 'allowed', reason: 'existing_permission',
+      data: { status: 'approved', credentialAccess: { senderDomains: ['mailer.example.org', 'notify.example.net'] } },
+    });
+    expect(h.store.listRequests({ status: 'pending' })).toHaveLength(0);
+    // The stored request keeps what was asked, so asking again finds it.
+    expect(h.store.getRequest(result.data!.requestId)?.credentialAccess?.senderDomains).toBeUndefined();
+  });
+
+  it('lists the senders again when the same request is repeated', async () => {
+    const h = harness();
+    standing(h);
+    const first = await h.service.request(codeRequest(h), h.context());
+
+    const again = await h.service.request(codeRequest(h), h.context());
+
+    expect(again.data?.requestId).toBe(first.data?.requestId);
+    expect(again).toMatchObject({
+      decision: 'allowed', reason: 'existing_permission',
+      data: { credentialAccess: { senderDomains: ['mailer.example.org', 'notify.example.net'] } },
+    });
+  });
+
+  it('approves a request naming a sender the permission lists, and still lists them all', async () => {
+    const h = harness();
+    standing(h);
+
+    const result = await h.service.request(codeRequest(h, ['notify.example.net']), h.context());
+
+    expect(result).toMatchObject({
+      decision: 'allowed', reason: 'existing_permission',
+      data: { credentialAccess: { senderDomains: ['mailer.example.org', 'notify.example.net'] } },
+    });
+  });
+
+  it('still asks when a request names a sender outside the permission', async () => {
+    const h = harness();
+    standing(h);
+
+    const result = await h.service.request(codeRequest(h, ['other.example.net']), h.context());
+
+    expect(result).toMatchObject({ decision: 'requires_user', reason: 'awaiting_approval', data: { status: 'pending' } });
+    expect(h.store.listRequests({ status: 'pending' })).toHaveLength(1);
+  });
+
+  it('lists no senders for a login-only request', async () => {
+    const h = harness();
+    standing(h);
+
+    const result = await h.service.request(h.input, h.context());
+
+    expect(result.data?.credentialAccess?.senderDomains).toBeUndefined();
+  });
+});
+
 describe('agent-folder pre-approval setting', () => {
   const inFolder = (savedOrigins: string[]) => ({
     vaultItemRef: 'vault-placeholder', title: 'Saved test login', folderName: 'AIO-Agent', requiresMoveIntoFolder: false, savedOrigins,

@@ -362,6 +362,10 @@ describe('browser extension assets', () => {
     // Copilot device sign-in: the extension's private handoff also drives GitHub's device page (account line,
     // eight-box code fill, Continue, then the approval page) under the same document, identity and expiry bindings.
     '0.2.62': 'cebd06e4df75',
+    // Masked reads: snapshot, query_elements, accessibility_snapshot and wait_for run on a protected tab whose
+    // written values are all known, with every known value replaced by a fixed marker. The written-value checks
+    // survive a service-worker restart in session storage, and each worker start that finds a protected site is counted.
+    '0.2.63': '57939ea596c4',
   };
 
   it('ships each background bundle under its own manifest version', () => {
@@ -1770,6 +1774,26 @@ describe('browser extension assets', () => {
       type: 'tab_inventory',
       tabs: expect.arrayContaining([expect.objectContaining({ tabId: 42 })]),
     }));
+  });
+
+  it('reports an empty inventory on its own when Chrome has no web tab left, and nothing when the list cannot be read', async () => {
+    const harness = loadBackgroundHarnessForTest();
+    await flushPromises();
+    const relayPort = harness.ports.get(RELAY_HOST_NAME)!;
+    const inventories = () => relayPort.postMessage.mock.calls
+      .map((args: unknown[]) => args[0] as { type?: string; tabs?: unknown[]; openTabs?: unknown[] })
+      .filter((message) => message.type === 'tab_inventory');
+
+    relayPort.postMessage.mockClear();
+    harness.chrome.tabs.query.mockResolvedValue([]);
+    await harness.reportTabInventory();
+    expect(inventories()).toEqual([expect.objectContaining({ tabs: [], openTabs: [] })]);
+
+    // The list could not be read: nothing is sent, so the gateway drops nothing.
+    relayPort.postMessage.mockClear();
+    harness.chrome.tabs.query.mockRejectedValue(new Error('query failed'));
+    await harness.reportTabInventory().catch(() => undefined);
+    expect(inventories()).toEqual([]);
   });
 
   it('sanitizes autonomous inventory for every same-origin sibling of a vault-filled tab', async () => {

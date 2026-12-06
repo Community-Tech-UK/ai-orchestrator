@@ -47,8 +47,8 @@ describe('automatic release of secret protection after sign-in', () => {
   it('keeps reads blocked while the value is still in the page, and lets the submit click through', async () => {
     const h = signedInHarness();
     await h.fill();
-    await expect(guardRead(h, read('query_elements'))).rejects.toThrow(BLOCKED);
-    await expect(guardRead(h, read('query_elements'))).rejects.toThrow(/browser\.click/);
+    await expect(guardRead(h, read('evaluate'))).rejects.toThrow(BLOCKED);
+    await expect(guardRead(h, read('evaluate'))).rejects.toThrow(/browser\.click/);
     await expect(guardRead(h, read('click'))).resolves.toBeUndefined();
     expect(h.secretTaintedOrigins.has(PROTECTED_ORIGIN)).toBe(true);
   });
@@ -79,7 +79,7 @@ describe('automatic release of secret protection after sign-in', () => {
     await h.fill();
     h.navigate('/next', 'Next');
     h.setPage(page);
-    await expect(guardRead(h, read())).rejects.toThrow(BLOCKED);
+    await expect(guardRead(h, read('evaluate'))).rejects.toThrow(BLOCKED);
     expect(h.secretTaintedOrigins.has(PROTECTED_ORIGIN)).toBe(true);
   });
 
@@ -88,7 +88,7 @@ describe('automatic release of secret protection after sign-in', () => {
     await h.fill();
     h.navigate('/dashboard', 'Dashboard');
     h.setPage(pageWith('Welcome back'));
-    await expect(guardRead(h, read())).rejects.toThrow(BLOCKED);
+    await expect(guardRead(h, read('evaluate'))).rejects.toThrow(BLOCKED);
   });
 
   it('withholds a later read that shows the value and turns protection back on', async () => {
@@ -202,7 +202,7 @@ describe('automatic release of secret protection after sign-in', () => {
     for (const shown of [`/done?p=${encodeURIComponent(value)}`, `/done?p=${encodeURIComponent(value).replace(/%20/g, '+')}`,
       `/done?${new URLSearchParams({ p: value })}`, JSON.stringify({ p: value })]) {
       h.setPage(pageWith(shown));
-      await expect(guardRead(h, read())).rejects.toThrow(BLOCKED);
+      await expect(guardRead(h, read('evaluate'))).rejects.toThrow(BLOCKED);
     }
     h.setPage(pageWith('Welcome back'));
     await expect(guardRead(h, read())).resolves.toBeUndefined();
@@ -219,7 +219,7 @@ describe('automatic release of secret protection after sign-in', () => {
     const next = signedInHarness(first.storage['browserGatewaySecretTaints']);
     next.storage['browserGatewaySecretAutoReleasedOrigins'] = first.storage['browserGatewaySecretAutoReleasedOrigins'];
     await next.fill();
-    await expect(guardRead(next, read())).rejects.toThrow(BLOCKED);
+    await expect(guardRead(next, read('evaluate'))).rejects.toThrow(BLOCKED);
     next.navigate('/dashboard', 'Dashboard');
     next.setPage(pageWith('Welcome back'));
     await expect(guardRead(next, read())).resolves.toBeUndefined();
@@ -295,7 +295,7 @@ describe('automatic release of secret protection after sign-in', () => {
     await expect(guardRead(h, read())).resolves.toBeUndefined();
     expect(h.secretTaintedOrigins.has(PROTECTED_ORIGIN)).toBe(false);
     // The tab that could not be checked stays locked on its own.
-    const otherRead = { id: 'other-1', command: 'snapshot', target: { tabId: 77 } };
+    const otherRead = { id: 'other-1', command: 'evaluate', target: { tabId: 77 } };
     await expect(guardRead(h, otherRead)).rejects.toThrow(BLOCKED);
     expect(h.secretTaintedTabs.get('77')).toBe(PROTECTED_ORIGIN);
 
@@ -310,7 +310,7 @@ describe('automatic release of secret protection after sign-in', () => {
     await h.fill();
     h.navigate('/dashboard', 'Dashboard');
     h.setPage(() => { throw new Error('Cannot access contents of the page'); });
-    await expect(guardRead(h, read())).rejects.toThrow(BLOCKED);
+    await expect(guardRead(h, read('evaluate'))).rejects.toThrow(BLOCKED);
     expect(h.secretTaintedOrigins.has(PROTECTED_ORIGIN)).toBe(true);
   });
 
@@ -330,7 +330,7 @@ describe('automatic release of secret protection after sign-in', () => {
     h.setPage(pageWith('Welcome back'));
     await guardRead(h, read());
     expect(h.secretTaintedTabs.get('77')).toBe(PROTECTED_ORIGIN);
-    return { h, state, otherRead: { id: 'other-1', command: 'snapshot', target: { tabId: 77 } } as TestCommand };
+    return { h, state, otherRead: { id: 'other-1', command: 'evaluate', target: { tabId: 77 } } as TestCommand };
   }
 
   it('lets the Harness recovery release a tab kept locked on its own', async () => {

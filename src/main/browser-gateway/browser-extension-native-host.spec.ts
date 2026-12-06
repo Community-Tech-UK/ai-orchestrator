@@ -114,6 +114,8 @@ describe('browser extension native host', () => {
             title: 'Settings',
           },
         ],
+        // Read fresh after the payloads were built: tab 44 opened meanwhile.
+        openTabs: [{ windowId: 7, tabId: 42 }, { windowId: 7, tabId: 43 }, { windowId: 7, tabId: 44 }],
       },
       extensionOrigin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop/',
       runtimeConfig: {
@@ -157,10 +159,84 @@ describe('browser extension native host', () => {
         windowId: 7,
         url: 'https://example.com/settings',
         title: 'Settings',
+        // Only the last tab carries the fresh list of open tabs, so the gateway
+        // can drop tabs Chrome has closed once every listed tab has been attached.
+        inventory: {
+          tabs: [{ windowId: 7, tabId: 42 }, { windowId: 7, tabId: 43 }, { windowId: 7, tabId: 44 }],
+          attached: [{ windowId: 7, tabId: 42 }, { windowId: 7, tabId: 43 }],
+        },
         extensionVersion: '0.2.17',
         extensionStartedAt: 1_700_000_000_000,
       },
     });
+  });
+
+  it.each([
+    ['is absent', undefined],
+    ['is malformed', [{ windowId: 7, tabId: 'x' }]],
+    ['is too long', Array.from({ length: 201 }, (_, index) => ({ windowId: 7, tabId: index }))],
+  ])('sends no tab list when the fresh open-tab list %s, so nothing is dropped', async (_label, openTabs) => {
+    const send = vi.fn().mockResolvedValue({ decision: 'allowed', data: {} });
+
+    await handleBrowserExtensionNativeMessage({
+      message: {
+        type: 'tab_inventory',
+        tabs: [{ tabId: 42, windowId: 7, url: 'https://example.com/settings' }],
+        ...(openTabs === undefined ? {} : { openTabs }),
+      },
+      runtimeConfig: { socketPath: '/tmp/browser.sock', extensionToken: 'native-token', updatedAt: 1 },
+      send,
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(send.mock.calls)).not.toContain('inventory');
+  });
+
+  it('sends an empty inventory on its own when Chrome has no web tab open', async () => {
+    const send = vi.fn().mockResolvedValue({ pruned: 1 });
+
+    await expect(handleBrowserExtensionNativeMessage({
+      message: { type: 'tab_inventory', extensionVersion: '0.2.63', extensionInstanceId: 'profilea0001', tabs: [], openTabs: [] },
+      runtimeConfig: { socketPath: '/tmp/browser.sock', extensionToken: 'native-token', updatedAt: 1 },
+      send,
+    })).resolves.toEqual({ ok: true, ackType: 'tab_inventory', result: { attached: 0, results: [{ pruned: 1 }] } });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'browser.extension_attach_tab',
+      payload: expect.objectContaining({ emptyInventory: true, extensionInstanceId: 'profilea0001' }),
+    }));
+  });
+
+  it('sends nothing for an empty inventory whose open-tab list is missing, so nothing is dropped', async () => {
+    const send = vi.fn();
+
+    await handleBrowserExtensionNativeMessage({
+      message: { type: 'tab_inventory', tabs: [] },
+      runtimeConfig: { socketPath: '/tmp/browser.sock', extensionToken: 'native-token', updatedAt: 1 },
+      send,
+    });
+
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('sends no tab list when an attach in the inventory fails, so nothing is dropped', async () => {
+    const send = vi.fn()
+      .mockRejectedValueOnce(new Error('gateway_unreachable'));
+
+    await expect(handleBrowserExtensionNativeMessage({
+      message: {
+        type: 'tab_inventory',
+        tabs: [
+          { tabId: 42, windowId: 7, url: 'https://play.google.com/console' },
+          { tabId: 43, windowId: 7, url: 'https://example.com/settings' },
+        ],
+      },
+      runtimeConfig: { socketPath: '/tmp/browser.sock', extensionToken: 'native-token', updatedAt: 1 },
+      send,
+    })).rejects.toThrow('gateway_unreachable');
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(send.mock.calls)).not.toContain('inventory');
   });
 
   it('polls Browser Gateway for queued commands and returns them to Chrome', async () => {

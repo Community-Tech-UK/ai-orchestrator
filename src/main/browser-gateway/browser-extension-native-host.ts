@@ -17,6 +17,8 @@ interface BrowserExtensionAttachTabMessage {
 interface BrowserExtensionTabInventoryMessage {
   type: 'tab_inventory';
   tabs: BrowserAttachExistingTabRequest[];
+  /** Every web tab open when the extension finished building `tabs`; absent when it could not list them all. */
+  openTabs?: { windowId: number; tabId: number }[];
 }
 
 interface BrowserExtensionPollCommandMessage {
@@ -139,9 +141,30 @@ export async function handleBrowserExtensionNativeMessage(
     }
     case 'tab_inventory': {
       const results = [];
-      for (const tab of message.tabs) {
+      // The last tab carries the fresh list of every open tab, so the gateway
+      // drops tabs Chrome has closed only once every tab above it has been
+      // attached (an attach that fails ends the loop and no list is sent).
+      const inventory = message.openTabs
+        ? {
+          tabs: message.openTabs,
+          attached: message.tabs.map(({ windowId, tabId }) => ({ windowId, tabId })),
+        }
+        : undefined;
+      if (message.tabs.length === 0) {
+        // No web tab is open: only an explicit empty list says so; none at all means it could not be read.
+        if (message.openTabs?.length !== 0) {
+          return { ok: true, ackType: 'tab_inventory', result: { attached: 0, results: [] } };
+        }
+        const result = await send({
+          ...toBaseRpcInput({ extensionOrigin: input.extensionOrigin, runtimeConfig: input.runtimeConfig }),
+          method: 'browser.extension_attach_tab',
+          payload: withExtensionRuntimeEvidence({ emptyInventory: true }, message),
+        });
+        return { ok: true, ackType: 'tab_inventory', result: { attached: 0, results: [result] } };
+      }
+      for (const [index, tab] of message.tabs.entries()) {
         results.push(await send(toAttachTabRpcInput({
-          tab,
+          tab: inventory && index === message.tabs.length - 1 ? { ...tab, inventory } : tab,
           runtimeEvidence: message,
           extensionOrigin: input.extensionOrigin,
           runtimeConfig: input.runtimeConfig,
@@ -309,6 +332,7 @@ function parseBrowserExtensionNativeMessage(
       tabs: message['tabs']
         .filter(isRecord)
         .map((tab) => tab as unknown as BrowserAttachExistingTabRequest),
+      ...(openTabsOf(message['openTabs']) ?? {}),
       ...extensionRuntimeEvidence(message),
     };
   }
@@ -599,6 +623,22 @@ function isNativeHostTransportStartupError(error: unknown): boolean {
   }
   const code = (error as NodeJS.ErrnoException).code;
   return code === 'ECONNREFUSED' || code === 'ENOENT' || code === 'ECONNRESET';
+}
+
+/** The inventory's fresh open-tab list, or nothing when it is absent or malformed (so nothing is dropped). */
+function openTabsOf(value: unknown): { openTabs: { windowId: number; tabId: number }[] } | undefined {
+  if (!Array.isArray(value) || value.length > 200) {
+    return undefined;
+  }
+  const openTabs: { windowId: number; tabId: number }[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry) || !Number.isInteger(entry['windowId']) || !Number.isInteger(entry['tabId'])
+      || (entry['tabId'] as number) < 0) {
+      return undefined;
+    }
+    openTabs.push({ windowId: entry['windowId'] as number, tabId: entry['tabId'] as number });
+  }
+  return { openTabs };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
