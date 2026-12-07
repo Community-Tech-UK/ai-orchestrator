@@ -546,27 +546,27 @@ describe('PlanQueueLinearTeamsPanelComponent', () => {
   describe('providers Harness cannot take Linear\'s tools away from', () => {
     const MIXED: PlanQueueLinearTeamChoices = {
       ...CHOICES,
-      providers: [{ id: 'claude', label: 'Claude' }, { id: 'copilot', label: 'Copilot' }, { id: 'codex', label: 'Codex' }, { id: 'cursor', label: 'Cursor' }],
-      routingProviders: ['copilot', 'codex', 'cursor'],
+      providers: [{ id: 'claude', label: 'Claude' }, { id: 'copilot', label: 'Copilot' }, { id: 'codex', label: 'Codex' }, { id: 'cursor', label: 'Cursor' }, { id: 'opencode', label: 'OpenCode' }],
+      routingProviders: ['copilot', 'codex', 'cursor', 'opencode'],
     };
     const boxValues = (): string[] => qa<HTMLInputElement>('.pq-teams-row:first-child input.pq-teams-provider').map((input) => input.value);
 
-    it('lists only Claude and Codex as boxes, and names the others in one line with the reason', async () => {
+    it('lists only the allowed providers as boxes, and names the others in one line with the reason', async () => {
       await mount({ saved: [COM_SAVED], choices: MIXED });
-      expect(boxValues()).toEqual(['claude', 'codex']);
+      expect(boxValues()).toEqual(['claude', 'codex', 'opencode']);
       expect(qa('.pq-teams-provider-refused')).toHaveLength(1);
       expect(text('.pq-teams-provider-refused')).toBe(
         "Copilot and Cursor can't be used for Linear tickets: Harness can't take Linear's tools away from their sessions.",
       );
     });
 
-    it('shows no such line when every choice is Claude or Codex', async () => {
+    it('shows no such line when every choice is allowed', async () => {
       await mount({ saved: [COM_SAVED] });
       expect(boxValues()).toEqual(['claude', 'codex']);
       expect(qa('.pq-teams-provider-refused')).toHaveLength(0);
     });
 
-    it('leaves a saved provider that is not Claude or Codex out of the read-only summary', async () => {
+    it('leaves a saved provider that is not allowed out of the read-only summary', async () => {
       await mount({ saved: [{ ...COM_SAVED, providers: ['claude', 'copilot'] }], state: NOT_USABLE, choices: MIXED });
       // Not usable means no choices are read, so the summary falls back to raw ids: the filter must still apply.
       const summary = texts('.pq-teams-readonly .pq-teams-row')[0];
@@ -581,13 +581,13 @@ describe('PlanQueueLinearTeamsPanelComponent', () => {
       expect(q<HTMLButtonElement>('.pq-teams-reset')?.disabled).toBe(true);
     });
 
-    it('starts a team made one of his own on only the Claude and Codex of the saved routing', async () => {
+    it('starts a team made one of his own on only the allowed providers of the saved routing', async () => {
       await mount({ choices: MIXED });
       await click('.pq-teams-setup', 1);
       expect(ticked()).toEqual([]);
       q<HTMLInputElement>('.pq-teams-own')?.click();
       await flush();
-      expect(ticked()).toEqual(['codex']);
+      expect(ticked()).toEqual(['codex', 'opencode']);
     });
   });
 

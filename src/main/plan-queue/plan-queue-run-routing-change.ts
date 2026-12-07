@@ -45,7 +45,7 @@ export async function changeRunRouting(
     workers: choice.workers, verifiers: actor === 'parent' ? [] : choice.verifiers, ...(choice.stepUp ? { stepUp: choice.stepUp } : {}),
   }) });
   // A Linear run's tickets go only to providers every one of its teams allows, and a run a Linear run session started
-  // stays on Claude and Codex. Checked again just before saving, because the teams' lists can change while the checks
+  // stays on the providers that can (`LINEAR_RUN_PROVIDERS`). Checked again just before saving, because the teams' lists can change while the checks
   // below wait; a refused change saves nothing.
   const assertLinearProviders = (): void => {
     if (run.kind !== 'tickets') {

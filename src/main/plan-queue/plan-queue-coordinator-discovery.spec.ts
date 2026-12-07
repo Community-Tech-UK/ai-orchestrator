@@ -89,7 +89,7 @@ describe('coordinator document selection', () => {
     expect(store.listRunSnapshots(20)).toEqual([]);
   });
 
-  it('records that a session working on a Linear ticket started the run, and holds its routing to Claude and Codex', async () => {
+  it('records that a session working on a Linear ticket started the run, and holds its routing to the allowed providers', async () => {
     vi.spyOn(coordinator, 'requestPump').mockImplementation(() => undefined);
     instances.getInstance('parent')!.metadata = { linearRunSession: true };
     await expect(coordinator.startRun({ parentInstanceId: 'parent', kind: 'livetests', routing: { workers: [{ provider: 'copilot' }] } }))

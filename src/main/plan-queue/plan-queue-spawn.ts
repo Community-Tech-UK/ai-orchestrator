@@ -94,7 +94,7 @@ export async function spawnQueueInstance(
     }
     // A Linear run's text goes only to providers every one of its teams allows, as that list stands now. Every role,
     // a respawn and a reopened conversation pass through here, and a missing or `auto` provider is refused.
-    // A run a Linear run session started runs only on Claude or Codex, like a ticket run. So does a run one owns,
+    // A run a Linear run session started runs only on `LINEAR_RUN_PROVIDERS`, like a ticket run. So does a run one owns,
     // such as a Set aside agent that took it over: its sessions start under the owner and take its mark
     // (`instance-create-builder.ts`), and only those providers can run with it.
     const run = runOf();

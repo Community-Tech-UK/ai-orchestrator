@@ -33,7 +33,7 @@ import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 const COM: LinearRunTeam = { teamId: 'team-com', teamKey: 'COM' };
 const ORC: LinearRunTeam = { teamId: 'team-orc', teamKey: 'ORC' };
 const labelOf = (id: string): string => planQueueProviderChoices().find((choice) => choice.id === id)!.label;
-/** The refusal a provider gets: Claude and Codex by the team's list, every other provider because Harness cannot take Linear's tools away. */
+/** The refusal a provider gets: the allowed providers by the team's list, every other provider because Harness cannot take Linear's tools away. */
 const refusal = (provider: string, key: string): string | RegExp =>
   canRunLinearTickets(provider)
     ? new RegExp(`^${labelOf(provider)} is not allowed to see tickets from the ${key} team\\.`)
@@ -103,7 +103,7 @@ describe('the list for a run', () => {
 });
 
 describe('providers Harness cannot take Linear\'s tools away from', () => {
-  const others = ['antigravity', 'copilot', 'cursor', 'grok', 'opencode'];
+  const others = ['antigravity', 'copilot', 'cursor', 'grok'];
   const present = others.filter((id) => planQueueProviderChoices().some((choice) => choice.id === id));
 
   it('has providers to test against', () => {
@@ -129,7 +129,7 @@ describe('providers Harness cannot take Linear\'s tools away from', () => {
     expect(excluded).not.toContain('codex');
   });
 
-  it('still lets Claude and Codex through when saved', () => {
+  it('still lets the allowed providers through when saved', () => {
     saved = [{ teamId: COM.teamId, providers: ['claude', 'codex', ...others] }];
     expect(() => policy.assertProviderAllowed([COM], 'claude')).not.toThrow();
     expect(() => policy.assertProviderAllowed([COM], 'codex')).not.toThrow();
@@ -227,20 +227,20 @@ describe('automatic checker choice', () => {
     expect(excludedProvidersForRun({ ...ticketsRun({ capabilityRepairExcludedProviders: ['grok'] }), kind: 'plans' })).toEqual(['grok']);
   });
 
-  it('leaves every provider but Claude and Codex out of a run a Linear run session started, with its repair exclusions', () => {
+  it('leaves every provider outside the allowed list out of a run a Linear run session started, with its repair exclusions', () => {
     const excluded = excludedProvidersForRun({ ...ticketsRun({ linearRunSession: true, capabilityRepairExcludedProviders: ['codex'] }), kind: 'plans' })!;
     expect(excluded).toEqual(expect.arrayContaining(['codex', ...providersWithoutLinearRun()]));
     expect(excluded).not.toContain('claude');
     expect(providersWithoutLinearRun()).toEqual(planQueueProviderChoices().map((choice) => choice.id).filter((id) => !canRunLinearTickets(id)));
   });
 
-  it('holds a run a Linear run session started to named Claude or Codex choices', () => {
+  it('holds a run a Linear run session started to named choices from the allowed list', () => {
     expect(() => assertLinearRunSessionRouting({ workers: [{ provider: 'codex' }], verifiers: [{ provider: 'claude' }] }, {})).not.toThrow();
     expect(() => assertLinearRunSessionRouting({ workers: [], verifiers: [] }, { provider: 'claude' })).not.toThrow();
     expect(() => assertLinearRunSessionRouting({ workers: [], verifiers: [] }, {})).toThrow(PlanQueueProviderNotAllowed);
     expect(() => assertLinearRunSessionRouting({ workers: [{ provider: 'claude' }], verifiers: [], stepUp: { provider: 'grok' } }, {}))
       .toThrow(linearRunProviderRefusal([planQueueProviderChoices().find((choice) => choice.id === 'grok')!.label]));
-    expect(() => assertLinearRunSessionProvider('auto')).toThrow(/needs a named provider, Claude or Codex/);
+    expect(() => assertLinearRunSessionProvider('auto')).toThrow(/needs a named provider: Claude Code, OpenAI Codex or OpenCode\. Choose one/);
   });
 
   it('turns a failure to read the run\'s teams into a refusal with the reason, so the item parks instead of hanging', async () => {

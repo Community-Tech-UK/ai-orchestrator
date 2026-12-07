@@ -28,6 +28,8 @@ import { readOpenCodeEffectiveBudgetConfig } from './opencode-effective-budget-c
 import { serializeOpenCodeConfigForV2 } from './opencode-v2-config';
 import { applyOpenCodeSessionLevers } from './opencode-session-levers';
 import { applyOpenCodePermissionPolicy, assertOpenCodePermissionPolicy } from './opencode-permission-policy';
+import { assertOpenCodeLinearClosed, closeOpenCodeLinearServers, OPENCODE_LINEAR_RUN_NEEDS_V1 } from './opencode-linear-run';
+import { isInstanceLinearRun } from '../../instance/lifecycle/linear-run-session-scoping';
 export { buildOpenCodePermissionBlock } from './opencode-permission-policy';
 import {
   applyOpenCodeAccountProviderBlocks,
@@ -115,7 +117,9 @@ export function createOpenCodeAdapter(options: UnifiedSpawnOptions): AcpCliAdapt
   const explicitRequiredMajor = options.nodePlacement?.requiresOpenCodeMajor;
   const requiresNativeV2 = Boolean(options.forkSession || additionalDirectories?.length);
   if (explicitRequiredMajor === 1 && requiresNativeV2) throw new Error('Native session forks and additional directories require OpenCode 2; this session explicitly requires OpenCode 1.');
-  const requiredMajor = explicitRequiredMajor ?? (requiresNativeV2 ? 2 : undefined);
+  const linearRun = isInstanceLinearRun(options.instanceId);
+  if (linearRun && (requiresNativeV2 || explicitRequiredMajor === 2)) throw new Error(OPENCODE_LINEAR_RUN_NEEDS_V1);
+  const requiredMajor = linearRun ? 1 : explicitRequiredMajor ?? (requiresNativeV2 ? 2 : undefined);
   const workingDirectory = options.workingDirectory ?? process.cwd();
   if (!isAbsolute(workingDirectory)) throw new Error('OpenCode requires an absolute working directory.');
   const accountSpawn = resolveOpenCodeAccountSpawnConfig(options);
@@ -190,6 +194,7 @@ export function createOpenCodeAdapter(options: UnifiedSpawnOptions): AcpCliAdapt
       if (explicitRequiredMajor !== undefined && launch.major !== explicitRequiredMajor) {
         throw new Error(`This session requires OpenCode ${explicitRequiredMajor}, but the selected install is OpenCode ${launch.major}. Choose an install with the required version.`);
       }
+      if (linearRun && launch.major !== 1) throw new Error(OPENCODE_LINEAR_RUN_NEEDS_V1);
       if (options.forkSession && launch.major < 2) throw new Error('Native session forks require OpenCode 2.');
       if (additionalDirectories?.length && launch.major < 2) throw new Error('Additional directories require OpenCode 2.');
       adapter.setSpawnCommand(launch.command);
@@ -241,6 +246,7 @@ export function createOpenCodeAdapter(options: UnifiedSpawnOptions): AcpCliAdapt
       applyOpenCodeAccountProviderBlocks(currentConfig, accountBlocks);
       applyOpenCodePermissionPolicy(currentConfig, yoloMode, effectiveConfig);
       applyOpenCodeSessionLevers(currentConfig, { major: launch.major, maxTurns: options.maxTurns });
+      if (linearRun) closeOpenCodeLinearServers(currentConfig, effectiveConfig);
       if (generationBudget && model) Object.assign(generationBudget, applyOpenCodeGenerationBudget(currentConfig, model, effectiveConfig));
       // Every native read must receive the selected major's configuration,
       // including freshly resolved account providers, not the early overlay.
@@ -273,6 +279,7 @@ export function createOpenCodeAdapter(options: UnifiedSpawnOptions): AcpCliAdapt
       if (unattended) assertOpenCodeHelpersDenied(verified, launch.major);
       if (unattended) assertOpenCodeUnattendedLimits(verified, launch.major);
       if (generationBudget) assertOpenCodeGenerationBudget(verified, generationBudget);
+      if (linearRun) assertOpenCodeLinearClosed(verified);
       env[OPENCODE_CONFIG_CONTENT_ENV] = preparedContent;
       return childProgress.prepareSpawn(args, env, { serveHttp: launch.major < 2 });
     },

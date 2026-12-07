@@ -4,8 +4,8 @@
  * run allows, read live each time it is needed, so a change James makes takes effect at the next session and stops
  * nothing that is running.
  *
- * Only Claude and Codex can work on a Linear ticket at all: Harness can take Linear's tools away from their sessions
- * and from no other provider's (`linear-run-session.ts`). A team's saved list cannot widen that.
+ * Only the providers in `LINEAR_RUN_PROVIDERS` can work on a Linear ticket at all: Harness can take Linear's tools away
+ * from their sessions and from no other provider's (`linear-run-session.ts`). A team's saved list cannot widen that.
  *
  * Three places enforce it, each with the same fixed-words refusal that names the provider's label and a team key and
  * nothing else from Linear:
@@ -22,7 +22,7 @@ import { getPlanQueueLinearTicketStore } from './plan-queue-linear-ticket-store-
 import { canonicalProvider } from '../../shared/utils/plan-queue-provider-id';
 import { planQueueProviderChoices, PlanQueueRoutingError, type PlanQueueParentRoute } from './plan-queue-routing';
 import type { PlanQueueRun } from './plan-queue.types';
-import { canRunLinearTickets, linearRunProviderRefusal } from '../../shared/utils/linear-run-session';
+import { canRunLinearTickets, LINEAR_RUN_PROVIDERS, linearRunProviderRefusal } from '../../shared/utils/linear-run-session';
 
 /** A Linear team with a ticket in the run. The key is the prefix of the ticket's short address (`COM` in `COM-12`). */
 export interface LinearRunTeam {
@@ -132,16 +132,20 @@ export function providersWithoutLinearRun(): string[] {
   return planQueueProviderChoices().map((choice) => choice.id).filter((id) => !canRunLinearTickets(canonicalProvider(id)));
 }
 
-const NO_PROVIDER_FOR_LINEAR_RUN_SESSION =
-  'This run belongs to a session working on a Linear ticket, or was started by one, so each of its sessions needs a named provider, Claude or Codex. Choose one for the run on the Plan Queue page.';
+function noProviderForLinearRunSession(): string {
+  const labels = LINEAR_RUN_PROVIDERS.map(labelOf);
+  return 'This run belongs to a session working on a Linear ticket, or was started by one, so each of its sessions needs a named provider: '
+    + `${labels.slice(0, -1).join(', ')} or ${labels[labels.length - 1]}. Choose one for the run on the Plan Queue page.`;
+}
 
 /**
- * For a run a Linear run session started (`linearRunSession` in its config) or owns: refuses unless `provider` is
- * Claude or Codex, the only providers Harness can take Linear's tools away from. `auto` and no provider are refused.
+ * For a run a Linear run session started (`linearRunSession` in its config) or owns: refuses unless `provider` is one
+ * of `LINEAR_RUN_PROVIDERS`, the only providers Harness can take Linear's tools away from. `auto` and no provider are
+ * refused.
  */
 export function assertLinearRunSessionProvider(provider: string | null | undefined): void {
   const named = provider?.trim() ? canonicalProvider(provider) : null;
-  if (!named || named === 'auto') throw new PlanQueueProviderNotAllowed(NO_PROVIDER_FOR_LINEAR_RUN_SESSION);
+  if (!named || named === 'auto') throw new PlanQueueProviderNotAllowed(noProviderForLinearRunSession());
   if (!canRunLinearTickets(named)) throw new PlanQueueProviderNotAllowed(linearRunProviderRefusal([labelOf(named)]));
 }
 
@@ -157,7 +161,7 @@ export function assertLinearRunSessionRouting(routing: PlanQueueRouting, startin
 /**
  * The providers automatic checker choice leaves out for this run: a capability repair's frozen exclusions, for a
  * Linear run every provider its teams do not all allow, and for a run a Linear run session started every provider
- * other than Claude and Codex. Undefined when the run leaves none out.
+ * outside `LINEAR_RUN_PROVIDERS`. Undefined when the run leaves none out.
  */
 export function excludedProvidersForRun(run: PlanQueueRun): string[] | undefined {
   const frozen = run.config.capabilityRepairExcludedProviders;

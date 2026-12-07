@@ -67,13 +67,17 @@ describe('adapter factory - a session working on a Linear ticket', () => {
     expect(config.dropLinearServers).toBeUndefined();
   });
 
+  it('lets an OpenCode session start, its servers switched off when it spawns (`opencode-linear-run.spec.ts`)', () => {
+    setInstanceLinearRun('ticket', true);
+    expect(() => createCliAdapter('opencode', { instanceId: 'ticket', workingDirectory: '/tmp' })).not.toThrow();
+  });
+
   it.each([
     ['gemini', 'Gemini'],
     ['antigravity', 'Antigravity'],
     ['copilot', 'Copilot'],
     ['cursor', 'Cursor'],
     ['grok', 'Grok'],
-    ['opencode', 'OpenCode'],
   ] as const)('refuses %s with the plain reason', (cliType, name) => {
     setInstanceLinearRun('ticket', true);
     expect(() => createCliAdapter(cliType, { instanceId: 'ticket', workingDirectory: '/tmp' }))

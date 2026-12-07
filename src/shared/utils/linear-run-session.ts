@@ -44,11 +44,13 @@ export function linearRunSessionMark(marked: boolean): Record<string, true> {
 }
 
 /**
- * The providers whose sessions Harness can take every Linear tool away from, proved on 5 December 2026: Claude by
- * denying each Linear server (`claude-linear-denials.ts`), Codex by switching its app connectors off and leaving
- * Linear servers out of the configuration Harness builds for it. No other provider may work on a Linear ticket.
+ * The providers whose sessions Harness can take every Linear tool away from. Claude by denying each Linear server
+ * (`claude-linear-denials.ts`) and Codex by switching its app connectors off and leaving Linear servers out of the
+ * configuration Harness builds for it, both proved on 5 December 2026; OpenCode by switching each Linear server off in
+ * the session's own configuration layer (`opencode-linear-run.ts`), proved on 7 December 2026. No other provider may
+ * work on a Linear ticket.
  */
-export const LINEAR_RUN_PROVIDERS = ['claude', 'codex'] as const;
+export const LINEAR_RUN_PROVIDERS = ['claude', 'codex', 'opencode'] as const;
 
 export function canRunLinearTickets(provider: string): provider is (typeof LINEAR_RUN_PROVIDERS)[number] {
   return (LINEAR_RUN_PROVIDERS as readonly string[]).includes(provider);

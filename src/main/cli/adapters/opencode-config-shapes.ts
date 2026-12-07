@@ -1,3 +1,5 @@
+import { cliServerReachesLinear } from '../../../shared/utils/linear-reach';
+
 /** Shared private projections for native configuration. Never retain credential-bearing options. */
 export const openCodeRecord = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -55,10 +57,17 @@ export function projectOpenCodeConfig(config: unknown, model?: string): Record<s
       disable: agent['disable'] === true, ...(Object.hasOwn(agent, 'max_completion_tokens') ? { max_completion_tokens: cap } : {}),
       options: { max_completion_tokens: cap }, permission: permissionKeys(agent['permission']), ...safeRules(agent['permissionRules']) }];
   }));
+  // Only which tool servers reach Linear and whether they are on, never the entries (`opencode-linear-run.ts`).
+  const linearServers = Object.fromEntries(Object.entries(openCodeRecord(native['mcp']))
+    .filter(([name, entry]) => cliServerReachesLinear(name, entry))
+    .map(([name, entry]) => [name, { enabled: openCodeRecord(entry)['enabled'] !== false }]));
+  const plugins: unknown[] = Array.isArray(native['plugin']) ? native['plugin'] : [];
   const result: Record<string, unknown> = {
     agent: agents, permission: permissionKeys(native['permission']), ...safeRules(native['permissionRules']),
     // A boolean marker, never plugin paths, arguments, or configuration values.
-    ...(Array.isArray(native['plugin']) && native['plugin'].length ? { plugin: [true] } : {}),
+    ...(plugins.length ? { plugin: [true] } : {}),
+    ...(Object.keys(linearServers).length ? { linearServers } : {}),
+    ...(plugins.some((plugin) => cliServerReachesLinear('', plugin)) ? { linearPlugin: true } : {}),
     ...(native['small_model'] ? { small_model: identifier(native['small_model']) } : {}),
     ...(native['tool_output'] ? { tool_output: {
       max_lines: openCodePositive(openCodeRecord(native['tool_output'])['max_lines']),

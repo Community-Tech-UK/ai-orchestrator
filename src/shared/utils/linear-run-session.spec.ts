@@ -32,11 +32,11 @@ describe('linearRunSessionMark', () => {
 });
 
 describe('canRunLinearTickets', () => {
-  it.each(['claude', 'codex'])('allows %s', (provider) => {
+  it.each(['claude', 'codex', 'opencode'])('allows %s', (provider) => {
     expect(canRunLinearTickets(provider)).toBe(true);
   });
 
-  it.each(['gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'])('refuses %s', (provider) => {
+  it.each(['gemini', 'antigravity', 'copilot', 'cursor', 'grok'])('refuses %s', (provider) => {
     expect(canRunLinearTickets(provider)).toBe(false);
   });
 });

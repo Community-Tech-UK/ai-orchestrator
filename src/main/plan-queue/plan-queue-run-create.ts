@@ -136,7 +136,7 @@ export async function createPlanQueueRun(input: StartRunInput, host: RunCreateHo
   const { repoRoot, parent } = place;
   const glob = input.glob ?? input.config?.glob;
   // A run a Linear run session starts is part of that session's work: its sessions lose Linear too
-  // (`linear-run-session.ts`), so its routing is held to Claude and Codex from the start.
+  // (`linear-run-session.ts`), so its routing is held to `LINEAR_RUN_PROVIDERS` from the start.
   const linearRun = isLinearRunSession(parent.metadata);
   const { config, routing, setAside, accountNotes, checklistSetAside } = await prepareRunConfig(place, input, host, {
     startingProviderExclusions,

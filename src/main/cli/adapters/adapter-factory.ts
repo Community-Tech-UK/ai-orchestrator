@@ -712,8 +712,8 @@ export function createCliAdapter(
     );
   }
 
-  // A session working on a Linear ticket gets no Linear tools. Only Claude and Codex can be stripped of them, and only
-  // here, where Harness builds their configuration; a worker builds its own, so such a session stays on this Mac.
+  // A session working on a Linear ticket gets no Linear tools. Only `LINEAR_RUN_PROVIDERS` can be stripped of them, and
+  // only here, where Harness builds their configuration; a worker builds its own, so such a session stays on this Mac.
   if (isInstanceLinearRun(effectiveOptions.instanceId)) assertLinearRunPlacement(cliType, runtimeTarget, executionLocation);
 
   if (runtimeTarget?.kind === 'local-model') {

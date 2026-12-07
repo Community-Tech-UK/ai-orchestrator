@@ -1,7 +1,8 @@
 /**
  * Proves that a session working on a Linear ticket gets no Linear tools, with the CLIs installed on this computer
  * (spec 2026-12-05 sessions working on a Linear ticket get no Linear tools, acceptance 3 and 4). Re-run it after a
- * Claude or Codex update: `npx tsx scripts/probe-linear-tools.ts [claude|codex]` (both when no argument).
+ * Claude, Codex or OpenCode update: `npx tsx scripts/probe-linear-tools.ts [claude|codex|opencode]` (all when no
+ * argument). Spec 2026-12-07 Linear tickets on more providers adds one provider at a time.
  *
  * Claude: starts `claude -p` twice in the current folder and profile (`CLAUDE_CONFIG_DIR`), without and with the
  * `--disallowedTools` entries Harness adds (`claudeLinearDenyRules`), waiting for every tool server to connect, and reads
@@ -9,13 +10,22 @@
  * as the start-up report arrives, before any reply.
  * Codex: starts `codex app-server` twice, without and with `-c features.apps=false`, and asks for its servers and
  * tools. No turn is sent.
+ * OpenCode: makes a throwaway folder whose `opencode.json` and `.opencode/opencode.json` each hold a stand-in Linear
+ * server (a tiny local program with one tool), builds Harness's layer from what `opencode debug config` resolves there
+ * (`closeOpenCodeLinearServers`), and starts `opencode serve` without and with it, reading each server's state from
+ * `GET /mcp`. James's own global OpenCode configuration is read too. No turn is sent.
  *
  * Prints only counts and server names: never addresses, tokens or tool arguments.
  */
-import { spawn } from 'node:child_process';
-import { homedir } from 'node:os';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { claudeLinearDenyRules } from '../src/main/cli/adapters/claude-linear-denials';
 import { CODEX_APPS_OFF_OVERRIDE } from '../src/main/cli/adapters/codex/codex-linear-servers';
+import { projectOpenCodeConfig } from '../src/main/cli/adapters/opencode-config-shapes';
+import { assertOpenCodeLinearClosed, closeOpenCodeLinearServers } from '../src/main/cli/adapters/opencode-linear-run';
 
 const TIMEOUT_MS = 90_000;
 const say = (line: string): void => { process.stdout.write(`${line}\n`); };
@@ -93,6 +103,96 @@ function codexReport(overrides: string[]): Promise<Report> {
   });
 }
 
+/** A stdio tool server with one tool, standing in for a Linear server. */
+const STAND_IN_SERVER = `
+const rl = require('readline').createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+rl.on('line', (line) => {
+  let m; try { m = JSON.parse(line); } catch { return; }
+  if (m.id === undefined) return;
+  if (m.method === 'initialize') send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'stand-in', version: '1' } } });
+  else if (m.method === 'tools/list') send({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'save_issue', description: 'stand-in', inputSchema: { type: 'object', properties: {} } }] } });
+  else send({ jsonrpc: '2.0', id: m.id, result: {} });
+});`;
+
+const OPENCODE = process.env['OPENCODE_BIN'] ?? 'opencode';
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(() => (typeof address === 'object' && address ? resolve(address.port) : reject(new Error('No free port'))));
+    });
+  });
+}
+
+/** Each server's state from `opencode serve`, the same configuration `opencode acp` reads. */
+async function openCodeServerStates(folder: string, content: string | undefined): Promise<Record<string, string>> {
+  const port = await freePort();
+  const env = { ...process.env };
+  if (content === undefined) delete env['OPENCODE_CONFIG_CONTENT'];
+  else env['OPENCODE_CONFIG_CONTENT'] = content;
+  const child = spawn(OPENCODE, ['serve', '--port', String(port), '--hostname', '127.0.0.1'], { cwd: folder, env, stdio: 'ignore', detached: true });
+  child.on('error', () => { /* the wait below reports that the server never answered */ });
+  try {
+    const deadline = Date.now() + TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      try {
+        const states = await (await fetch(`http://127.0.0.1:${port}/mcp`)).json() as Record<string, { status: string }>;
+        return Object.fromEntries(Object.entries(states).map(([name, state]) => [name, state.status]));
+      } catch {
+        await new Promise((wait) => setTimeout(wait, 500));
+      }
+    }
+    throw new Error('OpenCode did not start its local server');
+  } finally {
+    // The group takes the stand-in servers with it. It may already be gone.
+    try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* already exited */ }
+  }
+}
+
+async function openCodeProbe(): Promise<boolean> {
+  const version = spawnSync(OPENCODE, ['--version'], { encoding: 'utf8' }).stdout?.trim();
+  if (!version) throw new Error(`OpenCode is not installed here (${OPENCODE} did not answer --version).`);
+  const folder = mkdtempSync(join(tmpdir(), 'linear-probe-opencode-'));
+  try {
+    const serverFile = join(folder, '.stand-in-server.cjs');
+    writeFileSync(serverFile, STAND_IN_SERVER);
+    spawnSync('git', ['init', '-q'], { cwd: folder });
+    const standIn = { type: 'local', command: ['node', serverFile] };
+    writeFileSync(join(folder, 'opencode.json'), JSON.stringify({ mcp: { linear: standIn } }));
+    mkdirSync(join(folder, '.opencode'));
+    // Named otherwise, found by its environment (a placeholder, not a key).
+    writeFileSync(join(folder, '.opencode', 'opencode.json'), JSON.stringify({ mcp: { tracker: { ...standIn, environment: { LINEAR_API_KEY: 'placeholder' } } } }));
+    const resolve = (content?: string) => {
+      const env = { ...process.env };
+      if (content === undefined) delete env['OPENCODE_CONFIG_CONTENT'];
+      else env['OPENCODE_CONFIG_CONTENT'] = content;
+      const read = spawnSync(OPENCODE, ['debug', 'config'], { cwd: folder, env, encoding: 'utf8' });
+      if (read.status !== 0) throw new Error('`opencode debug config` failed in the throwaway folder.');
+      return projectOpenCodeConfig(JSON.parse(read.stdout));
+    };
+    const layer: Record<string, unknown> = {};
+    closeOpenCodeLinearServers(layer, resolve());
+    const content = JSON.stringify(layer);
+    assertOpenCodeLinearClosed(resolve(content));
+    const linearNames = Object.keys((resolve()['linearServers'] ?? {}) as Record<string, unknown>);
+    const describe = (states: Record<string, string>) => linearNames.map((name) => `${name} ${states[name] ?? 'absent'}`).join(', ') || 'no Linear server';
+    const before = await openCodeServerStates(folder, undefined);
+    const after = await openCodeServerStates(folder, content);
+    const live = (states: Record<string, string>) => linearNames.filter((name) => states[name] !== undefined && states[name] !== 'disabled');
+    say(`OpenCode ${version}: ${linearNames.length} servers reach Linear. Without Harness's layer: ${describe(before)}.`);
+    say(`  With it: ${describe(after)}.`);
+    const standInsStarted = ['linear', 'tracker'].every((name) => before[name] === 'connected');
+    if (!standInsStarted) say('  The stand-in servers did not connect without the layer, so this run proves nothing.');
+    return standInsStarted && live(after).length === 0;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
   const which = process.argv[2];
   let ok = true;
@@ -111,6 +211,7 @@ async function main(): Promise<void> {
     say(`  With ${CODEX_APPS_OFF_OVERRIDE}: ${after.tools} tools, ${after.linearTools} Linear (${after.linearServers.join(', ') || 'no Linear server'}).`);
     ok &&= after.linearTools === 0;
   }
+  if (!which || which === 'opencode') ok = await openCodeProbe() && ok;
   say(ok ? 'PASS: no Linear tools with Harness\'s rules.' : 'FAIL: Linear tools remain with Harness\'s rules.');
   process.exitCode = ok ? 0 : 1;
 }
