@@ -398,7 +398,11 @@ machine-wide, and the PC's already holds a real `_home_base` key) and on the def
 2. In the disposable worker's own config file (never the real one; the coordinator cannot set this) add
    `"extensionRelay": { "enabled": true, "legacyNameRegistration": false, "testBrowserPath": "<absolute path>" }`, then start
    the worker as in the recipe above, from the copy's own build (`npm run build:worker-agent`, so the extension folder
-   `resources/browser-extension` sits beside it).
+   `resources/browser-extension` sits beside it). **Keep the config out of `<HOME>/.orchestrator`.** The worker's
+   "default home" is `$HOME/.orchestrator` read after any `HOME` override, so the recipe's own layout
+   (`HOME=/tmp/x`, config in `/tmp/x/.orchestrator/`) is the default home and the worker refuses the browser with
+   `test_browser_needs_disposable_home` (seen 7 December 2026). Put the config in another folder, for example
+   `/tmp/x/home2/worker-node.json`, and keep `HOME=/tmp/x` so the real `~/.orchestrator` is still untouched.
 3. On connect the worker writes its relay manifest into `<home>/test-browser/profile/NativeMessagingHosts` (the folder that browser reads for its
    own profile; no real manifest is touched, though Chrome also reads the system-wide folder, which is never written), starts the browser headless on that profile with the
    unpacked extension, and records `<home>/test-browser/owner.json`.
