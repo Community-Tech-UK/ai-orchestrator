@@ -11,6 +11,7 @@ import { FormsModule } from '@angular/forms';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { copyFor } from '../../shared/tooltip/tooltip-copy';
 import type { WakeHint } from '../../../../shared/types/wake-context.types';
+import { normalizeWakeHintContent } from '../../../../shared/types/wake-context.types';
 import { summarizeWakeHints } from '../../../../shared/types/wake-hint-summary';
 import { KnowledgeStore } from '../../core/state/knowledge.store';
 import { UndoService } from '../../core/services/undo.service';
@@ -168,7 +169,7 @@ import { UndoService } from '../../core/services/undo.service';
           <div class="inline-form" role="alertdialog" aria-labelledby="remove-wake-note-title">
             <strong id="remove-wake-note-title">Remove this note?</strong>
             <p class="hint-content">{{ note.content }}</p>
-            <p class="muted">Removes 1 note ({{ note.content.length }} characters). The miner will remember the removal.</p>
+            <p class="muted">Removes {{ copiesOf(note) === 1 ? '1 note' : copiesOf(note) + ' copies of this note' }} ({{ note.content.length }} characters). The miner will remember the removal.</p>
             <div class="hint-meta">
               <button class="btn btn-sm" type="button" [appTooltip]="copyFor('memory.keepNote')" (click)="pendingRemoval.set(null)">Cancel</button>
               <button class="btn btn-sm btn-danger" type="button" [disabled]="store.loading()"
@@ -489,6 +490,12 @@ export class WakeManagementComponent implements OnInit {
       this.newHintRoom.set('');
       this.showAddHint.set(false);
     }
+  }
+
+  /** Notes the app removes together: same room, same text once spacing and case are ignored. */
+  protected copiesOf(note: WakeHint): number {
+    const key = normalizeWakeHintContent(note.content);
+    return this.store.wakeHints().filter((hint) => hint.room === note.room && normalizeWakeHintContent(hint.content) === key).length || 1;
   }
 
   async removeHint(id: string): Promise<void> {

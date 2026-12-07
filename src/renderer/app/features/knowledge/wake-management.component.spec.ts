@@ -192,7 +192,7 @@ describe('WakeManagementComponent', () => {
     (root.querySelector('.hint-item button') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(removalStore.removeHint).not.toHaveBeenCalled();
-    expect(root.querySelector('[role="alertdialog"]')?.textContent).toContain('Removes 1 note (9 characters)');
+    expect(root.querySelector('[role="alertdialog"]')?.textContent).toContain('Removes 2 copies of this note (9 characters)');
     (root.querySelector('[role="alertdialog"] .btn-danger') as HTMLButtonElement).click();
     await fixture.whenStable();
     expect(removalStore.removeHint).toHaveBeenCalledWith('active');

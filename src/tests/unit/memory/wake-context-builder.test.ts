@@ -160,6 +160,22 @@ describe('WakeContextBuilder', () => {
       builder.removeHint(hintId);
       expect(builder.getHint(hintId)).toBeUndefined();
     });
+
+    it('removes every same-room copy of a note but leaves other rooms and other text', () => {
+      const builder = WakeContextBuilder.getInstance();
+      const first = builder.addHint('Never edit generated files by hand.', { room: 'general' });
+      const copy = builder.addHint('never  edit generated files by hand.', { room: 'general' });
+      const otherRoom = builder.addHint('Never edit generated files by hand.', { room: 'frontend-project' });
+      const other = builder.addHint('Something else', { room: 'general' });
+
+      expect(builder.removeHint(first)).toBe(2);
+      expect(builder.getHint(first)).toBeUndefined();
+      expect(builder.getHint(copy)).toBeUndefined();
+      expect(builder.getHint(otherRoom)).toBeDefined();
+      expect(builder.getHint(other)).toBeDefined();
+      expect(builder.isHintRemoved('NEVER edit generated files by hand.', 'general')).toBe(true);
+      expect(builder.removeHint('missing')).toBe(0);
+    });
   });
 
   describe('wing filtering', () => {

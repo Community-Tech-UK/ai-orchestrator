@@ -137,16 +137,23 @@ export class WakeContextBuilder extends EventEmitter {
     return rowToHint(row);
   }
 
-  removeHint(id: string): void {
+  /** Removes the note and every same-room copy of its text; returns how many rows went. */
+  removeHint(id: string): number {
     const db = this.db;
-    db.transaction(() => {
+    const removed = db.transaction(() => {
       const hint = this.getHint(id);
-      if (!hint) return;
+      if (!hint) return 0;
+      const key = normalizeWakeHintContent(hint.content);
       db.prepare(`INSERT OR IGNORE INTO wake_hint_tombstones (room, content_key, removed_at)
-        VALUES (?, ?, ?)`).run(hint.room, normalizeWakeHintContent(hint.content), Date.now());
-      db.prepare('DELETE FROM wake_hints WHERE id = ?').run(id);
+        VALUES (?, ?, ?)`).run(hint.room, key, Date.now());
+      const copies = (db.prepare('SELECT id, content FROM wake_hints WHERE room = ?').all(hint.room) as Array<{ id: string; content: string }>)
+        .filter(row => normalizeWakeHintContent(row.content) === key);
+      const del = db.prepare('DELETE FROM wake_hints WHERE id = ?');
+      for (const row of copies) del.run(row.id);
+      return copies.length;
     })();
     this.invalidateCache();
+    return removed;
   }
 
   isHintRemoved(content: string, room = 'general'): boolean {
