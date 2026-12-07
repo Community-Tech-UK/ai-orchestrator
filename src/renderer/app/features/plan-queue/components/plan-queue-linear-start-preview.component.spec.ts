@@ -279,11 +279,6 @@ describe('PlanQueueLinearStartPreviewComponent', () => {
     expect(text()).toContain('The list was loaded again, so your ticks were cleared.');
   });
 
-  it('says that sessions can still use the Linear tools under Start', async () => {
-    await create([row({ id: 'l-1', identifier: 'ORC-1' })]);
-    expect(text()).toContain('Sessions in a Linear run can still use your Linear tools.');
-  });
-
   it('uses no raw status words or internal names in what it shows', async () => {
     await create([row({ id: 'l-1', identifier: 'ORC-1', ticked: true })]);
     expect(text()).not.toMatch(/MCP|AIO|Orchestrator|undefined|null/);

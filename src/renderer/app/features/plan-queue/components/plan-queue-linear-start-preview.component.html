@@ -103,7 +103,6 @@
       <button type="button" (click)="load()">Reload</button>
     </div>
     @if (providerNote() ?? startBlock(); as reason) { <p class="pq-linear-hint">{{ reason }}</p> }
-    <p class="pq-linear-hint">Sessions in a Linear run can still use your Linear tools.</p>
   } @else if (!loading() && (startResult() || unavailable() || teamProblems().length > 0)) {
     <button type="button" (click)="load()">Reload</button>
   }
