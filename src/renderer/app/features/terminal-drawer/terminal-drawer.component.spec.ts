@@ -180,6 +180,20 @@ describe('TerminalDrawerComponent', () => {
     expect(fake.kill).not.toHaveBeenCalled();
   });
 
+  it('keeps a closed drawer out of the Tab order and puts it back when it opens (LT-1216)', () => {
+    const { fixture } = setup();
+    const section = (fixture.nativeElement as HTMLElement).querySelector('section.terminal-drawer')!;
+    expect(section.hasAttribute('inert')).toBe(true);
+
+    fixture.componentRef.setInput('isOpen', true);
+    fixture.detectChanges();
+    expect(section.hasAttribute('inert')).toBe(false);
+
+    fixture.componentRef.setInput('isOpen', false);
+    fixture.detectChanges();
+    expect(section.hasAttribute('inert')).toBe(true);
+  });
+
   it('emits close when the close button is clicked', () => {
     const { fixture } = setup();
     let closed = false;

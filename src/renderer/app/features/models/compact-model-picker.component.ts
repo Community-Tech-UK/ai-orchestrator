@@ -174,7 +174,7 @@ const REASONING_LABELS: Record<ReasoningEffort, string> = {
       color: var(--text-primary, inherit);
     }
     .compact-picker__sep {
-      color: var(--text-tertiary, rgba(255,255,255,0.45));
+      color: var(--text-secondary);
       font-size: 11px;
     }
     .compact-picker__reasoning-suffix {

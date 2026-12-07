@@ -233,6 +233,12 @@
   --inline-help-fg: var(--text-secondary);
   --inline-help-icon: var(--info-color);
 
+  // Message composer panel and its suggestion popups (LT-1215). Text inside
+  // follows the theme, so the surface must follow it too.
+  --composer-surface: rgba(11, 16, 15, 0.9);
+  --composer-popup-surface: rgba(11, 16, 15, 0.96);
+  --composer-border: rgba(255, 255, 255, 0.07);
+
   // Shell toasts and activity status
   --toast-bg: color-mix(in srgb, var(--bg-elevated) 92%, black);
   --toast-border: var(--glass-border-hover);
@@ -381,6 +387,9 @@
   --button-on-primary: #fff7ed;
   --button-on-success: #052e16;
   --button-on-danger: #fff7f7;
+  --composer-surface: color-mix(in srgb, var(--bg-elevated) 90%, transparent);
+  --composer-popup-surface: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
+  --composer-border: var(--border-color);
   --toast-bg: color-mix(in srgb, var(--bg-elevated) 96%, black);
   --toast-error-fg: #b91c1c;
   --toast-success-bg: color-mix(in srgb, var(--success-color) 14%, var(--bg-elevated));
@@ -503,6 +512,10 @@
     --overlay-dark-light: rgba(0, 0, 0, 0.1);
     --overlay-dark-medium: rgba(0, 0, 0, 0.3);
     --overlay-dark-strong: rgba(0, 0, 0, 0.6);
+
+    --composer-surface: color-mix(in srgb, var(--bg-elevated) 90%, transparent);
+    --composer-popup-surface: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
+    --composer-border: var(--border-color);
 
     // Glass / frost overlays (dark channel — light theme)
     --glass-subtle: rgba(0, 0, 0, 0.02);

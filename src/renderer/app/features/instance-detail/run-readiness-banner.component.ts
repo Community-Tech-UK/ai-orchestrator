@@ -123,12 +123,12 @@ export class RunReadinessGate {
 
       &.warning {
         border-color: rgba(234, 179, 8, 0.3);
-        color: var(--warning-color, #eab308);
+        color: var(--pill-warn-fg, var(--warning-color, #eab308));
       }
 
       &.blocking {
         border-color: rgba(239, 68, 68, 0.4);
-        color: var(--error-color, #ef4444);
+        color: var(--pill-error-fg, var(--error-color, #ef4444));
       }
     }
 

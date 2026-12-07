@@ -6984,6 +6984,10 @@
       "lines": 1253
     },
     {
+      "path": "src/renderer/app/features/instance-detail/input-panel.component.scss",
+      "lines": 1247
+    },
+    {
       "path": "docs/_archive/fable_todo_completed.md",
       "lines": 1246
     },
@@ -7010,10 +7014,6 @@
     {
       "path": "docs/superpowers/plans/2026-03-14-session-recovery-features_completed.md",
       "lines": 1234
-    },
-    {
-      "path": "src/renderer/app/features/instance-detail/input-panel.component.scss",
-      "lines": 1233
     },
     {
       "path": "src/renderer/app/features/instance-detail/output-stream.component.ts",

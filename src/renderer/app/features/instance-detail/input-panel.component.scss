@@ -15,10 +15,10 @@
   position: relative;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.028), rgba(255, 255, 255, 0)),
-    rgba(11, 16, 15, 0.9);
+    var(--composer-surface);
   border-radius: 22px;
   padding: 14px 14px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--composer-border);
   box-shadow:
     0 22px 54px rgba(0, 0, 0, 0.22),
     inset 0 1px 0 rgba(255, 255, 255, 0.02);
@@ -626,7 +626,7 @@
   padding: 10px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
-  background: rgba(16, 22, 21, 0.98);
+  background: var(--composer-popup-surface);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.34);
   display: flex;
   flex-direction: column;
@@ -735,7 +735,7 @@
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.09);
-  color: rgba(243, 239, 229, 0.78);
+  color: color-mix(in srgb, var(--text-primary) 78%, transparent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -796,7 +796,7 @@
   border-radius: 999px;
   background: rgba(var(--primary-rgb), 0.1);
   border: 1px solid rgba(var(--primary-rgb), 0.16);
-  color: rgba(243, 239, 229, 0.86);
+  color: color-mix(in srgb, var(--text-primary) 86%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -856,7 +856,7 @@
   border-radius: 999px;
   background: rgba(245, 158, 11, 0.1);
   border: 1px solid rgba(245, 158, 11, 0.22);
-  color: rgba(243, 239, 229, 0.86);
+  color: color-mix(in srgb, var(--text-primary) 86%, transparent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -945,7 +945,7 @@
 }
 
 .voice-status-row.detached {
-  color: rgba(245, 158, 11, 0.86);
+  color: var(--pill-warn-fg);
 }
 
 .voice-status-dot {
@@ -974,7 +974,7 @@
   border-radius: 999px;
   background: rgba(245, 158, 11, 0.12);
   border: 1px solid rgba(245, 158, 11, 0.22);
-  color: rgba(253, 230, 138, 0.9);
+  color: var(--pill-warn-fg);
   font-size: 9px;
   font-weight: 600;
   overflow: hidden;
@@ -1068,8 +1068,8 @@
   bottom: 100%;
   left: 0;
   right: 0;
-  background: rgba(11, 16, 15, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--composer-popup-surface);
+  border: 1px solid var(--composer-border);
   border-radius: 18px;
   margin-bottom: var(--spacing-sm);
   max-height: 260px;
@@ -1121,6 +1121,17 @@
   &.selected {
     background: rgba(var(--primary-rgb), 0.1);
   }
+
+  // The muted grey measured 4.4:1 on the selected tint and less on the hover
+  // grey in the light theme (LT-1215), so a highlighted row reads one step darker.
+  &:hover,
+  &.selected {
+    .cmd-desc,
+    .cmd-meta,
+    .cmd-category {
+      color: var(--text-secondary);
+    }
+  }
 }
 
 .suggestion-item:disabled,
@@ -1141,7 +1152,10 @@
   font-weight: 600;
   font-size: 12px;
   letter-spacing: 0.02em;
-  color: var(--primary-color);
+  // Text accent, not the fill accent: --primary-color measured 3.19:1 on the
+  // light popup (LT-1215); --pill-accent-fg is the same hue tuned for text
+  // and aliases --primary-color in the dark theme.
+  color: var(--pill-accent-fg);
   white-space: nowrap;
 }
 

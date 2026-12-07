@@ -71,9 +71,9 @@ export interface ComposerCompletionQuery {
       max-height: 260px;
       margin-bottom: var(--spacing-sm);
       overflow-y: auto;
-      border: 1px solid rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--composer-border);
       border-radius: 18px;
-      background: rgba(11, 16, 15, 0.96);
+      background: var(--composer-popup-surface);
       box-shadow: 0 -12px 28px rgba(0, 0, 0, 0.22);
     }
 

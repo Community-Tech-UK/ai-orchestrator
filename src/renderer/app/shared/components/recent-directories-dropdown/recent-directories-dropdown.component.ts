@@ -54,7 +54,13 @@ import type { RecentDirectoryEntry } from '../../../../../shared/types/recent-di
 
       <!-- Dropdown menu -->
       @if (isOpen()) {
-        <div class="dropdown-menu" role="listbox" #dropdownMenu>
+        <div
+          class="dropdown-menu"
+          role="listbox"
+          [style.left.px]="menuPlace()?.left"
+          [style.top.px]="menuPlace()?.top"
+          [style.max-height.px]="menuPlace()?.maxHeight"
+        >
           <div class="search-shell">
             <input
               type="text"
@@ -195,258 +201,7 @@ import type { RecentDirectoryEntry } from '../../../../../shared/types/recent-di
       }
     </div>
   `,
-  styles: [`
-    /* Fit the room a parent gives (the title bar allows 150px), never overlap. */
-    :host {
-      display: inline-block;
-      max-width: 100%;
-      min-width: 0;
-    }
-    .dropdown-container {
-      position: relative;
-      display: block;
-      max-width: 100%;
-    }
-
-    /* Trigger Button */
-    .trigger-btn {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      max-width: min(300px, 100%);
-      min-width: 0;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.02em;
-      background: var(--bg-tertiary);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
-      padding: 4px 10px;
-      color: var(--text-muted);
-      cursor: pointer;
-      transition: all var(--transition-fast);
-    }
-
-    .trigger-btn:hover {
-      border-color: var(--primary-color);
-      color: var(--text-primary);
-      background: rgba(var(--primary-rgb), 0.1);
-    }
-
-    .trigger-btn.has-value {
-      color: var(--text-secondary);
-    }
-
-    .dropdown-container.open .trigger-btn {
-      border-color: var(--primary-color);
-      background: rgba(var(--primary-rgb), 0.1);
-    }
-
-    .path-text {
-      flex: 1;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      text-align: left;
-    }
-
-    .dropdown-caret {
-      font-size: 8px;
-      opacity: 0.6;
-      transition: transform var(--transition-fast);
-    }
-
-    .dropdown-container.open .dropdown-caret {
-      transform: rotate(180deg);
-    }
-
-    /* Dropdown Menu */
-    .dropdown-menu {
-      position: absolute;
-      top: calc(100% + 4px);
-      left: 0;
-      min-width: 280px;
-      max-width: 400px;
-      max-height: 400px;
-      overflow-y: auto;
-      background: var(--bg-secondary);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-md);
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
-      z-index: var(--z-dropdown);
-    }
-
-    .search-shell {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-      padding: 10px 10px 8px;
-      background: linear-gradient(180deg, rgba(14, 21, 20, 0.98), rgba(14, 21, 20, 0.92));
-      border-bottom: 1px solid var(--border-subtle);
-    }
-
-    .search-input {
-      width: 100%;
-      height: 34px;
-      padding: 0 10px;
-      border-radius: 10px;
-      border: 1px solid var(--border-subtle);
-      background: rgba(255, 255, 255, 0.04);
-      color: var(--text-primary);
-      font-size: 12px;
-      outline: none;
-      transition: border-color var(--transition-fast), background var(--transition-fast);
-    }
-
-    .search-input::placeholder {
-      color: var(--text-muted);
-    }
-
-    .search-input:focus {
-      border-color: rgba(var(--primary-rgb), 0.3);
-      background: rgba(var(--primary-rgb), 0.08);
-    }
-
-    /* Sections */
-    .section {
-      padding: 4px 0;
-    }
-
-    .section-header {
-      padding: 6px 12px 4px;
-      font-size: 10px;
-      font-weight: 600;
-      color: var(--text-muted);
-    }
-
-    /* Menu Items */
-    .menu-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      width: 100%;
-      padding: 8px 12px;
-      border: none;
-      background: transparent;
-      color: var(--text-primary);
-      font-family: var(--font-mono);
-      font-size: 12px;
-      text-align: left;
-      cursor: pointer;
-      transition: background var(--transition-fast);
-    }
-
-    .menu-item:hover,
-    .menu-item.focused {
-      background: var(--bg-tertiary);
-    }
-
-    .menu-item.selected {
-      background: rgba(var(--primary-rgb), 0.1);
-      color: var(--primary-color);
-    }
-
-    .trigger-btn .folder-icon {
-      width: 13px;
-      height: 13px;
-      flex-shrink: 0;
-    }
-
-    .menu-item .folder-icon,
-    .menu-item .pin-icon {
-      width: 14px;
-      height: 14px;
-      flex-shrink: 0;
-    }
-
-    .menu-item .dir-name {
-      flex: 1;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .menu-item .check {
-      color: var(--primary-color);
-      font-size: 12px;
-      flex-shrink: 0;
-    }
-
-    /* Action Items */
-    .action-item {
-      color: var(--text-secondary);
-    }
-
-    .action-item.danger:hover {
-      background: rgba(var(--error-rgb), 0.1);
-      color: var(--error-color);
-    }
-
-    /* Divider */
-    .divider {
-      height: 1px;
-      background: var(--border-subtle);
-      margin: 4px 0;
-    }
-
-    /* Empty & Loading States */
-    .empty-state,
-    .loading-state {
-      padding: 16px 12px;
-      text-align: center;
-      color: var(--text-muted);
-      font-size: 12px;
-    }
-
-    /* Context Menu */
-    .context-menu {
-      position: fixed;
-      min-width: 160px;
-      background: var(--bg-secondary);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-md);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-      z-index: calc(var(--z-dropdown) + 1);
-      padding: 4px 0;
-    }
-
-    .context-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      width: 100%;
-      padding: 8px 12px;
-      border: none;
-      background: transparent;
-      color: var(--text-primary);
-      font-size: 12px;
-      text-align: left;
-      cursor: pointer;
-      transition: background var(--transition-fast);
-    }
-
-    .context-item:hover {
-      background: var(--bg-tertiary);
-    }
-
-    .context-item.danger:hover {
-      background: rgba(var(--error-rgb), 0.1);
-      color: var(--error-color);
-    }
-
-    /* Backdrop */
-    .backdrop {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      z-index: calc(var(--z-dropdown) - 1);
-      background: transparent;
-      border: none;
-      cursor: default;
-    }
-  `],
+  styleUrl: './recent-directories-dropdown.component.scss',
 })
 export class RecentDirectoriesDropdownComponent implements OnInit {
   private readonly confirmService = inject(ConfirmService);
@@ -467,6 +222,8 @@ export class RecentDirectoriesDropdownComponent implements OnInit {
   focusedIndex = signal(-1);
   contextMenuDir = signal<RecentDirectoryEntry | null>(null);
   contextMenuPosition = signal({ x: 0, y: 0 });
+  /** Where the list sits on screen once fitted to the window (LT-1217); null until measured. */
+  menuPlace = signal<{ left: number; top: number; maxHeight: number } | null>(null);
 
   // Dependencies
   private recentDirsService = inject(RecentDirectoriesIpcService);
@@ -571,6 +328,29 @@ export class RecentDirectoriesDropdownComponent implements OnInit {
     } finally {
       this.isLoading.set(false);
     }
+    // The loaded entries can widen the list, so fit it again once they render.
+    requestAnimationFrame(() => this.fitMenuToWindow());
+  }
+
+  /**
+   * Place the list under its button and keep it inside the window (LT-1217).
+   * It is drawn at fixed screen coordinates, so the page's clipping panels
+   * (the conversation area hides what overflows it) cannot cut it off, and it
+   * slides left or shrinks in height instead of running past the window.
+   */
+  @HostListener('window:resize')
+  fitMenuToWindow(): void {
+    const menu = this.elementRef.nativeElement.querySelector('.dropdown-menu');
+    const trigger = this.elementRef.nativeElement.querySelector('.trigger-btn');
+    if (!(menu instanceof HTMLElement) || !(trigger instanceof HTMLElement)) return;
+    const margin = 8;
+    const anchor = trigger.getBoundingClientRect();
+    const width = menu.getBoundingClientRect().width;
+    const root = document.documentElement;
+    const left = Math.max(margin, Math.min(anchor.left, root.clientWidth - width - margin));
+    const top = anchor.bottom + 4;
+    const maxHeight = Math.min(400, Math.max(120, root.clientHeight - top - margin));
+    this.menuPlace.set({ left, top, maxHeight });
   }
 
   toggleDropdown(): void {
@@ -591,11 +371,13 @@ export class RecentDirectoriesDropdownComponent implements OnInit {
       if (searchInput instanceof HTMLInputElement) {
         searchInput.focus();
       }
+      this.fitMenuToWindow();
     });
   }
 
   closeDropdown(): void {
     this.isOpen.set(false);
+    this.menuPlace.set(null);
     this.contextMenuDir.set(null);
     this.focusedIndex.set(-1);
     this.searchText.set('');

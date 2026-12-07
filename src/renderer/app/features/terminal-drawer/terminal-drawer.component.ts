@@ -31,7 +31,9 @@ type DrawerStatus = 'idle' | 'connecting' | 'running' | 'exited' | 'error';
   // the app up rather than overlaying it (see `:host` styles below).
   host: { '[class.open]': 'isOpen()' },
   template: `
-    <section class="terminal-drawer" aria-label="Terminal drawer">
+    <!-- A closed drawer is only clipped (host height 0), so without inert its picker, folder box, Open and Close
+         stay in the Tab order while nobody can see them (LT-1216). -->
+    <section class="terminal-drawer" aria-label="Terminal drawer" [attr.inert]="isOpen() ? null : ''">
       <header class="terminal-drawer__header">
         <h3 class="terminal-drawer__title">Remote Terminal</h3>
         <div class="terminal-drawer__controls">
