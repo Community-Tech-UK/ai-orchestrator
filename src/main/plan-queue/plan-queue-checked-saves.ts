@@ -1,18 +1,22 @@
 /**
  * The three Plan Queue Linear settings that are saved only after a check (`planQueueLinearTeams`: each status must exist
- * in Linear; `planQueueLinearFolderLinks`: each folder must be a real Git project; `planQueueLinearConnection`: Linear is
- * asked who the connector signs in as), and the one Linear read wrapper the lists use.
+ * in Linear; `planQueueLinearFolderLinks`: each folder must be a real Git project and, from the command, each project one
+ * Linear lists; `planQueueLinearConnection`: Linear is asked who the connector signs in as), and the one Linear read
+ * wrapper the lists use.
  *
- * Two callers save through here: the Plan Queue page's handlers, and the privileged `aio-mcp settings set` command
- * (opened 2026-12-04; the connection 2026-12-06, when James asked for every Linear setting to be set from the command
- * line). Both go to the same services, so the command makes exactly the checks the page makes and stores nothing when one
- * fails. The command reaches this file only through a lazy import of its path, which names no Linear folder; it is
- * listed in `linear-not-agent-reachable.spec.ts` on purpose.
+ * The one caller is the privileged `aio-mcp settings set` command (opened 2026-12-04; the connection 2026-12-06, when
+ * James asked for every Linear setting to be set from the command line). It saves through the same services the Plan
+ * Queue page's handlers call directly, so it makes every check the page makes and stores nothing when one fails. It also
+ * checks each linked project against Linear's own list, which the page needs no check for because it offers only
+ * projects from that list (2026-12-07, after a link saved with a short name like `P-ORC-25` left no tickets to start).
+ * The command reaches this file only through a lazy import of its path, which names no Linear folder; it is listed in
+ * `linear-not-agent-reachable.spec.ts` on purpose.
  */
-import type { PlanQueueLinearLinkRefusal, PlanQueueLinearTeamRefusal } from '@contracts/schemas/plan-queue';
+import { PlanQueueLinearFolderLinkSchema, type PlanQueueLinearLinkRefusal, type PlanQueueLinearTeamRefusal } from '@contracts/schemas/plan-queue';
 import { getLinearConnectionService } from './linear/linear-connection-singleton';
 import { isLinearCallError } from './linear/linear-errors';
 import { getLinearFolderLinkService } from './linear/linear-folder-links-singleton';
+import { listLinearProjectChoices } from './linear/linear-project-list';
 import { getLinearTeamRuleService } from './linear/linear-team-rules-singleton';
 
 /** The saved list, or the plain reasons it was refused (one sentence each, with the row when there is one). */
@@ -76,6 +80,32 @@ async function saveConnection(value: unknown): Promise<CheckedSettingSaveOutcome
   return { saved: true };
 }
 
+/** At most this many of a team's projects are named in a refusal. */
+const PROJECTS_NAMED = 20;
+
+/**
+ * The page offers only the projects Linear lists, so a link it saves names each by Linear's own id and team. The command
+ * is given them as typed, so each is checked against Linear's list first: a link saved with a project's short name
+ * (P-ORC-25) matched none of that project's tickets (7 December 2026). A row the schema refuses is left to the service.
+ */
+async function unknownProjects(rows: readonly unknown[]): Promise<string[]> {
+  const links = rows.flatMap((row, index) => {
+    const parsed = PlanQueueLinearFolderLinkSchema.safeParse(row);
+    return parsed.success ? [{ index, link: parsed.data }] : [];
+  });
+  if (links.length === 0) return [];
+  const { teams } = await readLinearNotingFailure(() => listLinearProjectChoices());
+  return links.flatMap(({ index, link }) => [...(link.privateProject ? [link.privateProject] : []), ...link.clientProjects].flatMap((project) => {
+    const team = teams.find((candidate) => candidate.teamId === project.teamId);
+    if (!team) return [`Row ${index + 1}: Linear lists no project in a team with the id ${project.teamId}.`];
+    if (!team.projects.some((listed) => listed.id === project.id)) {
+      const named = team.projects.slice(0, PROJECTS_NAMED).map((listed) => `${listed.name} (${listed.id})`).join(', ');
+      return [`Row ${index + 1}: ${project.id} is not the id of a Linear project in ${team.teamKey}. Use one of: ${named}.`];
+    }
+    return team.teamKey === project.teamKey ? [] : [`Row ${index + 1}: that team is ${team.teamKey} in Linear, not ${project.teamKey}.`];
+  }));
+}
+
 /**
  * Saves the setting through its checked service, or stores nothing and says why. `key` is one of the three keys; any
  * other key is a bug in the caller and throws.
@@ -88,6 +118,8 @@ export async function saveCheckedPlanQueueSetting(key: string, value: unknown): 
     return result.saved ? { saved: true } : { saved: false, reasons: reasonsOf(result.refused) };
   }
   if (key === 'planQueueLinearFolderLinks') {
+    const unknown = await unknownProjects(value);
+    if (unknown.length > 0) return { saved: false, reasons: unknown };
     const result = await getLinearFolderLinkService().save(value);
     return result.saved ? { saved: true } : { saved: false, reasons: reasonsOf(result.refused) };
   }

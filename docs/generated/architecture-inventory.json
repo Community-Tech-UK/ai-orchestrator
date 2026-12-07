@@ -7101,7 +7101,7 @@
     },
     {
       "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1172
+      "lines": 1173
     },
     {
       "path": "src/renderer/app/core/state/instance/instance-list.store.spec.ts",
@@ -7737,7 +7737,7 @@
     },
     {
       "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 842
+      "lines": 843
     },
     {
       "path": "src/renderer/app/features/review/review-results.component.ts",

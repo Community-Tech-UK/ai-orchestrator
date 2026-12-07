@@ -259,7 +259,8 @@ ticket text. A session James asks can write all three with `settings set` (the l
 connection since 6 December), and they stay closed to the safe `set_setting` tool. Each is saved only after the same
 check the Plan Queue page makes, through the same service. `planQueueLinearTeams` (each status must be one of the Linear
 team's statuses, with the kind that was saved) and `planQueueLinearFolderLinks` (each folder must be the top folder of a
-Git project) are refused whole when a check fails, with a reason for each row, and nothing is stored. The checks read
+Git project, and each project one Linear lists, named by Linear's own project and team ids, not a short name like
+`P-ORC-25`; a refusal names the team's projects with their ids) are refused whole when a check fails, with a reason for each row, and nothing is stored. The checks read
 Linear through the saved connection and write nothing to Linear. `planQueueLinearConnection` is saved the way "Yes, use
 it" on the page saves it: Harness asks the connector who it signs in as, asks again, and stores that answer, never the
 value sent. Pass `{}` when Harness has one Linear connector, `{"connectorId":"<id>"}` to name one (a refusal lists them
@@ -382,7 +383,7 @@ $AIO_MCP settings set planQueueLinearTeams '[{"teamId":"<team id>","teamKey":"OR
 Add the new team to the list you read, as one more entry, instead of writing the new one alone. The write makes the same
 checks as the Plan Queue page: each team must be in Linear and each status (the ready status too) must be one of its
 statuses, with the kind that was saved. If a check fails, the command refuses the whole list, gives a reason for each row (`Row 2: ...`) and stores
-nothing. `planQueueLinearFolderLinks` is checked the same way: each folder must be the top folder of a Git project.
+nothing. `planQueueLinearFolderLinks` is checked the same way: each folder must be the top folder of a Git project, and each project one Linear lists by its own id.
 
 ## Categories
 

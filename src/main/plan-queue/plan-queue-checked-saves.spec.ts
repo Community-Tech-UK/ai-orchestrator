@@ -13,11 +13,14 @@ const held = vi.hoisted(() => ({
   links: null as unknown,
   noteCallFailure: vi.fn(),
   connection: null as unknown,
+  /** The projects Linear lists, by team, for the folder-link check. */
+  projectTeams: [] as { teamId: string; teamKey: string; teamName: string; projects: { id: string; name: string }[] }[],
 }));
 
 vi.mock('../logging/logger', () => ({ getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }));
 vi.mock('./linear/linear-team-rules-singleton', () => ({ getLinearTeamRuleService: () => held.teams }));
 vi.mock('./linear/linear-folder-links-singleton', () => ({ getLinearFolderLinkService: () => held.links }));
+vi.mock('./linear/linear-project-list', () => ({ listLinearProjectChoices: async () => ({ teams: held.projectTeams }) }));
 vi.mock('./linear/linear-connection-singleton', () => ({
   getLinearConnectionService: () => held.connection ?? { noteCallFailure: held.noteCallFailure },
 }));
@@ -203,6 +206,9 @@ describe('the settings command writing the Linear folder links', () => {
 
   function linksWorld(repos: string[]) {
     const { values, manager } = fakeManager();
+    // Linear lists a project for every folder a test may link, all in COM.
+    held.projectTeams = [{ teamId: 't-com', teamKey: 'COM', teamName: 'Clients', projects: ['/work/shop', '/work/not-git', '/work/missing']
+      .map((folder) => ({ id: `p-${folder}`, name: `Project ${folder}` })) }];
     held.links = new LinearFolderLinkService({
       readLinks: () => values.planQueueLinearFolderLinks ?? [],
       saveLinks: (links) => manager.set('planQueueLinearFolderLinks', links),
@@ -235,6 +241,27 @@ describe('the settings command writing the Linear folder links', () => {
       .rejects.toThrow('Row 1: There is no folder at /work/missing on this computer.');
     expect(manager.set).not.toHaveBeenCalled();
     expect(values.planQueueLinearFolderLinks).toEqual([]);
+  });
+
+  it('refuses a project Linear does not list by that id, naming the ones it does, and stores nothing', async () => {
+    const { values, manager } = linksWorld(['/work/shop']);
+    const byShortName = { ...link('/work/shop'), clientProjects: [{ id: 'P-COM-7', name: 'Project /work/shop', teamId: 't-com', teamKey: 'COM' }] };
+
+    await expect(privilegedSetCheckedSetting({ settingsManager: manager }, { key: 'planQueueLinearFolderLinks', value: [byShortName] }))
+      .rejects.toThrow('Row 1: P-COM-7 is not the id of a Linear project in COM. Use one of: Project /work/shop (p-/work/shop), Project /work/not-git (p-/work/not-git), Project /work/missing (p-/work/missing).');
+    expect(manager.set).not.toHaveBeenCalled();
+    expect(values.planQueueLinearFolderLinks).toEqual([]);
+  });
+
+  it('refuses a team Linear lists no project in, or a team key that is not the team\'s', async () => {
+    const { manager } = linksWorld(['/work/shop']);
+    const project = link('/work/shop').clientProjects[0];
+
+    await expect(privilegedSetCheckedSetting({ settingsManager: manager }, { key: 'planQueueLinearFolderLinks', value: [{ ...link('/work/shop'), clientProjects: [{ ...project, teamId: 't-gone' }] }] }))
+      .rejects.toThrow('Row 1: Linear lists no project in a team with the id t-gone.');
+    await expect(privilegedSetCheckedSetting({ settingsManager: manager }, { key: 'planQueueLinearFolderLinks', value: [{ ...link('/work/shop'), clientProjects: [{ ...project, teamKey: 'ORC' }] }] }))
+      .rejects.toThrow('Row 1: that team is COM in Linear, not ORC.');
+    expect(manager.set).not.toHaveBeenCalled();
   });
 });
 
