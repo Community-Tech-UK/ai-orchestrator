@@ -3,11 +3,11 @@
  *
  * James allows each team's ticket text to go only to chosen providers, and the queue checks that at every session it
  * creates (`plan-queue-linear-providers.ts`). A live session that was moved to another provider (the composer's
- * provider picker, through the runtime reconciler) would carry the same ticket text to a provider nobody checked, and
- * possibly to one Harness cannot take Linear's tools away from. So the move is refused for every Linear run session:
- * the queue's own sessions and every session one of them started (`linear-run-session.ts`). Failover is already off
- * for queue sessions (`routeQueueSpawn` gives them no fallback providers), and an account switch stays inside one
- * provider.
+ * provider picker or `aio-mcp session set-provider`, through the runtime reconciler) would carry the same ticket text
+ * to a provider nobody checked, and possibly to one Harness cannot take Linear's tools away from. So the move is
+ * refused for every Linear run session: the queue's own sessions and every session one of them started
+ * (`linear-run-session.ts`). Failover is already off for queue sessions (`routeQueueSpawn` gives them no fallback
+ * providers), and an account switch stays inside one provider.
  *
  * The session carries its mark, so this needs no look-up of the run and no dependency on the queue.
  */

@@ -60,6 +60,7 @@ import type { AppInitializationStep } from './initialization-steps';
 import { resolveOrchestratorToolsEvidenceContext } from './orchestrator-tools-evidence-context';
 import { createDefaultLocalAiPublicOperations } from '../local-ai-guard/default-local-ai-public-operations';
 import { createDefaultLoopCliOperations } from '../orchestration/default-loop-cli-operations';
+import { createSessionCliOperations } from '../instance/session-cli-operations';
 import { createDefaultCopilotAccountCliOperations } from '../mcp/copilot-account-cli-operations';
 import { getCrossSessionMessagingService } from '../instance/cross-session-messaging';
 import { flushChatTranscriptSource } from '../chats/chat-transcript-bridge';
@@ -198,6 +199,7 @@ export function createOrchestratorToolsStep(
         localAiGuardOperations: createDefaultLocalAiPublicOperations(),
         copilotAccountOperations: createDefaultCopilotAccountCliOperations(),
         loopOperations: createDefaultLoopCliOperations(),
+        sessionOperations: createSessionCliOperations(instanceManager),
         prepareEvidenceSource: flushChatTranscriptSource,
         resolveContextEvidence: (instanceId) =>
           resolveOrchestratorToolsEvidenceContext(instanceManager.getInstance(instanceId)),

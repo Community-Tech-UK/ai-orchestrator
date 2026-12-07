@@ -36,6 +36,7 @@ import { runPauseCli } from './pause-cli';
 import { runMicrosoft365Cli } from './microsoft365-cli';
 import { runAdminActionCli } from './admin-action-cli';
 import { runHomeBaseCli } from './home-base-cli';
+import { runSessionCli } from './session-cli';
 
 type AioMcpRunner = (argv: readonly string[]) => Promise<void>;
 
@@ -58,6 +59,7 @@ const SUBCOMMANDS = {
   microsoft365: runMicrosoft365Cli,
   'admin-action': runAdminActionCli,
   'home-base': runHomeBaseCli,
+  session: runSessionCli,
 } as const;
 
 export type AioMcpSubcommand = keyof typeof SUBCOMMANDS;
@@ -108,6 +110,7 @@ function formatHelp(): string {
     '  loop                List parked loops and resume one',
     '  plan-queue          See who owns each Plan Queue run, move one, list or discard set-aside jobs, read Queue health',
     '  pause               Check, hold or release new work',
+    '  session             Move a session this session started to another provider (set-provider)',
     '  connector           Connect a session to an assigned connector',
     '  microsoft365        Ask James to approve adding a Microsoft 365 account connector',
     '  admin-action        Ask James to approve one allow-listed administrator action on his test Mac or Windows PC',

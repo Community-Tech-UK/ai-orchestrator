@@ -334,7 +334,7 @@ export const InstanceChangeAgentPayloadSchema = z.object({
 export type InstanceChangeAgentPayload = z.infer<typeof InstanceChangeAgentPayloadSchema>;
 
 /** Concrete provider targets for a cross-provider swap (no 'auto' sentinel). */
-const InstanceChangeProviderSchema = z.enum(['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']);
+export const InstanceChangeProviderSchema = z.enum(['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']);
 
 export const InstanceChangeModelPayloadSchema = z.object({
   instanceId: InstanceIdSchema,

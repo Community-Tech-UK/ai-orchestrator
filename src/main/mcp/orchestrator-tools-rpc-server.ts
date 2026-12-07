@@ -108,6 +108,7 @@ import {
 } from './orchestrator-tools-rpc-socket';
 import { dispatchLocalAiCliRpc, isLocalAiCliRpcMethod, type LocalAiCliOperations } from './orchestrator-tools-rpc-local-ai';
 import { dispatchLoopCliRpc, isLoopCliMutationMethod, isLoopCliRpcMethod, type LoopCliOperations } from './orchestrator-tools-rpc-loop';
+import { dispatchSessionCliRpc, isSessionCliRpcMethod, type SessionCliOperations } from './orchestrator-tools-rpc-session';
 import { dispatchPauseCliRpc, isPauseCliRpcMethod } from './orchestrator-tools-rpc-pause';
 import { dispatchMicrosoft365CliRpc, isMicrosoft365CliRpcMethod } from './orchestrator-tools-rpc-microsoft365';
 import { dispatchAdminActionCliRpc, isAdminActionCliRpcMethod } from './orchestrator-tools-rpc-admin-action';
@@ -210,6 +211,7 @@ export interface OrchestratorToolsRpcServerOptions extends FileTransferToolConte
   localAiGuardOperations?: LocalAiCliOperations | null;
   copilotAccountOperations?: CopilotAccountCliOperations | null;
   loopOperations?: LoopCliOperations | null;
+  sessionOperations?: SessionCliOperations | null;
   toolFactory?: (deps: OrchestratorToolRuntimeContext) => McpServerToolDefinition[];
 }
 
@@ -261,6 +263,7 @@ export class OrchestratorToolsRpcServer {
   private readonly localAiGuardOperations: LocalAiCliOperations | null;
   private readonly copilotAccountOperations: CopilotAccountCliOperations | null;
   private readonly loopOperations: LoopCliOperations | null;
+  private readonly sessionOperations: SessionCliOperations | null;
   private readonly instanceCapabilities = new OrchestratorToolsRpcInstanceCapability();
   private readonly toolReveals = new OrchestratorToolRevealStore();
   private readonly buckets = new Map<string, number[]>();
@@ -326,6 +329,7 @@ export class OrchestratorToolsRpcServer {
     this.localAiGuardOperations = options.localAiGuardOperations ?? null;
     this.copilotAccountOperations = options.copilotAccountOperations ?? null;
     this.loopOperations = options.loopOperations ?? null;
+    this.sessionOperations = options.sessionOperations ?? null;
     this.toolFactoryInjected = options.toolFactory !== undefined;
     this.toolFactory = options.toolFactory ?? createOrchestratorToolDefinitions;
     const register = options.registerCleanup ?? registerGlobalCleanup;
@@ -419,6 +423,7 @@ export class OrchestratorToolsRpcServer {
       this.enforceLoopMutationEligibility(request.method, params.instanceId);
       return dispatchLoopCliRpc(request.method, params.payload, this.loopOperations);
     }
+    if (isSessionCliRpcMethod(request.method)) return dispatchSessionCliRpc(request.method, params.instanceId, params.payload, this.sessionOperations);
     // Each plan_queue_* handler validates its own payload (plan-queue-tools.ts).
     if (isPlanQueueRpcMethod(request.method)) return this.dispatchSameNameTool(request.method, params, abortSignal);
     if (isPlanQueueCliRpcMethod(request.method)) return dispatchPlanQueueCliRpc(request.method, params.instanceId, params.payload, this.planQueueTools);

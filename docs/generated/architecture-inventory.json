@@ -7101,7 +7101,7 @@
     },
     {
       "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1173
+      "lines": 1176
     },
     {
       "path": "src/renderer/app/core/state/instance/instance-list.store.spec.ts",
@@ -7492,12 +7492,12 @@
       "lines": 930
     },
     {
-      "path": "src/preload/domains/orchestration.preload.ts",
-      "lines": 922
+      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
+      "lines": 926
     },
     {
-      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
-      "lines": 921
+      "path": "src/preload/domains/orchestration.preload.ts",
+      "lines": 922
     },
     {
       "path": "src/main/automations/automation-store.ts",
@@ -7724,6 +7724,10 @@
       "lines": 847
     },
     {
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "lines": 846
+    },
+    {
       "path": "src/main/cli/adapters/gemini-cli-adapter.ts",
       "lines": 845
     },
@@ -7734,10 +7738,6 @@
     {
       "path": "docs/superpowers/specs/2026-04-05-bash-validation-pipeline-design_completed.md",
       "lines": 844
-    },
-    {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 843
     },
     {
       "path": "src/renderer/app/features/review/review-results.component.ts",
