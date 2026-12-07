@@ -983,6 +983,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1225 | P3 | **PATCHED IN SOURCE 7 December 2026; independent review pending, live recheck needs a Plan Queue round.** The Plan Queue's per-round activity record never counted tool calls from Claude or Codex workers, so every round of theirs read "0 tools" and a round that ended with a short summary after heavy tool use would be counted as a status-only turn. [Detail](#lt-1225) | [Oct2 later live checks, 7 Dec 2026 repeat run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-repeat-short-tool-free-round) | same |
 | LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
+| LT-1252 | P3 | **FIXED in the computers-remote-first queue branch (not yet on main), verified live on a Windows PC dev copy 7 December 2026.** On Settings, Other computers, changing a control from the keyboard usually dropped keyboard focus to the page body (12 of 16 changes on a test-Mac dev copy). The change itself saved correctly. With the fix, focus stayed on the control for 20 of 20 changes (10 of 20 on the same build with the fix switched off). A project's Check button is fixed too, covered by a component test only. | [LT-1252 detail](#lt-1252) | [Computers page live checks](2026-11-07-computers-remote-first_livetest.md) |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -17445,3 +17446,26 @@ On the first build, across two runs with nine Codex sessions that were busy in a
 ### Required behaviour and acceptance
 
 Waiting for a session to stop means waiting until it can take input. The three stop waits now use `mode: 'input-ready'`. If a turn really does ignore the budget, the fallback now uses Harness's own force-stop (a second interrupt, leaving the session `cancelled`, which Resume reopens in place), leaves an idle session alone, and refuses to call Pause safe when the session survives it. Acceptance: `global-pause-runtime.spec.ts` "waits for the interrupted session to be ready for input...", "force-stops a turn that ignored the interrupt budget...", "refuses to call Pause safe when a turn survives the force-stop" and "leaves a session alone that is already waiting for input..." (the first three fail against the old code). Live, on the rebuilt copy: Pause with notes on four busy sessions gave four agent notes in 14.7 s, and Resume of a ten-session batch reported "Resumed 10 pieces of work." with no failures.
+
+<a id="lt-1252"></a>
+
+## LT-1252
+
+### LT-1252 — Changing a control on the Computers list from the keyboard drops focus to the page body
+
+**Status: fixed in the computers-remote-first queue branch (not yet on main), verified live on 7 December 2026.**
+
+Source: [Computers page live checks](2026-11-07-computers-remote-first_livetest.md), check 4. The reproduction, the repair and the re-check are recorded there.
+
+### Observed behaviour
+
+A test-Mac dev copy with two paired disposable computers, driven with real key events (`Input.dispatchKeyEvent`). Tab reached every control in a sensible order, and every change saved and matched `~/.ai-orchestrator/remote-checks/config.json` and the settings read back. But after the key press `document.activeElement` was `BODY` on 12 of 16 changes: Move down, Move up, Agent sessions (off, on), Test runs off, Checks (off, on), slot count 4, Pause (on, off), Use this Mac on, Plan Queue jobs on. It stayed on the control after Test runs on, slot count 3, Use this Mac off and Plan Queue jobs off. A keyboard user has to Tab from the top of the page again after most changes (the reorder buttons are the worst: moving a row twice means re-finding the button each time), and a screen reader announces nothing about where it is.
+
+### Root cause
+
+Source reading, borne out by the re-check: every control in `computers-list.component.html` binds `[disabled]="saving()"`, and `whileSaving` in `computers-list.component.ts` sets `saving` for the length of the save. Chrome drops focus from a control that becomes disabled while it has it, which matches LT-1067 and LT-1076. The reorder buttons also move DOM nodes (`@for ... track row.id`), which blurs a focused node. Nothing in the component put focus back. A project's Check button disables itself the same way while its check runs. The changes that kept focus in the first run are consistent with the save finishing before the disabled state was drawn, but that was not measured.
+
+### Required behaviour and acceptance
+
+After a change from the keyboard, focus stays on the control that was changed (for a reorder, on the same row's button that was pressed). Either leave controls enabled during a save and ignore a second change until it finishes, or put focus back on the control by id when the save ends. Acceptance: a component test that changes each kind of control and asserts the focused element is that control, and a keyboard re-check in the dev app: Tab to Move down, press Enter, press Enter again without Tabbing, and the row moves twice.
+

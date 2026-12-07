@@ -3,7 +3,9 @@
  * part of or on its own, and this Mac last. In Settings it changes things; on the Control Center page (`readOnly`) it
  * only shows.
  */
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy, Component, DestroyRef, Injector, afterNextRender, computed, effect, inject, input, signal,
+} from '@angular/core';
 import { SettingsStore } from '../../core/state/settings.store';
 import { RemoteNodeIpcService } from '../../core/services/ipc/remote-node-ipc.service';
 import { ProviderAccountIpcService } from '../../core/services/ipc/provider-account-ipc.service';
@@ -84,6 +86,8 @@ export class ComputersListComponent {
   private readonly store = inject(SettingsStore);
   private readonly ipc = inject(RemoteNodeIpcService);
   private readonly accounts = inject(ProviderAccountIpcService);
+  private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
 
   /** Paired computers, connected or not, as the roster has them. */
   readonly nodes = input<readonly RemoteNodeRosterEntry[]>([]);
@@ -139,7 +143,7 @@ export class ComputersListComponent {
       this.now.set(Date.now());
       void this.load();
     }, REFRESH_MS);
-    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    this.destroyRef.onDestroy(() => clearInterval(timer));
   }
 
   protected describeNow(row: ComputerRow): string | null {
@@ -285,6 +289,7 @@ export class ComputersListComponent {
   protected async checkProject(row: ComputerRow, project: QueueJobProject): Promise<void> {
     const key = checkKey(row, project);
     if (this.checking().has(key)) return;
+    const focused = document.activeElement;
     this.checking.update(keys => new Set(keys).add(key));
     this.checkFailures.update(failures => withoutKey(failures, key));
     try {
@@ -297,6 +302,7 @@ export class ComputersListComponent {
       }
     } finally {
       this.checking.update(keys => new Set([...keys].filter(entry => entry !== key)));
+      this.refocus(focused);
     }
   }
 
@@ -351,7 +357,8 @@ export class ComputersListComponent {
   /**
    * One change at a time, with the controls off meanwhile. On failure the control that started it shows `saved`, what
    * is now really saved, which after a half-done Pause may differ from where it began: Angular won't redraw a binding
-   * whose value didn't change.
+   * whose value didn't change. The browser drops keyboard focus from a control that is switched off or moved while it
+   * has focus, so focus is put back when the controls come on again (LT-1252).
    */
   private async whileSaving(action: () => Promise<void>, event?: Event, saved?: () => boolean | number | undefined): Promise<void> {
     // The controls switch off on the next render; this covers anything that arrives before then.
@@ -359,6 +366,7 @@ export class ComputersListComponent {
       this.restore(event, saved?.());
       return;
     }
+    const focused = document.activeElement;
     this.saving.set(true);
     try {
       await action();
@@ -368,7 +376,20 @@ export class ComputersListComponent {
       this.restore(event, saved?.());
     } finally {
       this.saving.set(false);
+      this.refocus(focused);
     }
+  }
+
+  /**
+   * After the controls are enabled again, puts focus back on the one that had it, unless focus went somewhere else in
+   * the meantime or the page has been left.
+   */
+  private refocus(element: Element | null): void {
+    if (this.destroyRef.destroyed || !(element instanceof HTMLElement) || element === document.body) return;
+    afterNextRender(() => {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (lost && element.isConnected && !element.matches(':disabled')) element.focus();
+    }, { injector: this.injector });
   }
 
   private restore(event: Event | undefined, saved: boolean | number | undefined): void {

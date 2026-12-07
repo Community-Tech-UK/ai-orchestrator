@@ -342,6 +342,124 @@ describe('ComputersListComponent', () => {
     expect(store.set).toHaveBeenCalledTimes(1);
   });
 
+  describe('keyboard focus after a change (LT-1252)', () => {
+    /**
+     * Chrome drops focus from a control that is switched off while it has focus, and from a node that is moved. jsdom
+     * does neither, so the test does it by hand while the save is under way.
+     */
+    async function changeWithFocus(
+      element: HTMLElement, selector: string, saveWith: 'choices' | 'testMachine', change: (control: HTMLElement) => void,
+    ): Promise<HTMLElement> {
+      let finishSave!: () => void;
+      const hold = async () => { await new Promise<void>(resolve => { finishSave = resolve; }); };
+      if (saveWith === 'choices') {
+        store.set.mockImplementationOnce(async (_key: string, value: ComputerChoice[]) => { await hold(); choices.set(value); });
+      } else {
+        ipc.changeTestMachine.mockImplementationOnce(async (host: string, patch: Partial<TestMachineView>) => {
+          await hold();
+          return { ok: true, testMachine: { ...MACHINE, host, ...patch } };
+        });
+      }
+      const control = element.querySelector(selector) as HTMLElement;
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      change(control);
+      // jsdom ignores blur() on a disabled control, so lose focus first, as Chrome does the moment it is disabled.
+      control.blur();
+      fixture.detectChanges();
+      expect(document.activeElement).toBe(document.body);
+      finishSave();
+      await new Promise(resolve => setTimeout(resolve));
+      await fixture.whenStable();
+      TestBed.tick();
+      return control;
+    }
+
+    it('keeps focus on the Move down button that was pressed, so it can be pressed again', async () => {
+      const element = await render([node('windows-pc'), node('laptop')]);
+      const button = await changeWithFocus(element, '.move-buttons button:nth-of-type(2)', 'choices', control => control.click());
+      expect(store.set).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('keeps focus on a switch that was changed', async () => {
+      const element = await render([node('windows-pc'), node('laptop')]);
+      const input = await changeWithFocus(element, '[id="sessions-laptop"]', 'choices', control => {
+        (control as HTMLInputElement).checked = false;
+        control.dispatchEvent(new Event('change'));
+      });
+      expect(document.activeElement).toBe(input);
+    });
+
+    it('keeps focus on the slot count after a test machine change', async () => {
+      const element = await render([node('windows-pc')]);
+      const select = await changeWithFocus(element, '[id="slots-windows-pc"]', 'testMachine', control => {
+        (control as HTMLSelectElement).value = '4';
+        control.dispatchEvent(new Event('change'));
+      });
+      expect(ipc.changeTestMachine).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(select);
+    });
+
+    it('keeps focus on a project\'s Check button once its check ends', async () => {
+      queueIpc.getQueueJobs.mockResolvedValue({ ok: true, view: queueView({ 'windows-pc': { takesJobs: true } }) });
+      const element = await render([node('windows-pc', { capabilities: { ...node('windows-pc').capabilities, queueJobs: 1 } })]);
+      let finishCheck!: (value: QueueOutcome) => void;
+      queueIpc.checkQueueProject.mockImplementationOnce(() => new Promise<QueueOutcome>(resolve => { finishCheck = resolve; }));
+      const button = element.querySelector('.project-line button') as HTMLButtonElement;
+      button.focus();
+      expect(document.activeElement).toBe(button);
+      button.click();
+      button.blur();
+      fixture.detectChanges();
+      expect(button.disabled).toBe(true);
+      finishCheck({ ok: true, computers: queueView({ 'windows-pc': { takesJobs: true } }).computers });
+      await new Promise(resolve => setTimeout(resolve));
+      await fixture.whenStable();
+      TestBed.tick();
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('finishes quietly when the page is left before the save ends', async () => {
+      const element = await render([node('windows-pc'), node('laptop')]);
+      let finishSave!: () => void;
+      store.set.mockImplementationOnce(async (_key: string, value: ComputerChoice[]) => {
+        await new Promise<void>(resolve => { finishSave = resolve; });
+        choices.set(value);
+      });
+      const input = element.querySelector('[id="sessions-laptop"]') as HTMLInputElement;
+      input.focus();
+      input.checked = false;
+      const component = fixture.componentInstance as unknown as { setSessions(row: { id: string }, event: unknown): Promise<void> };
+      const saving = component.setSessions({ id: 'laptop' }, { target: input });
+      fixture.destroy();
+      finishSave();
+      await expect(saving).resolves.toBeUndefined();
+    });
+
+    it('does not take focus back from a control the user moved to meanwhile', async () => {
+      const element = await render([node('windows-pc'), node('laptop')]);
+      const other = element.querySelector('[id="paused-laptop"]') as HTMLElement;
+      let finishSave!: () => void;
+      store.set.mockImplementationOnce(async (_key: string, value: ComputerChoice[]) => {
+        await new Promise<void>(resolve => { finishSave = resolve; });
+        choices.set(value);
+      });
+      const first = element.querySelector('[id="sessions-laptop"]') as HTMLInputElement;
+      first.focus();
+      first.checked = false;
+      first.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      other.removeAttribute('disabled');
+      other.focus();
+      finishSave();
+      await new Promise(resolve => setTimeout(resolve));
+      await fixture.whenStable();
+      TestBed.tick();
+      expect(document.activeElement).toBe(other);
+    });
+  });
+
   it('does not let a refresh that began before a change put the old values back', async () => {
     const element = await render([node('windows-pc')]);
     let finishRefresh!: (value: { ok: true; testMachines: TestMachineView[]; useThisMac: boolean; today: WorkToday }) => void;
