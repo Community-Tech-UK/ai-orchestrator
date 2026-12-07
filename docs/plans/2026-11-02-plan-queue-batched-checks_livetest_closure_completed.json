@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-11-02-plan-queue-batched-checks_livetest.md",
+      "sha256": "a172daacf8ac5c118b350e3aaff1c44f41db786995d11b2ba14e0fca35f32fb6",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-11-02-plan-queue-batched-checks_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-11-02-plan-queue-batched-checks_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-11-02-plan-queue-batched-checks_livetest_completed.md",
+      "sha256": "a172daacf8ac5c118b350e3aaff1c44f41db786995d11b2ba14e0fca35f32fb6"
+    }
+  ]
+}
