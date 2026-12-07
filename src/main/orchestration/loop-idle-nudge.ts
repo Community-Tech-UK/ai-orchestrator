@@ -26,6 +26,7 @@ import { maybeQueueStepLimitContinuation } from './loop-step-limit';
  */
 
 import {
+  coercePendingInput,
   createLoopPendingInput,
   type LoopIteration,
   type LoopState,
@@ -68,8 +69,9 @@ export function maybeQueueIdleNotDoneNudge(
   if (iteration.completionSignalsFired.some((signal) => signal.sufficient)) return false;
   // Nothing left to do; a nudge would be telling it to invent work.
   if (ledger.openLeaves <= 0) return false;
-  // Someone is already steering; do not pile an automated hint on top.
-  if (state.pendingInterventions.length > 0) return false;
+  // Someone is already steering; do not pile an automated hint on top. The starting-checks result is the loop's own
+  // information note, queued while the first turn runs; it is not steering and would otherwise hide every quiet first turn.
+  if (state.pendingInterventions.some((input) => coercePendingInput(input).source !== 'verify-baseline')) return false;
 
   // An unsealed iteration has no duration yet — treat that as "not proven idle"
   // rather than assuming the turn was long enough.

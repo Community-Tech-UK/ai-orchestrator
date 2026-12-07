@@ -171,6 +171,9 @@ export class PlanQueueInstanceTracker {
     const event = envelope.event;
     switch (event.kind) {
       case 'output':
+        // Claude, Codex and the other CLI adapters report a tool call only as a `tool_use` output message; the separate
+        // `tool_use` event below comes from ACP adapters, which send both under one id, so a shared set counts it once.
+        if (event.messageType === 'tool_use' && !tracking.settled) tracking.toolCalls.add(toolOutputId(event));
         if (event.messageType === 'assistant' && event.content.trim().length > 0) {
           if (!tracking.settled) {
             tracking.observedOutput = true;
@@ -284,6 +287,11 @@ export class PlanQueueInstanceTracker {
     }
     this.onOutcome(instanceId, outcome);
   }
+}
+
+function toolOutputId(event: { messageId?: string; metadata?: Record<string, unknown> }): string {
+  const id = event.metadata?.['id'] ?? event.metadata?.['toolCallId'];
+  return typeof id === 'string' && id ? id : (event.messageId ?? '');
 }
 
 function emptyTracking(): Tracking {

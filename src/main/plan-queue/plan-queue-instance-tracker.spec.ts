@@ -16,7 +16,7 @@ import {
  * bug cannot be hidden by the fake agreeing with it.
  */
 type Recorded =
-  | { channel: 'provider'; kind: 'output'; content: string; messageType?: string }
+  | { channel: 'provider'; kind: 'output'; content: string; messageType?: string; messageId?: string; metadata?: Record<string, unknown> }
   | { channel: 'provider'; kind: 'complete' }
   | { channel: 'provider'; kind: 'error'; message: string; recoverable?: boolean; details?: Record<string, unknown> }
   | { channel: 'provider'; kind: 'exit'; code: number | null; signal: string | null }
@@ -121,6 +121,20 @@ describe('PlanQueueInstanceTracker', () => {
     source.replay('w1', [assistant('Read the file.'), { channel: 'status', status: 'idle' }]);
     expect(tracker.getTurnActivity('w1')).toEqual({ toolCalls: 1, outputCharacters: 14, statusOnlyTurns: 0 });
   });
+  it('counts tool calls that arrive as tool_use output messages, once per tool id (Claude and Codex emit no separate tool_use event)', () => {
+    const toolOutput = (messageId: string, metadata: Record<string, unknown>): Recorded =>
+      ({ channel: 'provider', kind: 'output', messageType: 'tool_use', content: 'Using tool: Bash', messageId, metadata });
+    tracker.track('w1');
+    source.replay('w1', [
+      toolOutput('m1', { id: 'toolu_1', name: 'Bash' }),
+      toolOutput('m2', { id: 'toolu_1', name: 'Bash' }),
+      toolOutput('m3', { toolCallId: 'acp-1', name: 'read' }),
+    ]);
+    source.emit('provider:normalized-event', { instanceId: 'w1', event: { kind: 'tool_use', toolUseId: 'acp-1', toolName: 'read' } });
+    source.replay('w1', [assistant('Done.'), { channel: 'status', status: 'idle' }]);
+    expect(tracker.getTurnActivity('w1')).toEqual({ toolCalls: 2, outputCharacters: 5, statusOnlyTurns: 0 });
+  });
+
   it('ignores the idle a fresh spawn settles into before any assistant output', () => {
     tracker.track('w1');
     source.replay('w1', [{ channel: 'status', status: 'idle', previousStatus: 'initializing' }]);

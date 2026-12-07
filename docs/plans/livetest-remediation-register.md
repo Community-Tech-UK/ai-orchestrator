@@ -975,6 +975,8 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1199 | P3 | **FIXED IN THE QUEUE-D626D2 WORKTREE AND CHECKED LIVE 2026-11-21 (not yet landed).** The helper count and cost chip in the session's Context details counted only helpers still in the list, and a scout leaves it as soon as it reports back, so the chip vanished after a fan-out. The window now keeps each removed helper (parent and reported cost) while its lead stays listed. Live: three short scouts, chip "3 helpers ≈$0.46" after the last one reported. | [LT-1199 detail](#lt-1199) | Phase D live test, section 3 |
 | LT-1208 | P3 | **OPEN — reproduced 2026-10-27 (recorded as "LT-711" in the autosave-banner livetest; that campaign-local number belongs to an unrelated Cursor report, so this defect was refiled under a new number on 2026-12-07).** An isolated dev app (`AIO_DEV_USER_DATA_PATH` set to a throwaway folder) still rewrites shared Codex state at startup: `reconcilePrivateCodexRolloutPaths` (late-runtime step "Codex rollout-path reconcile") opens `$HOME/.ai-orchestrator/codex/state_5.sqlite` and rewrote rollout paths on the real profile, so an isolated test cannot claim zero shared-state writes. | [LT-1208 detail](#lt-1208) | [Autosave banner livetest, 2026-10-27 test conditions](2026-10-13-autosave-banner-false-alarms_livetest.md#test-conditions-failures-and-cleanup) |
 | LT-1210 | P3 | **FIXED 7 December 2026, pending independent verification** (the cards show the bare figure; the unit is in the label; footnotes pluralise; checked live at 800 and 1400px). Originally observed 2026-12-07 on the Costs page with real data (dev app, this Mac).** The two cost cards ("Total cost" and "Avg cost / session") print "≈$0.48 at API prices" in the 28px mono figure font, so each wraps onto three lines inside a 187px card at 1400px and at 800px. The footnote read "1 calls ran free" (no singular form). | [LT-1210 detail](#lt-1210) | [Phase 0 live checks](2026-10-10-oct-phase0-confirmed-fixes_livetest.md), LT-P0-11 |
+| LT-1223 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026; independent review pending.** A quiet first turn in a same-session loop never got the "not done" nudge when a verify command was set: the loop's own starting-checks note was already waiting in the pending list, and the nudge treated any waiting item as someone steering. The nudge now ignores that one note. [Detail](#lt-1223) | [Oct2 later live checks, 7 Dec 2026 run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-quiet-loop-nudge) | same |
+| LT-1225 | P3 | **PATCHED IN SOURCE 7 December 2026; independent review pending, live recheck needs a Plan Queue round.** The Plan Queue's per-round activity record never counted tool calls from Claude or Codex workers, so every round of theirs read "0 tools" and a round that ended with a short summary after heavy tool use would be counted as a status-only turn. [Detail](#lt-1225) | [Oct2 later live checks, 7 Dec 2026 repeat run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-repeat-short-tool-free-round) | same |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -17245,3 +17247,63 @@ Presentation only: the "at API prices" qualifier was added to the money formatte
 ### Required behaviour and acceptance
 
 The card shows the figure on one line and the qualifier in a smaller line beneath (or in the card label), at 800px and 1400px; the footnote says "1 call". Acceptance: a component spec on the card markup and the footnote with one call, and a screenshot at 800px showing equal card heights.
+
+
+<a id="lt-1223"></a>
+
+## LT-1223
+
+### LT-1223 — the quiet-turn nudge is hidden by the loop's own starting-checks note
+
+**Status: patched in source and rechecked live on 7 December 2026; independent review pending.**
+
+Source: [Oct2 later live checks](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-quiet-loop-nudge), a same-session Codex loop in a dev app on the test Mac (isolated profile, build of this queue worktree).
+
+### Observed behaviour
+
+A loop with a verify command and three open items in its own `LOOP_TASKS.md` had a first turn of 11.9 s with no tool calls and no file changes, and the
+ledger-complete signal read "3 open item(s)", not sufficient. No nudge was queued: `idleNudgeCount` and `nudgeReceipts` stayed empty and the next turn started
+without the "You are not done" row. The pending list held one entry, `verify-baseline`, enqueued 0.8 s after the loop started, 11 s before the turn ended.
+
+### Root cause
+
+`maybeQueueIdleNotDoneNudge` (`loop-idle-nudge.ts`) returns early when `state.pendingInterventions.length > 0`, to avoid piling a hint on top of a person steering.
+`startVerifyBaseline` pushes its result note into the same list a second or two after the loop starts, so with a verify command set every quiet first turn finds the
+list non-empty. Every other guard in the function passed (same-session, not operator-reviewed, no tools or files, no sufficient signal, open ledger, turn over 5 s).
+
+### Required behaviour and acceptance
+
+The loop's own starting-checks note is information, not steering, and must not hide the nudge; any other waiting item still does. Fixed by counting only items whose
+source is not `verify-baseline`. Acceptance: `loop-idle-nudge.spec.ts` case "does not treat the loop's own starting-checks note as steering" (fails without the change,
+15 tests pass with it); live repeat on the rebuilt dev app: a quiet first turn (9.7 s, no tools, three open items) queued one `idle-nudge` receipt, with the
+verify-baseline note still waiting beside it.
+
+
+<a id="lt-1225"></a>
+
+## LT-1225
+
+### LT-1225 — Plan Queue round activity counts no tool calls for Claude or Codex workers
+
+**Status: patched in source on 7 December 2026; independent review pending.**
+
+Source: [Oct2 later live checks](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-repeat-short-tool-free-round), read from the real app's log while checking the status-only counter.
+
+### Observed behaviour
+
+`app.log` held 122 "Queue round activity" lines (`PlanQueueTurns`), one per finished queue round. All 122 had `toolCalls: 0`, including rounds of Claude workers that had been running tools for half an
+hour. The status-only counter is `toolCalls == 0 && 0 < outputCharacters <= 400`, so a worker that did a lot and ended with a one-line summary would be recorded as a status-only turn.
+None of the 122 rounds was short, so no wrong `statusOnlyTurns: 1` has been recorded yet.
+
+### Root cause
+
+`PlanQueueInstanceTracker.handleProviderEvent` counted only normalized events of kind `tool_use`. Claude, Codex and the other CLI adapters report a tool call as an `output` message of type
+`tool_use` (`claude-cli-adapter.ts`, `claude-assistant-message.ts`, `codex-notification-item-events.ts`); only the ACP adapters also emit the separate `tool_use` event. The existing spec fed the tracker
+the separate event, which real Claude and Codex sessions never send.
+
+### Required behaviour and acceptance
+
+A tool call counts once, whichever way the adapter reports it. The tracker now also counts `output` messages of type `tool_use`, keyed by `metadata.id` or `metadata.toolCallId` (else the message id), in
+the same set the separate event uses, so an ACP call reported both ways counts once. Acceptance: `plan-queue-instance-tracker.spec.ts` case "counts tool calls that arrive as tool_use output messages, once per tool id"
+(failed with `toolCalls: 0` before the change; 29 tests pass in the two plan-queue activity specs after it). Live recheck, still to do: after the rebuilt app is installed, "Queue round activity" lines for
+Claude worker rounds show `toolCalls` above 0.

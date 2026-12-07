@@ -7,6 +7,7 @@ import {
 } from './loop-idle-nudge';
 import {
   coercePendingInput,
+  createLoopPendingInput,
   defaultLoopConfig,
   type LoopIteration,
   type LoopState,
@@ -118,6 +119,14 @@ describe('maybeQueueIdleNotDoneNudge (L1)', () => {
 
     expect(maybeQueueIdleNotDoneNudge(state, quietIteration(), OPEN)).toBe(false);
     expect(state.pendingInterventions).toHaveLength(1);
+  });
+
+  it("does not treat the loop's own starting-checks note as steering", () => {
+    const state = stateFor();
+    state.pendingInterventions.push(createLoopPendingInput('Starting checks: not recorded.', { source: 'verify-baseline' }));
+
+    expect(maybeQueueIdleNotDoneNudge(state, quietIteration(), OPEN)).toBe(true);
+    expect(state.pendingInterventions.map((input) => coercePendingInput(input).source)).toEqual(['verify-baseline', 'idle-nudge']);
   });
 
   it('nudges at most once per iteration', () => {
