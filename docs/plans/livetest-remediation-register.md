@@ -972,6 +972,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | ID | Priority | Status / observed defect | Evidence | Acceptance owner |
 | --- | --- | --- | --- | --- |
 | LT-1199 | P3 | **FIXED IN THE QUEUE-D626D2 WORKTREE AND CHECKED LIVE 2026-11-21 (not yet landed).** The helper count and cost chip in the session's Context details counted only helpers still in the list, and a scout leaves it as soon as it reports back, so the chip vanished after a fan-out. The window now keeps each removed helper (parent and reported cost) while its lead stays listed. Live: three short scouts, chip "3 helpers ≈$0.46" after the last one reported. | [LT-1199 detail](#lt-1199) | Phase D live test, section 3 |
+| LT-1210 | P3 | **FIXED 7 December 2026, pending independent verification** (the cards show the bare figure; the unit is in the label; footnotes pluralise; checked live at 800 and 1400px). Originally observed 2026-12-07 on the Costs page with real data (dev app, this Mac).** The two cost cards ("Total cost" and "Avg cost / session") print "≈$0.48 at API prices" in the 28px mono figure font, so each wraps onto three lines inside a 187px card at 1400px and at 800px. The footnote read "1 calls ran free" (no singular form). | [LT-1210 detail](#lt-1210) | [Phase 0 live checks](2026-10-10-oct-phase0-confirmed-fixes_livetest.md), LT-P0-11 |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -17185,3 +17186,22 @@ An app-server Codex session whose tool server fails to start shows the same sing
 
 `CodexToolServerStartupNotice` (`src/main/cli/adapters/codex/tool-server-startup-notice.ts`) is subscribed on the app-server client in `initAppServerMode` before the thread is created, holds failed starts until the thread id is known, then shows each through `claimCodexDiagnosticSlot` and `codexDiagnosticOutput`, the same slot and presenter as the exec path (one message per category per turn; outside a turn, one per connection). It reports only `status: failed` for a null or this session's thread, and only a name from the closed character set reaches the sentence. `mcpServer/startupStatus/updated` was added to `AppServerNotificationMethod`. Tests: `codex-cli-adapter.tool-server-notice.spec.ts` (6, three fail without the subscription). Live: dev app on the test Mac, overlay `broken_probe`, non-YOLO Codex session: one system message "A tool server didn't start for this Codex session: broken_probe." present at creation, Details closed, a normal turn answered `pong` with no second message; with the overlay removed a fresh session showed one message for `stripe`, a tool server in that copy's own Codex setup whose handshake really fails.
 
+
+
+## LT-1210
+
+### LT-1210 — Costs page: the cost cards wrap to three lines, and "1 calls ran free"
+
+**Status: fixed 7 December 2026 in the queue worktree; pending independent verification.** `CostPageComponent.moneyFigure()` returns the bare figure for the Total and Avg cards (`money()` still appends "at API prices" for tables and footnotes); "API prices" is in the card label ("API-price equivalent", "Avg Cost / Session (API prices)"). The three footnotes (no reliable cost, free calls, historical turns) pluralise. Specs: `cost-page.component.spec.ts` (card text has no unit; "1 call has" / "1 call ran free" and the plural forms). Live: the dev app's Costs page at 800 and 1400px, all four cards 98px tall, each figure one line (34px), also with "≈$1,234.56" and "≈$123.45" injected; no sideways scroll.
+
+### Observed behaviour
+
+Dev app on this Mac (isolated profile, tree `029fb17ed`), Costs & Usage page, 1400px and 800px windows, six real Claude turns that day. The cost cards use `.metric-value` (28px, `--font-family-mono`, `cost-page.component.scss:133`) for text that now includes the unit, "≈$0.48 at API prices" and "≈$0.08 at API prices". Each card is 187px wide, so the text breaks as "≈$0.48 at / API / prices" and the card is three lines tall while the token cards beside it are one. The unknown-cost footnote prints "1 calls ran free on a local model or the basic summary" (`cost-page.component.html:137`; the count is interpolated with no plural handling). The Subagents row shows 0 calls, "Unknown", and "of which helper agents: ≈$0.43" (`cost-page.component.html:126`), a dollar figure on a row with no calls; not filed as a defect, noted for a person to judge.
+
+### Root cause
+
+Presentation only: the "at API prices" qualifier was added to the money formatter, and the cards still render it in the large figure style. The footnote string does not pluralise.
+
+### Required behaviour and acceptance
+
+The card shows the figure on one line and the qualifier in a smaller line beneath (or in the card label), at 800px and 1400px; the footnote says "1 call". Acceptance: a component spec on the card markup and the footnote with one call, and a screenshot at 800px showing equal card heights.

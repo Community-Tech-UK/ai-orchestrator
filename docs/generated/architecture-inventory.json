@@ -6353,7 +6353,7 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 17188
+      "lines": 17208
     },
     {
       "path": "resources/browser-extension/background.js",
@@ -7788,11 +7788,11 @@
       "lines": 833
     },
     {
-      "path": "docs/plans/2026-10-22-aio-tidies-up-after-itself_plan_completed.md",
-      "lines": 829
+      "path": "src/renderer/app/features/cost/cost-page.component.spec.ts",
+      "lines": 833
     },
     {
-      "path": "src/renderer/app/features/cost/cost-page.component.spec.ts",
+      "path": "docs/plans/2026-10-22-aio-tidies-up-after-itself_plan_completed.md",
       "lines": 829
     },
     {

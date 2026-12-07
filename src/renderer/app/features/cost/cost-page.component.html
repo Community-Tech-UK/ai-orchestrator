@@ -47,7 +47,7 @@
   <div class="metrics-row">
     <div class="metric-card">
       <output class="metric-value" aria-live="off" [attr.aria-label]="estimatedTotalTitle() || null" [appTooltip]="estimatedTotalTitle()">
-        {{ money(totalCost()) }}
+        {{ moneyFigure(totalCost()) }}
       </output>
       <div class="metric-label">
         API-price equivalent
@@ -65,8 +65,8 @@
       <div class="metric-label">Sessions</div>
     </div>
     <div class="metric-card">
-      <div class="metric-value">{{ money(avgCostPerSession()) }}</div>
-      <div class="metric-label">Avg Cost / Session</div>
+      <div class="metric-value">{{ moneyFigure(avgCostPerSession()) }}</div>
+      <div class="metric-label">Avg Cost / Session (API prices)</div>
     </div>
   </div>
 
@@ -134,10 +134,10 @@
           </table>
         </div>
         @if (purposes.totals.unknownCostCalls > 0) {
-          <p class="subtitle" data-testid="unknown-cost-footnote">{{ purposes.totals.unknownCostCalls }} calls have no reliable cost, so their dollar amounts are excluded. {{ purposes.totals.freeCalls }} calls ran free on a local model or the basic summary.</p>
+          <p class="subtitle" data-testid="unknown-cost-footnote">{{ purposes.totals.unknownCostCalls }} {{ purposes.totals.unknownCostCalls === 1 ? 'call has' : 'calls have' }} no reliable cost, so {{ purposes.totals.unknownCostCalls === 1 ? 'its dollar amount is' : 'their dollar amounts are' }} excluded. {{ purposes.totals.freeCalls }} {{ purposes.totals.freeCalls === 1 ? 'call ran' : 'calls ran' }} free on a local model or the basic summary.</p>
         }
         @if (purposes.totals.historicalCostUnknownCalls) {
-          <p class="subtitle" data-testid="historical-cost-footnote">{{ purposes.totals.historicalCostUnknownCalls }} historical Claude turns have uncorrected running totals in the cost log. Their dollar amounts are excluded here.</p>
+          <p class="subtitle" data-testid="historical-cost-footnote">{{ purposes.totals.historicalCostUnknownCalls }} historical Claude {{ purposes.totals.historicalCostUnknownCalls === 1 ? 'turn has an uncorrected running total' : 'turns have uncorrected running totals' }} in the cost log. {{ purposes.totals.historicalCostUnknownCalls === 1 ? 'Its dollar amount is' : 'Their dollar amounts are' }} excluded here.</p>
         }
         @if (purposes.totalHelperCost && purposes.totalHelperCost > 0) {
           <p class="subtitle" data-testid="helper-cost-footnote">Of which helper agents: {{ money(purposes.totalHelperCost) }}</p>

@@ -601,7 +601,8 @@ describe('CostPageComponent — computed signals', () => {
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
     const metricTexts = () => Array.from(root.querySelectorAll('.metric-value')).map(element => element.textContent?.trim());
-    expect(metricTexts()).toContain('≈$0.01 at API prices');
+    expect(metricTexts()).toContain('≈$0.01');
+    expect(metricTexts().filter(text => text?.includes('API prices'))).toEqual([]);
     const tableFor = (title: string) => Array.from(root.querySelectorAll('.panel-card'))
       .find(panel => panel.querySelector('.panel-title')?.textContent?.trim() === title)
       ?.querySelector('table');
@@ -615,7 +616,8 @@ describe('CostPageComponent — computed signals', () => {
     component.entries.set([{ ...MOCK_ENTRIES[0], isEstimated: true }]);
     component.summary.set({ ...MOCK_SUMMARY, hasEstimatedEntries: true, totalEstimatedCost: 0.002 });
     fixture.detectChanges();
-    expect(metricTexts()).toContain('≈$0.01 at API prices');
+    expect(metricTexts()).toContain('≈$0.01');
+    expect(metricTexts().filter(text => text?.includes('API prices'))).toEqual([]);
     expect(root.textContent).toContain('~under 1 cent at API prices');
     expect(root.textContent).toContain('~ estimated');
   });
@@ -659,8 +661,8 @@ describe('CostPageComponent — computed signals', () => {
     expect(quickAsk.textContent).toContain('Quick ask');
     expect(quickAsk.textContent).toContain('Unknown');
     expect(quickAsk.textContent).not.toContain('$0.0000');
-    expect(section.querySelector('[data-testid="unknown-cost-footnote"]')?.textContent).toContain('1 calls have no reliable cost');
-    expect(section.querySelector('[data-testid="historical-cost-footnote"]')?.textContent).toContain('1 historical Claude turns');
+    expect(section.querySelector('[data-testid="unknown-cost-footnote"]')?.textContent).toContain('1 call has no reliable cost, so its dollar amount is excluded');
+    expect(section.querySelector('[data-testid="historical-cost-footnote"]')?.textContent).toContain('1 historical Claude turn has');
     component.purposeSummary.set({ enabled: false, totals: row, byPurpose: [], byProvider: [] });
     fixture.detectChanges();
     expect(section.textContent).toContain('Cost log is switched off');
@@ -683,7 +685,9 @@ describe('CostPageComponent — computed signals', () => {
     const row={key:'all',calls:2,inputTokens:0,cacheReadTokens:0,cacheWriteTokens:0,outputTokens:0,
       reasoningTokens:0,cost:0,estimatedCost:0,estimatedShare:0,unknownCostCalls:1,freeCalls:1};
     component.purposeSummary.set({enabled:true,totals:row,byPurpose:[],byProvider:[]});fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[data-testid="unknown-cost-footnote"]').textContent).toContain('1 calls have no reliable cost');
+    expect(fixture.nativeElement.querySelector('[data-testid="unknown-cost-footnote"]').textContent).toContain('1 call has no reliable cost, so its dollar amount is excluded. 1 call ran free');
+    component.purposeSummary.set({enabled:true,totals:{...row,unknownCostCalls:3,freeCalls:2},byPurpose:[],byProvider:[]});fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="unknown-cost-footnote"]').textContent).toContain('3 calls have no reliable cost, so their dollar amounts are excluded. 2 calls ran free');
     component.purposeSummary.set({enabled:false,totals:row,byPurpose:[],byProvider:[]});fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Cost log is switched off');
     expect(fixture.nativeElement.querySelector('[data-testid="unknown-cost-footnote"]')).toBeNull();

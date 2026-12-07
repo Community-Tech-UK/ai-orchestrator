@@ -227,9 +227,13 @@ export class CostPageComponent implements OnInit, OnDestroy {
   }
   /** Part 7g: cents on screen; the exact figure is on hover (`exactAmountTip`). */
   money(value: number): string {
+    return this.showCost() ? `${this.moneyFigure(value)} at API prices` : 'Hidden';
+  }
+  /** The bare figure for the large metric cards, which show "at API prices" on a smaller line beneath it. */
+  moneyFigure(value: number): string {
     if (!this.showCost()) return 'Hidden';
     const plain = formatMoneyPlain(value);
-    return `${plain.startsWith('$') ? '≈' : ''}${plain} at API prices`;
+    return `${plain.startsWith('$') ? '≈' : ''}${plain}`;
   }
   modelCostLabel(row: ModelRow): string {
     const creditsPart = row.aiCreditsNano !== undefined
