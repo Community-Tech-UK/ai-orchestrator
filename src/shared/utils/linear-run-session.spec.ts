@@ -32,11 +32,11 @@ describe('linearRunSessionMark', () => {
 });
 
 describe('canRunLinearTickets', () => {
-  it.each(['claude', 'codex', 'opencode'])('allows %s', (provider) => {
+  it.each(['claude', 'codex', 'opencode', 'grok'])('allows %s', (provider) => {
     expect(canRunLinearTickets(provider)).toBe(true);
   });
 
-  it.each(['gemini', 'antigravity', 'copilot', 'cursor', 'grok'])('refuses %s', (provider) => {
+  it.each(['gemini', 'antigravity', 'copilot', 'cursor'])('refuses %s', (provider) => {
     expect(canRunLinearTickets(provider)).toBe(false);
   });
 });
@@ -55,8 +55,8 @@ describe('linearRunProviderRefusal', () => {
   });
 
   it('joins three with commas and a final "and"', () => {
-    expect(linearRunProviderRefusal(['Copilot', 'Cursor', 'Grok'])).toBe(
-      "Copilot, Cursor and Grok can't be used for Linear tickets: Harness can't take Linear's tools away from their sessions.",
+    expect(linearRunProviderRefusal(['Copilot', 'Cursor', 'Antigravity'])).toBe(
+      "Copilot, Cursor and Antigravity can't be used for Linear tickets: Harness can't take Linear's tools away from their sessions.",
     );
   });
 });

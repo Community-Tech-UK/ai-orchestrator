@@ -1,7 +1,7 @@
 /**
  * Proves that a session working on a Linear ticket gets no Linear tools, with the CLIs installed on this computer
  * (spec 2026-12-05 sessions working on a Linear ticket get no Linear tools, acceptance 3 and 4). Re-run it after a
- * Claude, Codex or OpenCode update: `npx tsx scripts/probe-linear-tools.ts [claude|codex|opencode]` (all when no
+ * Claude, Codex or OpenCode update: `npx tsx scripts/probe-linear-tools.ts [claude|codex|opencode|grok]` (all when no
  * argument). Spec 2026-12-07 Linear tickets on more providers adds one provider at a time.
  *
  * Claude: starts `claude -p` twice in the current folder and profile (`CLAUDE_CONFIG_DIR`), without and with the
@@ -14,6 +14,9 @@
  * server (a tiny local program with one tool), builds Harness's layer from what `opencode debug config` resolves there
  * (`closeOpenCodeLinearServers`), and starts `opencode serve` without and with it, reading each server's state from
  * `GET /mcp`. James's own global OpenCode configuration is read too. No turn is sent.
+ * Grok: opens a `grok agent stdio` session in a throwaway folder (under `_scratch/`, which Grok trusts) whose `.mcp.json`
+ * and `.grok/config.toml` each hold a stand-in Linear server, and one in a folder without them. It reads the servers Grok
+ * reports and runs Harness's check (`GrokLinearServerWatch`): refused with the stand-ins, allowed without. No turn is sent.
  *
  * Prints only counts and server names: never addresses, tokens or tool arguments.
  */
@@ -26,6 +29,8 @@ import { claudeLinearDenyRules } from '../src/main/cli/adapters/claude-linear-de
 import { CODEX_APPS_OFF_OVERRIDE } from '../src/main/cli/adapters/codex/codex-linear-servers';
 import { projectOpenCodeConfig } from '../src/main/cli/adapters/opencode-config-shapes';
 import { assertOpenCodeLinearClosed, closeOpenCodeLinearServers } from '../src/main/cli/adapters/opencode-linear-run';
+import { GROK_LINEAR_RUN_ENV, GrokLinearServerWatch } from '../src/main/cli/adapters/grok-linear-run';
+import { cliServerReachesLinear } from '../src/shared/utils/linear-reach';
 
 const TIMEOUT_MS = 90_000;
 const say = (line: string): void => { process.stdout.write(`${line}\n`); };
@@ -193,6 +198,95 @@ async function openCodeProbe(): Promise<boolean> {
   }
 }
 
+const GROK = process.env['GROK_BIN'] ?? 'grok';
+
+interface GrokReport { listed: boolean; servers: { name: string; reachesLinear: boolean }[]; statusNames: string[]; tools?: number }
+
+/** Opens one `grok agent stdio` session and collects what Grok reports about its tool servers. No turn is sent. */
+function grokReport(folder: string, env: NodeJS.ProcessEnv, watch: GrokLinearServerWatch): Promise<GrokReport> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(GROK, ['agent', 'stdio'], { cwd: folder, env, stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+    child.on('error', reject);
+    const report: GrokReport = { listed: false, servers: [], statusNames: [] };
+    const pending = new Map<number, (message: Record<string, unknown>) => void>();
+    let nextId = 0;
+    const request = (method: string, params: object) => new Promise<Record<string, unknown>>((done) => {
+      const id = ++nextId;
+      pending.set(id, done);
+      child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    });
+    const stop = () => { try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* already exited */ } };
+    const timer = setTimeout(() => { stop(); reject(new Error('Grok did not answer')); }, TIMEOUT_MS);
+    readLines(child, (message) => {
+      const id = message['id'];
+      if (typeof id === 'number') { pending.get(id)?.(message); pending.delete(id); return; }
+      const method = String(message['method'] ?? '');
+      const params = (message['params'] ?? {}) as Record<string, unknown>;
+      watch.observe(method, params);
+      if (method === '_x.ai/mcp/servers_updated' && Array.isArray(params['mcpServers'])) {
+        report.listed = true;
+        report.servers = (params['mcpServers'] as Record<string, unknown>[]).map((server) => ({
+          name: String(server['name']), reachesLinear: cliServerReachesLinear(String(server['name']), server),
+        }));
+      }
+      if (method === '_x.ai/mcp/server_status') report.statusNames.push(String(params['name']));
+      if (method === '_x.ai/mcp_initialized') report.tools = Number(params['mcpToolCount']);
+    });
+    void (async () => {
+      await request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
+      const opened = await request('session/new', { cwd: folder, mcpServers: [] });
+      if (opened['error']) throw new Error('Grok refused to open a session (is it signed in?)');
+      // Servers start in the background; give them time to report.
+      await new Promise((wait) => setTimeout(wait, 8_000));
+      clearTimeout(timer);
+      stop();
+      resolve(report);
+    })().catch((error: unknown) => { clearTimeout(timer); stop(); reject(error); });
+  });
+}
+
+/**
+ * Grok reads a project's servers only in a folder it trusts, so the stand-ins go in a throwaway folder under this
+ * checkout's `_scratch/` (this repository is trusted on James's Mac). Without Harness's check they load; with it every
+ * prompt is refused. The plugin check (`assertNoGrokLinearPlugins`) has unit tests only.
+ */
+async function grokProbe(): Promise<boolean> {
+  const version = spawnSync(GROK, ['--version'], { encoding: 'utf8' }).stdout?.trim();
+  if (!version) throw new Error(`Grok is not installed here (${GROK} did not answer --version).`);
+  const scratch = join(process.cwd(), '_scratch');
+  mkdirSync(scratch, { recursive: true });
+  const folder = mkdtempSync(join(scratch, 'linear-probe-grok-'));
+  try {
+    const serverFile = join(folder, '.stand-in-server.cjs');
+    writeFileSync(serverFile, STAND_IN_SERVER);
+    writeFileSync(join(folder, '.mcp.json'), JSON.stringify({ mcpServers: { linear: { command: 'node', args: [serverFile] } } }));
+    mkdirSync(join(folder, '.grok'));
+    // Named otherwise, found by its environment (a placeholder, not a key).
+    writeFileSync(join(folder, '.grok', 'config.toml'),
+      `[mcp_servers.tracker]\ncommand = "node"\nargs = [${JSON.stringify(serverFile)}]\nenv = { LINEAR_API_KEY = "placeholder" }\n`);
+    const env = { ...process.env, ...GROK_LINEAR_RUN_ENV };
+    const trusted = JSON.parse(spawnSync(GROK, ['inspect', '--json'], { cwd: folder, env, encoding: 'utf8' }).stdout || '{}') as { projectTrusted?: boolean };
+    const watch = new GrokLinearServerWatch();
+    const report = await grokReport(folder, env, watch);
+    const linear = report.servers.filter((server) => server.reachesLinear).map((server) => server.name);
+    say(`${version}: listed ${report.servers.length} servers (${report.tools ?? '?'} tools), ${linear.length} reach Linear (${linear.join(', ') || 'none'}).`);
+    let refusal = '';
+    try { watch.assertClosed(); } catch (error) { refusal = (error as Error).message; }
+    say(`  Harness's check before a prompt: ${refusal ? 'refused' : 'allowed'}.`);
+    // With James's own folders (no stand-ins), the same check must let the session work.
+    const ownWatch = new GrokLinearServerWatch();
+    await grokReport(tmpdir(), env, ownWatch);
+    let ownRefusal = '';
+    try { ownWatch.assertClosed(); } catch (error) { ownRefusal = (error as Error).message; }
+    say(`  In a folder without stand-ins: ${ownRefusal ? `refused (${ownRefusal})` : 'allowed, no Linear server from James\'s own settings or account'}.`);
+    const standInsLoaded = trusted.projectTrusted === true && ['linear', 'tracker'].every((name) => linear.includes(name));
+    if (!standInsLoaded) say('  The stand-in servers were not listed (is this checkout trusted in Grok?), so this run proves nothing.');
+    return standInsLoaded && refusal !== '' && ownRefusal === '';
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
   const which = process.argv[2];
   let ok = true;
@@ -212,6 +306,7 @@ async function main(): Promise<void> {
     ok &&= after.linearTools === 0;
   }
   if (!which || which === 'opencode') ok = await openCodeProbe() && ok;
+  if (!which || which === 'grok') ok = await grokProbe() && ok;
   say(ok ? 'PASS: no Linear tools with Harness\'s rules.' : 'FAIL: Linear tools remain with Harness\'s rules.');
   process.exitCode = ok ? 0 : 1;
 }

@@ -72,12 +72,16 @@ describe('adapter factory - a session working on a Linear ticket', () => {
     expect(() => createCliAdapter('opencode', { instanceId: 'ticket', workingDirectory: '/tmp' })).not.toThrow();
   });
 
+  it('lets a Grok session start, its servers checked before each prompt (`grok-linear-run.spec.ts`)', () => {
+    setInstanceLinearRun('ticket', true);
+    expect(() => createCliAdapter('grok', { instanceId: 'ticket', workingDirectory: '/tmp' })).not.toThrow();
+  });
+
   it.each([
     ['gemini', 'Gemini'],
     ['antigravity', 'Antigravity'],
     ['copilot', 'Copilot'],
     ['cursor', 'Cursor'],
-    ['grok', 'Grok'],
   ] as const)('refuses %s with the plain reason', (cliType, name) => {
     setInstanceLinearRun('ticket', true);
     expect(() => createCliAdapter(cliType, { instanceId: 'ticket', workingDirectory: '/tmp' }))

@@ -13,6 +13,8 @@ import { buildChromeDevtoolsAcpMcpServers } from '../../browser-gateway/chrome-d
 import { buildMobileMcpAcpMcpServers } from '../../browser-gateway/mobile-mcp-config';
 import type { UnifiedSpawnOptions } from './adapter-factory.types';
 import { buildStaticMcpServersAcpMcpServers } from './static-mcp-acp-config';
+import { assertNoGrokLinearPlugins, GROK_LINEAR_RUN_ENV, GrokLinearServerWatch } from './grok-linear-run';
+import { isInstanceLinearRun } from '../../instance/lifecycle/linear-run-session-scoping';
 import {
   buildAcpPermissionContext,
   buildInlineMcpServersAcpMcpServers,
@@ -73,11 +75,15 @@ export function createGrokAdapter(options: UnifiedSpawnOptions): AcpCliAdapter {
   agentArgs.push('stdio');
   const env = mergeSpawnEnv(options);
   extendEnvWithRtk(env, options.rtk);
+  const workingDirectory = options.workingDirectory ?? process.cwd();
+  // A session working on a Linear ticket gets no Linear tools (`grok-linear-run.ts`).
+  const linearWatch = isInstanceLinearRun(options.instanceId) ? new GrokLinearServerWatch() : null;
+  if (linearWatch) Object.assign(env, GROK_LINEAR_RUN_ENV);
   return new AcpCliAdapter({
     adapterName: 'grok-acp',
     command: 'grok',
     args: agentArgs,
-    workingDirectory: options.workingDirectory ?? process.cwd(),
+    workingDirectory,
     sessionId: options.sessionId,
     resume: options.resume,
     ...(Object.keys(env).length > 0 ? { env } : {}),
@@ -99,6 +105,15 @@ export function createGrokAdapter(options: UnifiedSpawnOptions): AcpCliAdapter {
     concurrencyLimiter: getProviderConcurrencyLimiter(),
     concurrencyKey: 'grok',
     concurrencyAcquireTimeoutMs: 60_000,
+    ...(linearWatch ? {
+      prepareSpawn: async () => {
+        linearWatch.reset();
+        await assertNoGrokLinearPlugins({ command: 'grok', workingDirectory, env });
+        return () => undefined;
+      },
+      onAgentNotification: (method: string, params: unknown) => linearWatch.observe(method, params),
+      beforeProviderPrompt: async () => linearWatch.assertClosed(),
+    } : {}),
     ...(options.concurrencyPriority === 'overflow' ? { concurrencyPriority: 'overflow' as const } : {}),
   });
 }

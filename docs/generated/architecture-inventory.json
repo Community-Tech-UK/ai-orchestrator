@@ -6497,7 +6497,7 @@
     },
     {
       "path": "src/main/cli/adapters/acp-cli-adapter.ts",
-      "lines": 2551
+      "lines": 2554
     },
     {
       "path": "src/main/app/orchestrator-tools-step.spec.ts",

@@ -327,6 +327,8 @@ export interface AcpCliAdapterConfig extends Omit<CliAdapterConfig, 'command' | 
   /** Materialize provider-specific private launch files and return that spawn's cleanup. */
   prepareSpawn?: () => (() => void) | Promise<() => void>;
   beforeProviderPrompt?: () => Promise<void>;
+  /** Sees each agent notification this adapter does not handle itself (Grok's `_x.ai/mcp/*` reports). */
+  onAgentNotification?: (method: string, params: unknown) => void;
   prepareContentFilterRecovery?: (sessionId: string, toolCallId: string, signal?: AbortSignal) => Promise<boolean>;
   generationBudget?: { model: string; combinedOutputTokens: number; reasoningBudgetSupported: false };
   /** Keep a durable copy of each inline image and send its file:// URI. For
@@ -1449,6 +1451,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
         this.handleElicitationComplete(notification.params as AcpElicitationCompleteParams);
         return;
       default:
+        this.acpConfig.onAgentNotification?.(notification.method, notification.params);
         logger.debug('Ignoring ACP notification', safeAcpProtocolDetails({ method: notification.method }));
     }
   }
