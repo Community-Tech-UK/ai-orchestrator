@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-11-09-session-switch-freezes_livetest.md",
+      "sha256": "79696e6e245a4f641629b8da8659418af37d5a53e1ba7b0a4b9e2cd4410a2abe",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-11-09-session-switch-freezes_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-11-09-session-switch-freezes_history_completed.md",
+      "sha256": "eb465c27aaa4d58514c4aeac263fefaaf52b613b1edd1e6b4b8ab7f5f88ee341",
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-11-09-session-switch-freezes_livetest_completed.md",
+      "sha256": "0c306af704e4c7c9e23f366ae1b245f456d6e6a08717ef3baa968e49ba273cad"
+    },
+    {
+      "relativePath": "2026-11-09-session-switch-freezes_livetest_history_937efa5a382e60c74bdc4933f389c1a100bb468d01bf7710aa9b8c1dbbbf6043_completed.md",
+      "sha256": "e375f4d9523851fb54ee7f20a523e292873e05dcfd11164a8a41403c37b2cd86"
+    }
+  ]
+}
