@@ -972,6 +972,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | ID | Priority | Status / observed defect | Evidence | Acceptance owner |
 | --- | --- | --- | --- | --- |
 | LT-1199 | P3 | **FIXED IN THE QUEUE-D626D2 WORKTREE AND CHECKED LIVE 2026-11-21 (not yet landed).** The helper count and cost chip in the session's Context details counted only helpers still in the list, and a scout leaves it as soon as it reports back, so the chip vanished after a fan-out. The window now keeps each removed helper (parent and reported cost) while its lead stays listed. Live: three short scouts, chip "3 helpers ≈$0.46" after the last one reported. | [LT-1199 detail](#lt-1199) | Phase D live test, section 3 |
+| LT-1208 | P3 | **OPEN — reproduced 2026-10-27 (recorded as "LT-711" in the autosave-banner livetest; that campaign-local number belongs to an unrelated Cursor report, so this defect was refiled under a new number on 2026-12-07).** An isolated dev app (`AIO_DEV_USER_DATA_PATH` set to a throwaway folder) still rewrites shared Codex state at startup: `reconcilePrivateCodexRolloutPaths` (late-runtime step "Codex rollout-path reconcile") opens `$HOME/.ai-orchestrator/codex/state_5.sqlite` and rewrote rollout paths on the real profile, so an isolated test cannot claim zero shared-state writes. | [LT-1208 detail](#lt-1208) | [Autosave banner livetest, 2026-10-27 test conditions](2026-10-13-autosave-banner-false-alarms_livetest.md#test-conditions-failures-and-cleanup) |
 | LT-1210 | P3 | **FIXED 7 December 2026, pending independent verification** (the cards show the bare figure; the unit is in the label; footnotes pluralise; checked live at 800 and 1400px). Originally observed 2026-12-07 on the Costs page with real data (dev app, this Mac).** The two cost cards ("Total cost" and "Avg cost / session") print "≈$0.48 at API prices" in the 28px mono figure font, so each wraps onto three lines inside a 187px card at 1400px and at 800px. The footnote read "1 calls ran free" (no singular form). | [LT-1210 detail](#lt-1210) | [Phase 0 live checks](2026-10-10-oct-phase0-confirmed-fixes_livetest.md), LT-P0-11 |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
@@ -17186,6 +17187,23 @@ An app-server Codex session whose tool server fails to start shows the same sing
 
 `CodexToolServerStartupNotice` (`src/main/cli/adapters/codex/tool-server-startup-notice.ts`) is subscribed on the app-server client in `initAppServerMode` before the thread is created, holds failed starts until the thread id is known, then shows each through `claimCodexDiagnosticSlot` and `codexDiagnosticOutput`, the same slot and presenter as the exec path (one message per category per turn; outside a turn, one per connection). It reports only `status: failed` for a null or this session's thread, and only a name from the closed character set reaches the sentence. `mcpServer/startupStatus/updated` was added to `AppServerNotificationMethod`. Tests: `codex-cli-adapter.tool-server-notice.spec.ts` (6, three fail without the subscription). Live: dev app on the test Mac, overlay `broken_probe`, non-YOLO Codex session: one system message "A tool server didn't start for this Codex session: broken_probe." present at creation, Details closed, a normal turn answered `pong` with no second message; with the overlay removed a fresh session showed one message for `stripe`, a tool server in that copy's own Codex setup whose handshake really fails.
 
+<a id="lt-1208"></a>
+
+## LT-1208 — an isolated dev app still rewrites the shared Codex state database
+
+_Filed 2026-12-07. The 2026-10-27 autosave-banner run recorded this as "LT-711", a number another campaign already used for an unrelated Cursor report; the register never held it under that number. The 2026-10-27 receipts that named it are not retained (see the livetest document's housekeeping note)._
+
+### Observed behaviour
+
+2026-10-27, worktree-built dev app started with `AIO_DEV_USER_DATA_PATH=/tmp/aio-lt-queue-eef9ec18`. Its startup logs reported two rollout-path rewrites on one launch and one on the next. The rewritten rows are AIO-owned Codex thread records in the shared `state_5.sqlite`, outside the throwaway profile. Automatic backups were written and kept; no rollback was attempted against the live database. The run did not seed the real History or settings and did not restart the packaged app, but it could not claim zero writes to shared state. The raw log slice and the receipts for this observation were not retained.
+
+### Root cause
+
+`reconcilePrivateCodexRolloutPaths()` is registered as a late-runtime step in `src/main/app/late-runtime-initialization-steps.ts` and runs on every start. Its default database path comes from `getAioCodexStateDir()` (`src/main/cli/adapters/codex/codex-home-manager.ts`), which is `$HOME/.ai-orchestrator/codex`. That function is env-derived from `HOME`, not Electron `userData`, because it also runs in worker processes. `AIO_DEV_USER_DATA_PATH` therefore never isolates it, and a dev app run by the same user reads and writes the same Codex state as the real app. Existence of the reconcile is not itself the defect; its reach past the isolated profile is.
+
+### Required behaviour and acceptance
+
+A dev app or test copy started with an isolated profile folder must not open, back up or rewrite Codex state outside that folder. Either derive the state folder from the isolated profile for such launches, or skip the reconcile (and any other shared-state write at startup) when an isolated profile is in force. Acceptance: start a dev app with a fresh `AIO_DEV_USER_DATA_PATH` while the real `$HOME/.ai-orchestrator/codex/state_5.sqlite` holds a stale temp-home row; after startup the real database file and its backups folder are unchanged (hash and listing), and the isolated profile's own logs show no rewrite. Not yet implemented; no priority beyond P3, since normal use is unaffected.
 
 
 ## LT-1210
