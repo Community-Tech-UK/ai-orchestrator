@@ -166,7 +166,8 @@ export class GlobalPauseService extends EventEmitter {
     } catch (error) {
       if (generation !== this.generation) return;
       // A failed engine checkpoint must never be labelled safe to restart.
-      this.summary = `Pause did not finish: ${error instanceof Error ? error.message : String(error)}. Try again before restarting.`;
+      const reason = (error instanceof Error ? error.message : String(error)).replace(/[.\s]+$/, '');
+      this.summary = `Pause did not finish: ${reason}. Try again before restarting.`;
       this.publish();
       throw error;
     }

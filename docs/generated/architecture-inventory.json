@@ -6353,7 +6353,7 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 17402
+      "lines": 17448
     },
     {
       "path": "resources/browser-extension/background.js",

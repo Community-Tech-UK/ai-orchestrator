@@ -981,6 +981,8 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1210 | P3 | **FIXED 7 December 2026, pending independent verification** (the cards show the bare figure; the unit is in the label; footnotes pluralise; checked live at 800 and 1400px). Originally observed 2026-12-07 on the Costs page with real data (dev app, this Mac).** The two cost cards ("Total cost" and "Avg cost / session") print "≈$0.48 at API prices" in the 28px mono figure font, so each wraps onto three lines inside a 187px card at 1400px and at 800px. The footnote read "1 calls ran free" (no singular form). | [LT-1210 detail](#lt-1210) | [Phase 0 live checks](2026-10-10-oct-phase0-confirmed-fixes_livetest.md), LT-P0-11 |
 | LT-1223 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026; independent review pending.** A quiet first turn in a same-session loop never got the "not done" nudge when a verify command was set: the loop's own starting-checks note was already waiting in the pending list, and the nudge treated any waiting item as someone steering. The nudge now ignores that one note. [Detail](#lt-1223) | [Oct2 later live checks, 7 Dec 2026 run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-quiet-loop-nudge) | same |
 | LT-1225 | P3 | **PATCHED IN SOURCE 7 December 2026; independent review pending, live recheck needs a Plan Queue round.** The Plan Queue's per-round activity record never counted tool calls from Claude or Codex workers, so every round of theirs read "0 tools" and a round that ended with a short summary after heavy tool use would be counted as a status-only turn. [Detail](#lt-1225) | [Oct2 later live checks, 7 Dec 2026 repeat run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-repeat-short-tool-free-round) | same |
+| LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
+| LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -17399,3 +17401,47 @@ A tool call counts once, whichever way the adapter reports it. The tracker now a
 the same set the separate event uses, so an ACP call reported both ways counts once. Acceptance: `plan-queue-instance-tracker.spec.ts` case "counts tool calls that arrive as tool_use output messages, once per tool id"
 (failed with `toolCalls: 0` before the change; 29 tests pass in the two plan-queue activity specs after it). Live recheck, still to do: after the rebuilt app is installed, "Queue round activity" lines for
 Claude worker rounds show `toolCalls` above 0.
+
+<a id="lt-1242"></a>
+
+## LT-1242
+
+### LT-1242 — Skip the rest during a note turn force-cancels the session and fails Pause
+
+**Status: patched in source on 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.**
+
+Source: [restart-pause live check](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy), check 3, run through the real Work control.
+
+### Observed behaviour
+
+Five Codex sessions were busy in a long shell command. Pause for restart started their notes (one in flight), and the real "Skip the rest" button was pressed 2.7 s later. Four remaining notes became basic notes, but the session whose note was in flight was left `cancelled` ("Interrupt escalated — session cancelled. Restart to continue."), its entry stayed `note-requested`, and the page stayed on "Writing notes: 4 of 5" with "Pause did not finish: The note turn has not stopped. Check the session before restarting.. Try again before restarting." (a doubled full stop). Safe to restart correctly never showed. Pressing Pause for restart again reached ready in 12 ms.
+
+### Root cause
+
+`collectNote` (`src/main/global-pause/global-pause-runtime.ts`) interrupts the session from the abort listener, then, because the note was not collected, interrupts it again in its cleanup, straight after. The app log has the two requests 4 ms apart (`Interrupt requested ... status busy`, then `... status interrupting`, `Escalating interrupt on second request`). A second request on an interrupting session is the force-stop (`interrupt-respawn-handler.ts`), which ends the provider process and leaves the session `cancelled`, so the following `waitForInstanceSettled` never resolves and the cleanup raises the unsafe-pause error. The unit specs mocked `interruptInstance`, so the two calls never met the real escalation.
+
+### Required behaviour and acceptance
+
+One stop request per note turn; Skip finishes once the turn has stopped, the session stays idle and every remaining note becomes basic. Fix: the cleanup asks again only when the abort listener has not already asked. The summary sentence no longer doubles the full stop. Acceptance: `global-pause-runtime.spec.ts` "asks the provider to stop a skipped note turn only once" (failed with two calls before the change) and "still stops a note turn that failed without being cancelled"; live, on the rebuilt copy, Skip with two to three notes in flight reached Safe-to-restart-ready in 1.2 s with every session idle.
+
+<a id="lt-1243"></a>
+
+## LT-1243
+
+### LT-1243 — Pause waits 31 seconds for a stopped session, then closes it so Resume cannot reopen it
+
+**Status: patched in source on 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.**
+
+Source: [restart-pause live check](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy), checks 2 to 4.
+
+### Observed behaviour
+
+On the first build, across two runs with nine Codex sessions that were busy in a shell command when Pause started, at least four took the full 31 second interrupt budget although their transcripts already said "The agent stopped. Stopped. Ready for your next message.", and got a basic note instead of an agent note. After Resume, four sessions (one in the first run, three in the second) could not resume: the page said "Resumed 3 pieces of work; 3 could not resume" and each failed entry read "Adapter not spawned - call spawn() first". Those sessions were listed as idle with no running provider process.
+
+### Root cause
+
+`interruptSession` waits with `waitForInstanceSettled` in its default completed-turn mode, which (`isInstanceSettled`, `instance-state-machine.ts`) also requires an assistant or error message in the transcript. A session whose turn was only tool calls has none, so the wait times out although the session is idle. The fallback then called `adapter.terminate(false)` on the idle session, leaving a session `revive` treats as live (it only restarts `error` and `cancelled`) with a dead adapter, so Resume's first send failed. The same completed-turn wait was used when waiting for an automation run's session and for a skipped note turn to stop.
+
+### Required behaviour and acceptance
+
+Waiting for a session to stop means waiting until it can take input. The three stop waits now use `mode: 'input-ready'`. If a turn really does ignore the budget, the fallback now uses Harness's own force-stop (a second interrupt, leaving the session `cancelled`, which Resume reopens in place), leaves an idle session alone, and refuses to call Pause safe when the session survives it. Acceptance: `global-pause-runtime.spec.ts` "waits for the interrupted session to be ready for input...", "force-stops a turn that ignored the interrupt budget...", "refuses to call Pause safe when a turn survives the force-stop" and "leaves a session alone that is already waiting for input..." (the first three fail against the old code). Live, on the rebuilt copy: Pause with notes on four busy sessions gave four agent notes in 14.7 s, and Resume of a ten-session batch reported "Resumed 10 pieces of work." with no failures.

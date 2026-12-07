@@ -156,7 +156,7 @@ describe('global pause runtime', () => {
       expect(finished).toBe(true);
     } finally { release(); await note; }
     expect(manager.waitForInstanceSettled).toHaveBeenCalledTimes(1);
-    expect(manager.waitForInstanceSettled).toHaveBeenCalledWith('chat', { timeoutMs: 31_000 });
+    expect(manager.waitForInstanceSettled).toHaveBeenCalledWith('chat', { mode: 'input-ready', timeoutMs: 31_000 });
   });
   it('enforces the note deadline across a provider send that never returns', async () => {
     vi.useFakeTimers();
@@ -174,7 +174,7 @@ describe('global pause runtime', () => {
       await vi.advanceTimersByTimeAsync(180_000);
       expect(failure).toBeInstanceOf(Error);
       expect(dispatchedSignal?.aborted).toBe(true);
-      expect(manager.waitForInstanceSettled).toHaveBeenCalledWith('chat', { timeoutMs: 31_000 });
+      expect(manager.waitForInstanceSettled).toHaveBeenCalledWith('chat', { mode: 'input-ready', timeoutMs: 31_000 });
     } finally { release(); await note; }
   });
   it('waits for the cancelled note turn to stop before finishing Skip', async () => {
@@ -194,6 +194,49 @@ describe('global pause runtime', () => {
     try { expect(finished).toBe(false); }
     finally { stopped(instance('chat', { status: 'idle' })); releaseSend(); await note; }
     expect(finished).toBe(true);
+  });
+  it('asks the provider to stop a skipped note turn only once, because a second request force-cancels the session', async () => {
+    const { runtime, manager } = fixture();
+    vi.spyOn(GlobalPauseService, 'peek').mockReturnValue({ holdsAutomaticInput: () => true } as unknown as GlobalPauseService);
+    let releaseSend!: () => void;
+    manager.sendInput.mockImplementationOnce(() => new Promise<void>(resolve => { releaseSend = resolve; }));
+    const controller = new AbortController();
+    const note = runtime.collectNote(runtime.sessions()[0], controller.signal).catch(() => undefined);
+    controller.abort();
+    await note;
+    releaseSend();
+    expect(manager.interruptInstance).toHaveBeenCalledTimes(1);
+    expect(manager.waitForInstanceSettled).toHaveBeenCalledWith('chat', { mode: 'input-ready', timeoutMs: 31_000 });
+  });
+  it('still stops a note turn that failed without being cancelled', async () => {
+    const { runtime, manager } = fixture();
+    vi.spyOn(GlobalPauseService, 'peek').mockReturnValue({ holdsAutomaticInput: () => true } as unknown as GlobalPauseService);
+    manager.sendInput.mockRejectedValueOnce(new Error('Provider refused the note'));
+    await expect(runtime.collectNote(runtime.sessions()[0], new AbortController().signal)).rejects.toThrow('Provider refused');
+    expect(manager.interruptInstance).toHaveBeenCalledTimes(1);
+  });
+  it('force-stops a turn that ignored the interrupt budget, leaving the session cancelled so Resume can reopen it', async () => {
+    const { runtime, manager, instances } = fixture();
+    manager.waitForInstanceSettled.mockRejectedValueOnce(new Error('Timed out waiting for the interrupted turn'));
+    manager.interruptInstance.mockImplementation(() => { if (manager.interruptInstance.mock.calls.length > 1) instances[0].status = 'cancelled'; return true; });
+    expect(await runtime.interruptSession(runtime.sessions()[0])).toBe(false);
+    expect(manager.interruptInstance).toHaveBeenCalledTimes(2);
+  });
+  it('waits for the interrupted session to be ready for input, because a stopped turn with no assistant text never counts as completed', async () => {
+    const { runtime, manager } = fixture();
+    await runtime.interruptSession(runtime.sessions()[0]);
+    expect(manager.waitForInstanceSettled).toHaveBeenCalledWith('chat', expect.objectContaining({ mode: 'input-ready' }));
+  });
+  it('leaves a session alone that is already waiting for input when the settle wait gives up', async () => {
+    const { runtime, manager, instances } = fixture();
+    manager.waitForInstanceSettled.mockImplementationOnce(async () => { instances[0].status = 'idle'; throw new Error('Timed out waiting for the interrupted turn'); });
+    expect(await runtime.interruptSession(runtime.sessions()[0])).toBe(false);
+    expect(manager.interruptInstance).toHaveBeenCalledTimes(1);
+  });
+  it('refuses to call Pause safe when a turn survives the force-stop', async () => {
+    const { runtime, manager } = fixture();
+    manager.waitForInstanceSettled.mockRejectedValueOnce(new Error('Timed out waiting for the interrupted turn'));
+    await expect(runtime.interruptSession(runtime.sessions()[0])).rejects.toThrow('could not be stopped');
   });
   it('does not terminate a manual replacement after the original interrupt settle wait fails', async () => {
     const { runtime, manager } = fixture();

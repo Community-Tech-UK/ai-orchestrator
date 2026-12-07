@@ -187,7 +187,7 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
             changed();
             if (ownershipLost) continue;
             manager.interruptInstance(instance.id, 'pause');
-            await manager.waitForInstanceSettled(instance.id, { timeoutMs: 31_000, signal: controller.signal });
+            await manager.waitForInstanceSettled(instance.id, { mode: 'input-ready', timeoutMs: 31_000, signal: controller.signal });
           } catch (error) { if (!ownershipLost) throw error; }
           finally { pause?.off('state-changed', changed); }
         }
@@ -226,13 +226,20 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
         manager.interruptInstance(session.id, 'pause');
         try {
           const settled = await withOperationDeadline({ name: 'global-pause-session-interrupt', owner: session.id, deadlineMs: 31_000,
-            signal: controller.signal, operation: () => manager.waitForInstanceSettled(session.id, { timeoutMs: 31_000, signal: controller.signal }) });
+            signal: controller.signal, operation: () => manager.waitForInstanceSettled(session.id, { mode: 'input-ready', timeoutMs: 31_000, signal: controller.signal }) });
           return settled !== undefined && !['cancelled', 'error', 'failed', 'terminated', 'degraded'].includes(settled.status);
         } catch {
           if (ownershipLost) return false;
-          const adapter = manager.getAdapter(session.id);
-          try { if (adapter) await adapter.terminate(false); }
-          catch { throw new GlobalPauseUnsafeError('A session could not be stopped. Check it before restarting.'); }
+          // The turn ignored the first request for the whole budget. A second request is Harness's own force-stop:
+          // it ends the provider process and leaves the session `cancelled`, which Resume reopens in place. Closing
+          // the adapter directly left a session that looked idle but could not be resumed. A session that is already
+          // waiting for input has nothing to stop and is left alone.
+          const waiting = ['idle', 'ready'].includes(manager.getInstance(session.id)?.status ?? '');
+          if (!waiting) {
+            manager.interruptInstance(session.id, 'pause');
+            const stopped = manager.getInstance(session.id);
+            if (stopped && stopped.status !== 'cancelled') throw new GlobalPauseUnsafeError('A session could not be stopped. Check it before restarting.');
+          }
           return false;
         }
       } finally { pause?.off('state-changed', changed); }
@@ -242,7 +249,9 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
       const startedAt = Date.now();
       const deadline = new AbortController();
       const combined = AbortSignal.any([signal, deadline.signal]);
-      const interrupt = (): void => { manager.interruptInstance(session.id, 'pause'); };
+      // A second request while the first is still stopping the turn is the force-stop, which cancels the session.
+      let interruptRequested = false;
+      const interrupt = (): void => { interruptRequested = true; manager.interruptInstance(session.id, 'pause'); };
       combined.addEventListener('abort', interrupt, { once: true });
       let collected = false;
       let note: string | null = null;
@@ -266,8 +275,8 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
       finally { combined.removeEventListener('abort', interrupt); }
       // Once James picks the session up, cleanup must leave his replacement turn alone.
       if (!collected && GlobalPauseService.peek()?.holdsAutomaticInput(session.id)) {
-        manager.interruptInstance(session.id, 'pause');
-        try { await manager.waitForInstanceSettled(session.id, { timeoutMs: 31_000 }); }
+        if (!interruptRequested) manager.interruptInstance(session.id, 'pause');
+        try { await manager.waitForInstanceSettled(session.id, { mode: 'input-ready', timeoutMs: 31_000 }); }
         catch { throw new GlobalPauseUnsafeError('The note turn has not stopped. Check the session before restarting.'); }
       }
       if (failure) throw failure;
