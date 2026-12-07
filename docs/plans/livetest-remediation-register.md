@@ -565,6 +565,7 @@ sections below. The historical reproduction remains unchanged.
 | --- | --- | --- | --- | --- |
 | LT-1086 | P3 | **OPEN — reproduced live 2026-11-10; not fixed.** The starting-checks baseline (record mode) is refused with `Starting-copy dependencies link outside the copy` whenever the Harness data folder is reached through a symlink, such as `/tmp/...` on macOS (really `/private/tmp/...`) and the project has a `node_modules`. The identical project and code record the failure when the data folder is given by its real path. Dev profiles under `/tmp` therefore can never record a baseline. The 27 Oct report of the same symptom blamed Harness-only package links; that cause is not supported by this run. | [LT-1086 detail](#lt-1086) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-11-10) check 14 |
 | LT-1087 | P2 | **OPEN — reproduced live 2026-11-10 (two runs); needs a product decision.** A loop you started yourself with an iteration timeout never shows the promised `PAUSED · A STEP FAILED` pause. A timed-out step that left the files untouched is retried twice and then ends the run as `error`; a timed-out step that wrote a file is booked as a spent step and the loop carries on silently, then ends `error` on the next timeout. Only a step whose files Harness cannot inspect pauses. | [LT-1087 detail](#lt-1087) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-11-10) check 19 |
+| LT-1212 | P3 | **OPEN — reproduced live 2026-12-07 (four providers); not fixed.** After any earlier loop in a git folder, the next `/goal` there never adopts the folder's check command. The finished loop's `.aio-loop-state/` folder shows as an untracked path, the start-up probe reads it as another session editing the folder, and the goal falls back to asking for sign-off with the note "another session is editing this folder (.aio-loop-state/)". No other session was running. | [LT-1212 detail](#lt-1212) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-07) check 11 |
 
 ### New findings — 2026-10-27 human/external residual campaign
 
@@ -1116,6 +1117,25 @@ Loops started through the real `loopStart` IPC (so `onFailedStep: pause`) with a
 ### Required behaviour and acceptance
 
 Decide whether a timed-out step of a loop James started should pause (Step 17's stated intent) once retries are used up, or whether `error` is intended and the check wording should change. If pause is intended: after exhausted retries or a spent writes-observed step, the loop shows `PAUSED · A STEP FAILED`, sends the desktop notice, keeps the working copy, and Resume sends the git status/git diff direction; automations and campaigns still stop as `attempt-failed`.
+
+## LT-1212
+
+### LT-1212 — a finished loop's state folder makes the next `/goal` fall back to sign-off
+
+**Status: OPEN; reproduced 7 December 2026 on the test Mac copy (Codex, Cursor, OpenCode and Copilot sessions).**
+Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-07), check 11 (contention probe).
+
+### Observed behaviour
+
+In a git folder with a `verify` script, a first `/goal` adopted `npm run verify` and finished. The loop leaves `.aio-loop-state/<loopRunId>/` behind (it is still there after the loop completed or was cancelled, and the folder's `.gitignore` only lists `.aio-loop-control/`). A second `/goal` started in that folder, with no other session running there, replied: `Harness will ask for your sign-off when it thinks it's done: another session is editing this folder (.aio-loop-state/), so the folder's checks would grade that work too.` Seen for Cursor, OpenCode and Copilot in a folder left by earlier Codex loops, and again for Codex in a folder holding one finished loop. After `git clean -fdx` removed the state folder, the same goal adopted `node check.js` and completed with `verify: passed`.
+
+### Root cause
+
+`findContendedWorkspacePaths` (`src/main/orchestration/loop-verify-command.ts`) treats every untracked path starting with `.aio-loop-` as a live concurrent writer. `.aio-loop-state/` is a per-run record that outlives the run, so a finished or cancelled loop counts as contention for every later `/goal` in the same folder. The note names Harness's own folder and says another session is editing.
+
+### Required behaviour and acceptance
+
+Only a loop that is still running in the folder (or a path that is actually being written) should block adoption; a finished or cancelled loop's state folder must not. Acceptance: run a `/goal` to completion in a git folder with a safe check command, then start a second `/goal` there with nothing else running; it adopts the same check command and the note does not mention contention. A second loop genuinely running at the same time in the folder still falls back to sign-off.
 
 ## LT-003: Document-Review Draft State Does Not Meet Reload/Reselection Contract
 
