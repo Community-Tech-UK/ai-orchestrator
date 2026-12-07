@@ -1,7 +1,7 @@
 /**
- * A Linear run starts only on the Plan Queue page. `createPlanQueueRun` is the one function both the
- * `plan_queue_start` tool and the page's ordinary Start end in, so refusing there covers both (step 2 of the Linear
- * discovery plan; Step 11 adds the separate function that makes a Linear run).
+ * A Linear run is not started by the ordinary start. `createPlanQueueRun` is the one function both the `plan_queue_start`
+ * tool and the page's ordinary Start end in, so refusing there covers both (step 2 of the Linear discovery plan). A Linear
+ * run is made by `createLinearRun`, from the page's Linear Start or the `aio-mcp plan-queue start-tickets` command.
  */
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -16,12 +16,12 @@ import { createPlanQueueToolDefinitions } from '../mcp/plan-queue-tools';
 import { PlanQueueCoordinator } from './plan-queue-coordinator';
 import * as queueGit from './plan-queue-git';
 import type { PlanQueueInstanceRecord } from './plan-queue-host';
-import { LINEAR_RUN_PAGE_ONLY_MESSAGE } from './plan-queue-run-create';
+import { LINEAR_RUN_NOT_HERE_MESSAGE } from './plan-queue-run-create';
 import { createPlanQueueToolOperations } from './plan-queue-tool-operations';
 import { PlanQueueStore } from './plan-queue-store';
 import { workSourceForRun } from './plan-queue-work-sources';
 
-const SENTENCE = 'Linear runs start only on the Plan Queue page, where James ticks the tickets.';
+const SENTENCE = 'A Linear run starts on the Plan Queue page, or with `aio-mcp plan-queue start-tickets <ticket>`, not here.';
 const linearQuery = { projects: [{ projectId: 'proj-1', teamId: 'team-1' }], previewLoadedAt: 1, tickets: [{ linearId: 'lin-1', identifier: 'ORC-1', previewHash: 'a'.repeat(64) }] };
 
 let root: string;
@@ -76,7 +76,7 @@ const nothingHappened = () => {
 
 describe('a Linear run is refused wherever the ordinary Start can reach', () => {
   it('uses the exact sentence', () => {
-    expect(LINEAR_RUN_PAGE_ONLY_MESSAGE).toBe(SENTENCE);
+    expect(LINEAR_RUN_NOT_HERE_MESSAGE).toBe(SENTENCE);
   });
 
   it('createPlanQueueRun refuses kind tickets before discovery runs', async () => {

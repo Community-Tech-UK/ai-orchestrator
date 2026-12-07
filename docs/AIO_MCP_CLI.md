@@ -602,9 +602,12 @@ $AIO_MCP plan-queue jobs [--all] [--json]
 $AIO_MCP plan-queue discard <item-id> [<item-id>...] [--json]
 $AIO_MCP plan-queue health [--json]
 $AIO_MCP plan-queue recheck-readiness <item-id> [--json]
+$AIO_MCP plan-queue start-tickets <ticket> [<ticket>...] [--json]
 ```
 
 `plan-queue recheck-readiness <item-id>` sends an untouched unanswered readiness question back for fresh investigation. Use it when a supposed human blocker may be covered by current tools or repaired capabilities. Only the run's owner may call it. It supplies no answer or permission, starts no worker directly, and keeps a paused run paused. Started work, cancelled runs and choices about earlier retained branches are refused. The same action is available as `plan_queue_control` with `action: "recheck-readiness"` and `item_id`. Find the item with `plan_queue_status`. New live-test runs also investigate cached unanswered questions again; recorded human answers and skips are preserved.
+
+`plan-queue start-tickets <ticket> [<ticket>...]` starts a Plan Queue run of Linear tickets, named like `ORC-2`, as Start does on the Plan Queue page (James, 7 December 2026). The tickets must be waiting in the calling session's folder's list on that page, and the calling session owns the run. It loads that list (replacing one the page has open for the same folder), reads each named ticket, then starts through the page's own start step, so every page rule applies: team settings, the providers a team allows, client teams refused, and one run per ticket. A session working on a Linear ticket, and a session the queue started, are refused. Use it only for work James has asked for.
 
 `health` prints Queue health in the Plan Queue page's own words: the heading, the notice when there is one, then one
 `label: value` line per measure, including where full test runs happened. The notice appears only while tests have

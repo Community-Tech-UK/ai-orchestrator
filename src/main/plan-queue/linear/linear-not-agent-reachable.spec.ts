@@ -11,7 +11,7 @@ import { PlanQueueStartArgsSchema } from '@contracts/schemas/plan-queue';
 import { ORCHESTRATOR_CORE_TOOL_NAMES } from '../../mcp/orchestrator-mcp-deferral';
 import { PLAN_QUEUE_TOOL_NAMES } from '../../mcp/plan-queue-tools';
 import type { PlanQueueCoordinator } from '../plan-queue-coordinator';
-import { createPlanQueueRun, LINEAR_RUN_PAGE_ONLY_MESSAGE, type RunCreateHost } from '../plan-queue-run-create';
+import { createPlanQueueRun, LINEAR_RUN_NOT_HERE_MESSAGE, type RunCreateHost } from '../plan-queue-run-create';
 import { createPlanQueueToolOperations } from '../plan-queue-tool-operations';
 
 const ROOT = join(__dirname, '..', '..', '..', '..');
@@ -44,6 +44,10 @@ const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
  *   team rules, the readiness check and the connection's reason, as the page's handler does for the page's run. It is not an
  *   importer, but it imports `plan-queue-linear-run-create.ts` for the helpers both starts share, so it is on the
  *   "starts a Linear run" list below on purpose, and the spare-time start test names who may call it.
+ * - the command-line Linear start (`plan-queue-ticket-command-start.ts`, James 2026-12-07): `aio-mcp plan-queue start-tickets`
+ *   starts a run from the calling session's folder's list, through the same start sources as the page
+ *   (`linear/linear-start-sources.ts`), so the page's checks all apply. The command reaches it by a lazy import of a path that
+ *   names no Linear folder, and it refuses a session working on a Linear ticket and a queue session;
  * - the "Spare time" IPC handlers (`spare-time-handlers.ts`): they answer the page only, behind the trusted-sender check.
  *   They tell the connection a Linear read failed and turn a Linear failure into Harness's own words. Their one action is Stop,
  *   which only the app's own window can send.
@@ -53,6 +57,7 @@ const ALLOWED_IMPORTERS: readonly string[] = [
   join('src', 'main', 'ipc', 'handlers', 'spare-time-handlers.ts'),
   join('src', 'main', 'plan-queue', 'plan-queue-checked-saves.ts'),
   join('src', 'main', 'plan-queue', 'plan-queue-linear-source.ts'),
+  join('src', 'main', 'plan-queue', 'plan-queue-ticket-command-start.ts'),
   join('src', 'main', 'spare-usage', 'spare-time-queue.ts'),
   join('src', 'main', 'spare-usage', 'spare-time-queue-singleton.ts'),
   join('src', 'main', 'spare-usage', 'spare-usage-service-singleton.ts'),
@@ -82,7 +87,8 @@ describe('the Linear call is not reachable by agents', () => {
 
   it('registers no tool, command or RPC method named for it', () => {
     // Two connector builders name Linear only to leave its connectors out of a session working on a Linear ticket
-    // (2026-12-05). They import no Linear call and register nothing.
+    // (2026-12-05). They import no Linear call and register nothing. The `plan-queue start-tickets` command exists on
+    // purpose (2026-12-07); it names no Linear call or folder, and the start test below pins its one route.
     const takesLinearAway = [
       join('src', 'main', 'mcp', 'orchestrator-injection-reader.ts'),
       join('src', 'main', 'mcp', 'workspace-mcp-connector-materialize.ts'),
@@ -94,22 +100,28 @@ describe('the Linear call is not reachable by agents', () => {
     expect(agentRoutes).toEqual([]);
   });
 
-  it('reaches the Start preview only from the Plan Queue page\'s own handlers', () => {
-    // The preview holds ticket text in memory. No tool, command, RPC method or tool operation may name it.
+  it('reaches the Start preview only through the start sources, from the page\'s handlers and the command-line start', () => {
+    // The preview holds ticket text in memory. Outside the Linear folder nothing names it; the page's handlers and the
+    // command-line start reach it through `linear-start-sources.ts` alone, and no tool, command or RPC method names either.
     const preview = /LinearPreviewService|linear-preview(-singleton)?['"]/;
-    const reachers = ['src/main', 'src/preload', 'src/shared', 'packages']
+    const sources = /linear-start-sources['"]/;
+    const outsideLinear = ['src/main', 'src/preload', 'src/shared', 'packages']
       .flatMap((folder) => sourceFiles(join(ROOT, folder)))
       .map((path) => relative(ROOT, path))
-      .filter((path) => !path.startsWith(LINEAR_FOLDER))
-      .filter((path) => preview.test(readFileSync(join(ROOT, path), 'utf8')));
-    expect(reachers).toEqual([join('src', 'main', 'ipc', 'handlers', 'plan-queue-linear-handlers.ts')]);
-    const routes = sourceFiles(join(ROOT, 'src/main/mcp')).filter((path) => preview.test(readFileSync(path, 'utf8')));
+      .filter((path) => !path.startsWith(LINEAR_FOLDER));
+    expect(outsideLinear.filter((path) => preview.test(readFileSync(join(ROOT, path), 'utf8')))).toEqual([]);
+    expect(outsideLinear.filter((path) => sources.test(readFileSync(join(ROOT, path), 'utf8'))).sort()).toEqual([
+      join('src', 'main', 'ipc', 'handlers', 'plan-queue-linear-handlers.ts'),
+      join('src', 'main', 'plan-queue', 'plan-queue-ticket-command-start.ts'),
+    ]);
+    const routes = sourceFiles(join(ROOT, 'src/main/mcp')).filter((path) => preview.test(readFileSync(path, 'utf8')) || sources.test(readFileSync(path, 'utf8')));
     expect(routes).toEqual([]);
   });
 
-  it('starts a Linear run only from the Plan Queue page\'s own handler', () => {
-    // Making a run from a preview is the one step that turns ticked tickets into work, so no tool, command, RPC method or
-    // tool operation may name it. The coordinator method is called by the page's handler alone.
+  it('starts a Linear run only from the Plan Queue page\'s own handler and the one start-tickets command', () => {
+    // Making a run from a preview is the one step that turns tickets into work. The coordinator method is called by the
+    // page's handler and by the command-line start (James, 2026-12-07); no tool, RPC method or tool operation names it,
+    // and the command reaches it only through `plan-queue-ticket-command-start.ts`, named by one RPC file below.
     const start = /startLinearRun|createLinearRun|PLAN_QUEUE_LINEAR_START|plan-queue-linear-run-create['"]/;
     const reachers = ['src/main', 'src/preload', 'src/shared', 'packages']
       .flatMap((folder) => sourceFiles(join(ROOT, folder)))
@@ -123,12 +135,20 @@ describe('the Linear call is not reachable by agents', () => {
       join('src', 'main', 'plan-queue', 'plan-queue-coordinator.ts'),
       join('src', 'main', 'plan-queue', 'plan-queue-linear-run-create.ts'),
       join('src', 'main', 'plan-queue', 'plan-queue-spare-time-run.ts'),
+      join('src', 'main', 'plan-queue', 'plan-queue-ticket-command-start.ts'),
       join('src', 'preload', 'domains', 'plan-queue.preload.ts'),
       join('src', 'preload', 'generated', 'channels.ts'),
     ]);
     const routes = [...sourceFiles(join(ROOT, 'src/main/mcp')), join(ROOT, 'src/main/plan-queue/plan-queue-tool-operations.ts')]
       .filter((path) => start.test(readFileSync(path, 'utf8')));
     expect(routes).toEqual([]);
+    // The command-line start is reached from one file anywhere: the plan-queue command's RPC handler.
+    const commandRoutes = ['src/main', 'src/preload', 'src/shared', 'packages']
+      .flatMap((folder) => sourceFiles(join(ROOT, folder)))
+      .map((path) => relative(ROOT, path))
+      .filter((path) => path !== join('src', 'main', 'plan-queue', 'plan-queue-ticket-command-start.ts'))
+      .filter((path) => /plan-queue-ticket-command-start['"]|startTicketsFromCommand/.test(readFileSync(join(ROOT, path), 'utf8')));
+    expect(commandRoutes).toEqual([join('src', 'main', 'mcp', 'orchestrator-tools-rpc-plan-queue.ts')]);
   });
 
   it('starts and stops a spare-time run only from the coordinator and its own file, and from no tool, command, RPC method or page route', () => {
@@ -157,10 +177,10 @@ describe('the Linear call is not reachable by agents', () => {
     // The tool operation ends in `createPlanQueueRun`, which refuses the kind before it reads anything (the host is never touched).
     const coordinator = { startRun: (input: Parameters<PlanQueueCoordinator['startRun']>[0]) => createPlanQueueRun(input, {} as RunCreateHost) } as unknown as PlanQueueCoordinator;
     const operations = createPlanQueueToolOperations(() => coordinator);
-    await expect(operations.start('session-1', PlanQueueStartArgsSchema.parse({ kind: 'tickets' }))).rejects.toThrow(LINEAR_RUN_PAGE_ONLY_MESSAGE);
+    await expect(operations.start('session-1', PlanQueueStartArgsSchema.parse({ kind: 'tickets' }))).rejects.toThrow(LINEAR_RUN_NOT_HERE_MESSAGE);
     // A spare-time marker smuggled into a plans run's config is refused the same way.
     await expect(createPlanQueueRun({ parentInstanceId: 'session-1', kind: 'plans', config: { linear: { projects: [{ projectId: 'p', teamId: 't' }], previewLoadedAt: 1, tickets: [], spareTime: true } } }, {} as RunCreateHost))
-      .rejects.toThrow(LINEAR_RUN_PAGE_ONLY_MESSAGE);
+      .rejects.toThrow(LINEAR_RUN_NOT_HERE_MESSAGE);
   });
 
   it('reaches the "Spare time" queue from no tool, command or RPC method', () => {

@@ -1,5 +1,15 @@
-import { PLAN_QUEUE_CLI_METHODS, PlanQueueCliDiscardPayloadSchema, PlanQueueCliDiscardResultSchema, PlanQueueCliMovePayloadSchema, PlanQueueCliMoveResultSchema } from './plan-queue-cli-contracts';
+import {
+  PLAN_QUEUE_CLI_METHODS, PlanQueueCliDiscardPayloadSchema, PlanQueueCliDiscardResultSchema, PlanQueueCliMovePayloadSchema, PlanQueueCliMoveResultSchema,
+  PlanQueueCliStartTicketsPayloadSchema, PlanQueueCliStartTicketsResultSchema,
+} from './plan-queue-cli-contracts';
 import type { PlanQueueToolOperations } from './plan-queue-tools';
+
+/** The ticket start, loaded on use so the app's services stay out of this module's graph (see that file's header). */
+export type TicketCommandStarter = (callerInstanceId: string, identifiers: readonly string[]) => Promise<unknown>;
+const defaultTicketStarter: TicketCommandStarter = async (callerInstanceId, identifiers) => {
+  const { startTicketsFromCommand } = await import('../plan-queue/plan-queue-ticket-command-start');
+  return startTicketsFromCommand(callerInstanceId, identifiers);
+};
 
 export function isPlanQueueCliRpcMethod(method: string): boolean {
   return Object.values(PLAN_QUEUE_CLI_METHODS).some(value => value === method);
@@ -7,8 +17,14 @@ export function isPlanQueueCliRpcMethod(method: string): boolean {
 
 /** `callerInstanceId` is the RPC-authenticated session, never a payload field. */
 export async function dispatchPlanQueueCliRpc(method: string, callerInstanceId: string, payload: Record<string, unknown>,
-  operations: PlanQueueToolOperations | null): Promise<unknown> {
+  operations: PlanQueueToolOperations | null, startTickets: TicketCommandStarter = defaultTicketStarter): Promise<unknown> {
   if (!operations) throw new Error('Plan Queue is unavailable');
+  if (method === PLAN_QUEUE_CLI_METHODS.startTickets) {
+    // A queue session may not own a run, and a live-test child is offered no queue controls.
+    if (operations.isQueueInstance(callerInstanceId)) throw new Error('Plan Queue workers, checkers and triage cannot start a run.');
+    const { identifiers } = PlanQueueCliStartTicketsPayloadSchema.parse(payload);
+    return PlanQueueCliStartTicketsResultSchema.parse(await startTickets(callerInstanceId, identifiers));
+  }
   if (method === PLAN_QUEUE_CLI_METHODS.discard) {
     const { itemIds } = PlanQueueCliDiscardPayloadSchema.parse(payload);
     return PlanQueueCliDiscardResultSchema.parse(await operations.discardItems(callerInstanceId, itemIds));

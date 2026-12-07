@@ -5,7 +5,8 @@
  * `move` acts with James's authority, like Move on the Plan Queue page, so a session can take
  * over a run whose owner is asleep or will not answer a handover request. The MCP
  * `plan_queue_control` handover stays owner-only. `discard` is that tool's `discard-item` for
- * each job, under the same rules. Kept free of coordinator imports for the SEA.
+ * each job, under the same rules. `start-tickets` starts a run of tickets from James's issue tracker, as Start does
+ * on the Plan Queue page, with the page's checks. Kept free of coordinator imports for the SEA.
  */
 import { z } from 'zod';
 import { OrchestratorToolsRpcClient, type OrchestratorToolsRpcClientLike } from './orchestrator-tools-rpc-client';
@@ -14,13 +15,18 @@ import { planQueueIsDiscarded } from '../../shared/utils/plan-queue-discarded';
 import { planQueueRunCanMove } from '../../shared/utils/plan-queue-run-movable';
 import {
   PLAN_QUEUE_CLI_DISCARD_BATCH, PLAN_QUEUE_CLI_METHODS, PlanQueueCliDiscardPayloadSchema, PlanQueueCliDiscardResultSchema,
-  PlanQueueCliMovePayloadSchema, PlanQueueCliMoveResultSchema,
+  PlanQueueCliMovePayloadSchema, PlanQueueCliMoveResultSchema, PlanQueueCliStartTicketsPayloadSchema, PlanQueueCliStartTicketsResultSchema,
 } from './plan-queue-cli-contracts';
 
 /** `list` reads the existing status tool rather than a second listing of the same runs. */
 const STATUS_METHOD = 'orchestrator_tools.plan_queue_status';
 /** A batch waits its turn behind other git work, so it can outlast the usual 30 seconds. */
 const DISCARD_TIMEOUT_MS = 120_000;
+/**
+ * Loading the folder's ticket list (up to 200 calls to the issue tracker) and each ticket's text can take minutes. The
+ * start keeps going in Harness if the command stops waiting, so a timeout says the run may have started.
+ */
+const START_TICKETS_TIMEOUT_MS = 300_000;
 
 const StatusSchema = z.object({
   runs: z.array(z.object({
@@ -83,6 +89,24 @@ export async function runPlanQueueCli(argv: readonly string[], deps: {
       : `Moved Plan Queue run ${result.runId} to ${sessionName(result.ownerInstanceId)}.\n`);
     return;
   }
+  if (command === 'start-tickets') {
+    const option = args.find(arg => arg.startsWith('-'));
+    if (option) throw new Error(`Unknown plan-queue start-tickets option: ${option}`);
+    if (args.length === 0) throw new Error('plan-queue start-tickets requires at least one ticket, for example ORC-2.');
+    const payload = PlanQueueCliStartTicketsPayloadSchema.parse({ identifiers: args });
+    const answer = await client(START_TICKETS_TIMEOUT_MS).call(PLAN_QUEUE_CLI_METHODS.startTickets, payload).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(/timed out/i.test(message)
+        ? `${message}. The run may still have started: run \`aio-mcp plan-queue list\` before trying again.` : message);
+    });
+    const result = PlanQueueCliStartTicketsResultSchema.parse(answer);
+    stdout(json ? `${JSON.stringify(result, null, 2)}\n` : [
+      `Started Plan Queue run ${result.runId} for ${result.started.join(', ')}. This session owns it: questions the queue cannot settle come here, and a summary when the run ends. plan_queue_status shows its progress.\n`,
+      ...(result.alreadyInARun.length > 0 ? [`Already in a run, so left out: ${result.alreadyInARun.join(', ')}.\n`] : []),
+      ...result.notes.map(note => `${note}\n`),
+    ].join(''));
+    return;
+  }
   if (command === 'recheck-readiness') {
     if (args.length !== 1 || args[0].startsWith('-')) throw new Error('plan-queue recheck-readiness requires one <item-id>.');
     const itemId = z.string().trim().min(1).max(200).parse(args[0]);
@@ -137,7 +161,7 @@ export async function runPlanQueueCli(argv: readonly string[], deps: {
     if (failed.length > 0) throw new Error(`${failed.length} of ${itemIds.length} job(s) failed or timed out. It is safe to run the same command again.`);
     return;
   }
-  throw new Error(`Unknown plan-queue command: ${command}. Use list, move, jobs, discard, health or recheck-readiness.`);
+  throw new Error(`Unknown plan-queue command: ${command}. Use list, move, jobs, discard, health, recheck-readiness or start-tickets.`);
 }
 
 function parseDiscardArgs(args: readonly string[]): string[] {
@@ -194,6 +218,7 @@ const HELP = [
   '  aio-mcp plan-queue discard <item-id> [<item-id>...] [--json]',
   '  aio-mcp plan-queue health [--json]',
   '  aio-mcp plan-queue recheck-readiness <item-id> [--json]',
+  '  aio-mcp plan-queue start-tickets <ticket> [<ticket>...] [--json]',
   '',
   'list  Plan Queue runs that can be moved, and the session that owns each: every',
   '      running and paused run, and finished runs in this folder that still hold',
@@ -221,5 +246,12 @@ const HELP = [
   'recheck-readiness  Investigate an unanswered readiness question again. Owner only;',
   '      the item must not have started. No answer or permission is supplied, and',
   '      a paused run stays paused. Find item ids with plan_queue_status.',
+  'start-tickets  Start a run of tickets from James\'s issue tracker, named like ORC-2,',
+  '      as Start does on the Plan Queue page. The tickets must be waiting in this',
+  '      session\'s folder\'s list on that page, and this session owns the run. The page\'s',
+  '      rules all apply: the team\'s settings, the providers it allows, and one run per',
+  '      ticket. Use it only for work James has asked you to do. A session working on a',
+  '      ticket, and a session the queue started, cannot start one. It replaces a list',
+  '      the page has loaded for the same folder.',
   '',
 ].join('\n');

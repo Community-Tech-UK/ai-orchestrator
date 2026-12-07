@@ -7100,12 +7100,12 @@
       "lines": 1177
     },
     {
-      "path": "src/renderer/app/core/state/instance/instance-list.store.spec.ts",
+      "path": "docs/AIO_MCP_CLI.md",
       "lines": 1172
     },
     {
-      "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1169
+      "path": "src/renderer/app/core/state/instance/instance-list.store.spec.ts",
+      "lines": 1172
     },
     {
       "path": "src/renderer/app/features/instance-list/instance-list.component.scss",
@@ -7544,6 +7544,10 @@
       "lines": 903
     },
     {
+      "path": "src/main/plan-queue/plan-queue-coordinator.ts",
+      "lines": 901
+    },
+    {
       "path": "src/renderer/app/features/models/model-selection-panel.component.spec.ts",
       "lines": 901
     },
@@ -7561,10 +7565,6 @@
     },
     {
       "path": "src/main/plan-queue/plan-queue-coordinator-recovery.spec.ts",
-      "lines": 899
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-coordinator.ts",
       "lines": 899
     },
     {
@@ -7736,6 +7736,10 @@
       "lines": 844
     },
     {
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "lines": 842
+    },
+    {
       "path": "src/renderer/app/features/review/review-results.component.ts",
       "lines": 841
     },
@@ -7750,10 +7754,6 @@
     {
       "path": "src/main/orchestration/default-invokers.spec.ts",
       "lines": 840
-    },
-    {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 839
     },
     {
       "path": "src/main/orchestration/child-result-storage.ts",

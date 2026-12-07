@@ -26,7 +26,7 @@ export const PlanQueueLinearRunProjectSchema = z.object({
 export const PlanQueueLinearRunTicketSchema = z.object({
   linearId: LinearIdSchema,
   identifier: LinearIdentifierSchema,
-  /** SHA-256 (lowercase hex) of the text James saw in the preview. */
+  /** SHA-256 (lowercase hex) of the text the preview read and held. */
   previewHash: z.string().regex(/^[0-9a-f]{64}$/),
 }).strict();
 

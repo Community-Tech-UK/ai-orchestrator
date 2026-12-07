@@ -1,7 +1,8 @@
 /**
- * The one function that makes a Linear run (`kind: 'tickets'`), called by one channel, the Plan Queue page's. The page
- * sends the starting session, the preview id and the ids of the ticked tickets. Every title, hash and text comes from the
- * preview this process holds, so a page that lies about them changes nothing: what is written is what James was shown.
+ * The one function that makes a Linear run (`kind: 'tickets'`) from a preview, called by the Plan Queue page's channel and
+ * by the `aio-mcp plan-queue start-tickets` command (`plan-queue-ticket-command-start.ts`). Either sends the starting
+ * session, the preview id and the ids of the chosen tickets. Every title, hash and text comes from the preview this process
+ * holds, so a caller that lies about them changes nothing: what is written is the text the preview read and held.
  *
  * It refuses, in fixed words and before writing anything, for each of: a preview that is gone or out of date; no ticket or
  * too many; a ticket that was not in the preview, could not be ticked or was never loaded and shown; a client team; a
@@ -19,8 +20,8 @@
  * helpers below (`refuseClientTeam`, `refuseTeamsNotReady`, `prepareTicketRunConfig`, `writeTicketRun`), so a rule added to
  * one start is a rule of the other.
  *
- * This file imports nothing from the Linear folder. The page's handler hands it the preview, James's saved team rules,
- * the team readiness check and the connection's reason, so no route an agent can call reaches Linear from here. The
+ * This file imports nothing from the Linear folder. Its callers hand it the preview, James's saved team rules, the team
+ * readiness check and the connection's reason (`linear/linear-start-sources.ts`), so nothing here reaches Linear. The
  * provider policy (Step 6) and the ticket table come from their own singletons, as they do for every session.
  */
 import { normalizeChecklistFolder, PLAN_QUEUE_LINEAR_RUN_MAX_TICKETS } from '@contracts/schemas/plan-queue';
@@ -51,7 +52,7 @@ export const linearStartClientTeam = (identifier: string): string => `${identifi
 export const linearStartTeamNotReady = (teamKey: string, reasons: readonly string[]): string => `${teamKey} is not ready: ${reasons.join(' ')}`.trimEnd();
 export const linearStartAlreadyInARun = (identifiers: readonly string[]): string => `Already in a run: ${identifiers.join(', ')}.`;
 
-/** A ticket's text as the preview kept it for James: what the run will be written from. */
+/** A ticket's text as the preview read and held it: what the run will be written from. */
 export interface LinearStartHeldText {
   linearId: string;
   identifier: string;
@@ -68,7 +69,7 @@ export interface LinearStartInput {
   linearIds: readonly string[];
 }
 
-/** What the page's handler hands over. Each is the real service in the app and a stand-in in a test. */
+/** What the start is made from (`linearStartSources`). Each is the real service in the app and a stand-in in a test. */
 export interface LinearStartSources {
   preview: {
     /** The list, while it is still the folder's current one; throws a fixed-words refusal when it is not. */
@@ -148,7 +149,7 @@ export function prepareTicketRunConfig(place: StartingPlace, teams: readonly Lin
   });
 }
 
-/** One ticket as a run is written from it: the text James saw, or, for spare time, the text read live at the claim. */
+/** One ticket as a run is written from it: the text the preview held, or, for spare time, the text read live at the claim. */
 export interface TicketRunTicket {
   linearId: string;
   identifier: string;

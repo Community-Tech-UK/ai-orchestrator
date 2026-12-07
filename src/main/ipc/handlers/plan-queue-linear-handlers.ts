@@ -3,8 +3,9 @@
  * in as, confirm and save the connection, forget it, and check it now. IPC callers are the operator on the Plan Queue
  * page; agents have no route here. A failure message is fixed words written by Harness, never Linear's own text.
  *
- * The Start preview's two channels (load a folder's list, load one ticket's text) are here too. They answer the page
- * only: the preview service holds ticket text in memory, and no tool, command or session method reaches it.
+ * The Start preview's two channels (load a folder's list, load one ticket's text) and the Linear start are here too. The
+ * preview service holds ticket text in memory. The one other way to it is the `aio-mcp plan-queue start-tickets` command
+ * (`plan-queue-ticket-command-start.ts`), which shares these sources so it makes the same checks.
  *
  * It also holds the folder-link channels: Linear's teams and projects for the editor, the saved links with their live
  * state, and the one checked save. The links' settings key is written only by that save.
@@ -25,12 +26,10 @@ import {
 import { getPlanQueueCoordinator } from '../../plan-queue/plan-queue-coordinator';
 import { getSettingsManager } from '../../core/config/settings-manager';
 import { getLinearConnectionService } from '../../plan-queue/linear/linear-connection-singleton';
-import { isLinearCallError } from '../../plan-queue/linear/linear-errors';
 import { readLinearNotingFailure } from '../../plan-queue/plan-queue-checked-saves';
 import { getLinearFolderLinkService } from '../../plan-queue/linear/linear-folder-links-singleton';
 import { listLinearProjectChoices } from '../../plan-queue/linear/linear-project-list';
-import { getLinearPreviewService } from '../../plan-queue/linear/linear-preview-singleton';
-import { isLinearDiscoveryFailure } from '../../plan-queue/linear/linear-ticket-reader';
+import { linearStartSources, readPreviewNotingFailure } from '../../plan-queue/linear/linear-start-sources';
 import { getLinearTeamRuleService } from '../../plan-queue/linear/linear-team-rules-singleton';
 import type { WindowManager } from '../../window-manager';
 import { broadcastSettingsChanged } from './settings-broadcast';
@@ -127,40 +126,23 @@ export function registerPlanQueueLinearHandlers(deps: { windowManager: Pick<Wind
     return result;
   });
 
-  // A failed preview read is checked again at once like every Linear read, unless it was Harness's own refusal.
-  const HARNESS_OWN_REFUSALS = new Set(['not-set-up', 'not-linked', 'broken-link', 'connection-paused', 'call-limit']);
-  const readPreview = async <T>(read: () => Promise<T>): Promise<T> => {
-    try {
-      return await read();
-    } catch (error) {
-      // A text read fails with the call's own error; a list read, with the discovery's, which wraps it.
-      if (isLinearCallError(error) && error.code !== 'not-set-up') service.noteCallFailure();
-      if (isLinearDiscoveryFailure(error) && !HARNESS_OWN_REFUSALS.has(error.code)) service.noteCallFailure();
-      throw error;
-    }
-  };
-
-  const preview = getLinearPreviewService();
+  const sources = linearStartSources();
+  const { preview } = sources;
 
   handle(IPC_CHANNELS.PLAN_QUEUE_LINEAR_PREVIEW_LOAD, 'PLAN_QUEUE_LINEAR_PREVIEW_LOAD_FAILED', (payload) => {
     const validated = validateIpcPayload(PlanQueueLinearPreviewLoadPayloadSchema, payload, 'PLAN_QUEUE_LINEAR_PREVIEW_LOAD');
-    return readPreview(() => preview.load(validated.folder));
+    return readPreviewNotingFailure(() => preview.load(validated.folder));
   });
 
   handle(IPC_CHANNELS.PLAN_QUEUE_LINEAR_PREVIEW_TEXT, 'PLAN_QUEUE_LINEAR_PREVIEW_TEXT_FAILED', (payload) => {
     const validated = validateIpcPayload(PlanQueueLinearPreviewTextPayloadSchema, payload, 'PLAN_QUEUE_LINEAR_PREVIEW_TEXT');
-    return readPreview(() => preview.loadText(validated.previewId, validated.linearId));
+    return readPreviewNotingFailure(() => preview.loadText(validated.previewId, validated.linearId));
   });
 
-  // Start a Linear run from the ticked tickets of a preview. The page only: the run's text comes from the preview held
-  // here, and `plan_queue_start` refuses a Linear run (plan-queue-run-create.ts).
+  // Start a Linear run from the ticked tickets of a preview. The run's text comes from the preview held here;
+  // `plan_queue_start` refuses a Linear run (plan-queue-run-create.ts).
   handle(IPC_CHANNELS.PLAN_QUEUE_LINEAR_START, 'PLAN_QUEUE_LINEAR_START_FAILED', (payload) => {
     const validated = validateIpcPayload(PlanQueueLinearStartPayloadSchema, payload, 'PLAN_QUEUE_LINEAR_START');
-    return getPlanQueueCoordinator().startLinearRun(validated, {
-      preview,
-      readTeams: () => getSettingsManager().getAll().planQueueLinearTeams ?? [],
-      isTeamReady: (teamId) => teams.isTeamReady(teamId),
-      connectionReason: () => service.reasonToHold(),
-    });
+    return getPlanQueueCoordinator().startLinearRun(validated, sources);
   });
 }

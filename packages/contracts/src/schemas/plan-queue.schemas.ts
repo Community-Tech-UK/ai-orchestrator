@@ -352,7 +352,7 @@ export const PlanQueueRunConfigSchema = z.object({
   routing: PlanQueueRoutingSchema.optional(),
   /** Every job of this run stays on this Mac (its browser and Harness tools), even when another computer takes Plan Queue jobs. Absent on older runs means false. */
   keepOnThisMac: z.boolean().optional(),
-  /** The Linear query of a `tickets` run: ids and hashes only, never ticket text. Set only by the Plan Queue page's Linear start. */
+  /** The Linear query of a `tickets` run: ids and hashes only, never ticket text. Set only by the Linear start (the Plan Queue page's, or `aio-mcp plan-queue start-tickets`) and the spare-time start. */
   linear: PlanQueueLinearRunQuerySchema.optional(),
 });
 

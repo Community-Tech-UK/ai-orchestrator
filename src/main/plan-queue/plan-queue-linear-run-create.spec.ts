@@ -17,12 +17,13 @@ import {
   LINEAR_START_NO_TICKETS, LINEAR_START_NOT_IN_LIST, LINEAR_START_OTHER_FOLDER, LINEAR_START_TOO_MANY,
   linearStartAlreadyInARun, linearStartCannotTick, linearStartClientTeam, linearStartNotShown, linearStartTeamNotReady,
 } from './plan-queue-linear-run-create';
-import { LINEAR_RUN_PAGE_ONLY_MESSAGE } from './plan-queue-run-create';
+import { LINEAR_RUN_NOT_HERE_MESSAGE } from './plan-queue-run-create';
 import { _setLinearProviderPolicyForTesting, LinearProviderPolicy } from './plan-queue-linear-providers';
 import { _resetLinearTicketGuardForTesting, _setLinearTicketReadForTesting } from './plan-queue-linear-source';
 import { PlanQueueLinearTicketStore } from './plan-queue-linear-ticket-store';
 import { createPlanQueueToolOperations } from './plan-queue-tool-operations';
 import { LinearFixture, ownTeam, ORC12, ORC13, ORC14 } from './linear/linear-run-start-fixture.test-helpers';
+import { startTicketsFromCommand } from './plan-queue-ticket-command-start';
 
 vi.mock('./plan-queue-gate-receipts', async (original) =>
   (await import('./plan-queue-coordinator.test-mocks')).withScriptedGates(await original()));
@@ -36,6 +37,16 @@ vi.mock('../core/config/settings-manager', () => ({
 const connection = vi.hoisted(() => ({ reason: null as string | null }));
 vi.mock('./linear/linear-connection-singleton', () => ({
   getLinearConnectionService: () => ({ reasonToHold: () => connection.reason, noteCallFailure: () => undefined }),
+}));
+// The start-tickets command reaches the coordinator and the start sources through their singletons; one test points them here.
+const commandOver = vi.hoisted(() => ({ coordinator: null as unknown, sources: null as unknown }));
+vi.mock('./plan-queue-coordinator', async (original) => {
+  const actual = await original<typeof import('./plan-queue-coordinator')>();
+  return { ...actual, getPlanQueueCoordinator: () => (commandOver.coordinator ?? actual.getPlanQueueCoordinator()) as ReturnType<typeof actual.getPlanQueueCoordinator> };
+});
+vi.mock('./linear/linear-start-sources', () => ({
+  linearStartSources: () => commandOver.sources,
+  readPreviewNotingFailure: <T>(read: () => Promise<T>) => read(),
 }));
 const tableOver = vi.hoisted(() => ({ make: null as null | (() => unknown) }));
 vi.mock('./plan-queue-linear-ticket-store-singleton', () => ({ getPlanQueueLinearTicketStore: () => tableOver.make?.() ?? null }));
@@ -93,6 +104,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  commandOver.coordinator = null;
+  commandOver.sources = null;
   tableOver.make = null;
   connection.reason = null;
   _setLinearTicketReadForTesting(null);
@@ -145,13 +158,24 @@ describe('starting a Linear run', { timeout: 90_000 }, () => {
     await finishAll();
   });
 
-  it('sends the run to its own page-only Start: the tool and the ordinary Start still refuse a Linear run', async () => {
+  it('starts the same run from the start-tickets command, from the calling session\'s own folder', async () => {
+    commandOver.coordinator = coordinator;
+    commandOver.sources = fixture.sources();
+    const result = await startTicketsFromCommand(parentId, ['orc-13']);
+    expect(result).toEqual({ runId: expect.any(String), started: ['ORC-13'], alreadyInARun: [], notes: expect.any(Array) });
+    const run = store.getRun(result.runId)!;
+    expect(run).toMatchObject({ kind: 'tickets', parentInstanceId: parentId, workspaceCwd: repo, status: 'running' });
+    expect(run.config.linear!.tickets.map((ticket) => ticket.identifier)).toEqual(['ORC-13']);
+    await finishAll();
+  });
+
+  it('sends the run to its own Start: the tool and the ordinary Start still refuse a Linear run', async () => {
     const { previewId } = await fixture.previewAll(repo, ['ORC-12']);
     const operations = createPlanQueueToolOperations(() => coordinator);
-    await expect(operations.start(parentId, PlanQueueStartArgsSchema.parse({ kind: 'tickets' }))).rejects.toThrow(LINEAR_RUN_PAGE_ONLY_MESSAGE);
-    await expect(coordinator.startRun({ parentInstanceId: parentId, kind: 'tickets', workspaceCwd: repo })).rejects.toThrow(LINEAR_RUN_PAGE_ONLY_MESSAGE);
+    await expect(operations.start(parentId, PlanQueueStartArgsSchema.parse({ kind: 'tickets' }))).rejects.toThrow(LINEAR_RUN_NOT_HERE_MESSAGE);
+    await expect(coordinator.startRun({ parentInstanceId: parentId, kind: 'tickets', workspaceCwd: repo })).rejects.toThrow(LINEAR_RUN_NOT_HERE_MESSAGE);
     await expect(coordinator.startRun({ parentInstanceId: parentId, kind: 'plans', workspaceCwd: repo, config: { linear: { projects: [{ projectId: 'project-1', teamId: 'team-orc' }], previewLoadedAt: 1, tickets: [] } } }))
-      .rejects.toThrow(LINEAR_RUN_PAGE_ONLY_MESSAGE);
+      .rejects.toThrow(LINEAR_RUN_NOT_HERE_MESSAGE);
     expectNothingWritten();
     // The preview is untouched by those refusals.
     expect(fixture.service.current(previewId).previewId).toBe(previewId);

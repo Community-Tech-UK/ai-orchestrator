@@ -1,6 +1,6 @@
 /**
  * Marks a session that works on a Linear ticket: every session of a Plan Queue run of Linear tickets (started from the
- * page or by spare time), and every session one of those starts. Such a session gets no Linear tools by any route,
+ * page, the `aio-mcp plan-queue start-tickets` command or spare time), and every session one of those starts. Such a session gets no Linear tools by any route,
  * because Linear signs every call in as James and moving a ticket to the team's ready status approves it for Harness
  * to build (spec: 2026-12-05 sessions working on a Linear ticket get no Linear tools).
  *

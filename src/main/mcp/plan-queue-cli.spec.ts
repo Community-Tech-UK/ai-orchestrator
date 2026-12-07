@@ -216,4 +216,56 @@ describe('aio-mcp plan-queue', () => {
       expect(client.call).not.toHaveBeenCalled();
     });
   });
+
+  describe('start-tickets', () => {
+    const started = { runId: 'run-tickets', started: ['ORC-2'], alreadyInARun: ['ORC-3'], notes: ['Codex uses the account CodexSUAS.'] };
+
+    it('asks Harness to start the named tickets and says what started, what was left out and why', async () => {
+      const { client, output, done } = run(['start-tickets', 'ORC-2', 'ORC-3'], started);
+      await done;
+      expect(client.call).toHaveBeenCalledWith('orchestrator_tools.plan_queue_cli.start_tickets', { identifiers: ['ORC-2', 'ORC-3'] });
+      expect(output.join('')).toBe([
+        'Started Plan Queue run run-tickets for ORC-2. This session owns it: questions the queue cannot settle come here, and a summary when the run ends. plan_queue_status shows its progress.\n',
+        'Already in a run, so left out: ORC-3.\n',
+        'Codex uses the account CodexSUAS.\n',
+      ].join(''));
+    });
+
+    it('prints the result as JSON with --json', async () => {
+      const { output, done } = run(['start-tickets', 'ORC-2', '--json'], started);
+      await done;
+      expect(JSON.parse(output.join(''))).toEqual(started);
+    });
+
+    it('refuses no ticket, an unknown option and a malformed ticket without contacting Harness', async () => {
+      for (const [argv, message] of [
+        [['start-tickets'], 'requires at least one ticket'],
+        [['start-tickets', 'ORC-2', '--all'], 'Unknown plan-queue start-tickets option: --all'],
+        [['start-tickets', 'ORC2'], 'A ticket is named like ORC-2.'],
+      ] as const) {
+        const { client, done } = run([...argv], started);
+        await expect(done).rejects.toThrow(message);
+        expect(client.call).not.toHaveBeenCalled();
+      }
+    });
+
+    it('says a run may still have started when the command stops waiting', async () => {
+      const output: string[] = [];
+      const client = { call: vi.fn(async () => { throw new Error('orchestrator-tools RPC request timed out'); }) };
+      await expect(runPlanQueueCli(['start-tickets', 'ORC-2'], { client, env, cwd: '/repo', stdout: text => { output.push(text); } }))
+        .rejects.toThrow('orchestrator-tools RPC request timed out. The run may still have started: run `aio-mcp plan-queue list` before trying again.');
+    });
+
+    it('passes any other failure on in Harness\'s own words', async () => {
+      const client = { call: vi.fn(async () => { throw new Error('ORC-3 cannot be started: Waiting for ORC-1'); }) };
+      await expect(runPlanQueueCli(['start-tickets', 'ORC-3'], { client, env, cwd: '/repo', stdout: () => undefined }))
+        .rejects.toThrow(/^ORC-3 cannot be started: Waiting for ORC-1$/);
+    });
+
+    it('is listed in the help', async () => {
+      const { output, done } = run(['--help']);
+      await done;
+      expect(output.join('')).toContain('aio-mcp plan-queue start-tickets <ticket> [<ticket>...] [--json]');
+    });
+  });
 });

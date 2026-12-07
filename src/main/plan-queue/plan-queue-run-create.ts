@@ -30,7 +30,7 @@ export type RunCreateHost = Pick<PlanQueueCoordinatorDeps, 'store' | 'instances'
   };
 
 /** Both `plan_queue_start` and the page's ordinary Start reach `createPlanQueueRun`, so this one sentence covers both. */
-export const LINEAR_RUN_PAGE_ONLY_MESSAGE = 'Linear runs start only on the Plan Queue page, where James ticks the tickets.';
+export const LINEAR_RUN_NOT_HERE_MESSAGE = 'A Linear run starts on the Plan Queue page, or with `aio-mcp plan-queue start-tickets <ticket>`, not here.';
 
 /**
  * The repository a run works in and the session starting it, checked the way every start checks them. A pinned run
@@ -118,7 +118,7 @@ export function currentProviderExclusions(host: Pick<RunCreateHost, 'routing'>):
 
 export async function createPlanQueueRun(input: StartRunInput, host: RunCreateHost): Promise<Omit<StartRunResult, 'run'> & { run: PlanQueueRun }> {
   // First, before anything is read: a Linear run is made by its own function (Step 11), never from these arguments.
-  if (input.kind === 'tickets' || input.config?.linear !== undefined) throw new Error(LINEAR_RUN_PAGE_ONLY_MESSAGE);
+  if (input.kind === 'tickets' || input.config?.linear !== undefined) throw new Error(LINEAR_RUN_NOT_HERE_MESSAGE);
   if (input.config?.capabilityRepairId !== undefined || input.config?.capabilityRepairAccountRules !== undefined
     || input.config?.startingProviderExclusions !== undefined || input.config?.capabilityRepairExcludedProviders !== undefined
     || input.config?.linearRunSession !== undefined) {

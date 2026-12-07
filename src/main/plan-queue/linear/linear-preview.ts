@@ -1,6 +1,7 @@
 /**
- * The Start preview, kept in memory only: the list of a folder's Linear tickets, and the text of each ticket James
- * opens. The Plan Queue page asks for it over two channels; no tool, command or session method reaches it.
+ * The Start preview, kept in memory only: the list of a folder's Linear tickets, and the text of each ticket opened. The
+ * Plan Queue page asks for it over two channels, and the `aio-mcp plan-queue start-tickets` command loads it to start a
+ * run (`plan-queue-ticket-command-start.ts`); no tool or session method reaches it.
  *
  * - Loading a folder runs Step 3's reading and returns a preview id, the linked projects with each team's readiness and
  *   allowed providers, and the rows. A new load for the folder replaces the old preview. Two loads for one folder at
@@ -62,7 +63,7 @@ export interface LinearPreviewDependencies {
   lifetimeMs?: number;
 }
 
-/** A ticket's text as James saw it, kept against its preview for the run that may start from it. */
+/** A ticket's text as the preview read it, kept against its preview for the run that may start from it. */
 export interface HeldTicketText {
   linearId: string;
   identifier: string;

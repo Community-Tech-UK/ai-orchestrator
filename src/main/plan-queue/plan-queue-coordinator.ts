@@ -435,7 +435,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     return { run: this.getRunDto(run.id)!, ...details };
   }
   async startRun(input: StartRunInput): Promise<StartRunResult> { return this.startedRun(await createPlanQueueRun(input, this.runCreateHost())); }
-  /** A Linear run, started from the ticked tickets of a preview. Only the Plan Queue page's handler calls this. */
+  /** A Linear run, started from the ticked tickets of a preview: by the Plan Queue page's handler, or `plan-queue-ticket-command-start.ts`. */
   async startLinearRun(input: LinearStartInput, sources: LinearStartSources): Promise<StartRunResult> { return this.startedRun(await createLinearRun(input, sources, this.runCreateHost())); }
   /** A spare-time run: one ticket, on one account, with no owning session. Only the spare-usage service calls this; no tool, command or RPC method does. */
   async startSpareTimeRun(input: SpareTimeRunInput, sources: SpareTimeRunSources): Promise<StartRunResult> { return this.startedRun(await createSpareTimeRun(input, sources, this.runCreateHost())); }
@@ -444,6 +444,8 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     logger.info('Plan queue: the spare-time service stopped a run', { runId, reason });
     return this.control({ action: 'cancel', runId }, undefined, 'spare-time');
   }
+  /** The folder a session works in, or null for an unknown session (the command-line Linear start loads that folder's list). */
+  sessionFolder(instanceId: string): string | null { return this.requireDeps().instances.getInstance(instanceId)?.workingDirectory ?? null; }
   getRunDto(runId: string): PlanQueueRunDto | null {
     const run = this.requireDeps().store.getRun(runId);
     if (!run) return null;
