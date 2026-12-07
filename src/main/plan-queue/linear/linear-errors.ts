@@ -7,7 +7,7 @@
  */
 
 export type LinearFailureCode =
-  /** No Linear connection has been confirmed on the Plan Queue page. */
+  /** No Linear connection has been confirmed (on the Plan Queue page or with the settings command). */
   | 'not-set-up'
   /** The saved connector is gone, turned off, or is no longer Linear's address. */
   | 'connector-unavailable'

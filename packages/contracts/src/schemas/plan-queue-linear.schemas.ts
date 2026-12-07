@@ -25,7 +25,7 @@ export const PlanQueueLinearConnectionSchema = z.object({
   userId: LinearIdSchema,
   userName: LinearNameSchema,
   workspaceName: LinearNameSchema,
-  /** Unix milliseconds when James confirmed on the Plan Queue page that this is him. */
+  /** Unix milliseconds when the connection was confirmed: on the Plan Queue page, or by the settings command James asked. */
   confirmedAt: z.number().int().positive(),
 }).strict().nullable();
 

@@ -12,12 +12,15 @@ const held = vi.hoisted(() => ({
   teams: null as unknown,
   links: null as unknown,
   noteCallFailure: vi.fn(),
+  connection: null as unknown,
 }));
 
 vi.mock('../logging/logger', () => ({ getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }));
 vi.mock('./linear/linear-team-rules-singleton', () => ({ getLinearTeamRuleService: () => held.teams }));
 vi.mock('./linear/linear-folder-links-singleton', () => ({ getLinearFolderLinkService: () => held.links }));
-vi.mock('./linear/linear-connection-singleton', () => ({ getLinearConnectionService: () => ({ noteCallFailure: held.noteCallFailure }) }));
+vi.mock('./linear/linear-connection-singleton', () => ({
+  getLinearConnectionService: () => held.connection ?? { noteCallFailure: held.noteCallFailure },
+}));
 
 import type { LinearCallDependencies } from './linear/linear-call';
 import { LinearFolderLinkService } from './linear/linear-folder-links';
@@ -37,7 +40,10 @@ const fakes: FakeLinearConnector[] = [];
 afterEach(async () => {
   for (const started of fakes.splice(0)) await started.close();
 });
-beforeEach(() => held.noteCallFailure.mockClear());
+beforeEach(() => {
+  held.noteCallFailure.mockClear();
+  held.connection = null;
+});
 
 const st = (id: string, name: string, type: string) => ({ id, name, type });
 const ORC_STATUSES = [st('orc-todo', 'Todo', 'unstarted'), st('orc-progress', 'In Progress', 'started'), st('orc-qa', 'Ready for QA/Test', 'started'),
@@ -229,5 +235,86 @@ describe('the settings command writing the Linear folder links', () => {
       .rejects.toThrow('Row 1: There is no folder at /work/missing on this computer.');
     expect(manager.set).not.toHaveBeenCalled();
     expect(values.planQueueLinearFolderLinks).toEqual([]);
+  });
+});
+
+describe('the settings command writing the Linear connection', () => {
+  const choice = (connectorId: string, problem: 'read-only' | null = null) =>
+    ({ connectorId, name: `linear-${connectorId}`, problem, problemReason: problem ? 'It can only read.' : null });
+
+  /** A stand-in for the connection service: "Yes, use it" saves what Linear answered, as the real one does. */
+  function connectionWorld(connectors = [choice('c1')]) {
+    const { values, manager } = fakeManager();
+    const service = {
+      list: vi.fn(() => ({ connectors, connection: null })),
+      identify: vi.fn(async (connectorId: string) => ({ connectorId, userId: 'me', userName: 'Me', userEmail: 'me@example.test', workspaceName: 'Test' })),
+      confirm: vi.fn(async (connectorId: string, userId: string) => {
+        manager.set('planQueueLinearConnection', { connectorId, userId, userName: 'Me', workspaceName: 'Test', confirmedAt: 5 });
+      }),
+      forget: vi.fn(() => manager.set('planQueueLinearConnection', null)),
+    };
+    held.connection = service;
+    return { values, manager, service };
+  }
+  const write = (manager: SettingsManagerForTools, value: {} | null) =>
+    privilegedSetCheckedSetting({ settingsManager: manager }, { key: 'planQueueLinearConnection', value });
+
+  it('uses the only Linear connector, asks who it signs in as, and stores that answer', async () => {
+    const { values, manager, service } = connectionWorld();
+
+    await expect(write(manager, {})).resolves.toMatchObject({ ok: true, newValue: { connectorId: 'c1', userId: 'me', userName: 'Me' } });
+    expect(service.identify).toHaveBeenCalledWith('c1');
+    expect(service.confirm).toHaveBeenCalledWith('c1', 'me');
+    expect(values.planQueueLinearConnection).toMatchObject({ connectorId: 'c1', userId: 'me' });
+  });
+
+  it('stores what Linear says, never the user that was sent', async () => {
+    const { values, manager } = connectionWorld([choice('c1'), choice('c2')]);
+
+    await write(manager, { connectorId: 'c2', userId: 'someone-else', userName: 'Someone Else', workspaceName: 'Elsewhere', confirmedAt: 1 });
+    expect(values.planQueueLinearConnection).toEqual({ connectorId: 'c2', userId: 'me', userName: 'Me', workspaceName: 'Test', confirmedAt: 5 });
+  });
+
+  it('asks which connector when there are several and none is named, and stores nothing', async () => {
+    const { manager, service } = connectionWorld([choice('c1'), choice('c2')]);
+
+    await expect(write(manager, {})).rejects.toThrow('planQueueLinearConnection was not changed. Harness has more than one Linear connector, so name one with connectorId: linear-c1 (c1), linear-c2 (c2).');
+    expect(service.identify).not.toHaveBeenCalled();
+    expect(manager.set).not.toHaveBeenCalled();
+  });
+
+  it('refuses a connector that cannot be used or is not Linear\'s, and when there is none', async () => {
+    const { manager, service } = connectionWorld([choice('c1', 'read-only')]);
+
+    await expect(write(manager, { connectorId: 'c1' })).rejects.toThrow('The connector linear-c1 cannot be used: It can only read.');
+    await expect(write(manager, { connectorId: 'other' })).rejects.toThrow("other is not a Harness connector at Linear's address.");
+    await expect(write(manager, {})).rejects.toThrow('Harness has no Linear connector that can be used. Add one in Settings → Connectors.');
+    expect(service.identify).not.toHaveBeenCalled();
+    expect(manager.set).not.toHaveBeenCalled();
+  });
+
+  it('refuses a value that is not an object or null, and a connectorId that is not text', async () => {
+    const { manager } = connectionWorld();
+
+    await expect(write(manager, 'c1')).rejects.toThrow(/The value must be null, or an object naming the connector/);
+    await expect(write(manager, ['c1'])).rejects.toThrow(/The value must be null, or an object naming the connector/);
+    await expect(write(manager, { connectorId: 7 })).rejects.toThrow('connectorId must be the id of a Harness connector.');
+    expect(manager.set).not.toHaveBeenCalled();
+  });
+
+  it('stops using Linear for null, as "Stop using this connector" does', async () => {
+    const { manager, service } = connectionWorld();
+
+    await expect(write(manager, null)).resolves.toMatchObject({ ok: true, newValue: null });
+    expect(service.forget).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores nothing when Linear cannot say who the connector signs in as', async () => {
+    const { manager, service } = connectionWorld();
+    service.identify.mockRejectedValueOnce(new Error('Linear could not be reached.'));
+
+    await expect(write(manager, {})).rejects.toThrow('Linear could not be reached.');
+    expect(service.confirm).not.toHaveBeenCalled();
+    expect(manager.set).not.toHaveBeenCalled();
   });
 });

@@ -322,9 +322,12 @@ function formatSettingsHelp(): string {
     'account lists and pools, the Copilot accounts and routing rules, and the',
     'Microsoft 365 "Always allow" list.',
     '',
-    'The Plan Queue team rules and folder links are saved only after the checks the',
-    'Plan Queue page makes. set refuses the whole list, with a reason per row, when',
-    'a check fails, and stores nothing.',
+    'The Plan Queue team rules, folder links and connection are saved only after',
+    'the checks the Plan Queue page makes. set refuses the whole list, with a reason',
+    'per row, when a check fails, and stores nothing. Setting the connection asks',
+    'the connector who it signs in as and saves that answer: pass {} to use the only',
+    'connector, {"connectorId":"<id>"} to name one, or null to stop using it. A',
+    'session working on a ticket from the queue cannot change these three.',
     '',
   ].join('\n');
 }

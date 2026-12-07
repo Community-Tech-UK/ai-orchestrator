@@ -152,7 +152,7 @@ export const REVIEW_NETWORK_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'planQueueLinearConnection',
     label: 'Plan Queue Linear connection',
-    description: 'Which Harness connector Plan Queue reaches Linear through, and the Linear user James confirmed he is. Saved together so the user can never belong to a different connector.',
+    description: 'Which Harness connector Plan Queue reaches Linear through, and the Linear user Linear says it signs in as. Saved together so the user can never belong to a different connector.',
     type: 'json',
     category: 'review',
     hidden: true,

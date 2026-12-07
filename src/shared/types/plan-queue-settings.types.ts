@@ -13,7 +13,7 @@ export interface PlanQueueSettings {
   planQueueFolderChecklists: PlanQueueFolderChecklist[];
   /** The project folders a session may start a Plan Queue run in from another folder (`plan_queue_start`'s `workspace`). Edited on the Plan Queue page, or by a session James asks through `$AIO_MCP settings set`; closed to `set_setting`. */
   planQueueFolders: string[];
-  /** The Harness connector Linear is reached through and the Linear user James confirmed. `null` until he confirms. Set on the Plan Queue page, or by a session James asks with `aio-mcp settings set` (then it is that session's word, not his click). */
+  /** The Harness connector Linear is reached through and the Linear user it signs in as. `null` until confirmed. Set on the Plan Queue page, or by a session James asks with `aio-mcp settings set`; either way Linear is asked who the connector signs in as and that answer is stored. */
   planQueueLinearConnection: PlanQueueLinearConnection;
   /** Which Linear projects belong to which project folder. Edited on the Plan Queue page, or by a session James asks with `aio-mcp settings set`; either way each folder is checked first. */
   planQueueLinearFolderLinks: PlanQueueLinearFolderLink[];

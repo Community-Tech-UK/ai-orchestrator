@@ -839,24 +839,17 @@ describe('the privileged settings command', () => {
     });
   });
 
-  it('lets the privileged CLI write the Linear connection, but not the safe tools, and logs the write', async () => {
+  it('keeps the Linear connection out of the safe tools and the ordinary privileged write, which would not ask Linear who it signs in as', async () => {
+    // 2026-12-06: the command saves it through its checked save instead (plan-queue-checked-saves.spec.ts).
     const settings = makeSettingsManager();
     const value = { connectorId: 'c', userId: 'u', userName: 'n', workspaceName: 'w', confirmedAt: 1794703053785 };
 
     await expect(toolByName('set_setting', settings).tool.handler({ key: 'planQueueLinearConnection', value }))
       .rejects.toThrow(/read-only/);
+    expect(() => privilegedSetSetting({ settingsManager: settings }, { key: 'planQueueLinearConnection', value }))
+      .toThrow(/only through its own checked channel/);
     expect(settings.set).not.toHaveBeenCalled();
-
-    loggerMocks.info.mockClear();
-    privilegedSetSetting({ settingsManager: settings }, { key: 'planQueueLinearConnection', value });
-    expect(settings.values.planQueueLinearConnection).toEqual(value);
-    expect(loggerMocks.info).toHaveBeenLastCalledWith(
-      'Setting changed via privileged settings CLI',
-      expect.objectContaining({ action: 'privileged_set', key: 'planQueueLinearConnection' }),
-    );
-    expect(() => privilegedSetSetting({ settingsManager: settings }, { key: 'planQueueLinearConnection', value: 'not-valid' }))
-      .toThrow(/Invalid value/);
-    expect(settings.values.planQueueLinearConnection).toEqual(value);
+    expect(settings.values.planQueueLinearConnection).toBeNull();
   });
 
   it.each([

@@ -83,15 +83,17 @@ describe('the keys opened on 2026-12-04', () => {
   });
 });
 
-describe('the two Linear lists saved only through their checks', () => {
-  const CHECKED = ['planQueueLinearTeams', 'planQueueLinearFolderLinks'] as const;
+describe('the three Linear settings saved only through their checks', () => {
+  const CHECKED = ['planQueueLinearConnection', 'planQueueLinearTeams', 'planQueueLinearFolderLinks'] as const;
 
   it('are the only keys the general write refuses for that reason', () => {
     for (const key of OPENED) expect(isCheckedChannelOnlySettingKey(key), key).toBe(CHECKED.some((checked) => checked === key));
-    for (const key of CHECKED) expect(() => coerceRendererSettingValue(key, [])).toThrow(/only through its own checked channel/);
+    for (const key of CHECKED) expect(() => coerceRendererSettingValue(key, DEFAULT_SETTINGS[key])).toThrow(/only through its own checked channel/);
   });
 
-  it('reset to an empty list, which no check would refuse, so a reset cannot store anything unchecked', () => {
-    for (const key of CHECKED) expect(DEFAULT_SETTINGS[key]).toEqual([]);
+  it('reset to an empty list or no connection, which no check would refuse, so a reset cannot store anything unchecked', () => {
+    expect(DEFAULT_SETTINGS.planQueueLinearConnection).toBeNull();
+    expect(DEFAULT_SETTINGS.planQueueLinearTeams).toEqual([]);
+    expect(DEFAULT_SETTINGS.planQueueLinearFolderLinks).toEqual([]);
   });
 });

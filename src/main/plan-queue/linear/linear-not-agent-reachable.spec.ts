@@ -19,9 +19,10 @@ const LINEAR_FOLDER = join('src', 'main', 'plan-queue', 'linear') + sep;
 /**
  * Files outside the Linear folder that may import it, each on purpose:
  * - the operator's IPC handlers for the Plan Queue page: they answer the page, never an agent;
- * - the checked saves for the team rules and folder links (`plan-queue-checked-saves.ts`): the page's handlers and
- *   the privileged settings command both save those two lists through it, so the command makes the checks the page makes
- *   (2026-12-04). It reads Linear only through the team-rule service's own calls. The command reaches it by a lazy
+ * - the checked saves for the team rules, folder links and connection (`plan-queue-checked-saves.ts`): the page's
+ *   handlers and the privileged settings command both save them through it, so the command makes the checks the page
+ *   makes (2026-12-04; the connection 2026-12-06). It reads Linear only through the team-rule and connection services'
+ *   own calls (the connection's is "who am I"). The command reaches it by a lazy
  *   import of a path that names no Linear folder, and nothing under `src/main/mcp/` names Linear (the second test below
  *   still holds), so no tool, command or RPC method can call the Linear read directly;
  * - the Linear work source (`plan-queue-linear-source.ts`): the queue's own code, run by the app for a Linear run. It

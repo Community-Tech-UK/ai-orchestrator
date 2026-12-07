@@ -41,6 +41,7 @@ import {
   _resetOrchestratorToolsRpcServerForTesting,
 } from './orchestrator-tools-rpc-server';
 import { createSettingsToolDefinitions, type SettingsManagerForTools } from './orchestrator-settings-tools';
+import { setInstanceLinearRun } from '../instance/lifecycle/linear-run-session-scoping';
 
 const KNOWN_INSTANCE = 'instance-known';
 
@@ -377,6 +378,40 @@ describe('OrchestratorToolsRpcServer settings integration', () => {
     });
     await expect(write([])).resolves.toMatchObject({ ok: true, key: 'planQueueLinearTeams' });
     expect(settingsManager.set).not.toHaveBeenCalled();
+  });
+
+  it('refuses a session working on a Linear ticket any change to the Plan Queue\'s Linear settings, and nothing else', async () => {
+    const settingsManager = makeSettingsManager();
+    const server = new OrchestratorToolsRpcServer({
+      userDataPath: os.tmpdir(),
+      isKnownLocalInstance: (id) => id === KNOWN_INSTANCE,
+      settingsManager,
+      registerCleanup: () => undefined,
+      toolFactory: () => [],
+    });
+    const call = (method: 'privileged_set' | 'privileged_reset', payload: Record<string, unknown>) => server.handleRequest({
+      jsonrpc: '2.0',
+      id: `ticket-${method}`,
+      method: `orchestrator_tools.settings.${method}`,
+      params: { instanceId: KNOWN_INSTANCE, payload },
+    });
+    checkedSave.run.mockClear();
+    setInstanceLinearRun(KNOWN_INSTANCE, true);
+    try {
+      for (const key of ['planQueueLinearConnection', 'planQueueLinearTeams', 'planQueueLinearFolderLinks']) {
+        await expect(call('privileged_set', { key, value: null })).rejects.toThrow(`This session works on a Linear ticket, so it can't change ${key}`);
+        await expect(call('privileged_reset', { key })).rejects.toThrow(`This session works on a Linear ticket, so it can't change ${key}`);
+      }
+      expect(checkedSave.run).not.toHaveBeenCalled();
+      expect(settingsManager.resetOne).not.toHaveBeenCalled();
+      // Other settings stay open to it, as to any session James asks.
+      await expect(call('privileged_set', { key: 'browserVaultAutoUnlock', value: true })).resolves.toMatchObject({ ok: true });
+    } finally {
+      setInstanceLinearRun(KNOWN_INSTANCE, false);
+    }
+    checkedSave.run.mockResolvedValueOnce({ saved: true });
+    await expect(call('privileged_set', { key: 'planQueueLinearConnection', value: {} })).resolves.toMatchObject({ ok: true });
+    expect(checkedSave.run).toHaveBeenCalledWith('planQueueLinearConnection', {});
   });
 
   it('lets the privileged command write the Computer Use policy, and logs it through the settings hooks', async () => {

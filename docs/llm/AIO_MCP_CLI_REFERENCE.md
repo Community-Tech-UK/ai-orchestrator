@@ -222,7 +222,7 @@ change, refuses with the reason and stores nothing:
   tools ("Not a Microsoft 365 change: X"), each key must be a trimmed, lower-case account email, and a tool newly added
   for an account that is not connected is refused ("X is not a connected Microsoft 365 account"), as the card does.
   Approvals the map already holds stay writable if their account has since been removed.
-- **Plan Queue Linear team rules and folder links**: saved only after the checks the Plan Queue page makes (below).
+- **Plan Queue Linear team rules, folder links and connection**: saved only after the checks the Plan Queue page makes (below).
 
 Every other key is checked by its own schema only, as the Settings page does. `graphClientId`, `graphAuthority` and
 `graphScopesJson` are read when the Microsoft connector first starts, so changing them needs a restart (and malformed
@@ -250,16 +250,19 @@ It is written by that button and cleared with "Ask every time" on the connector 
 or, only when James asks, by `settings set` under the rules above. Adding to it lets connector calls run without anyone
 being asked, so write it only on his explicit word.
 `planQueueLinearConnection`, `planQueueLinearFolderLinks` and `planQueueLinearTeams` are the Plan Queue's saved Linear
-settings: the Harness connector Linear is reached through together with the Linear user James confirmed, which Linear
+settings: the Harness connector Linear is reached through together with the Linear user it signs in as, which Linear
 projects belong to which project folder, and each Linear team's status mapping and the providers allowed to see its
-ticket text. A session James asks can write them with `settings set` (since 4 December 2026), and
-they stay closed to the safe `set_setting` tool. Two of them keep their checks. `planQueueLinearTeams` (each status must
-be one of the Linear team's statuses, with the kind that was saved) and `planQueueLinearFolderLinks` (each folder must be
-the top folder of a Git project) are saved only after the same checks the Plan Queue page makes, through the same
-services. If a check fails, `settings set` refuses the whole list, gives a reason for each row and stores nothing. The
-checks read Linear through the connection James confirmed and write nothing to Linear. `planQueueLinearConnection`
-records the Linear user James confirmed: a write through this command is that session's word, not his click on the page,
-so write it only when he has given you the connector and the user.
+ticket text. A session James asks can write all three with `settings set` (the lists since 4 December 2026, the
+connection since 6 December), and they stay closed to the safe `set_setting` tool. Each is saved only after the same
+check the Plan Queue page makes, through the same service. `planQueueLinearTeams` (each status must be one of the Linear
+team's statuses, with the kind that was saved) and `planQueueLinearFolderLinks` (each folder must be the top folder of a
+Git project) are refused whole when a check fails, with a reason for each row, and nothing is stored. The checks read
+Linear through the saved connection and write nothing to Linear. `planQueueLinearConnection` is saved the way "Yes, use
+it" on the page saves it: Harness asks the connector who it signs in as, asks again, and stores that answer, never the
+value sent. Pass `{}` when Harness has one Linear connector, `{"connectorId":"<id>"}` to name one (a refusal lists them
+when there are several), or `null` to stop using Linear. Read back the stored user and workspace and tell James who
+Linear work now signs in as. A session working on a Linear ticket from the Plan Queue cannot change or reset any of the
+three: the team rules name the status that approves a ticket for Harness.
 `planQueueFolders` is the saved Plan Queue folder list: the only folders a session may
 name with the `workspace` argument of `plan_queue_start`, besides the folders James linked to Linear projects (`planQueueLinearFolderLinks`, read separately, never copied into this list); any other folder is refused with a plain
 reason. A session James asks can add a folder with this CLI. Add a

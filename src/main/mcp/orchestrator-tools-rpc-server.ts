@@ -91,7 +91,7 @@ import {
   privilegedSetCheckedSetting,
   privilegedSetSetting,
 } from './orchestrator-settings-tools';
-import { isCheckedChannelOnlySettingKey } from '../core/config/settings-privileged-keys';
+import { assertCallerMayChangeSetting, isCheckedChannelOnlySettingKey } from '../core/config/settings-privileged-keys';
 import type { McpServerToolDefinition } from './mcp-server-tools';
 import { createToolsetRegistry } from '../tools/toolsets';
 import {
@@ -530,6 +530,7 @@ export class OrchestratorToolsRpcServer {
       }
       case 'orchestrator_tools.settings.privileged_set': {
         const validated = SettingsPrivilegedSetPayloadSchema.parse(params.payload);
+        assertCallerMayChangeSetting(params.instanceId, validated.key);
         // A setting saved only after a check goes through that check, never the ordinary write.
         return isCheckedChannelOnlySettingKey(validated.key)
           ? privilegedSetCheckedSetting(this.getSettingsContext(), validated)
@@ -537,6 +538,7 @@ export class OrchestratorToolsRpcServer {
       }
       case 'orchestrator_tools.settings.privileged_reset': {
         const validated = SettingsPrivilegedResetPayloadSchema.parse(params.payload);
+        assertCallerMayChangeSetting(params.instanceId, validated.key);
         return privilegedResetSetting(this.getSettingsContext(), validated);
       }
       case 'orchestrator_tools.settings.list': {

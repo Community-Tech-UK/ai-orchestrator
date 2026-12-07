@@ -7104,6 +7104,10 @@
       "lines": 1172
     },
     {
+      "path": "docs/AIO_MCP_CLI.md",
+      "lines": 1169
+    },
+    {
       "path": "src/renderer/app/features/instance-list/instance-list.component.scss",
       "lines": 1169
     },
@@ -7114,10 +7118,6 @@
     {
       "path": "docs/_archive/superpowers/plans/2026-04-08-phase3-monorepo-consolidation_completed.md",
       "lines": 1167
-    },
-    {
-      "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1166
     },
     {
       "path": "docs/_archive/superpowers/specs/2026-04-28-wave3-workflow-resume-history-recovery-design_completed.md",
@@ -7448,10 +7448,6 @@
       "lines": 942
     },
     {
-      "path": "src/main/mcp/orchestrator-settings-tools.spec.ts",
-      "lines": 942
-    },
-    {
       "path": "src/shared/types/instance.types.ts",
       "lines": 941
     },
@@ -7480,6 +7476,10 @@
       "lines": 935
     },
     {
+      "path": "src/main/mcp/orchestrator-settings-tools.spec.ts",
+      "lines": 935
+    },
+    {
       "path": "src/renderer/app/core/services/new-session-draft.service.ts",
       "lines": 931
     },
@@ -7496,12 +7496,12 @@
       "lines": 922
     },
     {
-      "path": "src/main/automations/automation-store.ts",
-      "lines": 920
+      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
+      "lines": 921
     },
     {
-      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
-      "lines": 919
+      "path": "src/main/automations/automation-store.ts",
+      "lines": 920
     },
     {
       "path": "src/main/memory/skills-loader.spec.ts",
@@ -7752,6 +7752,10 @@
       "lines": 840
     },
     {
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "lines": 839
+    },
+    {
       "path": "src/main/orchestration/child-result-storage.ts",
       "lines": 839
     },
@@ -7770,10 +7774,6 @@
     {
       "path": "src/main/orchestration/event-store/__tests__/event-store.spec.ts",
       "lines": 838
-    },
-    {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 836
     },
     {
       "path": "docs/plans/2026-07-30-sibling-audit-round2_plan_completed.md",

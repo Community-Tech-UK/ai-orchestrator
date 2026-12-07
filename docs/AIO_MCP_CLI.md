@@ -308,7 +308,7 @@ the whole value, so it applies the same rules to the whole change, refuses with 
   tools ("Not a Microsoft 365 change: X"), and each key must be a trimmed, lower-case account email, which is how the
   card stores it and how a connected account is matched. A tool newly added for an account that is not connected is
   refused, as the card does; approvals the map already holds stay writable if their account has since been removed.
-- **Plan Queue Linear team rules and folder links**: saved only after the checks the Plan Queue page makes (below).
+- **Plan Queue Linear team rules, folder links and connection**: saved only after the checks the Plan Queue page makes (below).
 
 Every other key is checked by its own schema only, the same as the Settings page's write of it. That covers the six
 Computer Use keys, the other Microsoft Graph keys (`graphClientId`, `graphAuthority` and `graphScopesJson` are read
@@ -340,17 +340,20 @@ passes to `plan_queue_start`; a caller may name gates only for a folder with no 
 It is edited on the Plan Queue page, or by a session James asks with `settings set` (since 4 December 2026). Write one
 only when he asks, because the commands run in a shell. `settings set` replaces the whole list, so read it first and keep
 the folders already there.
-`planQueueLinearConnection`, `planQueueLinearFolderLinks` and `planQueueLinearTeams` are the Plan Queue's saved
-Linear settings: the Harness connector Linear is reached through together with the Linear user James confirmed, which
-Linear projects belong to which project folder, and each Linear team's status mapping and the providers allowed to see its
-ticket text. A session James asks can write them with `settings set` (since 4 December 2026), and they
-stay closed to the safe `set_setting` tool. Two of them keep their checks. `planQueueLinearTeams` (each status must be one
-of the Linear team's statuses, with the kind that was saved) and `planQueueLinearFolderLinks` (each folder must be the top
-folder of a Git project) are saved only after the same checks the Plan Queue page makes, through the same services. If a
-check fails, `settings set` refuses the whole list, gives a reason for each row and stores nothing. The checks read Linear
-through the connection James confirmed and write nothing to Linear. `planQueueLinearConnection` records the Linear user
-James confirmed: a write through this command is that session's word, not his click on the page, so write it only when he
-has given you the connector and the user.
+`planQueueLinearConnection`, `planQueueLinearFolderLinks` and `planQueueLinearTeams` are the Plan Queue's saved Linear
+settings: the Harness connector Linear is reached through together with the Linear user it signs in as, which Linear
+projects belong to which project folder, and each Linear team's status mapping and the providers allowed to see its
+ticket text. A session James asks can write all three with `settings set` (the lists since 4 December 2026, the
+connection since 6 December), and they stay closed to the safe `set_setting` tool. Each is saved only after the same
+check the Plan Queue page makes, through the same service. `planQueueLinearTeams` (each status must be one of the Linear
+team's statuses, with the kind that was saved) and `planQueueLinearFolderLinks` (each folder must be the top folder of a
+Git project) are refused whole when a check fails, with a reason for each row, and nothing is stored. The checks read
+Linear through the saved connection and write nothing to Linear. `planQueueLinearConnection` is saved the way "Yes, use
+it" on the page saves it: Harness asks the connector who it signs in as, asks again, and stores that answer, never the
+value sent. Pass `{}` when Harness has one Linear connector, `{"connectorId":"<id>"}` to name one (a refusal lists them
+when there are several), or `null` to stop using Linear. Read back the stored user and workspace and tell James who
+Linear work now signs in as. A session working on a Linear ticket from the Plan Queue cannot change or reset any of the
+three: the team rules name the status that approves a ticket for Harness.
 `planQueueFolders` is the saved Plan Queue folder list: the project folders a session may
 start a run in from another folder, with the `workspace` argument of `plan_queue_start`. Any
 folder that is neither on the list nor linked to a Linear project (`planQueueLinearFolderLinks`, a separate list that is read beside this one and never copied into it) is refused with a plain reason, and a folder inside a project (not its
