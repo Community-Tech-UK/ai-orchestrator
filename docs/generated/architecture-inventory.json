@@ -6353,7 +6353,7 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 17310
+      "lines": 17402
     },
     {
       "path": "resources/browser-extension/background.js",
@@ -6405,7 +6405,7 @@
     },
     {
       "path": "src/main/cli/adapters/codex-cli-adapter.app-server.spec.ts",
-      "lines": 3730
+      "lines": 3733
     },
     {
       "path": "src/main/instance/rlm-process-ownership.spec.ts",
@@ -6789,7 +6789,7 @@
     },
     {
       "path": "src/main/instance/lifecycle/interrupt-respawn-handler.ts",
-      "lines": 1436
+      "lines": 1442
     },
     {
       "path": "src/main/orchestration/__tests__/campaign-coordinator.spec.ts",
@@ -7000,6 +7000,10 @@
       "lines": 1243
     },
     {
+      "path": "src/main/instance/lifecycle/interrupt-respawn-handler.spec.ts",
+      "lines": 1243
+    },
+    {
       "path": "src/main/security/permission-manager.ts",
       "lines": 1240
     },
@@ -7038,10 +7042,6 @@
     {
       "path": "docs/plans/2026-09-24-codex-compaction-turn-visibility_livetest_completed.md",
       "lines": 1207
-    },
-    {
-      "path": "src/main/instance/lifecycle/interrupt-respawn-handler.spec.ts",
-      "lines": 1205
     },
     {
       "path": "src/main/orchestration/__tests__/debate-coordinator.spec.ts",

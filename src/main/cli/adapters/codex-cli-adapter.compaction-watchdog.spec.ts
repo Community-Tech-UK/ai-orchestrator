@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CodexCliAdapter } from './codex-cli-adapter';
+import { errorMessageText } from '../../util/error-utils';
 import type { CodexAppServerRuntimeClient, CodexAppServerThreadRuntime } from './codex/app-server-thread-runtime';
 import type { AppServerMethod, AppServerNotification, AppServerNotificationHandler, AppServerRequestParams, AppServerResponseResult } from './codex/app-server-types';
 
@@ -88,7 +89,7 @@ describe('Codex compaction notification watchdog', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(h.active()).toBe(false);
       expect(h.outputs.filter((output) => output.type === 'error')).toHaveLength(1);
-      expect(h.outputs.at(-1)?.content).toContain('no notifications received for 2400000ms');
+      expect(errorMessageText(h.outputs.at(-1)!)).toContain('no notifications received for 2400000ms');
     } finally {
       await h.adapter.terminate(false);
     }

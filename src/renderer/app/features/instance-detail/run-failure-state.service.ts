@@ -50,8 +50,10 @@ export class RunFailureStateService {
     if (generation < current) return;
     if (generation > current) this.clear(instanceId);
     this.latestGeneration.set(instanceId, generation);
-    if ((event.kind === 'output' && event.messageType === 'user') ||
-      (event.kind === 'status' && ['busy', 'running', 'initializing'].includes(event.status))) {
+    // A delivery-state update re-sends the same user message, and "Delivery uncertain" lands after the turn has failed:
+    // only a new message starts a new request (LT-1227).
+    const newUserMessage = event.kind === 'output' && event.messageType === 'user' && event.metadata?.['deliveryState'] === undefined;
+    if (newUserMessage || (event.kind === 'status' && ['busy', 'running', 'initializing'].includes(event.status))) {
       this.clear(instanceId);
       return;
     }

@@ -94,7 +94,8 @@ export class CopilotQuotaProbe implements ProviderQuotaProbe {
     try {
       raw = await this.readFile(configPath);
     } catch (err) {
-      return failedSnapshot(takenAt, classifyReadError(err));
+      // No config file means the CLI was never signed in: the same account state as an empty `loggedInUsers`.
+      return failedSnapshot(takenAt, classifyReadError(err), { needsReauth: isMissingFile(err) });
     }
 
     let parsed: CopilotConfigJson;
@@ -111,7 +112,11 @@ export class CopilotQuotaProbe implements ProviderQuotaProbe {
 
 // ─── helpers ───────────────────────────────────────────────────────────────
 
-function failedSnapshot(takenAt: number, error: string): ProviderQuotaSnapshot {
+/**
+ * `needsReauth` is what makes the popover read "Signed out of Copilot." with a Sign in button, keeps this sentence
+ * (a file path) under Details, and puts "Signed out" in the title-bar strip (LT-1229).
+ */
+function failedSnapshot(takenAt: number, error: string, extra?: { needsReauth?: boolean }): ProviderQuotaSnapshot {
   return {
     provider: 'copilot',
     takenAt,
@@ -119,7 +124,12 @@ function failedSnapshot(takenAt: number, error: string): ProviderQuotaSnapshot {
     ok: false,
     error,
     windows: [],
+    ...(extra?.needsReauth ? { needsReauth: true } : {}),
   };
+}
+
+function isMissingFile(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'ENOENT';
 }
 
 function classifyReadError(err: unknown): string {
@@ -157,6 +167,7 @@ function parseCopilotConfig(
       ok: false,
       error: 'Copilot CLI is not signed in',
       windows: [],
+      needsReauth: true,
     };
   }
 

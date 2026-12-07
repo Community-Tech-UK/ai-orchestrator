@@ -29,6 +29,8 @@ import type {
 } from './codex/context-pressure-diagnostics';
 import { createMockProcess } from './codex-cli-adapter.test-helpers';
 import { getLogger } from '../../logging/logger';
+import { errorMessageText } from '../../util/error-utils';
+import type { OutputMessage } from '../../../shared/types/instance.types';
 import type { CliAdapter } from './adapter-factory';
 import { isStatelessExecAdapter } from '../../instance/instance-communication-adapter-helpers';
 import { detectErrorProviderLimit } from '../../instance/instance-provider-limit-detection';
@@ -3555,15 +3557,16 @@ describe('CodexCliAdapter', () => {
         new Error('Codex exec failed: http 500 Internal Server Error')
       );
 
-      const outputs: { content: string; type: string }[] = [];
-      adapter.on('output', (msg: { content: string; type: string }) => {
-        outputs.push({ content: msg.content, type: msg.type });
-      });
+      const outputs: OutputMessage[] = [];
+      adapter.on('output', (msg: OutputMessage) => { outputs.push(msg); });
 
       await expect(adapter.sendInput('boom')).rejects.toThrow();
       const errorMessages = outputs.filter((o) => o.type === 'error');
       expect(errorMessages.length).toBeGreaterThanOrEqual(1);
-      expect(errorMessages[0].content).toContain('http 500');
+      // A plain sentence is shown; the provider's own text is kept under Details.
+      expect(errorMessages[0].content).not.toContain('http 500');
+      expect(errorMessageText(errorMessages[0])).toContain('http 500');
+      expect(errorMessages[0].metadata?.['errorPresentation']).toMatchObject({ action: 'retry' });
     });
   });
   describe('getLastContextUsage (WS4 truthful occupancy)', () => {

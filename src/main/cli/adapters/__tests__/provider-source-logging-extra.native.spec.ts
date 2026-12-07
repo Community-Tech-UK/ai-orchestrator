@@ -225,7 +225,7 @@ describe('additional native provider logging boundaries', () => {
     } else if (mode === 'pause-error') await expect(adapter.stopProviderAutoContinuation()).resolves.toBe(false);
     else if (mode === 'exit-error') {
       await expect(adapter.sendInput(prompt)).rejects.toThrow(marker);
-      expect(output.some(message => message.content.includes(marker))).toBe(true);
+      expect(output.some(message => errorMessageText(message).includes(marker))).toBe(true);
       await vi.waitFor(() => expect(exits.length).toBeGreaterThan(0));
     } else if (mode !== 'init-error') {
       if (mode === 'observer' || mode === 'handler') await vi.waitFor(() => expect(manager.getRecentLogs().some(entry => entry.message.includes(mode === 'observer' ? 'observer failed' : 'handler failed'))).toBe(true));

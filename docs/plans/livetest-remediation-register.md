@@ -566,6 +566,10 @@ sections below. The historical reproduction remains unchanged.
 | LT-1086 | P3 | **OPEN — reproduced live 2026-11-10; not fixed.** The starting-checks baseline (record mode) is refused with `Starting-copy dependencies link outside the copy` whenever the Harness data folder is reached through a symlink, such as `/tmp/...` on macOS (really `/private/tmp/...`) and the project has a `node_modules`. The identical project and code record the failure when the data folder is given by its real path. Dev profiles under `/tmp` therefore can never record a baseline. The 27 Oct report of the same symptom blamed Harness-only package links; that cause is not supported by this run. | [LT-1086 detail](#lt-1086) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-11-10) check 14 |
 | LT-1087 | P2 | **OPEN — reproduced live 2026-11-10 (two runs); needs a product decision.** A loop you started yourself with an iteration timeout never shows the promised `PAUSED · A STEP FAILED` pause. A timed-out step that left the files untouched is retried twice and then ends the run as `error`; a timed-out step that wrote a file is booked as a spent step and the loop carries on silently, then ends `error` on the next timeout. Only a step whose files Harness cannot inspect pauses. | [LT-1087 detail](#lt-1087) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-11-10) check 19 |
 | LT-1212 | P3 | **OPEN — reproduced live 2026-12-07 (four providers); not fixed.** After any earlier loop in a git folder, the next `/goal` there never adopts the folder's check command. The finished loop's `.aio-loop-state/` folder shows as an untracked path, the start-up probe reads it as another session editing the folder, and the goal falls back to asking for sign-off with the note "another session is editing this folder (.aio-loop-state/)". No other session was running. | [LT-1212 detail](#lt-1212) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-07) check 11 |
+| LT-1227 | P3 | **SOURCE FIX IMPLEMENTED 2026-12-07; live proof recorded.** A real Codex provider failure (a model Codex refuses) showed the provider's raw line (`Codex error: The 'gpt-…' model is not supported … [codex_error_info: modelNotFound]`) in the transcript with no calm headline, no Details, no Copy error and no Try again. The Codex error row is now a plain sentence with the provider text under Details (`codex/codex-error-output.ts`), and a re-sent "Delivery uncertain" copy of the user's message no longer wipes the window's failure notice. In a dev app on the test Mac the notice showed with Details closed, Copy error and Try again, and Try again sent only the continuation text. | [Detail](#lt-1227) | [Phase E live checks, 7 December](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back) |
+| LT-1228 | P2 | **SOURCE FIX IMPLEMENTED 2026-12-07; live proof recorded.** After Stop on a Codex turn the window's copy of the session kept a stale active turn id, so the composer never offered Continue (Phase E check 4, second item). The stop-settled update (and the force-cancel update) now carry no turn id. In a dev app on the test Mac, Stop then Continue worked twice on a Codex session, and the reply resumed straight after the stopped output. Claude has no turn ids and was not affected. | [Detail](#lt-1228) | [Phase E live checks, 7 December](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back) |
+| LT-1229 | P4 | **SOURCE FIX IMPLEMENTED 2026-12-07; live proof recorded.** A Copilot account that is not signed in was not shown as signed out: the quota popover printed the probe's raw sentence `Copilot CLI is not signed in (no ~/.copilot/config.json found)` (a file path, outside Details) with no Sign in button, and the title-bar strip had no Copilot entry. The Copilot probe now marks that state as needing sign-in. In a dev app on the test Mac the strip read `CL Signed out CX 17% CP Signed out CU 12%` and the popover read "Signed out of Copilot." with Sign in and the path under a closed Details. | [Detail](#lt-1229) | [Phase E live checks, 7 December](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back) |
+| LT-1230 | P4 | **OPEN — reproduced live 2026-12-07 (this Mac, real Claude records); not fixed.** The Costs card's "Output size limit" button opens Settings > Storage & buffers, but the setting it is about ("Command output Claude sees directly") is hidden behind "7 more advanced settings — Show advanced", so a person landing there does not see it. | [Detail](#lt-1230) | [Phase E live checks, 7 December](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back) |
 
 ### New findings — 2026-10-27 human/external residual campaign
 
@@ -1138,6 +1142,94 @@ In a git folder with a `verify` script, a first `/goal` adopted `npm run verify`
 ### Required behaviour and acceptance
 
 Only a loop that is still running in the folder (or a path that is actually being written) should block adoption; a finished or cancelled loop's state folder must not. Acceptance: run a `/goal` to completion in a git folder with a safe check command, then start a second `/goal` there with nothing else running; it adopts the same check command and the note does not mention contention. A second loop genuinely running at the same time in the folder still falls back to sign-off.
+
+## LT-1227
+
+### LT-1227 — a real Codex provider failure shows raw provider text instead of the calm failure notice
+
+**Status: SOURCE FIX IMPLEMENTED 7 December 2026; live proof recorded (reproduced earlier that day in a dev app on the test Mac, Codex, app-server mode).**
+Origin: [Phase E live checks](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back), check 4 (first item).
+
+### Observed behaviour
+
+A disposable Codex session whose model name Codex refuses (`gpt-nonexistent-lt-probe`, ChatGPT account) was sent "Reply with the single word: pong". The transcript showed, in order: the user message ("Delivery uncertain, not retried"), "Codex stopped retrying the provider failure. Work is preserved.", an Error row reading `Codex error: The 'gpt-nonexistent-lt-probe' model is not supported when using Codex with a ChatGPT account. - [codex_error_info: modelNotFound]`, and "The provider ended this turn with an error. Your message and the work above are kept." The Error row has no Details control, no Copy error button and no Try again; the session ended in `error` status. By contrast a real Claude sign-out failure in the same app showed a presented sentence ("Signed out of Claude. What to do: Sign in to continue.") with Details.
+
+### Root cause (read in source, not yet proven by a fix)
+
+The Codex adapter writes the error row itself, with the provider's text: `emitProviderTurnError` in `codex-app-server-turn-adapter.ts` and the send-lifecycle catch in `codex/input-send-lifecycle.ts` both emit `type: 'error'` with content `Codex error: ${error.message}` and no `errorPresentation`. `presentFailure` (`instance-failure-presentation.ts`) is what builds the plain sentence, Details and the retry action; it is only reached from `instance-adapter-error-handler.ts` and the recovery paths, and `recentlyShownError` there treats an error row already in the buffer as the same failure. Renderer code (`messaging-retry-disposition.ts`) also matches the `Codex error:` wording, so the line cannot simply be reworded.
+
+### Required behaviour and acceptance
+
+A Codex provider failure shows one calm sentence (the presenter's headline and "What to do"), the provider text only under a closed Details, Copy error, and Try again where retrying can help; the `Codex error:` prefix text must still reach the code that reads it (`messaging-retry-disposition`). Acceptance: repeat the reproduction above (a Codex session created with a model Codex refuses, one message sent) in a dev app and see the notice with Details closed, Copy error, and no raw `codex_error_info` text outside Details; a normal Codex turn is unchanged.
+
+### Fix (7 December 2026)
+
+`codexErrorOutput` (`src/main/cli/adapters/codex/codex-error-output.ts`) builds the Codex error row for both the turn-failure path and the rejected-send path: the presenter's sentence, the provider text (secrets hidden) as `errorPresentation.rawDetail`, and the sign-out category when the error reads as one. A usage limit, a provider notice and Codex's own compaction rejection keep their raw row, because their owners (limit parking, the notice row, the window's compaction boundary) read the raw words. The first fix was not enough on its own: the window's failure notice (Details, Copy error, Try again) was wiped by the "Delivery uncertain" re-send of the same user message that arrives after the failure, because `RunFailureStateService` treated every user message event as a new request. It now clears only for a message with no `deliveryState`. Proof: `codex-error-output.spec.ts`, `run-failure-state.service.spec.ts`, and a dev app on the test Mac (model `gpt-nonexistent-lt-probe`): one error row with Details closed, the notice with Details closed, Copy error and Try again, no `codex_error_info` outside Details; Try again sent exactly the continuation sentence. The one deliberate raw line (limit, notice and compaction rows) moved from `codex-app-server-turn-adapter.ts` to `codex-error-output.ts`, so its entry in `scripts/visible-main-error-baseline.json` was renamed to the new file with the count unchanged at 1 (the raw-error ratchet failed in the full suite until then).
+
+## LT-1228
+
+### LT-1228 — Continue is not offered after Stop on a Codex turn (the window keeps a stale active turn id)
+
+**Status: SOURCE FIX IMPLEMENTED 7 December 2026; live proof recorded (reproduced earlier that day twice, in a dev app on the test Mac, Codex app-server sessions in a disposable git folder).**
+Origin: [Phase E live checks](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back), check 4 (second item).
+
+### Observed behaviour
+
+A Codex turn asked for a long numbered list was stopped with `interruptInstance` after about 5 seconds. The transcript showed "The agent stopped." and "Stopped. Ready for your next message." Main (`listInstances`) then reported `status: idle`, `lastTurnOutcome: interrupted` and no `activeTurnId`. The window's copy (read through the `InterruptedContinuationComponent`'s injected `InstanceStore`) read `status: idle`, `lastTurnOutcome: interrupted` and `activeTurnId: 01a250…` (a real turn id), unchanged for minutes and across six polls on a second session. `canContinue()` was false, so no Continue control appeared (the composer showed only the ordinary placeholder). Before the stop the window's copy of the busy session had no turn id at all; the id arrived with the post-stop update.
+
+### Root cause (not yet proven)
+
+`projectActiveTurnId` (`renderer/.../turn-settlement.ts`) deliberately keeps an explicit turn id from an update, whatever the status. The post-stop settle update in `interrupt-respawn-handler.ts` (`noteInterruptSettled`, its `queueUpdate` passes `activeTurnId: instance.activeTurnId`) and the earlier `interrupting` update carry the id; main clears its own copy afterwards in `markTurnInactiveIfSettled` (`instance-communication.ts`) but no later update tells the window. Claude reports no turn id, which is why the 2026-11-11 to 2026-11-19 Continue checks passed. Which of the two updates carries the stale id was not isolated.
+
+### Required behaviour and acceptance
+
+After Stop on a Codex turn, the window's copy of the session has no active turn id once main has none, and Continue is offered. Acceptance: repeat the reproduction (Codex session, long list, Stop) in a dev app and see the Continue control with an empty composer; pressing it sends exactly `Continue from where you stopped. Check which actions already completed before retrying anything.`
+
+### Fix (7 December 2026)
+
+Root cause (proven): `handleInterruptCompletion` moves the session to idle through the state machine, which does not clear `activeTurnId` (only the adapter-status path does, after this update has gone out), then queued an `idle` update carrying `activeTurnId: instance.activeTurnId`. An explicit id outranks the status in the window (`projectActiveTurnId`), so the stale id stayed and `canContinue()` was false. The same shape existed in the force-cancel update. Both now clear the id first (`interrupt-respawn-handler.ts`). Proof: two new cases in `interrupt-respawn-handler.spec.ts` that fail without the change; and a dev app on the test Mac: Codex session, long list, Stop, Continue offered, pressed with the composer empty, user row exactly `Continue from where you stopped. Check which actions already completed before retrying anything.`, reply resumed at the next item; a second Stop offered Continue again.
+
+## LT-1229
+
+### LT-1229 — a Copilot account that is not signed in shows the probe's raw sentence in the quota popover
+
+**Status: SOURCE FIX IMPLEMENTED 7 December 2026; live proof recorded (reproduced earlier that day in a dev app on the test Mac, Copilot not signed in there).**
+Origin: [Phase E live checks](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back), check 7 (quota strip, signed-out item).
+
+### Observed behaviour
+
+With Claude and Copilot both not signed in, the popover read "Signed out of Claude." with a Sign in button and a closed Details for Claude, but for Copilot it read the plain line `Copilot CLI is not signed in (no ~/.copilot/config.json found)` with no Sign in button and no Details. The strip showed `CL Signed out CX 16% CU 12%`, with nothing for Copilot.
+
+### Root cause (read in source)
+
+`detailSection` in `provider-quota-chip.component.ts` treats an account as signed out only when the snapshot carries `needsReauth: true`; otherwise it prints `snap.error` as the status. `copilot-quota-probe.ts:129` returns that sentence as a plain failure without `needsReauth`, so the signed-out presentation never applies.
+
+### Required behaviour and acceptance
+
+A Copilot CLI that is not signed in is a signed-out account: the popover reads "Signed out of Copilot." with a Sign in button and the shell hint (the path) only under Details. Acceptance: on a computer where Copilot is not signed in, open the quota popover and see that reading; whether the strip should also show "CP Signed out" is a product choice for James (the strip currently lists a fixed set of providers).
+
+### Fix (7 December 2026)
+
+`copilot-quota-probe.ts` now returns `needsReauth: true` when `config.json` does not exist (ENOENT) and when `loggedInUsers` is empty; an unreadable file (EACCES) or a bad shape is not a sign-out and stays as it was. The popover and strip already treat `needsReauth` as signed out. This also puts "Signed out" in the title-bar strip for Copilot, the same as every other provider, so the strip question above is settled by the existing rule rather than a new one. Proof: `copilot-quota-probe.spec.ts`, and a dev app on the test Mac: strip `CL Signed out CX 17% CP Signed out CU 12%`; popover "Signed out of Copilot." with Sign in and the sentence with the path only under a closed Details.
+
+## LT-1230
+
+### LT-1230 — "Output size limit" leads to a page where the setting is folded away
+
+**Status: OPEN; reproduced 7 December 2026 in a dev app on this Mac (real Claude records, 749 sessions in the last 7 days).**
+Origin: [Phase E live checks](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back), check 7 (Status and usage buttons).
+
+### Observed behaviour
+
+On the Costs card the "Big tool results" cause offers "Output size limit". It opens `/settings?tab=memory` ("Storage & buffers"). The page shows 11 settings and a fold, "7 more advanced settings — Show advanced"; "Command output Claude sees directly" (`claudeBashOutputMaxChars`, category `memory`) does not appear until the fold is opened.
+
+### Root cause (read in source)
+
+The action is `{ kind: 'open-settings', tab: 'memory', label: 'Output size limit' }` (`usage-cause-rules.ts:76`); it names a tab, not a setting, and the tab's advanced fold hides this setting.
+
+### Required behaviour and acceptance
+
+The button lands on the setting itself (fold opened and the setting scrolled to or highlighted). Acceptance: click "Output size limit" on the Costs card and see "Command output Claude sees directly" without further clicks.
 
 ## LT-003: Document-Review Draft State Does Not Meet Reload/Reselection Contract
 

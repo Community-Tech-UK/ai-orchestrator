@@ -23,6 +23,7 @@ import {
   type CodexTurnCaptureCallbacks,
 } from './codex/app-server-thread-runtime';
 import { CodexAppServerRuntimeError } from './codex/app-server-runtime-errors';
+import { codexErrorOutput } from './codex/codex-error-output';
 import { createCodexTurnFailure } from './codex/turn-failure';
 import { codexLimitResetAt, parseCodexAccountRateLimitsRead } from './codex/account-rate-limits';
 import { readChildRolloutUsage } from './codex/child-rollout-usage';
@@ -303,9 +304,7 @@ export abstract class CodexAppServerTurnAdapter extends CodexAppServerNotificati
   }
 
   private emitProviderTurnError(error: Error): void {
-    this.emit('output', {
-      id: generateId(), timestamp: Date.now(), type: 'error', content: `Codex error: ${error.message}`,
-    });
+    this.emit('output', codexErrorOutput(error));
     this.emit('turn_error', Object.assign(error, { willRetry: false }));
   }
 

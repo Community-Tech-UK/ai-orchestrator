@@ -71,6 +71,8 @@ ${LOGGED_IN_CONFIG}`;
       const snap = await probe.probe();
       expect(snap!.ok).toBe(false);
       expect(snap!.error).toMatch(/not signed in|logged out/i);
+      // LT-1229: a signed-out account is shown as one ("Signed out of Copilot." with Sign in), not as the raw sentence.
+      expect(snap!.needsReauth).toBe(true);
     });
 
     it('returns ok=false when loggedInUsers field is missing', async () => {
@@ -87,6 +89,7 @@ ${LOGGED_IN_CONFIG}`;
       const snap = await probe.probe();
       expect(snap!.ok).toBe(false);
       expect(snap!.error).toMatch(/not signed in|not installed/i);
+      expect(snap!.needsReauth).toBe(true);
     });
   });
 
@@ -97,6 +100,8 @@ ${LOGGED_IN_CONFIG}`;
       const snap = await probe.probe();
       expect(snap!.ok).toBe(false);
       expect(snap!.error).toMatch(/permission|EACCES/i);
+      // Not being allowed to read the file says nothing about being signed out.
+      expect(snap!.needsReauth).toBeUndefined();
     });
 
     it('returns ok=false on malformed JSON', async () => {

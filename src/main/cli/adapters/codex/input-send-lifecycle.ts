@@ -1,8 +1,8 @@
 import type { InstanceStatus, OutputMessage } from '../../../../shared/types/instance.types';
-import { generateId } from '../../../../shared/utils/id-generator';
 import { isProviderNotice } from '../../provider-notice';
 import { isSurfacedToUserError } from '../surfaced-error';
 import { isActiveTurnCollision } from './orchestration-response-send';
+import { codexErrorOutput } from './codex-error-output';
 import { isCancelledCodexExecInput } from './exec-input-write';
 
 interface CodexInputSendLifecycleDeps {
@@ -37,14 +37,13 @@ export async function runCodexInputSend(deps: CodexInputSendLifecycleDeps): Prom
       throw error;
     }
     const errorText = error instanceof Error ? error.message : String(error);
-    if (!isActiveTurnCollision(error) && !isSurfacedToUserError(error)) deps.emitOutput({
-      id: generateId(), timestamp: Date.now(), type: 'error', content: `Codex error: ${errorText}`,
-    });
+    const failure = error instanceof Error ? error : new Error(errorText);
+    if (!isActiveTurnCollision(error) && !isSurfacedToUserError(error)) deps.emitOutput(codexErrorOutput(failure));
     // Transport exits and scheduling collisions already have their own owner.
     // Publish only after native send recovery is exhausted, before status settles.
     if (!isActiveTurnCollision(error)
       && !(error instanceof Error && 'kind' in error && error.kind === 'transport-closed')) {
-      deps.emitTurnError(Object.assign(error instanceof Error ? error : new Error(errorText), { willRetry: false }));
+      deps.emitTurnError(Object.assign(failure, { willRetry: false }));
     }
     const recoverable = !deps.isAppServerMode()
       || isProviderNotice(errorText)

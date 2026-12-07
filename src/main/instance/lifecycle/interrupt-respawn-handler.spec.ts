@@ -315,6 +315,44 @@ describe('InterruptRespawnHandler.interrupt()', () => {
     })).not.toContain(sourceAlias);
   });
 
+  // LT-1228: Codex reports a turn id. The settled update after Stop carried the id still held from the interrupt,
+  // and an explicit id outranks the idle status in the window, so Continue was never offered.
+  it('a Stop on a provider that reports a turn id settles to idle with no active turn id in the update', async () => {
+    const adapter = makeAdapter({
+      interrupt: vi.fn(() => ({ status: 'accepted', turnId: 'turn-codex-1', completion: Promise.resolve({ status: 'interrupted', turnId: 'turn-codex-1' }) } as InterruptResult)),
+    });
+    const instance = makeInstance({ status: 'busy', provider: 'codex', activeTurnId: 'turn-codex-1' });
+    const state: FakeDepsState = { instance, adapter, queueUpdateCalls: [], outputMessages: [], transitions: [] };
+    const handler = new InterruptRespawnHandler(makeDeps(state));
+
+    handler.interrupt('inst-1');
+    await vi.waitFor(() => expect(instance.status).toBe('idle'));
+
+    const interrupting = state.queueUpdateCalls.find((call) => call[1] === 'interrupting');
+    expect((interrupting?.[7] as { activeTurnId?: string }).activeTurnId).toBe('turn-codex-1');
+    const settled = state.queueUpdateCalls.filter((call) => call[1] === 'idle').at(-1);
+    expect(settled).toBeDefined();
+    expect((settled?.[7] as { activeTurnId?: string }).activeTurnId).toBeUndefined();
+    expect(instance.activeTurnId).toBeUndefined();
+    expect(instance.lastTurnOutcome).toBe('interrupted');
+  });
+
+  it('a force-cancelled Stop reports no active turn id either', async () => {
+    const adapter = makeAdapter({
+      interrupt: vi.fn(() => ({ status: 'accepted', turnId: 'turn-codex-2' } as InterruptResult)),
+    });
+    const instance = makeInstance({ status: 'busy', provider: 'codex', activeTurnId: 'turn-codex-2' });
+    const state: FakeDepsState = { instance, adapter, queueUpdateCalls: [], outputMessages: [], transitions: [] };
+    const handler = new InterruptRespawnHandler(makeDeps(state));
+
+    handler.interrupt('inst-1');
+    vi.advanceTimersByTime(31_000);
+    await Promise.resolve();
+
+    const cancelled = state.queueUpdateCalls.filter((call) => call[1] === 'cancelled').at(-1);
+    expect((cancelled?.[7] as { activeTurnId?: string }).activeTurnId).toBeUndefined();
+  });
+
   it('accepted-without-completion: transitions to interrupting and creates respawnPromise', () => {
     const adapter = makeAdapter({
       interrupt: vi.fn(() => ({ status: 'accepted' } as InterruptResult)),

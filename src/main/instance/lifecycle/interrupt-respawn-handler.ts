@@ -504,6 +504,8 @@ export class InterruptRespawnHandler {
         // Settle the instance into cancelled state.
         this.deps.clearInterrupted(capturedInstanceId);
         this.deps.transitionState(capturedInstance, 'cancelled');
+        // A cancelled session has no turn; the update below must not tell the window it still does (LT-1228).
+        capturedInstance.activeTurnId = undefined;
         capturedInstance.processId = null;
         capturedInstance.interruptPhase = 'escalated';
         capturedInstance.lastTurnOutcome = 'cancelled';
@@ -713,6 +715,10 @@ export class InterruptRespawnHandler {
     }
 
     this.deps.transitionState(instance, 'idle');
+    // The stopped turn is over. The state machine's own transition does not clear its id (only the adapter-status path
+    // does, after this update has gone out), and an explicit id in the update outranks the idle status in the window,
+    // so a stale one left Continue unavailable after Stop on Codex (LT-1228).
+    instance.activeTurnId = undefined;
     instance.autoRespawnSuppressedUntil = undefined;
     instance.lastActivity = Date.now();
     this.resolveRespawnPromise(instance);

@@ -85,6 +85,15 @@ describe('RunFailureStateService', () => {
     expect(service.forInstance('session')).toBeUndefined();
   });
 
+  it('keeps a failure when the failed message is re-sent with a delivery state, and clears it for a new message', () => {
+    const { service, emit } = setup();
+    emit({ kind: 'error', message: 'model refused', recoverable: false });
+    emit({ kind: 'output', messageType: 'user', messageId: 'm1', content: 'first', metadata: { deliveryState: 'uncertain', deliveryUpdatedAt: 1 } });
+    expect(service.forInstance('session')?.presentation.rawDetail).toBe('model refused');
+    emit({ kind: 'output', messageType: 'user', messageId: 'm2', content: 'second' });
+    expect(service.forInstance('session')).toBeUndefined();
+  });
+
   it('uses a continuation prompt which checks completed actions before retrying', () => {
     expect(SAFE_CONTINUATION).toBe('Continue from where you stopped. Check which actions already completed before retrying anything.');
   });

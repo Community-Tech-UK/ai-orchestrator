@@ -16,6 +16,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { EventEmitter } from 'node:events';
 import { getLogManager } from '../../../logging/logger';
+import { errorMessageText } from '../../../util/error-utils';
 import { CodexCliAdapter } from '../codex-cli-adapter';
 import { connectToAppServer, type AppServerClient } from '../codex/app-server-client';
 import { CopilotServerSession } from '../copilot/copilot-server-session';
@@ -197,7 +198,7 @@ describe('native notification and SDK source logging', () => {
     } else if (mode === 'terminal' || mode === 'missing-thread') {
       await expect(h.adapter.sendInput(prompt)).rejects.toThrow(marker);
       expect(h.errors).toHaveLength(1); expect(h.errors[0].message).toContain(marker);
-      expect(h.output.some(message => message.type === 'error' && message.content.includes(marker))).toBe(true);
+      expect(h.output.some(message => message.type === 'error' && errorMessageText(message).includes(marker))).toBe(true);
       expect(h.completions).toEqual([]);
       if (mode === 'terminal') expect(h.errors[0]).toMatchObject({ willRetry: false, errorCode: 'overloaded', statusCode: 503 });
     } else await h.adapter.sendInput(prompt);
