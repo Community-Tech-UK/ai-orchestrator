@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-11-05-plan-queue-reliability_plan_livetest.md",
+      "sha256": "919033cc409886ae3d481535944d3b74a3f8e14907acbeb0648f7f36d4c7022f",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-11-05-plan-queue-reliability_plan_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-11-05-plan-queue-reliability_plan_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-11-05-plan-queue-reliability_plan_livetest_completed.md",
+      "sha256": "919033cc409886ae3d481535944d3b74a3f8e14907acbeb0648f7f36d4c7022f"
+    }
+  ]
+}
