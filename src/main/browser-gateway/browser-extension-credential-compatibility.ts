@@ -16,6 +16,9 @@ export const BROWSER_EXTENSION_HTTP_AUTH_MIN_VERSION = '0.2.43';
 /** First extension bundle with the boolean-only `probe_one_time_code` command. */
 export const BROWSER_EXTENSION_ONE_TIME_CODE_PROBE_MIN_VERSION = '0.2.50';
 
+/** First bundle with the secret-free `probe_field_origin` command, which answers on a protected tab. */
+export const BROWSER_EXTENSION_FIELD_ORIGIN_PROBE_MIN_VERSION = '0.2.64';
+
 /** First bundle with the document-bound private Codex device handoff commands. */
 export const BROWSER_EXTENSION_CODEX_DEVICE_HANDOFF_MIN_VERSION = '0.2.61';
 
@@ -244,6 +247,23 @@ export function readHttpAuthChallengeOrigin(value: unknown): string {
     throw new Error('http_auth_challenge_unavailable');
   }
   return origin;
+}
+
+/**
+ * Whether this exact channel/install can answer `probe_field_origin`. An older
+ * bundle would reject the unknown command, so the fill keeps reading the origin
+ * from `read_control` there (which a protected tab refuses).
+ */
+export function supportsBrowserExtensionFieldOriginProbe(
+  contactState: BrowserExtensionContactStateReader,
+  channelId: string,
+  extensionInstanceId?: string,
+): boolean {
+  return contactState.isExtensionContactFresh(channelId)
+    && isRuntimeAtLeast(
+      contactState.getExtensionRuntime?.(channelId, extensionInstanceId),
+      BROWSER_EXTENSION_FIELD_ORIGIN_PROBE_MIN_VERSION,
+    );
 }
 
 export function isSecureBrowserExtensionHttpAuthRuntimeEvidence(

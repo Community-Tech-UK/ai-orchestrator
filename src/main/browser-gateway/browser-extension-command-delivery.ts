@@ -30,6 +30,7 @@ export type BrowserExtensionCommandName =
   | 'query_elements'
   | 'read_control'
   | 'probe_one_time_code'
+  | 'probe_field_origin'
   | 'secret_protection_review'
   | 'release_secret_observation'
   | 'report_inventory'

@@ -5,6 +5,7 @@ import {
   isExactSecureCredentialWriteCompletion,
   readHttpAuthChallengeOrigin,
   readHttpAuthCompletion,
+  supportsBrowserExtensionFieldOriginProbe,
   supportsBrowserExtensionHttpAuthChallenge,
   supportsSecureBrowserExtensionCredentialFill,
   supportsBrowserExtensionOneTimeCodeProbe,
@@ -173,6 +174,26 @@ describe('browser extension credential compatibility', () => {
     it('never asks a stale channel or a runtime without start evidence', () => {
       expect(supportsBrowserExtensionOneTimeCodeProbe(contactState('0.2.50', false), 'local')).toBe(false);
       expect(supportsBrowserExtensionOneTimeCodeProbe(contactState('0.2.50', true, null), 'local')).toBe(false);
+    });
+  });
+
+  describe('field origin probe (probe_field_origin)', () => {
+    it.each(['0.2.64', '0.3.0'])('asks a %s runtime', (version) => {
+      expect(supportsBrowserExtensionFieldOriginProbe(contactState(version), 'local')).toBe(true);
+    });
+
+    it.each([
+      ['the build before it', '0.2.63'],
+      ['prerelease floor', '0.2.64-rc.1'],
+      ['malformed', 'not-a-version'],
+      ['missing', undefined],
+    ])('never asks a %s runtime, which would reject the command', (_case, version) => {
+      expect(supportsBrowserExtensionFieldOriginProbe(contactState(version), 'local')).toBe(false);
+    });
+
+    it('never asks a stale channel or a runtime without start evidence', () => {
+      expect(supportsBrowserExtensionFieldOriginProbe(contactState('0.2.64', false), 'local')).toBe(false);
+      expect(supportsBrowserExtensionFieldOriginProbe(contactState('0.2.64', true, null), 'local')).toBe(false);
     });
   });
 

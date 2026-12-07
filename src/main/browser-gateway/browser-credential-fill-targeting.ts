@@ -143,13 +143,50 @@ export type FillOriginResolution =
  */
 /**
  * Fixed prefixes the extension's secret-observation guard throws when it
- * refuses a read (background.js `assertSecretObservationAllowed`). They mean
- * "we may not look", which is NOT the same as "the control is missing".
+ * refuses a read (background.js `assertSecretObservationAllowed`), and the two
+ * codes `readFieldOriginProbe` raises. They mean "we may not look, or cannot
+ * tell where the field is", which is NOT the same as "the control is missing".
  */
 const PROBE_REFUSAL_CODES: ReadonlyArray<string> = [
   'browser_secret_observation_blocked_for_tainted_origin',
   'browser_secret_inspection_unavailable',
+  'field_origin_ambiguous',
+  'field_origin_probe_unavailable',
 ];
+
+/**
+ * Read the extension's `probe_field_origin` answer: one canonical origin, or a
+ * fixed code. A missing or invalid-selector control gives `undefined` (the
+ * caller falls back to the page origin and the write reports precisely why it
+ * could not happen, as it does for a failed `read_control`). A control found in
+ * frames of different origins, or any other shape (the protected-tab
+ * placeholder, a legacy reply), is refused: this value decides where a vault
+ * secret may be typed.
+ */
+export function readFieldOriginProbe(value: unknown): string | undefined {
+  const record = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+  const code = Object.hasOwn(record, 'code') ? record['code'] : undefined;
+  if (code === 'not_found' || code === 'invalid_selector') {
+    return undefined;
+  }
+  if (code === 'ambiguous') {
+    throw new Error('field_origin_ambiguous');
+  }
+  const origin = Object.hasOwn(record, 'origin') ? record['origin'] : undefined;
+  if (typeof origin === 'string') {
+    try {
+      const parsed = new URL(origin);
+      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.origin === origin) {
+        return origin;
+      }
+    } catch {
+      // Falls through to the fixed refusal.
+    }
+  }
+  throw new Error('field_origin_probe_unavailable');
+}
 
 function probeRefusalCode(error: unknown): string | undefined {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';

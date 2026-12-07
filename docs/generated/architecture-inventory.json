@@ -6357,11 +6357,11 @@
     },
     {
       "path": "resources/browser-extension/background.js",
-      "lines": 9022
+      "lines": 9199
     },
     {
       "path": "src/main/browser-gateway/browser-extension-assets.spec.ts",
-      "lines": 6981
+      "lines": 7402
     },
     {
       "path": "docs/plans/livetest-remediation-register-archive-2026.md",
@@ -6469,7 +6469,7 @@
     },
     {
       "path": "src/main/browser-gateway/browser-gateway-service.ts",
-      "lines": 2698
+      "lines": 2728
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-28-wave5-orchestration-hud-verification-verdicts-plan_completed.md",
@@ -6556,6 +6556,10 @@
       "lines": 2191
     },
     {
+      "path": "src/main/browser-gateway/browser-gateway-service.credentials.spec.ts",
+      "lines": 2187
+    },
+    {
       "path": "src/main/cli/adapters/claude-cli-adapter.ts",
       "lines": 2172
     },
@@ -6570,10 +6574,6 @@
     {
       "path": "docs/superpowers/plans/2026-04-02-phase-c-reliability-lifecycle_completed.md",
       "lines": 2115
-    },
-    {
-      "path": "src/main/browser-gateway/browser-gateway-service.credentials.spec.ts",
-      "lines": 2103
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-13-codemem-phase1-index-and-lsp-facade_completed.md",

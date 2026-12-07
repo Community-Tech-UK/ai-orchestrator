@@ -98,10 +98,12 @@ import {
   confirmBrowserExtensionCredentialWrite,
   readHttpAuthChallengeOrigin,
   readHttpAuthCompletion,
+  supportsBrowserExtensionFieldOriginProbe,
   supportsBrowserExtensionHttpAuthChallenge,
   supportsSecureBrowserExtensionCredentialFill,
   supportsSecureBrowserExtensionHttpAuth,
 } from './browser-extension-credential-compatibility';
+import { readFieldOriginProbe } from './browser-credential-fill-targeting';
 import {
   getBrowserLocalExtensionHealth,
   type BrowserLocalExtensionHealth,
@@ -1806,8 +1808,8 @@ export class BrowserGatewayService {
       readControl: (profileId, targetId, selector) => this.readControlForTarget(profileId, targetId, selector),
       // Secret-free: which frame's origin a value typed into this control would
       // land on. Rides the same extension read_control reply (`__frameOrigin`).
-      resolveFieldFrameOrigin: async (profileId, targetId, selector) =>
-        (await this.readControlForTarget(profileId, targetId, selector)).frameOrigin,
+      resolveFieldFrameOrigin: (profileId, targetId, selector) =>
+        this.resolveFieldFrameOriginForTarget(profileId, targetId, selector),
       driverType: (profileId, targetId, selector, value, authorizedOrigin, protection, beforeDispatch, pageOrigin, portalPath) =>
         this.driverTypeForTarget(
           profileId,
@@ -1833,6 +1835,34 @@ export class BrowserGatewayService {
       closeIdleLockHolders: (profileId, targetId) => this.protectedTabs.closeIdleLockHolders(profileId, targetId),
       describeLockHolders: (profileId, targetId) => this.protectedTabs.lockAdvice(profileId, targetId),
     };
+  }
+
+  /**
+   * The origin of the frame that holds a control, read before any secret
+   * exists. A current extension answers `probe_field_origin`, which a protected
+   * tab does not refuse (`read_control` does), so a fill on a site another tab
+   * still locks reaches the clean-up of idle locked tabs (LT-1207). An older
+   * extension, and managed profiles, keep reading it from the control read.
+   */
+  private async resolveFieldFrameOriginForTarget(
+    profileId: string,
+    targetId: string,
+    selector: string,
+  ): Promise<string | undefined> {
+    const existingTab = this.extensionTabStore.getTab(profileId, targetId);
+    if (existingTab && supportsBrowserExtensionFieldOriginProbe(
+      this.extensionContactState,
+      credentialScopeForProfile(profileId),
+      existingTab.extensionInstanceId,
+    )) {
+      return readFieldOriginProbe(await this.existingTabOperations.sendCommand(
+        existingTab,
+        'probe_field_origin',
+        { selector },
+        HEAVY_DOM_COMMAND_TIMEOUT_MS,
+      ));
+    }
+    return (await this.readControlForTarget(profileId, targetId, selector)).frameOrigin;
   }
 
   /** Read a control value, via the extension for shared tabs or the driver otherwise. */

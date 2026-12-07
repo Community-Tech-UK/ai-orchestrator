@@ -10,6 +10,7 @@ import type { Page } from 'puppeteer-core';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { fingerprintBrowserElementText } from './browser-element-text-fingerprint';
+import { extractFunctionSource } from './browser-extension-function-source.testutil';
 import { makeGrant, makeService } from './browser-gateway-service.test-helpers';
 
 interface BrowserExtensionBackgroundHarness {
@@ -170,6 +171,14 @@ interface NativePortHarness {
 
 const LEGACY_HOST_NAME = 'com.ai_orchestrator.browser_gateway';
 const RELAY_HOST_NAME = 'com.ai_orchestrator.browser_gateway_relay';
+
+/** What the harness's chrome.scripting.executeScript mock is called with. */
+interface ScriptCall {
+  target?: { tabId?: number; frameIds?: number[]; allFrames?: boolean };
+  func?: { name?: string };
+  args?: unknown[];
+  world?: string;
+}
 const HOME_BASE_RELAY_HOST_NAME = 'com.ai_orchestrator.browser_gateway_relay_home_base';
 
 describe('browser extension assets', () => {
@@ -366,6 +375,11 @@ describe('browser extension assets', () => {
     // written values are all known, with every known value replaced by a fixed marker. The written-value checks
     // survive a service-worker restart in session storage, and each worker start that finds a protected site is counted.
     '0.2.63': '57939ea596c4',
+    // LT-1206: a selector click on a javascript: link (an ASP.NET LinkButton) is made from the page's own world, so
+    // it works, on a protected tab too. A refused debugger attach is reported with its real reason even on a protected tab.
+    // LT-1207: probe_field_origin, a secret-free field-origin probe that answers on a protected tab, so a fill reaches
+    // the clean-up of idle locked tabs.
+    '0.2.64': 'c9d99bc185c1',
   };
 
   it('ships each background bundle under its own manifest version', () => {
@@ -6433,6 +6447,411 @@ describe('browser extension assets', () => {
       expect(harness.httpAuthStages.size).toBe(0);
     });
   });
+
+  // LT-1206: an ASP.NET LinkButton is <a href="javascript:...">. Chrome does not
+  // follow such a link activated from the extension's isolated world, so the
+  // selector click reported success and did nothing. The link is now clicked from
+  // the page's own world by a fixed function, on a protected tab too.
+  describe('selector click on a javascript: link (LT-1206)', () => {
+    const background = readFileSync('resources/browser-extension/background.js', 'utf-8');
+    const LINK_HTML = '<a id="login" href="javascript:__doPostBack(\'x\',\'\')"><span id="label">Login</span></a>'
+      + '<button id="plain">Plain</button><a id="web" href="https://example.test/next">Next</a>';
+
+    function pageWorld(html: string): {
+      dom: InstanceType<typeof JSDOM>;
+      bridge: (action: string, args: unknown[]) => Record<string, unknown>;
+      mainWorld: (selector: string) => Record<string, unknown>;
+    } {
+      const dom = new JSDOM(`<!doctype html><html><body>${html}</body></html>`);
+      dom.window.Element.prototype.scrollIntoView = () => {};
+      const load = (name: string) => new Function(
+        'window', 'document', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement',
+        'InputEvent', 'Event', 'Node', 'MouseEvent',
+        `${extractFunctionSource(background, name)}; return ${name};`,
+      )(
+        dom.window, dom.window.document, dom.window.HTMLInputElement, dom.window.HTMLTextAreaElement,
+        dom.window.HTMLSelectElement, dom.window.InputEvent, dom.window.Event, dom.window.Node,
+        dom.window.MouseEvent,
+      );
+      return { dom, bridge: load('pageBridgeScript'), mainWorld: load('mainWorldJavascriptLinkClick') };
+    }
+
+    async function startClickHarness(options: { tainted?: boolean; html?: string; frames?: number } = {}) {
+      const page = pageWorld(options.html ?? LINK_HTML);
+      const harness = loadBackgroundHarnessForTest();
+      await flushPromises();
+      const relayPort = harness.ports.get(RELAY_HOST_NAME)!;
+      relayPort.postMessage.mockClear();
+      if (options.tainted) await harness.markSecretTaint(42, 'https://example.test');
+      const events: string[] = [];
+      for (const type of ['pointerdown', 'mousedown', 'click']) {
+        page.dom.window.document.addEventListener(type, () => events.push(type), true);
+      }
+      const linkClicks: string[] = [];
+      page.dom.window.HTMLAnchorElement.prototype.click = function click(this: { id: string }) {
+        linkClicks.push(this.id);
+      };
+      const worlds: Array<{ world?: string; frameIds?: number[]; allFrames?: boolean; func: string }> = [];
+      let mainResult: (selector: string) => unknown = (selector) => page.mainWorld(selector);
+      harness.chrome.scripting.executeScript.mockImplementation(async (params: ScriptCall) => {
+        worlds.push({
+          world: params.world, frameIds: params.target?.frameIds, allFrames: params.target?.allFrames,
+          func: params.func?.name ?? '',
+        });
+        if (params.func?.name === 'mainWorldJavascriptLinkClick') {
+          return [{ frameId: params.target?.frameIds?.[0], result: mainResult(params.args?.[0] as string) }];
+        }
+        if (params.func?.name === 'pageBridgeScript') {
+          const one = page.bridge(params.args?.[0] as string, params.args?.[1] as unknown[]);
+          return Array.from({ length: options.frames ?? 1 }, (_value, frameId) => ({ frameId, result: one }));
+        }
+        return [{ frameId: 0, result: undefined }];
+      });
+      const send = async (command: Record<string, unknown>) => {
+        relayPort.emitMessage({ type: 'browser_command', command });
+        await flushPromises();
+        return relayPort.postMessage.mock.calls
+          .map((call: unknown[]) => call[0] as Record<string, unknown>)
+          .find((message) => message['type'] === 'command_result' && message['commandId'] === command['id']);
+      };
+      return {
+        harness, send, events, linkClicks, worlds,
+        setMainResult: (fn: (selector: string) => unknown) => { mainResult = fn; },
+      };
+    }
+    const click = (selector: string) => ({
+      id: `click-${selector}`, command: 'click', target: { tabId: 42 }, payload: { selector },
+    });
+
+    it('clicks the link from the main world, in the frame that matched, with only the selector', async () => {
+      const { send, events, linkClicks, worlds } = await startClickHarness();
+
+      const reply = await send(click('#login'));
+
+      expect(reply).toEqual(expect.objectContaining({ ok: true }));
+      expect(linkClicks).toEqual(['login']);
+      // The isolated pass left the link alone: no synthetic events, so no double activation.
+      expect(events).toEqual([]);
+      const main = worlds.filter((entry) => entry.func === 'mainWorldJavascriptLinkClick');
+      expect(main).toEqual([{
+        world: 'MAIN', frameIds: [0], allFrames: undefined, func: 'mainWorldJavascriptLinkClick',
+      }]);
+      expect(worlds.filter((entry) => entry.func === 'pageBridgeScript'
+        && entry.world !== undefined)).toEqual([]);
+    });
+
+    it('handles an element inside the link, and does not leak the internal flag', async () => {
+      const { send, linkClicks, harness } = await startClickHarness();
+
+      const reply = await send(click('#label'));
+
+      expect(reply).toEqual(expect.objectContaining({ ok: true, result: expect.objectContaining({ tagName: 'SPAN' }) }));
+      expect(JSON.stringify(reply)).not.toContain('__mainWorldClick');
+      expect(linkClicks).toEqual(['login']);
+      expect(harness.chrome.scripting.executeScript).toHaveBeenCalled();
+    });
+
+    it('keeps the isolated route for an ordinary button and an https link', async () => {
+      const { send, events, linkClicks, worlds } = await startClickHarness();
+
+      expect(await send(click('#plain'))).toEqual(expect.objectContaining({ ok: true }));
+      expect(await send(click('#web'))).toEqual(expect.objectContaining({ ok: true }));
+
+      expect(events.filter((type) => type === 'click')).toHaveLength(2);
+      expect(linkClicks).toEqual([]);
+      expect(worlds.filter((entry) => entry.func === 'mainWorldJavascriptLinkClick')).toEqual([]);
+    });
+
+    it('returns only the fixed completion on a protected tab, and no page text', async () => {
+      const { send, linkClicks, worlds } = await startClickHarness({ tainted: true });
+
+      const reply = await send(click('#login'));
+
+      expect(reply).toEqual(expect.objectContaining({
+        ok: true,
+        result: { completed: true, observationBlocked: 'browser_secret_observation_blocked_for_tainted_origin' },
+      }));
+      expect(JSON.stringify(reply)).not.toContain('Login');
+      expect(linkClicks).toEqual(['login']);
+      expect(worlds.filter((entry) => entry.func === 'mainWorldJavascriptLinkClick')).toHaveLength(1);
+    });
+
+    it('refuses before clicking anything when a javascript: link matches in two frames', async () => {
+      const { send, linkClicks, worlds } = await startClickHarness({ frames: 2 });
+
+      const reply = await send(click('#login'));
+
+      expect(reply).toEqual(expect.objectContaining({
+        ok: false, error: expect.stringContaining('Ambiguous selector'),
+      }));
+      expect(String(reply?.['error'])).toContain('0 of them were ALREADY clicked');
+      expect(linkClicks).toEqual([]);
+      expect(worlds.filter((entry) => entry.func === 'mainWorldJavascriptLinkClick')).toEqual([]);
+    });
+
+    it('fails with a fixed message when the link vanished before the main-world click', async () => {
+      const { send, setMainResult } = await startClickHarness();
+      setMainResult(() => ({ clicked: false, code: 'not_found' }));
+
+      const reply = await send(click('#login'));
+
+      expect(reply).toEqual(expect.objectContaining({
+        ok: false, error: expect.stringMatching(/^javascript_link_click_not_applied: /),
+      }));
+    });
+
+    it('says the click may have landed when the main-world result is lost, without Chrome\'s text', async () => {
+      const { send, harness } = await startClickHarness();
+      harness.chrome.scripting.executeScript.mockImplementation(async (params: ScriptCall) => {
+        if (params.func?.name === 'mainWorldJavascriptLinkClick') {
+          throw new Error('Frame with ID 0 was removed. TEST_ONLY_PAGE_TEXT');
+        }
+        return [{ frameId: 0, result: { __found: true, __mainWorldClick: true, tagName: 'A', text: 'Login' } }];
+      });
+
+      const reply = await send(click('#login'));
+
+      expect(reply?.['error']).toBe(
+        'javascript_link_click_result_lost_or_may_have_applied_DO_NOT_retry_without_verifying_page_state',
+      );
+    });
+
+    it('collapses a failed click on a protected tab to the one fixed code', async () => {
+      const { send, setMainResult } = await startClickHarness({ tainted: true });
+      setMainResult(() => ({ clicked: false, code: 'not_found' }));
+
+      const reply = await send(click('#login'));
+
+      expect(reply?.['error']).toBe(
+        'secret_tainted_command_failed_or_may_have_applied_DO_NOT_retry_without_user_verification',
+      );
+    });
+
+    describe('the fixed main-world function', () => {
+      it('clicks the enclosing javascript: link and returns only a fixed field', () => {
+        const page = pageWorld(LINK_HTML);
+        const clicked: string[] = [];
+        page.dom.window.HTMLAnchorElement.prototype.click = function click(this: { id: string }) {
+          clicked.push(this.id);
+        };
+
+        expect(page.mainWorld('#label')).toEqual({ clicked: true });
+        expect(clicked).toEqual(['login']);
+      });
+
+      it('has the link attribute check case-insensitive and tolerant of leading space', () => {
+        const page = pageWorld('<a id="a" href="  JavaScript:go()">x</a>');
+        page.dom.window.HTMLAnchorElement.prototype.click = () => {};
+
+        expect(page.mainWorld('#a')).toEqual({ clicked: true });
+      });
+
+      it('refuses anything that is not a javascript: link, with a fixed code', () => {
+        const page = pageWorld(LINK_HTML);
+        const clicked: string[] = [];
+        page.dom.window.HTMLElement.prototype.click = function click(this: { id: string }) {
+          clicked.push(this.id);
+        };
+
+        expect(page.mainWorld('#web')).toEqual({ clicked: false, code: 'not_javascript_link' });
+        expect(page.mainWorld('#plain')).toEqual({ clicked: false, code: 'not_javascript_link' });
+        expect(page.mainWorld('#absent')).toEqual({ clicked: false, code: 'not_found' });
+        expect(page.mainWorld('a[')).toEqual({ clicked: false, code: 'invalid_selector' });
+        expect(clicked).toEqual([]);
+      });
+    });
+
+    // The uid route (CDP) is not the one to use here. After a password fill the
+    // cursor sits in the password box, and Chrome then refuses every debugger
+    // attach (LT-1174), so the uid click failed and the protected-tab wrapper
+    // replaced Chrome's reason with the fixed code. That reason is now reported.
+    describe('a uid click whose debugger attach is refused on a protected tab', () => {
+      const REFUSED = 'Cannot access a chrome-extension:// URL of different extension';
+
+      it('reports the attach refusal instead of the opaque fixed code', async () => {
+        const { harness, send } = await startClickHarness({ tainted: true });
+        harness.chrome.debugger.attach.mockRejectedValue(new Error(REFUSED));
+
+        const reply = await send({
+          id: 'uid-click', command: 'click', target: { tabId: 42 }, payload: { uid: '7' },
+        });
+
+        expect(reply).toEqual(expect.objectContaining({ ok: false }));
+        expect(String(reply?.['error'])).toMatch(/^browser_tab_debugger_attach_refused: .*before anything was sent/);
+      });
+
+      it('still hides a page exception that copies that text', async () => {
+        const { harness, send } = await startClickHarness({ tainted: true });
+        harness.chrome.debugger.sendCommand.mockImplementation(async (_debuggee: unknown, method: string) => {
+          if (method === 'DOM.resolveNode') return { object: { objectId: 'obj-1' } };
+          if (method === 'Runtime.callFunctionOn') {
+            return {
+              exceptionDetails: {
+                exception: { description: 'browser_tab_debugger_attach_refused: TEST_ONLY_PAGE_TEXT' },
+              },
+            };
+          }
+          return {};
+        });
+
+        const reply = await send({
+          id: 'uid-click-page', command: 'click', target: { tabId: 42 }, payload: { uid: '7' },
+        });
+
+        expect(reply?.['error']).toBe(
+          'secret_tainted_command_failed_or_may_have_applied_DO_NOT_retry_without_user_verification',
+        );
+      });
+    });
+  });
+  // LT-1207: the fill's field lookup used read_control, which a protected tab
+  // refuses, so a new tab on a site another tab still locks was denied before
+  // the clean-up of idle locked tabs ran. probe_field_origin answers there.
+  describe('probe_field_origin (LT-1207)', () => {
+    const background = readFileSync('resources/browser-extension/background.js', 'utf-8');
+
+    function frameAnswer(html: string, selector: string, origin: string): Record<string, unknown> {
+      const dom = new JSDOM(`<!doctype html><html><body>${html}</body></html>`);
+      const probe = new Function(
+        'document', 'location', `${extractFunctionSource(background, 'fieldOriginProbe')}; return fieldOriginProbe;`,
+      )(dom.window.document, { origin });
+      return probe(selector);
+    }
+
+    async function startProbeHarness(options: { tainted?: boolean; frames: Array<Record<string, unknown> | undefined> }) {
+      const harness = loadBackgroundHarnessForTest();
+      await flushPromises();
+      const relayPort = harness.ports.get(RELAY_HOST_NAME)!;
+      relayPort.postMessage.mockClear();
+      if (options.tainted) await harness.markSecretTaint(42, 'https://example.test');
+      harness.chrome.scripting.executeScript.mockImplementation(async () => options.frames
+        .map((result, frameId) => ({ frameId, result })));
+      return async (selector: string) => {
+        relayPort.emitMessage({
+          type: 'browser_command',
+          command: { id: 'probe', command: 'probe_field_origin', target: { tabId: 42 }, payload: { selector } },
+        });
+        await flushPromises();
+        return relayPort.postMessage.mock.calls
+          .map((call: unknown[]) => call[0] as Record<string, unknown>)
+          .find((message) => message['type'] === 'command_result' && message['commandId'] === 'probe');
+      };
+    }
+
+    it('is not a secret-observation command, so a protected tab answers it', () => {
+      const observation = /const SECRET_OBSERVATION_COMMANDS = new Set\(\[([\s\S]*?)\]\);/.exec(background)?.[1] ?? '';
+      expect(observation).toContain("'read_control'");
+      expect(observation).not.toContain('probe_field_origin');
+      expect(background).toContain("case 'probe_field_origin':\n      return probeFieldOrigin(command);");
+    });
+
+    it('the page function returns the frame origin when it matches, and nothing else about the element', () => {
+      const html = '<input id="pw" type="password" value="TEST_ONLY_PAGE_VALUE" aria-label="TEST_ONLY_LABEL">';
+
+      expect(frameAnswer(html, '#pw', 'https://login.example.test')).toEqual({
+        found: true, origin: 'https://login.example.test',
+      });
+      expect(frameAnswer(html, '#absent', 'https://login.example.test')).toEqual({ found: false });
+      expect(frameAnswer(html, 'input[', 'https://login.example.test')).toEqual({ invalidSelector: true });
+    });
+
+    it('the page function finds a control inside an open shadow root', () => {
+      const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>');
+      dom.window.document.getElementById('host')!.attachShadow({ mode: 'open' }).innerHTML = '<input id="deep">';
+      const probe = new Function(
+        'document', 'location', `${extractFunctionSource(background, 'fieldOriginProbe')}; return fieldOriginProbe;`,
+      )(dom.window.document, { origin: 'https://example.test' });
+
+      expect(probe('#deep')).toEqual({ found: true, origin: 'https://example.test' });
+    });
+
+    it('answers with only the origin on a protected tab', async () => {
+      const probe = await startProbeHarness({
+        tainted: true,
+        frames: [{ found: false }, { found: true, origin: 'https://login.example.test' }],
+      });
+
+      const reply = await probe('#pw');
+
+      expect(reply).toEqual(expect.objectContaining({ ok: true, result: { origin: 'https://login.example.test' } }));
+    });
+
+    it('also answers on a tab that is not protected', async () => {
+      const probe = await startProbeHarness({ frames: [{ found: true, origin: 'https://example.test' }] });
+
+      expect((await probe('#pw'))?.['result']).toEqual({ origin: 'https://example.test' });
+    });
+
+    it('accepts the same origin in several frames', async () => {
+      const probe = await startProbeHarness({
+        tainted: true,
+        frames: [{ found: true, origin: 'https://example.test' }, { found: true, origin: 'https://example.test' }],
+      });
+
+      expect((await probe('#pw'))?.['result']).toEqual({ origin: 'https://example.test' });
+    });
+
+    it.each([
+      ['not found in any frame', [{ found: false }, { found: false }], { code: 'not_found' }],
+      ['found only in an opaque frame', [{ found: true, origin: 'null' }], { code: 'not_found' }],
+      ['found in frames of different origins', [
+        { found: true, origin: 'https://example.test' }, { found: true, origin: 'https://ads.example.test' },
+      ], { code: 'ambiguous' }],
+      ['an invalid selector', [{ found: false }, { invalidSelector: true }], { code: 'invalid_selector' }],
+    ])('says %s with one fixed code', async (_case, frames, expected) => {
+      const probe = await startProbeHarness({ tainted: true, frames });
+
+      expect((await probe('#pw'))?.['result']).toEqual(expected);
+    });
+
+    it('lets the saved-login write itself through on a tab that is protected only because of the site lock', async () => {
+      const harness = loadBackgroundHarnessForTest();
+      await flushPromises();
+      const relayPort = harness.ports.get(RELAY_HOST_NAME)!;
+      relayPort.postMessage.mockClear();
+      // The tab was never written to: another tab's fill locked the site.
+      await harness.markSecretTaint(42, 'https://example.test');
+      harness.chrome.scripting.executeScript.mockImplementation(async (params: ScriptCall) => (
+        params.func?.name === 'credentialFrameOriginProbe'
+          ? [{ frameId: 0, result: { origin: 'https://example.test' } }]
+          : [{ frameId: 0, result: { __found: true, valueApplied: true } }]
+      ));
+
+      relayPort.emitMessage({
+        type: 'browser_command',
+        command: {
+          id: 'write', command: 'type', target: { tabId: 42 },
+          payload: {
+            selector: '#password', value: 'TEST_ONLY_PLACEHOLDER',
+            credentialOrigin: 'https://example.test', credentialProtection: 'password',
+          },
+        },
+      });
+      const writeReply = () => relayPort.postMessage.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, unknown>)
+        .find((message) => message['type'] === 'command_result' && message['commandId'] === 'write');
+      // The value check hashes with real Web Crypto, which takes a few turns.
+      for (let attempt = 0; attempt < 40 && !writeReply(); attempt++) await flushPromises();
+
+      const reply = writeReply();
+      expect(reply).toEqual(expect.objectContaining({
+        ok: true,
+        result: { completed: true, observationBlocked: 'browser_secret_observation_blocked_for_tainted_origin' },
+      }));
+    });
+
+    it('lets nothing else cross the boundary, whatever a frame returns', async () => {
+      const probe = await startProbeHarness({
+        tainted: true,
+        frames: [{ found: true, origin: 'https://example.test', value: 'TEST_ONLY_SECRET', text: 'TEST_ONLY_TEXT' }],
+      });
+
+      const reply = await probe('#pw');
+
+      expect(reply?.['result']).toEqual({ origin: 'https://example.test' });
+      expect(JSON.stringify(reply)).not.toContain('TEST_ONLY');
+    });
+  });
 });
 
 async function captureSnapshotAcrossRedirect(marker: string): Promise<Record<string, unknown>> {
@@ -6552,6 +6971,8 @@ function loadBackgroundHarnessForTest(options: {
       }
     },
     URL,
+    URLSearchParams,
+    TextEncoder,
     Uint8ClampedArray,
     // A real extension service worker has Web Crypto; secret writes use randomUUID.
     crypto: globalThis.crypto,

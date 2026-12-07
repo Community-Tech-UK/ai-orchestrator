@@ -123,7 +123,10 @@ const ALLOWLIST: Record<string, number> = {
   // the logic lives in browser-one-time-code-submit.ts).
   // Raised 2635 -> 2655 for readHttpAuthChallengeOrigin (LT-1197, 2026-11-21):
   // the waiting HTTP prompt's origin for a tab the extension cannot read.
-  'src/main/browser-gateway/browser-gateway-service.ts': 2655,
+  // Raised 2655 -> 2727 for resolveFieldFrameOriginForTarget (LT-1207, 2026-12-06):
+  // the secret-free field-origin probe, next to readControlForTarget it replaces on a
+  // current extension. The parsing lives in browser-credential-fill-targeting.ts.
+  'src/main/browser-gateway/browser-gateway-service.ts': 2727,
   // Thin pressKey/viewport delegates; page-level impl in browser-input-control-driver.ts.
   'src/main/browser-gateway/puppeteer-browser-driver.ts': 717,
   // Self-allowlisted: the registry below grows one line per documented ceiling.

@@ -2651,6 +2651,24 @@ function sanitizeHttpAuthChallengeResult(result) {
   throw new Error('http_auth_challenge_unavailable');
 }
 
+// Only a canonical http(s) origin or one fixed code crosses the native boundary from probe_field_origin.
+function sanitizeFieldOriginResult(result) {
+  const code = typeof result?.code === 'string' ? result.code : '';
+  if (code === 'not_found' || code === 'ambiguous' || code === 'invalid_selector') {
+    return { code };
+  }
+  const origin = typeof result?.origin === 'string' ? result.origin : '';
+  try {
+    const parsed = new URL(origin);
+    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.origin === origin) {
+      return { origin };
+    }
+  } catch {
+    // Falls through to the fixed refusal.
+  }
+  throw new Error('field_origin_probe_unavailable');
+}
+
 function browserTabOrigin(tab) {
   try {
     return new URL(tab?.url ?? '').origin;
@@ -3168,6 +3186,10 @@ async function runBrowserCommand(command, bridge) {
       // frames, which is the case it exists for.
       : command?.command === 'http_auth_challenge'
       ? sanitizeHttpAuthChallengeResult(result)
+      // One canonical origin or one fixed code, never page content. The fill
+      // needs it on a protected tab, where it must still reach Harness.
+      : command?.command === 'probe_field_origin'
+      ? sanitizeFieldOriginResult(result)
       : maskOrigins
       ? maskedResult
       : !reloadCommand
@@ -3777,6 +3799,8 @@ async function executeBrowserCommand(command, deadlineAt) {
       ]);
     case 'probe_one_time_code':
       return probeOneTimeCodeFields(command);
+    case 'probe_field_origin':
+      return probeFieldOrigin(command);
     case 'handle_dialog':
       return answerDialogCommand(command);
     case 'secret_protection_review':
@@ -4162,12 +4186,20 @@ async function attachDebugger(debuggee) {
           debuggerAttachments.delete(debuggee.tabId);
         }
         if (DEBUGGER_ATTACH_REFUSED_PATTERN.test(message)) {
-          throw new Error(
+          const refusal = new Error(
             'browser_tab_debugger_attach_refused: Chrome refused to attach its debugger to this '
             + `tab (${message}). The attach failed before anything was sent, so no key or other `
             + 'input reached the page. Chrome keeps refusing until the page is reloaded, '
             + `so retrying will not help. Tab state: ${await describeTabAttachContext(debuggee.tabId)}`,
           );
+          // Built here, before any page code runs, and carrying Chrome's own
+          // text and origins only: safe to report even from a secret-protected
+          // tab, where every other error collapses to one fixed code. Without
+          // this, the real reason a uid click failed after a password fill
+          // (LT-1206) was hidden. Membership is by object, so a page exception
+          // that copies this text is not trusted.
+          secretObservationGuardErrors.add(refusal);
+          throw refusal;
         }
         throw error;
       }
@@ -5988,11 +6020,81 @@ async function runInTargetTab(command, action, args) {
     const frameResults = (injectionResults ?? [])
       .map((entry) => entry?.result)
       .filter((value) => value != null);
-    const merged = mergeFrameResults(action, frameResults, args);
+    let merged = mergeFrameResults(action, frameResults, args);
+    if (action === 'click' && merged?.__mainWorldClick === true) {
+      // Reached only when one frame matched (mergeFrameResults refuses a second
+      // activating match before anything is clicked), so this is that frame.
+      const frameId = (injectionResults ?? []).find((entry) => entry?.result?.__mainWorldClick === true)?.frameId;
+      await clickJavascriptLinkInMainWorld(tabId, frameId, args[0]);
+      const { __mainWorldClick, ...clicked } = merged;
+      merged = clicked;
+    }
     await reportTab(await chrome.tabs.get(tabId));
     return merged;
   } finally {
     await stopControlledTab(tabId, controlToken);
+  }
+}
+
+/**
+ * Fixed function run in the PAGE's own world (the only place Chrome follows a
+ * `javascript:` link). It finds the element by the same selector the isolated
+ * click used and clicks the `<a href="javascript:...">` it is, or sits inside.
+ * Returns fixed fields only: never text, attributes or values, because the tab
+ * may be protected. Self-contained, as chrome.scripting requires.
+ */
+function mainWorldJavascriptLinkClick(selector) {
+  const find = (root) => {
+    const direct = root.querySelector(selector);
+    if (direct) return direct;
+    for (const node of Array.from(root.querySelectorAll('*'))) {
+      if (!node.shadowRoot) continue;
+      const found = find(node.shadowRoot);
+      if (found) return found;
+    }
+    return null;
+  };
+  let element;
+  try {
+    element = find(document);
+  } catch {
+    return { clicked: false, code: 'invalid_selector' };
+  }
+  if (!element) return { clicked: false, code: 'not_found' };
+  const link = element.closest ? element.closest('a[href]') : null;
+  if (!link || !/^\s*javascript:/i.test(link.getAttribute('href') || '')) {
+    return { clicked: false, code: 'not_javascript_link' };
+  }
+  link.click();
+  return { clicked: true };
+}
+
+/**
+ * Activate a `javascript:` link from the page's main world after the isolated
+ * pass found it (LT-1206). The function and its one argument, the selector, are
+ * fixed; nothing the agent supplies runs as code. A link that changed or went
+ * away between the two steps fails with a fixed code and was not clicked.
+ */
+async function clickJavascriptLinkInMainWorld(tabId, frameId, selector) {
+  if (typeof frameId !== 'number') {
+    throw new Error('javascript_link_click_frame_unknown');
+  }
+  let results;
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId, frameIds: [frameId] },
+      func: mainWorldJavascriptLinkClick,
+      args: [selector],
+      world: 'MAIN',
+    });
+  } catch {
+    // A sign-in postback can replace the document before Chrome returns the
+    // result, so the click may well have landed. Fixed text; Chrome's own
+    // message is dropped.
+    throw new Error('javascript_link_click_result_lost_or_may_have_applied_DO_NOT_retry_without_verifying_page_state');
+  }
+  if (results?.[0]?.result?.clicked !== true) {
+    throw new Error('javascript_link_click_not_applied: the link changed or went away before it could be clicked, so nothing was clicked.');
   }
 }
 
@@ -6145,6 +6247,65 @@ function httpAuthStageOutcome(stage) {
 /** Secret-free discovery pass. Chrome supplies the authoritative frameId. */
 function credentialFrameOriginProbe() {
   return { origin: location.origin };
+}
+
+/**
+ * Where does the control for `selector` live? Runs in every frame and returns
+ * only that frame's origin, or a fixed code. Same open-shadow-root search as
+ * the page bridge, so it finds what read_control finds. Never a value, text,
+ * attribute or element identity (LT-1207).
+ */
+function fieldOriginProbe(selector) {
+  const find = (root) => {
+    const direct = root.querySelector(selector);
+    if (direct) return direct;
+    for (const node of Array.from(root.querySelectorAll('*'))) {
+      if (!node.shadowRoot) continue;
+      const found = find(node.shadowRoot);
+      if (found) return found;
+    }
+    return null;
+  };
+  try {
+    return find(document) ? { found: true, origin: location.origin } : { found: false };
+  } catch {
+    return { invalidSelector: true };
+  }
+}
+
+/**
+ * The field-origin answer the credential fill needs before it has typed
+ * anything. read_control gives the same origin but is refused on a protected
+ * tab, which stopped a fill on a site another tab still locks before the
+ * clean-up of idle locked tabs could run. Deliberately NOT in
+ * SECRET_OBSERVATION_COMMANDS: the answer carries one origin or one fixed code.
+ * Frames that match with different origins are `ambiguous`, so the fill is
+ * refused rather than sent to a guessed origin.
+ */
+async function probeFieldOrigin(command) {
+  assertGatewayEnabled();
+  const tabId = requireTargetTabId(command);
+  const selector = requirePayloadString(command, 'selector');
+  const injectionResults = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: fieldOriginProbe,
+    args: [selector],
+  });
+  const frames = (injectionResults ?? [])
+    .map((entry) => entry?.result)
+    .filter((result) => result && typeof result === 'object');
+  if (frames.some((result) => result.invalidSelector === true)) {
+    return { code: 'invalid_selector' };
+  }
+  const origins = new Set();
+  for (const result of frames) {
+    if (result.found !== true || typeof result.origin !== 'string') continue;
+    // An opaque frame reports the origin "null": there is nowhere to send a value.
+    if (/^https?:\/\//i.test(result.origin)) origins.add(result.origin);
+  }
+  if (origins.size === 0) return { code: 'not_found' };
+  if (origins.size > 1) return { code: 'ambiguous' };
+  return { origin: [...origins][0] };
 }
 
 /**
@@ -6706,9 +6867,14 @@ function mergeFrameResults(action, frameResults, args) {
     && appliedFrames.length > 1
     && appliedFrames.some((result) => ACTIVATING_TAGS.includes(String(result.tagName || '').toUpperCase()));
   if (duplicateActivation) {
+    // A `javascript:` link is held back for a main-world click that runs only
+    // after this merge succeeds, so it was not clicked.
+    const heldBack = appliedFrames.filter((result) => result.__mainWorldClick === true).length;
     throw new Error(
       'Ambiguous selector: it matched an activating control in '
-      + appliedFrames.length + ' frames, and every match was ALREADY clicked. '
+      + appliedFrames.length + ' frames, and '
+      + (heldBack ? (appliedFrames.length - heldBack) + ' of them were ALREADY clicked (javascript: links were not). '
+        : 'every match was ALREADY clicked. ')
       + 'DO NOT retry -- retrying activates them again. Narrow the selector to a '
       + 'single frame, or target the control by uid.',
     );
@@ -8837,9 +9003,20 @@ function pageBridgeScript(
       return { __found: false };
     }
     element.scrollIntoView({ block: 'center', inline: 'center' });
-    dispatchRealClick(element);
+    // Chrome does not follow a `javascript:` link activated from this isolated
+    // world (ASP.NET LinkButtons such as MultiQuote's Login), so the synthetic
+    // events below would do nothing and still report success. Leave the link
+    // untouched and flag it: runInTargetTab then activates it from the page's
+    // own world with a fixed function (LT-1206).
+    const scriptLink = element.closest?.('a[href]');
+    const needsMainWorldClick = Boolean(scriptLink)
+      && /^\s*javascript:/i.test(scriptLink.getAttribute('href') || '');
+    if (!needsMainWorldClick) {
+      dispatchRealClick(element);
+    }
     return {
       __found: true,
+      ...(needsMainWorldClick ? { __mainWorldClick: true } : {}),
       ...describeElement(element),
       disabled: Boolean(element.disabled),
       connected: element.isConnected !== false,

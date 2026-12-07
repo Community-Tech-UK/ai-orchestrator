@@ -1210,6 +1210,90 @@ describe('BrowserGatewayService credentials', () => {
     expect(JSON.stringify(audits)).not.toContain(SECRET);
   });
 
+  describe('where the fill finds its field before it writes (LT-1207)', () => {
+    const BLOCKED = 'browser_secret_observation_blocked_for_tainted_origin: command not run. Secret protection is active because a saved secret was entered on this site.';
+
+    /** The extension on a tab that is protected: read_control is refused, the probe answers. */
+    function protectedTabExtension(probeAnswer: unknown = { origin: 'https://portal.example.gov.uk' }) {
+      return {
+        sendCommand: vi.fn(async (req: { command: string; payload?: Record<string, unknown> }) => {
+          if (req.command === 'snapshot') {
+            return { tab: { tabId: 42, windowId: 7, url: 'https://portal.example.gov.uk/login' } };
+          }
+          if (req.command === 'read_control') throw new Error(BLOCKED);
+          if (req.command === 'probe_field_origin') return probeAnswer;
+          return { completed: true, observationBlocked: 'browser_secret_observation_blocked_for_tainted_origin' };
+        }),
+      };
+    }
+
+    async function fill(version: string, extensionCommandStore: ReturnType<typeof protectedTabExtension>) {
+      const { service } = makeService({
+        credentialVault: {
+          getSecretForFill: vi.fn(async () => 'NON_SECRET_TEST_PLACEHOLDER'),
+          createAgentCredential: vi.fn(),
+          getGenericSecretForFill: vi.fn(),
+        },
+        credentialAuthorizations: { check: vi.fn(() => ({ authorized: true, authorizationId: 'auth-1' })) },
+        extensionCommandStore,
+        extensionContactState: extensionContactState(version),
+        allowSharedTabCredentialFill: () => true,
+        existingTab: sharedPortalTab(),
+      });
+      return service.fillCredential({
+        profileId: 'existing-tab:7:42',
+        targetId: 'existing-tab:7:42:target',
+        instanceId: 'instance-1',
+        provider: 'claude',
+        vaultItemRef: 'item-1',
+        fields: [{ selector: '#pass', kind: 'password' }],
+      });
+    }
+
+    const commandsSent = (store: ReturnType<typeof protectedTabExtension>) =>
+      store.sendCommand.mock.calls.map(([req]) => req.command);
+
+    it('asks the secret-free probe on a current extension, so a protected tab does not stop the fill', async () => {
+      const store = protectedTabExtension();
+
+      const result = await fill('0.2.64', store);
+
+      expect(result).toMatchObject({ decision: 'allowed', outcome: 'succeeded', data: { filled: 1 } });
+      expect(commandsSent(store)).toContain('probe_field_origin');
+      expect(commandsSent(store)).not.toContain('read_control');
+      expect(store.sendCommand).toHaveBeenCalledWith(expect.objectContaining({
+        command: 'probe_field_origin', payload: { selector: '#pass' },
+      }));
+    });
+
+    it('keeps reading the origin from read_control on an extension that predates the probe', async () => {
+      const store = protectedTabExtension();
+
+      const result = await fill('0.2.63', store);
+
+      expect(result).toMatchObject({
+        decision: 'denied',
+        reason: 'resolve_field_origin:browser_secret_observation_blocked_for_tainted_origin',
+      });
+      expect(commandsSent(store)).toContain('read_control');
+      expect(commandsSent(store)).not.toContain('probe_field_origin');
+    });
+
+    it('refuses the fill when the field sits in frames of different origins', async () => {
+      const result = await fill('0.2.64', protectedTabExtension({ code: 'ambiguous' }));
+
+      expect(result).toMatchObject({ decision: 'denied', reason: 'resolve_field_origin:field_origin_ambiguous' });
+    });
+
+    it('refuses the fill when the probe answers with anything but an origin or a fixed code', async () => {
+      const result = await fill('0.2.64', protectedTabExtension({
+        completed: true, observationBlocked: 'browser_secret_observation_blocked_for_tainted_origin',
+      }));
+
+      expect(result).toMatchObject({ decision: 'denied', reason: 'resolve_field_origin:field_origin_probe_unavailable' });
+    });
+  });
+
   it('fillCredential sends the required portal path to the extension, and refuses a build that cannot enforce it', async () => {
     const fill = async (extensionVersion: string) => {
       const vault = {
