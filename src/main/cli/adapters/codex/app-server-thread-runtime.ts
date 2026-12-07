@@ -232,7 +232,7 @@ export class CodexAppServerThreadRuntime {
       if (this.activeTurn !== active || active.turnId !== turnId || active.state.completed) return false;
       throw error;
     }
-    // LT-1090: the 250 ms inferred completion must not drop Codex's reply to this steer.
+    // LT-1249: the 250 ms inferred completion must not drop Codex's reply to this steer.
     markSteeredInputAccepted(active.state);
     return true;
   }

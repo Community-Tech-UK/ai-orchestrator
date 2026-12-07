@@ -366,7 +366,7 @@ describe('CodexCliAdapter', () => {
     expect(completions[0]!.at).toBeGreaterThanOrEqual(nativeCompletedAt);
   });
 
-  // LT-1090: Codex may answer a policy steer after its final answer. The steer
+  // LT-1249: Codex may answer a policy steer after its final answer. The steer
   // must stop the 250 ms inferred completion so that later message is published
   // and the adapter stays busy until the provider's own `turn/completed`.
   it('publishes the reply that follows a policy steer and completes only on turn/completed', async () => {

@@ -218,7 +218,7 @@ describe('CodexAppServerThreadRuntime', () => {
     await capture;
   });
 
-  // LT-1090: Codex can answer a policy steer after its final answer. The steer
+  // LT-1249: Codex can answer a policy steer after its final answer. The steer
   // must stop the 250 ms inferred completion, or the reply is dropped and the
   // session reads idle before the provider's own `turn/completed`.
   it('keeps the turn open for the provider after an accepted policy steer', async () => {

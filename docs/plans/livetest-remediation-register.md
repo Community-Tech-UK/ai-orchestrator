@@ -73,7 +73,7 @@ remediation plan is not extended.
 
 | ID | Current status |
 | --- | --- |
-| LT-1090 | **FIXED AND VERIFIED LIVE ON `f0b3c7380` (16 November 2026) (P2).** The automated context-policy steer (`thread/inject_items`) did not mark the turn as having accepted steered input, so the 250 ms final-answer inferred completion could close the capture and show idle before Codex finished its reply to the steer. `steerActiveTurn` now marks it, as the `turn/steer` path already did (LT-680). The adapter regression fails without the fix. Live on the current checkout (two runs with a labelled fixture prompt that asks Codex to start its next message with `NOTICE SEEN` if a Harness notice arrives): the post-steer message "NOTICE SEEN / The list was completed." appeared in the transcript and status stayed busy until the provider's `turn/completed` (idle 7 ms and 4 ms after it). Earlier plain runs had empty post-steer messages; the fixture prompt is what made Codex write text. [Detail](#lt-1090). |
+| LT-1249 | **FIXED AND VERIFIED LIVE ON `f0b3c7380` (16 November 2026) (P2).** The automated context-policy steer (`thread/inject_items`) did not mark the turn as having accepted steered input, so the 250 ms final-answer inferred completion could close the capture and show idle before Codex finished its reply to the steer. `steerActiveTurn` now marks it, as the `turn/steer` path already did (LT-680). The adapter regression fails without the fix. Live on the current checkout (two runs with a labelled fixture prompt that asks Codex to start its next message with `NOTICE SEEN` if a Harness notice arrives): the post-steer message "NOTICE SEEN / The list was completed." appeared in the transcript and status stayed busy until the provider's `turn/completed` (idle 7 ms and 4 ms after it). Earlier plain runs had empty post-steer messages; the fixture prompt is what made Codex write text. [Detail](#lt-1249). |
 
 ### New sidechat findings — 2026-10-27
 
@@ -14749,9 +14749,9 @@ For a Claude chat the skipped upgrade is either not logged or logged with the re
 
 [Read the detail](livetest-remediation-register-archive-2026.md#lt-1084-archived-detail).
 
-<a id="lt-1090"></a>
+<a id="lt-1249"></a>
 
-## LT-1090 — a context-policy steer loses Codex's reply to it and the session reads idle early
+## LT-1249 — a context-policy steer loses Codex's reply to it and the session reads idle early
 
 Found by the Codex compaction lifecycle follow-up current-build live check 7 (see
 `2026-10-27-codex-compaction-lifecycle-followup_livetest.md`, evidence run 2026-11-13). Source
