@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-13-evidence-startup-delay_livetest.md",
+      "sha256": "7a9bb08a3e419efdea646d5114ce87055b198e8717cb5f1154fc2b338492c4fe",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-13-evidence-startup-delay_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-13-evidence-startup-delay_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-13-evidence-startup-delay_livetest_completed.md",
+      "sha256": "7a9bb08a3e419efdea646d5114ce87055b198e8717cb5f1154fc2b338492c4fe"
+    }
+  ]
+}
