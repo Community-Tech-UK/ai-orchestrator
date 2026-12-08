@@ -162,6 +162,16 @@ describe('browser-mcp-config', () => {
     expect(config).toContain('AI_ORCHESTRATOR_BROWSER_CAPABILITY_TOKEN = "PLACEHOLDER_BROWSER_CAPABILITY"');
   });
 
+  it('pre-approves only the stable tool_execute wrapper for Codex, and only in stable mode', () => {
+    const stable = buildBrowserGatewayCodexConfigToml({ ...options, provider: 'codex', toolDeferral: true })!;
+    expect(stable).toContain('AI_ORCHESTRATOR_BROWSER_TOOL_STABLE = "1"');
+    expect(stable).toContain('[mcp_servers."browser-gateway".tools."browser.tool_execute"]\napproval_mode = "approve"');
+    expect(stable.match(/approval_mode/g)).toHaveLength(1);
+
+    const eager = buildBrowserGatewayCodexConfigToml({ ...options, provider: 'codex', toolDeferral: false })!;
+    expect(eager).not.toContain('approval_mode');
+  });
+
   it('builds Gemini settings JSON pointing at the aio-mcp SEA', () => {
     const config = JSON.parse(buildBrowserGatewayGeminiSettingsJson({
       ...options,

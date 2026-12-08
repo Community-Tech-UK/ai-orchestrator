@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { AcpMcpServerConfig } from '../../shared/types/cli.types';
 import { BROWSER_TOOL_DEFERRAL_ENV } from './browser-mcp-deferral';
-import { BROWSER_TOOL_STABLE_ENV } from './browser-mcp-stable-tools';
+import { BROWSER_TOOL_EXECUTE_NAME, BROWSER_TOOL_STABLE_ENV } from './browser-mcp-stable-tools';
 import { tomlArray, tomlBareKey, tomlString } from './mcp-config-toml-helpers';
 import type { ClaudeNativeToolSearchState } from '../cli/adapters/claude-native-tool-search';
 
@@ -135,6 +135,13 @@ export function buildBrowserGatewayCodexConfigToml(
   if (!bridge) {
     return null;
   }
+  // Codex exec mode (the only mode a hardened session can use) cannot ask for
+  // approval and refuses any MCP tool not marked read-only. The stable
+  // `tool_execute` wrapper is the only route to health and preflight, and it
+  // cannot be marked read-only by name, so Codex-side approval is pre-granted.
+  // The gateway still enforces its own instance, argument, approval and
+  // credential checks on every wrapped call.
+  const stable = bridge.env[BROWSER_TOOL_STABLE_ENV] === '1';
   return [
     '[mcp_servers."browser-gateway"]',
     `command = ${tomlString(bridge.command)}`,
@@ -151,6 +158,9 @@ export function buildBrowserGatewayCodexConfigToml(
     ...Object.entries(bridge.env).map(([name, value]) =>
       `${tomlBareKey(name)} = ${tomlString(value)}`,
     ),
+    ...(stable
+      ? ['', `[mcp_servers."browser-gateway".tools.${tomlString(BROWSER_TOOL_EXECUTE_NAME)}]`, 'approval_mode = "approve"']
+      : []),
   ].join('\n');
 }
 
