@@ -574,10 +574,10 @@ export function parseTaskToolOutcomes(path) {
   return outcomes;
 }
 
-/** Model family of a model string ('opus' | 'sonnet' | 'haiku' | 'other'). */
+/** Model family of a model string ('opus' | 'sonnet' | 'haiku' | 'fable' | 'other'). */
 export function modelFamily(model) {
   const name = String(model ?? '').toLowerCase();
-  for (const family of ['opus', 'sonnet', 'haiku']) {
+  for (const family of ['opus', 'sonnet', 'haiku', 'fable']) {
     if (name.includes(family)) return family;
   }
   return 'other';

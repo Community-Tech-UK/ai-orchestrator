@@ -16,6 +16,7 @@ import {
   policyMovedAgentType,
   reviewKeywordMatch,
   requestUsd,
+  settleClaudeHelperTrial,
   type ParentSessionRecord,
   type SubagentTrialMetrics,
 } from '../claude-cost-audit-report.mjs';
@@ -821,6 +822,46 @@ describe('logged trial exposure', () => {
     expect(m.arms.sonnet.reviewerGuardUnknown).toBe(1);
   });
 
+  it('treats a Fable reviewer under an Opus session as a violation, and Fable on Fable as compliant', () => {
+    const recent = Date.parse('2026-10-18T12:00:00Z');
+    const reviewer = (model: string) => ({ ...subagent(recent), model,
+      meta: { agentType: 'general-purpose', description: 'Review the change' } });
+    const run = (helperModel: string, parentModel: string) => {
+      const sonnetSession: ParentSessionRecord = {
+        sessionId: 'session-a1', arm: 'sonnet', parentModel,
+        firstAt: recent, activityAt: [recent], subagents: [{ ...reviewer(helperModel), parentModel }],
+      };
+      return aggregate([sonnetSession, session('session-aa', [recent])], [
+        policy('session-a1', '2026-10-18T11:00:00Z'),
+        policy('session-aa', '2026-10-18T11:00:00Z'),
+      ]).arms.sonnet;
+    };
+    const mismatch = run('claude-fable-5-2', 'claude-opus-5-5');
+    expect(mismatch.reviewerGuardViolations).toBe(1);
+    expect(mismatch.reviewerGuardUnknown).toBe(0);
+    const same = run('claude-fable-5-2', 'claude-fable-5-2');
+    expect(same.reviewerGuardChecked).toBe(1);
+    expect(same.reviewerGuardViolations).toBe(0);
+    expect(same.reviewerGuardUnknown).toBe(0);
+  });
+
+  it('leaves Sonnet and Haiku sessions out of the same-as-session half only, keeping Opus, Fable and unknown ones', () => {
+    const recent = Date.parse('2026-10-18T12:00:00Z');
+    const withModel = (id: string, parentModel: string | null): ParentSessionRecord =>
+      ({ ...session(id, [recent]), parentModel });
+    const ids = ['session-a1', 'session-a2', 'session-a3', 'session-a4', 'session-a5',
+      'session-b8', 'session-b9', 'session-ba', 'session-bb', 'session-bc'];
+    const models = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', null,
+      'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', null];
+    const sessions = ids.map((id, i) => withModel(id, models[i]));
+    const m = aggregate(sessions, ids.map((id) => policy(id, '2026-10-18T11:00:00Z')));
+    // The Sonnet half is unchanged: every session Harness set Sonnet for.
+    expect(m.arms.sonnet.sessions).toBe(5);
+    // The other half drops the Sonnet and Haiku sessions only.
+    expect(m.arms['same-as-session'].sessions).toBe(3);
+    expect(m.arms['same-as-session'].gpSubagents).toBe(3);
+  });
+
   it('counts a partial helper ending in the partial-or-error rate', () => {
     const recent = Date.parse('2026-10-18T12:00:00Z');
     const partial = { ...subagent(recent), isPartial: true, isError: false };
@@ -1061,6 +1102,7 @@ describe('claude-cost-audit-report --subagents (end to end)', () => {
     expect(output).toContain('Waiting-rule delivery: none');
     expect(output).toContain('Waiting rule: **pending (rule not delivered)**');
     expect(output).toContain('Claude helper model: **pending (sample)**');
+    expect(output).toMatch(/- Settled by the written rule \(December plan 02\): \*\*(sonnet|parent)\*\* \([a-z-]+\)\. Missing: .+\./);
     // Step 2's size-and-effort join is shown per group; with no 7i records the
     // helper's run time is unknown, never the transcript span.
     expect(output).toContain('7i records, joined on toolUseId');
@@ -1408,5 +1450,112 @@ describe('shared-store transcript aliases in collectSubagentSessions', () => {
     const sessions = await collectSubagentSessions([storeA, storeB]);
     expect(sessions).toHaveLength(1);
     expect(sessions[0].subagents).toHaveLength(2);
+  });
+});
+
+describe('the written rule that settles the Claude helper trial', () => {
+  const queueless = {
+    'sonnet': { items: 0, landed: 0 },
+    'same-as-session': { items: 0, landed: 0 },
+    mixedItems: 0,
+    unassignedItems: 0,
+    landedAfterWindow: 0,
+    landedUnplaced: 0,
+    landedUnplacedByArm: { sonnet: 0, 'same-as-session': 0 },
+  };
+  const settle = (m: SubagentTrialMetrics) => settleClaudeHelperTrial(m, evaluateSubagentVerdict(m));
+
+  it('follows a yes from the report', () => {
+    const m = metrics({});
+    expect(evaluateSubagentVerdict(m).verdict).toBe('adopt-sonnet');
+    expect(settle(m)).toMatchObject({ setting: 'sonnet', route: 'report-yes', missing: [] });
+    expect(settle(m).spendDrop).toBeCloseTo(0.5);
+  });
+
+  it('follows a firm no, including the reviewer share above 2%', () => {
+    const slow = metrics({ sonnet: { spendPerSessionUsd: 4 * 0.9 } });
+    expect(settle(slow)).toMatchObject({ setting: 'parent', route: 'report-no' });
+    const guard = metrics({ sonnet: { reviewerGuardChecked: 100, reviewerGuardViolations: 3 } });
+    expect(settle(guard)).toMatchObject({ setting: 'parent', route: 'report-no' });
+    const quality = metrics({ sonnet: { respawnRate: 0.16 } });
+    expect(settle(quality)).toMatchObject({ setting: 'parent', route: 'report-no' });
+  });
+
+  it('chooses Sonnet anyway for every pending variant with good figures', () => {
+    const variants: [string, SubagentTrialMetrics][] = [
+      ['pending (sample)', metrics({ days: 3 })],
+      ['pending (helper turn/return evidence)', metrics({ sonnet: { respawnUnknown: 2 } })],
+      ['pending (helper model evidence)', metrics({ sonnet: { reviewerGuardUnknown: 1 } })],
+      ['pending (helper outcome evidence)', metrics({ same: { outcomesUnknown: 4 } })],
+      ['pending (plan-queue landing evidence)', metrics({ planQueue: queueless })],
+      ['pending (policy evidence)', { ...metrics({}), policyUnparsableLines: 2 }],
+    ];
+    for (const [expected, m] of variants) {
+      const verdict = evaluateSubagentVerdict(m);
+      expect(verdict.verdict).toBe(expected);
+      expect(settleClaudeHelperTrial(m, verdict)).toMatchObject({ setting: 'sonnet', route: 'sonnet-anyway' });
+    }
+  });
+
+  it('lists what could not be measured with its count, never as a pass or a fail', () => {
+    const m = metrics({
+      sonnet: { respawnUnknown: 2, outcomesUnknown: 1, reviewerGuardUnknown: 3 },
+      same: { respawnUnknown: 1, outcomesUnknown: 4 },
+      planQueue: { ...queueless, landedUnplaced: 5 },
+    });
+    m.policyUnparsableLines = 2;
+    const settled = settle(m);
+    expect(settled.route).toBe('sonnet-anyway');
+    expect(settled.missing).toEqual([
+      { kind: 'damaged policy records', count: 2 },
+      { kind: 'helper re-spawn lifecycles', count: 3 },
+      { kind: 'helper outcomes', count: 5 },
+      { kind: 'review helper models', count: 3 },
+      { kind: 'plan-queue landing evidence', count: 5 },
+    ]);
+  });
+
+  it('does not adopt a pending result with spend down 31% but a re-spawn rise of 6 points', () => {
+    const m = metrics({
+      days: 3,
+      sonnet: { spendPerSessionUsd: 4 * 0.69, respawnRate: 0.16 },
+    });
+    expect(evaluateSubagentVerdict(m).verdict).toBe('pending (sample)');
+    const settled = settle(m);
+    expect(settled).toMatchObject({ setting: 'parent', route: 'not-adopted' });
+    expect(settled.spendDrop).toBeCloseTo(0.31);
+  });
+
+  it('does not adopt a pending result with spend down only 29%', () => {
+    const settled = settle(metrics({ days: 3, sonnet: { spendPerSessionUsd: 4 * 0.71 } }));
+    expect(settled).toMatchObject({ setting: 'parent', route: 'not-adopted' });
+    expect(settled.spendDrop).toBeCloseTo(0.29);
+  });
+
+  it('does not adopt a pending result when spend is unknown', () => {
+    const m = metrics({ days: 3, sonnet: { spendPerSessionUsd: null } });
+    const settled = settle(m);
+    expect(settled).toMatchObject({ setting: 'parent', route: 'not-adopted', spendDrop: null });
+  });
+
+  it('does not adopt a pending result with a partial-or-error rise above 3 points, a guaranteed landing loss, or a reviewer share above 2%', () => {
+    expect(settle(metrics({ days: 3, sonnet: { badEndRate: 0.05 } })).setting).toBe('parent');
+    const lost = metrics({
+      days: 3,
+      planQueue: { ...queueless, 'sonnet': { items: 10, landed: 8 }, 'same-as-session': { items: 10, landed: 10 } },
+    });
+    expect(settle(lost).route).toBe('not-adopted');
+    const guard = metrics({ days: 3, sonnet: { reviewerGuardChecked: 100, reviewerGuardViolations: 3 } });
+    expect(settle(guard).route).toBe('report-no');
+    const pendingGuardMiss = settleClaudeHelperTrial(guard, { verdict: 'pending (sample)' });
+    expect(pendingGuardMiss).toMatchObject({ setting: 'parent', route: 'not-adopted' });
+  });
+
+  it('does not adopt when there is no data at all', () => {
+    const empty = metrics({ gpSonnet: 0, gpSame: 0, sonnet: { gpSubagents: 0, spendPerSessionUsd: 0 },
+      same: { gpSubagents: 0, spendPerSessionUsd: 0 } });
+    const verdict = evaluateSubagentVerdict(empty);
+    expect(verdict.verdict).toBe('pending (no data)');
+    expect(settleClaudeHelperTrial(empty, verdict)).toMatchObject({ setting: 'parent', route: 'not-adopted' });
   });
 });

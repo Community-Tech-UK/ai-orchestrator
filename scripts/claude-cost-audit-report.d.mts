@@ -229,3 +229,19 @@ export declare function evaluateSubagentVerdict(
   metrics: SubagentTrialMetrics,
   rules?: typeof SUBAGENT_VERDICT_RULES,
 ): { verdict: string; waitingRule: string; notes: string[] };
+
+export type ClaudeHelperTrialRoute = 'report-yes' | 'report-no' | 'sonnet-anyway' | 'not-adopted';
+
+/** The written rule that turns the verdict (including any "pending ...") into a setting. */
+export declare function settleClaudeHelperTrial(
+  metrics: SubagentTrialMetrics,
+  verdict: { verdict: string },
+  rules?: typeof SUBAGENT_VERDICT_RULES,
+): {
+  setting: 'sonnet' | 'parent';
+  route: ClaudeHelperTrialRoute;
+  /** Spend per session saved by Sonnet, as a fraction; null when not known. */
+  spendDrop: number | null;
+  /** Unknown evidence, each kind with its count; never treated as a pass or a fail. */
+  missing: Array<{ kind: string; count: number }>;
+};

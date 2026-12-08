@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { priceFor, rateForModel, transcriptProjectsDirs } from '../lib/claude-transcripts.mjs';
+import { modelFamily, priceFor, rateForModel, transcriptProjectsDirs } from '../lib/claude-transcripts.mjs';
 import { realSessionUsd } from '../context-ceiling-replay.mjs';
 import { compareTranscriptCosts } from '../claude-transcript-cost-comparison.mjs';
 import { requestUsd } from '../claude-cost-audit-report.mjs';
@@ -117,5 +117,18 @@ describe('transcript root discovery', () => {
     const userData = join(dir, 'userData');
     mkdirSync(join(userData, 'claude-cli-profiles', 'profile-a', 'projects'), { recursive: true });
     expect(transcriptProjectsDirs(userData, '/somewhere/projects')).toEqual(['/somewhere/projects']);
+  });
+});
+
+describe('the model family of a model string', () => {
+  it('knows opus, sonnet, haiku and fable, and calls the rest other', () => {
+    expect(modelFamily('claude-opus-4-7')).toBe('opus');
+    expect(modelFamily('claude-sonnet-5-5')).toBe('sonnet');
+    expect(modelFamily('Claude-Haiku-5-5')).toBe('haiku');
+    expect(modelFamily('claude-fable-5-2')).toBe('fable');
+    expect(modelFamily('fable[1m]')).toBe('fable');
+    expect(modelFamily('gpt-5')).toBe('other');
+    expect(modelFamily(null)).toBe('other');
+    expect(modelFamily(undefined)).toBe('other');
   });
 });

@@ -537,7 +537,14 @@ function armMetrics(sessions, arm, { sinceMs: from, untilMs: to }, exposures) {
   const inWindow = (at) => Number.isFinite(at) && at >= from && at < to;
   const exposedAt = (sessionId, at) => (exposures.get(sessionId) ?? [])
     .some((span) => at >= span.start && at < span.end);
+  // A session whose own model is already Sonnet or Haiku gains nothing from the
+  // Sonnet setting (`isCheapSessionModel` in claude-subagent-policy.ts), so it
+  // cannot be in the Sonnet half; leave it out of the other half too, or the
+  // two halves would not be alike. A session with an unknown model stays in
+  // both, as the policy treats it as expensive.
+  const cheapSession = (s) => ['sonnet', 'haiku'].includes(modelFamily(s.parentModel));
   const armSessions = sessions.filter((s) => s.arm === arm && exposures.has(s.sessionId)
+    && !(arm === 'same-as-session' && cheapSession(s))
     && (s.activityAt?.some((at) => inWindow(at) && exposedAt(s.sessionId, at))
       || (s.unplacedUsageRecords > 0 && exposures.get(s.sessionId).some(span => span.start < to && span.end > from))
       || s.subagents.some((a) => inWindow(a.firstAt) && a.lastAt < to && exposedAt(s.sessionId, a.firstAt))));
@@ -866,6 +873,86 @@ export function aggregateSubagentMetrics(sessions, opts) {
 }
 
 /**
+ * The signs both the verdict and the written rule read, computed once so the
+ * two cannot drift: spend drop, re-spawn and partial-or-error rise, the
+ * landed-share drop (with its guaranteed-loss and worst-case bounds) and the
+ * reviewer guard. Needs `metrics.arms` and `metrics.planQueue`.
+ */
+function subagentTrialSigns(metrics, rules) {
+  const s = metrics.arms['sonnet'];
+  const c = metrics.arms['same-as-session'];
+  const guardShare = s.reviewerGuardChecked > 0 ? s.reviewerGuardViolations / s.reviewerGuardChecked : 0;
+  const guardFail = guardShare > rules.reviewerGuardShare;
+
+  // Points are compared at 0.1-point resolution so an exact threshold never
+  // fails on floating-point noise.
+  const round1 = (n) => Math.round(n * 10) / 10;
+  const spendKnown = s.spendPerSessionUsd !== null && c.spendPerSessionUsd !== null;
+  const spendDrop = spendKnown && c.spendPerSessionUsd > 0 ? 1 - s.spendPerSessionUsd / c.spendPerSessionUsd : 0;
+  const respawnRisePoints = round1((s.respawnRate - c.respawnRate) * 100);
+  const badEndRisePoints = round1((s.badEndRate - c.badEndRate) * 100);
+  const landed = metrics.planQueue;
+  const cLandedShare = landed['same-as-session'].items > 0 ? landed['same-as-session'].landed / landed['same-as-session'].items : null;
+  const sLandedShare = landed['sonnet'].items > 0 ? landed['sonnet'].landed / landed['sonnet'].items : null;
+  const landedDropPoints = cLandedShare !== null && sLandedShare !== null ? round1((cLandedShare - sLandedShare) * 100) : null;
+  // An undated landing may fall on either side of the cutoff. Keep each
+  // arm's known share as its lower bound and include all its undated landings
+  // for its upper bound. Only a guaranteed loss can reject on landing quality;
+  // adoption needs the worst possible loss to meet the rule.
+  const cLandedUpper = cLandedShare === null ? null
+    : (landed['same-as-session'].landed + landed.landedUnplacedByArm['same-as-session']) / landed['same-as-session'].items;
+  const sLandedUpper = sLandedShare === null ? null
+    : (landed.sonnet.landed + landed.landedUnplacedByArm.sonnet) / landed.sonnet.items;
+  const minLandedDrop = cLandedShare !== null && sLandedUpper !== null ? round1((cLandedShare - sLandedUpper) * 100) : null;
+  const maxLandedDrop = cLandedUpper !== null && sLandedShare !== null ? round1((cLandedUpper - sLandedShare) * 100) : null;
+  const spendHeld = spendKnown && spendDrop + 1e-9 >= rules.spendDrop;
+  const measuredQualityFailed =
+    respawnRisePoints > rules.respawnRisePoints ||
+    badEndRisePoints > rules.errorRisePoints ||
+    (minLandedDrop !== null && minLandedDrop > rules.landedDropPoints);
+  return { guardFail, spendKnown, spendDrop, spendHeld, respawnRisePoints, badEndRisePoints, cLandedShare, sLandedShare,
+    landedDropPoints, minLandedDrop, maxLandedDrop, measuredQualityFailed };
+}
+
+/**
+ * The written rule for December plan 02 (Decision 5 (a)), as code so a job does
+ * not interpret prose. The report says yes: `sonnet`. A firm no (including the
+ * reviewer guard): `parent`. Any "pending ...": `sonnet` only when spend per
+ * session is known and at least the rule's drop lower and no quality sign it
+ * could measure is worse than the verdict's own allowance; otherwise `parent`,
+ * trial closed as not adopted. `missing` lists what could not be measured, each
+ * with its count; missing evidence is listed, never treated as a pass or a fail.
+ * The "landing evidence" count is the undated landings, or the items on both
+ * sides when there are too few to judge.
+ *
+ * @returns {{ setting: 'sonnet' | 'parent', route: 'report-yes' | 'report-no' | 'sonnet-anyway' | 'not-adopted',
+ *   spendDrop: number | null, missing: Array<{ kind: string, count: number }> }}
+ */
+export function settleClaudeHelperTrial(metrics, verdict, rules = SUBAGENT_VERDICT_RULES) {
+  const s = metrics.arms['sonnet'];
+  const c = metrics.arms['same-as-session'];
+  const missing = [];
+  const note = (kind, count) => { if (count > 0) missing.push({ kind, count }); };
+  note('damaged policy records', metrics.policyUnparsableLines ?? 0);
+  if (!s || !c) return { setting: 'parent', route: 'not-adopted', spendDrop: null, missing };
+  const signs = subagentTrialSigns(metrics, rules);
+  note('helper re-spawn lifecycles', (s.respawnUnknown ?? 0) + (c.respawnUnknown ?? 0));
+  note('helper outcomes', (s.outcomesUnknown ?? 0) + (c.outcomesUnknown ?? 0));
+  note('review helper models', s.reviewerGuardUnknown ?? 0);
+  const landed = metrics.planQueue;
+  if (signs.landedDropPoints === null || signs.maxLandedDrop === null || signs.maxLandedDrop > rules.landedDropPoints) {
+    note('plan-queue landing evidence', landed.landedUnplaced > 0 ? landed.landedUnplaced
+      : landed['sonnet'].items + landed['same-as-session'].items);
+  }
+  const spendDrop = signs.spendKnown ? signs.spendDrop : null;
+  const text = String(verdict?.verdict ?? '');
+  if (text === 'adopt-sonnet') return { setting: 'sonnet', route: 'report-yes', spendDrop, missing };
+  if (!text.startsWith('pending')) return { setting: 'parent', route: 'report-no', spendDrop, missing };
+  const anyway = signs.spendHeld && !signs.measuredQualityFailed && !signs.guardFail;
+  return { setting: anyway ? 'sonnet' : 'parent', route: anyway ? 'sonnet-anyway' : 'not-adopted', spendDrop, missing };
+}
+
+/**
  * The plan's verdict rules, in order: the reviewer guard vetoes; the sample
  * gates (14 days, 300 general-purpose helpers per group) hold everything else
  * at pending; then "adopt Sonnet" needs every criterion. Anything else keeps
@@ -891,30 +978,10 @@ export function evaluateSubagentVerdict(metrics, rules = SUBAGENT_VERDICT_RULES)
     return { verdict: 'pending (no data)', waitingRule: 'pending (no data)', notes: ['no general-purpose helpers on either side yet'] };
   }
 
-  const guardShare = s.reviewerGuardChecked > 0 ? s.reviewerGuardViolations / s.reviewerGuardChecked : 0;
-  const guardFail = guardShare > rules.reviewerGuardShare;
-
-  // Points are compared at 0.1-point resolution so an exact threshold never
-  // fails on floating-point noise.
-  const round1 = (n) => Math.round(n * 10) / 10;
-  const spendKnown = s.spendPerSessionUsd !== null && c.spendPerSessionUsd !== null;
-  const spendDrop = spendKnown && c.spendPerSessionUsd > 0 ? 1 - s.spendPerSessionUsd / c.spendPerSessionUsd : 0;
-  const respawnRisePoints = round1((s.respawnRate - c.respawnRate) * 100);
-  const badEndRisePoints = round1((s.badEndRate - c.badEndRate) * 100);
+  const signs = subagentTrialSigns(metrics, rules);
   const landed = metrics.planQueue;
-  const cLandedShare = landed['same-as-session'].items > 0 ? landed['same-as-session'].landed / landed['same-as-session'].items : null;
-  const sLandedShare = landed['sonnet'].items > 0 ? landed['sonnet'].landed / landed['sonnet'].items : null;
-  const landedDropPoints = cLandedShare !== null && sLandedShare !== null ? round1((cLandedShare - sLandedShare) * 100) : null;
-  // An undated landing may fall on either side of the cutoff. Keep each
-  // arm's known share as its lower bound and include all its undated landings
-  // for its upper bound. Only a guaranteed loss can reject on landing quality;
-  // adoption needs the worst possible loss to meet the rule.
-  const cLandedUpper = cLandedShare === null ? null
-    : (landed['same-as-session'].landed + landed.landedUnplacedByArm['same-as-session']) / landed['same-as-session'].items;
-  const sLandedUpper = sLandedShare === null ? null
-    : (landed.sonnet.landed + landed.landedUnplacedByArm.sonnet) / landed.sonnet.items;
-  const minLandedDrop = cLandedShare !== null && sLandedUpper !== null ? round1((cLandedShare - sLandedUpper) * 100) : null;
-  const maxLandedDrop = cLandedUpper !== null && sLandedShare !== null ? round1((cLandedUpper - sLandedShare) * 100) : null;
+  const { guardFail, spendKnown, spendDrop, respawnRisePoints, badEndRisePoints, sLandedShare, cLandedShare,
+    landedDropPoints, minLandedDrop, maxLandedDrop } = signs;
 
   const sampleReady =
     metrics.sample.days >= rules.minDays &&
@@ -950,11 +1017,7 @@ export function evaluateSubagentVerdict(metrics, rules = SUBAGENT_VERDICT_RULES)
     verdict = 'pending (helper outcome evidence)';
     notes.push('A helper with no recorded result cannot establish the partial-or-error quality guard.');
   } else {
-    const spendHeld = spendDrop + 1e-9 >= rules.spendDrop;
-    const measuredQualityFailed =
-      respawnRisePoints > rules.respawnRisePoints ||
-      badEndRisePoints > rules.errorRisePoints ||
-      (minLandedDrop !== null && minLandedDrop > rules.landedDropPoints);
+    const { spendHeld, measuredQualityFailed } = signs;
     if (!spendKnown) {
       verdict = measuredQualityFailed
         ? 'keep-same-as-session-for-chats (spend unknown and a quality sign failed; report)'
@@ -1077,6 +1140,9 @@ function renderSubagentSection(metrics, verdict) {
   console.log('### Verdict\n');
   console.log(`- Claude helper model: **${verdict.verdict}**`);
   console.log(`- Waiting rule: **${verdict.waitingRule}**`);
+  const settled = settleClaudeHelperTrial(metrics, verdict);
+  const missingText = settled.missing.map((m) => `${m.kind} ${m.count}`).join(', ') || 'none';
+  console.log(`- Settled by the written rule (December plan 02): **${settled.setting}** (${settled.route}). Missing: ${missingText}.`);
   for (const note of verdict.notes) console.log(`- ${note}`);
   console.log('');
 }
