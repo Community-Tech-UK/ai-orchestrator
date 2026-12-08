@@ -24,6 +24,10 @@ function dependencies(): GraphConnectorDependencies {
       readMail: vi.fn(async (account) => ({ account })),
       listMailFolders: vi.fn(async (account) => [{ account }]),
       createMailDraft: vi.fn(async (account) => ({ account })),
+      createMailReply: vi.fn(async () => ({
+        id: 'reply-1', subject: 'RE: Planning', conversationId: 'conversation-1', body: { content: 'QUOTED' },
+        toRecipients: [{ emailAddress: { address: 'sender@example.test' } }], ccRecipients: [],
+      })),
       sendMailDraft: vi.fn(async () => undefined),
       deleteMailDraft: vi.fn(async () => undefined),
       listMailAttachments: vi.fn(async (account) => [{ account }]),
@@ -91,7 +95,8 @@ describe('Microsoft 365 connector tools', () => {
     const tools = listGraphConnectorTools('work-key', deps, true);
     expect(tools.filter((tool) => tool.name.startsWith('graph_mail_')).map((tool) => tool.name)).toEqual([
       'graph_mail_search', 'graph_mail_read', 'graph_mail_list_attachments', 'graph_mail_save_attachment',
-      'graph_mail_list_folders', 'graph_mail_create_draft', 'graph_mail_send', 'graph_mail_delete_draft',
+      'graph_mail_list_folders', 'graph_mail_create_draft', 'graph_mail_create_reply', 'graph_mail_send',
+      'graph_mail_delete_draft',
     ]);
     await expect(callGraphConnectorTool('work-key', 'graph_mail_create_draft', { ...draft, account: 'other-key' }, deps, true)).rejects.toThrow();
     await expect(callGraphConnectorTool('work-key', 'graph_mail_create_draft', { ...draft, toRecipients: [{ emailAddress: { address: 'invalid' } }] }, deps, true)).rejects.toThrow();
@@ -114,6 +119,7 @@ describe('Microsoft 365 connector tools', () => {
   it('allows approved drafts/sends and never returns token fields from Graph responses', async () => {
     const deps = dependencies();
     deps.graphClient!.createMailDraft = async () => ({ id: 'draft-1', accessToken: 'placeholder', nested: { authorization: 'placeholder' } });
+    deps.graphClient!.readMail = async () => ({ id: 'draft-1', isDraft: true });
     await expect(callGraphConnectorTool('work-key', 'graph_mail_create_draft', draft, deps, true))
       .resolves.toEqual({ id: 'draft-1', nested: {} });
     await expect(callGraphConnectorTool('work-key', 'graph_mail_send', { messageId: 'draft-1' }, deps, true))
@@ -171,6 +177,115 @@ describe('Microsoft 365 connector tools', () => {
       deps.graphClient!.readMail = vi.fn(async () => { throw new Error('graph_api_error:404:The specified object was not found in the store.'); });
       await expect(run(deps)).rejects.toThrow("That draft wasn't found. It may already have been deleted or sent.");
       expect(deps.authorizeMutation).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('graph_mail_create_reply', () => {
+    const args = { messageId: 'message-1', body: { contentType: 'text', content: 'Thanks' } };
+    const run = (deps: GraphConnectorDependencies, extra: Record<string, unknown> = {}, account = 'work-key') =>
+      callGraphConnectorTool(account, 'graph_mail_create_reply', { ...args, ...extra }, deps, true);
+    const received = () => {
+      const deps = dependencies();
+      deps.graphClient!.readMail = vi.fn(async () => ({ id: 'message-1', isDraft: false }));
+      return deps;
+    };
+
+    it('creates a reply draft without asking for approval and returns only its addressing', async () => {
+      const deps = received();
+      const cc = [{ emailAddress: { address: 'cc@example.test' } }];
+      await expect(run(deps, { replyAll: true, ccRecipients: cc })).resolves.toEqual({
+        id: 'reply-1', subject: 'RE: Planning', conversationId: 'conversation-1',
+        toRecipients: [{ emailAddress: { address: 'sender@example.test' } }], ccRecipients: [],
+      });
+      expect(deps.graphClient?.createMailReply).toHaveBeenCalledWith('work-key', 'message-1',
+        { body: args.body, replyAll: true, ccRecipients: cc });
+      expect(deps.authorizeMutation).not.toHaveBeenCalled();
+      expect(deps.graphClient?.sendMailDraft).not.toHaveBeenCalled();
+    });
+
+    it('refuses a read-only account before looking anything up', async () => {
+      const deps = received();
+      await expect(run(deps, {}, 'other-key')).rejects.toThrow(/not permitted/);
+      expect(deps.graphClient?.readMail).not.toHaveBeenCalled();
+      expect(deps.graphClient?.createMailReply).not.toHaveBeenCalled();
+    });
+
+    it('refuses to reply to an unsent draft', async () => {
+      const deps = dependencies();
+      deps.graphClient!.readMail = vi.fn(async () => ({ id: 'message-1', isDraft: true }));
+      await expect(run(deps)).rejects.toThrow("That email is an unsent draft, so it can't be replied to.");
+      expect(deps.graphClient?.createMailReply).not.toHaveBeenCalled();
+    });
+
+    it('gives a plain error when the email cannot be found', async () => {
+      const deps = dependencies();
+      deps.graphClient!.readMail = vi.fn(async () => { throw new Error('graph_api_error:404:The specified object was not found in the store.'); });
+      await expect(run(deps)).rejects.toThrow("That email wasn't found in this Microsoft 365 account.");
+      expect(deps.graphClient?.createMailReply).not.toHaveBeenCalled();
+    });
+
+    it('gives the same plain error when the email is deleted just before the reply is created', async () => {
+      const deps = received();
+      deps.graphClient!.createMailReply = vi.fn(async () => { throw new Error('graph_api_error:404:The specified object was not found in the store.'); });
+      await expect(run(deps)).rejects.toThrow("That email wasn't found in this Microsoft 365 account.");
+    });
+
+    it('keeps the delete-the-draft instruction when a created reply draft could not be completed', async () => {
+      const deps = received();
+      const halfMade = "The reply draft was created but couldn't be completed, so don't send it. "
+        + 'Delete it with graph_mail_delete_draft (messageId reply-1). graph_api_error:404:Not found.';
+      deps.graphClient!.createMailReply = vi.fn(async () => { throw new Error(halfMade); });
+      await expect(run(deps)).rejects.toThrow(halfMade);
+    });
+
+    it('accepts only its own arguments, with valid Cc addresses', async () => {
+      const deps = received();
+      await expect(run(deps, { toRecipients: [{ emailAddress: { address: 'to@example.test' } }] })).rejects.toThrow(/toRecipients/);
+      await expect(run(deps, { ccRecipients: [{ emailAddress: { address: 'invalid' } }] })).rejects.toThrow();
+      expect(deps.graphClient?.createMailReply).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('graph_mail_send approval', () => {
+    const stored = {
+      id: 'draft-1', isDraft: true, subject: 'RE: Planning',
+      toRecipients: [{ emailAddress: { address: 'to@example.test' } }],
+      ccRecipients: [{ emailAddress: { address: 'cc@example.test' } }], bccRecipients: [],
+    };
+    const run = (deps: GraphConnectorDependencies) =>
+      callGraphConnectorTool('work-key', 'graph_mail_send', { messageId: 'draft-1' }, deps, true);
+
+    it('gives the card the subject and everyone it goes to, never the body', async () => {
+      const deps = dependencies();
+      deps.graphClient!.readMail = vi.fn(async () => ({ ...stored, body: { content: 'PRIVATE' } }));
+      await expect(run(deps)).resolves.toEqual({ ok: true });
+      expect(deps.authorizeMutation).toHaveBeenCalledWith({
+        accountKey: 'work-key', toolName: 'graph_mail_send',
+        args: {
+          messageId: 'draft-1', subject: 'RE: Planning', toRecipients: stored.toRecipients,
+          ccRecipients: stored.ccRecipients, bccRecipients: [],
+        },
+      });
+      expect(deps.graphClient?.sendMailDraft).toHaveBeenCalledWith('work-key', 'draft-1');
+    });
+
+    it('refuses a message that is not a draft, before raising a card', async () => {
+      const deps = dependencies();
+      deps.graphClient!.readMail = vi.fn(async () => ({ ...stored, isDraft: false }));
+      await expect(run(deps)).rejects.toThrow("That message isn't a draft, so it wasn't sent.");
+      expect(deps.authorizeMutation).not.toHaveBeenCalled();
+      expect(deps.graphClient?.sendMailDraft).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['graph_api_error:404:The specified object was not found in the store.', /That draft wasn't found/],
+      ['graph_api_error:503:unavailable', /graph_api_error:503/],
+    ])('raises no card and sends nothing when the lookup fails with %s', async (failure, expected) => {
+      const deps = dependencies();
+      deps.graphClient!.readMail = vi.fn(async () => { throw new Error(failure); });
+      await expect(run(deps)).rejects.toThrow(expected);
+      expect(deps.authorizeMutation).not.toHaveBeenCalled();
+      expect(deps.graphClient?.sendMailDraft).not.toHaveBeenCalled();
     });
   });
 

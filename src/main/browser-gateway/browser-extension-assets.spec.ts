@@ -6830,8 +6830,10 @@ describe('browser extension assets', () => {
       const writeReply = () => relayPort.postMessage.mock.calls
         .map((call: unknown[]) => call[0] as Record<string, unknown>)
         .find((message) => message['type'] === 'command_result' && message['commandId'] === 'write');
-      // The value check hashes with real Web Crypto, which takes a few turns.
-      for (let attempt = 0; attempt < 40 && !writeReply(); attempt++) await flushPromises();
+      // The value check hashes with real Web Crypto, which runs off the main thread, so a loaded machine needs
+      // time rather than a fixed number of turns.
+      const deadline = Date.now() + 10_000;
+      while (!writeReply() && Date.now() < deadline) await flushPromises();
 
       const reply = writeReply();
       expect(reply).toEqual(expect.objectContaining({

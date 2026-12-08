@@ -260,8 +260,9 @@ export function buildConnectorMutationApproval(
   };
   const to = addresses('toRecipients');
   const cc = addresses('ccRecipients');
-  const who = toolName === 'graph_mail_delete_draft'
-    ? `${to ? `, to ${to}` : ''}${cc ? `, cc ${cc}` : ''}` : '';
+  const bcc = addresses('bccRecipients');
+  const who = toolName === 'graph_mail_send' || toolName === 'graph_mail_delete_draft'
+    ? `${to ? `, to ${to}` : ''}${cc ? `, cc ${cc}` : ''}${bcc ? `, bcc ${bcc}` : ''}` : '';
   return {
     description: `Allow ${describeChange(toolName)} through ${connectorName}${subject ? `, subject ${subject}` : ''}${who}?${warning}`,
     details: {
@@ -271,6 +272,7 @@ export function buildConnectorMutationApproval(
       subject,
       to,
       cc,
+      bcc,
       eventId: label(args['eventId']),
       messageId: label(args['messageId']),
       attendeeCount,

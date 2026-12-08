@@ -17,8 +17,8 @@ function setup() {
   const graphClient: NonNullable<GraphConnectorDependencies['graphClient']> = {
     listCalendars: async () => [], listEvents: async () => [],
     createEvent: vi.fn(async () => ({ id: 'event-1' })), updateEvent: async () => ({}), deleteEvent: async () => undefined,
-    searchMail: async () => [], readMail: async () => ({}), listMailFolders: async () => [],
-    createMailDraft: async () => ({}), sendMailDraft: vi.fn(async () => undefined),
+    searchMail: async () => [], readMail: async () => ({ isDraft: true }), listMailFolders: async () => [],
+    createMailDraft: async () => ({}), createMailReply: async () => ({}), sendMailDraft: vi.fn(async () => undefined),
     deleteMailDraft: vi.fn(async () => undefined),
     listMailAttachments: vi.fn(async () => [{ id: 'attachment-1', name: 'targets.xlsx' }]),
     getMailAttachment: vi.fn(async () => ({ name: 'targets.xlsx', contentType: 'application/octet-stream', bytes: Buffer.from('xlsx') })),
@@ -70,20 +70,48 @@ describe('GraphConnectorService', () => {
   it('refuses writes when the writable-account policy changes during token retrieval', async () => {
     const accounts = [{ accountKey: 'account', username: 'user@example.test', tenant: 'tenant', createdAt: 1, updatedAt: 1 }];
     let permitted = ['user@example.test'];
-    const fetch = vi.fn(async () => new Response(null, { status: 202 }));
+    // The only request allowed out is the read that fills the approval card, never the send.
+    const fetch = vi.fn(async (_url: string | URL, _init?: RequestInit) => new Response(JSON.stringify({ isDraft: true }), { status: 200 }));
+    let approved = false;
     const service = new GraphConnectorService({
       authManager: { connectAccount: vi.fn(), listAccounts: vi.fn(), removeAccount: vi.fn() },
       listStoredAccounts: () => accounts,
       writableAccountEmails: () => permitted, updateWritableAccountEmails: vi.fn(),
       alwaysAllowedChanges: () => ({}), updateAlwaysAllowedChanges: vi.fn(),
       createGraphClient: (requestContext) => new GraphClient({
-        tokenProvider: { getAccessToken: async () => { permitted = []; return 'TOKEN_PLACEHOLDER'; } },
+        tokenProvider: { getAccessToken: async () => { if (approved) permitted = []; return 'TOKEN_PLACEHOLDER'; } },
         fetch, requestContext,
       }),
     });
-    await expect(service.callTool('account', 'graph_mail_send', { messageId: 'draft-placeholder' }, true, async () => true))
-      .rejects.toThrow(/not permitted/);
-    expect(fetch).not.toHaveBeenCalled();
+    await expect(service.callTool('account', 'graph_mail_send', { messageId: 'draft-placeholder' }, true, async () => {
+      approved = true;
+      return true;
+    })).rejects.toThrow(/not permitted/);
+    expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(['GET']);
+  });
+
+  it('stops completing a reply draft once agents may no longer write to the account', async () => {
+    const accounts = [{ accountKey: 'account', username: 'user@example.test', tenant: 'tenant', createdAt: 1, updatedAt: 1 }];
+    let permitted = ['user@example.test'];
+    const methods: string[] = [];
+    const fetch = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      methods.push(init?.method ?? 'GET');
+      if (init?.method === 'POST') permitted = [];
+      return new Response(JSON.stringify({ id: 'reply', isDraft: false, body: { contentType: 'html', content: '' } }), { status: 200 });
+    });
+    const service = new GraphConnectorService({
+      authManager: { connectAccount: vi.fn(), listAccounts: vi.fn(), removeAccount: vi.fn() },
+      listStoredAccounts: () => accounts,
+      writableAccountEmails: () => permitted, updateWritableAccountEmails: vi.fn(),
+      alwaysAllowedChanges: () => ({}), updateAlwaysAllowedChanges: vi.fn(),
+      createGraphClient: (requestContext) => new GraphClient({
+        tokenProvider: { getAccessToken: async () => 'TOKEN_PLACEHOLDER' }, fetch, requestContext,
+      }),
+    });
+    await expect(service.callTool('account', 'graph_mail_create_reply',
+      { messageId: 'message', body: { contentType: 'text', content: 'Example' } }, true))
+      .rejects.toThrow(/couldn't be completed.*not permitted/);
+    expect(methods).toEqual(['GET', 'POST']);
   });
 
   it('remembers "Always allow" per account email and change, and forgets it on request', () => {

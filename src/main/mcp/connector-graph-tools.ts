@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { GraphMailAttachmentFile, GraphSearchMailInput } from '../graph/graph-client';
+import type { GraphMailReplyInput } from '../graph/graph-mail-reply';
 import type { McpServerToolDefinition } from './mcp-server-tools';
 import { MAIL_ATTACHMENT_MAX_BYTES, saveMailAttachmentFile } from './mail-attachment-file';
 import {
@@ -20,6 +21,7 @@ export interface GraphMailClientForTools {
   getMailAttachment(accountKey: string, messageId: string, attachmentId: string, maxBytes: number): Promise<GraphMailAttachmentFile>;
   listMailFolders(accountKey: string, folderId?: string): Promise<unknown>;
   createMailDraft(accountKey: string, message: Record<string, unknown>): Promise<unknown>;
+  createMailReply(accountKey: string, messageId: string, input: GraphMailReplyInput): Promise<Record<string, unknown>>;
   sendMailDraft(accountKey: string, messageId: string): Promise<unknown>;
   deleteMailDraft(accountKey: string, messageId: string): Promise<unknown>;
 }
@@ -54,15 +56,22 @@ export const MailSaveAttachmentArgsSchema = z.object({
   attachmentId: z.string().trim().min(1).max(2_048),
 }).strict();
 export const MailListFoldersArgsSchema = z.object({ folderId: IdSchema.optional() }).strict();
+const MailBodySchema = z.object({
+  contentType: z.enum(['text', 'html']),
+  content: z.string().max(100_000),
+}).strict();
 export const MailCreateDraftArgsSchema = z.object({
   subject: z.string().trim().min(1).max(255),
-  body: z.object({
-    contentType: z.enum(['text', 'html']),
-    content: z.string().max(100_000),
-  }).strict(),
+  body: MailBodySchema,
   toRecipients: z.array(RecipientSchema).min(1).max(100),
   ccRecipients: z.array(RecipientSchema).max(100).optional(),
   bccRecipients: z.array(RecipientSchema).max(100).optional(),
+}).strict();
+export const MailCreateReplyArgsSchema = z.object({
+  messageId: IdSchema,
+  body: MailBodySchema,
+  replyAll: z.boolean().optional(),
+  ccRecipients: z.array(RecipientSchema).max(100).optional(),
 }).strict();
 export const MailSendArgsSchema = MailReadArgsSchema;
 export const MailDeleteDraftArgsSchema = MailReadArgsSchema;
@@ -167,28 +176,56 @@ function mailTools(accountKey: string, dependencies: GraphConnectorDependencies)
       MailListFoldersArgsSchema, (client, args) => client.listMailFolders(accountKey, args.folderId)),
     tool('graph_mail_create_draft', 'Create an unsent draft in this agent-writable Microsoft 365 account.',
       MailCreateDraftArgsSchema, (client, args) => client.createMailDraft(accountKey, args), true),
+    tool('graph_mail_create_reply', 'Create an unsent reply draft to one email in this agent-writable Microsoft 365 account, '
+      + 'in the same thread with the earlier messages quoted underneath. Set replyAll to include everyone on it; '
+      + 'ccRecipients adds more people to Cc. No Outlook signature is added. Send it with graph_mail_send.',
+      MailCreateReplyArgsSchema, async (client, { messageId, ...reply }) => {
+        const original = await withMessageNotFound(() => client.readMail(accountKey, messageId));
+        if ((original as Record<string, unknown>)['isDraft'] === true) {
+          throw new Error("That email is an unsent draft, so it can't be replied to.");
+        }
+        // The email can still be deleted between the read and createReply.
+        const draft = await withMessageNotFound(() => client.createMailReply(accountKey, messageId, reply));
+        return {
+          id: draft['id'], subject: draft['subject'], conversationId: draft['conversationId'],
+          toRecipients: draft['toRecipients'], ccRecipients: draft['ccRecipients'],
+        };
+      }, true),
     tool('graph_mail_send', 'Send an existing draft from this agent-writable Microsoft 365 account. Requires operator approval.',
-      MailSendArgsSchema, (client, args) => client.sendMailDraft(accountKey, args.messageId), true, true),
+      MailSendArgsSchema, (client, args) => client.sendMailDraft(accountKey, args.messageId), true, true,
+      async (client, args) => {
+        const draft = await requireDraft(client, accountKey, args.messageId, 'sent');
+        // Bcc too: the card must name everyone the email goes to.
+        return { ...draftForApproval(args.messageId, draft), bccRecipients: draft['bccRecipients'] };
+      }),
     tool('graph_mail_delete_draft', 'Delete an unsent draft from this agent-writable Microsoft 365 account. It goes to Deleted Items. Requires operator approval.',
       MailDeleteDraftArgsSchema, async (client, args) => {
         // Read again after approval: a draft sent while the card was open must not be deleted.
-        await requireDraft(client, accountKey, args.messageId);
+        await requireDraft(client, accountKey, args.messageId, 'deleted');
         await withDraftNotFound(() => client.deleteMailDraft(accountKey, args.messageId));
-      }, true, true, async (client, args) => {
-        const draft = await requireDraft(client, accountKey, args.messageId);
-        return {
-          messageId: args.messageId, subject: draft['subject'],
-          toRecipients: draft['toRecipients'], ccRecipients: draft['ccRecipients'],
-        };
-      }),
+      }, true, true, async (client, args) =>
+        draftForApproval(args.messageId, await requireDraft(client, accountKey, args.messageId, 'deleted'))),
   ];
 }
 
-/** Reads a message and refuses unless it is an unsent draft, so this tool can never delete real mail. */
-async function requireDraft(client: GraphMailClientForTools, accountKey: string, messageId: string): Promise<Record<string, unknown>> {
+/** What an approval card shows about a draft: never its body. */
+function draftForApproval(messageId: string, draft: Record<string, unknown>): Record<string, unknown> {
+  return {
+    messageId, subject: draft['subject'],
+    toRecipients: draft['toRecipients'], ccRecipients: draft['ccRecipients'],
+  };
+}
+
+/** Reads a message and refuses unless it is an unsent draft, so real mail is never sent again or deleted. */
+async function requireDraft(
+  client: GraphMailClientForTools,
+  accountKey: string,
+  messageId: string,
+  action: 'sent' | 'deleted',
+): Promise<Record<string, unknown>> {
   const message = await withDraftNotFound(() => client.readMail(accountKey, messageId));
   if (typeof message !== 'object' || message === null || (message as Record<string, unknown>)['isDraft'] !== true) {
-    throw new Error("That message isn't a draft, so it wasn't deleted.");
+    throw new Error(`That message isn't a draft, so it wasn't ${action}.`);
   }
   return message as Record<string, unknown>;
 }
@@ -204,8 +241,9 @@ async function withDraftNotFound<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Anchored: only Graph's own error, never a message of ours that quotes one (such as a half-made reply draft). */
 const isNotFound = (error: unknown): boolean =>
-  error instanceof Error && /graph_api_error:(404|400:.*malformed)/i.test(error.message);
+  error instanceof Error && /^graph_api_error:(404|400:.*malformed)/i.test(error.message);
 const MESSAGE_NOT_FOUND = "That email wasn't found in this Microsoft 365 account. Check the messageId from graph_mail_search.";
 
 async function withMessageNotFound<T>(operation: () => Promise<T>): Promise<T> {

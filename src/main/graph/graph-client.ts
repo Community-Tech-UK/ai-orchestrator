@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { replyDraftUpdate, type GraphMailReplyInput } from './graph-mail-reply';
 
 const GRAPH_BASE_URL = 'https://graph.microsoft.com/v1.0';
 const GRAPH_TIME_ZONE_PREFERENCE = 'outlook.timezone="Europe/London"';
@@ -181,6 +182,28 @@ export class GraphClient {
 
   createMailDraft(accountKey: string, message: GraphRecord): Promise<GraphRecord> {
     return this.request(accountKey, 'POST', '/me/messages', { json: message });
+  }
+
+  /**
+   * Makes an unsent reply in the original conversation, with the earlier messages quoted underneath.
+   * The one-step /reply and /replyAll send at once, skipping the send approval, so are never used.
+   */
+  async createMailReply(accountKey: string, messageId: string, input: GraphMailReplyInput): Promise<GraphRecord> {
+    const action = input.replyAll ? 'createReplyAll' : 'createReply';
+    const draft = await this.request<GraphRecord>(accountKey, 'POST', `/me/messages/${encode(messageId)}/${action}`);
+    const draftId = String(draft['id']);
+    try {
+      return await this.request(accountKey, 'PATCH', `/me/messages/${encode(draftId)}`, {
+        json: replyDraftUpdate(draft, input),
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `The reply draft was created but couldn't be completed, so don't send it. `
+        + `Delete it with graph_mail_delete_draft (messageId ${draftId}). ${reason}`,
+        { cause: error },
+      );
+    }
   }
 
   async sendMailDraft(accountKey: string, messageId: string): Promise<void> {

@@ -127,6 +127,30 @@ describe('Microsoft 365 connector approvals', () => {
   });
 });
 
+describe('Microsoft 365 send approval', () => {
+  const person = (address: string) => ({ emailAddress: { address } });
+
+  it('shows the subject, To and Cc of what is about to be sent', () => {
+    const approval = buildConnectorMutationApproval('m365-example', 'account', 'graph_mail_send', {
+      messageId: 'draft-1', subject: 'RE: Planning',
+      toRecipients: [person('to@example.test')], ccRecipients: [person('cc@example.test')], bccRecipients: [],
+    });
+    expect(approval.description).toBe(
+      'Allow mail send through m365-example, subject RE: Planning, to to@example.test, cc cc@example.test? This sends the draft to its recipients.',
+    );
+    expect(approval.details).toMatchObject({
+      subject: 'RE: Planning', to: 'to@example.test', cc: 'cc@example.test', bcc: '', messageId: 'draft-1', recipientCount: 2,
+    });
+  });
+
+  it('names Bcc recipients too, so nobody receives it unseen', () => {
+    const approval = buildConnectorMutationApproval('m365-example', 'account', 'graph_mail_send', {
+      messageId: 'draft-1', subject: 'Planning', toRecipients: [person('to@example.test')], bccRecipients: [person('hidden@example.test')],
+    });
+    expect(approval.description).toContain('to to@example.test, bcc hidden@example.test?');
+  });
+});
+
 describe('Microsoft 365 draft deletion approval', () => {
   it('shows the draft subject and recipients and says it goes to Deleted Items', () => {
     const approval = buildConnectorMutationApproval('m365-example', 'account', 'graph_mail_delete_draft', {

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-07-m365-mail-reply_plan.md",
+      "sha256": "bce091f597812b955b19e801bc5577312a9ffbb1033e59c21b3765a83aade4ec",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-07-m365-mail-reply_history.md",
+      "sha256": "b5e7a0f9fb48a4a246a8e392df7edc0a61ed1b77e8fd3439dbe1538c9081f0e5",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-07-m365-mail-reply_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-07-m365-mail-reply_plan_completed.md",
+      "sha256": "32cae59b8a8a945441310b317489776514d17ad2161d95f808f290516073f8be"
+    },
+    {
+      "relativePath": "2026-12-07-m365-mail-reply_plan_history_d71e5deae12f04d6753ba04af9dad5e2ca7b8c054d41d4cbe7d165f578c2e5b5_completed.md",
+      "sha256": "7310e6b82c3665a22d382e622205b6798a82e5a74e85eeead79b3d001c271349"
+    }
+  ]
+}

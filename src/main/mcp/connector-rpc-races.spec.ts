@@ -15,7 +15,11 @@ function setup() {
   let answer!: (value: boolean) => void;
   const approval = new Promise<boolean>((resolve) => { answer = resolve; });
   let tokenHook: () => Promise<void> = async () => undefined;
-  const fetch = vi.fn(async () => new Response(null, { status: 202 }));
+  // Sending reads the draft first to fill the card; only other methods deliver anything.
+  const fetch = vi.fn(async (_url: string | URL, init?: RequestInit) => init?.method === 'GET'
+    ? new Response(JSON.stringify({ isDraft: true }), { status: 200 })
+    : new Response(null, { status: 202 }));
+  const deliveries = () => fetch.mock.calls.filter(([, init]) => init?.method !== 'GET');
   const runtime = {
     access, repo: { list: () => records }, auth: { getAccessToken: vi.fn() },
     graph: {
@@ -37,7 +41,7 @@ function setup() {
   const call = (context: GraphRequestContext = {}) => dispatchConnectorRpc('connectors.graph', 'session', {
     name: 'm365-example', method: 'tools/call', params: { name: 'graph_mail_send', arguments: { messageId: 'draft-placeholder' } },
   }, runtime, context);
-  return { record, access, fetch, answer, approvalRequested, call,
+  return { record, access, deliveries, answer, approvalRequested, call,
     remove: () => { records = []; },
     duringToken: (hook: typeof tokenHook) => { tokenHook = hook; } };
 }
@@ -58,18 +62,18 @@ describe('Microsoft 365 connector mutation ownership', () => {
       }
       test.answer(true);
       await expect(operation).rejects.toThrow();
-      expect(test.fetch).not.toHaveBeenCalled();
+      expect(test.deliveries()).toHaveLength(0);
     },
   );
 
   it('rechecks connector ownership after token retrieval immediately before sending', async () => {
     const test = setup();
-    test.duringToken(async () => { test.record.autoConnect = false; });
     const operation = test.call();
     await test.approvalRequested;
+    test.duringToken(async () => { test.record.autoConnect = false; });
     test.answer(true);
     await expect(operation).rejects.toThrow();
-    expect(test.fetch).not.toHaveBeenCalled();
+    expect(test.deliveries()).toHaveLength(0);
   });
 
   it('rejects a disconnected request while approval is pending, even before a decision arrives', async () => {
@@ -87,7 +91,7 @@ describe('Microsoft 365 connector mutation ownership', () => {
       test.answer(false);
       await settled;
     }
-    expect(test.fetch).not.toHaveBeenCalled();
+    expect(test.deliveries()).toHaveLength(0);
   });
 
   it('refuses a terminated session after approval', async () => {
@@ -98,6 +102,6 @@ describe('Microsoft 365 connector mutation ownership', () => {
     active = false;
     test.answer(true);
     await expect(operation).rejects.toThrow('session ended');
-    expect(test.fetch).not.toHaveBeenCalled();
+    expect(test.deliveries()).toHaveLength(0);
   });
 });

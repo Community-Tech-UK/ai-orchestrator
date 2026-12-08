@@ -3,7 +3,7 @@ import { z } from 'zod';
 /** The Microsoft 365 change tools: the only ones "Always allow" can be given for. */
 export const GRAPH_MUTATION_TOOLS: ReadonlySet<string> = new Set([
   'graph_calendar_create_event', 'graph_calendar_update_event', 'graph_calendar_delete_event',
-  'graph_mail_create_draft', 'graph_mail_send', 'graph_mail_delete_draft',
+  'graph_mail_create_draft', 'graph_mail_create_reply', 'graph_mail_send', 'graph_mail_delete_draft',
 ]);
 
 /** Account email (lower case) to the change tools James chose "Always allow" for. */
