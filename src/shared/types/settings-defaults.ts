@@ -167,7 +167,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   codexHelperAgentsChats: 'trial',
   codexHelperAgentsHarnessWork: 'trial',
   codexContextTuning: 'harness',
-  claudeHelperAgentModel: 'trial',
+  claudeHelperAgentModel: 'parent',
   // Checker skills-catalog trial (Oct-2 Phase D Step 3). A literal: this module is in the context worker's import closure.
   codexCheckerSkillCatalog: 'trial',
   cumulativeTokenCompactionTrigger: 0, // disabled by default (opt-in cost cap)

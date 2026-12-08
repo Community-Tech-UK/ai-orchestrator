@@ -52,7 +52,7 @@ describe('Phase 1 settings', () => {
   });
 
   it('validates the Claude helper model and Bash output cap without requiring an app restart', () => {
-    expect(DEFAULT_SETTINGS.claudeHelperAgentModel).toBe('trial');
+    expect(DEFAULT_SETTINGS.claudeHelperAgentModel).toBe('parent');
     expect(DEFAULT_SETTINGS.claudeBashOutputMaxChars).toBe(12_000);
     expect(coerceWritableSettingValue('claudeHelperAgentModel', 'sonnet').value).toBe('sonnet');
     expect(() => coerceWritableSettingValue('claudeHelperAgentModel', 'opus')).toThrow();
