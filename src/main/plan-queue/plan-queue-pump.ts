@@ -153,9 +153,9 @@ export async function pumpPlanQueue(host: QueuePumpHost): Promise<void> {
           const computerWait = placement?.kind === 'wait' ? placement.reason : null;
           // This Mac's load doesn't matter to a job waiting for another computer: it shows that reason below.
           if (overloaded && !elsewhere && !computerWait) continue;
-          // A step job waits for the step before it to land. If that one was skipped, there is nothing to build on.
+          // A step job waits for the step before it to land. If that one was skipped or discarded, there is nothing to build on.
           const hold = stepHold(items, item);
-          if (hold?.skipped) { host.transition(item, 'skipped', { detail: `Left out because Step ${hold.waitingFor} was skipped.` }); continue; }
+          if (hold?.leftOut) { host.transition(item, 'skipped', { detail: `Left out because Step ${hold.waitingFor} was ${hold.leftOut}.` }); continue; }
           if (hold) continue;
           // This Mac is switched off for jobs and every computer that could take this one is busy, paused or away: hold it, with the reason.
           if (computerWait) {

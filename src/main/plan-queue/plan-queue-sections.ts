@@ -19,13 +19,19 @@ export function stepsToRun(documentPath: string): number[] | null {
   catch { return null; }
 }
 
-/** What holds a step job back: the step before it in this run. Null when it may start. */
-export function stepHold(items: readonly PlanQueueItem[], item: PlanQueueItem): { waitingFor: number; skipped: boolean } | null {
+/**
+ * What holds a step job back: the step before it in this run. Null when it may start. `leftOut` says the step before can
+ * never land, because it was skipped or discarded (a discard leaves the job `parked` with `discardedAt`), so this one is
+ * left out too; it is null while the step before may still land (a set-aside step that was not discarded holds it).
+ */
+export function stepHold(items: readonly PlanQueueItem[], item: PlanQueueItem): { waitingFor: number; leftOut: 'skipped' | 'discarded' | null } | null {
   if (item.section == null) return null;
   const before = items
     .filter(other => other.sourceRef === item.sourceRef && other.section != null && other.section < item.section!)
     .sort((a, b) => b.section! - a.section!)[0];
-  return !before || before.state === 'landed' ? null : { waitingFor: before.section!, skipped: before.state === 'skipped' };
+  if (!before || before.state === 'landed') return null;
+  const leftOut = before.state === 'skipped' ? 'skipped' : before.state === 'parked' && before.discardedAt ? 'discarded' : null;
+  return { waitingFor: before.section!, leftOut };
 }
 
 /** The run's last job for a stepped document: the one that writes the plan's as-built summary. */
@@ -69,6 +75,6 @@ export function stepLabelFor(items: readonly PlanQueueItem[], item: PlanQueueIte
     number: item.section,
     position: siblings.filter(other => other.section! <= item.section!).length,
     of: siblings.length,
-    waitingFor: hold && !hold.skipped ? hold.waitingFor : null,
+    waitingFor: hold && !hold.leftOut ? hold.waitingFor : null,
   };
 }

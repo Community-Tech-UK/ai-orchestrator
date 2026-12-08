@@ -7,7 +7,7 @@ import { createSqliteWasmDatabase, initSqliteWasm } from '../db/sqlite-wasm-driv
 import { runLoopMigrations } from '../orchestration/loop-schema';
 import { WorkAdmission } from '../work-admission/work-admission';
 import { workSourceFor } from './plan-queue-work-sources';
-import { roundsKey, stepPlanProblem } from './plan-queue-sections';
+import { roundsKey, stepLabelFor, stepPlanProblem } from './plan-queue-sections';
 import { runToDto } from './plan-queue-messages';
 import { extractPlan, planSteps } from './plan-queue-plan-extract';
 import { buildVerifierPrompt, buildWorkerPrompt } from './plan-queue-prompts';
@@ -207,6 +207,47 @@ describe('running the steps in order', () => {
     await pumpPlanQueue(host);
     expect(items[2]).toMatchObject({ state: 'skipped', detail: 'Left out because Step 2 was skipped.' });
     expect(starts).toEqual([]);
+  });
+
+  it('leaves out the steps behind a discarded step, one after another, and starts nothing', async () => {
+    writeFileSync(join(folder, 'big_plan.md'), '# Big');
+    const items = steps('parked', 'queued', 'queued');
+    items[0].discardedAt = Date.now();
+    const { host, starts } = pumpOf(items);
+    await pumpPlanQueue(host);
+    expect(items[1]).toMatchObject({ state: 'skipped', detail: 'Left out because Step 1 was discarded.' });
+    await pumpPlanQueue(host);
+    expect(items[2]).toMatchObject({ state: 'skipped', detail: 'Left out because Step 2 was skipped.' });
+    expect(starts).toEqual([]);
+  });
+
+  it('holds a later step again when the discarded step is resumed, but a step already left out stays out', async () => {
+    writeFileSync(join(folder, 'big_plan.md'), '# Big');
+    // Resumed before the pump left anything out: only the resumed step starts, and step 2 waits for it.
+    const early = steps('parked', 'queued');
+    early[0].discardedAt = Date.now();
+    Object.assign(early[0], { state: 'queued', discardedAt: null });
+    const first = pumpOf(early);
+    await pumpPlanQueue(first.host);
+    expect(first.starts).toEqual(['step-1']);
+    expect(early[1].state).toBe('queued');
+    // Resumed after step 2 was left out: it stays skipped, and so does step 3 behind it.
+    const late = steps('parked', 'queued', 'queued');
+    late[0].discardedAt = Date.now();
+    const second = pumpOf(late);
+    await pumpPlanQueue(second.host);
+    Object.assign(late[0], { state: 'queued', discardedAt: null });
+    await pumpPlanQueue(second.host);
+    expect(second.starts).toEqual(['step-1']);
+    expect(late.map(item => item.state)).toEqual(['queued', 'skipped', 'skipped']);
+  });
+
+  it('shows no step to wait for behind a discarded step', () => {
+    const items = steps('parked', 'queued');
+    items[0].discardedAt = Date.now();
+    expect(stepLabelFor(items, items[1])).toMatchObject({ number: 2, waitingFor: null });
+    items[0].discardedAt = null;
+    expect(stepLabelFor(items, items[1])).toMatchObject({ number: 2, waitingFor: 1 });
   });
 
   it('does not hold a whole-document job', async () => {

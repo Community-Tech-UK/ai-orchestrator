@@ -371,7 +371,7 @@ describe('ContextCompactor', () => {
       expect(prompt).toContain('Newer conversation content wins');
     });
 
-    it('includes all 12 required section headers in the prompt', () => {
+    it('includes all 13 required section headers in the prompt', () => {
       const prompt = buildCompactionPrompt('some conversation text', null);
       expect(prompt).toContain('## Goal');
       expect(prompt).toContain('## Goal');
@@ -385,6 +385,7 @@ describe('ContextCompactor', () => {
       expect(prompt).toContain('## Relevant files');
       expect(prompt).toContain('## Next step if the user asks to continue');
       expect(prompt).toContain('## Critical context');
+      expect(prompt).toMatch(/## Critical context[\s\S]*## Unverified guesses/);
     });
 
     it('embeds conversation text in the prompt', () => {

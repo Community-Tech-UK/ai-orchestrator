@@ -19,6 +19,16 @@ describe('buildCompactionPrompt', () => {
     expect(prompt).toContain('next step');
   });
 
+  it('ends the template with Unverified guesses after Critical context, in the heading list and the example', () => {
+    const prompt = buildCompactionPrompt('new turn', null);
+    const headings = prompt.slice(prompt.indexOf('Your summary must use these headings:'));
+
+    expect(headings.trimEnd().split('\n').slice(-2)).toEqual(['## Critical context', '## Unverified guesses']);
+    expect(prompt).toContain('## Unverified guesses\nThe token expiry may be a clock-skew problem; not checked.');
+    expect(prompt).toMatch(/## Critical context\n[^\n]+\n## Unverified guesses/);
+    expect(prompt).toContain('anything you inferred and did not check');
+  });
+
   it('keeps prior summaries anchored when provided', () => {
     const prompt = buildCompactionPrompt('new turn', 'old summary');
 
