@@ -116,6 +116,8 @@ import {
   tryStartLoopFromPanel,
   type LoopStartRequestPayload,
 } from './input-panel-loop-start';
+import { tryKeepGoingOnPlan } from './keep-going-plan';
+import { PlanQueueIpcService } from '../../core/services/ipc/plan-queue-ipc.service';
 import { ComposerFilePreviews } from './composer-file-previews';
 import { ToastService } from '../../core/services/toast.service';
 import {
@@ -210,6 +212,7 @@ export class InputPanelComponent implements OnDestroy {
   protected voice = inject(VoiceConversationStore);
   private fileIpc = inject(FileIpcService);
   private toast = inject(ToastService);
+  private planQueueIpc = inject(PlanQueueIpcService);
   private filePreviews = new ComposerFilePreviews((file) => this.fileIpc.convertHeicToJpeg(file));
   private textareaRef = viewChild<ElementRef<HTMLTextAreaElement>>('textareaRef');
   private wakeupControlRef = viewChild<ElementRef<HTMLElement>>('wakeupControl');
@@ -1499,6 +1502,7 @@ export class InputPanelComponent implements OnDestroy {
       await this.tryStartLoopFromPanel();
       return;
     }
+    if (!this.isDraftComposer() && await this.tryKeepGoingOnPlan(text)) return;
     if (await this.handleSlashCommand(text)) return;
 
     // New sessions have nothing durable behind them until the main process
@@ -1555,6 +1559,26 @@ export class InputPanelComponent implements OnDestroy {
     }
 
     return false;
+  }
+
+  /** A plan file dropped with "keep going" goes to the Plan Queue, or starts `/goal` where the queue cannot take it. */
+  private tryKeepGoingOnPlan(text: string): Promise<boolean> {
+    return tryKeepGoingOnPlan({
+      sessionId: () => this.instanceId(),
+      hasLiveSession: () => !!this.instanceStoreRef.getInstance(this.instanceId()),
+      folder: () => this.workingDirectory(),
+      pendingFiles: () => this.pendingFiles(),
+      pendingFolders: () => this.pendingFolders(),
+      savedFolders: () => this.settingsStore.settings().planQueueFolders ?? [],
+      linkedFolders: () => (this.settingsStore.settings().planQueueLinearFolderLinks ?? []).map((link) => link.folder),
+      preview: (payload) => this.planQueueIpc.preview(payload),
+      start: (payload) => this.planQueueIpc.start(payload),
+      goalCommandId: () => this.commandStore.getCommandByName('goal')?.id,
+      executeCommand: (id, instanceId, args) => this.commandStore.executeCommand(id, instanceId, args),
+      toast: (message, kind) => this.toast.show(message, kind),
+      removeFile: (file) => this.removeFile.emit(file),
+      clearMessage: () => this.clearSubmittedMessage(),
+    }, text);
   }
 
   private clearSubmittedMessage(): void {
