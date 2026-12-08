@@ -359,6 +359,8 @@ describe('a ticket that changes stops the run without asking anyone', { timeout:
     const item = () => store.listItems(run.id)[0];
 
     await vi.waitFor(() => expect(changes).toHaveLength(1), { timeout: 30_000, interval: 25 });
+    // The service is told before the stop reason is written, so wait for the write instead of a fixed pause, which a loaded machine outruns.
+    await vi.waitFor(() => expect(item().detail).toBe(ticketSpareTimeStopSentence('ORC-12')), { timeout: 30_000, interval: 25 });
     await settle(6);
 
     expect(changes).toEqual([[item().id, 'changed']]);

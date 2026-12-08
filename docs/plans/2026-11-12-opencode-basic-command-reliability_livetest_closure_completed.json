@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-11-12-opencode-basic-command-reliability_livetest.md",
+      "sha256": "75105a69091ef924491ec7a30ad2c52f57ffd78c39db7728dcf856d614007e54",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-11-12-opencode-basic-command-reliability_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-11-12-opencode-basic-command-reliability_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-11-12-opencode-basic-command-reliability_livetest_completed.md",
+      "sha256": "32660550cc392e2ddc0871ab904288c77c46780cd41908566c45c9200a5e62b5"
+    }
+  ]
+}
