@@ -65,7 +65,6 @@ import { resolveEscapeRouting, type DockToast } from './session-status-dock.rule
 import { SessionStatusCardComponent } from './session-status-card.component';
 import { CrossModelReviewIpcService } from '../../core/services/ipc/cross-model-review-ipc.service';
 import { OrchestrationHudComponent } from '../orchestration/orchestration-hud.component';
-import { LoopStopConfirmService } from '../loop/loop-stop-confirm.service';
 import { LoopControlComponent } from '../loop/loop-control.component';
 import { LoopStore } from '../../core/state/loop.store';
 import { LoopPromptHistoryService } from '../loop/loop-prompt-history.service';
@@ -172,7 +171,6 @@ export class InstanceDetailComponent {
   private providerIpc = inject(ProviderIpcService);
   private crossModelReviewService = inject(CrossModelReviewIpcService);
   private quickActionDispatcher = inject(QuickActionDispatcherService);
-  private loopStopConfirm = inject(LoopStopConfirmService);
   private loopStore = inject(LoopStore);
   private loopPromptHistory = inject(LoopPromptHistoryService);
   private automationStore = inject(AutomationStore);
@@ -1249,13 +1247,6 @@ export class InstanceDetailComponent {
       this.store.setError(`Loop start failed: ${msg}`);
       onResolved(false, msg);
     }
-  }
-
-  async onLoopStopRequested(): Promise<void> {
-    const inst = this.store.selectedInstance();
-    if (!inst) return;
-    const a = this.loopStore.activeForChat(inst.id)();
-    if (a) this.loopStopConfirm.request(a.id, a.config.isolateLoopWorkspaces === true, { chatId: a.chatId });
   }
 
   async onWelcomeStartSessionWithWorkflow(event: {

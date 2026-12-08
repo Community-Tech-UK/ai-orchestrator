@@ -46,15 +46,6 @@ class AgentSelectorStub {
   @Input() selectedAgentId = 'build';
   @Output() agentSelected = new EventEmitter<unknown>();
 }
-@Component({ selector: 'app-loop-toggle', standalone: true, template: '' })
-class LoopToggleStub {
-  @Input() chatId: string | null = null;
-  @Input() workspaceCwd: string | null = null;
-  @Input() hasTypedText = false;
-  @Input() panelOpen = false;
-  @Output() openConfig = new EventEmitter<void>();
-  @Output() stopRequested = new EventEmitter<void>();
-}
 @Component({ selector: 'app-loop-config-panel', standalone: true, template: '' })
 class LoopConfigPanelStub {
   @Input() workspaceCwd = '';
@@ -133,7 +124,7 @@ describe('InputPanelComponent continue button, queue reason and compaction wordi
         styleUrl: undefined,
         styleUrls: [],
         imports: [
-          AgentSelectorStub, LoopToggleStub, LoopConfigPanelStub, ComposerToolbarStub, ComposerQueueStub,
+          AgentSelectorStub, LoopConfigPanelStub, ComposerToolbarStub, ComposerQueueStub,
           ComposerAutocompleteStub, ImageLightboxStub, InterruptedContinuationStub,
         ],
       },

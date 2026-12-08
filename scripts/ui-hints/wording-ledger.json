@@ -756,25 +756,29 @@
     "id": "1491e04cff3f2a50",
     "owner": "src/renderer/app/features/loop/loop-toggle.component.ts",
     "text": "Loop ON — click to stop",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Loop switch removed (December plan 08): a running loop is stopped from its strip's Stop button"
   },
   {
     "id": "98adcdc0321e8eb2",
     "owner": "src/renderer/app/features/loop/loop-toggle.component.ts",
     "text": "Click to close the loop config panel",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Loop switch removed (December plan 08): the loop panel is closed with its own Close button"
   },
   {
     "id": "c6cf4567be2007d9",
     "owner": "src/renderer/app/features/loop/loop-toggle.component.ts",
     "text": "Pick a working folder to enable Loop Mode",
-    "why": "long"
+    "why": "long",
+    "retired": "Loop switch removed (December plan 08): the working-folder hint went with the switch"
   },
   {
     "id": "d0c0ae635b3ee571",
     "owner": "src/renderer/app/features/loop/loop-toggle.component.ts",
     "text": "Click to open the loop config panel",
-    "why": "long"
+    "why": "long",
+    "retired": "Loop switch removed (December plan 08): the loop panel opens from Reattempt on a past run"
   },
   {
     "id": "167fcfb73a2911c4",

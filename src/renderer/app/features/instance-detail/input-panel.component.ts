@@ -48,7 +48,6 @@ import { PerfInstrumentationService } from '../../core/services/perf-instrumenta
 import { PromptHistoryStore } from '../../core/state/prompt-history.store';
 import { AgentSelectorComponent } from '../agents/agent-selector.component';
 import { CompactModelPickerComponent } from '../models/compact-model-picker.component';
-import { LoopToggleComponent } from '../loop/loop-toggle.component';
 import { LoopConfigPanelComponent } from '../loop/loop-config-panel.component';
 import { LoopPanelOpenerService } from '../loop/loop-panel-opener.service';
 import type { LoopStartConfigInput } from '../../core/services/ipc/loop-ipc.service';
@@ -174,7 +173,6 @@ const LOOP_START_ACK_TIMEOUT_MS = 30_000;
     ColdCacheChipComponent,
     ComposerQuotaNoticeComponent,
     RunReadinessBannerComponent,
-    LoopToggleComponent,
     LoopConfigPanelComponent,
     ImageLightboxComponent,
     CopilotAccountChipComponent,
@@ -327,7 +325,6 @@ export class InputPanelComponent implements OnDestroy {
     retryMode: 'transcript-only';
   }>();
   loopStartRequested = output<LoopStartRequestPayload>();
-  loopStopRequested = output<void>();
   /**
    * Emitted when the user clicks the stop button rendered in place of the
    * send button while the instance is busy/respawning. The parent should
@@ -386,28 +383,11 @@ export class InputPanelComponent implements OnDestroy {
     this.latestLoopValid.set(valid);
   }
 
-  /** Toggle Loop Mode armed/unarmed. Called when the loop toggle is clicked
-   *  from a non-active state. */
-  onLoopOpenConfig(): void {
-    if (this.loopArmed()) {
-      this.loopArmed.set(false);
-      this.showLoopPanel.set(false);
-      this.loopStartError.set(null);
-      this.pendingSeedPrompt.set(null);
-      return;
-    }
-    this.loopArmed.set(true);
-    this.showLoopPanel.set(true);
-  }
-
-  /** The toggle was clicked while a loop is running — propagate up so the
-   *  parent can cancel it via `loopStore.cancel(activeLoopId)`. */
-  onLoopStopRequested(): void {
-    this.loopStopRequested.emit();
-  }
-
+  /** The panel's Close button is the off switch: closing it puts Send back to an ordinary send. */
   onLoopPanelDismissed(): void {
     this.showLoopPanel.set(false);
+    this.loopArmed.set(false);
+    this.loopStartError.set(null);
     this.pendingSeedPrompt.set(null);
   }
 

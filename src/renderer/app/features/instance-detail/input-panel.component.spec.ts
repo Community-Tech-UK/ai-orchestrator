@@ -135,20 +135,6 @@ class CompactModelPickerStubComponent {
 }
 
 @Component({
-  selector: 'app-loop-toggle',
-  standalone: true,
-  template: '',
-})
-class LoopToggleStubComponent {
-  @Input() chatId: string | null = null;
-  @Input() workspaceCwd: string | null = null;
-  @Input() hasTypedText = false;
-  @Input() panelOpen = false;
-  @Output() openConfig = new EventEmitter<void>();
-  @Output() stopRequested = new EventEmitter<void>();
-}
-
-@Component({
   selector: 'app-loop-config-panel',
   standalone: true,
   template: '',
@@ -292,7 +278,6 @@ describe('InputPanelComponent composer autocomplete integration', () => {
           ComposerBannersStubComponent,
           ComposerRecoveryBannerComponent,
           RunReadinessBannerComponent,
-          LoopToggleStubComponent,
           LoopConfigPanelStubComponent,
           ComposerToolbarStubComponent,
           QuickAskPanelStubComponent,
@@ -364,6 +349,11 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement.querySelector('.btn-attach') as HTMLButtonElement).disabled).toBe(false);
     expect(fixture.nativeElement.querySelector('.attachment-unavailable')).toBeNull();
+  });
+
+  it('renders no Loop switch in the composer', () => {
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-loop-toggle')).toBeNull();
   });
 
   it('uses the draft provider and local-model runtime target before a session exists', () => {
@@ -1167,7 +1157,8 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     it('shows Stop while busy with the loop panel open', () => {
       fixture.componentRef.setInput('isBusy', true);
       fixture.detectChanges();
-      component.onLoopOpenConfig();
+      component.loopArmed.set(true);
+      component.showLoopPanel.set(true);
       fixture.detectChanges();
       expect(component.loopArmed()).toBe(true);
       expect(stopButton()).not.toBeNull();

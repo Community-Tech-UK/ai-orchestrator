@@ -373,14 +373,6 @@
         >
           <span class="attach-icon">+</span>
         </button>
-        <app-loop-toggle
-          [chatId]="loopChatId()"
-          [workspaceCwd]="workingDirectory()"
-          [hasTypedText]="message().length > 0"
-          [panelOpen]="loopArmed()"
-          (openConfig)="onLoopOpenConfig()"
-          (stopRequested)="onLoopStopRequested()"
-        />
         @if (showWakeupControls()) {
           <div class="wakeup-control" #wakeupControl>
             <button

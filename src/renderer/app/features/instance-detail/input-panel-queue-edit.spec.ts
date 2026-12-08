@@ -106,20 +106,6 @@ class AgentSelectorStubComponent {
 }
 
 @Component({
-  selector: 'app-loop-toggle',
-  standalone: true,
-  template: '',
-})
-class LoopToggleStubComponent {
-  @Input() chatId: string | null = null;
-  @Input() workspaceCwd: string | null = null;
-  @Input() hasTypedText = false;
-  @Input() panelOpen = false;
-  @Output() openConfig = new EventEmitter<void>();
-  @Output() stopRequested = new EventEmitter<void>();
-}
-
-@Component({
   selector: 'app-loop-config-panel',
   standalone: true,
   template: '',
@@ -213,7 +199,6 @@ describe('InputPanelComponent queued message editing', () => {
         styleUrls: [],
         imports: [
           AgentSelectorStubComponent,
-          LoopToggleStubComponent,
           LoopConfigPanelStubComponent,
           ComposerToolbarStubComponent,
           ComposerQueueStubComponent,
@@ -387,23 +372,20 @@ describe('InputPanelComponent queued message editing', () => {
     expect(error).toBeNull();
   });
 
-  it('does not fall back to normal send when loop is armed but the config panel is hidden', async () => {
+  it('closing the loop panel switches loop mode off', async () => {
     const component = fixture.componentInstance;
     const sent: string[] = [];
-    const loopStarts: { config: { initialPrompt: string }; firstMessage: string }[] = [];
+    const loopStarts: unknown[] = [];
     (component as unknown as {
       sendMessage: { subscribe(callback: (text: string) => void): void };
-      loopStartRequested: {
-        subscribe(callback: (event: { config: { initialPrompt: string }; firstMessage: string }) => void): void;
-      };
+      loopStartRequested: { subscribe(callback: (event: unknown) => void): void };
     }).sendMessage.subscribe((text) => sent.push(text));
     (component as unknown as {
-      loopStartRequested: {
-        subscribe(callback: (event: { config: { initialPrompt: string }; firstMessage: string }) => void): void;
-      };
+      loopStartRequested: { subscribe(callback: (event: unknown) => void): void };
     }).loopStartRequested.subscribe((event) => loopStarts.push(event));
 
-    component.onLoopOpenConfig();
+    component.loopArmed.set(true);
+    component.showLoopPanel.set(true);
     component.onLoopValidityChange(true);
     component.onLoopConfigChange({
       initialPrompt: 'continue until done',
@@ -414,16 +396,14 @@ describe('InputPanelComponent queued message editing', () => {
     component.onLoopPanelDismissed();
     component.message.set('implement the plan');
 
+    expect(component.loopArmed()).toBe(false);
+    expect(component.showLoopPanel()).toBe(false);
+    expect(component.sendButtonLabel()).not.toBe('Start loop');
+
     await component.onSend();
 
-    expect(sent).toEqual([]);
-    expect(loopStarts).toHaveLength(1);
-    expect(loopStarts[0]).toMatchObject({
-      firstMessage: 'implement the plan',
-      config: {
-        initialPrompt: 'implement the plan',
-      },
-    });
+    expect(loopStarts).toEqual([]);
+    expect(sent).toEqual(['implement the plan']);
   });
 
   it('recovers the loop composer if the parent never acknowledges loop start', async () => {
@@ -437,7 +417,8 @@ describe('InputPanelComponent queued message editing', () => {
         };
       }).loopStartRequested.subscribe((event) => loopStarts.push(event));
 
-      component.onLoopOpenConfig();
+      component.loopArmed.set(true);
+      component.showLoopPanel.set(true);
       component.onLoopValidityChange(true);
       component.onLoopConfigChange({
         initialPrompt: 'continue until done',
@@ -482,7 +463,8 @@ describe('InputPanelComponent queued message editing', () => {
       loopStartRequested: { subscribe(callback: (event: { onResolved: (ok: boolean) => void }) => void): void };
     }).loopStartRequested.subscribe((event) => loopStarts.push(event));
 
-    component.onLoopOpenConfig();
+    component.loopArmed.set(true);
+    component.showLoopPanel.set(true);
     component.onLoopValidityChange(true);
     component.onLoopConfigChange({
       initialPrompt: 'continue until done',
