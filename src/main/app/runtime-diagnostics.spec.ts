@@ -146,4 +146,38 @@ describe('installChatToolUsageLog', () => {
     source.emit('instance:removed', 'chat-unknown');
     expect(log.info).toHaveBeenCalledTimes(1);
   });
+
+  it('counts tool calls that arrive as tool_use output messages, once per id, without arguments', () => {
+    const source = new EventEmitter();
+    const log = { info: vi.fn() };
+    installChatToolUsageLog(source, log);
+    const output = (instanceId: string, messageType: string, metadata?: Record<string, unknown>) =>
+      source.emit('provider:normalized-event', {
+        instanceId,
+        event: { kind: 'output', content: 'Using tool', messageType, metadata },
+      });
+
+    output('chat-1', 'tool_use', { name: 'mcp__linear__get_issue', id: 'a', input: { q: 'private text' } });
+    output('chat-1', 'tool_use', { name: 'mcp__linear__get_issue', id: 'a' });
+    output('chat-1', 'tool_use', { name: 'Bash', id: 'b' });
+    output('chat-1', 'tool_use', { name: 'search', toolCallId: 'c' });
+    // The ACP shape: a tool_use event and an output message under one id count once.
+    source.emit('provider:normalized-event', {
+      instanceId: 'chat-1',
+      event: { kind: 'tool_use', toolName: 'Read file', toolUseId: 'c' },
+    });
+    output('chat-1', 'assistant', { name: 'ignored', id: 'x' });
+    output('chat-1', 'tool_result', { name: 'ignored', id: 'y' });
+    output('chat-1', 'tool_use', { id: 'nameless' });
+
+    source.emit('instance:removed', 'chat-1');
+    expect(log.info).toHaveBeenCalledWith('Chat tool use summary', {
+      instanceId: 'chat-1',
+      toolCalls: 3,
+      helperToolCalls: 1,
+      helperServers: { linear: 1 },
+      tools: { 'mcp__linear__get_issue': 1, Bash: 1, search: 1 },
+    });
+    expect(JSON.stringify(log.info.mock.calls)).not.toContain('private text');
+  });
 });

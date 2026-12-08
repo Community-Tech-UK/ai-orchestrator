@@ -193,6 +193,31 @@ install_stamp() {
   node -v
 }
 
+# Five specs start a real worker from dist, and an old dist must never meet new code. A cold compile takes
+# about 45 s, which is most of a small run, so the compiled dist stays in the slot's checkout and is reused when
+# nothing the compile reads has changed. The stamp is every tracked file except spec files (which
+# tsconfig.electron.json leaves out) and docs, plus the Node version; lockfile, tsconfig and sync-dist.js
+# are tracked files, so they are in it. When the stamp differs, tsc runs incrementally over the kept dist
+# (its build info lives in dist), so only the changed files compile (about 25 s in all). That leaves the
+# output of a deleted source file behind, which only matters to a spec that checks a file is absent from dist; a
+# removed dist folder starts a cold build. sync-dist.js always runs again so that build-info.json names this commit.
+# A type error is the job's own fault, not the machine's: tsc still writes its output,
+# so sync-dist runs regardless and the tests show the truth.
+build_dist() {
+  local stamp_file="$BASE/slots/$1/dist-stamp" stamp
+  stamp="$({ git ls-tree -r HEAD | grep -Ev $'\t(docs/|.*\\.(spec|test)\\.ts$)'; node -v; } | sha256 | cut -d' ' -f1)"
+  if [ "$stamp" = "$(cat "$stamp_file" 2>/dev/null)" ] && [ -d dist/main ]; then
+    echo "[remote checks] dist is current"
+    node scripts/sync-dist.js
+    return
+  fi
+  echo "[remote checks] building dist"
+  rm -f "$stamp_file"
+  node node_modules/typescript/bin/tsc -p tsconfig.electron.json --incremental --tsBuildInfoFile dist/.tsbuildinfo
+  node scripts/sync-dist.js
+  printf '%s\n' "$stamp" > "$stamp_file"
+}
+
 # Runs inside a held slot. Output goes to the run's log, which `run` streams back.
 cmd_slot_job() {
   local slot="$1" dir="$2" commit="$3" ci="$4" no_cache="$5" waited="$6"
@@ -206,7 +231,10 @@ cmd_slot_job() {
   [ -d .git ] || git init -q || setup_failed "$dir" 'could not make the checkout'
   git fetch -q "$REPO" "refs/snapshots/$commit" || setup_failed "$dir" 'could not read the snapshot'
   git checkout -q --force --detach FETCH_HEAD || setup_failed "$dir" 'could not check out the snapshot'
-  git clean -ffdxq -e node_modules || setup_failed "$dir" 'could not clean the checkout'
+  # This repository's own runs keep the compiled dist between runs (see build_dist); a recipe's project has none.
+  local keep=(-e node_modules)
+  [ -n "$PROJECT" ] || keep+=(-e dist)
+  git clean -ffdxq "${keep[@]}" || setup_failed "$dir" 'could not clean the checkout'
 
   local tree version lock
   tree="$(git rev-parse 'HEAD^{tree}')"
@@ -232,16 +260,13 @@ cmd_slot_job() {
 
   if [ -f "$dir/checks.list" ]; then
     [ "$ci" = 1 ] && export CI=1
+    # The checks build dist themselves, so what is kept here no longer matches its stamp.
+    rm -rf dist "$BASE/slots/$slot/dist-stamp"
     checks_job "$dir" "$tree" "$lock" "$work" "$waited"
     return
   fi
 
-  # Five specs start a real worker from dist, and an old dist must never meet new code.
-  # A type error is the job's own fault, not the machine's: tsc still writes its output,
-  # so sync-dist runs regardless and the tests show the truth.
-  echo "[remote checks] building dist"
-  node node_modules/typescript/bin/tsc -p tsconfig.electron.json
-  node scripts/sync-dist.js
+  build_dist "$slot"
 
   echo "[remote checks] running tests"
   # scripts/run-tests-quiet.js makes this on the Mac, and specs create temporary folders in it.

@@ -637,6 +637,41 @@ describe.runIf(canRunHere())('remote-run.sh on a real machine', () => {
     expect(report.every(check => Number.isInteger(check.durationMs) && check.durationMs >= 0)).toBe(true);
   }, LIMIT);
 
+  it.concurrent('compiles dist again only when something the compile reads has changed', async () => {
+    const machine = setUp();
+    // A tsc that makes the folder the check looks for, instead of the empty file the default install leaves.
+    writeFileSync(join(machine.project, 'scripts/ci-npm-ci.sh'), `${FAKE_INSTALL}cat > node_modules/typescript/bin/tsc <<'JS'
+require('fs').mkdirSync('dist/main', { recursive: true });
+JS
+`);
+    mkdirSync(join(machine.project, 'src/main'), { recursive: true });
+    writeFileSync(join(machine.project, 'src/main/a.ts'), 'export const a = 1;\n');
+    const runOn = async (name: string) => {
+      const commit = machine.snapshot('pass');
+      const run = startRun(machine.script, name, commit);
+      await run.finished;
+      expect(run.result()).toMatchObject({ status: 'ok' });
+      return run.output();
+    };
+
+    expect(await runOn('dist-first')).toContain('[remote checks] building dist');
+
+    // A spec file and a document are not compiled, so the dist already there is still the right one.
+    writeFileSync(join(machine.project, 'src/main/a.spec.ts'), 'it("x", () => {});\n');
+    mkdirSync(join(machine.project, 'docs'));
+    writeFileSync(join(machine.project, 'docs/note.md'), 'note\n');
+    const reused = await runOn('dist-spec-only');
+    expect(reused).toContain('[remote checks] dist is current');
+    expect(reused).not.toContain('building dist');
+
+    // Source the compile reads makes a new build.
+    writeFileSync(join(machine.project, 'src/main/a.ts'), 'export const a = 2;\n');
+    expect(await runOn('dist-source')).toContain('[remote checks] building dist');
+    // ... and a dist someone removed is not trusted.
+    rmSync(join(machine.base, 'slots/1/repo/dist'), { recursive: true });
+    expect(await runOn('dist-removed')).toContain('[remote checks] building dist');
+  }, LIMIT);
+
   it.concurrent('names a setup fault rather than reporting tests', async () => {
     const machine = setUp();
     writeFileSync(join(machine.project, 'scripts/ci-npm-ci.sh'), 'exit 1\n');

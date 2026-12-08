@@ -602,7 +602,7 @@ sections below. The historical reproduction remains unchanged.
 | LT-1081 | P1 | **REPRODUCED LIVE 2026-11-13 (read-only host log readback); CAUSE NOT ISOLATED; NOT REPAIRED.** The Desk `health-watchdog` incident email is not being delivered: the 13 November 08:30 UTC run records `email_send_failed` ("Exchange SMTP submission failed: EAUTH 451") and `delivery_readiness_unconfigured` (outbound email unconfigured), and the cron log reads `health-watchdog: incident email send failed Exchange SMTP submission failed: EAUTH 451`. So the watchdog's own alert channel is down while it reports faults. | [LT-1081 detail](#lt-1081) | [watchdog-email-faults live checks](/Users/suas/work/communitytech/work-finding/documents/plans/watchdog-email-faults-2026-10-25/watchdog-email-faults_livetest.md) |
 | LT-1082 | P2 | **REPRODUCED LIVE 2026-11-13 (read-only database, cron-log and public-register readback); LIKELY CAUSE FOUND, NOT CONFIRMED; NOT REPAIRED.** The Desk watchdog raises `financial_capacity_fetch_failing` every night: Companies House fetches fail for the lead NEW HALL SCHOOL TRUST (8 consecutive nights on 13 November). The stored company number `00547420` returns 404 on the public Companies House register, while the register lists NEW HALL SCHOOL TRUST as `05472420`, so the stored number looks wrong and the lead's financial-capacity check stays at `review`. | [LT-1082 detail](#lt-1082) | [watchdog-email-faults live checks](/Users/suas/work/communitytech/work-finding/documents/plans/watchdog-email-faults-2026-10-25/watchdog-email-faults_livetest.md) |
 | LT-1125 | P2 | **REPRODUCED 2026-11-14; FIXED IN SOURCE AND VERIFIED 2026-11-14 (in `11720ef18`); first real queue run on the new code still to watch.** With "Use this Mac" off, work-finding's Desk and Radar test runs cannot leave a Plan Queue copy: the test-machine recipe sends `_scratch/cfp-expansion-2026-09-08`, a folder that exists only in James's main checkout (it is un-ignored but never committed), so `git add` in the snapshot fails with "pathspec did not match any files". The run prints `Not run: the snapshot failed, and this Mac is switched off`, and the queue job holds as "Waiting for a test machine" and retries every 5 minutes. One job did this 112 times in 14 hours; a checker also reported it as "the test machine is off". | [LT-1125 detail](#lt-1125) | [Keep this Mac as a backup live checks](2026-11-12-mac-still-pinned_livetest.md) |
-| LT-1126 | P3 | **REPRODUCED 2026-11-14; CAUSE NOT ISOLATED; NOT REPAIRED.** "Chat tool use summary" is missing for most chats that used tools: of 15 chats removed on 14 November whose saved history has tool calls made that day (up to 377 each), only one logged a summary. Example: `ifqlojrk0` (Claude Opus) made 46 tool calls between 16:38 and 16:56 UTC and was removed at 17:01:51 with no summary. | [LT-1126 detail](#lt-1126) | [Keep this Mac as a backup live checks](2026-11-12-mac-still-pinned_livetest.md) |
+| LT-1126 | P3 | **REPRODUCED 2026-11-14; CAUSE ISOLATED AND FIXED IN SOURCE 2026-12-08 (`runtime-diagnostics.ts` now counts `tool_use` output messages); VERIFIED IN A DEV COPY ON THE TEST MAC; the installed app needs a rebuild and restart before its log shows it.** "Chat tool use summary" is missing for most chats that used tools: of 15 chats removed on 14 November whose saved history has tool calls made that day (up to 377 each), only one logged a summary. Example: `ifqlojrk0` (Claude Opus) made 46 tool calls between 16:38 and 16:56 UTC and was removed at 17:01:51 with no summary. | [LT-1126 detail](#lt-1126) | [Keep this Mac as a backup live checks](2026-11-12-mac-still-pinned_livetest.md) |
 
 ### New findings — 2026-10-27 Phase 0 live-test campaign
 
@@ -16255,7 +16255,7 @@ should show `ranOn` on a test machine, with no "the snapshot failed" lines).
 
 ## LT-1126 — "Chat tool use summary" is missing for most chats that used tools
 
-**Status: reproduced on 14 November 2026, cause not isolated, not repaired. Priority P3.**
+**Status: reproduced on 14 November 2026; cause isolated and fixed in source on 8 December 2026; verified in a dev copy, not yet in the installed app. Priority P3.**
 Found while running [the keep-this-Mac-as-a-backup live checks](2026-11-12-mac-still-pinned_livetest.md), LT-C.
 
 ### Observed behaviour
@@ -16277,6 +16277,21 @@ messages of type `tool_use` become `kind: 'output'` events (`toProviderOutputEve
 chat whose tool calls reach the bus only as output messages is never counted, and no summary is logged for it. A Plan Queue worker
 (`cfhj3oq02`) also logged "Queue round activity" with `toolCalls: 0`, which fits the same gap. Not confirmed: why `iwkvho2pd`'s calls were
 counted needs checking first.
+
+### Root cause (confirmed 8 December 2026)
+
+The Claude and Codex adapters (and the other CLI adapters, from the code) report a tool call only as an `output` message of type `tool_use` (metadata `name` and `id`;
+ACP adapters use `toolCallId` and also send a separate `tool_use` event under the same id). `installChatToolUsageLog` looked only at
+`event.kind === 'tool_use'`, so a chat whose calls arrive only as output messages was missed. Seen live on 8 December: a Codex chat's turn reached the event bus
+only as `kind: "output"` events (provider-runtime-trace). The installed app's 7 December log had 4 summaries for 410 archived chats. Which
+channel produced the few summaries that did appear was not traced.
+
+### Fix and as-built
+
+`toolCallOf` in `src/main/app/runtime-diagnostics.ts` reads a call from either shape (`tool_use` event: `toolName`, `toolUseId`; `output`
+event with `messageType: 'tool_use'`: `metadata.name`, `metadata.id` or `metadata.toolCallId`, the same id rule as the Plan Queue tracker's
+`toolOutputId`). Calls are still counted once per id and only names and counts are logged. Spec: `runtime-diagnostics.spec.ts`
+("counts tool calls that arrive as tool_use output messages").
 
 ### Required behaviour
 

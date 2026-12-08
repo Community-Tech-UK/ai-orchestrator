@@ -161,7 +161,31 @@ export interface RuntimeDiagnosticsInstanceSource {
 
 interface ToolUseEnvelopeLike {
   instanceId?: string;
-  event?: { kind?: string; toolName?: string; toolUseId?: string };
+  event?: {
+    kind?: string;
+    toolName?: string;
+    toolUseId?: string;
+    messageType?: string;
+    metadata?: Record<string, unknown>;
+  };
+}
+
+/**
+ * A tool call arrives in one of two shapes: a `tool_use` event (ACP adapters) or an
+ * `output` event whose message type is `tool_use` (Claude, Codex and the other CLI
+ * adapters, which send no separate event). ACP sends both under one id.
+ */
+function toolCallOf(event: ToolUseEnvelopeLike['event']): { name: string; id?: string } | null {
+  if (event?.kind === 'tool_use') {
+    return event.toolName ? { name: event.toolName, id: event.toolUseId } : null;
+  }
+  if (event?.kind === 'output' && event.messageType === 'tool_use') {
+    const name = event.metadata?.['name'];
+    const id = event.metadata?.['id'] ?? event.metadata?.['toolCallId'];
+    if (typeof name !== 'string' || !name) return null;
+    return { name, id: typeof id === 'string' && id ? id : undefined };
+  }
+  return null;
 }
 
 interface ChatToolUsage {
@@ -183,20 +207,20 @@ export function installChatToolUsageLog(
   const usageByChat = new Map<string, ChatToolUsage>();
 
   source.on('provider:normalized-event', ((envelope: ToolUseEnvelopeLike) => {
-    const event = envelope?.event;
-    if (event?.kind !== 'tool_use' || !envelope.instanceId || !event.toolName) return;
+    const call = toolCallOf(envelope?.event);
+    if (!call || !envelope.instanceId) return;
     let usage = usageByChat.get(envelope.instanceId);
     if (!usage) {
       usage = { total: 0, byName: new Map<string, number>(), seenToolUseIds: new Set<string>() };
       usageByChat.set(envelope.instanceId, usage);
     }
-    if (event.toolUseId) {
-      if (usage.seenToolUseIds.has(event.toolUseId)) return;
-      usage.seenToolUseIds.add(event.toolUseId);
+    if (call.id) {
+      if (usage.seenToolUseIds.has(call.id)) return;
+      usage.seenToolUseIds.add(call.id);
     }
     usage.total += 1;
-    const name = usage.byName.has(event.toolName) || usage.byName.size < MAX_TOOL_NAMES_PER_CHAT
-      ? event.toolName
+    const name = usage.byName.has(call.name) || usage.byName.size < MAX_TOOL_NAMES_PER_CHAT
+      ? call.name
       : '(other)';
     usage.byName.set(name, (usage.byName.get(name) ?? 0) + 1);
   }) as (...args: unknown[]) => void);
