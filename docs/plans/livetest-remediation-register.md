@@ -777,7 +777,7 @@ A resume always carries the overlay (the same text the session started with). Fi
 
 | ID | Priority | Status / observed defect | Evidence | Acceptance owner |
 | --- | --- | --- | --- | --- |
-| LT-1185 | P2 | **REPRODUCED LIVE 2026-11-16; FIX BUILT, AWAITING LIVE RECHECK.** After a Harness restart the Sort out (Set aside) session came back through History, which never carried its `planQueueSetAsideFolder` marker, so every Set aside tool refused it with "Only the agent started from the Set aside tab on the Plan Queue page may use this tool". | [LT-1185 detail](#lt-1185) | [Set aside live checks, check 2](2026-11-15-set-aside-agent-merges-itself_plan_livetest.md) |
+| LT-1185 | P2 | **REPRODUCED LIVE 2026-11-16; FIXED AND LIVE RECHECKED 2026-12-08 (test copy; independent review pending).** After a Harness restart the Sort out (Set aside) session came back through History, which never carried its `planQueueSetAsideFolder` marker, so every Set aside tool refused it with "Only the agent started from the Set aside tab on the Plan Queue page may use this tool". | [LT-1185 detail](#lt-1185) | [Set aside live checks, check 2](2026-11-15-set-aside-agent-merges-itself_plan_livetest.md) |
 
 ### New findings — 2026-11-21 HTTP sign-in prompt on windows-pc
 
@@ -17024,7 +17024,7 @@ Each control has an accessible name: "Evaluation context (JSON)", "Minimum confi
 
 ### LT-1185 — Sort out loses its Plan Queue tools when reopened from History after a restart
 
-**Status: reproduced live 16 November 2026 in the installed app; fix built 17 November 2026; awaiting the live recheck.**
+**Status: reproduced live 16 November 2026 in the installed app; fix built 17 November 2026; live rechecked 8 December 2026 in a test copy on the test Mac (both History routes; a Codex Sort out agent's own Set aside calls succeeded after a restart and "carry on"); independent review pending.** Evidence: check 2 of the Set aside live checks.
 
 ### Observed behaviour
 
