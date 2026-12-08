@@ -43,7 +43,7 @@ describe('owner-approved Plan Queue handover', () => {
     const { run, deps, stored } = fixture();
     await requestRunHandover(run, 'target', deps);
     expect(deps.instances.sendInput).toHaveBeenCalledWith('owner', expect.stringContaining('"target_instance_id":"target"'), undefined,
-      { automatedInput: true, internalSource: 'plan-queue' });
+      { automatedInput: true, internalSource: 'plan-queue', turnCostTag: { purpose: 'plan-queue-parent', internalSource: 'plan-queue' } });
     expect(stored()).toBe(run);
     expect(deps.setParent).not.toHaveBeenCalled();
   });
@@ -67,7 +67,7 @@ describe('owner-approved Plan Queue handover', () => {
     handoverRunParent(run, 'target', undefined, deps);
     expect(deps.instances.sendInput).toHaveBeenCalledTimes(1);
     expect(deps.instances.sendInput).toHaveBeenCalledWith('owner', expect.stringContaining('was moved to another session on James\'s behalf. You no longer own it.'), undefined,
-      { automatedInput: true, internalSource: 'plan-queue' });
+      { automatedInput: true, internalSource: 'plan-queue', turnCostTag: { purpose: 'plan-queue-parent', internalSource: 'plan-queue' } });
 
     const second = fixture();
     second.sessions[0].status = 'idle';
@@ -207,7 +207,7 @@ it.each([false, true])('preserves a pending question after transfer and follows 
   if (questionsToParent) {
     expect(deps.instances.sendInput).toHaveBeenCalledTimes(1);
     expect(deps.instances.sendInput).toHaveBeenCalledWith('target', expect.stringContaining('May this work proceed?'), undefined,
-      { automatedInput: true, internalSource: 'plan-queue',
+      { automatedInput: true, internalSource: 'plan-queue', turnCostTag: { purpose: 'plan-queue-parent', internalSource: 'plan-queue' },
         userMessageId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i) });
     const { userMessageId } = deps.instances.sendInput.mock.calls[0][3] as { userMessageId: string };
     registry.noteInput('target', { messageId: userMessageId, personTypedAt: null });

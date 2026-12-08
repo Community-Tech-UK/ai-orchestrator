@@ -4,6 +4,7 @@ import { generateId } from '../../shared/utils/id-generator';
 import { getInputTurnRegistry } from '../instance/input-turn-registry';
 import { getLogger } from '../logging/logger';
 import type { PlanQueueInstancePort } from './plan-queue-host';
+import { planQueueParentSendOptions } from './plan-queue-parent-send';
 import { buildQuestionsMessage, parentCanAnswer } from './plan-queue-messages';
 import { resolveRunParent, type ParentDeps } from './plan-queue-run-parent';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -108,7 +109,7 @@ export class PlanQueueParentMessenger {
     const userMessageId = generateId();
     getInputTurnRegistry().expectNotice(parentId, userMessageId);
     // Settling an old-owner send only touches its captured entries, never a newer replay.
-    void this.deps.instances.sendInput(parentId, message, undefined, { automatedInput: true, internalSource: 'plan-queue', userMessageId })
+    void this.deps.instances.sendInput(parentId, message, undefined, planQueueParentSendOptions({ userMessageId }))
       .then(() => { for (const delivery of deliveries) delivery.status = 'sent'; })
       .catch((error: unknown) => {
         getInputTurnRegistry().dropNotice(parentId, userMessageId);

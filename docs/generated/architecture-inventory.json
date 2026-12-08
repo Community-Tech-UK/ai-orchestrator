@@ -6493,7 +6493,7 @@
     },
     {
       "path": "src/main/instance/instance-communication.ts",
-      "lines": 2589
+      "lines": 2595
     },
     {
       "path": "src/main/cli/adapters/acp-cli-adapter.ts",
@@ -6598,6 +6598,10 @@
     {
       "path": "docs/_archive/superpowers/plans/2026-04-04-remote-nodes-settings_completed.md",
       "lines": 2070
+    },
+    {
+      "path": "docs/plans/2026-10-20-oct2-phaseA-safety-and-truth_plan_completed.md",
+      "lines": 2015
     },
     {
       "path": "docs/superpowers/plans/2026-04-17-wave1-contracts-subpath-exports_completed.md",
@@ -6876,10 +6880,6 @@
       "lines": 1338
     },
     {
-      "path": "src/main/orchestration/orchestration-handler.ts",
-      "lines": 1332
-    },
-    {
       "path": "docs/superpowers/plans/2026-04-02-phase-d-architecture-state_completed.md",
       "lines": 1331
     },
@@ -6902,6 +6902,10 @@
     {
       "path": "docs/_archive/superpowers/plans/2026-04-10-knowledge-fixes-and-ui_completed.md",
       "lines": 1324
+    },
+    {
+      "path": "src/main/orchestration/orchestration-handler.ts",
+      "lines": 1323
     },
     {
       "path": "src/main/cli/adapters/__tests__/cursor-cli-adapter.spec.ts",
@@ -6945,6 +6949,10 @@
     },
     {
       "path": "docs/plans/2026-03-02-architectural-remediation-plan_completed.md",
+      "lines": 1272
+    },
+    {
+      "path": "docs/plans/2026-10-20-oct2-phaseA-safety-and-truth_plan_history_2fcf7a46ca2efb34add44ffb4c2dfd1db84369b9bc8c1e93de6b98368a2fc8f1_completed.md",
       "lines": 1272
     },
     {

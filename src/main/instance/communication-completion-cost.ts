@@ -4,6 +4,7 @@ import { getCopilotCreditRecorder } from '../core/system/copilot-credit-recorder
 import { instanceCacheTtlMs } from '../context/instance-cache-usage';
 import { machineSessionReasonOf } from '../../shared/utils/machine-session';
 import { resolveSpendPurpose } from '../core/system/spend-purpose';
+import { peekTurnCostTag, type TurnCostTag } from './turn-cost-tag';
 import { sessionKindOf } from '../../shared/types/session-kind.types';
 /**
  * Per-turn cost recording and estimate-vs-actual telemetry.
@@ -27,12 +28,13 @@ const logger = getLogger('InstanceCommunication');
 
 export type CompletionCostIdentity = Pick<Instance,
   'sessionId' | 'provider' | 'currentModel' | 'parentId' | 'agentId' | 'metadata' | 'reasoningEffort'
-  | 'copilotAccountProfileId' | 'accountProfileId' | 'executionLocation'>;
+  | 'copilotAccountProfileId' | 'accountProfileId' | 'executionLocation'> & { turnCostTag?: TurnCostTag };
 export function captureCompletionCostIdentity(instance: Instance): CompletionCostIdentity {
   return { sessionId: instance.sessionId, provider: instance.provider, currentModel: instance.currentModel,
     parentId: instance.parentId, agentId: instance.agentId, metadata: { ...instance.metadata },
     reasoningEffort: instance.reasoningEffort, copilotAccountProfileId: instance.copilotAccountProfileId,
-    accountProfileId: instance.accountProfileId, executionLocation: instance.executionLocation };
+    accountProfileId: instance.accountProfileId, executionLocation: instance.executionLocation,
+    turnCostTag: peekTurnCostTag(instance.id) };
 }
 
 function codexTurnOf(response: CliResponse): CostAttributionRecord['codexTurn'] {
@@ -93,8 +95,9 @@ export function recordCompletionCost(
     // Purpose, session and RTK trial membership are the same for the usage-less and the measured row.
     const attribution = {
       planQueue: queueCostContext(billingInstance.metadata),
-      purpose: spend.purpose,
+      purpose: billingInstance.turnCostTag?.purpose ?? spend.purpose,
       purposeDetail: spend.purposeDetail,
+      ...(billingInstance.turnCostTag ? { internalSource: billingInstance.turnCostTag.internalSource } : {}),
       origin,
       sessionId: billingInstance.sessionId,
       rtkArm: knownRtkArm,

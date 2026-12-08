@@ -1,6 +1,7 @@
 import type { InputContextDelivery } from '../../shared/types/input-context-delivery.types';
 import type { InternalInputSource, PersonInputOrigin } from '../../shared/types/input-provenance.types';
 import type { AdapterInputRetryReason } from '../cli/adapters/base-cli-adapter.types';
+import type { TurnCostTag } from './turn-cost-tag';
 
 export interface InstanceSendInputOptions {
   isRetry?: boolean;
@@ -23,6 +24,8 @@ export interface InstanceSendInputOptions {
   beforeProviderDispatch?: () => void;
   /** Observation only: successful provider send, including accepted recovery retries. */
   onProviderInputDelivered?: () => void;
+  /** Cost label for the turn this input starts; committed at provider dispatch, and an input without one clears the last. */
+  turnCostTag?: TurnCostTag;
   /** Repeatable owner check across later native writes, after the admission callback has committed. */
   assertProviderDispatchCurrent?: (retryReason?: AdapterInputRetryReason) => void;
   /**

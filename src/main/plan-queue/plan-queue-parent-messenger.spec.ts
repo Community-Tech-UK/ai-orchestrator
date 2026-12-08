@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InputTurnRegistry } from '../instance/input-turn-registry';
+import { _resetTurnCostTagsForTesting, peekTurnCostTag } from '../instance/turn-cost-tag';
 import { PlanQueueParentMessenger } from './plan-queue-parent-messenger';
 import type { PlanQueueInstancePort } from './plan-queue-host';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -16,7 +17,7 @@ function harness(questionsToParent = false, question: object = { question: 'Whic
   });
   return { messenger, run, item, sendInput, postNote };
 }
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); _resetTurnCostTagsForTesting(); });
 
 describe('a question only James can answer', () => {
   const jamesOnly = { question: 'ORC-12 changed in Linear. Answer on the Plan Queue page.', options: [{ id: 'stop', label: 'Stop' }, { id: 'leave-waiting', label: 'Leave it' }], jamesOnly: true };
@@ -44,6 +45,12 @@ describe('a question only James can answer', () => {
 });
 
 describe('queue parent messages', () => {
+  it('labels the turn a run summary starts in the chat as queue reporting, and leaves the tag for the send to commit', () => {
+    const h = harness();
+    h.messenger.notify(h.run, 'Run ended', undefined, true);
+    expect(h.sendInput.mock.calls[0][3]).toMatchObject({ turnCostTag: { purpose: 'plan-queue-parent', internalSource: 'plan-queue' } });
+    expect(peekTurnCostTag('parent')).toBeUndefined();
+  });
   it('keeps questions and ownership replays on the queue page by default', () => {
     const h = harness();
     h.messenger.onParentChanged(h.run);
@@ -58,7 +65,7 @@ describe('queue parent messages', () => {
     expect(h.sendInput).not.toHaveBeenCalled();
     h.messenger.notify(h.run, 'Run ended', undefined, true);
     expect(h.sendInput).toHaveBeenCalledWith('parent', 'Run ended', undefined,
-      { automatedInput: true, internalSource: 'plan-queue', userMessageId: expect.any(String) });
+      { automatedInput: true, internalSource: 'plan-queue', userMessageId: expect.any(String), turnCostTag: { purpose: 'plan-queue-parent', internalSource: 'plan-queue' } });
   });
   it("announces the run summary as a report, so it does not replace James's latest message", () => {
     const registry = new InputTurnRegistry();

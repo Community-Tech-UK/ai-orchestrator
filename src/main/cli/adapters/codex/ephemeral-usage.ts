@@ -28,6 +28,8 @@ export class CodexEphemeralUsageTracker {
   private readonly compactions = new Map<string, CodexCompactionSignalTracker>();
   private readonly nativeTurns = new Map<string, string>();
   private compactionCount = 0;
+  private requestSamples = 0;
+  private maxRequestInput = 0;
   private readonly completedCompactionItems = new Set<string>();
   constructor(private readonly config: CodexCliConfig, private readonly accounting: CodexUsageAccounting) {}
 
@@ -41,11 +43,13 @@ export class CodexEphemeralUsageTracker {
     this.accounting.trackThread(threadId);
     this.binding = { threadId, startedAt: Date.now(), exec, prior };
     this.compactions.clear(); this.nativeTurns.clear(); this.completedCompactionItems.clear(); this.compactionCount = 0;
+    this.requestSamples = 0; this.maxRequestInput = 0;
   }
   observe(notification: AppServerNotification): void {
     if (!this.binding) return;
     const id = notification.params['threadId'];
     if (typeof id !== 'string' || !this.accounting.ownsThread(id)) return;
+    if (notification.method === 'thread/tokenUsage/updated' && id === this.binding.threadId) this.noteRequest(notification.params);
     const turn = notification.params['turn'] as { id?: string } | undefined;
     if (notification.method === 'turn/started' && turn?.id) this.nativeTurns.set(id, turn.id);
     const item = notification.params['item'] as { id?: unknown; type?: unknown } | undefined;
@@ -59,6 +63,15 @@ export class CodexEphemeralUsageTracker {
     const signal = tracker.accept(notification, id, this.nativeTurns.get(id) ?? null);
     if (signal === 'completed' || signal === 'observed-running') this.compactionCount++;
     if (notification.method === 'turn/completed') this.nativeTurns.delete(id);
+  }
+  /** `last` is the latest request's own usage; a root thread's samples show whether any request outgrew the window. */
+  private noteRequest(params: Record<string, unknown>): void {
+    const tokenUsage = (params['tokenUsage'] ?? params['token_usage']) as Record<string, unknown> | undefined;
+    const last = (tokenUsage?.['last'] ?? tokenUsage?.['last_token_usage']) as Record<string, unknown> | undefined;
+    const input = last?.['inputTokens'] ?? last?.['input_tokens'];
+    if (typeof input !== 'number' || !Number.isSafeInteger(input) || input < 0) return;
+    this.requestSamples++;
+    this.maxRequestInput = Math.max(this.maxRequestInput, input);
   }
   private tokensSinceBinding(threadId: string): CodexUsageTokens {
     const tokens = this.accounting.threadTokens(threadId);
@@ -93,7 +106,10 @@ export class CodexEphemeralUsageTracker {
       jobId: safeId(this.config.jobId),
       kind, trialKey: this.config.trialKey ? createHash('sha256').update(this.config.trialKey).digest('hex') : null,
       // The thread policy records the arm it applied on the config; a thread that never resolved one is unassigned.
-      trialArm: this.config.trialArm ?? 'unassigned', requests: null, requestsAvailable: false,
+      trialArm: this.config.trialArm ?? 'unassigned',
+      // An exec fallback reports only per-turn totals, so it never has request samples.
+      requests: !binding.exec && this.requestSamples > 0 ? this.requestSamples : null, requestsAvailable: !binding.exec && this.requestSamples > 0,
+      maxRequestInput: !binding.exec && this.requestSamples > 0 ? this.maxRequestInput : null, windowCap: this.config.effectiveContextWindow ?? null,
       tokens: this.tokensSinceBinding(binding.threadId), helpers: { count: binding.exec ? null : childIds.length, tokens: helpers },
       compactions: binding.exec ? null : this.compactionCount, startedAt: binding.startedAt, endedAt,
       durationMs: endedAt - binding.startedAt, finishReason: reason,

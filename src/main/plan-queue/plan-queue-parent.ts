@@ -25,6 +25,7 @@
 import { AUTOMATION_FAILURE_STATUSES } from '../../shared/types/instance-status-policy';
 import { getLogger } from '../logging/logger';
 import type { PlanQueueInstancePort, PlanQueueInstanceRecord, PlanQueueSessionTreePort } from './plan-queue-host';
+import { planQueueParentSendOptions } from './plan-queue-parent-send';
 import type { PlanQueueStore } from './plan-queue-store';
 import type { PlanQueueRun } from './plan-queue.types';
 
@@ -107,8 +108,7 @@ export class PlanQueueParentTracker {
     const { parentInstanceId } = this.follow(run);
     const parent = this.deps.instances.getInstance(parentInstanceId);
     if (!parent || AUTOMATION_FAILURE_STATUSES.has(parent.status)) return;
-    const options = { automatedInput: true, internalSource: 'plan-queue' as const };
-    void this.deps.instances.sendInput(parentInstanceId, message, undefined, options).catch((error: unknown) => {
+    void this.deps.instances.sendInput(parentInstanceId, message, undefined, planQueueParentSendOptions()).catch((error: unknown) => {
       logger.warn('Plan queue: could not message the parent session', {
         runId: run.id,
         error: error instanceof Error ? error.message : String(error),

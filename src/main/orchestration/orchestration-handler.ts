@@ -56,6 +56,7 @@ import type {
   ChildTerminationResult,
   CompletedChildSummary,
 } from './orchestration-handler.types';
+import { buildAllChildrenCompletedData } from './all-children-completed-message';
 import { isParentUnavailableSuppression, OrchestrationResponseDelivery } from './orchestration-response-delivery';
 import { UserActionLifecycle, type UserActionChannel } from './user-action-lifecycle';
 import { computeCommandSignature } from './orchestration-command-signature';
@@ -1111,19 +1112,9 @@ export class OrchestrationHandler extends EventEmitter {
   notifyAllChildrenCompleted(
     parentId: string,
     childSummaries: CompletedChildSummary[],
-    options?: { othersStillRunning?: boolean },
+    options?: { othersStillRunning?: boolean; moreStored?: number },
   ): void {
-    const lead = options?.othersStillRunning
-      ? `These ${childSummaries.length} helper agents, started together, have completed. Other helper agents are still running.`
-      : `All ${childSummaries.length} child instances have completed.`;
-    const synthesisPrompt = `${lead} Their results are in \`summaries\`, listed once. Please synthesize them into a report for the user. Highlight key findings, any failures, and recommended next steps.`;
-
-    this.injectResponse(parentId, 'all_children_completed', true, {
-      totalChildren: childSummaries.length,
-      summaries: childSummaries,
-      ...(options?.othersStillRunning ? { othersStillRunning: true } : {}),
-      message: synthesisPrompt
-    });
+    this.injectResponse(parentId, 'all_children_completed', true, buildAllChildrenCompletedData(childSummaries, options));
   }
 
   /**

@@ -370,6 +370,35 @@ describe('WorktreeManager.integrateWorktree — auto-integration (real git)', ()
     expect(cleanup).toHaveBeenCalledWith(ownedSessionId, { force: true, deleteBranch: true });
   });
 
+  it('leaves the root checkout, its branches and its work-folder list as they were when creation fails after git made the folder', async () => {
+    const mgr = WorktreeManager.getInstance();
+    writeFileSync(join(repo, 'untracked-plan.md'), 'an active plan\n');
+    const snapshot = async () => ({
+      status: await git(['status', '--porcelain'], repo),
+      branches: await git(['branch', '--list'], repo),
+      folders: await git(['worktree', 'list', '--porcelain'], repo),
+    });
+    const before = await snapshot();
+    const timeout = Object.assign(new Error('checkout timed out'), { killed: true, signal: 'SIGTERM' });
+    const runGit = gitCommands.gitExec;
+    vi.spyOn(gitCommands, 'gitExec').mockImplementation(async (args, cwd, deadline) => {
+      const output = await runGit(args, cwd, deadline);
+      if (args[0] === 'worktree' && args[1] === 'add') throw timeout;
+      return output;
+    });
+    let folder: string | undefined;
+
+    await expect(mgr.createWorktree('half-made', 'half made folder', {
+      repoRoot: repo, baseBranch: 'main', skipInstall: true,
+      onPrepared: (session) => { folder = session.worktreePath; },
+    })).rejects.toBe(timeout);
+    await GitWriteQueue.getInstance().enqueue('after-half-made-failure', async () => undefined);
+
+    expect(folder).toBeDefined();
+    expect(existsSync(folder!)).toBe(false);
+    expect(await snapshot()).toEqual(before);
+  });
+
   it('can clean a merged worktree while retaining its session branch', async () => {
     const mgr = WorktreeManager.getInstance();
     const session = await mgr.createWorktree('loop-int-2', 'retain blocked work', {

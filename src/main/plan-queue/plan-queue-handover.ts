@@ -3,6 +3,7 @@ import { AUTOMATION_FAILURE_STATUSES } from '../../shared/types/instance-status-
 import { getLogger } from '../logging/logger';
 import { assertPlanQueueParent } from './plan-queue-control-authority';
 import type { PlanQueueInstancePort, PlanQueueInstanceRecord } from './plan-queue-host';
+import { planQueueParentSendOptions } from './plan-queue-parent-send';
 import type { PlanQueueRun } from './plan-queue.types';
 
 const logger = getLogger('PlanQueueHandover');
@@ -33,7 +34,7 @@ export async function requestRunHandover(run: PlanQueueRun, caller: string | und
     'If transfer is appropriate, let all workers, triage and checkers finish or use the supported pause control first. Preserve pending questions.',
     'Then discover plan_queue_control through orchestrator.tool_search or orchestrator.tool_describe and invoke the returned route with those arguments.',
     'If you are still coordinating the work, retain ownership and continue it. Do not create another run.',
-  ].join('\n'), undefined, { automatedInput: true, internalSource: 'plan-queue' });
+  ].join('\n'), undefined, planQueueParentSendOptions());
   logger.info('Plan queue handover requested', { runId: run.id, ownerId: owner.id, requesterId: requester.id });
 }
 
@@ -74,7 +75,7 @@ function tellPreviousOwner(previous: PlanQueueRun, deps: HandoverDeps): void {
   void deps.instances.sendInput(owner.id, [
     `Plan Queue run ${previous.id} was moved to another session on James's behalf. You no longer own it.`,
     'Do not control the run or answer its questions. Its work, branches and pending questions are unchanged.',
-  ].join('\n'), undefined, { automatedInput: true, internalSource: 'plan-queue' }).catch((error: unknown) => {
+  ].join('\n'), undefined, planQueueParentSendOptions()).catch((error: unknown) => {
     logger.warn('Could not tell the previous owner that its Plan Queue run moved', { runId: previous.id, ownerId: owner.id, error: String(error) });
   });
 }

@@ -7,6 +7,7 @@ import { getTaskManager } from '../orchestration/task-manager';
 import { emitPluginHook } from '../plugins/hook-emitter';
 import { getLogger } from '../logging/logger';
 import { ownedByEngine } from '../work-admission/engine-ownership';
+import { capChildSummaries } from './child-completion-summary';
 import { recordSessionPolicy } from '../core/system/session-policy-log';
 import { errorMessageText } from '../util/error-utils';
 
@@ -41,7 +42,7 @@ interface ChildCompletionOrchestration {
       success: boolean;
       conclusions: string[];
     }>,
-    options?: { othersStillRunning?: boolean },
+    options?: { othersStillRunning?: boolean; moreStored?: number },
   ): void;
 }
 
@@ -384,8 +385,12 @@ export class InstanceChildCompletionHandler {
     );
 
     if (summaries.length > 0 && canNotify()) {
-      const options = orchestration.getActiveChildCount(parentId) > 0 ? { othersStillRunning: true } : undefined;
-      orchestration.notifyAllChildrenCompleted(parentId, summaries, options);
+      const othersStillRunning = orchestration.getActiveChildCount(parentId) > 0;
+      const { shown, moreStored } = capChildSummaries(summaries, { othersStillRunning });
+      orchestration.notifyAllChildrenCompleted(parentId, shown, {
+        ...(othersStillRunning ? { othersStillRunning: true } : {}),
+        ...(moreStored > 0 ? { moreStored } : {}),
+      });
       logger.info('All children completed, synthesis prompt injected', { parentId, childCount: summaries.length });
     }
 

@@ -11,6 +11,7 @@ import type { VerifierSelectInput, VerifierSelection } from './plan-queue-verifi
 import type { PlanQueueWorktreeService } from './plan-queue-worktree';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import type { InternalInputSource } from '../../shared/types/input-provenance.types';
+import type { TurnCostTag } from '../instance/turn-cost-tag';
 import type { PlanQueueHistoryStore } from './plan-queue-history-store';
 import type { PlanQueueStore } from './plan-queue-store';
 import type { PlanQueueRemoteTurns } from './remote/plan-queue-remote-turns';
@@ -54,7 +55,7 @@ export interface PlanQueueInstancePort {
     instanceId: string,
     message: string,
     attachments?: undefined,
-    options?: { automatedInput?: boolean; internalSource?: InternalInputSource; userMessageId?: string },
+    options?: { automatedInput?: boolean; internalSource?: InternalInputSource; userMessageId?: string; turnCostTag?: TurnCostTag },
   ): Promise<void>;
   terminateInstance(instanceId: string, graceful?: boolean): Promise<void>;
   /** Archive the provider conversation and start fresh while keeping the same owning instance ID. */

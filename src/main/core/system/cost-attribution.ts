@@ -109,6 +109,8 @@ export interface CostAttributionRecord {
   costUsd?: number | null;
   outcome?: ModelCallOutcome;
   purposeDetail?: string;
+  /** Instance turns Harness started itself in a session of another kind (a Plan Queue report to the chat that owns the run). */
+  internalSource?: string;
   rtkArm?: 'on' | 'off' | 'n/a';
   /** Explicit Claude auto-approve trial membership, never inferred from arm alone. */
   rtkTrialEligible?: boolean;
@@ -283,6 +285,7 @@ export function recordInstanceTurnAttribution(args: {
   purpose?: string;
   origin?: string;
   purposeDetail?: string;
+  internalSource?: string;
   /** The provider's own session id for the turn (the Claude transcript's session). */
   sessionId?: string;
   rtkArm?: 'on' | 'off' | 'n/a';
@@ -312,6 +315,7 @@ export function recordInstanceTurnAttribution(args: {
     purpose: args.purpose ?? role,
     ...(args.origin !== undefined ? { origin: args.origin } : {}),
     purposeDetail: args.purposeDetail,
+    ...(args.internalSource ? { internalSource: args.internalSource } : {}),
     ...(args.sessionId ? { sessionId: args.sessionId } : {}),
     rtkArm: args.rtkArm,
     rtkTrialEligible: args.rtkTrialEligible,

@@ -1913,7 +1913,7 @@ export class InstanceManager extends EventEmitter {
         guidance?.commit();
         options?.onProviderInputDelivered?.();
       } : undefined,
-      assertProviderDispatchCurrent: options?.assertProviderDispatchCurrent,
+      turnCostTag: options?.turnCostTag, assertProviderDispatchCurrent: options?.assertProviderDispatchCurrent,
     });
     if ((!options?.isRetry || options?.userMessageId) && !internalSource) await withMessageDelivery(instanceId, getSendInputTimeoutMs(instance.provider), userMessage, output => this.publishOutput(instanceId, output), send);
     else await send();

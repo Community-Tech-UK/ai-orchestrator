@@ -257,6 +257,26 @@ describe('InstanceChildCompletionHandler', () => {
     expect(orchestration.notifyAllChildrenCompleted.mock.calls[1][1]).toMatchObject([{ childId: 'b' }]);
   });
 
+  it('keeps the all-helpers prompt to about 8,000 characters and says how many results stay in storage', async () => {
+    const handler = createHandler();
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    ids.forEach((id, n) => handler.noteSpawn('parent-1', id, n * 100));
+    storage.getChildSummary.mockImplementation(async (id: string) => ({
+      resultId: id, summary: `${id}:${'x'.repeat(2_000)}`, success: true, conclusions: [], artifactCount: 0,
+    }));
+    orchestration.notifyChildTerminated.mockImplementation(() => ({ remainingChildren: 0 }));
+    orchestration.getCompletedChildIds.mockReturnValue(ids);
+
+    for (const id of ids) await handler.handleChildExit(id, instance({ id }), 0);
+
+    expect(orchestration.notifyAllChildrenCompleted).toHaveBeenCalledOnce();
+    const [, summaries, options] = orchestration.notifyAllChildrenCompleted.mock.calls[0];
+    const length = (summaries as { name: string; summary: string }[]).reduce((sum, entry) => sum + entry.name.length + entry.summary.length, 0);
+    expect(summaries.length).toBeLessThan(ids.length);
+    expect(length).toBeLessThanOrEqual(8_000);
+    expect(options).toEqual({ moreStored: ids.length - summaries.length });
+  });
+
   it('an older running child does not keep a finished burst waiting for the timer', async () => {
     vi.useFakeTimers();
     try {

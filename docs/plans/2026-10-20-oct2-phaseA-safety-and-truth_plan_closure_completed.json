@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-20-oct2-phaseA-safety-and-truth_plan.md",
+      "sha256": "a72b3e373fb39ec1244317517de624fe854a3022a43a2fce4f84ab2f55c3e6bc",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-20-oct2-phaseA-safety-and-truth_history.md",
+      "sha256": "8cde2be386a508c09547a9e83d84ab0a3d2fd65cbcf3bbee0905259eb3d1f26f",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-20-oct2-phaseA-safety-and-truth_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-20-oct2-phaseA-safety-and-truth_plan_completed.md",
+      "sha256": "d89f5053c3c64135f987854d52e5534402a72d7e0275b0195a5ae30e88d436d3"
+    },
+    {
+      "relativePath": "2026-10-20-oct2-phaseA-safety-and-truth_plan_history_2fcf7a46ca2efb34add44ffb4c2dfd1db84369b9bc8c1e93de6b98368a2fc8f1_completed.md",
+      "sha256": "8a17509d6b1aa66f21f0e4cfc06eac5879e43aa70f3db51d4722d961caee2f54"
+    }
+  ]
+}

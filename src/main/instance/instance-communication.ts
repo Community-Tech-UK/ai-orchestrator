@@ -22,6 +22,7 @@ import { getLogger } from '../logging/logger';
 import { errorDiagnostic, textDiagnostic } from '../logging/source-diagnostics';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { getOutputStorageManager } from '../memory/output-storage';
+import { clearTurnCostTag, setTurnCostTag } from './turn-cost-tag';
 import { InstanceCompletionTasks, captureCompletionCostIdentity, toProviderCompleteEvent, waitForCompletionUsage, type CompletionCostIdentity, recordCompletionCost as recordCompletionCostImpl, recordEstimationTelemetry as recordEstimationTelemetryImpl } from './communication-completion-cost';
 import { getHandoffStateService } from '../session/handoff-state-service';
 import { noteSandboxDenialOnExit } from './lifecycle/sandbox-exit-advice';
@@ -616,7 +617,7 @@ export class InstanceCommunicationManager extends EventEmitter {
     message: string,
     attachments?: FileAttachment[],
     contextBlock?: string | null,
-    options?: Pick<InstanceSendInputOptions, 'autoContinuation' | 'automatedInput' | 'queuedAdmissionId' | 'signal' | 'beforeProviderDispatch' | 'onProviderInputDelivered' | 'assertProviderDispatchCurrent' | 'internalSource' | 'providerNativeCommandId' | 'crossSessionSourceId' | 'inputMessageId' | 'inputContextDelivery'>,
+    options?: Pick<InstanceSendInputOptions, 'autoContinuation' | 'automatedInput' | 'queuedAdmissionId' | 'signal' | 'beforeProviderDispatch' | 'onProviderInputDelivered' | 'turnCostTag' | 'assertProviderDispatchCurrent' | 'internalSource' | 'providerNativeCommandId' | 'crossSessionSourceId' | 'inputMessageId' | 'inputContextDelivery'>,
   ): Promise<void> {
     getWorkAdmission().assertNotInMaintenance();
     await waitForGlobalPauseInput(instanceId, options);
@@ -901,6 +902,8 @@ export class InstanceCommunicationManager extends EventEmitter {
       receipt.record();
       throwIfInstanceInputAborted(options?.signal);
       committed = true;
+      // Set at commit, not delivery: some adapters return only after the turn completes.
+      setTurnCostTag(instanceId, options?.turnCostTag);
       // A finished interrupt belongs to the turn it stopped. It is marked 'completed' after that turn's idle,
       // so it would still be there when this new turn settles and be read as this turn's own stop (LT-1155).
       if (instance.interruptPhase === 'completed') {
@@ -1814,6 +1817,7 @@ export class InstanceCommunicationManager extends EventEmitter {
         const instanceAtCompletion = this.deps.getInstance(instanceId);
         const requestCountAtProviderCompletion = instanceAtCompletion?.requestCount;
         const billingIdentity = instanceAtCompletion ? captureCompletionCostIdentity(instanceAtCompletion) : undefined;
+        clearTurnCostTag(instanceId);
         // A completion follows the outputs emitted before it, including any
         // still queued behind a session-identity save.
         const heldOutput = outputOrder.pending();
@@ -2074,6 +2078,8 @@ export class InstanceCommunicationManager extends EventEmitter {
       if (isStaleAdapterEvent('exit')) {
         return;
       }
+      // The process's turn ends with it, completion or not.
+      clearTurnCostTag(instanceId);
       if (isAdapterStopping(adapter)) {
         emitProviderRuntimeEvent({ kind: 'exit', code, signal }, { raw: { source: 'adapter-event:exit', payload: { code, signal } } });
         const instance = this.deps.getInstance(instanceId);
