@@ -78,6 +78,8 @@ export interface CodexHomeManagerOptions {
 
 export class CodexHomeManager {
   private codexHomeDir?: string;
+  /** Why the last prepare call returned null, so the failed start can say so. */
+  lastFailure?: string;
 
   constructor(private readonly options: CodexHomeManagerOptions = {}) {}
 
@@ -136,9 +138,8 @@ export class CodexHomeManager {
         activeTempHomes.delete(tempDir);
         rmSync(tempDir, { recursive: true, force: true });
       }
-      logger.warn('Failed to create session-isolated CODEX_HOME', {
-        error: err instanceof Error ? err.message : String(err),
-      });
+      this.lastFailure = err instanceof Error ? err.message : String(err);
+      logger.warn('Failed to create session-isolated CODEX_HOME', { error: this.lastFailure });
       return null;
     }
   }
@@ -178,9 +179,8 @@ export class CodexHomeManager {
         activeTempHomes.delete(tempDir);
         rmSync(tempDir, { recursive: true, force: true });
       }
-      logger.warn('Failed to create Browser Gateway MCP CODEX_HOME', {
-        error: err instanceof Error ? err.message : String(err),
-      });
+      this.lastFailure = err instanceof Error ? err.message : String(err);
+      logger.warn('Failed to create Browser Gateway MCP CODEX_HOME', { error: this.lastFailure });
       return null;
     }
   }

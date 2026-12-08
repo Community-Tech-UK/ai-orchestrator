@@ -186,8 +186,9 @@ export abstract class CodexBaseAdapter extends BaseCliAdapter {
         ? this.codexHome.prepareSessionIsolatedHome()
         : this.codexHome.prepareMcpFreeHome();
     if (!codexHomeDir) {
+      const reason = this.codexHome.lastFailure ? `: ${this.codexHome.lastFailure}` : '';
       throw new Error(
-        'Failed to prepare isolated CODEX_HOME; refusing to start Codex without state isolation',
+        `Failed to prepare isolated CODEX_HOME${reason}; refusing to start Codex without state isolation`,
       );
     }
     this.preparedHomeKind = kind;

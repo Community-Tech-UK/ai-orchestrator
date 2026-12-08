@@ -2219,6 +2219,23 @@ describe('CodexCliAdapter', () => {
 
       await expect(adapter.spawn()).rejects.toThrow('isolated CODEX_HOME');
     });
+
+    it('names why the isolated CODEX_HOME could not be prepared', async () => {
+      vi.spyOn(CodexHomeManager.prototype, 'prepareMcpFreeHome').mockImplementation(function (this: CodexHomeManager) {
+        this.lastFailure = 'The Codex live-test overlay may only define [mcp_servers.<name>] tables (found "model")';
+        return null;
+      });
+      const adapter = new CodexCliAdapter();
+      vi.spyOn(adapter, 'checkStatus').mockResolvedValue({
+        available: true,
+        authenticated: true,
+        path: 'codex',
+        version: '0.107.0',
+        metadata: { appServerAvailable: false },
+      });
+
+      await expect(adapter.spawn()).rejects.toThrow('live-test overlay may only define [mcp_servers.<name>] tables');
+    });
   });
 
   describe('new config options', () => {

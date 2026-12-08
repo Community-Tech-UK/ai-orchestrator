@@ -985,6 +985,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1254 | P2 | **REPRODUCED LIVE 7 December 2026; NOT REPAIRED.** At the smallest allowed window size (800 x 600) the conversation of an ordinary session has no usable height: 0 px with the setup banner showing, 15 px without it. | [LT-1254 detail](#lt-1254) | Separate repair |
+| LT-1268 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 8 December 2026.** When a Codex session could not start because the live-test tool-server overlay was refused, the session's error Details said only "Failed to prepare isolated CODEX_HOME; refusing to start Codex without state isolation"; the cause (the overlay rule) appeared only in a warning in `app.log`. Any other reason the session home could not be prepared was hidden the same way. | [LT-1268 detail](#lt-1268) | Capability repair live check |
 | LT-1267 | P2 | **REPRODUCED LIVE 8 December 2026; NOT REPAIRED.** Submitting a saved-login form with `expectUrlChange` returns `outcome: "failed"` (`browser_effect_observation_unverified`) although the click was sent and the sign-in worked; the expected result is `succeeded` / `browser_click_sent_page_protected`. Seen on windows-pc and ct-test-mac, extension 0.2.64. | [LT-1267 detail](#lt-1267) | Separate repair |
 | LT-1252 | P3 | **FIXED in the computers-remote-first queue branch (not yet on main), verified live on a Windows PC dev copy 7 December 2026.** On Settings, Other computers, changing a control from the keyboard usually dropped keyboard focus to the page body (12 of 16 changes on a test-Mac dev copy). The change itself saved correctly. With the fix, focus stayed on the control for 20 of 20 changes (10 of 20 on the same build with the fix switched off). A project's Check button is fixed too, covered by a component test only. | [LT-1252 detail](#lt-1252) | [Computers page live checks](2026-11-07-computers-remote-first_livetest.md) |
 
@@ -17483,6 +17484,28 @@ On the first build, across two runs with nine Codex sessions that were busy in a
 ### Required behaviour and acceptance
 
 Waiting for a session to stop means waiting until it can take input. The three stop waits now use `mode: 'input-ready'`. If a turn really does ignore the budget, the fallback now uses Harness's own force-stop (a second interrupt, leaving the session `cancelled`, which Resume reopens in place), leaves an idle session alone, and refuses to call Pause safe when the session survives it. Acceptance: `global-pause-runtime.spec.ts` "waits for the interrupted session to be ready for input...", "force-stops a turn that ignored the interrupt budget...", "refuses to call Pause safe when a turn survives the force-stop" and "leaves a session alone that is already waiting for input..." (the first three fail against the old code). Live, on the rebuilt copy: Pause with notes on four busy sessions gave four agent notes in 14.7 s, and Resume of a ten-session batch reported "Resumed 10 pieces of work." with no failures.
+
+<a id="lt-1268"></a>
+
+## LT-1268
+
+### LT-1268 — A refused Codex overlay (or any session-home failure) is not named in the failed session's error
+
+**Status: fixed in the capability-09b0612e queue branch (not yet on main), verified live on 8 December 2026.**
+
+Source: [Broken Codex tool server live check](capability-09b0612e-2176-4617-8bc8-ed36d6dcb0ec_plan_livetest.md), Check 2. The reproduction and the re-check are recorded there.
+
+### Observed behaviour
+
+Test-Mac dev copy, `codex-config-overlay.toml` containing `model = "x"`. A new Codex session ended in `error` (no silent fallback, as required), but its Details read only "Failed to prepare isolated CODEX_HOME; refusing to start Codex without state isolation". The overlay rule ("may only define [mcp_servers.<name>] tables") was in `app.log` as a warning from `CodexHomeManager`, not in the session.
+
+### Root cause
+
+`CodexHomeManager.prepareHome` and `prepareHomeWithMcpConfig` catch every failure, log it and return `null`; `prepareCodexHome` in `codex-base-adapter.ts` then throws a fixed message that has lost the cause.
+
+### Required behaviour and acceptance
+
+The start error carries the cause. Fix: the manager keeps `lastFailure` and the adapter appends it. Acceptance: unit tests in `codex-live-test-overlay.spec.ts` and `codex-cli-adapter.app-server.spec.ts`, and a live re-check on the test Mac where the session's Details read "Failed to prepare isolated CODEX_HOME: The Codex live-test overlay may only define [mcp_servers.<name>] tables (found \"model\"); refusing to start Codex without state isolation" (observed).
 
 <a id="lt-1267"></a>
 

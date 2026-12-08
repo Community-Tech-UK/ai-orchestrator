@@ -183,6 +183,8 @@ describe('Codex live-test tool-server overlay', () => {
       fakeHome('model = "m"\n');
       const manager = new CodexHomeManager();
       expect(manager.prepareSessionIsolatedHome()).toBeNull();
+      // The caller reports this when the session fails to start, so the overlay rule is not hidden in a log.
+      expect(manager.lastFailure).toContain('may only define [mcp_servers.<name>] tables');
     });
 
     it('leaves normal runs exactly as before', () => {
