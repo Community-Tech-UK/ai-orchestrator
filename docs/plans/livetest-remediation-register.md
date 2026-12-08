@@ -985,6 +985,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1254 | P2 | **REPRODUCED LIVE 7 December 2026; NOT REPAIRED.** At the smallest allowed window size (800 x 600) the conversation of an ordinary session has no usable height: 0 px with the setup banner showing, 15 px without it. | [LT-1254 detail](#lt-1254) | Separate repair |
+| LT-1267 | P2 | **REPRODUCED LIVE 8 December 2026; NOT REPAIRED.** Submitting a saved-login form with `expectUrlChange` returns `outcome: "failed"` (`browser_effect_observation_unverified`) although the click was sent and the sign-in worked; the expected result is `succeeded` / `browser_click_sent_page_protected`. Seen on windows-pc and ct-test-mac, extension 0.2.64. | [LT-1267 detail](#lt-1267) | Separate repair |
 | LT-1252 | P3 | **FIXED in the computers-remote-first queue branch (not yet on main), verified live on a Windows PC dev copy 7 December 2026.** On Settings, Other computers, changing a control from the keyboard usually dropped keyboard focus to the page body (12 of 16 changes on a test-Mac dev copy). The change itself saved correctly. With the fix, focus stayed on the control for 20 of 20 changes (10 of 20 on the same build with the fix switched off). A project's Check button is fixed too, covered by a component test only. | [LT-1252 detail](#lt-1252) | [Computers page live checks](2026-11-07-computers-remote-first_livetest.md) |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
@@ -17482,6 +17483,28 @@ On the first build, across two runs with nine Codex sessions that were busy in a
 ### Required behaviour and acceptance
 
 Waiting for a session to stop means waiting until it can take input. The three stop waits now use `mode: 'input-ready'`. If a turn really does ignore the budget, the fallback now uses Harness's own force-stop (a second interrupt, leaving the session `cancelled`, which Resume reopens in place), leaves an idle session alone, and refuses to call Pause safe when the session survives it. Acceptance: `global-pause-runtime.spec.ts` "waits for the interrupted session to be ready for input...", "force-stops a turn that ignored the interrupt budget...", "refuses to call Pause safe when a turn survives the force-stop" and "leaves a session alone that is already waiting for input..." (the first three fail against the old code). Live, on the rebuilt copy: Pause with notes on four busy sessions gave four agent notes in 14.7 s, and Resume of a ten-session batch reported "Resumed 10 pieces of work." with no failures.
+
+<a id="lt-1267"></a>
+
+## LT-1267
+
+### LT-1267 — Submitting a saved-login form is reported as "failed" although the click was sent and the sign-in worked
+
+**Status: reproduced live on 8 December 2026 (three times, both computers); not repaired.**
+
+Source: [Saved-login sign-in fixes live checks](2026-11-17-saved-login-sign-in-fixes_livetest.md), check 2 (evidence run 8 December 2026).
+
+### Observed behaviour
+
+Extension 0.2.64 on both `windows-pc` and `ct-test-mac`, installed Harness (app.asar contains `browser_click_sent_page_protected`). `browser.fill_credential` for `#email` and `#password`, then `browser.click` on `form button[type="submit"]` with `expectUrlChange: true`, sent once. All three runs (windows-pc twice, ct-test-mac once) returned `outcome: "failed"`, reason `browser_effect_observation_unverified`, summary "dispatched but its post-action effect could not be verified". The click had worked: a read 5 s later (windows-pc) and about 20 s later (ct-test-mac) showed `https://dev.12steps.life/dashboard`. The livetest expects `outcome: "succeeded"` with reason `browser_click_sent_page_protected`. A "failed" result is the shape that on 18 November made an agent treat a good sign-in as a failure; an agent that reacts by clicking again submits the form twice.
+
+### Root cause
+
+Read from source, not yet proved by a trace. `BrowserMutationEffectVerifier.captureBeforeClick` returns `'page_protected'` (which `BrowserGatewayService.click` turns into `sentOnProtectedPage`, a success) only when the extension's `snapshot` command throws a message starting `browser_secret_observation_blocked_for_tainted_origin` (`browser-mutation-effect-verifier.ts` about line 158). In extension 0.2.64 `snapshot` is in `SECRET_MASKED_READ_COMMANDS` (`resources/browser-extension/background.js` line 217): on a locked tab it no longer throws, it returns a payload with `inspectionState: 'secret_tainted'` and the URL unavailable. `capture` turns that into an observation with `url.available: false`, so no `'page_protected'` is produced, the click runs, and `failureIfMissing` finds the requested URL dimension unobservable and returns `unverifiedResult`, which is `outcome: 'failed'`.
+
+### Required behaviour and acceptance
+
+A click on a tab whose read came back `secret_tainted` (masked or refused) must be reported as sent, `outcome: "succeeded"` with `browser_click_sent_page_protected`, so the agent reads next instead of clicking again. Acceptance: a spec where `snapshot` returns `inspectionState: 'secret_tainted'` for the before-read expects `sentOnProtectedPage`; then on both computers fill, submit with `expectUrlChange: true`, and the result is `succeeded` / `browser_click_sent_page_protected`.
 
 <a id="lt-1254"></a>
 
