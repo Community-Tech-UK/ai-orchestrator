@@ -49,9 +49,10 @@ export function linearRunSessionMark(marked: boolean): Record<string, true> {
  * configuration Harness builds for it, both proved on 5 December 2026; OpenCode by switching each Linear server off in
  * the session's own configuration layer (`opencode-linear-run.ts`), and Grok by switching its managed connectors off and
  * refusing every prompt once it reports a server that reaches Linear (`grok-linear-run.ts`), both proved on 7 December
- * 2026. No other provider may work on a Linear ticket.
+ * 2026; Copilot, on a personal account only, by switching each Linear server off for the run and checking Copilot's own
+ * server list agrees (`copilot-linear-run.ts`), proved on 8 December 2026. No other provider may work on a Linear ticket.
  */
-export const LINEAR_RUN_PROVIDERS = ['claude', 'codex', 'opencode', 'grok'] as const;
+export const LINEAR_RUN_PROVIDERS = ['claude', 'codex', 'opencode', 'grok', 'copilot'] as const;
 
 export function canRunLinearTickets(provider: string): provider is (typeof LINEAR_RUN_PROVIDERS)[number] {
   return (LINEAR_RUN_PROVIDERS as readonly string[]).includes(provider);

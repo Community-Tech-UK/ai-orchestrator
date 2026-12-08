@@ -103,7 +103,7 @@ describe('the list for a run', () => {
 });
 
 describe('providers Harness cannot take Linear\'s tools away from', () => {
-  const others = ['antigravity', 'copilot', 'cursor'];
+  const others = ['antigravity', 'cursor'];
   const present = others.filter((id) => planQueueProviderChoices().some((choice) => choice.id === id));
 
   it('has providers to test against', () => {
@@ -158,7 +158,7 @@ describe('when routing is chosen or changed', () => {
     ['the step-up choice', { workers: [{ provider: 'claude' }], stepUp: { provider: 'codex' } }, 'codex'],
     ['a checker choice', { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'claude' }, { provider: 'codex' }] }, 'codex'],
     ['a worker choice that Linear work is never allowed on', { workers: [{ provider: 'claude' }, { provider: 'cursor' }] }, 'cursor'],
-    ['the step-up choice that Linear work is never allowed on', { workers: [{ provider: 'claude' }], stepUp: { provider: 'copilot' } }, 'copilot'],
+    ['the step-up choice that Linear work is never allowed on', { workers: [{ provider: 'claude' }], stepUp: { provider: 'antigravity' } }, 'antigravity'],
     ['a checker choice that Linear work is never allowed on', { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'claude' }, { provider: 'antigravity' }] }, 'antigravity'],
   ] as const)('refuses %s that is not on the list', (_name, value, provider) => {
     saved = [{ teamId: COM.teamId, providers: ['claude'] }];
@@ -198,7 +198,7 @@ describe('automatic checker choice', () => {
   });
 
   it('never returns a provider that is not on the list, whatever is installed and whichever provider did the work', async () => {
-    saved = [{ teamId: COM.teamId, providers: ['claude', 'codex', 'copilot'] }];
+    saved = [{ teamId: COM.teamId, providers: ['claude', 'codex', 'cursor'] }];
     const excludedProviders = policy.checkerExclusions([COM]);
     const allowed = new Set(policy.allowedProviders([COM]));
     const installed = planQueueProviderChoices().map((choice) => choice.id);
@@ -213,7 +213,7 @@ describe('automatic checker choice', () => {
 
   it('is asked for by the queue: selection receives the exclusions with a repair run\'s own frozen ones', async () => {
     const run = ticketsRun({ capabilityRepairExcludedProviders: ['grok'] });
-    expect(excludedProvidersForRun(run)).toEqual(expect.arrayContaining(['grok', 'cursor', 'copilot']));
+    expect(excludedProvidersForRun(run)).toEqual(expect.arrayContaining(['grok', 'cursor', 'antigravity']));
     expect(excludedProvidersForRun(run)).not.toContain('claude');
     const selectVerifier = vi.fn().mockResolvedValue({ ok: true, choice: { provider: 'codex' } });
     const host = { getRun: () => run, instances: { getInstance: () => undefined }, selectVerifier } as unknown as PlanQueueFlowHost;
@@ -240,7 +240,7 @@ describe('automatic checker choice', () => {
     expect(() => assertLinearRunSessionRouting({ workers: [], verifiers: [] }, {})).toThrow(PlanQueueProviderNotAllowed);
     expect(() => assertLinearRunSessionRouting({ workers: [{ provider: 'claude' }], verifiers: [], stepUp: { provider: 'antigravity' } }, {}))
       .toThrow(linearRunProviderRefusal([planQueueProviderChoices().find((choice) => choice.id === 'antigravity')!.label]));
-    expect(() => assertLinearRunSessionProvider('auto')).toThrow(/needs a named provider: Claude Code, OpenAI Codex, OpenCode or Grok Build\. Choose one/);
+    expect(() => assertLinearRunSessionProvider('auto')).toThrow(/needs a named provider: Claude Code, OpenAI Codex, OpenCode, Grok Build or GitHub Copilot\. Choose one/);
   });
 
   it('turns a failure to read the run\'s teams into a refusal with the reason, so the item parks instead of hanging', async () => {
@@ -483,7 +483,7 @@ describe('after set-routing', () => {
     await expect(changeRunRouting(host, run, { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'codex' }] }, 'panel', false, deps)).rejects.toThrow(refusal('codex', 'COM'));
     await expect(changeRunRouting(host, run, { workers: [{ provider: 'claude' }], verifiers: [], stepUp: { provider: 'codex' } }, 'panel', false, deps)).rejects.toThrow(refusal('codex', 'COM'));
     await expect(changeRunRouting(host, run, { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'cursor' }] }, 'panel', false, deps)).rejects.toThrow(refusal('cursor', 'COM'));
-    await expect(changeRunRouting(host, run, { workers: [{ provider: 'claude' }], verifiers: [], stepUp: { provider: 'copilot' } }, 'panel', false, deps)).rejects.toThrow(refusal('copilot', 'COM'));
+    await expect(changeRunRouting(host, run, { workers: [{ provider: 'claude' }], verifiers: [], stepUp: { provider: 'antigravity' } }, 'panel', false, deps)).rejects.toThrow(refusal('antigravity', 'COM'));
     expect(host.upsertRun).not.toHaveBeenCalled();
   });
 

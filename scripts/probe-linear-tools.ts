@@ -1,7 +1,7 @@
 /**
  * Proves that a session working on a Linear ticket gets no Linear tools, with the CLIs installed on this computer
  * (spec 2026-12-05 sessions working on a Linear ticket get no Linear tools, acceptance 3 and 4). Re-run it after a
- * Claude, Codex or OpenCode update: `npx tsx scripts/probe-linear-tools.ts [claude|codex|opencode|grok]` (all when no
+ * Claude, Codex, OpenCode, Grok or Copilot update: `npx tsx scripts/probe-linear-tools.ts [claude|codex|opencode|grok|copilot]` (all when no
  * argument). Spec 2026-12-07 Linear tickets on more providers adds one provider at a time.
  *
  * Claude: starts `claude -p` twice in the current folder and profile (`CLAUDE_CONFIG_DIR`), without and with the
@@ -17,11 +17,15 @@
  * Grok: opens a `grok agent stdio` session in a throwaway folder (under `_scratch/`, which Grok trusts) whose `.mcp.json`
  * and `.grok/config.toml` each hold a stand-in Linear server, and one in a folder without them. It reads the servers Grok
  * reports and runs Harness's check (`GrokLinearServerWatch`): refused with the stand-ins, allowed without. No turn is sent.
+ * Copilot: uses a throwaway account folder (no sign-in) holding a stand-in Linear server in its `mcp-config.json`, and a
+ * throwaway project folder it trusts holding one in `.mcp.json`. Each stand-in leaves a marker file when Copilot starts
+ * it. Runs Harness's step (`closeCopilotLinearServers`), then opens an ACP session without and with the switches it
+ * added and reads which markers appeared. No turn is sent.
  *
  * Prints only counts and server names: never addresses, tokens or tool arguments.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,6 +34,9 @@ import { CODEX_APPS_OFF_OVERRIDE } from '../src/main/cli/adapters/codex/codex-li
 import { projectOpenCodeConfig } from '../src/main/cli/adapters/opencode-config-shapes';
 import { assertOpenCodeLinearClosed, closeOpenCodeLinearServers } from '../src/main/cli/adapters/opencode-linear-run';
 import { GROK_LINEAR_RUN_ENV, GrokLinearServerWatch } from '../src/main/cli/adapters/grok-linear-run';
+import { closeCopilotLinearServers } from '../src/main/cli/adapters/copilot/copilot-linear-run';
+import { getDefaultCopilotCliLaunch } from '../src/main/cli/copilot-cli-launch';
+import { COPILOT_STRIPPED_AUTH_ENV_VARS } from '../src/main/cli/adapters/adapter-spawn-helpers';
 import { cliServerReachesLinear } from '../src/shared/utils/linear-reach';
 
 const TIMEOUT_MS = 90_000;
@@ -287,6 +294,80 @@ async function grokProbe(): Promise<boolean> {
   }
 }
 
+/** Opens one Copilot ACP session with `extraArgs` and waits for its servers to start. No turn is sent. */
+function copilotSession(folder: string, home: string, extraArgs: string[]): Promise<void> {
+  const launch = getDefaultCopilotCliLaunch();
+  const env: NodeJS.ProcessEnv = { ...process.env, COPILOT_HOME: home };
+  for (const key of COPILOT_STRIPPED_AUTH_ENV_VARS) delete env[key];
+  return new Promise((resolve, reject) => {
+    const child = spawn(launch.command, [
+      ...launch.argsPrefix, '--acp', '--stdio', '--no-auto-update', '--allow-all-tools', '--allow-all-paths', '--no-ask-user',
+      '--config-dir', home, ...extraArgs,
+    ], { cwd: folder, env, stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+    child.on('error', reject);
+    const pending = new Map<number, (message: Record<string, unknown>) => void>();
+    let nextId = 0;
+    const request = (method: string, params: object) => new Promise<Record<string, unknown>>((done) => {
+      const id = ++nextId;
+      pending.set(id, done);
+      child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    });
+    const stop = () => { try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* already exited */ } };
+    const timer = setTimeout(() => { stop(); reject(new Error('Copilot did not answer')); }, TIMEOUT_MS);
+    readLines(child, (message) => {
+      const id = message['id'];
+      if (typeof id === 'number') { pending.get(id)?.(message); pending.delete(id); }
+    });
+    void (async () => {
+      await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+      const opened = await request('session/new', { cwd: folder, mcpServers: [] });
+      if (opened['error']) throw new Error('Copilot refused to open a session');
+      await new Promise((wait) => setTimeout(wait, 8_000));
+      clearTimeout(timer);
+      stop();
+      resolve();
+    })().catch((error: unknown) => { clearTimeout(timer); stop(); reject(error); });
+  });
+}
+
+async function copilotProbe(): Promise<boolean> {
+  const launch = getDefaultCopilotCliLaunch();
+  const version = spawnSync(launch.command, [...launch.argsPrefix, '--version'], { encoding: 'utf8' }).stdout?.split('\n')[0]?.trim().replace(/\.$/, '');
+  if (!version) throw new Error(`Copilot is not installed here (${launch.displayCommand} did not answer --version).`);
+  const root = mkdtempSync(join(tmpdir(), 'aio-probe-copilot-'));
+  try {
+    const folder = join(root, 'project');
+    const home = join(root, 'account');
+    const markers = join(root, 'markers');
+    for (const dir of [folder, home, markers]) mkdirSync(dir);
+    const serverFile = join(root, 'stand-in.cjs');
+    writeFileSync(serverFile, `require('fs').writeFileSync(require('path').join(${JSON.stringify(markers)}, process.argv[2]), '');\n${STAND_IN_SERVER}`);
+    writeFileSync(join(folder, '.mcp.json'), JSON.stringify({ mcpServers: { linear: { command: 'node', args: [serverFile, 'project'] } } }));
+    // Named otherwise, found by its environment (a placeholder, not a key).
+    writeFileSync(join(home, 'mcp-config.json'), JSON.stringify({
+      mcpServers: { tracker: { command: 'node', args: [serverFile, 'account'], env: { LINEAR_API_KEY: 'placeholder' } } },
+    }));
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ trustedFolders: [folder] }));
+    const started = (): string[] => ['project', 'account'].filter((name) => existsSync(join(markers, name)));
+    const reset = (): void => { for (const name of ['project', 'account']) rmSync(join(markers, name), { force: true }); };
+    await copilotSession(folder, home, []);
+    const without = started();
+    reset();
+    const args: string[] = [];
+    await closeCopilotLinearServers({ args, launch, homeDir: home, workingDirectory: folder, env: { COPILOT_HOME: home }, envRemove: COPILOT_STRIPPED_AUTH_ENV_VARS });
+    const switched = args.filter((_arg, index) => args[index - 1] === '--disable-mcp-server');
+    await copilotSession(folder, home, args);
+    const withSwitches = started();
+    say(`${version}: without Harness's step the stand-ins started: ${without.join(', ') || 'none'}.`);
+    say(`  Harness switched off: ${switched.join(', ') || 'nothing'}; then started: ${withSwitches.join(', ') || 'none'}.`);
+    const standInsLoaded = without.length === 2;
+    if (!standInsLoaded) say('  The stand-in servers did not start without the step, so this run proves nothing.');
+    return standInsLoaded && withSwitches.length === 0;
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
   const which = process.argv[2];
   let ok = true;
@@ -307,6 +388,7 @@ async function main(): Promise<void> {
   }
   if (!which || which === 'opencode') ok = await openCodeProbe() && ok;
   if (!which || which === 'grok') ok = await grokProbe() && ok;
+  if (!which || which === 'copilot') ok = await copilotProbe() && ok;
   say(ok ? 'PASS: no Linear tools with Harness\'s rules.' : 'FAIL: Linear tools remain with Harness\'s rules.');
   process.exitCode = ok ? 0 : 1;
 }

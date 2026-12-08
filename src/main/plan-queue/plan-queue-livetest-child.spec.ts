@@ -116,8 +116,8 @@ describe('LivetestChildService', () => {
 
     it('refuses a child on a provider Linear tools cannot be taken from when the caller works on a Linear ticket', async () => {
       const { service, host } = setup({ owner: { metadata: { planQueueRole: 'worker', planQueueRunId: 'run-1', linearRunSession: true } } });
-      await expect(service.start(OWNER, { ...START, provider: 'copilot' }))
-        .rejects.toThrow("Cannot start a hardened test child: GitHub Copilot can't be used for Linear tickets");
+      await expect(service.start(OWNER, { ...START, provider: 'cursor' }))
+        .rejects.toThrow("Cannot start a hardened test child: Cursor can't be used for Linear tickets");
       expect(host.instances.createInstance).not.toHaveBeenCalled();
     });
 

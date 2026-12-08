@@ -7708,6 +7708,10 @@
       "lines": 851
     },
     {
+      "path": "src/main/cli/adapters/adapter-factory.ts",
+      "lines": 850
+    },
+    {
       "path": "src/main/orchestration/loop-completion-detector.ts",
       "lines": 850
     },
@@ -7745,10 +7749,6 @@
     },
     {
       "path": "src/main/bootstrap/capability-probe.spec.ts",
-      "lines": 840
-    },
-    {
-      "path": "src/main/cli/adapters/adapter-factory.ts",
       "lines": 840
     },
     {

@@ -546,8 +546,8 @@ describe('PlanQueueLinearTeamsPanelComponent', () => {
   describe('providers Harness cannot take Linear\'s tools away from', () => {
     const MIXED: PlanQueueLinearTeamChoices = {
       ...CHOICES,
-      providers: [{ id: 'claude', label: 'Claude' }, { id: 'copilot', label: 'Copilot' }, { id: 'codex', label: 'Codex' }, { id: 'cursor', label: 'Cursor' }, { id: 'opencode', label: 'OpenCode' }],
-      routingProviders: ['copilot', 'codex', 'cursor', 'opencode'],
+      providers: [{ id: 'claude', label: 'Claude' }, { id: 'antigravity', label: 'Antigravity' }, { id: 'codex', label: 'Codex' }, { id: 'cursor', label: 'Cursor' }, { id: 'opencode', label: 'OpenCode' }],
+      routingProviders: ['antigravity', 'codex', 'cursor', 'opencode'],
     };
     const boxValues = (): string[] => qa<HTMLInputElement>('.pq-teams-row:first-child input.pq-teams-provider').map((input) => input.value);
 
@@ -556,7 +556,7 @@ describe('PlanQueueLinearTeamsPanelComponent', () => {
       expect(boxValues()).toEqual(['claude', 'codex', 'opencode']);
       expect(qa('.pq-teams-provider-refused')).toHaveLength(1);
       expect(text('.pq-teams-provider-refused')).toBe(
-        "Copilot and Cursor can't be used for Linear tickets: Harness can't take Linear's tools away from their sessions.",
+        "Antigravity and Cursor can't be used for Linear tickets: Harness can't take Linear's tools away from their sessions.",
       );
     });
 
@@ -567,15 +567,15 @@ describe('PlanQueueLinearTeamsPanelComponent', () => {
     });
 
     it('leaves a saved provider that is not allowed out of the read-only summary', async () => {
-      await mount({ saved: [{ ...COM_SAVED, providers: ['claude', 'copilot'] }], state: NOT_USABLE, choices: MIXED });
+      await mount({ saved: [{ ...COM_SAVED, providers: ['claude', 'antigravity'] }], state: NOT_USABLE, choices: MIXED });
       // Not usable means no choices are read, so the summary falls back to raw ids: the filter must still apply.
       const summary = texts('.pq-teams-readonly .pq-teams-row')[0];
       expect(summary).toContain('Ticket text may go to: claude.');
-      expect(summary).not.toContain('copilot');
+      expect(summary).not.toContain('antigravity');
     });
 
     it('shows a team saved with only other providers as having none ticked, and is not changed by loading it', async () => {
-      await mount({ saved: [{ ...COM_SAVED, providers: ['copilot'] }], choices: MIXED });
+      await mount({ saved: [{ ...COM_SAVED, providers: ['antigravity'] }], choices: MIXED });
       expect(ticked()).toEqual([]);
       expect(text('.pq-teams-provider-note')).toContain('With none ticked, no provider is sent it');
       expect(q<HTMLButtonElement>('.pq-teams-reset')?.disabled).toBe(true);

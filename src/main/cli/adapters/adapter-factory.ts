@@ -69,6 +69,8 @@ import { COPILOT_LEGACY_PROFILE_ID } from '../../../shared/types/copilot-account
 import { resolveCopilotProfileHome } from './copilot/copilot-account-home-resolver';
 import { CopilotAcpAdapter } from './copilot/copilot-acp-adapter';
 import { prepareCopilotSpawn } from './copilot/copilot-session-sync-args';
+import { assertCopilotLinearAccount, withCopilotLinearServersClosed } from './copilot/copilot-linear-run';
+import { getCopilotAccountRoutingService } from '../../providers/copilot/copilot-account-routing-service';
 import {
   assertRoutableCopilotLaunchShape,
   requireCopilotAccountRoute,
@@ -423,6 +425,8 @@ export function createAntigravityAdapter(options: UnifiedSpawnOptions): Antigrav
  */
 export function createCopilotAdapter(options: UnifiedSpawnOptions): AcpCliAdapter {
   const route = requireCopilotAccountRoute(options, 'local');
+  const linearRun = isInstanceLinearRun(options.instanceId);
+  if (linearRun) assertCopilotLinearAccount(route, getCopilotAccountRoutingService().listProfiles());
   const launch = getDefaultCopilotCliLaunch();
   assertRoutableCopilotLaunchShape(launch);
   const modelArgs: string[] = [];
@@ -528,6 +532,8 @@ export function createCopilotAdapter(options: UnifiedSpawnOptions): AcpCliAdapte
     ...modelArgs,
     ...(privateMcpConfig ? ['--additional-mcp-config', privateMcpConfig.argument] : []),
   ];
+  const prepare = prepareCopilotSpawn(args, launch, isolateProviderState, privateMcpConfig?.prepare);
+  const workingDirectory = options.workingDirectory ?? process.cwd();
   return new CopilotAcpAdapter({
     adapterName: 'copilot-acp',
     contextCapabilityProfile: 'copilot-acp',
@@ -540,7 +546,7 @@ export function createCopilotAdapter(options: UnifiedSpawnOptions): AcpCliAdapte
     providerKey: { tool: 'copilot', accountId: route.profileId },
     command: launch.command,
     args,
-    workingDirectory: options.workingDirectory ?? process.cwd(),
+    workingDirectory,
     sessionId: options.sessionId,
     resume: options.resume,
     env,
@@ -566,7 +572,11 @@ export function createCopilotAdapter(options: UnifiedSpawnOptions): AcpCliAdapte
     // the 5+ parallel-children fan-out pattern that amplified the hang.
     concurrencyLimiter: getProviderConcurrencyLimiter(),
     concurrencyKey: 'copilot',
-    prepareSpawn: prepareCopilotSpawn(args, launch, isolateProviderState, privateMcpConfig?.prepare),
+    prepareSpawn: linearRun
+      ? withCopilotLinearServersClosed(prepare, {
+          args, launch, homeDir: copilotHomeDir, workingDirectory, env, envRemove: COPILOT_STRIPPED_AUTH_ENV_VARS,
+        })
+      : prepare,
     ...(options.concurrencyPriority === 'overflow' ? { concurrencyPriority: 'overflow' as const } : {}),
   }, copilotHomeDir);
 }

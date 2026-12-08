@@ -127,17 +127,17 @@ describe('a run a session working on a Linear ticket started', () => {
 
   it('refuses a session on a provider Linear\'s tools cannot be taken from, and starts nothing', async () => {
     run.config.linearRunSession = true;
-    run.config.routing = { workers: [{ provider: 'copilot' }], verifiers: [] };
+    run.config.routing = { workers: [{ provider: 'cursor' }], verifiers: [] };
     await expect(spawnQueueInstance(config, host(Promise.resolve())))
-      .rejects.toThrow("GitHub Copilot can't be used for Linear tickets");
+      .rejects.toThrow("Cursor can't be used for Linear tickets");
     expect(instances.createInstance).not.toHaveBeenCalled();
   });
 
   it('refuses the same provider on an ordinary run a Set aside agent owns, whose sessions take its mark', async () => {
-    run.config.routing = { workers: [{ provider: 'copilot' }], verifiers: [] };
+    run.config.routing = { workers: [{ provider: 'cursor' }], verifiers: [] };
     vi.mocked(instances.getInstance).mockReturnValue({ id: 'parent', metadata: { planQueueSetAsideFolder: '/queue-test' } } as never);
     await expect(spawnQueueInstance({ ...config, parentId: 'parent' }, host(Promise.resolve())))
-      .rejects.toThrow("GitHub Copilot can't be used for Linear tickets");
+      .rejects.toThrow("Cursor can't be used for Linear tickets");
     expect(instances.createInstance).not.toHaveBeenCalled();
   });
 

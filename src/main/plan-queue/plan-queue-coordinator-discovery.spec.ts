@@ -92,8 +92,8 @@ describe('coordinator document selection', () => {
   it('records that a session working on a Linear ticket started the run, and holds its routing to the allowed providers', async () => {
     vi.spyOn(coordinator, 'requestPump').mockImplementation(() => undefined);
     instances.getInstance('parent')!.metadata = { linearRunSession: true };
-    await expect(coordinator.startRun({ parentInstanceId: 'parent', kind: 'livetests', routing: { workers: [{ provider: 'copilot' }] } }))
-      .rejects.toThrow("GitHub Copilot can't be used for Linear tickets");
+    await expect(coordinator.startRun({ parentInstanceId: 'parent', kind: 'livetests', routing: { workers: [{ provider: 'cursor' }] } }))
+      .rejects.toThrow("Cursor can't be used for Linear tickets");
     expect(store.listRunSnapshots(20)).toEqual([]);
     const { run } = await coordinator.startRun({ parentInstanceId: 'parent', kind: 'livetests' });
     expect(new PlanQueueStore(db).getRun(run.id)?.config.linearRunSession).toBe(true);
