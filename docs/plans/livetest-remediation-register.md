@@ -995,6 +995,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1267 | P2 | **REPRODUCED LIVE 8 December 2026; NOT REPAIRED.** Submitting a saved-login form with `expectUrlChange` returns `outcome: "failed"` (`browser_effect_observation_unverified`) although the click was sent and the sign-in worked; the expected result is `succeeded` / `browser_click_sent_page_protected`. Seen on windows-pc and ct-test-mac, extension 0.2.64. | [LT-1267 detail](#lt-1267) | Separate repair |
 | LT-1252 | P3 | **FIXED in the computers-remote-first queue branch (not yet on main), verified live on a Windows PC dev copy 7 December 2026.** On Settings, Other computers, changing a control from the keyboard usually dropped keyboard focus to the page body (12 of 16 changes on a test-Mac dev copy). The change itself saved correctly. With the fix, focus stayed on the control for 20 of 20 changes (10 of 20 on the same build with the fix switched off). A project's Check button is fixed too, covered by a component test only. | [LT-1252 detail](#lt-1252) | [Computers page live checks](2026-11-07-computers-remote-first_livetest.md) |
 | LT-1270 | P3 | **FOUND IN DATA 9 December 2026; NOT REPAIRED.** The Cursor reviewer reached its 120-second review deadline 230 times and finished 31 times in the app log's window (3 to 9 December), so an automatic review that picks Cursor almost never gets Cursor's answer. Whether Cursor is slow or hung is not known. [Detail](#lt-1270) | [Close-the-trials Step 8 finding](2026-12-06-dec-02-close-the-trials_history.md) | Separate repair |
+| LT-1274 | P3 | **REPRODUCED LIVE 9 December 2026; NOT REPAIRED.** When a Claude model or thinking change cannot switch the running session in place (for example a change to the `workflow` thinking level), Harness restarts the session from a summary and sends that summary to the model as a real turn. The summary names the person's last message as the "Current objective", so the model answers it, and the transcript shows an assistant reply nobody asked for. [Detail](#lt-1274) | [Session-restore live checks, 9 December 2026 run](2026-10-11-session-restore-instruction-discovery_plan_livetest.md) | Separate repair |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -17578,3 +17579,24 @@ Not proved. `REVIEWER_TIMEOUT_FLOOR_MS` (`cross-model-review-service.ts:79`) rai
 ### Required behaviour and acceptance
 
 Find out whether Cursor review runs that pass 120 seconds finish (run one with a longer deadline on a test copy and record the duration), then either add a `cursor` floor beside the two existing ones with a spec in `cross-model-review-service.spec.ts` (the existing floor cases are near line 1026), or stop picking Cursor for automatic reviews. Acceptance: over a week of app logs the share of Cursor review dispatches that reach their deadline is under 25%, or Cursor is no longer dispatched.
+
+
+<a id="lt-1274"></a>
+
+## LT-1274
+
+### LT-1274 — a model change that restarts from a summary makes the model answer the summary
+
+**Status: reproduced on a dev app on 9 December 2026; not repaired.**
+
+### Observed behaviour
+
+On a dev app (test Mac), a Claude session on `opus[1m]` was sent "Reply with exactly: ALPHA" and answered ALPHA. A model change to `claude-sonnet-5` with thinking `workflow` was then requested. The transcript gained the notice "Model changed from opus[1m] to claude-sonnet-5, and thinking from high to workflow. Harness restarted this session from a summary of the last …" followed by an assistant message nobody had asked for: "The original task was trivial: reply with exactly "ALPHA", which was already completed. ALPHA". The same switch without `workflow` (model only, or model plus effort `high`) switched in place ("Switched from opus[1m] to claude-sonnet-5 in place") and produced no extra reply. The same shape was seen once on 14 November 2026 during the session-restore checks and not filed.
+
+### Root cause
+
+Read from source and matched by the live transcript. `canTryLiveSwitch` (`runtime-live-switch.ts`) refuses the in-place switch for a `workflow` thinking level, a remote session, an account or provider change, a permission change in the same pass, or an adapter without a resident session. The reconciler then replays. `announceRuntimeChangeSet` (`runtime-change-notices.ts`) joins the replay preamble and the notices into one body and delivers it with `adapter.sendInput`, which starts a real model turn. `buildReplayContinuityMessage` (`replay-continuity.ts`) puts the person's latest message under "Current objective", so the model treats it as a fresh request and answers it. This is the same mechanism as LT-1151 (wake replay) on the model-change path.
+
+### Required behaviour and acceptance
+
+A model or thinking change that restarts from a summary adds no assistant reply the person did not ask for: the summary is held and sent with the next real message, or it is delivered with an instruction not to answer it. Acceptance: on a Claude session holding one exchange, request a change that cannot switch in place (thinking `workflow`); the transcript shows the notice and no assistant message until the person's next message, which gets one reply that still knows the earlier exchange. Decide together with LT-1151 so the two replay paths share one rule. Both `announceRuntimeChangeSet` callers that use the immediate delivery need the same decision.
