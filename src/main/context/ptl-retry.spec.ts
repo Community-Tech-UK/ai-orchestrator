@@ -15,6 +15,8 @@ describe('context overflow classification', () => {
     'ran out of room in the context window',
     'Request exceeds context window size for this model.',
     'Input exceeds the maximum length of 1048576 characters.',
+    'Autocompact is thrashing: the context refilled immediately after being compacted',
+    'Context limit reached',
   ])('matches explicit provider overflow message: %s', message => {
     const evidence = classifyContextOverflow({ errorText: message });
 
@@ -24,6 +26,11 @@ describe('context overflow classification', () => {
       detail: expect.stringContaining('provider overflow message'),
     });
     expect(isContextOverflowError(message)).toBe(true);
+  });
+
+  it('does not treat an output-length message as a context overflow', () => {
+    expect(isContextOverflowError('max output tokens reached')).toBe(false);
+    expect(classifyContextOverflow({ errorText: 'max output tokens reached' }).matched).toBe(false);
   });
 
   it('extracts observed and maximum token counts from provider variants', () => {

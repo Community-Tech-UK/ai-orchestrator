@@ -15,6 +15,7 @@
 
 import { getLogger } from '../logging/logger';
 import { LIMITS } from '../../shared/constants/limits';
+import { CONTEXT_OVERFLOW_PHRASES, NON_CONTEXT_OVERFLOW_PHRASES } from './context-overflow-phrases';
 
 const logger = getLogger('PTLRetry');
 
@@ -66,37 +67,6 @@ export interface ContextOverflowClassifierInput {
   readonly promptTokens?: number;
   readonly contextWindowTokens?: number;
 }
-
-/**
- * Patterns that indicate a prompt-too-long / context overflow error.
- * Covers Anthropic, OpenAI, Google, and generic error formats.
- */
-const PROVIDER_OVERFLOW_PATTERNS = [
-  /prompt is too long/i,
-  /request_too_large/i,
-  /context.?window.?(?:exceeded|overflow|full)/i,
-  /exceeds context.?window/i,
-  /context.?length.?(?:exceeded|overflow|limit)/i,
-  /context_length_exceeded/i,
-  /maximum context length/i,
-  /too many tokens/i,
-  /token limit exceeded/i,
-  /token.?limit/i,
-  /input token count.*exceeds.*maximum/i,
-  /input.*too long/i,
-  /exceeds the model's maximum/i,
-  /exceeds the maximum number of tokens/i,
-  /max_tokens.*exceeded/i,
-  /ran out of room in.*context window/i,    // Codex CLI error message
-  /input exceeds the maximum length of\s*[\d,]+\s*characters/i, // Codex per-turn char cap (1 MiB)
-] as const;
-
-const NON_CONTEXT_OVERFLOW_PATTERNS = [
-  /max(?:imum)? output tokens?/i,
-  /output token limit/i,
-  /response was truncated/i,
-  /finish_reason[^\n]*length/i,
-] as const;
 
 const SILENT_FAILURE_PATTERNS = [
   /exited unexpectedly/i,
@@ -177,8 +147,8 @@ export function classifyContextOverflow(input: ContextOverflowClassifierInput): 
   const outputText = input.outputText;
   const text = errorText;
 
-  if (text && !NON_CONTEXT_OVERFLOW_PATTERNS.some(pattern => pattern.test(text))) {
-    const matchedPattern = PROVIDER_OVERFLOW_PATTERNS.find(pattern => pattern.test(text));
+  if (text && !NON_CONTEXT_OVERFLOW_PHRASES.some(pattern => pattern.test(text))) {
+    const matchedPattern = CONTEXT_OVERFLOW_PHRASES.find(pattern => pattern.test(text));
     if (matchedPattern) {
       return {
         matched: true,

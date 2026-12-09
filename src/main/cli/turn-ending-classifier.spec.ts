@@ -15,6 +15,19 @@ describe('turn-ending corpus', () => {
     expect(result.evidence).toMatch(/^[a-z_]+$/);
   });
 
+  it.each(['Prompt is too long', 'Autocompact is thrashing', 'Context limit reached'])(
+    'classifies Claude\'s out-of-room message "%s" as context_overflow', (message) => {
+      expect(classifyTurnEnding({ kind: 'error', error: message }))
+        .toEqual({ reason: 'context_overflow', evidence: 'provider_context_error' });
+    });
+
+  it('keeps usage-limit signals as quota even when the text mentions a token limit', () => {
+    expect(classifyTurnEnding({ kind: 'error', error: 'rate limit: token limit per minute exceeded' }).reason).toBe('quota');
+    expect(classifyTurnEnding({ kind: 'error', error: 'token limit exceeded', metadata: { statusCode: 429 } }).reason).toBe('quota');
+    expect(classifyTurnEnding({ kind: 'error', error: 'token limit exceeded', metadata: { quota: { exhausted: true } } }).reason).toBe('quota');
+    expect(classifyTurnEnding({ kind: 'error', error: 'max output tokens reached' }).reason).toBe('unknown_error');
+  });
+
   it('classifies a Codex exec turn that did work and then failed on model capacity as retryable', () => {
     const raw = [
       { type: 'item.completed', item: { id: 'item_1', type: 'agent_message', text: 'Checking the remaining files.' } },

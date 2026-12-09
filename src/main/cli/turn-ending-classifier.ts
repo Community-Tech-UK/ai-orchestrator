@@ -1,6 +1,7 @@
 import type { ProviderTurnEndingReason, TurnEndingClassification } from '@contracts/types/provider-runtime-events';
 import { hasCollapsedReasoning } from './adapters/reasoning-collapse';
 import { isContentFilterEnding } from './adapters/content-filter-ending';
+import { isContextOverflowPhrase } from '../context/context-overflow-phrases';
 import { harnessStopDetailsOf } from '../../shared/utils/harness-stop';
 import { findTrailingProviderRefusal, findTrailingTransportFailure } from './transport-failure';
 
@@ -75,8 +76,11 @@ export function classifyTurnEnding(input: TurnEndingInput): TurnEndingClassifica
   const status = Number(meta['api_error_status'] ?? meta['statusCode'] ?? meta['httpStatus'] ?? errorRecord['statusCode'] ?? errorRecord['status'] ?? meta['status'] ?? errorRecord['code']);
   if (status === 401 || status === 403 || /\b(?:unauthorized|authentication failed|authentication required|invalid api key|not authenticated|login required|token expired)\b/i.test(failureText)) return result('auth', 'provider_auth_error');
   if (/\b(?:billing|insufficient credits|payment required|credit balance)\b/i.test(failureText) || status === 402) return result('billing', 'provider_billing_error');
-  if (native.includes('model_context_window_exceeded') || /\b(?:context_length_exceeded|context window exceeded|context overflow|prompt too long|prompt_too_long|request too large)\b/i.test(failureText)) return result('context_overflow', 'provider_context_error');
-  if (record(meta['quota'])['exhausted'] === true || status === 429 || /\b(?:quota exceeded|rate limit|rate_limit_exceeded|usage limit|resource_exhausted)\b/i.test(failureText)) return result('quota', 'provider_quota_error');
+  const quotaExhausted = record(meta['quota'])['exhausted'] === true;
+  // The shared overflow list also holds broad phrases such as "token limit", so a quota signal outranks it.
+  const quotaText = /\b(?:quota exceeded|rate limit|rate_limit_exceeded|usage limit|resource_exhausted)\b/i;
+  if (native.includes('model_context_window_exceeded') || (isContextOverflowPhrase(failureText) && !quotaText.test(failureText) && status !== 429 && !quotaExhausted)) return result('context_overflow', 'provider_context_error');
+  if (quotaExhausted || status === 429 || quotaText.test(failureText)) return result('quota', 'provider_quota_error');
   if (native.some((reason) => ['refusal', 'content_filter', 'content_filtered'].includes(reason)) || /\b(?:ContentFilterError|content_filter|content filter|policy violation|safety policy)\b/i.test(failureText) || meta['contentFilterBlocked'] === true || isContentFilterEnding(input.text ?? '')) {
     return result('content_filter', native.includes('refusal') || native.includes('content_filter') ? 'native_content_filter' : 'content_filter_fallback', input.lastToolReadLike || meta['contentFilterFromTool'] === true ? { contentFilterFromTool: true } : {});
   }
