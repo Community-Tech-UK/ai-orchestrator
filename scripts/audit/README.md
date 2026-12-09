@@ -58,3 +58,13 @@ Folders: `--userdata`, `--projects` (replaces transcript discovery) and `--cost-
 
 Text is modelled as 4 characters per token, and a tool result is re-read by every
 later request up to the next shortening. File changes made through Bash are not seen.
+
+## Plan reads in step jobs
+
+`npm run audit:plan-reads -- --since YYYY-MM-DD [--userdata <dir>] [--projects <dir>]`
+(`scripts/plan-read-count.mjs`) reads Claude's session records only, read-only, and counts how
+much of a `_plan.md` file Plan Queue step jobs read: whole reads, reads by line range, refused
+reads, characters of plan text returned per step job, and how many whole readers also edited a
+plan. It prints counts and one `Verdict:` line (`not-enough-data` under 10 step jobs,
+`reads-whole-plan` at 25% or more, otherwise `reads-by-range`), never a path, id or message text.
+Other providers are not counted.

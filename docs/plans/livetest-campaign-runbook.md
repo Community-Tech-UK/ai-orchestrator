@@ -553,6 +553,7 @@ a technical/external prerequisite, not a James action.
   common root register and durable Git ledger; remote clones must ask the coordinator to reserve
   there. Never allocate from read-only output or delete reservations. See
   [defect identifier reservations](../defect-id-reservations.md). Read the archive only when an index row points there.
+  Closed entries move to the archive with `npm run register:archive -- --apply`, which live-test jobs run when they finish.
 - **Cross-cutting rollup** → `docs/plans/livetest-backlog.md` (update in place). **Not
   `_scratch/`** — that is disposable and the user will not find it there. `_scratch/` is fine for
   the working matrix and scratch scripts.

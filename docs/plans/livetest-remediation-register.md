@@ -14,7 +14,13 @@ status lives in the Remediation Index; implementation progress lives in the fixi
 implementation notes go in the plan or livetest document that fixes it.
 Do not add work to closed plans. Agents do not read
 `livetest-remediation-register-archive-2026.md` unless an index row points there.
-Closed details are archived; entries awaiting code or live acceptance stay here.
+Closed details are archived by `npm run register:archive` (script `scripts/archive-register.ts`), which
+live-test jobs run when they finish. An entry moves only when the status in every one of its index rows
+begins with one of these seven closing words: `**CLOSED`, `**FIXED + VERIFIED`,
+`**FIXED + LIVE VERIFIED`, `**CONFIRMED FIXED LIVE`, `**FIXED on main; LIVE CHECKED`,
+`**FIXED + REGRESSION-TESTED + LIVE-VERIFIED`, `**FIXED + REGRESSION-TESTED + CONFIRMED LIVE`. An entry
+whose row says a check is pending or open never moves, and neither does one that still awaits code or
+live acceptance.
 
 **Purpose:** Provide one execution index for every confirmed defect found while running the
 live-test backlog. The originating live-test files remain the canonical acceptance procedures and
