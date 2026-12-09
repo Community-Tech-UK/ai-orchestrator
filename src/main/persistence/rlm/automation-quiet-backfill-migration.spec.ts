@@ -9,8 +9,9 @@ afterEach(() => databases.splice(0).forEach(db => db.close()));
 type RunSeed = { status: string; outcome?: string; result?: object };
 
 describe('scheduled job quiet-run backfill migration', () => {
-  it('is the last migration', () => {
-    expect(MIGRATIONS.at(-1)).toBe(AUTOMATION_QUIET_RUNS_BACKFILL_MIGRATION);
+  it('is listed once, with a number above the credit migration', () => {
+    expect(MIGRATIONS.filter(migration => migration === AUTOMATION_QUIET_RUNS_BACKFILL_MIGRATION)).toHaveLength(1);
+    expect(AUTOMATION_QUIET_RUNS_BACKFILL_MIGRATION.name).toBe('085_automation_quiet_runs_backfill');
   });
 
   it('sets each job to the length of its current streak of quiet runs', () => {

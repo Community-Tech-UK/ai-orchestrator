@@ -12,6 +12,7 @@ import { SideChatStore } from '../../core/state/side-chat.store';
 import { PermissionApprovalsStore } from '../../core/state/permission-approvals.store';
 import { ToolLoopAlertStore } from '../../core/state/tool-loop-alert.store';
 import { SessionWatcherStore } from '../../core/state/session-watcher.store';
+import { AutomationStore } from '../../core/state/automation.store';
 import type { SessionWatcherFlagPayload } from '@contracts/schemas/session-watcher';
 
 await resolveComponentResources((url) => Promise.resolve(url.endsWith('.html') || url.endsWith('.scss')
@@ -22,6 +23,9 @@ describe('NeedsYouRequestRowComponent', () => {
   const refreshOutstanding = vi.fn(), openSession = vi.fn();
   const stopTurn = vi.fn<(id: string) => Promise<boolean>>(), letContinue = vi.fn();
   const stopping = signal(new Set<string>());
+  const updateAutomation = vi.fn<(id: string, updates: { resolveNote?: { id: string } }) => Promise<boolean>>();
+  const noteText = 'Research worker reached its token limit in 3 runs in a row. The limit is 30 million and those runs used about 31 million each.';
+  const automations = signal([{ id: 'job-1', notes: [{ id: 'note-1', kind: 'limit-hit', text: noteText, createdAt: 5 }] }]);
   const item = { id: 'd', kind: 'decision-applied', status: 'open', text: 'Use the existing helper', recommendedAnswer: 'Use helper', firstSeenRound: 1 };
   beforeEach(() => {
     vi.clearAllMocks();
@@ -32,9 +36,11 @@ describe('NeedsYouRequestRowComponent', () => {
       { provide: SideChatStore, useValue: { attentionList: () => [] } },
       { provide: PermissionApprovalsStore, useValue: { now: signal(1000) } },
       { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+      { provide: AutomationStore, useValue: { automations, update: updateAutomation } },
       { provide: ToolLoopAlertStore, useValue: { stopTurn, letContinue, isStopping: (id: string) => stopping().has(id) } },
     ] });
     stopTurn.mockResolvedValue(true);
+    updateAutomation.mockResolvedValue(true);
     stopping.set(new Set());
   });
   afterEach(() => TestBed.resetTestingModule());
@@ -107,6 +113,40 @@ describe('NeedsYouRequestRowComponent', () => {
     // A newer detection for the same session is a new question; the old failure does not carry over.
     fixture.componentRef.setInput('entry', { ...toolLoopEntry, version: '2' }); fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  describe('a note on a scheduled job', () => {
+    const noteEntry = { key: 'automation-note:note-1', source: 'automation-note', kind: 'applied', title: noteText, route: '/automations', since: 5, version: 'note-1' } as const;
+    const noteRow = () => {
+      const fixture = TestBed.createComponent(NeedsYouRequestRowComponent);
+      fixture.componentRef.setInput('entry', noteEntry);
+      fixture.detectChanges();
+      const element = fixture.nativeElement as HTMLElement;
+      const gotIt = () => [...element.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Got it');
+      return { fixture, element, gotIt };
+    };
+
+    it('is labelled "Scheduled job note" and shows its words with Open and Got it', () => {
+      const { element, gotIt } = noteRow();
+      expect(element.querySelector('.request-kind')?.textContent).toBe('Scheduled job note');
+      expect(element.querySelector('.request-title')?.textContent).toBe(noteText);
+      expect([...element.querySelectorAll('.request-actions button')].map(b => b.textContent?.trim())).toEqual(['Open', 'Got it']);
+      expect(gotIt()?.getAttribute('aria-label')).toBe(`Got it: ${noteText}`);
+    });
+
+    it('Got it resolves that note on its own job', async () => {
+      const { fixture, gotIt } = noteRow();
+      gotIt()!.click(); await fixture.whenStable();
+      expect(updateAutomation).toHaveBeenCalledOnce();
+      expect(updateAutomation).toHaveBeenCalledWith('job-1', { resolveNote: { id: 'note-1' } });
+    });
+
+    it('says so when the note could not be dismissed', async () => {
+      updateAutomation.mockResolvedValueOnce(false);
+      const { fixture, element, gotIt } = noteRow();
+      gotIt()!.click(); await fixture.whenStable(); fixture.detectChanges();
+      expect(element.querySelector('[role="alert"]')?.textContent).toBe('Could not dismiss this note.');
+    });
   });
 });
 
@@ -195,4 +235,5 @@ describe('NeedsYouRequestRowComponent for a session the watcher handed back', ()
     yes()!.click(); await fixture.whenStable(); fixture.detectChanges();
     expect(element.querySelector('[role="alert"]')?.textContent).toBe('This question has already been dealt with. Nothing was sent.');
   });
+
 });

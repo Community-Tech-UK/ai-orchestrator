@@ -249,6 +249,7 @@ export const AutomationUpdatePayloadSchema = z.object({
     active: z.boolean().optional(),
     hidden: z.boolean().optional(),
     dismissModelHint: z.literal(true).optional(),
+    resolveNote: z.object({ id: z.string().min(1).max(200) }).optional(),
   }).superRefine(validatePreCheck),
 });
 
@@ -299,6 +300,13 @@ export const AutomationMonitorStateSchema = z.object({
   modelHintDismissed: z.boolean(),
 });
 
+export const AutomationNoteSchema = z.object({
+  id: z.string().min(1).max(200),
+  kind: z.enum(['limit-hit']),
+  text: z.string().min(1).max(2000),
+  createdAt: z.number().int().nonnegative(),
+});
+
 export const AutomationSchema = z.object({
   id: AutomationIdSchema,
   name: z.string().min(1).max(200),
@@ -323,6 +331,7 @@ export const AutomationSchema = z.object({
   lastFailureReason: z.string().nullable().optional(),
   hidden: z.boolean().optional(),
   monitorState: AutomationMonitorStateSchema.optional(),
+  notes: z.array(AutomationNoteSchema).optional(),
 });
 
 const AutomationConfigSnapshotSchema = z.object({
@@ -369,7 +378,7 @@ export const AutomationRunSchema = z.object({
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
   configSnapshot: AutomationConfigSnapshotSchema.nullable(),
-  outcome: z.enum(['no-change', 'changed', 'first-check', 'check-failed', 'quiet']).nullable().optional(),
+  outcome: z.enum(['no-change', 'changed', 'first-check', 'check-failed', 'quiet', 'partial']).nullable().optional(),
   attempt: z.number().int().positive(),
   maxAttempts: z.number().int().positive(),
   result: AutomationResultSchema.nullable().optional(),

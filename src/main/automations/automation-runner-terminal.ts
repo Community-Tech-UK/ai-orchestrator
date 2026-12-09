@@ -169,7 +169,8 @@ export function handleTerminalRun(
     const threadPromptNotDelivered = run.configSnapshot.destination.kind === 'thread'
       && !run.configSnapshot.action.systemAction
       && run.threadPromptDelivered === false;
-    if (run.status === 'succeeded' && !threadPromptNotDelivered) {
+    // A run stopped at its token limit saw only part of what the check saw: its capture never becomes the baseline.
+    if (run.status === 'succeeded' && !threadPromptNotDelivered && run.outcome !== 'partial') {
       checkStore.promotePending(run.id);
     } else if (!willRetry) {
       checkStore.clearPending(run.id);

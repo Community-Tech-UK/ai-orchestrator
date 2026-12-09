@@ -39,6 +39,8 @@ vi.mock('../context/cache-analytics-service', () => ({ getCacheAnalyticsService:
 vi.mock('../instance/instance-lifecycle-hooks', () => ({ dispatchInstanceLifecycleHook: vi.fn() }));
 vi.mock('../session/artifact-attribution-store', () => ({ getArtifactAttributionStore: () => ({ registerArtifact: vi.fn() }) }));
 vi.mock('../plugins/hook-emitter', () => ({ emitPluginHook: vi.fn() }));
+// A run stopped at its token limit records its outcome through the check store, which reads the app's own database.
+vi.mock('./automation-check-store', () => ({ getAutomationCheckStore: () => ({ setRunOutcome: vi.fn(), promotePending: vi.fn(), clearPending: vi.fn() }) }));
 vi.mock('./automation-account-rules', () => ({ automationAccountPreferences: async () => undefined }));
 vi.mock('../channels/channel-manager', () => ({ getChannelManager: () => ({ getAdapter: () => ({ sendMessage: fixture.send }), emitResponseSent: vi.fn() }) }));
 
@@ -118,8 +120,9 @@ describe('scheduled run settlement through provider communication', () => {
     await flush(); await vi.advanceTimersByTimeAsync(1);
     expect(run().status).toBe('running'); expect(terminal).not.toHaveBeenCalled(); expect(fixture.send).not.toHaveBeenCalled();
     result.usage = { cacheReadTokens: 60, cacheWriteTokens: 41 }; settle(); await flush();
-    expect(run()).toMatchObject({ status: 'failed', error: 'Stopped: token cap', processedTokens: 101 });
-    expect(terminal.mock.calls.map(([e]) => e.status)).toEqual(['failed']);
+    // The root had already replied ('Checked.'), so the stop at the token limit is a partial result, not a failure.
+    expect(run()).toMatchObject({ status: 'succeeded', error: null, outputSummary: 'Checked.', processedTokens: 101 });
+    expect(terminal.mock.calls.map(([e]) => e.status)).toEqual(['succeeded']);
   });
   it('retains an actual first-turn receipt emitted before tracking', async () => {
     manager.createInstance.mockImplementation(async (config: InstanceCreateConfig) => {
@@ -149,8 +152,9 @@ describe('scheduled run settlement through provider communication', () => {
     const result = response('child'); const settle = deferResponseUsage(result); child.adapter.emit('complete', result); await flush();
     if (removed) { manager.emit('instance:removed', 'child'); instances.delete('child'); adapters.delete('child'); }
     result.usage = { cacheReadTokens: 60, cacheWriteTokens: 41 }; settle(); await flush();
-    expect(run()).toMatchObject({ status: 'failed', error: 'Stopped: token cap', processedTokens: 101 });
-    expect(terminal.mock.calls.map(([e]) => e.status)).toEqual(['failed']);
+    // The root had already replied ('Checked.'), so the stop at the token limit is a partial result, not a failure.
+    expect(run()).toMatchObject({ status: 'succeeded', error: null, outputSummary: 'Checked.', processedTokens: 101 });
+    expect(terminal.mock.calls.map(([e]) => e.status)).toEqual(['succeeded']);
   });
   it('retains failed cancellation, retries the stop and never accepts late success', async () => {
     const run = await fire(); output(); add('child', 'root');

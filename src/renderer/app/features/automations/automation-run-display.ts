@@ -13,12 +13,15 @@ export interface AutomationRunDisplay {
   quiet: boolean;
 }
 
+const PARTIAL_RUN_TEXT = 'The run reached its token limit and was stopped. Its last reply is kept.';
 const CHECKED_FIRST_NO_CHANGE_TEXT = 'Checked first: nothing had changed. Started on request, so it ran anyway.';
 
 /** A plain label and sentence for each run, with the raw error or result kept under Details. */
 export function describeRun(run: AutomationRun): AutomationRunDisplay {
   const detail = run.error || run.outputSummary || null;
   const text = run.error ? renderUserMessage(presentAutomationFailure(run.error)) : null;
+  // Stopped at its token limit: never quiet, even if the job had already reported that nothing needed action.
+  if (run.outcome === 'partial') return { label: 'Stopped at its limit', text: PARTIAL_RUN_TEXT, detail, quiet: false };
   // The agent itself reported nothing needed action (automation_result), independent of any pre-check.
   if (isQuietRun(run)) return { label: 'Nothing needed action', text, detail, quiet: true };
   switch (run.outcome) {
@@ -50,10 +53,12 @@ export function describeCheckStatsLine(runs: AutomationRun[]): string {
       if (run.threadPromptDelivered === true) started += 1;
       else if (run.instanceId && run.threadPromptDelivered == null) unknown += 1;
     } else if (run.instanceId || run.loopRunId) started += 1;
-    const quietAfterCheck = run.outcome === 'quiet'
+    // A run stopped at its token limit is counted like a quiet one: it records no check result of its own.
+    const quietLike = run.outcome === 'quiet' || run.outcome === 'partial';
+    const quietAfterCheck = quietLike
       && (run.trigger === 'scheduled' || run.trigger === 'catchUp')
       && (run.attempt ?? 1) === 1 && Boolean(run.configSnapshot?.action.preCheck);
-    if ((run.outcome && run.outcome !== 'quiet') || quietAfterCheck) checked += 1;
+    if ((run.outcome && !quietLike) || quietAfterCheck) checked += 1;
   }
   const coverage = unknown ? ` (${unknown} ${unknown === 1 ? 'run' : 'runs'} could not be confirmed)` : '';
   return `Last ${counted.length} ${counted.length === 1 ? 'run' : 'runs'}: checked ${checked} ${checked === 1 ? 'time' : 'times'}, started the AI ${unknown ? 'at least ' : ''}${started} ${started === 1 ? 'time' : 'times'}${coverage}`;

@@ -7488,12 +7488,20 @@
       "lines": 935
     },
     {
+      "path": "src/main/automations/automation-store.ts",
+      "lines": 931
+    },
+    {
       "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
       "lines": 931
     },
     {
       "path": "src/renderer/app/core/services/new-session-draft.service.ts",
       "lines": 931
+    },
+    {
+      "path": "src/main/automations/automation-store.spec.ts",
+      "lines": 930
     },
     {
       "path": "src/main/orchestration/loop-provider-limit-handler.spec.ts",
@@ -7506,10 +7514,6 @@
     {
       "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
       "lines": 926
-    },
-    {
-      "path": "src/main/automations/automation-store.ts",
-      "lines": 923
     },
     {
       "path": "src/preload/domains/orchestration.preload.ts",
@@ -7584,12 +7588,20 @@
       "lines": 899
     },
     {
+      "path": "src/main/automations/automation-runner.ts",
+      "lines": 898
+    },
+    {
       "path": "src/main/workspace/lsp-manager.ts",
       "lines": 896
     },
     {
       "path": "src/renderer/app/features/instance-detail/output-stream.component.scss",
       "lines": 895
+    },
+    {
+      "path": "src/main/event-bus/renderer-event-validation.spec.ts",
+      "lines": 894
     },
     {
       "path": "src/renderer/app/features/verification/config/verification-preferences.component.ts",
@@ -7608,15 +7620,7 @@
       "lines": 888
     },
     {
-      "path": "src/main/automations/automation-runner.ts",
-      "lines": 888
-    },
-    {
       "path": "scripts/run-tests-quiet.js",
-      "lines": 886
-    },
-    {
-      "path": "src/main/automations/automation-store.spec.ts",
       "lines": 886
     },
     {
@@ -7634,10 +7638,6 @@
     {
       "path": "src/main/rlm/context-persistence-loader.integration.spec.ts",
       "lines": 883
-    },
-    {
-      "path": "src/main/event-bus/renderer-event-validation.spec.ts",
-      "lines": 882
     },
     {
       "path": "src/renderer/app/app.component.spec.ts",
@@ -7704,6 +7704,10 @@
       "lines": 853
     },
     {
+      "path": "src/renderer/app/features/automations/automations-page.component.spec.ts",
+      "lines": 853
+    },
+    {
       "path": "src/main/browser-gateway/remote-extension-bridge.spec.ts",
       "lines": 851
     },
@@ -7733,10 +7737,6 @@
     },
     {
       "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 846
-    },
-    {
-      "path": "src/renderer/app/features/automations/automations-page.component.spec.ts",
       "lines": 846
     },
     {

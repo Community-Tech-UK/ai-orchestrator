@@ -790,6 +790,13 @@ describe('AutomationsPageComponent row actions', () => {
     await component.save();
     expect(store.update).toHaveBeenCalledWith('automation-1', expect.objectContaining({ action: expect.objectContaining({ maxRunMinutes: 120, maxProcessedTokens: 50_000_000, slowWhenUnchanged: true }) }));
   });
+  it('says the time limit stops a job and the token limit keeps its last reply and its timing', () => {
+    const component = fixture.componentInstance;
+    component.select(automations()[0]); component.editSelected(); fixture.detectChanges();
+    const hint = [...fixture.nativeElement.querySelectorAll('p.hint')].find((p: Element) => p.textContent?.includes('token limit'));
+    expect(hint?.textContent?.trim()).toBe('At the time limit Harness stops the job and its child sessions and does not retry it. '
+      + 'At the token limit it stops the job and keeps the last reply as a partial result; the job keeps its timing.');
+  });
 
   it.each([
     ['one-time schedule', { scheduleType: 'oneTime' }],

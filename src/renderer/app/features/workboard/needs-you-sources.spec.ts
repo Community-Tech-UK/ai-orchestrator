@@ -6,7 +6,7 @@ import type { NeedsYouSources } from './needs-you-sources';
 const now = 30 * 86400_000;
 const entry = (source: NeedsYouEntry['source'], extra: Partial<NeedsYouEntry> = {}): NeedsYouEntry =>
   ({ key: `${source}:x`, source, kind: 'answer', title: 'Session title', since: 1, version: '1', instanceId: 'i', ...extra });
-const empty = (): NeedsYouSources => ({ permissions: [], browsers: [], fallbacks: [], plans: [], documents: [], memories: [], sidechats: [], outstanding: [], toolLoops: [], sessionQuestions: [] });
+const empty = (): NeedsYouSources => ({ permissions: [], browsers: [], fallbacks: [], plans: [], documents: [], memories: [], sidechats: [], outstanding: [], toolLoops: [], sessionQuestions: [], automationNotes: [] });
 
 describe('needs-you source mapping', () => {
   it('links a grouped Plan Queue card to its exact document, encoding punctuation and Unicode', () => {
@@ -176,5 +176,11 @@ describe('needs-you source mapping', () => {
     ];
     expect(sortNeedsYou(requestEntries(sources, now)).map((entry) => entry.key))
       .toEqual(['sidechat:chat:older', 'sidechat:chat:newer']);
+  });
+  it('lists each note on a scheduled job once, as an applied entry that opens the Automations page', () => {
+    const sources = empty();
+    sources.automationNotes = [{ id: 'n1', automationId: 'job-1', text: 'Research worker reached its token limit in 3 runs in a row.', createdAt: 70 }];
+    expect(requestEntries(sources, now)).toEqual([{ key: 'automation-note:n1', source: 'automation-note', kind: 'applied',
+      title: 'Research worker reached its token limit in 3 runs in a row.', since: 70, version: 'n1', route: '/automations' }]);
   });
 });

@@ -9,6 +9,7 @@ import { AutomationStore, DEFAULT_MAX_CONSECUTIVE_FAILURES } from './automation-
 import type { AutomationAttachmentService } from './automation-attachment-service';
 import type { FileAttachment } from '../../shared/types/instance.types';
 import type { AutomationRun } from '../../shared/types/automation.types';
+import { addNote } from './automation-notes';
 import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
 
 /**
@@ -880,6 +881,49 @@ describe('AutomationStore', () => {
       expect(store.getRun(firstDecision.run.id)?.seenAt).toBe(3_000);
       expect(store.getRun(secondDecision.run.id)?.seenAt).toBe(3_000);
       expect(store.getRun(inflightDecision.run.id)?.seenAt).toBeNull();
+    });
+  });
+
+  describe('notes on a job', () => {
+    const base = { name: 'Notes job', schedule: { type: 'cron' as const, expression: '*/5 * * * *', timezone: 'UTC' },
+      action: { prompt: 'Check', workingDirectory: '/repo' } };
+
+    it('attaches open notes, oldest first, to the job from get, list and the schedulable list', async () => {
+      const job = await store.create(base, 1_000, 1);
+      expect(job.notes).toEqual([]);
+      const first = addNote(db, job.id, 'limit-hit', 'First note', 10);
+      const second = addNote(db, job.id, 'limit-hit', 'Second note', 20);
+      const expected = [{ id: first.id, kind: 'limit-hit', text: 'First note', createdAt: 10 },
+        { id: second.id, kind: 'limit-hit', text: 'Second note', createdAt: 20 }];
+      expect((await store.get(job.id))?.notes).toEqual(expected);
+      expect((await store.list())[0]?.notes).toEqual(expected);
+      expect(store.listSchedulable()[0]?.notes).toEqual(expected);
+    });
+
+    it('resolveNote on update dismisses only that note and keeps the rest of the job as it was', async () => {
+      const job = await store.create(base, 1_000, 1);
+      const first = addNote(db, job.id, 'limit-hit', 'First note', 10);
+      const second = addNote(db, job.id, 'limit-hit', 'Second note', 20);
+      const updated = await store.update(job.id, { resolveNote: { id: first.id } }, undefined, 30);
+      expect(updated.notes?.map(note => note.id)).toEqual([second.id]);
+      expect(updated).toMatchObject({ name: 'Notes job', enabled: true, nextFireAt: 1_000 });
+      expect(db.prepare('SELECT resolved_at FROM automation_notes WHERE id = ?').get(first.id)).toEqual({ resolved_at: 30 });
+    });
+
+    it("does not let one job dismiss another job's note, and ignores an unknown note", async () => {
+      const job = await store.create(base, 1_000, 1);
+      const other = await store.create({ ...base, name: 'Other' }, 1_000, 1);
+      const note = addNote(db, job.id, 'limit-hit', 'Mine', 10);
+      expect((await store.update(other.id, { resolveNote: { id: note.id } }, undefined, 30)).notes).toEqual([]);
+      expect((await store.get(job.id))?.notes).toHaveLength(1);
+      expect((await store.update(job.id, { resolveNote: { id: 'missing' } }, undefined, 31)).notes).toHaveLength(1);
+    });
+
+    it('removes a job\'s notes with the job', async () => {
+      const job = await store.create(base, 1_000, 1);
+      addNote(db, job.id, 'limit-hit', 'Gone soon', 10);
+      await store.delete(job.id);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM automation_notes').get()).toEqual({ n: 0 });
     });
   });
 });

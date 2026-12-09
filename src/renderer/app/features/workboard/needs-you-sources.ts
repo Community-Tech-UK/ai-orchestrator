@@ -25,6 +25,8 @@ export interface NeedsYouSources {
    * and side chats with an open question card (`questionCard`), whose words are a question however they are punctuated.
    */
   sessionQuestions: readonly { instanceId: string; sessionName?: string; question: string; note?: string; questionCard?: boolean; requestCount: number; since: number }[];
+  /** Notes on scheduled jobs the user has not dismissed; `Got it` needs the job's id. */
+  automationNotes: readonly { id: string; automationId: string; text: string; createdAt: number }[];
 }
 
 export function workboardEntry(item: WorkboardItem): NeedsYouEntry {
@@ -125,5 +127,8 @@ export function requestEntries(sources: NeedsYouSources, now: number): NeedsYouE
   // A newer stop on the same session has a new request count, so an old "seen" or answer never covers it.
   for (const item of sources.sessionQuestions) add('session-question', item.instanceId, item.sessionName ?? 'A session', item.since,
     { instanceId: item.instanceId, detail: item.note ?? sessionQuestionLine(item), version: String(item.requestCount) });
+  // Tells the user something Harness did or noticed; it leaves when the note is dismissed, not when a source clears.
+  for (const item of sources.automationNotes) add('automation-note', item.id, item.text, item.createdAt,
+    { kind: 'applied', route: '/automations', version: item.id });
   return entries;
 }

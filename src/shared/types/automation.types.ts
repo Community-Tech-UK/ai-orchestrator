@@ -18,7 +18,7 @@ export type AutomationRunStatus =
   | 'skipped'
   | 'cancelled'
   | 'needs-attention';
-export type AutomationRunOutcome = 'no-change' | 'changed' | 'first-check' | 'check-failed' | 'quiet';
+export type AutomationRunOutcome = 'no-change' | 'changed' | 'first-check' | 'check-failed' | 'quiet' | 'partial';
 export type AutomationReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'workflow';
 export type AutomationDeliveryMode = 'notify' | 'silent' | 'localOnly';
 
@@ -225,8 +225,21 @@ export interface AutomationConfigSnapshot {
   hidden?: boolean;
 }
 
+/** What a note on a scheduled job is about. Steps that move a job's model or instructions add their own kinds. */
+export type AutomationNoteKind = 'limit-hit';
+
+/** A short message about a job, shown once on the needs-you list until the user taps "Got it". */
+export interface AutomationNote {
+  id: string;
+  kind: AutomationNoteKind;
+  text: string;
+  createdAt: number;
+}
+
 export interface Automation {
   monitorState?: { intervalMultiplier: number; quietRuns: number; modelHintDismissed: boolean };
+  /** Notes the user has not yet dismissed, oldest first. */
+  notes?: AutomationNote[];
   id: string;
   name: string;
   description?: string;
@@ -347,6 +360,8 @@ export interface CreateAutomationInput {
 
 export interface UpdateAutomationInput {
   dismissModelHint?: true;
+  /** Marks one of the job's notes as dismissed ("Got it"). */
+  resolveNote?: { id: string };
   name?: string;
   description?: string;
   enabled?: boolean;

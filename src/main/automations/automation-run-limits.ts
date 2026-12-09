@@ -9,6 +9,9 @@ import { completionReceipt, isReceiptCurrent, type CompletionReceipt } from './a
 import type { ProviderRuntimeEventEnvelope } from '@contracts/types/provider-runtime-events';
 import { AutomationDescendantSettlement } from './automation-descendant-settlement';
 
+/** The reason a run is stopped for passing its token limit; the runner files a stop with this reason and a reply as partial. */
+export const TOKEN_CAP_STOP_REASON = 'Stopped: token cap';
+
 interface TrackedLimit {
   deadline: number;
   minutes: number;
@@ -124,7 +127,7 @@ export class AutomationRunLimits {
     const limit = this.tracked.get(rootId);
     if (!limit) return false;
     const reason = this.now() >= limit.deadline ? `Stopped after ${limit.minutes} minutes`
-      : limit.processed > limit.cap ? 'Stopped: token cap' : undefined;
+      : limit.processed > limit.cap ? TOKEN_CAP_STOP_REASON : undefined;
     return reason ? this.stopWith(rootId, reason) : false;
   }
   deadlineFor(rootId: string): number | undefined { return this.tracked.get(rootId)?.deadline; }

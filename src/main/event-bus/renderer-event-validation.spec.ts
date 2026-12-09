@@ -410,6 +410,18 @@ describe('renderer event validation', () => {
     })).toBe(false);
   });
 
+  it('lets a run-changed event carry a run stopped at its token limit, and still blocks an unknown outcome', () => {
+    const run = {
+      id: 'run-1', automationId: 'automation-1', status: 'succeeded', trigger: 'scheduled',
+      scheduledAt: 1, startedAt: 1, finishedAt: 2, instanceId: null, loopRunId: null,
+      error: null, outputSummary: 'Last reply', outputFullRef: null, idempotencyKey: null,
+      triggerSource: null, deliveryMode: 'notify', seenAt: null, createdAt: 1, updatedAt: 2,
+      configSnapshot: null, attempt: 1, maxAttempts: 1,
+    };
+    expect(validateRendererEventPayload(IPC_CHANNELS.AUTOMATION_RUN_CHANGED, { automationId: 'automation-1', run: { ...run, outcome: 'partial' } })).toBe(true);
+    expect(validateRendererEventPayload(IPC_CHANNELS.AUTOMATION_RUN_CHANGED, { automationId: 'automation-1', run: { ...run, outcome: 'stopped' } })).toBe(false);
+  });
+
   it('rejects malformed verification streaming events', () => {
     expect(validateRendererEventPayload(IPC_CHANNELS.VERIFICATION_AGENT_STREAM, {
       sessionId: 'verification-1',

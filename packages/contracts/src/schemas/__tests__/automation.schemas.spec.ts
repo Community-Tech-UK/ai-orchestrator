@@ -7,6 +7,7 @@ import {
   AutomationResultSchema,
   AutomationMarkSeenPayloadSchema,
   AutomationRunSchema,
+  AutomationSchema,
   AutomationUpdatePayloadSchema,
 } from '../automation.schemas';
 
@@ -403,7 +404,7 @@ describe('automation pre-check contracts', () => {
     });
   });
 
-  it.each(['no-change', 'changed', 'first-check', 'check-failed', 'quiet'])('preserves the run outcome %s', (outcome) => {
+  it.each(['no-change', 'changed', 'first-check', 'check-failed', 'quiet', 'partial'])('preserves the run outcome %s', (outcome) => {
     const run = AutomationRunSchema.parse({
       id: 'run-1', automationId: 'automation-1', status: 'skipped', trigger: 'scheduled',
       scheduledAt: 1, startedAt: 1, finishedAt: 2, instanceId: null, loopRunId: null,
@@ -412,6 +413,25 @@ describe('automation pre-check contracts', () => {
       configSnapshot: null, attempt: 1, maxAttempts: 3, outcome,
     });
     expect(run.outcome).toBe(outcome);
+  });
+});
+
+describe('notes on a scheduled job', () => {
+  const job = {
+    id: 'automation-1', name: 'Research worker', enabled: true, active: true, workspaceId: '/tmp/project',
+    schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC' }, trigger: { kind: 'schedule' },
+    missedRunPolicy: 'notify', concurrencyPolicy: 'skip', destination: { kind: 'newInstance' }, action: baseAction,
+    nextFireAt: null, lastFiredAt: null, lastRunId: null, createdAt: 1, updatedAt: 2,
+  };
+  it('round-trips open notes on a job and refuses an unknown kind', () => {
+    const note = { id: 'note-1', kind: 'limit-hit', text: 'It reached its token limit.', createdAt: 5 };
+    expect(AutomationSchema.parse({ ...job, notes: [note] }).notes).toEqual([note]);
+    expect(AutomationSchema.parse(job).notes).toBeUndefined();
+    expect(AutomationSchema.safeParse({ ...job, notes: [{ ...note, kind: 'other' }] }).success).toBe(false);
+  });
+  it('accepts resolveNote on update and refuses an empty id', () => {
+    expect(AutomationUpdatePayloadSchema.parse({ id: 'automation-1', updates: { resolveNote: { id: 'note-1' } } }).updates.resolveNote).toEqual({ id: 'note-1' });
+    expect(AutomationUpdatePayloadSchema.safeParse({ id: 'automation-1', updates: { resolveNote: { id: '' } } }).success).toBe(false);
   });
 });
 

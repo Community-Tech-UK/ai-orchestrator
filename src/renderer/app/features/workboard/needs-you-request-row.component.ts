@@ -13,6 +13,7 @@ import { DocReviewStore } from '../doc-review/doc-review.store';
 import { MemoryReviewStore } from '../memory-review/memory-review.store';
 import { ToolLoopAlertStore } from '../../core/state/tool-loop-alert.store';
 import { SessionWatcherStore } from '../../core/state/session-watcher.store';
+import { AutomationStore } from '../../core/state/automation.store';
 import { TOOL_LOOP_CONTINUE_CONSEQUENCE } from '../../../../shared/tool-loop-summary';
 
 /** Shown beside every "Yes, go ahead": the click approves whatever the agent asked, which is quoted above it. */
@@ -24,6 +25,7 @@ const REQUEST_KIND_LABELS: Partial<Record<NeedsYouEntry['source'], string>> = {
   'doc-review': 'Document waiting for your review',
   'memory-review': 'Memory waiting for your review',
   'sidechat': 'Sidechat',
+  'automation-note': 'Scheduled job note',
 };
 
 @Component({
@@ -51,6 +53,9 @@ const REQUEST_KIND_LABELS: Partial<Record<NeedsYouEntry['source'], string>> = {
           }
           <button type="button" [attr.aria-label]="openLabel() + ' ' + entry().title" (click)="open()">{{ openLabel() }}</button>
           @if (entry().kind === 'check') { <button type="button" (click)="store.markSeen(entry().key)">Got it</button> }
+          @if (entry().source === 'automation-note') {
+            <button type="button" [attr.aria-label]="'Got it: ' + entry().title" [disabled]="busy()" (click)="dismissNote()">Got it</button>
+          }
         </div>
       </article>
     }
@@ -146,6 +151,18 @@ export class NeedsYouRequestRowComponent {
     this.busy.set(true); this.error.set(null);
     try { this.error.set(await this.watcher.answerYes(flag)); }
     catch { this.error.set('Could not send your answer.'); }
+    finally { this.busy.set(false); }
+  }
+  /** Dismisses the job's note; the entry leaves the list once the refreshed job has no open note. */
+  async dismissNote(): Promise<void> {
+    const noteId = this.entry().key.slice('automation-note:'.length);
+    const automations = this.injector.get(AutomationStore);
+    const automation = automations.automations().find(item => item.notes?.some(note => note.id === noteId));
+    if (!automation || this.busy()) return;
+    this.busy.set(true); this.error.set(null);
+    try {
+      if (!await automations.update(automation.id, { resolveNote: { id: noteId } })) this.error.set('Could not dismiss this note.');
+    } catch { this.error.set('Could not dismiss this note.'); }
     finally { this.busy.set(false); }
   }
   async answer(payload: LoopAnswerOutstandingPayload): Promise<void> {

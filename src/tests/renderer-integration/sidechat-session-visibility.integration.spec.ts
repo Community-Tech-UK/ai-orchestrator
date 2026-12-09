@@ -103,7 +103,7 @@ describe('a real sidechat runtime stays out of ordinary session surfaces', () =>
     const attention = await h.service.sideChats.attention(parent);
     const entries = requestEntries({
       permissions: [], browsers: [], fallbacks: [], plans: [], documents: [], memories: [],
-      sidechats: [attention], outstanding: [], toolLoops: [], sessionQuestions: [],
+      sidechats: [attention], outstanding: [], toolLoops: [], sessionQuestions: [], automationNotes: [],
     }, Date.now());
     expect(entries).toEqual([expect.objectContaining({ source: 'sidechat', key: 'sidechat:session:parent-thread' })]);
     expect(attention.targetChatId).toBe(runtime.metadata?.['sideChatId']);

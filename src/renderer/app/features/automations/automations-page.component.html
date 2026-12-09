@@ -413,7 +413,7 @@
                     <input name="maxProcessedTokens" type="number" min="1" max="1000000000" [ngModel]="form().maxProcessedTokens" (ngModelChange)="patchForm({ maxProcessedTokens: $event })" required />
                   </label>
                 </div>
-                <p class="hint">At either limit, Harness stops the job and its child sessions, keeps partial output and does not retry it.</p>
+                <p class="hint">At the time limit Harness stops the job and its child sessions and does not retry it. At the token limit it stops the job and keeps the last reply as a partial result; the job keeps its timing.</p>
                 <label class="checkbox">
                   <input name="slowWhenUnchanged" type="checkbox" [ngModel]="form().slowWhenUnchanged" (ngModelChange)="patchForm({ slowWhenUnchanged: $event })" />
                   <span>Check less often while nothing changes (up to four times the usual interval)</span>

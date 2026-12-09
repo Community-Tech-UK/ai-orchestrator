@@ -18,6 +18,8 @@ const output = vi.hoisted(() => ({ dir: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => output.dir } }));
 vi.mock('../session/artifact-attribution-store', () => ({ getArtifactAttributionStore: () => ({ registerArtifact: vi.fn() }) }));
 vi.mock('../plugins/hook-emitter', () => ({ emitPluginHook: vi.fn() }));
+// A run stopped at its token limit records its outcome through the check store, which reads the app's own database.
+vi.mock('./automation-check-store', () => ({ getAutomationCheckStore: () => ({ setRunOutcome: vi.fn(), promotePending: vi.fn(), clearPending: vi.fn() }) }));
 vi.mock('./automation-account-rules', () => ({ automationAccountPreferences: async () => undefined }));
 vi.mock('../channels/channel-manager', () => ({ getChannelManager: () => ({ getAdapter: () => undefined }) }));
 
@@ -183,7 +185,8 @@ describe('scheduled job execution contract', () => {
     event('output', { messageType: 'assistant', content: 'Root finished' }); event('complete', { inputTokens: 20 });
     expect(store.listRuns({ automationId: a.id })[0].status).toBe('running');
     event('complete', { inputTokens: 81 }, 'child');
-    expect(store.listRuns({ automationId: a.id })[0]).toMatchObject({ status: 'failed', error: 'Stopped: token cap' });
+    // The root had already ended its turn with a reply, so the stop is a partial result, not a failure.
+    expect(store.listRuns({ automationId: a.id })[0]).toMatchObject({ status: 'succeeded', error: null, outputSummary: 'Root finished' });
   });
 
   it('keeps processed usage when a paused run attaches again', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AutomationRun } from '../../../../shared/types/automation.types';
 import { automationRunStatusLabel } from '../../../../shared/copy/automation-failure-copy';
-import { describeRun } from './automation-run-display';
+import { describeCheckStatsLine, describeRun } from './automation-run-display';
 
 function run(patch: Partial<AutomationRun>): AutomationRun {
   return {
@@ -39,5 +39,30 @@ describe('describeRun for a run whose check found nothing changed', () => {
   it('changed and first-check runs keep today\'s display', () => {
     expect(describeRun(run({ outcome: 'changed' })).text).toBeNull();
     expect(describeRun(run({ outcome: 'first-check' })).text).toBeNull();
+  });
+});
+
+describe('a run stopped at its token limit', () => {
+  it('reads "Stopped at its limit", keeps its reply under Details, and is not quiet', () => {
+    expect(describeRun(run({ outcome: 'partial', outputSummary: 'Found three leads so far' }))).toEqual({
+      label: 'Stopped at its limit',
+      text: 'The run reached its token limit and was stopped. Its last reply is kept.',
+      detail: 'Found three leads so far',
+      quiet: false,
+    });
+  });
+
+  it('stays "Stopped at its limit" even if the job had reported that nothing needed action', () => {
+    const display = describeRun(run({ outcome: 'partial', result: { outcome: 'no_change', notify: false } }));
+    expect(display).toMatchObject({ label: 'Stopped at its limit', quiet: false });
+  });
+
+  it('is not counted as a check for a job with no test, but is for one that ran its test first', () => {
+    const noTest = run({ outcome: 'partial', trigger: 'scheduled' });
+    expect(describeCheckStatsLine([noTest])).toBe('Last 1 run: checked 0 times, started the AI 1 time');
+    const withTest = run({ outcome: 'partial', trigger: 'scheduled',
+      configSnapshot: { destination: { kind: 'newInstance' }, action: { prompt: 'Check', workingDirectory: '/repo', preCheck: { kind: 'folder', target: '/repo' } } } as unknown as AutomationRun['configSnapshot'] });
+    expect(describeCheckStatsLine([withTest])).toBe('Last 1 run: checked 1 time, started the AI 1 time');
+    expect(describeCheckStatsLine([run({ outcome: 'changed' })])).toBe('Last 1 run: checked 1 time, started the AI 1 time');
   });
 });

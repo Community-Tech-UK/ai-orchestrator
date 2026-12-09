@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { readMonitorState, recordMonitorOutcome, dismissMonitorHint } from './automation-monitor';
+import { noteRepeatedLimitHits, openNotes, resolveNote } from './automation-notes';
 import { interruptRunningJobs, RESTART_INTERRUPTION } from './automation-restart-retry';
 import { withRunLimits } from './automation-run-policy';
 import { readRunFacts, writeRunResult, markDeliveryStarted, addProcessedUsage, recordStopFailure } from './automation-run-facts';
@@ -11,6 +12,7 @@ import { toWorkspaceId } from '../../shared/utils/workspace-key';
 import type {
   Automation,
   AutomationDestination,
+  AutomationNote,
   AutomationRun,
   AutomationRunStatus,
   AutomationTrigger,
@@ -178,6 +180,7 @@ export class AutomationStore {
       );
       this.writeDestination(id, destination);
       if (updates.dismissModelHint) dismissMonitorHint(this.db, id);
+      if (updates.resolveNote) resolveNote(this.db, id, updates.resolveNote.id, now);
       if ((updates.schedule && !isDeepStrictEqual(updates.schedule, existing.schedule)) || (updates.action && updates.action.prompt !== existing.action.prompt)) {
         this.db.prepare('DELETE FROM automation_monitor_state WHERE automation_id = ?').run(id);
       }
@@ -400,7 +403,7 @@ export class AutomationStore {
     status: Exclude<AutomationRunStatus, 'pending' | 'running'>,
     error?: string,
     outputSummary?: string,
-    nowOrOptions: number | { now?: number; outputFullRef?: string; quietReply?: boolean } = Date.now(),
+    nowOrOptions: number | { now?: number; outputFullRef?: string; quietReply?: boolean; partial?: boolean } = Date.now(),
   ): AutomationRun | null {
     const now = typeof nowOrOptions === 'number' ? nowOrOptions : nowOrOptions.now ?? Date.now();
     const outputFullRef = typeof nowOrOptions === 'number' ? undefined : nowOrOptions.outputFullRef;
@@ -433,8 +436,8 @@ export class AutomationStore {
 
       const terminal = this.getRun(runId);
       if (terminal) {
-        recordMonitorOutcome(this.db, terminal, now,
-          { quietReply: typeof nowOrOptions === 'number' ? false : nowOrOptions.quietReply === true });
+        const options = typeof nowOrOptions === 'number' ? {} : nowOrOptions;
+        recordMonitorOutcome(this.db, terminal, now, { quietReply: options.quietReply === true, partial: options.partial === true });
       }
       return terminal;
     });
@@ -623,6 +626,10 @@ export class AutomationStore {
   addProcessedUsage(runId: string, instanceId: string, source: 'provider' | 'attributed', tokens: number): number { return addProcessedUsage(this.db, runId, instanceId, source, tokens); }
   recordStopFailure(runId: string): void { recordStopFailure(this.db, runId); }
   dismissModelHint(id: string): void { dismissMonitorHint(this.db, id); }
+  /** Adds the "reached its token limit three times in a row" note when the job's newest runs call for it. */
+  noteRepeatedLimitHits(automationId: string, limit: number, now = Date.now()): AutomationNote | null {
+    return noteRepeatedLimitHits(this.db, automationId, limit, now);
+  }
   recordResult(runId: string, result: AutomationResult): void { writeRunResult(this.db, runId, result); }
   getRunFacts(runId: string) { return readRunFacts(this.db, runId); }
   markDeliveryStarted(runId: string, now = Date.now()): boolean { return markDeliveryStarted(this.db, runId, now); }
@@ -912,7 +919,8 @@ export class AutomationStore {
   }
 
   private mapAutomationSync(row: AutomationRow): Automation {
-    const automation = { ...mapAutomationRow(row, this.getDestination(row.id)), monitorState: readMonitorState(this.db, row.id) };
+    const automation = { ...mapAutomationRow(row, this.getDestination(row.id)), monitorState: readMonitorState(this.db, row.id),
+      notes: openNotes(this.db, row.id) };
     return automation;
   }
 

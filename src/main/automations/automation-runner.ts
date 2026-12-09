@@ -6,7 +6,7 @@ import { AutomationDispatchDeadline } from './automation-dispatch-deadline';
 import { completedAutomationTurnError, failedInstanceReason, reconcileAutomationInstance } from './automation-runner-reconcile';
 import { providerLimitParkedRunError } from './automation-run-provider-limit';
 import { RESTART_INTERRUPTION } from './automation-restart-retry';
-import { AutomationRunLimits } from './automation-run-limits';
+import { AutomationRunLimits, TOKEN_CAP_STOP_REASON } from './automation-run-limits';
 import type { AutomationResult } from '@contracts/schemas/automation';
 import { harnessStopDetailsOf } from '../../shared/utils/harness-stop';
 import { getLogger } from '../logging/logger';
@@ -720,10 +720,13 @@ export class AutomationRunner {
       return;
     }
     if (reportedStatus === 'succeeded' && this.limits?.check(instanceId)) return;
-    const status = reportedStatus;
-    const error = reportedError;
+    // A run stopped for passing its token limit after its turn ended with a reply is a partial result, not a failure.
+    const partial = reportedStatus === 'failed' && reportedError === TOKEN_CAP_STOP_REASON
+      && !!tracking.lastAssistantOutput?.trim();
+    const status = partial ? 'succeeded' : reportedStatus;
+    const error = partial ? undefined : reportedError;
     this.limits?.clear(instanceId);
-    const quietReply = tracking.quietReplyEligible && status === 'succeeded' && isQuietReply(tracking.lastAssistantOutput);
+    const quietReply = !partial && tracking.quietReplyEligible && status === 'succeeded' && isQuietReply(tracking.lastAssistantOutput);
     const summarySource = quietReply && tracking.lastAssistantOutput
       ? stripQuietSentinel(tracking.lastAssistantOutput)
       : tracking.lastAssistantOutput;
@@ -739,7 +742,7 @@ export class AutomationRunner {
       status,
       error,
       summarySource ? summarySource.slice(0, 4000) : undefined,
-      { now: this.now(), outputFullRef, quietReply },
+      { now: this.now(), outputFullRef, quietReply, partial },
     );
     if (!run) {
       return;
@@ -749,8 +752,15 @@ export class AutomationRunner {
       getAutomationCheckStore().setRunOutcome(run.id, 'quiet');
       this.store.markSeen({ runId: run.id });
       run = { ...run, outcome: 'quiet', seenAt: this.now() };
+    } else if (partial) {
+      // Not marked seen: a run that hit its limit is shown as unread.
+      getAutomationCheckStore().setRunOutcome(run.id, 'partial');
+      run = { ...run, outcome: 'partial' };
     }
 
+    // Before the terminal handling, which publishes the job's state: the third partial run in a row adds one note to it.
+    const limit = run.configSnapshot?.action.maxProcessedTokens;
+    if (partial && limit !== undefined) this.store.noteRepeatedLimitHits(run.automationId, limit, this.now());
     this.handleTerminalRun(run, options);
   }
 

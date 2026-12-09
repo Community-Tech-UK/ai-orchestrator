@@ -29,7 +29,7 @@ export function dismissMonitorHint(db: SqliteDriver, id: string): void {
  * or more, back to 1 as soon as a run is not quiet.
  */
 export function recordMonitorOutcome(db: SqliteDriver, run: AutomationRun, now: number,
-  options: { quietReply?: boolean } = {}): void {
+  options: { quietReply?: boolean; partial?: boolean } = {}): void {
   // A skipped run (a built-in test found nothing, or a missed run recorded) asked the model nothing:
   // it neither adds to nor breaks the quiet streak.
   if (run.status === 'skipped') return;
@@ -37,7 +37,8 @@ export function recordMonitorOutcome(db: SqliteDriver, run: AutomationRun, now: 
   if (!row) return;
   const previous = db.prepare('SELECT quiet_runs FROM automation_monitor_state WHERE automation_id = ?').get<{ quiet_runs: number }>(run.automationId);
   const result = readRunFacts(db, run.id).result;
-  const quiet = run.status === 'succeeded' && (options.quietReply === true || (result?.outcome === 'no_change' && !result.notify));
+  // A run stopped at its token limit is never quiet, even if it had already reported `no_change`.
+  const quiet = run.status === 'succeeded' && !options.partial && (options.quietReply === true || (result?.outcome === 'no_change' && !result.notify));
   const quietRuns = quiet ? (previous?.quiet_runs ?? 0) + 1 : 0;
   const action = JSON.parse(row.action_json) as BoundedAutomationAction;
   const multiplier = action.slowWhenUnchanged && quiet ? Math.min(4, 2 ** Math.min(2, quietRuns - 1)) : 1;
