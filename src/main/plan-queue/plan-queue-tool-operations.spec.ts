@@ -115,11 +115,14 @@ describe('Plan Queue tool operation adoption routing', () => {
     vi.spyOn(coordinator, 'getRunDto').mockReturnValue({ id: 'run', parentInstanceId: 'caller', kind: 'plans', workspaceCwd: '/repo', status: 'completed',
       config: DEFAULT_PLAN_QUEUE_CONFIG.plans, workerProvider: 'claude', relaxedSettings: [], startedAt: 1, endedAt: 2, items: [], checks: { runs: 1, jobs: 3 } });
     const listRunEvents = vi.spyOn(coordinator, 'listRunEvents').mockReturnValue([]);
+    const listVerdictEvidence = vi.spyOn(coordinator, 'listVerdictEvidence').mockReturnValue(new Map());
     const ops = createPlanQueueToolOperations(() => coordinator);
     expect(ops.status('caller', 'run')).not.toHaveProperty('evidence');
     expect(listRunEvents).not.toHaveBeenCalled();
+    expect(listVerdictEvidence).not.toHaveBeenCalled();
     expect(ops.status('caller', 'run', true)).toMatchObject({ runId: 'run', evidence: { onPage: { checks: '1 test run covered 3 jobs' }, timeline: [] } });
     expect(listRunEvents).toHaveBeenCalledWith('run', PLAN_QUEUE_EVIDENCE_EVENT_LIMIT + 1);
+    expect(listVerdictEvidence).toHaveBeenCalledWith('run');
     expect(() => ops.status('caller', undefined, true)).toThrow('evidence needs run_id');
   });
 
@@ -128,6 +131,7 @@ describe('Plan Queue tool operation adoption routing', () => {
     vi.spyOn(coordinator, 'getRunDto').mockReturnValue({ id: 'run', parentInstanceId: 'caller', kind: 'plans', workspaceCwd: '/repo', status: 'completed',
       config: DEFAULT_PLAN_QUEUE_CONFIG.plans, workerProvider: 'claude', relaxedSettings: [], startedAt: 1, endedAt: 2, items: [] });
     vi.spyOn(coordinator, 'listRunEvents').mockReturnValue([]);
+    vi.spyOn(coordinator, 'listVerdictEvidence').mockReturnValue(new Map());
     const tools = createPlanQueueToolDefinitions({ instanceId: 'caller', planQueueTools: createPlanQueueToolOperations(() => coordinator) });
     const status = tools.find(tool => tool.name === 'plan_queue_status')!;
     await expect(status.handler({ run_id: 'run', evidence: true })).resolves.toHaveProperty('evidence');

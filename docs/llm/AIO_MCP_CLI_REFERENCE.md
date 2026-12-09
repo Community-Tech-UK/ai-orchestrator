@@ -157,7 +157,11 @@ This works for finished runs. It adds the exact words the Plan Queue page shows
 the settings, each document's commits and check receipts (`head`, `testedTree`,
 `checkGroup`), and a timeline of states, `checklist-run` events, checker sessions,
 `slot-wait` waits and landing timings. A long run's timeline keeps the newest 500
-events and sets `earlierEventsLeftOut`. Use it rather than reading the database or
+events and sets `earlierEventsLeftOut`. Each item's `verdictRounds` lists, per round, the
+checker's accepted `plan_queue_report_verdict` call (`receipt`: checker session id, time,
+verdict, finding count) beside the verdict Harness stored (`stored`) and a `comparison`
+(`matches`, `differs` with the fields, `awaiting-stored-verdict`, or `no-checker-receipt` for
+a round Harness judged itself); receipts outlive the checker session. Use it rather than reading the database or
 asking James to look at the page. Finished runs sit in the page's collapsed History
 section, not under Runs. The words come from the same code as the page, and the
 component tests cover the template, so this proves the data and wording rather than

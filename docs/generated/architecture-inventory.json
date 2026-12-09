@@ -7542,6 +7542,10 @@
       "lines": 911
     },
     {
+      "path": "src/main/plan-queue/plan-queue-coordinator.ts",
+      "lines": 909
+    },
+    {
       "path": "src/renderer/app/features/verification/dashboard/verification-dashboard.component.spec.ts",
       "lines": 908
     },
@@ -7551,10 +7555,6 @@
     },
     {
       "path": "src/main/orchestration/loop-coordinator-terminal-intents.spec.ts",
-      "lines": 906
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-coordinator.ts",
       "lines": 906
     },
     {
@@ -7722,6 +7722,10 @@
       "lines": 851
     },
     {
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "lines": 850
+    },
+    {
       "path": "src/main/cli/adapters/adapter-factory.ts",
       "lines": 850
     },
@@ -7740,10 +7744,6 @@
     {
       "path": "packages/contracts/src/schemas/browser.schemas.ts",
       "lines": 848
-    },
-    {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 846
     },
     {
       "path": "src/main/cli/adapters/gemini-cli-adapter.ts",

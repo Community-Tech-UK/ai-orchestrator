@@ -152,7 +152,7 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
         const capabilities = coordinator().capabilities.summaries(runId);
         if (!evidence) return { ...runSummary(run), capabilityRepairs: capabilities };
         const events = coordinator().listRunEvents(runId, PLAN_QUEUE_EVIDENCE_EVENT_LIMIT + 1);
-        return { ...runSummary(run), capabilityRepairs: capabilities, evidence: describeRunEvidence(run, events, Date.now()) };
+        return { ...runSummary(run), capabilityRepairs: capabilities, evidence: describeRunEvidence(run, events, Date.now(), coordinator().listVerdictEvidence(runId)) };
       }
       // Nine short lines for the whole queue, in the same words as the Plan Queue page; not repeated per run.
       const health = describeQueueHealth(coordinator().getQueueHealth());

@@ -8,11 +8,12 @@ import type { PlanQueueItemDto, PlanQueueRunDto } from '@contracts/schemas/plan-
 import { planQueueCheckGroupLabel, planQueueChecksLabel, planQueueDocumentLabel } from '../../shared/utils/plan-queue-item-display';
 import { planQueueStageLine } from '../../shared/utils/plan-queue-stage-text';
 import type { PlanQueueItemEvent } from './plan-queue-history-store';
+import type { VerdictRoundEvidence } from './plan-queue-verdict-receipts';
 
 /** Newest events kept; a long run's reply must still fit in one tool result. */
 export const PLAN_QUEUE_EVIDENCE_EVENT_LIMIT = 500;
 
-function itemEvidence(item: PlanQueueItemDto, now: number) {
+function itemEvidence(item: PlanQueueItemDto, now: number, verdictRounds: readonly VerdictRoundEvidence[]) {
   const step = planQueueStageLine(item, now);
   const checkedTogether = planQueueCheckGroupLabel(item);
   return {
@@ -27,11 +28,14 @@ function itemEvidence(item: PlanQueueItemDto, now: number) {
     landedCommit: item.landedCommit,
     // The output tail is the only long field, and each member of a group would repeat it.
     receipts: (item.verdict?.gatesRun ?? []).map(({ tail: _tail, ...receipt }) => receipt),
+    // Each checker's accepted `plan_queue_report_verdict` call beside the verdict stored for that round.
+    verdictRounds,
   };
 }
 
 /** `events` come newest first and may hold one more than the limit, which is how a shortened timeline is noticed. */
-export function describeRunEvidence(run: PlanQueueRunDto, events: readonly PlanQueueItemEvent[], now: number) {
+export function describeRunEvidence(run: PlanQueueRunDto, events: readonly PlanQueueItemEvent[], now: number,
+  verdictRounds: ReadonlyMap<string, readonly VerdictRoundEvidence[]>) {
   const documents = new Map(run.items.map(item => [item.id, planQueueDocumentLabel(item.sourceRef)]));
   const checks = planQueueChecksLabel(run.checks);
   return {
@@ -47,7 +51,7 @@ export function describeRunEvidence(run: PlanQueueRunDto, events: readonly PlanQ
       postMergeGate: run.config.postMergeGate,
     },
     onPage: checks ? { checks } : {},
-    items: run.items.map(item => itemEvidence(item, now)),
+    items: run.items.map(item => itemEvidence(item, now, verdictRounds.get(item.id) ?? [])),
     timeline: events.slice(0, PLAN_QUEUE_EVIDENCE_EVENT_LIMIT).reverse().map(event => ({
       at: new Date(event.at).toISOString(),
       document: documents.get(event.itemId) ?? event.itemId,

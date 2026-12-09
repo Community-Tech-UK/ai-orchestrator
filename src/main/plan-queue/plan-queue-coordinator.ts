@@ -40,6 +40,7 @@ import {
   triageRecordRef,
 } from '@contracts/schemas/plan-queue';
 import { getLogger } from '../logging/logger';
+import { describeRunVerdicts, recordAcceptedVerdictReceipt } from './plan-queue-verdict-receipts';
 import { applyLiveAccountRules, liveQueueSessionsHost, type PlanQueueAccountRulesPort } from './plan-queue-account-rules-live';
 import { getWorkAdmission } from '../work-admission/work-admission';
 import { queueAdmission } from '../work-admission/queue-admission';
@@ -460,6 +461,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     return snapshots.map(({ run, items, checks }) => runToDto(run, items, checks, stages, rounds));
   }
   listRunEvents(runId: string, limit: number) { return this.history.listRunEvents(runId, limit); }
+  listVerdictEvidence(runId: string) { return describeRunVerdicts(this.history, runId, this.store.listItems(runId)); }
   /** Steps with no session (checks, landing, waits), timed from stored history; see plan-queue-item-stage.ts. */
   private stagesOf(items: readonly PlanQueueItem[]) { return itemStages(this.history, items, this.sessionStartedAt, this.store.waits); }
 
@@ -676,6 +678,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       ...(args.stale_plan_text?.length ? { stalePlanText: args.stale_plan_text } : {}),
     });
     this.reportedVerifiers.add(callerInstanceId);
+    recordAcceptedVerdictReceipt(this.history, item, callerInstanceId, args);
     return { accepted: true, message: 'Verdict recorded. End your turn now; the coordinator acts on it when you stop.' };
   }
   reportTriage(callerInstanceId: string, args: PlanQueueReportTriageArgs): { applied: number; unmatched: string[] } {

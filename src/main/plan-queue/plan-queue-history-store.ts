@@ -20,6 +20,7 @@ import type { PlanQueueItemPin } from './plan-queue-plan-pins';
 import type { PlanQueueItem } from './plan-queue.types';
 import { NOT_TIMING_SQL, TIMING_REASONS } from './plan-queue-timings';
 import { roundsKey } from './plan-queue-sections';
+import { VERDICT_RECEIPT_REASON } from './plan-queue-verdict-receipts';
 
 export interface PlanQueueItemEvent {
   id: string;
@@ -296,6 +297,14 @@ export class PlanQueueHistoryStore {
     return this.db
       .prepare(`SELECT * FROM plan_queue_item_events WHERE run_id = ? AND reason IS NOT 'worker-claim' ORDER BY at DESC, rowid DESC LIMIT ?`)
       .all<EventRow>(runId, limit)
+      .map(rowToEvent);
+  }
+
+  /** Every accepted verifier verdict call of one run, oldest first. Not capped like the timeline (see `plan-queue-verdict-receipts.ts`). */
+  listVerdictReceipts(runId: string): PlanQueueItemEvent[] {
+    return this.db
+      .prepare('SELECT * FROM plan_queue_item_events WHERE run_id = ? AND reason = ? ORDER BY at ASC, rowid ASC')
+      .all<EventRow>(runId, VERDICT_RECEIPT_REASON)
       .map(rowToEvent);
   }
 
