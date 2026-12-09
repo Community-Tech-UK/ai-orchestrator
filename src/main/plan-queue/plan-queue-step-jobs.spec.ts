@@ -102,15 +102,54 @@ describe('finding and starting a big plan', () => {
       expect((await start({ queueDirectly: true })).map(item => [item.section, item.state])).toEqual([[2, 'queued'], [3, 'queued']]);
     });
 
-    it('leaves the plan out, saying why, when every step is ticked off', async () => {
-      plan('done_plan.md', ['# Done', ...filler, '## Step 1. A', '- [x] a', '## Step 2. B', '- [x] b'].join('\n'));
+    it('gives the plan one whole-plan close-out job, whatever its size, when every step is ticked off', async () => {
+      const file = plan('done_plan.md', ['# Done', ...filler, '## Step 1. A', '- [x] a', '## Step 2. B', '- [x] b'].join('\n'));
       for (const queueDirectly of [false, true]) {
         store.upsertRun({ ...run, id: `again-${queueDirectly}`, status: 'completed' });
         const items = await start({ queueDirectly });
-        expect(items.at(-1)).toMatchObject({ state: 'skipped', detail: expect.stringContaining('every step in this plan is already ticked off') });
+        expect(items.at(-1)).toMatchObject({ sourceRef: file, closeIt: true, state: queueDirectly ? 'queued' : 'discovered' });
         expect(items.at(-1)!.section ?? null).toBeNull();
+        expect(items.at(-1)!.detail ?? '').not.toContain('ticked off');
         for (const item of items) store.upsertItem({ ...item, state: 'landed' });
       }
+    });
+
+    it('does not leave a plan over 50 KB out as too big when closing it', async () => {
+      const bulk = Array.from({ length: 4000 }, (_, n) => `Row ${n}: ${'words '.repeat(20)}`);
+      const file = plan('huge_plan.md', ['# Huge', ...bulk, '## Step 1. A', '- [x] a', '## Step 2. B', '- [x] b'].join('\n'));
+      expect(readFileSync(file).length).toBeGreaterThan(450_000);
+      expect((await start()).map(item => [item.closeIt ?? false, item.section ?? null, item.state])).toEqual([[true, null, 'discovered']]);
+    });
+
+    it('skips only the too-big note for a close-out job; the repair-plan note still applies', () => {
+      const file = plan('capability-abc_plan.md', ['# Repair', ...filler, '## Step 1. A', '- [x] a', '## Step 2. B', '- [x] b'].join('\n'));
+      const candidate = { ref: file, readiness: 'candidate' as const };
+      const source = workSourceFor('markdown');
+      const stub = (repair: boolean) => ({ latestAttempts: () => [], lastParkedAt: () => null,
+        capabilities: { get: () => (repair ? { repository: folder, planPath: file, gap: {} } : undefined) } }) as never;
+      expect(source.leftOutNote(candidate, run, stub(false), null, false)).toContain('too big for one job');
+      expect(source.leftOutNote(candidate, run, stub(false), null, true)).toBeNull();
+      expect(source.leftOutNote(candidate, run, stub(true), null, true)).toContain('automatic repair plan');
+    });
+
+    it('still leaves a close-out job out when its last two attempts stopped the same way', async () => {
+      const file = plan('done_plan.md', ['# Done', ...filler, '## Step 1. A', '- [x] a', '## Step 2. B', '- [x] b'].join('\n'));
+      utimesSync(file, new Date(Date.now() - 3 * 86_400_000), new Date(Date.now() - 3 * 86_400_000));
+      for (const [id, at] of [['a', 1], ['b', 2]] as const) {
+        store.upsertRun({ ...run, id: `earlier-${id}`, status: 'completed' });
+        const attempt = newPlanQueueItem(`stop-${id}`, `earlier-${id}`, file, at, { state: 'queued' });
+        store.upsertItem(attempt);
+        store.upsertItem({ ...attempt, state: 'parked', parkReason: 'worktree-error', detail: 'The checks could not start.' });
+      }
+      store.upsertRun({ ...run, id: 'next' });
+      let id = 0;
+      claimDocumentsAndCreateItems({ store, now: () => 100, newId: () => `next-${++id}` }, { ...run, id: 'next' }, await workSourceFor('markdown').discover(folder, { kind: 'plans' }));
+      expect(store.listItems('next')).toEqual([expect.objectContaining({ closeIt: true, state: 'skipped', detail: expect.stringContaining('stopped the same way') })]);
+    });
+
+    it('still gives step jobs, and no close-out job, while one step has something to do', async () => {
+      plan('part_plan.md', partDone);
+      expect((await start()).map(item => [item.section ?? null, item.closeIt ?? false])).toEqual([[2, false], [3, false]]);
     });
   });
 
@@ -123,7 +162,10 @@ describe('finding and starting a big plan', () => {
       const row = (number: number, open = steps[number - 1].open) => ({ documentPath: file, section: number, landedCommit: 'abc123456', landedAt: 1,
         textCode: stepTextCode(landed, steps[number - 1]), openBoxes: open, tickWritten: false });
       for (const number of [1, 2, 3]) store.stepLandings.save(row(number));
-      expect((await start({ queueDirectly: true })).filter(item => item.section != null)).toEqual([]);
+      // Every step landed: the one job is the whole-plan close-out job.
+      const closing = await start({ queueDirectly: true });
+      expect(closing.map(item => [item.section ?? null, item.closeIt ?? false])).toEqual([[null, true]]);
+      for (const item of closing) store.upsertItem({ ...item, state: 'landed' });
       // Step 2 is edited, step 3 has more boxes open than at its landing.
       store.stepLandings.save({ ...row(2), textCode: 'changed-words-000' });
       store.stepLandings.save(row(3, 0));
@@ -149,6 +191,11 @@ describe('finding and starting a big plan', () => {
       expect(readFileSync(file, 'utf8').match(/Landed by the queue/g)).toHaveLength(1);
       expect(store.stepLandings.list(file).find(entry => entry.section === 2)).toMatchObject({ tickWritten: false, openBoxes: 1 });
     });
+  });
+
+  it('gives a small plan with every step done a close-out job too, and a small plan with a step left one ordinary job', async () => {
+    plan('small_done_plan.md', ['# Small done', '', '## Step 1. A', '', '- [x] a', '', '## Step 2. B', '', '- [x] b', ''].join('\n'));
+    expect((await start()).map(item => [item.section ?? null, item.closeIt ?? false, item.state])).toEqual([[null, true, 'discovered']]);
   });
 
   it('runs a small plan with step headings as one job', async () => {

@@ -37,6 +37,11 @@ export function stepsToRun(documentPath: string, landings: readonly StepLanding[
   } catch { return null; }
 }
 
+/** True when the plan has steps and none of them needs a job: whatever its size, it gets one close-out job instead. */
+export function noStepLeft(documentPath: string, landings: readonly StepLanding[]): boolean {
+  return stepsToRun(documentPath, landings)?.length === 0;
+}
+
 /**
  * Records that a step's job landed: its words' code and open boxes from the root plan as it stands, and the queue's
  * tick under the step when it has no boxes of its own. Returns notes for what could not be written, never throws.

@@ -487,3 +487,45 @@ it('sends defect producers to the root allocator and excludes independent remote
   expect(remote).toContain('Never allocate from this independent remote clone');
   expect(remote).toContain('Retain unnumbered evidence');
 });
+
+describe('a close-out job for a plan with no step left', () => {
+  const brief = { status: 'Next: nothing', acceptance: '- [ ] Open item' };
+  const closing = { item: { ...item, closeIt: true }, kind: 'plans' as const, repoRoot: '/repo', worktreePath: '/w', brief };
+
+  it('tells the worker no step is left, what to do with each open box, and what to read, without claiming every step landed', () => {
+    const prompt = buildWorkerPrompt(closing);
+    expect(prompt).toContain('Your goal is to confirm that a plan with no step left to run is complete');
+    expect(prompt).toContain('no step of this plan is left to run, so do not build any step again');
+    expect(prompt).toContain('Confirm the plan against the base branch');
+    expect(prompt).toContain('goes into the plan\'s `_livetest.md`');
+    expect(prompt).toContain('is met by this job and needs no work');
+    expect(prompt).toContain('only where an open box or a criterion points at it, by line range');
+    expect(prompt).toContain('Do not read the plan from end to end');
+    expect(prompt).toContain('rewrite the plan\'s Status block in place as built');
+    expect(prompt).toContain('Never rename your document to a `_completed` name. The coordinator does that');
+    expect(prompt).not.toContain('implement every unchecked item');
+    expect(prompt).not.toContain('too big for one job');
+    expect(prompt).not.toMatch(/every step (of this plan )?(has )?landed/i);
+  });
+
+  it('carries the same text into the resume and step-up prompts', () => {
+    for (const prompt of [buildResumePrompt(closing, 'retry'), buildStepUpPrompt(closing, 2, [])]) {
+      expect(prompt).toContain('no step of this plan is left to run, so do not build any step again');
+    }
+  });
+
+  it('tells the reviewer to judge the plan as a whole, reading steps by line range', () => {
+    const prompt = buildVerifierPrompt({ ...closing, baseBranch: 'main', gates: [] });
+    expect(prompt).toContain('This job closes a plan with no step left to run');
+    expect(prompt).toContain('Judge the plan as a whole as it stands on the base branch, not a change.');
+    expect(prompt).toContain('The full set of checks has been run.');
+    expect(prompt).toContain('read a step\'s text by line range only where a criterion needs it');
+  });
+
+  it('leaves the prompts of an ordinary whole-plan job unchanged', () => {
+    const ordinary = { ...closing, item };
+    expect(buildWorkerPrompt(ordinary)).toContain('implement every unchecked item in the plan in your worktree');
+    expect(buildWorkerPrompt(ordinary)).not.toContain('no step of this plan is left to run');
+    expect(buildVerifierPrompt({ ...ordinary, baseBranch: 'main', gates: [] })).not.toContain('closes a plan with no step left');
+  });
+});

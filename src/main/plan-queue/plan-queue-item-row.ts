@@ -7,6 +7,7 @@ import type { PlanQueueItem, PlanQueueRemoteJob } from './plan-queue.types';
 
 export interface ItemRow {
   section: number | null;
+  close_it: number;
   planning_note: string | null;
   unpriced_tokens: number;
   round_activity_json: string | null;
@@ -109,6 +110,7 @@ export function rowToItem(row: ItemRow): PlanQueueItem {
   return {
     ...(row.section === null || row.section === undefined ? {} : { section: row.section }),
     ...(row.planning_note ? { planningNote: row.planning_note } : {}),
+    ...(row.close_it ? { closeIt: true } : {}),
     roundActivity: readRoundActivity(row),
     ...(row.tokens || row.cost_usd || row.exact_cost_usd ? { spend: { tokens: row.tokens, costUsd: row.cost_usd, exactUsd: row.exact_cost_usd, ...(row.unpriced_tokens ? { unpricedTokens: row.unpriced_tokens } : {}) } } : {}),
     workerSession: readWorkerSession(row),

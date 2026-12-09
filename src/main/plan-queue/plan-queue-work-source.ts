@@ -108,12 +108,15 @@ export interface QueueWorkSource {
   /** A candidate that is only a prerequisite of other work (a spec waiting for its plan) and must stay open. */
   awaitsPlan(candidate: WorkCandidate): boolean;
   /**
-   * How a candidate too big for one job splits into jobs: its step numbers, one job each; `[]` when every step is
-   * already done; null when it stays one job (or has no steps to split by).
+   * How a candidate splits into jobs: its step numbers, one job each, when it is too big for one job; `[]` when every step is
+   * already done, whatever its size (one close-out job); null when it stays one job (or has no steps to split by).
    */
   stepJobs(candidate: WorkCandidate, run: PlanQueueRun, store: PlanQueueStore): number[] | null;
-  /** Why a bulk start leaves the candidate out, or null. `section` is the first step job's number, when it splits. */
-  leftOutNote(candidate: WorkCandidate, run: PlanQueueRun, store: PlanQueueStore, section: number | null): string | null;
+  /**
+   * Why a bulk start leaves the candidate out, or null. `section` is the first step job's number, when it splits; `closeIt`
+   * is true for the one close-out job of a plan with no step left, which is never left out as too big.
+   */
+  leftOutNote(candidate: WorkCandidate, run: PlanQueueRun, store: PlanQueueStore, section: number | null, closeIt: boolean): string | null;
   /** A decision remembered for this unchanged work, which replaces triage. */
   rememberedOutcome(candidate: WorkCandidate, run: PlanQueueRun, memory: PlanQueueHistoryStore | undefined): RememberedOutcome;
   /** Retire or park the untouched, waiting items of a run whose work has gone or been replaced. */

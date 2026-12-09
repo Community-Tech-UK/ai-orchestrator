@@ -11,8 +11,9 @@ import { SPARE_TIME_TICKET_DROP_MIGRATION } from '../spare-usage/spare-time-tick
 import { addPlanQueueSections } from '../plan-queue/plan-queue-section-migration';
 import { PLAN_QUEUE_CAPABILITY_MIGRATION } from '../plan-queue/plan-queue-capability-migration';
 import { PLAN_QUEUE_STEP_LANDINGS_MIGRATION } from '../plan-queue/plan-queue-step-landings-migration';
+import { PLAN_QUEUE_CLOSE_IT_MIGRATION } from '../plan-queue/plan-queue-close-it-migration';
 
-export const LOOP_SCHEMA_VERSION = 64;
+export const LOOP_SCHEMA_VERSION = 65;
 
 export interface LoopMigration {
   version: number;
@@ -637,6 +638,7 @@ export const LOOP_MIGRATIONS: readonly LoopMigration[] = [
   SPARE_TIME_TICKET_DROP_MIGRATION,
   SPARE_TIME_OUTBOX_FAILURES_MIGRATION,
   PLAN_QUEUE_STEP_LANDINGS_MIGRATION,
+  PLAN_QUEUE_CLOSE_IT_MIGRATION,
 ];
 
 export function createLoopMigrationsTable(db: SqliteDriver): void {

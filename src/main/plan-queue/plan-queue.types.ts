@@ -81,6 +81,11 @@ export interface PlanQueueItem {
    */
   section?: number | null;
   /**
+   * A whole-plan job for a plan with no step left to run: it confirms the plan against the base branch and closes it, instead of
+   * building anything. Not on the page's item shape.
+   */
+  closeIt?: boolean;
+  /**
    * What Harness did with planning files the worker left in its work folder (moved to the main project folder, saved beside a
    * different copy, or could not be moved). Kept apart from `detail`, which the next status change clears, so it stays on the
    * page until the work is gone. Appended to at each checkpoint (`appendPlanningNote`).

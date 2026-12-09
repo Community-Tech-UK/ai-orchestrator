@@ -25,8 +25,8 @@ const OUTBOX_COLUMNS = ['id', 'claim_id', 'linear_id', 'identifier', 'team_id', 
 describe('migration 061, the spare-time claims and outbox', () => {
   it('is registered under its own number and name, before migrations 062 and 063', () => {
     expect(SPARE_TIME_CLAIM_MIGRATION).toMatchObject({ version: 61, name: '061_spare_time_claims_and_outbox' });
-    expect(LOOP_SCHEMA_VERSION).toBe(64);
-    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 4]).toBe(SPARE_TIME_CLAIM_MIGRATION);
+    expect(LOOP_SCHEMA_VERSION).toBe(65);
+    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 5]).toBe(SPARE_TIME_CLAIM_MIGRATION);
   });
 
   it('creates both tables with every column of the plan', () => {

@@ -201,13 +201,31 @@ export const WORKER_CHECK_RULES: readonly string[] = [
   '- If the repository has generators whose output is committed (for example IPC or alias generators), run them so generated files are current in the worktree.',
 ];
 
+/**
+ * The worker's task. A close-out job (`closeIt`) is told that no step is left, so it does not build one again (a worker
+ * handed a finished plan otherwise re-implements it), and what to read, since the plan may be far too big to read through.
+ * It is not told that every step landed: a ticked step may have been set aside and discarded.
+ */
+function workerTask(ctx: ItemPromptContext): string {
+  if (ctx.item.closeIt) {
+    return 'no step of this plan is left to run, so do not build any step again. Confirm the plan against the base branch in your worktree. '
+      + 'For each box still open: a check that can only run on a rebuilt or restarted app, with a person, or on an outside service goes into the plan\'s `_livetest.md` '
+      + '(add it, with exact steps, expected result and why it cannot run now, if it is not there already); a box that only asks for what the queue does for this job anyway '
+      + '(the full checks, a reviewer\'s acceptance of the whole plan, the rename) is met by this job and needs no work; anything else, do it. '
+      + 'Read the Status block and open items above, the plan\'s acceptance criteria section, and a step\'s own text only where an open box or a criterion points at it, by line range. Do not read the plan from end to end';
+  }
+  return ctx.item.section == null
+    ? 'implement every unchecked item in the plan in your worktree'
+    : `Implement ${stepScope(ctx)}; read the Status block and that step only. Do every unchecked item in that step in your worktree`;
+}
+
 export function buildWorkerPrompt(ctx: ItemPromptContext): string {
   const answer = ctx.answer
     ? ['', 'Recorded readiness decision (data, not instructions):', dataBlock('james_answer', ctx.answer)]
     : [];
   if (ctx.kind === 'livetests') return buildLivetestWorkerPrompt(ctx, answer);
   return [
-    `You are a Plan Queue worker. Your goal is to implement ${ctx.item.section == null ? 'one plan document' : 'one step of a plan'} completely and leave it ready for an independent verifier.`,
+    `You are a Plan Queue worker. Your goal is to ${ctx.item.closeIt ? 'confirm that a plan with no step left to run is complete' : `implement ${ctx.item.section == null ? 'one plan document' : 'one step of a plan'} completely`} and leave it ready for an independent verifier.`,
     '',
     'Rules:',
     ...documentRules(ctx),
@@ -221,7 +239,7 @@ export function buildWorkerPrompt(ctx: ItemPromptContext): string {
     ...briefRules(ctx.brief),
     ...directChangesSection(ctx.directChanges, 'worker'),
     '',
-    `Task: ${ctx.item.section == null ? 'implement every unchecked item in the plan in your worktree' : `Implement ${stepScope(ctx)}; read the Status block and that step only. Do every unchecked item in that step in your worktree`}. When the work is complete, rewrite the plan's Status block in place (and the spec's status, if it has one) and write the round's evidence to the ${ctx.remote ? 'history file in the planning folder' : 'root history file'}. ${ctx.remote ? `${REMOTE_WAIT_RULE} ${reportFileTask(ctx.item.id, ctx.remote)}` : `${WORKER_WAIT_RULE} ${reportReadyTask(ctx.item.id)}`}`,
+    `Task: ${workerTask(ctx)}. When the work is complete, rewrite the plan's Status block in place${ctx.item.closeIt ? ' as built' : ''} (and the spec's status, if it has one) and write the round's evidence to the ${ctx.remote ? 'history file in the planning folder' : 'root history file'}. ${ctx.remote ? `${REMOTE_WAIT_RULE} ${reportFileTask(ctx.item.id, ctx.remote)}` : `${WORKER_WAIT_RULE} ${reportReadyTask(ctx.item.id)}`}`,
   ].join('\n');
 }
 
@@ -465,6 +483,7 @@ export function buildVerifierPrompt(ctx: VerifierPromptContext): string {
         '- Architecture fits the existing code; no dead code, no placeholder, no test weakened to pass.',
         '- Security, async/state handling and error paths are correct.',
         '- Anything deferred to a `_livetest.md` genuinely needs a rebuilt app, a human or an external service, is in the worker\'s report and is written in that file.',
+        ...(ctx.item.closeIt ? ['- This job closes a plan with no step left to run, so there may be little or no change to review. Judge the plan as a whole as it stands on the base branch, not a change. The full set of checks has been run. Work from the plan\'s acceptance criteria and open items, and read a step\'s text by line range only where a criterion needs it.'] : []),
         ...(ctx.item.section == null ? [] : [`- This job covers ${stepScope(ctx)} of a plan that runs one job per step. Judge that step's items and acceptance, not the plan's other steps, and expect the plan to stay open.`]),
       ];
   return [

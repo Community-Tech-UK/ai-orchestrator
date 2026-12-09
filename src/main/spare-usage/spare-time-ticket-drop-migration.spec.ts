@@ -25,8 +25,8 @@ const STAGE_ONE_TABLE = `
 describe('migration 062, dropping the stage 1 ticket table', () => {
   it('is registered under its own number and name, just before migration 063', () => {
     expect(SPARE_TIME_TICKET_DROP_MIGRATION).toMatchObject({ version: 62, name: '062_drop_spare_time_tickets' });
-    expect(LOOP_SCHEMA_VERSION).toBe(64);
-    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 3]).toBe(SPARE_TIME_TICKET_DROP_MIGRATION);
+    expect(LOOP_SCHEMA_VERSION).toBe(65);
+    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 4]).toBe(SPARE_TIME_TICKET_DROP_MIGRATION);
     // Version 60 created the table; it is gone from the list and its number is not reused.
     expect(LOOP_MIGRATIONS.map((migration) => migration.version)).not.toContain(60);
   });

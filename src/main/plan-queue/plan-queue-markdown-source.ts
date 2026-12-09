@@ -24,7 +24,7 @@ import { comparePinnedUnchecked, extractChecklistItems, readPlanPin } from './pl
 import { documentContentSha256 } from './plan-queue-progress';
 import { buildFixPrompt, buildResumePrompt, buildStepUpInstruction, buildStepUpPrompt, buildVerifierPrompt, buildWorkerPrompt } from './plan-queue-prompts';
 import { missingDocumentNote, reconcileWaitingDocuments } from './plan-queue-readiness';
-import { finishesPlan, recordStepLanding, stepPlanProblem, stepsToRun } from './plan-queue-sections';
+import { finishesPlan, noStepLeft, recordStepLanding, stepPlanProblem, stepsToRun } from './plan-queue-sections';
 import { completedDocumentPath } from './plan-queue-doc-close';
 import { rememberedOutcomeForPath } from './plan-queue-triage-memory';
 import type { PlanQueueStore } from './plan-queue-store';
@@ -105,10 +105,15 @@ export const markdownWorkSource: QueueWorkSource = {
   },
   resolveRef: (run, reported) => path.resolve(run.workspaceCwd, reported),
   awaitsPlan: candidate => candidate.readiness === 'not-ready' && candidate.ref.toLowerCase().endsWith('_spec.md'),
-  // A plan too big for one job runs one job per step; without step headings it stays too big.
-  stepJobs: (candidate, run, store) => (run.kind === 'plans' && oversizedNote(candidate.ref) ? stepsToRun(candidate.ref, store.stepLandings.list(candidate.ref)) : null),
-  leftOutNote: (candidate, run, store, section) =>
-    (section === null && run.kind === 'plans' ? managedRepairPlanNote(candidate.ref, run, store) ?? oversizedNote(candidate.ref) : null)
+  // A plan too big for one job runs one job per step; without step headings it stays too big. A plan with every step done
+  // gets one close-out job whatever its size.
+  stepJobs: (candidate, run, store) => {
+    if (run.kind !== 'plans') return null;
+    const landings = store.stepLandings.list(candidate.ref);
+    return oversizedNote(candidate.ref) || noStepLeft(candidate.ref, landings) ? stepsToRun(candidate.ref, landings) : null;
+  },
+  leftOutNote: (candidate, run, store, section, closeIt) =>
+    (section === null && run.kind === 'plans' ? managedRepairPlanNote(candidate.ref, run, store) ?? (closeIt ? null : oversizedNote(candidate.ref)) : null)
       ?? repeatedStopNote(store, candidate.ref, section),
   rememberedOutcome: (candidate, run, memory) => rememberedOutcomeForPath(memory, candidate.ref, run.workspaceCwd),
   reconcileWaiting: (host, run) => reconcileWaitingDocuments(host, run),

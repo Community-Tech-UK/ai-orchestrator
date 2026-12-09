@@ -425,11 +425,12 @@ describe('migration 059, the ticket table', () => {
       runs: db.prepare('SELECT * FROM plan_queue_runs ORDER BY id').all(), events: db.prepare('SELECT * FROM plan_queue_item_events ORDER BY id').all() };
     runLoopMigrations(db);
     expect(counts()).toEqual(before.counts);
-    expect(db.prepare('SELECT * FROM plan_queue_items ORDER BY id').all()).toEqual(before.items);
+    // Migration 065 gives every existing job its close-out flag, 0; nothing else on a job changes.
+    expect(db.prepare('SELECT * FROM plan_queue_items ORDER BY id').all()).toEqual(before.items.map(item => ({ ...item as object, close_it: 0 })));
     expect(db.prepare('SELECT * FROM plan_queue_runs ORDER BY id').all()).toEqual(before.runs);
     expect(db.prepare('SELECT * FROM plan_queue_item_events ORDER BY id').all()).toEqual(before.events);
     expect(db.prepare('SELECT name FROM loop_migrations WHERE version = 59').get<{ name: string }>()?.name).toBe('059_plan_queue_linear_tickets');
-    expect(LOOP_SCHEMA_VERSION).toBe(64);
+    expect(LOOP_SCHEMA_VERSION).toBe(65);
     expect(db.prepare('SELECT COUNT(*) AS n FROM plan_queue_linear_tickets').get<{ n: number }>()?.n).toBe(0);
     expect(new PlanQueueStore(db).getItem('old-job')?.state).toBe('landed');
   });

@@ -26,8 +26,6 @@ export interface PlanQueueRunStartDeps {
   newId: () => string;
 }
 
-/** Every step's checklist is ticked, so a job for any of them would have nothing to do. */
-const EVERY_STEP_DONE = 'Left out of this run: every step in this plan is already ticked off, so there is nothing left to build. If the work is finished, close the plan; if not, untick what is still to do.';
 const NEEDS_PLAN_DETAIL = 'No implementation plan exists. The spec remains open; create and link a plan in a planning task, then queue that plan.';
 
 /**
@@ -52,16 +50,16 @@ export function claimDocumentsAndCreateItems(
     // invalidate this item's path. Implementation belongs to its linked plan.
     const needsPlan = source.awaitsPlan(doc);
     // A plan too big for one job runs one job per step, whether it was picked by name or found; without steps it stays too big.
+    // A plan with no step left gets one whole-plan job that confirms it and closes it, whatever its size.
     const open = needsPlan ? null : source.stepJobs(doc, run, deps.store);
     const steps = open?.length ? open : null;
+    const closeIt = open?.length === 0;
     // A set-aside offer is for a whole-document job; a step job is resumed from Set aside.
     const previous = needsPlan || open ? null : deps.store.findLatestParkedItem(doc.ref, run.parentInstanceId);
     const previousRun = previous ? deps.store.getRun(previous.runId) : null;
     // Merged work has moved on from this attempt, so offering to resume it would be an option that always fails.
     const setAside = previous && previousRun?.parentInstanceId === run.parentInstanceId && !deps.store.newerAttemptLanded(previous) ? previous : null;
-    const leftOut = open?.length === 0 ? EVERY_STEP_DONE
-      : options.queueDirectly || needsPlan || setAside ? null
-        : source.leftOutNote(doc, run, deps.store, steps?.[0] ?? null);
+    const leftOut = options.queueDirectly || needsPlan || setAside ? null : source.leftOutNote(doc, run, deps.store, steps?.[0] ?? null, closeIt);
     const remembered = !options.queueDirectly && !needsPlan && doc.readiness === 'candidate' && !setAside
       ? source.rememberedOutcome(doc, run, deps.memory)
       : { kind: 'none', detail: '' } as RememberedOutcome;
@@ -80,7 +78,7 @@ export function claimDocumentsAndCreateItems(
     (steps ?? [null]).forEach((section, position) => {
       const slot = order++;
       deps.store.upsertItem(newPlanQueueItem(deps.newId(), run.id, doc.ref, now + slot, {
-        ...(position === 0 ? patch : laterPatch), ...(section === null ? {} : { section }),
+        ...(position === 0 ? patch : laterPatch), ...(section === null ? {} : { section }), ...(closeIt ? { closeIt } : {}),
         sourceKind: source.kind, sortKey: buildSortKey({ discoveryIndex: slot }),
       }));
     });
