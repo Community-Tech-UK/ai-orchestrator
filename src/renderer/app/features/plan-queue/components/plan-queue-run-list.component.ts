@@ -14,6 +14,9 @@ import { PlanQueueRunControlsComponent } from './plan-queue-run-controls.compone
 import { PlanQueueRunOwnerComponent, type PlanQueueSessionOption } from './plan-queue-run-owner.component';
 import { planQueueChecksLabel, planQueueKindLabel, pluralise } from '../../../../../shared/utils/plan-queue-item-display';
 import { isNotReachedItem, PLAN_QUEUE_NOT_REACHED_LABEL } from '../../../../../shared/utils/plan-queue-item-outcome';
+import { REVIEWER_NAME } from '../../../../../shared/display-names';
+
+const REVIEWERS_LABEL = `${REVIEWER_NAME}s`;
 
 /**
  * Summary order: what needs James, then work in flight, then outcomes. A Record,
@@ -65,7 +68,7 @@ function describeRouteChoice(choice: PlanQueueRouteChoice, accountLabel: PlanQue
 }
 
 /**
- * "Workers: claude/haiku (accounts: Work, Spare), then codex · Checkers: automatic · If stuck: claude/opus":
+ * "Workers: claude/haiku (accounts: Work, Spare), then codex · Reviewers: automatic · If stuck: claude/opus":
  * the current provider choices, in order. The last part shows only when a step-up choice is set.
  */
 export function planQueueRoutingSummary(
@@ -76,7 +79,7 @@ export function planQueueRoutingSummary(
   const describe = (choice: PlanQueueRouteChoice) => describeRouteChoice(choice, label);
   const workers = routing.workers.length > 0 ? routing.workers.map(describe).join(', then ') : options.noWorkers ?? 'default provider';
   const checkers = routing.verifiers.length > 0 ? routing.verifiers.map(describe).join(', ') : 'automatic';
-  return `Workers: ${workers} · Checkers: ${checkers}${routing.stepUp ? ` · If stuck: ${describe(routing.stepUp)}` : ''}`;
+  return `Workers: ${workers} · ${REVIEWERS_LABEL}: ${checkers}${routing.stepUp ? ` · If stuck: ${describe(routing.stepUp)}` : ''}`;
 }
 
 /**
@@ -111,6 +114,7 @@ export class PlanQueueRunListComponent {
       || (['completed', 'cancelled'].includes(run.status) && run.items.some(item => item.state === 'parked'));
   }
 
+  protected readonly reviewersLabel = REVIEWERS_LABEL;
   protected readonly spendLabel = queueRunSpendLabel;
   protected readonly checksLabel = planQueueChecksLabel;
   protected readonly kindLabel = planQueueKindLabel;

@@ -121,14 +121,14 @@
           @if (row.display; as display) {
             @for (action of display.actions; track action) {
               @switch (action) {
-                @case ('see-findings') { <button type="button" class="pq-see-findings" (click)="showFindings(item.id)">See what the checker found</button> }
-                @case ('choose-checker') { <button type="button" (click)="chooseChecker.emit(item.runId)">Choose a checker</button> }
+                @case ('see-findings') { <button type="button" class="pq-see-findings" (click)="showFindings(item.id)">See what the reviewer found</button> }
+                @case ('choose-checker') { <button type="button" (click)="chooseChecker.emit(item.runId)">Choose a reviewer</button> }
                 @case ('retry-landing') {
                   @if (canRetryLanding(item) && !retryProgress()) { <button type="button" class="pq-retry-landing" [appTooltip]="copyFor('planQueue.retryLanding')" [appTooltipDisabledReason]="actionBlock(item)" (click)="onRetryLanding(item)">Try merging again</button> }
                 }
                 @case ('resume') {
                   <button type="button" class="pq-resume-item" [appTooltip]="copyFor('planQueue.resumeItem')"
-                    [appTooltipDisabledReason]="actionBlock(item) ?? (display.actions.includes('see-findings') && !findingsOpen().has(item.id) ? 'Read the checker findings first' : null)"
+                    [appTooltipDisabledReason]="actionBlock(item) ?? (display.actions.includes('see-findings') && !findingsOpen().has(item.id) ? 'Read the reviewer findings first' : null)"
                     (click)="onResume(item.id)">Resume</button>
                 }
                 @case ('merge-without-checks') {
@@ -150,7 +150,7 @@
     @if (findingsOpen().has(item.id)) {
       <div class="pq-findings">
         @for (finding of item.verdict?.findings ?? []; track $index) { <p>{{ detailFor(finding.summary)?.text }}</p> }
-        @if (!item.verdict?.findings?.length) { <p>No checker findings were recorded.</p> }
+        @if (!item.verdict?.findings?.length) { <p>No reviewer findings were recorded.</p> }
       </div>
     }
     @if (isConfirming(item.id, 'discard-item')) {

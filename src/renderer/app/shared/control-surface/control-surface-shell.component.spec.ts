@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ChangeDetectionStrategy, Component, provideZonelessChangeDetection, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
+import { ChangeDetectionStrategy, Component, provideZonelessChangeDetection, signal, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
 import { ActivatedRoute, NavigationEnd, provideRouter, Router, RouterOutlet, type Routes } from '@angular/router';
 import { RouterTestingHarness, RouterTestingModule } from '@angular/router/testing';
 import { By } from '@angular/platform-browser';
@@ -13,6 +13,7 @@ import { ControlSurfaceShellComponent } from './control-surface-shell.component'
 import { routes } from '../../app.routes';
 import { navigationHubs } from './navigation-hubs';
 import { PageVisitsService } from './page-visits.service';
+import { NeedsYouStore } from '../../features/workboard/needs-you.store';
 import { CONTROL_SURFACE_HELP } from '../help/control-surface-help';
 import { HelpPaneComponent } from '../help/help-pane.component';
 
@@ -211,9 +212,11 @@ describe('ControlSurfaceShellComponent router lifecycle', () => {
 describe('ControlSurfaceShellComponent', () => {
   let fixture: ComponentFixture<ControlSurfaceShellComponent>;
   let router: Router;
+  const needsYouCount = signal(5);
 
   beforeEach(async () => {
     localStorage.clear();
+    needsYouCount.set(5);
 
     const route = {
       snapshot: {
@@ -230,6 +233,7 @@ describe('ControlSurfaceShellComponent', () => {
       imports: [ControlSurfaceShellComponent, RouterTestingModule.withRoutes([])],
       providers: [
         { provide: ActivatedRoute, useValue: route },
+        { provide: NeedsYouStore, useValue: { count: needsYouCount } },
       ],
     }).compileComponents();
 
@@ -343,7 +347,7 @@ describe('ControlSurfaceShellComponent', () => {
   it('renders title and hub navigation from the registry', () => {
     const text = fixture.nativeElement.textContent as string;
 
-    expect(text).toContain('Control Center');
+    expect(text).not.toContain('Control Center');
     expect(text).toContain('Automations');
     expect(text).toContain('Settings');
     expect(text).toContain('Connections');
@@ -351,6 +355,24 @@ describe('ControlSurfaceShellComponent', () => {
     const connections = fixture.nativeElement.querySelector('a[href="/mcp"]') as HTMLAnchorElement;
     expect(connections.textContent?.trim()).toBe('Connections');
     expect(connections.getAttribute('aria-label')).toBe('Connections');
+  });
+
+  it('shows the needs-you count on the Work entry only, and says it in the entry name', () => {
+    const work = fixture.nativeElement.querySelector('a.control-nav-item[href="/work"]') as HTMLAnchorElement;
+    expect(work.getAttribute('aria-label')).toBe('Work, 5 waiting');
+    expect(work.querySelector('.nav-badge')?.textContent?.trim()).toBe('5');
+    expect(fixture.nativeElement.querySelectorAll('.control-nav-item .nav-badge')).toHaveLength(1);
+    expect(fixture.nativeElement.querySelector('aside.control-nav')?.getAttribute('aria-label')).toBe('Tools navigation');
+
+    needsYouCount.set(0);
+    fixture.detectChanges();
+    expect(work.getAttribute('aria-label')).toBe('Work');
+    expect(work.querySelector('.nav-badge')).toBeNull();
+
+    needsYouCount.set(120);
+    fixture.detectChanges();
+    expect(work.querySelector('.nav-badge')?.textContent?.trim()).toBe('99+');
+    needsYouCount.set(5);
   });
 
   it('names a page by its registry label on the tab', () => {

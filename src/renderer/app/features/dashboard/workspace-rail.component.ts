@@ -9,6 +9,7 @@
 
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
+import { countBadgeText, TOOLS_MENU_NAME, WORK_PAGE_NAME } from '../../../../shared/display-names';
 import { AutomationStore } from '../../core/state/automation.store';
 import { SideChatStore } from '../../core/state/side-chat.store';
 import { ActionDispatchService } from '../../core/services/action-dispatch.service';
@@ -29,9 +30,9 @@ import { AppIconButtonDirective } from '../../shared/tooltip/icon-button.directi
       <div class="rail-section">
         <a class="rail-btn" routerLink="/work" routerLinkActive="active"
           [appTooltip]="needsYouTooltip"
-          [attr.aria-label]="needsYouCount() ? 'Needs you: ' + needsYouCount() + ' waiting' : 'Needs you: nothing waiting'">
+          [attr.aria-label]="needsYouCount() ? workName + ': ' + needsYouCount() + ' waiting' : workName + ': nothing waiting'">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16l2 12v4H2v-4L4 4Z"/><path d="M2 16h6l2 3h4l2-3h6"/></svg>
-          @if (needsYouCount() > 0) { <span class="rail-badge" aria-hidden="true">{{ needsYouCount() > 99 ? '99+' : needsYouCount() }}</span> }
+          @if (needsYouCount() > 0) { <span class="rail-badge" aria-hidden="true">{{ badgeText(needsYouCount()) }}</span> }
         </a>
         <button
           type="button"
@@ -102,8 +103,8 @@ import { AppIconButtonDirective } from '../../shared/tooltip/icon-button.directi
           [class.active]="controlPlaneOpen()"
           [attr.aria-expanded]="controlPlaneOpen()"
           (click)="toggleControlPlane.emit()"
-          appTooltip="Tools & Views" [appTooltipShowWhenExpanded]="true"
-          aria-label="Tools and Views"
+          [appTooltip]="toolsName" [appTooltipShowWhenExpanded]="true"
+          [attr.aria-label]="toolsName"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="3" width="18" height="18" rx="2" /><path d="M14 3v18" />
@@ -220,7 +221,10 @@ export class WorkspaceRailComponent {
   findSession(): void { void this.actions.dispatch('open-session-picker'); }
   protected readonly copy = copyFor;
   readonly needsYouCount = inject(NeedsYouStore).count;
-  readonly needsYouTooltip = copyFor('rail.needsYou');
+  protected readonly workName = WORK_PAGE_NAME;
+  protected readonly badgeText = countBadgeText;
+  protected readonly toolsName = TOOLS_MENU_NAME;
+  readonly needsYouTooltip = copyFor('rail.work');
   private readonly automationStore = inject(AutomationStore);
   private readonly sideChatStore = inject(SideChatStore);
   protected readonly terminalDrawer = inject(TerminalDrawerStore);

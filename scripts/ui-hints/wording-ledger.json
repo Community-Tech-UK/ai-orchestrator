@@ -64,7 +64,8 @@
     "id": "17922d2faa71f362",
     "owner": "src/renderer/app/features/dashboard/dashboard.component.ts",
     "text": "Close control plane",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Tools menu wording: the pin and close buttons no longer say control plane (December plan 08, Step 5)"
   },
   {
     "id": "9172910be2efe717",
@@ -1852,7 +1853,8 @@
     "id": "9ae5de990f301fe9",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
     "text": "The checker list is full, so remove a checker before adding another.",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Plan Queue wording: checker is now reviewer (December plan 08, Step 5)"
   },
   {
     "id": "c4179b262a692acc",
@@ -2716,7 +2718,8 @@
     "id": "938fb58942e1c03e",
     "owner": "src/renderer/app/features/dashboard/workspace-rail.component.ts",
     "text": "Questions, approvals, failed runs and decisions agents made for you. Opens the Workboard.",
-    "why": "long"
+    "why": "long",
+    "retired": "Rail wording: the Workboard is now Work (December plan 08, Step 5)"
   },
   {
     "id": "c24e45d6f5b42e32",
@@ -3168,6 +3171,18 @@
     "id": "fa9d74db390162dd",
     "owner": "src/renderer/app/features/knowledge/wake-management.component.ts",
     "text": "Remove this note now. You can undo for five seconds afterwards.",
+    "why": "consequence"
+  },
+  {
+    "id": "be68c6857936ff7c",
+    "owner": "src/renderer/app/features/dashboard/workspace-rail.component.ts",
+    "text": "Questions, approvals, failed runs and decisions agents made for you. Opens Work.",
+    "why": "long"
+  },
+  {
+    "id": "55276f68b12ad557",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
+    "text": "The reviewer list is full, so remove a reviewer before adding another.",
     "why": "consequence"
   }
 ]

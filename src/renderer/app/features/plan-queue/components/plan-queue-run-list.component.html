@@ -21,7 +21,7 @@
         @if (run.config.routing; as routing) {
           <span class="pq-run-routing">{{ routingSummary(routing) }}</span>
         } @else {
-          <span class="pq-run-routing">Workers: {{ run.workerProvider }} · Checkers: automatic</span>
+          <span class="pq-run-routing">Workers: {{ run.workerProvider }} · {{ reviewersLabel }}: automatic</span>
         }
         @if (canChange(run)) {
           <button type="button" class="pq-run-change" [attr.aria-expanded]="editingRun() === run.id"

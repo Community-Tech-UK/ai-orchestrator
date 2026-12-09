@@ -31,7 +31,7 @@ node scripts/visual-qa-screenshots.mjs --all
 - [ ] **Dashboard — workspace** — rail visible, wide sidebar with sessions,
       a session open. Rail icons aligned; active route highlighted.
 - [ ] **Dashboard — control plane open** — panel docked full-height on the
-      right, workspace-layout presets, feature nav. Rail "Tools & Views"
+      right, workspace-layout presets, feature nav. Rail "Tools"
       button shows its active state.
 - [ ] **Dashboard — sidebar collapsed** — `⌘B`; the toggle button sits flush
       against the rail (not under it).

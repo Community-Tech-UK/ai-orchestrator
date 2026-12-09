@@ -1,3 +1,4 @@
+import { WORK_PAGE_NAME } from '../../../../shared/display-names';
 import { CONTROL_SURFACES, getControlSurface } from './control-surface.registry';
 import type { ControlSurfaceId, ControlSurfaceItem } from './control-surface.types';
 
@@ -15,7 +16,7 @@ interface HubDefinition {
  */
 const HUB_DEFINITIONS: readonly HubDefinition[] = [
   { id: 'settings', label: 'Settings', pages: ['settings'] },
-  { id: 'work', label: 'Work', pages: ['workboard', 'plan-queue', 'campaigns', 'tasks'] },
+  { id: 'work', label: WORK_PAGE_NAME, pages: ['workboard', 'plan-queue', 'campaigns', 'tasks'] },
   { id: 'automations', label: 'Automations', pages: ['automations', 'workflows', 'hooks'] },
   { id: 'reviews', label: 'Reviews', pages: ['doc-review', 'reviews', 'verification', 'verification-settings', 'debate', 'ask-council'] },
   { id: 'agents', label: 'Agents & models', pages: ['models', 'skills', 'specialists', 'plugins', 'supervision'] },

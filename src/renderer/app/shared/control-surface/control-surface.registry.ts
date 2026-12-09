@@ -1,4 +1,4 @@
-import { OTHER_COMPUTERS_TITLE } from '../../../../shared/display-names';
+import { OTHER_COMPUTERS_TITLE, WORK_PAGE_NAME } from '../../../../shared/display-names';
 import { EVERYDAY_SURFACE_IDS } from './control-surface-tiers';
 import { controlSurfaceIcon } from './control-surface-icons';
 import type {
@@ -116,7 +116,7 @@ export const CONTROL_SURFACES: readonly ControlSurfaceItem[] = [
   surface({ id: 'remote-nodes', path: '/remote-nodes', label: OTHER_COMPUTERS_TITLE, subtitle: 'Pair and monitor your other computers.', group: 'integrations', kind: 'integration', dashboard: true }),
   surface({ id: 'worker-mode', path: '/worker-mode', label: 'Help another Harness', subtitle: 'Let another Harness use this computer for work, while you keep using it here.', group: 'integrations', kind: 'integration', dashboard: true }),
   surface({ id: 'ask-council', path: '/ask-council', label: 'Ask Council', subtitle: 'Compare answers across multiple providers.', group: 'agents', kind: 'workflow', layout: 'wide' }),
-  surface({ id: 'workboard', path: '/work', label: 'Workboard', subtitle: 'See what needs you across sessions, loops, automations, and jobs.', group: 'automation', kind: 'view', layout: 'fullBleed', dashboard: true }),
+  surface({ id: 'workboard', path: '/work', label: WORK_PAGE_NAME, subtitle: 'See what needs you across sessions, loops, automations, and jobs.', group: 'automation', kind: 'view', layout: 'fullBleed', dashboard: true }),
   surface({ id: 'compare-split', path: '/compare/split', label: 'Split Compare', subtitle: 'Compare two sessions side by side.', group: 'monitoring', kind: 'tool', layout: 'fullBleed' }),
 ];
 

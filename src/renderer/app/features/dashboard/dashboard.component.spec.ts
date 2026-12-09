@@ -234,12 +234,13 @@ describe('DashboardComponent', () => {
     const sidebar = fixture.debugElement.query(By.css('.sidebar-toggle-btn'));
     expect(sidebar.injector.get(AioTooltipDirective).appTooltip()).toBe('Show sidebar');
     expect(sidebar.injector.get(AioTooltipDirective).appTooltipShortcut()).toBe('toggle-sidebar');
+    expect(fixture.nativeElement.querySelector('.control-plane-eyebrow')?.textContent?.trim()).toBe('Tools');
     const pin = fixture.debugElement.query(By.css('.control-plane-pin'));
-    expect(pin.nativeElement.getAttribute('aria-label')).toBe('Pin control plane');
-    expect(pin.injector.get(AioTooltipDirective).appTooltip()).toBe('Pin — dock the control plane');
+    expect(pin.nativeElement.getAttribute('aria-label')).toBe('Pin the Tools menu open');
+    expect(pin.injector.get(AioTooltipDirective).appTooltip()).toBe('Pin the Tools menu open');
     controlPlanePinned.set(true); fixture.detectChanges();
     const unpin = fixture.debugElement.query(By.css('.control-plane-pin'));
-    expect(unpin.injector.get(AioTooltipDirective).appTooltip()).toBe('Unpin — float the control plane');
+    expect(unpin.injector.get(AioTooltipDirective).appTooltip()).toBe('Unpin the Tools menu');
     controlPlanePinned.set(false);
     fixture.destroy();
   });

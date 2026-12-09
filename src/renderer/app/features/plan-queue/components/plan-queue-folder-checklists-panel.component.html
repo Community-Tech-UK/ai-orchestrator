@@ -10,7 +10,7 @@
         <button type="button" class="pq-folder-checks-remove" [attr.aria-label]="'Remove the checks for ' + row.folder" (click)="removeFolder(row.id)">Remove</button>
       </div>
       <label class="pq-folder-checks-field">
-        <span>Checks before a checker reviews the work (one command per line)</span>
+        <span>Checks before a reviewer checks the work (one command per line)</span>
         <textarea class="pq-folder-checks-verifier" rows="3" spellcheck="false" [value]="row.verifierText"
           (input)="setField(row.id, 'verifierText', $any($event.target).value)"></textarea>
       </label>

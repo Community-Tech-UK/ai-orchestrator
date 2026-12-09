@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   OTHER_COMPUTERS_PHRASE,
   OTHER_COMPUTERS_TITLE,
+  REVIEWER_NAME,
+  TOOLS_MENU_NAME,
+  WORK_PAGE_NAME,
   PRODUCT_NAME,
   accountFamilyName,
   computerName,
   isMiMoModel,
   providerName,
   providerToolName,
+  countBadgeText,
 } from './display-names';
 
 const KNOWN_IDS = [
@@ -227,5 +231,20 @@ describe('computerName', () => {
     expect(OTHER_COMPUTERS_TITLE).toBe('Other computers');
     expect(OTHER_COMPUTERS_PHRASE).toBe('your other computers');
     expect(`${OTHER_COMPUTERS_TITLE} ${OTHER_COMPUTERS_PHRASE}`).not.toMatch(/\b(node|worker|remote)\b/i);
+  });
+
+  it('has one name for the place that lists what needs you, the menu and the agent that checks a queue job', () => {
+    expect(WORK_PAGE_NAME).toBe('Work');
+    expect(TOOLS_MENU_NAME).toBe('Tools');
+    expect(REVIEWER_NAME).toBe('Reviewer');
+  });
+});
+
+describe('countBadgeText', () => {
+  it('shows the number up to 99 and "99+" above it', () => {
+    expect(countBadgeText(1)).toBe('1');
+    expect(countBadgeText(99)).toBe('99');
+    expect(countBadgeText(100)).toBe('99+');
+    expect(countBadgeText(120)).toBe('99+');
   });
 });

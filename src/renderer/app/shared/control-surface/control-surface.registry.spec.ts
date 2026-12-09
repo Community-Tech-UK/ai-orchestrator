@@ -130,6 +130,8 @@ describe('control surface registry', () => {
     const workboard = CONTROL_SURFACES.find((surface) => surface.id === 'workboard');
     expect(workboard).toBeDefined();
     expect(workboard?.path).toBe('/work');
+    expect(workboard?.label).toBe('Work');
+    expect(workboard?.title).toBe('Work');
     expect(workboard?.group).toBe('automation');
     expect(workboard?.kind).toBe('view');
     expect(workboard?.layout).toBe('fullBleed');

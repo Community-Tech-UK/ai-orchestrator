@@ -53,6 +53,7 @@ import { SidebarNavComponent } from './sidebar-nav.component';
 import { SidebarFooterComponent } from './sidebar-footer.component';
 import { WorkspaceRailComponent } from './workspace-rail.component';
 import { BrowserPreviewNoticeComponent } from './browser-preview-notice.component';
+import { TOOLS_MENU_NAME } from '../../../../shared/display-names';
 import { isProjectRailHiddenSession } from '../../../../shared/utils/project-rail-hidden-session';
 import { DEFAULT_KEYBINDING_ELIGIBILITY_STATE } from '../../../../shared/types/keybinding.types';
 import {
@@ -137,6 +138,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   // Whether the control plane is docked (pinned) vs a floating overlay
   // (copilot_todo.md item 7). Persisted by ViewLayoutService.
   readonly controlPlanePinned = this.viewLayoutService.controlPlanePinned;
+  protected readonly toolsName = TOOLS_MENU_NAME;
 
   private readonly anyTransientOverlayOpen = computed(() =>
     this.showCommandPalette()

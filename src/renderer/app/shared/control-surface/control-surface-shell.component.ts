@@ -24,7 +24,9 @@ import { hubOfSurface, navigationHubs } from './navigation-hubs';
 import { HelpPaneComponent } from '../help/help-pane.component';
 import { CONTROL_SURFACE_HELP } from '../help/control-surface-help';
 import { PageVisitsService } from './page-visits.service';
+import { countBadgeText, TOOLS_MENU_NAME } from '../../../../shared/display-names';
 import { SettingsStore } from '../../core/state/settings.store';
+import { NeedsYouStore } from '../../features/workboard/needs-you.store';
 import type { HelpEntry } from '../help/help-content.types';
 
 /** localStorage key remembering whether the Control Center help pane is collapsed. */
@@ -60,9 +62,15 @@ export class ControlSurfaceShellComponent {
   protected readonly navResults = computed(() => searchControlNav(this.navQuery(), this.navGroups()));
   /** Whether the menu shows the hubs rather than search results. */
   private readonly showingHubs = computed(() => this.navResults() === null);
+  protected readonly toolsNavLabel = `${TOOLS_MENU_NAME} navigation`;
+  private readonly needsYou = inject(NeedsYouStore);
+  /** The menu's hubs. A hub's count is the work waiting in its pages, as in the Tools menu. */
   protected readonly hubs = computed(() => navigationHubs(
     this.settings.settings().observationMemoryEnabled, new Set(this.pageVisits.moved()),
-  ));
+  ).map(hub => {
+    const badge = hub.pages.some(page => page.id === 'workboard') ? this.needsYou.count() : 0;
+    return { ...hub, badge, badgeText: countBadgeText(badge), ariaLabel: badge ? `${hub.label}, ${badge} waiting` : hub.label };
+  }));
   private readonly activeSurfaceId = signal<ControlSurfaceId | null>(null);
   protected readonly activeSurface = computed<ControlSurfaceItem>(() => {
     const id = this.activeSurfaceId();

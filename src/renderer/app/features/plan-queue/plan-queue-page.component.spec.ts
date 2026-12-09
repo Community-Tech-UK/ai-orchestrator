@@ -525,7 +525,7 @@ describe('PlanQueuePageComponent', () => {
     expect(fixture.nativeElement.querySelector('.pq-run-owner')?.textContent).toContain('Parent session: Helper (claude) — /repo');
   });
 
-  it('forwards Setup controls after Choose a checker, retaining Cancel and Skip confirmations', async () => {
+  it('forwards Setup controls after Choose a reviewer, retaining Cancel and Skip confirmations', async () => {
     const parked = { ...PARKED_ITEM, parkReason: 'no-diverse-verifier' as const };
     const working = { ...NEEDS_ANSWER_ITEM, id: 'working', state: 'working' as const, question: null, workerInstanceId: 'worker-live' };
     const queued = { ...NEEDS_ANSWER_ITEM, id: 'queued', state: 'queued' as const, question: null };
@@ -533,7 +533,7 @@ describe('PlanQueuePageComponent', () => {
     store.parkedItems.set([parked]);
     clickTab('Set aside');
     const choose = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
-      .find(button => button.textContent?.trim() === 'Choose a checker')!;
+      .find(button => button.textContent?.trim() === 'Choose a reviewer')!;
     choose.click(); fixture.detectChanges(); await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('#pq-tab-setup').getAttribute('aria-selected')).toBe('true');
     const setup = fixture.nativeElement.querySelector('#pq-panel-setup') as HTMLElement;
@@ -770,7 +770,7 @@ describe('PlanQueuePageComponent', () => {
     const section = fixture.nativeElement.querySelector('.pq-section-routing') as HTMLElement;
     expect(fixture.nativeElement.querySelector('.pq-section-runs')).toBeNull();
     expect(section.querySelector('.pq-defaults-summary')?.textContent?.trim())
-      .toBe('Workers: codex/gpt-6.1-sol, then claude · Checkers: automatic');
+      .toBe('Workers: codex/gpt-6.1-sol, then claude · Reviewers: automatic');
     expect(section.querySelector('app-plan-queue-routing-panel')).toBeNull();
 
     const change = section.querySelector('.pq-defaults-change') as HTMLButtonElement;
@@ -787,7 +787,7 @@ describe('PlanQueuePageComponent', () => {
     settings.set({ planQueueRouting: { workers: [], verifiers: [] }, providersExcludedFromAutomation: [] });
     fixture.detectChanges();
     expect(section.querySelector('.pq-defaults-summary')?.textContent?.trim())
-      .toBe('Workers: same as the session that starts the run · Checkers: automatic');
+      .toBe('Workers: same as the session that starts the run · Reviewers: automatic');
   });
 
   it('names accounts in the summaries, and reads a saved value in the old shape', async () => {
@@ -801,10 +801,10 @@ describe('PlanQueuePageComponent', () => {
 
     clickTab('Setup');
     expect(fixture.nativeElement.querySelector('.pq-defaults-summary')?.textContent?.trim())
-      .toBe('Workers: codex (accounts: ChatGPT SUAS) · Checkers: automatic');
+      .toBe('Workers: codex (accounts: ChatGPT SUAS) · Reviewers: automatic');
     clickTab('Now');
     expect(fixture.nativeElement.querySelector('.pq-run-routing')?.textContent?.trim())
-      .toBe('Workers: codex (accounts: ChatGPT SUAS) · Checkers: automatic');
+      .toBe('Workers: codex (accounts: ChatGPT SUAS) · Reviewers: automatic');
   });
 
 });

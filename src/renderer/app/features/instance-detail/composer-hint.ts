@@ -10,7 +10,7 @@ export function composerHintFor(state: ComposerHintState): string {
   if (state.starting) return 'Starting up... Enter to queue, Shift+Enter for new line';
   if (state.recovering) return 'Recovering session... Enter to send after interrupt, Shift+Enter for new line';
   if (state.compacting) return 'Compacting the conversation… your message will send afterwards';
-  if (state.busy && state.steerable) return 'Enter queues this to run after the current turn. Use Steer to redirect it now.';
+  if (state.busy && state.steerable) return 'Enter queues this to run after the current turn. Use Send now to redirect it now.';
   if (state.busy) return 'Enter queues your message. Esc stops it without sending.';
   if (state.condensed) return 'Condensed context will attach when you send.';
   return 'Enter sends. Shift+Enter adds a line. / opens commands.';

@@ -124,7 +124,7 @@ describe('WorkspaceRailComponent', () => {
     element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); fixture.detectChanges();
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
     fixture.componentRef.setInput('controlPlaneOpen', true); fixture.componentRef.setInput('sideChatOpen', true); fixture.detectChanges();
-    for (const label of ['Tools and Views', 'Sidechats']) {
+    for (const label of ['Tools', 'Sidechats']) {
       const toggle = fixture.debugElement.query(By.css(`button[aria-label="${label}"]`));
       expect(toggle.injector.get(AioTooltipDirective).appTooltipShowWhenExpanded()).toBe(true);
       expect(toggle.injector.get(AioTooltipDirective).appTooltipPosition()).toBe('after');
@@ -135,16 +135,16 @@ describe('WorkspaceRailComponent', () => {
     expect(fixture.nativeElement.querySelector('a[href="/plugins"]')).toBeNull();
   });
 
-  it('puts Needs you first with the shared count, accessible label and no native title', () => {
+  it('puts Work first with the shared count, accessible label and no native title', () => {
     const link = fixture.nativeElement.querySelector('nav a') as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('/work');
-    expect(link.getAttribute('aria-label')).toBe('Needs you: 3 waiting');
+    expect(link.getAttribute('aria-label')).toBe('Work: 3 waiting');
     expect(link.querySelector('.rail-badge')?.textContent).toBe('3');
     expect(link.hasAttribute('title')).toBe(false);
     needsYouCount.set(120); fixture.detectChanges();
     expect(link.querySelector('.rail-badge')?.textContent).toBe('99+');
     needsYouCount.set(0); fixture.detectChanges();
-    expect(link.getAttribute('aria-label')).toBe('Needs you: nothing waiting');
+    expect(link.getAttribute('aria-label')).toBe('Work: nothing waiting');
     expect(link.querySelector('.rail-badge')).toBeNull();
     needsYouCount.set(3);
   });

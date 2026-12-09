@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AutomationStore } from '../../core/state/automation.store';
 import { DocReviewStore } from '../doc-review/doc-review.store';
+import { NeedsYouStore } from '../workboard/needs-you.store';
 import { PageVisitsService } from '../../shared/control-surface/page-visits.service';
 import { SidebarNavComponent } from './sidebar-nav.component';
 
@@ -30,6 +31,7 @@ await resolveComponentResources((url) => {
 
 describe('SidebarNavComponent', () => {
   let fixture: ComponentFixture<SidebarNavComponent>;
+  const needsYouCount = signal(4);
 
   beforeEach(async () => {
     localStorage.clear();
@@ -43,6 +45,7 @@ describe('SidebarNavComponent', () => {
           },
         },
         { provide: DocReviewStore, useValue: { pendingCount: signal(3).asReadonly() } },
+        { provide: NeedsYouStore, useValue: { count: needsYouCount } },
       ],
     }).compileComponents();
 
@@ -63,7 +66,7 @@ describe('SidebarNavComponent', () => {
 
   it('opens each hub on its first dashboard page', () => {
     const links = [...fixture.nativeElement.querySelectorAll('a.nav-item')] as HTMLAnchorElement[];
-    const href = (label: string) => links.find(link => link.getAttribute('aria-label') === label)?.getAttribute('href');
+    const href = (label: string) => links.find(link => link.querySelector('.nav-label')?.textContent?.trim() === label)?.getAttribute('href');
 
     expect(href('Work')).toBe('/work');
     expect(href('Agents & models')).toBe('/models');
@@ -74,7 +77,31 @@ describe('SidebarNavComponent', () => {
     const link = fixture.nativeElement.querySelector('a[aria-label="Automations, 2 waiting"]');
 
     expect(link?.querySelector('.nav-badge')?.textContent?.trim()).toBe('2');
-    expect(fixture.nativeElement.querySelector('a[aria-label="Work"]')).not.toBeNull();
+  });
+
+  it('shows the needs-you count on the Work entry, and says it in the entry name', () => {
+    const work = fixture.nativeElement.querySelector('a[aria-label="Work, 4 waiting"]');
+    expect(work?.querySelector('.nav-badge')?.textContent?.trim()).toBe('4');
+    // Only the hubs that hold waiting work carry a count: Work, Automations and Reviews.
+    expect(fixture.nativeElement.querySelectorAll('a.nav-item .nav-badge')).toHaveLength(3);
+
+    needsYouCount.set(0);
+    fixture.detectChanges();
+    const quiet = fixture.nativeElement.querySelector('a[aria-label="Work"]');
+    expect(quiet).not.toBeNull();
+    expect(quiet?.querySelector('.nav-badge')).toBeNull();
+
+    needsYouCount.set(120);
+    fixture.detectChanges();
+    const busy = fixture.nativeElement.querySelector('a[aria-label="Work, 120 waiting"]');
+    expect(busy?.querySelector('.nav-badge')?.textContent?.trim()).toBe('99+');
+    needsYouCount.set(4);
+  });
+
+  it('has no Tools switch: the hub list is always shown', () => {
+    expect(fixture.nativeElement.querySelector('.nav-toggle')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Tools & Views');
+    expect(fixture.nativeElement.querySelector('nav.nav-menu')).not.toBeNull();
   });
 
   it('says the pending doc review count in the Reviews hub name', () => {
@@ -85,20 +112,20 @@ describe('SidebarNavComponent', () => {
 
   it('marks the hub of any open page, not only the page it opens on', async () => {
     const active = () => [...fixture.nativeElement.querySelectorAll('a.nav-item[aria-current="true"]')]
-      .map(link => (link as HTMLAnchorElement).getAttribute('aria-label'));
+      .map(link => link.querySelector('.nav-label')?.textContent?.trim());
     expect(active()).toEqual([]);
 
     await TestBed.inject(Router).navigateByUrl('/plan-queue');
     fixture.detectChanges();
     expect(active()).toEqual(['Work']);
-    expect(fixture.nativeElement.querySelector('a.nav-item.active')?.getAttribute('aria-label')).toBe('Work');
+    expect(fixture.nativeElement.querySelector('a.nav-item.active .nav-label')?.textContent?.trim()).toBe('Work');
 
     await TestBed.inject(Router).navigateByUrl('/memory/stats?tab=1');
     fixture.detectChanges();
     expect(active()).toEqual(['Memory & knowledge']);
   });
 
-  it('does not render the Control Center Settings route in dashboard Tools & Views', () => {
+  it('does not render the Control Center Settings route in the Tools menu', () => {
     const settingsLink = fixture.nativeElement.querySelector('a[href="/settings"]') as HTMLAnchorElement | null;
 
     expect(settingsLink).toBeNull();
@@ -124,6 +151,7 @@ describe('SidebarNavComponent page visits', () => {
       providers: [
         { provide: AutomationStore, useValue: { unreadCount: signal(0).asReadonly() } },
         { provide: DocReviewStore, useValue: { pendingCount: signal(0).asReadonly() } },
+        { provide: NeedsYouStore, useValue: { count: signal(0) } },
         { provide: PageVisitsService, useValue: { moved, unusedList: () => unused(), moveUnused, leaveUnused } },
       ],
     }).compileComponents();

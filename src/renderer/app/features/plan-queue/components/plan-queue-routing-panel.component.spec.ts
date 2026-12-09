@@ -201,7 +201,7 @@ describe('PlanQueueRoutingPanelComponent', () => {
     ['workers', '.pq-routing-add', 'addChoice', 'The worker list is full'],
     ['checkers', '.pq-routing-rank:first-child .pq-routing-move-up', 'moveChoice', 'already first'],
     ['checkers', '.pq-routing-rank:last-child .pq-routing-move-down', 'moveChoice', 'already last'],
-    ['checkers', '.pq-routing-add', 'addChoice', 'The checker list is full'],
+    ['checkers', '.pq-routing-add', 'addChoice', 'The reviewer list is full'],
   ] as const)('explains the %s boundary on %s and blocks activation', async (list, selector, action, reason) => {
     await mount({
       workers: Array.from({ length: 10 }, () => ({ provider: 'claude' })),
@@ -529,7 +529,7 @@ describe('PlanQueueRoutingPanelComponent', () => {
 
   it('needs a checker that can judge every worker choice, naming the one left without', async () => {
     await mount({ workers: [{ provider: 'codex' }, { provider: 'claude' }], verifiers: [{ provider: 'claude' }] });
-    expect(q('.pq-routing-checkers .pq-routing-error')?.textContent).toContain('Every checker uses claude, like worker choice 2');
+    expect(q('.pq-routing-checkers .pq-routing-error')?.textContent).toContain('Every reviewer uses claude, like worker choice 2');
     await expectReasonDisabled(saveButton(), () => [setSetting.mock.calls.length, control.mock.calls.length]);
 
     await click(q('.pq-routing-checkers .pq-routing-add'));
@@ -564,7 +564,7 @@ describe('PlanQueueRoutingPanelComponent', () => {
   it('names each row\'s controls as a group', async () => {
     await mount({ workers: [{ provider: 'claude' }, { provider: 'codex' }], verifiers: [{ provider: 'cursor' }] });
     expect(qa('.pq-routing-route[role="group"]').map((group) => group.getAttribute('aria-label')))
-      .toEqual(['Worker choice 1', 'Worker choice 2', 'Checker 1']);
+      .toEqual(['Worker choice 1', 'Worker choice 2', 'Reviewer 1']);
   });
 
   it('stops adding checkers at ten', async () => {
@@ -583,7 +583,7 @@ describe('PlanQueueRoutingPanelComponent', () => {
     await click(q('.pq-routing-remove'));
 
     expect(checkerRows()).toHaveLength(0);
-    expect(root().textContent).toContain('Add at least one checker');
+    expect(root().textContent).toContain('Add at least one reviewer');
     await expectReasonDisabled(saveButton(), () => setSetting.mock.calls.length);
   });
 
@@ -642,12 +642,12 @@ describe('PlanQueueRoutingPanelComponent', () => {
 
   it('refuses checkers that all share the workers\' provider without a different-maker model', async () => {
     await mount({ workers: [{ provider: 'claude' }], verifiers: [{ provider: 'claude' }] });
-    expect(q('.pq-routing-checkers .pq-routing-error')?.textContent).toContain('Every checker uses claude');
+    expect(q('.pq-routing-checkers .pq-routing-error')?.textContent).toContain('Every reviewer uses claude');
     await expectReasonDisabled(saveButton(), () => setSetting.mock.calls.length);
 
     // Claude serves one maker's models, so even a named model cannot differ from the workers'.
     await type(q<HTMLInputElement>('.pq-routing-checker input[type="text"]'), 'claude-sonnet-5');
-    expect(q('.pq-routing-checkers .pq-routing-error')?.textContent).toContain('Every checker uses claude');
+    expect(q('.pq-routing-checkers .pq-routing-error')?.textContent).toContain('Every reviewer uses claude');
 
     await choose(q<HTMLSelectElement>('.pq-routing-checker select'), 'codex');
     expect(q('.pq-routing-checkers .pq-routing-error')).toBeNull();
@@ -860,7 +860,7 @@ describe('PlanQueueRoutingPanelComponent', () => {
 
       // Codex checkers cannot judge a Codex step-up worker.
       await choose(providerSelect(stepUpRow()), 'codex');
-      expect(stepUpError()).toContain('Every checker uses codex, like the stronger worker, without a model from a different maker');
+      expect(stepUpError()).toContain('Every reviewer uses codex, like the stronger worker, without a model from a different maker');
       await expectReasonDisabled(saveButton(), () => [setSetting.mock.calls.length, control.mock.calls.length]);
     });
 

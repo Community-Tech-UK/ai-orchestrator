@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Injector, OnInit, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { DEFAULT_PLAN_QUEUE_ACCOUNT_RULES, DEFAULT_PLAN_QUEUE_ROUTING, PLAN_QUEUE_PROVIDER_EFFORTS, PlanQueueRouteChoiceSchema, type PlanQueueRouteChoice, type PlanQueueRouting, type PlanQueueRunDto } from '@contracts/schemas/plan-queue';
+import { REVIEWER_NAME } from '../../../../../shared/display-names';
 import { sameFamily } from '../../../../../shared/models/model-family';
 import { sameProviderCheckerCanDiffer } from '../../../../../shared/models/multi-maker-providers';
 import { AUTOMATION_PROVIDER_DEFINITIONS } from '../../../../../shared/types/automation-provider.types';
@@ -165,6 +166,7 @@ export class PlanQueueRoutingPanelComponent implements OnInit {
   private readonly modelCatalog = inject(UnifiedCatalogStore);
 
   protected readonly maxChoices = PLAN_QUEUE_MAX_CHOICES;
+  protected readonly reviewerName = REVIEWER_NAME;
 
   private nextKey = 1;
   private lastLoadedJson: string | null = null;
@@ -229,7 +231,7 @@ export class PlanQueueRoutingPanelComponent implements OnInit {
   protected readonly checkerListErrors = computed<string[]>(() => {
     if (this.checkerMode() !== 'manual') return [];
     const checkers = this.checkerDrafts();
-    if (checkers.length === 0) return ['Add at least one checker, or choose "Choose automatically".'];
+    if (checkers.length === 0) return ['Add at least one reviewer, or choose "Choose automatically".'];
     if (this.workerMode() !== 'list') return [];
     // Mirrors the main process: every worker choice needs a checker that can judge it, and a
     // checker on that worker's provider needs a model from a different maker.
@@ -240,7 +242,7 @@ export class PlanQueueRoutingPanelComponent implements OnInit {
     }));
     if (stuck < 0) return [];
     const like = workers.length > 1 ? `worker choice ${stuck + 1}` : 'the workers';
-    return [`Every checker uses ${workers[stuck].provider}, like ${like}, without a model from a different maker, so nothing could check the work. Add a checker on another provider, or give one a model from a different maker (on OpenCode, also name the workers' model).`];
+    return [`Every reviewer uses ${workers[stuck].provider}, like ${like}, without a model from a different maker, so nothing could check the work. Add a reviewer on another provider, or give one a model from a different maker (on OpenCode, also name the workers' model).`];
   });
 
   protected readonly stepUpErrors = computed<string[]>(() => {
@@ -257,7 +259,7 @@ export class PlanQueueRoutingPanelComponent implements OnInit {
     const checkers = this.checkerMode() === 'manual' ? this.checkerDrafts() : [];
     if (checkers.length > 0 && !checkers.some((checker) => runsAs(checker.provider) !== runsAs(stepUp.provider)
       || sameProviderCheckerCanDiffer(runsAs(stepUp.provider), checker.model.trim() || undefined, stepUp.model.trim(), (a, b) => !sameFamily(a, b)))) {
-      errors.push(`Every checker uses ${stepUp.provider}, like the stronger worker, without a model from a different maker, so nothing could check its work. Add a checker on another provider, or choose a stronger worker on another provider.`);
+      errors.push(`Every reviewer uses ${stepUp.provider}, like the stronger worker, without a model from a different maker, so nothing could check its work. Add a reviewer on another provider, or choose a stronger worker on another provider.`);
     }
     return errors;
   });
@@ -550,7 +552,7 @@ export class PlanQueueRoutingPanelComponent implements OnInit {
     const errors: string[] = [];
     const providerOptions = this.providerOptions(list, draft.provider);
     const chosen = providerOptions.find((option) => option.id === draft.provider);
-    const role = list === 'workers' ? `worker choice ${index + 1}` : list === 'checkers' ? `checker ${index + 1}` : 'stronger worker';
+    const role = list === 'workers' ? `worker choice ${index + 1}` : list === 'checkers' ? `reviewer ${index + 1}` : 'stronger worker';
     if (!chosen || chosen.note === 'not available') {
       errors.push(`The ${role} provider is not available.`);
     } else if (chosen.disabled) {
@@ -621,7 +623,7 @@ export class PlanQueueRoutingPanelComponent implements OnInit {
     return {
       list,
       index,
-      groupLabel: list === 'stepUp' ? 'Stronger worker' : `${list === 'workers' ? 'Worker choice' : 'Checker'} ${index + 1}`,
+      groupLabel: list === 'stepUp' ? 'Stronger worker' : `${list === 'workers' ? 'Worker choice' : REVIEWER_NAME} ${index + 1}`,
       key: draft.key,
       draft,
       providerOptions,

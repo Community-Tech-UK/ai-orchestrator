@@ -9,6 +9,7 @@ import { SessionNavigator } from '../../core/services/session-navigator.service'
 import { NoticeSlotService } from '../../core/notices/notice-slot.service';
 import { SideChatStore } from '../../core/state/side-chat.store';
 import { sideChatParentKey } from '../../../../shared/types/side-chat.types';
+import { WORK_PAGE_NAME } from '../../../../shared/display-names';
 
 const TIMED_BANNERS = new Set(['permission-request', 'browser-approval', 'paid-fallback']);
 
@@ -21,7 +22,7 @@ const isChatScreen = (url: string): boolean => ['', '/'].includes(url.split(/[?#
     <section class="needs-you-strip" role="status" aria-live="polite">
       <span>{{ line() }}</span>
       <button type="button" (click)="open()">Go to it</button>
-      <button type="button" (click)="seeAll()">See all</button>
+      <button type="button" (click)="seeAll()">Open {{ workName }}</button>
     </section>
   }`,
   styles: [`
@@ -32,6 +33,7 @@ const isChatScreen = (url: string): boolean => ['', '/'].includes(url.split(/[?#
   `],
 })
 export class NeedsYouStripComponent {
+  protected readonly workName = WORK_PAGE_NAME;
   private readonly needsYou = inject(NeedsYouStore);
   private readonly instances = inject(InstanceStore);
   private readonly requests = inject(PendingRequestStore);

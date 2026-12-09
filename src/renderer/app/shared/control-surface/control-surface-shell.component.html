@@ -15,7 +15,6 @@
     </button>
 
     <div class="control-title-block">
-      <p class="control-kicker">Control Center</p>
       <h1>{{ activeSurface().title }}</h1>
       @if (activeSurface().subtitle) {
         <p class="control-subtitle">{{ activeSurface().subtitle }}</p>
@@ -24,7 +23,7 @@
   </header>
 
   <div class="control-body">
-    <aside id="control-center-navigation" class="control-nav" aria-label="Control Center navigation">
+    <aside id="control-center-navigation" class="control-nav" [attr.aria-label]="toolsNavLabel">
       <button
         class="control-nav-toggle"
         type="button"
@@ -85,10 +84,13 @@
               [class.active]="activeHub()?.id === hub.id"
               [attr.aria-current]="activeHub()?.id === hub.id ? 'true' : null"
               [appTooltip]="hub.summary"
-              [attr.aria-label]="hub.label"
+              [attr.aria-label]="hub.ariaLabel"
             >
               <svg class="control-nav-icon" viewBox="0 0 24 24" aria-hidden="true" [innerHTML]="hub.icon | controlSurfaceIcon"></svg>
               <span>{{ hub.label }}</span>
+              @if (hub.badge) {
+                <span class="nav-badge" aria-hidden="true">{{ hub.badgeText }}</span>
+              }
             </a>
           }
         </section>

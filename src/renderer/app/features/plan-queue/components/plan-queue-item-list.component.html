@@ -57,9 +57,9 @@
               <details class="pq-item-detail">
                 <summary>
                   @if (suggestionsAreOptional(item.verdict)) {
-                    The checker left {{ suggestions.length }} optional suggestion{{ suggestions.length === 1 ? '' : 's' }}
+                    The reviewer left {{ suggestions.length }} optional suggestion{{ suggestions.length === 1 ? '' : 's' }}
                   } @else {
-                    The checker sent {{ suggestions.length }} finding{{ suggestions.length === 1 ? '' : 's' }} back to the worker
+                    The reviewer sent {{ suggestions.length }} finding{{ suggestions.length === 1 ? '' : 's' }} back to the worker
                   }
                 </summary>
                 <ul>

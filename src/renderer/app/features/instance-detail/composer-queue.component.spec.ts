@@ -122,6 +122,13 @@ describe('ComposerQueueComponent', () => {
     expect(edits).toEqual([1]);
     expect(cancels).toEqual([0]);
     expect(steers).toEqual([0]);
+
+    // Send now wording: the queued chip on a steer message and the per-message button.
+    expect(fixture.nativeElement.querySelector('.queued-kind-steer').textContent.trim()).toBe('Send now');
+    const steerButton = fixture.nativeElement.querySelector('.queued-steer-btn') as HTMLElement;
+    expect(steerButton.textContent?.trim()).toBe('Send now');
+    expect(fixture.debugElement.query(By.css('.queued-steer-btn')).injector.get(AioTooltipDirective).appTooltip())
+      .toBe('Moves this message to the front of the queue and asks the current turn to stop so it can send next.');
   });
 
   it('opens the queued-steer explanation and links it to its trigger', async () => {

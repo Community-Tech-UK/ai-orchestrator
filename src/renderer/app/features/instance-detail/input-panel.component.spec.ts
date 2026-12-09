@@ -1221,6 +1221,20 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     expect(steer.getAttribute('aria-label')).toBe('Starting loop…');
   });
 
+  it('labels the main interrupt button Send now, with a matching tooltip and accessible name', () => {
+    fixture.componentRef.setInput('instanceStatus', 'busy');
+    component.message.set('change approach');
+    fixture.detectChanges();
+    const steer = fixture.debugElement.query(By.css('.btn-steer'));
+    expect(steer).not.toBeNull();
+    const button = steer.nativeElement as HTMLButtonElement;
+    expect(button.querySelector('.steer-label')?.textContent?.trim()).toBe('Send now');
+    expect(button.getAttribute('aria-label')).toBe('Send now');
+    expect(steer.injector.get(AioTooltipDirective).appTooltip()).toBe(
+      'Asks the current turn to stop and sends this message next. During provider compaction, it waits for compaction to finish.',
+    );
+  });
+
   function getTextarea(): HTMLTextAreaElement {
     return fixture.nativeElement.querySelector('textarea.message-input') as HTMLTextAreaElement;
   }

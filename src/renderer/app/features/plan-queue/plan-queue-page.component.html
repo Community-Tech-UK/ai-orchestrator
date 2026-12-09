@@ -152,8 +152,8 @@
   @if (activeTab() === 'setup') {
   @if (checkerRuns().length > 0) {
     <section class="pq-section">
-      <h2>Choose a checker for this run</h2>
-      <p>Use Change to select a checker, then return to Set aside and Resume the job.</p>
+      <h2>Choose a reviewer for this run</h2>
+      <p>Use Change to select a reviewer, then return to Set aside and Resume the job.</p>
       <app-plan-queue-run-list [runs]="checkerRuns()" [accountLabel]="accountLabel()" [sessions]="runSessions()"
         (pauseRun)="onPauseRun($event)" (resumeRun)="onResumeRun($event)"
         (cancelRun)="onCancelRun($event)" (skipItem)="onSkipItem($event)" />
@@ -188,7 +188,7 @@
   <section class="pq-section pq-section-folder-checks" aria-labelledby="pq-folder-checks-heading">
     <h2 id="pq-folder-checks-heading">Checks for each project folder</h2>
     <p class="pq-purpose">
-      The commands Plan Queue runs to check a document before a checker reviews it, and again after merging a moved main branch.
+      The commands Plan Queue runs to check a document before a reviewer checks it, and again after merging a moved main branch.
       A folder with a saved list always uses it, whatever commands a session passes when it starts a run.
       A folder with no saved list uses the checks the project documents for itself.
     </p>

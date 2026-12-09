@@ -1,6 +1,6 @@
 /**
  * Sidebar Navigation Component
- * Collapsible navigation menu with one link per hub. The hub's other pages are tabs inside the Control Center.
+ * The Tools menu: one link per hub. The hub's other pages are tabs inside the Control Center.
  */
 
 import {
@@ -17,10 +17,12 @@ import { filter, map } from 'rxjs';
 import { SettingsStore } from '../../core/state/settings.store';
 import { AutomationStore } from '../../core/state/automation.store';
 import { DocReviewStore } from '../doc-review/doc-review.store';
+import { NeedsYouStore } from '../workboard/needs-you.store';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { ControlSurfaceIconPipe } from '../../shared/control-surface/control-surface-icon.pipe';
 import { hubIdOfUrl, navigationHubs } from '../../shared/control-surface/navigation-hubs';
 import { tryGetControlSurface } from '../../shared/control-surface/control-surface.registry';
+import { countBadgeText } from '../../../../shared/display-names';
 import { PageVisitsService } from '../../shared/control-surface/page-visits.service';
 
 @Component({
@@ -29,67 +31,52 @@ import { PageVisitsService } from '../../shared/control-surface/page-visits.serv
   imports: [RouterLink, AioTooltipDirective, ControlSurfaceIconPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="sidebar-nav" [class.expanded]="expanded()">
-      <button class="nav-toggle" (click)="expanded.set(!expanded())">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
-          <rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
-        </svg>
-        <span class="toggle-label">Tools & Views</span>
-        <svg class="chevron" width="12" height="12" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="6 9 12 15 18 9"/>
-        </svg>
-      </button>
-
-      @if (expanded()) {
-        @if (unusedPageNames(); as names) {
-          <section class="unused-block" aria-labelledby="unused-heading">
-            <h3 id="unused-heading" class="unused-heading">Pages you have not opened</h3>
-            <p class="unused-text">You have not opened these pages in 60 days: {{ names }}. Move them under More?</p>
-            <div class="unused-actions">
-              <button type="button" class="unused-button primary" (click)="pageVisits.moveUnused()">Move under More</button>
-              <button type="button" class="unused-button" (click)="pageVisits.leaveUnused()">Leave them</button>
-            </div>
-          </section>
-        }
-        <nav class="nav-menu" role="navigation" aria-label="Feature navigation">
-          @for (hub of hubs(); track hub.id) {
-            <a class="nav-item"
-              [routerLink]="hub.path"
-              [class.active]="hub.id === activeHubId()"
-              [attr.aria-current]="hub.id === activeHubId() ? 'true' : null"
-              [appTooltip]="hub.summary"
-              [attr.aria-label]="hub.ariaLabel">
-              <svg class="nav-icon" width="14" height="14" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                [innerHTML]="hub.icon | controlSurfaceIcon">
-              </svg>
-              <span class="nav-label">{{ hub.label }}</span>
-              @if (hub.badge) {
-                <span class="nav-badge">{{ hub.badge }}</span>
-              }
-            </a>
-          }
-          @if (movedPages().length) {
-            <button type="button" class="nav-item more-toggle"
-              [attr.aria-expanded]="moreOpen()" aria-controls="moved-pages"
-              (click)="moreOpen.set(!moreOpen())">
-              <span class="nav-label">More</span>
-            </button>
-            @if (moreOpen()) {
-              <div id="moved-pages" class="moved-pages">
-                @for (page of movedPages(); track page.id) {
-                  <a class="nav-item moved-item" [routerLink]="page.path">
-                    <span class="nav-label">{{ page.label }}</span>
-                  </a>
-                }
-              </div>
-            }
-          }
-        </nav>
+    <div class="sidebar-nav">
+      @if (unusedPageNames(); as names) {
+        <section class="unused-block" aria-labelledby="unused-heading">
+          <h3 id="unused-heading" class="unused-heading">Pages you have not opened</h3>
+          <p class="unused-text">You have not opened these pages in 60 days: {{ names }}. Move them under More?</p>
+          <div class="unused-actions">
+            <button type="button" class="unused-button primary" (click)="pageVisits.moveUnused()">Move under More</button>
+            <button type="button" class="unused-button" (click)="pageVisits.leaveUnused()">Leave them</button>
+          </div>
+        </section>
       }
+      <nav class="nav-menu" role="navigation" aria-label="Feature navigation">
+        @for (hub of hubs(); track hub.id) {
+          <a class="nav-item"
+            [routerLink]="hub.path"
+            [class.active]="hub.id === activeHubId()"
+            [attr.aria-current]="hub.id === activeHubId() ? 'true' : null"
+            [appTooltip]="hub.summary"
+            [attr.aria-label]="hub.ariaLabel">
+            <svg class="nav-icon" width="14" height="14" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+              [innerHTML]="hub.icon | controlSurfaceIcon">
+            </svg>
+            <span class="nav-label">{{ hub.label }}</span>
+            @if (hub.badge) {
+              <span class="nav-badge">{{ hub.badgeText }}</span>
+            }
+          </a>
+        }
+        @if (movedPages().length) {
+          <button type="button" class="nav-item more-toggle"
+            [attr.aria-expanded]="moreOpen()" aria-controls="moved-pages"
+            (click)="moreOpen.set(!moreOpen())">
+            <span class="nav-label">More</span>
+          </button>
+          @if (moreOpen()) {
+            <div id="moved-pages" class="moved-pages">
+              @for (page of movedPages(); track page.id) {
+                <a class="nav-item moved-item" [routerLink]="page.path">
+                  <span class="nav-label">{{ page.label }}</span>
+                </a>
+              }
+            </div>
+          }
+        }
+      </nav>
     </div>
   `,
   styleUrl: './sidebar-nav.component.scss',
@@ -97,7 +84,6 @@ import { PageVisitsService } from '../../shared/control-surface/page-visits.serv
 export class SidebarNavComponent {
   private readonly automationStore = inject(AutomationStore);
   private readonly docReviewStore = inject(DocReviewStore);
-  readonly expanded = signal(true);
   readonly moreOpen = signal(false);
   protected readonly pageVisits = inject(PageVisitsService);
   private readonly settings = inject(SettingsStore);
@@ -120,7 +106,7 @@ export class SidebarNavComponent {
     const badge = hub.pages.reduce((count, page) => count + this.waitingOn(page.id), 0);
     // The visible count sits beside the label, so the spoken name carries it too.
     const ariaLabel = badge ? `${hub.label}, ${badge} waiting` : hub.label;
-    return [{ ...hub, path: entry.path, badge, ariaLabel }];
+    return [{ ...hub, path: entry.path, badge, badgeText: countBadgeText(badge), ariaLabel }];
   }));
   /** The pages moved under More, which a visit puts back. */
   readonly movedPages = computed(() => this.pageVisits.moved().flatMap(id => tryGetControlSurface(id) ?? []));
@@ -129,10 +115,12 @@ export class SidebarNavComponent {
     ?.flatMap(id => tryGetControlSurface(id)?.label ?? []).join(', ') ?? null);
   readonly unreadAutomations = this.automationStore.unreadCount;
   readonly pendingDocReviews = this.docReviewStore.pendingCount;
+  private readonly needsYou = inject(NeedsYouStore);
 
   private waitingOn(pageId: string): number {
     if (pageId === 'automations') return this.unreadAutomations();
     if (pageId === 'doc-review') return this.pendingDocReviews();
+    if (pageId === 'workboard') return this.needsYou.count();
     return 0;
   }
 }

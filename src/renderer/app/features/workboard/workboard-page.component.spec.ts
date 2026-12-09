@@ -315,14 +315,21 @@ describe('WorkboardPageComponent', () => {
     expect(router.navigateByUrl).toHaveBeenCalledWith('/tasks');
   });
 
-  it('Back to Workboard clears the selection', async () => {
+  it('Back to Work clears the selection', async () => {
     store.selectedItemId.set('instance:a');
     store.selectedWorkboardItem.set(item({ id: 'instance:a', instanceId: 'inst-1' }));
     const fixture = await render();
     const back = fixture.nativeElement.querySelector('.wb-back') as HTMLButtonElement;
     expect(back).toBeTruthy();
+    expect(back.textContent?.trim()).toBe('← Back to Work');
     back.click();
     expect(store.clearSelection).toHaveBeenCalled();
+  });
+
+  it('is headed Work, with the lanes labelled Work lanes', async () => {
+    const fixture = await render();
+    expect(fixture.nativeElement.querySelector('h1.wb-title')?.textContent?.trim()).toBe('Work');
+    expect(fixture.nativeElement.querySelector('section.wb-board')?.getAttribute('aria-label')).toBe('Work lanes');
   });
 
   it('closes the detail view gracefully when the selected item disappears', async () => {

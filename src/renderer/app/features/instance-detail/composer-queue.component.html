@@ -42,7 +42,7 @@
           {{ truncate(queuedMsg.message) }}
         </span>
         @if (queuedMsg.kind === 'steer') {
-          <span class="queued-kind queued-kind-steer"><app-term term="steer">steer</app-term></span>
+          <span class="queued-kind queued-kind-steer"><app-term term="steer">Send now</app-term></span>
         }
         @if (queuedMsg.files && queuedMsg.files.length > 0) {
           <span class="queued-file-count" appTooltip="Attached files" tabindex="0">
@@ -80,7 +80,7 @@
               <path d="M4 7h11a5 5 0 0 1 0 10H9"></path>
               <path d="M9 12l-5 5 5 5"></path>
             </svg>
-            <span>Steer</span>
+            <span>Send now</span>
           </button>
         }
         <button

@@ -107,4 +107,13 @@ describe('NeedsYouStripComponent', () => {
     (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
     expect(openSession).toHaveBeenCalledWith('older-session');
   });
+
+  it('names its second button Open Work and sends it to the Work page', () => {
+    entries.set([{ key: 'sidechat:session:parent-thread', source: 'sidechat', title: 'Parent', since: 1, version: '1', kind: 'answer', route: '/work' }]);
+    const fixture = TestBed.createComponent(NeedsYouStripComponent); fixture.detectChanges();
+    const buttons = [...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[];
+    expect(buttons.map(button => button.textContent?.trim())).toEqual(['Go to it', 'Open Work']);
+    buttons[1].click();
+    expect(navigateByUrl).toHaveBeenCalledWith('/work');
+  });
 });

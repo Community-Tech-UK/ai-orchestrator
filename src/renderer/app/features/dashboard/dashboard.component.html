@@ -170,7 +170,7 @@
       <section class="control-plane-panel" [class.pinned]="controlPlanePinned()">
         <div class="control-plane-header">
           <div>
-            <p class="control-plane-eyebrow">Tools &amp; Views</p>
+            <p class="control-plane-eyebrow">{{ toolsName }}</p>
             <h2 class="control-plane-title">Agents, code tools, and monitoring</h2>
           </div>
           <div class="control-plane-actions">
@@ -179,8 +179,8 @@
               class="control-plane-pin"
               [class.active]="controlPlanePinned()"
               (click)="toggleControlPlanePinned()"
-              [appTooltip]="controlPlanePinned() ? 'Unpin — float the control plane' : 'Pin — dock the control plane'"
-              [attr.aria-label]="controlPlanePinned() ? 'Unpin control plane' : 'Pin control plane'"
+              [appTooltip]="controlPlanePinned() ? 'Unpin the ' + toolsName + ' menu' : 'Pin the ' + toolsName + ' menu open'"
+              [attr.aria-label]="controlPlanePinned() ? 'Unpin the ' + toolsName + ' menu' : 'Pin the ' + toolsName + ' menu open'"
               [attr.aria-pressed]="controlPlanePinned()"
             >
               <svg
@@ -200,8 +200,8 @@
               type="button"
               class="control-plane-close"
               (click)="toggleControlPlane()"
-              appTooltip="Close control plane"
-              aria-label="Close control plane"
+              [appTooltip]="'Close the ' + toolsName + ' menu'"
+              [attr.aria-label]="'Close the ' + toolsName + ' menu'"
             >
               ×
             </button>

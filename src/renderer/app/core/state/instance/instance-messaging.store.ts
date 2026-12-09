@@ -483,7 +483,7 @@ export class InstanceMessagingStore {
     if (!interrupted) {
       this.addErrorToOutput(
         instanceId,
-        'Steer message queued, but the active turn did not accept an interrupt. It will send when the session is ready.'
+        'Your message is queued: the running turn could not be interrupted. It will send when the session is ready.'
       );
     }
   }

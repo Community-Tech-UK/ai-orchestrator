@@ -122,7 +122,7 @@ describe('waiting-time tip line', () => {
   });
 
   it('keeps the launch cap and cooldown across session changes and never repeats the previous tip', async () => {
-    await wait(30_000); expect(fixture.nativeElement.textContent).toContain('Steer');
+    await wait(30_000); expect(fixture.nativeElement.textContent).toContain('Send now');
     change({ sessionId: 'session-2', busySince: Date.now() });
     await wait(30_000); expect(fixture.nativeElement.textContent).not.toContain('Tip:');
     await wait(570_000); expect(fixture.nativeElement.textContent).toContain('side chat');

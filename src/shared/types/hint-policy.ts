@@ -94,7 +94,7 @@ export const HINTS: Readonly<Record<HintId, HintCopy>> = {
     body:
       'A loop drives its own iterations, so a queued message goes in when the loop next '
       + 'asks for input — not at the end of the current turn.',
-    action: 'Use Steer if you need the running iteration to change course now.',
+    action: 'Use Send now if you need the running iteration to change course now.',
   },
   'cost-hidden-while-busy': {
     // Show cost estimates gates both the session header and sidebar total.

@@ -13,6 +13,7 @@ import { WorkboardSourceSummaryComponent } from './workboard-source-summary.comp
 import { WorkboardStore } from './workboard.store';
 import { NeedsYouRequestRowComponent } from './needs-you-request-row.component';
 import type { WorkboardLane } from './workboard.types';
+import { WORK_PAGE_NAME } from '../../../../shared/display-names';
 
 interface LaneMeta {
   lane: WorkboardLane;
@@ -56,7 +57,7 @@ const REFRESH_INTERVAL_MS = 4000;
     <div class="wb" [class.wb-detail-open]="showDetail()">
       <header class="wb-header">
         <div class="wb-heading">
-          <h1 class="wb-title">Workboard</h1>
+          <h1 class="wb-title">Work</h1>
           <span class="wb-total" aria-label="Total visible items">{{ store.visibleCount() }} visible</span>
         </div>
         <div class="wb-controls">
@@ -116,7 +117,7 @@ const REFRESH_INTERVAL_MS = 4000;
       }
 
       <div class="wb-body">
-        <section class="wb-board" aria-label="Workboard lanes">
+        <section class="wb-board" [attr.aria-label]="workName + ' lanes'">
           @for (meta of laneMeta; track meta.lane) {
             <section class="wb-lane" [attr.data-lane]="meta.lane" [attr.aria-labelledby]="'wb-lane-' + meta.lane">
               <h2 class="wb-lane-head" [id]="'wb-lane-' + meta.lane">
@@ -145,7 +146,7 @@ const REFRESH_INTERVAL_MS = 4000;
 
         <section class="wb-detail" aria-label="Selected item detail">
           @if (showDetail()) {
-            <button type="button" class="wb-back" (click)="onBack()">← Back to Workboard</button>
+            <button type="button" class="wb-back" (click)="onBack()">← Back to {{ workName }}</button>
           }
           @if (store.selectedWorkboardItem(); as selected) {
             @if (detailInstanceId()) {
@@ -382,6 +383,7 @@ export class WorkboardPageComponent {
   protected readonly store = inject(WorkboardStore);
   private readonly router = inject(Router);
 
+  protected readonly workName = WORK_PAGE_NAME;
   protected readonly laneMeta = WORKBOARD_LANE_META;
 
   /** True while the detail pane should take over on a narrow layout. */

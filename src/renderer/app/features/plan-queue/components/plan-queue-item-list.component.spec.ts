@@ -321,7 +321,7 @@ describe('PlanQueueItemListComponent', () => {
     fixture.detectChanges();
     const detail = fixture.nativeElement.querySelector('details');
     expect(detail).not.toBeNull();
-    expect(detail.textContent).toContain('The checker left 1 optional suggestion');
+    expect(detail.textContent).toContain('The reviewer left 1 optional suggestion');
     expect(detail.textContent).toContain('Consider a shorter name');
     expect(detail.textContent).toContain('fixture.ts:1');
   });

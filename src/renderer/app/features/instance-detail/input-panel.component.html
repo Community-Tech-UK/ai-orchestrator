@@ -499,13 +499,13 @@
             [appTooltipDisabledReason]="sendDisabledReason() || (isInitializing() ? 'Wait for the session to start' : null)"
             (click)="onSteer()"
             [appTooltip]="copy('composer.steer')"
-            [attr.aria-label]="loopStarting() ? 'Starting loop…' : submission.submitting() ? 'Sending…' : 'Steer current turn now'"
+            [attr.aria-label]="loopStarting() ? 'Starting loop…' : submission.submitting() ? 'Sending…' : 'Send now'"
           >
             <svg class="steer-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M4 7h11a5 5 0 0 1 0 10H9"></path>
               <path d="M9 12l-5 5 5 5"></path>
             </svg>
-            <span class="steer-label">{{ loopStarting() ? 'Starting loop…' : submission.submitting() ? 'Sending…' : 'Steer' }}</span>
+            <span class="steer-label">{{ loopStarting() ? 'Starting loop…' : submission.submitting() ? 'Sending…' : 'Send now' }}</span>
           </button>
         }
         @if (showStopButton()) {

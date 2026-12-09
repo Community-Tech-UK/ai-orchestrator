@@ -188,7 +188,7 @@
   </fieldset>
 
   <fieldset class="pq-routing-group pq-routing-checkers">
-    <legend>Checkers</legend>
+    <legend>{{ reviewerName }}s</legend>
     <label class="pq-routing-radio">
       <input
         type="radio"
@@ -212,22 +212,22 @@
 
     @if (isCheckerManual()) {
       <p class="pq-routing-note">
-        Each check uses the first checker that can run and has usage left. In folders covered by a protected work
+        Each check uses the first reviewer that can run and has usage left. In folders covered by a protected work
         Copilot rule, this list replaces the work seat. A list given from chat for one run does not.
       </p>
       <ng-container
         [ngTemplateOutlet]="rankedList"
-        [ngTemplateOutletContext]="{ $implicit: checkerViews(), list: 'checkers', heading: 'Checker', name: 'checker' }"
+        [ngTemplateOutletContext]="{ $implicit: checkerViews(), list: 'checkers', heading: reviewerName, name: 'reviewer' }"
       />
       @for (error of checkerListErrors(); track error) {
         <p class="pq-routing-error" role="alert">{{ error }}</p>
       }
       <div>
-        <button type="button" class="pq-routing-add" [appTooltipDisabledReason]="!canAddChecker() ? 'The checker list is full, so remove a checker before adding another.' : null" (click)="addChoice('checkers')">
-          Add a checker
+        <button type="button" class="pq-routing-add" [appTooltipDisabledReason]="!canAddChecker() ? 'The reviewer list is full, so remove a reviewer before adding another.' : null" (click)="addChoice('checkers')">
+          Add a reviewer
         </button>
         @if (!canAddChecker()) {
-          <span class="pq-routing-note">Up to {{ maxChoices }} checkers.</span>
+          <span class="pq-routing-note">Up to {{ maxChoices }} reviewers.</span>
         }
       </div>
     }
@@ -259,7 +259,7 @@
     @if (isStepUp()) {
       <p class="pq-routing-note">
         Used once per document, after its worker fails every check it is given. It starts a new session on this choice,
-        which may cost more. Checkers still come from a different maker.
+        which may cost more. {{ reviewerName }}s still come from a different maker.
       </p>
       @for (view of stepUpViews(); track view.key) {
         <ng-container [ngTemplateOutlet]="routeEditor" [ngTemplateOutletContext]="{ $implicit: view }" />

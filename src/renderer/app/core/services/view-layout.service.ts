@@ -4,6 +4,7 @@
  */
 
 import { Injectable, computed, signal } from '@angular/core';
+import { TOOLS_MENU_NAME } from '../../../../shared/display-names';
 import { readStorage, writeStorage, removeStorage, type StorageField } from '../../shared/utils/typed-storage';
 
 /** Named workspace layouts (copilot_todo.md item 9). */
@@ -53,7 +54,7 @@ export const WORKSPACE_PRESETS: Record<WorkspacePresetId, WorkspacePreset> = {
   monitoring: {
     id: 'monitoring',
     label: 'Monitoring',
-    description: 'Control plane open for agents, search, and usage.',
+    description: `${TOOLS_MENU_NAME} menu open for agents, search and usage.`,
     panels: { sidebar: true, fileExplorer: false, sourceControl: false, controlPlane: true },
   },
 };

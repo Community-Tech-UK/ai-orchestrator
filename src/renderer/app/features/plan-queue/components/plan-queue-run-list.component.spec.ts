@@ -223,9 +223,9 @@ describe('PlanQueueRunListComponent', () => {
     const lines = Array.from(fixture.nativeElement.querySelectorAll('.pq-run-routing') as NodeListOf<HTMLElement>)
       .map((line) => line.textContent?.trim());
     expect(lines).toEqual([
-      'Workers: default provider · Checkers: automatic',
-      'Workers: claude/opus (accounts: acc-a, acc-b) · Checkers: codex, copilot/gpt (account: cp-1)',
-      'Workers: claude · Checkers: automatic',
+      'Workers: default provider · Reviewers: automatic',
+      'Workers: claude/opus (accounts: acc-a, acc-b) · Reviewers: codex, copilot/gpt (account: cp-1)',
+      'Workers: claude · Reviewers: automatic',
     ]);
   });
 
@@ -290,25 +290,25 @@ describe('planQueueRoutingSummary', () => {
     expect(planQueueRoutingSummary({
       workers: [{ provider: 'codex', accountProfileIds: ['legacy', 'unknown-id'] }],
       verifiers: [{ provider: 'copilot', copilotProfileId: 'cp-1' }],
-    }, { accountLabel })).toBe('Workers: codex (accounts: ChatGPT SUAS, unknown-id) · Checkers: copilot (account: Personal Copilot)');
+    }, { accountLabel })).toBe('Workers: codex (accounts: ChatGPT SUAS, unknown-id) · Reviewers: copilot (account: Personal Copilot)');
   });
 
   it('lists ranked worker choices in order', () => {
     expect(planQueueRoutingSummary({ workers: [{ provider: 'codex', model: 'gpt-6.1-sol' }, { provider: 'claude' }], verifiers: [] }))
-      .toBe('Workers: codex/gpt-6.1-sol, then claude · Checkers: automatic');
+      .toBe('Workers: codex/gpt-6.1-sol, then claude · Reviewers: automatic');
   });
 
   it('names the step-up choice only when one is set', () => {
     expect(planQueueRoutingSummary({ workers: [{ provider: 'claude', model: 'haiku' }], verifiers: [], stepUp: { provider: 'claude', model: 'opus' } }))
-      .toBe('Workers: claude/haiku · Checkers: automatic · If stuck: claude/opus');
+      .toBe('Workers: claude/haiku · Reviewers: automatic · If stuck: claude/opus');
   });
 
   it('reads an empty worker list as the default provider and no checkers as automatic', () => {
-    expect(planQueueRoutingSummary({ workers: [], verifiers: [] })).toBe('Workers: default provider · Checkers: automatic');
+    expect(planQueueRoutingSummary({ workers: [], verifiers: [] })).toBe('Workers: default provider · Reviewers: automatic');
   });
 
   it('lists provider, model and accounts without empty brackets', () => {
     expect(planQueueRoutingSummary({ workers: [{ provider: 'codex', accountProfileIds: [] }], verifiers: [] }))
-      .toBe('Workers: codex · Checkers: automatic');
+      .toBe('Workers: codex · Reviewers: automatic');
   });
 });

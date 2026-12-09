@@ -214,3 +214,17 @@ export const OTHER_COMPUTERS_TITLE = 'Other computers';
 
 /** Mid-sentence form of `OTHER_COMPUTERS_TITLE` ("Pair one of your other computers first"). */
 export const OTHER_COMPUTERS_PHRASE = 'your other computers';
+
+/** The page, rail button and menu entry for what needs you. The single place to change this name. */
+export const WORK_PAGE_NAME = 'Work';
+
+/** The count on a badge: the number, or "99+" from 100 up. The rail and both menus share it so they always agree. */
+export function countBadgeText(count: number): string {
+  return count > 99 ? '99+' : String(count);
+}
+
+/** The menu of pages and views. The single place to change this name. */
+export const TOOLS_MENU_NAME = 'Tools';
+
+/** The agent that checks a queue job before it lands. The single place to change this name. */
+export const REVIEWER_NAME = 'Reviewer';

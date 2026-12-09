@@ -58,6 +58,7 @@
  *    use, so the registry cannot silently accumulate dead text.
  */
 
+import { WORK_PAGE_NAME } from '../../../../shared/display-names';
 import { RESUME_COMPOSER_COPY } from './tooltip-copy-resume-composer';
 import { RESUME_SHELL_COPY } from './tooltip-copy-resume-shell';
 import { RESUME_PLAN_QUEUE_COPY } from './tooltip-copy-resume-plan-queue';
@@ -142,11 +143,11 @@ export const TOOLTIP_COPY = {
     meaning: 'Enter a package source first.',
   },
   'composer.steer': {
-    label: 'Steer',
+    label: 'Send now',
     meaning: 'Asks the current turn to stop and sends this message next. During provider compaction, it waits for compaction to finish.',
   },
   'composer.steerQueued': {
-    label: 'Steer',
+    label: 'Send now',
     meaning: 'Moves this message to the front of the queue and asks the current turn to stop so it can send next.',
   },
   'composer.editQueued': {
@@ -174,8 +175,8 @@ export const TOOLTIP_COPY = {
   'secondOpinion.limitReached': {
     label: 'Second opinion: limit reached', meaning: "Today's automatic second-opinion allowance is used up. You can still ask for one from a reply's menu.",
   },
-  'rail.needsYou': {
-    label: 'Needs you', meaning: 'Questions, approvals, failed runs and decisions agents made for you. Opens the Workboard.',
+  'rail.work': {
+    label: WORK_PAGE_NAME, meaning: 'Questions, approvals, failed runs and decisions agents made for you. Opens Work.',
   },
   'cost.aiCredits': {
     label: 'AI credits', meaning: "What Copilot counted for this session, read from Copilot's own records after each reply.",

@@ -61,16 +61,10 @@
   min-width: 0;
 }
 
-.control-kicker,
 .control-subtitle {
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--text-xs);
-}
-
-.control-kicker {
-  letter-spacing: 0;
-  font-weight: 700;
 }
 
 .control-title-block h1 {
@@ -193,6 +187,21 @@
 .control-nav-item.active {
   background: var(--glass-strong);
   color: var(--text-primary);
+}
+
+.control-nav-item .nav-badge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--warning-color, #f59e0b);
+  color: #111;
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .control-nav-icon {

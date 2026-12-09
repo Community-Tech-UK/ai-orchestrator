@@ -33,19 +33,19 @@ export const PARK_REASON_HELP: Record<PlanQueueParkReason, PlanQueueParkReasonHe
   'round-limit': {
     label: 'Ran out of rounds',
     meaning: 'Ran out of all the rounds before the work passed its checks.',
-    next: 'See what the checker found, then Resume for another round or Merge without checks if the findings are wrong.',
+    next: 'See what the reviewer found, then Resume for another round or Merge without checks if the findings are wrong.',
     actions: ['see-findings', 'resume', 'merge-without-checks', 'discard'],
   },
   'verifier-unreliable': {
-    label: 'The checker stopped without giving a verdict',
-    meaning: 'The checker ended twice without reporting a result, so there is nothing to judge the work on.',
-    next: 'Resume queues it for a fresh check, on another checker when one is available.',
+    label: 'The reviewer stopped without giving a verdict',
+    meaning: 'The reviewer ended twice without reporting a result, so there is nothing to judge the work on.',
+    next: 'Resume queues it for a fresh check, on another reviewer when one is available.',
     actions: ['resume', 'discard'],
   },
   'no-diverse-verifier': {
     label: 'No second model is allowed to check this',
     meaning: 'The rules for this folder or account say the model that wrote this work may not judge it, and no other model is allowed to.',
-    next: 'Choose a checker that is allowed here, then Resume.',
+    next: 'Choose a reviewer that is allowed here, then Resume.',
     actions: ['choose-checker', 'resume', 'discard'],
   },
   'worker-error': {
@@ -123,25 +123,25 @@ export const PARK_REASON_HELP: Record<PlanQueueParkReason, PlanQueueParkReasonHe
   'stopped-by-harness': {
     label: 'Harness stopped this job at its Codex limit',
     meaning: 'A Codex round passed its token limit, so Harness stopped it on purpose to cap the spend.',
-    next: 'Resume would likely spend the same again. To allow bigger rounds, raise "Stop point for Harness work" in Settings, Advanced, under Codex round limits & checker skills.',
+    next: 'Resume would likely spend the same again. To allow bigger rounds, raise "Stop point for Harness work" in Settings, Advanced, under Codex round limits & reviewer skills.',
     actions: ['resume', 'discard'],
   },
   'needs-setup': {
     label: 'Something is missing on this computer',
-    meaning: 'The checker could not pass the work because something it needs is not set up here. It is not a code problem, so no new worker round was started.',
+    meaning: 'The reviewer could not pass the work because something it needs is not set up here. It is not a code problem, so no new worker round was started.',
     next: 'The details name what is missing. Set it up, then Resume. Merge without checks adds the work as it is.',
     actions: ['see-findings', 'resume', 'merge-without-checks', 'discard'],
   },
   'needs-james': {
     label: 'Waiting for your answer',
-    meaning: 'The work needs an approval or a fact only you can give, or the checker left more than half of its checks to be run live. A worker cannot settle either.',
+    meaning: 'The work needs an approval or a fact only you can give, or the reviewer left more than half of its checks to be run live. A worker cannot settle either.',
     next: 'The details say what is needed. Provide it, then Resume. Merge without checks adds the work as it is.',
     actions: ['see-findings', 'resume', 'merge-without-checks', 'discard'],
   },
   'undoes-direct-change': {
     label: 'Would undo a change made directly on main',
     meaning: 'This job would undo a change made directly on main: it puts back lines that change removed, and may take out lines it added. That change came after the plan was written, so the plan may be out of date. The details name the change and the files.',
-    next: 'Resume keeps that change: the worker puts it back and the merge is checked again. Merge without checks takes the job\'s version, which undoes that change; a job its checker passed still merges as checked. Only you can choose that, not a session.',
+    next: 'Resume keeps that change: the worker puts it back and the merge is checked again. Merge without checks takes the job\'s version, which undoes that change; a job its reviewer passed still merges as checked. Only you can choose that, not a session.',
     actions: ['resume', 'merge-without-checks', 'discard'],
   },
 };
