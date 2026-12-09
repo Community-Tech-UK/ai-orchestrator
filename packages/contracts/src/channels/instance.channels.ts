@@ -70,6 +70,8 @@ export const INSTANCE_CHANNELS = {
   /** Live-test app only: start or remove a disposable session that raises a real question card. */
   LIVE_TEST_QUESTION_SESSION_CREATE: 'instance:live-test-question-session-create',
   LIVE_TEST_QUESTION_SESSION_REMOVE: 'instance:live-test-question-session-remove',
+  /** Live-test app only: set, read or reset the main window's real page zoom. */
+  LIVE_TEST_PAGE_ZOOM: 'instance:live-test-page-zoom',
 
   // Queue persistence (Pause on VPN feature)
   INSTANCE_QUEUE_SAVE: 'instance:queue-save',

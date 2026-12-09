@@ -389,6 +389,24 @@ export const LiveTestQuestionSessionRemovePayloadSchema = z.object({
   ipcAuthToken: z.string().optional(),
 }).strict();
 
+// ============ Live-test page zoom ============
+
+/** Chromium's own page zoom range (25% to 500%). */
+export const LIVE_TEST_PAGE_ZOOM_MIN = 0.25;
+export const LIVE_TEST_PAGE_ZOOM_MAX = 5;
+
+export const LiveTestPageZoomPayloadSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('set'),
+    factor: z.number().min(LIVE_TEST_PAGE_ZOOM_MIN).max(LIVE_TEST_PAGE_ZOOM_MAX),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
+  z.object({ action: z.literal('get'), ipcAuthToken: z.string().optional() }).strict(),
+  z.object({ action: z.literal('reset'), ipcAuthToken: z.string().optional() }).strict(),
+]);
+
+export type LiveTestPageZoomPayload = z.infer<typeof LiveTestPageZoomPayloadSchema>;
+
 // ============ Input Required Response ============
 
 export const InputRequiredResponsePayloadSchema = z.object({

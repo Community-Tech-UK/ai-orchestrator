@@ -23,6 +23,7 @@ import { createPromptHistoryDomain } from './domains/prompt-history.preload';
 import { createPauseDomain } from './domains/pause.preload';
 import { createGlobalPauseDomain } from './domains/global-pause.preload';
 import { createLiveTestQuestionDomain } from './domains/live-test-question.preload';
+import { createLiveTestPageZoomDomain } from './domains/live-test-page-zoom.preload';
 import { createSessionWatcherDomain } from './domains/session-watcher.preload';
 import { createSpareTimeDomain } from './domains/spare-time.preload';
 import { createDiagnosticsDomain } from './domains/diagnostics.preload';
@@ -81,6 +82,7 @@ const withAuth = (
 const electronAPI = {
   ...createInstanceDomain(ipcRenderer, IPC_CHANNELS, withAuth),
   ...createLiveTestQuestionDomain(ipcRenderer, IPC_CHANNELS, withAuth),
+  ...createLiveTestPageZoomDomain(ipcRenderer, IPC_CHANNELS, withAuth),
   ...createQuickAskDomain(ipcRenderer, IPC_CHANNELS),
   ...createFileDomain(ipcRenderer, IPC_CHANNELS),
   ...createSessionDomain(ipcRenderer, IPC_CHANNELS),
