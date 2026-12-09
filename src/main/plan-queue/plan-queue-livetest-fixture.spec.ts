@@ -84,6 +84,37 @@ describe('starting a test queue run', () => {
     });
   });
 
+  it('makes a repository whose one test fails on main for the failing-test workload, and checks the job with it', async () => {
+    const summary = await make().start({ ...start, workload: 'failing-test' });
+    const repo = join(dataPath!, 'queue-fixtures', uuid(1), 'repo');
+    expect(summary).toMatchObject({ workload: 'failing-test', routeCut: null, repoExists: true });
+    // Everything but the plan is committed on main, so the comparison copy of main holds the failing test too.
+    expect(await gitExec(['status', '--porcelain'], repo)).toBe('?? docs/');
+    expect((await gitExec(['ls-tree', '-r', '--name-only', 'main'], repo)).split('\n'))
+      .toEqual(['README.md', 'package.json', 'scripts/fixture-test-route.js', 'test/fixture.test.js']);
+    expect(JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'))).toMatchObject({ scripts: { 'test:quiet': 'node scripts/fixture-test-route.js' } });
+    expect(readFileSync(summary.planPath, 'utf8')).toContain('Leave it failing');
+    expect(JSON.parse(readFileSync(join(repo, '..', 'route.json'), 'utf8'))).toEqual({ machine: 'the Windows PC', fallback: 'the Mac', cutBaselineOnce: false });
+    expect(coordinator.startRun).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceCwd: repo, config: { keepOnThisMac: true, verifierGates: ['npm run test:quiet'] },
+    }));
+  });
+
+  it('arms one route cut for the failing-test workload and says so when listing', async () => {
+    const summary = await make().start({ ...start, workload: 'failing-test', routeCutOnce: true });
+    expect(summary.routeCut).toBe('armed');
+    expect(JSON.parse(readFileSync(join(dataPath!, 'queue-fixtures', uuid(1), 'route.json'), 'utf8'))).toMatchObject({ cutBaselineOnce: true });
+    writeFileSync(join(dataPath!, 'queue-fixtures', uuid(1), 'route.json'), JSON.stringify({ machine: 'x', fallback: 'y', cutBaselineOnce: false }));
+    expect(make().list()).toEqual([expect.objectContaining({ routeCut: 'used' })]);
+  });
+
+  it('gives the other workloads no check list and no route control', async () => {
+    const summary = await make().start(start);
+    expect(summary.routeCut).toBeNull();
+    expect(existsSync(join(dataPath!, 'queue-fixtures', uuid(1), 'route.json'))).toBe(false);
+    expect(coordinator.startRun.mock.calls[0][0].config).toEqual({ keepOnThisMac: true });
+  });
+
   it('makes a longer plan for the long workload', async () => {
     const summary = await make().start({ ...start, workload: 'long' });
     expect(readFileSync(summary.planPath, 'utf8')).toContain('part-30.txt');
@@ -206,6 +237,16 @@ describe('fixture payloads', () => {
     expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, routing: { workers: [{ provider: 'codex' }], verifiers: [] } }).success).toBe(false);
     expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, workspaceCwd: '/Users/someone/real-project' }).success).toBe(false);
     expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, workload: 'huge' }).success).toBe(false);
+  });
+
+  it('takes a route cut only with the failing-test workload', () => {
+    expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, workload: 'failing-test', routeCutOnce: true }).success).toBe(true);
+    expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, workload: 'failing-test', routeCutOnce: false }).success).toBe(true);
+    for (const workload of ['small', 'long'] as const) {
+      expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, workload, routeCutOnce: true }).success).toBe(false);
+    }
+    expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, routeCutOnce: true }).success).toBe(false);
+    expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, workload: 'failing-test', routeCutOnce: 'yes' }).success).toBe(false);
   });
 
   it('accepts only a fixture id of the form this module makes', () => {

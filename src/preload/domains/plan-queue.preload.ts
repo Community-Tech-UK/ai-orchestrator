@@ -48,7 +48,8 @@ export function createPlanQueueDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_C
     planQueueLiveTestFixtureStart: (payload: {
       parentInstanceId: string;
       routing: { workers: PlanQueueRouteChoice[]; verifiers: PlanQueueRouteChoice[]; stepUp?: PlanQueueRouteChoice };
-      workload?: 'small' | 'long';
+      workload?: 'small' | 'long' | 'failing-test';
+      routeCutOnce?: boolean;
     }): Promise<IpcResponse> => ipcRenderer.invoke(ch.PLAN_QUEUE_LIVETEST_FIXTURE_START, payload),
 
     planQueueLiveTestFixtureRemove: (payload: { fixtureId: string }): Promise<IpcResponse> =>

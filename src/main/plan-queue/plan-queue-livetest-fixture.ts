@@ -11,15 +11,23 @@
  * run can only be on a repository this module created; at most three fixtures exist at once; and removal accepts only a
  * fixture id this profile recorded, deleting only the folder it derives from that id, never one read from the record.
  * The record lives in the profile folder, so a fixture is still listed, and still removable, after the copy restarts.
+ *
+ * The `failing-test` workload also makes a test that fails on `main` and checks the job with it through a stand-in test route
+ * (`plan-queue-livetest-fixture-route.ts`), so a live test can watch a job's failure being compared with `main`. Its
+ * `routeCutOnce` option makes the first comparison with `main` run on another machine than the job's check. The route state
+ * is a file in the fixture's own folder; nothing outside that folder is read or changed.
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { z } from 'zod';
 import { PlanQueueRouteChoiceSchema, type PlanQueueControlPayload, type PlanQueueItemState, type PlanQueueRunStatus } from '@contracts/schemas/plan-queue';
 import { harnessLiveTestDataPath } from '../app/live-test-context';
 import { getLogger } from '../logging/logger';
 import { gitExec } from '../workspace/git/git-exec';
+import {
+  FAILING_TEST_FILES, FAILING_TEST_PLAN, FIXTURE_GATE_COMMAND, FIXTURE_ROUTE_FILE, fixtureRouteControl, type FixtureRouteControl,
+} from './plan-queue-livetest-fixture-route';
 import type { StartRunInput } from './plan-queue-start.types';
 
 const logger = getLogger('PlanQueueLiveTestFixture');
@@ -39,13 +47,25 @@ export const PlanQueueLiveTestFixtureStartSchema = z.object({
     verifiers: z.array(PlanQueueRouteChoiceSchema).min(1).max(10),
     stepUp: PlanQueueRouteChoiceSchema.optional(),
   }).strict(),
-  /** `small` finishes in a few minutes; `long` keeps a worker busy long enough for a limit or a restart to land mid-job. */
-  workload: z.enum(['small', 'long']).default('small'),
-}).strict();
+  /**
+   * `small` finishes in a few minutes; `long` keeps a worker busy long enough for a limit or a restart to land mid-job;
+   * `failing-test` adds a test that fails on `main` on purpose and checks the job with it, through a stand-in test route.
+   */
+  workload: z.enum(['small', 'long', 'failing-test']).default('small'),
+  /**
+   * `failing-test` only. Makes the stand-in route fail for one run: the first comparison with `main` runs on another
+   * machine than the job's check, then the route is back. The control lives in this fixture's own folder.
+   */
+  routeCutOnce: z.boolean().optional(),
+}).strict().refine(input => !input.routeCutOnce || input.workload === 'failing-test', {
+  message: 'routeCutOnce only applies to the failing-test workload',
+  path: ['routeCutOnce'],
+});
 export const PlanQueueLiveTestFixtureRemoveSchema = z.object({ fixtureId: z.string().regex(ID_PATTERN) }).strict();
 export type PlanQueueLiveTestFixtureStart = z.infer<typeof PlanQueueLiveTestFixtureStartSchema>;
 
-interface FixtureRecord { id: string; runId: string | null; parentInstanceId: string; workload: 'small' | 'long'; createdAt: number }
+type FixtureWorkload = PlanQueueLiveTestFixtureStart['workload'];
+interface FixtureRecord { id: string; runId: string | null; parentInstanceId: string; workload: FixtureWorkload; routeCutOnce?: boolean; createdAt: number }
 
 export interface LiveTestFixtureRun {
   id: string;
@@ -74,7 +94,9 @@ export interface LiveTestFixtureSummary {
   /** null when the run is no longer in this copy's queue (stale record). */
   runStatus: PlanQueueRunStatus | null;
   parentInstanceId: string;
-  workload: 'small' | 'long';
+  workload: FixtureWorkload;
+  /** `failing-test` with `routeCutOnce` only: `armed` until the comparison with main has taken the cut, then `used`. */
+  routeCut: 'armed' | 'used' | null;
   repoExists: boolean;
   repo: string;
   planPath: string;
@@ -83,7 +105,8 @@ export interface LiveTestFixtureSummary {
 const isStillLive = (item: LiveTestFixtureRun['items'][number]): boolean =>
   !(item.state === 'skipped' || item.state === 'landed' || (item.state === 'parked' && item.discardedAt));
 
-const PLANS: Record<'small' | 'long', string> = {
+const PLANS: Record<FixtureWorkload, string> = {
+  'failing-test': FAILING_TEST_PLAN,
   small: [
     '# Queue fixture plan',
     '',
@@ -134,6 +157,17 @@ export class PlanQueueLiveTestFixtures {
   private registryPath(): string { return join(this.base(), REGISTRY_FILE); }
   private folderOf(id: string): string { return join(this.base(), id); }
   private repoOf(id: string): string { return join(this.folderOf(id), 'repo'); }
+  private routeFileOf(id: string): string { return join(this.folderOf(id), FIXTURE_ROUTE_FILE); }
+
+  private routeCutOf(record: FixtureRecord): LiveTestFixtureSummary['routeCut'] {
+    if (!record.routeCutOnce) return null;
+    try {
+      return (JSON.parse(readFileSync(this.routeFileOf(record.id), 'utf8')) as FixtureRouteControl).cutBaselineOnce ? 'armed' : 'used';
+    } catch {
+      // The control is gone with the folder; there is nothing left to arm.
+      return null;
+    }
+  }
 
   private readRecords(): FixtureRecord[] {
     const file = this.registryPath();
@@ -155,6 +189,7 @@ export class PlanQueueLiveTestFixtures {
     const repo = this.repoOf(record.id);
     return {
       fixtureId: record.id, runId: record.runId, parentInstanceId: record.parentInstanceId, workload: record.workload,
+      routeCut: this.routeCutOf(record),
       runStatus: record.runId ? this.deps.coordinator.getRunDto(record.runId)?.status ?? null : null,
       repoExists: existsSync(repo), repo, planPath: join(repo, PLAN_RELATIVE_PATH),
     };
@@ -173,7 +208,8 @@ export class PlanQueueLiveTestFixtures {
       }
       const id = this.deps.newId();
       if (!ID_PATTERN.test(id)) throw new Error('A test fixture id must be a UUID.');
-      const record: FixtureRecord = { id, runId: null, parentInstanceId: input.parentInstanceId, workload: input.workload, createdAt: this.deps.now() };
+      const record: FixtureRecord = { id, runId: null, parentInstanceId: input.parentInstanceId, workload: input.workload,
+        ...(input.routeCutOnce ? { routeCutOnce: true } : {}), createdAt: this.deps.now() };
       // Recorded before anything is made, so a crash part-way still leaves a fixture that can be removed.
       this.writeRecords([...existing, record]);
       const repo = this.repoOf(id);
@@ -181,10 +217,11 @@ export class PlanQueueLiveTestFixtures {
       try {
         mkdirSync(repo, { recursive: true, mode: 0o700 });
         await this.makeRepository(repo, input.workload);
+        if (input.workload === 'failing-test') this.writeRouteControl(id, input.routeCutOnce === true);
         started = await this.deps.coordinator.startRun({
           parentInstanceId: input.parentInstanceId, kind: 'plans', workspaceCwd: repo, glob: PLAN_RELATIVE_PATH, routing: input.routing,
           // The repository exists only in this copy's profile, so no job may be sent to another computer.
-          config: { keepOnThisMac: true },
+          config: { keepOnThisMac: true, ...(input.workload === 'failing-test' ? { verifierGates: [FIXTURE_GATE_COMMAND] } : {}) },
         });
       } catch (error) {
         // The run was refused or never began, so nothing but this folder and its record exists.
@@ -231,10 +268,21 @@ export class PlanQueueLiveTestFixtures {
     });
   }
 
-  private async makeRepository(repo: string, workload: 'small' | 'long'): Promise<void> {
+  /** Beside the repository, never in it: a job's folder and the comparison copy of main must both see the same state. */
+  private writeRouteControl(id: string, cutBaselineOnce: boolean): void {
+    writeFileSync(this.routeFileOf(id), `${JSON.stringify(fixtureRouteControl(cutBaselineOnce))}\n`, { mode: 0o600 });
+  }
+
+  private async makeRepository(repo: string, workload: FixtureWorkload): Promise<void> {
     await gitExec(['init', '--quiet', '--initial-branch=main'], repo);
-    writeFileSync(join(repo, 'README.md'), '# Queue fixture\n\nA disposable repository made by a live test of Plan Queue.\n');
-    await gitExec(['add', 'README.md'], repo);
+    const files = workload === 'failing-test'
+      ? FAILING_TEST_FILES
+      : { 'README.md': '# Queue fixture\n\nA disposable repository made by a live test of Plan Queue.\n' };
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, name)), { recursive: true });
+      writeFileSync(join(repo, name), text);
+    }
+    await gitExec(['add', ...Object.keys(files)], repo);
     await gitExec(['-c', 'user.name=Queue fixture', '-c', 'user.email=queue-fixture@invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Queue fixture'], repo);
     // Left uncommitted, like a real plan: planning documents are never part of the work's commits.
     mkdirSync(join(repo, 'docs', 'plans'), { recursive: true });
