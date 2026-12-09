@@ -19,6 +19,7 @@ const BASE_INPUT: AutomationAuthorityInput = {
   yoloMode: false,
   concurrencyPolicy: 'skip',
   destinationKind: 'newInstance',
+  scheduleType: 'cron',
   loop: { enabled: false, verifyCommand: '', isolateWorkspace: true },
 };
 
@@ -137,6 +138,15 @@ describe('deriveAutomationAuthority', () => {
       expect(sources).toContain('system:unattended-wait-guard');
     });
 
+    it('tells a repeating job it gets 14 more days of daily tries, and a one-time job that it pauses itself', () => {
+      const breaker = (input: AutomationAuthorityInput) =>
+        cardsByKind(input)['stopsWhen'].statements.find((s) => s.source === 'system:consecutive-failure-breaker')?.statement;
+      expect(breaker({ ...BASE_INPUT, scheduleType: 'cron' }))
+        .toBe("After 5 runs in a row fail, it is tried at most once a day for up to 14 more days, then pauses itself until it's re-enabled.");
+      expect(breaker({ ...BASE_INPUT, scheduleType: 'oneTime' }))
+        .toBe("Automatically pauses itself after 5 runs in a row fail, until it's re-enabled.");
+    });
+
     it('reflects concurrencyPolicy honestly (skip vs queue)', () => {
       const skip = cardsByKind({ ...BASE_INPUT, concurrencyPolicy: 'skip' })['stopsWhen'];
       expect(skip.statements.find((s) => s.source === 'concurrencyPolicy')?.statement).toMatch(/skips/i);
@@ -220,6 +230,7 @@ describe('formToAuthorityInput', () => {
       forceNodeId: undefined,
       concurrencyPolicy: 'skip',
       destinationKind: 'newInstance',
+      scheduleType: 'cron',
       loop: { enabled: false, verifyCommand: '', isolateWorkspace: true, maxIterations: undefined, maxCostCents: undefined },
       executionProfile: 'standard',
     });
@@ -274,6 +285,11 @@ describe('automationToAuthorityInput', () => {
     expect(input.loop.enabled).toBe(false);
     expect(input.loop.isolateWorkspace).toBe(true);
     expect(input.destinationKind).toBe('newInstance');
+    expect(input.scheduleType).toBe('cron');
+  });
+
+  it('reads a one-time schedule', () => {
+    expect(automationToAuthorityInput(makeAutomation({ schedule: { type: 'oneTime', runAt: 5 } })).scheduleType).toBe('oneTime');
   });
 
   it('reads a thread destination and a configured loop', () => {

@@ -276,6 +276,11 @@ export interface Automation {
   /** Error message from the most recent failed run, if any. */
   lastFailureReason?: string | null;
   /**
+   * Epoch ms when a repeating job's fifth failure in a row started its grace period: it keeps running, at most once a day,
+   * and is switched off 14 days after this. Null when not in grace; cleared by a success or by switching the job back on.
+   */
+  failureGraceStartedAt?: number | null;
+  /**
    * Keep this automation's sessions out of the project rail. For automations
    * whose real output lands somewhere else — a health check that only matters
    * when it fails, a run whose deliverable is an email or a board card — the

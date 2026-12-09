@@ -329,6 +329,7 @@ export const AutomationSchema = z.object({
   consecutiveFailures: z.number().int().nonnegative().optional(),
   lastFailureAt: z.number().int().nonnegative().nullable().optional(),
   lastFailureReason: z.string().nullable().optional(),
+  failureGraceStartedAt: z.number().int().nonnegative().nullable().optional(),
   hidden: z.boolean().optional(),
   monitorState: AutomationMonitorStateSchema.optional(),
   notes: z.array(AutomationNoteSchema).optional(),

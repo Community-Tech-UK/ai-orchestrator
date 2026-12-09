@@ -133,7 +133,7 @@ describe('AutomationRunner quiet replies (8c)', () => {
     vi.mocked(store.claimNextPending).mockReturnValue(null);
     vi.mocked(store.getRun).mockReturnValue(null);
     vi.mocked(store.failRunningRuns).mockReturnValue([]);
-    vi.mocked(store.recordRunOutcome).mockReturnValue({ automation: null, autoDisabled: false });
+    vi.mocked(store.recordRunOutcome).mockReturnValue({ automation: null, autoDisabled: false, enteredGrace: false });
     vi.mocked(store.attachInstance).mockImplementation((runId, instanceId) => ({ ...run, id: runId, instanceId }));
     vi.mocked(store.terminalizeRun).mockImplementation((runId, status, error, outputSummary) => ({
       ...run,

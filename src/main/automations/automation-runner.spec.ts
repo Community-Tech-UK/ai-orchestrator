@@ -174,7 +174,7 @@ describe('AutomationRunner thread wakeups', () => {
     vi.mocked(store.decideAndInsertRun).mockReturnValue({ kind: 'started', run });
     vi.mocked(store.claimNextPending).mockReturnValue(null);
     vi.mocked(store.failRunningRuns).mockReturnValue([]);
-    vi.mocked(store.recordRunOutcome).mockReturnValue({ automation: null, autoDisabled: false });
+    vi.mocked(store.recordRunOutcome).mockReturnValue({ automation: null, autoDisabled: false, enteredGrace: false });
     vi.mocked(store.terminalizeRun).mockImplementation((runId, status, error, outputSummary) => ({
       ...run,
       id: runId,
@@ -1062,7 +1062,7 @@ describe('AutomationRunner WS-C7 contained execution profile', () => {
     vi.clearAllMocks();
     threadWakeupFactory.mockReturnValue({ fireThreadWakeup: vi.fn() });
     vi.mocked(store.failRunningRuns).mockReturnValue([]);
-    vi.mocked(store.recordRunOutcome).mockReturnValue({ automation: null, autoDisabled: false });
+    vi.mocked(store.recordRunOutcome).mockReturnValue({ automation: null, autoDisabled: false, enteredGrace: false });
   });
 
   function makeContainedRun(provider: 'codex' | 'claude' | undefined): AutomationRun {
@@ -1261,7 +1261,7 @@ describe('AutomationRunner one-time provider-limit resume cleanup', () => {
     listPendingRuns: vi.fn(() => []),
     failRunningRuns: vi.fn(() => []),
     listRunningLoopLinkedRuns: vi.fn(() => []),
-    recordRunOutcome: vi.fn(() => ({ automation: null, autoDisabled: false })),
+    recordRunOutcome: vi.fn(() => ({ automation: null, autoDisabled: false, enteredGrace: false })),
     terminalizeRun: vi.fn(),
     delete: vi.fn(),
   } as unknown as AutomationStore;

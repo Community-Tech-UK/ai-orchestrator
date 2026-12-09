@@ -27,6 +27,7 @@ import { AUTOMATION_RUN_NEEDS_ATTENTION_MIGRATION, RLM_MIGRATIONS_081_085 } from
 import { WAKE_HINT_HISTORY_MIGRATION } from './rlm-wake-hint-history';
 import { AUTOMATION_QUIET_RUNS_BACKFILL_MIGRATION } from './rlm-automation-quiet-backfill';
 import { AUTOMATION_NOTES_MIGRATION } from './rlm-automation-notes';
+import { AUTOMATION_FAILURE_GRACE_MIGRATION } from './rlm-automation-failure-grace';
 
 /** Keep the persisted 083 migration name stable; 082 remains reserved. */
 export const AUTOMATION_RUN_POLICY_MIGRATION: Migration = {
@@ -90,6 +91,7 @@ export const MIGRATIONS: Migration[] = [
   COPILOT_CREDITS_MIGRATION,
   AUTOMATION_QUIET_RUNS_BACKFILL_MIGRATION,
   AUTOMATION_NOTES_MIGRATION,
+  AUTOMATION_FAILURE_GRACE_MIGRATION,
 ];
 
 // Earlier Queue checkpoints persisted the credit migration under other numbers while

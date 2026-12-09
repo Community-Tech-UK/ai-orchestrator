@@ -39,9 +39,11 @@ export class CatchUpCoordinator {
 
       let since = this.getSweepBaseline(automation, params.sinceFallback);
       // The persisted next check already skips nominal cron occurrences on
-      // purpose. Waking or restarting must not undo the monitor's slowdown.
-      if (automation.schedule.type === 'cron' && automation.action.slowWhenUnchanged
-        && (automation.monitorState?.intervalMultiplier ?? 1) > 1 && automation.nextFireAt !== null) {
+      // purpose. Waking or restarting must not undo the monitor's slowdown,
+      // nor the once-a-day spacing of a job that is failing (its grace period).
+      const slowedDown = automation.action.slowWhenUnchanged && (automation.monitorState?.intervalMultiplier ?? 1) > 1;
+      const inGrace = (automation.failureGraceStartedAt ?? null) !== null;
+      if (automation.schedule.type === 'cron' && (slowedDown || inGrace) && automation.nextFireAt !== null) {
         since = Math.max(since, automation.nextFireAt - 1);
       }
       const missed = computeMissedFireTimes(automation.schedule, since, params.until);

@@ -8,7 +8,7 @@ import {
 import { AutomationStore, DEFAULT_MAX_CONSECUTIVE_FAILURES } from './automation-store';
 import type { AutomationAttachmentService } from './automation-attachment-service';
 import type { FileAttachment } from '../../shared/types/instance.types';
-import type { AutomationRun } from '../../shared/types/automation.types';
+import type { AutomationRun, AutomationSchedule } from '../../shared/types/automation.types';
 import { addNote } from './automation-notes';
 import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
 
@@ -614,10 +614,14 @@ describe('AutomationStore', () => {
   });
 
   describe('recordRunOutcome (failure tracking + auto-disable)', () => {
-    async function makeAutomation(target: AutomationStore = store): Promise<string> {
+    const oneTime: AutomationSchedule = { type: 'oneTime', runAt: 1_000 };
+    async function makeAutomation(
+      target: AutomationStore = store,
+      schedule: AutomationSchedule = { type: 'cron', expression: '0 * * * *', timezone: 'UTC' },
+    ): Promise<string> {
       const automation = await target.create({
         name: 'Flaky job',
-        schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' },
+        schedule,
         missedRunPolicy: 'notify',
         concurrencyPolicy: 'skip',
         action: { prompt: 'Do thing', workingDirectory: '/tmp' },
@@ -653,9 +657,9 @@ describe('AutomationStore', () => {
       expect(ok.automation?.lastFailureReason).toBeNull();
     });
 
-    it('auto-disables once the consecutive-failure threshold is reached', async () => {
+    it('auto-disables a one-time job once the consecutive-failure threshold is reached', async () => {
       const lowThresholdStore = new AutomationStore(db, fakeAttachmentService(), 3);
-      const id = await makeAutomation(lowThresholdStore);
+      const id = await makeAutomation(lowThresholdStore, oneTime);
 
       expect(lowThresholdStore.recordRunOutcome(id, 'failed', 'e', 1).autoDisabled).toBe(false);
       expect(lowThresholdStore.recordRunOutcome(id, 'failed', 'e', 2).autoDisabled).toBe(false);
@@ -686,7 +690,7 @@ describe('AutomationStore', () => {
 
     it('clears the failure streak when a disabled automation is re-enabled', async () => {
       const lowThresholdStore = new AutomationStore(db, fakeAttachmentService(), 2);
-      const id = await makeAutomation(lowThresholdStore);
+      const id = await makeAutomation(lowThresholdStore, oneTime);
       lowThresholdStore.recordRunOutcome(id, 'failed', 'e', 1);
       const disabled = lowThresholdStore.recordRunOutcome(id, 'failed', 'e', 2);
       expect(disabled.autoDisabled).toBe(true);

@@ -14,9 +14,9 @@ function migrated() {
 }
 
 describe('scheduled job notes migration', () => {
-  it('is the next free number, listed last, with a name no other migration uses', () => {
+  it('has its own number, is listed after the Copilot credit migration, and has a name no other migration uses', () => {
     expect(AUTOMATION_NOTES_MIGRATION.name).toBe('086_automation_notes');
-    expect(MIGRATIONS.at(-1)).toBe(AUTOMATION_NOTES_MIGRATION);
+    expect(MIGRATIONS.indexOf(AUTOMATION_NOTES_MIGRATION)).toBeGreaterThan(MIGRATIONS.findIndex(migration => migration.name === '084_copilot_credits'));
     expect(MIGRATIONS.filter(migration => migration.name === AUTOMATION_NOTES_MIGRATION.name)).toHaveLength(1);
   });
 

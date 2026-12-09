@@ -101,6 +101,7 @@ export function mapAutomationRow(row: AutomationRow, destination: AutomationDest
     consecutiveFailures: row.consecutive_failures ?? 0,
     lastFailureAt: row.last_failure_at ?? null,
     lastFailureReason: row.last_failure_reason ?? null,
+    failureGraceStartedAt: row.failure_grace_started_at ?? null,
     // Rows read before migration 044 have no column and read as visible.
     hidden: row.hidden === 1,
   };

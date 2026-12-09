@@ -31,6 +31,8 @@ export interface AutomationRow {
   consecutive_failures?: number;
   last_failure_at?: number | null;
   last_failure_reason?: string | null;
+  /** When the fifth failure in a row started this repeating job's grace period (migration 087). */
+  failure_grace_started_at?: number | null;
   /** Keep this automation's sessions out of the project rail (migration 044). */
   hidden?: number;
 }

@@ -22,6 +22,7 @@ import { classifyAutomationRunFailure } from './automation-run-failure-class';
 import { getAutomationCheckStore } from './automation-check-store';
 import { deliverRunSummaryToChannel } from './automation-runner-helpers';
 import type { RetrySchedulerCallback } from './automation-runner-types';
+import type { RecordedRunOutcome } from './automation-store-outcome-ops';
 
 const logger = getLogger('AutomationRunner');
 
@@ -34,6 +35,25 @@ export function notifyAutomationDisabled(automationId: string, consecutiveFailur
       body: `Disabled after ${consecutiveFailures ?? 'repeated'} consecutive failures`
         + `. ${reason ? renderUserMessage(presentAutomationFailure(reason)) + ' ' : ''}Re-enable it from the Automations page.`,
       urgency: 'critical',
+      fingerprintFields: { automationId },
+    });
+  } catch {
+    // Notification failure must never affect run bookkeeping.
+  }
+}
+
+/**
+ * Sent once, when a repeating job's fifth failure in a row starts its grace period. It uses the breaker notice's kind
+ * and fingerprint, so the real switch-off 14 days later folds into the same entry instead of adding a second one.
+ */
+export function notifyAutomationInGrace(automationId: string, name: string): void {
+  try {
+    getNotificationService().notify({
+      kind: 'automation-breaker',
+      title: 'A scheduled job keeps failing',
+      body: `${name} has failed 5 times in a row. Harness will keep trying it, at most once a day, for up to 14 more days `
+        + 'and then switch it off. It goes back to its own timing the first time a run works.',
+      urgency: 'normal',
       fingerprintFields: { automationId },
     });
   } catch {
@@ -63,13 +83,14 @@ export interface AutomationTerminalRunHost {
       status: AutomationRunStatus,
       reason: string | undefined,
       now?: number,
-    ): { automation: Automation | null; autoDisabled: boolean };
+    ): RecordedRunOutcome;
     delete(id: string): Promise<{ runningInstanceIds: string[] }>;
   };
   retryScheduler: RetrySchedulerCallback | null;
   now(): number;
   isOneTimeRun(run: AutomationRun): boolean;
   notifyAutoDisabled(automationId: string, consecutiveFailures?: number, reason?: string): void;
+  notifyInGrace(automationId: string, name: string): void;
   emitAutomationState(automationId: string): void;
   untrackInstances(instanceIds: string[]): void;
   promotePendingIfAny(automationId?: string): Promise<void>;
@@ -146,6 +167,10 @@ export function handleTerminalRun(
         host.notifyAutoDisabled(run.automationId, outcome.automation?.consecutiveFailures, run.error ?? undefined);
         host.emitAutomationState(run.automationId);
         host.events.emitScheduleDeactivated({ automationId: run.automationId });
+      } else if (outcome.automation?.failureGraceStartedAt != null) {
+        // Still being tried: the spaced-out next run needs its timer re-armed, and the page's line needs updating.
+        if (outcome.enteredGrace) host.notifyInGrace(run.automationId, outcome.automation.name);
+        host.emitAutomationState(run.automationId);
       }
     }
   } else if (run.status === 'succeeded') {

@@ -66,6 +66,7 @@ import {
 import {
   handleTerminalRun as handleTerminalRunImpl,
   notifyAutomationDisabled,
+  notifyAutomationInGrace,
   type AutomationTerminalRunHost,
 } from './automation-runner-terminal';
 import { isProviderExcludedFromAutomation } from '../providers/automation-provider-exclusions';
@@ -855,6 +856,7 @@ export class AutomationRunner {
   }
 
   private readonly notifyAutoDisabled = notifyAutomationDisabled;
+  private readonly notifyInGrace = notifyAutomationInGrace;
 
   recordGiveUpOutcome(originalRun: AutomationRun): void {
     if (originalRun.configSnapshot?.action.preCheck) getAutomationCheckStore().clearPending(originalRun.id);
@@ -872,6 +874,9 @@ export class AutomationRunner {
       this.notifyAutoDisabled(originalRun.automationId, outcome.automation?.consecutiveFailures, originalRun.error ?? undefined);
       this.emitAutomationState(originalRun.automationId);
       this.events.emitScheduleDeactivated({ automationId: originalRun.automationId });
+    } else if (outcome.automation?.failureGraceStartedAt != null) {
+      if (outcome.enteredGrace) this.notifyInGrace(originalRun.automationId, outcome.automation.name);
+      this.emitAutomationState(originalRun.automationId);
     }
   }
 

@@ -653,6 +653,9 @@
                   }
                 </div>
 
+                @if (failureGraceLine(automation); as graceLine) {
+                  <p>{{ graceLine }}</p>
+                }
                 <p>{{ nextCheckExplanation(automation) }}</p>
                 @if (automation.monitorState?.quietRuns; as quietRuns) {
                   <p>Quiet runs in a row: {{ quietRuns }}</p>

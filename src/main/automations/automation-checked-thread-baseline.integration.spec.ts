@@ -186,7 +186,7 @@ function terminalHost(): AutomationTerminalRunHost {
     retryScheduler: null,
     now: () => 2000,
     isOneTimeRun: () => false,
-    notifyAutoDisabled: vi.fn(),
+    notifyAutoDisabled: vi.fn(), notifyInGrace: vi.fn(),
     emitAutomationState: vi.fn(),
     untrackInstances: vi.fn(),
     promotePendingIfAny: async () => undefined,

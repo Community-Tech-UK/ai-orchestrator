@@ -22,6 +22,7 @@ import type {
   AutomationConcurrencyPolicy,
   AutomationExecutionProfile,
 } from '../../../../shared/types/automation.types';
+import { AUTOMATION_FAILURE_GRACE_DAYS } from '../../../../shared/automations/automation-failure-grace';
 import type { AutomationFormModel } from './automation-form-model';
 
 export type AutomationAuthorityEnforcement = 'technical' | 'instruction-only';
@@ -75,6 +76,8 @@ export interface AutomationAuthorityInput {
   forceNodeId?: string;
   concurrencyPolicy: AutomationConcurrencyPolicy;
   destinationKind: 'newInstance' | 'thread';
+  /** A repeating job gets a grace period at the failure limit; a one-time job is switched off at once. */
+  scheduleType: 'cron' | 'oneTime';
   loop: {
     enabled: boolean;
     verifyCommand: string;
@@ -108,6 +111,7 @@ export function formToAuthorityInput(model: AutomationFormModel): AutomationAuth
     // creates or edits reports into a brand-new session (see
     // automations-page.component.ts#save, which never sets `destination`).
     destinationKind: 'newInstance',
+    scheduleType: model.scheduleType,
     loop: {
       enabled: model.loopEnabled,
       verifyCommand: model.loopVerifyCommand.trim(),
@@ -127,6 +131,7 @@ export function automationToAuthorityInput(automation: Automation): AutomationAu
     forceNodeId: automation.action.forceNodeId,
     concurrencyPolicy: automation.concurrencyPolicy,
     destinationKind: automation.destination.kind,
+    scheduleType: automation.schedule.type,
     loop: {
       enabled: Boolean(automation.action.loop),
       verifyCommand: automation.action.loop?.verifyCommand ?? '',
@@ -274,7 +279,9 @@ function mustAskBeforeCard(input: AutomationAuthorityInput): AutomationAuthority
 function stopsWhenCard(input: AutomationAuthorityInput): AutomationAuthorityCard {
   const statements: AutomationAuthorityStatement[] = [
     {
-      statement: `Automatically pauses itself after ${AUTO_DISABLE_THRESHOLD} runs in a row fail, until it's re-enabled.`,
+      statement: input.scheduleType === 'cron'
+        ? `After ${AUTO_DISABLE_THRESHOLD} runs in a row fail, it is tried at most once a day for up to ${AUTOMATION_FAILURE_GRACE_DAYS} more days, then pauses itself until it's re-enabled.`
+        : `Automatically pauses itself after ${AUTO_DISABLE_THRESHOLD} runs in a row fail, until it's re-enabled.`,
       enforcement: 'technical',
       source: 'system:consecutive-failure-breaker',
     },

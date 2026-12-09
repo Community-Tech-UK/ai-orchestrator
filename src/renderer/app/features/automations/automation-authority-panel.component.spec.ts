@@ -25,6 +25,7 @@ const SAMPLE_INPUT: AutomationAuthorityInput = {
   yoloMode: false,
   concurrencyPolicy: 'skip',
   destinationKind: 'newInstance',
+  scheduleType: 'cron',
   loop: { enabled: false, verifyCommand: '', isolateWorkspace: true },
 };
 

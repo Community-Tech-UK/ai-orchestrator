@@ -44,7 +44,7 @@ import {
   recordSkippedRun,
   type PendingRetryRecord,
 } from './automation-store-retry-ops';
-import { recordRunOutcomeRecord } from './automation-store-outcome-ops';
+import { recordRunOutcomeRecord, type RecordedRunOutcome } from './automation-store-outcome-ops';
 import { markThreadPromptAttemptRecord, markThreadPromptDeliveredRecord } from './automation-store-thread-delivery-ops';
 import { cancelPendingRuns } from './automation-store-cancel-ops';
 import type { AutomationRunDecisionOptions } from './automation-store-types';
@@ -195,7 +195,8 @@ export class AutomationStore {
           UPDATE automations
           SET consecutive_failures = 0,
               last_failure_at = NULL,
-              last_failure_reason = NULL
+              last_failure_reason = NULL,
+              failure_grace_started_at = NULL
           WHERE id = ?
         `).run(id);
       }
@@ -452,8 +453,9 @@ export class AutomationStore {
    *   last-failure summary.
    * - `failed` → increments the consecutive-failure counter and records the
    *   failure summary; when the counter reaches `maxConsecutiveFailures` (and the
-   *   automation is still enabled), the automation is auto-disabled so it stops
-   *   firing on every schedule tick.
+   *   automation is still enabled), a one-time automation is auto-disabled so it stops
+   *   firing on every schedule tick. A repeating one enters a 14-day grace period
+   *   instead (tried at most daily) and is auto-disabled when that ends.
    *
    * Non-execution statuses (skipped/cancelled/pending/running) are ignored so a
    * skipped concurrency collision never breaks the failure streak.
@@ -463,7 +465,7 @@ export class AutomationStore {
     status: AutomationRunStatus,
     reason: string | undefined,
     now = Date.now(),
-  ): { automation: Automation | null; autoDisabled: boolean } {
+  ): RecordedRunOutcome {
     return recordRunOutcomeRecord(
       {
         db: this.db,

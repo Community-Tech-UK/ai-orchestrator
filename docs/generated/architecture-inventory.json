@@ -7498,16 +7498,16 @@
       "lines": 935
     },
     {
+      "path": "src/main/automations/automation-store.spec.ts",
+      "lines": 934
+    },
+    {
       "path": "src/main/automations/automation-store.ts",
-      "lines": 931
+      "lines": 933
     },
     {
       "path": "src/renderer/app/core/services/new-session-draft.service.ts",
       "lines": 931
-    },
-    {
-      "path": "src/main/automations/automation-store.spec.ts",
-      "lines": 930
     },
     {
       "path": "src/main/orchestration/loop-provider-limit-handler.spec.ts",
@@ -7566,6 +7566,10 @@
       "lines": 904
     },
     {
+      "path": "src/main/automations/automation-runner.ts",
+      "lines": 903
+    },
+    {
       "path": "src/main/browser-gateway/browser-gateway-action-guard.spec.ts",
       "lines": 903
     },
@@ -7592,10 +7596,6 @@
     {
       "path": "src/worker-agent/worker-self-update.spec.ts",
       "lines": 899
-    },
-    {
-      "path": "src/main/automations/automation-runner.ts",
-      "lines": 898
     },
     {
       "path": "src/main/workspace/lsp-manager.ts",
@@ -7722,6 +7722,10 @@
       "lines": 851
     },
     {
+      "path": "src/renderer/app/features/automations/automations-page.component.ts",
+      "lines": 851
+    },
+    {
       "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
       "lines": 850
     },
@@ -7735,10 +7739,6 @@
     },
     {
       "path": "src/main/remote-node/__tests__/worker-node-registry.spec.ts",
-      "lines": 850
-    },
-    {
-      "path": "src/renderer/app/features/automations/automations-page.component.ts",
       "lines": 850
     },
     {

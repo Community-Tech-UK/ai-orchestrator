@@ -12,10 +12,10 @@ function host(): AutomationTerminalRunHost {
     events: { emitRunChanged: vi.fn(), emitRunTerminal: vi.fn(), emitScheduleDeactivated: vi.fn(), emitChanged: vi.fn() },
     store: {
       markDeliveryStarted: vi.fn(() => true),
-      recordRunOutcome: vi.fn(() => ({ automation: null, autoDisabled: false })),
+      recordRunOutcome: vi.fn(() => ({ automation: null, autoDisabled: false, enteredGrace: false })),
       delete: vi.fn(async () => ({ runningInstanceIds: [] })),
     },
-    retryScheduler: null, now: () => 1, isOneTimeRun: () => false, notifyAutoDisabled: vi.fn(),
+    retryScheduler: null, now: () => 1, isOneTimeRun: () => false, notifyAutoDisabled: vi.fn(), notifyInGrace: vi.fn(),
     emitAutomationState: vi.fn(), untrackInstances: vi.fn(), promotePendingIfAny: async () => undefined, baseRetryDelayMs: 1,
   } as unknown as AutomationTerminalRunHost;
 }

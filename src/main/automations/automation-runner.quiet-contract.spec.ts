@@ -168,7 +168,7 @@ describe('AutomationRunner quiet-reply contract wiring (8c)', () => {
     loopDispatch.mockResolvedValue(undefined);
     vi.mocked(store.claimNextPending).mockReturnValue(null);
     vi.mocked(store.failRunningRuns).mockReturnValue([]);
-    vi.mocked(store.recordRunOutcome).mockReturnValue({ automation: null, autoDisabled: false });
+    vi.mocked(store.recordRunOutcome).mockReturnValue({ automation: null, autoDisabled: false, enteredGrace: false });
     vi.mocked(store.attachInstance).mockImplementation((runId, instanceId) => (
       { ...makeRun('scheduled', makeSnapshot()), id: runId, instanceId }
     ));
