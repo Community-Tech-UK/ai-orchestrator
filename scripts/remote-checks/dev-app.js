@@ -21,6 +21,7 @@
  *   node .../dev-app.js status
  *   node .../dev-app.js start --pc ...                 # a copy on the PC, for a check of Windows paths
  *   node .../dev-app.js worker-start --port <p> --coordinator-port <n> [--codex-login-identity <email>] < token    # a disposable Windows worker for it
+ *                                                                   # (a copy on the test Mac, which has the AI tools, is joined over Tailscale)
  *   node .../dev-app.js worker-stop --port <p>
  *   node .../dev-app.js start --windows ...                         # on the PC's Windows desktop, not its Linux space
  *   node .../dev-app.js seed --port <debugging port>                # stand-ins for a copy with no AI tool signed in
@@ -88,6 +89,8 @@ const INSTALLED_COORDINATOR_PORT = 4878;
 // command line and a Windows script, and remote-run.sh and the Windows script apply this same pattern again.
 const EXPECTED_IDENTITY = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,250}\.[A-Za-z]{2,24}$/;
 const WORKER_LIMIT_MS = 5 * 60_000;
+/** The range Tailscale gives its machines. A worker on the PC is only ever pointed at an address in it. */
+const TAILNET_ADDRESS = /^100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$/;
 /** The longest `extend` may ask for; the far script also refuses anything past 7 days after the copy started. */
 const MAX_EXTEND_HOURS = 168;
 /** How long a revoked worker may stay in its copy's list of nodes before that counts as a failure. */
@@ -127,9 +130,11 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       never shortens a copy's time, touches only the copy on that port, and is refused when it would run longer than
       7 days after it started. The copy still stops by itself at the new time; stop it when the check ends.
   worker-start --port <debugging port> --coordinator-port <port> [--codex-login-identity <email>]
-      Starts a disposable Windows worker on the PC for the copy there and joins it to that copy's coordinator on
-      <coordinator port> (not 4878, the installed Harness's), by Windows's loopback or, when that cannot reach it, by the
-      Linux space's own address. The copy needs its remote nodes server on, from
+      Starts a disposable Windows worker on the PC and joins it to the copy's coordinator on <coordinator port> (not
+      4878, the installed Harness's). For a copy on the PC that is by Windows's loopback or, when that cannot reach it, by
+      the Linux space's own address. For a copy on the test Mac (which has the AI tools the PC lacks) it is by that Mac's
+      Tailscale address, which the Mac reports and proves the coordinator listens on: save the copy's remote nodes host
+      as that address (or 0.0.0.0) as well as its port. The copy needs its remote nodes server on, from
       launch, and a pairing token from it: pipe the token in on stdin, never on the command line. The worker has a
       folder, home, node id and workspace of its own in Windows's temp folder and never touches the installed worker.
       --codex-login-identity <email> writes the worker-local Codex sign-in policy into that worker's own config, naming
@@ -138,7 +143,8 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       login lands in the worker's own home, which worker-stop removes. Without the flag the worker has no policy.
   worker-stop --port <debugging port>
       Stops that worker, removes its folder and revokes its node in the copy (through the debugging port), so the copy
-      no longer lists it; says whether each happened. A copy that stops takes its worker too.
+      no longer lists it; says whether each happened. A copy that stops takes its worker too (stop does it first, so the
+      revoke can still reach the copy); a worker for a copy on another computer also ends by itself 4 hours after it started.
   status
       Lists the copies on each computer.
   seed --port <debugging port>
@@ -888,12 +894,28 @@ async function machineFor(env, port) {
   return { reason: `no computer has a Harness copy on port ${port}`, none: true };
 }
 
+/**
+ * A copy on a Mac may have a worker on the PC, which no stop on the Mac reaches. It goes first, while the copy still
+ * answers on its debugging port and can revoke the worker's node. 0 when there was none or it is confirmed gone.
+ */
+async function stopLinkedWorker(env, port, write) {
+  const record = readWorkerRecord(env, port);
+  if (!record) return 0;
+  const machine = readConfig(env)?.machines.find(entry => entry.host === record.host);
+  if (!machine) {
+    write(`dev-app: the copy's Windows worker was on a computer that is no longer in the test machines, so it was not stopped; its record is ${workerRecordFile(env, port)}.\n`);
+    return 1;
+  }
+  return stopWorker({ machine, port, env, write });
+}
+
 async function stop({ options, env, write }) {
+  const workerCode = await stopLinkedWorker(env, options.port, write);
   const place = await machineFor(env, options.port);
   if (!place.machine) {
     fs.rmSync(stateFile(env, options.port), { force: true });
     write(`dev-app: ${place.reason}${place.none ? ', so there was nothing to stop' : ''}.\n`);
-    return place.none ? 0 : 1;
+    return place.none && !workerCode ? 0 : 1;
   }
   const { sent } = await sendScript(place.machine, `devapp-stop ${options.port}`);
   if (sent.code !== 0 || sent.timedOut) {
@@ -905,7 +927,7 @@ async function stop({ options, env, write }) {
   fs.rmSync(tunnelLogPath(env, options.port), { force: true });
   write(sent.stdout);
   if (!await waitForFreePort(options.port)) write(`dev-app: port ${options.port} is still in use here; something else may hold it.\n`);
-  return 0;
+  return workerCode;
 }
 
 /**
@@ -963,25 +985,30 @@ function resultOf(stdout) {
 }
 
 /**
- * The PC (a computer with a Windows side) that has the copy on this port, for a worker's sake. A worker is only ever
- * made for a live copy, so `needCopy` refuses where none is found; a stop has no such need, as the copy may have gone.
+ * The PC (a computer with a Windows side) for the copy on this port: `{ machine, copyOn }`, `copyOn` being the Mac the copy
+ * is on when `acrossComputers` lets a Mac's copy have its worker on the PC, and null when the copy is on the PC itself or
+ * gone. A worker is only ever made for a live copy, so `needCopy` refuses where none is found; a stop has no such need,
+ * as the copy may have gone. Null when no PC can be named.
  */
-async function windowsMachineFor(env, port, needCopy, write) {
+async function windowsMachineFor(env, port, needCopy, write, acrossComputers = false) {
   const place = await machineFor(env, port);
   if (place.machine) {
-    if (place.machine.platform === 'darwin') {
+    if (place.machine.platform !== 'darwin') return { machine: place.machine, copyOn: null };
+    if (!acrossComputers) {
       write(`dev-app: the copy on port ${port} is on ${place.machine.label}, which has no Windows side. Start the copy with --pc.\n`);
       return null;
     }
-    return place.machine;
+    const pc = copyMachines(readConfig(env), 'pc')[0];
+    if (!pc) write('dev-app: no PC is set up to run a Windows worker for the copy.\n');
+    return pc ? { machine: pc, copyOn: place.machine } : null;
   }
   if (needCopy || !place.none) {
-    write(`dev-app: ${place.reason}${needCopy ? '; start the copy with --pc first' : ''}.\n`);
+    write(`dev-app: ${place.reason}${needCopy ? `; start the copy with ${acrossComputers ? '--mac or --pc' : '--pc'} first` : ''}.\n`);
     return null;
   }
   const machine = copyMachines(readConfig(env), 'pc')[0];
   if (!machine) write('dev-app: no PC is set up, so there is no Windows worker to stop.\n');
-  return machine ?? null;
+  return machine ? { machine, copyOn: null } : null;
 }
 
 /** One Runtime.evaluate over the copy's debugging port; its value, or an error text. */
@@ -1068,10 +1095,47 @@ async function revokeWorkerNode(port, nodeId, write) {
   return { ok: false, revoked: false };
 }
 
+/** The record that a copy on another computer may have a worker on the PC, kept here until that worker is confirmed stopped. */
+function workerRecordFile(env, port) {
+  return path.join(stateDir(env), `${port}.worker.json`);
+}
+
+function readWorkerRecord(env, port) {
+  try {
+    const record = JSON.parse(fs.readFileSync(workerRecordFile(env, port), 'utf8'));
+    return typeof record?.host === 'string' ? record : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The Tailscale address a worker on another computer reaches the copy's coordinator at, asked of the copy's own computer: it
+ * names its address and proves the port accepts connections on it. Null, after saying why, when it cannot. The address is
+ * checked here too, as it goes to the PC.
+ */
+async function coordinatorAddress(copyOn, port, coordinatorPort, write) {
+  const { script, sent: placed } = await sendScript(copyOn, null);
+  if (placed.code !== 0 || placed.timedOut) {
+    write(`dev-app: ${copyOn.label} could not be reached\n`);
+    return null;
+  }
+  const ran = await sshCommand(copyOn, `bash ${script} devapp-coordinator ${port} ${coordinatorPort}`, { timeoutMs: PROBE_LIMIT_MS });
+  const result = ran.code !== 0 || ran.timedOut ? null : resultOf(ran.stdout);
+  if (result?.status === 'listening' && TAILNET_ADDRESS.test(result.address ?? '')) return result.address;
+  const why = !result ? `${copyOn.label} gave no answer` : result.status === 'listening' ? 'it did not give a Tailscale address' : result.reason;
+  write(`dev-app: a worker on the PC cannot join the copy on ${copyOn.label}: ${why}\n`);
+  return null;
+}
+
 async function workerStart({ options, env, write, secretInput }) {
   const { port, coordinatorPort, codexLoginIdentity } = options;
-  const machine = await windowsMachineFor(env, port, true, write);
-  if (!machine) return 1;
+  const found = await windowsMachineFor(env, port, true, write, true);
+  if (!found) return 1;
+  const { machine, copyOn } = found;
+  // Asked before the token is read: a copy that cannot be reached takes nothing from the pipe.
+  const address = copyOn ? await coordinatorAddress(copyOn, port, coordinatorPort, write) : null;
+  if (copyOn && !address) return 1;
   const token = await readSecretPipe(secretInput, 15_000, 'The pairing token');
   try {
     const { script, sent: placed } = await sendScript(machine, null);
@@ -1080,12 +1144,19 @@ async function workerStart({ options, env, write, secretInput }) {
       return 1;
     }
     const started = new Date().toISOString();
-    write(`dev-app: starting a disposable Windows worker on ${machine.label} for the copy on port ${port}\n`);
+    write(`dev-app: starting a disposable Windows worker on ${machine.label} for the copy on port ${port}${copyOn ? ` on ${copyOn.label}, at ${address}` : ''}\n`);
+    if (copyOn) {
+      // Written before anything starts, so a stop of the copy finds the worker even when this start is cut off.
+      fs.mkdirSync(stateDir(env), { recursive: true });
+      fs.writeFileSync(workerRecordFile(env, port), `${JSON.stringify({ host: machine.host, copyHost: copyOn.host, port, startedAt: started })}\n`);
+    }
     // The pipe's own bytes, minus a trailing newline: the secret is never made into a string here.
     let end = token.length;
     while (end > 0 && [0x0a, 0x0d, 0x20].includes(token[end - 1])) end -= 1;
     const input = Buffer.concat([token.subarray(0, end), Buffer.from('\n')]);
-    const ran = await sshCommand(machine, `bash ${script} devapp-worker-start ${port} ${coordinatorPort}${codexLoginIdentity ? ` ${codexLoginIdentity}` : ''}`, { input, timeoutMs: WORKER_LIMIT_MS });
+    // The account comes before the address, `-` standing for none.
+    const extra = address ? ` ${codexLoginIdentity ?? '-'} ${address}` : codexLoginIdentity ? ` ${codexLoginIdentity}` : '';
+    const ran = await sshCommand(machine, `bash ${script} devapp-worker-start ${port} ${coordinatorPort}${extra}`, { input, timeoutMs: WORKER_LIMIT_MS });
     input.fill(0);
     const result = resultOf(ran.stdout);
     if (ran.code !== 0 || ran.timedOut || !result) {
@@ -1094,7 +1165,7 @@ async function workerStart({ options, env, write, secretInput }) {
       const clean = cleared?.status === 'stopped' && cleared.processGone === true && cleared.folderGone === true;
       write(`dev-app: the worker's start on ${machine.label} gave no answer${ran.timedOut ? ' in time' : ''}. `
         + (clean ? 'What it left was removed.\n'
-          : `Its clean-up could not be confirmed: run worker-stop --port ${port}. If ${machine.label} stays unreachable it is removed when the copy stops.\n`));
+          : `Its clean-up could not be confirmed: run worker-stop --port ${port}. If ${machine.label} stays unreachable it is removed when the copy stops${copyOn ? ' or, at the latest, 4 hours after it started' : ''}.\n`));
       if (cleared?.nodeId) await revokeWorkerNode(port, cleared.nodeId, write);
       return 1;
     }
@@ -1108,6 +1179,7 @@ async function workerStart({ options, env, write, secretInput }) {
     write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({
       computer: computerName(machine), port, startedAt: started, joined: result.joined, nodeId: result.nodeId, name: result.name,
       workspace: result.workspace, folder: result.folder, codexLoginPolicy: result.codexLoginPolicy === true,
+      ...(copyOn ? { copyComputer: computerName(copyOn), coordinatorAddress: address } : {}),
     })}\n`);
     return 0;
   } finally {
@@ -1128,38 +1200,50 @@ async function stopRemoteWorker(machine, script, port) {
   }
 }
 
-async function workerStop({ options, env, write }) {
-  const machine = await windowsMachineFor(env, options.port, false, write);
-  if (!machine) return 1;
+/**
+ * Stops the worker of the copy on `port` on `machine`, removes its folder and revokes its node in the copy; says what
+ * happened. 0 when the worker is confirmed gone and revoked (or there was none), else 1. The record that a copy on another
+ * computer has a worker goes only then.
+ */
+async function stopWorker({ machine, port, env, write }) {
   const { script, sent: placed } = await sendScript(machine, null);
   if (placed.code !== 0 || placed.timedOut) {
     write(`dev-app: ${machine.label} could not be reached. The worker stops by itself when its copy does, at its time limit (4 hours unless extended).\n`);
     return 1;
   }
-  const result = await stopRemoteWorker(machine, script, options.port);
+  const result = await stopRemoteWorker(machine, script, port);
   if (!result) {
     write(`dev-app: ${machine.label} gave no answer to the stop. Look with: node ${__filename} status\n`);
     return 1;
   }
   if (result.status === 'none') {
-    write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port: options.port, ...result })}\n`);
+    fs.rmSync(workerRecordFile(env, port), { force: true });
+    write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result })}\n`);
     write(`dev-app: ${result.reason}.\n`);
     return 0;
   }
   const clean = result.status === 'stopped' && result.processGone === true && result.folderGone === true;
-  write(clean ? `dev-app: the Windows worker for port ${options.port} is stopped and its folder removed.\n`
-    : `dev-app: the Windows worker for port ${options.port} could not be confirmed gone (${result.reason ?? 'see the receipt above'}).\n`);
-  const revoked = result.nodeId ? await revokeWorkerNode(options.port, result.nodeId, write) : { ok: true, revoked: false };
-  write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port: options.port, ...result, nodeRevoked: revoked.revoked })}\n`);
+  write(clean ? `dev-app: the Windows worker for port ${port} is stopped and its folder removed.\n`
+    : `dev-app: the Windows worker for port ${port} could not be confirmed gone (${result.reason ?? 'see the receipt above'}).\n`);
+  const revoked = result.nodeId ? await revokeWorkerNode(port, result.nodeId, write) : { ok: true, revoked: false };
+  write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result, nodeRevoked: revoked.revoked })}\n`);
+  if (clean && revoked.ok) fs.rmSync(workerRecordFile(env, port), { force: true });
   return clean && revoked.ok ? 0 : 1;
+}
+
+async function workerStop({ options, env, write }) {
+  const found = await windowsMachineFor(env, options.port, false, write, true);
+  if (!found) return 1;
+  return stopWorker({ machine: found.machine, port: options.port, env, write });
 }
 
 /** sr-start, sr-focus, sr-log and sr-stop: one call to the far script, then what it answered. */
 async function screenReader(action, { options, env, write }) {
   const { port } = options;
   // A stop has no need of the copy: it may have gone, and its screen reader's folder with it.
-  const machine = await windowsMachineFor(env, port, action !== 'stop', write);
-  if (!machine) return 1;
+  const found = await windowsMachineFor(env, port, action !== 'stop', write);
+  if (!found) return 1;
+  const { machine } = found;
   const { script, sent: placed } = await sendScript(machine, null);
   if (placed.code !== 0 || placed.timedOut) {
     write(`dev-app: ${machine.label} could not be reached\n`);

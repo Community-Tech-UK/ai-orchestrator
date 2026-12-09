@@ -15,7 +15,9 @@
 #   devapp-shell <port>                      run a script from stdin beside a copy
 #   devapp-extend <port> <hours>             keep a live copy longer, to 7 days after it started at most
 #   devapp-status                            list the copies here
-#   devapp-worker-start <port> <coordinator> a disposable Windows worker for the copy on <port> (token on stdin); see below
+#   devapp-worker-start <port> <coordinator> [account|-] [tailnet address]   a disposable Windows worker for the copy on <port>
+#                                            (token on stdin), here or, with an address, on another computer; see below
+#   devapp-coordinator <port> <coordinator>  this computer's Tailscale address, and proof the copy's coordinator listens on it
 #   devapp-worker-stop <port>                stop it and remove its folder
 #   devapp-sr <start|focus|log|stop> <port> [seen] the Windows screen reader (NVDA) of a Windows desktop copy; see below
 #   devapp-load <port>                       how busy this machine is, and whether that port's copy is here
@@ -878,6 +880,7 @@ devapp_tidy() {
     [ "$used" = 1 ] || rm -rf "$install" "$install.lock"
   done
   devapp_tidy_windows
+  winworker_tidy_remote
 }
 
 # The same for the installs on Windows, once a windows copy has been made here. An install is unmarked first, so a clean-up
@@ -1511,7 +1514,7 @@ cmd_devapp_providers() {
 }
 
 cmd_devapp_status() {
-  local dir port worker found=0
+  local dir port worker found=0 marker started at
   for dir in "$DEVAPPS"/apps/*; do
     [ -d "$dir" ] || continue
     found=1
@@ -1525,6 +1528,15 @@ cmd_devapp_status() {
     fi
   done
   [ "$found" = 1 ] || echo 'no Harness copies here'
+  for marker in "$DEVAPPS"/winworker-*.remote; do
+    [ -f "$marker" ] || continue
+    port="${marker##*/winworker-}"
+    started="$(awk 'NR == 1 { print $1 }' "$marker" 2>/dev/null)"
+    case "$started" in '' | *[!0-9]*) continue ;; esac
+    at=$((10#$started + DEVAPP_LIFETIME_SECONDS))
+    if [ "$MAC" = 1 ]; then at="$(date -r "$at" +%H:%M)"; else at="$(date -d "@$at" +%H:%M)"; fi
+    echo "a disposable Windows worker here for the copy on port ${port%.remote} on another computer, stops by itself at $at"
+  done
 }
 
 # ---- A disposable Windows worker for a copy (dev-app.js worker-start) --------------------------------------------------
@@ -1544,7 +1556,7 @@ WINWORKER_START_SECONDS="${AIO_WINWORKER_START_SECONDS:-240}"
 # The Windows side's script, sent whole to PowerShell as a file in Windows's temp folder. It sits in a single-quoted
 # string here, so it can hold no single quote.
 WINWORKER_PS='
-param([string]$Action, [int]$Port, [int]$CoordinatorPort, [string]$LinuxAddress = "none")
+param([string]$Action, [int]$Port, [int]$CoordinatorPort, [string]$LinuxAddress = "none", [string]$CoordinatorHost = "none")
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $root = Join-Path ([IO.Path]::GetTempPath()) "aio-lt-winworker-$Port"
@@ -1588,13 +1600,23 @@ if (-not $env:AIO_WORKER_TOKEN) { Say ([ordered]@{ status = "failed"; reason = "
 # checked again here, before it reaches a config file.
 $wantPolicy = "$($env:AIO_WORKER_CODEX_IDENTITY)"
 if ($wantPolicy -ne "" -and $wantPolicy -notmatch "^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,250}\.[A-Za-z]{2,24}$") { Say ([ordered]@{ status = "failed"; reason = "the Codex sign-in account is not a plain email address" }); exit 0 }
+# A copy on another computer is reached at the Tailscale address of that computer, and only there: 100.64.0.0/10, checked again here.
+$remoteHost = $CoordinatorHost -ne "none"
+if ($remoteHost) {
+  $parsedHost = $null
+  if (-not [Net.IPAddress]::TryParse($CoordinatorHost, [ref]$parsedHost) -or $parsedHost.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork `
+      -or $CoordinatorHost -ne $parsedHost.ToString() -or $parsedHost.GetAddressBytes()[0] -ne 100 -or $parsedHost.GetAddressBytes()[1] -lt 64 -or $parsedHost.GetAddressBytes()[1] -gt 127) {
+    Say ([ordered]@{ status = "failed"; reason = "the coordinator address is not a Tailscale address" }); exit 0
+  }
+}
 # The fixture already running for this coordinator and registered, with the same policy, is joined; anything else of ours is replaced.
 $config = Join-Path $root "home\worker-node.json"
 if ((OwnProcesses).Count -gt 0 -and (Test-Path -LiteralPath $config)) {
   $existing = Get-Content -Raw -LiteralPath $config | ConvertFrom-Json
   $registered = (Test-Path -LiteralPath "$root\worker.out") -and (Select-String -Path "$root\worker.out" -Pattern "Registration accepted" -Quiet)
   $havePolicy = if ($existing.codexDeviceLogin -and $existing.codexDeviceLogin.enabled -eq $true) { "$($existing.codexDeviceLogin.expectedIdentity)" } else { "" }
-  if ($registered -and $havePolicy -ceq $wantPolicy -and $existing.coordinatorUrl -match "^ws://[0-9.]+:$CoordinatorPort$") {
+  $sameUrl = if ($remoteHost) { $existing.coordinatorUrl -ceq "ws://${CoordinatorHost}:$CoordinatorPort" } else { $existing.coordinatorUrl -match "^ws://[0-9.]+:$CoordinatorPort$" }
+  if ($registered -and $havePolicy -ceq $wantPolicy -and $sameUrl) {
     Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne "") })
     exit 0
   }
@@ -1640,6 +1662,8 @@ function Test-Reach($address) {
 }
 $tried = @("127.0.0.1")
 if ($LinuxAddress -match "^[0-9]{1,3}(\.[0-9]{1,3}){3}$" -and $LinuxAddress -notlike "127.*") { $tried += $LinuxAddress }
+# A copy on another computer is never on the loopback or Linux space here: only its own Tailscale address is tried.
+if ($remoteHost) { $tried = @($CoordinatorHost) }
 $coordinatorHost = $tried | Where-Object { Test-Reach $_ } | Select-Object -First 1
 if (-not $coordinatorHost) { Fail ("Windows cannot reach the coordinator on port $CoordinatorPort (tried " + ($tried -join ", ") + ")") }
 
@@ -1684,7 +1708,7 @@ Fail ("the worker did not register with the coordinator: " + $tail)
 # Runs the Windows script for one action and prints its result as this file's own result line. The token reaches Windows
 # only as an environment variable (WSLENV), never in a command line or a file.
 winworker_ps() {
-  local action="$1" port="$2" coordinator="${3:-0}" temp temp_here script out line linux_address
+  local action="$1" port="$2" coordinator="${3:-0}" tailnet="${4:-none}" temp temp_here script out line linux_address
   cd "$WINDOWS_MOUNT/c" 2>/dev/null || true
   temp="$("$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -Command '[IO.Path]::GetTempPath()' 2>/dev/null < /dev/null | tr -d '\r')"
   case "$temp" in [A-Za-z]:\\*) ;; *) devapp_result failed 'Windows did not say where its temp folder is'; return 0 ;; esac
@@ -1692,11 +1716,12 @@ winworker_ps() {
   temp_here="$WINDOWS_MOUNT/$(printf '%s' "${temp:0:1}" | tr '[:upper:]' '[:lower:]')/$(printf '%s' "${temp:3}" | tr '\\' '/')"
   [ -n "$temp_here" ] && [ -d "$temp_here" ] || { devapp_result failed 'the Windows temp folder is not reachable from here'; return 0; }
   script="aio-lt-winworker-$port.ps1"
-  # This Linux space's own address, the second way for Windows to reach the coordinator; a stop needs none.
-  [ "$action" != start ] || linux_address="$(linux_space_address)"
+  # This Linux space's own address, the second way for Windows to reach the coordinator; a stop needs none, and a copy on
+  # another computer is reached only at that computer's Tailscale address.
+  [ "$action" != start ] || [ "$tailnet" != none ] || linux_address="$(linux_space_address)"
   printf '%s\n' "$WINWORKER_PS" > "$temp_here/$script"
   out="$("$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$temp$script" \
-    -Action "$action" -Port "$port" -CoordinatorPort "$coordinator" -LinuxAddress "${linux_address:-none}" 2>&1 < /dev/null | tr -d '\r')"
+    -Action "$action" -Port "$port" -CoordinatorPort "$coordinator" -LinuxAddress "${linux_address:-none}" -CoordinatorHost "$tailnet" 2>&1 < /dev/null | tr -d '\r')"
   rm -f -- "$temp_here/$script"
   line="$(printf '%s\n' "$out" | grep '^AIO_WINWORKER_RESULT ' | tail -n 1)"
   if [ -n "$line" ]; then
@@ -1726,6 +1751,49 @@ port_listens_here() {
   return 1
 }
 
+# Whether $1 is an IPv4 address in 100.64.0.0/10, the range Tailscale gives its machines. A disposable worker on another
+# computer is only ever pointed at an address in it, never at a public, LAN or loopback one.
+is_tailnet_address() {
+  local octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+  printf '%s' "$1" | grep -Eq "^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.$octet\.$octet\$"
+}
+
+# This computer's own first Tailscale address, or nothing. AIO_TAILNET_ADDRESSES (space-separated) stands in for the
+# interfaces and is only set by the tests.
+tailnet_address() {
+  local candidate listed
+  if [ -n "${AIO_TAILNET_ADDRESSES:-}" ]; then
+    listed="$AIO_TAILNET_ADDRESSES"
+  elif [ "$MAC" = 1 ]; then
+    listed="$(ifconfig 2>/dev/null | awk '$1 == "inet" { print $2 }')"
+  else
+    listed="$(hostname -I 2>/dev/null)"
+  fi
+  for candidate in $listed; do
+    is_tailnet_address "$candidate" && { printf '%s' "$candidate"; return 0; }
+  done
+  return 1
+}
+
+# A worker made for a copy on another computer has no copy here to take it down. Its marker records when it was made; one past
+# the standard limit (the copy's own, so the copy is gone by then) is stopped and removed here, under the worker's lock.
+winworker_tidy_remote() {
+  local marker port started
+  for marker in "$DEVAPPS"/winworker-*.remote; do
+    [ -f "$marker" ] || continue
+    port="${marker##*/winworker-}"
+    port="${port%.remote}"
+    devapp_port_ok "$port" || continue
+    started="$(awk 'NR == 1 { print $1 }' "$marker" 2>/dev/null)"
+    case "$started" in '' | *[!0-9]*) started=0 ;; esac
+    [ $(($(date +%s) - 10#$started)) -ge "$DEVAPP_LIFETIME_SECONDS" ] || continue
+    winworker_available || continue
+    case "$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port")" in
+      *'"processGone":true'*'"folderGone":true'*) rm -f -- "$marker" "$DEVAPPS/winworker-$port.node" ;;
+    esac
+  done
+}
+
 # Removes a copy's Windows worker as the copy goes, if it made one. Says so plainly when that could not be confirmed.
 winworker_stop_for_copy() {
   local dir="$1" result
@@ -1742,7 +1810,7 @@ winworker_stop_for_copy() {
   esac
 }
 
-# devapp-worker-do <action> <port> [coordinator port]: the part of start and stop that runs under the lock. The worker's
+# devapp-worker-do <action> <port> [coordinator port] [tailnet address]: the part of start and stop that runs under the lock. The worker's
 # node id is kept in a file beside the lock, because the fixture folder that holds it is removed with the worker: a start
 # that was cut off after the worker signed in is cleaned up here with nobody listening, and the later stop must still be
 # able to say which node the copy has to revoke.
@@ -1759,41 +1827,55 @@ cmd_devapp_worker_do() {
   printf '%s\n' "$result"
 }
 
-# devapp-worker-start <port> <coordinator port> [codex sign-in account], with the pairing token on stdin (one line). The
-# copy on <port> must be running here, and the coordinator is always this computer's own (the installed Harness's port is
-# refused). The optional account (a plain email address) becomes the worker's own Codex sign-in policy; it is no secret.
+# devapp-worker-start <port> <coordinator port> [codex sign-in account|-] [tailnet address], with the pairing token on stdin
+# (one line). Without an address the copy on <port> must be running here and the coordinator is always this computer's own
+# (the installed Harness's port is refused). With one, the copy runs on another computer (a Mac, which has the AI tools the
+# PC lacks) and the worker joins its coordinator at that computer's Tailscale address: nothing about the copy is checked
+# here, and the worker is marked in winworker-<port>.remote so the tidy of a later start removes it after the copy's
+# standard limit even when nothing stops it sooner. The optional account (a plain email address, `-` for none) becomes the
+# worker's own Codex sign-in policy; it is no secret.
 cmd_devapp_worker_start() {
-  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" token dir code
+  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" token dir code
+  [ "$identity" != - ] || identity=
   { devapp_port_ok "$port" && devapp_port_ok "$coordinator"; } || { echo 'remote-run.sh: the ports must be numbers from 1024 to 65535' >&2; exit 4; }
   [ "$coordinator" != "$WINWORKER_PRODUCTION_COORDINATOR_PORT" ] || { echo "remote-run.sh: port $WINWORKER_PRODUCTION_COORDINATOR_PORT is the installed Harness's own" >&2; exit 4; }
   if [ -n "$identity" ]; then
     printf '%s' "$identity" | grep -Eq '^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,250}\.[A-Za-z]{2,24}$' \
       || { echo 'remote-run.sh: the Codex sign-in account must be one plain email address' >&2; exit 4; }
   fi
+  if [ -n "$tailnet" ]; then
+    is_tailnet_address "$tailnet" || { echo 'remote-run.sh: the coordinator address must be a Tailscale address (100.64.0.0/10)' >&2; exit 4; }
+  fi
   IFS= read -r token
   case "$token" in '' | *[[:space:][:cntrl:]]*) echo 'remote-run.sh: the pairing token must be one word' >&2; exit 4 ;; esac
   [ "${#token}" -le 4096 ] || { echo 'remote-run.sh: the pairing token is too long' >&2; exit 4; }
   dir="$(devapp_dir "$port")"
-  if ! { devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; }; then
+  if [ -z "$tailnet" ] && ! { devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; }; then
     devapp_result failed 'there is no running Harness copy on that debugging port here'
     return 0
   fi
   winworker_available || { devapp_result failed 'this computer has no Windows side to run a worker on'; return 0; }
   # A copy in this Linux space must already listen on the port. The setting saved in a running copy starts nothing, and
   # a running server asked to start on another port says it did but stays on its old one; Windows could then only report
-  # that it cannot reach the port. A copy on the Windows desktop listens on Windows, where this cannot look.
-  if [ "$(cat "$dir/mode" 2>/dev/null)" != windows ] && ! port_listens_here "$coordinator"; then
+  # that it cannot reach the port. A copy on the Windows desktop listens on Windows, where this cannot look. A copy on
+  # another computer was checked there (devapp-coordinator), and Windows tries the address itself.
+  if [ -z "$tailnet" ] && [ "$(cat "$dir/mode" 2>/dev/null)" != windows ] && ! port_listens_here "$coordinator"; then
     devapp_result failed "nothing listens on port $coordinator here: save the copy's remote nodes port and turn the server on, then restart the copy (stop and start it with the same data folder)"
     return 0
   fi
   mkdir -p "$DEVAPPS"
-  # Marked before anything is made, so a start cut off part-way is still cleaned up when the copy stops.
-  echo "$coordinator" > "$dir/winworker"
+  # Marked before anything is made, so a start cut off part-way is still cleaned up when the copy stops (or, for a copy
+  # elsewhere, when the tidy finds the marker past its time).
+  if [ -n "$tailnet" ]; then
+    printf '%s %s\n' "$(date +%s)" "$tailnet" > "$DEVAPPS/winworker-$port.remote"
+  else
+    echo "$coordinator" > "$dir/winworker"
+  fi
   export AIO_WORKER_TOKEN="$token"
   export AIO_WORKER_CODEX_IDENTITY="$identity"
   export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY${WSLENV:+:$WSLENV}"
   unset token
-  winworker_start_guarded "$port" "$coordinator"
+  winworker_start_guarded "$port" "$coordinator" "$tailnet"
   return 0
 }
 
@@ -1814,9 +1896,9 @@ winworker_kill_tree() {
 # script is told to stop) or runs past its bound is undone here, not left for the copy's own stop hours later: the
 # worker process and folder are removed under the same lock and the mark is dropped once that is confirmed.
 winworker_start_guarded() {
-  local port="$1" coordinator="$2" child watchdog code cut=0 result
+  local port="$1" coordinator="$2" tailnet="${3:-}" child watchdog code cut=0 result
   trap 'cut=1; winworker_kill_tree "$child"' HUP INT TERM PIPE
-  with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do start "$port" "$coordinator" &
+  with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do start "$port" "$coordinator" ${tailnet:+"$tailnet"} &
   child=$!
   # The bound is met by telling this shell, so the one trap above ends the start and finishes before anything else goes on.
   ( sleep "$WINWORKER_START_SECONDS"; kill -TERM "$$" ) >/dev/null 2>&1 &
@@ -1831,7 +1913,7 @@ winworker_start_guarded() {
     result="$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port")"
     case "$result" in
       *'"processGone":true'*'"folderGone":true'*)
-        rm -f -- "$(devapp_dir "$port")/winworker"
+        rm -f -- "$(devapp_dir "$port")/winworker" "$DEVAPPS/winworker-$port.remote"
         devapp_result failed "the worker's start was cut off or ran too long, so it was removed again (cleanup confirmed)" ;;
       *) devapp_result failed "the worker's start was cut off or ran too long, and its clean-up could not be confirmed: run worker-stop" ;;
     esac
@@ -1843,15 +1925,40 @@ winworker_start_guarded() {
 # devapp-worker-stop <port>: stops that port's Windows worker and removes its folder. It only ever touches the fixture
 # folder named for the port, so it is safe to run when nothing is there, or after the copy has gone.
 cmd_devapp_worker_stop() {
-  local port="${1:-}" dir code
+  local port="${1:-}" dir code result
   devapp_port_ok "$port" || exit 4
   dir="$(devapp_dir "$port")"
   winworker_available || { devapp_result none 'this computer has no Windows side, so there is nothing to stop'; return 0; }
   mkdir -p "$DEVAPPS"
-  with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port"
+  result="$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do stop "$port")"
   code=$?
   [ "$code" -ne "$BUSY" ] || { devapp_result busy 'another start or stop of that worker is running'; return 0; }
+  printf '%s\n' "$result"
   rm -f -- "$dir/winworker"
+  # The marker of a worker for a copy elsewhere is the only thing that would remove it later, so it stays until both are gone.
+  case "$result" in *'"processGone":true'*'"folderGone":true'*) rm -f -- "$DEVAPPS/winworker-$port.remote" ;; esac
+}
+
+# devapp-coordinator <port> <coordinator port>, asked of the computer a copy runs on when its worker is to run on another:
+# this computer's own Tailscale address, and proof that the copy's coordinator accepts connections on it. The remote nodes
+# server of a copy listens on 127.0.0.1 unless its host setting says otherwise, which a worker on another computer
+# cannot reach; the reason names the setting to change. AIO_TAILNET_CONNECT_AS stands in for the address that is
+# connected to, and is only set by the tests (nothing here can listen on a Tailscale address).
+cmd_devapp_coordinator() {
+  local port="${1:-}" coordinator="${2:-}" dir address
+  { devapp_port_ok "$port" && devapp_port_ok "$coordinator"; } || { echo 'remote-run.sh: the ports must be numbers from 1024 to 65535' >&2; exit 4; }
+  [ "$coordinator" != "$WINWORKER_PRODUCTION_COORDINATOR_PORT" ] || { echo "remote-run.sh: port $WINWORKER_PRODUCTION_COORDINATOR_PORT is the installed Harness's own" >&2; exit 4; }
+  dir="$(devapp_dir "$port")"
+  if ! { devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; }; then
+    devapp_result failed 'there is no running Harness copy on that debugging port here'
+    return 0
+  fi
+  address="$(tailnet_address)" || { devapp_result failed 'this computer has no Tailscale address, so a worker on another computer cannot reach the copy'; return 0; }
+  if ! (exec 3<>"/dev/tcp/${AIO_TAILNET_CONNECT_AS:-$address}/$coordinator") 2>/dev/null; then
+    devapp_result failed "nothing listens on $address port $coordinator: save the copy's remote nodes host as $address (or 0.0.0.0) and its port, turn the server on, then restart the copy (stop and start it with the same data folder)"
+    return 0
+  fi
+  printf '%s{"status":"listening","address":"%s"}\n' "$RESULT_PREFIX" "$address"
 }
 
 # Refused before anything is stored: a name the recipes don't know never gets a folder here.
@@ -1888,6 +1995,7 @@ case "$command_name" in
   devapp-worker-start) cmd_devapp_worker_start "$@" ;;
   devapp-worker-do) cmd_devapp_worker_do "$@" ;;
   devapp-worker-stop) cmd_devapp_worker_stop "$@" ;;
+  devapp-coordinator) cmd_devapp_coordinator "$@" ;;
   devapp-providers) cmd_devapp_providers ;;
-  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop" >&2; exit 2 ;;
+  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop|devapp-coordinator" >&2; exit 2 ;;
 esac

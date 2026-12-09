@@ -313,6 +313,15 @@ are gone. `worker-stop` also revokes the worker's node in the copy through its d
 minute; the copy drops a dead worker's connection after about 30 seconds) until `remoteNodeList()` no longer lists it.
 The token goes through the environment only, never a command line or a file.
 
+A check that also needs a **signed-in AI tool** (the PC's Linux space has none, so a Plan Queue run is refused there) puts the
+copy on the test Mac instead: `dev-app.js start --mac ...`, the same two settings plus `remoteNodesServerHost` set to the Mac's
+own Tailscale address (find it with `dev-app.js shell --port <p> 'ifconfig | grep "inet 100\."'`; `0.0.0.0` also works),
+then stop and start the copy with the same data folder, issue the token and run the same `worker-start`. The Mac reports its
+address (only 100.64.0.0/10 is accepted) and proves the port listens on it; the Windows worker on the PC then joins that
+address, and the receipt adds `copyComputer` and `coordinatorAddress`. `worker-stop` works the same, and `stop` of the copy stops
+and revokes the worker first. If the copy was lost without a stop, the worker ends by itself 4 hours after it started (the next
+copy started on the PC removes it).
+
 ### A Windows screen reader on a `--windows` copy — what NVDA announces, as text
 
 A check that needs to know what a real screen reader says (a tooltip host, a badge, an icon button) starts the copy with

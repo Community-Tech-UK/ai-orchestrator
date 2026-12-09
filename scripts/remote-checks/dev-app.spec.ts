@@ -79,6 +79,11 @@ case "$cmd" in
       *) echo 'AIO_REMOTE_RESULT {"status":"ready","reason":""}' ;;
     esac
     ;;
+  # The test Mac's answer to which address a worker elsewhere reaches its copy at: the result line in coordinator-<host>
+  # (an empty file is no answer), or a Tailscale address that listens when there is none.
+  *' devapp-coordinator '*)
+    if [ -f "$FAKE_DIR/coordinator-$host" ]; then cat "$FAKE_DIR/coordinator-$host"
+    else echo 'AIO_REMOTE_RESULT {"status":"listening","address":"100.101.102.103"}'; fi ;;
   # The worker's answers come from worker-scenario, apart from the copy's. The token is read from stdin, as the real one is.
   *' devapp-worker-start '*)
     cat > "$FAKE_DIR/worker-token"
@@ -97,6 +102,7 @@ case "$cmd" in
       lost-busy) if [ -e "$FAKE_DIR/busy-seen" ]; then echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":null}'
                  else touch "$FAKE_DIR/busy-seen"; echo 'AIO_REMOTE_RESULT {"status":"busy","reason":"another start or stop of that worker is running"}'; fi ;;
       unclean | lost-unclean) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":false,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
+      none) echo 'AIO_REMOTE_RESULT {"status":"none","reason":"this computer has no Windows side, so there is nothing to stop"}' ;;
       *) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
     esac
     ;;
@@ -1159,22 +1165,135 @@ describe('dev-app Windows worker', () => {
     expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1])).toMatchObject({ codexLoginPolicy: false });
   }, LIMIT);
 
-  it('refuses a copy that is on a Mac, sending nothing', async () => {
+  /** A copy on the test Mac, as a check that needs a signed-in AI tool starts one, with the PC beside it. */
+  async function copyOnMac() {
     const setup = setUp({}, { pc: true });
     const port = await freePort();
     expect((await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--mac'])).code).toBe(0);
+    return { setup, port };
+  }
+  const tokenPipe = () => Readable.from([Buffer.from(`${TOKEN}\n`)]);
+
+  it('joins a copy on the test Mac: the Mac names its Tailscale address, and the PC\'s worker is started at it', async () => {
+    const { setup, port } = await copyOnMac();
     const { code, output, sshLog } = await worker(setup, port);
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(new RegExp(`^far: .* devapp-coordinator ${port} 49791$[\\s\\S]*^pc: .* devapp-worker-start ${port} 49791 - 100\\.101\\.102\\.103$`, 'm'));
+    expect(sshLog).not.toMatch(/^far: .* devapp-worker-start /m);
+    expect(readFileSync(join(setup.fake, 'worker-token'), 'utf8')).toBe(`${TOKEN}\n`);
+    expect(sshLog).not.toContain(TOKEN);
+    expect(output).not.toContain(TOKEN);
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1]!)).toMatchObject({
+      computer: 'windows-pc', copyComputer: 'far', coordinatorAddress: '100.101.102.103', port, nodeId: WORKER_ID,
+    });
+    // Kept until the worker is confirmed stopped, so a stop of the copy finds it.
+    expect(JSON.parse(readFileSync(join(setup.dir, 'dev-apps', `${port}.worker.json`), 'utf8'))).toMatchObject({ host: 'pc', copyHost: 'far', port });
+  }, LIMIT);
+
+  it('puts the Codex sign-in account before the address for a copy on the Mac', async () => {
+    const { setup, port } = await copyOnMac();
+    const { code, sshLog } = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--codex-login-identity', 'someone@example.org'], {
+      workerScenario: 'pass', secretInput: tokenPipe(),
+    });
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 someone@example.org 100\\.101\\.102\\.103$`, 'm'));
+  }, LIMIT);
+
+  it('starts nothing, and reads no token, when the Mac says its coordinator is not reachable from another computer', async () => {
+    const { setup, port } = await copyOnMac();
+    const reason = 'nothing listens on 100.101.102.103 port 49791: save the copy\'s remote nodes host as 100.101.102.103 (or 0.0.0.0)';
+    writeFileSync(join(setup.fake, 'coordinator-far'), `AIO_REMOTE_RESULT ${JSON.stringify({ status: 'failed', reason })}\n`);
+    const secretInput = tokenPipe();
+    const { code, output, sshLog } = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791'], { secretInput });
+    expect(code).toBe(1);
+    expect(output).toContain(`a worker on the PC cannot join the copy on the test Mac: ${reason}`);
+    expect(sshLog).not.toContain('devapp-worker-start');
+    expect(secretInput.readableFlowing).toBeNull();
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(false);
+  }, LIMIT);
+
+  it('refuses an address that is not a Tailscale address, or no answer at all, sending nothing to the PC', async () => {
+    const { setup, port } = await copyOnMac();
+    for (const address of ['192.168.1.5', '127.0.0.1', '100.63.255.255', '100.128.0.1', '100.100.100.256', '100.100.100.100;id', '10.0.0.1', 'hostname']) {
+      writeFileSync(join(setup.fake, 'coordinator-far'), `AIO_REMOTE_RESULT ${JSON.stringify({ status: 'listening', address })}\n`);
+      const refused = await worker(setup, port);
+      expect(refused.code, address).toBe(1);
+      expect(refused.output, address).toContain('it did not give a Tailscale address');
+    }
+    writeFileSync(join(setup.fake, 'coordinator-far'), '');
+    const silent = await worker(setup, port);
+    expect(silent.code).toBe(1);
+    expect(silent.output).toContain('the test Mac gave no answer');
+    expect(silent.sshLog).not.toContain('devapp-worker-start');
+  }, LIMIT);
+
+  it('stops the PC\'s worker for a Mac copy, and revokes its node in the copy', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const expressions = await fakeCopy(port);
+    const stopped = await run(setup, ['worker-stop', '--port', String(port)]);
+    expect(stopped.code).toBe(0);
+    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port}$`, 'm'));
+    expect(stopped.sshLog).not.toMatch(/^far: .* devapp-worker-stop /m);
+    expect(expressions).toHaveLength(1);
+    expect(expressions[0]).toContain(`remoteNodeRevokeNode("${WORKER_ID}")`);
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(false);
+  }, LIMIT);
+
+  it('stops the PC\'s worker before the Mac copy when the copy is stopped, so the revoke can still reach it', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const expressions = await fakeCopy(port);
+    const stopped = await run(setup, ['stop', '--port', String(port)]);
+    expect(stopped.code).toBe(0);
+    expect(stopped.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-stop ${port}$[\\s\\S]*^far: .* devapp-stop ${port}$`, 'm'));
+    expect(expressions).toHaveLength(1);
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(false);
+    expect(existsSync(join(setup.fake, 'copy-far'))).toBe(false);
+  }, LIMIT);
+
+  it('still stops the Mac copy when its worker cannot be confirmed gone, keeps the record and fails the stop', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const stopped = await run(setup, ['stop', '--port', String(port)], { workerScenario: 'unclean' });
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain('could not be confirmed gone');
+    expect(stopped.sshLog).toMatch(new RegExp(`^far: .* devapp-stop ${port}$`, 'm'));
+    expect(existsSync(join(setup.fake, 'copy-far'))).toBe(false);
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(true);
+  }, LIMIT);
+
+  it('forgets the record of a worker that is no longer there, so a later copy on that port starts clean', async () => {
+    const { setup, port } = await copyOnMac();
+    expect((await worker(setup, port)).code).toBe(0);
+    const stopped = await run(setup, ['worker-stop', '--port', String(port)], { workerScenario: 'none' });
+    expect(stopped.code).toBe(0);
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(false);
+  }, LIMIT);
+
+  it('asks the PC nothing when a copy is stopped that never had a worker elsewhere', async () => {
+    const { setup, port } = await copyOnMac();
+    const stopped = await run(setup, ['stop', '--port', String(port)]);
+    expect(stopped.code).toBe(0);
+    expect(stopped.sshLog).not.toContain('devapp-worker-stop');
+  }, LIMIT);
+
+  it('keeps the screen reader off a copy that is on a Mac', async () => {
+    const { setup, port } = await copyOnMac();
+    const { code, output, sshLog } = await run(setup, ['sr-start', '--port', String(port)]);
     expect(code).toBe(1);
     expect(output).toContain('which has no Windows side');
-    expect(sshLog).not.toContain('devapp-worker-start');
+    expect(sshLog).not.toContain('devapp-sr');
   }, LIMIT);
 
   it('refuses when no copy is running on that port, and never reads the token', async () => {
     const setup = setUp({}, { pc: true });
-    const { code, output, sshLog } = await worker(setup, await freePort());
+    const secretInput = tokenPipe();
+    const { code, output, sshLog } = await run(setup, ['worker-start', '--port', String(await freePort()), '--coordinator-port', '49791'], { secretInput });
     expect(code).toBe(1);
-    expect(output).toContain('start the copy with --pc first');
+    expect(output).toContain('start the copy with --mac or --pc first');
     expect(sshLog).not.toContain('devapp-worker-start');
+    expect(secretInput.readableFlowing).toBeNull();
   }, LIMIT);
 
   it('refuses a token that is not piped in or is empty', async () => {
@@ -1607,8 +1726,8 @@ describe('remote-run.sh dev-app commands', () => {
       }
       return dir;
     };
-    const start = (port: number, data: string, mode = 'dev') => spawnSync('bash', [join(base, 'remote-run.sh'), 'devapp-start', String(port), commit, mode], {
-      input: data, encoding: 'utf8',
+    const start = (port: number, data: string, mode = 'dev', env: NodeJS.ProcessEnv = {}) => spawnSync('bash', [join(base, 'remote-run.sh'), 'devapp-start', String(port), commit, mode], {
+      input: data, encoding: 'utf8', env: { ...process.env, ...env },
     });
     // A stopped stand-in stays a zombie until this process collects it, so its exit event is the proof.
     const exits = (job: ChildProcess) => new Promise<boolean>((resolve) => {
@@ -1658,8 +1777,8 @@ esac
 `);
       chmodSync(join(bin, 'powershell.exe'), 0o755);
     }
-    const run = (args: string[], input = '') => spawnSync('bash', [join(far.base, 'remote-run.sh'), ...args], {
-      input, encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: mount },
+    const run = (args: string[], input = '', env: NodeJS.ProcessEnv = {}) => spawnSync('bash', [join(far.base, 'remote-run.sh'), ...args], {
+      input, encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: mount, ...env },
     });
     const read = (name: string) => (existsSync(join(mount, name)) ? readFileSync(join(mount, name), 'utf8') : '');
     // A stand-in job is only a copy's once ps shows its name, which a Mac takes a moment to do after the spawn.
@@ -1709,8 +1828,8 @@ esac
       far.run(['devapp-worker-start', '9444', coordinator], 'placeholder-token\n');
       far.run(['devapp-worker-stop', '9444']);
       const calls = far.read('calls.log').split('\n');
-      expect(calls.find((line) => line.includes('-Action start'))).toMatch(new RegExp(`-CoordinatorPort ${coordinator} -LinuxAddress (none|(?!127\\.)\\d{1,3}(\\.\\d{1,3}){3})$`));
-      expect(calls.find((line) => line.includes('-Action stop'))).toMatch(/-LinuxAddress none$/);
+      expect(calls.find((line) => line.includes('-Action start'))).toMatch(new RegExp(`-CoordinatorPort ${coordinator} -LinuxAddress (none|(?!127\\.)\\d{1,3}(\\.\\d{1,3}){3}) -CoordinatorHost none$`));
+      expect(calls.find((line) => line.includes('-Action stop'))).toMatch(/-LinuxAddress none -CoordinatorHost none$/);
     } finally {
       far.endAll();
     }
@@ -1943,6 +2062,203 @@ esac
       far.endAll();
     }
   }, LIMIT);
+
+  // The Windows script runs only on Windows, so where a real PowerShell is reachable (the PC's Linux space) its syntax is
+  // checked for real: a stray quote or bracket would otherwise show only when a worker starts.
+  const REAL_POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
+  it.skipIf(!existsSync(REAL_POWERSHELL))('writes a Windows worker script that PowerShell parses without errors', () => {
+    const text = readFileSync(join(__dirname, 'remote-run.sh'), 'utf8');
+    const script = /^WINWORKER_PS='\n([\s\S]*?)\n'$/m.exec(text)?.[1];
+    expect(script).toBeTruthy();
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'winworker-ps-')));
+    temps.push(dir);
+    const file = join(dir, 'worker.ps1');
+    writeFileSync(file, `${script}\n`);
+    const windowsPath = execFileSync('wslpath', ['-w', file], { encoding: 'utf8' }).trim();
+    const parsed = spawnSync(REAL_POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command',
+      `$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${windowsPath}', [ref]$null, [ref]$errors); if ($errors) { $errors | ForEach-Object { $_.Message + ' at line ' + $_.Extent.StartLineNumber }; exit 1 } else { 'parsed' }`,
+    ], { encoding: 'utf8' });
+    expect(parsed.stdout.trim(), parsed.stderr).toBe('parsed');
+  }, LIMIT);
+
+  describe('a worker for a copy on another computer', () => {
+    const TAILNET = '100.101.102.103';
+    const MARKER = (far: ReturnType<typeof farWithWindows>, port: number) => join(far.base, `devapps/winworker-${port}.remote`);
+
+    it('names this computer\'s first Tailscale address, and only one in 100.64.0.0/10', async () => {
+      const far = farWithWindows();
+      const coordinator = await far.listen();
+      try {
+        far.copy(9444, '/tmp/aio-lt-w');
+        const ask = (addresses: string) => far.run(['devapp-coordinator', '9444', coordinator], '', { AIO_TAILNET_ADDRESSES: addresses, AIO_TAILNET_CONNECT_AS: '127.0.0.1' }).stdout;
+        expect(ask('192.168.1.4 10.0.0.2 100.63.255.255 100.128.0.1 100.127.255.254 100.64.0.1')).toContain('"status":"listening","address":"100.127.255.254"');
+        expect(ask('100.64.0.0')).toContain('"address":"100.64.0.0"');
+        for (const none of ['', '192.168.1.4 127.0.0.1 100.63.255.255 100.128.0.1 100.100.100.256 100.100.100.1;id']) {
+          expect(ask(none), none).toContain('"reason":"this computer has no Tailscale address');
+        }
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('proves the coordinator accepts connections on that address, naming the setting to change when it does not', async () => {
+      const far = farWithWindows();
+      const closed = createServer();
+      const port = await new Promise<string>(resolve => closed.listen(0, '127.0.0.1', () => resolve(String((closed.address() as { port: number }).port))));
+      await new Promise(resolve => closed.close(resolve));
+      try {
+        far.copy(9444, '/tmp/aio-lt-w');
+        const said = far.run(['devapp-coordinator', '9444', port], '', { AIO_TAILNET_ADDRESSES: TAILNET, AIO_TAILNET_CONNECT_AS: '127.0.0.1' }).stdout;
+        expect(said).toContain(`"reason":"nothing listens on ${TAILNET} port ${port}:`);
+        expect(said).toContain(`save the copy's remote nodes host as ${TAILNET} (or 0.0.0.0)`);
+        expect(said).not.toContain('"status":"listening"');
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('answers only for a ready copy here, a coordinator port that is not the installed Harness\'s, and real ports', async () => {
+      const far = farWithWindows();
+      try {
+        const env = { AIO_TAILNET_ADDRESSES: TAILNET, AIO_TAILNET_CONNECT_AS: '127.0.0.1' };
+        expect(far.run(['devapp-coordinator', '9444', '49791'], '', env).stdout).toContain('"reason":"there is no running Harness copy on that debugging port here"');
+        far.copy(9444, '/tmp/aio-lt-w');
+        expect(far.run(['devapp-coordinator', '9444', '4878'], '', env).status).toBe(4);
+        expect(far.run(['devapp-coordinator', '80', '49791'], '', env).status).toBe(4);
+        expect(far.run(['devapp-coordinator', '9444', 'x'], '', env).status).toBe(4);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('starts a worker for a copy that is not here, at the address given, with no copy marked and a marker of its own', () => {
+      const far = farWithWindows();
+      try {
+        const before = Math.floor(Date.now() / 1000);
+        const started = far.run(['devapp-worker-start', '9444', '49791', '-', TAILNET], 'placeholder-token\n');
+        expect(started.stdout).toContain('AIO_REMOTE_RESULT {"status":"ready"');
+        const calls = far.read('calls.log');
+        expect(calls).toContain(`-Action start -Port 9444 -CoordinatorPort 49791 -LinuxAddress none -CoordinatorHost ${TAILNET}`);
+        expect(far.read('token-seen')).toBe('placeholder-token');
+        expect(far.read('identity-seen')).toBe('');
+        expect(calls).not.toContain('placeholder-token');
+        const [at, address] = readFileSync(MARKER(far, 9444), 'utf8').trim().split(' ');
+        expect(Number(at)).toBeGreaterThanOrEqual(before);
+        expect(address).toBe(TAILNET);
+        expect(existsSync(join(far.base, 'devapps/apps/9444'))).toBe(false);
+        // The PC's own copies are untouched, and status says what the worker is for.
+        expect(far.run(['devapp-status']).stdout).toMatch(/a disposable Windows worker here for the copy on port 9444 on another computer, stops by itself at \d\d:\d\d/);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('takes the Codex sign-in account with an address, and sends the address on to Windows for the range to be checked again', () => {
+      const far = farWithWindows();
+      try {
+        far.run(['devapp-worker-start', '9444', '49791', 'someone@example.org', TAILNET], 'token\n');
+        expect(far.read('identity-seen')).toBe('someone@example.org');
+        const sent = far.read('script-seen');
+        expect(sent).toContain('[string]$CoordinatorHost = "none"');
+        expect(sent).toContain('$parsedHost.GetAddressBytes()[0] -ne 100 -or $parsedHost.GetAddressBytes()[1] -lt 64 -or $parsedHost.GetAddressBytes()[1] -gt 127');
+        expect(sent).toContain('if ($remoteHost) { $tried = @($CoordinatorHost) }');
+        expect(sent).toContain('$existing.coordinatorUrl -ceq "ws://${CoordinatorHost}:$CoordinatorPort"');
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('refuses an address outside 100.64.0.0/10 before touching Windows', () => {
+      const far = farWithWindows();
+      try {
+        for (const bad of ['192.168.1.5', '10.0.0.1', '127.0.0.1', '100.63.0.1', '100.128.0.1', '100.100.100.256', '100.100.100.100;id', '100.64.0', 'localhost', '0.0.0.0']) {
+          expect(far.run(['devapp-worker-start', '9444', '49791', '-', bad], 'token\n').status, bad).toBe(4);
+        }
+        expect(far.read('calls.log')).toBe('');
+        expect(existsSync(MARKER(far, 9444))).toBe(false);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('has no Windows side to start on, and says so without leaving a marker', () => {
+      const none = farWithWindows(false);
+      try {
+        expect(none.run(['devapp-worker-start', '9444', '49791', '-', TAILNET], 'token\n').stdout).toContain('"reason":"this computer has no Windows side');
+        expect(existsSync(MARKER(none, 9444))).toBe(false);
+      } finally {
+        none.endAll();
+      }
+    }, LIMIT);
+
+    it('drops the marker when the worker is confirmed gone, and keeps it when that could not be confirmed', () => {
+      const far = farWithWindows();
+      try {
+        far.run(['devapp-worker-start', '9444', '49791', '-', TAILNET], 'token\n');
+        far.scenario('unclean');
+        expect(far.run(['devapp-worker-stop', '9444']).stdout).toContain('"processGone":false');
+        expect(existsSync(MARKER(far, 9444))).toBe(true);
+        far.scenario('pass');
+        expect(far.run(['devapp-worker-stop', '9444']).stdout).toContain('"processGone":true,"folderGone":true');
+        expect(existsSync(MARKER(far, 9444))).toBe(false);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('removes the marker of a start that was cut off once the worker is confirmed removed', () => {
+      const far = farWithWindows();
+      try {
+        far.scenario('hang');
+        const started = spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-worker-start', '9444', '49791', '-', TAILNET], {
+          input: 'token\n', encoding: 'utf8', env: { ...process.env, AIO_WINDOWS_MOUNT: far.mount, AIO_WINWORKER_START_SECONDS: '1' },
+        });
+        expect(started.stdout, started.stderr).toContain('cut off or ran too long, so it was removed again (cleanup confirmed)');
+        expect(existsSync(MARKER(far, 9444))).toBe(false);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('has the next start here stop a worker past the standard limit, and leave a younger one alone', () => {
+      const far = farWithWindows();
+      try {
+        // Two workers for copies elsewhere: one made five hours ago (past the 4 hour limit), one an hour ago.
+        far.run(['devapp-worker-start', '9444', '49791', '-', TAILNET], 'token\n');
+        far.run(['devapp-worker-start', '9445', '49791', '-', TAILNET], 'token\n');
+        const now = Math.floor(Date.now() / 1000);
+        writeFileSync(MARKER(far, 9444), `${now - 5 * 3600} ${TAILNET}\n`);
+        writeFileSync(MARKER(far, 9445), `${now - 3600} ${TAILNET}\n`);
+        writeFileSync(join(far.base, 'devapps/winworker-9444.node'), 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb\n');
+        // A start that ends at once as another live test's copy holds the port, after its tidy.
+        far.copy(9446, '/tmp/aio-lt-other');
+        expect(far.start(9446, '/tmp/aio-lt-mine', 'dev', { AIO_WINDOWS_MOUNT: far.mount }).stdout).toContain('"status":"taken"');
+        const stops = far.read('calls.log').split('\n').filter(line => line.includes('-Action stop'));
+        expect(stops).toHaveLength(1);
+        expect(stops[0]).toContain('-Port 9444 ');
+        expect(existsSync(MARKER(far, 9444))).toBe(false);
+        expect(existsSync(join(far.base, 'devapps/winworker-9444.node'))).toBe(false);
+        expect(existsSync(MARKER(far, 9445))).toBe(true);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+
+    it('keeps the marker of a worker past its limit that could not be confirmed stopped, to be tried again', () => {
+      const far = farWithWindows();
+      try {
+        far.run(['devapp-worker-start', '9444', '49791', '-', TAILNET], 'token\n');
+        writeFileSync(MARKER(far, 9444), `${Math.floor(Date.now() / 1000) - 5 * 3600} ${TAILNET}\n`);
+        far.scenario('unclean');
+        far.copy(9446, '/tmp/aio-lt-other');
+        far.start(9446, '/tmp/aio-lt-mine', 'dev', { AIO_WINDOWS_MOUNT: far.mount });
+        expect(far.read('calls.log')).toContain('-Action stop -Port 9444');
+        expect(existsSync(MARKER(far, 9444))).toBe(true);
+      } finally {
+        far.endAll();
+      }
+    }, LIMIT);
+  });
 
   describe('devapp-extend', () => {
     const HOUR = 3600;
