@@ -68,6 +68,7 @@
     "audit:queue-coder-outcomes": "node scripts/queue-coder-outcomes-report.mjs",
     "audit:claude-cost": "node scripts/claude-cost-audit-report.mjs",
     "audit:codex-helpers": "node scripts/codex-helper-trial-report.mjs",
+    "audit:codex-checker-pass-rates": "tsx scripts/codex-helper-checker-pass-rates.ts",
     "audit:context-ceiling": "node scripts/context-ceiling-replay.mjs",
     "audit:rtk-trial": "node scripts/rtk-trial-report.mjs",
     "audit:plan-reads": "node scripts/plan-read-count.mjs",

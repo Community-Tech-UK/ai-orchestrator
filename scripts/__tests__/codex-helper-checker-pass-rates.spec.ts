@@ -81,3 +81,29 @@ describe('Phase-1 trial-report contract', () => {
     expect(rows.excludedMixed).toBe(0);
   });
 });
+
+describe('checker pass-rate summary edges', () => {
+  it('counts a verdict that is neither PASS nor FAIL as unknown and never as a pass', () => {
+    const rows = summarizeCheckerPassRates([
+      { id: 'notes', verdict_json: '{"verdict":"PASS_WITH_NOTES"}' }, { id: 'empty', verdict_json: '{}' },
+      { id: 'lowercase', verdict_json: '{"verdict":"pass"}' }, { id: 'null-json', verdict_json: 'null' },
+    ], [policy('notes'), policy('empty'), policy('lowercase'), policy('null-json')]);
+    expect(rows.arms.off).toEqual({ passed: 0, failed: 0, unknown: 4, passRate: null });
+  });
+
+  it('leaves an item with no exposure, an unapplied one or a non-queue one out of both arms', () => {
+    const rows = summarizeCheckerPassRates([{ id: 'ghost', verdict_json: '{"verdict":"PASS"}' }, { id: 'chat', verdict_json: '{"verdict":"PASS"}' }],
+      [{ ...policy('chat'), sessionKind: 'chat' }]);
+    expect(rows.unassigned).toBe(2);
+    expect(rows.arms.off.passed + rows.arms.full.passed).toBe(0);
+  });
+
+  it('reports a rate only from decided items, one per side', () => {
+    const rows = summarizeCheckerPassRates([
+      { id: 'a', verdict_json: '{"verdict":"PASS"}' }, { id: 'b', verdict_json: '{"verdict":"PASS"}' },
+      { id: 'c', verdict_json: '{"verdict":"FAIL"}' }, { id: 'd', verdict_json: null },
+    ], [policy('a', 'full'), policy('b', 'full'), policy('c', 'full'), policy('d', 'full')]);
+    expect(rows.arms.full).toEqual({ passed: 2, failed: 1, unknown: 1, passRate: 2 / 3 });
+    expect(rows.arms.off.passRate).toBeNull();
+  });
+});

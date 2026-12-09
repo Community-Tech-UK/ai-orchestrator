@@ -299,7 +299,61 @@ export interface AutomationTrialArmAggregate extends Record<string, unknown> {
   runs: AutomationRunCounts;
 }
 
+/** One half's result under December plan 02's written rule. */
+export interface CodexSettlementEntry<Setting extends string> {
+  setting: Setting;
+  reason: string;
+  /** Unknown or unreadable evidence in plain words with its count; empty when nothing was missing. */
+  missing: string[];
+  /** The report's own, stricter verdict, shown beside the result; it decides nothing here. */
+  reportVerdict: string;
+}
+
+export interface CodexHarnessWorkSettlement extends CodexSettlementEntry<'off' | 'full' | 'wait'> {
+  /** Share of landed queue jobs per side, and `(full - off)` in points; only when both sides were known. */
+  landedShareOff?: number;
+  landedShareFull?: number;
+  landedDropPoints?: number;
+}
+
+export interface CodexChatsSettlement extends CodexSettlementEntry<'economy' | 'full' | 'economy-in-14-days' | 'wait'> {
+  /** Cheaper's drop per turn against Full, and its wall-clock ratio; only for a report verdict that tested them. */
+  tokenDrop?: number;
+  wallClockRatio?: number;
+  unit?: 'credits' | 'tokens';
+}
+
+export interface CodexSettlement {
+  harnessWork: CodexHarnessWorkSettlement;
+  chats: CodexChatsSettlement;
+}
+
+/** The `--json` data (`runReport`'s result) that `settleCodexHelperTrial` reads. */
+export interface CodexSettlementInput {
+  verdict: { harnessWork: string; chats: string };
+  trialAgeDays: { chats: number; harnessWork: number };
+  unknownRollouts: { missing: number; unreadable: number };
+  policyRecords: { unparsableLines: number };
+  unknownItems: string[];
+  offGraphBreaches: string[];
+  unknownChatThreads: string[];
+  loopDbReadable: boolean;
+  planQueueArms: Record<string, { landedShare: number | null }>;
+  chats: Record<string, { meanInputPerTurn: number | null; meanCreditsMicrosPerTurn?: number | null; medianWallClockMs: number | null }>;
+  units: { harnessWork: 'credits' | 'tokens'; chats: 'credits' | 'tokens' };
+}
+
+/**
+ * December plan 02, Step 4: the setting its written rule chooses for each half. Harness work gives
+ * `off`, `full` or `wait`; chats give `economy`, `full`, `economy-in-14-days` or `wait`. Throws on a
+ * report verdict it does not know.
+ */
+export declare function settleCodexHelperTrial(data: CodexSettlementInput): CodexSettlement;
+
 export declare function runReport(argv?: string[]): Promise<Record<string, unknown> & {
+  settlement: CodexSettlement;
+  /** Chat threads with at least three turns per side: the count the chats test uses. */
+  chatThreadsTested: Record<string, number>;
   kindTable: Record<string, Record<string, unknown>> & {
     child: Record<string, ChildTrialArmAggregate>;
     review: Record<string, ReviewTrialArmAggregate>;

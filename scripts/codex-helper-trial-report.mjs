@@ -1435,6 +1435,108 @@ export function computeVerdict({ chats, planQueue, kinds, counts }) {
   }
 }
 
+// ── Settlement (December plan 02, Step 4) ───────────────────────────────────
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const pct = (n) => `${(n * 100).toFixed(1)}%`;
+
+function unreadableAndDamaged(data) {
+  const missing = [];
+  const unreadable = data.unknownRollouts?.unreadable ?? 0;
+  if (unreadable > 0) missing.push(plural(unreadable, 'Codex session record that could not be read', 'Codex session records that could not be read'));
+  const damaged = data.policyRecords?.unparsableLines ?? 0;
+  if (damaged > 0) missing.push(plural(damaged, 'damaged session-policy record', 'damaged session-policy records'));
+  return missing;
+}
+
+function settleHarnessWork(data) {
+  const missing = unreadableAndDamaged(data);
+  const unknownItems = data.unknownItems?.length ?? 0;
+  if (unknownItems > 0) missing.push(plural(unknownItems, 'queue job whose cost could not be worked out', 'queue jobs whose cost could not be worked out'));
+  const breaches = data.offGraphBreaches?.length ?? 0;
+  if (breaches > 0) missing.push(plural(breaches, 'session on the helpers-off side that still started a helper', 'sessions on the helpers-off side that still started a helper'));
+  if (data.loopDbReadable === false) missing.push('the queue database could not be read');
+  const reportVerdict = data.verdict.harnessWork;
+  const days = data.trialAgeDays.harnessWork;
+  const result = (setting, reason) => ({ setting, reason, missing, reportVerdict });
+
+  if (missing.length > 0) return result('off', 'the evidence is incomplete, so the default for Harness work applies');
+  if (reportVerdict === 'pending' || reportVerdict === 'no-data') {
+    return days < VERDICT_RULES.maxDays
+      ? result('wait', `the sample is too short and the trial is ${days.toFixed(1)} of ${VERDICT_RULES.maxDays} days old`)
+      : result('off', `the sample is still too short after ${VERDICT_RULES.maxDays} days, so the default applies`);
+  }
+  if (reportVerdict === 'apply-defaults') return result('off', `the sample is still too short after ${VERDICT_RULES.maxDays} days, so the default applies`);
+  if (!['off-justified', 'split', 'full-keeps-plan-queue'].includes(reportVerdict)) {
+    throw new Error(`Unrecognised Harness-work verdict: ${reportVerdict}`);
+  }
+  const off = data.planQueueArms?.off?.landedShare;
+  const full = data.planQueueArms?.full?.landedShare;
+  if (typeof off !== 'number' || typeof full !== 'number') {
+    missing.push('the share of queue jobs that landed on one side');
+    return result('off', 'the landing shares are not both known, so the default applies');
+  }
+  const dropPoints = atRulePrecision((full - off) * 100);
+  const figures = { landedShareOff: off, landedShareFull: full, landedDropPoints: dropPoints };
+  return dropPoints > VERDICT_RULES.harnessWorkLandedDropPoints
+    ? { ...result('full', `without helpers ${pct(off)} of queue jobs landed against ${pct(full)} with them, ${dropPoints.toFixed(1)} points fewer (more than ${VERDICT_RULES.harnessWorkLandedDropPoints})`), ...figures }
+    : { ...result('off', `without helpers ${pct(off)} of queue jobs landed against ${pct(full)} with them, ${dropPoints.toFixed(1)} points fewer (${VERDICT_RULES.harnessWorkLandedDropPoints} or less)`), ...figures };
+}
+
+function settleChats(data) {
+  const missing = unreadableAndDamaged(data);
+  const unknownChats = data.unknownChatThreads?.length ?? 0;
+  if (unknownChats > 0) missing.push(plural(unknownChats, 'chat with no usage reading', 'chats with no usage readings'));
+  const reportVerdict = data.verdict.chats;
+  const days = data.trialAgeDays.chats;
+  const result = (setting, reason) => ({ setting, reason, missing, reportVerdict });
+
+  if (missing.length > 0) return result('economy', 'the evidence is incomplete, so the default for chats applies');
+  if (reportVerdict === 'pending' || reportVerdict === 'no-data') {
+    return days < VERDICT_RULES.maxDays
+      ? result('wait', `the sample is too short and the trial is ${days.toFixed(1)} of ${VERDICT_RULES.maxDays} days old`)
+      : result('economy', `the sample is still too short after ${VERDICT_RULES.maxDays} days, so the default applies`);
+  }
+  if (reportVerdict === 'apply-defaults') {
+    return result('economy', `too few chats to compare after ${VERDICT_RULES.maxDays} days, so the default applies`);
+  }
+  if (!['cheaper-justified', 'full-stays'].includes(reportVerdict)) throw new Error(`Unrecognised chats verdict: ${reportVerdict}`);
+
+  const cheaper = data.chats?.cheaper ?? data.chats?.economy;
+  const full = data.chats?.full;
+  const credits = data.units?.chats === 'credits';
+  const cheaperTokens = credits ? cheaper?.meanCreditsMicrosPerTurn : cheaper?.meanInputPerTurn;
+  const fullTokens = credits ? full?.meanCreditsMicrosPerTurn : full?.meanInputPerTurn;
+  const cheaperWall = cheaper?.medianWallClockMs;
+  const fullWall = full?.medianWallClockMs;
+  const known = (n) => typeof n === 'number' && Number.isFinite(n);
+  if (!known(cheaperTokens) || !known(fullTokens) || fullTokens <= 0 || !known(cheaperWall) || !known(fullWall) || fullWall <= 0) {
+    missing.push('a token or wall-clock figure for one side of the chat comparison');
+    return result('economy', 'the chat figures are not all known, so the default applies');
+  }
+  const tokenDrop = atRulePrecision(1 - cheaperTokens / fullTokens);
+  const wallClockRatio = atRulePrecision(cheaperWall / fullWall);
+  const figures = { tokenDrop, wallClockRatio, unit: credits ? 'credits' : 'tokens' };
+  const summary = `Cheaper saved ${pct(tokenDrop)} a turn and took ${wallClockRatio.toFixed(2)} times as long as Full`;
+  const savesEnough = tokenDrop >= VERDICT_RULES.chatsTokenDrop;
+  const quickEnough = wallClockRatio <= VERDICT_RULES.chatsWallClockRatio;
+  if (savesEnough && quickEnough) return { ...result('economy-in-14-days', `${summary}: both tests passed`), ...figures };
+  const failed = [
+    savesEnough ? null : `under the ${pct(VERDICT_RULES.chatsTokenDrop)} needed`,
+    quickEnough ? null : `over the ${VERDICT_RULES.chatsWallClockRatio} times allowed`,
+  ].filter(Boolean);
+  return { ...result('full', `${summary}: ${failed.join(' and ')}`), ...figures };
+}
+
+/**
+ * December plan 02, Step 4: turn the `--json` data into the settings the plan's written rule
+ * chooses. The report's own verdict is carried beside each result and decides nothing here.
+ * Harness work gives `off | full | wait`; chats give `economy | full | economy-in-14-days | wait`.
+ */
+export function settleCodexHelperTrial(data) {
+  return { harnessWork: settleHarnessWork(data), chats: settleChats(data) };
+}
+
 // ── Rendering ───────────────────────────────────────────────────────────────
 
 const fmtTok = (n) => (n === null || n === undefined ? '—' : Math.round(n).toLocaleString('en-US'));
@@ -1532,6 +1634,13 @@ export function renderReport(data) {
   console.log(`- Chats: ${data.verdict.chats}`);
   for (const note of data.verdict.notes ?? []) console.log(`- ${note}`);
   console.log('\n"Full" always stays available for both, in Settings. With 20 items per group, a 10-point landing difference is a direction, not proof.');
+
+  const settledLine = (label, entry) => `- ${label}: **${entry.setting}** (the report's own verdict: ${entry.reportVerdict}). ${entry.reason[0].toUpperCase()}${entry.reason.slice(1)}. Missing: ${entry.missing.length ? entry.missing.join('; ') : 'none'}.`;
+  console.log('\n### Settled by the written rule (December plan 02)\n');
+  console.log(settledLine('Harness work', data.settlement.harnessWork));
+  console.log(settledLine('Chats', data.settlement.chats));
+  const passRateSince = data.since.startsWith('(') ? '<date>' : data.since;
+  console.log(`\nChecker pass rates (shown beside, decide nothing): npm run audit:codex-checker-pass-rates -- --since ${passRateSince}`);
 }
 
 // ── Main ────────────────────────────────────────────────────────────────────
@@ -1938,8 +2047,10 @@ export async function runReport(argv = process.argv.slice(2)) {
     damagedRollouts,
     unknownChatThreads,
     units: trialUnits(chats, planQueue.perArm),
+    chatThreadsTested: chatThreads,
     verdict,
   };
+  data.settlement = settleCodexHelperTrial(data);
 
   if (options.json) {
     console.log(JSON.stringify(data, null, 2));

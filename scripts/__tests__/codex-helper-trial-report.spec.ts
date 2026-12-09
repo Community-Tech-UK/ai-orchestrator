@@ -1521,6 +1521,12 @@ describe.skipIf(!hasSqlite3())('codex-helper-trial-report (end to end)', () => {
     expect(output).toContain('Trial sample incomplete');
     expect(output).toContain('- Harness work: pending');
     expect(output).toContain('- Chats: pending');
+
+    // Two days into each trial, a short sample waits, and the footer names the pass-rate command.
+    const settled = output.slice(output.indexOf('### Settled by the written rule (December plan 02)'));
+    expect(settled).toContain('- Harness work: **wait** (the report\'s own verdict: pending)');
+    expect(settled).toContain('- Chats: **wait** (the report\'s own verdict: pending)');
+    expect(settled).toContain('Checker pass rates (shown beside, decide nothing): npm run audit:codex-checker-pass-rates -- --since 2026-10-01T00:00:00.000Z');
   });
 
   it('reports multi-run automation outcomes separately from thread completion', () => {
@@ -1822,6 +1828,23 @@ describe.skipIf(!hasSqlite3())('codex-helper-trial-report (end to end)', () => {
     expect(report.unknownRollouts.unreadable).toBe(1);
     expect(report.verdict.chats).not.toBe('cheaper-justified');
     expect(report.verdict.harnessWork).not.toBe('off-justified');
+    // The rule has already answered, so the exit-1 run still carries it (Step 5 acts on it) with the tested chat counts.
+    const { settlement, chatThreadsTested } = report as unknown as {
+      settlement: { harnessWork: { setting: string; missing: string[] }; chats: { setting: string; missing: string[] } };
+      chatThreadsTested: Record<string, number>;
+    };
+    expect(settlement.harnessWork.setting).toBe('off');
+    expect(settlement.chats.setting).toBe('economy');
+    expect(settlement.chats.missing).toContain('1 Codex session record that could not be read');
+    expect(Object.values(chatThreadsTested).every((n) => Number.isInteger(n))).toBe(true);
+    const text = spawnSync(process.execPath, [
+      scriptPath, '--since', '2026-10-01',
+      '--policy-dir', fixture.policyDir, '--state-db', fixture.stateDb,
+      '--sessions-dir', fixture.sessionsDir, '--loop-db', fixture.loopDb, '--cost-dir', fixture.costDir, '--rlm-db', fixture.rlmDb,
+    ], { encoding: 'utf8', env: { ...process.env, AIO_CODEX_HELPERS_SQLITE_DRIVER: 'cli' } });
+    expect(text.status).toBe(1);
+    expect(text.stdout).toContain('- Harness work: **off**');
+    expect(text.stdout).toContain('- Chats: **economy**');
   });
 
   it('fails closed when the state graph cannot establish helper descendants', () => {

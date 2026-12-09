@@ -1,6 +1,6 @@
 /**
  * Checker pass rate per helper-trial arm (Oct-2 Phase A, T3 step 1): read-only, from the policy log and
- * `plan_queue_items`. Run: npx tsx scripts/codex-helper-checker-pass-rates.ts --since YYYY-MM-DD
+ * `plan_queue_items`. Run: npm run audit:codex-checker-pass-rates -- --since YYYY-MM-DD
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -49,7 +49,7 @@ function main(): void {
   const raw = execFileSync('sqlite3', ['-readonly', '-json', db, `SELECT id, verdict_json FROM plan_queue_items WHERE updated_at >= ${since} AND updated_at < ${until}`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const items = JSON.parse(raw || '[]') as ItemOutcome[];
   process.stdout.write(JSON.stringify({ since: new Date(since).toISOString(), until: new Date(until).toISOString(), measure: 'Latest checker verdict per item; pass / (pass + fail), with missing verdicts reported separately',
-    limitations: ['No per-round history exists yet; this is not an all-round checker pass rate.', 'It is not yet part of the helper trial report.', 'A week of comparable evidence and a settings migration are required before changing the trial default.'],
+    limitations: ['No per-round history exists yet; this is not an all-round checker pass rate.', 'A week of comparable evidence and a settings migration are required before changing the trial default.'],
     ...summarizeCheckerPassRates(items, policies) }, null, 2) + '\n');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
