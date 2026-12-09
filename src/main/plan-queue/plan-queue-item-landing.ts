@@ -212,7 +212,7 @@ export class PlanQueueItemLanding {
     } else if (closeDocuments) {
       notes.push(...(await this.finishDocuments(item, repoRoot, baseBranch)));
     }
-    if (!closeDocuments) notes.push(...(await workSourceFor(item.sourceKind).noteOpenLanding(item, run, () => host.store.listItems(item.runId))));
+    if (!closeDocuments) notes.push(...(await workSourceFor(item.sourceKind).noteOpenLanding(item, run, () => host.store.listItems(item.runId), host.store)));
     // The plan stays open for later steps: mark the sentences a direct change overtook, so their jobs and checkers
     // read the note instead of the stale text. A closed plan has no later job, so a whole-document job writes none.
     if (!closeDocuments && run.kind === 'plans' && item.section != null) {

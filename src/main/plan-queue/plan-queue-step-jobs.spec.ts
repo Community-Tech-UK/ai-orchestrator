@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,7 +9,7 @@ import { WorkAdmission } from '../work-admission/work-admission';
 import { workSourceFor } from './plan-queue-work-sources';
 import { roundsKey, stepLabelFor, stepPlanProblem } from './plan-queue-sections';
 import { runToDto } from './plan-queue-messages';
-import { extractPlan, planSteps } from './plan-queue-plan-extract';
+import { extractPlan, planSteps, stepTextCode } from './plan-queue-plan-extract';
 import { buildVerifierPrompt, buildWorkerPrompt } from './plan-queue-prompts';
 import { pumpPlanQueue } from './plan-queue-pump';
 import { applyTriageRecords, reconcileWaitingDocuments } from './plan-queue-readiness';
@@ -111,6 +111,43 @@ describe('finding and starting a big plan', () => {
         expect(items.at(-1)!.section ?? null).toBeNull();
         for (const item of items) store.upsertItem({ ...item, state: 'landed' });
       }
+    });
+  });
+
+  describe('a plan whose steps have landed', () => {
+    const landed = ['# Landed', ...filler, '## Step 1. A', 'Words.', '## Step 2. B', '- [ ] b', '## Step 3. C', '- [ ] c'].join('\n');
+
+    it('gives a job only to the steps that are not landed, edited or reopened', async () => {
+      const file = plan('landed_plan.md', landed);
+      const steps = planSteps(landed)!;
+      const row = (number: number, open = steps[number - 1].open) => ({ documentPath: file, section: number, landedCommit: 'abc123456', landedAt: 1,
+        textCode: stepTextCode(landed, steps[number - 1]), openBoxes: open, tickWritten: false });
+      for (const number of [1, 2, 3]) store.stepLandings.save(row(number));
+      expect((await start({ queueDirectly: true })).filter(item => item.section != null)).toEqual([]);
+      // Step 2 is edited, step 3 has more boxes open than at its landing.
+      store.stepLandings.save({ ...row(2), textCode: 'changed-words-000' });
+      store.stepLandings.save(row(3, 0));
+      const later: PlanQueueRun = { ...run, id: 'later' };
+      store.upsertRun(later);
+      let id = 0;
+      claimDocumentsAndCreateItems({ store, now: () => 100, newId: () => `later-${++id}` }, later, await workSourceFor('markdown').discover(folder, { kind: 'plans' }), { queueDirectly: true });
+      expect(store.listItems('later').map(item => [item.section, item.state])).toEqual([[2, 'queued'], [3, 'queued']]);
+    });
+
+    it('records a landed step in the queue table through the work source, with the tick for a step with no boxes', async () => {
+      const file = plan('landed_plan.md', landed);
+      const job = newPlanQueueItem('job', 'run', file, 1, { state: 'landed', section: 1, landedCommit: 'abc1234567890', branchName: 'queue/x' });
+      store.upsertItem(job);
+      const notes = await workSourceFor('markdown').noteOpenLanding(job, run, () => [job], store);
+      expect(notes).toEqual([]);
+      expect(readFileSync(file, 'utf8')).toMatch(/## Step 1\. A\n\n- \[x\] Landed by the queue on \d+ \w+ \d{4} \(commit abc123456\)\.\n/);
+      expect(store.stepLandings.list(file)).toEqual([expect.objectContaining({ section: 1, tickWritten: true, openBoxes: 0 })]);
+      // A step with boxes gets a record and no tick.
+      const second = newPlanQueueItem('job-2', 'run', file, 2, { state: 'landed', section: 2, landedCommit: 'def4567890123' });
+      store.upsertItem(second);
+      await workSourceFor('markdown').noteOpenLanding(second, run, () => [job, second], store);
+      expect(readFileSync(file, 'utf8').match(/Landed by the queue/g)).toHaveLength(1);
+      expect(store.stepLandings.list(file).find(entry => entry.section === 2)).toMatchObject({ tickWritten: false, openBoxes: 1 });
     });
   });
 

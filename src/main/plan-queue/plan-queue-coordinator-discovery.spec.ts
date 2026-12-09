@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -128,6 +128,17 @@ describe('coordinator document selection', () => {
     expect(instances.createInstance).not.toHaveBeenCalled();
     // The direct decision is durable, including after a fresh store read.
     expect(new PlanQueueStore(db).listItems(run.id)[0].state).toBe('queued');
+  });
+
+  it('settles the landed-step records of a plan before it claims the plan\'s steps', async () => {
+    vi.spyOn(coordinator, 'requestPump').mockImplementation(() => undefined);
+    const filler = Array.from({ length: 21 }, (_, n) => `- [ ] filler ${n}`);
+    const file = write('docs/plans/seeded_plan.md', ['# Seeded', ...filler, '## Step 1. Landed long ago', 'Words.', '## Step 2. Open', '- [ ] to do'].join('\n'));
+    store.stepLandings.save({ documentPath: file, section: 1, landedCommit: 'abc123456789', landedAt: Date.now(), textCode: null, openBoxes: null, tickWritten: false });
+    const { run } = await coordinator.startRun({ parentInstanceId: 'parent', kind: 'plans', glob: 'docs/plans/seeded_plan.md' });
+    expect(store.listItems(run.id).map(item => [item.section, item.state])).toEqual([[2, 'queued']]);
+    expect(store.stepLandings.list(file)).toEqual([expect.objectContaining({ section: 1, tickWritten: true, openBoxes: 0, textCode: expect.stringMatching(/^[0-9a-f]{16}$/) })]);
+    expect(readFileSync(file, 'utf8')).toContain('## Step 1. Landed long ago\n\n- [x] Landed by the queue on');
   });
 
   it('exposes persisted checklist coverage through both single and bulk run reads', async () => {

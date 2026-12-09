@@ -9,6 +9,7 @@ import { isProviderExcludedFromAutomation } from '../providers/automation-provid
 import { preflightPlanQueueRun } from './plan-queue-run-preflight';
 import { assertRunReady } from './plan-queue-run-readiness';
 import { claimDocumentsAndCreateItems } from './plan-queue-run-start';
+import { settleLandedSteps } from './plan-queue-sections';
 import { workSourceForRun } from './plan-queue-work-sources';
 import { defaultRunConfigFor } from './plan-queue-default-gates';
 import { resolveRunGates, savedChecklistFor } from './plan-queue-folder-checklists';
@@ -147,6 +148,14 @@ export async function createPlanQueueRun(input: StartRunInput, host: RunCreateHo
     } : {}),
   });
   const documents = await workSourceForRun({ kind: input.kind }).discover(repoRoot, { kind: input.kind, glob });
+  // Old landing records get their text code and tick before any step is claimed; the claiming block below has no awaits.
+  if (input.kind === 'plans') {
+    for (const document of documents) {
+      // A plan that cannot be settled now is read as it stands: its steps with no code yet count as not landed.
+      try { await settleLandedSteps(host.store, document.ref); }
+      catch (error) { logger.warn('Landed steps could not be settled', { document: document.ref, error: error instanceof Error ? error.message : String(error) }); }
+    }
+  }
   // No await from here until the items are written: reading the owned set and
   // claiming documents is atomic on the main thread, so two concurrent starts
   // cannot both claim one document.

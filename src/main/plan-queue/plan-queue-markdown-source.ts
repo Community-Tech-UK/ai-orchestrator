@@ -24,7 +24,7 @@ import { comparePinnedUnchecked, extractChecklistItems, readPlanPin } from './pl
 import { documentContentSha256 } from './plan-queue-progress';
 import { buildFixPrompt, buildResumePrompt, buildStepUpInstruction, buildStepUpPrompt, buildVerifierPrompt, buildWorkerPrompt } from './plan-queue-prompts';
 import { missingDocumentNote, reconcileWaitingDocuments } from './plan-queue-readiness';
-import { finishesPlan, stepPlanProblem, stepsToRun } from './plan-queue-sections';
+import { finishesPlan, recordStepLanding, stepPlanProblem, stepsToRun } from './plan-queue-sections';
 import { completedDocumentPath } from './plan-queue-doc-close';
 import { rememberedOutcomeForPath } from './plan-queue-triage-memory';
 import type { PlanQueueStore } from './plan-queue-store';
@@ -106,7 +106,7 @@ export const markdownWorkSource: QueueWorkSource = {
   resolveRef: (run, reported) => path.resolve(run.workspaceCwd, reported),
   awaitsPlan: candidate => candidate.readiness === 'not-ready' && candidate.ref.toLowerCase().endsWith('_spec.md'),
   // A plan too big for one job runs one job per step; without step headings it stays too big.
-  stepJobs: (candidate, run) => (run.kind === 'plans' && oversizedNote(candidate.ref) ? stepsToRun(candidate.ref) : null),
+  stepJobs: (candidate, run, store) => (run.kind === 'plans' && oversizedNote(candidate.ref) ? stepsToRun(candidate.ref, store.stepLandings.list(candidate.ref)) : null),
   leftOutNote: (candidate, run, store, section) =>
     (section === null && run.kind === 'plans' ? managedRepairPlanNote(candidate.ref, run, store) ?? oversizedNote(candidate.ref) : null)
       ?? repeatedStopNote(store, candidate.ref, section),
@@ -144,11 +144,15 @@ export const markdownWorkSource: QueueWorkSource = {
   },
 
   landingProblem: item => (item.section == null ? Promise.resolve(null) : stepPlanProblem(item.sourceRef)),
-  async noteOpenLanding(item, run, jobsOfRun) {
+  async noteOpenLanding(item, run, jobsOfRun, store) {
     // A plan that stays open says whether its work is on main; a closed one carries that in its closed copy. Live-test documents have no such line.
     if (run.kind !== 'plans') return [];
-    try { await updatePlanIntegrationStatus(item.sourceRef, item.branchName ?? '', item.landedCommit!, item.section, finishesPlan(jobsOfRun(), item)); return []; }
-    catch (error) { return [`Code landed, but the plan's "On main" line could not be updated: ${error instanceof Error ? error.message : String(error)}`]; }
+    const notes: string[] = [];
+    try { await updatePlanIntegrationStatus(item.sourceRef, item.branchName ?? '', item.landedCommit!, item.section, finishesPlan(jobsOfRun(), item)); }
+    catch (error) { notes.push(`Code landed, but the plan's "On main" line could not be updated: ${error instanceof Error ? error.message : String(error)}`); }
+    // A step job's landing is also recorded in the queue's own table, so a later run does not build the step again.
+    if (item.section != null) notes.push(...await recordStepLanding(store, item, Date.now()));
+    return notes;
   },
   setAsideView: async (item, folder) => ({ document: path.relative(folder, item.sourceRef), documentState: await documentState(item.sourceRef) }),
   rowTitle: () => null,

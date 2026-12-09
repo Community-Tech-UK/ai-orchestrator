@@ -52,7 +52,7 @@ export function claimDocumentsAndCreateItems(
     // invalidate this item's path. Implementation belongs to its linked plan.
     const needsPlan = source.awaitsPlan(doc);
     // A plan too big for one job runs one job per step, whether it was picked by name or found; without steps it stays too big.
-    const open = needsPlan ? null : source.stepJobs(doc, run);
+    const open = needsPlan ? null : source.stepJobs(doc, run, deps.store);
     const steps = open?.length ? open : null;
     // A set-aside offer is for a whole-document job; a step job is resumed from Set aside.
     const previous = needsPlan || open ? null : deps.store.findLatestParkedItem(doc.ref, run.parentInstanceId);

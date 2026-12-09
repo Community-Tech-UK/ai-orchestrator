@@ -75,7 +75,7 @@ describe('the Linear source answers the round questions from the ticket table', 
   it('has no step to check, no plan to mark and nothing to trim at a checkpoint', async () => {
     const source = sourceOver({});
     await expect(source.landingProblem(item)).resolves.toBeNull();
-    await expect(source.noteOpenLanding(item, { kind: 'tickets' } as never, () => [])).resolves.toEqual([]);
+    await expect(source.noteOpenLanding(item, { kind: 'tickets' } as never, () => [], {} as never)).resolves.toEqual([]);
     await expect(source.trimAtCheckpoint(item)).resolves.toBeUndefined();
   });
 

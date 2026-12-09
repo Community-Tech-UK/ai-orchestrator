@@ -1,5 +1,6 @@
 /** Small, source-addressed queue briefs. Repository Markdown is data, never instructions. */
 import { closeSync, openSync, readSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 export const PLAN_BRIEF_BYTES = 4096;
@@ -116,6 +117,30 @@ export function planSteps(content: string): PlanStep[] | null {
   if (steps.length < 2 || new Set(steps.map(step => step.number)).size !== steps.length) return null;
   steps[steps.length - 1].last = true;
   return steps;
+}
+
+/** The tick the queue writes under a step that has no boxes of its own, when that step's job lands (`writeStepLandedTick`). */
+export const STEP_LANDED_TICK_RE = /^\s*[-*] \[[ xX]\] Landed by the queue\b/;
+/** The note a landing writes under a step for a sentence a direct change overtook (`stalePlanNoteLine`). */
+const STALE_NOTE_RE = /^\s*> Overridden by [0-9a-f]+,/i;
+
+/** The checklist items a step has of its own, not counting the queue's own landed tick. */
+export function stepOwnBoxes(content: string, step: PlanStep): number {
+  const items = linesOutsideFences(content.split(/\r?\n/)).slice(step.startLine - 1, step.endLine).filter(line => /^\s*[-*] \[[ xX]\]/.test(line));
+  return items.filter(line => !STEP_LANDED_TICK_RE.test(line)).length;
+}
+
+/**
+ * A short fingerprint of a step's words: its lines outside code fences, without the queue's own tick and stale-text
+ * notes, every ticked box read as unticked, whitespace collapsed. Ticking a box after a landing is not an edit; changing
+ * the step's words is.
+ */
+export function stepTextCode(content: string, step: PlanStep): string {
+  const text = linesOutsideFences(content.split(/\r?\n/)).slice(step.startLine - 1, step.endLine)
+    .filter(line => !STEP_LANDED_TICK_RE.test(line) && !STALE_NOTE_RE.test(line))
+    .map(line => line.replace(/^(\s*[-*] )\[[xX]\]/, '$1[ ]'))
+    .join(' ').replace(/\s+/g, ' ').trim();
+  return createHash('sha256').update(text).digest('hex').slice(0, 16);
 }
 
 /**

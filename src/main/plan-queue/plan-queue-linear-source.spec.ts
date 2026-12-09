@@ -225,7 +225,7 @@ describe('the Linear work source', () => {
 
     it('has no step jobs, no plan to wait for, no left-out note, no remembered decision', () => {
       expect(source.awaitsPlan(candidate)).toBe(false);
-      expect(source.stepJobs(candidate, run)).toBeNull();
+      expect(source.stepJobs(candidate, run, {} as never)).toBeNull();
       expect(source.leftOutNote(candidate, run, {} as never, null)).toBeNull();
       expect(source.rememberedOutcome(candidate, run, undefined)).toEqual({ kind: 'none', detail: '' });
     });

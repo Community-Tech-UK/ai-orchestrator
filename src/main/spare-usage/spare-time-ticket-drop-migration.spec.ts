@@ -25,8 +25,8 @@ const STAGE_ONE_TABLE = `
 describe('migration 062, dropping the stage 1 ticket table', () => {
   it('is registered under its own number and name, just before migration 063', () => {
     expect(SPARE_TIME_TICKET_DROP_MIGRATION).toMatchObject({ version: 62, name: '062_drop_spare_time_tickets' });
-    expect(LOOP_SCHEMA_VERSION).toBe(63);
-    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 2]).toBe(SPARE_TIME_TICKET_DROP_MIGRATION);
+    expect(LOOP_SCHEMA_VERSION).toBe(64);
+    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 3]).toBe(SPARE_TIME_TICKET_DROP_MIGRATION);
     // Version 60 created the table; it is gone from the list and its number is not reused.
     expect(LOOP_MIGRATIONS.map((migration) => migration.version)).not.toContain(60);
   });
@@ -45,7 +45,7 @@ describe('migration 062, dropping the stage 1 ticket table', () => {
       VALUES ('lin-1', 'ORC-1', 'https://linear.example.test/ORC-1', 't', 0, 'done', 'A test confirmation', 'h', 1, 1)`).run();
     db.prepare(`INSERT INTO plan_queue_runs (id, parent_instance_id, kind, workspace_cwd, status, config_json, started_at, updated_at)
       VALUES ('run-1', 'parent', 'plan', '/repo', 'running', '{}', 1, 1)`).run();
-    const others = tableNames().filter((name) => name !== 'spare_time_tickets');
+    const others = [...tableNames().filter((name) => name !== 'spare_time_tickets'), 'plan_queue_step_landings'].sort();
     const receipts = db.prepare('SELECT version, name, applied_at FROM loop_migrations ORDER BY version').all();
 
     runLoopMigrations(db);

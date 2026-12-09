@@ -4,19 +4,89 @@
  * after that landing.
  */
 import { readFileSync } from 'node:fs';
-import { access } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { planSteps } from './plan-queue-plan-extract';
+import { writeStepLandedTick } from './plan-queue-document-status';
+import { planSteps, stepOwnBoxes, stepTextCode, type PlanStep } from './plan-queue-plan-extract';
+import type { StepLanding } from './plan-queue-step-landings-store';
+import type { PlanQueueStore } from './plan-queue-store';
 import type { PlanQueueItem } from './plan-queue.types';
 
 /**
- * The steps of a plan that need a job, or null when the plan has no steps to split by (an unreadable file is left to the
- * normal path). A step whose checklist is fully ticked has landed already and gets none; a step without a checklist
- * always does. An empty list means every step is done.
+ * True when a step needs no job. Its boxes are all ticked, or the queue's own record says it landed: the record's text
+ * code is the step's current code, no more boxes are open than at the landing, and the tick the queue wrote is still
+ * there. A record whose code differs means the step was edited or renumbered, so it runs even with every box ticked. A
+ * record with no code yet (seeded from an old landing) counts as no record.
  */
-export function stepsToRun(documentPath: string): number[] | null {
-  try { return planSteps(readFileSync(documentPath, 'utf8'))?.filter(step => step.boxes === 0 || step.open > 0).map(step => step.number) ?? null; }
-  catch { return null; }
+function stepHasLanded(content: string, step: PlanStep, landing: StepLanding | undefined): boolean {
+  const known = landing?.textCode != null && landing.openBoxes != null ? landing : undefined;
+  if (known && known.textCode !== stepTextCode(content, step)) return false;
+  if (step.boxes > 0 && step.open === 0) return true;
+  return known !== undefined && step.open <= known.openBoxes! && !(known.tickWritten && step.boxes === 0);
+}
+
+/**
+ * The steps of a plan that need a job, or null when the plan has no steps to split by (an unreadable file is left to the
+ * normal path). A step that counts as landed (see `stepHasLanded`) gets none. An empty list means every step is done.
+ */
+export function stepsToRun(documentPath: string, landings: readonly StepLanding[]): number[] | null {
+  try {
+    const content = readFileSync(documentPath, 'utf8');
+    const rows = new Map(landings.map(landing => [landing.section, landing]));
+    return planSteps(content)?.filter(step => !stepHasLanded(content, step, rows.get(step.number))).map(step => step.number) ?? null;
+  } catch { return null; }
+}
+
+/**
+ * Records that a step's job landed: its words' code and open boxes from the root plan as it stands, and the queue's
+ * tick under the step when it has no boxes of its own. Returns notes for what could not be written, never throws.
+ */
+export async function recordStepLanding(store: PlanQueueStore, item: Pick<PlanQueueItem, 'sourceRef' | 'section' | 'landedCommit'>, landedAt: number): Promise<string[]> {
+  const section = item.section!;
+  const commit = item.landedCommit ?? '';
+  const notes: string[] = [];
+  let tickWritten = false;
+  try { tickWritten = await writeStepLandedTick(item.sourceRef, section, commit, landedAt); }
+  catch (error) { notes.push(`Code landed, but the plan's landed-step tick could not be written: ${error instanceof Error ? error.message : String(error)}`); }
+  // A plan that cannot be read now leaves the code empty; `settleLandedSteps` fills it on the next start.
+  let facts: { textCode: string; openBoxes: number } | null = null;
+  try {
+    const content = await readFile(item.sourceRef, 'utf8');
+    const step = planSteps(content)?.find(candidate => candidate.number === section);
+    if (step) facts = { textCode: stepTextCode(content, step), openBoxes: step.open };
+  } catch { /* see above */ }
+  try {
+    store.stepLandings.save({ documentPath: item.sourceRef, section, landedCommit: commit, landedAt, textCode: facts?.textCode ?? null, openBoxes: facts?.openBoxes ?? null, tickWritten });
+  } catch (error) {
+    notes.push(`Code landed, but the step's landing record could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return notes;
+}
+
+/**
+ * Brings the landing records of an old plan up to date before a run claims its steps. A seeded record gets its code and
+ * open-box count from the plan as it stands that day, and the queue's tick when the step has no boxes (the job's history
+ * says so); a record whose tick has been taken out of the file is deleted, so that step runs again. Closed or missing plans
+ * are skipped. The plan is read afresh for each record because a tick shifts the lines below it.
+ */
+export async function settleLandedSteps(store: PlanQueueStore, documentPath: string): Promise<void> {
+  const rows = store.stepLandings.list(documentPath);
+  if (!rows.length || await access(documentPath.replace(/\.md$/i, '_completed.md')).then(() => true, () => false)) return;
+  for (const row of rows) {
+    let content: string;
+    try { content = await readFile(documentPath, 'utf8'); } catch { return; }
+    const step = planSteps(content)?.find(candidate => candidate.number === row.section);
+    if (!step) continue;
+    if (row.tickWritten && step.boxes === 0) { store.stepLandings.delete(documentPath, row.section); continue; }
+    if (row.textCode !== null) continue;
+    const tickWritten = stepOwnBoxes(content, step) === 0 && await writeStepLandedTick(documentPath, row.section, row.landedCommit, row.landedAt);
+    store.stepLandings.save({ ...row, textCode: stepTextCode(content, step), openBoxes: step.open, tickWritten });
+    const job = tickWritten ? store.stepLandings.latestLandedJob(documentPath, row.section) : null;
+    if (job) {
+      store.history.recordEvent({ itemId: job.id, runId: job.runId, fromState: 'landed', toState: 'landed', reason: 'step-tick-written',
+        detailHead: `Step ${row.section}: the queue wrote "Landed by the queue" under the heading.`, round: 0, tokens: 0 });
+    }
+  }
 }
 
 /**

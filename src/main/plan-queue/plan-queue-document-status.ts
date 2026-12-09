@@ -1,7 +1,7 @@
 /** Queue-owned integration truth lives in the replaceable Status block. */
 import { readFile } from 'node:fs/promises';
 import { changeDocumentFile, documentFileIdentity } from './plan-queue-document-mutation';
-import { locateStatus } from './plan-queue-plan-extract';
+import { locateStatus, planSteps, STEP_LANDED_TICK_RE, stepOwnBoxes } from './plan-queue-plan-extract';
 
 function statusBlock(content: string): string {
   const status = locateStatus(content);
@@ -153,4 +153,39 @@ export async function writeStalePlanNotes(documentPath: string, notes: readonly 
   const content = bytes.toString('utf8');
   const updated = withStalePlanNotes(content, notes, ownStep);
   if (content !== updated) changeDocumentFile(identity, bytes, updated);
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** `- [x] Landed by the queue on 12 December 2026 (commit abc123456).` */
+export function stepLandedTickLine(commit: string, landedAt: number): string {
+  const day = new Date(landedAt);
+  return `- [x] Landed by the queue on ${day.getDate()} ${MONTHS[day.getMonth()]} ${day.getFullYear()} (commit ${commit.slice(0, 9)}).`;
+}
+
+/**
+ * The plan with the landed tick directly under the step's heading, after one blank line; null when the step has
+ * checklist items of its own (it already says what is done) or is not in the plan. A tick the queue wrote earlier is replaced.
+ */
+export function withStepLandedTick(content: string, stepNumber: number, commit: string, landedAt: number): string | null {
+  const step = planSteps(content)?.find(candidate => candidate.number === stepNumber);
+  if (!step || stepOwnBoxes(content, step) > 0) return null;
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const lines = content.split(/\r?\n/);
+  const tick = stepLandedTickLine(commit, landedAt);
+  const old = lines.findIndex((line, index) => index >= step.startLine && index < step.endLine && STEP_LANDED_TICK_RE.test(line));
+  if (old >= 0) lines[old] = tick;
+  else lines.splice(step.startLine, 0, '', tick, ...(lines[step.startLine]?.trim() === '' ? [] : ['']));
+  return lines.join(eol);
+}
+
+/** Root plan after a step job lands: writes the tick under a step with no boxes. True when it wrote one. Same write rules as the "On main" line. */
+export async function writeStepLandedTick(documentPath: string, stepNumber: number, commit: string, landedAt: number): Promise<boolean> {
+  const identity = documentFileIdentity(documentPath);
+  const bytes = await readFile(documentPath);
+  const content = bytes.toString('utf8');
+  const updated = withStepLandedTick(content, stepNumber, commit, landedAt);
+  if (updated === null || updated === content) return false;
+  changeDocumentFile(identity, bytes, updated);
+  return true;
 }

@@ -111,7 +111,7 @@ export interface QueueWorkSource {
    * How a candidate too big for one job splits into jobs: its step numbers, one job each; `[]` when every step is
    * already done; null when it stays one job (or has no steps to split by).
    */
-  stepJobs(candidate: WorkCandidate, run: PlanQueueRun): number[] | null;
+  stepJobs(candidate: WorkCandidate, run: PlanQueueRun, store: PlanQueueStore): number[] | null;
   /** Why a bulk start leaves the candidate out, or null. `section` is the first step job's number, when it splits. */
   leftOutNote(candidate: WorkCandidate, run: PlanQueueRun, store: PlanQueueStore, section: number | null): string | null;
   /** A decision remembered for this unchanged work, which replaces triage. */
@@ -168,7 +168,7 @@ export interface QueueWorkSource {
   /** Why work that is one step of something bigger cannot land, or null. */
   landingProblem(item: PlanQueueItem): Promise<string | null>;
   /** After code landed with the work left open: what the source tells a person about it. Returns notes for the item. */
-  noteOpenLanding(item: PlanQueueItem, run: PlanQueueRun, jobsOfRun: () => readonly PlanQueueItem[]): Promise<string[]>;
+  noteOpenLanding(item: PlanQueueItem, run: PlanQueueRun, jobsOfRun: () => readonly PlanQueueItem[], store: PlanQueueStore): Promise<string[]>;
   /** How the Set aside list names a job's work and describes its state. */
   setAsideView(item: WorkItemRef, folder: string): Promise<{ document: string; documentState: string }>;
   /** The name a row shows, or null to let the page name it from the reference. */
