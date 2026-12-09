@@ -5,6 +5,7 @@ import {
   readClaudeSubagentTranscriptModel,
   sumClaudeSubagentTranscriptUsage,
   type ClaudeSubagentMeta,
+  type ClaudeSubagentTranscriptUsage,
   type ClaudeTranscriptLocation,
 } from './claude-subagent-meta';
 import { computeProviderTokenCost } from '../../../shared/data/model-pricing';
@@ -73,6 +74,19 @@ function remember<V>(map:Map<string,V>,key:string,value:V):void {
   map.delete(key);map.set(key,value);
   while (map.size>MAX_TRACKED) map.delete(map.keys().next().value!);
 }
+/** What a helper's file gained since `before` was taken: each figure clamped at zero, `models` only the entries after the earlier ones. */
+function transcriptUsageSince(now:ClaudeSubagentTranscriptUsage,before:ClaudeSubagentTranscriptUsage):ClaudeSubagentTranscriptUsage {
+  const gain=(a:number,b:number)=>Math.max(0,a-b);
+  return {
+    inputTokens:gain(now.inputTokens,before.inputTokens),
+    outputTokens:gain(now.outputTokens,before.outputTokens),
+    cacheReadTokens:gain(now.cacheReadTokens,before.cacheReadTokens),
+    cacheWriteTokens:gain(now.cacheWriteTokens,before.cacheWriteTokens),
+    cacheWrite5mTokens:gain(now.cacheWrite5mTokens,before.cacheWrite5mTokens),
+    cacheWrite1hTokens:gain(now.cacheWrite1hTokens,before.cacheWrite1hTokens),
+    models:now.models.slice(before.models.length),
+  };
+}
 /** Final samples are summed this long after the finish notification: the CLI appends the helper's own final transcript line just after it, so a sum taken at the notification frame books only part of the run (LT-1091). `flush()` settles earlier. */
 export const FINAL_SETTLE_MS=2000;
 export interface ClaudeSubagentUsageTrackerOptions {
@@ -92,6 +106,8 @@ export class ClaudeSubagentUsageTracker {
   private readonly models=new Map<string,string>();
   /** Helper tool-use id -> agent id (names the helper's files). */
   private readonly agentIds=new Map<string,string>();
+  /** Helper agent id -> whole-file totals already counted. A continued helper finishes again under a new tool-use id and the same agent id; only what its file gained since is booked. Lives in the tracker, so after an app restart a continued helper is counted from its start once. */
+  private readonly counted=new Map<string,ClaudeSubagentTranscriptUsage>();
   private location:ClaudeTranscriptLocationSource=null;
   constructor(options?:ClaudeSubagentUsageTrackerOptions) {
     this.onFinal=options?.onFinal;
@@ -173,8 +189,11 @@ export class ClaudeSubagentUsageTracker {
         if (found) {
           agentId=found.agentId;meta=found.meta;
           if (!streamModel) transcriptModel=readClaudeSubagentTranscriptModel(location,{agentId});
-          const usage=sumClaudeSubagentTranscriptUsage(location,{agentId});
-          if (usage) {
+          const whole=sumClaudeSubagentTranscriptUsage(location,{agentId});
+          if (whole) {
+            const before=this.counted.get(agentId);
+            const usage=before ? transcriptUsageSince(whole,before) : whole;
+            remember(this.counted,agentId,whole);
             out.transcriptUsage={
               inputTokens:usage.inputTokens,
               outputTokens:usage.outputTokens,
@@ -184,7 +203,7 @@ export class ClaudeSubagentUsageTracker {
               cacheWrite1hTokens:usage.cacheWrite1hTokens,
             };
             const model=streamModel ?? transcriptModel ?? meta?.requestedModel;
-            if (model && usage.models.length>0) {
+            if (model && whole.models.length>0) {
               const cost=computeProviderTokenCost('claude',model,{
                 inputTokens:usage.inputTokens,
                 outputTokens:usage.outputTokens,

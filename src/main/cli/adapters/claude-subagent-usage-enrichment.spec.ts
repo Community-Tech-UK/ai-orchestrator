@@ -221,3 +221,86 @@ describe('Claude helper transcript sum at the finish notification (LT-1091)', ()
     }
   });
 });
+
+describe('Claude helper that finishes more than once (S2)', () => {
+  const later = (n: number) => ({
+    id: `msg_late_${n}`, model: 'claude-sonnet-5-5',
+    usage: { input_tokens: 1, output_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 20,
+      cache_creation: { ephemeral_5m_input_tokens: 20, ephemeral_1h_input_tokens: 0 } },
+  });
+  const threeMore = {
+    inputTokens: 3, outputTokens: 30, cacheReadTokens: 300, cacheWriteTokens: 60,
+    cacheWrite5mTokens: 60, cacheWrite1hTokens: 0,
+  };
+  const zero = {
+    inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
+    cacheWrite5mTokens: 0, cacheWrite1hTokens: 0,
+  };
+  const file = (agentId: string): string => join(helperDir, `agent-${agentId}.jsonl`);
+  const finishAs = (tracker: ClaudeSubagentUsageTracker, taskId: string, toolUseId: string): ReturnType<ClaudeSubagentUsageTracker['flush']>[number] => {
+    tracker.observe({ ...started, task_id: taskId, tool_use_id: toolUseId });
+    tracker.observe({ ...progress, task_id: taskId });
+    const [sample] = tracker.flush();
+    return sample;
+  };
+
+  it('reports only the new lines on the second finish, and leaves an unrelated helper alone', () => {
+    meta('a1', { requestShape: 'background', spawnDepth: 1, model: 'sonnet' });
+    meta('a2', { requestShape: 'background', spawnDepth: 1, model: 'sonnet' });
+    writeFileSync(file('a1'), transcriptLine(msgOne) + transcriptLine(msgTwo));
+    writeFileSync(file('a2'), transcriptLine(msgOne));
+    const tracker = track();
+
+    const first = finishAs(tracker, 'a1', 'toolu_1');
+    expect(first.transcriptUsage).toEqual(bothMessages);
+    expect(first.transcriptCost).toBeCloseTo(bothMessagesCost, 5);
+
+    appendFileSync(file('a1'), transcriptLine(later(1)) + transcriptLine(later(2)) + transcriptLine(later(3)));
+    const unrelated = finishAs(tracker, 'a2', 'toolu_2');
+    expect(unrelated.transcriptUsage).toMatchObject({ inputTokens: 2, outputTokens: 199 });
+
+    const second = finishAs(tracker, 'a1', 'toolu_3');
+    expect(second.transcriptUsage).toEqual(threeMore);
+    // 3 x (1 in, 10 out, 100 cache read, 20 cache write 5m) at claude-sonnet-5-5 rates.
+    const expected = (3 * 1 * 2 + 3 * 10 * 10 + 3 * 100 * 2 * 0.05 + 3 * 20 * 2 * 1.25) / 1_000_000;
+    expect(second.transcriptCost).toBeCloseTo(expected, 8);
+  });
+
+  it('reports zero when a second finish finds no new lines', () => {
+    meta('a1', { requestShape: 'background', spawnDepth: 1, model: 'sonnet' });
+    writeFileSync(file('a1'), transcriptLine(msgOne) + transcriptLine(msgTwo));
+    const tracker = track();
+    expect(finishAs(tracker, 'a1', 'toolu_1').transcriptUsage).toEqual(bothMessages);
+    const again = finishAs(tracker, 'a1', 'toolu_2');
+    expect(again.transcriptUsage).toEqual(zero);
+    expect(again.transcriptCost).toBe(0);
+  });
+
+  it('clamps at zero if the helper file shrank, then counts from the smaller file', () => {
+    meta('a1', { requestShape: 'background', spawnDepth: 1, model: 'sonnet' });
+    writeFileSync(file('a1'), transcriptLine(msgOne) + transcriptLine(msgTwo));
+    const tracker = track();
+    finishAs(tracker, 'a1', 'toolu_1');
+    writeFileSync(file('a1'), transcriptLine(msgOne));
+    expect(finishAs(tracker, 'a1', 'toolu_2').transcriptUsage).toEqual(zero);
+    appendFileSync(file('a1'), transcriptLine(later(1)));
+    expect(finishAs(tracker, 'a1', 'toolu_3').transcriptUsage).toEqual({
+      inputTokens: 1, outputTokens: 10, cacheReadTokens: 100, cacheWriteTokens: 20, cacheWrite5mTokens: 20, cacheWrite1hTokens: 0,
+    });
+  });
+
+  it('keeps the counted-helper map bounded', () => {
+    meta('a0', { requestShape: 'background', spawnDepth: 1, model: 'sonnet' });
+    const tracker = track();
+    const counted = (tracker as unknown as { counted: Map<string, unknown> }).counted;
+    for (let i = 0; i < 1100; i++) {
+      const id = `bulk${i}`;
+      meta(id, { requestShape: 'background', spawnDepth: 1, model: 'sonnet' });
+      writeFileSync(file(id), transcriptLine(msgOne));
+      finishAs(tracker, id, `toolu_bulk${i}`);
+    }
+    expect(counted.size).toBe(1000);
+    expect(counted.has('bulk0')).toBe(false);
+    expect(counted.has('bulk1099')).toBe(true);
+  });
+});
