@@ -424,6 +424,41 @@ machine-wide, and the PC's already holds a real `_home_base` key) and on the def
    home signals the old browser only if its command line still names that profile; with no restart, kill the pid in
    `owner.json` after the same check, then delete the worker's home and the Chrome for Testing folder, and revoke the node.
 
+#### Two browser-ready disposable computers, and calling the gateway as a chosen session (test Mac)
+
+For a check about how browser work is shared between computers. Source: `scripts/remote-checks/gateway-balance.js`, run on
+the copy's own computer through the runner's shell (which gives it the copy's data folder). Proved on the test Mac on 9
+December 2026 with a Chrome for Testing 159 build. Start the copy with `start --mac` (a worker's test browser is refused on
+Windows) and a short data folder name (the workers' relay sockets must fit macOS's 104-byte limit; `start` refuses a long one).
+Each step is `dev-app.js shell --port <p> 'node scripts/remote-checks/gateway-balance.js <action> ...'`.
+
+1. `prepare --port <p> --coordinator-port <n>` (a free port, not 4878) saves the settings the copy reads only at launch:
+   remote nodes on, loopback only, browser work offloaded to connected computers. Then `dev-app.js stop` and `start` the
+   copy again with the same `--data`. Without this the copy sends browser work to its own local browser.
+2. `start --port <p> --coordinator-port <n>` (`--count 3` for three; `--chrome-path` to use a build already there) installs a
+   pinned Chrome for Testing under `<data>-gw/cft`, builds `dist/worker-agent` from the copy's files if it is missing, and
+   starts the workers, each with its own `HOME`, a config outside `<HOME>/.orchestrator`, a workspace, a log, browser
+   automation on (that is what makes the copy count it as a browser computer; its own Chrome only launches when a session
+   runs on it, and none does) and a test browser. Their Computers choice is "no agent sessions". It returns only when every
+   node reports a connection, browser automation and a `running` test browser; otherwise it undoes everything and says which
+   worker and why. The last line, `AIO_GATEWAY_BALANCE_RECEIPT`, lists the node ids and names.
+3. Make two or more sessions in the copy (`electronAPI.createInstance`, a provider the computer has, `browserToolsMode`
+   `eager`) and note their instance ids. The helper finds a session by the exact instance id in the environment of a process
+   of this user (the browser tools' forwarder), reads that session's gateway socket and capability, and never prints them.
+4. `call --port <p> --session <id> --method browser.find_or_open --payload '{"url":"http://127.0.0.1:<fixture port>/a.html"}'`
+   speaks the gateway as that session. Only `browser.health`, `list_targets`, `preflight_target`, `find_or_open`,
+   `select_target`, `navigate`, `snapshot` and `close_tab` are accepted, only for loopback pages, and only for a socket
+   inside the copy's own folder. The gateway applies its own approvals as always. Read `nodeName` in each reply. Serve the
+   fixture pages yourself on loopback (for example `python3 -m http.server <port> --bind 127.0.0.1`, stopped afterwards).
+   The balancer sends a session to a computer that already has a tab on the same website, so to see two sessions land on
+   different computers give them different websites (`127.0.0.1:8765` against `localhost:8765`); a follow-up from the same
+   session stays; a request carrying `"computer":"<name>"` goes there.
+5. `pause --port <p> --node <id>` and `resume` set that computer's pause the way the Computers page does, for a node this
+   runner started only: with one paused, a new session lands on the other.
+6. `stop --port <p>` stops the workers (only processes whose command line names their own config), revokes their nodes,
+   removes the runner's Computers choices, ends the browsers and deletes `<data>-gw`, Chrome for Testing included; it says
+   what it could not confirm and then leaves that folder. Run it before stopping the copy, then stop your fixture servers.
+
 ### Signed test package — for packaged behaviour without the real profile
 
 Use the same remote runner with `start --packaged --port <owned-port> --data /tmp/aio-lt-<owned-name>`.

@@ -27,6 +27,8 @@
  *   node .../dev-app.js seed --port <debugging port>                # stand-ins for a copy with no AI tool signed in
  *   node .../dev-app.js sr-start --port <p> | sr-focus --port <p> | sr-log --port <p> [--after <n>] | sr-stop --port <p>
  *                                                                   # a Windows screen reader (NVDA) on a --windows copy
+ *   node .../dev-app.js shell --port <p> 'node scripts/remote-checks/gateway-balance.js prepare|start|status|pause|resume|call|stop ...'
+ *                                                                   # two disposable browser computers on a --mac copy
  *
  * Run it from inside the checkout being tested; the files on disk go, uncommitted ones included. Exits 0 when done, 1
  * when the copy failed to build or start (its output says why), 2 for a usage mistake, and 75 when this Mac is the one
@@ -1410,4 +1412,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { main, parse, readSecretPipe };
+module.exports = { main, parse, readSecretPipe, cdpEvaluate, DATA_FOLDER };
