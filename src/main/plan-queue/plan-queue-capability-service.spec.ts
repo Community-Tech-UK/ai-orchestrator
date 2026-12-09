@@ -864,3 +864,67 @@ describe('runtime probe only where Harness can produce one', () => {
       .rejects.toThrow('The probe receipt is not valid JSON.');
   });
 });
+
+describe('a job that landed closes its repair', () => {
+  /** A repair whose own job is still being built, so a stop is visible through the hook. */
+  async function runningRepair() {
+    const made = fixture();
+    const { repairId } = await made.service.reportGap('caller', { item_id: 'origin', gap: made.gap });
+    coordinator.save({ ...coordinator.getItem('origin'), state: 'parked', workerInstanceId: null });
+    landedRepair(store.capabilities.get(repairId)!);
+    coordinator.save({ ...coordinator.getItem('repair-item'), state: 'working', landedCommit: null, verdict: null });
+    store.upsertRun({ ...coordinator.getRun('repair-run'), status: 'running' });
+    return { ...made, repairId };
+  }
+
+  it('withdraws a waiting check whose job landed by "Land anyway" and cancels the repair', async () => {
+    const { service, gap, hooks } = fixture();
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    coordinator.save({ ...coordinator.getItem('origin'), state: 'landed', workerInstanceId: null, landedCommit: 'f'.repeat(40), checkpointCommit: null });
+    await service.reconcile();
+    expect(store.capabilities.origins(repairId)[0]?.state).toBe('withdrawn');
+    expect(store.capabilities.get(repairId)?.state).toBe('cancelled');
+    expect(hooks.controlRun).not.toHaveBeenCalled();
+  });
+
+  it('withdraws a waiting check whose job is landing and stops the repair run it is paying for', async () => {
+    const { service, hooks, repairId } = await runningRepair();
+    coordinator.save({ ...coordinator.getItem('origin'), state: 'landing' });
+    await service.reconcile();
+    expect(store.capabilities.origins(repairId)[0]?.state).toBe('withdrawn');
+    expect(store.capabilities.get(repairId)?.state).toBe('cancelled');
+    expect(hooks.controlRun).toHaveBeenCalledWith('repair-run', 'cancel');
+  });
+
+  it('leaves a retried check alone while its job is landing after the repair', async () => {
+    const { service, hooks, repairId } = await runningRepair();
+    const origin = store.capabilities.origins(repairId)[0]!;
+    store.capabilities.setOriginState(origin, 'retrying');
+    coordinator.save({ ...coordinator.getItem('origin'), state: 'landing' });
+    await service.reconcile();
+    expect(store.capabilities.origins(repairId)[0]?.state).toBe('retrying');
+    expect(store.capabilities.get(repairId)?.state).not.toBe('cancelled');
+    expect(hooks.controlRun).not.toHaveBeenCalledWith('repair-run', 'cancel');
+  });
+
+  it('still passes a retried check that landed on its reviewed checkpoint with a PASS, and resolves the repair', async () => {
+    const { service, repairId } = await runningRepair();
+    const origin = store.capabilities.origins(repairId)[0]!, checkpoint = git(['rev-parse', 'HEAD']);
+    store.capabilities.setOriginState(origin, 'retrying');
+    store.capabilities.recordCheck(origin, { checkpoint } as NonNullable<typeof origin.verification>);
+    coordinator.save({ ...coordinator.getItem('origin'), state: 'landed', checkpointCommit: checkpoint, landedCommit: checkpoint,
+      verdict: { verdict: 'PASS', findings: [], gatesRun: [], documentComplete: true, needJames: [] } });
+    await service.reconcile();
+    expect(store.capabilities.origins(repairId)[0]?.state).toBe('passed');
+    expect(store.capabilities.get(repairId)?.state).toBe('resolved');
+  });
+
+  it('does not stop a repair that the repository owner is running when the original lands', async () => {
+    const { service, hooks, repairId } = await runningRepair();
+    store.capabilities.save({ ...store.capabilities.get(repairId)!, ownerRun: true });
+    coordinator.save({ ...coordinator.getItem('origin'), state: 'landed', landedCommit: 'f'.repeat(40) });
+    await service.reconcile();
+    expect(store.capabilities.get(repairId)?.state).toBe('cancelled');
+    expect(hooks.controlRun).not.toHaveBeenCalled();
+  });
+});

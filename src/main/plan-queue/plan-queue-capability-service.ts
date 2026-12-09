@@ -27,6 +27,12 @@ const technical = (gap: PlanQueueCapabilityGap): boolean => gap.classification =
 const activeOrigin = (origin: CapabilityOrigin): boolean => origin.state !== 'withdrawn' && origin.state !== 'passed';
 /** A job whose open checks the next reconcile withdraws. */
 const abandoned = (item: PlanQueueItem, run: PlanQueueRun): boolean => run.status === 'cancelled' || item.state === 'skipped' || !!item.discardedAt;
+/** A job that landed without this check passing: "Land anyway", or a landing the checker never reviewed. A job waiting for its repair that reaches
+ * `landing` was released by the owner; a `retrying` one in `landing` is the normal checked landing and is left alone. */
+const landedAnyway = (origin: CapabilityOrigin, item: PlanQueueItem): boolean => item.state === 'landed' || (origin.state === 'waiting' && item.state === 'landing');
+/** The one landing that passes a check: it was retried, landed on the checkpoint its checker reviewed, and that checker passed it. */
+const passedAndLanded = (origin: CapabilityOrigin, item: PlanQueueItem): boolean => origin.state === 'retrying'
+  && origin.verification?.checkpoint === item.checkpointCommit && item.state === 'landed' && item.verdict?.verdict === 'PASS';
 
 /** Durable orchestration only. Existing queue scheduling, ownership, worktrees, gates and landing do all execution. */
 export class PlanQueueCapabilityService {
@@ -269,8 +275,8 @@ export class PlanQueueCapabilityService {
     for (const origin of store.origins(repair.id)) {
       const item = this.host.getItem(origin.itemId), run = this.host.getRun(item.runId);
       if (activeOrigin(origin) && abandoned(item, run)) store.setOriginState(origin, 'withdrawn');
-      else if (origin.state === 'retrying' && origin.verification?.checkpoint === item.checkpointCommit
-        && item.state === 'landed' && item.verdict?.verdict === 'PASS') store.setOriginState(origin, 'passed');
+      else if (passedAndLanded(origin, item)) store.setOriginState(origin, 'passed');
+      else if (activeOrigin(origin) && landedAnyway(origin, item)) store.setOriginState(origin, 'withdrawn');
     }
     const origins = store.origins(repair.id), active = origins.filter(activeOrigin);
     if (!active.length) {

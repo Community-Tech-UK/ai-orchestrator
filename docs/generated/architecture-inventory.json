@@ -7488,6 +7488,10 @@
       "lines": 935
     },
     {
+      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
+      "lines": 931
+    },
+    {
       "path": "src/renderer/app/core/services/new-session-draft.service.ts",
       "lines": 931
     },
@@ -7661,10 +7665,6 @@
     },
     {
       "path": "docs/superpowers/plans/2026-03-11-f4-f5-transcript-performance_completed.md",
-      "lines": 867
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
       "lines": 867
     },
     {
