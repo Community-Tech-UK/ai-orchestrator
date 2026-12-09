@@ -872,6 +872,27 @@ describe('PlanQueueCoordinator — whole run against a temp repo', { timeout: 30
       .toThrow(/Only the triage agent/);
   });
 
+  it('tells a checker whose round has closed that its verdict was already recorded', async () => {
+    planDoc('2026-01-01-alpha');
+    const parent = fake.addParent();
+    const args = { verdict: 'FAIL' as const, findings: [], gates_run: [], document_complete: true, need_james: [], not_checked: [] };
+    fake.scripts.verifier = (instance) => {
+      coordinator.reportVerdict(instance.id, { item_id: itemIdOf(instance), ...args });
+    };
+
+    const { run } = await coordinator.startRun({ parentInstanceId: parent.id, kind: 'plans', config: { maxRounds: 1 } });
+    await waitForRun(run.id);
+
+    const verifier = fake.created.find((i) => i.role === 'verifier')!;
+    const itemId = coordinator.getRunDto(run.id)!.items[0].id;
+    // The same checker, late: the round is closed, so it hears that, not a permission problem.
+    expect(() => coordinator.reportVerdict(verifier.id, { item_id: itemId, ...args }))
+      .toThrow("This round's verdict was already recorded and the round is closed.");
+    // Anyone else keeps the old words.
+    expect(() => coordinator.reportVerdict(parent.id, { item_id: itemId, ...args }))
+      .toThrow('Only the verifier currently assigned to this item may report its verdict');
+  });
+
   it('discards a verdict from a verifier that changed the tree, reverts it, and verifies again', async () => {
     planDoc('2026-01-01-alpha');
     const parent = fake.addParent();

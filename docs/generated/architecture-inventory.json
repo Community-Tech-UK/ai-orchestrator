@@ -6932,6 +6932,10 @@
       "lines": 1285
     },
     {
+      "path": "src/main/plan-queue/plan-queue-coordinator.spec.ts",
+      "lines": 1282
+    },
+    {
       "path": "src/main/browser-gateway/browser-form-fill-operations.spec.ts",
       "lines": 1281
     },
@@ -6977,10 +6981,6 @@
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-07-08-remote-local-model-runtime_completed.md",
-      "lines": 1261
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-coordinator.spec.ts",
       "lines": 1261
     },
     {
@@ -7540,6 +7540,10 @@
       "lines": 906
     },
     {
+      "path": "src/main/plan-queue/plan-queue-coordinator.ts",
+      "lines": 906
+    },
+    {
       "path": "src/main/instance/lifecycle/runtime-reconciler.ts",
       "lines": 905
     },
@@ -7550,10 +7554,6 @@
     {
       "path": "src/main/browser-gateway/browser-gateway-action-guard.spec.ts",
       "lines": 903
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-coordinator.ts",
-      "lines": 901
     },
     {
       "path": "src/renderer/app/features/models/model-selection-panel.component.spec.ts",

@@ -46,6 +46,14 @@ export class OrchestratorToolsUnavailableError extends Error {
   }
 }
 
+/** The request got no reply in time: the action may or may not have happened. */
+export class OrchestratorToolsTimeoutError extends Error {
+  constructor() {
+    super('orchestrator-tools RPC request timed out');
+    this.name = 'OrchestratorToolsTimeoutError';
+  }
+}
+
 export class OrchestratorToolsRpcClient implements OrchestratorToolsRpcClientLike {
   private readonly env: Record<string, string | undefined>;
   private readonly timeoutMs: number;
@@ -108,7 +116,7 @@ export class OrchestratorToolsRpcClient implements OrchestratorToolsRpcClientLik
       };
       const abort = () => finish(new Error('orchestrator-tools RPC request cancelled'));
       const timeout = setTimeout(
-        () => finish(new Error('orchestrator-tools RPC request timed out')),
+        () => finish(new OrchestratorToolsTimeoutError()),
         timeoutMs,
       );
       signal?.addEventListener('abort', abort, { once: true });

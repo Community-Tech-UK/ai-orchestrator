@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createOrchestratorToolsForwarderTools } from './orchestrator-tools-mcp-forwarder';
-import type { OrchestratorToolsRpcClientLike } from './orchestrator-tools-rpc-client';
+import { OrchestratorToolsTimeoutError, type OrchestratorToolsRpcClientLike } from './orchestrator-tools-rpc-client';
 
 function stubClient(impl: OrchestratorToolsRpcClientLike['call']): OrchestratorToolsRpcClientLike {
   return { call: impl };
@@ -672,5 +672,41 @@ describe('createOrchestratorToolsForwarderTools', () => {
     );
 
     await expect(pullTool!.handler({ root: '/repo' })).rejects.toThrow(/parent unavailable/);
+  });
+
+  it('says a queue tool may still have been applied when its request times out', async () => {
+    const tools = createOrchestratorToolsForwarderTools(
+      stubClient(async () => {
+        throw new OrchestratorToolsTimeoutError();
+      }),
+    );
+    const answer = tools.find((t) => t.name === 'plan_queue_answer')!;
+    await expect(answer.handler({ item_id: 'item-1', option_id: 'a' })).rejects.toThrow(
+      'This may still have been applied. Check the status before retrying.',
+    );
+  });
+
+  it('passes a queue tool error that is not a timeout through unchanged', async () => {
+    const tools = createOrchestratorToolsForwarderTools(
+      stubClient(async () => {
+        throw new Error('Refused: nope. Do not retry unless the reason above has changed.');
+      }),
+    );
+    const answer = tools.find((t) => t.name === 'plan_queue_answer')!;
+    await expect(answer.handler({ item_id: 'item-1', option_id: 'a' })).rejects.toThrow(
+      'Refused: nope. Do not retry unless the reason above has changed.',
+    );
+  });
+
+  it('leaves the client timeout error as it is for a scheduled-job tool', async () => {
+    const tools = createOrchestratorToolsForwarderTools(
+      stubClient(async () => {
+        throw new OrchestratorToolsTimeoutError();
+      }),
+    );
+    const list = tools.find((t) => t.name === 'list_automations')!;
+    const failure = list.handler({});
+    await expect(failure).rejects.toBeInstanceOf(OrchestratorToolsTimeoutError);
+    await expect(failure).rejects.toThrow('orchestrator-tools RPC request timed out');
   });
 });

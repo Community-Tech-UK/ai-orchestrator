@@ -13,6 +13,8 @@ import { errorMessageText } from '../util/error-utils';
 
 const logger = getLogger('InstanceChildCompletion');
 
+const NO_REPORT_SUMMARY = 'Ended without a report; result unknown.';
+
 interface ChildSummaryData {
   resultId: string;
   summary: string;
@@ -151,7 +153,7 @@ export class InstanceChildCompletionHandler {
 
     if (!storage.hasResult(childId)) {
       const task = taskManager.getTaskByChildId(childId);
-      const summary = this.buildFallbackSummary(child, exitCode);
+      const summary = this.buildFallbackSummary(child);
 
       try {
         await storage.storeFromOutputBuffer(
@@ -230,7 +232,7 @@ export class InstanceChildCompletionHandler {
     }
   }
 
-  private buildFallbackSummary(child: Instance, exitCode: number | null): { summary: string; success: boolean } {
+  private buildFallbackSummary(child: Instance): { summary: string; success: boolean } {
     const isOwn = (m: { metadata?: Record<string, unknown> }): boolean =>
       !m.metadata?.['seededFromParent'];
     const lastAssistant = [...child.outputBuffer]
@@ -242,15 +244,14 @@ export class InstanceChildCompletionHandler {
           .reverse()
           .find((m) => m.type === 'error' && isOwn(m));
     const summary = lastAssistant
-      ? lastAssistant.content.substring(0, 500)
+      ? `${NO_REPORT_SUMMARY} Its last message: "${lastAssistant.content.substring(0, 500)}"`
       : lastError
         ? `Child errored before producing a reply: ${errorMessageText(lastError).substring(0, 500)}`
-        : 'Child exited without producing any output.';
+        : `${NO_REPORT_SUMMARY} It produced no output.`;
 
-    return {
-      summary,
-      success: exitCode === 0 && lastAssistant !== undefined,
-    };
+    // This runs only when the child never reported a result, so even a clean
+    // exit with a last message is not a success: nobody said it worked.
+    return { summary, success: false };
   }
 
   private async getChildSummaryData(

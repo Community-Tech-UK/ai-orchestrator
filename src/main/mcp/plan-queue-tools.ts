@@ -419,6 +419,32 @@ const PARENT_ONLY: ReadonlySet<PlanQueueToolName> = new Set<PlanQueueToolName>([
 /** Tools only a queue-spawned instance is offered: the service refuses anyone who is not a live-test worker or checker. */
 const QUEUE_SPAWNED_ONLY: ReadonlySet<PlanQueueToolName> = new Set<PlanQueueToolName>(Object.keys(LIVETEST_CHILD_TOOL_SPECS) as PlanQueueToolName[]);
 
+/**
+ * Tools whose reply is passed through unchanged: three only read, and two return a
+ * reply that can mean "call again" (`more` for the clear, `unmatched` for triage), so
+ * an "Accepted. Do not send this again." message would be false for them.
+ */
+const REPLY_UNCHANGED: ReadonlySet<PlanQueueToolName> = new Set<PlanQueueToolName>([
+  'plan_queue_status',
+  'plan_queue_set_aside',
+  'plan_queue_livetest_child_read',
+  'plan_queue_set_aside_clear',
+  'plan_queue_report_triage',
+]);
+
+const ACCEPTED_MESSAGE = 'Accepted. Do not send this again.';
+
+function withNextStep(name: PlanQueueToolName, result: unknown): unknown {
+  if (REPLY_UNCHANGED.has(name) || result === null || typeof result !== 'object' || Array.isArray(result)) return result;
+  if (typeof (result as { message?: unknown }).message === 'string') return result;
+  return { ...result, message: ACCEPTED_MESSAGE };
+}
+
+function refusalFor(error: unknown): Error {
+  const reason = (error instanceof Error ? error.message : String(error)).replace(/[.\s]+$/, '');
+  return new Error(`Refused: ${reason}. Do not retry unless the reason above has changed.`);
+}
+
 export function createPlanQueueToolDefinitions(context: PlanQueueToolContext): McpServerToolDefinition[] {
   const ops = context.planQueueTools;
   const callerId = context.instanceId;
@@ -430,6 +456,12 @@ export function createPlanQueueToolDefinitions(context: PlanQueueToolContext): M
       name,
       description: PLAN_QUEUE_TOOL_SPECS[name].description,
       inputSchema: PLAN_QUEUE_TOOL_SPECS[name].inputSchema,
-      handler: async (args: unknown) => HANDLERS[name](callerId, ops, args),
+      handler: async (args: unknown) => {
+        try {
+          return withNextStep(name, await HANDLERS[name](callerId, ops, args));
+        } catch (error) {
+          throw refusalFor(error);
+        }
+      },
     }));
 }

@@ -116,12 +116,12 @@ describe('InstanceChildCompletionHandler', () => {
 
     const [, parentId, , storedSummary, storedSuccess] = storage.storeFromOutputBuffer.mock.calls[0];
     expect(parentId).toBe('parent-1');
-    expect(storedSummary).toBe('Child exited without producing any output.');
+    expect(storedSummary).toBe('Ended without a report; result unknown. It produced no output.');
     expect(storedSummary).not.toContain('PARENT_PRIOR_TEXT_THAT_MUST_NOT_ECHO_BACK');
     expect(storedSuccess).toBe(false);
   });
 
-  it('captures the child own last assistant message when one exists', async () => {
+  it('quotes the child own last assistant message, as an unreported result, when one exists', async () => {
     const child = instance({
       outputBuffer: [
         message('assistant', 'seeded parent', { seededFromParent: true }),
@@ -133,8 +133,9 @@ describe('InstanceChildCompletionHandler', () => {
     await handler.handleChildExit(child.id, child, 0);
 
     const [, , , storedSummary, storedSuccess] = storage.storeFromOutputBuffer.mock.calls[0];
-    expect(storedSummary).toBe('CHILD_ACTUAL_REPORTED_RESULT');
-    expect(storedSuccess).toBe(true);
+    expect(storedSummary).toBe('Ended without a report; result unknown. Its last message: "CHILD_ACTUAL_REPORTED_RESULT"');
+    // A clean exit with a last message is still not a success: the child never reported.
+    expect(storedSuccess).toBe(false);
   });
 
   it('leaves an engine-owned child alone: no report to the parent and no close', async () => {
@@ -200,7 +201,7 @@ describe('InstanceChildCompletionHandler', () => {
 
     expect(storage.storeFromOutputBuffer).toHaveBeenCalledTimes(1);
     const [, , , storedSummary, storedSuccess] = storage.storeFromOutputBuffer.mock.calls[0];
-    expect(storedSummary).toBe('Child exited without producing any output.');
+    expect(storedSummary).toBe('Ended without a report; result unknown. It produced no output.');
     expect(storedSuccess).toBe(false);
   });
 

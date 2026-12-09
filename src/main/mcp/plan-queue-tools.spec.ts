@@ -274,3 +274,58 @@ it('advertises routing edits, validates them, and keeps bulk controls off MCP', 
   await expect(tool.handler({ action: 'set-routing', run_id: 'run', routing: { workers: [{ provider: 'claude', accountIds: ['typo'] }], verifiers: [] } })).rejects.toThrow();
   expect(ops.calls).toHaveLength(1);
 });
+
+describe('plan queue tool replies say what to do next', () => {
+  const ACCEPTED = 'Accepted. Do not send this again.';
+  const definition = (ops: PlanQueueToolOperations, id: string, name: string) =>
+    createPlanQueueToolDefinitions({ instanceId: id, planQueueTools: ops }).find((tool) => tool.name === name)!;
+
+  it('adds the accepted message to an answer and a control reply, keeping their fields', async () => {
+    const ops = fakeOps();
+    ops.answer = vi.fn(async () => ({ recorded: true }));
+    ops.control = vi.fn(async () => ({ done: true }));
+    expect(await definition(ops, PARENT, 'plan_queue_answer').handler({ item_id: 'item-1', option_id: 'quiet' }))
+      .toEqual({ recorded: true, message: ACCEPTED });
+    expect(await definition(ops, PARENT, 'plan_queue_control').handler({ action: 'adopt', run_id: 'run-1' }))
+      .toEqual({ done: true, message: ACCEPTED });
+  });
+
+  it('adds it to a live-check child message and remove reply too', async () => {
+    const ops = fakeOps();
+    expect(await definition(ops, WORKER, 'plan_queue_livetest_child_remove').handler({ child_id: 'c1' }))
+      .toEqual({ ok: 'livetestChildRemove', message: ACCEPTED });
+  });
+
+  it('leaves a reply that already has a message untouched', async () => {
+    const ops = fakeOps();
+    ops.start = vi.fn(async () => ({ runId: 'run-1', message: 'Run started.' }));
+    expect(await definition(ops, PARENT, 'plan_queue_start').handler({ kind: 'plans' }))
+      .toEqual({ runId: 'run-1', message: 'Run started.' });
+  });
+
+  it('turns a thrown error into a refusal that ends with a next step', async () => {
+    const ops = fakeOps();
+    ops.answer = vi.fn(async () => { throw new Error('Item item-1 is not waiting for an answer.'); });
+    await expect(definition(ops, PARENT, 'plan_queue_answer').handler({ item_id: 'item-1', option_id: 'quiet' }))
+      .rejects.toThrow('Refused: Item item-1 is not waiting for an answer. Do not retry unless the reason above has changed.');
+    // Argument-validation errors get the same ending.
+    await expect(definition(ops, PARENT, 'plan_queue_answer').handler({ item_id: 'item-1' }))
+      .rejects.toThrow(/^Refused: [\s\S]*Do not retry unless the reason above has changed\.$/);
+  });
+
+  it('never adds the message to the reads or to the two replies that can mean "call again"', async () => {
+    const ops = fakeOps();
+    for (const more of [true, false]) {
+      ops.clearSetAside = vi.fn(async () => ({ cleared: 1, left: 2, more, failed: [] }));
+      expect(await definition(ops, PARENT, 'plan_queue_set_aside_clear').handler({}))
+        .toEqual({ cleared: 1, left: 2, more, failed: [] });
+    }
+    for (const unmatched of [['/repo/a_plan.md'], []]) {
+      ops.reportTriage = vi.fn(async () => ({ applied: 1, unmatched }));
+      expect(await definition(ops, WORKER, 'plan_queue_report_triage').handler({ run_id: 'run-1', records: [{ documentPath: '/repo/a_plan.md', disposition: 'ready' }] }))
+        .toEqual({ applied: 1, unmatched });
+    }
+    expect(await definition(ops, PARENT, 'plan_queue_set_aside').handler({})).toEqual({ ok: 'setAside' });
+    expect(await definition(ops, WORKER, 'plan_queue_livetest_child_read').handler({ child_id: 'c1' })).toEqual({ ok: 'livetestChildRead' });
+  });
+});

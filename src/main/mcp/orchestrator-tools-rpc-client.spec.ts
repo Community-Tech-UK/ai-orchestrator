@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   OrchestratorToolsRpcClient,
+  OrchestratorToolsTimeoutError,
   OrchestratorToolsUnavailableError,
 } from './orchestrator-tools-rpc-client';
 
@@ -174,9 +175,9 @@ describe('OrchestratorToolsRpcClient', () => {
     });
 
     const options = deadline === 'call' ? { timeoutMs: 50, signal: new AbortController().signal } : undefined;
-    await expect(client.call('orchestrator_tools.git_batch_pull', { root: '/r' }, options)).rejects.toThrow(
-      /timed out/,
-    );
+    const failure = client.call('orchestrator_tools.git_batch_pull', { root: '/r' }, options);
+    await expect(failure).rejects.toThrow(/timed out/);
+    await expect(failure).rejects.toBeInstanceOf(OrchestratorToolsTimeoutError);
   });
   it('cancels an in-flight call and closes the parent socket when its caller aborts', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-rpc-abort-'));

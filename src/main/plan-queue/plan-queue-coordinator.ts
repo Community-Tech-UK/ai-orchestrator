@@ -149,6 +149,8 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
   private announcementScheduled = false;
   private readonly roles = new Map<string, PlanQueueRoleRecord>();
   private readonly answering = new Set<string>();
+  /** Checkers whose verdict was recorded: tells a late second report from a stranger's. */
+  private readonly reportedVerifiers = new Set<string>();
   private triage: PlanQueueTriage | null = null;
   private capabilityService: PlanQueueCapabilityService | null = null;
   private alerts: PlanQueueAlert[] = [];
@@ -659,7 +661,9 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
   reportVerdict(callerInstanceId: string, args: PlanQueueReportVerdictArgs): { accepted: true; message: string } {
     const item = this.getItem(args.item_id);
     if (item.state !== 'verifying' || item.verifierInstanceId !== callerInstanceId) {
-      throw new Error('Only the verifier currently assigned to this item may report its verdict');
+      throw new Error(this.reportedVerifiers.has(callerInstanceId)
+        ? "This round's verdict was already recorded and the round is closed."
+        : 'Only the verifier currently assigned to this item may report its verdict');
     }
     if (args.verdict === 'PASS') this.capabilities.assertCanPass(item);
     this.requireFlow().recordVerdict(item, callerInstanceId, {
@@ -671,6 +675,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       notChecked: args.not_checked,
       ...(args.stale_plan_text?.length ? { stalePlanText: args.stale_plan_text } : {}),
     });
+    this.reportedVerifiers.add(callerInstanceId);
     return { accepted: true, message: 'Verdict recorded. End your turn now; the coordinator acts on it when you stop.' };
   }
   reportTriage(callerInstanceId: string, args: PlanQueueReportTriageArgs): { applied: number; unmatched: string[] } {

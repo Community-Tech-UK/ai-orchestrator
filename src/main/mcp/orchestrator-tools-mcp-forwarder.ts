@@ -14,7 +14,7 @@ import { createSessionReadForwarderTools } from './orchestrator-session-read-too
  */
 
 import type { McpServerToolDefinition } from './mcp-server-tools';
-import type { OrchestratorToolsRpcClientLike } from './orchestrator-tools-rpc-client';
+import { OrchestratorToolsTimeoutError, type OrchestratorToolsRpcClientLike } from './orchestrator-tools-rpc-client';
 import { RELEASE_TOOL_SPECS, type ReleaseToolName } from './orchestrator-release-tools';
 import { createFileTransferForwarderTools } from './orchestrator-file-transfer-forwarder-tools';
 import { createOrchestratorEvidenceToolDefinitions } from './orchestrator-evidence-tools';
@@ -39,10 +39,15 @@ export interface OrchestratorToolsForwarderOptions {
   sessionMessagingEnabled?: boolean;
 }
 
-/** Specs-driven proxies: each tool forwards to its same-name RPC method. */
+/**
+ * Specs-driven proxies: each tool forwards to its same-name RPC method. With
+ * `timeoutMessage`, a request that timed out fails with those words instead of the
+ * client's; every other error passes through as it is.
+ */
 function createSpecForwarderTools(
   client: OrchestratorToolsRpcClientLike,
   specs: Record<string, { description: string; inputSchema: Record<string, unknown> }>,
+  timeoutMessage?: string,
 ): McpServerToolDefinition[] {
   return Object.entries(specs).map(([name, spec]) => ({
     name,
@@ -52,10 +57,17 @@ function createSpecForwarderTools(
       if (!args || typeof args !== 'object' || Array.isArray(args)) {
         throw new Error(`${name} args must be an object`);
       }
-      return client.call(`orchestrator_tools.${name}`, args as Record<string, unknown>);
+      try {
+        return await client.call(`orchestrator_tools.${name}`, args as Record<string, unknown>);
+      } catch (error) {
+        if (timeoutMessage && error instanceof OrchestratorToolsTimeoutError) throw new Error(timeoutMessage);
+        throw error;
+      }
     },
   }));
 }
+
+const QUEUE_TIMEOUT_MESSAGE = 'This may still have been applied. Check the status before retrying.';
 
 /**
  * Build the MCP tool definitions that proxy back to the parent process.
@@ -473,7 +485,7 @@ export function createOrchestratorToolsForwarderTools(
         return client.call('orchestrator_tools.get_doc_review_result', args as Record<string, unknown>);
       },
     },
-    ...createSpecForwarderTools(client, PLAN_QUEUE_TOOL_SPECS),
+    ...createSpecForwarderTools(client, PLAN_QUEUE_TOOL_SPECS, QUEUE_TIMEOUT_MESSAGE),
     ...RELEASE_TOOL_NAMES.map((name): McpServerToolDefinition => ({
       name,
       description: RELEASE_TOOL_SPECS[name].description,
