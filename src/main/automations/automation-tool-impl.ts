@@ -13,11 +13,13 @@ import { CLAUDE_MODELS } from '../../shared/types/provider.types';
  * helper fns) so production wires the singletons while tests pass fakes.
  */
 
-import type {
-  Automation,
-  AutomationSchedule,
-  CreateAutomationInput,
-  UpdateAutomationInput,
+import {
+  isShellPreCheck,
+  type Automation,
+  type AutomationPreCheck,
+  type AutomationSchedule,
+  type CreateAutomationInput,
+  type UpdateAutomationInput,
 } from '../../shared/types/automation.types';
 import type {
   CreateAutomationFn,
@@ -155,10 +157,18 @@ function assertWritablePayload(
   );
 }
 
+/** The test an agent asked for, as it is saved. A test James already set on the job keeps its "if the check fails" choice. */
+function builtInPreCheck(requested: { kind: 'folder' | 'page'; target: string }, existing?: AutomationPreCheck): AutomationPreCheck {
+  const onError = existing && !isShellPreCheck(existing) ? existing.onError : undefined;
+  return { kind: requested.kind, target: requested.target, ...(onError ? { onError } : {}) };
+}
+
 /** Reuse may not silently discard an explicitly requested copy setting. */
 function assertEquivalentCopyChoices(existing: Automation, input: CreateAutomationInput, args: CreateAutomationArgs): void {
+  // A shell check is page-only, so a copy cannot carry it; a built-in test can be copied.
   if (existing.destination.kind !== 'newInstance' || existing.action.attachments?.length
-    || (['preCheck', 'loop', 'systemAction', 'executionProfile', 'containedFallback', 'forceNodeId'] as const)
+    || (existing.action.preCheck && isShellPreCheck(existing.action.preCheck))
+    || (['loop', 'systemAction', 'executionProfile', 'containedFallback', 'forceNodeId'] as const)
       .some(key => existing.action[key] !== undefined)) {
     throw new Error('Cannot reuse this automation: it has settings this tool cannot copy. Review it in the Automations form.');
   }
@@ -169,6 +179,12 @@ function assertEquivalentCopyChoices(existing: Automation, input: CreateAutomati
       ? verifiedAutomationModel(existing.action.provider ?? '', existing.action.model)?.id ?? existing.action.model
       : existing.action[key];
     if (!isDeepStrictEqual(actual, input.action[key])) different.push(key);
+  }
+  if (args.skipWhenUnchanged !== undefined) {
+    const existingTest = existing.action.preCheck && !isShellPreCheck(existing.action.preCheck)
+      ? { kind: existing.action.preCheck.kind, target: existing.action.preCheck.target }
+      : null;
+    if (!isDeepStrictEqual(existingTest, args.skipWhenUnchanged)) different.push('skipWhenUnchanged');
   }
   for (const key of ['enabled', 'hidden', 'description', 'missedRunPolicy', 'concurrencyPolicy'] as const) {
     if (args[key] !== undefined && !isDeepStrictEqual(existing[key] ?? (key === 'hidden' ? false : undefined), input[key])) different.push(key);
@@ -251,6 +267,7 @@ export function createAutomationToolImplementations(
           ...(args.maxRunMinutes !== undefined ? { maxRunMinutes: args.maxRunMinutes } : {}),
           ...(args.maxProcessedTokens !== undefined ? { maxProcessedTokens: args.maxProcessedTokens } : {}),
           ...(args.slowWhenUnchanged !== undefined ? { slowWhenUnchanged: args.slowWhenUnchanged } : {}),
+          ...(args.skipWhenUnchanged !== undefined ? { preCheck: builtInPreCheck(args.skipWhenUnchanged) } : {}),
         },
         ...(args.hidden !== undefined ? { hidden: args.hidden } : {}),
       };
@@ -392,6 +409,7 @@ export function createAutomationToolImplementations(
         || (args.concurrencyPolicy === 'queue' && existing.concurrencyPolicy !== 'queue'));
       const actionChanged =
         args.maxRunMinutes !== undefined || args.maxProcessedTokens !== undefined || args.slowWhenUnchanged !== undefined ||
+        args.skipWhenUnchanged !== undefined ||
         args.prompt !== undefined ||
         args.provider !== undefined ||
         args.model !== undefined ||
@@ -404,6 +422,9 @@ export function createAutomationToolImplementations(
             ...(args.maxRunMinutes !== undefined ? { maxRunMinutes: args.maxRunMinutes } : {}),
             ...(args.maxProcessedTokens !== undefined ? { maxProcessedTokens: args.maxProcessedTokens } : {}),
             ...(args.slowWhenUnchanged !== undefined ? { slowWhenUnchanged: args.slowWhenUnchanged } : {}),
+            ...(args.skipWhenUnchanged !== undefined
+              ? { preCheck: args.skipWhenUnchanged === null ? undefined : builtInPreCheck(args.skipWhenUnchanged, existing.action.preCheck) }
+              : {}),
             ...(args.prompt !== undefined ? { prompt: args.prompt } : {}),
             ...(args.provider !== undefined ? { provider: args.provider } : {}),
             ...(args.model !== undefined ? { model: args.model } : {}),

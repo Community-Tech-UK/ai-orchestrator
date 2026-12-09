@@ -13,6 +13,8 @@ export interface AutomationRunDisplay {
   quiet: boolean;
 }
 
+const CHECKED_FIRST_NO_CHANGE_TEXT = 'Checked first: nothing had changed. Started on request, so it ran anyway.';
+
 /** A plain label and sentence for each run, with the raw error or result kept under Details. */
 export function describeRun(run: AutomationRun): AutomationRunDisplay {
   const detail = run.error || run.outputSummary || null;
@@ -20,7 +22,11 @@ export function describeRun(run: AutomationRun): AutomationRunDisplay {
   // The agent itself reported nothing needed action (automation_result), independent of any pre-check.
   if (isQuietRun(run)) return { label: 'Nothing needed action', text, detail, quiet: true };
   switch (run.outcome) {
-    case 'no-change': return { label: 'Nothing changed', text, detail, quiet: true };
+    case 'no-change':
+      // Only a manual or webhook run can have a no-change result and not be skipped: it ran the job anyway.
+      return run.status === 'skipped'
+        ? { label: 'Nothing changed', text, detail, quiet: true }
+        : { label: automationRunStatusLabel(run.status), text: text ?? CHECKED_FIRST_NO_CHANGE_TEXT, detail, quiet: false };
     case 'quiet': return { label: 'Quiet', text, detail, quiet: true };
     case 'check-failed': return { label: 'Check failed', text, detail, quiet: false };
     default: return { label: automationRunStatusLabel(run.status), text, detail, quiet: false };

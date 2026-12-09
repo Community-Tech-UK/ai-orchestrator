@@ -455,7 +455,7 @@ export const TOOLTIP_COPY = {
   },
   'automations.checkCommand': {
     label: 'Check before starting the AI',
-    meaning: 'Runs a command for up to 30 seconds before a scheduled run. If its output is unchanged, the AI is not started. Run now skips the check.',
+    meaning: 'Runs a command for up to 30 seconds before a scheduled run. If its output is unchanged, the AI is not started. Run now runs the check, then starts the AI anyway.',
   },
   'automations.scheduleCadence': {
     label: 'Estimated daily starts',

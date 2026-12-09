@@ -345,6 +345,64 @@ describe('automation pre-check contracts', () => {
     },
   );
 
+  describe('built-in folder and web page tests', () => {
+    const folder = { kind: 'folder' as const, target: '/tmp/project/inbox', onError: 'stop' as const };
+    const page = { kind: 'page' as const, target: 'https://example.com/status' };
+    const create = (action: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+      AutomationCreatePayloadSchema.safeParse({ ...baseCreatePayload, action: { ...baseAction, ...action }, ...extra });
+    const update = (action: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+      AutomationUpdatePayloadSchema.safeParse({ id: 'automation-1', updates: { action: { ...baseAction, ...action }, ...extra } });
+
+    it('preserves both forms, alongside the shell form, through create and update validation', () => {
+      for (const check of [folder, page, preCheck]) {
+        const created = create({ preCheck: check });
+        expect(created.success && created.data.action.preCheck).toEqual(check);
+        const updated = update({ preCheck: check });
+        expect(updated.success && updated.data.updates.action?.preCheck).toEqual(check);
+      }
+    });
+
+    it('trims the target and refuses an empty one, an unknown kind, or a target that is too long', () => {
+      const trimmed = create({ preCheck: { kind: 'folder', target: '  /tmp/inbox  ' } });
+      expect(trimmed.success && trimmed.data.action.preCheck).toEqual({ kind: 'folder', target: '/tmp/inbox' });
+      expect(create({ preCheck: { kind: 'folder', target: '   ' } }).success).toBe(false);
+      expect(create({ preCheck: { kind: 'mail', target: 'inbox' } }).success).toBe(false);
+      expect(create({ preCheck: { kind: 'folder', target: 'x'.repeat(2001) } }).success).toBe(false);
+    });
+
+    it('needs an https address for a web page test', () => {
+      expect(create({ preCheck: { kind: 'page', target: 'https://example.com/a?b=1' } }).success).toBe(true);
+      for (const target of ['http://example.com', 'ftp://example.com', 'example.com', 'file:///etc/passwd', 'javascript:alert(1)']) {
+        expect(create({ preCheck: { kind: 'page', target } }).success, target).toBe(false);
+        expect(update({ preCheck: { kind: 'page', target } }).success, target).toBe(false);
+      }
+    });
+
+    it('keeps the one-time rule for every form', () => {
+      const schedule = { type: 'oneTime', runAt: 1_800_000_000_000 };
+      for (const check of [folder, page]) {
+        expect(create({ preCheck: check }, { schedule }).success).toBe(false);
+        expect(update({ preCheck: check }, { schedule }).success).toBe(false);
+      }
+    });
+
+    it('applies the contained and other-computer rules to a folder test and not to a web page test', () => {
+      const pinned = { forceNodeId: '11111111-2222-4333-8444-555555555555' };
+      expect(create({ preCheck: folder, executionProfile: 'contained' }).success).toBe(false);
+      expect(update({ preCheck: folder, executionProfile: 'contained' }).success).toBe(false);
+      expect(create({ preCheck: folder, ...pinned }).success).toBe(false);
+      expect(update({ preCheck: folder, ...pinned }).success).toBe(false);
+      expect(create({ preCheck: page, executionProfile: 'contained' }).success).toBe(true);
+      expect(create({ preCheck: page, ...pinned }).success).toBe(true);
+      expect(AutomationPreCheckPolicySchema.safeParse({
+        ...baseCreatePayload, action: { ...baseAction, preCheck: folder, forceNodeId: 'windows-pc' },
+      }).success).toBe(false);
+      expect(AutomationPreCheckPolicySchema.safeParse({
+        ...baseCreatePayload, action: { ...baseAction, preCheck: page, forceNodeId: 'windows-pc' },
+      }).success).toBe(true);
+    });
+  });
+
   it.each(['no-change', 'changed', 'first-check', 'check-failed', 'quiet'])('preserves the run outcome %s', (outcome) => {
     const run = AutomationRunSchema.parse({
       id: 'run-1', automationId: 'automation-1', status: 'skipped', trigger: 'scheduled',

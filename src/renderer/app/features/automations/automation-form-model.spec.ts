@@ -5,7 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import { CLAUDE_MODELS } from '../../../../shared/types/provider.types';
 import {
-  checkCommandPatch,
+  checkKindPatch,
+  formToPreCheck,
+  preCheckTargetMissing,
+  preCheckToFormFields,
   emptyForm,
   formToLoopAction,
   formToTrigger,
@@ -83,87 +86,89 @@ describe('formToLoopAction', () => {
 });
 
 describe('check jobs suggest a cheaper model (8e)', () => {
-  /** What the page does on each keystroke: patch the form, keep the rest. */
-  function typeCheck(form: AutomationFormModel, value: string, modelChosenByUser = false): AutomationFormModel {
-    return { ...form, ...checkCommandPatch(form, value, modelChosenByUser) };
+  /** What the page does when the test select changes: patch the form, keep the rest. */
+  function choose(form: AutomationFormModel, kind: AutomationFormModel['preCheckKind'], modelChosenByUser = false): AutomationFormModel {
+    return { ...form, ...checkKindPatch(form, kind, modelChosenByUser) };
   }
 
   it('a new job with a check and no chosen model preselects Sonnet and shows the note', () => {
-    const form = typeCheck(emptyForm(), 'test -s /tmp/new-mail.txt');
-    expect(form).toMatchObject({ provider: 'claude', model: CLAUDE_MODELS.SONNET, preCheckCommand: 'test -s /tmp/new-mail.txt' });
-    expect(showsCheckModelSuggestion(form)).toBe(true);
+    for (const kind of ['folder', 'page', 'command'] as const) {
+      const form = choose(emptyForm(), kind);
+      expect(form).toMatchObject({ provider: 'claude', model: CLAUDE_MODELS.SONNET, preCheckKind: kind });
+      expect(showsCheckModelSuggestion(form)).toBe(true);
+    }
   });
 
   it('a new job with no check keeps the Opus default and shows no note', () => {
     expect(showsCheckModelSuggestion(emptyForm())).toBe(false);
-    expect(typeCheck(emptyForm(), '   ')).toMatchObject({ provider: 'claude', model: CLAUDE_MODELS.OPUS });
+    expect(choose(emptyForm(), 'never')).toMatchObject({ provider: 'claude', model: CLAUDE_MODELS.OPUS });
   });
 
   it('an existing job is untouched when a check is added', () => {
     const existing: AutomationFormModel = { ...emptyForm(), id: 'automation-1' };
-    const form = typeCheck(existing, 'test -s /tmp/new-mail.txt');
+    const form = choose(existing, 'command');
     expect(form.model).toBe(CLAUDE_MODELS.OPUS);
     expect(form.provider).toBe('claude');
     expect(showsCheckModelSuggestion(form)).toBe(false);
   });
 
   it('a model the user chose is never replaced', () => {
-    const form = typeCheck(emptyForm(), 'check-news', true);
+    const form = choose(emptyForm(), 'command', true);
     expect(form.model).toBe(CLAUDE_MODELS.OPUS);
     expect(showsCheckModelSuggestion(form, true)).toBe(false);
   });
 
   it('a non-Claude choice is left alone', () => {
     const codex: AutomationFormModel = { ...emptyForm(), provider: 'codex', model: 'gpt-5' };
-    expect(typeCheck(codex, 'check-news')).toMatchObject({ provider: 'codex', model: 'gpt-5' });
+    expect(choose(codex, 'command')).toMatchObject({ provider: 'codex', model: 'gpt-5' });
   });
 
-  it('keeps Sonnet while the check text is edited, and reverts to the automatic Opus choice when it is cleared', () => {
-    let form = typeCheck(emptyForm(), 'c');
-    form = typeCheck(form, 'check-news');
+  it('keeps Sonnet while the test kind changes, and reverts to the automatic Opus choice when it is set back to never', () => {
+    let form = choose(emptyForm(), 'folder');
+    form = choose(form, 'page');
     expect(form.model).toBe(CLAUDE_MODELS.SONNET);
 
-    form = typeCheck(form, '');
-    expect(form).toMatchObject({ provider: 'claude', model: CLAUDE_MODELS.OPUS, preCheckCommand: '' });
+    form = choose(form, 'never');
+    expect(form).toMatchObject({ provider: 'claude', model: CLAUDE_MODELS.OPUS, preCheckKind: 'never', preCheckTarget: '' });
     expect(showsCheckModelSuggestion(form)).toBe(false);
   });
 
-  it('a whitespace-only check also reverts, and re-adding a check suggests Sonnet again', () => {
-    let form = typeCheck(emptyForm(), 'check-news');
-    form = typeCheck(form, '  ');
+  it('choosing a test again after never suggests Sonnet again', () => {
+    let form = choose(emptyForm(), 'command');
+    form = choose(form, 'never');
     expect(form.model).toBe(CLAUDE_MODELS.OPUS);
-    form = typeCheck(form, 'check-news');
+    form = choose(form, 'command');
     expect(form.model).toBe(CLAUDE_MODELS.SONNET);
   });
 
   it('reverts to an unset automatic model rather than forcing Opus', () => {
-    let form = typeCheck({ ...emptyForm(), provider: 'auto', model: '' }, 'check-news');
+    let form = choose({ ...emptyForm(), provider: 'auto', model: '' }, 'command');
     expect(form).toMatchObject({ provider: 'claude', model: CLAUDE_MODELS.SONNET });
-    form = typeCheck(form, '');
+    form = choose(form, 'never');
     expect(form).toMatchObject({ provider: 'auto', model: '' });
   });
 
   it('does not revert a model the user chose after the suggestion', () => {
-    let form = typeCheck(emptyForm(), 'check-news');
+    let form = choose(emptyForm(), 'command');
     // The user opens the picker and picks Sonnet themselves; the page flags it as chosen.
-    form = typeCheck(form, '', true);
+    form = choose(form, 'never', true);
     expect(form.model).toBe(CLAUDE_MODELS.SONNET);
   });
 
   it('does not revert a Sonnet that was never suggested (already Sonnet before the check)', () => {
     const sonnet: AutomationFormModel = { ...emptyForm(), model: CLAUDE_MODELS.SONNET };
-    let form = typeCheck(sonnet, 'check-news');
-    form = typeCheck(form, '');
+    let form = choose(sonnet, 'command');
+    form = choose(form, 'never');
     expect(form.model).toBe(CLAUDE_MODELS.SONNET);
   });
 
   it('does not revert an existing job on clear', () => {
     const existing: AutomationFormModel = { ...emptyForm(), id: 'automation-1', model: CLAUDE_MODELS.SONNET };
-    expect(typeCheck(existing, '').model).toBe(CLAUDE_MODELS.SONNET);
+    expect(choose(existing, 'never').model).toBe(CLAUDE_MODELS.SONNET);
   });
 
   it('keeps the check suggestion when the name or prompt is edited afterwards', () => {
-    const withCheck = typeCheck(emptyForm(), 'test -s /tmp/new-mail.txt');
+    const withCheck = choose(emptyForm(), 'command');
     const edited = patchAutomationForm(withCheck, { prompt: 'Summarise the new mail' });
     expect(edited).toMatchObject({ provider: 'claude', model: CLAUDE_MODELS.SONNET });
     expect(showsCheckModelSuggestion(edited)).toBe(true);
@@ -172,5 +177,43 @@ describe('check jobs suggest a cheaper model (8e)', () => {
   it('still picks the default by wording while no check is set', () => {
     expect(patchAutomationForm(emptyForm(), { prompt: 'Monitor the build' })).toMatchObject({ model: CLAUDE_MODELS.SONNET, reasoningEffort: 'low' });
     expect(patchAutomationForm(emptyForm(), { prompt: 'Write the release notes' })).toMatchObject({ model: CLAUDE_MODELS.OPUS });
+  });
+});
+
+describe('the test chosen on the form becomes a check', () => {
+  const form = (patch: Partial<AutomationFormModel>): AutomationFormModel => ({ ...emptyForm(), ...patch });
+
+  it('never, or nothing to look at, is no check', () => {
+    expect(formToPreCheck(form({ preCheckKind: 'never', preCheckTarget: '/tmp/in' }))).toBeUndefined();
+    expect(formToPreCheck(form({ preCheckKind: 'folder', preCheckTarget: '   ' }))).toBeUndefined();
+  });
+
+  it('builds the built-in forms and the shell form', () => {
+    expect(formToPreCheck(form({ preCheckKind: 'folder', preCheckTarget: ' /tmp/in ', preCheckOnError: 'stop' })))
+      .toEqual({ kind: 'folder', target: '/tmp/in', onError: 'stop' });
+    expect(formToPreCheck(form({ preCheckKind: 'page', preCheckTarget: 'https://example.com/a' })))
+      .toEqual({ kind: 'page', target: 'https://example.com/a', onError: 'run-anyway' });
+    expect(formToPreCheck(form({ preCheckKind: 'command', preCheckTarget: 'ls -t | head -1' })))
+      .toEqual({ command: 'ls -t | head -1', onError: 'run-anyway' });
+  });
+
+  it('a webhook job has no check, and a chosen test with nothing to look at is flagged', () => {
+    expect(formToPreCheck(form({ triggerKind: 'webhook', preCheckKind: 'folder', preCheckTarget: '/tmp/in' }))).toBeUndefined();
+    expect(preCheckTargetMissing(form({ preCheckKind: 'page', preCheckTarget: ' ' }))).toBe(true);
+    expect(preCheckTargetMissing(form({ preCheckKind: 'page', preCheckTarget: 'https://example.com' }))).toBe(false);
+    expect(preCheckTargetMissing(form({ preCheckKind: 'never' }))).toBe(false);
+  });
+
+  it('a saved check reads back into the form, for each kind', () => {
+    expect(preCheckToFormFields(undefined)).toEqual({ preCheckKind: 'never', preCheckTarget: '', preCheckOnError: 'run-anyway' });
+    expect(preCheckToFormFields({ command: 'ls', onError: 'stop' })).toEqual({ preCheckKind: 'command', preCheckTarget: 'ls', preCheckOnError: 'stop' });
+    expect(preCheckToFormFields({ kind: 'folder', target: '/tmp/in' })).toEqual({ preCheckKind: 'folder', preCheckTarget: '/tmp/in', preCheckOnError: 'run-anyway' });
+    expect(preCheckToFormFields({ kind: 'page', target: 'https://example.com' })).toEqual({ preCheckKind: 'page', preCheckTarget: 'https://example.com', preCheckOnError: 'run-anyway' });
+  });
+
+  it('changing the kind clears the text, keeping the same kind keeps it', () => {
+    const current = form({ preCheckKind: 'folder', preCheckTarget: '/tmp/in' });
+    expect(checkKindPatch(current, 'page')).toMatchObject({ preCheckKind: 'page', preCheckTarget: '' });
+    expect(checkKindPatch(current, 'folder')).toMatchObject({ preCheckKind: 'folder', preCheckTarget: '/tmp/in' });
   });
 });

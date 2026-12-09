@@ -15,6 +15,7 @@ import {
 import type { Automation, CreateAutomationInput } from '../../shared/types/automation.types';
 import { CLAUDE_MODELS } from '../../shared/types/provider.types';
 import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
+import { assertCheckOriginAllowed } from './automation-pre-check-guard';
 
 const rlmTemplate = useSqliteTemplate((db) => {
   db.pragma('foreign_keys = ON');
@@ -179,7 +180,7 @@ describe('createAutomationToolImplementations', () => {
         prompt: 'Check status', workingDirectory: '/repo', preCheck: { command: './check.sh' },
       } });
       await impls.updateAutomation({ id: automation.id, prompt: 'New prompt' });
-      expect((await store.get(automation.id))?.action.preCheck?.command).toBe('./check.sh');
+      expect((await store.get(automation.id))?.action.preCheck).toEqual({ command: './check.sh' });
     });
 
     it('requires a cadence confirmation for a faster schedule update', async () => {
@@ -536,6 +537,115 @@ describe('createAutomationToolImplementations', () => {
       expect(second.reused).toBeUndefined();
       expect(createWithScheduling).toHaveBeenCalledOnce();
       expect((await store.list()).length).toBe(2);
+    });
+  });
+
+  describe('skipWhenUnchanged (a built-in test that decides whether the AI starts)', () => {
+    const page = { kind: 'page' as const, target: 'https://example.com/status' };
+    const agent = { callerInstanceId: 'copy-session' };
+    const shellJob = (): Promise<Automation> => seed({ action: {
+      prompt: 'Check status', workingDirectory: '/repo', preCheck: { command: './check.sh', onError: 'stop' },
+    } });
+
+    beforeEach(() => {
+      // The real create path runs the guard before saving; the default mock here skips it.
+      createWithScheduling.mockImplementation(async (input: CreateAutomationInput) => {
+        assertCheckOriginAllowed(input.action, 'agent');
+        return store.create(input, NOW + HOUR, NOW);
+      });
+      impls = makeImpls();
+    });
+
+    it('is saved as the job\'s check when an agent creates a job', async () => {
+      const created = await impls.createAutomation({ name: 'Watch', prompt: 'Report', cron: '0 9 * * *', skipWhenUnchanged: page }, agent);
+      expect((await store.get(created.id))?.action.preCheck).toEqual(page);
+    });
+
+    it('is refused for a folder outside the job\'s folder, and saves nothing', async () => {
+      await expect(impls.createAutomation({ name: 'Watch', prompt: 'Report', cron: '0 9 * * *',
+        skipWhenUnchanged: { kind: 'folder', target: '/etc' } }, agent)).rejects.toThrow(/inside the job's own folder/);
+      expect(await store.list()).toHaveLength(0);
+      const inside = await impls.createAutomation({ name: 'Watch', prompt: 'Report', cron: '0 9 * * *',
+        skipWhenUnchanged: { kind: 'folder', target: 'inbox' } }, agent);
+      expect((await store.get(inside.id))?.action.preCheck).toEqual({ kind: 'folder', target: 'inbox' });
+    });
+
+    it('is set on an existing job and cleared with null', async () => {
+      const automation = await seed();
+      await impls.updateAutomation({ id: automation.id, skipWhenUnchanged: page });
+      expect((await store.get(automation.id))?.action.preCheck).toEqual(page);
+
+      await impls.updateAutomation({ id: automation.id, skipWhenUnchanged: null });
+      const cleared = await store.get(automation.id);
+      expect(cleared?.action.preCheck).toBeUndefined();
+      expect(cleared?.action.prompt).toBe('Check status');
+    });
+
+    it('keeps the "if the check fails" choice James set on the same kind of test', async () => {
+      const automation = await seed({ action: { prompt: 'Check status', workingDirectory: '/repo',
+        preCheck: { ...page, onError: 'stop' } } });
+      await impls.updateAutomation({ id: automation.id, skipWhenUnchanged: { kind: 'page', target: 'https://example.com/other' } });
+      expect((await store.get(automation.id))?.action.preCheck).toEqual({ kind: 'page', target: 'https://example.com/other', onError: 'stop' });
+    });
+
+    it('cannot replace or clear a shell check James set, and cannot set a shell command', async () => {
+      const automation = await shellJob();
+      for (const value of [page, null]) {
+        await expect(impls.updateAutomation({ id: automation.id, skipWhenUnchanged: value }))
+          .rejects.toThrow('A check command can only be changed on the Automations page.');
+      }
+      expect((await store.get(automation.id))?.action.preCheck).toEqual({ command: './check.sh', onError: 'stop' });
+    });
+
+    it('a prompt edit leaves a built-in test James set outside the folder in place', async () => {
+      const automation = await seed({ action: { prompt: 'Check status', workingDirectory: '/repo',
+        preCheck: { kind: 'folder', target: '/var/inbox' } } });
+      await impls.updateAutomation({ id: automation.id, prompt: 'New prompt' });
+      expect((await store.get(automation.id))?.action).toMatchObject({ prompt: 'New prompt', preCheck: { kind: 'folder', target: '/var/inbox' } });
+      await expect(impls.updateAutomation({ id: automation.id, skipWhenUnchanged: { kind: 'folder', target: '/etc' } }))
+        .rejects.toThrow(/inside the job's own folder/);
+    });
+
+    it('is refused on a one-time job, which has no earlier run to compare with', async () => {
+      const automation = await seed({ schedule: { type: 'oneTime', runAt: NOW + HOUR, timezone: 'UTC' } });
+      await expect(impls.updateAutomation({ id: automation.id, skipWhenUnchanged: page })).rejects.toThrow(/recurring schedule/);
+    });
+
+    describe('when an equivalent job already exists', () => {
+      const args = { name: 'Watch', prompt: 'Report', cron: '0 9 * * *' };
+
+      it('an identical test reuses the job', async () => {
+        const first = await impls.createAutomation({ ...args, skipWhenUnchanged: page }, agent);
+        const second = await impls.createAutomation({ ...args, name: 'Watch again', skipWhenUnchanged: page }, agent);
+        expect(second).toMatchObject({ id: first.id, reused: true });
+        expect(await store.list()).toHaveLength(1);
+      });
+
+      it('a different test, or a test where the job has none, or none where it has one, is refused', async () => {
+        await impls.createAutomation({ ...args, skipWhenUnchanged: page }, agent);
+        await expect(impls.createAutomation({ ...args, skipWhenUnchanged: { kind: 'page', target: 'https://example.com/other' } }, agent))
+          .rejects.toThrow(/already exists with different skipWhenUnchanged/);
+        await expect(impls.createAutomation({ ...args, skipWhenUnchanged: { kind: 'folder', target: 'inbox' } }, agent))
+          .rejects.toThrow(/already exists with different skipWhenUnchanged/);
+        expect(await store.list()).toHaveLength(1);
+
+        const plain = await impls.createAutomation({ name: 'Plain', prompt: 'Other', cron: '0 9 * * *' }, agent);
+        await expect(impls.createAutomation({ name: 'Plain', prompt: 'Other', cron: '0 9 * * *', skipWhenUnchanged: page }, agent))
+          .rejects.toThrow(/already exists with different skipWhenUnchanged/);
+        expect((await store.get(plain.id))?.action.preCheck).toBeUndefined();
+      });
+
+      it('an existing built-in test no longer makes the job uncopyable when no test is asked for', async () => {
+        const first = await impls.createAutomation({ ...args, skipWhenUnchanged: page }, agent);
+        const second = await impls.createAutomation({ ...args, name: 'Again' }, agent);
+        expect(second).toMatchObject({ id: first.id, reused: true });
+      });
+
+      it('an existing shell check still refuses a copy', async () => {
+        await seed({ action: { prompt: 'Report', workingDirectory: '/repo', provider: 'claude',
+          model: 'opus', reasoningEffort: 'high', yoloMode: true, preCheck: { command: 'true' } } });
+        await expect(impls.createAutomation({ ...args, skipWhenUnchanged: page }, agent)).rejects.toThrow(/cannot reuse/i);
+      });
     });
   });
 

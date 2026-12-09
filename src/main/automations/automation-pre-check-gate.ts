@@ -3,8 +3,11 @@
  *
  * Called from `AutomationRunner.dispatchRun` before any instance is created.
  * It runs only when the run's snapshot carries a `preCheck` AND the trigger is
- * `scheduled` or `catchUp` ("Run now" and webhooks always run). Returns `true`
- * when it ended the run and dispatch must stop.
+ * `scheduled`, `catchUp`, `manual` or `webhook`. A scheduled run that finds
+ * nothing changed ends as skipped. "Run now" and webhook runs run the test too,
+ * but always run the job: a finding of no change becomes a note in the prompt
+ * and a failing test never stops them. Returns `true` when it ended the run and
+ * dispatch must stop.
  *
  * Baseline semantics: the check's capture becomes the comparison baseline only
  * after the AI run it started succeeds (see `automation-runner-terminal.ts`).
@@ -35,6 +38,10 @@ export type AutomationPreCheckGate = (
   host: AutomationPreCheckGateHost,
 ) => Promise<boolean>;
 
+/** What a "Run now" or webhook run is told when the test found nothing changed. */
+const REQUESTED_RUN_NO_CHANGE_NOTE =
+  'Harness checked first and nothing had changed since the last run. You were started on request, not by the schedule, so do the job anyway.';
+
 function formatCheckTime(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
@@ -60,8 +67,9 @@ export const runAutomationPreCheckGate: AutomationPreCheckGate = async (claimed,
   if (!check) {
     return false;
   }
-  if (claimed.run.trigger !== 'scheduled' && claimed.run.trigger !== 'catchUp') {
-    // "Run now" and webhooks always run the AI.
+  const trigger = claimed.run.trigger;
+  const onSchedule = trigger === 'scheduled' || trigger === 'catchUp';
+  if (!onSchedule && trigger !== 'manual' && trigger !== 'webhook') {
     return false;
   }
   if ((claimed.run.attempt ?? 1) > 1) {
@@ -74,8 +82,14 @@ export const runAutomationPreCheckGate: AutomationPreCheckGate = async (claimed,
   // Refuse incompatible checks before loading check state or spawning a shell.
   const policy = AutomationPreCheckPolicySchema.safeParse(claimed.snapshot);
   if (!policy.success) {
+    const reason = policy.error.issues.map(issue => issue.message).join(' ');
+    if (!onSchedule) {
+      // A run someone asked for always runs the job; it just does not run a check the job may not have.
+      logger.warn('Automation pre-check skipped for a requested run', { automationId: claimed.run.automationId, runId: claimed.run.id, reason });
+      return false;
+    }
     const terminal = host.store.terminalizeRun(
-      claimed.run.id, 'failed', policy.error.issues.map(issue => issue.message).join(' '), undefined, host.now(),
+      claimed.run.id, 'failed', reason, undefined, host.now(),
     ) ?? claimed.run;
     host.handleTerminalRun(terminal, { retryable: false });
     return true;
@@ -87,6 +101,8 @@ export const runAutomationPreCheckGate: AutomationPreCheckGate = async (claimed,
   const current = host.store.getRun(claimed.run.id);
   if (current?.status === 'running' && (
     current.outcome === 'first-check' || current.outcome === 'changed' || current.outcome === 'check-failed'
+    // A scheduled run with no change ends as skipped at once; only a requested run is still running with it.
+    || (current.outcome === 'no-change' && !onSchedule)
   )) return false;
 
   const checkStore = getAutomationCheckStore();
@@ -98,33 +114,35 @@ export const runAutomationPreCheckGate: AutomationPreCheckGate = async (claimed,
     now: host.now,
   });
 
+  let requestedRunNote = '';
   if (result.kind === 'no-change') {
     checkStore.clearCheckFailure(automationId);
     checkStore.setRunOutcome(claimed.run.id, 'no-change');
-    const message = `Checked at ${formatCheckTime(host.now())}: nothing changed, so the AI was not started.`;
-    const terminal = host.store.terminalizeRun(
-      claimed.run.id,
-      'skipped',
-      message,
-      undefined,
-      host.now(),
-    ) ?? claimed.run;
-    // Mark seen BEFORE the terminal run-changed event is emitted so the
-    // unread badge never moves for a run where nothing happened.
-    host.store.markSeen({ runId: claimed.run.id });
-    const reread = host.store.getRun(claimed.run.id) ?? { ...terminal, seenAt: host.now() };
-    host.handleTerminalRun(reread, { retryable: false });
-    return true;
-  }
-
-  const onError = check.onError ?? 'run-anyway';
-  if (result.kind === 'error') {
+    if (onSchedule) {
+      const message = `Checked at ${formatCheckTime(host.now())}: nothing changed, so the AI was not started.`;
+      const terminal = host.store.terminalizeRun(
+        claimed.run.id,
+        'skipped',
+        message,
+        undefined,
+        host.now(),
+      ) ?? claimed.run;
+      // Mark seen BEFORE the terminal run-changed event is emitted so the
+      // unread badge never moves for a run where nothing happened.
+      host.store.markSeen({ runId: claimed.run.id });
+      const reread = host.store.getRun(claimed.run.id) ?? { ...terminal, seenAt: host.now() };
+      host.handleTerminalRun(reread, { retryable: false });
+      return true;
+    }
+    requestedRunNote = REQUESTED_RUN_NO_CHANGE_NOTE;
+  } else if (result.kind === 'error') {
+    const stops = onSchedule && (check.onError ?? 'run-anyway') === 'stop';
     checkStore.setRunOutcome(claimed.run.id, 'check-failed');
     const streak = checkStore.recordCheckFailure(automationId);
     if (streak === 1) {
-      notifyCheckFailing(claimed, onError === 'stop');
+      notifyCheckFailing(claimed, stops);
     }
-    if (onError === 'stop') {
+    if (stops) {
       const terminal = host.store.terminalizeRun(
         claimed.run.id,
         'failed',
@@ -143,7 +161,7 @@ export const runAutomationPreCheckGate: AutomationPreCheckGate = async (claimed,
 
   // The run proceeds — tell the AI what the check saw. The note is persisted
   // onto the run's snapshot so a retry carries the same change note.
-  const note = result.note ?? '';
+  const note = requestedRunNote || (result.note ?? '');
   const prompt = note ? `${claimed.snapshot.action.prompt}\n\n${note}` : claimed.snapshot.action.prompt;
   checkStore.setRunPrompt(claimed.run.id, prompt);
   claimed.snapshot.action.prompt = prompt;

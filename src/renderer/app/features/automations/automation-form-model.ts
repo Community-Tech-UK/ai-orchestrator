@@ -1,13 +1,16 @@
-import type {
-  AutomationAction,
-  AutomationConcurrencyPolicy,
-  AutomationExecutionProfile,
-  AutomationMissedRunPolicy,
-  AutomationWebhookFilter,
+import {
+  isShellPreCheck,
+  type AutomationAction,
+  type AutomationConcurrencyPolicy,
+  type AutomationExecutionProfile,
+  type AutomationMissedRunPolicy,
+  type AutomationWebhookFilter,
 } from '../../../../shared/types/automation.types';
 import type { FileAttachment } from '../../../../shared/types/instance.types';
 import { CLAUDE_MODELS } from '../../../../shared/types/provider.types';
 import { resolveNewAutomationModelSelection } from '../../../../shared/automations/new-automation-model-default';
+
+export type AutomationPreCheckFormKind = 'never' | 'folder' | 'page' | 'command';
 
 export interface AutomationFormModel {
   id?: string;
@@ -47,7 +50,10 @@ export interface AutomationFormModel {
   maxRunMinutes: number;
   maxProcessedTokens: number;
   slowWhenUnchanged: boolean;
-  preCheckCommand: string;
+  /** What decides whether a scheduled run starts the AI: `never` means no test. */
+  preCheckKind: AutomationPreCheckFormKind;
+  /** The folder, web address or shell command, depending on `preCheckKind`. */
+  preCheckTarget: string;
   preCheckOnError: 'run-anyway' | 'stop';
   /**
    * Form-only (never saved): the automatic model choice that was in place when a
@@ -96,28 +102,48 @@ export function emptyForm(): AutomationFormModel {
     maxRunMinutes: 90,
     maxProcessedTokens: 30_000_000,
     slowWhenUnchanged: false,
-    preCheckCommand: '',
+    preCheckKind: 'never',
+    preCheckTarget: '',
     preCheckOnError: 'run-anyway',
   };
 }
 
 export function formToPreCheck(model: AutomationFormModel): AutomationAction['preCheck'] {
-  if (model.triggerKind !== 'schedule') return undefined;
-  const command = model.preCheckCommand.trim();
-  return command ? { command, onError: model.preCheckOnError } : undefined;
+  if (model.triggerKind !== 'schedule' || model.preCheckKind === 'never') return undefined;
+  const target = model.preCheckTarget.trim();
+  if (!target) return undefined;
+  return model.preCheckKind === 'command'
+    ? { command: target, onError: model.preCheckOnError }
+    : { kind: model.preCheckKind, target, onError: model.preCheckOnError };
+}
+
+export function preCheckToFormFields(
+  check: AutomationAction['preCheck'],
+): Pick<AutomationFormModel, 'preCheckKind' | 'preCheckTarget' | 'preCheckOnError'> {
+  if (!check) return { preCheckKind: 'never', preCheckTarget: '', preCheckOnError: 'run-anyway' };
+  const preCheckOnError = check.onError ?? 'run-anyway';
+  return isShellPreCheck(check)
+    ? { preCheckKind: 'command', preCheckTarget: check.command, preCheckOnError }
+    : { preCheckKind: check.kind, preCheckTarget: check.target, preCheckOnError };
+}
+
+/** The test is chosen but its folder, address or command is still empty, so there is nothing to save yet. */
+export function preCheckTargetMissing(model: AutomationFormModel): boolean {
+  return model.triggerKind === 'schedule' && model.preCheckKind !== 'never' && !model.preCheckTarget.trim();
 }
 
 /**
  * Suggest the smaller default only while creating an untouched check job, and
  * put the automatic choice back if the check is cleared before the user picks
- * a model themselves.
+ * a model themselves. Changing the kind clears the text, which means something
+ * different for each kind.
  */
-export function checkCommandPatch(model: AutomationFormModel, value: string, modelChosenByUser = false): Partial<AutomationFormModel> {
-  const patch: Partial<AutomationFormModel> = { preCheckCommand: value };
+export function checkKindPatch(model: AutomationFormModel, kind: AutomationPreCheckFormKind, modelChosenByUser = false): Partial<AutomationFormModel> {
+  const patch: Partial<AutomationFormModel> = { preCheckKind: kind, preCheckTarget: kind === model.preCheckKind ? model.preCheckTarget : '' };
   if (model.id || modelChosenByUser || model.triggerKind !== 'schedule') {
     return patch;
   }
-  if (value.trim()) {
+  if (kind !== 'never') {
     if (model.model === '' || (model.provider === 'claude' && model.model === CLAUDE_MODELS.OPUS)) {
       patch.modelBeforeCheckSuggestion = { provider: model.provider, model: model.model };
       patch.provider = 'claude';
@@ -132,7 +158,7 @@ export function checkCommandPatch(model: AutomationFormModel, value: string, mod
 }
 
 export function showsCheckModelSuggestion(model: AutomationFormModel, modelChosenByUser = false): boolean {
-  return Boolean(model.triggerKind === 'schedule' && !model.id && !modelChosenByUser && model.preCheckCommand.trim() &&
+  return Boolean(model.triggerKind === 'schedule' && !model.id && !modelChosenByUser && model.preCheckKind !== 'never' &&
     model.provider === 'claude' && model.model === CLAUDE_MODELS.SONNET);
 }
 
@@ -213,7 +239,7 @@ export function patchAutomationForm(current: AutomationFormModel, patch: Partial
     ...(patch.scheduleType && !current.id ? { maxProcessedTokens: patch.scheduleType === 'oneTime' ? 100_000_000 : 30_000_000 } : {}),
   };
   // A saved-check job already has its model suggestion (`checkCommandPatch`); name and prompt wording must not undo it.
-  if (!next.id && !next.modelExplicitlyChosen && !next.preCheckCommand.trim() && (patch.name !== undefined || patch.prompt !== undefined)
+  if (!next.id && !next.modelExplicitlyChosen && next.preCheckKind === 'never' && (patch.name !== undefined || patch.prompt !== undefined)
     && (!next.provider || next.provider === 'auto' || next.provider === 'claude')) {
     const check = /\b(check|monitor|watch|poll)\b/i.test(`${next.name} ${next.prompt}`);
     return { ...next, provider: 'claude', model: check ? CLAUDE_MODELS.SONNET : CLAUDE_MODELS.OPUS, reasoningEffort: check ? 'low' : '' };

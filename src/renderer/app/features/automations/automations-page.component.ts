@@ -41,9 +41,10 @@ import {
 } from './automation-authority';
 import {
   emptyForm,
-  checkCommandPatch,
+  checkKindPatch,
   formToAction,
   formToPreCheck,
+  preCheckTargetMissing,
   patchAutomationForm,
   formToTrigger,
   showsCheckModelSuggestion,
@@ -451,7 +452,7 @@ export class AutomationsPageComponent {
 
   patchForm(patch: Partial<AutomationFormModel>): void {
     this.form.update((current) => patchAutomationForm(current, {
-      ...(patch.triggerKind === 'webhook' ? checkCommandPatch(current, '', current.modelExplicitlyChosen) : {}),
+      ...(patch.triggerKind === 'webhook' ? checkKindPatch(current, 'never', current.modelExplicitlyChosen) : {}),
       ...patch,
     }));
     this.preflightAcknowledged.set(false);
@@ -622,15 +623,15 @@ export class AutomationsPageComponent {
     // verify command — dispatch adopts the working directory's own verifier and
     // fails the run with the WS6 policy error only when there is none at all.
     if ((model.triggerKind === 'webhook' && !model.webhookRouteId.trim()) || this.pinnedCheckBlocksSave()
-      || this.oneTimeCheckBlocksSave() || this.containedCheckBlocksSave()) return false;
+      || this.oneTimeCheckBlocksSave() || this.containedCheckBlocksSave() || this.checkTargetMissing()) return false;
     return Boolean(model.name.trim() && model.workingDirectory.trim() && model.prompt.trim() && !this.store.preflightLoading()
       && this.validRunMinutes() && this.validTokenLimit() && !this.attachmentsLoading());
   }
 
-  /** A check runs on this computer only, so a job pinned to another computer cannot keep one. */
+  /** A shell or folder check runs on this computer only, so a job pinned to another computer cannot keep one. */
   pinnedCheckBlocksSave(): boolean {
     const model = this.form();
-    return Boolean(model.forceNodeId && formToPreCheck(model));
+    return Boolean(model.forceNodeId && formToPreCheck(model) && model.preCheckKind !== 'page');
   }
 
   /** A check compares with the previous successful run, which a one-time job never has. */
@@ -642,7 +643,7 @@ export class AutomationsPageComponent {
   /** A check runs outside the sandbox, so a contained job cannot have one. */
   containedCheckBlocksSave(): boolean {
     const model = this.form();
-    return Boolean(model.executionProfile === 'contained' && formToPreCheck(model));
+    return Boolean(model.executionProfile === 'contained' && formToPreCheck(model) && model.preCheckKind !== 'page');
   }
 
   validRunMinutes(): boolean {
@@ -745,6 +746,8 @@ export class AutomationsPageComponent {
   readonly checkCommandTooltip = copyFor('automations.checkCommand');
   readonly scheduleCadenceTooltip = copyFor('automations.scheduleCadence');
   readonly checkErrorRuleTooltip = copyFor('automations.checkErrorRule');
+  /** A check is chosen but has nothing to look at yet. */
+  readonly checkTargetMissing = (): boolean => preCheckTargetMissing(this.form());
 
   checkStatsLine(): string | null {
     const automation = this.selected();
@@ -756,8 +759,8 @@ export class AutomationsPageComponent {
   private readonly formSchedule = computed(() => formToSchedule(this.form()), { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   readonly scheduleCadenceLine = computed(() => describeDailyRunsLine(this.formSchedule()));
 
-  onPreCheckCommandChange(value: string): void {
-    this.patchForm(checkCommandPatch(this.form(), value, this.form().modelExplicitlyChosen));
+  onPreCheckKindChange(kind: AutomationFormModel['preCheckKind']): void {
+    this.patchForm(checkKindPatch(this.form(), kind, this.form().modelExplicitlyChosen));
   }
 
   checkModelSuggestionVisible(): boolean {

@@ -7724,15 +7724,19 @@
       "lines": 850
     },
     {
+      "path": "src/renderer/app/features/automations/automations-page.component.ts",
+      "lines": 850
+    },
+    {
       "path": "packages/contracts/src/schemas/browser.schemas.ts",
       "lines": 848
     },
     {
-      "path": "src/renderer/app/features/automations/automations-page.component.ts",
-      "lines": 847
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "lines": 846
     },
     {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "path": "src/renderer/app/features/automations/automations-page.component.spec.ts",
       "lines": 846
     },
     {
@@ -7746,10 +7750,6 @@
     {
       "path": "docs/superpowers/specs/2026-04-05-bash-validation-pipeline-design_completed.md",
       "lines": 844
-    },
-    {
-      "path": "src/renderer/app/features/automations/automations-page.component.spec.ts",
-      "lines": 843
     },
     {
       "path": "src/renderer/app/features/stats/stats-page.component.ts",

@@ -24,6 +24,15 @@ import { ModelIdSchema, WorkingDirectorySchema } from '@contracts/schemas/common
 import type { McpServerToolDefinition } from './mcp-server-tools';
 import type { SpawnRemoteInstanceMeta } from './orchestrator-tools';
 
+/**
+ * A built-in test that decides whether a scheduled run starts the AI: a folder or an https web page. It carries no
+ * shell command, so an agent may set it; the shell form stays on the Automations page.
+ */
+const SkipWhenUnchangedSchema = z.object({
+  kind: z.enum(['folder', 'page']),
+  target: z.string().trim().min(1).max(2000),
+}).strict();
+
 export const CreateAutomationArgsSchema = z
   .object({
     /** Short title for the automation (e.g. "Daily PR review"). */
@@ -73,6 +82,7 @@ export const CreateAutomationArgsSchema = z
     maxRunMinutes: AutomationActionSchema.shape.maxRunMinutes,
     maxProcessedTokens: AutomationActionSchema.shape.maxProcessedTokens,
     slowWhenUnchanged: AutomationActionSchema.shape.slowWhenUnchanged,
+    skipWhenUnchanged: SkipWhenUnchangedSchema.optional(),
     confirmedByUser: z.boolean().optional(),
   })
   .strict()
@@ -243,6 +253,8 @@ export const UpdateAutomationArgsSchema = z
     maxRunMinutes: AutomationActionSchema.shape.maxRunMinutes,
     maxProcessedTokens: AutomationActionSchema.shape.maxProcessedTokens,
     slowWhenUnchanged: AutomationActionSchema.shape.slowWhenUnchanged,
+    /** Set the test, or `null` to clear it. Omit to leave unchanged. */
+    skipWhenUnchanged: SkipWhenUnchangedSchema.nullable().optional(),
     confirmedByUser: z.boolean().optional(),
   })
   .strict()
@@ -392,6 +404,13 @@ export function createAutomationToolDefinitions(
           maxRunMinutes: { type: 'integer', minimum: 1, description: 'Run time limit in minutes. New jobs default to 90.' },
           maxProcessedTokens: { type: 'integer', minimum: 1, maximum: 1000000000, description: 'Processed-token cap for input plus cache reads and writes. Output is counted separately.' },
           slowWhenUnchanged: { type: 'boolean', description: 'Opt in to checking up to four times less often while the job keeps ending with nothing to report.' },
+          skipWhenUnchanged: {
+            type: 'object',
+            description: 'Before each scheduled run, look at this folder or web page; if nothing changed since the last successful run, do not start the AI.',
+            properties: { kind: { type: 'string', enum: ['folder', 'page'] }, target: { type: 'string', description: 'A folder inside the job folder, or an https address.' } },
+            required: ['kind', 'target'],
+            additionalProperties: false,
+          },
           hidden: {
             type: 'boolean',
             description:
@@ -533,6 +552,13 @@ export function createAutomationToolDefinitions(
           maxRunMinutes: { type: 'integer', minimum: 1, description: 'Run time limit in minutes. New jobs default to 90.' },
           maxProcessedTokens: { type: 'integer', minimum: 1, maximum: 1000000000, description: 'Processed-token cap for input plus cache reads and writes. Output is counted separately.' },
           slowWhenUnchanged: { type: 'boolean', description: 'Opt in to checking up to four times less often while the job keeps ending with nothing to report.' },
+          skipWhenUnchanged: {
+            type: ['object', 'null'],
+            description: 'Before each scheduled run, look at this folder or web page; if nothing changed since the last successful run, do not start the AI. null clears it.',
+            properties: { kind: { type: 'string', enum: ['folder', 'page'] }, target: { type: 'string', description: 'A folder inside the job folder, or an https address.' } },
+            required: ['kind', 'target'],
+            additionalProperties: false,
+          },
           hidden: {
             type: 'boolean',
             description:

@@ -220,4 +220,102 @@ describe('runAutomationPreCheck (A15 / 8b)', () => {
     expect(result.kind).toBe('first-check');
     expect(result.output).toContain('ok');
   });
+
+  describe('built-in folder test', () => {
+    const watched = (): string => path.join(workDir, 'inbox');
+    const test = (): { kind: 'folder'; target: string } => ({ kind: 'folder', target: watched() });
+    const touch = (name: string, content = 'x'): void => {
+      fs.mkdirSync(watched(), { recursive: true });
+      fs.writeFileSync(path.join(watched(), name), content);
+    };
+    const seed = async (): Promise<void> => {
+      const first = await runAutomationPreCheck(test(), contextFor());
+      expect(first.kind).toBe('first-check');
+      checkStore.setPending('a1', `seed-${counter++}`, first.hash, first.output);
+      checkStore.promotePending(`seed-${counter - 1}`);
+    };
+
+    it('names the test in the first-check note instead of a command', async () => {
+      touch('a.txt');
+      const result = await runAutomationPreCheck(test(), contextFor());
+      expect(result.kind).toBe('first-check');
+      expect(result.note).toContain(`Test: folder ${watched()}`);
+      expect(result.note).not.toContain('Command:');
+      expect(result.note).toContain('a.txt');
+    });
+
+    it('is no-change for the same folder, and changed with a diff once a file is added', async () => {
+      touch('a.txt');
+      await seed();
+      expect((await runAutomationPreCheck(test(), contextFor())).kind).toBe('no-change');
+      touch('b.txt');
+      const changed = await runAutomationPreCheck(test(), contextFor());
+      expect(changed.kind).toBe('changed');
+      expect(changed.note).toContain('Change since then:');
+      expect(changed.note).toContain('+b.txt');
+    });
+
+    it('a missing folder is an error with a note, never no-change, and leaves the baseline alone', async () => {
+      touch('a.txt');
+      await seed();
+      const baseline = checkStore.getState('a1')?.baselineHash;
+      fs.rmSync(watched(), { recursive: true, force: true });
+      const result = await runAutomationPreCheck(test(), contextFor());
+      expect(result.kind).toBe('error');
+      expect(result.error).toContain('could not be read');
+      expect(result.note).toContain(`Test: folder ${watched()}`);
+      expect(result.note).toContain('The check stopped with an error');
+      expect(checkStore.getState('a1')?.baselineHash).toBe(baseline);
+    });
+
+    it('runs from the job folder when the target is relative', async () => {
+      touch('a.txt');
+      const result = await runAutomationPreCheck({ kind: 'folder', target: 'inbox' }, contextFor());
+      expect(result.kind).toBe('first-check');
+      expect(result.output).toContain('a.txt');
+    });
+  });
+
+  describe('built-in web page test', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const page = (html: string, status = 200): void => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(html, { status })));
+    };
+    const test = { kind: 'page' as const, target: 'https://example.com/status' };
+
+    it('compares the text of the page, so a changed script is no change and a changed sentence is a change', async () => {
+      page('<p>All fine</p><script>a()</script>');
+      const first = await runAutomationPreCheck(test, contextFor());
+      expect(first.kind).toBe('first-check');
+      expect(first.note).toContain('Test: page https://example.com/status');
+      checkStore.setPending('a1', 'seed-page', first.hash, first.output);
+      checkStore.promotePending('seed-page');
+
+      page('<p>All fine</p><script>b(); c()</script>');
+      expect((await runAutomationPreCheck(test, contextFor())).kind).toBe('no-change');
+
+      page('<p>Outage</p>');
+      const changed = await runAutomationPreCheck(test, contextFor());
+      expect(changed.kind).toBe('changed');
+      expect(changed.note).toContain('-All fine');
+      expect(changed.note).toContain('+Outage');
+    });
+
+    it('a 404 is an error and keeps the page text out of the baseline', async () => {
+      page('Not found', 404);
+      const result = await runAutomationPreCheck(test, contextFor());
+      expect(result.kind).toBe('error');
+      expect(result.error).toContain('status 404');
+      expect(checkStore.getState('a1')).toBeNull();
+    });
+
+    it('a page that never answers is an error at the time limit', async () => {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      })));
+      const result = await runAutomationPreCheck(test, contextFor(40));
+      expect(result.kind).toBe('error');
+      expect(result.error).toBe('timed out after 40 ms');
+    });
+  });
 });

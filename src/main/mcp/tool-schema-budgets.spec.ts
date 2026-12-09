@@ -54,7 +54,10 @@ const BUDGET = {
   // Nov-26 (merge): four plan_queue_livetest_child_* tools (start/read/message/remove: a live-test worker's disposable
   // hardened session, answered in the same turn, descriptions trimmed) on top of the above: 93,550 bytes; next 1 KiB
   // ceiling is 94,208.
-  orchestratorFull: { bytes: 94208, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // Dec-09: `skipWhenUnchanged` on create_automation and update_automation (a built-in folder or web page test that
+  // decides whether a scheduled run starts the AI; descriptions kept short) takes the full set to 94,494 bytes
+  // (about 93,570 before); next 1 KiB ceiling is 95,232.
+  orchestratorFull: { bytes: 95232, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10240, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

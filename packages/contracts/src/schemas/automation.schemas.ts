@@ -128,24 +128,46 @@ export const AutomationActionSchema = z.object({
   // happen.
   executionProfile: z.enum(['standard', 'contained']).optional(),
   containedFallback: z.literal('fail').optional(),
-  preCheck: z.object({
-    command: z.string().trim().min(1).max(4000),
-    onError: z.enum(['run-anyway', 'stop']).optional(),
-  }).optional(),
+  preCheck: z.union([
+    z.object({
+      command: z.string().trim().min(1).max(4000),
+      onError: z.enum(['run-anyway', 'stop']).optional(),
+    }),
+    z.object({
+      kind: z.enum(['folder', 'page']),
+      target: z.string().trim().min(1).max(2000),
+      onError: z.enum(['run-anyway', 'stop']).optional(),
+    }).superRefine((check, ctx) => {
+      if (check.kind !== 'page') return;
+      let isHttps = false;
+      try {
+        isHttps = new URL(check.target).protocol === 'https:';
+      } catch {
+        // not an address at all
+      }
+      if (!isHttps) {
+        ctx.addIssue({ code: 'custom', path: ['target'], message: 'A web page check needs an https:// address.' });
+      }
+    }),
+  ]).optional(),
 });
 
 function validatePreCheck(
   value: { action?: Pick<z.infer<typeof AutomationActionSchema>, 'preCheck' | 'executionProfile' | 'forceNodeId'>; schedule?: z.infer<typeof AutomationScheduleSchema> },
   ctx: z.RefinementCtx,
 ): void {
-  if (!value.action?.preCheck) return;
-  if (value.action.forceNodeId) {
+  const preCheck = value.action?.preCheck;
+  if (!preCheck) return;
+  // A page test is a plain web request this app makes itself: it reads nothing on this computer, so the two rules
+  // about this computer and the sandbox are for the shell and folder forms only.
+  const readsThisComputer = !('kind' in preCheck && preCheck.kind === 'page');
+  if (readsThisComputer && value.action?.forceNodeId) {
     ctx.addIssue({
       code: 'custom', path: ['action', 'preCheck'],
       message: 'Checks run on this computer only, so jobs pinned to another computer cannot have one.',
     });
   }
-  if (value.action.executionProfile === 'contained') {
+  if (readsThisComputer && value.action?.executionProfile === 'contained') {
     ctx.addIssue({
       code: 'custom', path: ['action', 'preCheck'],
       message: 'A check runs outside the sandbox, so contained jobs cannot have one.',

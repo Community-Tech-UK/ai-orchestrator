@@ -348,22 +348,47 @@
 
                 @if (form().triggerKind === 'schedule') {
                   <label>
-                    <span [appTooltip]="checkCommandTooltip">Check before starting the AI (optional)</span>
-                    <input name="preCheckCommand" [ngModel]="form().preCheckCommand"
-                      [attr.aria-describedby]="form().forceNodeId && form().preCheckCommand.trim() ? 'automation-check-target-error' : null"
-                      (ngModelChange)="onPreCheckCommandChange($event)" placeholder="e.g. ls -t ~/Maildir/new | head -1 (prints the newest message)" />
-                    <span class="hint">The same output as last time means the AI is not started. This shell command runs on every scheduled run with no approval and outside the sandbox, for up to 30 seconds in the job's folder; Run now ignores the check.</span>
-                    @if (form().forceNodeId && form().preCheckCommand.trim()) {
-                      <span id="automation-check-target-error" class="error" role="alert">Checks run on this computer only. Remove the check to keep this job on its selected computer.</span>
-                    }
-                    @if (oneTimeCheckBlocksSave()) {
-                      <span class="error" role="alert">A check compares with the previous run, so a one-time job cannot have one. Remove the check or use a recurring schedule.</span>
-                    }
-                    @if (containedCheckBlocksSave()) {
-                      <span class="error" role="alert">A check runs outside the sandbox, so a contained job cannot have one. Remove the check or change the execution profile.</span>
-                    }
+                    <span>Skip the run when nothing changed</span>
+                    <select name="preCheckKind" [ngModel]="form().preCheckKind"
+                      (ngModelChange)="onPreCheckKindChange($event)">
+                      <option value="never">Never</option>
+                      <option value="folder">A folder changed</option>
+                      <option value="page">A web page changed</option>
+                      <option value="command">A command's output changed</option>
+                    </select>
                   </label>
-                  @if (form().preCheckCommand.trim()) {
+                  @if (form().preCheckKind !== 'never') {
+                    <label>
+                      @switch (form().preCheckKind) {
+                        @case ('folder') { <span>Folder</span> }
+                        @case ('page') { <span>Web address</span> }
+                        @default { <span [appTooltip]="checkCommandTooltip">Command</span> }
+                      }
+                      <input name="preCheckTarget" [ngModel]="form().preCheckTarget"
+                        [attr.aria-describedby]="pinnedCheckBlocksSave() ? 'automation-check-target-error' : null"
+                        (ngModelChange)="patchForm({ preCheckTarget: $event })"
+                        [placeholder]="form().preCheckKind === 'folder' ? '/Users/you/project/inbox' : form().preCheckKind === 'page' ? 'https://example.com/status' : 'e.g. ls -t ~/Maildir/new | head -1 (prints the newest message)'" />
+                      @switch (form().preCheckKind) {
+                        @case ('folder') {
+                          <span class="hint">Compares the names, sizes and dates of the files in this folder with the last run that finished. If nothing changed, the AI is not started. Run now runs the check, then starts the AI anyway.</span>
+                        }
+                        @case ('page') {
+                          <span class="hint">Compares the text of this page, without its scripts and styling, with the last run that finished. If nothing changed, the AI is not started. Run now runs the check, then starts the AI anyway.</span>
+                        }
+                        @default {
+                          <span class="hint">The same output as last time means the AI is not started. This shell command runs on every scheduled run with no approval and outside the sandbox, for up to 30 seconds in the job's folder; Run now runs the check, then starts the AI anyway.</span>
+                        }
+                      }
+                      @if (pinnedCheckBlocksSave()) {
+                        <span id="automation-check-target-error" class="error" role="alert">Checks run on this computer only. Remove the check to keep this job on its selected computer.</span>
+                      }
+                      @if (oneTimeCheckBlocksSave()) {
+                        <span class="error" role="alert">A check compares with the previous run, so a one-time job cannot have one. Remove the check or use a recurring schedule.</span>
+                      }
+                      @if (containedCheckBlocksSave()) {
+                        <span class="error" role="alert">A check runs outside the sandbox, so a contained job cannot have one. Remove the check or change the execution profile.</span>
+                      }
+                    </label>
                     <label>
                       <span [appTooltip]="checkErrorRuleTooltip">If the check fails</span>
                       <select name="preCheckOnError" [ngModel]="form().preCheckOnError"
@@ -586,7 +611,7 @@
                 }
 
                 <div class="actions">
-                  <button class="btn btn--primary" type="submit" [disabled]="store.preflightLoading()" [appTooltipDisabledReason]="attachmentsLoading() ? 'Wait for the attachments to finish loading' : !form().name.trim() ? 'Enter an automation name first' : !form().workingDirectory.trim() ? tooltipChooseFolder : !form().prompt.trim() ? tooltipEnterPrompt : form().triggerKind === 'webhook' && !form().webhookRouteId.trim() ? 'Select a webhook route first' : !validRunMinutes() ? 'Enter whole minutes, 1 or more' : !validTokenLimit() ? 'Enter a whole token limit from 1 to 1,000,000,000' : pinnedCheckBlocksSave() ? 'Remove the check to save: checks run on this computer only' : oneTimeCheckBlocksSave() ? 'Remove the check to save: a one-time job has no earlier run to compare with' : containedCheckBlocksSave() ? 'Remove the check to save: checks run outside the sandbox, so a contained job cannot have one' : null">Save</button>
+                  <button class="btn btn--primary" type="submit" [disabled]="store.preflightLoading()" [appTooltipDisabledReason]="attachmentsLoading() ? 'Wait for the attachments to finish loading' : !form().name.trim() ? 'Enter an automation name first' : !form().workingDirectory.trim() ? tooltipChooseFolder : !form().prompt.trim() ? tooltipEnterPrompt : form().triggerKind === 'webhook' && !form().webhookRouteId.trim() ? 'Select a webhook route first' : !validRunMinutes() ? 'Enter whole minutes, 1 or more' : !validTokenLimit() ? 'Enter a whole token limit from 1 to 1,000,000,000' : pinnedCheckBlocksSave() ? 'Remove the check to save: checks run on this computer only' : oneTimeCheckBlocksSave() ? 'Remove the check to save: a one-time job has no earlier run to compare with' : containedCheckBlocksSave() ? 'Remove the check to save: checks run outside the sandbox, so a contained job cannot have one' : checkTargetMissing() ? 'Say what the check looks at, or choose Never' : null">Save</button>
                   <button class="btn" type="button" (click)="closeOverlay()">Cancel</button>
                 </div>
               </form>

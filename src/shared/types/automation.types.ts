@@ -122,10 +122,27 @@ export interface AutomationAuthorityScope {
   automationAuthority?: Readonly<AutomationExecutionAuthority>;
 }
 
-/** Only the Automations page may configure commands that run before a scheduled AI job. */
-export interface AutomationPreCheck {
+/**
+ * A test Harness runs before it starts the AI. The shell form runs a command, so only the Automations page may set
+ * it. The built-in forms read a folder or a web page and may also be set by an agent (see
+ * `automation-pre-check-guard.ts`).
+ */
+export interface AutomationShellPreCheck {
   command: string;
   onError?: 'run-anyway' | 'stop';
+}
+
+export interface AutomationBuiltInPreCheck {
+  kind: 'folder' | 'page';
+  /** A folder path for `folder`, an `https://` address for `page`. */
+  target: string;
+  onError?: 'run-anyway' | 'stop';
+}
+
+export type AutomationPreCheck = AutomationShellPreCheck | AutomationBuiltInPreCheck;
+
+export function isShellPreCheck(check: AutomationPreCheck): check is AutomationShellPreCheck {
+  return 'command' in check;
 }
 
 export interface AutomationAction {

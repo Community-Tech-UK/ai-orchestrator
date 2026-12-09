@@ -2358,7 +2358,8 @@
     "id": "fbc4cdcb634b67b1",
     "owner": "src/renderer/app/features/automations/automations-page.component.ts",
     "text": "Runs a command for up to 30 seconds before a scheduled run. If its output is unchanged, the AI is not started. Run now skips the check.",
-    "why": "long"
+    "why": "long",
+    "retired": "Run now now runs the check then starts the AI anyway, so the old claim that it skips the check is replaced (scheduled jobs plan, step 3)"
   },
   {
     "id": "ff9fc9443068d96c",
@@ -3143,6 +3144,30 @@
     "id": "e84621a0ccdbd083",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-run-controls.component.ts",
     "text": "Asks first, then stops this run. Unstarted documents are skipped; work in progress is set aside with its branch kept.",
+    "why": "consequence"
+  },
+  {
+    "id": "3f7440936790c58c",
+    "owner": "src/renderer/app/features/automations/automations-page.component.ts",
+    "text": "Say what the check looks at, or choose Never",
+    "why": "consequence"
+  },
+  {
+    "id": "f67a9fe62a2a97cb",
+    "owner": "src/renderer/app/features/automations/automations-page.component.ts",
+    "text": "Runs a command for up to 30 seconds before a scheduled run. If its output is unchanged, the AI is not started. Run now runs the check, then starts the AI anyway.",
+    "why": "long"
+  },
+  {
+    "id": "af9e35f1d116e25c",
+    "owner": "src/renderer/app/features/knowledge/wake-management.component.ts",
+    "text": "Keep this note and close the question.",
+    "why": "consequence"
+  },
+  {
+    "id": "fa9d74db390162dd",
+    "owner": "src/renderer/app/features/knowledge/wake-management.component.ts",
+    "text": "Remove this note now. You can undo for five seconds afterwards.",
     "why": "consequence"
   }
 ]

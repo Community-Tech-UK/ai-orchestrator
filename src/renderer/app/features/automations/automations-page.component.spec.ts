@@ -270,7 +270,8 @@ describe('AutomationsPageComponent row actions', () => {
     } });
     automations.set([automation]);
     const run = (id: string, outcome: AutomationRun['outcome'], outputSummary: string): AutomationRun => ({
-      id, automationId: automation.id, status: 'succeeded', trigger: 'scheduled',
+      // A test that found nothing changed ends the run as skipped; a quiet run is a succeeded one.
+      id, automationId: automation.id, status: outcome === 'no-change' ? 'skipped' : 'succeeded', trigger: 'scheduled',
       scheduledAt: 1_900_000_000_000, startedAt: null, finishedAt: null,
       instanceId: outcome === 'quiet' ? 'actually-attached-instance' : null, loopRunId: null, error: null, outputSummary,
       outputFullRef: null, idempotencyKey: null, triggerSource: null,
@@ -434,11 +435,11 @@ describe('AutomationsPageComponent row actions', () => {
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
     expect(root.textContent).toContain('Starts the AI about 1 time a day');
-    expect(root.textContent).toContain('Check before starting the AI (optional)');
-    fixture.componentInstance.onPreCheckCommandChange('check-news');
+    expect(root.textContent).toContain('Skip the run when nothing changed');
+    fixture.componentInstance.onPreCheckKindChange('command');
     fixture.detectChanges();
     expect(root.textContent).toContain('If the check fails');
-    expect(root.textContent).toContain('Run now ignores the check');
+    expect(root.textContent).toContain('Run now runs the check, then starts the AI anyway');
     const profile = fixture.debugElement.query(By.directive(AutomationExecutionProfileSelectorStubComponent))
       .componentInstance as AutomationExecutionProfileSelectorStubComponent;
     expect(profile.value).toBe('standard');
@@ -472,7 +473,9 @@ describe('AutomationsPageComponent row actions', () => {
   it('gives a check example that prints state, so its output changes when the state does', () => {
     fixture.componentInstance.startCreate();
     fixture.detectChanges();
-    const input = fixture.nativeElement.querySelector('input[name="preCheckCommand"]') as HTMLInputElement;
+    fixture.componentInstance.onPreCheckKindChange('command');
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('input[name="preCheckTarget"]') as HTMLInputElement;
     const placeholder = input.getAttribute('placeholder') ?? '';
     expect(placeholder).toContain('ls -t ~/Maildir/new | head -1');
     // An exit-status test such as `test -s file` prints nothing, so it never changes the output.
@@ -483,7 +486,7 @@ describe('AutomationsPageComponent row actions', () => {
     const component = fixture.componentInstance;
     component.startCreate();
     component.onModelPicked({ provider: 'claude', model: CLAUDE_MODELS.OPUS, reasoning: null });
-    component.onPreCheckCommandChange('check-news');
+    component.onPreCheckKindChange('command');
     expect(component.form().model).toBe(CLAUDE_MODELS.OPUS);
     expect(component.checkModelSuggestionVisible()).toBe(false);
   });
@@ -794,11 +797,11 @@ describe('AutomationsPageComponent row actions', () => {
   ] as const)('refuses to save a check on a %s, as the contract would', async (_name, patch) => {
     const component = fixture.componentInstance;
     component.select(automations()[0]); component.editSelected();
-    component.patchForm({ triggerKind: 'schedule', preCheckCommand: 'ls -t | head -1', ...patch });
+    component.patchForm({ triggerKind: 'schedule', preCheckKind: 'command', preCheckTarget: 'ls -t | head -1', ...patch });
     expect(component.canSave()).toBe(false);
     await component.save();
     expect(store.update).not.toHaveBeenCalled();
-    component.patchForm({ preCheckCommand: '' });
+    component.patchForm({ preCheckKind: 'never', preCheckTarget: '' });
     expect(component.canSave()).toBe(true);
   });
 
