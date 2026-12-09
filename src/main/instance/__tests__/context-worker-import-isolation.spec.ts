@@ -133,7 +133,9 @@ const WORKER_ENTRY = resolve(SPEC_DIR, '../context-worker-main.ts');
 // 2026-11-26: 164 after October follow-ups part 7b's wake-hint showing history
 // (rlm-wake-hint-history, through rlm-schema) joined the graph on merging main.
 // No Electron value-importers. Same one-module margin.
-const CLOSURE_SIZE_CEILING = 165;
+// 2026-12-09: 166 after rlm-automation-quiet-backfill.ts (migration 085, through rlm-schema) joined the graph.
+// It is the sole addition, imports only a type (erased), and no Electron value-importer appears. Same margin.
+const CLOSURE_SIZE_CEILING = 166;
 
 function resolveImport(spec: string, fromFile: string): string | null {
   if (!spec.startsWith('.')) return null; // bare module (electron, node:*, npm)

@@ -11,6 +11,7 @@ import type { Instance, InstanceCreateConfig } from '../../shared/types/instance
 import type { InstanceManager } from '../instance/instance-manager';
 import { createAutomationToolDefinitions } from '../mcp/orchestrator-automation-tools';
 import { AutomationStore } from './automation-store';
+import { recordMonitorOutcome } from './automation-monitor';
 import { AutomationRunner } from './automation-runner';
 import { getAutomationEvents, resetAutomationEventsForTesting } from './automation-events';
 import type { AutomationAttachmentService } from './automation-attachment-service';
@@ -124,5 +125,78 @@ describe('monitor comparison through typed provider events and the real runner/s
     await run(job.id, ['Server healthy', 'Finished checking.']);
     expect(await run(job.id, ['Server healthy', 'Finished checking.']))
       .toMatchObject({ monitorState: { unchangedChecks: 2, intervalMultiplier: 1 } });
+  });
+
+  describe('the quiet line counts as a quiet run', () => {
+    const QUIET_LINE = '[[HARNESS:QUIET_RUN]]';
+    const quietRuns = async (id: string) => (await store.get(id))?.monitorState?.quietRuns;
+    /** A scheduled run, which is taught the quiet line; `reply` is the model's final message. */
+    async function scheduledRun(id: string, reply: string, end: 'complete' | 'fail' = 'complete') {
+      const fired = await runner.fire(id, { trigger: 'scheduled', deliveryMode: 'silent' });
+      expect(fired.status).toBe('started');
+      if (fired.status !== 'started') throw new Error('Expected a started run');
+      const instance = instances.get(store.getRun(fired.run.id)!.instanceId!)!;
+      emit(instance, { kind: 'output', messageType: 'assistant', content: reply });
+      if (end === 'complete') emit(instance, { kind: 'complete', requestCountAtCompletion: instance.requestCount });
+      else emit(instance, { kind: 'error', message: 'The provider failed', recoverable: false } as ProviderRuntimeEvent);
+      clock += 600_000;
+      return { run: store.getRun(fired.run.id)!, quietRuns: await quietRuns(id) };
+    }
+
+    it('raises the count from 0 to 1 for a run that ends with the quiet line', async () => {
+      const job = await seed(false);
+      expect(await quietRuns(job.id)).toBe(0);
+      const { run, quietRuns: after } = await scheduledRun(job.id, `Nothing new.\n${QUIET_LINE}`);
+      // The 'quiet' outcome mark goes through the process-wide check store, not this spec's database, so only the status is read here.
+      expect(run.status).toBe('succeeded');
+      expect(after).toBe(1);
+    });
+
+    it('reads 10 after ten quiet runs in a row', async () => {
+      const job = await seed(false);
+      let latest: number | undefined;
+      for (let i = 0; i < 10; i++) latest = (await scheduledRun(job.id, `Nothing new.\n${QUIET_LINE}`)).quietRuns;
+      expect(latest).toBe(10);
+    });
+
+    it('resets to 0 when a run reports something instead of the quiet line', async () => {
+      const job = await seed(false);
+      await scheduledRun(job.id, `Nothing new.\n${QUIET_LINE}`);
+      await scheduledRun(job.id, `Nothing new.\n${QUIET_LINE}`);
+      const { quietRuns: after } = await scheduledRun(job.id, 'Three new leads arrived.');
+      expect(after).toBe(0);
+    });
+
+    it('resets to 0 when a run fails', async () => {
+      const job = await seed(false);
+      await scheduledRun(job.id, `Nothing new.\n${QUIET_LINE}`);
+      const { run, quietRuns: after } = await scheduledRun(job.id, `Looking.\n${QUIET_LINE}`, 'fail');
+      expect(run.status).toBe('failed');
+      expect(after).toBe(0);
+    });
+
+    it('leaves the count alone for a skipped run between two quiet runs', async () => {
+      const job = await seed(false);
+      await scheduledRun(job.id, `Nothing new.\n${QUIET_LINE}`);
+      // A fire while the job is already running is recorded as skipped, with no session and no model.
+      const busy = await runner.fire(job.id, { trigger: 'scheduled', deliveryMode: 'silent' });
+      if (busy.status !== 'started') throw new Error('Expected a started run');
+      const overlap = await runner.fire(job.id, { trigger: 'scheduled', deliveryMode: 'silent', scheduledAt: clock + 1 });
+      expect(overlap).toMatchObject({ status: 'skipped' });
+      // Terminalizing a skipped run (a built-in test that found nothing) must not touch the streak either way.
+      const skippedRun = { ...store.getRun(busy.run.id)!, status: 'skipped' as const };
+      recordMonitorOutcome(db, skippedRun, clock, undefined);
+      expect(await quietRuns(job.id)).toBe(1);
+      const instance = instances.get(store.getRun(busy.run.id)!.instanceId!)!;
+      emit(instance, { kind: 'output', messageType: 'assistant', content: `Nothing new.\n${QUIET_LINE}` });
+      emit(instance, { kind: 'complete', requestCountAtCompletion: instance.requestCount });
+      expect(await quietRuns(job.id)).toBe(2);
+    });
+
+    it('does not count the quiet line from a manual run, which is never taught it', async () => {
+      const job = await seed(false);
+      const manual = await run(job.id, [`Nothing new.\n${QUIET_LINE}`]);
+      expect(manual?.monitorState?.quietRuns).toBe(0);
+    });
   });
 });

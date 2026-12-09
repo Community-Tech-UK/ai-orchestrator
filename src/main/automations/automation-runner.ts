@@ -739,7 +739,7 @@ export class AutomationRunner {
       status,
       error,
       summarySource ? summarySource.slice(0, 4000) : undefined,
-      { now: this.now(), outputFullRef, monitorOutput: monitorAssistantOutput(tracking) },
+      { now: this.now(), outputFullRef, monitorOutput: monitorAssistantOutput(tracking), quietReply },
     );
     if (!run) {
       return;

@@ -40,12 +40,16 @@ export function normalizedMonitorOutput(text: string): string {
     .replace(/\b((?:request[_ -]?)?id)\s+[a-z0-9_-]+\b/gi, '$1 <id>')
     .replace(/\s+/g, ' ').trim();
 }
-export function recordMonitorOutcome(db: SqliteDriver, run: AutomationRun, now: number, fullOutput: string | undefined): void {
+export function recordMonitorOutcome(db: SqliteDriver, run: AutomationRun, now: number, fullOutput: string | undefined,
+  options: { quietReply?: boolean } = {}): void {
+  // A skipped run (a built-in test found nothing, or a missed run recorded) asked the model nothing:
+  // it neither adds to nor breaks the quiet streak, and leaves the text fingerprint alone.
+  if (run.status === 'skipped') return;
   const row = db.prepare('SELECT action_json, schedule_json FROM automations WHERE id = ?').get<{ action_json: string; schedule_json: string }>(run.automationId);
   if (!row) return;
   const previous = db.prepare('SELECT * FROM automation_monitor_state WHERE automation_id = ?').get<MonitorRow>(run.automationId);
   const result = readRunFacts(db, run.id).result;
-  const quiet = run.status === 'succeeded' && result?.outcome === 'no_change' && !result.notify;
+  const quiet = run.status === 'succeeded' && (options.quietReply === true || (result?.outcome === 'no_change' && !result.notify));
   const normalized = normalizedMonitorOutput(fullOutput || run.outputSummary || (quiet ? 'no_change' : ''));
   const fingerprint = run.status === 'succeeded' && normalized ? createHash('sha256').update(normalized).digest('hex') : null;
   const unchanged = fingerprint && fingerprint === previous?.fingerprint ? previous.unchanged_checks + 1 : fingerprint ? 1 : 0;

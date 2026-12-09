@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { defaultDriverFactory } from '../../db/better-sqlite3-driver';
 import { createTables, MIGRATIONS, AUTOMATION_RUN_POLICY_MIGRATION } from './rlm-schema';
 import { AUTOMATION_RUN_NEEDS_ATTENTION_MIGRATION } from './rlm-migrations-081-085';
+import { AUTOMATION_QUIET_RUNS_BACKFILL_MIGRATION } from './rlm-automation-quiet-backfill';
 
 const databases: ReturnType<typeof defaultDriverFactory>[] = [];
 afterEach(() => databases.splice(0).forEach(db => db.close()));
@@ -9,8 +10,8 @@ afterEach(() => databases.splice(0).forEach(db => db.close()));
 describe('scheduled job migration', () => {
   it('uses the longest success, a thirty-minute floor and schedule-specific token defaults without overwriting configured limits', () => {
     const db = defaultDriverFactory(':memory:'); databases.push(db); createTables(db);
-    // The needs-attention rebuild reads the tables the policy migration creates, so it waits for it too.
-    const held = new Set([AUTOMATION_RUN_POLICY_MIGRATION.name, AUTOMATION_RUN_NEEDS_ATTENTION_MIGRATION.name]);
+    // The needs-attention rebuild and the quiet-run backfill read tables the policy migration creates, so they wait for it too.
+    const held = new Set([AUTOMATION_RUN_POLICY_MIGRATION.name, AUTOMATION_RUN_NEEDS_ATTENTION_MIGRATION.name, AUTOMATION_QUIET_RUNS_BACKFILL_MIGRATION.name]);
     for (const migration of MIGRATIONS) if (!held.has(migration.name)) db.exec(migration.up);
     for (const [id, type, action] of [['short', 'cron', {}], ['long', 'oneTime', {}], ['custom', 'cron', { maxRunMinutes: 42, maxProcessedTokens: 123 }]] as const) {
       db.prepare(`INSERT INTO automations(id, name, schedule_type, schedule_json, missed_run_policy, concurrency_policy, action_json, created_at, updated_at)

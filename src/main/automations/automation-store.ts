@@ -400,7 +400,7 @@ export class AutomationStore {
     status: Exclude<AutomationRunStatus, 'pending' | 'running'>,
     error?: string,
     outputSummary?: string,
-    nowOrOptions: number | { now?: number; outputFullRef?: string; monitorOutput?: string } = Date.now(),
+    nowOrOptions: number | { now?: number; outputFullRef?: string; monitorOutput?: string; quietReply?: boolean } = Date.now(),
   ): AutomationRun | null {
     const now = typeof nowOrOptions === 'number' ? nowOrOptions : nowOrOptions.now ?? Date.now();
     const outputFullRef = typeof nowOrOptions === 'number' ? undefined : nowOrOptions.outputFullRef;
@@ -432,7 +432,10 @@ export class AutomationStore {
       }
 
       const terminal = this.getRun(runId);
-      if (terminal) recordMonitorOutcome(this.db, terminal, now, typeof nowOrOptions === 'number' ? outputSummary : nowOrOptions.monitorOutput ?? outputSummary);
+      if (terminal) {
+        recordMonitorOutcome(this.db, terminal, now, typeof nowOrOptions === 'number' ? outputSummary : nowOrOptions.monitorOutput ?? outputSummary,
+          { quietReply: typeof nowOrOptions === 'number' ? false : nowOrOptions.quietReply === true });
+      }
       return terminal;
     });
     return tx();

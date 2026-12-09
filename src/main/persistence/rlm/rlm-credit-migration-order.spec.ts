@@ -8,13 +8,20 @@ describe('Copilot credit migration order and persisted upgrade compatibility', (
     // Extracted from the 078 (04d670566/ec52677f9) and 081 (d716aefb9) Git objects.
     expect(computeMigrationChecksum(credits)).toBe('dc0cf22e531bfd9a');
   });
-  it('registers the credit migration last, under a number no other migration uses', () => {
+  it("keeps the credit migration's number its own, with every later migration after it in rising order", () => {
     // Main already carries several migrations that share a number (081 twice, for example),
     // so uniqueness across the whole list is not a rule here; only the credit number is.
-    const credits = MIGRATIONS.at(-1)!;
-    expect(credits.name).toBe('084_copilot_credits');
-    const others = MIGRATIONS.slice(0, -1).map(migration => Number(migration.name.split('_')[0]));
-    expect(Math.max(...others)).toBeLessThan(84);
+    // Migrations added after it each take a number above 84 and are appended at the end.
+    const numbers = MIGRATIONS.map(migration => Number(migration.name.split('_')[0]));
+    const names = MIGRATIONS.map(migration => migration.name);
+    const creditsIndex = names.indexOf('084_copilot_credits');
+    expect(creditsIndex).toBeGreaterThanOrEqual(0);
+    expect(numbers.filter(number => number === 84)).toHaveLength(1);
+    expect(Math.max(...numbers.slice(0, creditsIndex))).toBeLessThan(84);
+    const later = numbers.slice(creditsIndex + 1);
+    expect(later.every(number => number > 84)).toBe(true);
+    expect(later).toEqual([...later].sort((a, b) => a - b));
+    expect(new Set(later).size).toBe(later.length);
   });
 
   it.each([

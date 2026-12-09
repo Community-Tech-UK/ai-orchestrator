@@ -52,7 +52,9 @@ const WORKER_ENTRY = resolve(SPEC_DIR, './codebase-indexing-lane-main.ts');
 // (rlm-wake-hint-history, through rlm-schema) joined on merging main. The
 // memory-page review rule stays off this lane (it lives in wake-hint-review).
 // No Electron value-importers.
-const CLOSURE_SIZE_CEILING = 136;
+// 2026-12-09: 137 after rlm-automation-quiet-backfill.ts (migration 085, through rlm-schema) joined the graph.
+// It is the sole addition, imports only a type (erased), and no Electron value-importer appears. Same margin.
+const CLOSURE_SIZE_CEILING = 137;
 
 function resolveImport(spec: string, fromFile: string): string | null {
   if (!spec.startsWith('.')) return null; // bare module (electron, node:*, npm)

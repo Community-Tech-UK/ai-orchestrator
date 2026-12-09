@@ -7508,12 +7508,12 @@
       "lines": 926
     },
     {
-      "path": "src/preload/domains/orchestration.preload.ts",
-      "lines": 922
+      "path": "src/main/automations/automation-store.ts",
+      "lines": 923
     },
     {
-      "path": "src/main/automations/automation-store.ts",
-      "lines": 920
+      "path": "src/preload/domains/orchestration.preload.ts",
+      "lines": 922
     },
     {
       "path": "src/main/memory/skills-loader.spec.ts",
