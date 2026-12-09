@@ -247,7 +247,7 @@ describe('CostTracker persistence (E15)', () => {
     expect(row?.reasoning_tokens).toBe(12);
   });
 
-  it('persists per-model cache and cost evidence without adding side-model tokens to the turn', () => {
+  it('persists per-model cache and cost evidence and totals the turn from the per-model rows (helpers included)', () => {
     const tracker = new CostTracker();
     tracker.setDatabase(db);
     const byModel = [
@@ -262,7 +262,7 @@ describe('CostTracker persistence (E15)', () => {
       { model: 'claude-haiku-4-5', input_tokens: 200, cache_read_tokens: 30, cache_write_tokens: 6, cost_usd: 0.3 },
       { model: 'claude-sonnet-4-6', input_tokens: 100, cache_read_tokens: 20, cache_write_tokens: 5, cost_usd: 0.2 },
     ]);
-    expect(tracker.getSummary()).toMatchObject({ totalCost: 0.5, totalInputTokens: 100, totalCacheReadTokens: 20, totalCacheWriteTokens: 5 });
+    expect(tracker.getSummary()).toMatchObject({ totalCost: 0.5, totalInputTokens: 300, totalOutputTokens: 30, totalCacheReadTokens: 50, totalCacheWriteTokens: 11 });
     const restored = new CostTracker();
     restored.setDatabase(db);
     expect(restored.getEntries()[0].byModel?.find(delta => delta.model === 'claude-sonnet-4-6')?.costUsd).toBe(0.2);
@@ -304,14 +304,14 @@ describe('CostTracker persistence (E15)', () => {
     expect(entries.find((e) => e.instanceId === 'inst-measured')?.isEstimated).toBe(false);
   });
 
-  it('persists per-model deltas including side models without changing parent main-thread tokens', () => {
+  it('persists per-model deltas including side models, and the summary counts side-model tokens', () => {
     const tracker = new CostTracker(); tracker.setDatabase(db);
     const byModel = [{ model: 'main', inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0.2 },
       { model: 'side', inputTokens: 200, outputTokens: 20, cacheReadTokens: 300, cacheWriteTokens: 0, costUsd: 0.3 }];
     const entry = tracker.recordUsage('i', 's', 'main', 100, 10, 0, 0, 0.5, 0, false, { provider: 'claude', byModel });
     const rows = db.prepare('SELECT * FROM cost_entry_model_usage WHERE entry_id = ? ORDER BY model').all<{model:string; cost_usd:number}>(entry.id);
     expect(rows.map(row => [row.model, row.cost_usd])).toEqual([['main', 0.2], ['side', 0.3]]);
-    expect(tracker.getSummary().totalInputTokens).toBe(100);
+    expect(tracker.getSummary().totalInputTokens).toBe(300);
     const restored = new CostTracker(); restored.setDatabase(db);
     expect(restored.getEntries()[0].byModel).toEqual(byModel);
     tracker.clearEntries();

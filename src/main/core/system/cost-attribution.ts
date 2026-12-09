@@ -38,6 +38,13 @@ import { computeTokenCost, hasModelRate } from '../../../shared/data/model-prici
 
 const logger = getLogger('CostAttribution');
 
+export interface CostAttributionModelUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
+
 export interface CostAttributionUsage {
   inputTokens?: number;
   outputTokens?: number;
@@ -133,6 +140,14 @@ export interface CostAttributionRecord {
   provider?: string;
   model?: string;
   usage?: CostAttributionUsage;
+  /**
+   * `instance-turn` only: the four token figures summed over every model the
+   * turn used (main conversation plus helpers), written when the provider
+   * reported per-model rows. `usage` stays the main conversation, because the
+   * audit scripts read it that way; the purpose summary prefers this field.
+   * Older rows have none.
+   */
+  modelUsage?: CostAttributionModelUsage;
   /** False when the provider reported no cost and 0 was assumed. */
   costKnown?: boolean;
   /**
@@ -298,6 +313,7 @@ export function recordInstanceTurnAttribution(args: {
   provider?: string;
   model?: string;
   usage: CostAttributionUsage;
+  modelUsage?: CostAttributionModelUsage;
   costKnown: boolean;
   costSource?: CostAttributionRecord['costSource'];
   reasoningEffort?: string;
@@ -328,6 +344,7 @@ export function recordInstanceTurnAttribution(args: {
     provider: args.provider,
     model: args.model,
     usage: args.usage,
+    ...(args.modelUsage ? { modelUsage: args.modelUsage } : {}),
     costKnown: args.costKnown,
     costSource: args.costSource ?? (args.costKnown ? 'provider' : 'unknown'),
     ...(args.reasoningEffort ? { reasoningEffort: args.reasoningEffort } : {}),

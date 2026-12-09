@@ -7700,10 +7700,6 @@
       "lines": 855
     },
     {
-      "path": "src/renderer/app/features/stats/stats-page.component.ts",
-      "lines": 854
-    },
-    {
       "path": "src/renderer/app/core/state/instance/instance-list.store.ts",
       "lines": 853
     },
@@ -7752,6 +7748,10 @@
       "lines": 844
     },
     {
+      "path": "src/renderer/app/features/stats/stats-page.component.ts",
+      "lines": 843
+    },
+    {
       "path": "src/renderer/app/features/review/review-results.component.ts",
       "lines": 841
     },
@@ -7761,6 +7761,10 @@
     },
     {
       "path": "src/main/orchestration/default-invokers.spec.ts",
+      "lines": 840
+    },
+    {
+      "path": "src/renderer/app/features/cost/cost-page.component.spec.ts",
       "lines": 840
     },
     {
@@ -7793,10 +7797,6 @@
     },
     {
       "path": "src/renderer/app/features/automations/automations-page.component.spec.ts",
-      "lines": 833
-    },
-    {
-      "path": "src/renderer/app/features/cost/cost-page.component.spec.ts",
       "lines": 833
     },
     {

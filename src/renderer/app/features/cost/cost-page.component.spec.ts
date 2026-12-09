@@ -459,6 +459,13 @@ describe('CostPageComponent — computed signals', () => {
     expect(component.totalCacheTokens()).toBe(700); // 500 + 200
   });
 
+  it('headline input and output totals equal the sums of the by-model rows', () => {
+    component.summary.set(MOCK_SUMMARY);
+    const rows = component.modelRows();
+    expect(component.totalInputTokens()).toBe(rows.reduce((sum, row) => sum + row.inputTokens, 0));
+    expect(component.totalOutputTokens()).toBe(rows.reduce((sum, row) => sum + row.outputTokens, 0));
+  });
+
   it('totalTokens sums input + output + cache', () => {
     component.summary.set(MOCK_SUMMARY);
     expect(component.totalTokens()).toBe(10_000 + 2_500 + 700);

@@ -24,7 +24,6 @@ import type { EChartsOption } from 'echarts';
 interface StatsData {
   totalSessions: number;
   totalMessages: number;
-  totalTokens: number;
   totalCost: number;
   sessions: SessionStat[];
   toolUsage: Record<string, number>;
@@ -115,10 +114,6 @@ const PERIODS: Period[] = ['day', 'week', 'month', 'year', 'all'];
             <div class="metric-card">
               <div class="metric-label">Total Messages</div>
               <div class="metric-value">{{ stats()?.totalMessages ?? '—' }}</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">Total Tokens</div>
-              <div class="metric-value">{{ formatNumber($safeNavigationMigration(stats()?.totalTokens)) }}</div>
             </div>
             <div class="metric-card">
               <div class="metric-label">Total Cost</div>
@@ -385,7 +380,7 @@ const PERIODS: Period[] = ['day', 'week', 'month', 'year', 'all'];
 
     .metric-cards {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       gap: var(--spacing-sm);
     }
 
@@ -590,10 +585,6 @@ const PERIODS: Period[] = ['day', 'week', 'month', 'year', 'all'];
     @media (max-width: 1100px) {
       .content {
         grid-template-columns: 1fr;
-      }
-
-      .metric-cards {
-        grid-template-columns: repeat(2, 1fr);
       }
 
       .charts-row {
@@ -812,7 +803,6 @@ export class StatsPageComponent implements OnInit {
       return {
         totalSessions: Number(obj['totalSessions'] ?? 0),
         totalMessages: Number(obj['totalMessages'] ?? 0),
-        totalTokens: Number(obj['totalTokens'] ?? 0),
         totalCost: Number(obj['totalCost'] ?? 0),
         sessions: Array.isArray(obj['sessions'])
           ? (obj['sessions'] as unknown[]).map(this.normalizeSession)
@@ -829,7 +819,6 @@ export class StatsPageComponent implements OnInit {
     return {
       totalSessions: 0,
       totalMessages: 0,
-      totalTokens: 0,
       totalCost: 0,
       sessions: [],
       toolUsage: {},

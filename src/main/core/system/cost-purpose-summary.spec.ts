@@ -65,6 +65,20 @@ describe('CostPurposeSummaryService', () => {
     expect(summary.byProvider.find(row => row.key === 'claude')?.calls).toBe(6);
   });
 
+  it('counts the all-models figures of a turn row that has them and the usage of an older row', () => {
+    write([
+      { source: 'instance-turn', taskType: 'chat:new', provider: 'claude', purpose: 'chat', costSource: 'provider',
+        usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 100, cacheWriteTokens: 7, reasoningTokens: 2, cost: 1 },
+        modelUsage: { inputTokens: 60, outputTokens: 25, cacheReadTokens: 500, cacheWriteTokens: 37 } },
+      { source: 'instance-turn', taskType: 'chat:old', provider: 'claude', purpose: 'chat', costSource: 'provider',
+        usage: { inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4, cost: 1 } },
+    ]);
+    const summary = getCostPurposeSummary().getSummary({ startTime: time - 1, endTime: time + 1 });
+    expect(summary.byPurpose.find(row => row.key === 'chat')).toMatchObject({ calls: 2, inputTokens: 61,
+      outputTokens: 27, cacheReadTokens: 503, cacheWriteTokens: 41, reasoningTokens: 2 });
+    expect(summary.totals).toMatchObject({ inputTokens: 61, outputTokens: 27, cacheReadTokens: 503, cacheWriteTokens: 41 });
+  });
+
   it('uses exact range filtering and refreshes its cache after a day file changes', () => {
     write([{ taskType: 'chat', usage: { cost: 1 } }]);
     const summary = getCostPurposeSummary();

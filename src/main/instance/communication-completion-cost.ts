@@ -15,16 +15,30 @@ import { sessionKindOf } from '../../shared/types/session-kind.types';
 
 import { getLogger } from '../logging/logger';
 import { getCostTracker } from '../core/system/cost-tracker';
-import { recordInstanceTurnAttribution, type CostAttributionRecord, type PlanQueueCostContext } from '../core/system/cost-attribution';
+import { recordInstanceTurnAttribution, type CostAttributionModelUsage, type CostAttributionRecord, type PlanQueueCostContext } from '../core/system/cost-attribution';
 import { getCacheAnalyticsService } from '../context/cache-analytics-service';
 import { normalizeUsage, type UsageLike } from '../../shared/util/usage-normalization';
 import { getTokenCounter } from '../rlm/token-counter';
 import type { Instance } from '../../shared/types/instance.types';
+import type { ModelUsageDelta } from '../../shared/types/provider-model-usage.types';
 import type { CliResponse } from '../cli/adapters/base-cli-adapter';
 import { computeProviderTokenCost } from '../../shared/data/model-pricing';
 import { deferUntilResponseUsageSettled } from '../cli/adapters/deferred-response-usage';
 
 const logger = getLogger('InstanceCommunication');
+
+/** All-models token sums for the turn's attribution row; none when the provider gave no per-model rows. */
+function modelUsageOf(byModel: readonly ModelUsageDelta[] | undefined): { modelUsage?: CostAttributionModelUsage } {
+  if (!byModel?.length) return {};
+  const modelUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  for (const row of byModel) {
+    modelUsage.inputTokens += row.inputTokens;
+    modelUsage.outputTokens += row.outputTokens;
+    modelUsage.cacheReadTokens += row.cacheReadTokens;
+    modelUsage.cacheWriteTokens += row.cacheWriteTokens;
+  }
+  return { modelUsage };
+}
 
 export type CompletionCostIdentity = Pick<Instance,
   'sessionId' | 'provider' | 'currentModel' | 'parentId' | 'agentId' | 'metadata' | 'reasoningEffort'
@@ -118,6 +132,7 @@ export function recordCompletionCost(
         instanceId, parentId: billingInstance.parentId, agentId: billingInstance.agentId,
         provider: billingInstance.provider, model,
         usage: { ...observedTokens, ...(providerCost === undefined ? {} : { cost: providerCost }) },
+        ...modelUsageOf(response.usage?.byModel),
         costKnown: providerCost !== undefined,
         costSource: providerCost !== undefined ? 'provider' : 'unknown', isEstimated,
         ...(billingInstance.metadata?.['spendPurpose'] === 'automation' || billingInstance.metadata?.['spendPurpose'] === 'channel'
@@ -152,6 +167,7 @@ export function recordCompletionCost(
       provider: billingInstance.provider,
       model,
       usage: { ...observedTokens, ...(attributionCost === undefined ? {} : { cost: attributionCost }) },
+      ...modelUsageOf(response.usage?.byModel),
       costKnown: attributionCost !== undefined,
       costSource: providerCost !== undefined ? 'provider' : pricedCost !== undefined ? 'priced' : freeProvider ? 'free' : 'unknown',
       isEstimated,

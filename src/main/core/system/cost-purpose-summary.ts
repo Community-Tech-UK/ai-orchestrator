@@ -22,9 +22,12 @@ function isCall(record:DatedRecord):boolean {
 function add(row:CostPurposeRow,record:DatedRecord):void {
   row.calls++;
   const usage=record.usage;
-  for (const key of ['inputTokens','cacheReadTokens','cacheWriteTokens','outputTokens','reasoningTokens'] as const) {
-    row[key]+=number(usage?.[key]);
+  // Rows with per-model figures count helpers too; older rows hold the main conversation only.
+  const tokens=record.modelUsage;
+  for (const key of ['inputTokens','cacheReadTokens','cacheWriteTokens','outputTokens'] as const) {
+    row[key]+=number((tokens ?? usage)?.[key]);
   }
+  row.reasoningTokens+=number(usage?.reasoningTokens);
   // Legacy resident Claude logs booked cumulative totals and omitted native
   // session identity. They cannot safely be differenced by instance/model.
   // Preserve the logs, report those calls as unknown, and trust the explicit
