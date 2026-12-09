@@ -24,6 +24,7 @@ import {
   yoloNoticeText,
 } from './runtime-change-notices';
 import { InstanceContinuityInputQueue } from '../instance-continuity-input-queue';
+import { _resetForTesting as resetTurnStarts, noteTurnStart, peekTurnStart } from '../turn-start-registry';
 
 describe('notice wording', () => {
   it('does not promise full context preservation when a runtime may replay only a bounded history', () => {
@@ -267,6 +268,17 @@ describe('announceRuntimeChangeSet (LT-030)', () => {
     });
     expect(emitSystemNotice).toHaveBeenCalledWith(instance, 'Visible replay limits', { kind: 'model-changed' });
     expect(adapter.sendInput).toHaveBeenCalledWith('MODEL CONTROL');
+  });
+
+  it('sends the post-change turn with no start label left by an unfinished turn', async () => {
+    resetTurnStarts();
+    noteTurnStart('inst-1', 'person');
+    let labelAtSend: string | undefined = 'unset';
+    const adapter = { sendInput: vi.fn(async () => { labelAtSend = peekTurnStart('inst-1'); }) };
+    await announceRuntimeChangeSet({ instance, adapter, emitSystemNotice: vi.fn(), notices: [notice('MODEL', 'model-changed')] });
+    expect(adapter.sendInput).toHaveBeenCalledTimes(1);
+    expect(labelAtSend).toBeUndefined();
+    resetTurnStarts();
   });
 
   // The history turn can be stopped before the provider stores it (a send

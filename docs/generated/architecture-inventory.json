@@ -6413,7 +6413,7 @@
     },
     {
       "path": "src/main/instance/instance-lifecycle.ts",
-      "lines": 3575
+      "lines": 3578
     },
     {
       "path": "src/main/cli/adapters/acp-cli-adapter.spec.ts",
@@ -6493,7 +6493,7 @@
     },
     {
       "path": "src/main/instance/instance-communication.ts",
-      "lines": 2595
+      "lines": 2597
     },
     {
       "path": "src/main/cli/adapters/acp-cli-adapter.ts",
@@ -6788,16 +6788,16 @@
       "lines": 1455
     },
     {
+      "path": "src/main/instance/lifecycle/interrupt-respawn-handler.ts",
+      "lines": 1445
+    },
+    {
       "path": "src/renderer/app/features/instance-detail/instance-detail.component.ts",
       "lines": 1445
     },
     {
       "path": "src/main/background-jobs/__tests__/lane-gateway.spec.ts",
       "lines": 1443
-    },
-    {
-      "path": "src/main/instance/lifecycle/interrupt-respawn-handler.ts",
-      "lines": 1442
     },
     {
       "path": "src/main/orchestration/__tests__/campaign-coordinator.spec.ts",
@@ -6952,6 +6952,10 @@
       "lines": 1278
     },
     {
+      "path": "src/main/instance/lifecycle/interrupt-respawn-handler.spec.ts",
+      "lines": 1276
+    },
+    {
       "path": "docs/plans/2026-03-02-architectural-remediation-plan_completed.md",
       "lines": 1272
     },
@@ -7005,10 +7009,6 @@
     },
     {
       "path": "docs/superpowers/plans/2026-04-26-mode-picker-relocation_completed.md",
-      "lines": 1243
-    },
-    {
-      "path": "src/main/instance/lifecycle/interrupt-respawn-handler.spec.ts",
       "lines": 1243
     },
     {

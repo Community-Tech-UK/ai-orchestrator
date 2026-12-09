@@ -8,6 +8,7 @@ import { assertAdapterInputCurrent } from '../cli/adapters/adapter-input-dispatc
 import type { FileAttachment, Instance, InstanceStatus, OutputMessage } from '../../shared/types/instance.types';
 import type { InstanceCommunicationOverflowTracker, LastSentTurn } from './instance-communication-overflow-tracker';
 import { transitionQueuedAdapterStatus } from './instance-queued-input-handoff';
+import { removeTurnStart } from './turn-start-registry';
 import { captureInstanceRecoveryEpoch, invalidateInstanceRecoveryEpoch, isInstanceRecoveryEpochCurrent, recordInstanceTurnEnding } from './instance-turn-ending-state';
 import type { OverflowCompactionOutcome, OverflowResumeTurn } from './overflow-compaction-route';
 
@@ -284,6 +285,9 @@ export class InstanceCommunicationOverflowPolicy {
             dispatch.assertCurrent?.();
             const owner = retryAdapter as { hasPendingProviderAutoContinuation?: () => boolean };
             assertAdapterInputCurrent(opts.dispatch, owner.hasPendingProviderAutoContinuation?.() === true);
+            // The retry is a recovery turn started on the adapter directly, so it carries no start label.
+            // Drop the one the failed dispatch noted, or this turn's completion would be booked with it.
+            removeTurnStart(opts.instanceId);
             await retryAdapter.sendInput(retryMessage, retryTurn.attachments, { internalSource, dispatch });
             if (current() && !dispatch.signal?.aborted) opts.onRetryDelivered?.();
           };

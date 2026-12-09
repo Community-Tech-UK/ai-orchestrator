@@ -31,6 +31,7 @@
  */
 
 import type { TurnStartedEvent } from '../cli/adapters/base-cli-adapter.types';
+import { removeTurnStart } from './turn-start-registry';
 
 export type TurnStartSource = TurnStartedEvent['source'];
 
@@ -150,6 +151,7 @@ export class InputTurnRegistry {
 
   forget(instanceId: string): void {
     this.sessions.delete(instanceId);
+    removeTurnStart(instanceId);
   }
 
   private session(instanceId: string): SessionInputState {

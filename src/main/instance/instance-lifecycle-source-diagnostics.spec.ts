@@ -4,6 +4,7 @@ import type { Instance, InstanceCreateConfig } from '../../shared/types/instance
 import { getDefaultAgent } from '../../shared/types/agent.types';
 import { getMocks, makeHarness, makeFakeAdapter } from './__tests__/instance-lifecycle-source-diagnostics.fixture';
 import { InstanceManager } from './instance-manager';
+import { _resetForTesting as resetTurnStarts, noteTurnStart, peekTurnStart } from './turn-start-registry';
 vi.mock('../process/resource-governor', () => ({ getResourceGovernor: () => ({ getCreationBlockReason: () => 'memory-critical' }) }));
 
 const mocks = getMocks();
@@ -88,6 +89,45 @@ describe('actual high-level native failure and recovery source diagnostics', () 
       expect(serialize(rows)).not.toContain(source);
       expect(serialize([log.mock.calls, logError.mock.calls])).not.toContain(source);
     } finally { harness.manager.destroy(); }
+  });
+});
+
+describe('direct turns after a restart carry no leftover start label', () => {
+  it('sends the nudge after an interrupt with no start label left by the interrupted turn', async () => {
+    const harness = makeHarness(); const adapter = makeFakeAdapter();
+    mocks.createAdapter.mockReturnValue(adapter);
+    try {
+      const instance = await harness.manager.createInstance({ workingDirectory: '/tmp/project', provider: 'claude', initialPrompt: 'start' });
+      await instance.readyPromise;
+      resetTurnStarts();
+      noteTurnStart(instance.id, 'person');
+      let labelAtSend: string | undefined = 'unset';
+      adapter.sendInput.mockImplementation(async () => { labelAtSend = peekTurnStart(instance.id); });
+      const owner = harness.manager as unknown as { interruptRespawn: { interrupt(id: string): boolean }; dispatchRecoveryActions(id: string, failure: unknown): Promise<void> };
+      vi.spyOn(owner.interruptRespawn, 'interrupt').mockReturnValue(true);
+      await owner.dispatchRecoveryActions(instance.id, { context: { sendInterrupt: true, injectMessage: 'nudge' } });
+      expect(adapter.sendInput).toHaveBeenLastCalledWith('nudge');
+      expect(labelAtSend).toBeUndefined();
+    } finally { resetTurnStarts(); harness.manager.destroy(); }
+  });
+
+  it('replays history on wake with no start label left by a turn the old process never finished', async () => {
+    const harness = makeHarness(); const adapter = makeFakeAdapter();
+    mocks.createAdapter.mockReturnValue(adapter);
+    try {
+      const instance = await harness.manager.createInstance({ workingDirectory: '/tmp/project', provider: 'claude', initialPrompt: 'start',
+        initialOutputBuffer: [{ id: 'prior', timestamp: 1, type: 'user', content: 'earlier task' }] });
+      await instance.readyPromise;
+      await harness.manager.hibernateInstance(instance.id);
+      resetTurnStarts();
+      noteTurnStart(instance.id, 'person');
+      const labelsAtSend: (string | undefined)[] = [];
+      adapter.sendInput.mockClear();
+      adapter.sendInput.mockImplementation(async () => { labelsAtSend.push(peekTurnStart(instance.id)); });
+      await harness.manager.wakeInstance(instance.id);
+      expect(adapter.sendInput).toHaveBeenCalled();
+      expect(labelsAtSend.every((label) => label === undefined)).toBe(true);
+    } finally { resetTurnStarts(); harness.manager.destroy(); }
   });
 });
 

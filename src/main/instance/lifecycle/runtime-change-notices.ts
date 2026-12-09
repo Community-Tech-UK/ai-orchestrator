@@ -22,6 +22,7 @@ import {
   prepareReplayImageCarryover,
   replayMessagesForImages,
 } from '../../session/replay-image-carryover';
+import { removeTurnStart } from '../turn-start-registry';
 
 const logger = getLogger('RuntimeChangeNotices');
 
@@ -264,6 +265,7 @@ export async function sendInputWithoutWedging(
   attachments?: FileAttachment[],
 ): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  removeTurnStart(context.instanceId); // a post-change turn carries no label, not one left by an unfinished turn
   try {
     const send = attachments?.length
       ? adapter.sendInput(text, attachments)

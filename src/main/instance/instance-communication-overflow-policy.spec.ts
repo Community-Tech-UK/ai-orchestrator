@@ -6,6 +6,7 @@ import {
   buildOverflowRetryMessage,
   InstanceCommunicationOverflowPolicy,
 } from './instance-communication-overflow-policy';
+import { _resetForTesting as resetTurnStarts, noteTurnStart, peekTurnStart } from './turn-start-registry';
 import { getInstanceTurnEnding, invalidateInstanceRecoveryEpoch } from './instance-turn-ending-state';
 
 function createInstance(): Instance {
@@ -145,6 +146,36 @@ describe('InstanceCommunicationOverflowPolicy', () => {
 
     expect(adapter.sendInput).toHaveBeenCalledTimes(1);
     expect(adapter.sendInput.mock.calls[0]?.[2]).toEqual({ internalSource: 'async-work-continuation', dispatch: { assertCurrent: expect.any(Function) } });
+  });
+
+  it('drops the failed send\'s turn-start label so the retry turn is booked with none', async () => {
+    resetTurnStarts();
+    noteTurnStart('inst-1', 'person');
+    const tracker = new InstanceCommunicationOverflowTracker();
+    let labelAtRetrySend: string | undefined = 'unset';
+    const adapter = { sendInput: vi.fn(async () => { labelAtRetrySend = peekTurnStart('inst-1'); }) };
+    const instance = createInstance();
+    const policy = new InstanceCommunicationOverflowPolicy(tracker, {
+      getCompactContext: () => vi.fn().mockResolvedValue(undefined),
+      addToOutputBuffer: (inst, msg) => { inst.outputBuffer.push(msg); },
+      emitOutput: vi.fn(),
+      transitionInstanceStatus: (inst, status) => { inst.status = status; },
+      queueUpdate: vi.fn(),
+      getAdapter: () => adapter as unknown as CliAdapter,
+      resetCircuitBreaker: vi.fn(),
+    });
+
+    await policy.recoverSendInputOverflow({
+      instanceId: 'inst-1',
+      instance,
+      errorText: 'The input token count (201,000) exceeds the maximum number of tokens allowed (200,000).',
+      message: 'original request',
+      adapter: adapter as unknown as CliAdapter,
+    });
+
+    expect(adapter.sendInput).toHaveBeenCalledTimes(1);
+    expect(labelAtRetrySend).toBeUndefined();
+    resetTurnStarts();
   });
 
   it('keeps Harness provenance when an adapter-error overflow retries the remembered turn', async () => {

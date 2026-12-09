@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getInputTurnRegistry, InputTurnRegistry } from './input-turn-registry';
+import { _resetForTesting as resetTurnStarts, noteTurnStart, peekTurnStart } from './turn-start-registry';
 
 const S = 'session-1';
 let clock = 1_000_000;
@@ -158,5 +159,16 @@ describe('InputTurnRegistry.checkPersonTurn', () => {
     expect(getInputTurnRegistry()).toBe(first);
     InputTurnRegistry._resetForTesting();
     expect(getInputTurnRegistry()).not.toBe(first);
+  });
+});
+
+describe('InputTurnRegistry.forget', () => {
+  it('clears the label of what started the session\'s turn, and only that session\'s', () => {
+    noteTurnStart(S, 'carry-on');
+    noteTurnStart('session-2', 'person');
+    registry.forget(S);
+    expect(peekTurnStart(S)).toBeUndefined();
+    expect(peekTurnStart('session-2')).toBe('person');
+    resetTurnStarts();
   });
 });

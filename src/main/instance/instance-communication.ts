@@ -23,7 +23,8 @@ import { errorDiagnostic, textDiagnostic } from '../logging/source-diagnostics';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { getOutputStorageManager } from '../memory/output-storage';
 import { clearTurnCostTag, setTurnCostTag } from './turn-cost-tag';
-import { InstanceCompletionTasks, captureCompletionCostIdentity, toProviderCompleteEvent, waitForCompletionUsage, type CompletionCostIdentity, recordCompletionCost as recordCompletionCostImpl, recordEstimationTelemetry as recordEstimationTelemetryImpl } from './communication-completion-cost';
+import { noteTurnStart, turnStartLabel } from './turn-start-registry';
+import { InstanceCompletionTasks, captureCompletedTurnIdentity, toProviderCompleteEvent, waitForCompletionUsage, type CompletionCostIdentity, recordCompletionCost as recordCompletionCostImpl, recordEstimationTelemetry as recordEstimationTelemetryImpl } from './communication-completion-cost';
 import { getHandoffStateService } from '../session/handoff-state-service';
 import { noteSandboxDenialOnExit } from './lifecycle/sandbox-exit-advice';
 import { buildProcessExitError, describeProcessCrash } from './instance-crash-notice';
@@ -904,6 +905,7 @@ export class InstanceCommunicationManager extends EventEmitter {
       committed = true;
       // Set at commit, not delivery: some adapters return only after the turn completes.
       setTurnCostTag(instanceId, options?.turnCostTag);
+      noteTurnStart(instanceId, turnStartLabel(options));
       // A finished interrupt belongs to the turn it stopped. It is marked 'completed' after that turn's idle,
       // so it would still be there when this new turn settles and be read as this turn's own stop (LT-1155).
       if (instance.interruptPhase === 'completed') {
@@ -1816,7 +1818,7 @@ export class InstanceCommunicationManager extends EventEmitter {
         getTurnFileBaselineService().settleTurn(instanceId, `${adapterGenerationAtSubscribe}:${response.id}`);
         const instanceAtCompletion = this.deps.getInstance(instanceId);
         const requestCountAtProviderCompletion = instanceAtCompletion?.requestCount;
-        const billingIdentity = instanceAtCompletion ? captureCompletionCostIdentity(instanceAtCompletion) : undefined;
+        const billingIdentity = instanceAtCompletion ? captureCompletedTurnIdentity(instanceAtCompletion) : undefined;
         clearTurnCostTag(instanceId);
         // A completion follows the outputs emitted before it, including any
         // still queued behind a session-identity save.

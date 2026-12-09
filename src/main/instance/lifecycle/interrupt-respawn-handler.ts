@@ -66,6 +66,7 @@ import { getOrCreateCircuitBreaker } from './respawn-circuit-breaker';
 import { getSessionContinuityManagerIfInitialized } from '../../session/session-continuity';
 import { getLastStopSnapshotIfInitialized } from '../../session/last-stop-snapshot';
 import { globalPauseHoldsAutomaticInput } from '../../global-pause/global-pause-service';
+import { removeTurnStart } from '../turn-start-registry';
 import {
   type QueueUpdate,
   INTERRUPT_FORCE_ABORT_MS,
@@ -1004,6 +1005,7 @@ export class InterruptRespawnHandler {
                 return false;
               }
               if (globalPauseHoldsAutomaticInput(instanceId)) throw new Error('Recovery input is held until Resume');
+              removeTurnStart(instanceId); // a recovery turn carries no label, not the unfinished turn's
               await deliveryAdapter.sendInput(preamble);
               return true;
             },
@@ -1339,6 +1341,7 @@ export class InterruptRespawnHandler {
                 return false;
               }
               if (globalPauseHoldsAutomaticInput(instanceId)) throw new Error('Recovery input is held until Resume');
+              removeTurnStart(instanceId); // a recovery turn carries no label, not the unfinished turn's
               await deliveryAdapter.sendInput(preamble);
               return true;
             },

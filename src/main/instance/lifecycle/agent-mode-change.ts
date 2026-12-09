@@ -14,6 +14,7 @@ import { errorDiagnostic } from '../../logging/source-diagnostics';
 import type { LifecycleDependencies } from '../instance-lifecycle.types';
 import type { SpawnConfigBuilder } from './spawn-config-builder';
 import { attachToolFilterMetadata, buildToolPermissionConfig } from './tool-permission-config';
+import { removeTurnStart } from '../turn-start-registry';
 
 const logger = getLogger('InstanceLifecycle');
 
@@ -88,6 +89,9 @@ export async function changeAgentModeImpl(deps: AgentModeChangeDeps, instanceId:
         await oldAdapter.terminate(true);
         deps.deleteAdapter(instanceId);
       }
+      // The turns sent below go straight to the new process and carry no label,
+      // never one left by a turn the old process never finished.
+      removeTurnStart(instanceId);
 
       // Update instance with new agent
       instance.agentId = newAgentId;

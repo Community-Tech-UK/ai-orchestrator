@@ -187,6 +187,7 @@ import type {
 } from '../../shared/types/local-model-runtime.types';
 
 import { recordInitialPromptIntent } from './lifecycle/initial-prompt-dispatch';
+import { removeTurnStart } from './turn-start-registry';
 const logger = getLogger('InstanceLifecycle');
 
 function localModelInventoryEntryMatchesTarget(
@@ -966,6 +967,7 @@ export class InstanceLifecycleManager extends EventEmitter {
   /** Send condensed history as its own turn, held so a turn stopped before the reply cannot lose it. */
   private async sendHeldHistory(instanceId: string, adapter: CliAdapter, history: string): Promise<void> {
     this.deps.holdContinuityUntilAnswered?.(instanceId, history);
+    removeTurnStart(instanceId); // a replay turn carries no label, not the one left by a turn the old process never finished
     await adapter.sendInput(history);
   }
 
@@ -3527,6 +3529,7 @@ export class InstanceLifecycleManager extends EventEmitter {
             // Always re-fetch adapter after the wait (generation fence).
             const freshAdapter = this.deps.getAdapter(instanceId);
             if (freshAdapter) {
+              removeTurnStart(instanceId); // the nudge turn carries no label, not the interrupted turn's
               await freshAdapter.sendInput(message);
               logger.info('Recovery action: interrupted and injected message after respawn', { instanceId, ...textDiagnostic(message) });
             } else {

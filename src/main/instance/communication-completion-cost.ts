@@ -5,6 +5,7 @@ import { instanceCacheTtlMs } from '../context/instance-cache-usage';
 import { machineSessionReasonOf } from '../../shared/utils/machine-session';
 import { resolveSpendPurpose } from '../core/system/spend-purpose';
 import { peekTurnCostTag, type TurnCostTag } from './turn-cost-tag';
+import { peekTurnStart, takeTurnStart } from './turn-start-registry';
 import { sessionKindOf } from '../../shared/types/session-kind.types';
 /**
  * Per-turn cost recording and estimate-vs-actual telemetry.
@@ -42,13 +43,19 @@ function modelUsageOf(byModel: readonly ModelUsageDelta[] | undefined): { modelU
 
 export type CompletionCostIdentity = Pick<Instance,
   'sessionId' | 'provider' | 'currentModel' | 'parentId' | 'agentId' | 'metadata' | 'reasoningEffort'
-  | 'copilotAccountProfileId' | 'accountProfileId' | 'executionLocation'> & { turnCostTag?: TurnCostTag };
-export function captureCompletionCostIdentity(instance: Instance): CompletionCostIdentity {
+  | 'copilotAccountProfileId' | 'accountProfileId' | 'executionLocation'> & { turnCostTag?: TurnCostTag; turnStart?: string };
+/** A usage row reported mid-turn only reads the turn's start label; the completion takes it (`captureCompletedTurnIdentity`). */
+export function captureCompletionCostIdentity(instance: Instance, turnStart = peekTurnStart(instance.id)): CompletionCostIdentity {
   return { sessionId: instance.sessionId, provider: instance.provider, currentModel: instance.currentModel,
     parentId: instance.parentId, agentId: instance.agentId, metadata: { ...instance.metadata },
     reasoningEffort: instance.reasoningEffort, copilotAccountProfileId: instance.copilotAccountProfileId,
     accountProfileId: instance.accountProfileId, executionLocation: instance.executionLocation,
-    turnCostTag: peekTurnCostTag(instance.id) };
+    turnCostTag: peekTurnCostTag(instance.id), ...(turnStart ? { turnStart } : {}) };
+}
+
+/** The turn has completed: its identity takes the start label, so the next turn cannot inherit it. */
+export function captureCompletedTurnIdentity(instance: Instance): CompletionCostIdentity {
+  return captureCompletionCostIdentity(instance, takeTurnStart(instance.id));
 }
 
 function codexTurnOf(response: CliResponse): CostAttributionRecord['codexTurn'] {
@@ -112,6 +119,7 @@ export function recordCompletionCost(
       purpose: billingInstance.turnCostTag?.purpose ?? spend.purpose,
       purposeDetail: spend.purposeDetail,
       ...(billingInstance.turnCostTag ? { internalSource: billingInstance.turnCostTag.internalSource } : {}),
+      ...(billingInstance.turnStart ? { turnStart: billingInstance.turnStart } : {}),
       origin,
       sessionId: billingInstance.sessionId,
       rtkArm: knownRtkArm,

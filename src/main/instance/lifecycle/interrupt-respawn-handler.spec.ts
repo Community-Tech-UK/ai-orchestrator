@@ -10,6 +10,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { InterruptRespawnDeps } from './interrupt-respawn-handler';
+import { _resetForTesting as resetTurnStarts, noteTurnStart, peekTurnStart } from '../turn-start-registry';
 import type {
   Instance,
   InstanceStatus,
@@ -688,6 +689,7 @@ describe('InterruptRespawnHandler.respawnAfterInterrupt() — mutex waitReason (
 describe('InterruptRespawnHandler recovery replay', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetTurnStarts();
     mockCircuitBreaker.recordAttempt.mockReturnValue(0);
     mockPlanSessionRecovery.mockReturnValue({
       kind: 'fresh',
@@ -740,6 +742,37 @@ describe('InterruptRespawnHandler recovery replay', () => {
     expect(replacementAdapter.sendInput).not.toHaveBeenCalled();
     expect(release).toHaveBeenCalledOnce();
     expect(instance.status).toBe('idle');
+  });
+
+  it.each([
+    ['interrupt', (handler: InterruptRespawnHandler) => handler.respawnAfterInterrupt('inst-1')],
+    ['automatic', (handler: InterruptRespawnHandler) => handler.respawnAfterUnexpectedExit('inst-1')],
+  ])('sends the %s respawn recovery turn with no start label left by the unfinished turn', async (_kind, runRespawn) => {
+    mockSessionMutex.acquire.mockImplementation(async () => {
+      mockSessionMutex.getLockInfo.mockReturnValue({
+        source: 'respawn', acquiredAt: Date.now(), durationMs: 0,
+      });
+      return vi.fn();
+    });
+    const replacementAdapter = makeAdapter({ spawn: vi.fn().mockResolvedValue(84) });
+    mockCreateAdapter.mockReturnValue(replacementAdapter);
+    const instance = makeInstance({
+      status: 'respawning',
+      executionLocation: { type: 'local' },
+      outputBuffer: [{ id: 'user-1', type: 'user', content: 'Keep this context', timestamp: Date.now() }],
+      sessionId: 'old-session',
+    });
+    const state: FakeDepsState = {
+      instance, adapter: makeAdapter(), queueUpdateCalls: [], outputMessages: [], transitions: [],
+    };
+    const handler = new InterruptRespawnHandler(makeDeps(state));
+    // The turn being interrupted was started by a person and never reached a completion.
+    noteTurnStart('inst-1', 'person');
+
+    await runRespawn(handler);
+
+    expect(replacementAdapter.sendInput).toHaveBeenCalledWith('replay preamble');
+    expect(peekTurnStart('inst-1')).toBeUndefined();
   });
 
   it('terminates a still-running previous CLI process before spawning the replacement', async () => {

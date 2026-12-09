@@ -5,6 +5,7 @@ import { BaseCliAdapter } from '../../cli/adapters/base-cli-adapter';
 import { RemoteCliAdapter } from '../../cli/adapters/remote-cli-adapter';
 import { GlobalPauseService } from '../../global-pause/global-pause-service';
 import { assertAutomaticStartupCurrent, markAutomaticStartupInputDispatched } from '../../work-admission/automatic-startup';
+import { noteTurnStart } from '../turn-start-registry';
 
 const initialPromptIntent = new WeakMap<Instance, boolean>();
 export function recordInitialPromptIntent(instance: Instance, config: InstanceCreateConfig): void {
@@ -24,6 +25,7 @@ export async function sendInitialPromptToAdapter(instance: Instance, adapter: Cl
     assertAutomaticStartupCurrent();
     if (GlobalPauseService.peek()?.holdsAutomaticInput(instance.id)) throw new InitialPromptHeldError();
     markAutomaticStartupInputDispatched(instance.id);
+    noteTurnStart(instance.id, 'first-prompt');
   };
   if (adapter instanceof BaseCliAdapter || adapter instanceof RemoteCliAdapter) {
     await adapter.sendInput(message, attachments, { dispatch: { signal, beforeProviderDispatch } });

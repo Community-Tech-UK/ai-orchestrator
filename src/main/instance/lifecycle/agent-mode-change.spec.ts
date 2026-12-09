@@ -3,6 +3,7 @@ import { getAgentById } from '../../../shared/types/agent.types';
 import { buildInstanceRecord } from './instance-create-builder';
 import type { CliAdapter } from '../../cli/adapters/adapter-factory';
 import { changeAgentModeImpl, type AgentModeChangeDeps } from './agent-mode-change';
+import { _resetForTesting as resetTurnStarts, noteTurnStart, peekTurnStart } from '../turn-start-registry';
 
 const services = vi.hoisted(() => ({ release: vi.fn(), acquire: vi.fn(), writeIdentity: vi.fn(), resolveAgent: vi.fn() }));
 vi.mock('../../session/session-mutex', () => ({ getSessionMutex: () => ({ acquire: services.acquire }) }));
@@ -119,6 +120,17 @@ describe('agent mode change extraction', () => {
     expect(hold).toHaveBeenCalledExactlyOnceWith(instance.id, 'replay');
     expect(adapter.sendInput.mock.calls[0]).toEqual(['replay']);
     expect(hold.mock.invocationCallOrder[0]).toBeLessThan(adapter.sendInput.mock.invocationCallOrder[0]);
+  });
+  it('sends the replay and mode turns with no start label left by the old process', async () => {
+    resetTurnStarts();
+    const { instance, adapter, deps } = harness();
+    instance.outputBuffer.push({ id: 'prior-message', type: 'user', content: 'original task', timestamp: 1 });
+    noteTurnStart(instance.id, 'person');
+    const labelsAtSend: (string | undefined)[] = [];
+    adapter.sendInput.mockImplementation(async () => { labelsAtSend.push(peekTurnStart(instance.id)); });
+    await changeAgentModeImpl(deps, instance.id, 'build');
+    expect(labelsAtSend).toEqual([undefined, undefined]);
+    resetTurnStarts();
   });
   it('holds fallback history before sending after native resume fails', async () => {
     const { instance, adapter, deps } = harness(true, true);
