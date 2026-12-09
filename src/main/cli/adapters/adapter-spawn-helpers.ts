@@ -43,6 +43,7 @@ import {
   DISK_HYGIENE_SYSTEM_PROMPT,
   PROCESS_HYGIENE_SYSTEM_PROMPT,
 } from './adapter-guidance-prompts';
+import { isInstanceLeanToolGuidance } from '../../instance/lifecycle/lean-tool-guidance-scoping';
 
 export const COPILOT_ORCHESTRATOR_HOME_ENV = 'AI_ORCHESTRATOR_COPILOT_HOME';
 export const COPILOT_ORCHESTRATOR_HOME_DIR = 'copilot-cli-home';
@@ -322,7 +323,10 @@ export function getAdapterGuidanceBlocks(options: UnifiedSpawnOptions): AdapterG
   const computerUse = hasComputerUseBridge(options);
   const existingPrompt = options.systemPrompt?.trim() ?? '';
   const blocks: AdapterGuidanceBlock[] = [];
+  // The tools stay attached; the next run decides again from its own history.
+  const lean = isInstanceLeanToolGuidance(options.instanceId);
   if (
+    !lean &&
     options.browserGatewayMcp &&
     !existingPrompt.includes('[Browser Gateway]') &&
     !existingPrompt.includes('browser.find_or_open')
@@ -342,6 +346,7 @@ export function getAdapterGuidanceBlocks(options: UnifiedSpawnOptions): AdapterG
     blocks.push({ kind: 'adapter-mobile-mcp', content: MOBILE_MCP_ATTACH_PROMPT });
   }
   if (
+    !lean &&
     computerUse &&
     !existingPrompt.includes('[Harness Computer Use]')
   ) {

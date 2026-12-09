@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  _resetLeanToolGuidanceScopingForTesting,
+  setInstanceLeanToolGuidance,
+} from '../../instance/lifecycle/lean-tool-guidance-scoping';
+import {
   buildClaudeMcpConfig,
   getAdapterGuidanceBlocks,
   withBrowserGatewaySystemPrompt,
@@ -171,5 +175,37 @@ describe('withBrowserGatewaySystemPrompt', () => {
     expect(result.systemPrompt).toContain('computer.accessibility_snapshot');
     expect(result.systemPrompt).toContain('coordinates inside observed app bounds');
     expect(result.systemPrompt).toContain('computer.raise_escalation');
+  });
+
+  describe('lean sessions', () => {
+    afterEach(() => _resetLeanToolGuidanceScopingForTesting());
+
+    const toolOptions = (instanceId: string) => ({
+      instanceId,
+      browserGatewayMcp: {
+        aioMcpCliPath: '/tmp/aio-mcp',
+        socketPath: '/tmp/browser-gateway.sock',
+        instanceId,
+        exists: () => true,
+      },
+      mcpConfig: [JSON.stringify({
+        mcpServers: { [COMPUTER_USE_MCP_SERVER_NAME]: { command: '/tmp/aio-mcp', args: ['computer-use'] } },
+      })],
+    } as UnifiedSpawnOptions);
+
+    it('leaves out the browser and desktop text for a lean instance only', () => {
+      setInstanceLeanToolGuidance('lean-1', 'quiet-automation');
+
+      expect(getAdapterGuidanceBlocks(toolOptions('lean-1')).map((block) => block.kind)).toEqual([
+        'adapter-disk-hygiene',
+        'adapter-process-hygiene',
+      ]);
+      expect(getAdapterGuidanceBlocks(toolOptions('other-1')).map((block) => block.kind)).toEqual([
+        'adapter-browser-gateway',
+        'adapter-computer-use',
+        'adapter-disk-hygiene',
+        'adapter-process-hygiene',
+      ]);
+    });
   });
 });

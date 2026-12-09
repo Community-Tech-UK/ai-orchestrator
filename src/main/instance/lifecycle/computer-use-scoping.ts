@@ -1,4 +1,5 @@
 import type { ComputerUseAutonomyLevel } from '../../../shared/types/desktop-gateway-settings.types';
+import { removeInstanceLeanToolGuidance } from './lean-tool-guidance-scoping';
 
 const MAX_ENTRIES = 1_000;
 const modesByInstanceId = new Map<string, ComputerUseAutonomyLevel>();
@@ -44,6 +45,8 @@ export function getInstanceComputerUseMode(
 
 export function removeInstanceComputerUseMode(instanceId: string): void {
   modesByInstanceId.delete(instanceId);
+  // The lean flag governs the desktop text this mode belongs to, and `InstanceManager` has no room for its own removal.
+  removeInstanceLeanToolGuidance(instanceId);
 }
 
 export function _resetComputerUseModeRegistryForTesting(): void {

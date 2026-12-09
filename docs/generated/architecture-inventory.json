@@ -6419,7 +6419,7 @@
     },
     {
       "path": "src/main/instance/instance-lifecycle.ts",
-      "lines": 3578
+      "lines": 3581
     },
     {
       "path": "src/main/cli/adapters/acp-cli-adapter.spec.ts",
@@ -7458,6 +7458,10 @@
       "lines": 944
     },
     {
+      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
+      "lines": 943
+    },
+    {
       "path": "src/main/cli/adapters/codex-cli-adapter.provider-turns.spec.ts",
       "lines": 942
     },
@@ -7495,10 +7499,6 @@
     },
     {
       "path": "src/main/automations/automation-store.ts",
-      "lines": 931
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
       "lines": 931
     },
     {

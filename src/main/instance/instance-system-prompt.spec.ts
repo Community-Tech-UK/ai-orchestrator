@@ -23,6 +23,10 @@ const promptMocks = vi.hoisted(() => ({
   queryReflections: vi.fn().mockResolvedValue([]),
   recordInjection: vi.fn().mockResolvedValue(undefined),
   logInfo: vi.fn(),
+  lessons: vi.fn(() => null as string | null),
+  buildProjectBrief: vi.fn(),
+  buildRepoMap: vi.fn(),
+  settings: { injectRepoMap: false },
 }));
 
 vi.mock('../logging/logger', () => ({
@@ -40,7 +44,8 @@ vi.mock('../core/config/settings-manager', () => ({
   getSettingsManager: () => ({
     getAll: () => ({
       outputStyle: 'default',
-      injectRepoMap: false,
+      injectRepoMap: promptMocks.settings.injectRepoMap,
+      repoMapTokenBudget: 2000,
     }),
   }),
 }));
@@ -58,7 +63,11 @@ vi.mock('../mcp/mcp-manager', () => ({
 }));
 
 vi.mock('./context-worker-client', () => ({
-  getContextWorkerClient: () => ({ buildProjectMemoryBrief: vi.fn() }),
+  getContextWorkerClient: () => ({ buildProjectMemoryBrief: promptMocks.buildProjectBrief }),
+}));
+
+vi.mock('../memory/repo-map-service', () => ({
+  getRepoMapService: () => ({ buildRepoMap: promptMocks.buildRepoMap }),
 }));
 
 vi.mock('../memory/project-memory-brief', () => ({
@@ -66,7 +75,7 @@ vi.mock('../memory/project-memory-brief', () => ({
 }));
 
 vi.mock('../memory/project-story-convention', () => ({
-  extractAuthoredLessons: vi.fn(() => null),
+  extractAuthoredLessons: promptMocks.lessons,
 }));
 
 vi.mock('../memory/project-knowledge-coordinator', () => ({
@@ -559,5 +568,59 @@ describe('harness-guide block (A12, plan Step 10 item 3)', () => {
     expect(entryOf(result)).toBeUndefined();
     expect(getContextManifestHistory('inst-1')[0].entries.find((e) => e.kind === 'harness-guide')?.status)
       .toBe('skipped-empty');
+  });
+});
+
+describe('assembleInstanceSystemPrompt for a scheduled job (lean start)', () => {
+  beforeEach(() => {
+    _resetAllContextManifestsForTesting();
+    promptMocks.lessons.mockReset().mockReturnValue('Lesson: always run the tests.');
+    promptMocks.buildProjectBrief.mockReset().mockResolvedValue({
+      text: 'Project brief text.',
+      stats: { projectKey: 'p', candidatesScanned: 1, candidatesIncluded: 1, truncated: false },
+      sources: [],
+    });
+    promptMocks.buildRepoMap.mockReset().mockResolvedValue({
+      text: 'Repository map text.',
+      stats: { filesIncluded: 1, filesConsidered: 1, tokensUsed: 5, truncated: false, fallback: false },
+    });
+    promptMocks.settings.injectRepoMap = true;
+  });
+
+  async function assemble(metadata: Record<string, unknown> | undefined) {
+    const deps = makeDeps();
+    deps.buildWakeContextText.mockResolvedValue('Wake-up context that is long enough to be injected.');
+    const result = await assembleInstanceSystemPrompt({
+      instance: makeInstance(),
+      config: { workingDirectory: '/tmp/project', provider: 'claude', initialPrompt: 'Do the job', metadata },
+      resolvedAgent: baseAgent,
+      instructionPrompts: [],
+      initialUserMessageContent: 'Do the job',
+      deps,
+    });
+    return { result, deps };
+  }
+
+  it('keeps the project brief but skips lessons, the repository map and wake context', async () => {
+    const { result, deps } = await assemble({ automationId: 'auto-1' });
+    expect(result.systemPrompt).toContain('Project brief text.');
+    expect(result.systemPrompt).not.toContain('Lesson: always run the tests.');
+    expect(result.systemPrompt).not.toContain('Repository map text.');
+    expect(result.systemPrompt).not.toContain('Wake-up context');
+    expect(promptMocks.lessons).not.toHaveBeenCalled();
+    expect(promptMocks.buildRepoMap).not.toHaveBeenCalled();
+    expect(deps.buildWakeContextText).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a chat', undefined],
+    ['a queue worker', { planQueueRunId: 'run-1', planQueueRole: 'worker' }],
+  ])('still gives %s lessons, the repository map and wake context', async (_name, metadata) => {
+    const { result, deps } = await assemble(metadata);
+    expect(result.systemPrompt).toContain('Project brief text.');
+    expect(result.systemPrompt).toContain('Lesson: always run the tests.');
+    expect(result.systemPrompt).toContain('Repository map text.');
+    expect(result.systemPrompt).toContain('Wake-up context');
+    expect(deps.buildWakeContextText).toHaveBeenCalled();
   });
 });

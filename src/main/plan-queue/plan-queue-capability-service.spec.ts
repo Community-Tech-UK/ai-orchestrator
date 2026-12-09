@@ -579,6 +579,18 @@ describe('checker tools for live checks', () => {
   });
 });
 
+describe('worker tools for live checks', () => {
+  it.each([['livetests', true], ['plans', undefined]] as const)('marks a %s worker for live checks (flag: %s)', async (kind, expected) => {
+    const parent = fake.addParent();
+    writeDoc(kind === 'livetests' ? 'docs/plans/probe_livetest.md' : 'docs/plans/2026-01-01-probe_plan.md', '# Probe\n- [ ] Check\n');
+    const { run } = await coordinator.startRun({ parentInstanceId: parent.id, kind });
+    await waitForRun(run.id);
+    const worker = fake.created.find(instance => instance.role === 'worker');
+    expect(worker).toBeDefined();
+    expect(worker?.config.metadata?.['planQueueLiveChecks']).toBe(expected);
+  });
+});
+
 describe('source presence before an original check is sent again', () => {
   async function landedSetupRepair(repairRepository?: string) {
     const { service, gap, hooks } = fixture();

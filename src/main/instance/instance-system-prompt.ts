@@ -23,6 +23,7 @@
 
 import type { AgentProfile } from '../../shared/types/agent.types';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
+import { machineSessionReasonOf } from '../../shared/utils/machine-session';
 import type { Instance, InstanceCreateConfig } from '../../shared/types/instance.types';
 import { estimateTokens as sharedEstimateTokens } from '../../shared/utils/token-estimate';
 import type { McpRuntimeToolContextSelection } from '../mcp/mcp-runtime-tool-context';
@@ -174,6 +175,8 @@ export async function assembleInstanceSystemPrompt(
   const settings = getSettingsManager();
   // A phone-app member's session never carries the owner's instructions, memory or connectors.
   const memberSession = memberProfileIdOf(config.metadata) !== undefined;
+  // A scheduled job gets the project brief only: no lessons, repository map or wake context.
+  const scheduledJob = machineSessionReasonOf(config) === 'automation';
 
   const systemPromptComposer = createBudgetedSystemPromptComposer(resolvedProvider ?? config.provider, instance.id);
   // WS-C6: kinds where a real fetch/build failure or deadline timeout was
@@ -315,7 +318,7 @@ export async function assembleInstanceSystemPrompt(
   // root sessions. The file is git-trackable and written by humans/agents;
   // injecting it carries hard-won knowledge into the next session. Skipped
   // when the file holds only its skeleton placeholder (no real entries).
-  if (instance.depth === 0 && !memberSession && !isRestoreOrReplayContinuity(config)) {
+  if (instance.depth === 0 && !memberSession && !scheduledJob && !isRestoreOrReplayContinuity(config)) {
     try {
       const lessons = extractAuthoredLessons({ projectRoot: instance.workingDirectory });
       if (lessons) {
@@ -336,7 +339,7 @@ export async function assembleInstanceSystemPrompt(
 
   // E14: inject a compact ranked repo map for fresh root sessions so the
   // agent has structural project context without reading every file.
-  if (instance.depth === 0 && !memberSession && !isRestoreOrReplayContinuity(config)
+  if (instance.depth === 0 && !memberSession && !scheduledJob && !isRestoreOrReplayContinuity(config)
       && instance.workingDirectory && settings.getAll().injectRepoMap) {
     try {
       const { getRepoMapService } = await import('../memory/repo-map-service');
@@ -365,7 +368,7 @@ export async function assembleInstanceSystemPrompt(
   }
 
   // Inject wake-up context (mempalace L0 identity + L1 essential story)
-  if (instance.depth === 0 && !memberSession) {
+  if (instance.depth === 0 && !memberSession && !scheduledJob) {
     try {
       const wakeText = await callWithDeadline(
         () => deps.buildWakeContextText(instance.workingDirectory,

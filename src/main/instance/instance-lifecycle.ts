@@ -120,6 +120,7 @@ import { removeInstanceHardened, setInstanceHardened } from './lifecycle/hardene
 import { configureInstanceTaskTools, removeInstanceTaskTools } from './lifecycle/task-tools-scoping';
 import { removeInstanceContainedExecution, setInstanceContainedExecution } from './lifecycle/contained-execution-scoping';
 import { removeInstanceLinearRun, setInstanceLinearRun } from './lifecycle/linear-run-session-scoping';
+import { leaveOutToolGuidance, setInstanceLeanToolGuidance } from './lifecycle/lean-tool-guidance-scoping';
 import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { removeInstanceSignalFence, setInstanceSignalFence } from './lifecycle/signal-fence-scoping';
 import { isLiveTestQuestionFolder } from '../cli/adapters/live-test-question-fixtures';
@@ -1332,6 +1333,8 @@ export class InstanceLifecycleManager extends EventEmitter {
     setInstanceContainedExecution(instance.id, instance.containedExecution);
     // Before the first adapter and connector build: a Linear ticket session gets no Linear tools.
     setInstanceLinearRun(instance.id, isLinearRunSession(instance.metadata));
+    // Sessions nobody watches start without the browser and desktop text (cleared with the computer-use mode).
+    setInstanceLeanToolGuidance(instance.id, leaveOutToolGuidance(instance.metadata));
     recordInitialPromptIntent(instance, config);
     const abortController = instance.abortController!;
     const isCrashRecoveryCreation = config.metadata?.['reason'] === 'crash-recovery';
