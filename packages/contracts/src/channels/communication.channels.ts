@@ -59,6 +59,7 @@ export const COMMUNICATION_CHANNELS = {
   COMPUTERS_CHANGE_QUEUE_JOBS: 'computers:change-queue-jobs',
   COMPUTERS_CHECK_QUEUE_PROJECT: 'computers:check-queue-project',
   COMPUTERS_SET_USE_THIS_MAC: 'computers:set-use-this-mac',
+  LIVE_TEST_TEST_MAC: 'live-test:test-mac',
   REMOTE_NODE_REPAIR_DIAGNOSE: 'remote-node:repair:diagnose',
   REMOTE_NODE_REPAIR_COMMAND: 'remote-node:repair:command',
   REMOTE_NODE_PROVIDER_DIAGNOSE: 'remote-node:provider:diagnose',

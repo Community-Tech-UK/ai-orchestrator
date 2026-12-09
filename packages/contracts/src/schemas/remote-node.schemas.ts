@@ -274,6 +274,13 @@ export const ComputersSetUseThisMacPayloadSchema = z.object({
   useThisMac: z.boolean(),
 }).strict();
 
+/** Live-test copy only: its own stand-in test Mac. `nodeName` is the paired worker's name, which need not be connected. */
+export const LiveTestTestMacPayloadSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('set'), nodeName: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/) }).strict(),
+  z.object({ action: z.literal('status'), automationId: z.string().min(1).max(200).optional() }).strict(),
+  z.object({ action: z.literal('clear') }).strict(),
+]);
+
 export type ValidatedTestMachineChange = z.infer<typeof ComputersTestMachineChangeSchema>;
 export type ValidatedChangeTestMachinePayload = z.infer<typeof ComputersChangeTestMachinePayloadSchema>;
 export type ValidatedChangeQueueJobsPayload = z.infer<typeof ComputersChangeQueueJobsPayloadSchema>;

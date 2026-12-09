@@ -99,6 +99,7 @@ import {
   registerRemoteObserverHandlers,
   registerRemoteNodeHandlers,
   registerComputersHandlers,
+  registerLiveTestTestMacHandlers,
   registerPairBothHandlers,
   registerImageHandlers,
   registerChannelHandlers,
@@ -569,6 +570,7 @@ export class IpcMainHandler {
     // Remote node handlers (worker node management)
     registerRemoteNodeHandlers();
     registerComputersHandlers();
+    registerLiveTestTestMacHandlers({ ensureTrustedSender: this.ensureTrustedSender.bind(this) });
     registerPairBothHandlers({ windowManager: this.windowManager });
 
     // Remote terminal handlers (interactive PTY on a worker node — Piece C)

@@ -139,6 +139,9 @@ export function createCommunicationDomain(
       ipcRenderer.invoke(ch.COMPUTERS_CHECK_QUEUE_PROJECT, payload),
     computersSetUseThisMac: (useThisMac: boolean): Promise<unknown> =>
       ipcRenderer.invoke(ch.COMPUTERS_SET_USE_THIS_MAC, { useThisMac }),
+    /** Live-test copy only (a normal app registers no handler): its own stand-in test Mac. See the live-test capability runbook. */
+    liveTestTestMac: (payload: unknown): Promise<unknown> =>
+      ipcRenderer.invoke(ch.LIVE_TEST_TEST_MAC, payload),
 
     remoteNodeRepairDiagnose: (nodeId: string): Promise<unknown> =>
       ipcRenderer.invoke(ch.REMOTE_NODE_REPAIR_DIAGNOSE, { nodeId }),

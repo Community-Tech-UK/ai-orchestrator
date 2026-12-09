@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { TestMachineView, WorkToday } from '../../shared/types/computers.types';
 import { ComputersTestMachineChangeSchema, type ValidatedTestMachineChange } from '@contracts/schemas/remote-node';
+import { liveTestRemoteChecksDir } from './live-test-test-mac';
 
 export const DEFAULT_SLOTS = 3;
 export const MAX_SLOTS = 8;
@@ -21,7 +22,8 @@ export type TestMachine = TestMachineView;
 export type TestMachineChange = ValidatedTestMachineChange;
 
 export function remoteChecksDir(): string {
-  return process.env['AIO_REMOTE_CHECKS_DIR'] || join(homedir(), '.ai-orchestrator', 'remote-checks');
+  // A live-test copy that armed its own test Mac reads and writes that, never the real file.
+  return liveTestRemoteChecksDir() ?? (process.env['AIO_REMOTE_CHECKS_DIR'] || join(homedir(), '.ai-orchestrator', 'remote-checks'));
 }
 
 function configPath(dir: string): string {
