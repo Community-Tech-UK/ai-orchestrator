@@ -24,7 +24,7 @@ vi.mock('../workspace/git/git-exec', async original => ({ ...await original<type
 vi.mock('./plan-queue-landing', () => ({ syncItemWithBase: vi.fn(async () => ({ status: 'up-to-date' })) }));
 vi.mock('./plan-queue-orphan-checkout', () => ({ hasCheckout: vi.fn(async () => true) }));
 vi.mock('./plan-queue-git', async original => ({ ...await original<typeof import('./plan-queue-git')>(),
-  snapshotTree: vi.fn(async () => ({ head: 'head', status: [] })) }));
+  snapshotTree: vi.fn(async () => ({ head: 'head', status: [] })), branchHoldsNoChange: vi.fn(async () => false) }));
 let root: string, db: SqliteDriver, store: PlanQueueStore, host: PlanQueueFlowHost;
 let heads: Map<string, string>, waiting: Set<string>;
 beforeAll(() => initSqliteWasm());

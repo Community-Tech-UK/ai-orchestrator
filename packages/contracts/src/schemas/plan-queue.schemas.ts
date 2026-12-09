@@ -180,6 +180,8 @@ export const PlanQueueWorkerReportSchema = z.object({
   })).max(50),
   /** Problems found outside the job's scope. */
   followUps: z.array(z.string().trim().min(1).max(2000)).max(50),
+  /** Everything the step asks for is already on the base branch and nothing was changed. Optional: reports stored before it still parse. */
+  nothingToChange: z.boolean().optional(),
   stalePlanText: StalePlanTextListSchema,
 });
 
@@ -598,6 +600,7 @@ export const PlanQueueReportReadyArgsSchema = z.object({
   checks_run: PlanQueueWorkerReportSchema.shape.checksRun,
   deferred_checks: PlanQueueWorkerReportSchema.shape.deferredChecks,
   follow_ups: PlanQueueWorkerReportSchema.shape.followUps,
+  nothing_to_change: PlanQueueWorkerReportSchema.shape.nothingToChange,
   stale_plan_text: StalePlanTextListSchema,
 });
 

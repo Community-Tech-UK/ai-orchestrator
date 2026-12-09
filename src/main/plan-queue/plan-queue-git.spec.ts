@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GitWriteQueue } from '../workspace/git/git-write-queue';
-import { branchExists, commitsAhead, isOwnCheckout, mergeInProgress, revertToSnapshot, sameTree, snapshotTree, unresolvedMergeFiles } from './plan-queue-git';
+import { branchExists, branchHoldsNoChange, commitsAhead, isOwnCheckout, mergeInProgress, revertToSnapshot, sameTree, snapshotTree, unresolvedMergeFiles } from './plan-queue-git';
 import { syncItemWithBase } from './plan-queue-landing';
 import { restoreCheckpointAfterVerification } from './plan-queue-run-hold';
 import { restoreItemCheckout } from './plan-queue-squash';
@@ -194,3 +194,39 @@ function startConflictedMerge(): void {
     // Expected: the merge stops with a conflict.
   }
 }
+
+describe('a branch that holds no change', () => {
+  const moveMain = () => {
+    git(['checkout', '-q', 'main']);
+    writeFileSync(join(repo, 'c.txt'), 'c\n');
+    git(['add', '-A']);
+    git(['commit', '-q', '-m', 'main moves']);
+  };
+
+  it('is true for an unchanged branch, before and after the base moved and was merged in', async () => {
+    git(['checkout', '-q', '-b', 'job']);
+    expect(await branchHoldsNoChange(repo, 'main')).toBe(true);
+    moveMain();
+    git(['checkout', '-q', 'job']);
+    expect(await branchHoldsNoChange(repo, 'main')).toBe(true);
+    git(['merge', '-q', '--no-edit', 'main']);
+    expect(await branchHoldsNoChange(repo, 'main')).toBe(true);
+  });
+
+  it('is false once one file changed, whether or not the base moved', async () => {
+    git(['checkout', '-q', '-b', 'job']);
+    writeFileSync(join(repo, 'a.txt'), 'changed\n');
+    git(['commit', '-q', '-am', 'change']);
+    expect(await branchHoldsNoChange(repo, 'main')).toBe(false);
+    moveMain();
+    git(['checkout', '-q', 'job']);
+    expect(await branchHoldsNoChange(repo, 'main')).toBe(false);
+    git(['merge', '-q', '--no-edit', 'main']);
+    expect(await branchHoldsNoChange(repo, 'main')).toBe(false);
+  });
+
+  it('reports a git failure instead of answering', async () => {
+    git(['checkout', '-q', '-b', 'job']);
+    await expect(branchHoldsNoChange(repo, 'no-such-branch')).rejects.toThrow();
+  });
+});

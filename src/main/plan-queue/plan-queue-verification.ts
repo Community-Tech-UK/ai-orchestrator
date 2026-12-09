@@ -2,6 +2,7 @@
 import type { DocumentReview } from './plan-queue-document-review';
 import type { PlanQueueVerdict } from '@contracts/schemas/plan-queue';
 import { gitExec } from '../workspace/git/git-exec';
+import { branchHoldsNoChange } from './plan-queue-git';
 import { blockingGateReceipts, NOT_RUN_RETRY_MS, notRunReasonOf, onlyTimedOut, type PlanQueueGateRunner, type PlanQueueGateReceipt } from './plan-queue-gate-receipts';
 import { CHECK_HUNG_DETAIL, recordCheckTimeout } from './plan-queue-check-timeouts';
 import type { PlanQueueFlowHost } from './plan-queue-host';
@@ -24,6 +25,8 @@ type Preparation = { kind: 'ready' } | { kind: 'wait'; detail: string; retryMs?:
 export class PlanQueueVerification {
   /** In-flight evidence lives until the round is recorded or its review stops. */
   private readonly receipts = new Map<string, PlanQueueGateReceipt[]>();
+  /** Jobs whose checks were left out on purpose, so their reviewer's PASS is not turned into a FAIL for missing receipts. */
+  private readonly checksLeftOut = new Set<string>();
   private readonly checkedBases = new Map<string, string>();
   private readonly controllers = new Map<string, AbortController>();
   private readonly checkedDocuments = new Map<string, DocumentReview>();
@@ -35,7 +38,7 @@ export class PlanQueueVerification {
   cancel(itemId: string): void { this.groups.cancel(itemId); this.controllers.get(itemId)?.abort(); }
   /** Called under the item lock once its review has stopped. */
   forgetResults(head: string): void { this.gates.forgetCommit(head); }
-  forgetCheck(itemId: string): void { this.groups.forget(itemId); this.checkedBases.delete(itemId); this.checkedDocuments.delete(itemId); this.receipts.delete(itemId); }
+  forgetCheck(itemId: string): void { this.groups.forget(itemId); this.checkedBases.delete(itemId); this.checkedDocuments.delete(itemId); this.receipts.delete(itemId); this.checksLeftOut.delete(itemId); }
   cancelAll(): void { this.groups.cancelAll(); for (const controller of this.controllers.values()) controller.abort(); }
 
   rememberWorkerClaim(item: PlanQueueItem, text: string): void {
@@ -69,8 +72,15 @@ export class PlanQueueVerification {
 
   prepare(item: PlanQueueItem): Promise<Preparation> { return this.prepareChecks(item, undefined); }
 
+  /** A whole-plan job (not a close-out) whose branch adds nothing has no code for checks to run on; its reviewer still reads the plan against the base. */
+  private async changedNothing(item: PlanQueueItem, run: PlanQueueRun): Promise<boolean> {
+    if (run.kind !== 'plans' || item.section != null || item.closeIt || item.remote || !item.worktreePath || !run.config.baseBranch) return false;
+    return branchHoldsNoChange(item.worktreePath, run.config.baseBranch);
+  }
+
   private async prepareChecks(item: PlanQueueItem, grouped: PlanQueueGateReceipt[] | undefined): Promise<Preparation> {
     this.checkedDocuments.delete(item.id);
+    this.checksLeftOut.delete(item.id);
     const run = this.host.getRun(item.runId);
     const fingerprint = JSON.stringify(progressFingerprint(item.checkpointCommit, await workSourceFor(item.sourceKind).contentHash(item), item.round));
     const warned = this.host.history.listEvents(item.id, 1000).some(event => event.reason === 'no-progress-warning' && event.detailHead === fingerprint);
@@ -81,7 +91,9 @@ export class PlanQueueVerification {
         reason: 'no-progress-warning', detailHead: fingerprint, round: item.round, tokens: 0 });
       return { kind: 'fix', prompt: progress.prompt, detail: 'Nothing changed since the last failed check.' };
     }
-    if (!run.config.verifierGates.length) {
+    const leaveOut = !grouped && run.config.verifierGates.length > 0 && await this.changedNothing(item, run);
+    if (leaveOut) this.checksLeftOut.add(item.id);
+    if (!run.config.verifierGates.length || leaveOut) {
       this.receipts.set(item.id, []);
       this.checkedBases.set(item.id, await gitExec(['rev-parse', `refs/heads/${run.config.baseBranch}`], run.workspaceCwd));
       return { kind: 'ready' };
@@ -145,7 +157,7 @@ export class PlanQueueVerification {
     const head = item.worktreePath ? await gitExec(['rev-parse', 'HEAD'], item.worktreePath) : item.checkpointCommit;
     const configured = this.host.getRun(item.runId).config.verifierGates;
     const red = blockingGateReceipts(receipts);
-    const missing = configured.length > 0 && (receipts.length !== configured.length || receipts.some(receipt => receipt.head !== head));
+    const missing = configured.length > 0 && !this.checksLeftOut.has(item.id) && (receipts.length !== configured.length || receipts.some(receipt => receipt.head !== head));
     const currentReview = await workSourceFor(item.sourceKind).reviewFingerprint(item);
     const documentHash = currentReview.documentSha256;
     const checkedHash = this.checkedDocuments.get(item.id);

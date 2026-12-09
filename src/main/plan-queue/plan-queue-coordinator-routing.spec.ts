@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
@@ -6,6 +6,7 @@ import { WorktreeCapacityError, WorktreeManager } from '../workspace/git/worktre
 import { PlanQueueCoordinator } from './plan-queue-coordinator';
 import * as queueGit from './plan-queue-git';
 import { machineGates } from './plan-queue-coordinator.test-mocks';
+import { recordWorkerReport } from './plan-queue-worker-report';
 import {
   repo,
   store,
@@ -388,6 +389,49 @@ describe('PlanQueueCoordinator — a step job of a big plan', { timeout: 60_000 
     expect(items.every((item) => item.verdict?.documentComplete === false)).toBe(true);
     expect(existsSync(join(repo, 'docs/plans/2026-01-01-big_plan.md'))).toBe(true);
     expect(existsSync(join(repo, 'docs/plans/2026-01-01-big_plan_completed.md'))).toBe(false);
+  });
+});
+
+
+describe('PlanQueueCoordinator — a step job that changed nothing', { timeout: 60_000 }, () => {
+  const bigPlan = (): string => {
+    const filler = Array.from({ length: 21 }, (_, n) => `- [ ] filler ${n}`).join('\n');
+    return `# Big\n\n**Spec:** [spec](./2026-01-01-big_spec_planned.md)\n\n## Step 1. One\n\nProse only.\n\n## Step 2. Two\n\nProse only.\n\n## Step 3. Three\n\n${filler}\n`;
+  };
+  const reportNothing = (instance: FakeInstance, nothingToChange: boolean): void => {
+    recordWorkerReport(coordinator, instance.id, { item_id: itemIdOf(instance), summary: 'Already there.', as_built: 'Nothing to build.',
+      checks_run: [], deferred_checks: [], follow_ups: [], ...(nothingToChange ? { nothing_to_change: true } : {}) });
+  };
+  const start = async () => {
+    writeDoc('docs/plans/2026-01-01-big_spec_planned.md', '# Spec\n\n**Plan:** [plan](./2026-01-01-big_plan.md)\n');
+    writeDoc('docs/plans/2026-01-01-big_plan.md', bigPlan());
+    const { run } = await coordinator.startRun({ parentInstanceId: fake.addParent().id, kind: 'plans' });
+    await waitForRun(run.id);
+    return coordinator.getRunDto(run.id)!.items;
+  };
+  const verifiers = () => fake.created.filter((instance) => instance.role === 'verifier');
+
+  it('lands with no checks and no reviewer when the worker says so, and writes the step\'s tick', async () => {
+    fake.scripts.worker = (instance) => reportNothing(instance, true);
+    const items = await start();
+    expect(items.map((item) => item.state)).toEqual(['landed', 'landed', 'landed']);
+    expect(verifiers()).toHaveLength(0);
+    const plan = readFileSync(join(repo, 'docs/plans/2026-01-01-big_plan.md'), 'utf8');
+    expect(plan).toMatch(/## Step 1\. One\n\n- \[x\] Landed by the queue on .* \(commit [0-9a-f]{9}\)\./);
+    expect(plan).toMatch(/## Step 2\. Two\n\n- \[x\] Landed by the queue on/);
+    expect(plan).not.toMatch(/## Step 3\. Three\n\n- \[x\] Landed/);
+    expect(existsSync(join(repo, 'docs/plans/2026-01-01-big_plan_completed.md'))).toBe(false);
+    expect(store.history.listEvents(items[0].id).filter((event) => event.reason === 'no-change-landed')).toHaveLength(1);
+  });
+
+  it('goes to checks and a reviewer when the worker did not say so (it stopped on a check-first box)', async () => {
+    fake.scripts.worker = (instance) => reportNothing(instance, false);
+    fake.scripts.verifier = pass;
+    const items = await start();
+    expect(verifiers().length).toBeGreaterThan(0);
+    expect(items.map((item) => item.state)).toEqual(['landed', 'landed', 'landed']);
+    expect(items.every((item) => store.history.listVerdicts(item.id).length === 1)).toBe(true);
+    expect(items.flatMap((item) => store.history.listEvents(item.id)).filter((event) => event.reason === 'no-change-landed')).toHaveLength(0);
   });
 });
 

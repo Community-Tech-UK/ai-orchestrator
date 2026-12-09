@@ -318,6 +318,7 @@ export const PLAN_QUEUE_TOOL_SPECS = {
           },
         },
         follow_ups: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1, maxLength: 2000 }, description: 'Problems you found outside this job\'s scope. Use [] when none.' },
+        nothing_to_change: { type: 'boolean', description: 'Set true only when everything your step asks for is already on the base branch and you changed nothing. Leave it out when you stopped because something the step needs is missing.' },
         stale_plan_text: STALE_PLAN_TEXT_INPUT,
       },
       required: ['item_id', 'summary', 'as_built', 'checks_run', 'deferred_checks', 'follow_ups'],

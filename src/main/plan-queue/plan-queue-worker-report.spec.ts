@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import { newPlanQueueItem } from './plan-queue-state';
-import { PlanQueueWorkerReports, REPORT_REQUIRED_PROVIDERS } from './plan-queue-worker-report';
+import { PlanQueueReportReadyArgsSchema, PlanQueueWorkerReportSchema } from '@contracts/schemas/plan-queue';
+import { reportReadyTask } from './plan-queue-report-prompts';
+import { PlanQueueWorkerReports, REPORT_REQUIRED_PROVIDERS, recordWorkerReport } from './plan-queue-worker-report';
 
 describe('REPORT_REQUIRED_PROVIDERS', () => {
   // A provider joins this list only with a passing live check recorded in
@@ -33,5 +35,30 @@ describe('the reminder to a worker that ended its turn without reporting', () =>
     const reminder = remindedWith('linear:lin-12', 'linear');
     expect(reminder).toContain('plan_queue_report_ready');
     expect(reminder).not.toContain('_livetest.md');
+  });
+});
+
+describe('nothing_to_change in a worker report', () => {
+  const args = { item_id: 'item-1', summary: 'Done.', as_built: 'Already on main.', checks_run: [], deferred_checks: [], follow_ups: [] };
+  const record = (extra: object) => {
+    const item = { ...newPlanQueueItem('item-1', 'run-1', '/repo/a_plan.md', 1, { state: 'working', workerInstanceId: 'worker-1' }) };
+    const save = vi.fn((saved: unknown) => saved);
+    recordWorkerReport({ getItem: () => item, save } as never, 'worker-1', PlanQueueReportReadyArgsSchema.parse({ ...args, ...extra }));
+    return (save.mock.calls[0][0] as { workerReport: Record<string, unknown> }).workerReport;
+  };
+
+  it('is stored on the report when true', () => {
+    expect(record({ nothing_to_change: true })).toMatchObject({ nothingToChange: true });
+  });
+
+  it('is left off the stored report when absent or false, and a report without it still parses', () => {
+    expect(record({})).not.toHaveProperty('nothingToChange');
+    expect(record({ nothing_to_change: false })).not.toHaveProperty('nothingToChange');
+    expect(PlanQueueWorkerReportSchema.safeParse({ summary: 'x', asBuilt: 'y', checksRun: [], deferredChecks: [], followUps: [] }).success).toBe(true);
+  });
+
+  it('is told to the worker, with when to leave it out', () => {
+    expect(reportReadyTask('item-1')).toContain('`nothing_to_change`');
+    expect(reportReadyTask('item-1')).toContain('leave it out when you stopped because something the step needs is missing');
   });
 });

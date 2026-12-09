@@ -168,3 +168,18 @@ export async function commitsAhead(repoRoot: string, baseBranch: string, branchN
 export async function diffStat(repoRoot: string, baseBranch: string, branchName: string): Promise<string> {
   return gitExecSafe(['diff', '--shortstat', `${baseBranch}...${branchName}`], repoRoot);
 }
+
+/**
+ * True when the job's branch adds nothing to the base branch. It compares with where the branch left the base, not
+ * with the base's tip or `item.baseCommit`, so the answer is the same before and after the base was merged in.
+ */
+export async function branchHoldsNoChange(worktreePath: string, baseBranch: string): Promise<boolean> {
+  const forkPoint = await gitExec(['merge-base', `refs/heads/${baseBranch}`, 'HEAD'], worktreePath);
+  try {
+    await gitExec(['diff', '--quiet', forkPoint, 'HEAD'], worktreePath);
+    return true;
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 1) return false;
+    throw error;
+  }
+}

@@ -7,6 +7,7 @@ import type { SqliteDriver } from '../db/sqlite-driver';
 import { createSqliteWasmDatabase, initSqliteWasm } from '../db/sqlite-wasm-driver';
 import { runLoopMigrations } from '../orchestration/loop-schema';
 import { gitExec } from '../workspace/git/git-exec';
+import { branchHoldsNoChange } from './plan-queue-git';
 import { NOT_RUN_RETRY_MS, PlanQueueGateRunner } from './plan-queue-gate-receipts';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import { newPlanQueueItem } from './plan-queue-state';
@@ -17,6 +18,7 @@ import type { PlanQueueItem } from './plan-queue.types';
 
 vi.mock('../workspace/git/git-exec', async original => ({ ...await original<typeof import('../workspace/git/git-exec')>(),
   gitExec: vi.fn(async (args: string[]) => args.some(arg => arg.startsWith('refs/heads/')) ? 'base' : 'head') }));
+vi.mock('./plan-queue-git', () => ({ branchHoldsNoChange: vi.fn(async () => false) }));
 let root: string;
 let db: SqliteDriver;
 let store: PlanQueueStore;
@@ -328,6 +330,71 @@ describe('queue verification policy', () => {
     expect(order).toEqual(['base']);
     expect(host.getItem('item').worktreePath).toBe(root);
     expect(host.getItem('item').workerInstanceId).toBe('worker');
+  });
+});
+
+describe('a whole-plan job whose branch changed nothing', () => {
+  const unchanged = () => vi.mocked(branchHoldsNoChange).mockResolvedValue(true);
+  afterEach(() => { vi.mocked(branchHoldsNoChange).mockResolvedValue(false); });
+  const checkerCommands = () => { const execute = vi.fn(async () => ({ exitCode: 0, output: '' })); return { execute, policy: createPolicy(createGates(execute)) }; };
+
+  it('runs no checks and goes to its reviewer', async () => {
+    unchanged();
+    const { execute, policy } = checkerCommands();
+    expect(await policy.prepare(host.getItem('item'))).toEqual({ kind: 'ready' });
+    expect(execute).not.toHaveBeenCalled();
+    expect(policy.checkedBase('item')).toBe('base');
+  });
+
+  it('keeps its reviewer\'s PASS even though the folder has a checklist and no receipts were stored', async () => {
+    unchanged();
+    const { policy } = checkerCommands();
+    await policy.prepare(host.getItem('item'));
+    await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'PASS', documentComplete: true });
+  });
+
+  it('forgets the leave-out once the round is recorded, so a later PASS with no receipts is turned into a FAIL', async () => {
+    unchanged();
+    const { policy } = checkerCommands();
+    await policy.prepare(host.getItem('item'));
+    await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    await policy.record(host.getItem('item'), pass);
+    await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'FAIL', documentComplete: false });
+  });
+
+  it('is still turned from PASS to FAIL when its checks were not left out and no receipts exist', async () => {
+    const { policy } = checkerCommands();
+    await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'FAIL', documentComplete: false });
+  });
+
+  it.each([
+    ['a close-out job', { closeIt: true }],
+    ['a job on another computer', { remote: { nodeId: 'windows-pc', label: 'the Windows PC', branch: 'queue/test', lastExchangedCommit: null, turnStartCommit: null, turnId: null } }],
+  ])('runs its checks for %s', async (_name, patch) => {
+    unchanged();
+    store.upsertItem({ ...host.getItem('item'), ...patch } as PlanQueueItem);
+    const { execute, policy } = checkerCommands();
+    expect(await policy.prepare(host.getItem('item'))).toEqual({ kind: 'ready' });
+    expect(execute).toHaveBeenCalled();
+  });
+
+  it('is not a whole-plan job when it is a step: its checks run whatever the branch holds', async () => {
+    unchanged();
+    store.upsertItem(newPlanQueueItem('step', 'run', host.getItem('item').sourceRef, 2, { state: 'verifying', branchName: 'queue/step',
+      checkpointCommit: 'head', worktreePath: root, workerInstanceId: 'worker', section: 2 }));
+    expect(host.getItem('step').section).toBe(2);
+    const { execute, policy } = checkerCommands();
+    expect(await policy.prepare(host.getItem('step'))).toEqual({ kind: 'ready' });
+    expect(execute).toHaveBeenCalled();
+  });
+
+  it('runs its checks when the branch changed something', async () => {
+    const { execute, policy } = checkerCommands();
+    await policy.prepare(host.getItem('item'));
+    expect(execute).toHaveBeenCalled();
   });
 });
 

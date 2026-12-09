@@ -1,11 +1,13 @@
 /** The admitted check operation, under the leader's item lock. */
+import { gitExec } from '../workspace/git/git-exec';
+import { branchHoldsNoChange } from './plan-queue-git';
 import { syncItemWithBase } from './plan-queue-landing';
 import { hasCheckout } from './plan-queue-orphan-checkout';
 import { workSourceFor } from './plan-queue-work-sources';
 import { buildConflictPrompt } from './plan-queue-prompts';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueVerification } from './plan-queue-verification';
-import type { PlanQueueItem } from './plan-queue.types';
+import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import type { PlanQueueParkReason, PlanQueueVerdict } from '@contracts/schemas/plan-queue';
 
 interface StartVerificationContext {
@@ -17,6 +19,8 @@ interface StartVerificationContext {
   /** Hand the item to the run's step-up worker: its Harness checks are red after `round` rounds. */
   stepUp(item: PlanQueueItem, round: number, verdict: PlanQueueVerdict): Promise<void>;
   spawn(item: PlanQueueItem, baseBranch: string): Promise<void>;
+  /** Queue the landing of a job already moved to `landing`. */
+  land(itemId: string): void;
   /** The commands are done, so the checker's review doesn't hold the computer's one checklist turn. `ran` is false for a wait. */
   checksFinished(ran: boolean): void;
   /** Checks could not start. The breaker decides whether this is one job's trouble or everyone's. */
@@ -26,6 +30,7 @@ interface StartVerificationContext {
 }
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
+export const NO_CHANGE_LANDED = 'no-change-landed';
 const CHECK_START_FAILED = 'check-start-failed';
 const CHECK_START_TRIES = 3;
 
@@ -45,6 +50,18 @@ async function checksCouldNotStart(ctx: StartVerificationContext, stale: PlanQue
   host.transition(item, 'awaiting-slot', { detail: `Harness could not start its checks and will try again: ${message(error).slice(0, 300)}` });
 }
 
+/**
+ * A step job whose worker said everything was already on the base branch and whose branch adds nothing lands without
+ * checks or a reviewer. The report is needed as well as the clean branch: a worker that stopped on a "check first" box
+ * leaves the branch clean too, and landing it would tick a step that was never built. A whole-plan job keeps its
+ * reviewer, a job with an earlier review keeps its checks, and a job on another computer is not looked at here.
+ */
+async function holdsNothingToLand(host: PlanQueueFlowHost, item: PlanQueueItem, run: PlanQueueRun, baseBranch: string): Promise<boolean> {
+  if (run.kind !== 'plans' || item.section == null || item.closeIt || item.remote) return false;
+  if (item.workerReport?.nothingToChange !== true || !item.worktreePath || host.history.listVerdicts(item.id).length) return false;
+  return branchHoldsNoChange(item.worktreePath, baseBranch);
+}
+
 export async function startQueueVerification(ctx: StartVerificationContext, itemId: string): Promise<void> {
   const { host, verification } = ctx;
   let item = host.getItem(itemId);
@@ -61,6 +78,19 @@ export async function startQueueVerification(ctx: StartVerificationContext, item
       await ctx.park(host.getItem(item.id), 'worktree-error', `The item worktree is missing and could not be checked out again from its branch: ${message(error)}`);
       return;
     }
+  }
+  if (await holdsNothingToLand(host, item, run, baseBranch)) {
+    // The tip is read now so landing does not merge the base and check the merge again; if the base moves first, it does.
+    const tip = await gitExec(['rev-parse', `refs/heads/${baseBranch}`], run.workspaceCwd);
+    ctx.checksFinished(false);
+    item = host.getItem(item.id);
+    if (item.state !== 'verifying') return;
+    if (host.getRun(item.runId).status === 'paused') { await ctx.hold(item); return; }
+    host.history.recordEvent({ itemId: item.id, runId: item.runId, fromState: item.state, toState: item.state,
+      reason: NO_CHANGE_LANDED, detailHead: tip, round: item.round, tokens: 0 });
+    host.transition(item, 'landing', { verifiedMainCommit: tip, detail: 'The worker found nothing to change; landed without checks.' });
+    ctx.land(item.id);
+    return;
   }
   let shared;
   try { shared = await verification.prepareGrouped(item); }

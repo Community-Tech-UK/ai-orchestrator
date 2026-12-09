@@ -568,7 +568,7 @@ export class PlanQueueItemFlow {
       host: this.host, verification: this.verification, hold: item => this.holdUnlocked(item),
       park: (item, reason, detail) => this.parkUnlocked(item, reason, detail),
       fix: (item, prompt, detail) => this.toFixing(item, prompt, detail),
-      stepUp: (item, round, verdict) => this.stepUp(item, round, verdict),
+      stepUp: (item, round, verdict) => this.stepUp(item, round, verdict), land: id => { void this.enqueueLanding(id); },
       spawn: (item, base) => this.selectAndSpawnVerifier(item, base),
       checksFinished: ran => { this.releaseChecklistTurn(waiting.id); if (ran) this.breaker.succeeded(waiting.runId, waiting.id); },
       checksFailed: message => { this.breaker.note(waiting.runId, waiting.id, message); this.preparationErrors.holdOff(waiting.id, CHECK_RETRY_MS); },

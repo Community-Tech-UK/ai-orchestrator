@@ -199,6 +199,19 @@ describe('plan queue MCP tools', () => {
     expect(tool.inputSchema['required']).toEqual(['item_id', 'summary', 'as_built', 'checks_run', 'deferred_checks', 'follow_ups']);
   });
 
+  it('accepts nothing_to_change on a worker\'s report, advertises it as optional, and still takes a report without it', async () => {
+    const ops = fakeOps();
+    const s = server(ops);
+    const report = { item_id: 'item-1', summary: 'Done.', as_built: 'Already there.', checks_run: [], deferred_checks: [], follow_ups: [] };
+    await call(s, WORKER, 'plan_queue_report_ready', { ...report, nothing_to_change: true });
+    await call(s, WORKER, 'plan_queue_report_ready', report);
+    expect(ops.calls).toEqual([['reportReady', WORKER, { ...report, nothing_to_change: true }], ['reportReady', WORKER, report]]);
+    await expect(call(s, WORKER, 'plan_queue_report_ready', { ...report, nothing_to_change: 'yes' })).rejects.toThrow();
+    const tool = createPlanQueueToolDefinitions({ instanceId: WORKER, planQueueTools: ops }).find((t) => t.name === 'plan_queue_report_ready')!;
+    expect(tool.inputSchema['properties']).toHaveProperty('nothing_to_change');
+    expect(tool.inputSchema['required']).not.toContain('nothing_to_change');
+  });
+
   it('advertises finding kinds and deferred checks, and passes them to the coordinator', async () => {
     const ops = fakeOps();
     const s = server(ops);
