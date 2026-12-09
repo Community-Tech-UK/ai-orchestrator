@@ -391,7 +391,7 @@ export function createAutomationToolDefinitions(
           },
           maxRunMinutes: { type: 'integer', minimum: 1, description: 'Run time limit in minutes. New jobs default to 90.' },
           maxProcessedTokens: { type: 'integer', minimum: 1, maximum: 1000000000, description: 'Processed-token cap for input plus cache reads and writes. Output is counted separately.' },
-          slowWhenUnchanged: { type: 'boolean', description: 'Opt in to checking up to four times less often while normalized output stays unchanged.' },
+          slowWhenUnchanged: { type: 'boolean', description: 'Opt in to checking up to four times less often while the job keeps ending with nothing to report.' },
           hidden: {
             type: 'boolean',
             description:
@@ -532,7 +532,7 @@ export function createAutomationToolDefinitions(
           },
           maxRunMinutes: { type: 'integer', minimum: 1, description: 'Run time limit in minutes. New jobs default to 90.' },
           maxProcessedTokens: { type: 'integer', minimum: 1, maximum: 1000000000, description: 'Processed-token cap for input plus cache reads and writes. Output is counted separately.' },
-          slowWhenUnchanged: { type: 'boolean', description: 'Opt in to checking up to four times less often while normalized output stays unchanged.' },
+          slowWhenUnchanged: { type: 'boolean', description: 'Opt in to checking up to four times less often while the job keeps ending with nothing to report.' },
           hidden: {
             type: 'boolean',
             description:

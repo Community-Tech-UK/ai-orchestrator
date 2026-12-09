@@ -56,7 +56,7 @@ export interface AutomationLoopRunStorePort {
     status: Exclude<AutomationRunStatus, 'pending' | 'running'>,
     error?: string,
     outputSummary?: string,
-    nowOrOptions?: number | { now?: number; outputFullRef?: string; monitorOutput?: string },
+    nowOrOptions?: number | { now?: number; outputFullRef?: string },
   ): AutomationRun | null;
 }
 
@@ -277,7 +277,6 @@ export class AutomationLoopRunDispatcher {
     this.trackedByLoopRunId.delete(payload.loopRunId);
     automationInvocations.revoke(automationLoopChatId(tracked.automationId, tracked.runId));
     const output = this.limits.output(payload.loopRunId);
-    const monitorOutput = this.limits.monitorOutput(payload.loopRunId);
     const outputFullRef = this.limits.saveOutput(payload.loopRunId);
     this.limits.clear(payload.loopRunId);
 
@@ -294,7 +293,7 @@ export class AutomationLoopRunDispatcher {
       output?.slice(0, 4000) ?? (status === 'completed-needs-review'
         ? 'Loop ended; check its notes.'
         : succeeded ? 'Loop completed.' : undefined),
-      { now: this.deps.now(), outputFullRef, monitorOutput },
+      { now: this.deps.now(), outputFullRef },
     );
     if (!run) {
       return;

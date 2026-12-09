@@ -737,7 +737,7 @@ describe('AutomationsPageComponent row actions', () => {
   });
 
   it('greys semantic quiet runs and gives a dismissible model suggestion after ten quiet runs', async () => {
-    const a = { ...makeAutomation(), nextFireAt: Date.now() + 40 * 60_000, monitorState: { quietRuns: 10, modelHintDismissed: false, unchangedChecks: 3, intervalMultiplier: 4 } };
+    const a = { ...makeAutomation(), nextFireAt: Date.now() + 40 * 60_000, monitorState: { quietRuns: 10, modelHintDismissed: false, intervalMultiplier: 4 } };
     automations.set([a]);
     store.runs.set([{ id: 'run-quiet', automationId: a.id, status: 'succeeded', trigger: 'manual', scheduledAt: 1000,
       result: { outcome: 'no_change', notify: false } }]);
@@ -746,12 +746,22 @@ describe('AutomationsPageComponent row actions', () => {
     expect(row).not.toBeNull();
     expect(getComputedStyle(row).color).toBe('var(--text-muted)');
     expect(fixture.nativeElement.textContent).toContain('Nothing needed action');
-    expect(fixture.nativeElement.textContent).toContain('Next check in 40 min (no change for 3 checks)');
+    expect(fixture.nativeElement.textContent).toContain('Next check in 40 min (nothing to report for 10 runs in a row)');
     expect(fixture.nativeElement.textContent).toContain('Sonnet at low effort');
     const dismiss = [...fixture.nativeElement.querySelectorAll('button')].find((button: unknown) => (button as HTMLButtonElement).textContent?.trim() === 'Dismiss suggestion') as HTMLButtonElement;
     expect(dismiss).toBeDefined(); dismiss.click(); await fixture.whenStable(); fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain('Sonnet at low effort');
     expect(store.update).toHaveBeenCalledWith(a.id, { dismissModelHint: true });
+  });
+  it('shows how many quiet runs in a row a job has, and nothing when it has none', () => {
+    const a = { ...makeAutomation(), monitorState: { quietRuns: 12, modelHintDismissed: false, intervalMultiplier: 1 } };
+    automations.set([a]);
+    fixture.componentInstance.select(a); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Quiet runs in a row: 12');
+    const none = { ...makeAutomation(), monitorState: { quietRuns: 0, modelHintDismissed: false, intervalMultiplier: 1 } };
+    automations.set([none]);
+    fixture.componentInstance.select(none); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Quiet runs in a row');
   });
   it('shows the actual pending retry on an interrupted run and removes the promise when it clears', () => {
     const automation = automations()[0];

@@ -54,8 +54,8 @@ describe('automation form scheduling', () => {
     mocks.store = store;
     automation = await store.create({ name: 'Monitor', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' },
       action: { prompt: 'Check status', workingDirectory: '/repo', slowWhenUnchanged: true } }, slowedNextFireAt, now);
-    db.prepare(`INSERT INTO automation_monitor_state(automation_id, unchanged_checks, interval_multiplier, quiet_runs)
-      VALUES (?, 4, 4, 10)`).run(automation.id);
+    db.prepare(`INSERT INTO automation_monitor_state(automation_id, interval_multiplier, quiet_runs)
+      VALUES (?, 4, 10)`).run(automation.id);
     registerAutomationHandlers();
   });
   afterEach(() => { db.close(); mocks.store = null; vi.useRealTimers(); });

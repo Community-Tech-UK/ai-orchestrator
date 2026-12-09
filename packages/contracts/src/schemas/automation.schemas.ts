@@ -272,7 +272,6 @@ export const AutomationPreflightPayloadSchema = z.object({
 });
 
 export const AutomationMonitorStateSchema = z.object({
-  unchangedChecks: z.number().int().nonnegative(),
   intervalMultiplier: z.number().int().min(1).max(4),
   quietRuns: z.number().int().nonnegative(),
   modelHintDismissed: z.boolean(),

@@ -12,5 +12,5 @@ export function nextCheckExplanation(automation: Automation, now = Date.now()): 
   if (automation.nextFireAt === null) return 'No check scheduled';
   const minutes = Math.max(0, Math.ceil((automation.nextFireAt - now) / 60_000));
   const state = automation.monitorState;
-  return `Next check in ${minutes} min${state && state.intervalMultiplier > 1 ? ` (no change for ${state.unchangedChecks} checks)` : ''}`;
+  return `Next check in ${minutes} min${state && state.intervalMultiplier > 1 ? ` (nothing to report for ${state.quietRuns} runs in a row)` : ''}`;
 }

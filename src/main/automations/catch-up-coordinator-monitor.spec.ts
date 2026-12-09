@@ -27,7 +27,7 @@ describe('catch-up respects deliberately slowed monitor checks', () => {
     for (let i = 0; i < 3; i++) {
       const decision = store.decideAndInsertRun(job, 'scheduled', at + i, at + i);
       if (decision.kind !== 'started') throw new Error('Expected monitor check');
-      store.terminalizeRun(decision.run.id, 'succeeded', undefined, 'Healthy', at + i);
+      store.terminalizeRun(decision.run.id, 'succeeded', undefined, 'Nothing new', { now: at + i, quietReply: true });
     }
     expect(await store.get(job.id)).toMatchObject({ nextFireAt: at + 2_400_000, monitorState: { intervalMultiplier: 4 } });
     const fire = vi.fn().mockResolvedValue({ status: 'started' });

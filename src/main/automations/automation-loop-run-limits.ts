@@ -4,7 +4,7 @@ import type { AutomationRun } from '../../shared/types/automation.types';
 import type { ProviderRuntimeEventEnvelope } from '@contracts/types/provider-runtime-events';
 import { subscribeCostAttribution } from '../core/system/cost-attribution';
 import { withRunLimits } from './automation-run-policy';
-import { monitorAssistantOutput, writeFullOutput, type RunTracking } from './automation-runner-helpers';
+import { writeFullOutput, type RunTracking } from './automation-runner-helpers';
 
 interface LoopLimit {
   run: AutomationRun;
@@ -67,10 +67,6 @@ export class AutomationLoopRunLimits {
     return true;
   }
   output(loopId: string): string | undefined { return this.limits.get(loopId)?.output.lastAssistantOutput; }
-  monitorOutput(loopId: string): string | undefined {
-    const tracking = this.limits.get(loopId)?.output;
-    return tracking ? monitorAssistantOutput(tracking) : undefined;
-  }
   saveOutput(loopId: string): string | undefined {
     const limit = this.limits.get(loopId); return limit ? writeFullOutput(limit.output) : undefined;
   }

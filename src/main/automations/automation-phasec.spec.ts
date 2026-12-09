@@ -6,7 +6,6 @@ import { defaultDriverFactory } from '../db/better-sqlite3-driver';
 import { createTables, createMigrationsTable, runMigrations } from '../persistence/rlm/rlm-schema';
 import { AutomationStore } from './automation-store';
 import { CatchUpCoordinator } from './catch-up-coordinator';
-import { normalizedMonitorOutput } from './automation-monitor';
 import { AutomationRunner } from './automation-runner';
 import { createAutomationToolDefinitions } from '../mcp/orchestrator-automation-tools';
 import type { InstanceManager } from '../instance/instance-manager';
@@ -143,21 +142,26 @@ describe('scheduled job execution contract', () => {
     expect(store.listPendingRetries()).toHaveLength(0);
   });
 
-  it('doubles opted-in unchanged checks to 4x and resets immediately on changed output', async () => {
+  it('doubles opted-in checks to 4x as quiet runs build up, whatever they say, and resets immediately on a run that reports something', async () => {
     const a = await fire({ slowWhenUnchanged: true });
-    const complete = (text: string) => { event('output', { messageType: 'assistant', content: text }); event('complete'); };
-    complete('Server healthy at 2026-10-01 10:20:30, duration 10ms, id abc-123');
+    const quiet = (text: string) => {
+      event('output', { messageType: 'assistant', content: text });
+      runner.recordResult('root', { outcome: 'no_change', notify: false });
+      event('complete');
+    };
+    quiet('Server healthy at 2026-10-01 10:20:30, duration 10ms, 3 pages checked');
+    expect(await store.get(a.id)).toMatchObject({ monitorState: { quietRuns: 1, intervalMultiplier: 1 } });
     clock += 600_000;
     await runner.fire(a.id, { trigger: 'manual' });
-    complete('Server healthy at 2026-10-02 11:21:31, duration 20ms, id xyz-456');
+    quiet('All quiet on the east side, nothing to flag');
     // Finishes ten seconds after a cron tick; backoff must stay on nominal ticks.
-    expect(await store.get(a.id)).toMatchObject({ nextFireAt: 1_800_000, monitorState: { unchangedChecks: 2, intervalMultiplier: 2 } });
+    expect(await store.get(a.id)).toMatchObject({ nextFireAt: 1_800_000, monitorState: { quietRuns: 2, intervalMultiplier: 2 } });
     clock += 1_200_000;
-    await runner.fire(a.id, { trigger: 'manual' }); complete('Server healthy at 2026-10-03 12:22:32, duration 30ms, id qwe-789');
-    expect(await store.get(a.id)).toMatchObject({ nextFireAt: 4_200_000, monitorState: { unchangedChecks: 3, intervalMultiplier: 4 } });
+    await runner.fire(a.id, { trigger: 'manual' }); quiet('Nothing doing');
+    expect(await store.get(a.id)).toMatchObject({ nextFireAt: 4_200_000, monitorState: { quietRuns: 3, intervalMultiplier: 4 } });
     clock += 600_000;
-    await runner.fire(a.id, { trigger: 'manual' }); complete('Server has a new warning');
-    expect(await store.get(a.id)).toMatchObject({ nextFireAt: 3_000_000, monitorState: { unchangedChecks: 1, intervalMultiplier: 1 } });
+    await runner.fire(a.id, { trigger: 'manual' }); event('output', { messageType: 'assistant', content: 'Server has a new warning' }); event('complete');
+    expect(await store.get(a.id)).toMatchObject({ nextFireAt: 3_000_000, monitorState: { quietRuns: 0, intervalMultiplier: 1 } });
   });
   it('counts only consecutive semantic quiet runs for a dismissible model hint', async () => {
     const a = await fire();
@@ -171,12 +175,6 @@ describe('scheduled job execution contract', () => {
     await runner.fire(a.id, { trigger: 'manual' }); event('output', { messageType: 'assistant', content: 'Nothing changed' }); event('complete');
     expect(await store.get(a.id)).toMatchObject({ monitorState: { quietRuns: 0 } });
     expect((await store.get(a.id))?.action.model).toBeUndefined();
-  });
-
-  it('normalizes local dates, compact durations and equals-style IDs but preserves status changes', () => {
-    expect(normalizedMonitorOutput('Healthy 31/10/2026 duration 3s id=abc-123')).toBe('Healthy <date> duration <duration> id <id>');
-    expect(normalizedMonitorOutput('Healthy November 1, 2026 duration 4s id=def-456')).toBe('Healthy <date> duration <duration> id <id>');
-    expect(normalizedMonitorOutput('HTTP 503, 12 warnings')).not.toBe(normalizedMonitorOutput('HTTP 200, 0 warnings'));
   });
 
   it('keeps enforcing the cap after the root finishes while a child is still working', async () => {
@@ -197,15 +195,6 @@ describe('scheduled job execution contract', () => {
     event('complete', { cacheReadTokens: 41 }, 'child');
     expect(store.listRuns({ automationId: a.id })[0]).toMatchObject({ status: 'failed', error: 'Stopped: token cap' });
   });
-  it('compares all the returned output when choosing whether to slow down', async () => {
-    const a = await fire({ slowWhenUnchanged: true });
-    const sameHead = 'Unchanged details '.repeat(300);
-    event('output', { messageType: 'assistant', content: `${sameHead} Healthy` }); event('complete');
-    await runner.fire(a.id, { trigger: 'manual' });
-    event('output', { messageType: 'assistant', content: `${sameHead} Warning` }); event('complete');
-    expect(await store.get(a.id)).toMatchObject({ monitorState: { unchangedChecks: 1, intervalMultiplier: 1 } });
-  });
-
   it('waits for settled completion after a clean process exit, then fails an empty turn', async () => {
     const a = await fire(); event('exit', { code: 0 });
     expect(store.listRuns({ automationId: a.id })[0].status).toBe('running');

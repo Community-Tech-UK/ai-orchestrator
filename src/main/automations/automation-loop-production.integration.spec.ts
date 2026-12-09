@@ -51,11 +51,13 @@ describe('scheduled loop through the real default invoker', () => {
   let terminal: Mock<(event: AutomationEventMap['runTerminal']) => void>;
   let dispatcher: AutomationLoopRunDispatcher;
   let assistantText: string;
+  let reportedResult: { outcome: 'no_change' | 'done'; notify: boolean };
   beforeEach(async () => {
     state.dir = mkdtempSync(join(process.cwd(), '_scratch', 'automation-loop-production-'));
     db = defaultDriverFactory(':memory:'); createTables(db); createMigrationsTable(db); runMigrations(db);
     store = new AutomationStore(db, { prepare: async () => [], replacePrepared: () => undefined, listForAutomation: async () => [] } as never);
     assistantText = '';
+    reportedResult = { outcome: 'no_change', notify: false };
     sent = new Promise(resolve => { onSent = resolve; }); finish = new Promise(resolve => { onFinish = resolve; });
     resetAutomationEventsForTesting(); terminal = vi.fn<(event: AutomationEventMap['runTerminal']) => void>(); getAutomationEvents().on('automation:run-terminal', terminal);
     const manager = Object.assign(new EventEmitter(), { getInstance: () => undefined, queueInstanceUpdate: vi.fn(),
@@ -72,7 +74,7 @@ describe('scheduled loop through the real default invoker', () => {
       const adapter = Object.assign(new EventEmitter(), {
         terminate: vi.fn(async () => undefined),
         sendMessage: async () => {
-          await new OrchestratorToolsRpcClient({ env: invocationEnv }).call('orchestrator_tools.automation_result', { outcome: 'no_change', notify: false });
+          await new OrchestratorToolsRpcClient({ env: invocationEnv }).call('orchestrator_tools.automation_result', reportedResult);
           if (assistantText) adapter.emit('output', { id: 'out', type: 'assistant', content: assistantText, timestamp: Date.now() });
           response = { id: 'response', role: 'assistant', content: assistantText }; settle = deferResponseUsage(response);
           adapter.emit('complete', response); onSent(); return response;
@@ -117,13 +119,15 @@ describe('scheduled loop through the real default invoker', () => {
     expect(terminal.mock.calls.map(([e]) => e.status)).toEqual(['failed']);
     await expect(new OrchestratorToolsRpcClient({ env: invocationEnv }).call('orchestrator_tools.automation_result', { outcome: 'done', notify: true })).rejects.toThrow();
   });
-  it('uses actual loop output for unchanged cadence and resets when a meaningful count changes', async () => {
+  it('slows down on loop runs that end quietly, whatever they say, and resets when a run reports something', async () => {
     state.strategy = 'fresh-child';
     const a = await store.create({ name: 'Monitor', schedule: { type: 'cron', expression: '*/10 * * * *', timezone: 'UTC' },
       action: { prompt: 'Check', workingDirectory: join(state.dir, 'absent-workspace'), slowWhenUnchanged: true,
         loop: { verifyCommand: 'example-command', isolateWorkspace: false } } }, Date.now() + 1000);
-    for (const [text, multiplier] of [['Count 1 at 2026-10-30T10:00:00Z', 1], ['Count 1 at 2026-10-31T10:00:00Z', 2], ['Count 2 at 2026-10-31T11:00:00Z', 1]] as const) {
-      assistantText = text; sent = new Promise(resolve => { onSent = resolve; }); finish = new Promise(resolve => { onFinish = resolve; });
+    const quiet = { outcome: 'no_change', notify: false } as const;
+    const reports = { outcome: 'done', notify: true } as const;
+    for (const [text, result, multiplier] of [['Nothing new at 2026-10-30T10:00:00Z', quiet, 1], ['All clear today', quiet, 2], ['Count 2 at 2026-10-31T11:00:00Z', reports, 1]] as const) {
+      assistantText = text; reportedResult = result; sent = new Promise(resolve => { onSent = resolve; }); finish = new Promise(resolve => { onFinish = resolve; });
       const decision = store.decideAndInsertRun((await store.get(a.id))!, 'manual', Date.now());
       if (decision.kind !== 'started') throw new Error('No run');
       await dispatcher.dispatch({ run: decision.run, automation: a, snapshot: decision.run.configSnapshot! });

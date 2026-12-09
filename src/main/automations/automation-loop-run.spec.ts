@@ -155,7 +155,7 @@ describe('AutomationLoopRunDispatcher terminal resolution', () => {
     dispatcher.track('ordinary-pause', makeRun({ id: 'run-1', automationId: 'auto-1' }));
     dispatcher.handleLoopStateChanged({ loopRunId: 'ordinary-pause', state: { status: 'paused', endReason: 'No progress after 3 checks' } });
     expect(deps.store.terminalizeRun).toHaveBeenCalledWith('run-1', 'needs-attention', expect.stringContaining('No progress after 3 checks'), undefined,
-      { now: 1000, outputFullRef: undefined, monitorOutput: undefined });
+      { now: 1000, outputFullRef: undefined });
     expect(deps.onTerminal).toHaveBeenCalledWith(expect.objectContaining({ status: 'needs-attention' }), { retryable: false });
     dispatcher.handleLoopStateChanged({ loopRunId: 'ordinary-pause', state: { status: 'completed' } });
     expect(deps.onTerminal).toHaveBeenCalledTimes(1);
@@ -177,7 +177,7 @@ describe('AutomationLoopRunDispatcher terminal resolution', () => {
     dispatcher.track('sign-off', makeRun({ id: 'run-1', automationId: 'auto-1' }));
     dispatcher.handleLoopStateChanged({ loopRunId: 'sign-off', state: { status: 'paused', lastCompletionOutcome: 'unverifiable' } });
     expect(deps.store.terminalizeRun).toHaveBeenCalledWith('run-1', 'needs-attention', expect.stringContaining('Loop paused for sign-off'), undefined,
-      { now: 1000, outputFullRef: undefined, monitorOutput: undefined });
+      { now: 1000, outputFullRef: undefined });
     dispatcher.handleLoopStateChanged({ loopRunId: 'sign-off', state: { status: 'completed' } });
     expect(deps.onTerminal).toHaveBeenCalledTimes(1);
     expect(deps.onTerminal).toHaveBeenCalledWith(expect.objectContaining({ status: 'needs-attention' }), { retryable: false });
@@ -217,7 +217,7 @@ describe('AutomationLoopRunDispatcher terminal resolution', () => {
     const dispatcher = await startTracked(deps);
     dispatcher.handleLoopStateChanged({ loopRunId: 'loop-run-9', state: { status: 'completed' } });
     expect(deps.store.terminalizeRun).toHaveBeenCalledWith('run-1', 'succeeded', undefined, 'Loop completed.',
-      { now: 1_000, outputFullRef: undefined, monitorOutput: undefined });
+      { now: 1_000, outputFullRef: undefined });
     expect(deps.onTerminal).toHaveBeenCalledWith(expect.objectContaining({ status: 'succeeded' }), { retryable: false });
   });
 
@@ -227,7 +227,7 @@ describe('AutomationLoopRunDispatcher terminal resolution', () => {
     dispatcher.handleLoopStateChanged({ loopRunId: 'loop-run-9', state: { status: 'completed-needs-review' } });
     expect(deps.store.terminalizeRun).toHaveBeenCalledWith(
       'run-1', 'succeeded', undefined, expect.stringContaining('check its notes'),
-      { now: 1_000, outputFullRef: undefined, monitorOutput: undefined },
+      { now: 1_000, outputFullRef: undefined },
     );
   });
 
@@ -237,7 +237,7 @@ describe('AutomationLoopRunDispatcher terminal resolution', () => {
     dispatcher.handleLoopStateChanged({ loopRunId: 'loop-run-9', state: { status: 'cap-reached' } });
     expect(deps.store.terminalizeRun).toHaveBeenCalledWith(
       'run-1', 'failed', 'Loop ended cap-reached', undefined,
-      { now: 1_000, outputFullRef: undefined, monitorOutput: undefined },
+      { now: 1_000, outputFullRef: undefined },
     );
     expect(deps.onTerminal).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }), { retryable: false });
   });
@@ -258,7 +258,7 @@ describe('AutomationLoopRunDispatcher terminal resolution', () => {
     expect(deps.store.terminalizeRun).not.toHaveBeenCalled();
     dispatcher.handleLoopStateChanged({ loopRunId: 'loop-run-9', state: { status: 'provider-limit', endedAt: 500 } });
     expect(deps.store.terminalizeRun).toHaveBeenCalledWith('run-1', 'failed', 'Loop ended provider-limit', undefined,
-      { now: 1_000, outputFullRef: undefined, monitorOutput: undefined });
+      { now: 1_000, outputFullRef: undefined });
     expect(deps.onTerminal).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }), { retryable: false });
   });
 
@@ -287,7 +287,7 @@ describe('AutomationLoopRunDispatcher terminal resolution', () => {
     dispatcher.track('loop-run-77', makeRun({ id: 'run-2', automationId: 'auto-1' }));
     dispatcher.handleLoopStateChanged({ loopRunId: 'loop-run-77', state: { status: 'completed' } });
     expect(deps.store.terminalizeRun).toHaveBeenCalledWith('run-2', 'succeeded', undefined, 'Loop completed.',
-      { now: 1_000, outputFullRef: undefined, monitorOutput: undefined });
+      { now: 1_000, outputFullRef: undefined });
   });
 });
 

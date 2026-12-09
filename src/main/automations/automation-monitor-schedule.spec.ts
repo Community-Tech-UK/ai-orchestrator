@@ -24,13 +24,13 @@ describe('monitor calendar scheduling through the real store', () => {
     const clock = Date.parse(now);
     const job = await store.create({ name: 'Check', schedule: { type: 'cron', ...schedule },
       action: { prompt: 'Check', workingDirectory: '/fixture', slowWhenUnchanged: true } }, clock, clock);
-    for (const text of ['Healthy', 'Healthy', 'Warning']) {
+    for (const quietReply of [true, true, false]) {
       const decision = store.decideAndInsertRun(job, 'manual', clock, clock);
       if (decision.kind !== 'started') throw new Error('Expected a started run');
-      store.terminalizeRun(decision.run.id, 'succeeded', undefined, text, clock);
+      store.terminalizeRun(decision.run.id, 'succeeded', undefined, quietReply ? 'Nothing new' : 'Warning', { now: clock, quietReply });
     }
     expect(await store.get(job.id)).toMatchObject({ nextFireAt: Date.parse(expected),
-      monitorState: { intervalMultiplier: 1, unchangedChecks: 1 } });
+      monitorState: { intervalMultiplier: 1, quietRuns: 0 } });
   });
 
   it.each([
@@ -44,9 +44,9 @@ describe('monitor calendar scheduling through the real store', () => {
     for (let i = 0; i < 2; i++) {
       const decision = store.decideAndInsertRun(job, 'manual', clock, clock);
       if (decision.kind !== 'started') throw new Error('Expected a started run');
-      store.terminalizeRun(decision.run.id, 'succeeded', undefined, 'Healthy', clock);
+      store.terminalizeRun(decision.run.id, 'succeeded', undefined, 'Nothing new', { now: clock, quietReply: true });
     }
     expect(await store.get(job.id)).toMatchObject({ nextFireAt: Date.parse(expected),
-      monitorState: { intervalMultiplier: 2, unchangedChecks: 2 } });
+      monitorState: { intervalMultiplier: 2, quietRuns: 2 } });
   });
 });

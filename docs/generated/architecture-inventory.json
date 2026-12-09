@@ -7748,6 +7748,10 @@
       "lines": 844
     },
     {
+      "path": "src/renderer/app/features/automations/automations-page.component.spec.ts",
+      "lines": 843
+    },
+    {
       "path": "src/renderer/app/features/stats/stats-page.component.ts",
       "lines": 843
     },
@@ -7793,10 +7797,6 @@
     },
     {
       "path": "src/main/session-watcher/session-watcher.spec.ts",
-      "lines": 833
-    },
-    {
-      "path": "src/renderer/app/features/automations/automations-page.component.spec.ts",
       "lines": 833
     },
     {

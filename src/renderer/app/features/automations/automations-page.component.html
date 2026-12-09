@@ -629,6 +629,9 @@
                 </div>
 
                 <p>{{ nextCheckExplanation(automation) }}</p>
+                @if (automation.monitorState?.quietRuns; as quietRuns) {
+                  <p>Quiet runs in a row: {{ quietRuns }}</p>
+                }
                 @if (showMonitorSuggestion(automation)) {
                   <p class="hint">The last ten checks needed no action. Consider Sonnet at low effort for this monitor. Harness will leave the model as you chose it.</p>
                   <button type="button" class="btn" (click)="dismissMonitorSuggestion(automation)">Dismiss suggestion</button>

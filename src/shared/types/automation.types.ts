@@ -209,7 +209,7 @@ export interface AutomationConfigSnapshot {
 }
 
 export interface Automation {
-  monitorState?: { unchangedChecks: number; intervalMultiplier: number; quietRuns: number; modelHintDismissed: boolean };
+  monitorState?: { intervalMultiplier: number; quietRuns: number; modelHintDismissed: boolean };
   id: string;
   name: string;
   description?: string;

@@ -22,7 +22,7 @@ vi.mock('../session/artifact-attribution-store', () => ({ getArtifactAttribution
 vi.mock('../plugins/hook-emitter', () => ({ emitPluginHook: () => undefined }));
 vi.mock('../channels/channel-manager', () => ({ getChannelManager: () => ({ getAdapter: () => undefined }) }));
 
-describe('monitor comparison through typed provider events and the real runner/store', () => {
+describe('quiet streak and slow-down through typed provider events and the real runner/store', () => {
   let db: ReturnType<typeof defaultDriverFactory>;
   let store: AutomationStore;
   let runner: AutomationRunner;
@@ -95,54 +95,70 @@ describe('monitor comparison through typed provider events and the real runner/s
     return store.get(id);
   }
 
-  it('resets backoff when an earlier warning changes but the final signoff is identical', async () => {
-    const job = await seed();
-    await run(job.id, ['Server healthy', 'Finished checking.']);
-    expect(await run(job.id, ['Server healthy', 'Finished checking.']))
-      .toMatchObject({ monitorState: { unchangedChecks: 2, intervalMultiplier: 2 } });
-    expect(await run(job.id, ['Server has a new urgent warning', 'Finished checking.']))
-      .toMatchObject({ monitorState: { unchangedChecks: 1, intervalMultiplier: 1, quietRuns: 0 } });
-  });
+  const QUIET_LINE = '[[HARNESS:QUIET_RUN]]';
+  const quietRuns = async (id: string) => (await store.get(id))?.monitorState?.quietRuns;
+  /** A scheduled run, which is taught the quiet line; `reply` is the model's final message. */
+  async function scheduledRun(id: string, reply: string, end: 'complete' | 'fail' = 'complete') {
+    const fired = await runner.fire(id, { trigger: 'scheduled', deliveryMode: 'silent' });
+    expect(fired.status).toBe('started');
+    if (fired.status !== 'started') throw new Error('Expected a started run');
+    const instance = instances.get(store.getRun(fired.run.id)!.instanceId!)!;
+    emit(instance, { kind: 'output', messageType: 'assistant', content: reply });
+    if (end === 'complete') emit(instance, { kind: 'complete', requestCountAtCompletion: instance.requestCount });
+    else emit(instance, { kind: 'error', message: 'The provider failed', recoverable: false } as ProviderRuntimeEvent);
+    clock += 600_000;
+    return { run: store.getRun(fired.run.id)!, quietRuns: await quietRuns(id) };
+  }
 
-  it('normalizes transient fields across all assistant messages and ignores changing tool/debug noise', async () => {
-    const job = await seed();
-    await run(job.id, ['Server healthy at 2026-10-01 10:20:30 duration 10ms request_id=abc-123', 'Finished checking.']);
-    expect(await run(job.id, ['Server healthy at 2026-10-02 11:21:31 duration 20ms request_id=def-456', 'Finished checking.']))
-      .toMatchObject({ monitorState: { unchangedChecks: 2, intervalMultiplier: 2, quietRuns: 0 } });
-  });
+  describe('the slow-down follows the quiet streak, whatever the wording', () => {
+    const nextFireAt = async (id: string) => (await store.get(id))?.nextFireAt;
+    const multiplier = async (id: string) => (await store.get(id))?.monitorState?.intervalMultiplier;
+    const TEN_MINUTES = 600_000;
 
-  it('retains semantic quiet streaks independently of changing assistant findings', async () => {
-    const job = await seed();
-    await run(job.id, ['Server healthy', 'Finished checking.'], true);
-    expect(await run(job.id, ['Server warning', 'Finished checking.'], true))
-      .toMatchObject({ monitorState: { unchangedChecks: 1, intervalMultiplier: 1, quietRuns: 2 } });
-    expect(await run(job.id, ['Server warning', 'Finished checking.']))
-      .toMatchObject({ monitorState: { unchangedChecks: 2, intervalMultiplier: 2, quietRuns: 0 } });
-  });
+    it('reaches 2 after two quiet runs and 4 after three, with a different sentence each time, and pushes the next check', async () => {
+      const job = await seed(true);
+      const start = clock;
+      await scheduledRun(job.id, `Nothing new since Monday.\n${QUIET_LINE}`);
+      expect(await multiplier(job.id)).toBe(1);
+      expect(await nextFireAt(job.id)).toBe(start + TEN_MINUTES);
+      await scheduledRun(job.id, `All 14 inboxes are clear at 09:41.\n${QUIET_LINE}`);
+      expect(await multiplier(job.id)).toBe(2);
+      expect(await nextFireAt(job.id)).toBe(start + 3 * TEN_MINUTES);
+      await scheduledRun(job.id, `Checked again, no activity.\n${QUIET_LINE}`);
+      expect(await multiplier(job.id)).toBe(4);
+      expect(await nextFireAt(job.id)).toBe(start + 2 * TEN_MINUTES + 4 * TEN_MINUTES);
+      await scheduledRun(job.id, `Still quiet.\n${QUIET_LINE}`);
+      expect(await multiplier(job.id)).toBe(4);
+    });
 
-  it('does not opt jobs into slower checks implicitly', async () => {
-    const job = await seed(false);
-    await run(job.id, ['Server healthy', 'Finished checking.']);
-    expect(await run(job.id, ['Server healthy', 'Finished checking.']))
-      .toMatchObject({ monitorState: { unchangedChecks: 2, intervalMultiplier: 1 } });
+    it('counts a structured no_change result the same way', async () => {
+      const job = await seed(true);
+      await run(job.id, ['Server healthy'], true);
+      expect(await run(job.id, ['Server warning'], true)).toMatchObject({ monitorState: { quietRuns: 2, intervalMultiplier: 2 } });
+    });
+
+    it('goes straight back to the job\'s own timing when a run is not quiet', async () => {
+      const job = await seed(true);
+      await scheduledRun(job.id, `Nothing new.\n${QUIET_LINE}`);
+      await scheduledRun(job.id, `Nothing new today.\n${QUIET_LINE}`);
+      await scheduledRun(job.id, `Nothing at all.\n${QUIET_LINE}`);
+      expect(await multiplier(job.id)).toBe(4);
+      const before = clock;
+      await scheduledRun(job.id, 'Three new leads arrived.');
+      expect(await multiplier(job.id)).toBe(1);
+      expect(await quietRuns(job.id)).toBe(0);
+      expect(await nextFireAt(job.id)).toBe(before + TEN_MINUTES);
+    });
+
+    it('never leaves 1 for a job that did not opt in', async () => {
+      const job = await seed(false);
+      for (let i = 0; i < 4; i++) await scheduledRun(job.id, `Nothing new (${i}).\n${QUIET_LINE}`);
+      expect(await multiplier(job.id)).toBe(1);
+      expect(await quietRuns(job.id)).toBe(4);
+    });
   });
 
   describe('the quiet line counts as a quiet run', () => {
-    const QUIET_LINE = '[[HARNESS:QUIET_RUN]]';
-    const quietRuns = async (id: string) => (await store.get(id))?.monitorState?.quietRuns;
-    /** A scheduled run, which is taught the quiet line; `reply` is the model's final message. */
-    async function scheduledRun(id: string, reply: string, end: 'complete' | 'fail' = 'complete') {
-      const fired = await runner.fire(id, { trigger: 'scheduled', deliveryMode: 'silent' });
-      expect(fired.status).toBe('started');
-      if (fired.status !== 'started') throw new Error('Expected a started run');
-      const instance = instances.get(store.getRun(fired.run.id)!.instanceId!)!;
-      emit(instance, { kind: 'output', messageType: 'assistant', content: reply });
-      if (end === 'complete') emit(instance, { kind: 'complete', requestCountAtCompletion: instance.requestCount });
-      else emit(instance, { kind: 'error', message: 'The provider failed', recoverable: false } as ProviderRuntimeEvent);
-      clock += 600_000;
-      return { run: store.getRun(fired.run.id)!, quietRuns: await quietRuns(id) };
-    }
-
     it('raises the count from 0 to 1 for a run that ends with the quiet line', async () => {
       const job = await seed(false);
       expect(await quietRuns(job.id)).toBe(0);
@@ -185,7 +201,7 @@ describe('monitor comparison through typed provider events and the real runner/s
       expect(overlap).toMatchObject({ status: 'skipped' });
       // Terminalizing a skipped run (a built-in test that found nothing) must not touch the streak either way.
       const skippedRun = { ...store.getRun(busy.run.id)!, status: 'skipped' as const };
-      recordMonitorOutcome(db, skippedRun, clock, undefined);
+      recordMonitorOutcome(db, skippedRun, clock);
       expect(await quietRuns(job.id)).toBe(1);
       const instance = instances.get(store.getRun(busy.run.id)!.instanceId!)!;
       emit(instance, { kind: 'output', messageType: 'assistant', content: `Nothing new.\n${QUIET_LINE}` });

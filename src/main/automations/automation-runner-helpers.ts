@@ -33,15 +33,6 @@ function getUserDataPath(): string {
     : path.join(os.tmpdir(), 'ai-orchestrator');
 }
 
-/** Reuse captured output transiently; retain no second transcript for monitoring. */
-export function monitorAssistantOutput(tracking: RunTracking): string | undefined {
-  const assistant = tracking.outputChunks
-    .filter(chunk => chunk.kind === 'assistant' && chunk.content?.trim())
-    .map(chunk => chunk.content)
-    .join('\n');
-  return assistant || tracking.lastAssistantOutput;
-}
-
 export function writeFullOutput(tracking: RunTracking): string | undefined {
   if (tracking.outputChunks.length === 0 && !tracking.lastAssistantOutput) {
     return undefined;

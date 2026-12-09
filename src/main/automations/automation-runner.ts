@@ -38,7 +38,7 @@ import {
   DEFAULT_MAX_RETRY_ATTEMPTS,
   DEFAULT_RETRY_BASE_DELAY_MS,
 } from './automation-retry';
-import { monitorAssistantOutput, writeFullOutput, type RunTracking } from './automation-runner-helpers';
+import { writeFullOutput, type RunTracking } from './automation-runner-helpers';
 import {
   automationFromSnapshot,
   automationShellFromRunSnapshot,
@@ -739,7 +739,7 @@ export class AutomationRunner {
       status,
       error,
       summarySource ? summarySource.slice(0, 4000) : undefined,
-      { now: this.now(), outputFullRef, monitorOutput: monitorAssistantOutput(tracking), quietReply },
+      { now: this.now(), outputFullRef, quietReply },
     );
     if (!run) {
       return;
