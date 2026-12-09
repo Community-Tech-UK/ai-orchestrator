@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-06-dec-12-measure-first_plan.md",
+      "sha256": "b23d0aad95f77da1ed0757abb41ae02ba9b78819280f5529a5039ab3909fc748",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-06-dec-12-measure-first_history.md",
+      "sha256": "598d1cc9da136aaa917d4d2bc3faa0dfe30ac80e56acaf0ad8ddd3dc333d7010",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-06-dec-12-measure-first_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-06-dec-12-measure-first_plan_completed.md",
+      "sha256": "15c427925f7e7e8df61375b46a4b22496a7cc10b2ce1626932d51fbb6e204738"
+    },
+    {
+      "relativePath": "2026-12-06-dec-12-measure-first_plan_history_1b0b58444cfe00dbaf2070554779a94985ebc393dd60917b911a6ba15706c4db_completed.md",
+      "sha256": "f8b73a799cd9801476d843dadb85fd25472799f76ec85b4d99ad436215103d81"
+    }
+  ]
+}

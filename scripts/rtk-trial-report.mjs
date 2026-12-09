@@ -16,7 +16,9 @@
  * guardrail (G1-G5), the benefit check, and the cost-per-turn comparison with
  * a 90 percent bootstrap interval. The verdict rules are exactly the plan's:
  * a guardrail breach means "set rtkAutoApproveScope back to off"; the benefit
- * must hold; cost is reported, with +2% as the roll-out ceiling.
+ * must hold; cost is reported, with +2% as the roll-out ceiling. It then names
+ * the setting to apply (`settingAnswer`: off, sessions-only, wait, or no-data
+ * when a side counted no session, which is a failed read and changes nothing).
  *
  * Usage:
  *   node scripts/rtk-trial-report.mjs --since 2026-10-20 [--until ...] [--json]
@@ -186,6 +188,27 @@ export function recommendTrial(verdicts, { sampleReady, stopReached }) {
   if (!sampleReady || base.some((verdict) => verdict.pass === null)) return 'inconclusive';
   const loop = verdicts.find((verdict) => verdict.name.startsWith('G4'));
   return loop?.pass === true ? 'on' : 'sessions-only';
+}
+
+/**
+ * The setting a dated run applies (`rtkAutoApproveScope`), or one of two
+ * answers that change nothing. First match wins:
+ *   - a side with no session counted: `no-data` (a failed read, never a result;
+ *     it is not a `wait` and ends no trial);
+ *   - `off` gives `off`; `sessions-only` and `on` give `sessions-only` (loops
+ *     are never measured, so `on` is never answered);
+ *   - `pending` gives `wait`;
+ *   - `inconclusive` falls back to October's count alone: `sessions-only` when
+ *     G2 (Bash calls per session) passed, otherwise `off`.
+ * `sessions` is the report's own `{ withHook, withoutHook }`.
+ */
+export function settingAnswer(recommendation, verdicts, sessions) {
+  if (!(sessions?.withHook > 0) || !(sessions?.withoutHook > 0)) return 'no-data';
+  if (recommendation === 'off') return 'off';
+  if (recommendation === 'sessions-only' || recommendation === 'on') return 'sessions-only';
+  if (recommendation === 'pending') return 'wait';
+  const g2 = verdicts.find((verdict) => verdict.name === 'G2 Bash calls per session');
+  return g2?.pass === true ? 'sessions-only' : 'off';
 }
 
 // ── data loading ───────────────────────────────────────────────────────────
@@ -583,10 +606,12 @@ async function main() {
     newInputPlusCacheReadTokensPerTurn: value.turns ? value.newInputPlusCacheReadTokens / value.turns : null,
     costPerTurn: value.costKnown && value.costValues.length ? bootstrapMeanInterval(value.costValues) : null,
   }]));
+  const recommendation = recommendTrial(verdicts, { sampleReady, stopReached });
+  const sessions = { withHook: metrics.onSessions, withoutHook: metrics.offSessions };
   const out = {
     window: { since: new Date(sinceMs).toISOString(), until: untilMs < Number.MAX_SAFE_INTEGER ? new Date(untilMs).toISOString() : null },
     trialStart: trialStartMs === null ? null : new Date(trialStartMs).toISOString(),
-    sessions: { withHook: metrics.onSessions, withoutHook: metrics.offSessions },
+    sessions,
     costRecords: { complete: costComplete, unparsableLines },
     transcriptRecords: { complete: transcriptsComplete, unparsableLines: unparsableTranscriptLines, unreadable: unreadableTranscripts },
     unmeasuredNoBash,
@@ -604,7 +629,8 @@ async function main() {
     bash: { onErrors: metrics.onBashErrors, offErrors: metrics.offBashErrors, onUnresolvedCalls: metrics.onUnresolved, offUnresolvedCalls: metrics.offUnresolved, rewrittenUnresolvedCalls: metrics.rewrittenUnresolved, rewrittenCalls: metrics.rewrittenTotal, rewrittenErrorRate: metrics.rewrittenTotal && metrics.rewrittenUnresolved === 0 ? metrics.rewrittenFail / metrics.rewrittenTotal : null, retryAfterRewriteRate: metrics.rewrittenTotal ? metrics.retryAfterRewrite / metrics.rewrittenTotal : null, matchedCommandMedianChars: { on: metrics.onMedianCharsRewritten, off: metrics.offMedianChars }, newInputPlusCacheReadTokensPerTurn: { on: metrics.onNewTokensPerTurn, off: metrics.offNewTokensPerTurn } },
     sampleReady,
     stopReached,
-    recommendation: recommendTrial(verdicts, { sampleReady, stopReached }),
+    recommendation,
+    settingAnswer: settingAnswer(recommendation, verdicts, sessions),
     verdicts,
     note: '150 sessions per group resolves only a 15-20% cost difference; RTK is expected to move input 2-4%, so the harm check (judged on Bash calls per session) only catches harm of about 25% or more and shows results got shorter. Any real bill change shows in the Phase 0 day check.',
   };
@@ -640,6 +666,9 @@ async function main() {
   for (const v of verdicts) {
     console.log(`${v.pass === null ? 'NOT MEASURED' : v.pass ? 'PASS' : 'FAIL'} — ${v.name}: ${v.detail}`);
   }
+  console.log(out.settingAnswer === 'no-data'
+    ? 'Setting to apply: no-data (no session counted on one or both sides: the data was not read; change nothing).'
+    : `Setting to apply: ${out.settingAnswer}.`);
   console.log(`\n${out.note}`);
 }
 

@@ -71,6 +71,7 @@
     "audit:codex-checker-pass-rates": "tsx scripts/codex-helper-checker-pass-rates.ts",
     "audit:context-ceiling": "node scripts/context-ceiling-replay.mjs",
     "audit:rtk-trial": "node scripts/rtk-trial-report.mjs",
+    "audit:token-leaks": "node scripts/token-leak-count.mjs",
     "audit:plan-reads": "node scripts/plan-read-count.mjs",
     "verify:architecture": "node scripts/check-import-boundaries.js && node scripts/check-loop-cwd-discipline.js && node scripts/generate-architecture-inventory.js --check",
     "verify:boundaries": "node scripts/check-import-boundaries.js",

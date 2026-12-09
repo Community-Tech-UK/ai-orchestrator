@@ -73,6 +73,15 @@ export declare function recommendTrial(
   state: { sampleReady: boolean; stopReached: boolean },
 ): 'pending' | 'off' | 'inconclusive' | 'on' | 'sessions-only';
 
+/** The setting a dated run applies, or `wait` / `no-data` (both change nothing). */
+export type SettingAnswer = 'off' | 'sessions-only' | 'wait' | 'no-data';
+
+export declare function settingAnswer(
+  recommendation: 'pending' | 'off' | 'inconclusive' | 'on' | 'sessions-only',
+  verdicts: CriterionVerdict[],
+  sessions: { withHook: number; withoutHook: number },
+): SettingAnswer;
+
 export interface BashCall {
   id?: string;
   command: string;

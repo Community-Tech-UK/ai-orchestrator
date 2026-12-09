@@ -15,6 +15,7 @@ import {
   readBashCalls,
   readTrialCostRows,
   recommendTrial,
+  settingAnswer,
 } from '../rtk-trial-report.mjs';
 
 function baseMetrics(overrides = {}) {
@@ -469,6 +470,94 @@ describe('measured guardrail failures take precedence over trial maturity', () =
     expect(recommendTrial(verdicts, { sampleReady: false, stopReached: true })).toBe('inconclusive');
     expect(recommendTrial(verdicts.map(v => v.name.startsWith('G4') ? { ...v, pass: true } : v),
       { sampleReady: true, stopReached: false })).toBe('on');
+  });
+});
+
+describe('settingAnswer (December plan 12, S8)', () => {
+  const both = { withHook: 150, withoutHook: 150 };
+  const g2 = (pass: boolean | null) => [
+    { name: 'G1 rewritten-call failures', pass: true, detail: '' },
+    { name: 'G2 Bash calls per session', pass, detail: '' },
+  ];
+
+  it.each([
+    ['off', 'off'], ['sessions-only', 'sessions-only'], ['on', 'sessions-only'], ['pending', 'wait'],
+  ] as const)('recommendation %s with sessions on both sides gives %s', (recommendation, expected) => {
+    expect(settingAnswer(recommendation, g2(true), both)).toBe(expected);
+  });
+
+  it('inconclusive gives sessions-only when G2 passed, off when it failed or was not measured', () => {
+    expect(settingAnswer('inconclusive', g2(true), both)).toBe('sessions-only');
+    expect(settingAnswer('inconclusive', g2(false), both)).toBe('off');
+    expect(settingAnswer('inconclusive', g2(null), both)).toBe('off');
+    expect(settingAnswer('inconclusive', [], both)).toBe('off');
+  });
+
+  it('a side with no session counted is no-data, whatever the recommendation', () => {
+    for (const recommendation of ['off', 'sessions-only', 'on', 'pending', 'inconclusive'] as const) {
+      expect(settingAnswer(recommendation, g2(true), { withHook: 0, withoutHook: 0 })).toBe('no-data');
+      expect(settingAnswer(recommendation, g2(true), { withHook: 0, withoutHook: 5 })).toBe('no-data');
+      expect(settingAnswer(recommendation, g2(true), { withHook: 5, withoutHook: 0 })).toBe('no-data');
+    }
+  });
+
+  it('one session on each side is enough to be a result', () => {
+    expect(settingAnswer('pending', g2(null), { withHook: 1, withoutHook: 1 })).toBe('wait');
+  });
+});
+
+describe('actual CLI setting answer in both output forms', () => {
+  let root = '';
+  beforeEach(() => { root = mkdtempSync(path.join(tmpdir(), 'rtk-setting-answer-')); });
+  afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+
+  const runCli = (extra: string[]) => {
+    const userData = path.join(root, 'userdata');
+    return execFileSync(process.execPath, [
+      path.join(process.cwd(), 'scripts', 'rtk-trial-report.mjs'), '--since', '2026-10-01',
+      '--userdata', userData, ...extra,
+    ], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(root, 'config'),
+      AIO_RTK_TRIAL_PROJECTS_DIR: path.join(root, 'projects') } });
+  };
+
+  it('an empty folder is no-data, never wait', () => {
+    mkdirSync(path.join(root, 'userdata'), { recursive: true });
+    const report = JSON.parse(runCli(['--json']));
+    expect(report.sessions).toEqual({ withHook: 0, withoutHook: 0 });
+    expect(report.recommendation).toBe('pending');
+    expect(report.settingAnswer).toBe('no-data');
+    expect(runCli([])).toContain(
+      'Setting to apply: no-data (no session counted on one or both sides: the data was not read; change nothing).');
+  });
+
+  it('seeded rows with a session on each side carry the answer in JSON and text', () => {
+    const ts = Date.parse('2026-10-18T10:00:00Z');
+    const row = (id: string, arm: 'on' | 'off') => ({
+      ts, sessionId: id, provider: 'claude', source: 'instance-turn', instanceId: `key-${id}`,
+      rtkTrialEligible: true, rtkTrialKey: `key-${id}`, rtkTrialSurface: 'interactive',
+      rtkArm: arm, usage: { cost: 0.01, inputTokens: 10 },
+    });
+    // seededReport has no --until, and its fixtures are long past, so its own run is a stopped trial.
+    const stopped = seededReport(root, [row('s-on', 'on'), row('s-off', 'off')],
+      [{ ts: '2026-10-18T10:00:00Z', session_id: 's-on', tool_use_id: 'bash', mode: 'rewrite-only', decision: 'rewritten' }],
+      { 's-on': 'git status', 's-off': 'git status' });
+    expect(stopped.sessions).toEqual({ withHook: 1, withoutHook: 1 });
+    expect(stopped.recommendation).toBe('inconclusive');
+    expect(stopped.verdicts.find((v: { name: string }) => v.name.startsWith('G2')).pass).toBe(true);
+    expect(stopped.settingAnswer).toBe('sessions-only');
+    // A window that ends a day after the first session has not matured: wait.
+    const waiting = JSON.parse(runCli(['--until', '2026-10-19', '--json']));
+    expect(waiting.recommendation).toBe('pending');
+    expect(waiting.settingAnswer).toBe('wait');
+    const text = runCli(['--until', '2026-10-19']);
+    expect(text).toContain('Setting to apply: wait.');
+    expect(text.indexOf('Setting to apply:')).toBeGreaterThan(text.indexOf('Cost per turn:'));
+    expect(text.indexOf('Setting to apply:')).toBeLessThan(text.indexOf('150 sessions per group'));
+  });
+
+  it('seededReport with no cost rows gives no-data', () => {
+    const report = seededReport(root, [], [], {});
+    expect(report.settingAnswer).toBe('no-data');
   });
 });
 

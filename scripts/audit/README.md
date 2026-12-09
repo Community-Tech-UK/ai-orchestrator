@@ -33,3 +33,28 @@ tool-name polling counts are observed. A frequent poll is not proof of waste.
 
 Keep raw exports private and outside tracked files. Reports contain counts and
 component labels, never message bodies. The scripts do not gather or upload data.
+
+## Transcript and cost-row counts
+
+`npm run audit:token-leaks -- <mode> --since YYYY-MM-DD [--until YYYY-MM-DD] [--json]`
+(`scripts/token-leak-count.mjs`) is separate from the export scripts above: it reads
+Claude transcripts and Harness's cost-attribution rows directly, not an export. It is
+read-only, `--since` is required, and it prints coverage, labelled counts ("observed"
+or "modelled") and one `Verdict:` line, never message text, file paths or ids.
+Folders: `--userdata`, `--projects` (replaces transcript discovery) and `--cost-dir`
+(else `AIO_COST_ATTRIBUTION_DIR`, else `<userdata>/cost-attribution`).
+
+- `repeat-reads`: Read calls that repeat an earlier read of the same lines with no
+  edit or shortening between (Claude 2.1.317 and later only). Fewer than 200 Read
+  calls is `not-enough-data`; 3% of input tokens or more is `follow-up-plan`.
+- `skill-list`: attachments sent again right after a shortening. Always `build-nothing`.
+- `first-request`: first turns of a session, with a warm peer in the 5 minutes before,
+  that missed the cache. A cost row is a whole turn, so Claude's first request is read
+  from its transcript; elsewhere the share is only bounded. 25% or more of 30 or more
+  turns is `follow-up-plan`; `build-nothing` only when every counted group is proved
+  under 25%, otherwise `cannot-tell`.
+- `tool-output`: command and file output as a share of input tokens, main and helper
+  transcripts apart. Always `build-nothing`; the numbers are the answer.
+
+Text is modelled as 4 characters per token, and a tool result is re-read by every
+later request up to the next shortening. File changes made through Bash are not seen.
