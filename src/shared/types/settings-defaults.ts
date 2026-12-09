@@ -148,7 +148,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   allowNestedOrchestration: false,
   maxSpawnDepth: 3,
   docReviewResumeOnSubmit: true,
-  defaultMissedRunPolicy: 'notify',
+  defaultMissedRunPolicy: 'runOnce',
 
   // Memory Management
   outputBufferSize: 500, // keep 500 messages in memory per instance

@@ -19,7 +19,7 @@ vi.mock('./index', async (importOriginal) => {
 });
 
 vi.mock('../core/config/settings-manager', () => ({
-  getSettingsManager: () => ({ get: () => 'notify' }),
+  getSettingsManager: () => ({ get: () => 'runOnce' }),
 }));
 
 vi.mock('./automation-events', () => ({
@@ -50,7 +50,7 @@ describe('createAutomationWithScheduling check origin (A15 / 8b item 9)', () => 
       id: 'a1',
       ...input,
       trigger: input.trigger ?? { kind: 'schedule' },
-      missedRunPolicy: input.missedRunPolicy ?? 'notify',
+      missedRunPolicy: input.missedRunPolicy ?? 'runOnce',
       concurrencyPolicy: input.concurrencyPolicy ?? 'skip',
       destination: input.destination ?? { kind: 'newInstance' },
       nextFireAt: 1,
@@ -80,6 +80,28 @@ describe('createAutomationWithScheduling check origin (A15 / 8b item 9)', () => 
       expect.objectContaining({
         action: expect.objectContaining({ preCheck: { command: 'check.sh' } }),
       }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('a job created without a missed-run choice gets the setting, which is "run once"', async () => {
+    const input = checkedInput();
+    delete input.action.preCheck;
+    await createAutomationWithScheduling(input);
+    expect(storeMocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({ missedRunPolicy: 'runOnce' }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('a job created with a missed-run choice keeps it', async () => {
+    const input = { ...checkedInput(), missedRunPolicy: 'skip' as const };
+    delete input.action.preCheck;
+    await createAutomationWithScheduling(input);
+    expect(storeMocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({ missedRunPolicy: 'skip' }),
       expect.anything(),
       expect.anything(),
     );

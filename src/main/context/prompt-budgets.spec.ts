@@ -74,7 +74,9 @@ const standingNotes = (note: string, count = 1): string => {
 // 1,515-character HARNESS_GUIDE; the scheduling and consensus rules ride in the message that asks for them.
 const BUDGET = {
   guide: { chars: 1600, render: () => HARNESS_GUIDE },
-  schedulingReminder: { chars: 1600, render: () => buildSchedulingRules(new Date('2026-10-20T12:00:00.000Z'), 'UTC') },
+  // 9 Dec 2026 (scheduled jobs plan 07, Step 6): the scheduling rules now say new jobs use missedRunPolicy "runOnce" and a
+  // job that runs more often than every 30 minutes uses "skip" (124 characters added). Measured: 1,687; rounded up to 100.
+  schedulingReminder: { chars: 1700, render: () => buildSchedulingRules(new Date('2026-10-20T12:00:00.000Z'), 'UTC') },
   consensusReminder: { chars: 1000, render: () => CONSENSUS_RULES },
   child: { chars: 2600, render: () => generateChildPrompt('child-budget', 'parent-budget', 'Inspect fixture.ts', 'task-budget', 'Pinned parent context') },
   childWindows: { chars: 2900, render: () => generateChildPrompt('child-budget', 'parent-budget', 'Inspect fixture.ts', 'task-budget', 'Pinned parent context', { executionPlatform: 'win32', workerName: 'windows-pc' }) },

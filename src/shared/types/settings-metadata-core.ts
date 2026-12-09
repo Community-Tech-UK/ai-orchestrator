@@ -183,13 +183,13 @@ export const CORE_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'defaultMissedRunPolicy',
     label: 'When a scheduled run is missed',
-    description: 'What to do if a scheduled task was due while the app was closed or busy.',
+    description: 'What to do if a scheduled task was due while the app was closed or busy. New jobs start with "Run once when back".',
     type: 'select',
     category: 'orchestration',
     options: [
-      { value: 'skip', label: 'Skip it' },
-      { value: 'notify', label: 'Just notify me' },
-      { value: 'runOnce', label: 'Run it once on next launch' },
+      { value: 'skip', label: 'Skip (just record it)' },
+      { value: 'notify', label: 'Notify (just record it)' },
+      { value: 'runOnce', label: 'Run once when back' },
     ],
   },
   {

@@ -26,6 +26,12 @@ describe('emptyForm', () => {
   });
 });
 
+describe('emptyForm missed runs', () => {
+  it('starts new automations on "run once when back"', () => {
+    expect(emptyForm().missedRunPolicy).toBe('runOnce');
+  });
+});
+
 describe('formToTrigger', () => {
   it('defaults to schedule', () => {
     expect(formToTrigger(emptyForm())).toEqual({ kind: 'schedule' });

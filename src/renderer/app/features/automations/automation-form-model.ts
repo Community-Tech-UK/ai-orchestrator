@@ -78,7 +78,7 @@ export function emptyForm(): AutomationFormModel {
     cronExpression: '0 9 * * *',
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     runAtLocal: toLocalDateInput(Date.now() + 60 * 60 * 1000),
-    missedRunPolicy: 'notify',
+    missedRunPolicy: 'runOnce',
     concurrencyPolicy: 'skip',
     triggerKind: 'schedule',
     webhookRouteId: '',

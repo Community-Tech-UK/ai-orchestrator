@@ -79,7 +79,7 @@ export class AutomationStore {
     const prepared = await this.attachmentService.prepare(id, input.action.attachments, now);
     const schedule = input.schedule;
     const trigger = normalizeConfiguredTrigger(input.trigger);
-    const missedRunPolicy = input.missedRunPolicy ?? 'notify';
+    const missedRunPolicy = input.missedRunPolicy ?? 'runOnce';
     const concurrencyPolicy = input.concurrencyPolicy ?? 'skip';
     const destination = normalizeDestination(input.destination);
 

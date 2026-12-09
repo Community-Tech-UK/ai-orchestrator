@@ -76,7 +76,10 @@ describe('Harness prompt contract (A12)', () => {
     expect(scheduling).toContain('5-field expression and an IANA timezone');
     expect(scheduling).toContain('One later run: "oneTime"');
     expect(scheduling).toContain('When the cadence is unclear, ask with `request_user_action`');
-    expect(scheduling).toContain('`missedRunPolicy` "notify"');
+    expect(scheduling).toContain('`missedRunPolicy` "runOnce"');
+    expect(scheduling).toContain('use `missedRunPolicy` "skip" for a job that runs more often than every 30 minutes');
+    expect(scheduling).toContain('"missedRunPolicy":"runOnce"');
+    expect(scheduling).not.toContain('"missedRunPolicy":"notify"');
     expect(scheduling).toContain('`concurrencyPolicy` "skip"');
     expect(scheduling).toContain('`list_automations`');
     expect(scheduling).toContain('`update_automation`');

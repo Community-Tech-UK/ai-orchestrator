@@ -51,6 +51,7 @@ describe('authenticated automation execution transitions', () => {
   }
   function seed(patch: Partial<CreateAutomationInput> = {}, next = NOW + 600_000) {
     return store.create({ name: 'Human job', schedule: { type: 'cron', expression: '*/10 * * * *', timezone: 'UTC' },
+      missedRunPolicy: 'notify', // the job's own choice, so moving it to "runOnce" is a real change
       action: { prompt: 'Check server', workingDirectory: '/repo', provider: 'claude', model: 'opus', reasoningEffort: 'max', yoloMode: true },
       ...patch }, patch.enabled === false ? null : next, NOW);
   }

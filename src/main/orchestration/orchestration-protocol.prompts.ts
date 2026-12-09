@@ -55,13 +55,13 @@ This message may ask for recurring or later work. If it does, create a Harness a
 - Repeating work: \`schedule.type\` "cron" with a 5-field expression and an IANA timezone. One later run: "oneTime" with \`runAt\` in Unix milliseconds.
 - Write a prompt that stands alone: what to do on each run, how to report, and the project path.
 - When the cadence is unclear, ask with \`request_user_action\` before creating anything.
-- Use \`missedRunPolicy\` "notify" and \`concurrencyPolicy\` "skip" unless the user asks otherwise. The working directory defaults to this session's folder.
+- Use \`missedRunPolicy\` "runOnce" and \`concurrencyPolicy\` "skip" unless the user asks otherwise; use \`missedRunPolicy\` "skip" for a job that runs more often than every 30 minutes, because the next run is already close. The working directory defaults to this session's folder.
 - Ask James before creating a schedule that runs more than 24 times a day. Once he agrees, say so with \`confirmedByUser: true\`.
 - If your tool list includes \`list_automations\`, \`update_automation\`, \`postpone_automation\` or \`delete_automation\`, change an existing automation with those rather than creating a duplicate.
 Local time now: ${localTime}.
 Example:
 ${ORCHESTRATION_MARKER_START}
-{"action":"create_automation","automation":{"name":"Weekday CI check","schedule":{"type":"cron","expression":"0 9 * * 1-5","timezone":"Europe/London"},"missedRunPolicy":"notify","concurrencyPolicy":"skip","action":{"prompt":"Check the CI status of this repository and summarise any failing jobs with links to their logs."}}}
+{"action":"create_automation","automation":{"name":"Weekday CI check","schedule":{"type":"cron","expression":"0 9 * * 1-5","timezone":"Europe/London"},"missedRunPolicy":"runOnce","concurrencyPolicy":"skip","action":{"prompt":"Check the CI status of this repository and summarise any failing jobs with links to their logs."}}}
 ${ORCHESTRATION_MARKER_END}`;
 }
 

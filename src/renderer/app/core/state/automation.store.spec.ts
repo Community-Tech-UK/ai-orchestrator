@@ -120,7 +120,7 @@ describe('AutomationStore thread wakeups', () => {
         runAt: 1_800_000,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
-      missedRunPolicy: 'notify',
+      missedRunPolicy: 'runOnce',
       concurrencyPolicy: 'skip',
       destination: {
         kind: 'thread',
@@ -150,6 +150,7 @@ describe('AutomationStore thread wakeups', () => {
 
     expect(ipc.create).toHaveBeenCalledWith(expect.objectContaining({
       name: 'Thread loop',
+      missedRunPolicy: 'notify',
       schedule: expect.objectContaining({
         type: 'cron',
         expression: '*/20 * * * *',

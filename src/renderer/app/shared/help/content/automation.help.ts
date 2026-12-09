@@ -32,7 +32,7 @@ export const AUTOMATIONS_HELP: HelpEntry = {
         'Schedule: Cron (recurring) or One time (single execution).',
         'Provider: Auto lets Harness choose; or pin a specific CLI.',
         'Accounts: runs that start a new session follow the Never use and Use last account rules on the Plan Queue page. Loop runs do not, and a run that wakes one of your existing sessions keeps that session\'s account. Copilot runs follow Never use only.',
-        'Missed runs: Skip, Notify, or Run once. Concurrency: Skip or Queue.',
+        'Missed runs: Skip or Notify (both just record it), or Run once when back, the default for new jobs. Concurrency: Skip or Queue.',
         'Auto-approve runs tools without asking; use only for trusted, sandboxed work.',
       ],
     },
@@ -47,8 +47,8 @@ export const AUTOMATIONS_HELP: HelpEntry = {
       items: [
         {
           label: 'Missed runs',
-          value: 'Notify',
-          why: 'You see a warning when a scheduled run is skipped instead of it silently vanishing.',
+          value: 'Run once when back',
+          why: 'A run missed while Harness was closed or busy still happens once, as soon as it can.',
         },
         {
           label: 'Concurrency',

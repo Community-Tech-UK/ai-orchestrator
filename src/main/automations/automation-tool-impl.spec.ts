@@ -389,7 +389,7 @@ describe('createAutomationToolImplementations', () => {
 
     it.each([
       { model: 'sonnet' }, { reasoningEffort: 'low' }, { yoloMode: false }, { agentId: 'reviewer' },
-      { missedRunPolicy: 'runOnce' }, { concurrencyPolicy: 'queue' }, { hidden: true }, { enabled: false },
+      { missedRunPolicy: 'notify' }, { concurrencyPolicy: 'queue' }, { hidden: true }, { enabled: false },
     ] as const)('refuses a superficially matching existing job that differs from the requested copy: %j', async choice => {
       await impls.createAutomation({ name: 'Daily report', prompt: 'Write a report', cron: '0 9 * * *' }, { callerInstanceId: 'copy-session' });
       await expect(impls.createAutomation({ name: 'Daily report copy', prompt: 'Write a report', cron: '0 9 * * *', ...choice },

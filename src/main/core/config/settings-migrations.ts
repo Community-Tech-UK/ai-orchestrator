@@ -61,6 +61,8 @@ const GRAPH_AUTHORITY_ORGANIZATIONS_MIGRATION_KEY =
 /** The single-tenant Community Tech authority that shipped as the default until 2026-10-26. */
 const LEGACY_GRAPH_AUTHORITY = 'https://login.microsoftonline.com/60b0a25e-b75d-4d9e-b797-1805ec311dfb';
 const ORGANIZATIONS_GRAPH_AUTHORITY = 'https://login.microsoftonline.com/organizations';
+const DEFAULT_MISSED_RUN_POLICY_RUN_ONCE_MIGRATION_KEY =
+  '__migration_default_missed_run_policy_run_once_20261207';
 
 /**
  * Narrow store surface the migrations need. `get` reads both AppSettings keys
@@ -543,6 +545,23 @@ function migrateGraphAuthorityToOrganizations(store: SettingsMigrationStore): vo
 }
 
 /**
+ * New scheduled jobs start as "Run once when back" (December 2026); the old default, `'notify'`, only recorded a missed
+ * run. The settings store wrote that old default into every settings file on first start, so it still wins over the
+ * new one. Only the exact old value is replaced, once; `'skip'` and `'runOnce'` are deliberate choices and stay, and a
+ * later choice of `'notify'` stays because the marker is already set. No job row changes.
+ */
+function migrateDefaultMissedRunPolicyToRunOnce(store: SettingsMigrationStore): void {
+  if (store.get(DEFAULT_MISSED_RUN_POLICY_RUN_ONCE_MIGRATION_KEY) === true) {
+    return;
+  }
+  if (store.get('defaultMissedRunPolicy') === 'notify') {
+    store.persistSetting('defaultMissedRunPolicy', 'runOnce');
+    logger.info('Made "Run once when back" the default for new scheduled jobs');
+  }
+  store.persistRawSetting(DEFAULT_MISSED_RUN_POLICY_RUN_ONCE_MIGRATION_KEY, true);
+}
+
+/**
  * The skills-list trial for Codex checkers ended with the list shown (December 2026). A stored `'trial'` is no longer a
  * choice the setting accepts, so it becomes `'full'`, the value the checker code already reads it as. Idempotent without
  * a marker: it only rewrites a value that can no longer be written any other way.
@@ -603,6 +622,7 @@ export function runSettingsMigrations(store: SettingsMigrationStore): void {
   seedDefaultModelByProvider(store);
   migratePlanQueueRoutingWorkers(store);
   migrateGraphAuthorityToOrganizations(store);
+  migrateDefaultMissedRunPolicyToRunOnce(store);
   // Bind the pre-existing Copilot state directory to an account profile so
   // routing has something to resolve to, without moving any files.
   migrateCopilotLegacyProfile(store);

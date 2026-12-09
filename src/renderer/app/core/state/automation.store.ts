@@ -225,7 +225,7 @@ export class AutomationStore implements OnDestroy {
             runAt: input.runAt,
             timezone,
           },
-      missedRunPolicy: 'notify',
+      missedRunPolicy: isLoop ? 'notify' : 'runOnce',
       concurrencyPolicy: 'skip',
       destination: {
         kind: 'thread',

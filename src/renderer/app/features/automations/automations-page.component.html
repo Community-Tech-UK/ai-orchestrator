@@ -324,9 +324,9 @@
                   <label>
                     <span>Missed Runs</span>
                     <select name="missedRunPolicy" [ngModel]="form().missedRunPolicy" (ngModelChange)="patchForm({ missedRunPolicy: $event })">
-                      <option value="skip">Skip</option>
-                      <option value="notify">Notify</option>
-                      <option value="runOnce">Run once</option>
+                      <option value="skip">Skip (just record it)</option>
+                      <option value="notify">Notify (just record it)</option>
+                      <option value="runOnce">Run once when back</option>
                     </select>
                   </label>
                   <label>
