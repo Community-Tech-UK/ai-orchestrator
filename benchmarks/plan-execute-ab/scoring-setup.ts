@@ -3,7 +3,8 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { delimiter, dirname, join, resolve } from 'path';
 import { Module } from 'module';
 import { runCommand } from './exec';
-import type { CommandResult } from './types';
+import { isolatedEnvironment, proofCovers } from './isolation';
+import type { CommandResult, IsolationProof } from './types';
 
 export interface DependencyReceipt {
   fingerprint: string;
@@ -14,12 +15,22 @@ export interface DependencyReceipt {
   nodeVersion: string;
   runtimePreparation: CommandResult[];
   cacheRoot: string;
+  /** Passed isolation proof for this workspace, when the cell ran under isolation. */
+  isolation?: IsolationProof;
 }
 
 const RECEIPT = '_scratch/scoring-dependencies.json';
 
-/** Node and native bundlers must have no installed ancestor to fall back to. */
-export function assertNoAncestorDependencies(dir: string): void {
+/**
+ * Node and native bundlers must have no installed ancestor to fall back to.
+ * A passed isolation proof for exactly this workspace replaces the filesystem
+ * check: the ancestors exist but every cell process is denied access to them.
+ */
+export function assertNoAncestorDependencies(dir: string, isolation?: IsolationProof): void {
+  if (isolation) {
+    if (!proofCovers(isolation, dir)) throw new Error(`scoring infrastructure: isolation proof does not cover ${dir}${isolation.failures.length ? `: ${isolation.failures.join('; ')}` : ''}`);
+    return;
+  }
   for (const root of new Set<string>([resolve(dir), realpathSync(dir)])) {
     for (let parent = dirname(root); ; parent = dirname(parent)) {
       const modules = join(parent, 'node_modules');
@@ -55,15 +66,23 @@ function toolPath(workspaceDir: string, env: NodeJS.ProcessEnv): string {
   return [join(resolve(workspaceDir), 'node_modules/.bin'), ...globalPaths].join(delimiter);
 }
 
-/** Never reuse host dependency executables, NODE_PATH, or an npx cache. */
-export function scoringEnvironment(workspaceDir: string, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+/**
+ * Never reuse host dependency executables, NODE_PATH, or an npx cache. With an
+ * isolation proof, the process also runs under the Node permission model;
+ * `redirectHome` is for hidden tests, an agent keeps its own HOME.
+ */
+export function scoringEnvironment(
+  workspaceDir: string, env: NodeJS.ProcessEnv = process.env, isolation?: IsolationProof, redirectHome = true,
+): NodeJS.ProcessEnv {
+  if (isolation && !proofCovers(isolation, workspaceDir)) throw new Error(`scoring infrastructure: isolation proof does not cover ${workspaceDir}`);
   const scratch = join(workspaceDir, '_scratch');
   mkdirSync(scratch, { recursive: true });
-  return {
+  const scored = {
     ...env, NODE_PATH: '', PATH: toolPath(workspaceDir, env), AIO_TEST_SUMMARY: '0',
     npm_config_offline: 'true', npm_config_yes: 'false',
     npm_config_cache: mkdtempSync(join(scratch, 'npm-exec-')),
   };
+  return isolation ? isolatedEnvironment(workspaceDir, scored, isolation.settings, redirectHome) : scored;
 }
 
 function manifests(dir: string): Record<string, string> {
@@ -87,8 +106,8 @@ function fingerprint(files: Record<string, string>): string {
 }
 
 /** Install only the exported task's frozen dependencies, before any coder runs. */
-export async function prepareScoringDependencies(dir: string, evidenceDir?: string): Promise<DependencyReceipt> {
-  assertNoAncestorDependencies(dir);
+export async function prepareScoringDependencies(dir: string, evidenceDir?: string, isolation?: IsolationProof): Promise<DependencyReceipt> {
+  assertNoAncestorDependencies(dir, isolation);
   const receiptPath = join(dir, RECEIPT);
   rmSync(receiptPath, { force: true });
   const files = manifests(dir);
@@ -133,6 +152,7 @@ export async function prepareScoringDependencies(dir: string, evidenceDir?: stri
   const receipt: DependencyReceipt = {
     fingerprint: fingerprint(files), files, command, exitCode: failedPreparation ? failedPreparation.exitCode : result.exitCode,
     timedOut: result.timedOut || (failedPreparation?.timedOut ?? false), nodeVersion: process.version, runtimePreparation, cacheRoot,
+    ...(isolation ? { isolation } : {}),
   };
   const output = [result, ...runtimePreparation].map(step => `${step.stdout}\n${step.stderr}`).join('\n');
   mkdirSync(join(dir, '_scratch'), { recursive: true });
@@ -148,7 +168,9 @@ export async function prepareScoringDependencies(dir: string, evidenceDir?: stri
 }
 
 export function verifyScoringDependencies(dir: string, expected?: DependencyReceipt): DependencyReceipt {
-  assertNoAncestorDependencies(dir);
+  // Only the in-memory receipt can carry isolation: the file receipt sits in a
+  // workspace the coder may have edited.
+  assertNoAncestorDependencies(dir, expected?.isolation);
   const files = manifests(dir);
   const receiptPath = join(dir, RECEIPT);
   if (Object.keys(files).length === 0 && !existsSync(receiptPath) && !expected) return {

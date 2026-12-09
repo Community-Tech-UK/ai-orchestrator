@@ -251,6 +251,48 @@ describe('runner cmdRun', () => {
     expect(await cmdRun(options)).toBe(0);
     expect(agentCli.runClaudeAgent).toHaveBeenCalledOnce();
   });
+  it('runs a cell under dependency isolation inside the checkout and records the proof in its row', async () => {
+    const fixture = fixtureRepoSandbox({ error: undefined, finalText: 'coder completed' });
+    mkdirSync(join(process.cwd(), '_scratch'), { recursive: true });
+    const workRoot = mkdtempSync(join(process.cwd(), '_scratch/isolation-runner-'));
+    sandboxes.push(workRoot);
+    const config = JSON.parse(readFileSync(fixture.configPath, 'utf8'));
+    config.workRoot = workRoot;
+    config.isolation = { mode: 'node-permission' };
+    writeFileSync(fixture.configPath, JSON.stringify(config));
+    const plans = join(fixture.resultsRoot, 'isolated/plans');
+    mkdirSync(plans, { recursive: true });
+    writeFileSync(join(plans, 'SELF-TEST-1.md'), 'frozen fixture plan');
+    const options = fixture.options({ session: 'isolated', arms: ['C1'], runs: 1, tasks: ['SELF-TEST-1'], phase: 'pilot', localOnly: true });
+    expect(await cmdRun(options)).toBe(0);
+    const [row] = readFileSync(join(fixture.resultsRoot, 'isolated/runs.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as RunRecord);
+    expect(row.error).toBeUndefined();
+    expect(row.isolation).toMatchObject({ mode: 'node-permission', passed: true, failures: [] });
+    expect(row.isolation?.ancestorsDenied).toBe(row.isolation?.ancestorsChecked);
+    expect(row.isolation?.resolutionProbe?.code).toBe('ERR_ACCESS_DENIED');
+    const agentEnv = vi.mocked(agentCli.runClaudeAgent).mock.calls[0][0].env ?? {};
+    expect(agentEnv['NODE_OPTIONS']).toContain('--permission');
+    expect(agentEnv['HOME']).toBe(process.env['HOME']);
+  });
+
+  it('does not run the agent when the isolation proof fails', async () => {
+    const fixture = fixtureRepoSandbox({ error: undefined, finalText: 'coder completed' });
+    mkdirSync(join(process.cwd(), '_scratch'), { recursive: true });
+    const workRoot = mkdtempSync(join(process.cwd(), '_scratch/isolation-runner-'));
+    sandboxes.push(workRoot);
+    const config = JSON.parse(readFileSync(fixture.configPath, 'utf8'));
+    config.workRoot = workRoot;
+    config.isolation = { mode: 'node-permission', readPaths: [process.cwd()] };
+    writeFileSync(fixture.configPath, JSON.stringify(config));
+    const plans = join(fixture.resultsRoot, 'isolated-fails/plans');
+    mkdirSync(plans, { recursive: true });
+    writeFileSync(join(plans, 'SELF-TEST-1.md'), 'frozen fixture plan');
+    const options = fixture.options({ session: 'isolated-fails', arms: ['C1'], runs: 1, tasks: ['SELF-TEST-1'], phase: 'pilot', localOnly: true });
+    expect(await cmdRun(options)).toBe(1);
+    expect(agentCli.runClaudeAgent).not.toHaveBeenCalled();
+    expect(existsSync(join(fixture.resultsRoot, 'isolated-fails/runs.jsonl'))).toBe(false);
+  });
+
   it('rejects a local-only plan command before creating a session', async () => {
     const { options, resultsRoot } = sandbox();
     const code = await cmdPlan(options({ command: 'plan', session: 'bounded', localOnly: true }));

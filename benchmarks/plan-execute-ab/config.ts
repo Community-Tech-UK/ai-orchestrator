@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 import { dirname, resolve } from 'path';
-import type { LocalArmEndpoint, LocalModelKey } from './types';
+import { parseIsolationSettings } from './isolation';
+import type { IsolationSettings, LocalArmEndpoint, LocalModelKey } from './types';
 
 function repoRootFromConfigPath(configPath: string): string {
   return resolve(dirname(resolve(configPath)), '..', '..');
@@ -39,6 +40,8 @@ export function readConfig(path: string): {
   bankPath: string;
   fLocalModelKey?: LocalModelKey;
   frozenPlansOnly?: boolean;
+  /** Opt-in: run cells under the Node permission model so a workRoot inside a checkout can prove dependency isolation. */
+  isolation?: IsolationSettings;
 } {
   const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
   const root = repoRootFromConfigPath(path);
@@ -63,6 +66,7 @@ export function readConfig(path: string): {
     turnCap: (raw['turnCap'] as number) ?? 75,
     bankPath: rooted(raw['bankPath'] as string | undefined, 'benchmarks/plan-execute-ab/tasks/task-bank.json'),
     fLocalModelKey: raw['fLocalModelKey'] as LocalModelKey | undefined,
+    isolation: parseIsolationSettings(raw['isolation']),
   };
 }
 

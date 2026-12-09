@@ -18,7 +18,7 @@ export interface ScoreOptions {
 
 async function scoringCommand(command: string[], options: ScoreOptions, label: string): Promise<CommandResult> {
   const result = await runCommand(command, {
-    cwd: options.workspaceDir, env: scoringEnvironment(options.workspaceDir, options.env), timeoutMs: options.timeoutMs ?? 20 * 60_000,
+    cwd: options.workspaceDir, env: scoringEnvironment(options.workspaceDir, options.env, options.dependencies?.isolation), timeoutMs: options.timeoutMs ?? 20 * 60_000,
   });
   if (options.logDir) {
     mkdirSync(options.logDir, { recursive: true });

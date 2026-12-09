@@ -205,6 +205,33 @@ export interface RunCoverageCell {
   runNumber: number;
 }
 
+/** Opt-in dependency isolation for a workRoot that sits inside a checkout. */
+export interface IsolationSettings {
+  mode: 'node-permission';
+  /** Extra absolute read paths (for example an agent CLI's own install and config). */
+  readPaths: string[];
+  /** Extra absolute write paths, beyond the cell workspace. */
+  writePaths: string[];
+}
+
+/** Evidence, recorded per run, that ancestor dependencies are unreadable from the workspace. */
+export interface IsolationProof {
+  mode: 'node-permission';
+  passed: boolean;
+  failures: string[];
+  probedAt: string;
+  nodeVersion: string;
+  workspace: string;
+  settings: IsolationSettings;
+  /** The exact permission flags every cell process receives. */
+  flags: string[];
+  ancestorsChecked: number;
+  ancestorsDenied: number;
+  /** An ancestor package the probe tried to resolve; its code must be ERR_ACCESS_DENIED. */
+  resolutionProbe?: { package: string; code: string };
+  limits: string;
+}
+
 export interface RunRecord {
   taskId: string;
   armId: ArmId;
@@ -238,6 +265,8 @@ export interface RunRecord {
    * was made without the config's servingSetup field; absent for cloud arms.
    */
   servingSetupId?: string;
+  /** Present when the cell ran under dependency isolation; see isolation.ts. */
+  isolation?: IsolationProof;
 }
 
 export interface LocalSpeedSample {

@@ -66,6 +66,34 @@ recovered with parent-application proofs. Candidates remain outside strict score
 acceptance; source recovery does not validate historical scores. See the
 [archived control and recovery report](evidence/README.md).
 
+### Opt-in dependency isolation (in-checkout `workRoot`)
+
+Add `"isolation": { "mode": "node-permission" }` to a config copy to keep `workRoot` inside the
+checkout (for example the default `_scratch/plan-execute-ab/workspaces`). The default guard above is
+unchanged when the block is absent. With it, `runner.ts` runs a resolution probe per cell
+(`isolation.ts`): a Node process started with the cell's exact environment must be denied
+(`ERR_ACCESS_DENIED`) on every ancestor `node_modules` and on an installed ancestor package, and must
+read its own workspace. A passing proof replaces the ancestor rejection for that workspace and Node
+version only; a failing proof stops the cell before the agent starts. The proof (flags, probe codes,
+limits) is written to the run row (`isolation`) and to `scoring/<cell>/isolation.json`.
+
+Every Node process in the cell, the agent's children and the hidden-test and damage commands, gets
+`NODE_OPTIONS=--permission` limited to the workspace, the Node install, the optional `readPaths` and
+`writePaths` (absolute, no commas) and, read-only, `pnpm-workspace.yaml` / `lerna.json` in each
+ancestor (Vite stats them, and Vitest dies on a denied stat). `--allow-child-process`,
+`--allow-addons` and `--allow-worker` are required by npx and Vitest. Hidden tests also get a
+workspace-owned `HOME` (Vitest writes an API token there); the agent keeps its own `HOME`.
+
+Limits, also recorded in each proof: a process that clears `NODE_OPTIONS` before starting another
+Node process is not restricted, so this guards against accidental dependency fallback and is not a
+sandbox. `claude` is a native binary, so only the Node tools it starts are restricted; the Codex
+launcher is a Node script and needs `readPaths` for what it stats (for example
+`<node prefix>/lib/node_modules` siblings such as `.modules.yaml`), plus `writePaths` for its home.
+An agent that runs Vitest itself needs `writePaths` for Vitest's token folder (on macOS
+`<HOME>/Library/Application Support/vitest`). Install and runtime preparation run unrestricted, as before. Isolation was verified for `vitest run`,
+`npx`, nested Node children and `claude --version`; a full agent turn under isolation is only proven
+by a real cell run.
+
 No Node/filesystem hooks remain. A standard macOS `sandbox-exec` prototype was
 rejected by the outer sandbox (`sandbox_apply: Operation not permitted`), and an
 independent review proved Node-only hooks could not stop native esbuild from

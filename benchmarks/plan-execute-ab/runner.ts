@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { readConfig, type CliOptions } from './config';
 export { readConfig, type CliOptions } from './config';
@@ -20,6 +20,7 @@ import {
 import { loadTaskBank, selectArms, selectTasks } from './task-bank';
 import { applyHiddenTests, capturePatch, exportWorkspace, writePlanFile } from './task-export';
 import { scoreRun } from './scorer';
+import { proveIsolation } from './isolation';
 import { prepareScoringDependencies, scoringEnvironment } from './scoring-setup';
 import { claudeJudgeRunner, codexJudgeRunner, judgePair, patchDigest, stripIdentifyingText } from './judge';
 import { buildSessionReport, cmdReport } from './runner-report';
@@ -124,7 +125,12 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
   });
   try {
     const scoringDir = join(session.dir, 'scoring', `${task.id}-${armId}-run${runNumber}`);
-    const dependencies = await prepareScoringDependencies(workspace.dir, scoringDir);
+    const isolation = config.isolation ? await proveIsolation(workspace.dir, config.isolation) : undefined;
+    if (isolation) {
+      mkdirSync(scoringDir, { recursive: true });
+      writeFileSync(join(scoringDir, 'isolation.json'), JSON.stringify(isolation, null, 2));
+    }
+    const dependencies = await prepareScoringDependencies(workspace.dir, scoringDir, isolation);
     throwIfStopped();
     if (arm.usesFrozenPlan) {
       const plan = await ensureFrozenPlan(task, session, config, wallClockMs, workspace.dir);
@@ -182,7 +188,7 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
           // Bound observed internal cycles. Codex exec has no native turn-budget
           // flag; stream termination does not establish equal Claude/G budgets.
           maxTurns: config.turnCap,
-          env: scoringEnvironment(workspace.dir),
+          env: scoringEnvironment(workspace.dir, process.env, isolation, false),
           onEvent,
         });
       } else {
@@ -197,7 +203,7 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
             ? (endpoint?.servedModelName ?? arm.coderModel ?? undefined)
             : (arm.coderModel || undefined),
           maxTurns: config.turnCap,
-          env: scoringEnvironment(workspace.dir, endpoint ? localEndpointEnv(endpoint) : process.env),
+          env: scoringEnvironment(workspace.dir, endpoint ? localEndpointEnv(endpoint) : process.env, isolation, false),
           onEvent,
         });
       }
@@ -239,7 +245,7 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
           timeoutMs: takeoverTimeoutMs,
           model: CLAUDE_OPS_MODEL,
           maxTurns: takeoverTurns,
-          env: scoringEnvironment(workspace.dir),
+          env: scoringEnvironment(workspace.dir, process.env, isolation, false),
         });
         throwIfStopped();
         takeoverUsage = takeover.usage;
@@ -294,6 +300,7 @@ async function runArm(options: RunArmOptions): Promise<RunRecord> {
       // Fairness control provenance: which serving stack backed a local coder,
       // so a mid-arm server/settings change is detectable in the report.
       servingSetupId: isLocal ? (endpoint?.servingSetup ?? 'unrecorded') : undefined,
+      isolation,
     };
     finalizeScoredRun(session, record, workspace.dir);
     return record;
