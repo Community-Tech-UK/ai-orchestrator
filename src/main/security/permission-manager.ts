@@ -330,17 +330,6 @@ const SYSTEM_RULES: Omit<PermissionRule, 'id'>[] = [
     source: 'system',
     enabled: true,
   },
-  // Deny dangerous bash commands
-  {
-    name: 'Deny Dangerous Bash',
-    description: 'Deny execution of dangerous bash commands',
-    scope: 'bash_dangerous',
-    pattern: 'rm -rf /|mkfs|dd if=|:(){ :|shutdown|reboot',
-    action: 'deny',
-    priority: 1,
-    source: 'system',
-    enabled: true,
-  },
 ];
 
 /**

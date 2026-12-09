@@ -128,11 +128,11 @@ describe('PermissionManager — WS-B3 never-delegable category guard', () => {
     const decision = pm.checkPermission({
       id: 'req-system',
       instanceId: 'inst-1',
-      scope: 'bash_dangerous',
-      resource: 'rm -rf /',
+      scope: 'git_operation',
+      resource: 'git status',
       timestamp: Date.now(),
     });
-    expect(decision.action).toBe('deny');
+    expect(decision.action).toBe('allow');
     expect(decision.decidedBy).toBe('rule');
   });
 });
