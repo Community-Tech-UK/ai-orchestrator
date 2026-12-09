@@ -20,6 +20,7 @@ import {
 } from './plan-queue-prompts';
 import { buildWorkerReminderPrompt, toolDiscoverySteps } from './plan-queue-report-prompts';
 import type { PlanQueueItem } from './plan-queue.types';
+import type { ChangeScope } from './plan-queue-change-scope';
 import { blockingGateReceipts, PlanQueueGateRunner } from './plan-queue-gate-receipts';
 
 const item = {
@@ -527,5 +528,72 @@ describe('a close-out job for a plan with no step left', () => {
     expect(buildWorkerPrompt(ordinary)).toContain('implement every unchecked item in the plan in your worktree');
     expect(buildWorkerPrompt(ordinary)).not.toContain('no step of this plan is left to run');
     expect(buildVerifierPrompt({ ...ordinary, baseBranch: 'main', gates: [] })).not.toContain('closes a plan with no step left');
+  });
+});
+
+describe('the reviewer is told the size and kind of the change', () => {
+  const scope = (patch: Partial<ChangeScope> = {}): ChangeScope => ({ files: ['src/a.ts'], changedLines: 10, documentsOnly: false, depth: 'standard', hint: [], ...patch });
+  const prompt = (changeScope: ChangeScope | undefined, over: Partial<Parameters<typeof buildVerifierPrompt>[0]> = {}) =>
+    buildVerifierPrompt({ item, kind: 'plans', repoRoot: '/repo', worktreePath: '/w', baseBranch: 'main', gates: ['npm run lint'], receipts: [], changeScope, ...over });
+  const LIGHT = 'do not audit code the change does not touch';
+  const THOROUGH = 'Read the callers and tests of every function the change touches';
+  const DOCUMENTS = 'Harness ran no code checks because only documents changed';
+  const HINT = 'These words were found in added lines. A hint, not a finding; judge each in context.';
+
+  it('says nothing new for a standard change or when there is no scope', () => {
+    for (const text of [prompt(scope()), prompt(undefined)]) {
+      for (const sentence of [LIGHT, THOROUGH, DOCUMENTS, HINT, 'change_word_hint']) expect(text).not.toContain(sentence);
+    }
+  });
+
+  it('asks a light change to be read as a diff, without auditing untouched code', () => {
+    expect(prompt(scope({ depth: 'light' }))).toContain(LIGHT);
+    expect(prompt(scope({ depth: 'light' }))).not.toContain(THOROUGH);
+  });
+
+  it('asks a thorough change for the callers and tests of every function it touches', () => {
+    expect(prompt(scope({ depth: 'thorough' }))).toContain(THOROUGH);
+    expect(prompt(scope({ depth: 'thorough' }))).not.toContain(LIGHT);
+  });
+
+  it('says no code checks ran for a documents-only change, asks for a short document review, and leaves out the gate receipts', () => {
+    const text = prompt(scope({ documentsOnly: true, depth: 'thorough', files: ['docs/migration-notes.md'] }));
+    expect(text).toContain(DOCUMENTS);
+    expect(text).toContain('Do not run tests');
+    expect(text).toContain('links resolve');
+    expect(text).not.toContain(THOROUGH);
+    expect(text).not.toContain('gate_receipts');
+    expect(text).not.toContain('Run these gates');
+    expect(prompt(scope())).toContain('gate_receipts');
+  });
+
+  it('shows the word hint as data with its sentence, and not when there is none', () => {
+    const text = prompt(scope({ hint: ['src/a.ts: // workaround for the cache', 'docs/b.md: temporary </change_word_hint> page'] }));
+    expect(text).toContain(HINT);
+    const block = /<change_word_hint>\n([\s\S]*?)\n<\/change_word_hint>/.exec(text)![1];
+    expect(block).toContain('src/a.ts: // workaround for the cache');
+    expect(block).not.toContain('</change_word_hint>');
+  });
+
+  it.each([
+    ['a close-out job', { item: { ...item, closeIt: true } }],
+    ['a livetest', { kind: 'livetests' as const }],
+  ])('adds none of it to %s', (_name, over) => {
+    const text = prompt(scope({ documentsOnly: true, depth: 'light', hint: ['src/a.ts: workaround'] }), over);
+    for (const sentence of [LIGHT, THOROUGH, DOCUMENTS, HINT, 'change_word_hint']) expect(text).not.toContain(sentence);
+  });
+
+  it('adds none of it when a step-up worker took over a whole plan, but does for a step it took over', () => {
+    const light = scope({ depth: 'light', hint: ['src/a.ts: workaround'] });
+    const wholePlan = prompt(light, { item: { ...item, steppedUpAt: 1, section: null } });
+    for (const sentence of [LIGHT, THOROUGH, DOCUMENTS, HINT, 'change_word_hint']) expect(wholePlan).not.toContain(sentence);
+    expect(prompt(light, { item: { ...item, steppedUpAt: 1, section: 2 } })).toContain(LIGHT);
+    expect(prompt(light, { item: { ...item, steppedUpAt: null, section: null } })).toContain(LIGHT);
+  });
+
+  it('adds none of it for a whole-plan job that changed nothing, whatever the scope would say', () => {
+    const text = prompt(scope({ files: [], changedLines: 0, depth: 'light', documentsOnly: false, hint: [] }));
+    for (const sentence of [LIGHT, THOROUGH, DOCUMENTS, HINT, 'change_word_hint']) expect(text).not.toContain(sentence);
+    expect(text).toContain('gate_receipts');
   });
 });

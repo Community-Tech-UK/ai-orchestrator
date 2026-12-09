@@ -3,6 +3,7 @@ import type { DocumentReview } from './plan-queue-document-review';
 import type { PlanQueueVerdict } from '@contracts/schemas/plan-queue';
 import { gitExec } from '../workspace/git/git-exec';
 import { branchHoldsNoChange } from './plan-queue-git';
+import { changesDocumentsOnly, describeChangeScope } from './plan-queue-change-scope';
 import { blockingGateReceipts, NOT_RUN_RETRY_MS, notRunReasonOf, onlyTimedOut, type PlanQueueGateRunner, type PlanQueueGateReceipt } from './plan-queue-gate-receipts';
 import { CHECK_HUNG_DETAIL, recordCheckTimeout } from './plan-queue-check-timeouts';
 import type { PlanQueueFlowHost } from './plan-queue-host';
@@ -91,7 +92,7 @@ export class PlanQueueVerification {
         reason: 'no-progress-warning', detailHead: fingerprint, round: item.round, tokens: 0 });
       return { kind: 'fix', prompt: progress.prompt, detail: 'Nothing changed since the last failed check.' };
     }
-    const leaveOut = !grouped && run.config.verifierGates.length > 0 && await this.changedNothing(item, run);
+    const leaveOut = !grouped && run.config.verifierGates.length > 0 && (await this.changedNothing(item, run) || await changesDocumentsOnly(item, run));
     if (leaveOut) this.checksLeftOut.add(item.id);
     if (!run.config.verifierGates.length || leaveOut) {
       this.receipts.set(item.id, []);
@@ -201,9 +202,12 @@ export class PlanQueueVerification {
         throw new Error('The work or source document changed before its checker started; it will be checked again.');
       }
     } else this.checkedDocuments.set(item.id, await source.reviewFingerprint(item));
+    // "No code checks ran" is said only when this job's checks were left out; a documents-only job checked in a group did get receipts.
+    const scope = run.kind === 'plans' ? await describeChangeScope(item.worktreePath!, baseBranch) : undefined;
     return source.checkerPrompt({ run, item, baseBranch, receipts,
       diffStat: await gitExec(['diff', '--stat', `${baseBranch}...HEAD`], item.worktreePath!),
       earlierRounds: rows.length ? buildEarlierRoundsBlock(earlier, diff) : undefined, pin: this.host.history.getPin(item.id) ?? undefined,
-      directChanges: await directChangesForItem(run, item), ownsRepair: !!this.host.store.capabilities.forRepairItem(item.id) });
+      directChanges: await directChangesForItem(run, item), ownsRepair: !!this.host.store.capabilities.forRepairItem(item.id),
+      ...(scope ? { changeScope: { ...scope, documentsOnly: scope.documentsOnly && this.checksLeftOut.has(item.id) } } : {}) });
   }
 }

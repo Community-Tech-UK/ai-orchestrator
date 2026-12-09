@@ -12,6 +12,7 @@ import type { DocumentReview } from './plan-queue-document-review';
 import { readProvisionedPaths } from './plan-queue-worktree';
 import { syncItemWithBase } from './plan-queue-landing';
 import { workSourceFor } from './plan-queue-work-sources';
+import { changesDocumentsOnly } from './plan-queue-change-scope';
 import { hasCheckout } from './plan-queue-orphan-checkout';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 
@@ -259,6 +260,8 @@ export class PlanQueueCheckGroups {
   private async prepareMember(id: string, run: PlanQueueRun, input: GateInput): Promise<Member | undefined> {
     let item = this.host.getItem(id);
     if (!this.eligibleClaimed(item) || !this.compatible(run, this.host.getRun(item.runId)) || !await hasCheckout(item.worktreePath!)) return;
+    // A documents-only job runs no checks of its own; sharing a batch would give it code-check receipts and a full review.
+    if (await changesDocumentsOnly(item, this.host.getRun(item.runId))) return;
     let head = await gitExec(['rev-parse', 'HEAD'], item.worktreePath!);
     if (this.gates.cached({ ...input, cwd: item.worktreePath!, head }) || this.host.history.hasFailedCheckGroup(id, head)) return;
     // Probe before sync, so an excluded member never acquires an unresolved merge.

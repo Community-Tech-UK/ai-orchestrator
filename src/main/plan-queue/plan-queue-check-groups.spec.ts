@@ -117,6 +117,25 @@ describe('combined queue checks', () => {
     } finally { release(); flow.cancelChecks(); await flow.whenSettled(); }
   });
 
+  it('leaves a documents-only member out of the shared run, so it is never handed code-check receipts', async () => {
+    const memberCwd = item('member').worktreePath!;
+    vi.mocked(gitExec).mockImplementation(async (args, cwd) => {
+      if (args[0] === 'rev-parse') return args[1].startsWith('refs/') ? 'base' : heads.get(cwd)!;
+      if (args[0] === 'diff' && args.includes('--numstat')) return cwd === memberCwd ? '3\t1\tdocs/plans/work_plan.md' : '3\t1\tsrc/work.ts';
+      if (args[0] === 'diff') return '';
+      return 'mergeable';
+    });
+    const { groups, runner, execute, input } = setup();
+    groups.reserve(item('leader'), run());
+    expect(groups.isClaimed('member')).toBe(true);
+    // Only the leader is left to check, so nothing is shared and nothing is seeded for the member.
+    expect(await groups.run(item('leader'), run(), input())).toBeUndefined();
+    expect(execute).not.toHaveBeenCalled();
+    expect(await groups.pendingReceipts(item('member'))).toBeUndefined();
+    expect(runner.cached({ ...input(), cwd: memberCwd, head: 'member-head' })).toBeUndefined();
+    expect(groups.isClaimed('member')).toBe(false);
+  });
+
   it('claims waiting members synchronously, shares one run and seeds their own commit keys', async () => {
     const { groups, runner, execute, input } = setup();
     groups.reserve(item('leader'), run());

@@ -16,8 +16,19 @@ import { PlanQueueStore } from './plan-queue-store';
 import { PlanQueueVerification } from './plan-queue-verification';
 import type { PlanQueueItem } from './plan-queue.types';
 
+/** What the mocked branch changed against its base (`describeChangeScope` reads these three diffs); `deleted` are removed paths. */
+const branch = vi.hoisted(() => {
+  const state = { files: [] as string[], deleted: [] as string[] };
+  const git = async (args: string[]): Promise<string> => {
+    if (args[0] === 'diff' && args.includes('--numstat')) return state.files.map(file => `1\t0\t${file}`).join('\n');
+    if (args[0] === 'diff' && args.includes('--name-only')) return state.deleted.join('\n');
+    if (args[0] === 'diff' && args.includes('-U0')) return '';
+    return args.some(arg => arg.startsWith('refs/heads/')) ? 'base' : 'head';
+  };
+  return Object.assign(state, { git });
+});
 vi.mock('../workspace/git/git-exec', async original => ({ ...await original<typeof import('../workspace/git/git-exec')>(),
-  gitExec: vi.fn(async (args: string[]) => args.some(arg => arg.startsWith('refs/heads/')) ? 'base' : 'head') }));
+  gitExec: vi.fn(branch.git) }));
 vi.mock('./plan-queue-git', () => ({ branchHoldsNoChange: vi.fn(async () => false) }));
 let root: string;
 let db: SqliteDriver;
@@ -112,7 +123,7 @@ describe('queue verification policy', () => {
       expect(Buffer.byteLength(block)).toBeLessThanOrEqual(4096);
       expect(block).toContain('[Change summary truncated.');
     } finally {
-      vi.mocked(gitExec).mockImplementation(async (args: string[]) => args.some(arg => arg.startsWith('refs/heads/')) ? 'base' : 'head');
+      vi.mocked(gitExec).mockImplementation(branch.git);
     }
   });
 
@@ -395,6 +406,107 @@ describe('a whole-plan job whose branch changed nothing', () => {
     const { execute, policy } = checkerCommands();
     await policy.prepare(host.getItem('item'));
     expect(execute).toHaveBeenCalled();
+  });
+});
+
+describe('a plan job whose branch changed documents only', () => {
+  afterEach(() => { branch.files = []; branch.deleted = []; });
+  const changed = (files: string[], deleted: string[] = []) => { branch.files = files; branch.deleted = deleted; };
+  const checkerCommands = () => { const execute = vi.fn(async () => ({ exitCode: 0, output: '' })); return { execute, policy: createPolicy(createGates(execute)) }; };
+  const PLAN = 'docs/plans/work_plan.md';
+
+  it('runs no checks and goes to its reviewer, whether it is a whole-plan job or a step', async () => {
+    changed([PLAN, 'README.md']);
+    store.upsertItem(newPlanQueueItem('step', 'run', host.getItem('item').sourceRef, 2, { state: 'verifying', branchName: 'queue/step',
+      checkpointCommit: 'head', worktreePath: root, workerInstanceId: 'worker', section: 2 }));
+    for (const id of ['item', 'step']) {
+      const { execute, policy } = checkerCommands();
+      expect(await policy.prepare(host.getItem(id))).toEqual({ kind: 'ready' });
+      expect(execute).not.toHaveBeenCalled();
+      expect(policy.checkedBase(id)).toBe('base');
+    }
+  });
+
+  it('keeps its reviewer\'s PASS even though the folder has a checklist and no receipts were stored', async () => {
+    changed([PLAN]);
+    const { policy } = checkerCommands();
+    await policy.prepare(host.getItem('item'));
+    await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'PASS', documentComplete: true });
+  });
+
+  it.each([
+    ['documents and a source file', [PLAN, 'src/main/plan-queue/plan-queue-git.ts'], []],
+    ['only a loop-recipe stage file', ['resources/loop-recipes/coding/stages/plan.md'], []],
+    ['only AGENTS.md', ['AGENTS.md'], []],
+    ['only a document the app ships', ['docs/runbooks/doctor-updates-and-artifacts.md'], []],
+    ['a deleted document', [PLAN], [PLAN]],
+    ['a document moved inside docs/', [PLAN, 'docs/plans/moved_plan.md'], [PLAN]],
+  ])('runs its checks for %s', async (_name, files, deleted) => {
+    changed(files, deleted);
+    const { execute, policy } = checkerCommands();
+    expect(await policy.prepare(host.getItem('item'))).toEqual({ kind: 'ready' });
+    expect(execute).toHaveBeenCalled();
+  });
+
+  it('is still turned from PASS to FAIL when its checks ran for other changes and no receipts exist', async () => {
+    changed([PLAN, 'src/a.ts']);
+    const { policy } = checkerCommands();
+    await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'FAIL', documentComplete: false });
+  });
+
+  it.each([
+    ['a close-out job', { closeIt: true }],
+    ['a job on another computer', { remote: { nodeId: 'windows-pc', label: 'the Windows PC', branch: 'queue/test', lastExchangedCommit: null, turnStartCommit: null, turnId: null } }],
+  ])('runs its checks for %s', async (_name, patch) => {
+    changed([PLAN]);
+    store.upsertItem({ ...host.getItem('item'), ...patch } as PlanQueueItem);
+    const { execute, policy } = checkerCommands();
+    expect(await policy.prepare(host.getItem('item'))).toEqual({ kind: 'ready' });
+    expect(execute).toHaveBeenCalled();
+  });
+
+  it('runs its checks in a livetest run', async () => {
+    changed([PLAN]);
+    store.upsertRun({ ...host.getRun('run'), id: 'livetest-run', kind: 'livetests' });
+    store.upsertItem(newPlanQueueItem('livetest-item', 'livetest-run', host.getItem('item').sourceRef, 1, { state: 'verifying', branchName: 'queue/livetest',
+      checkpointCommit: 'head', worktreePath: root, workerInstanceId: 'worker' }));
+    const { execute, policy } = checkerCommands();
+    expect(await policy.prepare(host.getItem('livetest-item'))).toEqual({ kind: 'ready' });
+    expect(execute).toHaveBeenCalled();
+  });
+
+  it('does not tell the reviewer no checks ran when the job was checked after all', async () => {
+    changed([PLAN]);
+    const { policy } = checkerCommands();
+    const text = await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    expect(text).not.toContain('only documents changed');
+    expect(text).toContain('gate_receipts');
+  });
+
+  it('hands the reviewer the scope of the change', async () => {
+    changed([PLAN]);
+    const { policy } = checkerCommands();
+    await policy.prepare(host.getItem('item'));
+    expect(await policy.prompt(host.getItem('item'), host.getRun('run'), 'main')).toContain('only documents changed');
+    changed([PLAN, 'src/a.ts']);
+    expect(await policy.prompt(host.getItem('item'), host.getRun('run'), 'main')).not.toContain('only documents changed');
+  });
+
+  it('hands the reviewer of a job on another computer the same scope wording, but never says no checks ran', async () => {
+    const remote = { nodeId: 'windows-pc', label: 'the Windows PC', branch: 'queue/test', lastExchangedCommit: null, turnStartCommit: null, turnId: null };
+    store.upsertItem({ ...host.getItem('item'), remote } as PlanQueueItem);
+    const { policy } = checkerCommands();
+    changed([PLAN, 'src/a.ts']);
+    await policy.prepare(host.getItem('item'));
+    expect(await policy.prompt(host.getItem('item'), host.getRun('run'), 'main')).toContain('do not audit code the change does not touch');
+    changed([PLAN]);
+    await policy.prepare(host.getItem('item'));
+    const text = await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    expect(text).toContain('do not audit code the change does not touch');
+    expect(text).not.toContain('only documents changed');
+    expect(text).toContain('gate_receipts');
   });
 });
 

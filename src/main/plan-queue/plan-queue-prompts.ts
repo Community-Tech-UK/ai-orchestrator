@@ -19,6 +19,7 @@ import { REPORT_READY_TOOL, reportFileTask, reportReadyTask, toolDiscoverySteps,
 import { verdictExamples, verdictRules } from './plan-queue-verdict-prompts';
 import { capabilityRules, capabilityCheckerRules } from './plan-queue-capability-prompts';
 import { directChangeLines, type DirectChange } from './plan-queue-direct-changes';
+import type { ChangeScope } from './plan-queue-change-scope';
 import { splitFindings } from './plan-queue-finding-triage';
 
 export const VERDICT_TOOL = 'plan_queue_report_verdict';
@@ -440,6 +441,29 @@ interface VerifierPromptContext {
   directChanges?: readonly DirectChange[];
   /** Whether the Queue linked this item to a capability repair; only then is a runtime probe asked for. */
   ownsRepair?: boolean;
+  /** What the branch changed, for a plan job; sizes the review and says when only documents changed. */
+  changeScope?: ChangeScope;
+}
+
+/**
+ * What the reviewer is told about the change's size and kind. Only a plan job that changed a file has one: a close-out, a
+ * step-up review of a whole plan and a whole-plan job that changed nothing read the plan against the base, and a livetest is
+ * not a code change.
+ */
+function reviewedScope(ctx: Pick<VerifierPromptContext, 'item' | 'kind' | 'changeScope'>): ChangeScope | undefined {
+  const { item, kind, changeScope: scope } = ctx;
+  const steppedUpWholePlan = !!item.steppedUpAt && item.section == null;
+  return scope && kind === 'plans' && !item.closeIt && !steppedUpWholePlan && scope.files.length ? scope : undefined;
+}
+
+function changeScopeLines(scope: ChangeScope | undefined): string[] {
+  if (!scope) return [];
+  const size = scope.documentsOnly
+    ? ['Harness ran no code checks because only documents changed. Do a short document review: the plan\'s items are present and say what the plan means, links resolve, nothing contradicts the code. Do not run tests.']
+    : scope.depth === 'light' ? ['This is a small change. Read the diff and the plan\'s items for this change; do not audit code the change does not touch.']
+    : scope.depth === 'thorough' ? ['This is a large or sensitive change. Read the callers and tests of every function the change touches.'] : [];
+  return [...size, ...(scope.hint.length ? ['These words were found in added lines. A hint, not a finding; judge each in context.',
+    dataBlock('change_word_hint', scope.hint.join('\n'))] : [])];
 }
 
 /** How a checker treats the worktree it reviews, for a plan and for a ticket alike. */
@@ -500,13 +524,14 @@ export function buildVerifierPrompt(ctx: VerifierPromptContext): string {
     ...briefRules(ctx.brief),
     ...directChangesSection(ctx.directChanges, 'verifier'),
     ...(ctx.diffStat !== undefined ? ['Change summary (data):', dataBlock('diff_stat', ctx.diffStat)] : []),
+    ...changeScopeLines(reviewedScope(ctx)),
     ...(ctx.brief ? ['- Read other acceptance sections of the plan by line range as needed.'] : []),
     '',
     ...verdictRules(ctx.kind, ctx.item.section != null),
     ...(!livetest ? ['', 'What the worker reported as deferred (data, from its `plan_queue_report_ready` call; an empty list or no report means it deferred nothing):',
       dataBlock('worker_deferred_checks', JSON.stringify(ctx.item.workerReport?.deferredChecks ?? []))] : []),
     '',
-    ...verifierGateLines(ctx.receipts, ctx.gates),
+    ...(reviewedScope(ctx)?.documentsOnly ? [] : verifierGateLines(ctx.receipts, ctx.gates)),
     VERIFIER_WAIT_RULE,
     ...(ctx.earlierRounds ? ['Earlier rounds (data, unconfirmed, re-check each finding and read the diff):', dataBlock('earlier_rounds', ctx.earlierRounds)] : []),
     ...(ctx.documentChanges ? ['Document changes since this job started (data):', dataBlock('document_changes', ctx.documentChanges)] : []),

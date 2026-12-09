@@ -15,6 +15,7 @@ import type { PlanQueueFinding, PlanQueueKind, PlanQueueQuestion, PlanQueueParkR
 import type { DirtyOverlapResolver } from '../workspace/git/dirty-overlap.types';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PreparedDocuments } from './plan-queue-doc-close';
+import type { ChangeScope } from './plan-queue-change-scope';
 import type { DirectChange } from './plan-queue-direct-changes';
 import type { DocumentReview } from './plan-queue-document-review';
 import type { PlanQueueGateReceipt } from './plan-queue-gate-receipts';
@@ -95,6 +96,8 @@ export interface CheckerPromptInput {
   directChanges: readonly DirectChange[];
   /** Whether the Queue linked this item to a capability repair, the only kind of item that reports a runtime probe. */
   ownsRepair: boolean;
+  /** What the branch changed; sizes the review. Only a plan job reads it. */
+  changeScope?: ChangeScope;
 }
 
 export interface QueueWorkSource {
