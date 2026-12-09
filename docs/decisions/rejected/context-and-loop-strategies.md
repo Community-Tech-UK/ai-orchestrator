@@ -11,7 +11,7 @@ Source: October 10 and October 20 research lists (`claude_oct-todo.md`, “Previ
 ## Per-turn micro-compaction and CLI context tricks
 
 - Stance: Rejected in Harness.
-- Reason: The CLIs already own tool-result budgets, unchanged-file stubs and micro-compaction; Harness cannot rewrite their tool results.
+- Reason: The CLIs already own tool-result budgets and micro-compaction; Harness cannot rewrite their tool results.
 - Reopen when: A supported provider API gives Harness ownership and a measured quality/savings trial succeeds.
 
 ## Default $30 loop cap
@@ -55,3 +55,16 @@ Source: October 10 and October 20 research lists (`claude_oct-todo.md`, “Previ
 - Stance: Rejected.
 - Reason: It can stall overnight orchestrators that need a turn to continue; batch completion deliveries instead.
 - Reopen when: An explicit scheduler wakes the orchestrator when work requires it, with unattended tests.
+
+## Tool-call batching, and ways of managing what a provider’s own tool keeps in memory (from tura and pi)
+
+- Stance: Rejected.
+- Reason: Harness does not own the tool lists inside Claude Code, Codex and the others; the same ground as “Per-turn micro-compaction and CLI context tricks”. (December 2026 list.)
+- Reopen when: The condition of that entry is met.
+
+## Slowing down, or moving to a cheaper model, every quiet scheduled job by default
+
+- Stance: Rejected.
+- Reason: It would limit how often James’s jobs run without asking him, and “quiet” does not show a job can wait; three quarters of quiet-run tokens are large runs that did their work and had nothing to report. (December 2026 list.)
+- Reopen when: James asks for a default.
+- Not covered: the narrow rule that moves a small job to the cheaper model after ten quiet runs in a row, with one click to put it back (James’s decision of 6 December 2026).

@@ -8,7 +8,7 @@ Source: October 10 and October 20 research lists (`claude_oct-todo.md`, “Previ
 - Reason: Only six provider-limit events in 30 days were observed and no herd was measured.
 - Reopen when: Repeated measured herd behavior remains after account-specific holds work.
 
-## Strip James’s plugins and servers from machine-started Codex
+## Strip James’s plugins and servers from machine-started Claude and Codex
 
 - Stance: Rejected.
 - Reason: Decision 2 on 10 October declined this change.
@@ -45,3 +45,21 @@ Source: October 10 and October 20 research lists (`claude_oct-todo.md`, “Previ
 - Stance: Rejected for now.
 - Reason: The installed CLI lacks the surface and Harness has no tool-less check-in need for it.
 - Reopen when: A supported installed CLI contract and concrete tool-less check-in need exist.
+
+## Claude’s “refuse instead of asking” setting for Plan Queue workers
+
+- Stance: Rejected.
+- Reason: Workers already run with permissions skipped (`yoloMode: true` at `src/main/plan-queue/plan-queue-item-flow.ts:331`), so nothing reaches the setting. (December 2026 list.)
+- Reopen when: Plan Queue workers start with permission prompts on.
+
+## Treating Claude’s keep-alive lines as a stall risk
+
+- Stance: Rejected.
+- Reason: Both idle timers reset on any output, before it is parsed (`src/main/cli/adapters/base-cli-adapter.ts:722-732`). (December 2026 list.)
+- Reopen when: A stall is shown in which keep-alive lines were the only output.
+
+## An automatic fallback to a reviewer from the worker’s own provider
+
+- Stance: Rejected.
+- Reason: One afternoon (12 November 2026), ten jobs, cause not found. (December 2026 list.)
+- Reopen when: The problem repeats with a known cause.

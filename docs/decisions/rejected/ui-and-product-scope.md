@@ -57,3 +57,27 @@ Source: October 10 and October 20 research lists (`claude_oct-todo.md`, “Previ
 - Stance: Rejected.
 - Reason: Harness’s loop engine is richer; event-triggered automations additionally need a public HTTPS endpoint.
 - Reopen when: A concrete unmet need and approved deployment model justify a separate engine.
+
+## Interview-style clarification before work starts
+
+- Stance: Rejected.
+- Reason: oh-my-codex’s deep interview asks up to 20 question rounds; it adds human steps and tokens before any work, against the autonomy aim. (December 2026 list.)
+- Reopen when: A measured pattern shows finished jobs thrown away for misreading the request, and one question would have prevented each.
+
+## A default answer for Plan Queue questions after 12 hours
+
+- Stance: Rejected.
+- Reason: Every question’s first option needs James’s authority or hands, so a default could only choose “leave it for now”. (December 2026 list.)
+- Reopen when: A question exists whose first option needs neither.
+
+## A “Start fresh with a summary” button for long chats after a break
+
+- Stance: Rejected.
+- Reason: About 0.3% of tokens and about 23 offers a day in the December count, and the only measurement of summarising lost half the detail. (December 2026 list.)
+- Reopen when: A summary is shown to keep the detail a chat needs.
+
+## A menu that rearranges itself
+
+- Stance: Rejected.
+- Reason: It is the opposite of easier to understand. (December 2026 list.)
+- Reopen when: James asks for it.
