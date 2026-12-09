@@ -23,6 +23,7 @@ import { searchControlNav } from './control-surface-search';
 import { hubOfSurface, navigationHubs } from './navigation-hubs';
 import { HelpPaneComponent } from '../help/help-pane.component';
 import { CONTROL_SURFACE_HELP } from '../help/control-surface-help';
+import { PageVisitsService } from './page-visits.service';
 import { SettingsStore } from '../../core/state/settings.store';
 import type { HelpEntry } from '../help/help-content.types';
 
@@ -45,14 +46,23 @@ export class ControlSurfaceShellComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   private readonly settings = inject(SettingsStore);
-  protected readonly navGroups = computed(() => listControlNavGroups(this.settings.settings().observationMemoryEnabled));
+  private readonly pageVisits = inject(PageVisitsService);
+  /** The pages in the menu and its search; pages moved under More are left out of both until they are opened again. */
+  protected readonly navGroups = computed(() => {
+    const moved = new Set(this.pageVisits.moved());
+    return listControlNavGroups(this.settings.settings().observationMemoryEnabled)
+      .map(group => ({ ...group, items: group.items.filter(item => !moved.has(item.id)) }))
+      .filter(group => group.items.length > 0);
+  });
   private readonly navSearchInput = viewChild<ElementRef<HTMLInputElement>>('navSearchInput');
   protected readonly navQuery = signal('');
   /** Null while the search box is empty, which shows the normal page list. */
   protected readonly navResults = computed(() => searchControlNav(this.navQuery(), this.navGroups()));
   /** Whether the menu shows the hubs rather than search results. */
   private readonly showingHubs = computed(() => this.navResults() === null);
-  protected readonly hubs = computed(() => navigationHubs(this.settings.settings().observationMemoryEnabled));
+  protected readonly hubs = computed(() => navigationHubs(
+    this.settings.settings().observationMemoryEnabled, new Set(this.pageVisits.moved()),
+  ));
   private readonly activeSurfaceId = signal<ControlSurfaceId | null>(null);
   protected readonly activeSurface = computed<ControlSurfaceItem>(() => {
     const id = this.activeSurfaceId();

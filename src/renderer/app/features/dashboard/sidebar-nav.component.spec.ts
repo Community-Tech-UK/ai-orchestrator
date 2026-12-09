@@ -5,10 +5,11 @@ import { RouterTestingModule } from '@angular/router/testing';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AutomationStore } from '../../core/state/automation.store';
 import { DocReviewStore } from '../doc-review/doc-review.store';
+import { PageVisitsService } from '../../shared/control-surface/page-visits.service';
 import { SidebarNavComponent } from './sidebar-nav.component';
 
 const specDirectory = dirname(fileURLToPath(import.meta.url));
@@ -101,5 +102,85 @@ describe('SidebarNavComponent', () => {
     const settingsLink = fixture.nativeElement.querySelector('a[href="/settings"]') as HTMLAnchorElement | null;
 
     expect(settingsLink).toBeNull();
+  });
+});
+
+describe('SidebarNavComponent page visits', () => {
+  const moved = signal<string[]>([]);
+  const unused = signal<string[] | null>(null);
+  const moveUnused = vi.fn();
+  const leaveUnused = vi.fn();
+  let fixture: ComponentFixture<SidebarNavComponent>;
+  const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+  const button = (label: string) => [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')]
+    .find(b => b.textContent?.trim() === label);
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    moved.set([]);
+    unused.set(null);
+    await TestBed.configureTestingModule({
+      imports: [SidebarNavComponent, RouterTestingModule.withRoutes([{ path: '**', children: [] }])],
+      providers: [
+        { provide: AutomationStore, useValue: { unreadCount: signal(0).asReadonly() } },
+        { provide: DocReviewStore, useValue: { pendingCount: signal(0).asReadonly() } },
+        { provide: PageVisitsService, useValue: { moved, unusedList: () => unused(), moveUnused, leaveUnused } },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(SidebarNavComponent);
+    fixture.detectChanges();
+  });
+
+  it('shows the 60-day list only when there is one, with the agreed wording', () => {
+    expect(text()).not.toContain('Pages you have not opened');
+
+    unused.set(['logs', 'replay']);
+    fixture = TestBed.createComponent(SidebarNavComponent);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('h3')?.textContent?.trim()).toBe('Pages you have not opened');
+    expect(fixture.nativeElement.querySelector('.unused-text')?.textContent?.trim())
+      .toBe('You have not opened these pages in 60 days: Logs, Replay. Move them under More?');
+  });
+
+  it('moves or leaves the listed pages with its two buttons', () => {
+    unused.set(['logs']);
+    fixture = TestBed.createComponent(SidebarNavComponent);
+    fixture.detectChanges();
+
+    button('Move under More')?.click();
+    expect(moveUnused).toHaveBeenCalledTimes(1);
+    expect(leaveUnused).not.toHaveBeenCalled();
+    button('Leave them')?.click();
+    expect(leaveUnused).toHaveBeenCalledTimes(1);
+  });
+
+  it('has a More entry only when pages have been moved, and opens a link for each', () => {
+    expect(button('More')).toBeUndefined();
+
+    moved.set(['logs', 'replay']);
+    fixture.detectChanges();
+    const more = button('More');
+    expect(more?.getAttribute('aria-expanded')).toBe('false');
+    expect(fixture.nativeElement.querySelector('a[href="/logs"]')).toBeNull();
+
+    more?.click();
+    fixture.detectChanges();
+    expect(more?.getAttribute('aria-expanded')).toBe('true');
+    const links = [...fixture.nativeElement.querySelectorAll('.moved-item')] as HTMLAnchorElement[];
+    expect(links.map(link => [link.textContent?.trim(), link.getAttribute('href')])).toEqual([
+      ['Logs', '/logs'], ['Replay', '/replay'],
+    ]);
+  });
+
+  it('drops a moved page from its hub and the hub when it was the last one', () => {
+    const hubNames = () => [...fixture.nativeElement.querySelectorAll('a.nav-item:not(.moved-item) .nav-label')]
+      .map(label => (label as HTMLElement).textContent?.trim());
+    expect(hubNames()).toContain('Storage');
+
+    moved.set(['snapshots', 'archive']);
+    fixture.detectChanges();
+
+    expect(hubNames()).not.toContain('Storage');
   });
 });

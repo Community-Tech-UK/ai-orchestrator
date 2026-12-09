@@ -22,6 +22,7 @@ import { SkillStore } from './core/state/skill.store';
 import { PromptHistoryStore } from './core/state/prompt-history.store';
 import { ModelFavoritesService } from './features/models/model-favorites.service';
 import { RunFailureStateService } from './features/instance-detail/run-failure-state.service';
+import { PageVisitsService } from './shared/control-surface/page-visits.service';
 import { AwayRecapBannerComponent } from './shared/away-recap/away-recap-banner.component';
 import { TerminateConfirmDialogComponent } from './shared/terminate-confirm/terminate-confirm-dialog.component';
 import { NeedsYouStripComponent } from './features/workboard/needs-you-strip.component';
@@ -164,6 +165,8 @@ export class AppComponent implements OnInit, OnDestroy {
   // Eagerly constructed so a failed run is remembered even for a session nobody
   // has open: its failure notice reads this when that session's view mounts.
   private readonly runFailures = inject(RunFailureStateService);
+  // Eagerly constructed so every page visit is counted from the first navigation, even before the menu is opened.
+  private readonly pageVisits = inject(PageVisitsService);
   protected readonly settingsStore = inject(SettingsStore);
   protected readonly pauseStore = inject(PauseStore);
   private pauseRendererController = inject(PauseRendererController);

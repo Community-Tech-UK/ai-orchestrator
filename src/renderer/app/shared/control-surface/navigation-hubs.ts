@@ -48,12 +48,18 @@ export interface NavigationHub {
   readonly summary: string;
 }
 
-/** The hubs with at least one page in the Control Center menu. Observations only count once memory is on. */
-export function navigationHubs(observationMemoryEnabled = false): readonly NavigationHub[] {
+/**
+ * The hubs with at least one page in the Control Center menu. Observations only count once memory is on, and pages
+ * in `moved` (moved under More after 60 days unopened) are left out until they are opened again.
+ */
+export function navigationHubs(
+  observationMemoryEnabled = false, moved: ReadonlySet<string> = new Set(),
+): readonly NavigationHub[] {
   return HUB_DEFINITIONS.flatMap((hub) => {
     const pages = hub.pages
       .map((id) => getControlSurface(id))
-      .filter((page) => page.showInControlNav && (page.id !== 'observations' || observationMemoryEnabled));
+      .filter((page) => page.showInControlNav && !moved.has(page.id)
+        && (page.id !== 'observations' || observationMemoryEnabled));
     if (!pages.length) return [];
     const names = pages.slice(0, TOOLTIP_PAGE_COUNT).map((page) => page.label);
     const more = pages.length - names.length;
@@ -72,11 +78,16 @@ export function hubOfSurface(id: ControlSurfaceId): { readonly id: string; reado
   return HUB_DEFINITIONS.find((hub) => hub.pages.includes(id));
 }
 
-/** The hub holding the page a URL opens, matching the longest page path (so `/memory/stats` beats `/memory`). */
-export function hubIdOfUrl(url: string): string | undefined {
+/** The page a URL opens, matching the longest page path (so `/memory/stats` beats `/memory`). */
+export function surfaceIdOfUrl(url: string): ControlSurfaceId | undefined {
   const path = url.split(/[?#]/)[0];
-  const page = CONTROL_SURFACES
+  return CONTROL_SURFACES
     .filter((surface) => path === surface.path || path.startsWith(`${surface.path}/`))
-    .sort((a, b) => b.path.length - a.path.length)[0];
-  return page ? hubOfSurface(page.id)?.id : undefined;
+    .sort((a, b) => b.path.length - a.path.length)[0]?.id;
+}
+
+/** The hub holding the page a URL opens. */
+export function hubIdOfUrl(url: string): string | undefined {
+  const id = surfaceIdOfUrl(url);
+  return id ? hubOfSurface(id)?.id : undefined;
 }

@@ -59,6 +59,12 @@ describe('global command palette', () => {
     controller.setQuery('/cost');
     expect(controller.groups()[0].id).not.toBe('go-to');
   });
+  it('still offers the pages hidden from the menu', () => {
+    for (const [typed, label] of [['campaigns', 'Go to Campaigns'], ['workflows', 'Go to Workflows']] as const) {
+      controller.setQuery(typed);
+      expect(destinations().map(d => d.label), typed).toContain(label);
+    }
+  });
   it('finds a page by the name of the hub it sits in', () => {
     controller.setQuery('usage & health');
     expect(destinations().map(d => d.label)).toContain('Go to Logs');

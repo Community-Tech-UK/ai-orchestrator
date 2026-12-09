@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONTROL_SURFACES } from './control-surface.registry';
-import { hubIdOfUrl, hubOfSurface, navigationHubs } from './navigation-hubs';
+import { hubIdOfUrl, hubOfSurface, navigationHubs, surfaceIdOfUrl } from './navigation-hubs';
 
 describe('navigation hubs', () => {
   it('lists about twelve hubs', () => {
@@ -39,6 +39,31 @@ describe('navigation hubs', () => {
     expect(first('reviews')).toBe('doc-review');
     expect(first('memory')).toBe('memory-review');
     expect(first('automations')).toBe('automations');
+  });
+
+  it('finds the page of a URL by its longest page path', () => {
+    expect(surfaceIdOfUrl('/memory/stats?x=1')).toBe('memory-stats');
+    expect(surfaceIdOfUrl('/memory#top')).toBe('memory');
+    expect(surfaceIdOfUrl('/campaigns')).toBe('campaigns');
+    expect(surfaceIdOfUrl('/')).toBeUndefined();
+  });
+
+  it('leaves moved pages out, and a hub with no page left disappears', () => {
+    const pagesOf = (hubId: string, moved: string[]) =>
+      navigationHubs(true, new Set(moved)).find(hub => hub.id === hubId)?.pages.map(page => page.id);
+    expect(pagesOf('search', ['semantic-search'])).toEqual(['search']);
+    expect(pagesOf('search', [])).toEqual(['search', 'semantic-search']);
+    expect(pagesOf('storage', ['snapshots', 'archive'])).toBeUndefined();
+    expect(navigationHubs(true, new Set(['snapshots', 'archive']))).toHaveLength(11);
+    expect(navigationHubs(true, new Set(['semantic-search'])).find(hub => hub.id === 'search')?.summary).toBe('Search Code');
+  });
+
+  it('keeps Campaigns and Workflows out of every hub menu while their hubs still own them', () => {
+    const listed = navigationHubs(true).flatMap(hub => hub.pages.map(page => page.id));
+    expect(listed).not.toContain('campaigns');
+    expect(listed).not.toContain('workflows');
+    expect(hubOfSurface('campaigns')?.id).toBe('work');
+    expect(hubOfSurface('workflows')?.id).toBe('automations');
   });
 
   it('finds the hub of a URL by its longest page path', () => {

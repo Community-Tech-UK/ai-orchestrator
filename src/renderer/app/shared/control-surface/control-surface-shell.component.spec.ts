@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ControlSurfaceShellComponent } from './control-surface-shell.component';
 import { routes } from '../../app.routes';
 import { navigationHubs } from './navigation-hubs';
+import { PageVisitsService } from './page-visits.service';
 import { CONTROL_SURFACE_HELP } from '../help/control-surface-help';
 import { HelpPaneComponent } from '../help/help-pane.component';
 
@@ -252,7 +253,7 @@ describe('ControlSurfaceShellComponent', () => {
     expect(current.getAttribute('aria-label')).toBe('Automations');
     const tabs = fixture.nativeElement.querySelector('nav.hub-tabs') as HTMLElement;
     expect(tabs.getAttribute('aria-label')).toBe('Automations pages');
-    expect([...tabs.querySelectorAll('a')].map(tab => tab.textContent?.trim())).toEqual(['Automations', 'Workflows', 'Hooks']);
+    expect([...tabs.querySelectorAll('a')].map(tab => tab.textContent?.trim())).toEqual(['Automations', 'Hooks']);
     expect(tabs.querySelector('a[aria-current="page"]')?.textContent?.trim()).toBe('Automations');
   });
 
@@ -392,6 +393,17 @@ describe('ControlSurfaceShellComponent', () => {
       expect(labels().length).toBeLessThan(all);
       type('');
       expect(labels()).toHaveLength(all);
+    });
+
+    it('does not find a page moved under More until it is opened again', () => {
+      type('Logs');
+      expect(labels()).toContain('Logs');
+
+      vi.spyOn(TestBed.inject(PageVisitsService), 'moved').mockReturnValue(['logs']);
+      fixture = TestBed.createComponent(ControlSurfaceShellComponent);
+      fixture.detectChanges();
+      type('Logs');
+      expect(labels()).not.toContain('Logs');
     });
 
     it('finds a single setting and links straight to it', () => {
