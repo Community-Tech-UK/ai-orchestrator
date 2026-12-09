@@ -19,7 +19,7 @@ import { assertDocumentReview, readDocumentReview } from './plan-queue-document-
 import { isLargeQueueDocument } from './plan-queue-document-policy';
 import { updatePlanIntegrationStatus } from './plan-queue-document-status';
 import { dietAtCheckpoint } from './plan-queue-plan-diet';
-import { bounded, PLAN_BRIEF_BYTES, readPlanBrief } from './plan-queue-plan-extract';
+import { bounded, PLAN_BRIEF_BYTES, readPlanBrief, stepHeadingProblem } from './plan-queue-plan-extract';
 import { comparePinnedUnchecked, extractChecklistItems, readPlanPin } from './plan-queue-plan-pins';
 import { documentContentSha256 } from './plan-queue-progress';
 import { buildFixPrompt, buildResumePrompt, buildStepUpInstruction, buildStepUpPrompt, buildVerifierPrompt, buildWorkerPrompt } from './plan-queue-prompts';
@@ -39,13 +39,18 @@ const OVERSIZED_OPEN_ITEMS = 20;
 export function oversizedNote(documentPath: string): string | null {
   let size: number;
   try { size = statSync(documentPath).size; } catch { return null; }
-  const kilobytes = Math.round(size / 1000);
-  // Too big already: no need to read it, and this runs on the main thread.
-  if (size > OVERSIZED_BYTES) return `Left out of this run: at ${kilobytes} KB it is likely too big for one job. Split it, or pick it by name to start it anyway.`;
-  let open: number;
-  try { open = readFileSync(documentPath, 'utf8').match(/^\s*[-*] \[ \]/gm)?.length ?? 0; } catch { return null; }
-  if (open <= OVERSIZED_OPEN_ITEMS) return null;
-  return `Left out of this run: with ${open} unticked items it is likely too big for one job. Split it, or pick it by name to start it anyway.`;
+  let content = '';
+  let readable = true;
+  try { content = readFileSync(documentPath, 'utf8'); } catch { readable = false; }
+  const open = content.match(/^\s*[-*] \[ \]/gm)?.length ?? 0;
+  // An unreadable file that is already over the size limit is still too big; one under it is left to the normal path.
+  const measure = size > OVERSIZED_BYTES ? `at ${Math.round(size / 1000)} KB` : readable && open > OVERSIZED_OPEN_ITEMS ? `with ${open} unticked items` : null;
+  if (measure === null) return null;
+  const problem = stepHeadingProblem(content);
+  const ending = problem
+    ? `, and it cannot be split by step because ${problem.cause}. ${problem.fix}, or pick it by name to start it anyway.`
+    : '. Split it, or pick it by name to start it anyway.';
+  return `Left out of this run: ${measure} it is likely too big for one job${ending}`;
 }
 
 const REPAIR_PLAN_NAME = /^capability-(.+)_plan\.md$/i;

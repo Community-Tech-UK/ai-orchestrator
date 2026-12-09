@@ -113,6 +113,18 @@ describe('a plan too big for one job', () => {
     expect(item).toMatchObject({ state: 'skipped', detail: expect.stringContaining('21 unticked items') });
   });
 
+  it('names the repeated step number when it cannot be split by step', () => {
+    const item = startWith(bigPlan(['## Step 7. A', ...Array.from({ length: 11 }, (_, n) => `- [ ] a${n}`), '## Step 7. B', ...Array.from({ length: 11 }, (_, n) => `- [ ] b${n}`)]));
+    expect(item).toMatchObject({ state: 'skipped', detail: expect.stringContaining('because Step 7 appears more than once. Give each step its own number, or pick it by name') });
+  });
+
+  it('runs one job per step, with no note, when the step numbers are distinct', () => {
+    const path = bigPlan(['## Step 1. A', ...Array.from({ length: 11 }, (_, n) => `- [ ] a${n}`), '## Step 2. B', ...Array.from({ length: 11 }, (_, n) => `- [ ] b${n}`)]);
+    let count = 0;
+    claimDocumentsAndCreateItems({ store, now: () => 100, newId: () => `step-${count++}` }, run, [{ ref: path, readiness: 'candidate' }]);
+    expect(store.listItems(run.id).filter(item => item.sourceRef === path).map(item => [item.section, item.state === 'skipped'])).toEqual([[1, false], [2, false]]);
+  });
+
   it('is left out when it is very large, even with few items left', () => {
     expect(startWith(bigPlan(['x'.repeat(60_000), '- [ ] last step'])).state).toBe('skipped');
   });

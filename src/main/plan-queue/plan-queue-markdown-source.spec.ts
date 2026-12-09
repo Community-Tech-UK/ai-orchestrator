@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { markdownWorkSource } from './plan-queue-markdown-source';
+import { markdownWorkSource, oversizedNote } from './plan-queue-markdown-source';
 import { LANDING_COMMIT_PREFIXES, type WorkCandidate } from './plan-queue-work-source';
 import { allWorkSources, workSourceFor, workSourceForRun } from './plan-queue-work-sources';
 import type { PlanQueueRun } from './plan-queue.types';
@@ -96,5 +96,37 @@ describe('finding a work source', () => {
     // The Linear source joined the list in Step 3 of the Linear plan; markdown is still first and unchanged.
     expect(allWorkSources().map(source => source.kind)).toEqual(['markdown', 'linear']);
     expect(allWorkSources()[0]).toBe(markdownWorkSource);
+  });
+});
+
+describe('the note for a plan left out as too big', () => {
+  let root: string;
+  beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), 'pq-oversized-note-'))); });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  const write = (text: string) => { const file = join(root, 'big_plan.md'); writeFileSync(file, text); return file; };
+  const items = (count: number) => Array.from({ length: count }, (_, n) => `- [ ] item ${n}`).join('\n');
+
+  it('names the repeated step number of a plan over 50 KB', () => {
+    const file = write(`# Big\n\n## Step 7. A\n${'x'.repeat(30_000)}\n\n## Step 7. B\n${'y'.repeat(30_000)}\n`);
+    expect(oversizedNote(file)).toBe('Left out of this run: at 60 KB it is likely too big for one job, and it cannot be split by step because Step 7 appears more than once. Give each step its own number, or pick it by name to start it anyway.');
+  });
+
+  it('says a many-item plan with one step heading needs more steps', () => {
+    const file = write(`# Big\n\n## Step 1. All\n${items(21)}\n`);
+    expect(oversizedNote(file)).toBe('Left out of this run: with 21 unticked items it is likely too big for one job, and it cannot be split by step because it has only one step heading. Split it into two or more steps, or pick it by name to start it anyway.');
+  });
+
+  it('keeps the old wording when the plan has no step heading at all', () => {
+    expect(oversizedNote(write(`# Big\n${items(21)}\n`))).toBe('Left out of this run: with 21 unticked items it is likely too big for one job. Split it, or pick it by name to start it anyway.');
+    expect(oversizedNote(write(`# Big\n${'x'.repeat(60_000)}\n`))).toBe('Left out of this run: at 60 KB it is likely too big for one job. Split it, or pick it by name to start it anyway.');
+  });
+
+  it('gives a plan with good step headings no cause, and a small plan no note', () => {
+    expect(oversizedNote(write(`# Big\n\n## Step 1. A\n${items(11)}\n\n## Step 2. B\n${items(11)}\n`))).toBe('Left out of this run: with 22 unticked items it is likely too big for one job. Split it, or pick it by name to start it anyway.');
+    expect(oversizedNote(write(`# Small\n\n## Step 1. A\n${items(3)}\n\n## Step 1. B\n`))).toBeNull();
+  });
+
+  it('says nothing for a file that is gone', () => {
+    expect(oversizedNote(join(root, 'missing_plan.md'))).toBeNull();
   });
 });

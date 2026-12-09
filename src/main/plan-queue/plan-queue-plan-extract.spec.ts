@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { extractPlan, extractPlanHeader, PLAN_BRIEF_BYTES, readPlanBrief, readPlanHeader } from './plan-queue-plan-extract';
+import { extractPlan, extractPlanHeader, PLAN_BRIEF_BYTES, readPlanBrief, readPlanHeader, stepHeadingProblem } from './plan-queue-plan-extract';
 
 // Trimmed structure from 2026-10-20-oct2-phaseB-land-built-work_plan.md.
 const fixture = `# Oct-2 Phase B
@@ -69,6 +69,32 @@ describe('plan extraction', () => {
     expect(header.split('\n')).toHaveLength(40);
     expect(header).toContain('line 40');
     expect(header).not.toContain('line 41');
+  });
+});
+
+describe('why a plan cannot be split by step', () => {
+  it('has nothing to say about a plan with two or more distinct steps', () => {
+    expect(stepHeadingProblem(fixture)).toBeNull();
+  });
+
+  it('has nothing to say about a plan with no step heading', () => {
+    expect(stepHeadingProblem('# Plan\n\n## Status\nNone.\n\n- [ ] One thing\n')).toBeNull();
+  });
+
+  it('names the first repeated step number and says to renumber', () => {
+    const doc = '## Step 1. A\n- [ ] a\n## Step 7. B\n- [ ] b\n## Step 7. C\n- [ ] c\n## Step 1. D\n';
+    expect(stepHeadingProblem(doc)).toEqual({ cause: 'Step 7 appears more than once', fix: 'Give each step its own number' });
+  });
+
+  it('does not count a step heading inside a code fence as a repeat', () => {
+    const doc = '## Step 7. A\n- [ ] a\n\n```md\n## Step 7. Example\n```\n\n## Step 8. B\n- [ ] b\n';
+    expect(stepHeadingProblem(doc)).toBeNull();
+    // With the fenced heading the only other one, the plan has a single step heading.
+    expect(stepHeadingProblem('## Step 7. A\n\n```md\n## Step 7. Example\n```\n')).toEqual({ cause: 'it has only one step heading', fix: 'Split it into two or more steps' });
+  });
+
+  it('gives the one-heading cause and fix for a single step', () => {
+    expect(stepHeadingProblem('# Plan\n\n## Step 1. Everything\n- [ ] all of it\n')).toEqual({ cause: 'it has only one step heading', fix: 'Split it into two or more steps' });
   });
 });
 

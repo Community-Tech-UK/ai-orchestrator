@@ -92,11 +92,8 @@ export function locateStatus(content: string): StatusLocation | null {
   return { lines, visible, eol: content.includes('\r\n') ? '\r\n' : '\n', heading, end: next < 0 ? lines.length : next };
 }
 
-/**
- * A plan's steps in document order, outside code fences. Null when it has fewer than two, or when two share a number
- * (a job could not tell them apart), so such a plan is never split.
- */
-export function planSteps(content: string): PlanStep[] | null {
+/** Every `## Step N` heading section in document order, outside code fences, repeated numbers included. */
+function stepHeadingSections(content: string): PlanStep[] {
   const visible = linesOutsideFences(content.split(/\r?\n/));
   const headings = visible.flatMap((line, index) => /^##[ \t]/.test(line) ? [index] : []);
   const steps: PlanStep[] = [];
@@ -107,9 +104,32 @@ export function planSteps(content: string): PlanStep[] | null {
     const items = visible.slice(index, endLine).filter(line => /^\s*[-*] \[[ xX]\]/.test(line));
     steps.push({ number: Number(match[1]), startLine: index + 1, endLine, last: false, boxes: items.length, open: items.filter(line => /\[ \]/.test(line)).length });
   }
+  return steps;
+}
+
+/**
+ * A plan's steps in document order, outside code fences. Null when it has fewer than two, or when two share a number
+ * (a job could not tell them apart), so such a plan is never split.
+ */
+export function planSteps(content: string): PlanStep[] | null {
+  const steps = stepHeadingSections(content);
   if (steps.length < 2 || new Set(steps.map(step => step.number)).size !== steps.length) return null;
   steps[steps.length - 1].last = true;
   return steps;
+}
+
+/**
+ * Why a plan with step headings still cannot be split by step, and what to do about it. Null when it can be split, and
+ * when it has no step heading at all (the caller's own note covers that).
+ */
+export function stepHeadingProblem(content: string): { cause: string; fix: string } | null {
+  if (planSteps(content)) return null;
+  const steps = stepHeadingSections(content);
+  if (steps.length === 0) return null;
+  if (steps.length === 1) return { cause: 'it has only one step heading', fix: 'Split it into two or more steps' };
+  const seen = new Set<number>();
+  const repeated = steps.find(step => seen.size === seen.add(step.number).size)!;
+  return { cause: `Step ${repeated.number} appears more than once`, fix: 'Give each step its own number' };
 }
 
 /** `stepNumber`, when given, scopes the open items to that step; a step that is no longer in the plan says so instead. */
