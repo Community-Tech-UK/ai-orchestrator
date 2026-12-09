@@ -599,13 +599,16 @@ export interface AppSettings
    * most important files and symbols is prepended to the system prompt of fresh
    * root sessions (depth 0, non-restore). Sourced from the codemem index when
    * available; falls back to a filesystem-walk heuristic when not indexed.
-   * Default: true (the map is small — ~2 000 tokens — and provides structural
+   * Default: true (the map is small — at most ~1 200 tokens — and provides structural
    * context that makes the first prompt dramatically more effective).
    */
   injectRepoMap: boolean;
   /**
-   * Token budget for the injected repo map (E14). Larger budgets include more
-   * files / symbols but consume more context. Default: 2 000 tokens.
+   * Upper bound on the token budget for the injected repo map (E14). The map is
+   * built at the size the system-prompt composer keeps for the session's provider
+   * (1 200 tokens for Claude, 800 for Codex), or this many tokens if that is
+   * smaller, so this default of 2 000 never raises it. Do not lower it: 800 would
+   * cut Claude's map from 4 800 characters to 3 200.
    */
   repoMapTokenBudget: number;
 

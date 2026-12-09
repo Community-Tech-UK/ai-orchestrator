@@ -5,7 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type Database from 'better-sqlite3';
 import type { SqliteDriver } from '../../../main/db/sqlite-driver';
 import * as schema from '../../../main/persistence/rlm/rlm-schema';
-import { ProjectCodeIndexBridge, type ProjectCodeIndexSource } from '../../../main/memory/project-code-index-bridge';
+import {
+  PROJECT_CODE_INDEX_MAX_BYTES,
+  PROJECT_CODE_INDEX_MAX_FILES,
+  PROJECT_CODE_INDEX_MAX_SYMBOLS,
+  PROJECT_CODE_INDEX_TIMEOUT_MS,
+  ProjectCodeIndexBridge,
+  type ProjectCodeIndexSource,
+} from '../../../main/memory/project-code-index-bridge';
 import type { CodebaseMiningStatus } from '../../../shared/types/knowledge-graph.types';
 import type { WorkspaceManifestRow, WorkspaceSymbolRecord } from '../../../main/codemem/types';
 import { listProjectKnowledgeSources } from '../../../main/persistence/rlm/rlm-project-knowledge';
@@ -138,6 +145,22 @@ describe('ProjectCodeIndexBridge', () => {
       metadata: { reason: 'limit_exceeded', limit: 'bytes' },
     });
     expect(byteLimited.ensureWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('allows up to 20,000 files by default and leaves the other three limits as they were', async () => {
+    expect(PROJECT_CODE_INDEX_MAX_FILES).toBe(20_000);
+    expect(PROJECT_CODE_INDEX_MAX_BYTES).toBe(250 * 1024 * 1024);
+    expect(PROJECT_CODE_INDEX_MAX_SYMBOLS).toBe(100_000);
+    expect(PROJECT_CODE_INDEX_TIMEOUT_MS).toBe(120_000);
+
+    // 5,001 files was over the old default of 5,000; a bridge with no limits given must now take it.
+    const files: Record<string, string> = {};
+    for (let index = 0; index <= 5_000; index++) files[`src/f${index}.ts`] = '';
+    const rootPath = await createProject(files);
+    const source = createSource();
+    const status = await createBridge(rootPath, source).refreshProject(rootPath);
+    expect(status.status).toBe('ready');
+    expect(source.ensureWorkspace).toHaveBeenCalled();
   });
 
   it('preserves prior rows on timeout, symbol-limit, and sync failures', async () => {

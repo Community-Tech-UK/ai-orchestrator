@@ -213,6 +213,17 @@ describe('RepoMapService', () => {
       expect(result.stats.filesIncluded).toBe(3);
     });
 
+    it('lists the included file paths, in listed order, and no more than the text names', async () => {
+      const manifest = Array.from({ length: 50 }, (_, i) => makeManifestEntry(`src/file${String(i).padStart(3, '0')}.ts`));
+      const svc = new RepoMapService({ storeAccessor: makeStore(manifest, []) });
+      const result = await svc.buildRepoMap({ projectPath: '/repo', tokenBudget: 60 });
+
+      expect(result.paths).toHaveLength(result.stats.filesIncluded);
+      expect(result.paths.length).toBeLessThan(50);
+      const listed = result.text.split('\n').filter(Boolean).slice(1).map((line) => line.split('  — ')[0]);
+      expect(result.paths).toEqual(listed);
+    });
+
     it('reports tokensUsed consistent with the rendered text length', async () => {
       const store = makeStore([makeManifestEntry('src/main.ts')], []);
 

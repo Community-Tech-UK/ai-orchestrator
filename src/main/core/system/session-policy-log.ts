@@ -80,6 +80,14 @@ export interface SessionThreadCreditsRecord {
   estimatedUsageCreditsMicros:number;estimatedUsageUsdMicros:number|null;totalTokens:number|null;
   groups:{model:string|null;reasoningEffort:string|null;speed:string|null;totalTokens:number|null;estimatedUsageCreditsMicros:number}[];
 }
+/**
+ * One fresh session's place in the repository map on/off trial (`memory/repo-map-trial.ts`). `paths` are the files the
+ * map lists, relative to the project (no contents); `npm run audit:repo-map` compares them with what the session read.
+ * `sessionId` is the id Claude names its transcript file by.
+ */
+export interface RepoMapArmRecord {
+  event:'repo-map-arm';instanceId:string;sessionId:string;provider?:string;arm:'on'|'off';paths:string[];trialEndsAt:string;
+}
 type SessionPolicyEvent={event?:string}&Record<string,unknown>;
 function policyDirectory():string|null {
   // Tests and headless tools point the log at a scratch directory, as AIO_COST_ATTRIBUTION_DIR does.
@@ -110,6 +118,7 @@ export function recordSessionPolicy(record:SessionPolicyRecord):void { append({.
 export function recordSessionTurnShare(record:SessionTurnShareRecord):void { append({...record}); }
 export function recordSessionRequiredSkills(record:SessionRequiredSkillsRecord):void { append({...record}); }
 export function recordSessionThreadCredits(record:SessionThreadCreditsRecord):void { append({...record}); }
+export function recordRepoMapArm(record:RepoMapArmRecord):void { append({...record}); }
 interface CachedPolicyFile{size:number;mtimeMs:number;rows:(SessionPolicyEvent&{at:number})[]}
 const fileCache=new Map<string,CachedPolicyFile>();
 /** Rows of one event kind written since `sinceMs` (day files are cached until they change; bad lines are skipped). */

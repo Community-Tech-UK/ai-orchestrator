@@ -26,8 +26,18 @@ const promptMocks = vi.hoisted(() => ({
   lessons: vi.fn(() => null as string | null),
   buildProjectBrief: vi.fn(),
   buildRepoMap: vi.fn(),
-  settings: { injectRepoMap: false },
+  settings: { injectRepoMap: false, repoMapTokenBudget: 2000 },
+  // The clock the trial reads; far in the future, so every other test runs after the trial.
+  trialNow: Date.parse('2099-01-01T00:00:00.000Z'),
+  recordRepoMapArm: vi.fn(),
 }));
+
+vi.mock('../core/system/session-policy-log', () => ({ recordRepoMapArm: promptMocks.recordRepoMapArm }));
+
+vi.mock('../memory/repo-map-trial', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../memory/repo-map-trial')>();
+  return { ...actual, repoMapTrialActive: () => actual.repoMapTrialActive(promptMocks.trialNow) };
+});
 
 vi.mock('../logging/logger', () => ({
   getLogger: () => ({ info: promptMocks.logInfo, warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
@@ -45,7 +55,7 @@ vi.mock('../core/config/settings-manager', () => ({
     getAll: () => ({
       outputStyle: 'default',
       injectRepoMap: promptMocks.settings.injectRepoMap,
-      repoMapTokenBudget: 2000,
+      repoMapTokenBudget: promptMocks.settings.repoMapTokenBudget,
     }),
   }),
 }));
@@ -582,6 +592,7 @@ describe('assembleInstanceSystemPrompt for a scheduled job (lean start)', () => 
     });
     promptMocks.buildRepoMap.mockReset().mockResolvedValue({
       text: 'Repository map text.',
+      paths: ['src/a.ts'],
       stats: { filesIncluded: 1, filesConsidered: 1, tokensUsed: 5, truncated: false, fallback: false },
     });
     promptMocks.settings.injectRepoMap = true;
@@ -622,5 +633,119 @@ describe('assembleInstanceSystemPrompt for a scheduled job (lean start)', () => 
     expect(result.systemPrompt).toContain('Repository map text.');
     expect(result.systemPrompt).toContain('Wake-up context');
     expect(deps.buildWakeContextText).toHaveBeenCalled();
+  });
+});
+
+describe('assembleInstanceSystemPrompt repository map size and on/off trial', () => {
+  const END = Date.parse('2027-01-20T00:00:00.000Z');
+
+  beforeEach(() => {
+    _resetAllContextManifestsForTesting();
+    promptMocks.buildProjectBrief.mockReset().mockResolvedValue({
+      text: '', stats: { projectKey: 'p', candidatesScanned: 0, candidatesIncluded: 0, truncated: false }, sources: [],
+    });
+    promptMocks.recordRepoMapArm.mockClear();
+    promptMocks.buildRepoMap.mockReset().mockImplementation(async ({ tokenBudget }: { tokenBudget: number }) => ({
+      // The service fills the budget: four characters a token.
+      text: 'm'.repeat(tokenBudget * 4),
+      paths: ['src/a.ts', 'src/b.ts'],
+      stats: { filesIncluded: 2, filesConsidered: 3, tokensUsed: tokenBudget, truncated: true, fallback: false },
+    }));
+    promptMocks.settings.injectRepoMap = true;
+    promptMocks.settings.repoMapTokenBudget = 2000;
+    promptMocks.trialNow = Date.parse('2099-01-01T00:00:00.000Z');
+  });
+
+  async function assemble(provider: string, instanceId = 'inst-0', sessionId = 'session-abc') {
+    const result = await assembleInstanceSystemPrompt({
+      resolvedProvider: provider,
+      instance: makeInstance({ id: instanceId, sessionId }),
+      config: { workingDirectory: '/tmp/project', provider: provider as InstanceCreateConfig['provider'] },
+      resolvedAgent: baseAgent,
+      instructionPrompts: [],
+      initialUserMessageContent: undefined,
+      deps: makeDeps(),
+    });
+    return {
+      result,
+      mapLength: result.systemPromptManifest.find((entry) => entry.kind === 'repo-map')?.charLength,
+      note: getContextManifestHistory(instanceId)[0]?.note,
+    };
+  }
+
+  it.each([['claude', 1_200, 4_800], ['codex', 800, 3_200]])(
+    'asks for a %s map of %i tokens and the composer keeps all %i characters',
+    async (provider, tokens, chars) => {
+      const { mapLength, note } = await assemble(provider);
+      expect(promptMocks.buildRepoMap).toHaveBeenCalledWith(expect.objectContaining({ tokenBudget: tokens }));
+      expect(mapLength).toBe(chars);
+      expect(note ?? '').not.toContain('repo-map');
+    },
+  );
+
+  it('lets a smaller setting lower the map further, and never raises it above what the composer keeps', async () => {
+    promptMocks.settings.repoMapTokenBudget = 500;
+    await assemble('claude');
+    expect(promptMocks.buildRepoMap).toHaveBeenLastCalledWith(expect.objectContaining({ tokenBudget: 500 }));
+    promptMocks.settings.repoMapTokenBudget = 9_000;
+    await assemble('claude');
+    expect(promptMocks.buildRepoMap).toHaveBeenLastCalledWith(expect.objectContaining({ tokenBudget: 1_200 }));
+  });
+
+  it('writes no trial event and gives every session the map when the trial is not running', async () => {
+    const { mapLength } = await assemble('claude', 'inst-1');
+    expect(mapLength).toBe(4_800);
+    expect(promptMocks.recordRepoMapArm).not.toHaveBeenCalled();
+  });
+
+  describe('while the trial is running', () => {
+    beforeEach(() => { promptMocks.trialNow = END - 1; });
+
+    it('gives the map to the on arm and records it with the listed paths and the transcript session id', async () => {
+      const { mapLength } = await assemble('claude', 'inst-0', 'session-abc');
+      expect(mapLength).toBe(4_800);
+      expect(promptMocks.recordRepoMapArm).toHaveBeenCalledOnce();
+      expect(promptMocks.recordRepoMapArm).toHaveBeenCalledWith({
+        event: 'repo-map-arm', instanceId: 'inst-0', sessionId: 'session-abc', provider: 'claude', arm: 'on',
+        paths: ['src/a.ts', 'src/b.ts'], trialEndsAt: '2027-01-20T00:00:00.000Z',
+      });
+    });
+
+    it('builds the map for the off arm, records it, and does not inject it', async () => {
+      const { result, mapLength } = await assemble('claude', 'inst-1', 'session-def');
+      expect(promptMocks.buildRepoMap).toHaveBeenCalled();
+      expect(mapLength).toBeUndefined();
+      expect(result.systemPrompt).not.toContain('mmmmmmmm');
+      expect(promptMocks.recordRepoMapArm).toHaveBeenCalledWith(expect.objectContaining({
+        instanceId: 'inst-1', sessionId: 'session-def', arm: 'off', paths: ['src/a.ts', 'src/b.ts'],
+      }));
+    });
+
+    it('writes no event when the setting is off', async () => {
+      promptMocks.settings.injectRepoMap = false;
+      const { mapLength } = await assemble('claude', 'inst-1');
+      expect(mapLength).toBeUndefined();
+      expect(promptMocks.buildRepoMap).not.toHaveBeenCalled();
+      expect(promptMocks.recordRepoMapArm).not.toHaveBeenCalled();
+    });
+
+    it('writes no event when there is no map to give', async () => {
+      promptMocks.buildRepoMap.mockResolvedValue({
+        text: '', paths: [], stats: { filesIncluded: 0, filesConsidered: 0, tokensUsed: 0, truncated: false, fallback: true },
+      });
+      await assemble('claude', 'inst-0');
+      expect(promptMocks.recordRepoMapArm).not.toHaveBeenCalled();
+    });
+  });
+
+  it('gives every session the map again, and records nothing, from the end date', async () => {
+    promptMocks.trialNow = END - 1;
+    await assemble('claude', 'inst-1');
+    expect(promptMocks.recordRepoMapArm).toHaveBeenCalledTimes(1);
+    promptMocks.recordRepoMapArm.mockClear();
+    promptMocks.trialNow = END;
+    const { mapLength } = await assemble('claude', 'inst-1');
+    expect(mapLength).toBe(4_800);
+    expect(promptMocks.recordRepoMapArm).not.toHaveBeenCalled();
   });
 });

@@ -18,6 +18,18 @@ const ADVISORY_CHAR_BUDGETS: Partial<Record<SystemPromptBlockKind, number>> = {
   'mcp-tool-context': 1_600,
 };
 
+/**
+ * How many characters of one advisory block the composer keeps for a provider, or undefined when the kind has no
+ * limit. Transcript-backed providers retain advisory context in the conversation, so they get the base budget; the
+ * others get 1.5 times it. Callers that build a block to fit (the repository map) use this same rule.
+ */
+export function advisoryCharBudget(kind: SystemPromptBlockKind, provider?: string): number | undefined {
+  const budget = ADVISORY_CHAR_BUDGETS[kind];
+  if (budget === undefined) return undefined;
+  const multiplier = ['codex', 'opencode', 'copilot', 'cursor', 'grok'].includes(provider ?? '') ? 1 : 1.5;
+  return Math.floor(budget * multiplier);
+}
+
 export interface BudgetedSystemPromptComposer extends SystemPromptComposer {
   compose(): SystemPromptComposeResult & { textAfterFirstTurn?: string };
   budgetNote(): string | undefined;
@@ -28,15 +40,12 @@ export function createBudgetedSystemPromptComposer(provider?: string, session?: 
   const composer = createSystemPromptComposer();
   const subsequentComposer = createSystemPromptComposer();
   const reductions: string[] = [];
-  // Transcript-backed providers retain advisory context in the conversation.
-  const multiplier = ['codex', 'opencode', 'copilot', 'cursor', 'grok'].includes(provider ?? '') ? 1 : 1.5;
   const hasFirstTurnOnlyAdvisory = provider === 'gemini' || provider === 'antigravity';
   return {
     add(kind, content) {
-      const budget = ADVISORY_CHAR_BUDGETS[kind];
       const firstTurnOnly = hasFirstTurnOnlyAdvisory
         && ['observation-memory', 'project-brief', 'lessons', 'repo-map', 'wake-context'].includes(kind);
-      const maxChars = budget === undefined ? undefined : Math.floor(budget * multiplier);
+      const maxChars = advisoryCharBudget(kind, provider);
       // Ownership comes from the block kind, never from marker-looking source text.
       const source = content;
       let delivered = source;

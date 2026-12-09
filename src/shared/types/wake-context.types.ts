@@ -41,6 +41,16 @@ export function normalizeWakeHintContent(content: string): string {
   return content.toLowerCase().trim().replace(/\s+/g, ' ');
 }
 
+/**
+ * Hints older than this are no longer shown at session start or in the project brief. They are not deleted and stay
+ * on the Memory page.
+ */
+export const WAKE_HINT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function isWakeHintFresh(createdAt: number, now: number = Date.now()): boolean {
+  return createdAt >= now - WAKE_HINT_MAX_AGE_MS;
+}
+
 export interface WakeContext {
   identity: ContextLayer;
   essentialStory: ContextLayer;

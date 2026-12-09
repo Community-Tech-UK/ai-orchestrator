@@ -20,7 +20,7 @@ import type {
   WakeHint,
   WakeContextConfig,
 } from '../../shared/types/wake-context.types';
-import { DEFAULT_WAKE_CONTEXT_CONFIG, normalizeWakeHintContent } from '../../shared/types/wake-context.types';
+import { DEFAULT_WAKE_CONTEXT_CONFIG, WAKE_HINT_MAX_AGE_MS, normalizeWakeHintContent } from '../../shared/types/wake-context.types';
 import type { WakeHintRow } from '../persistence/rlm-database.types';
 import { normalizeProjectMemoryKey } from './project-memory-key';
 import { estimateTokens as sharedEstimateTokens } from '../../shared/utils/token-estimate';
@@ -178,30 +178,29 @@ export class WakeContextBuilder extends EventEmitter {
   // ============ Essential Story (L1) ============
 
   private generateL1(wing?: string): { layer: ContextLayer; hintIds: string[] } {
-    // Fetch top hints by importance, optionally filtered by wing (room match or 'general')
+    // Fetch top hints by importance, optionally filtered by wing (room match or 'general'). Hints older than
+    // WAKE_HINT_MAX_AGE_MS are left out here only; they are not deleted and `listHints` still returns them.
     const limit = this.config.l1MaxHints;
     const rooms = getWakeRoomsForWing(wing);
+    const oldest = Date.now() - WAKE_HINT_MAX_AGE_MS;
     const rows = rooms.length > 0
       ? this.db.prepare(`
           SELECT * FROM wake_hints
-          WHERE room IN (${rooms.map(() => '?').join(', ')}) OR room = 'general'
+          WHERE (room IN (${rooms.map(() => '?').join(', ')}) OR room = 'general') AND created_at >= ?
           ORDER BY importance DESC, created_at DESC
           LIMIT ?
-        `).all(...rooms, limit) as WakeHintRow[]
+        `).all(...rooms, oldest, limit) as WakeHintRow[]
       : this.db.prepare(`
           SELECT * FROM wake_hints
+          WHERE created_at >= ?
           ORDER BY importance DESC, created_at DESC
           LIMIT ?
-        `).all(limit) as WakeHintRow[];
+        `).all(oldest, limit) as WakeHintRow[];
 
+    // No young hint: no essential-story text at all (a placeholder here would also be untrue).
     if (rows.length === 0) {
       return {
-        layer: {
-          level: 'L1',
-          content: '## L1 — ESSENTIAL STORY\nNo knowledge stored yet.',
-          tokenEstimate: 10,
-          generatedAt: Date.now(),
-        },
+        layer: { level: 'L1', content: '', tokenEstimate: 0, generatedAt: Date.now() },
         hintIds: [],
       };
     }
@@ -333,7 +332,7 @@ export class WakeContextBuilder extends EventEmitter {
    */
   getWakeUpText(wing?: string, options: WakeContextBuildOptions = {}): string {
     const ctx = this.generateWakeContext(wing, options);
-    return `${ctx.identity.content}\n\n${ctx.essentialStory.content}`;
+    return [ctx.identity.content, ctx.essentialStory.content].filter(Boolean).join('\n\n');
   }
 }
 

@@ -47,7 +47,7 @@ const readModel: ProjectKnowledgeReadModel = {
       content: 'Remember the auth middleware rejects missing workspace IDs.',
       importance: 0.8,
       room: '/repo',
-      createdAt: 10,
+      createdAt: Date.now() - 1_000,
       evidenceCount: 1,
     },
   ],
@@ -154,5 +154,37 @@ describe('buildProjectMemoryBriefInWorker', () => {
     expect(brief.text).toBe('');
     expect(brief.sources).toEqual([]);
     expect(brief.stats.candidatesScanned).toBe(0);
+  });
+});
+
+describe('buildProjectMemoryBriefInWorker code index line and wake hint age', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const build = (overrides: Partial<ProjectKnowledgeReadModel>) => buildProjectMemoryBriefInWorker(
+    { projectPath: '/repo' },
+    { projectKnowledge: { getReadModel: () => ({ ...readModel, facts: [], codeSymbols: [], wakeHints: [], ...overrides }) } },
+  );
+
+  it.each(['failed', 'indexing', 'disabled', 'paused', 'excluded', 'never'] as const)(
+    'adds no code index line when the index is %s, so a brief with nothing else is empty',
+    async (status) => {
+      const brief = await build({ codeIndex: { ...readModel.codeIndex, status, fileCount: 0, symbolCount: 0, error: status === 'failed' ? 'limit_exceeded' : undefined } });
+      expect(brief.text.trim()).toBe('');
+      expect(brief.sources).toEqual([]);
+    },
+  );
+
+  it('keeps the code index line when the index is ready', async () => {
+    const brief = await build({});
+    expect(brief.text).toContain('Code index ready: 12 files, 34 symbols.');
+  });
+
+  it('does not show a wake hint older than 30 days, and shows one that is 29 days old', async () => {
+    const hint = readModel.wakeHints[0];
+    const brief = await build({ wakeHints: [
+      { ...hint, targetId: 'old', content: 'Hint from 31 days ago.', createdAt: Date.now() - 31 * day },
+      { ...hint, targetId: 'young', content: 'Hint from 29 days ago.', createdAt: Date.now() - 29 * day },
+    ] });
+    expect(brief.text).toContain('Hint from 29 days ago.');
+    expect(brief.text).not.toContain('Hint from 31 days ago.');
   });
 });

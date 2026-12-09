@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { createBudgetedSystemPromptComposer } from './budgeted-system-prompt';
+import { advisoryCharBudget, createBudgetedSystemPromptComposer } from './budgeted-system-prompt';
 import { SYSTEM_PROMPT_BLOCK_SEPARATOR } from './prompt-injection-contract';
 
 describe('budgeted system prompt delivery', () => {
@@ -73,4 +73,29 @@ it('keeps advisory excerpts under budget even with many long or delimiter-bearin
   expect(result.text.length).toBeLessThanOrEqual(1200);
   expect(result.text).toContain('omitted sections (JSON):');
   expect(result.text).not.toContain('<End advisory excerpt>');
+});
+
+describe('advisoryCharBudget', () => {
+  it.each([
+    ['claude', 4_800], ['gemini', 4_800], [undefined, 4_800],
+    ['codex', 3_200], ['opencode', 3_200], ['copilot', 3_200], ['cursor', 3_200], ['grok', 3_200],
+  ])('gives the repo map %s characters on %s', (provider, expected) => {
+    expect(advisoryCharBudget('repo-map', provider)).toBe(expected);
+  });
+
+  it('has no limit for a kind the composer does not bound', () => {
+    expect(advisoryCharBudget('instructions', 'claude')).toBeUndefined();
+  });
+
+  it.each(['claude', 'codex'])('is the size the composer keeps on %s, so a map built to it is not cut', (provider) => {
+    const limit = advisoryCharBudget('repo-map', provider)!;
+    const composer = createBudgetedSystemPromptComposer(provider);
+    const map = 'x'.repeat(limit);
+    composer.add('repo-map', map);
+    expect(composer.compose().text).toBe(map);
+    expect(composer.budgetNote()).toBeUndefined();
+    const over = createBudgetedSystemPromptComposer(provider);
+    over.add('repo-map', map + 'y');
+    expect(over.budgetNote()).toContain('repo-map');
+  });
 });

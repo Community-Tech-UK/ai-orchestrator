@@ -90,6 +90,13 @@ describe('WakeManagementComponent project notes', () => {
     expect(fixture.nativeElement.textContent).toContain('Topic');
   });
 
+  it('says so when no note from the last 30 days is left for new sessions', () => {
+    store.wakeContext.set({ identity: { level: 'L0', content: 'About the project', tokenEstimate: 20, generatedAt: addedAt },
+      essentialStory: { level: 'L1', content: '', tokenEstimate: 0, generatedAt: addedAt }, totalTokens: 20, generatedAt: addedAt });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No notes from the last 30 days.');
+  });
+
   it('shows a visible reason and guards rebuild until a project is available', async () => {
     expect(button('Rebuild starting notes').disabled).toBe(true);
     expect(fixture.nativeElement.textContent).toContain('Pick a project first.');

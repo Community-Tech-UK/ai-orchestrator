@@ -16,6 +16,7 @@ import {
   type ProjectKnowledgeReadModelService,
 } from './project-knowledge-read-model';
 import { normalizeProjectMemoryKey, projectMemoryKeysEqual } from './project-memory-key';
+import { isWakeHintFresh } from '../../shared/types/wake-context.types';
 import type {
   ProjectCodeSymbol,
   ProjectKnowledgeFact,
@@ -243,7 +244,7 @@ export class ProjectMemoryBriefService {
     return [
       ...codeIndexStatusToCandidates(readModel, projectKey),
       ...readModel.facts.map((fact) => factToCandidate(fact, projectKey, queryTokens)),
-      ...readModel.wakeHints.map((hint) => wakeHintToCandidate(hint, projectKey, queryTokens)),
+      ...readModel.wakeHints.filter((hint) => isWakeHintFresh(hint.createdAt)).map((hint) => wakeHintToCandidate(hint, projectKey, queryTokens)),
       ...codeSymbolCandidates(readModel, projectKey, queryTokens),
     ];
   }
@@ -498,7 +499,8 @@ function codeIndexStatusToCandidates(
   projectKey: string,
 ): BriefCandidate[] {
   const status = readModel.codeIndex;
-  if (status.status === 'never') {
+  // A line about an index that is not ready (failed, still running, off) tells the model nothing it can use.
+  if (status.status !== 'ready') {
     return [];
   }
 

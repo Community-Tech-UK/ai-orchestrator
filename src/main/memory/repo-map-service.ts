@@ -114,6 +114,8 @@ export interface RepoMapStats {
 
 export interface RepoMapResult {
   text: string;
+  /** The file paths listed in `text`, relative to the project, in listed order. */
+  paths: string[];
   stats: RepoMapStats;
 }
 
@@ -343,6 +345,7 @@ export class RepoMapService {
     tokensUsed += estimateTokens(header);
     lines.push(header);
 
+    const paths: string[] = [];
     let filesIncluded = 0;
     for (const file of ranked) {
       if (filesIncluded >= MAX_FILES_IN_MAP) {
@@ -361,6 +364,7 @@ export class RepoMapService {
       }
 
       lines.push(line);
+      paths.push(file.relativePath);
       tokensUsed += lineCost;
       filesIncluded += 1;
     }
@@ -369,6 +373,7 @@ export class RepoMapService {
 
     return {
       text,
+      paths,
       stats: {
         filesConsidered,
         filesIncluded,

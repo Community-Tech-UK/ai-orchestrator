@@ -467,6 +467,8 @@ export class WakeManagementComponent implements OnInit {
   }
 
   protected backgroundPreview(content: string): string {
+    // Notes older than 30 days are not shown to new sessions, so the builder may return nothing.
+    if (!content) return 'No notes from the last 30 days.';
     // Translate only the builder's own leading heading, retaining note text.
     return content.replace(/^## L1 — ESSENTIAL STORY(?=\r?\n|$)/, 'Key background');
   }

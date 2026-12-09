@@ -29,7 +29,7 @@ import type {
 
 const logger = getLogger('ProjectCodeIndexBridge');
 
-export const PROJECT_CODE_INDEX_MAX_FILES = 5_000;
+export const PROJECT_CODE_INDEX_MAX_FILES = 20_000;
 export const PROJECT_CODE_INDEX_MAX_BYTES = 250 * 1024 * 1024;
 export const PROJECT_CODE_INDEX_MAX_SYMBOLS = 100_000;
 export { PROJECT_CODE_INDEX_TIMEOUT_MS, PROJECT_CODE_INDEX_SYMBOL_PREVIEW_LIMIT };

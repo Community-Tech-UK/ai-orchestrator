@@ -51,7 +51,9 @@ import type {
   SystemPromptBlockKind,
   SystemPromptBlockManifestEntry,
 } from '../context/prompt-injection-contract';
-import { createBudgetedSystemPromptComposer } from '../context/budgeted-system-prompt';
+import { advisoryCharBudget, createBudgetedSystemPromptComposer } from '../context/budgeted-system-prompt';
+import { recordRepoMapArm } from '../core/system/session-policy-log';
+import { REPO_MAP_TRIAL_ENDS_AT, repoMapArmFor, repoMapTrialActive } from '../memory/repo-map-trial';
 import {
   buildContextManifestEntries,
   recordContextManifest,
@@ -178,7 +180,8 @@ export async function assembleInstanceSystemPrompt(
   // A scheduled job gets the project brief only: no lessons, repository map or wake context.
   const scheduledJob = machineSessionReasonOf(config) === 'automation';
 
-  const systemPromptComposer = createBudgetedSystemPromptComposer(resolvedProvider ?? config.provider, instance.id);
+  const promptProvider = resolvedProvider ?? config.provider;
+  const systemPromptComposer = createBudgetedSystemPromptComposer(promptProvider, instance.id);
   // WS-C6: kinds where a real fetch/build failure or deadline timeout was
   // observed (as opposed to "genuinely no content this time") — see
   // context-manifest-store.ts's 'unavailable' status.
@@ -343,11 +346,24 @@ export async function assembleInstanceSystemPrompt(
       && instance.workingDirectory && settings.getAll().injectRepoMap) {
     try {
       const { getRepoMapService } = await import('../memory/repo-map-service');
+      // Built at the size the composer keeps for this provider, so it is not cut again; the setting is an upper bound.
       const repoMap = await getRepoMapService().buildRepoMap({
         projectPath: instance.workingDirectory,
-        tokenBudget: settings.getAll().repoMapTokenBudget,
+        tokenBudget: Math.min(
+          settings.getAll().repoMapTokenBudget,
+          Math.floor((advisoryCharBudget('repo-map', promptProvider) ?? Infinity) / 4),
+        ),
       });
-      if (repoMap.text.trim()) {
+      // While the on/off trial runs, half of the sessions are built the map but not given it.
+      const arm = repoMapArmFor(instance.id);
+      const trialActive = repoMap.text.trim() !== '' && repoMapTrialActive();
+      if (trialActive) {
+        recordRepoMapArm({
+          event: 'repo-map-arm', instanceId: instance.id, sessionId: instance.sessionId, provider: promptProvider,
+          arm, paths: repoMap.paths, trialEndsAt: REPO_MAP_TRIAL_ENDS_AT,
+        });
+      }
+      if (repoMap.text.trim() && (!trialActive || arm === 'on')) {
         systemPromptComposer.add('repo-map', repoMap.text);
         logger.info('Injected repo map into system prompt', {
           instanceId: instance.id,

@@ -647,3 +647,44 @@ describe('ProjectMemoryBriefService', () => {
     expect(redacted).toContain('package.json');
   });
 });
+
+describe('ProjectMemoryBriefService code index line and wake hint age', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const hint = (id: string, content: string, ageDays: number) => ({
+    targetKind: 'wake_hint' as const, targetId: id, content, importance: 8, room: '/repo',
+    createdAt: Date.now() - ageDays * day, evidenceCount: 1,
+  });
+  const buildBrief = (overrides: Partial<ProjectKnowledgeReadModel>) => new ProjectMemoryBriefService({
+    promptHistory: { getForProject: vi.fn(() => promptAlias([])) },
+    history: { getEntries: vi.fn(() => []) },
+    snippets: { expandSnippetsOnDemand: vi.fn(async () => []) },
+    recall: emptyRecall(),
+    projectKnowledge: { getReadModel: vi.fn(() => projectReadModel(overrides)) },
+  }).buildBrief({ projectPath: '/repo' });
+  const codeIndex = (status: ProjectKnowledgeReadModel['codeIndex']['status']): ProjectKnowledgeReadModel['codeIndex'] => ({
+    projectKey: '/repo', status, fileCount: 0, symbolCount: 0, updatedAt: now, metadata: {},
+    ...(status === 'failed' ? { error: 'limit_exceeded' } : {}),
+  });
+
+  it.each(['failed', 'indexing', 'disabled', 'paused', 'excluded', 'never'] as const)(
+    'adds no code index line when the index is %s, so a brief with nothing else is empty',
+    async (status) => {
+      const brief = await buildBrief({ codeIndex: codeIndex(status) });
+      expect(brief.text).toBe('');
+      expect(brief.sources).toEqual([]);
+    },
+  );
+
+  it('keeps the code index line when the index is ready', async () => {
+    const brief = await buildBrief({ codeIndex: { ...codeIndex('ready'), fileCount: 12, symbolCount: 3 } });
+    expect(brief.text).toContain('[code-index ready]');
+    expect(brief.sources.map((source) => source.type)).toEqual(['code-index-status']);
+  });
+
+  it('does not show a wake hint older than 30 days, and shows one that is 29 days old', async () => {
+    const brief = await buildBrief({ wakeHints: [hint('old', 'Hint from 31 days ago.', 31), hint('young', 'Hint from 29 days ago.', 29)] });
+    expect(brief.text).toContain('Hint from 29 days ago.');
+    expect(brief.text).not.toContain('Hint from 31 days ago.');
+    expect(brief.sources.map((source) => source.id)).toEqual(['wake:young']);
+  });
+});
