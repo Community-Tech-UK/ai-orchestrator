@@ -410,3 +410,29 @@ Applied retirement batches are listed below.
 | docs/plans/2026-11-04-pq-a5-measure_plan_history_c140b45082584b9765b1970a6b6ff15defdb1f2e65b2db48ce7edf090e4f96c8_completed.md | 2026-11-05 | Snapshot of 2026-11-04-pq-a5-measure_history.md |
 | docs/plans/2026-11-04-pq-b4-remote-push-guard_plan_completed.md | 2026-11-05 | Plan Queue programme: queue sessions on remote machines cannot push — implementa |
 | docs/plans/2026-11-04-pq-b4-remote-push-guard_plan_history_36eb3e41de9d7cb1e9a88eb401b0104585953dfb9e38eb3edd82b10a10662a16_completed.md | 2026-11-05 | Tests (all pass) |
+
+## Batch 2026-12-09
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-09-24-codex-compaction-turn-visibility_livetest_completed.md | 2026-11-08 | Codex Compaction Turn Visibility — Live Test |
+| docs/plans/2026-09-24-codex-compaction-turn-visibility_livetest_history_f362e2dc734131b17d49bc3ff246b1aac97a40fb36ed05eb16861fd6c9523497_completed.md | 2026-11-08 |  |
+| docs/plans/2026-10-23-codex-background-work-survives-idle_plan_completed.md | 2026-10-24 | Codex background work survives idle sleep and wakes the agent when it finishes |
+| docs/plans/2026-10-24-agent-leftover-processes_plan_completed.md | 2026-10-24 | AIO stops programs that agents leave running — plan |
+| docs/plans/2026-10-24-pause-everything-and-workload_execution_completed.md | 2026-11-07 | Pause and workload execution log |
+| docs/plans/2026-10-24-pause-everything-and-workload_spec_completed.md | 2026-11-07 | Pause everything for a restart, and a workload slider — spec |
+| docs/plans/2026-10-27-plan-queue-stuck-worker-step-up_plan_completed.md | 2026-11-07 | Plan Queue: hand a stuck worker's document to a stronger model — plan |
+| docs/plans/2026-10-27-plan-queue-stuck-worker-step-up_spec_completed.md | 2026-11-07 | Plan Queue: hand a stuck worker's document to a stronger model — spec |
+| docs/plans/2026-10-28-plan-queue-detached-landing-recovery_plan_completed.md | 2026-11-07 | Plan Queue: recover a checkout left off its branch by an interrupted landing |
+| docs/plans/2026-11-01-emailed-code-verify-click_plan_completed.md | 2026-11-07 | Emailed-code verify click: plan |
+| docs/plans/2026-11-01-emailed-code-verify-click_prompt_completed.md | 2026-11-07 | Prompt: let agents finish emailed-code sign-ups and logins without James |
+| docs/plans/2026-11-02-plan-queue-batched-checks_spec_completed.md | 2026-11-07 | Plan Queue: batched checks (one test run for several finished jobs) |
+| docs/plans/2026-11-02-worktree-cleanup-gaps_plan_completed.md | 2026-11-07 | Worktree clean-up gaps — plan |
+| docs/plans/2026-11-04-pq-b1-land-anyway_plan_completed.md | 2026-11-08 | Plan Queue programme: 'Land anyway' when a person says so — implementation plan |
+| docs/plans/2026-11-04-pq-b1-land-anyway_plan_history_7c2b8b65a518d3417ebeb4043e43e717426d775274e866955e7e4b8c24cd1e06_completed.md | 2026-11-08 | Snapshot of 2026-11-04-pq-b1-land-anyway_history.md |
+| docs/plans/2026-11-04-pq-b2-landing-wait_plan_completed.md | 2026-11-08 | Plan Queue programme: a blocked landing waits instead of parking (4.1 and 4.2) — |
+| docs/plans/2026-11-04-pq-b2-landing-wait_plan_history_ec698b384538d9381fbc8e48c23a751f849ba575ada22c206b635da4591ccd6a_completed.md | 2026-11-08 |  |
+| docs/plans/2026-11-04-pq-b3-report-ready_plan_history_da825bb16ac1b5425e47024f8b04f715ace354a40fcddc707e9376cbf1a1e589_completed.md | 2026-11-08 |  |
+| docs/plans/2026-11-04-pq-c1-deferred-checks_plan_completed.md | 2026-11-08 | Plan Queue programme: deferred checks, finding kinds and a passed plan always cl |
+| docs/plans/2026-11-04-pq-c2-step-up-code-only_plan_completed.md | 2026-11-08 | Plan Queue programme: step up only for code problems — implementation plan |
+| docs/plans/2026-11-05-one-time-code-field-stop_plan_completed.md | 2026-11-07 | Plan — two-factor stop driven by the page's own code box |
