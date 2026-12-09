@@ -152,7 +152,7 @@ export const PAUSE_SETTING_VALIDATORS: Partial<{
   codexTurnCeilingHarnessWorkStopTokens: tokenThreshold<'codexTurnCeilingHarnessWorkStopTokens'>(),
   codexTurnCeilingChatsWrapUpTokens: tokenThreshold<'codexTurnCeilingChatsWrapUpTokens'>(),
   codexTurnCeilingChatsStopTokens: tokenThreshold<'codexTurnCeilingChatsStopTokens'>(),
-  codexCheckerSkillCatalog: oneOf<'codexCheckerSkillCatalog'>('trial', 'full', 'omit'),
+  codexCheckerSkillCatalog: oneOf<'codexCheckerSkillCatalog'>('full', 'omit'),
   pauseFeatureEnabled: asBoolean<'pauseFeatureEnabled'>(),
   pauseOnVpnEnabled: asBoolean<'pauseOnVpnEnabled'>(),
   pauseTreatExistingVpnAsActive: asBoolean<'pauseTreatExistingVpnAsActive'>(),

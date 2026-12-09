@@ -12,12 +12,9 @@ export type CodexTrialArm = 'cheaper' | 'full' | 'off' | 'unassigned';
 export type CodexChatsSetting = 'economy' | 'full' | 'off' | 'trial';
 export type CodexHarnessWorkSetting = 'off' | 'full' | 'trial';
 export type CodexTuningSetting = 'harness' | 'codex';
-/** Which skills catalog a thread gets: Codex's own (chats), the 1,500-token cap, or none (checker trial). */
+/** Which skills catalog a thread gets: Codex's own (chats), the 1,500-token cap, or none (checkers set to omit). */
 export type CodexSkillCatalog = 'native' | 'capped' | 'omitted';
-export type CodexCheckerCatalogSetting = 'trial' | 'full' | 'omit';
-export type CodexCheckerArm = 'control' | 'candidate' | 'unassigned';
-/** The checker catalog trial has its own salt, so its half-and-half split is independent of the helper-agent trial. */
-export const CHECKER_CATALOG_TRIAL = 'checker-catalog';
+export type CodexCheckerCatalogSetting = 'full' | 'omit';
 
 /** Requests above this many input tokens are billed at a higher rate for the whole request. */
 const MACHINE_CONTEXT_WINDOW = 272_000;
@@ -38,16 +35,11 @@ export interface CodexThreadPolicy {
   armKey?: string | null;
   armSource?: TrialKeySource | null;
   catalog?: CodexSkillCatalog;
-  checkerArm?: CodexCheckerArm;
 }
 
-/** The checker catalog trial's half: a salted hash of the same durable trial key. */
-export function codexCheckerArm(key: string | null | undefined): CodexCheckerArm {
-  return key ? createHash('sha256').update(`${CHECKER_CATALOG_TRIAL}:${key}`).digest()[0] % 2 === 0 ? 'control' : 'candidate' : 'unassigned';
-}
-
+/** Anything but `omit` shows the list, so a stored `'trial'` from the ended skills-list trial reads as `full`. */
 export function codexCheckerCatalogSetting(value: unknown): CodexCheckerCatalogSetting {
-  return value === 'full' || value === 'omit' ? value : 'trial';
+  return value === 'omit' ? 'omit' : 'full';
 }
 
 /** The same raw key always picks the same half of its trial. */
@@ -95,7 +87,6 @@ export function resolveCodexThreadPolicy(input: {
   arm?: CodexTrialArm;
   queueRole?: string;
   checkerCatalogSetting?: CodexCheckerCatalogSetting;
-  checkerArm?: CodexCheckerArm;
 }): CodexThreadPolicy {
   const harnessWork = CODEX_HARNESS_WORK_KINDS.includes(input.kind);
   const selected = harnessWork ? input.harnessWorkSetting ?? 'off' : input.chatsSetting ?? 'economy';
@@ -112,8 +103,7 @@ export function resolveCodexThreadPolicy(input: {
   // Plan-queue checkers only. In 0.163.0 the flag removes just the automatic catalog block; skills named
   // in a turn are still injected (see codex-required-skills.ts).
   const checker = !chat && input.queueRole === 'verifier';
-  const checkerSetting = input.checkerCatalogSetting ?? 'trial';
-  const omitCatalog = checker && (checkerSetting === 'omit' || (checkerSetting === 'trial' && input.checkerArm === 'candidate'));
+  const omitCatalog = checker && input.checkerCatalogSetting === 'omit';
   if (omitCatalog) config['skills.include_instructions'] = false;
   const outputLimit = input.tuningSetting === 'codex' ? null : input.kind === 'chat' ? 6000 : 4000;
   const postTurnCompactPercent = input.tuningSetting === 'codex' ? null : input.kind === 'chat' ? 70 : 60;
@@ -125,7 +115,6 @@ export function resolveCodexThreadPolicy(input: {
   return {
     level, config, outputLimit, postTurnCompactPercent, arm,
     catalog: chat ? 'native' : omitCatalog ? 'omitted' : 'capped',
-    ...(checker ? { checkerArm: input.checkerArm ?? 'unassigned' } : {}),
   };
 }
 
@@ -174,7 +163,7 @@ export function codexHelperLevelForSpawn(spawn: Pick<CodexCliConfig, 'sessionKin
 
 /**
  * Whether the controller resolves that a remote Codex plan-queue checker runs without the skills catalog (its
- * setting and trial half), to send to the worker. Fails closed in Electron main like `codexThreadPolicyForConfig`.
+ * setting), to send to the worker. Fails closed in Electron main like `codexThreadPolicyForConfig`.
  */
 export function codexOmitSkillCatalogForSpawn(spawn: Pick<CodexCliConfig, 'sessionKind' | 'trialKey' | 'trialKeySource' | 'trialArm' | 'queueRole'>): boolean {
   return codexThreadPolicyForConfig({ ...spawn }).catalog === 'omitted';
@@ -210,8 +199,7 @@ export function codexThreadPolicyForConfig(config: CodexCliConfig): CodexThreadP
     ...resolveCodexThreadPolicy({ kind, planQueueLargeDocument: config.planQueueLargeDocument, chatsSetting: settings.codexHelperAgentsChats,
       harnessWorkSetting: settings.codexHelperAgentsHarnessWork,
       tuningSetting: settings.codexContextTuning, arm, queueRole: config.queueRole,
-      checkerCatalogSetting: codexCheckerCatalogSetting(settings.codexCheckerSkillCatalog),
-      checkerArm: codexCheckerArm(config.trialKey) }),
+      checkerCatalogSetting: codexCheckerCatalogSetting(settings.codexCheckerSkillCatalog) }),
     arm,
     armKey: config.trialKey ?? null,
     armSource: config.trialKeySource ?? null,

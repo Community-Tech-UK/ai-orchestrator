@@ -542,7 +542,19 @@ function migrateGraphAuthorityToOrganizations(store: SettingsMigrationStore): vo
   store.persistRawSetting(GRAPH_AUTHORITY_ORGANIZATIONS_MIGRATION_KEY, true);
 }
 
+/**
+ * The skills-list trial for Codex checkers ended with the list shown (December 2026). A stored `'trial'` is no longer a
+ * choice the setting accepts, so it becomes `'full'`, the value the checker code already reads it as. Idempotent without
+ * a marker: it only rewrites a value that can no longer be written any other way.
+ */
+function migrateCheckerSkillCatalogTrialEnded(store: SettingsMigrationStore): void {
+  if (store.get('codexCheckerSkillCatalog') !== 'trial') return;
+  store.persistSetting('codexCheckerSkillCatalog', 'full');
+  logger.info('Moved the Codex checker skills list from the ended trial to always shown');
+}
+
 export function runSettingsMigrations(store: SettingsMigrationStore): void {
+  migrateCheckerSkillCatalogTrialEnded(store);
   migrateCostDisplayDecision(store);
   migrateKeepSessionsGoing(store);
   migrateCodexBackupRetention(store);

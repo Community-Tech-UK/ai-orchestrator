@@ -238,7 +238,7 @@ export const SETTINGS_TOOL_POLICY = {
   codexHelperAgentsHarnessWork: open(z.enum(['off', 'full', 'trial'])),
   codexContextTuning: open(z.enum(['harness', 'codex'])),
   claudeHelperAgentModel: open(z.enum(['parent', 'sonnet', 'trial'])),
-  codexCheckerSkillCatalog: open(z.enum(['trial', 'full', 'omit'])),
+  codexCheckerSkillCatalog: open(z.enum(['full', 'omit'])),
   codexTurnCeilingHarnessWorkWrapUpTokens: open(numberSettingSchema('codexTurnCeilingHarnessWorkWrapUpTokens')),
   codexTurnCeilingHarnessWorkStopTokens: open(numberSettingSchema('codexTurnCeilingHarnessWorkStopTokens')),
   codexTurnCeilingChatsWrapUpTokens: open(numberSettingSchema('codexTurnCeilingChatsWrapUpTokens')),

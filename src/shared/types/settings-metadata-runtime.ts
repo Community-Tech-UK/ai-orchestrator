@@ -81,10 +81,9 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'codexCheckerSkillCatalog',
     label: 'Skills list for Codex checkers',
-    description: 'Plan Queue checkers on Codex. Trial is the default: half of the checks, grouped by plan item, run without Codex\'s automatic skills list, which makes every request lighter; a skill a check needs is still loaded by name. A checker keeps its group for its whole life. Applies to checks started after you change it.',
+    description: 'Plan Queue checkers on Codex. By default a check sees Codex\'s automatic skills list. Leaving it out makes every request lighter, and a skill a check needs is still loaded by name. Applies to checks started after you change it.',
     type: 'select', category: 'advanced',
     options: [
-      { value: 'trial', label: 'Trial (half of the checks)' },
       { value: 'full', label: 'Always show the list' },
       { value: 'omit', label: 'Never show the list' },
     ],

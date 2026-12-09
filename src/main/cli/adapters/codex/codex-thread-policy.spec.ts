@@ -20,7 +20,7 @@ vi.mock('../../../logging/logger', () => ({ getLogger: () => logMock }));
 import { CodexCliAdapter } from '../codex-cli-adapter';
 import type { CodexCliConfig } from '../codex-adapter-config';
 import {
-  resolveCodexThreadPolicy, resolveTrialArm, codexCheckerArm, codexThreadPolicyForConfig, codexExecPolicyArgs, _resetCodexThreadPolicyForTesting,
+  resolveCodexThreadPolicy, resolveTrialArm, codexCheckerCatalogSetting, codexThreadPolicyForConfig, codexExecPolicyArgs, _resetCodexThreadPolicyForTesting,
   codexHelperLevelForSpawn,
   codexOmitSkillCatalogForSpawn,
 } from './codex-thread-policy';
@@ -67,55 +67,52 @@ describe('Codex machine thread policy',()=>{
   });
 });
 
-describe('Codex checker skills catalog trial', () => {
+describe('Codex checker skills catalog', () => {
   const checker = (extra: Partial<Parameters<typeof resolveCodexThreadPolicy>[0]> = {}) =>
-    resolveCodexThreadPolicy({ kind: 'plan-queue', harnessWorkSetting: 'full', queueRole: 'verifier', checkerArm: 'candidate', ...extra });
+    resolveCodexThreadPolicy({ kind: 'plan-queue', harnessWorkSetting: 'full', queueRole: 'verifier', ...extra });
 
-  it('omits the catalog for a checker in the candidate arm only, and keeps the cap key', () => {
-    const candidate = checker();
-    expect(candidate.config['skills.include_instructions']).toBe(false);
-    expect(candidate.config['skills.max_context_tokens']).toBe(1500);
-    expect(candidate.catalog).toBe('omitted');
-    expect(candidate.checkerArm).toBe('candidate');
-    const control = checker({ checkerArm: 'control' });
-    expect(control.config).not.toHaveProperty('skills.include_instructions');
-    expect(control.catalog).toBe('capped');
-    expect(checker({ checkerArm: 'unassigned' }).config).not.toHaveProperty('skills.include_instructions');
+  it('shows the list (capped) for a checker unless the setting says omit, and records which catalog it asked for', () => {
+    for (const checkerCatalogSetting of ['full' as const, undefined]) {
+      const shown = checker({ checkerCatalogSetting });
+      expect(shown.config).not.toHaveProperty('skills.include_instructions');
+      expect(shown.config['skills.max_context_tokens']).toBe(1500);
+      expect(shown.catalog).toBe('capped');
+    }
+    const omitted = checker({ checkerCatalogSetting: 'omit' });
+    expect(omitted.config['skills.include_instructions']).toBe(false);
+    expect(omitted.config['skills.max_context_tokens']).toBe(1500);
+    expect(omitted.catalog).toBe('omitted');
   });
 
-  it('honours the explicit setting over the arm, and never touches workers, triage or chats', () => {
-    expect(checker({ checkerCatalogSetting: 'full' }).config).not.toHaveProperty('skills.include_instructions');
-    expect(checker({ checkerCatalogSetting: 'omit', checkerArm: 'control' }).config['skills.include_instructions']).toBe(false);
+  it('records no checker half in the policy', () => {
+    expect(checker({ checkerCatalogSetting: 'omit' })).not.toHaveProperty('checkerArm');
+    expect(checker()).not.toHaveProperty('checkerArm');
+  });
+
+  it('omits only for verifiers: never workers, triage, other work or chats', () => {
     for (const queueRole of ['worker', 'triage', undefined]) {
-      const other = checker({ queueRole });
-      expect(other.config).not.toHaveProperty('skills.include_instructions');
-      expect(other.checkerArm).toBeUndefined();
+      expect(checker({ queueRole, checkerCatalogSetting: 'omit' }).config).not.toHaveProperty('skills.include_instructions');
     }
-    const chat = resolveCodexThreadPolicy({ kind: 'chat', queueRole: 'verifier', checkerArm: 'candidate' });
+    const chat = resolveCodexThreadPolicy({ kind: 'chat', queueRole: 'verifier', checkerCatalogSetting: 'omit' });
     expect(chat.config).not.toHaveProperty('skills.include_instructions');
     expect(chat.catalog).toBe('native');
   });
 
-  it('splits on its own salt, so related sessions share an arm and it is independent of the helper-agent trial', () => {
-    expect(codexCheckerArm('queue-item')).toBe(codexCheckerArm('queue-item'));
-    const keys = Array.from({ length: 400 }, (_, index) => `item-${index}`);
-    const checkerArms = keys.map((key) => codexCheckerArm(key));
-    const helperArms = keys.map((key) => resolveTrialArm(key, 'trial', false));
-    expect(checkerArms.filter((arm) => arm === 'candidate').length).toBeGreaterThan(150);
-    expect(checkerArms.filter((arm) => arm === 'candidate').length).toBeLessThan(250);
-    expect(checkerArms.some((arm, index) => (arm === 'candidate') !== (helperArms[index] === 'cheaper'))).toBe(true);
-    expect(codexCheckerArm(undefined)).toBe('unassigned');
+  it('reads anything that is not omit as full, so a stored trial value shows the list', () => {
+    expect(codexCheckerCatalogSetting('omit')).toBe('omit');
+    for (const stored of ['full', 'trial', 'nonsense', undefined, null, 3]) expect(codexCheckerCatalogSetting(stored)).toBe('full');
   });
 
-  it('reads the queue role, trial key and setting from the spawn config', () => {
+  it('reads the queue role and setting from the spawn config; a stored trial value keeps the list', () => {
     settingsMock.value = { codexHelperAgentsHarnessWork: 'full', codexCheckerSkillCatalog: 'omit' };
     const omitted = codexThreadPolicyForConfig({ sessionKind: 'plan-queue', queueRole: 'verifier', trialKey: 'item-1' });
     expect(omitted.config['skills.include_instructions']).toBe(false);
-    settingsMock.value = { codexHelperAgentsHarnessWork: 'full', codexCheckerSkillCatalog: 'nonsense' };
-    const arm = codexCheckerArm('item-1');
-    const trial = codexThreadPolicyForConfig({ sessionKind: 'plan-queue', queueRole: 'verifier', trialKey: 'item-1' });
-    expect(trial.checkerArm).toBe(arm);
-    expect('skills.include_instructions' in trial.config).toBe(arm === 'candidate');
+    for (const stored of ['trial', 'nonsense']) {
+      settingsMock.value = { codexHelperAgentsHarnessWork: 'full', codexCheckerSkillCatalog: stored };
+      const shown = codexThreadPolicyForConfig({ sessionKind: 'plan-queue', queueRole: 'verifier', trialKey: 'item-1' });
+      expect(shown.config).not.toHaveProperty('skills.include_instructions');
+      expect(shown.catalog).toBe('capped');
+    }
     expect(codexThreadPolicyForConfig({ sessionKind: 'plan-queue', trialKey: 'item-1' }).config).not.toHaveProperty('skills.include_instructions');
   });
 });
@@ -219,7 +216,7 @@ describe('codexThreadPolicyForConfig settings resolution', () => {
     expect(codexThreadPolicyForConfig({ ...omit, omitSkillCatalog: false }).catalog).toBe('capped');
   });
 
-  it('resolves, from the controller settings and arm, whether a remote checker omits the catalog', () => {
+  it('resolves, from the controller settings, whether a remote checker omits the catalog', () => {
     const verifier = { sessionKind: 'plan-queue' as const, queueRole: 'verifier' };
     settingsMock.value = { codexCheckerSkillCatalog: 'omit' };
     expect(codexOmitSkillCatalogForSpawn({ ...verifier, trialKey: 'k' })).toBe(true);
@@ -227,7 +224,7 @@ describe('codexThreadPolicyForConfig settings resolution', () => {
     settingsMock.value = { codexCheckerSkillCatalog: 'full' };
     expect(codexOmitSkillCatalogForSpawn({ ...verifier, trialKey: 'k' })).toBe(false);
     settingsMock.value = { codexCheckerSkillCatalog: 'trial' };
-    expect(codexOmitSkillCatalogForSpawn({ ...verifier, trialKey: 'k' })).toBe(codexCheckerArm('k') === 'candidate');
+    expect(codexOmitSkillCatalogForSpawn({ ...verifier, trialKey: 'k' })).toBe(false);
   });
 
   it('resolves the level a controller sends to a worker from its own settings and arm', () => {

@@ -15,8 +15,8 @@ export interface CodexSessionPolicyRecord {
   applied:boolean;
   /** Names of the per-thread overrides sent (empty when Codex rejected them), so each trial arm's exact settings are on record. Names only, never values. */
   configKeys?:string[];
-  /** Skills catalog the overrides asked for ('native' when none were accepted), not one Codex confirmed. Also the checker-catalog trial arm for plan-queue checkers (Oct-2 Phase D Steps 2.1 and 3). */
-  catalog?:'native'|'capped'|'omitted';checkerArm?:'control'|'candidate'|'unassigned';
+  /** Skills catalog the overrides asked for ('native' when none were accepted), not one Codex confirmed. */
+  catalog?:'native'|'capped'|'omitted';
   /** Helper trial exposure, independent of context/output tuning compatibility. */
   helperPolicyApplied?:boolean;
   /** Override keys Codex rejected (a retry drops only these), the window in force and whether a large plan was exempt from the 272K cap. */

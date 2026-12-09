@@ -100,15 +100,15 @@ describe('Codex trial logging in the session-policy log', () => {
   const checkerPolicy = {
     level: 'full' as const,
     config: { 'skills.max_context_tokens': 1500, 'skills.include_instructions': false, tool_output_token_limit: 4000 },
-    outputLimit: 4000, postTurnCompactPercent: null, catalog: 'omitted' as const, checkerArm: 'candidate' as const,
+    outputLimit: 4000, postTurnCompactPercent: null, catalog: 'omitted' as const,
   };
 
-  it('records the arm, the override key names and the catalog of a started thread', async () => {
+  it('records the override key names and the catalog of a started thread', async () => {
     const request = vi.fn().mockResolvedValue({ threadId: 'thread-1' });
     const config: CodexCliConfig = { sessionKind: 'plan-queue', trialKey: 'item-1', queueRole: 'verifier' };
     await startCodexThread({ request }, { cwd: '/repo' }, checkerPolicy, config);
     expect(recorded()[0]).toMatchObject({
-      threadId: 'thread-1', sessionKind: 'plan-queue', operation: 'start', applied: true, catalog: 'omitted', checkerArm: 'candidate',
+      threadId: 'thread-1', sessionKind: 'plan-queue', operation: 'start', applied: true, catalog: 'omitted',
       configKeys: ['skills.include_instructions', 'skills.max_context_tokens', 'tool_output_token_limit'],
     });
     expect(config.skillCatalogOmitted).toBe(true);
@@ -118,7 +118,7 @@ describe('Codex trial logging in the session-policy log', () => {
     const request = vi.fn().mockRejectedValueOnce(new Error('unsupported skills.include_instructions')).mockResolvedValue({ threadId: 'thread-2' });
     const config: CodexCliConfig = { sessionKind: 'plan-queue', trialKey: 'item-1', queueRole: 'verifier' };
     await resumeCodexThread({ request }, { threadId: 'thread-2' }, checkerPolicy, config);
-    expect(recorded()[0]).toMatchObject({ threadId: 'thread-2', operation: 'resume', applied: false, catalog: 'capped', configKeys: ['skills.max_context_tokens', 'tool_output_token_limit'], rejectedKeys: ['skills.include_instructions'], checkerArm: 'candidate' });
+    expect(recorded()[0]).toMatchObject({ threadId: 'thread-2', operation: 'resume', applied: false, catalog: 'capped', configKeys: ['skills.max_context_tokens', 'tool_output_token_limit'], rejectedKeys: ['skills.include_instructions'] });
     expect(config.skillCatalogOmitted).toBe(false);
   });
 
@@ -132,7 +132,6 @@ describe('Codex trial logging in the session-policy log', () => {
     await startCodexThread({ request }, { cwd: '/repo' }, chatPolicy, { trialKey: 'chat-1', trialArm: 'cheaper' });
     const [record] = recorded();
     expect(record).toMatchObject({ arm: 'cheaper', level: 'economy', catalog: 'native', configKeys: ['agents.default_subagent_reasoning_effort', 'features.multi_agent_v2.multi_agent_mode_hint_text'] });
-    expect(record).not.toHaveProperty('checkerArm');
     expect(JSON.stringify(record)).not.toContain('fork_turns');
   });
 });

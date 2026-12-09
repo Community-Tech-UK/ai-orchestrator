@@ -73,6 +73,5 @@ function logPolicy(threadId: string | undefined, policy: CodexThreadPolicy, conf
     configKeys: Object.keys(attempt.config).sort(),
     // The catalog the surviving overrides ask for. Codex 0.167.0 accepts unknown keys silently and its reply does not echo
     // the settings in force, so this is what was requested, not what Codex confirmed.
-    ...(policy.catalog ? { catalog: attempt.config['skills.include_instructions'] === false ? 'omitted' as const : attempt.config['skills.max_context_tokens'] !== undefined ? 'capped' as const : 'native' as const } : {}),
-    ...(policy.checkerArm ? { checkerArm: policy.checkerArm } : {}) });
+    ...(policy.catalog ? { catalog: attempt.config['skills.include_instructions'] === false ? 'omitted' as const : attempt.config['skills.max_context_tokens'] !== undefined ? 'capped' as const : 'native' as const } : {}) });
 }

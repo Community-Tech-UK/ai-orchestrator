@@ -6,8 +6,8 @@
  * `TokenLeverSettings`.
  */
 
-/** Codex plan-queue checkers: Codex's automatic skills list kept, left out, or half and half by plan item. */
-export type CodexCheckerSkillCatalogSetting = 'trial' | 'full' | 'omit';
+/** Codex plan-queue checkers: Codex's automatic skills list kept (`full`) or left out (`omit`). */
+export type CodexCheckerSkillCatalogSetting = 'full' | 'omit';
 
 export interface TokenTrialSettings {
   codexCheckerSkillCatalog: CodexCheckerSkillCatalogSetting;

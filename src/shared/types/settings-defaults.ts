@@ -168,8 +168,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   codexHelperAgentsHarnessWork: 'off',
   codexContextTuning: 'harness',
   claudeHelperAgentModel: 'parent',
-  // Checker skills-catalog trial (Oct-2 Phase D Step 3). A literal: this module is in the context worker's import closure.
-  codexCheckerSkillCatalog: 'trial',
+  // A literal: this module is in the context worker's import closure.
+  codexCheckerSkillCatalog: 'full',
   cumulativeTokenCompactionTrigger: 0, // disabled by default (opt-in cost cap)
   compactionDecisionLogEnabled: false, // opt-in decision log on restart-with-summary compaction
   coldCacheCompactFirst: true, // Phase 0 real summaries are available; the offer remains optional at send.

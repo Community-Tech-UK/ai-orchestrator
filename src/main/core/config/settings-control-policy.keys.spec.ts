@@ -96,8 +96,8 @@ describe('memory notes retrieval setting', () => {
   });
 });
 
-const tokenTrialSettings: Pick<AppSettings, keyof TokenTrialSettings> = { codexCheckerSkillCatalog: 'trial' };
-const tokenTrialChoices = { codexCheckerSkillCatalog: ['trial', 'full', 'omit'] };
+const tokenTrialSettings: Pick<AppSettings, keyof TokenTrialSettings> = { codexCheckerSkillCatalog: 'full' };
+const tokenTrialChoices = { codexCheckerSkillCatalog: ['full', 'omit'] };
 describe('checker skills-catalog setting on all seven surfaces', () => {
   it('extends AppSettings with a literal default', () => {
     expect(DEFAULT_SETTINGS).toMatchObject(tokenTrialSettings);
@@ -113,7 +113,8 @@ describe('checker skills-catalog setting on all seven surfaces', () => {
       expect(coerceRendererSettingValue(key, value).value).toBe(value);
       expect(PAUSE_SETTING_VALIDATORS[key]?.(value)).toEqual({ ok: true, value });
     }
-    for (const value of ['invalid-placeholder', '', null, 1, true]) {
+    // 'trial' ended in December 2026; a stored one is rewritten to 'full' on load (settings-migrations.checker-skill-catalog spec).
+    for (const value of ['invalid-placeholder', 'trial', '', null, 1, true]) {
       expect(() => coerceWritableSettingValue(key, value)).toThrow();
       expect(() => coerceRendererSettingValue(key, value)).toThrow();
       expect(PAUSE_SETTING_VALIDATORS[key]?.(value as never)?.ok).toBe(false);
