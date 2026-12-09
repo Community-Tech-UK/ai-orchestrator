@@ -47,6 +47,7 @@ describe('Harness requests against the generated Codex manifest', () => {
     expect(requests[0]!.params['config']).toEqual({
       tool_output_token_limit: 6000,
       model_post_turn_compact_threshold_percent: 70,
+      'features.multi_agent_v2.multi_agent_mode_hint_text': expect.stringContaining('fork_turns="none"'),
     });
     expect(requests[1]!.params['excludeTurns']).toBe(true);
     expect(turnParams).toEqual({ summary: 'auto', outputSchema: { type: 'object' }, effort: 'high', serviceTier: 'priority' });

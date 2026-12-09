@@ -34,11 +34,24 @@ function asElectronMain(): void {
 }
 
 describe('Codex machine thread policy',()=>{
-  it('keeps the clean-helper hint in the economy chat arm only', () => {
-    const candidate = resolveCodexThreadPolicy({ kind: 'chat', chatsSetting: 'trial', arm: 'cheaper' });
-    expect(candidate.config['features.multi_agent_v2.multi_agent_mode_hint_text']).toContain('fork_turns="none"');
-    expect(resolveCodexThreadPolicy({ kind: 'chat', chatsSetting: 'trial', arm: 'full' }).config).not.toHaveProperty('features.multi_agent_v2.multi_agent_mode_hint_text');
-    expect(resolveCodexThreadPolicy({ kind: 'plan-queue', harnessWorkSetting: 'full' }).config).not.toHaveProperty('features.multi_agent_v2.multi_agent_mode_hint_text');
+  it('gives the clean-helper hint by level, withholding it from a Full chat inside a trial', () => {
+    const key = 'features.multi_agent_v2.multi_agent_mode_hint_text';
+    const economy = resolveCodexThreadPolicy({ kind: 'chat', chatsSetting: 'economy' }).config[key];
+    expect(economy).toContain('Start helpers only when asked');
+    expect(economy).toContain('fork_turns="none"');
+    expect(resolveCodexThreadPolicy({ kind: 'chat', chatsSetting: 'trial', arm: 'cheaper' }).config[key]).toBe(economy);
+    // Full outside a trial: the second sentence only, so it starts no fewer helpers.
+    const full = resolveCodexThreadPolicy({ kind: 'chat', chatsSetting: 'full' }).config[key];
+    expect(full).toBe('Pass fork_turns="none" and put everything the helper needs in the message.');
+    expect(economy).toContain(full as string);
+    // Full inside a trial (either unassigned or the full half): none.
+    expect(resolveCodexThreadPolicy({ kind: 'chat', chatsSetting: 'trial', arm: 'full' }).config).not.toHaveProperty(key);
+    expect(resolveCodexThreadPolicy({ kind: 'chat', chatsSetting: 'trial', arm: 'unassigned' }).config).not.toHaveProperty(key);
+    // Off and every non-chat kind: none.
+    expect(resolveCodexThreadPolicy({ kind: 'chat', chatsSetting: 'off' }).config).not.toHaveProperty(key);
+    for (const setting of ['off', 'full'] as const) {
+      expect(resolveCodexThreadPolicy({ kind: 'plan-queue', harnessWorkSetting: setting, chatsSetting: 'full' }).config).not.toHaveProperty(key);
+    }
   });
   it.each(['child', 'loop', 'plan-queue', 'automation', 'review'] as const)('caps the skills catalog for %s even when helper agents are off', (kind) => {
     expect(resolveCodexThreadPolicy({ kind, harnessWorkSetting: 'off' }).config['skills.max_context_tokens']).toBe(1500);
@@ -179,10 +192,14 @@ describe('codexThreadPolicyForConfig settings resolution', () => {
       config: { 'agents.default_subagent_reasoning_effort': 'medium', 'agents.max_concurrent_threads_per_session': 2,
         'features.multi_agent_v2.multi_agent_mode_hint_text': hint },
     });
-    // No sent level, a full level and a non-chat economy-looking level add no hint.
+    // A sent full level gets the second sentence only, a sent off level none, no sent level none, and non-chat kinds none.
+    expect(codexThreadPolicyForConfig({ sessionKind: 'chat', helperLevel: 'full' }).config).toEqual({
+      'features.multi_agent_v2.multi_agent_mode_hint_text': 'Pass fork_turns="none" and put everything the helper needs in the message.',
+    });
+    expect(codexThreadPolicyForConfig({ sessionKind: 'chat', helperLevel: 'off' }).config).toEqual({ 'agents.enabled': false });
     expect(codexThreadPolicyForConfig({ sessionKind: 'chat' }).config).toEqual({});
-    expect(codexThreadPolicyForConfig({ sessionKind: 'chat', helperLevel: 'full' }).config).toEqual({});
     expect(codexThreadPolicyForConfig({ sessionKind: 'plan-queue', helperLevel: 'economy' }).config).not.toHaveProperty('features.multi_agent_v2.multi_agent_mode_hint_text');
+    expect(codexThreadPolicyForConfig({ sessionKind: 'plan-queue', helperLevel: 'full' }).config).not.toHaveProperty('features.multi_agent_v2.multi_agent_mode_hint_text');
     // Non-chat kinds also get the fixed skills cap, which needs no setting; chats keep Codex's own list size.
     expect(codexThreadPolicyForConfig({ sessionKind: 'loop', helperLevel: 'off' }).config).toEqual({ 'agents.enabled': false, 'skills.max_context_tokens': 1500 });
     for (const sessionKind of ['loop', 'plan-queue', 'child', 'automation', 'review'] as const) {

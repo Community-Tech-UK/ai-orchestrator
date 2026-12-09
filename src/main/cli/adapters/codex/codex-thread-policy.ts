@@ -61,8 +61,16 @@ export function resolveTrialArm(
   return firstByte % 2 === 0 ? (isHarnessWork ? 'off' : 'cheaper') : 'full';
 }
 
-/** Helper-agent overrides for a resolved level; the one source for both the controller and a remote worker. */
-function helperAgentConfig(level: CodexThreadPolicy['level'], chat: boolean): Record<string, unknown> {
+/** The hint's two sentences. Cheaper chats get both; Full chats get only the second, so they start no fewer helpers. */
+const HELPER_START_RULE = 'Start helpers only when asked or when the work is independent and long.';
+const HELPER_START_CLEAN = 'Pass fork_turns="none" and put everything the helper needs in the message.';
+
+/**
+ * Helper-agent overrides for a resolved level; the one source for both the controller and a remote worker.
+ * `chatOutsideTrial` is true for a chat whose setting is not `'trial'`: a Full chat inside a running trial gets no hint,
+ * because the chat half of the trial compares Cheaper with an untouched Full.
+ */
+function helperAgentConfig(level: CodexThreadPolicy['level'], chat: boolean, chatOutsideTrial: boolean): Record<string, unknown> {
   const config: Record<string, unknown> = level === 'off'
     ? { 'agents.enabled': false }
     : level === 'economy'
@@ -70,7 +78,9 @@ function helperAgentConfig(level: CodexThreadPolicy['level'], chat: boolean): Re
       : {};
   // Chats only: helpers start clean (fork_turns "none") instead of re-reading the parent conversation.
   if (chat && level === 'economy') {
-    config['features.multi_agent_v2.multi_agent_mode_hint_text'] = 'Start helpers only when asked or when the work is independent and long. Pass fork_turns="none" and put everything the helper needs in the message.';
+    config['features.multi_agent_v2.multi_agent_mode_hint_text'] = `${HELPER_START_RULE} ${HELPER_START_CLEAN}`;
+  } else if (chat && level === 'full' && chatOutsideTrial) {
+    config['features.multi_agent_v2.multi_agent_mode_hint_text'] = HELPER_START_CLEAN;
   }
   return config;
 }
@@ -95,7 +105,7 @@ export function resolveCodexThreadPolicy(input: {
       : arm === 'cheaper' && !harnessWork ? 'economy' : 'full'
     : selected;
   const chat = input.kind === 'chat';
-  const config = helperAgentConfig(level, chat);
+  const config = helperAgentConfig(level, chat, selected !== 'trial');
   // Verified in the installed 0.163.0 config schema (20 October 2026, by the branch worker; not re-run here).
   // Ordinary helper children are included; personal chats retain Codex's budget.
   if (!chat) config['skills.max_context_tokens'] = MACHINE_SKILLS_MAX_CONTEXT_TOKENS;
@@ -134,7 +144,10 @@ export function _resetCodexThreadPolicyForTesting(): void {
  * What a worker without a settings store sends. The worker cannot read the controller's settings, so the only
  * overrides it applies are the helper-agent ones for the level the controller resolved and sent with the spawn
  * (`helperLevel`), the fixed skills cap for non-chat kinds, which no setting changes, and the checker's catalog
- * omission when the controller resolved it (`omitSkillCatalog`); with none, Codex's own defaults.
+ * omission when the controller resolved it (`omitSkillCatalog`); with none, Codex's own defaults. A sent level gets
+ * the same hint text as on the controller. The one case the worker cannot see is a trial: a Full chat in a running
+ * chat trial arrives as a plain `full` level and so gets the Full-chat sentence the controller withholds there.
+ * With no level sent the worker adds no hint.
  */
 function noPerThreadConfigPolicy(config: CodexCliConfig): CodexThreadPolicy {
   const level = config.helperLevel ?? 'full';
@@ -145,7 +158,7 @@ function noPerThreadConfigPolicy(config: CodexCliConfig): CodexThreadPolicy {
     ...(omitCatalog ? { 'skills.include_instructions': false } : {}),
   };
   return {
-    level, config: { ...helperAgentConfig(level, chat), ...skills }, outputLimit: null, postTurnCompactPercent: null,
+    level, config: { ...helperAgentConfig(level, chat, config.helperLevel !== undefined), ...skills }, outputLimit: null, postTurnCompactPercent: null,
     catalog: chat ? 'native' : omitCatalog ? 'omitted' : 'capped',
     arm: 'unassigned', armKey: config.trialKey ?? null, armSource: config.trialKeySource ?? null,
   };

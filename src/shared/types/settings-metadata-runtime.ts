@@ -40,8 +40,8 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
     description: 'Codex can start its own helper agents. Each one costs about as much as the main agent. Trial runs half of your Codex sessions on Cheaper and half on Full, so Harness can compare the two. Applies when a Codex session starts or resumes.',
     type: 'select', category: 'advanced',
     options: [
-      { value: 'economy', label: 'Cheaper: medium effort, at most 2 helpers at a time' },
-      { value: 'full', label: 'Full: Codex decides' },
+      { value: 'economy', label: 'Cheaper: medium effort, at most 2 helpers at a time, helpers start clean' },
+      { value: 'full', label: 'Full: Codex decides, helpers start clean' },
       { value: 'off', label: 'Off' },
       { value: 'trial', label: 'Trial: compare cheaper and full' },
     ],
