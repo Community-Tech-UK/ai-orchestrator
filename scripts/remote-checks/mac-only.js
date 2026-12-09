@@ -21,6 +21,8 @@ const MAC_ONLY_SPECS = [
   'scripts/remote-checks/remote-run.linux.spec.ts',
   // iPhone work only ever runs on a Mac, and its stand-in test Mac needs PlistBuddy.
   'scripts/remote-ios/remote-ios.darwin.spec.ts',
+  // Its whole-run tests need a Mac where sandbox-exec works (the test Mac); elsewhere they skip.
+  'scripts/remote-checks/codex-hook-probe.spec.ts',
   // Needs the plan lifecycle guard from James's home folder; a test Mac needs a copy at the same path.
   'src/main/plan-queue/plan-queue-history-landing.spec.ts',
 ];
