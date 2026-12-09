@@ -988,6 +988,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1268 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 8 December 2026.** When a Codex session could not start because the live-test tool-server overlay was refused, the session's error Details said only "Failed to prepare isolated CODEX_HOME; refusing to start Codex without state isolation"; the cause (the overlay rule) appeared only in a warning in `app.log`. Any other reason the session home could not be prepared was hidden the same way. | [LT-1268 detail](#lt-1268) | Capability repair live check |
 | LT-1267 | P2 | **REPRODUCED LIVE 8 December 2026; NOT REPAIRED.** Submitting a saved-login form with `expectUrlChange` returns `outcome: "failed"` (`browser_effect_observation_unverified`) although the click was sent and the sign-in worked; the expected result is `succeeded` / `browser_click_sent_page_protected`. Seen on windows-pc and ct-test-mac, extension 0.2.64. | [LT-1267 detail](#lt-1267) | Separate repair |
 | LT-1252 | P3 | **FIXED in the computers-remote-first queue branch (not yet on main), verified live on a Windows PC dev copy 7 December 2026.** On Settings, Other computers, changing a control from the keyboard usually dropped keyboard focus to the page body (12 of 16 changes on a test-Mac dev copy). The change itself saved correctly. With the fix, focus stayed on the control for 20 of 20 changes (10 of 20 on the same build with the fix switched off). A project's Check button is fixed too, covered by a component test only. | [LT-1252 detail](#lt-1252) | [Computers page live checks](2026-11-07-computers-remote-first_livetest.md) |
+| LT-1270 | P3 | **FOUND IN DATA 9 December 2026; NOT REPAIRED.** The Cursor reviewer reached its 120-second review deadline 230 times and finished 31 times in the app log's window (3 to 9 December), so an automatic review that picks Cursor almost never gets Cursor's answer. Whether Cursor is slow or hung is not known. [Detail](#lt-1270) | [Close-the-trials Step 8 finding](2026-12-06-dec-02-close-the-trials_history.md) | Separate repair |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -17549,3 +17550,25 @@ Source reading, borne out by the re-check: every control in `computers-list.comp
 
 After a change from the keyboard, focus stays on the control that was changed (for a reorder, on the same row's button that was pressed). Either leave controls enabled during a save and ignore a second change until it finishes, or put focus back on the control by id when the save ends. Acceptance: a component test that changes each kind of control and asserts the focused element is that control, and a keyboard re-check in the dev app: Tab to Move down, press Enter, press Enter again without Tabbing, and the row moves twice.
 
+
+<a id="lt-1270"></a>
+
+## LT-1270
+
+### LT-1270 — The Cursor reviewer almost always runs out its 120-second deadline
+
+**Status: found in Harness's own logs on 9 December 2026; not repaired.**
+
+Source: December plan 02 (close the trials), Step 8, review-failure finding; counts are in that plan's history file.
+
+### Observed behaviour
+
+In `app.log` from 3 to 9 December 2026, `Review exceeded its operation deadline` was logged 230 times for `cursor` (timeout 120000 ms) and 36 times for `antigravity` (300000 ms). In the same window `Review completed` was logged 31 times for `cursor` (median 84 s, 90th percentile 116 s) and 123 times for `antigravity` (median 152 s, 90th percentile 264 s). Cursor therefore finished about 12% of the time it was asked; antigravity about 77%. Across all cost rows since 20 October, Cursor review calls end `cancelled` 1,406 times against 611 `success`. Of 31 review dispatches in that window with no review verdict recorded, 18 had a deadline line.
+
+### Root cause
+
+Not proved. `REVIEWER_TIMEOUT_FLOOR_MS` (`cross-model-review-service.ts:79`) raises `codex` and `antigravity` to 300 seconds and leaves every other reviewer at the configured value (120 seconds here), the same cause that note gives for Antigravity's earlier cut-offs. The Cursor successes that did finish sit close to the cap, so the deadline may simply be too short; Cursor runs that hang until the deadline would look the same in these logs. Raising the number blind could add 180 seconds of wasted spend to every hung run, so no change was made.
+
+### Required behaviour and acceptance
+
+Find out whether Cursor review runs that pass 120 seconds finish (run one with a longer deadline on a test copy and record the duration), then either add a `cursor` floor beside the two existing ones with a spec in `cross-model-review-service.spec.ts` (the existing floor cases are near line 1026), or stop picking Cursor for automatic reviews. Acceptance: over a week of app logs the share of Cursor review dispatches that reach their deadline is under 25%, or Cursor is no longer dispatched.
