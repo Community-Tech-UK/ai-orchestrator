@@ -100,7 +100,9 @@ const BUDGET = {
   // 13 Nov: the livetest worker starts its dev app on the test Mac with a named command and port, instead of building
   // here. Measured: livetest worker 5,289, livetest step-up 7,321 before the capability-gap rules. 14 Nov (Step 8): it
   // no longer repeats the autonomy rules in its own bullet; ceilings round up to 100 (see the 14 Nov note above).
-  queueLivetestWorker: { chars: 7500, render: () => buildWorkerPrompt({ ...queue, kind: 'livetests' }) },
+  // 9 Dec 2026 (upkeep plan 13, Step 2): the register-archive line added 209 characters to the livetest worker and so to the
+  // livetest step-up that contains it. Measured: livetest worker 7,661, livetest step-up 9,823; rounded up to 100.
+  queueLivetestWorker: { chars: 7700, render: () => buildWorkerPrompt({ ...queue, kind: 'livetests' }) },
   queueFix: { chars: 1400, render: () => buildFixPrompt(1, 3, [{ severity: 'high', confidence: 90, summary: 'The fixture retry is missing.', file: 'fixture.ts:1', evidence: 'Pinned evidence.' }]) },
   // 26 Nov: the conflict prompt gained Phase B Step 8(i) (prefer the base branch; regenerate generated files with the repository's own generators). Measured: conflict 1,020, continue + conflict 1,189, resume + conflicts 8,837; ceilings round up to 100.
   queueConflict: { chars: 1100, render: () => buildConflictPrompt('main', ['fixture.ts']) },
@@ -120,7 +122,8 @@ const BUDGET = {
   queueContinueConflict: { chars: 1300, render: () => buildContinuePrompt(queue, 'Continue verified earlier work') + conflictAddendum() },
   queueResumeConflict: { chars: 8900, render: () => buildResumePrompt(queue, 'Continue verified earlier work') + conflictAddendum() },
   queueStepUp: { chars: 9600, render: () => buildStepUpPrompt(queue, 3, findings) },
-  queueLivetestStepUp: { chars: 9700, render: () => buildStepUpPrompt({ ...queue, kind: 'livetests' }, 3, findings) },
+  // 9 Dec 2026 (upkeep plan 13, Step 2): same register-archive line; measure given above the livetest worker entry.
+  queueLivetestStepUp: { chars: 9900, render: () => buildStepUpPrompt({ ...queue, kind: 'livetests' }, 3, findings) },
   queueWorkerReminder: { chars: 2300, render: () => buildWorkerReminderPrompt(item.id, 1, 2, WORKER_WAIT_RULE) },
   queueWorkerRetry: { chars: 100, render: () => QUEUE_WORKER_RETRY_PROMPT },
   queueVerifierReminder: { chars: 1300, render: () => buildVerifierReminderPrompt(item.id, 1, 2) },

@@ -11924,45 +11924,27 @@ The missing npm command is the observed failure. The lockless fixture also makes
 
 ## LT-724 — successful grouped checks are lost before a later member's independent review
 
-Origin: [installed batching evidence](2026-11-02-plan-queue-batched-checks_livetest.md#evidence-follow-up--2026-11-05-real-group-with-lost-later-member-reuse) and [provisioning retest](2026-11-04-plan-queue-check-copy-provisioning_livetest_completed.md#evidence--2026-11-05-real-shared-check-and-later-member-recheck).
-Implementation notes: [verified receipt-reuse repair](2026-11-05-plan-queue-group-receipt-reuse_plan_completed.md); [installed retest](2026-11-05-plan-queue-group-receipt-reuse_livetest_completed.md). The index row owns status.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-724-archived-detail).
 
 ### Observed behaviour
 
-Installed run `62cd9771-061f-4c40-bf3a-bf153c83c33a` used Balanced Workload, three workers, one effective check slot and batch size four. Theta occupied the slot while eta and iota waited together. At `01:18:04.471Z`, a real checklist event named both eta and iota in group `5c57aac4-d2ec-4a28-9fe6-4416e3b93f2d`. Eta's persisted PASS receipt has own HEAD `b29c41d16ccdc1d603bd9803d494e581b38f4c56`, tested tree `7c5daffed145db620a0724e205ba6162274c7319`, group base `10c1dfaebd1d718858a8ca6026a4219fa7c08531` and both member IDs. The successful Node checklist output includes both members' tests.
-
-Eta landed at `01:20:51.005Z`. Iota entered verification at `01:20:51.707Z` and started another, solo checklist at `01:20:52.480Z`. Its final PASS receipt uses HEAD `93c6941fea05af7b27ef0718bfb210a81b0bb7a2`, tested tree `83f70328d726ddf3bb0289710e1ba7f228ef544f` and no group. All three jobs landed without fixes, but three checklist events covered three distinct jobs; the intended saving was lost. This corrects the fixture parent's inference that no batch occurred: persisted rows prove a real combined check, followed by unnecessary later-member rerun.
-
-Exact run/item/event/verdict rows, parent snapshots and restored Workload evidence are retained under `_scratch/batch-live-20261104/installed-retest-20261105/`. Workload was restored to 5. Earlier parked delta remains outside this repair's mutation scope.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-724-archived-detail).
 
 ### Root cause
 
-The source investigation recorded in the active repair plan identifies synchronization before receipt lookup: after eta lands, synchronizing the waiting checkout changes its HEAD/base and the strict ordinary cache correctly misses. The existing moved-base group proof expects the current member's independent PASS, unavailable before that member's checker runs. Checker startup also records current main rather than necessarily the original checked base. Reusing machine evidence before synchronization therefore requires separate checked-base provenance; skipping landing synchronization or fabricating an independent PASS would be incorrect. The source diagnosis and repair are verified in the linked source plan; installed acceptance passed on 2026-11-06.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-724-archived-detail).
 
 ### Required behaviour
 
-- Reuse successful exact-round grouped machine receipts for a waiting, unchanged member when current main contains only proven unchanged group-member landings since the tested base.
-- Revalidate commits/checkpoints, commands, document/source identity, cleanliness, group history and active state; unrelated changes, invalid proof or changed work require fresh checks.
-- Keep each member's independent checker and verdict. Machine receipts are not an invented independent PASS.
-- Retain the actual checked base, mandatory serialized synchronization/checkpointing at landing, conflict handling and final proof revalidation. Preserve limits, lifecycle cancellation/cleanup and bounded memory ownership.
-- Preserve parked work and all unrelated state; never force landing or weaken the exact ordinary receipt cache.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-724-archived-detail).
 
 ### Acceptance
 
-1. A real temporary-Git production-flow reproduction checks one solo job and one pair, lets the first pair member independently pass and actually land, then admits the second. Exactly two checklist executions cover three jobs, with own HEADs and shared group/tested tree for the pair; the second member still synchronizes/checkpoints at landing.
-2. Meaningful regressions reject unrelated base changes, changed/dirty work, changed commands/source, departed rounds, holds/pauses/cancellation and proof errors. No current-member PASS is fabricated; review/document checks stay separate.
-3. Actual runtime verification precedes regression updates; focused tests, all canonical gates and a fresh independent completion review pass before the source plan closes.
-4. A rebuilt/restarted installed rerun proves both grouped receipts survive sequential independent reviews/landings, records actual savings and cleanup/restoration, and meets the owning live-test documents' remaining acceptance. Source proof alone does not close installed acceptance.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-724-archived-detail).
 
 ## LT-725 — automatic code context is still mostly irrelevant on real messages
 
-**Observed:** on the rebuilt app, from Claude session transcripts between 10:03 and 13:02 on 6 November 2026, 12 of 34 real messages got an `[Indexed Codebase Context]` block, most at the full 3,790 characters. Two were clearly relevant, for example `yeah keep the 5 minute check in` got `instance-async-work-continuation.ts`. Eight were unrelated: `This looks interesting to us.` got `docs/plans/completed/copilot_completed.md`, `Why would do that? It's a shared resource!?` got `configurationRepository.ts`, and a request to commit and close cards got a `.tap` evidence file. Two automated prompts got a file from `tmp/tsx-501`. A sample from before the upgrade was as poor, and included `yeah send that please.` getting a WordPress `moxie.js`, so this is an old defect that item 2 of the search repair only partly fixed. A later message, `How about putting those message into this session?`, got the same `node-failover.ts` chunk twice, matched on the words `putting` and `session`, so the block can also repeat a result. The check 6 prompt `what is a good recipe for sourdough` got a full-size block from `docs/plans/completed/loop-library-borrow_notes_completed.md`, matched on `good` and `recipe`, which is the clearest single reproduction.
-
-**Root cause:** `isStrongMatch` in `src/main/codemem/code-search-query.ts` accepts any two informative words covering half the query, so a short remark with two everyday words qualifies. The stop list covers filler words, not ordinary vocabulary. `classifyFileKind` also treats unknown extensions and files in cache, build and archive folders as source. The earlier evaluation measured whether the right file was found for commit descriptions, not whether unrelated messages stayed quiet.
-
-**Required behaviour:** automatic context stays quiet unless the message is about code in that workspace. It must not add scratch, cache, build-output or archive files, or plan documents, on a conversational message.
-
-**Acceptance:** build a labelled set from real messages, including ones that should get nothing, and show a large fall in unrelated code without harming ordinary search. Check 3 in the live-test document then passes on the rebuilt app. The first version of this entry asked for 80% relevant. That was set before any labels existed, and no keyword rule tried came close: the fix reached 52% for the top result, with short messages getting unrelated code falling from about 70% to about 6%.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-725-archived-detail).
 
 ## LT-726 — Linux package build fails in the fuses hook
 
@@ -11998,13 +11980,7 @@ The source investigation recorded in the active repair plan identifies synchroni
 
 ## LT-729 — Code index includes files git ignores
 
-**Observed:** on 7 November 2026 at 09:09, James's 12steps message `12steps.life has a broken meeting listing ...` got an `[Indexed Codebase Context]` block led by `apps/web/dist-xa/web/browser/find-meetings/friday/index.html`, a built page matched on `meetings` and `friday`. `apps/web/.gitignore` ignores `/dist-xa`. Feeding each workspace's indexed paths to `git check-ignore -v --stdin` on the live `codemem.sqlite` (read-only) found ignored content in every git workspace checked: `ai-orchestrator` 26,716 of 122,666 chunks (22%, `apps/mobile/ios/.gitignore`), `communitytech` 78,663 of 84,017 (94%, `.git/info/exclude`, old runner copies), `communitytech/work-finding` 8,136 of 79,544 (10%), `12steps` 2,441 of 23,246 (11%), `easy-tech/mytrademail` 1,715 of 15,507 (11%).
-
-**Root cause:** `CodeIndexManager.loadIgnoreRules` (`src/main/codemem/code-index-manager.ts`) builds its rules from `DEFAULT_CODE_INDEX_IGNORES` plus the workspace root's `.gitignore` only. Nested `.gitignore` files, `.git/info/exclude` and git's global excludes are never read. The same rules feed the watcher (`code-index-watcher.ts`) and the reconciler (`code-index-reconciler.ts`). `NON_SOURCE_FOLDER` in `code-search-query.ts` catches folders named exactly `dist` or `build`, not `dist-xa`.
-
-**Required behaviour:** in a git workspace the index skips every untracked file git ignores, by git's own rules, and drops chunks already indexed for such files. Non-git workspaces keep the current rules.
-
-**Acceptance:** a regression test with a nested `.gitignore` and an `.git/info/exclude` entry shows those files are not indexed or watched. After a rebuild, the `git check-ignore` count above falls to near 0 for each workspace, and ordinary code search still finds the right file at the measured rate.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-729-archived-detail).
 
 <a id="lt-730"></a>
 

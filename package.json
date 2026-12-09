@@ -73,6 +73,7 @@
     "audit:rtk-trial": "node scripts/rtk-trial-report.mjs",
     "audit:token-leaks": "node scripts/token-leak-count.mjs",
     "audit:plan-reads": "node scripts/plan-read-count.mjs",
+    "register:archive": "tsx scripts/archive-register.ts",
     "verify:architecture": "node scripts/check-import-boundaries.js && node scripts/check-loop-cwd-discipline.js && node scripts/generate-architecture-inventory.js --check",
     "verify:boundaries": "node scripts/check-import-boundaries.js",
     "generate:architecture": "node scripts/generate-architecture-inventory.js --write",

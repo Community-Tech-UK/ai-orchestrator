@@ -242,6 +242,8 @@ function buildLivetestWorkerPrompt(ctx: ItemPromptContext, answer: string[]): st
       ? '- For a new defect, have the coordinator run `node scripts/next-lt-id.mjs --reserve` in the authoritative root checkout and return the reserved identifier. Never allocate from this independent remote clone. Retain unnumbered evidence until the reservation arrives; do not invent a number.'
       : `- For a new defect, run \`node ${path.join(ctx.repoRoot, 'scripts/next-lt-id.mjs')} --reserve\` from your worktree. It reserves against the common root register and durable Git ledger, including uncommitted root rows. Use the returned identifier once; never delete reservation files. The invocation without --reserve is inspection only.`,
     '- The register index row owns status; implementation notes belong in the plan or live-check document fixing it, never in a closed plan. Read the register archive only when an index row points there.',
+    // Prevents the register growing back: after the November hand move nothing repeated it, so closed entries stayed in it.
+    '- When you finish, run `npm run register:archive -- --apply` from your worktree and keep what it changes with your work. It moves closed register entries to the archive and touches nothing that is still open.',
     '- Mark a check as needing James only for human authority not already granted, a physical device or identity step you cannot perform, or a necessary human fact unavailable from evidence.',
     '- Stop the dev app you launched before you finish.',
     ...answer,
