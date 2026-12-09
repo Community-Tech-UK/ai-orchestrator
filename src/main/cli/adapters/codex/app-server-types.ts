@@ -95,7 +95,7 @@ export interface ThreadStartParams {
   modelProvider?: string | null;
   serviceTier?: string | null;
   approvalPolicy?: CodexApprovalPolicy | CodexAskForApproval | null;
-  approvalsReviewer?: unknown;
+  approvalsReviewer?: 'user';
   sandbox?: CodexSandboxMode;
   serviceName?: string;
   baseInstructions?: string | null;
@@ -119,6 +119,7 @@ export interface ThreadResumeParams {
   cwd?: string | null;
   model?: string | null;
   approvalPolicy?: CodexApprovalPolicy | CodexAskForApproval | null;
+  approvalsReviewer?: 'user';
   sandbox?: CodexSandboxMode;
   /** Resume thread identity without hydrating historical turns into the response. */
   excludeTurns?: boolean;

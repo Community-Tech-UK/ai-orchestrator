@@ -425,6 +425,7 @@ export async function assembleInstanceSystemPrompt(
   // MCP runtime tool selection. Deadline-bounded: a slow tool-load (or a
   // large connector set) defers into the next turn rather than holding up
   // the first send.
+  // Only adds a block when a server saved under Settings, MCP is connected; none connected means nothing is added.
   try {
     const mcpManager = getMcpManager();
     const runtimeToolSelection = await callWithDeadline<

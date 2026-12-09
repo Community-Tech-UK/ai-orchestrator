@@ -47,12 +47,12 @@ export function buildCodexThreadStartParams(config: CodexCliConfig, input: { cwd
   return { ...input, model: config.model || null, serviceName: 'ai-orchestrator', ephemeral: config.ephemeral ?? false, serviceTier: config.fastMode ? 'priority' : null };
 }
 export async function startCodexThread(client: ThreadStartClient, params: AppServerRequestParams<'thread/start'>, policy: CodexThreadPolicy, config?: CodexCliConfig): ReturnType<typeof startThreadWithRetry> {
-  const attempt = await withPolicy(overrides => startThreadWithRetry(client, { ...params, ...(overrides ? { config: overrides } : {}) }), policy);
+  const attempt = await withPolicy(overrides => startThreadWithRetry(client, { ...params, approvalsReviewer: 'user', ...(overrides ? { config: overrides } : {}) }), policy);
   logPolicy(attempt.result.threadId || attempt.result.thread?.id, policy, config, attempt, 'start');
   return attempt.result;
 }
 export async function resumeCodexThread(client: ThreadResumeClient, params: AppServerRequestParams<'thread/resume'>, policy: CodexThreadPolicy, config?: CodexCliConfig): ReturnType<typeof resumeThreadWithRetry> {
-  const attempt = await withPolicy(overrides => resumeThreadWithRetry(client, { ...params, ...(overrides ? { config: overrides } : {}) }), policy);
+  const attempt = await withPolicy(overrides => resumeThreadWithRetry(client, { ...params, approvalsReviewer: 'user', ...(overrides ? { config: overrides } : {}) }), policy);
   logPolicy(attempt.result.threadId || attempt.result.thread?.id, policy, config, attempt, 'resume');
   return attempt.result;
 }

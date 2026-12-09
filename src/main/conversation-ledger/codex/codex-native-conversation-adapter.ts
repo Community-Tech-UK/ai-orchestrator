@@ -164,6 +164,7 @@ export class CodexNativeConversationAdapter implements NativeConversationAdapter
         cwd,
         model: request.model ?? null,
         approvalPolicy: normalizeApprovalPolicy(request.approvalPolicy) ?? 'never',
+        approvalsReviewer: 'user',
         sandbox: request.sandbox === 'danger-full-access' ? 'danger-full-access' : 'workspace-write',
         serviceName: SERVICE_NAME,
         ephemeral: request.ephemeral ?? false,
@@ -190,6 +191,7 @@ export class CodexNativeConversationAdapter implements NativeConversationAdapter
       const response = await client.request('thread/resume', {
         threadId: ref.nativeThreadId,
         cwd: ref.workspacePath ?? null,
+        approvalsReviewer: 'user',
       });
       return {
         provider: 'codex',

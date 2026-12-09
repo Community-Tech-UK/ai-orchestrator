@@ -37,6 +37,17 @@ describe('Codex thread request policy transport',()=>{
       expect(request.mock.calls[1][1]).not.toHaveProperty('config');
     }
   });
+  it('sends approvalsReviewer user on every start and resume, including the retry after a rejected override', async () => {
+    for (const resume of [false, true]) {
+      const request = vi.fn().mockRejectedValueOnce(new Error('unsupported agents.enabled')).mockResolvedValue({ threadId: 'thread' });
+      if (resume) await resumeCodexThread({ request }, { threadId: 'thread' }, policy);
+      else await startCodexThread({ request }, { cwd: '/repo' }, policy);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls[0][1]).toMatchObject({ approvalsReviewer: 'user' });
+      expect(request.mock.calls[1][1]).toMatchObject({ approvalsReviewer: 'user' });
+      expect(request.mock.calls[1][1]).not.toHaveProperty('config');
+    }
+  });
   it('does not retry on an error that names none of the overrides sent', async () => {
     const request = vi.fn().mockRejectedValue(new Error('unknown model gpt-9'));
     await expect(startCodexThread({ request }, { cwd: '/repo' }, policy)).rejects.toThrow('unknown model gpt-9');

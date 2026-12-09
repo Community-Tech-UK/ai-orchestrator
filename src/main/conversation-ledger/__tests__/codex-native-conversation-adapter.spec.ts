@@ -36,7 +36,7 @@ describe('CodexNativeConversationAdapter', () => {
     expect(handle.nativeThreadId).toBe('thread_1');
     expect(client.requests[0]).toMatchObject({
       method: 'thread/start',
-      params: { cwd: '/tmp/project', ephemeral: false, serviceName: 'ai-orchestrator' },
+      params: { cwd: '/tmp/project', ephemeral: false, serviceName: 'ai-orchestrator', approvalsReviewer: 'user' },
     });
     expect(client.requests[0]?.params).not.toHaveProperty('reasoningEffort');
   });
@@ -117,6 +117,7 @@ describe('CodexNativeConversationAdapter', () => {
 
     expect(result.messages).toMatchObject([{ role: 'assistant', content: 'answer' }]);
     expect(client.requests.map(request => request.method)).toEqual(['thread/resume', 'turn/start']);
+    expect(client.requests[0]?.params).toMatchObject({ approvalsReviewer: 'user' });
     expect(client.requests[1]?.params).not.toHaveProperty('reasoningEffort');
     expect(client.requests[1]?.params).toMatchObject({ effort: reasoningEffort });
   });

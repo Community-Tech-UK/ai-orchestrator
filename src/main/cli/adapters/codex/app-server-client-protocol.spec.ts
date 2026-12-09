@@ -42,7 +42,7 @@ describe('Harness requests against the generated Codex manifest', () => {
     expect(() => validateGeneratedRequest('turn/start', turn)).not.toThrow();
     expect(requests.map(({ method }) => method)).toEqual(['thread/start', 'thread/resume']);
     expect(Object.keys(requests[0]!.params).sort()).toEqual([
-      'approvalPolicy', 'config', 'cwd', 'ephemeral', 'model', 'sandbox', 'serviceName', 'serviceTier',
+      'approvalPolicy', 'approvalsReviewer', 'config', 'cwd', 'ephemeral', 'model', 'sandbox', 'serviceName', 'serviceTier',
     ]);
     expect(requests[0]!.params['config']).toEqual({
       tool_output_token_limit: 6000,

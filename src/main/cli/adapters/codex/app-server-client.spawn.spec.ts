@@ -175,6 +175,7 @@ describe('isolated app-server spawn output limit', () => {
       ).args).toEqual(['app-server']);
       expect(starts).toEqual([{
         cwd: '/tmp/project',
+        approvalsReviewer: 'user',
         config: {
           tool_output_token_limit: 6000, model_post_turn_compact_threshold_percent: 70,
           'features.multi_agent_v2.multi_agent_mode_hint_text': expect.stringContaining('fork_turns="none"'),
