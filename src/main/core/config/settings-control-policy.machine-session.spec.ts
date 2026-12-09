@@ -37,8 +37,8 @@ describe('Phase 1 settings', () => {
 
   it('exposes one validated Codex helper and tuning choice per setting', () => {
     expect(DEFAULT_SETTINGS).toMatchObject({
-      codexHelperAgentsChats: 'trial',
-      codexHelperAgentsHarnessWork: 'trial',
+      codexHelperAgentsChats: 'economy',
+      codexHelperAgentsHarnessWork: 'off',
       codexContextTuning: 'harness',
     });
     for (const key of ['codexHelperAgentsChats', 'codexHelperAgentsHarnessWork', 'codexContextTuning'] as const) {

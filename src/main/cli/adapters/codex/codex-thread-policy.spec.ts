@@ -142,6 +142,13 @@ describe('codexThreadPolicyForConfig settings resolution', () => {
     });
   });
 
+  it('falls back to Cheaper for chats and Off for Harness work when a setting is missing, never to a trial', () => {
+    expect(resolveCodexThreadPolicy({ kind: 'chat' })).toMatchObject({ level: 'economy', arm: 'unassigned' });
+    expect(resolveCodexThreadPolicy({ kind: 'plan-queue' })).toMatchObject({ level: 'off', arm: 'unassigned' });
+    expect(codexThreadPolicyForConfig({ trialKey: 'k' })).toMatchObject({ level: 'economy', arm: 'unassigned' });
+    expect(codexThreadPolicyForConfig({ sessionKind: 'plan-queue', trialKey: 'k' })).toMatchObject({ level: 'off', arm: 'unassigned' });
+  });
+
   it('fails closed in the Electron main process instead of launching on trial defaults', () => {
     asElectronMain();
     settingsMock.failure = new Error('settings store unreadable');

@@ -88,7 +88,7 @@ export function resolveCodexThreadPolicy(input: {
   checkerArm?: CodexCheckerArm;
 }): CodexThreadPolicy {
   const harnessWork = CODEX_HARNESS_WORK_KINDS.includes(input.kind);
-  const selected = harnessWork ? input.harnessWorkSetting ?? 'trial' : input.chatsSetting ?? 'trial';
+  const selected = harnessWork ? input.harnessWorkSetting ?? 'off' : input.chatsSetting ?? 'economy';
   const arm = input.arm ?? 'unassigned';
   const level = selected === 'trial'
     ? arm === 'off' && harnessWork ? 'off'
@@ -189,8 +189,8 @@ export function codexThreadPolicyForConfig(config: CodexCliConfig): CodexThreadP
   }
   const kind = config.sessionKind ?? 'chat';
   const harnessWork = CODEX_HARNESS_WORK_KINDS.includes(kind);
-  const setting = harnessWork ? settings.codexHelperAgentsHarnessWork ?? 'trial'
-    : settings.codexHelperAgentsChats ?? 'trial';
+  const setting = harnessWork ? settings.codexHelperAgentsHarnessWork ?? 'off'
+    : settings.codexHelperAgentsChats ?? 'economy';
   const arm = config.trialArm ?? resolveTrialArm(config.trialKey, setting, harnessWork);
   config.trialArm = arm;
   return {

@@ -164,8 +164,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // 270K only after Phase D's recall check; Harness-started work stays on Claude's own limit.
   ownChatContextCeilingTokens: 0,
   machineContextCeilingTokens: 0,
-  codexHelperAgentsChats: 'trial',
-  codexHelperAgentsHarnessWork: 'trial',
+  codexHelperAgentsChats: 'economy',
+  codexHelperAgentsHarnessWork: 'off',
   codexContextTuning: 'harness',
   claudeHelperAgentModel: 'parent',
   // Checker skills-catalog trial (Oct-2 Phase D Step 3). A literal: this module is in the context worker's import closure.
