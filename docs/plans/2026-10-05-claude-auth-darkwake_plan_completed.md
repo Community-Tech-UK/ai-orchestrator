@@ -36,7 +36,7 @@
 
 ## Live verification remaining
 
-Installed-app rollout and natural sleep/expiry checks are pending in [the live-test document](2026-10-05-claude-auth-darkwake_livetest.md). These are not verified, and no live credentials or active sessions will be disturbed to force them.
+Installed-app rollout and natural sleep/expiry checks are pending in [the live-test document](2026-10-05-claude-auth-darkwake_livetest_completed.md). These are not verified, and no live credentials or active sessions will be disturbed to force them.
 
 ## Current verification evidence
 
