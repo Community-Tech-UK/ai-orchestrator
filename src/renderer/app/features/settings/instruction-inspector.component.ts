@@ -76,7 +76,7 @@ import type {
                   </div>
                   <div class="instruction-source-path">{{ source.path }}</div>
                   <div class="instruction-source-meta">
-                    <span>{{ source.kind }}</span>
+                    <span>{{ instructionSourceKindLabel(source) }}</span>
                     <span>{{ source.scope }}</span>
                     <span>priority {{ source.priority }}</span>
                   </div>
@@ -465,6 +465,10 @@ export class InstructionInspectorComponent {
     } finally {
       this.instructionSaving.set(false);
     }
+  }
+
+  instructionSourceKindLabel(source: ResolvedInstructionSource): string {
+    return source.kind === 'orchestrator' ? 'Harness' : source.kind;
   }
 
   instructionSourceState(source: ResolvedInstructionSource): string {

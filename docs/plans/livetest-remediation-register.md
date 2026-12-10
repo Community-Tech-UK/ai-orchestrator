@@ -988,8 +988,10 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1223 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026; independent review pending.** A quiet first turn in a same-session loop never got the "not done" nudge when a verify command was set: the loop's own starting-checks note was already waiting in the pending list, and the nudge treated any waiting item as someone steering. The nudge now ignores that one note. [Detail](#lt-1223) | [Oct2 later live checks, 7 Dec 2026 run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-quiet-loop-nudge) | same |
 | LT-1224 | P2 | **FIXED IN THE QUEUE-03CEA6 WORKTREE 8 December 2026 (same change as the parked queue-0f39ba branch), live re-run recorded in the existing-blockers livetest; independent verification pending.** Reproduced 2026-12-07 (hardened Codex session on a test-Mac dev copy, real Codex). In a hardened Codex session (exec mode, which Codex runs with approvals set to never) Browser Gateway's `browser.tool_execute` is refused before it runs ("MCP tool call requires approval, but approval policy is never"), because it is not marked read-only. In the default deferred tool mode `tool_execute` is the only route to `browser.health` and `browser.preflight_target`, so neither can be called; in eager mode `browser.health` works but `browser.preflight_target` is refused the same way. Only the read-only direct tools (`tool_search`, `list_targets`) work. A non-hardened session reaches a permission prompt instead. | [LT-1224 detail](#lt-1224) | [Browser Gateway hardened startup livetest, 2026-12-07 evidence](2026-10-18-browser-gateway-hardened-startup_livetest.md#evidence-run--2026-12-07-hardened-codex-on-a-test-mac-dev-copy-with-a-test-owned-browser-relay) |
 | LT-1225 | P3 | **PATCHED IN SOURCE 7 December 2026; independent review pending, live recheck needs a Plan Queue round.** The Plan Queue's per-round activity record never counted tool calls from Claude or Codex workers, so every round of theirs read "0 tools" and a round that ended with a short summary after heavy tool use would be counted as a status-only turn. [Detail](#lt-1225) | [Oct2 later live checks, 7 Dec 2026 repeat run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-repeat-short-tool-free-round) | same |
+| LT-1232 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026 (Phase F queue branch); independent review pending.** On the Plan Mode page, picking a session the main process does not know shows the raw error "Instance <id> not found" in the red banner, so the old word "instance" reaches the screen. Seen with a stand-in session; a real session that closes while the page is open could show the same text. | [LT-1232 detail](#lt-1232) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
+| LT-1246 | P3 | **OPEN — reproduced 7 December 2026.** Settings → Keyboard lists Zoom In (Ctrl+=), Zoom Out (Ctrl+-) and Reset Zoom (Ctrl+0), described as changing the font size, but nothing handles them: on Windows pressing them changes neither the page zoom nor the font size (Windows has no app menu, so there is no other zoom route either), and on the Mac the shortcut handler cancels Cmd+= before the View menu's own Zoom In can see it. | [LT-1246 detail](#lt-1246) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1255 | P2 | **FIXED 7 December 2026; live rechecked; not yet landed.** A background helper was treated as finished when the main conversation's turn ended: its spend was booked part-way through (about 14% of helper tokens in the installed app, 1 to 7 December) and a later restart or account switch did not list it to be carried on. [Detail](#lt-1255) | [LT-1255 detail](#lt-1255) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
 | LT-1256 | P2 | **FIXED 7 December 2026; covered by test and live rechecked; not yet landed.** A resumed helper's spend was summed from its whole transcript, so earlier runs were counted again (about 129 million tokens recounted, 1 to 7 December). [Detail](#lt-1256) | [LT-1256 detail](#lt-1256) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
 | LT-1257 | P1 | **FIXED 7 December 2026; live rechecked; not yet landed.** Restarting (or changing the runtime of) a session with a running helper froze it for about four minutes: saving the helper list waited for the session lock its caller already held. [Detail](#lt-1257) | [LT-1257 detail](#lt-1257) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
@@ -17717,3 +17719,59 @@ Read from source and matched by the live transcript. `canTryLiveSwitch` (`runtim
 ### Required behaviour and acceptance
 
 A model or thinking change that restarts from a summary adds no assistant reply the person did not ask for: the summary is held and sent with the next real message, or it is delivered with an instruction not to answer it. Acceptance: on a Claude session holding one exchange, request a change that cannot switch in place (thinking `workflow`); the transcript shows the notice and no assistant message until the person's next message, which gets one reply that still knows the earlier exchange. Decide together with LT-1151 so the two replay paths share one rule. Both `announceRuntimeChangeSet` callers that use the immediate delivery need the same decision.
+
+## LT-1232
+
+### LT-1232 — Plan Mode shows "Instance … not found" to the user
+
+**Status: reproduced 7 December 2026 on a native Windows desktop copy (Phase F "Vocabulary" check); patched in source and live rechecked the same day on a Windows desktop copy, independent review pending. Fix and recheck evidence: the Phase F live test's 7 December third run.**
+
+### Observed behaviour
+
+Plan Mode page (`/plan`) with a session selected that the main process has no record of (a stand-in session added to the
+screens' own store): the red error banner reads "Instance fixture-busy not found". The Phase F vocabulary rule says the product
+word is "session" everywhere. A scan of 54 routes found no other product copy with the old words; the other hits were
+runtime log lines (Logs page), repository file contents shown as data (Observations, Knowledge), the file location
+`~/.orchestrator/plugins` (Plugins) and a sample hook payload whose field is literally `instanceId` (Hooks).
+
+### Root cause
+
+`src/main/instance/lifecycle/plan-mode-manager.ts` (lines 34, 61, 96, 126, 154) throws `Instance ${instanceId} not found`.
+`plan-page.component.ts` shows `response.error?.message` unchanged in `.error-banner` (line 62). Other main-process errors
+of the same shape (for example `instance-lifecycle.ts`) would reach the screen the same way where a page prints them.
+
+### Required behaviour and acceptance
+
+A message that reaches a user says "session", or the page replaces an unknown-session error with its own wording. Acceptance:
+select a session the main process does not know on the Plan Mode page; the banner does not contain "Instance". Fixed in the Phase F live test's queue branch (see that document).
+
+## LT-1246
+
+### LT-1246 — the zoom shortcuts are listed but do nothing
+
+**Status: open, reproduced 7 December 2026 on a native Windows desktop copy and a test-Mac dev copy (Phase F "Layout" check).**
+
+### Observed behaviour
+
+Windows desktop copy (`navigator.platform` Win32, Electron 42.11.18, fresh profile): Settings → Display & input → Keyboard
+lists "Zoom In / Increase font size / Ctrl+=", "Zoom Out / Decrease font size / Ctrl+-" and "Reset Zoom / Reset font size to
+default / Ctrl+0". Pressing Ctrl+= twice and Ctrl+Shift+= (Ctrl+Plus) twice as real key events with nothing focused changed
+nothing: `devicePixelRatio` 1, `innerWidth` 1400, `visualViewport.scale` 1, `--output-font-size` 14px and body font 13px before
+and after. On the test-Mac copy a capturing keydown listener showed Cmd+= arriving with `defaultPrevented: true` (Cmd+Shift+=
+was not cancelled). Not observed with a physical keyboard on the Mac, so whether the native View menu still zooms there for a
+real key press is inferred from the cancelled event, not seen.
+
+### Root cause
+
+`DEFAULT_KEYBINDINGS` (`src/shared/types/keybinding.types.ts`, ids `zoom-in`, `zoom-out`, `zoom-reset`) define the three
+shortcuts, but no code calls `KeybindingService.onAction('zoom-in' | 'zoom-out' | 'zoom-reset', …)`. `handleKeyDown`
+(`src/renderer/app/core/services/keybinding.service.ts`, about line 216) still matches them and calls `preventDefault()` before
+`triggerBinding` finds no handler. On Windows and Linux `WindowManager` calls `mainWindow.setMenu(null)`
+(`src/main/window-manager.ts`, about line 112), so the `zoomIn`/`zoomOut`/`resetZoom` menu roles exist only in the Mac menu.
+
+### Required behaviour and acceptance
+
+Either the shortcuts work on every platform (decide whether they change the page zoom, as the Mac View menu does, or the
+output font size, as their descriptions say) or they are removed from the list and stop cancelling the key. Acceptance: on a
+Windows desktop copy, Ctrl+= changes what its row says it changes and Ctrl+0 resets it; on the Mac, Cmd+= and the View menu
+agree; a unit test covers the handler or the removal.

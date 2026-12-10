@@ -170,7 +170,7 @@ export const CROSS_SESSION_MESSAGING_TAB_HELP: HelpEntry = {
       kind: 'callout',
       variant: 'info',
       heading: 'What this does',
-      body: 'Lets one live session deliver a text message directly into another live session\'s conversation, wrapped with provenance so the receiving agent knows it came from another instance. Off by default.',
+      body: 'Lets one live session deliver a text message directly into another live session\'s conversation, wrapped with provenance so the receiving agent knows it came from another session. Off by default.',
     },
     {
       kind: 'steps',

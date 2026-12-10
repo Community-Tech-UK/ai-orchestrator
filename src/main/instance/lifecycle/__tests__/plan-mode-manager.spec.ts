@@ -116,4 +116,17 @@ describe('PlanModeManager', () => {
       approvedAt: undefined,
     });
   });
+
+  it('names an unknown or non-planning session a session in errors the Plan page shows', () => {
+    const idle = makeInstance();
+    const manager = new PlanModeManager(
+      { getInstance: (id) => (id === idle.id ? idle : undefined) },
+      new EventEmitter(),
+    );
+
+    expect(() => manager.getPlanModeState('missing-1')).toThrow('Session missing-1 not found');
+    expect(() => manager.enterPlanMode('missing-1')).toThrow('Session missing-1 not found');
+    expect(() => manager.approvePlan(idle.id)).toThrow('Session is not in plan mode');
+    expect(() => manager.updatePlanContent(idle.id, 'x')).toThrow('Session is not in plan mode');
+  });
 });

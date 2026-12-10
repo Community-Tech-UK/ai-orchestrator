@@ -31,7 +31,7 @@ export class PlanModeManager {
   enterPlanMode(instanceId: string): Instance {
     const instance = this.deps.getInstance(instanceId);
     if (!instance) {
-      throw new Error(`Instance ${instanceId} not found`);
+      throw new Error(`Session ${instanceId} not found`);
     }
 
     instance.planMode = {
@@ -58,11 +58,11 @@ export class PlanModeManager {
   exitPlanMode(instanceId: string, force = false): Instance {
     const instance = this.deps.getInstance(instanceId);
     if (!instance) {
-      throw new Error(`Instance ${instanceId} not found`);
+      throw new Error(`Session ${instanceId} not found`);
     }
 
     if (!instance.planMode.enabled) {
-      throw new Error('Instance is not in plan mode');
+      throw new Error('Session is not in plan mode');
     }
 
     if (!force && instance.planMode.state !== 'approved') {
@@ -93,11 +93,11 @@ export class PlanModeManager {
   approvePlan(instanceId: string, planContent?: string): Instance {
     const instance = this.deps.getInstance(instanceId);
     if (!instance) {
-      throw new Error(`Instance ${instanceId} not found`);
+      throw new Error(`Session ${instanceId} not found`);
     }
 
     if (!instance.planMode.enabled) {
-      throw new Error('Instance is not in plan mode');
+      throw new Error('Session is not in plan mode');
     }
 
     instance.planMode = {
@@ -123,11 +123,11 @@ export class PlanModeManager {
   updatePlanContent(instanceId: string, planContent: string): Instance {
     const instance = this.deps.getInstance(instanceId);
     if (!instance) {
-      throw new Error(`Instance ${instanceId} not found`);
+      throw new Error(`Session ${instanceId} not found`);
     }
 
     if (!instance.planMode.enabled) {
-      throw new Error('Instance is not in plan mode');
+      throw new Error('Session is not in plan mode');
     }
 
     instance.planMode.planContent = planContent;
@@ -151,7 +151,7 @@ export class PlanModeManager {
   } {
     const instance = this.deps.getInstance(instanceId);
     if (!instance) {
-      throw new Error(`Instance ${instanceId} not found`);
+      throw new Error(`Session ${instanceId} not found`);
     }
 
     return {
