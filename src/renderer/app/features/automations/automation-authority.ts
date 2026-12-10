@@ -22,7 +22,7 @@ import type {
   AutomationConcurrencyPolicy,
   AutomationExecutionProfile,
 } from '../../../../shared/types/automation.types';
-import { AUTOMATION_FAILURE_GRACE_DAYS } from '../../../../shared/automations/automation-failure-grace';
+import { AUTOMATION_FAILURE_GRACE_DAYS, AUTOMATION_FAILURE_LIMIT } from '../../../../shared/automations/automation-failure-grace';
 import type { AutomationFormModel } from './automation-form-model';
 
 export type AutomationAuthorityEnforcement = 'technical' | 'instruction-only';
@@ -88,15 +88,6 @@ export interface AutomationAuthorityInput {
   /** WS-C7 — absent/`'standard'` means no containment card is shown. */
   executionProfile?: AutomationExecutionProfile;
 }
-
-/**
- * Mirrors `DEFAULT_MAX_CONSECUTIVE_FAILURES` in
- * `src/main/automations/automation-store.ts`. Not currently a per-automation
- * config field, so it is stated as a fixed system guarantee rather than tied
- * to a form field; kept as a local constant because renderer code cannot
- * import main-process modules.
- */
-const AUTO_DISABLE_THRESHOLD = 5;
 
 /** Build the derivation input from the live automation editor form. */
 export function formToAuthorityInput(model: AutomationFormModel): AutomationAuthorityInput {
@@ -280,8 +271,8 @@ function stopsWhenCard(input: AutomationAuthorityInput): AutomationAuthorityCard
   const statements: AutomationAuthorityStatement[] = [
     {
       statement: input.scheduleType === 'cron'
-        ? `After ${AUTO_DISABLE_THRESHOLD} runs in a row fail, it is tried at most once a day for up to ${AUTOMATION_FAILURE_GRACE_DAYS} more days, then pauses itself until it's re-enabled.`
-        : `Automatically pauses itself after ${AUTO_DISABLE_THRESHOLD} runs in a row fail, until it's re-enabled.`,
+        ? `After ${AUTOMATION_FAILURE_LIMIT} runs in a row fail, it is tried at most once a day for up to ${AUTOMATION_FAILURE_GRACE_DAYS} more days, then pauses itself until it's re-enabled.`
+        : `Automatically pauses itself after ${AUTOMATION_FAILURE_LIMIT} runs in a row fail, until it's re-enabled.`,
       enforcement: 'technical',
       source: 'system:consecutive-failure-breaker',
     },

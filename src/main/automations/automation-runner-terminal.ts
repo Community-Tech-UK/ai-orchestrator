@@ -85,6 +85,7 @@ export interface AutomationTerminalRunHost {
       now?: number,
     ): RecordedRunOutcome;
     delete(id: string): Promise<{ runningInstanceIds: string[] }>;
+    setNextFireAt(automationId: string, nextFireAt: number | null, now?: number): void;
   };
   retryScheduler: RetrySchedulerCallback | null;
   now(): number;
@@ -95,6 +96,95 @@ export interface AutomationTerminalRunHost {
   untrackInstances(instanceIds: string[]): void;
   promotePendingIfAny(automationId?: string): Promise<void>;
   baseRetryDelayMs: number;
+}
+
+/**
+ * The time a one-time provider-limit resume job (a session's or a loop's timer made by Harness) is due, or null for any other
+ * run. Read from the run's snapshot, as `isOneTimeRun` does, so it is the time the job had when this run started.
+ */
+function providerLimitResumeRunAt(host: AutomationTerminalRunHost, run: AutomationRun): number | null {
+  const type = run.configSnapshot?.action.systemAction?.type;
+  const schedule = run.configSnapshot?.schedule;
+  if (!host.isOneTimeRun(run) || schedule?.type !== 'oneTime') return null;
+  return type === 'instanceProviderLimitResume' || type === 'loopProviderLimitResume' ? schedule.runAt : null;
+}
+
+/**
+ * A run of a resume job that the limit reconciler started before the job's own time. If it does not succeed the job must
+ * stay armed, so it never counts toward switching the job off.
+ */
+export function isEarlyProviderLimitResumeRun(host: AutomationTerminalRunHost, run: AutomationRun): boolean {
+  const runAt = providerLimitResumeRunAt(host, run);
+  return runAt !== null && runAt > host.now();
+}
+
+/**
+ * Ends a final run of a one-time provider-limit resume job, once no retry is coming. The job is deleted when the run
+ * succeeded, or when it did not and the job's own time has passed. An early run that did not succeed leaves the job in place
+ * and arms it again for its own time: a final run of a one-time job clears its next time and the scheduler drops its
+ * timer, so without this the session would never be resumed and nothing on the page would show the job.
+ */
+export function settleProviderLimitResumeRun(host: AutomationTerminalRunHost, run: AutomationRun): void {
+  const runAt = providerLimitResumeRunAt(host, run);
+  if (runAt === null) return;
+  const succeeded = run.status === 'succeeded';
+  if (!succeeded && runAt > host.now()) {
+    host.store.setNextFireAt(run.automationId, runAt, host.now());
+    host.emitAutomationState(run.automationId);
+    return;
+  }
+  if (!succeeded) {
+    logger.warn('Deleting provider-limit resume automation whose run did not succeed', {
+      automationId: run.automationId,
+      runId: run.id,
+      finalState: run.status,
+    });
+  }
+  host.store.delete(run.automationId)
+    .then(({ runningInstanceIds }) => {
+      host.untrackInstances(runningInstanceIds);
+      host.events.emitChanged({ automation: null, automationId: run.automationId, type: 'deleted' });
+    })
+    .catch((deleteError) => {
+      logger.warn('Failed to delete fired provider-limit resume automation', {
+        automationId: run.automationId,
+        error: deleteError instanceof Error ? deleteError.message : String(deleteError),
+      });
+    });
+}
+
+/**
+ * Bookkeeping for a failed run whose retry was given up on by the concurrency rule. It counts as a failure, except a
+ * resume job's early run, and a resume job is then settled like any other final run.
+ */
+export function recordGiveUpOutcomeImpl(host: AutomationTerminalRunHost, originalRun: AutomationRun): void {
+  if (originalRun.configSnapshot?.action.preCheck) getAutomationCheckStore().clearPending(originalRun.id);
+  if (isEarlyProviderLimitResumeRun(host, originalRun)) {
+    logger.info('Early provider-limit resume run was given up; not counted toward switching the job off', {
+      automationId: originalRun.automationId,
+      runId: originalRun.id,
+    });
+  } else {
+    const outcome = host.store.recordRunOutcome(
+      originalRun.automationId,
+      'failed',
+      originalRun.error ?? 'Retry skipped due to concurrency policy (skip)',
+      host.now(),
+    );
+    if (outcome.autoDisabled) {
+      logger.warn('Automation auto-disabled after repeated failures (give-up via concurrency skip)', {
+        automationId: originalRun.automationId,
+        consecutiveFailures: outcome.automation?.consecutiveFailures,
+      });
+      host.notifyAutoDisabled(originalRun.automationId, outcome.automation?.consecutiveFailures, originalRun.error ?? undefined);
+      host.emitAutomationState(originalRun.automationId);
+      host.events.emitScheduleDeactivated({ automationId: originalRun.automationId });
+    } else if (outcome.automation?.failureGraceStartedAt != null) {
+      if (outcome.enteredGrace) host.notifyInGrace(originalRun.automationId, outcome.automation.name);
+      host.emitAutomationState(originalRun.automationId);
+    }
+  }
+  settleProviderLimitResumeRun(host, originalRun);
 }
 
 export function handleTerminalRun(
@@ -151,6 +241,11 @@ export function handleTerminalRun(
         delayMs,
       });
       host.retryScheduler(run, attempt + 1, maxAttempts, delayMs);
+    } else if (isEarlyProviderLimitResumeRun(host, run)) {
+      logger.info('Early provider-limit resume run failed; not counted toward switching the job off', {
+        automationId: run.automationId,
+        runId: run.id,
+      });
     } else {
       const outcome = host.store.recordRunOutcome(
         run.automationId,
@@ -209,24 +304,7 @@ export function handleTerminalRun(
       host.events.emitScheduleDeactivated({ automationId: run.automationId });
     }
   }
-  const systemActionType = run.configSnapshot?.action.systemAction?.type;
-  if (
-    run.status === 'succeeded'
-    && host.isOneTimeRun(run)
-    && (systemActionType === 'instanceProviderLimitResume' || systemActionType === 'loopProviderLimitResume')
-  ) {
-    host.store.delete(run.automationId)
-      .then(({ runningInstanceIds }) => {
-        host.untrackInstances(runningInstanceIds);
-        host.events.emitChanged({ automation: null, automationId: run.automationId, type: 'deleted' });
-      })
-      .catch((deleteError) => {
-        logger.warn('Failed to delete fired provider-limit resume automation', {
-          automationId: run.automationId,
-          error: deleteError instanceof Error ? deleteError.message : String(deleteError),
-        });
-      });
-  }
+  if (!willRetry) settleProviderLimitResumeRun(host, run);
   deliverRunSummaryToChannel(run, () => host.store.markDeliveryStarted(run.id, host.now())).catch((deliveryError) => {
     logger.warn('Failed to deliver automation run summary to channel', {
       automationId: run.automationId,

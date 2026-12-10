@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { describeCron, describeSchedule, describeScheduleEnd } from './schedule-format';
+import type { Automation } from '../../../../shared/types/automation.types';
+import { automationStatusWord, describeCron, describeSchedule, describeScheduleEnd } from './schedule-format';
 
 describe('describeCron', () => {
   it('describes daily schedules with unpadded hour and padded minute', () => {
@@ -66,5 +67,31 @@ describe('describeScheduleEnd', () => {
   it('says nothing for a job with no end date or a one-time job', () => {
     expect(describeScheduleEnd({ type: 'cron', expression: '0 9 * * *', timezone: 'UTC' })).toBeNull();
     expect(describeScheduleEnd({ type: 'oneTime', runAt: 1_000 })).toBeNull();
+  });
+});
+
+describe('automationStatusWord', () => {
+  const job = (patch: Partial<Automation>) => ({
+    enabled: true, active: true, nextFireAt: 5_000, consecutiveFailures: 0,
+    schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC' }, ...patch,
+  }) as unknown as Automation;
+
+  it('says Active or Paused as before', () => {
+    expect(automationStatusWord(job({}), 1_000)).toBe('Active');
+    expect(automationStatusWord(job({ enabled: false }), 1_000)).toBe('Paused');
+    expect(automationStatusWord(job({ active: false }), 1_000)).toBe('Paused');
+  });
+
+  it('says Switched off for a job that is off with its failure count at the limit or above, but not one paused by hand', () => {
+    expect(automationStatusWord(job({ enabled: false, consecutiveFailures: 5 }), 1_000)).toBe('Switched off');
+    expect(automationStatusWord(job({ enabled: false, consecutiveFailures: 7 }), 1_000)).toBe('Switched off');
+    expect(automationStatusWord(job({ enabled: false, consecutiveFailures: 4 }), 1_000)).toBe('Paused');
+    expect(automationStatusWord(job({ enabled: true, consecutiveFailures: 5 }), 1_000)).toBe('Active');
+    expect(automationStatusWord(job({ enabled: false }), 1_000)).toBe('Paused');
+  });
+
+  it('keeps Expired for a job whose end date has gone with nothing left to start', () => {
+    const ended = job({ nextFireAt: null, schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt: 500 } });
+    expect(automationStatusWord(ended, 1_000)).toBe('Expired');
   });
 });

@@ -8,6 +8,7 @@
  */
 
 import { hasExpired } from '../../../../shared/automations/automation-end-date';
+import { AUTOMATION_FAILURE_LIMIT } from '../../../../shared/automations/automation-failure-grace';
 import type { Automation, AutomationSchedule } from '../../../../shared/types/automation.types';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -101,8 +102,12 @@ export function describeScheduleEnd(schedule: AutomationSchedule): string | null
   return `Ends ${date}`;
 }
 
-/** The detail view's status word: a job whose end date has passed and has nothing left to start is Expired. */
-export function automationStatusWord(automation: Automation, now: number): 'Active' | 'Paused' | 'Expired' {
+/**
+ * The detail view's status word. Switched off: Harness stopped it after too many failed runs in a row. Expired: its end date
+ * has passed and it has nothing left to start.
+ */
+export function automationStatusWord(automation: Automation, now: number): 'Active' | 'Paused' | 'Expired' | 'Switched off' {
+  if (!automation.enabled && (automation.consecutiveFailures ?? 0) >= AUTOMATION_FAILURE_LIMIT) return 'Switched off';
   if (hasExpired(automation, now)) return 'Expired';
   return automation.enabled && automation.active ? 'Active' : 'Paused';
 }

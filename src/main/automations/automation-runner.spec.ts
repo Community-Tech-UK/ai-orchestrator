@@ -1264,6 +1264,7 @@ describe('AutomationRunner one-time provider-limit resume cleanup', () => {
     recordRunOutcome: vi.fn(() => ({ automation: null, autoDisabled: false, enteredGrace: false })),
     terminalizeRun: vi.fn(),
     delete: vi.fn(),
+    setNextFireAt: vi.fn(),
   } as unknown as AutomationStore;
   const events = {
     emitChanged: vi.fn(),
@@ -1292,7 +1293,7 @@ describe('AutomationRunner one-time provider-limit resume cleanup', () => {
     return run;
   }
 
-  function makeRunner(run: AutomationRun): AutomationRunner {
+  function makeRunner(run: AutomationRun, now = 2_000): AutomationRunner {
     vi.mocked(store.get).mockResolvedValue(null);
     vi.mocked(store.decideAndInsertRun).mockReturnValue({ kind: 'started', run });
     vi.mocked(store.terminalizeRun).mockImplementation((runId, status, error, outputSummary) => ({
@@ -1307,7 +1308,7 @@ describe('AutomationRunner one-time provider-limit resume cleanup', () => {
     const runner = new AutomationRunner(
       store,
       events as unknown as ReturnType<typeof import('./automation-events').getAutomationEvents>,
-      () => 2_000,
+      () => now,
       vi.fn(),
     );
     runner.initialize(manager);
@@ -1347,21 +1348,70 @@ describe('AutomationRunner one-time provider-limit resume cleanup', () => {
     });
   });
 
-  it('keeps the automation when the resume run fails', async () => {
+  it('keeps the automation and arms it for its own time when an early resume run fails', async () => {
     loopCoordinatorMocks.resumeLoop.mockReturnValue(false);
     const run = makeResumeRun({ type: 'loopProviderLimitResume', loopRunId: 'loop-1' });
     const runner = makeRunner(run);
+    const job = { id: 'automation-1', active: true, enabled: true, nextFireAt: 5_000, trigger: { kind: 'schedule' } } as unknown as Automation;
+    // The fire itself reads no job (as in the cases above); the later publish after the run reads the re-armed one.
+    vi.mocked(store.get).mockResolvedValueOnce(null).mockResolvedValue(job);
 
     await runner.fire('automation-1', { trigger: 'scheduled', scheduledAt: 2_000 });
 
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(store.terminalizeRun).toHaveBeenCalledWith(
-      'run-1',
-      'failed',
-      expect.any(String),
-      expect.any(String),
-      2_000,
-    );
+    await vi.waitFor(() => {
+      expect(store.setNextFireAt).toHaveBeenCalledWith('automation-1', 5_000, 2_000);
+      expect(events.emitChanged).toHaveBeenCalledWith({ automation: job, automationId: 'automation-1', type: 'updated' });
+    });
+    expect(store.terminalizeRun).toHaveBeenCalledWith('run-1', 'failed', expect.any(String), expect.any(String), 2_000);
+    expect(store.delete).not.toHaveBeenCalled();
+    expect(store.recordRunOutcome).not.toHaveBeenCalled();
+  });
+
+  it('deletes the automation, and says why, when its resume run fails after its own time', async () => {
+    loopCoordinatorMocks.resumeLoop.mockReturnValue(false);
+    const run = makeResumeRun({ type: 'loopProviderLimitResume', loopRunId: 'loop-1' });
+    const runner = makeRunner(run, 6_000);
+
+    await runner.fire('automation-1', { trigger: 'scheduled', scheduledAt: 6_000 });
+
+    await vi.waitFor(() => expect(store.delete).toHaveBeenCalledWith('automation-1'));
+    expect(store.setNextFireAt).not.toHaveBeenCalled();
+    expect(store.recordRunOutcome).toHaveBeenCalledWith('automation-1', 'failed', expect.any(String), 6_000);
+  });
+
+  it('does not count a given-up retry of a resume run before its own time, and arms the job again', async () => {
+    const run = makeResumeRun({ type: 'instanceProviderLimitResume', instanceId: 'inst-1' });
+    run.status = 'failed';
+    run.error = 'Retry skipped due to concurrency policy (skip)';
+    const runner = makeRunner(run);
+
+    runner.recordGiveUpOutcome(run);
+
+    expect(store.recordRunOutcome).not.toHaveBeenCalled();
+    expect(store.setNextFireAt).toHaveBeenCalledWith('automation-1', 5_000, 2_000);
+    expect(store.delete).not.toHaveBeenCalled();
+  });
+
+  it('deletes the job when a retry of its resume run is given up at or after its own time', async () => {
+    const run = makeResumeRun({ type: 'instanceProviderLimitResume', instanceId: 'inst-1' });
+    run.status = 'failed';
+    const runner = makeRunner(run, 5_000);
+
+    runner.recordGiveUpOutcome(run);
+
+    await vi.waitFor(() => expect(store.delete).toHaveBeenCalledWith('automation-1'));
+    expect(store.setNextFireAt).not.toHaveBeenCalled();
+  });
+
+  it('counts a given-up retry of any other job as before', () => {
+    const run = makeRun();
+    run.status = 'failed';
+    const runner = makeRunner(run);
+
+    runner.recordGiveUpOutcome(run);
+
+    expect(store.recordRunOutcome).toHaveBeenCalledOnce();
+    expect(store.setNextFireAt).not.toHaveBeenCalled();
     expect(store.delete).not.toHaveBeenCalled();
   });
 });

@@ -148,6 +148,9 @@ export class AutomationsPageComponent {
   /** Working directory of the currently-active instance/project, if any. */
   currentProjectDir = computed(() => this.instances.selectedInstance()?.workingDirectory ?? '');
 
+  /** Only James's own jobs: Harness's own timers (resume after a usage limit) show under their session instead. */
+  readonly ownAutomations = computed(() => this.store.automations().filter((automation) => !automation.action.systemAction));
+
   /**
    * Automations bucketed by the project (workspace) they target, so each
    * automation appears under the relevant project rather than in one flat list.
@@ -156,7 +159,7 @@ export class AutomationsPageComponent {
    */
   groups = computed<AutomationGroup[]>(() => {
     const buckets = new Map<string, Automation[]>();
-    for (const automation of this.store.automations()) {
+    for (const automation of this.ownAutomations()) {
       const key = automation.workspaceId || NO_WORKSPACE_KEY;
       const bucket = buckets.get(key);
       if (bucket) {

@@ -13,6 +13,14 @@ export interface AutomationRunDisplay {
   quiet: boolean;
 }
 
+/** A run that started this long after its scheduled time is labelled "Ran late". */
+const LATE_START_MS = 60 * 60 * 1000;
+
+function statusLabel(run: AutomationRun): string {
+  if (run.status === 'succeeded' && run.startedAt !== null && run.startedAt - run.scheduledAt > LATE_START_MS) return 'Ran late';
+  return automationRunStatusLabel(run.status);
+}
+
 const PARTIAL_RUN_TEXT = 'The run reached its token limit and was stopped. Its last reply is kept.';
 const CHECKED_FIRST_NO_CHANGE_TEXT = 'Checked first: nothing had changed. Started on request, so it ran anyway.';
 
@@ -29,10 +37,10 @@ export function describeRun(run: AutomationRun): AutomationRunDisplay {
       // Only a manual or webhook run can have a no-change result and not be skipped: it ran the job anyway.
       return run.status === 'skipped'
         ? { label: 'Nothing changed', text, detail, quiet: true }
-        : { label: automationRunStatusLabel(run.status), text: text ?? CHECKED_FIRST_NO_CHANGE_TEXT, detail, quiet: false };
+        : { label: statusLabel(run), text: text ?? CHECKED_FIRST_NO_CHANGE_TEXT, detail, quiet: false };
     case 'quiet': return { label: 'Quiet', text, detail, quiet: true };
     case 'check-failed': return { label: 'Check failed', text, detail, quiet: false };
-    default: return { label: automationRunStatusLabel(run.status), text, detail, quiet: false };
+    default: return { label: statusLabel(run), text, detail, quiet: false };
   }
 }
 

@@ -67,6 +67,7 @@ import {
   handleTerminalRun as handleTerminalRunImpl,
   notifyAutomationDisabled,
   notifyAutomationInGrace,
+  recordGiveUpOutcomeImpl,
   type AutomationTerminalRunHost,
 } from './automation-runner-terminal';
 import { isProviderExcludedFromAutomation } from '../providers/automation-provider-exclusions';
@@ -859,25 +860,7 @@ export class AutomationRunner {
   private readonly notifyInGrace = notifyAutomationInGrace;
 
   recordGiveUpOutcome(originalRun: AutomationRun): void {
-    if (originalRun.configSnapshot?.action.preCheck) getAutomationCheckStore().clearPending(originalRun.id);
-    const outcome = this.store.recordRunOutcome(
-      originalRun.automationId,
-      'failed',
-      originalRun.error ?? 'Retry skipped due to concurrency policy (skip)',
-      this.now(),
-    );
-    if (outcome.autoDisabled) {
-      logger.warn('Automation auto-disabled after repeated failures (give-up via concurrency skip)', {
-        automationId: originalRun.automationId,
-        consecutiveFailures: outcome.automation?.consecutiveFailures,
-      });
-      this.notifyAutoDisabled(originalRun.automationId, outcome.automation?.consecutiveFailures, originalRun.error ?? undefined);
-      this.emitAutomationState(originalRun.automationId);
-      this.events.emitScheduleDeactivated({ automationId: originalRun.automationId });
-    } else if (outcome.automation?.failureGraceStartedAt != null) {
-      if (outcome.enteredGrace) this.notifyInGrace(originalRun.automationId, outcome.automation.name);
-      this.emitAutomationState(originalRun.automationId);
-    }
+    recordGiveUpOutcomeImpl(this as unknown as AutomationTerminalRunHost, originalRun);
   }
 
   /** Reserve the retry's deadline and stop fence before the scheduler waits for network. */

@@ -294,3 +294,60 @@ describe('checked terminal receipt compatibility', () => {
     expect(checkStore.getState(run.automationId)).toMatchObject({ baselineHash: hash('old\n'), pendingRunId: null });
   });
 });
+describe('a session\'s usage-limit resume timer through the real store', () => {
+  const RUN_AT = 5000;
+  async function resumeJob() {
+    return store.create({
+      name: 'Resume session',
+      schedule: { type: 'oneTime', runAt: RUN_AT },
+      destination: { kind: 'thread', instanceId: 'target', reviveIfArchived: false },
+      action: { prompt: 'Continue.', workingDirectory: slot.directory, systemAction: { type: 'instanceProviderLimitResume', instanceId: 'target' } },
+    }, 1000, 100);
+  }
+  async function startRun(automationId: string, scheduledAt: number, maxAttempts = 1): Promise<AutomationRun> {
+    const automation = (await store.get(automationId))!;
+    const decision = store.decideAndInsertRun(automation, 'scheduled', scheduledAt, scheduledAt, { maxAttempts, attempt: 1 });
+    if (decision.kind !== 'started') throw new Error('Expected owned run');
+    return decision.run;
+  }
+  const host = (now: number): AutomationTerminalRunHost => ({ ...terminalHost(), now: () => now, isOneTimeRun: () => true });
+  const row = (id: string) => db.prepare('SELECT enabled, consecutive_failures AS failures, next_fire_at AS nextFireAt FROM automations WHERE id = ?').get(id) as
+    { enabled: number; failures: number; nextFireAt: number | null } | undefined;
+
+  it('stays switched on, with its failure count unchanged and armed for its own time, after six failed early runs', async () => {
+    const job = await resumeJob();
+    for (let attempt = 1; attempt <= 6; attempt += 1) {
+      const run = await startRun(job.id, 1000 + attempt);
+      const failed = store.terminalizeRun(run.id, 'failed', 'transient transport error', undefined, 2000)!;
+      expect(row(job.id)?.nextFireAt, 'a final run of a one-time job clears its next time').toBeNull();
+      handleTerminalRun(host(2000), failed);
+      expect(row(job.id)).toEqual({ enabled: 1, failures: 0, nextFireAt: RUN_AT });
+    }
+  });
+
+  it('is armed for its own time after an early run that was skipped', async () => {
+    const job = await resumeJob();
+    const skipped = store.terminalizeRun((await startRun(job.id, 1001)).id, 'skipped', 'busy', undefined, 2000)!;
+    handleTerminalRun(host(2000), skipped);
+    expect(row(job.id)).toEqual({ enabled: 1, failures: 0, nextFireAt: RUN_AT });
+  });
+
+  it('is deleted when its run succeeded, or failed at or after its own time', async () => {
+    const early = await resumeJob();
+    handleTerminalRun(host(2000), store.terminalizeRun((await startRun(early.id, 1001)).id, 'succeeded', undefined, undefined, 2000)!);
+    await vi.waitFor(() => expect(row(early.id)).toBeUndefined());
+
+    const late = await resumeJob();
+    handleTerminalRun(host(RUN_AT), store.terminalizeRun((await startRun(late.id, 1002)).id, 'failed', 'transient transport error', undefined, RUN_AT)!);
+    await vi.waitFor(() => expect(row(late.id)).toBeUndefined());
+  });
+
+  it('is kept while a retry of a failed early run is coming', async () => {
+    const job = await resumeJob();
+    const retrying = host(2000);
+    retrying.retryScheduler = vi.fn();
+    handleTerminalRun(retrying, store.terminalizeRun((await startRun(job.id, 1001, 3)).id, 'failed', 'transient transport error', undefined, 2000)!);
+    expect(retrying.retryScheduler).toHaveBeenCalledOnce();
+    expect(row(job.id)).toEqual({ enabled: 1, failures: 0, nextFireAt: null });
+  });
+});

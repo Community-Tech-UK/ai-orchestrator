@@ -66,3 +66,28 @@ describe('a run stopped at its token limit', () => {
     expect(describeCheckStatsLine([run({ outcome: 'changed' })])).toBe('Last 1 run: checked 1 time, started the AI 1 time');
   });
 });
+
+describe('the one plain word for how a run ended', () => {
+  const HOUR = 60 * 60 * 1000;
+
+  it('says Ran for a run that succeeded on time, Skipped and Failed otherwise', () => {
+    expect(describeRun(run({ status: 'succeeded', scheduledAt: 1_000, startedAt: 1_000 })).label).toBe('Ran');
+    expect(describeRun(run({ status: 'skipped', outcome: null })).label).toBe('Skipped');
+    expect(describeRun(run({ status: 'failed', error: 'boom' })).label).toBe('Failed');
+  });
+
+  it('says Ran late only when a run that succeeded started more than an hour after its scheduled time', () => {
+    expect(describeRun(run({ status: 'succeeded', scheduledAt: 1_000, startedAt: 1_000 + HOUR + 1 })).label).toBe('Ran late');
+    expect(describeRun(run({ status: 'succeeded', scheduledAt: 1_000, startedAt: 1_000 + HOUR })).label).toBe('Ran');
+    expect(describeRun(run({ status: 'failed', error: 'boom', scheduledAt: 1_000, startedAt: 1_000 + 2 * HOUR })).label).toBe('Failed');
+  });
+
+  it('keeps the existing words for quiet and partial runs, even when late', () => {
+    expect(describeRun(run({ outcome: 'quiet', scheduledAt: 1_000, startedAt: 1_000 + 2 * HOUR })).label).toBe('Quiet');
+    expect(describeRun(run({ outcome: 'partial', scheduledAt: 1_000, startedAt: 1_000 + 2 * HOUR })).label).toBe('Stopped at its limit');
+  });
+
+  it('labels a run that ran anyway after a no-change check by how it ended', () => {
+    expect(describeRun(run({ outcome: 'no-change', scheduledAt: 1_000, startedAt: 1_000 + 2 * HOUR })).label).toBe('Ran late');
+  });
+});

@@ -254,6 +254,23 @@ describe('AutomationsPageComponent row actions', () => {
     expect(store.update).toHaveBeenCalledWith('automation-1', { enabled: true });
   });
 
+  it('lists only the person\'s own jobs, not Harness\'s own resume timers', () => {
+    automations.set([
+      makeAutomation(),
+      makeAutomation({ id: 'resume-1', name: 'Resume session', action: { prompt: 'Continue.', workingDirectory: '/repo', systemAction: { type: 'instanceProviderLimitResume', instanceId: 'i1' } } }),
+      makeAutomation({ id: 'resume-2', name: 'Resume loop', action: { prompt: 'Continue.', workingDirectory: '/repo', systemAction: { type: 'loopProviderLimitResume', loopRunId: 'l1' } } }),
+    ]);
+    fixture.detectChanges();
+    const names = Array.from(fixture.nativeElement.querySelectorAll('.row-name')).map((el) => (el as HTMLElement).textContent?.trim());
+    expect(names).toEqual(['Daily check']);
+  });
+
+  it('shows the empty state when only Harness\'s own timers exist', () => {
+    automations.set([makeAutomation({ action: { prompt: 'Continue.', workingDirectory: '/repo', systemAction: { type: 'instanceProviderLimitResume', instanceId: 'i1' } } })]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No automations yet.');
+  });
+
   it('dims paused rows via the row--paused class', () => {
     expect(fixture.nativeElement.querySelector('.row.row--paused')).toBeNull();
 
@@ -891,6 +908,18 @@ describe('AutomationsPageComponent row actions', () => {
       automations.set([makeAutomation({ schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt: past }, nextFireAt: null })]);
       fixture.detectChanges();
       expect(fixture.nativeElement.textContent).toContain('Expired');
+    });
+
+    it('says Switched off for a job Harness stopped after five failures in a row, not for one the person paused', () => {
+      automations.set([makeAutomation({ enabled: false, nextFireAt: null, consecutiveFailures: 5 })]);
+      const component = fixture.componentInstance;
+      component.select(automations()[0]);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Switched off');
+
+      automations.set([makeAutomation({ enabled: false, nextFireAt: null, consecutiveFailures: 2 })]);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).not.toContain('Switched off');
     });
 
     it('shows no Ends line for a job without an end date', () => {

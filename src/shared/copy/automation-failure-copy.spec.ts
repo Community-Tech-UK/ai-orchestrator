@@ -26,6 +26,6 @@ describe('automation failure copy', () => {
   });
   it('uses plain words for every run status', () => {
     expect(['pending', 'running', 'failed', 'succeeded', 'skipped', 'cancelled'].map(status => automationRunStatusLabel(status as Parameters<typeof automationRunStatusLabel>[0])))
-      .toEqual(['Waiting', 'Running', 'Failed', 'Done', 'Skipped', 'Cancelled']);
+      .toEqual(['Waiting', 'Running', 'Failed', 'Ran', 'Skipped', 'Cancelled']);
   });
 });

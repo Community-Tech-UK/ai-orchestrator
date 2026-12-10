@@ -50,6 +50,7 @@ import { cancelPendingRuns } from './automation-store-cancel-ops';
 import type { AutomationRunDecisionOptions } from './automation-store-types';
 import { listActiveAutomationRuns } from './automation-store-admission';
 import { setAutomationRunPaused } from './automation-run-clock';
+import { AUTOMATION_FAILURE_LIMIT } from '../../shared/automations/automation-failure-grace';
 export type { PendingRetryRecord } from './automation-store-retry-ops';
 export type { AutomationRunDecisionOptions } from './automation-store-types';
 
@@ -58,7 +59,7 @@ export type { AutomationRunDecisionOptions } from './automation-store-types';
  * automatically disabled so it stops firing on every schedule tick. A
  * successful run (or re-enabling the automation) resets the counter.
  */
-export const DEFAULT_MAX_CONSECUTIVE_FAILURES = 5;
+export const DEFAULT_MAX_CONSECUTIVE_FAILURES = AUTOMATION_FAILURE_LIMIT;
 
 type FireDecision =
   | { kind: 'missing'; reason: string }

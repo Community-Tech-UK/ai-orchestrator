@@ -23,9 +23,9 @@
       }
 
       <main class="content">
-        @if (store.loading() && store.automations().length === 0) {
+        @if (store.loading() && ownAutomations().length === 0) {
           <div class="empty">Loading…</div>
-        } @else if (store.automations().length === 0) {
+        } @else if (ownAutomations().length === 0) {
           <div class="empty empty--cta">
             <p>No automations yet.</p>
             <button class="btn btn--primary" type="button" (click)="startChat()">Create via chat</button>
