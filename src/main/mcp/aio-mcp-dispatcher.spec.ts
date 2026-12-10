@@ -63,6 +63,8 @@ describe('aio-mcp-dispatcher', () => {
     expect(isAioMcpSubcommand('settings')).toBe(true);
     expect(isAioMcpSubcommand('local-ai')).toBe(true);
     expect(isAioMcpSubcommand('loop')).toBe(true);
+    expect(isAioMcpSubcommand('about')).toBe(true);
+    expect(isAioMcpSubcommand('cost-history')).toBe(true);
     expect(isAioMcpSubcommand('something-else')).toBe(false);
     expect(isAioMcpSubcommand(null)).toBe(false);
     expect(isAioMcpSubcommand(undefined)).toBe(false);

@@ -20,11 +20,13 @@ import {
   HostListener,
 } from '@angular/core';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { Router } from '@angular/router';
 import { OutputMessage } from '../../core/state/instance.store';
 import type { InstanceStatus } from '../../core/state/instance/instance.types';
 import type { FailedImageRef, FileAttachment } from '../../../../shared/types/instance.types';
 import type { UserPromptRef } from '../../../../shared/types/prompt-index.types';
 import { MarkdownService } from '../../core/services/markdown.service';
+import { isAppPageRoute } from '../../core/services/app-page-links';
 import { InstanceIpcService } from '../../core/services/ipc';
 import { InstanceOutputStore } from '../../core/state/instance/instance-output.store';
 import { SessionWatcherStore } from '../../core/state/session-watcher.store';
@@ -276,6 +278,7 @@ export class OutputStreamComponent {
   private clipboard = inject(CLIPBOARD_SERVICE);
   private fileIpc = inject(FileIpcService);
   private replyActions = inject(ReplyMenuActions);
+  private router = inject(Router);
   private displayItemProcessor = new DisplayItemProcessor();
 
   /**
@@ -905,6 +908,15 @@ export class OutputStreamComponent {
         mouseEvent.preventDefault();
         mouseEvent.stopPropagation();
         void this.markdownService.handleFollowupClick(followupButton);
+        return;
+      }
+
+      const pageLink = target.closest<HTMLAnchorElement>('a[data-app-route]');
+      if (pageLink) {
+        mouseEvent.preventDefault();
+        mouseEvent.stopPropagation();
+        const route = pageLink.dataset['appRoute'] ?? '';
+        if (isAppPageRoute(route)) void this.router.navigateByUrl(route);
         return;
       }
 

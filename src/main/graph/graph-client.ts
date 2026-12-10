@@ -210,9 +210,14 @@ export class GraphClient {
     await this.request(accountKey, 'POST', `/me/messages/${encode(messageId)}/send`);
   }
 
-  /** Plain DELETE moves a message to Deleted Items; permanentDelete is deliberately never used. */
+  /**
+   * Moves a draft to Deleted Items, where Outlook shows it and it can be restored. A plain DELETE skips that folder
+   * and puts it in the hidden Recoverable Items (seen live on 9 December 2026); permanentDelete is never used.
+   */
   async deleteMailDraft(accountKey: string, messageId: string): Promise<void> {
-    await this.request(accountKey, 'DELETE', `/me/messages/${encode(messageId)}`);
+    await this.request(accountKey, 'POST', `/me/messages/${encode(messageId)}/move`, {
+      json: { destinationId: 'deleteditems' },
+    });
   }
 
   private async listCollection(accountKey: string, initialUrl: string, limit = Infinity): Promise<GraphRecord[]> {

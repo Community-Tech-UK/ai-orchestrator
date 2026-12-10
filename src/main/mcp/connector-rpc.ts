@@ -73,8 +73,10 @@ export async function authorizeConnectorMutation(
   instanceId: string,
   { accountKey, toolName, args, connectorName }: { accountKey: string; toolName: string; args: Record<string, unknown>; connectorName: string },
 ): Promise<boolean> {
+  // The card's wording goes in the log either way, so an agent can check what James saw, or would have seen.
+  const card = buildConnectorMutationApproval(connectorName, accountKey, toolName, args);
   if (standing.isAlwaysAllowed(accountKey, toolName)) {
-    logger.info('Microsoft 365 change allowed by a standing approval', { instanceId, connectorName, toolName });
+    logger.info('Microsoft 365 change allowed by a standing approval', { instanceId, connectorName, toolName, card: card.description });
     return true;
   }
   const { randomUUID } = await import('node:crypto');
@@ -84,12 +86,15 @@ export async function authorizeConnectorMutation(
     instanceId,
     action: 'microsoft365_mutation',
     toolName,
-    ...buildConnectorMutationApproval(connectorName, accountKey, toolName, args),
+    ...card,
     ...(email ? { alwaysAllowCovers: `Always allow means no session asks again before it ${ALWAYS_ALLOW_PHRASES[toolName] ?? `does ${describeChange(toolName)} on`} ${email}. You can take it back in Settings → MCP Servers → Connectors.` } : {}),
     createdAt: Date.now(),
     timeoutMs: 5 * 60_000,
   });
   const approved = decision.granted && decision.decidedBy === 'user';
+  logger.info('Microsoft 365 approval card answered', {
+    instanceId, connectorName, toolName, card: card.description, approved, decidedBy: decision.decidedBy,
+  });
   if (approved && decision.always) {
     standing.allowAlways(accountKey, toolName);
     // Cards already waiting for the same change on this account are covered by that answer too.

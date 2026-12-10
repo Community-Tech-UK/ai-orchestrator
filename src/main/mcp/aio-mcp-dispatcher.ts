@@ -33,6 +33,7 @@ import { runLoopCli } from './loop-cli';
 import { runPlanQueueCli } from './plan-queue-cli';
 import { runConnectorForwarder } from './connector-forwarder';
 import { runPauseCli } from './pause-cli';
+import { runAboutCli, runCostHistoryCli } from './app-maintenance-cli';
 import { runMicrosoft365Cli } from './microsoft365-cli';
 import { runAdminActionCli } from './admin-action-cli';
 import { runHomeBaseCli } from './home-base-cli';
@@ -55,6 +56,8 @@ const SUBCOMMANDS = {
   loop: runLoopCli,
   'plan-queue': runPlanQueueCli,
   pause: runPauseCli,
+  about: runAboutCli,
+  'cost-history': runCostHistoryCli,
   connector: runConnectorForwarder,
   microsoft365: runMicrosoft365Cli,
   'admin-action': runAdminActionCli,
@@ -110,6 +113,8 @@ function formatHelp(): string {
     '  loop                List parked loops and resume one',
     '  plan-queue          See who owns each Plan Queue run, move one, list or discard set-aside jobs, read Queue health',
     '  pause               Check, hold or release new work',
+    '  about               Print the running build and database migration levels (Settings > Health > About)',
+    '  cost-history        Check, run or undo the Claude cost history restoration (the Costs page card)',
     '  session             Move a session this session started to another provider (set-provider)',
     '  connector           Connect a session to an assigned connector',
     '  microsoft365        Ask James to approve adding a Microsoft 365 account connector',

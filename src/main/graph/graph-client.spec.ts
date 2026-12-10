@@ -216,15 +216,22 @@ describe('GraphClient', () => {
     )).toBe(true);
   });
 
-  it('deletes a mail draft with a plain DELETE for the named account, never permanentDelete', async () => {
-    const requests: { url: string; method?: string }[] = [];
+  it('deletes a mail draft by moving it to Deleted Items for the named account, never DELETE or permanentDelete', async () => {
+    const requests: { url: string; method?: string; body?: unknown }[] = [];
     const tokens: string[] = [];
     const client = new GraphClient({
       tokenProvider: { getAccessToken: async (accountKey: string) => { tokens.push(accountKey); return 'PLACEHOLDER_ACCESS'; } },
-      fetch: async (url, init) => { requests.push({ url: String(url), method: init?.method }); return new Response(null, { status: 204 }); },
+      fetch: async (url, init) => {
+        requests.push({ url: String(url), method: init?.method, body: init?.body });
+        return new Response(JSON.stringify({ id: 'moved-1' }), { status: 201, headers: { 'content-type': 'application/json' } });
+      },
     });
     await expect(client.deleteMailDraft('account-b', 'draft/1')).resolves.toBeUndefined();
-    expect(requests).toEqual([{ url: 'https://graph.microsoft.com/v1.0/me/messages/draft%2F1', method: 'DELETE' }]);
+    expect(requests).toEqual([{
+      url: 'https://graph.microsoft.com/v1.0/me/messages/draft%2F1/move',
+      method: 'POST',
+      body: JSON.stringify({ destinationId: 'deleteditems' }),
+    }]);
     expect(tokens).toEqual(['account-b']);
   });
 

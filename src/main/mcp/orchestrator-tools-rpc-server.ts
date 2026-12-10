@@ -110,6 +110,7 @@ import { dispatchLocalAiCliRpc, isLocalAiCliRpcMethod, type LocalAiCliOperations
 import { dispatchLoopCliRpc, isLoopCliMutationMethod, isLoopCliRpcMethod, type LoopCliOperations } from './orchestrator-tools-rpc-loop';
 import { dispatchSessionCliRpc, isSessionCliRpcMethod, type SessionCliOperations } from './orchestrator-tools-rpc-session';
 import { dispatchPauseCliRpc, isPauseCliRpcMethod } from './orchestrator-tools-rpc-pause';
+import { dispatchAppMaintenanceCliRpc, isAppMaintenanceCliRpcMethod } from './orchestrator-tools-rpc-app-maintenance';
 import { dispatchMicrosoft365CliRpc, isMicrosoft365CliRpcMethod } from './orchestrator-tools-rpc-microsoft365';
 import { dispatchAdminActionCliRpc, isAdminActionCliRpcMethod } from './orchestrator-tools-rpc-admin-action';
 import { dispatchHomeBaseCliRpc, isHomeBaseCliRpcMethod } from './orchestrator-tools-rpc-home-base';
@@ -401,6 +402,7 @@ export class OrchestratorToolsRpcServer {
     }
     if (isToolRevealRpcMethod(request.method)) return dispatchToolRevealRpc(this.toolReveals, request.method, params.instanceId, params.payload);
     if (isPauseCliRpcMethod(request.method)) return dispatchPauseCliRpc(request.method, params.payload, params.instanceId);
+    if (isAppMaintenanceCliRpcMethod(request.method)) return dispatchAppMaintenanceCliRpc(request.method, params.payload, params.instanceId);
     if (isHomeBaseCliRpcMethod(request.method)) return dispatchHomeBaseCliRpc(request.method, params.instanceId, params.payload);
     if (isMicrosoft365CliRpcMethod(request.method)) return dispatchMicrosoft365CliRpc(request.method, params.instanceId, params.payload, abortSignal);
     if (isAdminActionCliRpcMethod(request.method)) return dispatchAdminActionCliRpc(request.method, params.instanceId, params.payload, abortSignal);

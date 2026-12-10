@@ -28,9 +28,7 @@ import { sendValidatedRendererEvent } from '../../event-bus/renderer-event-valid
 import { getKeepAwakeService } from '../../app/keep-awake-service';
 import { ensureScratchDirectory } from '../../util/scratch-directory';
 import { openTerminalAtDirectory } from './app-terminal';
-import { readBuildInfo, readMigrationLevels } from '../../app/build-info';
-import { getRLMDatabase } from '../../persistence/rlm-database';
-import { getLoopStoreService } from '../../orchestration/loop-store-service';
+import { readRunningBuildInfo } from '../../app/running-build-info';
 
 const execFileAsync = promisify(execFile);
 
@@ -114,8 +112,7 @@ export function registerAppHandlers(deps: AppHandlerDependencies): void {
   const { getIpcAuthToken } = deps;
   ipcMain.handle(IPC_CHANNELS.APP_GET_BUILD_INFO, async (): Promise<IpcResponse> => {
     const { app } = await import('electron');
-    return { success: true, data: { ...readBuildInfo(app.getVersion(), app.getPath('userData')),
-      migrations: readMigrationLevels(getRLMDatabase().getRawDb(), getLoopStoreService().getDb()) } };
+    return { success: true, data: readRunningBuildInfo(app.getVersion(), app.getPath('userData')) };
   });
 
   // App ready signal — no payload, keep plain

@@ -17,9 +17,10 @@ import { detectLinks } from '../../../../shared/utils/link-detection';
 import { formatAssistantTextForDisplay } from '../../../../shared/utils/assistant-text-format';
 import { CLIPBOARD_SERVICE } from './clipboard.service';
 import { codexFollowupExtension, transformTextWithFollowups } from './codex-followup-markdown';
+import { appPageLinkExtension } from './app-page-links';
 
 // Register once per module, rather than stacking extensions on every service instance.
-marked.use({ extensions: [codexFollowupExtension] });
+marked.use({ extensions: [codexFollowupExtension, appPageLinkExtension] });
 
 const DOUBLE_TILDE_DEL_RE = /^(~~)(?=[^\s~])((?:\\[\s\S]|[^\\])*?(?:\\[\s\S]|[^\s~\\]))\1(?=[^~]|$)/;
 

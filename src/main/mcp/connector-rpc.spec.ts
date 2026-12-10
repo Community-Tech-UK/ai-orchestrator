@@ -3,6 +3,14 @@ import { authorizeConnectorMutation, buildConnectorMutationApproval, dispatchCon
 import type { PermissionDecision, PermissionRequest } from '../../shared/types/permission-registry.types';
 import { ConnectorAccessRegistry } from './connector-access';
 
+const logged = vi.hoisted(() => [] as { message: string; data?: Record<string, unknown> }[]);
+vi.mock('../logging/logger', () => ({
+  getLogger: () => ({
+    info: (message: string, data?: Record<string, unknown>) => { logged.push({ message, data }); },
+    warn: vi.fn(), error: vi.fn(), debug: vi.fn(),
+  }),
+}));
+
 describe('connector RPC authorization', () => {
   it('denies token access to a different session before reading credentials', async () => {
     const access = new ConnectorAccessRegistry();
@@ -232,6 +240,35 @@ describe('Microsoft 365 "Always allow"', () => {
     await authorizeConnectorMutation(registry, standing, 'session', request);
     expect(registry.resolve).toHaveBeenCalledTimes(1);
     expect(registry.resolve).toHaveBeenCalledWith('same', true, 'user');
+  });
+
+  describe('card wording in the log, so an agent can check it', () => {
+    const send = {
+      ...request,
+      args: { messageId: 'draft', subject: 'RE: Reply test', toRecipients: [{ emailAddress: { address: 'person@example.test' } }] },
+    };
+    const cardFor = (message: string) => logged.find((entry) => entry.message === message)?.data;
+
+    it('logs the card James answered and his answer', async () => {
+      logged.length = 0;
+      const { registry, standing, asked } = setup({});
+      await authorizeConnectorMutation(registry, standing, 'session', send);
+      expect(cardFor('Microsoft 365 approval card answered')).toEqual(expect.objectContaining({
+        toolName: 'graph_mail_send', card: asked[0].description, approved: true, decidedBy: 'user',
+      }));
+      expect(asked[0].description).toContain('subject RE: Reply test, to person@example.test');
+    });
+
+    it('logs the card that would have been shown when "Always allow" means none is', async () => {
+      logged.length = 0;
+      const { registry, standing } = setup({}, true);
+      await authorizeConnectorMutation(registry, standing, 'session', send);
+      expect(registry.requestPermission).not.toHaveBeenCalled();
+      expect(cardFor('Microsoft 365 change allowed by a standing approval')?.['card'])
+        .toBe(buildConnectorMutationApproval('m365-example', 'account', 'graph_mail_send', send.args).description);
+      expect(cardFor('Microsoft 365 change allowed by a standing approval')?.['card'])
+        .toContain('subject RE: Reply test, to person@example.test');
+    });
   });
 
   it('does not ask again once the change is always allowed', async () => {

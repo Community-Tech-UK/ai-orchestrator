@@ -355,7 +355,8 @@ const ALLOWLIST: Record<string, number> = {
   // cross-session messaging audit table (2026-09-16).
   // Raised 821 -> 875: earlier creep up to the slack edge plus the mint-time
   // canMintInstanceCapability option for crash-recovery spawns (2026-10-18).
-  'src/main/mcp/orchestrator-tools-rpc-server.ts': 875,
+  // Raised 875 -> 877: routing for `aio-mcp about` and `cost-history` (2026-12-09).
+  'src/main/mcp/orchestrator-tools-rpc-server.ts': 877,
   // Crossed 700 registering send_session_message / list_messageable_sessions
   // in the stdio forwarder's settings-gated tool list (2026-09-16).
   'src/main/mcp/orchestrator-tools-mcp-forwarder.ts': 707,
@@ -562,7 +563,9 @@ const ALLOWLIST: Record<string, number> = {
   // filter, and message context-menu items extracted.
   // Raised 1222 -> 1228: AsyncQuestionAnswersComponent import + registration and
   // the asyncAnswerTarget input chat hosts use (the logic lives in that component).
-  'src/renderer/app/features/instance-detail/output-stream.component.ts': 1233, // +5: the session watcher's one-click "Stop doing this in this session" (store, muted state, action)
+  // Raised 1228 -> 1233: the session watcher's one-click "Stop doing this in this session".
+  // Raised 1233 -> 1239: opening Harness page links ("the Plan Queue page") from chat (2026-12-09).
+  'src/renderer/app/features/instance-detail/output-stream.component.ts': 1239,
   // Allowlisted at 747 when the Outputs rows gained a right-click context menu
   // (Open with preferred program / Open in editor / Open in Finder / Copy path),
   // mirroring session-artifacts-strip. Inline template + styles push it past 700.
