@@ -3,10 +3,9 @@
  *
  * - every finding has a kind, and a FAIL whose findings are all `environment` or `needs-human` starts no new worker
  *   round: the item is set aside and the named missing thing is shown (a mislabelled finding is then visible, not
- *   hidden in another round);
- * - a PASS may list deferred checks (those need a rebuilt app, a person or an outside service). Each must be in the
- *   worker's report and written in the plan's `_livetest.md`, or it is not a PASS; and when more than half of the
- *   criteria are deferred the item is set aside instead of landing;
+ *   hidden in another round), unless a plan job's checks passed and only setup is left (`plan-queue-setup-landing.ts`);
+ * - a PASS may list deferred checks (those need a rebuilt app, a person or an outside service) and lands with them. Each
+ *   must be in the worker's report and written in the plan's `_livetest.md`, or it is not a PASS;
  * - stored verdicts written before kinds existed have no `kind` and read as `code`.
  */
 import * as fs from 'node:fs/promises';
@@ -69,21 +68,9 @@ export function parkingForFailure(verdict: PlanQueueVerdict): VerdictParking | n
   };
 }
 
-/** The number of deferred checks is more than half the criteria: the item is set aside instead of landing. */
-export function parkingForDeferrals(verdict: PlanQueueVerdict): VerdictParking | null {
-  const deferred = verdict.deferredChecks ?? [];
-  if (verdict.verdict !== 'PASS' || !deferred.length || verdict.criteriaTotal === undefined) return null;
-  if (deferred.length * 2 <= verdict.criteriaTotal) return null;
-  return {
-    reason: 'needs-james',
-    detail: `The checker passed the work, but left ${deferred.length} of ${verdict.criteriaTotal} acceptance criteria to be checked live. That is more than half, so it was not merged.\n`
-      + `${deferred.map(check => `- ${check.title}: ${check.whyDeferred}`).join('\n')}\nCheck what it covers, then Merge without checks or Resume for more work.`,
-  };
-}
-
-const normalise = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim();
+export const normalise = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim();
 /** The title as a whole phrase, so "live check" is not found inside "live checks". */
-const mentions = (body: string, title: string): boolean =>
+export const mentions = (body: string, title: string): boolean =>
   new RegExp(`(?<![\\p{L}\\p{N}])${normalise(title).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(body);
 
 /** Where the worker may have written the deferred checks: `<plan>_livetest.md`, with or without `_plan` and `_completed`. */

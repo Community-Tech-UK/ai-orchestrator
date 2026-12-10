@@ -48,7 +48,8 @@ import { relaxedSettingsFor } from './plan-queue-relaxation';
 import { isStoppedByHarnessError, unreportedVerifierReason, type PlanQueueTurnOutcome } from './plan-queue-instance-tracker';
 import { isNeverAutoRetried } from './plan-queue-park-policy';
 import { directChangesForItem, UNDO_DIRECT_CHANGE_REFUSAL } from './plan-queue-direct-changes';
-import { findingKind, parkingForDeferrals, parkingForFailure, refuseInconsistentVerdict, refuseUnclosedPlanPass } from './plan-queue-deferred-checks';
+import { findingKind, refuseInconsistentVerdict, refuseUnclosedPlanPass } from './plan-queue-deferred-checks';
+import { settleFindings } from './plan-queue-findings-settle';
 import { hasPendingLandingCleanup, PlanQueueItemLanding, isAncestor, type PlanQueueLandingOptions } from './plan-queue-item-landing';
 import type { LandAnywayApproval } from './plan-queue-land-anyway-authority';
 import { PlanQueueLandingWaits } from './plan-queue-landing-wait';
@@ -669,11 +670,10 @@ export class PlanQueueItemFlow {
       return;
     }
 
-    verdict = await this.verification.record(item, verdict);
     const round = item.round + 1;
-    // Nothing a worker can fix (setup or a human's answer), or too much left for live checks: set aside, no new worker round.
-    const notCode = parkingForFailure(verdict) ?? parkingForDeferrals(verdict);
-    if (notCode) { await this.parkUnlocked({ ...item, round, verdict }, notCode.reason, notCode.detail); return; }
+    const settled = await settleFindings({ host: this.host, item, round, recorded: await this.verification.record(item, verdict), park: (current, reason, detail) => this.parkUnlocked(current, reason, detail) });
+    if (settled === 'stop') return;
+    verdict = settled;
     if (PARK_ON_REPEATED_FINDING && repeatedFindingIds(this.host.history.listVerdicts(item.id)).thrice.size) {
       await this.parkUnlocked({ ...item, round, verdict }, 'stuck-on-same-finding', 'The same finding failed in three rounds. Reproduce it before another fix.'); return;
     }

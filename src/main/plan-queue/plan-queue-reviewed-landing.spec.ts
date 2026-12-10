@@ -86,7 +86,7 @@ async function checkedItem(id = 'item', content = reviewed, runId = 'run', secti
   store.upsertItem(item);
   const verification = new PlanQueueVerification(host, new PlanQueueGateRunner(), { lock: async (_id, action) => action(), waiting: () => false });
   await verification.prompt(item, host.getRun(runId), 'main');
-  const verdict = await verification.record(item, pass);
+  const { verdict } = await verification.record(item, pass);
   expect(verdict.verdict).toBe('PASS');
   return host.transition(item, 'landing', { verdict, round: 1 });
 }
@@ -109,6 +109,31 @@ describe('reviewed root document through landing and closure', () => {
     expect(existsSync(join(root, 'item_spec_completed.md'))).toBe(false);
     if (change !== 'removed') expect(readFileSync(spec, 'utf8')).toContain(addition);
     expect(landItemBranch).not.toHaveBeenCalled();
+  });
+
+  it('puts "Landed, 2 live checks open." at the start of a landed job\'s note when its verdict defers two checks', async () => {
+    const item = await checkedItem('deferring');
+    host.save({ ...host.getItem(item.id), verdict: { ...host.getItem(item.id).verdict!, criteriaTotal: 4,
+      deferredChecks: [{ title: 'First', whyDeferred: 'No phone.' }, { title: 'Second', whyDeferred: 'No key.' }] } });
+    await flow.enqueueLanding(item.id); await flow.whenSettled();
+    expect(host.getItem(item.id)).toMatchObject({ state: 'landed', detail: expect.stringMatching(/^Landed, 2 live checks open\./) });
+  });
+
+  it('closes a plan on a stored FAIL that a landed-on-setup-findings event names, and refuses the same FAIL without the event', async () => {
+    const item = await checkedItem('setup');
+    const fail = { verdict: 'FAIL' as const, findings: [{ severity: 'high' as const, kind: 'environment' as const, confidence: 90, summary: 'No computer.', missing: 'A test Mac' }], gatesRun: [] };
+    const last = store.history.listVerdicts(item.id).at(-1)!;
+    store.history.recordVerdict({ itemId: item.id, runId: 'run', round: 2, verdict: 'FAIL', findings: fail.findings, gatesRun: [], notChecked: [],
+      worktreeHead: last.worktreeHead, documentSha256: last.documentSha256, documentReview: last.documentReview! });
+    host.save({ ...host.getItem(item.id), verdict: { ...fail, documentComplete: true, needJames: [] } });
+    await flow.enqueueLanding(item.id); await flow.whenSettled();
+    expect(host.getItem(item.id)).toMatchObject({ state: 'parked', parkReason: 'land-blocked', detail: expect.stringContaining('no recorded checker identity') });
+    host.save({ ...host.getItem(item.id), state: 'landing', parkReason: null, detail: null });
+    store.history.recordEvent({ itemId: item.id, runId: 'run', fromState: 'verifying', toState: 'verifying', reason: 'landed-on-setup-findings',
+      detailHead: JSON.stringify({ verdictId: store.history.listVerdicts(item.id).at(-1)!.id, checks: 1 }), round: 2, tokens: 0 });
+    await flow.enqueueLanding(item.id); await flow.whenSettled();
+    expect(host.getItem(item.id).state).toBe('landed');
+    expect(existsSync(join(root, 'setup_plan_completed.md'))).toBe(true);
   });
 
   it('promotes nothing when the document changed after its commit was built, as it can during a landing wait', async () => {

@@ -86,7 +86,7 @@ describe('queue verification policy', () => {
       releases.get(`${root}/other`)!();
       expect(await other).toEqual({ kind: 'ready' });
       await policy.prompt(host.getItem('other'), host.getRun('run'), 'main');
-      expect(await policy.record(host.getItem('other'), pass)).toMatchObject({ verdict: 'PASS', gatesRun: [{ head: 'head', exitCode: 0 }] });
+      expect((await policy.record(host.getItem('other'), pass)).verdict).toMatchObject({ verdict: 'PASS', gatesRun: [{ head: 'head', exitCode: 0 }] });
     } finally {
       policy.cancelAll(); for (const release of releases.values()) release();
       await Promise.all([first, other]);
@@ -132,7 +132,7 @@ describe('queue verification policy', () => {
       ? { exitCode: 0, output: '' } : { exitCode: 1, output: 'src/work.ts(1,1): error TS2322: New failure' });
     const policy = createPolicy(gates);
     expect(await policy.prepare(host.getItem('item'))).toMatchObject({ kind: 'fix' });
-    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'FAIL', documentComplete: false });
+    expect((await policy.record(host.getItem('item'), pass)).verdict).toMatchObject({ verdict: 'FAIL', documentComplete: false });
     expect(store.history.listVerdicts('item').map(row => row.verdict)).toEqual(['FAIL', 'FAIL']);
   });
 
@@ -205,7 +205,7 @@ describe('queue verification policy', () => {
     const policy = createPolicy(gates);
     expect(await policy.prepare(host.getItem('item'))).toEqual({ kind: 'ready' });
     const prompt = await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
-    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'PASS', gatesRun: [{ baseline: 'also-failing-on-base', head: 'head' }] });
+    expect((await policy.record(host.getItem('item'), pass)).verdict).toMatchObject({ verdict: 'PASS', gatesRun: [{ baseline: 'also-failing-on-base', head: 'head' }] });
     expect(prompt).toContain('gate_receipts');
     expect(prompt).toContain('Harness marked it also-failing-on-base');
     expect(prompt).not.toContain('every gate exited 0');
@@ -274,7 +274,7 @@ describe('queue verification policy', () => {
     await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
     const reviewedHash = await documentContentSha256(host.getItem('item').sourceRef);
     writeFileSync(host.getItem('item').sourceRef, '# Work\n- [ ] Keep this criterion\n- [ ] Added while reviewing\n');
-    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'FAIL', findings: [
+    expect((await policy.record(host.getItem('item'), pass)).verdict).toMatchObject({ verdict: 'FAIL', findings: [
       { summary: 'The source document changed while the checker was reviewing it.' },
     ] });
     expect(store.history.listVerdicts('item')[0].documentSha256).toBe(reviewedHash);
@@ -282,7 +282,7 @@ describe('queue verification policy', () => {
     expect(await next.prepare(host.getItem('item'))).toEqual({ kind: 'ready' });
     expect(store.history.listEvents('item').some(event => event.reason === 'no-progress-warning')).toBe(false);
     await next.prompt(host.getItem('item'), host.getRun('run'), 'main');
-    expect(await next.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'PASS' });
+    expect((await next.record(host.getItem('item'), pass)).verdict).toMatchObject({ verdict: 'PASS' });
   });
 
   it('records fresh gate evidence against the current document after an interrupted checker', async () => {
@@ -299,7 +299,7 @@ describe('queue verification policy', () => {
   it('refuses a PASS without a recorded checker document identity', async () => {
     const policy = createPolicy(createGates(async () => ({ exitCode: 0, output: '' })));
     await policy.prepare(host.getItem('item'));
-    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'FAIL', documentComplete: false,
+    expect((await policy.record(host.getItem('item'), pass)).verdict).toMatchObject({ verdict: 'FAIL', documentComplete: false,
       findings: [{ summary: 'The checker did not record which source document it reviewed.' }] });
   });
 
@@ -314,7 +314,7 @@ describe('queue verification policy', () => {
       expect(await policy.prepare(later)).toEqual({ kind: 'ready' });
     }
     if (!prompted) await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
-    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'PASS' });
+    expect((await policy.record(host.getItem('item'), pass)).verdict).toMatchObject({ verdict: 'PASS' });
   });
 
   it('does not erase an in-flight review identity when a hold cancels checks before acquiring the item lock', async () => {
@@ -323,7 +323,7 @@ describe('queue verification policy', () => {
     await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
     const recording = policy.record(host.getItem('item'), pass);
     policy.cancel('item');
-    expect(await recording).toMatchObject({ verdict: 'PASS' });
+    expect((await recording).verdict).toMatchObject({ verdict: 'PASS' });
   });
 
   it('runs base checks without removing the queue folder or stopping its worker', async () => {
@@ -362,7 +362,7 @@ describe('a whole-plan job whose branch changed nothing', () => {
     const { policy } = checkerCommands();
     await policy.prepare(host.getItem('item'));
     await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
-    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'PASS', documentComplete: true });
+    expect((await policy.record(host.getItem('item'), pass)).verdict).toMatchObject({ verdict: 'PASS', documentComplete: true });
   });
 
   it('forgets the leave-out once the round is recorded, so a later PASS with no receipts is turned into a FAIL', async () => {
@@ -372,13 +372,52 @@ describe('a whole-plan job whose branch changed nothing', () => {
     await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
     await policy.record(host.getItem('item'), pass);
     await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
-    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'FAIL', documentComplete: false });
+    expect((await policy.record(host.getItem('item'), pass)).verdict).toMatchObject({ verdict: 'FAIL', documentComplete: false });
   });
 
   it('is still turned from PASS to FAIL when its checks were not left out and no receipts exist', async () => {
     const { policy } = checkerCommands();
     await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
-    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'FAIL', documentComplete: false });
+    expect((await policy.record(host.getItem('item'), pass)).verdict).toMatchObject({ verdict: 'FAIL', documentComplete: false });
+  });
+
+  const setupFail: PlanQueueVerdict = { verdict: 'FAIL', findings: [{ severity: 'high', kind: 'environment', confidence: 90, summary: 'No test computer.', missing: 'A test computer' }],
+    gatesRun: [{ command: 'npm test', exitCode: 0 }], documentComplete: true, needJames: [], notChecked: [] };
+
+  it('hands back that the checks were left out, with no machine problem, and leaves the reviewer\'s FAIL as it was', async () => {
+    unchanged();
+    const { policy } = checkerCommands();
+    await policy.prepare(host.getItem('item'));
+    await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    const recorded = await policy.record(host.getItem('item'), setupFail);
+    expect(recorded).toMatchObject({ machineProblem: null, checksLeftOut: true });
+    expect(recorded.verdict).toMatchObject({ verdict: 'FAIL', findings: setupFail.findings });
+  });
+
+  it('hands back the machine problem for a FAIL (a FAIL used to skip these tests) without changing that FAIL', async () => {
+    const { policy } = checkerCommands();
+    await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    const recorded = await policy.record(host.getItem('item'), setupFail);
+    expect(recorded.machineProblem).toContain('missing checks for the current commit');
+    expect(recorded.checksLeftOut).toBe(false);
+    expect(recorded.verdict).toMatchObject({ verdict: 'FAIL', findings: setupFail.findings });
+  });
+
+  it('hands back no machine problem when the checks ran for this commit and none blocks', async () => {
+    const { policy } = checkerCommands();
+    expect(await policy.prepare(host.getItem('item'))).toEqual({ kind: 'ready' });
+    await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    expect(await policy.record(host.getItem('item'), setupFail)).toMatchObject({ machineProblem: null, checksLeftOut: false });
+  });
+
+  it('runs the full set once the job owes it (a "full-checks-owed" event), even though its branch changed nothing', async () => {
+    unchanged();
+    store.history.recordEvent({ itemId: 'item', runId: 'run', fromState: 'verifying', toState: 'verifying', reason: 'full-checks-owed', detailHead: null, round: 1, tokens: 0 });
+    const { execute, policy } = checkerCommands();
+    expect(await policy.prepare(host.getItem('item'))).toEqual({ kind: 'ready' });
+    expect(execute).toHaveBeenCalled();
+    await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
+    expect(await policy.record(host.getItem('item'), setupFail)).toMatchObject({ machineProblem: null, checksLeftOut: false });
   });
 
   it.each([
@@ -432,7 +471,7 @@ describe('a plan job whose branch changed documents only', () => {
     const { policy } = checkerCommands();
     await policy.prepare(host.getItem('item'));
     await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
-    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'PASS', documentComplete: true });
+    expect((await policy.record(host.getItem('item'), pass)).verdict).toMatchObject({ verdict: 'PASS', documentComplete: true });
   });
 
   it.each([
@@ -453,7 +492,7 @@ describe('a plan job whose branch changed documents only', () => {
     changed([PLAN, 'src/a.ts']);
     const { policy } = checkerCommands();
     await policy.prompt(host.getItem('item'), host.getRun('run'), 'main');
-    expect(await policy.record(host.getItem('item'), pass)).toMatchObject({ verdict: 'FAIL', documentComplete: false });
+    expect((await policy.record(host.getItem('item'), pass)).verdict).toMatchObject({ verdict: 'FAIL', documentComplete: false });
   });
 
   it.each([

@@ -26,7 +26,7 @@ function harness(maxRounds = 3) {
     tracker: { untrack: vi.fn(), beginTurn: vi.fn() },
     history: { listVerdicts: () => [], recordEvent: vi.fn() },
   } as unknown as PlanQueueFlowHost;
-  vi.spyOn(PlanQueueVerification.prototype, 'record').mockImplementation(async (_item, reported) => reported);
+  vi.spyOn(PlanQueueVerification.prototype, 'record').mockImplementation(async (_item, reported) => ({ verdict: reported, machineProblem: null, checksLeftOut: false }));
   const flow = new PlanQueueItemFlow(host); vi.spyOn(flow, 'enqueueLanding').mockResolvedValue(undefined);
   return { flow, sendInput, getItem: () => item };
 }

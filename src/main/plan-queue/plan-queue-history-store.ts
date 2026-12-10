@@ -213,10 +213,24 @@ export class PlanQueueHistoryStore {
       .map(rowToVerdict);
   }
 
-  /** The last PASS plus exact coordinator transformations; the original verdict stays immutable. */
-  reviewedDocumentSha256(itemId: string): string | null {
+  /**
+   * The last review, when its document record can be accepted for closing: a PASS, or a FAIL that the item's latest
+   * `landed-on-setup-findings` event names by id (a plan job whose checks passed and only setup was left). A later review
+   * of either kind makes that event stale, and a FAIL with no such event is refused.
+   */
+  private acceptedReview(itemId: string): PlanQueueVerdictRecord | null {
     const verdict = this.listVerdicts(itemId).at(-1);
-    if (verdict?.verdict !== 'PASS' || !verdict.documentSha256) return null;
+    if (!verdict?.documentSha256) return null;
+    if (verdict.verdict === 'PASS') return verdict;
+    const row = this.db.prepare(`SELECT detail_head FROM plan_queue_item_events
+      WHERE item_id = ? AND reason = 'landed-on-setup-findings' ORDER BY rowid DESC LIMIT 1`).get<{ detail_head: string }>(itemId);
+    return row && (JSON.parse(row.detail_head) as { verdictId?: string }).verdictId === verdict.id ? verdict : null;
+  }
+
+  /** The accepted review's document plus exact coordinator transformations; the original verdict stays immutable. */
+  reviewedDocumentSha256(itemId: string): string | null {
+    const verdict = this.acceptedReview(itemId);
+    if (!verdict?.documentSha256) return null;
     const row = this.db.prepare(`SELECT detail_head FROM plan_queue_item_events
       WHERE item_id = ? AND reason = 'reviewed-document-transformed' ORDER BY rowid DESC LIMIT 1`)
       .get<{ detail_head: string }>(itemId);
@@ -226,7 +240,7 @@ export class PlanQueueHistoryStore {
   }
 
   reviewedDocuments(itemId: string): DocumentReview | null {
-    const verdict = this.listVerdicts(itemId).at(-1);
+    const verdict = this.acceptedReview(itemId);
     const documentSha256 = this.reviewedDocumentSha256(itemId);
     return verdict?.documentReview && documentSha256 ? { ...verdict.documentReview, documentSha256 } : null;
   }

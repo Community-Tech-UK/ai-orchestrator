@@ -7458,6 +7458,10 @@
       "lines": 972
     },
     {
+      "path": "src/main/plan-queue/plan-queue-coordinator-recovery.spec.ts",
+      "lines": 970
+    },
+    {
       "path": "src/renderer/app/features/debate/debate-visualization.component.ts",
       "lines": 964
     },
@@ -7578,11 +7582,11 @@
       "lines": 915
     },
     {
-      "path": "src/main/ipc/learning-ipc-handler.spec.ts",
-      "lines": 911
+      "path": "src/main/plan-queue/plan-queue-coordinator.ts",
+      "lines": 912
     },
     {
-      "path": "src/main/plan-queue/plan-queue-coordinator.ts",
+      "path": "src/main/ipc/learning-ipc-handler.spec.ts",
       "lines": 911
     },
     {
@@ -7620,10 +7624,6 @@
     {
       "path": "src/renderer/app/features/replay/session-replay-page.component.ts",
       "lines": 900
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-coordinator-recovery.spec.ts",
-      "lines": 899
     },
     {
       "path": "src/worker-agent/worker-self-update.spec.ts",

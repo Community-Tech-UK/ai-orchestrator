@@ -158,16 +158,18 @@ const BUDGET = {
   // _livetest.md (~110 chars on every worker prompt; measured: 4,623 / 5,123 / 5,014 / 5,590 / 6,576 / 7,076). The verifier gained
   // the finding-kind rules, the plan deferral rules and the PASS/FAIL example calls: 7,080 / 5,550.
   // 26 Nov (October follow-ups 4c): one rating rule tells the verifier when a finding is critical or high (about 195 characters). Measured: 9,996 / 8,327, rounded up to 100.
+  // 10 Dec 2026 (queue keeps going, step 13): the finding-kind rule now says a plan job with only setup findings lands,
+  // adding about 160 characters to the verifier and ticket-checker prompts. Measured: ordinary 8,565, live-check 6,969, ticket checker 6,258.
   queueVerifier: { chars: 8900, render: () => buildVerifierPrompt(closeOutVerifier) },
-  queueVerifierOrdinary: { chars: 8500, render: () => buildVerifierPrompt(verifier) },
-  queueLivetestVerifier: { chars: 6900, render: () => buildVerifierPrompt({ ...verifier, kind: 'livetests' }) },
+  queueVerifierOrdinary: { chars: 8600, render: () => buildVerifierPrompt(verifier) },
+  queueLivetestVerifier: { chars: 7000, render: () => buildVerifierPrompt({ ...verifier, kind: 'livetests' }) },
   // 17 Nov (Linear step 4): the five ticket prompts, measured with the small fixture brief above (worker 5,956, fix 1,806, resume 6,317, step-up 7,849, checker 6,100) and rounded up to 100.
   // They share the plan prompts' rules by import; a ticket's own text adds up to 12,000 characters inside its block.
   queueTicketWorker: { chars: 4800, render: () => buildTicketWorkerPrompt(ticketPrompt) },
   queueTicketFix: { chars: 2050, render: () => buildTicketFixPrompt(ticketPrompt, 1, 3, findings) },
   queueTicketResume: { chars: 5200, render: () => buildTicketResumePrompt(ticketPrompt, 'Continue verified earlier work') },
   queueTicketStepUp: { chars: 6800, render: () => buildTicketStepUpPrompt(ticketPrompt, 3, findings) },
-  queueTicketChecker: { chars: 6200, render: () => buildTicketCheckerPrompt({ ...ticketPrompt, baseBranch: 'main', gates: ['npm run lint', 'npm run test:quiet'] }) },
+  queueTicketChecker: { chars: 6300, render: () => buildTicketCheckerPrompt({ ...ticketPrompt, baseBranch: 'main', gates: ['npm run lint', 'npm run test:quiet'] }) },
   // 16 Nov (merge): main's capability-gap triage wording plus the tool-discovery steps (LT-722): 7,881 chars, rounded to 100.
   queueTriage: { chars: 6400, render: () => buildTriagePrompt('run-budget', ['/workspace/docs/fixture_plan.md']) },
   structuredReview: { chars: 3700, render: () => buildStructuredReviewPrompt('Review the fixture', 'Pinned implementation', REVIEW_ANGLES[0], ['fixture.ts']) },

@@ -60,6 +60,7 @@ beforeEach(() => {
   writeFileSync(item.sourceRef, '# Test plan\n');
   usable = new Set(); usageCheckFails = false;
   host = {
+    assertCanPass: () => undefined,
     routing: { routeUsage: async choice => { if (usageCheckFails) throw new Error('usage data unavailable'); return { usable: usable.has(choice.provider), resumeAt: null }; }, isProviderExcluded: () => false,
       listInstalledProviders: async () => ['claude', 'codex', 'copilot'] },
     store: { listActiveRuns: () => [run], listItems: () => [item], listWorkspaceRoots: () => [directory], listAutomaticLandingsInEndedRuns: () => [],

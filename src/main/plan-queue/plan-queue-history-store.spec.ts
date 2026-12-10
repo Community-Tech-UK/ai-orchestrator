@@ -256,3 +256,64 @@ describe('a stretch of waiting for usage', () => {
     expect(store.history.listEvents('job').map(event => event.reason).filter(reason => reason?.startsWith('usage-wait'))).toEqual(['usage-wait-began']);
   });
 });
+
+describe('a review accepted for closing', () => {
+  const setup = () => {
+    db = createSqliteWasmDatabase(':memory:'); runLoopMigrations(db);
+    const store = new PlanQueueStore(db);
+    store.upsertRun({
+      id: 'run', parentInstanceId: 'parent', parentHistoryThreadId: null, kind: 'plans', workspaceCwd: '/repo',
+      status: 'running', config: DEFAULT_PLAN_QUEUE_CONFIG.plans, relaxation: null,
+      workerProvider: 'claude', workerModel: null, startedAt: 1, endedAt: null,
+    });
+    const job = newPlanQueueItem('job', 'run', '/repo/job_plan.md', 1);
+    store.upsertItem(job);
+    const review = (hash: string) => ({ version: 1 as const, documentSha256: hash.repeat(64), linkedSpecSha256: [] });
+    const verdict = (result: 'PASS' | 'FAIL', round: number, hash = 'a') => {
+      store.history.recordVerdict({ itemId: 'job', runId: 'run', round, verdict: result, findings: [], gatesRun: [], notChecked: [],
+        worktreeHead: null, documentSha256: review(hash).documentSha256, documentReview: review(hash) });
+      return store.history.listVerdicts('job').at(-1)!.id;
+    };
+    const event = (reason: string, detail: unknown) => store.history.recordEvent({ itemId: 'job', runId: 'run', fromState: 'verifying', toState: 'verifying',
+      reason, detailHead: JSON.stringify(detail), round: 1, tokens: 0 });
+    return { store, job, review, verdict, event };
+  };
+
+  it('refuses a FAIL with no landing event', () => {
+    const { store, verdict } = setup();
+    verdict('FAIL', 1);
+    expect(store.history.reviewedDocuments('job')).toBeNull();
+    expect(store.history.reviewedDocumentSha256('job')).toBeNull();
+  });
+
+  it('accepts a FAIL that a landed-on-setup-findings event names, with its document record', () => {
+    const { store, review, verdict, event } = setup();
+    event('landed-on-setup-findings', { verdictId: verdict('FAIL', 1), checks: 2 });
+    expect(store.history.reviewedDocuments('job')).toEqual(review('a'));
+  });
+
+  it('refuses a FAIL when the event names an earlier review', () => {
+    const { store, verdict, event } = setup();
+    const earlier = verdict('FAIL', 1);
+    verdict('FAIL', 2);
+    event('landed-on-setup-findings', { verdictId: earlier, checks: 1 });
+    expect(store.history.reviewedDocuments('job')).toBeNull();
+  });
+
+  it('stops counting once a newer review exists, of either kind', () => {
+    const { store, review, verdict, event } = setup();
+    event('landed-on-setup-findings', { verdictId: verdict('FAIL', 1), checks: 1 });
+    verdict('FAIL', 2);
+    expect(store.history.reviewedDocuments('job')).toBeNull();
+    verdict('PASS', 3, 'b');
+    expect(store.history.reviewedDocuments('job')).toEqual(review('b'));
+  });
+
+  it('carries an exact change the queue makes to the document after the acceptance', () => {
+    const { store, job, verdict, event } = setup();
+    event('landed-on-setup-findings', { verdictId: verdict('FAIL', 1), checks: 1 });
+    store.history.recordDocumentTransformation({ id: 'job', runId: 'run', state: job.state, round: 1 }, { beforeSha256: 'a'.repeat(64), afterSha256: 'c'.repeat(64) });
+    expect(store.history.reviewedDocumentSha256('job')).toBe('c'.repeat(64));
+    expect(store.history.reviewedDocuments('job')?.documentSha256).toBe('c'.repeat(64));
+  });
+});

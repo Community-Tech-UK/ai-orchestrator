@@ -42,6 +42,7 @@ import { PlanQueueCheckoutOwnershipError, rescueNote } from './plan-queue-worktr
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import type { PlanQueueGateReceipt } from './plan-queue-gate-receipts';
 import { groupCoversMovedBase, groupRoundStillIntact } from './plan-queue-group-landing';
+import { endNoteFor } from './plan-queue-setup-landing';
 import { LandingTimer, recordItemTiming, recordTiming, TIMING_REASONS } from './plan-queue-timings';
 
 const logger = getLogger('PlanQueueItemLanding');
@@ -220,6 +221,8 @@ export class PlanQueueItemLanding {
       catch (error) { notes.push(`Code landed, but the plan's notes on out-of-date text could not be written: ${errorMessage(error)}`); }
     }
 
+    const open = endNoteFor(run, item.verdict);
+    if (open) notes.unshift(open);
     item = host.transition(item, 'landed', { workerSession: undefined, detail: notes.join(' ') || null, question: null, parkReason: null });
     await this.finishCleanup(item);
   }

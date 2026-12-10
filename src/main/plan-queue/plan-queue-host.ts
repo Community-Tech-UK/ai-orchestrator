@@ -84,6 +84,8 @@ export interface PlanQueueFlowHost {
   selectVerifier(input: VerifierSelectInput): Promise<VerifierSelection>;
   /** The saved-routing overrides the app was given; absent means the app's own usage check and never-auto-pick list. */
   readonly routing?: Pick<PlanQueueRoutingDeps, 'routeUsage' | 'isProviderExcluded' | 'listInstalledProviders'>;
+  /** Throws while the job still waits for a capability repair or a retried check lacks evidence; a PASS is refused then. */
+  assertCanPass(item: PlanQueueItem): void;
   getRun(runId: string): PlanQueueRun;
   getItem(itemId: string): PlanQueueItem;
   /** Persist and announce. Throws on a failed write. */

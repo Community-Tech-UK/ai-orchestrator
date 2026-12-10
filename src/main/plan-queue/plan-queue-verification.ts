@@ -23,6 +23,12 @@ type Preparation = { kind: 'ready' } | { kind: 'wait'; detail: string; retryMs?:
   /** Out of rounds with Harness's own checks red, and the run has a stronger worker to hand the document to. */
   | { kind: 'step-up'; round: number; verdict: PlanQueueVerdict };
 
+/** What `record` stored, with what it found wrong with the checks or the document, and whether the checks were left out on purpose. */
+export interface RecordedVerdict { verdict: PlanQueueVerdict; machineProblem: string | null; checksLeftOut: boolean }
+
+/** The event `finishVerification` records when a setup-only FAIL meets checks that were left out: the full set runs before it can land. */
+export const FULL_CHECKS_OWED = 'full-checks-owed';
+
 export class PlanQueueVerification {
   /** In-flight evidence lives until the round is recorded or its review stops. */
   private readonly receipts = new Map<string, PlanQueueGateReceipt[]>();
@@ -84,7 +90,8 @@ export class PlanQueueVerification {
     this.checksLeftOut.delete(item.id);
     const run = this.host.getRun(item.runId);
     const fingerprint = JSON.stringify(progressFingerprint(item.checkpointCommit, await workSourceFor(item.sourceKind).contentHash(item), item.round));
-    const warned = this.host.history.listEvents(item.id, 1000).some(event => event.reason === 'no-progress-warning' && event.detailHead === fingerprint);
+    const events = this.host.history.listEvents(item.id, 1000);
+    const warned = events.some(event => event.reason === 'no-progress-warning' && event.detailHead === fingerprint);
     const progress = await decideNoProgress(this.host.history.listVerdicts(item.id), item, warned);
     if (progress.kind === 'park') return { ...progress, reason: 'no-progress' };
     if (progress.kind === 'reprompt') {
@@ -92,7 +99,8 @@ export class PlanQueueVerification {
         reason: 'no-progress-warning', detailHead: fingerprint, round: item.round, tokens: 0 });
       return { kind: 'fix', prompt: progress.prompt, detail: 'Nothing changed since the last failed check.' };
     }
-    const leaveOut = !grouped && run.config.verifierGates.length > 0 && (await this.changedNothing(item, run) || await changesDocumentsOnly(item, run));
+    const fullOwed = events.some(event => event.reason === FULL_CHECKS_OWED);
+    const leaveOut = !grouped && !fullOwed && run.config.verifierGates.length > 0 && (await this.changedNothing(item, run) || await changesDocumentsOnly(item, run));
     if (leaveOut) this.checksLeftOut.add(item.id);
     if (!run.config.verifierGates.length || leaveOut) {
       this.receipts.set(item.id, []);
@@ -153,7 +161,7 @@ export class PlanQueueVerification {
     } finally { this.controllers.delete(item.id); }
   }
 
-  async record(item: PlanQueueItem, reported: PlanQueueVerdict): Promise<PlanQueueVerdict> {
+  async record(item: PlanQueueItem, reported: PlanQueueVerdict): Promise<RecordedVerdict> {
     const receipts = this.receipts.get(item.id) ?? [];
     const head = item.worktreePath ? await gitExec(['rev-parse', 'HEAD'], item.worktreePath) : item.checkpointCommit;
     const configured = this.host.getRun(item.runId).config.verifierGates;
@@ -181,9 +189,10 @@ export class PlanQueueVerification {
     this.host.history.recordVerdict({ itemId: item.id, runId: item.runId, round: item.round + 1, verdict: verdict.verdict,
       findings: verdict.findings, gatesRun: verdict.gatesRun,
       notChecked: verdict.notChecked ?? [], worktreeHead: head, documentSha256: reviewedHash, ...(checkedHash ? { documentReview: checkedHash } : {}) });
+    const checksLeftOut = this.checksLeftOut.has(item.id);
     this.forgetCheck(item.id);
     recordRepeatedFindingObservation(this.host.history, item, item.round + 1);
-    return verdict;
+    return { verdict, machineProblem, checksLeftOut };
   }
 
   async prompt(item: PlanQueueItem, run: PlanQueueRun, baseBranch: string): Promise<string> {

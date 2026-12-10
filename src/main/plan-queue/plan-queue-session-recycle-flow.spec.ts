@@ -40,6 +40,7 @@ describe('queue continuation after Copilot compaction', () => {
     db = createSqliteWasmDatabase(':memory:'); runLoopMigrations(db);
     const history = new PlanQueueHistoryStore(db);
     const host: PlanQueueFlowHost = {
+      assertCanPass: () => undefined,
       store: new PlanQueueStore(db),
       history,
       worktrees: new PlanQueueWorktreeService({ repoRootForItem: () => run.workspaceCwd, history, saveItem: next => { item = next; },

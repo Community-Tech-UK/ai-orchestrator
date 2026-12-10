@@ -202,7 +202,9 @@ describe('plan queue prompts', () => {
     expect(prompt).toContain('starts no new worker round');
     expect(prompt).toContain('A passing plan is always closed');
     expect(prompt).toContain('`document_complete: false` is refused');
-    expect(prompt).toContain('more than half');
+    expect(prompt).not.toContain('more than half');
+    expect(prompt).toContain('A PASS with deferred checks lands.');
+    expect(prompt).toContain('lands, and each finding is written down as a live check');
     expect(prompt).toContain('<worker_deferred_checks>');
     expect(prompt).toContain('Each provider calls the tool');
     expect(prompt).not.toContain('need_james');

@@ -10,7 +10,7 @@ const FINDING_KIND_RULES = [
   '- `code`: something a worker can fix in the repository. This is the normal kind.',
   '- `environment`: something that stops an agent running its own gates or doing the work here, such as missing setup, a wrong Node version, a missing credential or a gate that cannot run on this computer. Name the exact missing thing in `missing`.',
   '- `needs-human`: an approval or a fact only James can give. Name the exact missing thing in `missing`.',
-  'A FAIL whose findings are all `environment` or `needs-human` starts no new worker round: the item is set aside and James is shown what is missing. Any `code` finding keeps the normal fix round. Do not label a code problem `environment` to avoid a fix round; a worker can fix it, and the label is shown to James.',
+  'A FAIL whose findings are all `environment` or `needs-human` starts no new worker round. A plan job whose checks passed and whose findings are all `environment` lands, and each finding is written down as a live check; any `needs-human` finding still sets a plan job aside and shows James what is missing. Any `code` finding keeps the normal fix round. Do not label a code problem `environment` to avoid a fix round; a worker can fix it, and the label is shown to James.',
 ];
 
 const PLAN_DEFERRAL_RULES = [
@@ -18,8 +18,7 @@ const PLAN_DEFERRAL_RULES = [
   'A criterion that can only be proved in a rebuilt or restarted app, by a person or by an outside service is a deferred check, and the PASS can still stand:',
   '- Checks you can run yourself (unit tests, the dev app, the command line) are never deferred.',
   '- List each deferred check under `deferred_checks` with the same title as in the worker\'s report, and why it cannot run now. Give `criteria_total`: how many acceptance criteria you judged in all.',
-  '- Each deferred check must already be in the worker\'s report (below) and written in the `_livetest.md` beside the plan. If you find one the worker did not report, or the livetest document does not hold it, FAIL with a finding asking the worker to write it down; the coordinator also turns a PASS into a FAIL when either is missing.',
-  '- When more than half of the criteria would be deferred, the item is set aside for James instead of merged.',
+  '- Each deferred check must already be in the worker\'s report (below) and written in the `_livetest.md` beside the plan. If you find one the worker did not report, or the livetest document does not hold it, FAIL with a finding asking the worker to write it down; the coordinator also turns a PASS into a FAIL when either is missing. A PASS with deferred checks lands.',
 ];
 
 /** A step job never closes its plan, so the closing rule above does not apply to it. */

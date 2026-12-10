@@ -355,7 +355,7 @@ export const PLAN_QUEUE_TOOL_SPECS = {
           },
         },
         stale_plan_text: STALE_PLAN_TEXT_INPUT,
-        criteria_total: { type: 'integer', minimum: 1, description: 'With deferred_checks: all acceptance criteria you judged. Over half deferred sets the item aside.' },
+        criteria_total: { type: 'integer', minimum: 1, description: 'With deferred_checks: all acceptance criteria you judged.' },
         not_checked: { type: 'array', maxItems: 200, items: { type: 'string', minLength: 1, maxLength: 2000 }, description: 'What you did not check and why. Use [] when every required check was performed; TODO, n/a and not run alone are refused.' },
         need_james: {
           type: 'array',

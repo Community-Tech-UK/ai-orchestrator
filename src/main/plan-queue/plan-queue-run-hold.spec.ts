@@ -54,6 +54,7 @@ beforeEach(() => {
   });
   roles = new Map([['worker', { role: 'worker', runId: run.id, itemId: item.id }], ['checker', { role: 'verifier', runId: run.id, itemId: item.id }]]);
   host = {
+    assertCanPass: () => undefined,
     store: { listActiveRuns: () => [run], listItems: () => [item], listWorkspaceRoots: () => [directory],
       listAutomaticLandingsInEndedRuns: () => [], listRunsWithRelaxation: () => [],
       capabilities: { forRepairItem: () => undefined }, checkerHealth: { holdExpired: () => [], outProviders: () => [] } } as unknown as PlanQueueFlowHost['store'],

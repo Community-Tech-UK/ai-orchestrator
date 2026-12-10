@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PlanQueueVerdict, PlanQueueWorkerReport } from '@contracts/schemas/plan-queue';
 import {
-  deferredPassProblems, findingKind, livetestPathsFor, parkingForDeferrals, parkingForFailure, refuseInconsistentVerdict, refuseUnclosedPlanPass,
+  deferredPassProblems, findingKind, livetestPathsFor, parkingForFailure, refuseInconsistentVerdict, refuseUnclosedPlanPass,
 } from './plan-queue-deferred-checks';
 
 const verdict = (extra: Partial<PlanQueueVerdict>): PlanQueueVerdict => ({ verdict: 'FAIL', findings: [], gatesRun: [], documentComplete: true, needJames: [], ...extra });
@@ -61,20 +61,6 @@ describe('a passed plan is always closed', () => {
     expect(() => refuseUnclosedPlanPass('plans', verdict({ verdict: 'FAIL', documentComplete: false }))).not.toThrow();
     expect(() => refuseUnclosedPlanPass('livetests', verdict({ verdict: 'PASS', documentComplete: false }))).not.toThrow();
     expect(() => refuseUnclosedPlanPass('plans', verdict({ verdict: 'PASS', documentComplete: false }), 2)).not.toThrow();
-  });
-});
-
-describe('deferral limit', () => {
-  const deferred = (count: number) => Array.from({ length: count }, (_, i) => ({ title: `Check ${i}`, whyDeferred: 'Needs a rebuilt app.' }));
-  it('sets a PASS aside when more than half of the criteria are deferred, and not at exactly half', () => {
-    expect(parkingForDeferrals(verdict({ verdict: 'PASS', deferredChecks: deferred(3), criteriaTotal: 5 }))).toMatchObject({ reason: 'needs-james' });
-    expect(parkingForDeferrals(verdict({ verdict: 'PASS', deferredChecks: deferred(2), criteriaTotal: 4 }))).toBeNull();
-    expect(parkingForDeferrals(verdict({ verdict: 'PASS', deferredChecks: deferred(1), criteriaTotal: 4 }))).toBeNull();
-  });
-  it('ignores a verdict that defers nothing, an older verdict without the fields, and a FAIL', () => {
-    expect(parkingForDeferrals(verdict({ verdict: 'PASS' }))).toBeNull();
-    expect(parkingForDeferrals(verdict({ verdict: 'PASS', deferredChecks: [], criteriaTotal: 1 }))).toBeNull();
-    expect(parkingForDeferrals(verdict({ verdict: 'FAIL', deferredChecks: deferred(3), criteriaTotal: 3 }))).toBeNull();
   });
 });
 

@@ -662,6 +662,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     if (!this.requireDeps().store.newerAttemptLanded(item)) return;
     throw new Error('A newer attempt at this document has already merged. Check this branch, then Discard it or use Merge without checks.');
   }
+  assertCanPass(item: PlanQueueItem): void { this.capabilities.assertCanPass(item); }
   reportVerdict(callerInstanceId: string, args: PlanQueueReportVerdictArgs): { accepted: true; message: string } {
     const item = this.getItem(args.item_id);
     if (item.state !== 'verifying' || item.verifierInstanceId !== callerInstanceId) {
@@ -669,7 +670,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         ? "This round's verdict was already recorded and the round is closed."
         : 'Only the verifier currently assigned to this item may report its verdict');
     }
-    if (args.verdict === 'PASS') this.capabilities.assertCanPass(item);
+    if (args.verdict === 'PASS') this.assertCanPass(item);
     this.requireFlow().recordVerdict(item, callerInstanceId, {
       verdict: args.verdict,
       findings: args.findings,

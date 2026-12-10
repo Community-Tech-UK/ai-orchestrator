@@ -45,6 +45,7 @@ describe('queue round activity persistence', () => {
       });
       vi.spyOn(worktrees, 'checkpoint').mockImplementation(async next => next);
       const host: PlanQueueFlowHost = {
+        assertCanPass: () => undefined,
         store, history: new PlanQueueHistoryStore(db), checksAdmitted: () => true, setRunHold: () => undefined,
         livetestPortsInUse: () => [], tracker, worktrees, save, getItem: id => store.getItem(id)!, getRun: () => run,
         transition: (next, state, patch) => save({ ...next, ...patch, state }),

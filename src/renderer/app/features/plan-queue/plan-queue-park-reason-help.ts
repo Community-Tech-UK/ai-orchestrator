@@ -134,7 +134,7 @@ export const PARK_REASON_HELP: Record<PlanQueueParkReason, PlanQueueParkReasonHe
   },
   'needs-james': {
     label: 'Waiting for your answer',
-    meaning: 'The work needs an approval or a fact only you can give, or the reviewer left more than half of its checks to be run live. A worker cannot settle either.',
+    meaning: 'The work needs an approval or a fact only you can give. A worker cannot settle that.',
     next: 'The details say what is needed. Provide it, then Resume. Merge without checks adds the work as it is.',
     actions: ['see-findings', 'resume', 'merge-without-checks', 'discard'],
   },

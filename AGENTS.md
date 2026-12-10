@@ -109,7 +109,7 @@ Split docs by audience: **Markdown for machines, HTML for humans.**
 
 ## Live-Test Deferral (`_livetest.md`)
 
-A plan may be renamed `_completed` while some checks still await live validation, provided every remaining item genuinely requires a rebuilt or restarted app, human interaction, or an external service. All code, tests, lint, and other agent-runnable gates must already pass. Anything verifiable with unit or integration tests, the dev app (including renderer store seeding), or the CLI must be verified in-loop, never deferred.
+A plan may be renamed `_completed` while some checks still await live validation, provided every remaining item genuinely requires a rebuilt or restarted app, human interaction, or an external service. A tool, account or test computer that the plan cannot supply is a reason to defer a check, if everything else in the plan has passed. All code, tests, lint, and other agent-runnable gates must already pass. Anything verifiable with unit or integration tests, the dev app (including renderer store seeding), or the CLI must be verified in-loop, never deferred.
 
 Before renaming the plan:
 

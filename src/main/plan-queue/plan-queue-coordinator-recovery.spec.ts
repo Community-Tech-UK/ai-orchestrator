@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { HarnessStopError } from '../../shared/utils/harness-stop';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as net from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
@@ -772,15 +772,13 @@ describe('PlanQueueCoordinator deferred checks and finding kinds (step 5.2)', { 
     expect(workers()).toHaveLength(1);
   });
 
-  it('sets a PASS aside for James, unmerged, when more than half of the criteria are deferred', async () => {
+  it('lands a PASS that defers every one of its criteria, closes the plan and says how many live checks are open', async () => {
     fake.scripts.worker = deferringWorker();
     fake.scripts.verifier = passDeferring([DEFERRED.title], 1);
     const run = await startPlans();
     await waitForRun(run.id);
-    expect(item0(run.id)).toMatchObject({ state: 'parked', parkReason: 'needs-james' });
-    expect(item0(run.id).detail).toContain('1 of 1 acceptance criteria');
-    expect(existsSync(join(repo, `docs/plans/${STEM}_plan.md`))).toBe(true);
-    expect(git(['log', '--oneline', 'main']).split('\n')).toHaveLength(1);
+    expect(item0(run.id)).toMatchObject({ state: 'landed', detail: expect.stringMatching(/^Landed, 1 live check open\./) });
+    expect(existsSync(join(repo, `docs/plans/${STEM}_plan_completed.md`))).toBe(true);
   });
 
   it('lands a PASS that defers exactly half of its criteria', async () => {
@@ -894,5 +892,78 @@ describe('PlanQueueCoordinator deferred checks and finding kinds (step 5.2)', { 
     expect(dto.verdict?.findings[0].kind).toBeUndefined();
     expect(existsSync(doc)).toBe(true);
     expect(existsSync(doc.replace('_livetest.md', '_livetest_completed.md'))).toBe(false);
+  });
+
+  describe('work whose checks passed lands when only setup is left (Decision 1 (a))', () => {
+    const setupFinding = { severity: 'high', kind: 'environment', confidence: 95, summary: 'No test computer is free.', missing: 'A free test Mac' };
+    const liveChecksFile = () => join(repo, `docs/plans/${STEM}_plan_livetest.md`);
+    const startWithChecks = async () => {
+      planDoc(STEM);
+      return (await coordinator.startRun({ parentInstanceId: fake.addParent().id, kind: 'plans', config: { verifierGates: ['echo check'] } })).run;
+    };
+
+    it('lands the work, writes the unmet check beside the plan in the root checkout only, closes the plan and says so', async () => {
+      fake.scripts.verifier = failWith([setupFinding]);
+      const run = await startWithChecks();
+      await waitForRun(run.id);
+      expect(item0(run.id)).toMatchObject({ state: 'landed', detail: expect.stringMatching(/^Landed, 1 live check open\./), verdict: { verdict: 'PASS', documentComplete: true } });
+      expect(existsSync(join(repo, `docs/plans/${STEM}_plan_completed.md`))).toBe(true);
+      expect(readFileSync(liveChecksFile(), 'utf8')).toContain('## A free test Mac');
+      expect(git(['ls-files', '--', 'docs/plans'])).not.toContain('_livetest.md');
+      expect(workers()).toHaveLength(1);
+      expect(fake.created.filter((i) => i.role === 'verifier')).toHaveLength(1);
+      const events = store.history.listEvents(item0(run.id).id, 1000);
+      expect(events.find((event) => event.reason === 'landed-on-setup-findings')?.detailHead).toContain('"checks":1');
+      expect(store.history.listVerdicts(item0(run.id).id).map((row) => row.verdict)).toEqual(['FAIL']);
+    });
+
+    it('sets the job aside, with the error in its note, when the live-check file cannot be written', async () => {
+      mkdirSync(liveChecksFile(), { recursive: true });
+      fake.scripts.verifier = failWith([setupFinding]);
+      const run = await startWithChecks();
+      await waitForRun(run.id);
+      expect(item0(run.id)).toMatchObject({ state: 'parked', parkReason: 'needs-setup', detail: expect.stringContaining('could not be written to the live-check file') });
+      expect(existsSync(join(repo, `docs/plans/${STEM}_plan.md`))).toBe(true);
+      expect(git(['log', '--oneline', 'main']).split('\n')).toHaveLength(1);
+    });
+
+    it('still sets a plan job aside when a finding needs James, and when any finding is code', async () => {
+      fake.scripts.verifier = failWith([setupFinding, { severity: 'high', kind: 'needs-human', confidence: 90, summary: 'Approve it.', missing: 'James\'s approval to publish' }]);
+      const run = await startWithChecks();
+      await waitForRun(run.id);
+      expect(item0(run.id)).toMatchObject({ state: 'parked', parkReason: 'needs-james' });
+      expect(existsSync(liveChecksFile())).toBe(false);
+    });
+
+    it('runs the full checks first for a job whose checks were left out, then lands it if they pass', async () => {
+      fake.scripts.worker = () => undefined;
+      fake.scripts.verifier = failWith([setupFinding]);
+      const run = await startWithChecks();
+      await waitForRun(run.id);
+      expect(item0(run.id)).toMatchObject({ state: 'landed', detail: expect.stringMatching(/^Landed, 1 live check open\./) });
+      expect(fake.created.filter((i) => i.role === 'verifier')).toHaveLength(2);
+      expect(workers()).toHaveLength(1);
+      const events = store.history.listEvents(item0(run.id).id, 1000);
+      expect(events.filter((event) => event.reason === 'full-checks-owed')).toHaveLength(1);
+      expect(store.history.listVerdicts(item0(run.id).id).map((row) => row.verdict)).toEqual(['FAIL', 'FAIL']);
+    });
+
+    it('ends a live-check job whose findings all need James with a result, its file left open and one Needs you line per finding', async () => {
+      const doc = writeDoc('docs/plans/2026-01-01-beta_livetest.md', '# Livetest\n\n- [ ] check 1\n- [ ] check 2\n');
+      fake.scripts.verifier = failWith([
+        { severity: 'high', kind: 'needs-human', confidence: 90, summary: 'check 1 needs a person to scan a code.', missing: 'A person at the screen' },
+        { severity: 'high', kind: 'needs-human', confidence: 90, summary: 'Something else needs James.', missing: 'James\'s sign-off' },
+      ]);
+      const { run } = await coordinator.startRun({ parentInstanceId: fake.addParent().id, kind: 'livetests' });
+      await waitForRun(run.id);
+      expect(item0(run.id)).toMatchObject({ state: 'landed', detail: expect.stringMatching(/^2 checks need you\./), verdict: { verdict: 'PASS', documentComplete: false } });
+      expect(existsSync(doc)).toBe(true);
+      expect(existsSync(doc.replace('_livetest.md', '_livetest_completed.md'))).toBe(false);
+      const text = readFileSync(doc, 'utf8');
+      expect(text.match(/> Needs you \(/g)).toHaveLength(2);
+      expect(text.indexOf('A person at the screen')).toBeGreaterThan(text.indexOf('check 1'));
+      expect(text.indexOf('A person at the screen')).toBeLessThan(text.indexOf('check 2'));
+      expect(text).toContain('## Waiting (added by the queue)');
+    });
   });
 });
