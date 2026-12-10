@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { GlobalPauseStore } from './global-pause.store';
 import { WorkloadSliderComponent } from './workload-slider.component';
+import { PauseToggleComponent } from '../pause/pause-toggle.component';
+import { PAUSE_MENU_NAME } from '../../../../../shared/display-names';
 import { InstanceStateService } from '../instance/instance-state.service';
 import { GlobalPauseIpcService, type GlobalPauseCommand } from '../../services/ipc/global-pause-ipc.service';
 import { workControlLabel } from './global-pause-presentation';
@@ -10,7 +12,7 @@ import { WORKLOAD_COPY, type WorkloadLevel } from '../../../../../shared/copy/wo
 @Component({
   selector: 'app-work-control',
   standalone: true,
-  imports: [WorkloadSliderComponent],
+  imports: [PauseToggleComponent, WorkloadSliderComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './work-control.component.html',
   styleUrl: './work-control.component.scss',
@@ -20,7 +22,7 @@ export class WorkControlComponent {
   protected readonly store = inject(GlobalPauseStore);
   private readonly ipc = inject(GlobalPauseIpcService);
   private readonly instances = inject(InstanceStateService);
-  private readonly settings = inject(SettingsStore);
+  protected readonly settings = inject(SettingsStore);
   private readonly element = inject(ElementRef<HTMLElement>);
   private readonly details = viewChild<ElementRef<HTMLDetailsElement>>('details');
   protected readonly confirmDiscard = signal(false);
@@ -29,7 +31,7 @@ export class WorkControlComponent {
   protected readonly runningCount = computed(() => [...this.instances.state().instances.values()]
     .filter(instance => instance.status === 'busy').length);
   protected readonly label = computed(() => this.store.state().phase === 'none' && (this.settings.get('workloadLevel') ?? 3) !== 3
-    ? `Work · ${WORKLOAD_COPY[(this.settings.get('workloadLevel') ?? 3) as WorkloadLevel].name}`
+    ? `${PAUSE_MENU_NAME} · ${WORKLOAD_COPY[(this.settings.get('workloadLevel') ?? 3) as WorkloadLevel].name}`
     : workControlLabel(this.store.state(), this.store.state().entries
     .filter(entry => entry.kind === 'session' && entry.state !== 'void' && entry.state !== 'resumed'
       && !this.instances.state().instances.has(entry.targetId)).length));

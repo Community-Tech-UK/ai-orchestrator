@@ -33,7 +33,7 @@ export class GlobalPauseStore implements OnDestroy {
       if (this.destroyed || this.revision !== revision) return;
       if (!result.success) {
         this.stateUnavailable.set(true);
-        this.failure.set('Could not read the work controls. Reopen the panel to try again.');
+        this.failure.set('Could not read the pause controls. Reopen the panel to try again.');
         this.initialization = null;
         this.unsubscribe?.();
         this.unsubscribe = null;
@@ -46,13 +46,13 @@ export class GlobalPauseStore implements OnDestroy {
         this.failure.set(null);
       } else {
         this.stateUnavailable.set(true);
-        this.failure.set('Could not read the work controls. Reopen the panel to try again.');
+        this.failure.set('Could not read the pause controls. Reopen the panel to try again.');
         this.initialization = null;
         this.unsubscribe?.(); this.unsubscribe = null;
       }
     }).catch(() => {
       this.stateUnavailable.set(true);
-      this.failure.set('Could not read the work controls. Reopen the panel to try again.');
+      this.failure.set('Could not read the pause controls. Reopen the panel to try again.');
       this.initialization = null;
       this.unsubscribe?.();
       this.unsubscribe = null;

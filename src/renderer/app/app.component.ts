@@ -38,7 +38,6 @@ import { TerminalDrawerComponent } from './features/terminal-drawer/terminal-dra
 import { SettingsStore } from './core/state/settings.store';
 import { PauseRendererController } from './core/state/pause/pause-renderer-controller.service';
 import { PauseStore, type ResumeEvent } from './core/state/pause/pause.store';
-import { PauseToggleComponent } from './core/state/pause/pause-toggle.component';
 import { WorkControlComponent } from './core/state/global-pause/work-control.component';
 import { GlobalPauseStore } from './core/state/global-pause/global-pause.store';
 import { QueuePersistenceService } from './core/state/instance/queue-persistence.service';
@@ -126,7 +125,6 @@ const WINDOW_CONTROLS_FALLBACK_INSET = 150;
     RouterOutlet,
     ProviderQuotaChipComponent,
     CliUpdatePillComponent,
-    PauseToggleComponent,
     WorkControlComponent,
     PauseBannerComponent,
     PauseDetectorErrorModalComponent,

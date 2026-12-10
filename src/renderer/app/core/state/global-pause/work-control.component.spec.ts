@@ -2,6 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { signal, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { PauseStore } from '../pause/pause.store';
+import { workControlLabel } from './global-pause-presentation';
 import { WorkControlComponent } from './work-control.component';
 import { GlobalPauseStore } from './global-pause.store';
 import { SettingsStore } from '../settings.store';
@@ -17,12 +19,17 @@ describe('WorkControlComponent', () => {
     heldInstanceIds: [], entries: [], completedNotes: 0, totalNotes: 0, resumeInterrupted: false, stale: false, summary: null });
   const command = vi.fn();
   const set = vi.fn();
+  const pauseFeatureEnabled = signal(false);
+  const setManual = vi.fn();
   beforeEach(() => {
+    pauseFeatureEnabled.set(false);
     vi.clearAllMocks();
     state.update(s => ({ ...s, phase: 'none', collectionStage: undefined, entries: [], completedNotes: 0, totalNotes: 0, resumeInterrupted: false }));
     TestBed.configureTestingModule({ imports: [WorkControlComponent], providers: [
       { provide: GlobalPauseStore, useValue: { state, error: signal(null), command, initialize: vi.fn() } },
-      { provide: SettingsStore, useValue: { get: () => 3, set } },
+      { provide: SettingsStore, useValue: {
+        get: (key: string) => key === 'pauseFeatureEnabled' ? pauseFeatureEnabled() : 3, set, isInitialized: () => true } },
+      { provide: PauseStore, useValue: { manualPaused: signal(false), setManual } },
       { provide: GlobalPauseIpcService, useValue: { quit: vi.fn() } },
       { provide: InstanceStateService, useValue: { state: signal({ instances: new Map() }) } },
     ] });
@@ -78,5 +85,70 @@ describe('WorkControlComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain('initial-prompt-queued');
     expect(fixture.nativeElement.textContent).toContain('Your first message is saved and will be sent when you resume.');
+  });
+  it('names the menu Pause everywhere and never Work', () => {
+    const fixture = TestBed.createComponent(WorkControlComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('summary')?.textContent?.trim()).toBe('Pause');
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Pause');
+    expect(el.querySelector('section')?.getAttribute('aria-label')).toBe('Pause controls');
+    expect(el.querySelector('summary')?.textContent).not.toMatch(/\bWork\b/);
+    expect(el.querySelector('h2')?.textContent).not.toMatch(/\bWork\b/);
+    expect(workControlLabel(state(), 0)).toBe('Pause');
+  });
+  it('keeps the Pause name when the workload is not the default', () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ imports: [WorkControlComponent], providers: [
+      { provide: GlobalPauseStore, useValue: { state, error: signal(null), command, initialize: vi.fn() } },
+      { provide: SettingsStore, useValue: { get: (key: string) => key === 'workloadLevel' ? 1 : false, set, isInitialized: () => true } },
+      { provide: PauseStore, useValue: { manualPaused: signal(false), setManual } },
+      { provide: GlobalPauseIpcService, useValue: { quit: vi.fn() } },
+      { provide: InstanceStateService, useValue: { state: signal({ instances: new Map() }) } },
+    ] });
+    const fixture = TestBed.createComponent(WorkControlComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('summary').textContent.trim()).toMatch(/^Pause · /);
+  });
+  it('says pause controls and Try again when the state cannot be read', () => {
+    TestBed.resetTestingModule();
+    const refresh = vi.fn();
+    TestBed.configureTestingModule({ imports: [WorkControlComponent], providers: [
+      { provide: GlobalPauseStore, useValue: { state, error: signal('Could not read the pause controls. Reopen the panel to try again.'), command, initialize: vi.fn(), refresh } },
+      { provide: SettingsStore, useValue: { get: (key: string) => key === 'pauseFeatureEnabled' ? false : 3, set, isInitialized: () => true } },
+      { provide: PauseStore, useValue: { manualPaused: signal(false), setManual } },
+      { provide: GlobalPauseIpcService, useValue: { quit: vi.fn() } },
+      { provide: InstanceStateService, useValue: { state: signal({ instances: new Map() }) } },
+    ] });
+    const fixture = TestBed.createComponent(WorkControlComponent);
+    fixture.detectChanges();
+    const retry = [...fixture.nativeElement.querySelectorAll('button')].find((b: unknown) => (b as HTMLButtonElement).textContent?.trim() === 'Try again') as HTMLButtonElement;
+    expect(retry).toBeTruthy();
+    expect(fixture.nativeElement.textContent).not.toContain('Retry work controls');
+    retry.click();
+    expect(refresh).toHaveBeenCalled();
+  });
+  it('holds the network pause inside the menu only when the setting is on', () => {
+    pauseFeatureEnabled.set(true);
+    const on = TestBed.createComponent(WorkControlComponent);
+    on.detectChanges();
+    const button = [...on.nativeElement.querySelectorAll('button')].find((b: unknown) => (b as HTMLButtonElement).textContent?.trim() === 'Pause network use') as HTMLButtonElement;
+    expect(button).toBeTruthy();
+    expect(on.nativeElement.querySelector('section').contains(button)).toBe(true);
+    button.click();
+    expect(setManual).toHaveBeenCalledWith(true);
+    TestBed.resetTestingModule();
+    pauseFeatureEnabled.set(false);
+    TestBed.configureTestingModule({ imports: [WorkControlComponent], providers: [
+      { provide: GlobalPauseStore, useValue: { state, error: signal(null), command, initialize: vi.fn() } },
+      { provide: SettingsStore, useValue: { get: (key: string) => key === 'pauseFeatureEnabled' ? false : 3, set, isInitialized: () => true } },
+      { provide: PauseStore, useValue: { manualPaused: signal(false), setManual } },
+      { provide: GlobalPauseIpcService, useValue: { quit: vi.fn() } },
+      { provide: InstanceStateService, useValue: { state: signal({ instances: new Map() }) } },
+    ] });
+    const off = TestBed.createComponent(WorkControlComponent);
+    off.detectChanges();
+    expect(off.nativeElement.querySelector('app-pause-toggle')).toBeNull();
+    expect(off.nativeElement.textContent).not.toContain('network use');
   });
 });

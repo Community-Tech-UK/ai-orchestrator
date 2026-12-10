@@ -23,9 +23,6 @@
     <app-keep-awake-chip />
     <app-cli-update-pill />
     <app-work-control />
-    @if (settingsStore.isInitialized() && settingsStore.get('pauseFeatureEnabled')) {
-      <app-pause-toggle />
-    }
     <app-provider-quota-chip (accountsRequested)="openProviderAccounts($event)" />
     <app-computer-use-permission-chip />
     <app-notification-center />

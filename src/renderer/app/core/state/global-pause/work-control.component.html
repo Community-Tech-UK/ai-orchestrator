@@ -1,10 +1,10 @@
 <details #details>
   <summary [class.active]="store.state().phase !== 'none'">{{ label() }}</summary>
-  <section aria-label="Work controls">
-    <h2>Work</h2>
+  <section aria-label="Pause controls">
+    <h2>Pause</h2>
     @if (store.error(); as error) {
       <p role="alert">{{ error }}</p>
-      <button type="button" (click)="store.refresh()">Retry work controls</button>
+      <button type="button" (click)="store.refresh()">Try again</button>
     }
     @if (quitError(); as error) { <p role="alert">{{ error }}</p> }
     @if (store.state().summary; as summary) { <p role="status">{{ summary }}</p> }
@@ -54,6 +54,7 @@
       <p>Quit Harness when you are ready. Restart it yourself, then press Resume.</p>
       <button type="button" [disabled]="pending()" (click)="quit()">Quit Harness</button>
     }
+    @if (settings.isInitialized() && settings.get('pauseFeatureEnabled')) { <app-pause-toggle /> }
     <app-workload-slider />
   </section>
 </details>

@@ -1,12 +1,10 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PauseToggleComponent } from './pause-toggle.component';
 import { PauseStore } from './pause.store';
-import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
 
-describe('Pause toggle tooltips', () => {
+describe('PauseToggleComponent', () => {
   const manualPaused = signal(false);
   const setManual = vi.fn();
   beforeEach(() => {
@@ -15,23 +13,23 @@ describe('Pause toggle tooltips', () => {
       providers: [{ provide: PauseStore, useValue: { manualPaused, setManual } }] });
   });
   afterEach(() => TestBed.resetTestingModule());
-  it('retains both state-dependent names and hints and opens on keyboard focus', () => {
+
+  it('offers to pause network use while running, with a line saying what it does', () => {
     const fixture = TestBed.createComponent(PauseToggleComponent); fixture.detectChanges();
-    const button = fixture.debugElement.query(By.css('button'));
-    expect(button.nativeElement.hasAttribute('title')).toBe(false);
-    expect(button.nativeElement.getAttribute('aria-label')).toBe('Pause Harness');
-    expect(button.injector.get(AioTooltipDirective).appTooltip()).toBe('Pause Harness');
-    const element = button.nativeElement as HTMLElement;
-    const matches = element.matches.bind(element);
-    vi.spyOn(element, 'matches').mockImplementation(selector => selector === ':focus-visible' || matches(selector));
-    element.dispatchEvent(new FocusEvent('focus')); fixture.detectChanges();
-    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Pause Harness');
-    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); fixture.detectChanges();
-    expect(document.querySelector('[role="tooltip"]')).toBeNull();
-    manualPaused.set(true); fixture.detectChanges();
-    expect(button.nativeElement.getAttribute('aria-label')).toBe('Resume Harness');
-    expect(button.injector.get(AioTooltipDirective).appTooltip()).toBe('Resume Harness');
-    button.nativeElement.click();
+    const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    expect(button.textContent?.trim()).toBe('Pause network use');
+    expect(fixture.nativeElement.querySelector('svg')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Holds outgoing requests until you resume.');
+    button.click();
+    expect(setManual).toHaveBeenCalledWith(true);
+  });
+
+  it('offers to resume network use while paused by the user', () => {
+    manualPaused.set(true);
+    const fixture = TestBed.createComponent(PauseToggleComponent); fixture.detectChanges();
+    const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    expect(button.textContent?.trim()).toBe('Resume network use');
+    button.click();
     expect(setManual).toHaveBeenCalledWith(false);
   });
 });

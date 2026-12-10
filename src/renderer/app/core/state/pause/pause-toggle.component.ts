@@ -1,63 +1,27 @@
-import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { PauseStore } from './pause.store';
 
+/** The network pause, shown inside the Pause menu when the `pauseFeatureEnabled` setting is on. */
 @Component({
   selector: 'app-pause-toggle',
   standalone: true,
-  imports: [AioTooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <button
-      type="button"
-      class="pause-toggle"
-      [class.active]="store.manualPaused()"
-      [attr.aria-pressed]="store.manualPaused()"
-      [attr.aria-label]="store.manualPaused() ? 'Resume Harness' : 'Pause Harness'"
-      [appTooltip]="store.manualPaused() ? 'Resume Harness' : 'Pause Harness'"
-      (click)="toggleManualPause()"
-    >
-      @if (store.manualPaused()) {
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M4.2 2.5v11l8-5.5-8-5.5Z" />
-        </svg>
-      } @else {
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M4 2.5h2.4v11H4v-11Zm5.6 0H12v11H9.6v-11Z" />
-        </svg>
-      }
+    <button type="button" (click)="toggleManualPause()">
+      {{ store.manualPaused() ? 'Resume network use' : 'Pause network use' }}
     </button>
+    <p>Holds outgoing requests until you resume.</p>
   `,
   styles: [`
-    .pause-toggle {
-      width: 28px;
-      height: 28px;
-      display: inline-grid;
-      place-items: center;
-      border: 1px solid var(--border-color, #333);
-      border-radius: 7px;
-      background: var(--bg-secondary, #1e1e1e);
-      color: var(--text-secondary, #aaa);
-      cursor: pointer;
-      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    :host { display: block; }
+    button {
+      cursor: pointer; background: var(--bg-secondary); color: var(--text-primary);
+      border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 6px 9px;
+      margin: 3px 5px 3px 0; font: inherit;
     }
-
-    .pause-toggle:hover {
-      background: rgba(255, 255, 255, 0.08);
-      color: var(--text-primary, #e5e5e5);
-    }
-
-    .pause-toggle.active {
-      color: #fecaca;
-      border-color: rgba(239, 68, 68, 0.45);
-      background: rgba(239, 68, 68, 0.18);
-    }
-
-    svg {
-      width: 16px;
-      height: 16px;
-      fill: currentColor;
-    }
+    button:hover { background: var(--bg-hover); }
+    button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+    p { margin: var(--spacing-sm) 0; line-height: 1.45; }
   `],
 })
 export class PauseToggleComponent {

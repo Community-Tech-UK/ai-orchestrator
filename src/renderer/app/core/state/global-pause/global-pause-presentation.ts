@@ -1,4 +1,5 @@
 import type { GlobalPauseState } from '@contracts/schemas/global-pause';
+import { PAUSE_MENU_NAME } from '../../../../../shared/display-names';
 
 export function workControlLabel(state: GlobalPauseState, missingSessions: number): string {
   if (state.resumeInterrupted) return 'Resume was interrupted · Resume the rest';
@@ -15,6 +16,6 @@ export function workControlLabel(state: GlobalPauseState, missingSessions: numbe
         ? `Paused for restart, ${missingSessions} sessions waiting · Resume`
         : 'Safe to restart · Resume';
     case 'resuming': return 'Resuming work';
-    default: return 'Work';
+    default: return PAUSE_MENU_NAME;
   }
 }

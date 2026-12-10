@@ -61,7 +61,7 @@ describe('Work controls with the real persisted pause service', () => {
           return { success: true, data: service.getState() };
         },
       } },
-      { provide: SettingsStore, useValue: { get: () => workload(), set: async (_key: string, value: 1 | 2 | 3 | 4 | 5) => {
+      { provide: SettingsStore, useValue: { isInitialized: () => true, get: (key: string) => key === 'pauseFeatureEnabled' ? false : workload(), set: async (_key: string, value: 1 | 2 | 3 | 4 | 5) => {
         workload.set(value); admission.setWorkloadLevel(value);
       } } },
       { provide: InstanceStateService, useValue: { state: signal({ instances: new Map() }) } },

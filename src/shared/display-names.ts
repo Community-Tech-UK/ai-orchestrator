@@ -226,5 +226,8 @@ export function countBadgeText(count: number): string {
 /** The menu of pages and views. The single place to change this name. */
 export const TOOLS_MENU_NAME = 'Tools';
 
+/** The title-bar button and menu for pausing and slowing work. The single place to change this name. */
+export const PAUSE_MENU_NAME = 'Pause';
+
 /** The agent that checks a queue job before it lands. The single place to change this name. */
 export const REVIEWER_NAME = 'Reviewer';
