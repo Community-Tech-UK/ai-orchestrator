@@ -238,7 +238,7 @@ export const PLAN_QUEUE_TOOL_SPECS = {
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   plan_queue_report_triage: {
-    description: 'Plan Queue triage agents only: report one disposition per document (ready, needs-answer with classified decision metadata, or skip with a reason). Resolve routine choices and evidence gathering autonomously; the coordinator selects valid technical recommendations automatically. Reserve human-authority for missing approval and human-input for facts unavailable from investigation. Rejected from any other session.',
+    description: 'Plan Queue triage agents only: report one disposition per document (ready, needs-answer with classified decision metadata, skip with a reason, or live-only with a reason when the only open items are live checks already written in its _livetest.md file). Resolve routine choices and evidence gathering autonomously; the coordinator selects valid technical recommendations automatically. Reserve human-authority for missing approval and human-input for facts unavailable from investigation. Rejected from any other session.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -250,8 +250,8 @@ export const PLAN_QUEUE_TOOL_SPECS = {
             properties: {
               documentPath: { type: 'string', description: 'Absolute path of the document.' },
               sourceRef: { type: 'string', description: 'The source\'s own reference for the work, as listed in the batch; for a document it is the same absolute path. Give this or documentPath; when both are given, sourceRef is used.' },
-              disposition: { type: 'string', enum: ['ready', 'needs-answer', 'skip'] },
-              reason: { type: 'string', description: 'Required for skip.' },
+              disposition: { type: 'string', enum: ['ready', 'needs-answer', 'skip', 'live-only'] },
+              reason: { type: 'string', description: 'Required for skip and live-only.' },
               question: {
                 type: 'object',
                 description: 'Required for needs-answer.',

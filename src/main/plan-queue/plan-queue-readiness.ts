@@ -1,5 +1,6 @@
 /** Readiness decisions and lifecycle reconciliation before any work starts. */
 import { getLogger } from '../logging/logger';
+import { existsSync } from 'node:fs';
 import { lstat, realpath } from 'fs/promises';
 import * as path from 'path';
 import { classifyQuestionRisk } from '../../shared/attention/question-need';
@@ -14,6 +15,7 @@ import type { PlanQueueFlowHost } from './plan-queue-host';
 import { buildQuestionsMessage, withSkipOption } from './plan-queue-messages';
 import type { PlanQueueStore } from './plan-queue-store';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
+import { livetestPathsFor } from './plan-queue-deferred-checks';
 import { rememberTriageRecord } from './plan-queue-triage-memory';
 import { workSourceForRun } from './plan-queue-work-sources';
 import { stepPlanProblem } from './plan-queue-sections';
@@ -41,6 +43,15 @@ export function automaticDecisionPatch(question: PlanQueueQuestion): Partial<Pla
   };
 }
 
+/**
+ * The live-check file beside a whole-plan job's plan, or null when this job cannot be skipped for it: a step job, a run
+ * of anything but plans, or a plan with no such file. Checked with `existsSync` so `applyTriageRecords` stays synchronous.
+ */
+function liveCheckFileOf(run: PlanQueueRun, item: PlanQueueItem): string | null {
+  if (run.kind !== 'plans' || item.section != null) return null;
+  return livetestPathsFor(item.sourceRef).find((candidate) => existsSync(candidate)) ?? null;
+}
+
 /** Caller authorization stays in the coordinator; apply each record to its current row. */
 export function applyTriageRecords(host: ReadinessHost, run: PlanQueueRun, args: PlanQueueReportTriageArgs): { applied: number; unmatched: string[] } {
   const source = workSourceForRun(run);
@@ -56,6 +67,23 @@ export function applyTriageRecords(host: ReadinessHost, run: PlanQueueRun, args:
     const currentRun = host.getRun(run.id);
     if (!item || item.state !== 'discovered' || (currentRun.status !== 'running' && currentRun.status !== 'paused')) {
       unmatched.push(reported);
+      continue;
+    }
+    if (record.disposition === 'live-only') {
+      // A job that only closes its plan is queued: closing one whose checks are in the live-check file is its work.
+      const liveFile = item.closeIt ? null : liveCheckFileOf(currentRun, item);
+      if (!item.closeIt && !liveFile) {
+        unmatched.push(reported);
+        continue;
+      }
+      const next = liveFile
+        ? host.transition(item, 'skipped', { detail: `Only live checks are left; they are in ${path.basename(liveFile)}.` })
+        : host.transition(item, 'queued');
+      if (liveFile) {
+        host.store.history.recordEvent({ itemId: next.id, runId: next.runId, fromState: item.state, toState: 'skipped', reason: 'live-only-skipped', detailHead: record.reason, round: next.round, tokens: 0 });
+      }
+      // Not remembered: whether the plan is live-only depends on its live-check file, which closes without the plan changing.
+      applied += 1;
       continue;
     }
     if (record.disposition === 'ready') host.transition(item, 'queued');

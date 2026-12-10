@@ -253,6 +253,13 @@ describe('Plan Queue work source fields (step 6.3)', () => {
     expect(PlanQueueItemDtoSchema.safeParse({ ...item, sourceRef: undefined, documentPath: '/repo/a_plan.md' }).success).toBe(false);
   });
 
+  it('accepts a live-only triage record with a reason and refuses one without', () => {
+    const base = { run_id: 'r', records: [{ documentPath: '/repo/a_plan.md', disposition: 'live-only' as const }] };
+    expect(PlanQueueReportTriageArgsSchema.safeParse({ ...base, records: [{ ...base.records[0], reason: 'Only live checks are left.' }] }).success).toBe(true);
+    expect(PlanQueueReportTriageArgsSchema.safeParse(base).success).toBe(false);
+    expect(PlanQueueReportTriageArgsSchema.safeParse({ ...base, records: [{ ...base.records[0], reason: '' }] }).success).toBe(false);
+  });
+
   it('lets a triage record name its work by sourceRef beside documentPath, and prefers sourceRef', () => {
     const record = { disposition: 'ready' as const };
     expect(PlanQueueReportTriageArgsSchema.safeParse({ run_id: 'r', records: [{ ...record, documentPath: '/repo/a_plan.md' }] }).success).toBe(true);

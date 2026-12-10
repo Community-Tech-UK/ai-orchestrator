@@ -8,6 +8,7 @@ import { DEFAULT_PLAN_QUEUE_CONFIG, PlanQueueItemDtoSchema, PlanQueueQuestionSch
 import type { SqliteDriver } from '../db/sqlite-driver';
 import { runLoopMigrations } from '../orchestration/loop-schema';
 import type * as Readiness from './plan-queue-readiness';
+import { rememberedOutcomeForPath } from './plan-queue-triage-memory';
 import { assertItemTransition, newPlanQueueItem } from './plan-queue-state';
 import { PlanQueueStore } from './plan-queue-store';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -164,6 +165,117 @@ describe('applyTriageRecords', () => {
     expect(host.getItem(item.id).answer).toContain('Use the documented quiet runner');
     expect(host.transition).toHaveBeenCalledTimes(1);
     expect(host.notifyParent).not.toHaveBeenCalled();
+  });
+});
+
+describe('applyTriageRecords: live-only', () => {
+  const liveOnly = (item: PlanQueueItem) => ({ run_id: run.id, records: [
+    { documentPath: item.sourceRef, disposition: 'live-only' as const, reason: 'Only live checks are left.' },
+  ] });
+  /** The same plan in another run: one document has a single undecided job per run. */
+  let extraRuns = 0;
+  const jobInNewRun = (patch: Partial<PlanQueueItem> = {}, kind: PlanQueueRun['kind'] = 'plans'): { run: PlanQueueRun; item: PlanQueueItem } => {
+    extraRuns += 1;
+    const other: PlanQueueRun = { ...run, id: `run-extra-${extraRuns}`, kind };
+    store.upsertRun(other);
+    const item = newPlanQueueItem(`item-extra-${extraRuns}`, other.id, path.join(workspace, 'a_plan.md'), 1, patch);
+    store.upsertItem(item);
+    return { run: other, item };
+  };
+  const writePlan = (): { plan: string; livetest: string } => {
+    const plan = path.join(workspace, 'a_plan.md');
+    const livetest = path.join(workspace, 'a_livetest.md');
+    writeFileSync(plan, '# Plan\n');
+    return { plan, livetest };
+  };
+
+  it('skips a whole-plan job without a worker when the live-check file exists, and records the event', () => {
+    const { livetest } = writePlan();
+    writeFileSync(livetest, '- [ ] check\n');
+    const item = addItem();
+    expect(applyTriageRecords(host, run, liveOnly(item))).toEqual({ applied: 1, unmatched: [] });
+    expect(host.getItem(item.id)).toMatchObject({ state: 'skipped', detail: 'Only live checks are left; they are in a_livetest.md.' });
+    expect(store.history.listEvents(item.id).some((event) => event.reason === 'live-only-skipped' && event.toState === 'skipped')).toBe(true);
+  });
+
+  it('finds the file under the plan name with its own _plan suffix too', () => {
+    const plan = path.join(workspace, 'b_plan.md');
+    writeFileSync(plan, '# Plan\n');
+    writeFileSync(path.join(workspace, 'b_plan_livetest.md'), '- [ ] check\n');
+    const item = addItem({ sourceRef: plan });
+    expect(applyTriageRecords(host, run, liveOnly(item)).applied).toBe(1);
+    expect(host.getItem(item.id)).toMatchObject({ state: 'skipped', detail: 'Only live checks are left; they are in b_plan_livetest.md.' });
+  });
+
+  it('returns the path as unmatched and leaves the job discovered when there is no live-check file', () => {
+    writePlan();
+    const item = addItem();
+    expect(applyTriageRecords(host, run, liveOnly(item))).toEqual({ applied: 0, unmatched: [item.sourceRef] });
+    expect(host.getItem(item.id).state).toBe('discovered');
+    expect(host.transition).not.toHaveBeenCalled();
+  });
+
+  it('does not move a step job', () => {
+    const { livetest } = writePlan();
+    writeFileSync(livetest, '- [ ] check\n');
+    const item = addItem({ section: 2 });
+    expect(applyTriageRecords(host, run, liveOnly(item))).toEqual({ applied: 0, unmatched: [item.sourceRef] });
+    expect(host.getItem(item.id).state).toBe('discovered');
+  });
+
+  it('does not move a job of a run that is not a plans run', () => {
+    const { livetest } = writePlan();
+    writeFileSync(livetest, '- [ ] check\n');
+    const { run: other, item } = jobInNewRun({}, 'livetests');
+    expect(applyTriageRecords(host, other, liveOnly(item))).toEqual({ applied: 0, unmatched: [item.sourceRef] });
+    expect(host.getItem(item.id).state).toBe('discovered');
+  });
+
+  it('queues a closing job given live-only, because closing the plan is its work', () => {
+    const { livetest } = writePlan();
+    writeFileSync(livetest, '- [ ] check\n');
+    const item = addItem({ closeIt: true });
+    expect(applyTriageRecords(host, run, liveOnly(item))).toEqual({ applied: 1, unmatched: [] });
+    expect(host.getItem(item.id).state).toBe('queued');
+    expect(store.history.listEvents(item.id).some((event) => event.reason === 'live-only-skipped')).toBe(false);
+  });
+
+  it('queues a closing job even when the live-check file is gone', () => {
+    writePlan();
+    const item = addItem({ closeIt: true });
+    expect(applyTriageRecords(host, run, liveOnly(item)).applied).toBe(1);
+    expect(host.getItem(item.id).state).toBe('queued');
+  });
+
+  it('writes no remembered answer, and leaves one written earlier as it was', () => {
+    const { plan, livetest } = writePlan();
+    writeFileSync(livetest, '- [ ] check\n');
+    expect(rememberedOutcomeForPath(store.history, plan, workspace).kind).toBe('none');
+    const item = addItem();
+    applyTriageRecords(host, run, liveOnly(item));
+    expect(host.getItem(item.id).state).toBe('skipped');
+    expect(rememberedOutcomeForPath(store.history, plan, workspace).kind).toBe('none');
+
+    const ready = jobInNewRun();
+    applyTriageRecords(host, ready.run, { run_id: ready.run.id, records: [{ documentPath: plan, disposition: 'ready' }] });
+    const before = rememberedOutcomeForPath(store.history, plan, workspace);
+    expect(before.kind).toBe('ready');
+    const later = jobInNewRun();
+    applyTriageRecords(host, later.run, liveOnly(later.item));
+    expect(host.getItem(later.item.id).state).toBe('skipped');
+    expect(rememberedOutcomeForPath(store.history, plan, workspace)).toEqual(before);
+  });
+
+  it.each([
+    ['ready', {}, 'queued', 'ready'],
+    ['skip', { reason: 'Superseded.' }, 'skipped', 'skip'],
+    ['needs-answer', { question: PlanQueueQuestionSchema.parse({ ...technicalQuestion(), decision: { kind: 'human-input', reason: 'Only James knows.' } }) }, 'needs-answer', 'ask'],
+  ] as const)('still remembers %s as before', (disposition, extra, state, remembered) => {
+    const { plan } = writePlan();
+    const { run: other, item } = jobInNewRun();
+    applyTriageRecords(host, other, { run_id: other.id, records: [{ documentPath: plan, disposition, ...extra }] } as Parameters<typeof applyTriageRecords>[2]);
+    expect(host.getItem(item.id).state).toBe(state);
+    expect(rememberedOutcomeForPath(store.history, plan, workspace).kind).toBe(remembered);
   });
 });
 

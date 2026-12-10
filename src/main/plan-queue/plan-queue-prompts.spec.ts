@@ -264,6 +264,14 @@ describe('plan queue prompts', () => {
     expect(prompt).toContain('dependency');
   });
 
+  it('offers live-only only when the live-check file exists, and keeps a fully built plan ready', () => {
+    const prompt = buildTriagePrompt('run-1', ['/repo/docs/plans/a_plan.md']);
+    expect(prompt).toContain('- `live-only`');
+    expect(prompt).toContain('already written in the plan\'s _livetest.md file');
+    expect(prompt).toContain('Use it only when that file exists beside the plan. Otherwise use `ready`.');
+    expect(prompt).toContain('A plan that is already fully implemented and only needs closing is `ready`');
+  });
+
   it('keeps an unplanned spec out of implementation without inventing approval or completion', () => {
     const prompt = buildTriagePrompt('run-1', ['/repo/docs/plans/a_spec.md']);
     expect(prompt).toContain('unplanned `*_spec.md`');

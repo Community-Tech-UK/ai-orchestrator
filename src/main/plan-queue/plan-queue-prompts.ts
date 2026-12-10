@@ -569,6 +569,7 @@ export function buildTriagePrompt(runId: string, documents: readonly string[], h
     '- `ready` — a worker can implement or test it without a decision from James.',
     '- `needs-answer` — record a readiness choice with one plain-language question and 2 to 4 uniquely identified options, including id `skip` for leaving it alone. Include `question.decision` using one of the classifications below.',
     '- `skip` — the document should not be worked at all (for example it is superseded). Give the reason.',
+    '- `live-only` - the only open items left need a rebuilt or restarted app, a person or an outside service, and they are already written in the plan\'s _livetest.md file. Use it only when that file exists beside the plan. Otherwise use `ready`. Give the reason.',
     'An unplanned `*_spec.md` without an implementation plan must be `skip`: preserve its open source and create and link its implementation plan in a separate planning task, then queue that plan. Do not invent an approval requirement or claim the spec is complete. Investigate missing linked specs on existing plans autonomously; that is a different readiness issue.',
     '',
     'Resolve routine implementation choices, evidence gathering, credential lookup through the documented CLI, a missing linked spec and dependency investigation yourself. Apply existing standing authorization and current instructions; "awaiting review", an old "needs James" note or an unfinished dependency alone does not prove a human boundary. Trace prerequisites and choose safe work the worker can perform now.',
