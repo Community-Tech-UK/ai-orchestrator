@@ -1,3 +1,4 @@
+import { glossaryLabel, glossaryPlain, type GlossaryTermId } from '../../../../shared/glossary/glossary';
 import { OTHER_COMPUTERS_TITLE, WORK_PAGE_NAME } from '../../../../shared/display-names';
 import { EVERYDAY_SURFACE_IDS } from './control-surface-tiers';
 import { controlSurfaceIcon } from './control-surface-icons';
@@ -35,9 +36,7 @@ const GROUP_ORDER: readonly ControlSurfaceGroup[] = [
 interface SurfaceDefinition {
   readonly id: ControlSurfaceId;
   readonly path: string;
-  readonly label: string;
   readonly title?: string;
-  readonly subtitle: string;
   readonly group: ControlSurfaceGroup;
   readonly kind: ControlSurfaceKind;
   readonly layout?: ControlSurfaceLayout;
@@ -47,14 +46,20 @@ interface SurfaceDefinition {
   readonly backRoute?: string;
 }
 
-function surface(definition: SurfaceDefinition): ControlSurfaceItem {
+/** A page is named either by a word list entry (`term`) or by its own label and subtitle, never both. */
+type SurfaceNaming =
+  | { readonly term: GlossaryTermId; readonly label?: never; readonly subtitle?: never }
+  | { readonly term?: never; readonly label: string; readonly subtitle: string };
+
+function surface(definition: SurfaceDefinition & SurfaceNaming): ControlSurfaceItem {
+  const label = definition.term ? glossaryLabel(definition.term) : definition.label;
   return {
     id: definition.id,
     tier: EVERYDAY_SURFACE_IDS.has(definition.id) ? 'everyday' : 'more',
     path: definition.path,
-    label: definition.label,
-    title: definition.title ?? definition.label,
-    subtitle: definition.subtitle,
+    label,
+    title: definition.title ?? label,
+    subtitle: definition.term ? glossaryPlain(definition.term) : definition.subtitle,
     icon: controlSurfaceIcon(definition.id, definition.group),
     group: definition.group,
     kind: definition.kind,
@@ -80,14 +85,14 @@ export const CONTROL_SURFACES: readonly ControlSurfaceItem[] = [
   surface({ id: 'specialists', path: '/specialists', label: 'Agent Roles', subtitle: 'Choose specialist personas and responsibilities.', group: 'agents', kind: 'tool', dashboard: true }),
   surface({ id: 'worktrees', path: '/worktrees', label: 'Worktrees', subtitle: 'Manage git worktrees for parallel agent work.', group: 'code', kind: 'tool', dashboard: true, settings: true }),
   surface({ id: 'supervision', path: '/supervision', label: 'Supervisor', subtitle: 'Observe active agent trees and state.', group: 'monitoring', kind: 'diagnostic', layout: 'wide', dashboard: true }),
-  surface({ id: 'rlm', path: '/rlm', label: 'Learning Database', subtitle: 'Inspect reinforcement learning memory context.', group: 'knowledge', kind: 'view', dashboard: true }),
+  surface({ id: 'rlm', path: '/rlm', term: 'learning-database', group: 'knowledge', kind: 'view', dashboard: true }),
   surface({ id: 'memory', path: '/memory', label: 'Memory Browser', subtitle: 'Browse remembered project and session context.', group: 'knowledge', kind: 'view', dashboard: true }),
   surface({ id: 'memory-stats', path: '/memory/stats', label: 'Memory Stats', subtitle: 'Inspect memory usage and storage health.', group: 'knowledge', kind: 'diagnostic' }),
   surface({ id: 'debate', path: '/debate', label: 'Debate Arena', subtitle: 'Run and inspect multi-agent debates.', group: 'agents', kind: 'workflow', dashboard: true }),
   surface({ id: 'verification', path: '/verification', label: 'Verification', subtitle: 'Run cross-model verification workflows.', group: 'monitoring', kind: 'workflow', layout: 'wide', dashboard: true }),
   surface({ id: 'verification-settings', path: '/verification/settings', label: 'Verification Settings', subtitle: 'Configure verification CLI behavior.', group: 'settings', kind: 'setting' }),
   surface({ id: 'lsp', path: '/lsp', label: 'Language Server', subtitle: 'Inspect language-server integration state.', group: 'code', kind: 'tool', dashboard: true }),
-  surface({ id: 'mcp', path: '/mcp', label: 'Connectors', subtitle: 'Connect email, calendars and tools across AI accounts and providers.', group: 'integrations', kind: 'integration', dashboard: true, settings: true }),
+  surface({ id: 'mcp', path: '/mcp', term: 'connectors', group: 'integrations', kind: 'integration', dashboard: true, settings: true }),
   surface({ id: 'browser', path: '/browser', label: 'Browser Gateway', subtitle: 'Control managed browser automation.', group: 'integrations', kind: 'tool', layout: 'wide', dashboard: true }),
   surface({ id: 'files', path: '/files', label: 'Files', subtitle: 'Move files between this computer and your other computers.', group: 'integrations', kind: 'tool', layout: 'wide', dashboard: true }),
   surface({ id: 'vcs', path: '/vcs', label: 'Git', subtitle: 'Review source-control state and changes.', group: 'code', kind: 'tool', dashboard: true }),
@@ -115,7 +120,7 @@ export const CONTROL_SURFACES: readonly ControlSurfaceItem[] = [
   surface({ id: 'channels', path: '/channels', label: 'Discord & WhatsApp', title: 'Discord & WhatsApp', subtitle: 'Connect external messaging channels.', group: 'integrations', kind: 'integration', dashboard: true }),
   surface({ id: 'remote-nodes', path: '/remote-nodes', label: OTHER_COMPUTERS_TITLE, subtitle: 'Pair and monitor your other computers.', group: 'integrations', kind: 'integration', dashboard: true }),
   surface({ id: 'worker-mode', path: '/worker-mode', label: 'Help another Harness', subtitle: 'Let another Harness use this computer for work, while you keep using it here.', group: 'integrations', kind: 'integration', dashboard: true }),
-  surface({ id: 'ask-council', path: '/ask-council', label: 'Ask Council', subtitle: 'Compare answers across multiple providers.', group: 'agents', kind: 'workflow', layout: 'wide' }),
+  surface({ id: 'ask-council', path: '/ask-council', term: 'ask-several-models', group: 'agents', kind: 'workflow', layout: 'wide' }),
   surface({ id: 'workboard', path: '/work', label: WORK_PAGE_NAME, subtitle: 'See what needs you across sessions, loops, automations, and jobs.', group: 'automation', kind: 'view', layout: 'fullBleed', dashboard: true }),
   surface({ id: 'compare-split', path: '/compare/split', label: 'Split Compare', subtitle: 'Compare two sessions side by side.', group: 'monitoring', kind: 'tool', layout: 'fullBleed' }),
 ];

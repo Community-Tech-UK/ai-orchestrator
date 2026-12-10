@@ -218,7 +218,7 @@ export const AUXILIARY_MODELS_TAB_HELP: HelpEntry = {
       kind: 'steps',
       heading: 'How to use it',
       items: [
-        'Overview: enable auxiliary models, set a routing mode and optional daily spend cap, and check endpoint health.',
+        'Overview: enable helper models, set a routing mode and optional daily spend cap, and check endpoint health.',
         'Models: pick a quick (small/fast) and a quality (larger) default model.',
         'Slots: override the tier or model for one slot, or test it to see which endpoint it routes through.',
         'Advanced: see full discovered-endpoint detail and probe a custom OpenAI-compatible or Ollama endpoint.',
@@ -234,7 +234,7 @@ export const AUXILIARY_MODELS_TAB_HELP: HelpEntry = {
       kind: 'recommend',
       items: [
         {
-          label: 'Enable auxiliary models',
+          label: 'Enable helper models',
           value: 'On',
           why: 'Local models are faster and cheaper; slots fall back safely when unavailable.',
         },

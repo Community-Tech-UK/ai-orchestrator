@@ -512,7 +512,7 @@ export class LoopStore {
     if (ok) {
       const label = kind === 'follow-up'
         ? 'Follow-up queued to run before the loop finishes'
-        : 'Hint queued for the next loop iteration';
+        : 'Hint queued for the next loop round';
       this.addControlActivity(loopRunId, 'status', label);
     }
   }

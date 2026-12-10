@@ -82,7 +82,7 @@ export function workboardSpecialistTarget(kind: WorkboardSourceKind): WorkboardS
 
       @if (item().errorText) {
         <section class="wb-summary-error">
-          <h3>Error</h3>
+          <h3>Problem</h3>
           <p>{{ item().errorText }}</p>
         </section>
       }

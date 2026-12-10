@@ -91,7 +91,7 @@ interface ConcurrencyRowView {
       <header class="loop-models__header">
         <h3 class="loop-models__title">Loop model</h3>
         <p class="loop-models__hint">
-          The model each provider uses for automated loop iterations and
+          The model each provider uses for automated loop rounds and
           orchestration steps. This is separate from the model a new chat starts
           on: loops are the highest-volume path in the app, so they get their own
           choice rather than silently inheriting the interactive default.

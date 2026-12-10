@@ -338,7 +338,7 @@ describe('LoopStore', () => {
     }));
 
     expect(store.activityForLoop('loop-1')().map((activity) => activity.message)).toEqual([
-      'Live steering unavailable; queued for the next iteration',
+      'Live steering unavailable; queued for the next round',
       'Queued follow-up drained (1); 2 remaining',
     ]);
     expect(store.activityForLoop('loop-1')()[0]).toMatchObject({

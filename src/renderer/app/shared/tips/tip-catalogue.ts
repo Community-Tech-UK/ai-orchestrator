@@ -20,5 +20,5 @@ export const WORKING_TIPS: readonly WorkingTip[] = [
   { id: 'session-picker', featureId: 'open-session-picker', shortcutActionId: 'open-session-picker', text: 'Press {key} to find and open any session by name or prompt.', relevantWhen: (context) => context.sessionCount >= 4 },
   { id: 'prompt-history', featureId: 'open-prompt-history-search', shortcutActionId: 'open-prompt-history-search', text: 'Press {key} to search the messages you sent before.' },
   { id: 'compact-preview', featureId: 'compact-preview', text: 'Conversation getting long? Preview shows what compaction keeps; Compact Now shortens it.', relevantWhen: (context) => context.compactPreviewAvailable && context.contextPercentage >= 60 },
-  { id: 'ask-council', featureId: 'ask-council', text: 'Not sure about an answer? Ask other models the same question in Ask Council.', relevantWhen: (context) => context.hasReply },
+  { id: 'ask-council', featureId: 'ask-council', text: 'Not sure about an answer? Ask other models the same question in Ask several models.', relevantWhen: (context) => context.hasReply },
 ];

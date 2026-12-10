@@ -34,7 +34,7 @@ const NON_TEXT_ATTRIBUTES = new Set([
   'autofocus', 'required', 'readonly', 'disabled', 'hidden', 'checked', 'selected', 'open', 'controls', 'loop', 'muted',
   'poster', 'preload', 'cite', 'datetime', 'colspan', 'rowspan', 'scope', 'wrap', 'method', 'target', 'rel', 'download',
   'media', 'sizes', 'loading', 'decoding', 'contenteditable', 'draggable', 'spellcheck', 'translate', 'enterkeyhint',
-  'inputmode', 'is', 'form', 'key', 'track', 'priority',
+  'inputmode', 'is', 'form', 'key', 'track', 'priority', 'term',
 ]);
 const TEXT_ARIA_ATTRIBUTES = new Set(['aria-label', 'aria-description', 'aria-placeholder', 'aria-roledescription', 'aria-valuetext']);
 function authoredTextName(rawName: string): boolean {

@@ -169,7 +169,7 @@ export class ProviderQuotaSettingsTabComponent implements OnInit {
     if (!snap) return '—';
     if (snap.cliNotInstalled) return 'Not installed';
     if (snap.notApplicable) return 'Not applicable';
-    if (!snap.ok) return snap.error ?? 'Error';
+    if (!snap.ok) return snap.error ?? 'Problem';
     const plan = snap.plan ?? 'signed in';
     return `Signed in · ${plan}`;
   }

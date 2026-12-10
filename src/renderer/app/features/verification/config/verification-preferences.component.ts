@@ -182,7 +182,7 @@ interface PersonalityPreset {
         <div class="setting-row">
           <div class="setting-label">
             <span>Maximum Debate Rounds</span>
-            <span class="setting-hint">Limit on debate iterations</span>
+            <span class="setting-hint">Limit on debate rounds</span>
           </div>
           <div class="setting-control">
             <input

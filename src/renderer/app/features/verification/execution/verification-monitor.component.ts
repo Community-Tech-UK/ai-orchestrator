@@ -85,7 +85,7 @@ import type { VerificationCost } from '../../../../../shared/types/verification.
                   } @else if (agent.status === 'complete') {
                     Complete
                   } @else if (agent.status === 'error') {
-                    Error
+                    Problem
                   } @else {
                     Pending
                   }

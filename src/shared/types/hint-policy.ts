@@ -92,9 +92,9 @@ export const HINTS: Readonly<Record<HintId, HintCopy>> = {
     id: 'queued-while-looping',
     title: 'Queued messages wait for the loop, not the turn',
     body:
-      'A loop drives its own iterations, so a queued message goes in when the loop next '
+      'A loop drives its own rounds, so a queued message goes in when the loop next '
       + 'asks for input — not at the end of the current turn.',
-    action: 'Use Send now if you need the running iteration to change course now.',
+    action: 'Use Send now if you need the running round to change course now.',
   },
   'cost-hidden-while-busy': {
     // Show cost estimates gates both the session header and sidebar total.
@@ -159,7 +159,7 @@ export function withDismissed(dismissed: readonly string[], id: HintId): readonl
 
 /**
  * Queuing while a loop runs is the case where the composer's usual promise —
- * "sends at the end of this turn" — is wrong: a loop drives its own iterations,
+ * "sends at the end of this turn" — is wrong: a loop drives its own rounds,
  * so the message waits for the loop to ask for input. Silent on an ordinary
  * queued message, where the normal mental model is correct.
  */

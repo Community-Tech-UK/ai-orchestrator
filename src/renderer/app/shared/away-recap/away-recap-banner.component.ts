@@ -52,7 +52,7 @@ import type { AwayRecapPayload } from '@contracts/schemas/loop';
                 <span class="away-recap__outcome">{{ outcomeLabel(card.outcome) }}</span>
                 <span class="away-recap__goal">{{ card.goal }}</span>
                 <span class="away-recap__meta">
-                  {{ card.iterations }} iterations
+                  {{ card.iterations }} rounds
                   @if (card.outstandingCount > 0) {
                     · {{ card.outstandingCount }} open question{{ card.outstandingCount === 1 ? '' : 's' }}
                   }

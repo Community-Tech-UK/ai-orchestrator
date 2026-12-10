@@ -864,7 +864,7 @@ describe('ModelSelectionPanelComponent', () => {
     fixture.detectChanges();
 
     expect((fixture.nativeElement.querySelector('.model-picker-empty') as HTMLElement).textContent).toContain(
-      'Add a Remote Node or configure Auxiliary Models in Settings',
+      'Add a Remote Node or configure Helper models in Settings',
     );
   });
   it('protects the reasoning select while its focusable host explains the model restriction', async () => {

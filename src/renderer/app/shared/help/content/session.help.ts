@@ -15,7 +15,7 @@ export const SESSION_HELP: HelpEntry = {
       'The ring shows how full the model’s memory is, when the provider reports it. Select it for Context details, where the memory goes, and Compact now.',
     ] },
     { kind: 'list', heading: 'Writing to the agent', items: [
-      'Messages sent while the agent is working wait in a queue. Steer sends a message ahead of other queued messages to change what it does next.',
+      'Messages sent while the agent is working wait in a queue. Send now sends a message ahead of other queued messages to change what it does next.',
       'Stop, beside the message box, interrupts the current work whenever the agent is busy, even with text typed. A paused queue stays paused until you select Resume.',
       'Loop Mode keeps the agent working towards a goal. Its help button explains the checks and limits that stop it.',
     ] },

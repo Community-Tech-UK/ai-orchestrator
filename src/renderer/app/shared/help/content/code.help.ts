@@ -168,7 +168,7 @@ export const PLAN_HELP: HelpEntry = {
       kind: 'callout',
       variant: 'info',
       heading: 'What this does',
-      body: 'Controls plan mode for agent sessions: an agent drafts and refines a plan before touching code. States are idle, planning, awaiting approval, and implementing.',
+      body: 'Controls plan mode for agent sessions: an agent drafts and refines a plan before touching code. States are Ready, Planning, Needs your OK, and Implementing.',
     },
     {
       kind: 'steps',
@@ -176,7 +176,7 @@ export const PLAN_HELP: HelpEntry = {
       items: [
         'Enter a session ID and click Load State.',
         'Enter Plan Mode so the agent drafts a plan.',
-        'Edit or approve the plan when it reaches awaiting approval.',
+        'Edit or approve the plan when the state shows Needs your OK.',
         'Exit Plan Mode once implementation is complete.',
       ],
     },

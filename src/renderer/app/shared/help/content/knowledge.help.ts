@@ -48,7 +48,7 @@ export const RLM_HELP: HelpEntry = {
       kind: 'callout',
       variant: 'info',
       heading: 'What this does',
-      body: 'The Learning Database stores retrieval-based learning memory. Create context stores and sessions, query them by type, and inspect learned patterns and strategy suggestions in the side panel.',
+      body: 'The Learning database stores retrieval-based learning memory. Create context stores and sessions, query them by type, and inspect learned patterns and strategy suggestions in the side panel.',
     },
     {
       kind: 'steps',

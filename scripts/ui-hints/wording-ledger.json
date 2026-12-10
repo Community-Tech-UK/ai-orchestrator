@@ -837,7 +837,8 @@
     "id": "5e65e2d448bc83aa",
     "owner": "src/renderer/app/features/settings/auxiliary-models-settings-tab.component.ts",
     "text": "When on, this slot may escalate to the main frontier model if no auxiliary model produces output. Turn off to cap this slot at your configured auxiliary endpoints — if none is available it uses a deterministic local summary. Note: this only blocks the frontier model; content is still sent to whatever auxiliary endpoints you configure, which may be cloud.",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Frontier fallback tooltip now says helper model and helper endpoints (word list: helper models); same meaning, new wording recorded next"
   },
   {
     "id": "d9a48faa2a0ce39a",
@@ -3183,6 +3184,12 @@
     "id": "55276f68b12ad557",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
     "text": "The reviewer list is full, so remove a reviewer before adding another.",
+    "why": "consequence"
+  },
+  {
+    "id": "71799a2ba77e2c8d",
+    "owner": "src/renderer/app/features/settings/auxiliary-models-settings-tab.component.ts",
+    "text": "When on, this slot may escalate to the main frontier model if no helper model produces output. Turn off to cap this slot at your configured helper endpoints — if none is available it uses a deterministic local summary. Note: this only blocks the frontier model; content is still sent to whatever helper endpoints you configure, which may be cloud.",
     "why": "consequence"
   }
 ]

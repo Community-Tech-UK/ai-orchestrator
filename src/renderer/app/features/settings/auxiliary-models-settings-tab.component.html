@@ -2,7 +2,7 @@
   <app-settings-section-tabs
     [tabs]="sectionTabs"
     [activeId]="activeSection()"
-    ariaLabel="Auxiliary Models sections"
+    ariaLabel="Helper models sections"
     (activeIdChange)="onSectionChange($event)"
   />
 
@@ -13,13 +13,13 @@
         <div class="card">
           <div class="field-row">
             <div>
-              <div class="field-label">Enable auxiliary models</div>
+              <div class="field-label">Enable helper models</div>
               <div class="field-hint">
                 Route helper calls (compression, titles, scoring) to local or cheap
                 models instead of the main frontier model.
               </div>
             </div>
-            <input aria-label="Enable auxiliary models"
+            <input aria-label="Enable helper models"
               type="checkbox"
               [checked]="settingsStore.get('auxiliaryLlmEnabled')"
               (change)="onEnabledChange($event)"
@@ -91,15 +91,15 @@
         <div class="card">
           <div class="field-row">
             <div>
-              <div class="field-label">Let aux model influence loop routing</div>
+              <div class="field-label">Let helper model influence loop routing</div>
               <div class="field-hint">
-                When on, each routed Loop Mode spawn asks the auxiliary model whether
+                When on, each routed Loop Mode spawn asks the helper model whether
                 the task is simple enough for a cheap/fast model and, if so, prefers
-                the fast tier. Adds one quick aux call per spawn. Off keeps loop
+                the fast tier. Adds one quick helper call per spawn. Off keeps loop
                 model selection purely heuristic.
               </div>
             </div>
-            <input aria-label="Let aux model influence loop routing"
+            <input aria-label="Let helper model influence loop routing"
               type="checkbox"
               [checked]="settingsStore.get('auxiliaryLlmRoutingClassificationEnabled')"
               (change)="onRoutingClassificationChange($event)"
@@ -380,7 +380,7 @@
 
           <p class="field-hint" id="settings-frontier-fallback-hint">
             Frontier fallback off = this slot never escalates to the main frontier
-            model; if no auxiliary model is available it uses a deterministic local
+            model; if no helper model is available it uses a deterministic local
             summary. It does <strong>not</strong> stop content reaching the auxiliary
             endpoints you configure — those may be cloud (e.g. cheap-first mode or a
             manual OpenAI-compatible endpoint).

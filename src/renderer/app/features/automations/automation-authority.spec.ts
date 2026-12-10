@@ -175,7 +175,7 @@ describe('deriveAutomationAuthority', () => {
         loop: { enabled: true, verifyCommand: '', isolateWorkspace: true },
       };
       const card = cardsByKind(input)['stopsWhen'];
-      expect(card.statements.some((s) => /default iteration and cost caps/.test(s.statement))).toBe(true);
+      expect(card.statements.some((s) => /default round and cost caps/.test(s.statement))).toBe(true);
     });
   });
 

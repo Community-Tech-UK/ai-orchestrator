@@ -7,8 +7,9 @@ import { evaluateFacts, findDeadCopyKeys, isOpaqueControl } from './rules';
 import { outsideTemplate } from './outside-template';
 import { HOVER_ONLY_REASONS } from './hover-only-reasons';
 import { TEXT_GAP, type Analysis } from './types';
-import { glossaryReports } from './glossary-report';
+import { glossaryReports, neverWordViolations } from './glossary-report';
 import { GLOSSARY_PATTERNS } from '../../src/shared/glossary/glossary';
+import { UI_TERMS } from '../../src/shared/copy/ui-vocabulary';
 
 export function analyze(root: string, reasons?: Record<string, string>): Analysis {
   const hoverReasons = reasons ?? (existsSync(join(root, 'scripts/ui-hints/hover-only-reasons.ts')) ? HOVER_ONLY_REASONS : {});
@@ -33,7 +34,7 @@ export function analyze(root: string, reasons?: Record<string, string>): Analysi
       analysis.violations.push({ code: 'H12', ownerFile: source.ownerFile, file: source.file, line: source.firstLine, message: String(error) });
     }
   }
-  analysis.violations.push(...glossaryReports(collection, GLOSSARY_PATTERNS));
+  analysis.violations.push(...glossaryReports(collection, GLOSSARY_PATTERNS), ...neverWordViolations(analysis.vocabularyStreams, UI_TERMS));
   analysis.outside = outsideTemplate(root, collection);
   analysis.violations.push(...evaluateFacts(analysis.facts, hoverReasons), ...findDeadCopyKeys(root, collection, registry.keys, registry.owners), ...analysis.outside);
   analysis.counts = {

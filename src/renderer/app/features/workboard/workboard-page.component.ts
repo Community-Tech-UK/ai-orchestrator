@@ -26,7 +26,7 @@ export const WORKBOARD_LANE_META: readonly LaneMeta[] = [
   { lane: 'needs-you', heading: 'Needs you', empty: 'All clear' },
   { lane: 'working', heading: 'Working', empty: 'Nothing active' },
   { lane: 'waiting', heading: 'Waiting', empty: 'Nothing queued or paused' },
-  { lane: 'done', heading: 'Done / Idle', empty: 'No recent completions' },
+  { lane: 'done', heading: 'Done / Ready', empty: 'No recent completions' },
 ];
 
 const REFRESH_INTERVAL_MS = 4000;

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { glossaryLabel, glossaryPlain } from '../../../../shared/glossary/glossary';
+
 import {
   CONTROL_SURFACES,
   getControlSurface,
@@ -124,6 +126,22 @@ describe('control surface registry', () => {
     const paths = CONTROL_SURFACES.map((surface) => surface.path).sort();
 
     expect(paths).toEqual([...EXPECTED_PATHS].sort());
+  });
+
+  it('takes the name and the one-line description of three pages from the word list', () => {
+    const pages = [
+      ['ask-council', 'ask-several-models', 'Ask several models'],
+      ['rlm', 'learning-database', 'Learning database'],
+      ['mcp', 'connectors', 'Connectors'],
+    ] as const;
+    for (const [id, term, label] of pages) {
+      const item = getControlSurface(id);
+      expect(item.label).toBe(label);
+      expect(item.label).toBe(glossaryLabel(term));
+      expect(item.title).toBe(glossaryLabel(term));
+      expect(item.subtitle).toBe(glossaryPlain(term));
+    }
+    expect(getControlSurface('rlm').subtitle).toContain('Recursive Language Model');
   });
 
   it('registers the Workboard as a full-bleed automation view visible in navigation', () => {

@@ -307,7 +307,7 @@ function stopsWhenCard(input: AutomationAuthorityInput): AutomationAuthorityCard
   if (input.loop.enabled) {
     if (input.loop.maxIterations) {
       statements.push({
-        statement: `Stops after ${input.loop.maxIterations} loop iterations, even if the work isn't finished.`,
+        statement: `Stops after ${input.loop.maxIterations} loop rounds, even if the work isn't finished.`,
         enforcement: 'technical',
         source: 'action.loop.maxIterations',
       });
@@ -321,7 +321,7 @@ function stopsWhenCard(input: AutomationAuthorityInput): AutomationAuthorityCard
     }
     if (!input.loop.maxIterations && !input.loop.maxCostCents) {
       statements.push({
-        statement: "Stops at the loop engine's own default iteration and cost caps — no custom limit is set for this automation.",
+        statement: "Stops at the loop engine's own default round and cost caps — no custom limit is set for this automation.",
         enforcement: 'technical',
         source: 'action.loop.maxIterations',
       });

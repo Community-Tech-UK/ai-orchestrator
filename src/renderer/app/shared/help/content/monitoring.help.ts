@@ -292,7 +292,7 @@ export const WORKBOARD_HELP: HelpEntry = {
       kind: 'callout',
       variant: 'info',
       heading: 'What this does',
-      body: 'One board that projects sessions, loop runs, automation runs, and repository jobs into four attention lanes: Needs you, Working, Waiting, and Done / Idle. Related records collapse into a single card.',
+      body: 'One board that projects sessions, loop runs, automation runs, and repository jobs into four attention lanes: Needs you, Working, Waiting, and Done / Ready. Related records collapse into a single card.',
     },
     {
       kind: 'list',
@@ -301,7 +301,7 @@ export const WORKBOARD_HELP: HelpEntry = {
         'Needs you: human input, permission, review, arbitration, or a failure needs attention.',
         'Working: execution is actively progressing.',
         'Waiting: queued, paused, hibernated, or rate-limited but resumable.',
-        'Done / Idle: clean terminal work (last 24h) and available idle sessions.',
+        'Done / Ready: clean terminal work (last 24h) and sessions that are ready for your next message.',
       ],
     },
     {

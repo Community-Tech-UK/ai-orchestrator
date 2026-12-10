@@ -908,7 +908,7 @@ export class ModelSelectionPanelComponent implements AfterViewInit {
     const active = this.activeTab();
     if (active === 'favorites') return 'No favorite models yet';
     if (active === 'local-model') {
-      return 'No local models found. Add a Remote Node or configure Auxiliary Models in Settings.';
+      return 'No local models found. Add a Remote Node or configure Helper models in Settings.';
     }
     const label = this._providerLabels()[active] ?? active;
     return `No models available for ${label}`;

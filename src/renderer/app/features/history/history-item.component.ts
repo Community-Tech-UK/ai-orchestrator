@@ -98,7 +98,7 @@ import { HistorySideChatBadgeComponent } from './history-side-chat-badge.compone
             <span class="date">{{ entry().endedAt | date:'MMM d, h:mm a' }}</span>
             <span class="message-count">{{ entry().messageCount }} messages</span>
             @if (entry().status === 'error') {
-              <span class="status-badge error">Error</span>
+              <span class="status-badge error">Problem</span>
             }
           </div>
 

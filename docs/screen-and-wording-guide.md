@@ -9,7 +9,7 @@ Tokens and layout live in `docs/shell-component-standards.md`; this page owns wo
 
 - The product is Harness. Never AIO, Orchestrator or AI Orchestrator on screen.
 - Follow `src/shared/copy/ui-vocabulary.ts`: use one name for each concept. Say session and helper agent.
-  A page title is its menu label. The vocabulary migration and guard remain Phase 3 work; planned rows are guidance.
+  A page title is its menu label. The never-use words are counted per file by `npm run check:ui-hints` (rule H15) and the count can only go down.
 - Plain English, sentence case. Say what happened, what it means and what to do next. Codes, ids, raw statuses and
   stack text go behind Details. One exception: the title-bar quota strip keeps two-letter provider codes and one
   figure per account (James, 15 Nov 2026). Never say Harness is fixing something unless a fix is running.

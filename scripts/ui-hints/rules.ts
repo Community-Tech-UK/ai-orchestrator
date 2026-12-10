@@ -23,6 +23,7 @@ export const RULE_CATALOGUE: Record<RuleCode, { title: string; fix: string; stat
   ['H12', 'Measurement or exemption integrity', 'Fix the unreadable template, inert directive, or stale exemption.'],
   ['H13', 'Form field has no accessible name', 'Give the field a readable label or accessible name.'],
   ['H14', 'Control contents require inspection', 'Inspect the child component; keep its per-owner opaque-control record current.'],
+  ['H15', 'A word the word list says never to use', 'Use the name the word list gives, or lower the count.'],
 ].map(([code, title, fix]) => [code, { title, fix: fix + (code !== 'H6' && code !== 'H7' && code !== 'H8' && code !== 'H12' ? guide : ''), status: (RULE_CODES as readonly string[]).includes(code!) ? 'ratchet' : code === 'H9' || code === 'H12' || code === 'H13' ? 'hard' : 'report' }])) as Record<RuleCode, { title: string; fix: string; status: string }>;
 export const reasonKey = (fact: ElementFact): string => `${fact.ownerFile}#${fact.tag}.${fact.firstClass}`;
 export const isOpaqueControl = (fact: ElementFact): boolean => fact.control && fact.opaque && !fact.dataText && !fact.visible.some(text => WORD.test(text));

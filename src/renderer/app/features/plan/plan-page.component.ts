@@ -760,9 +760,9 @@ export class PlanPageComponent implements OnInit, OnDestroy {
   readonly stateBadgeLabel = computed(() => {
     const mode = this.planState()?.mode ?? 'idle';
     const labels: Record<PlanState['mode'], string> = {
-      idle: 'Idle',
+      idle: 'Ready',
       planning: 'Planning',
-      awaiting_approval: 'Awaiting Approval',
+      awaiting_approval: 'Needs your OK',
       implementing: 'Approved',
     };
     return labels[mode];

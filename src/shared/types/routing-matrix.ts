@@ -44,8 +44,8 @@ export interface RoutingMatrixRow {
  */
 const ROW_COPY: Readonly<Record<OrchestrationRoutingPolicyKey, { label: string; description: string }>> = {
   loop: {
-    label: 'Loop iterations',
-    description: 'Every iteration of a Loop Mode run. The highest-volume gate here.',
+    label: 'Loop rounds',
+    description: 'Every round of a Loop Mode run. The highest-volume gate here.',
   },
   workflow: {
     label: 'Workflow tasks',

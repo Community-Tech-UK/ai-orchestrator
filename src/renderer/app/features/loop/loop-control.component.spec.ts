@@ -397,7 +397,7 @@ describe('LoopControlComponent', () => {
     fixture.detectChanges();
 
     const text = fixture.nativeElement.textContent as string;
-    expect(text).toContain('iteration 2 running');
+    expect(text).toContain('round 2 running');
     expect(text).toContain('/tmp/project/.worktrees/loop-1');
     const activityPath = fixture.nativeElement.querySelector('.la-title code') as HTMLElement;
     expect(activityPath.textContent?.trim()).toBe('/tmp/project/.worktrees/loop-1');
@@ -421,8 +421,8 @@ describe('LoopControlComponent', () => {
     inspect.click();
     await settle(fixture);
     const inspectorText = fixture.nativeElement.querySelector('.loop-inspector').textContent as string;
-    expect(inspectorText).toContain('iter 2 · IMPLEMENT · in progress');
-    expect(inspectorText).toContain('iter 2 · IMPLEMENT · watch');
+    expect(inspectorText).toContain('round 2 · IMPLEMENT · in progress');
+    expect(inspectorText).toContain('round 2 · IMPLEMENT · watch');
     expect(inspectorText).toContain('Repeating the same work');
     expect(inspectorText).toContain('same work hash repeated');
     expect(inspectorText).not.toContain('A:WARN');

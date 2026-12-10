@@ -304,7 +304,7 @@ function loopToCandidate(loop: LoopRunSummaryPayload, pauses: WorkboardProjectio
     statusLabel: reason ? LOOP_PAUSE_LABELS[reason] : loopStatusLabel(loop.status),
     title: firstLine(loop.initialPrompt) || 'Loop run',
     workingDirectory: loop.workspaceCwd,
-    detail: loop.totalIterations > 0 ? `Iteration ${loop.totalIterations}` : undefined,
+    detail: loop.totalIterations > 0 ? `Round ${loop.totalIterations}` : undefined,
     // A loop's chatId identifies its owning conversation/instance.
     backingInstanceId: loop.chatId,
   };

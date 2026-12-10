@@ -1,6 +1,7 @@
 import { ASTWithSource, Call, ImplicitReceiver, LiteralPrimitive, PropertyRead, RecursiveAstVisitor, ThisReceiver, parseTemplate, TmplAstRecursiveVisitor, tmplAstVisitAll, TmplAstText, TmplAstBoundText, TmplAstElement } from '@angular/compiler';
 import { expressionText } from './hover-strings';
-import type { Collection, Violation } from './types';
+import { TEXT_GAP, type Collection, type Violation } from './types';
+import type { UiTerm } from '../../src/shared/copy/ui-vocabulary';
 export interface GlossaryPattern { id: string; pattern: RegExp }
 
 function tooltipTermIds(node: TmplAstElement): string[] {
@@ -77,6 +78,34 @@ export function avoidWordReports(streams: Record<string, string[]>, patterns: re
     }
   }
   return errors.sort();
+}
+
+/**
+ * Visible text (hover wording included) that uses a word an entry says never to use.
+ * Counted per file as rule H15 and recorded in the baseline, so a count can only fall.
+ * Entries still marked `planned` are skipped, and so are entries with an `avoid` list:
+ * those already fail the build through `avoidWordReports`.
+ * A template's stream is split at its text gaps first, so each piece of text is judged on
+ * its own and a pattern anchored to the whole text (`^Error$`) can match a lone label.
+ * The stream repeats a text once for every branch of a condition around it, so the same
+ * text counts once per file and entry.
+ */
+export function neverWordViolations(streams: Record<string, string[]>, terms: readonly Pick<UiTerm, 'id' | 'never' | 'enforcement' | 'avoid'>[]): Violation[] {
+  const counted = terms.filter(term => term.enforcement !== 'planned' && !term.avoid?.length);
+  const violations: Violation[] = [];
+  for (const [owner, texts] of Object.entries(streams)) {
+    const seen = new Set<string>();
+    for (const piece of texts.flatMap(text => text.split(TEXT_GAP))) {
+      const text = piece.trim();
+      if (!text) continue;
+      for (const term of counted) {
+        if (!term.never.some(pattern => { pattern.lastIndex = 0; return pattern.test(text); }) || seen.has(term.id + '\0' + text)) continue;
+        seen.add(term.id + '\0' + text);
+        violations.push({ code: 'H15', ownerFile: owner, file: owner, line: 1, message: `never-use word ${term.id}: "${text.slice(0, 80)}"` });
+      }
+    }
+  }
+  return violations;
 }
 
 /** The short generated word list agents read. Regenerate with `npm run glossary:agents`. */

@@ -518,7 +518,7 @@ export class CliHealthSettingsTabComponent implements OnInit {
     switch (sev) {
       case 'healthy': return 'Healthy';
       case 'warning': return 'Warning';
-      case 'error':   return 'Error';
+      case 'error':   return 'Problem';
       case 'missing': return 'Missing';
     }
   }

@@ -298,8 +298,8 @@ export class TerminalDrawerComponent {
       case 'connecting': return 'Connecting…';
       case 'running': return 'Connected';
       case 'exited': return 'Exited';
-      case 'error': return 'Error';
-      default: return 'Idle';
+      case 'error': return 'Problem';
+      default: return 'Ready';
     }
   }
 

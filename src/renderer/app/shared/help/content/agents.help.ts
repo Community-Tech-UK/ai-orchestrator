@@ -207,7 +207,7 @@ export const ASK_COUNCIL_HELP: HelpEntry = {
       items: [
         'Type your prompt in the text area.',
         'Select which providers to ask (All and None buttons toggle quickly).',
-        'Click Ask Council to fan the prompt out.',
+        'Click Ask several models to fan the prompt out.',
         'Review answers and response times in the card grid.',
       ],
     },

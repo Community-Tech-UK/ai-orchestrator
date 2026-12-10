@@ -149,10 +149,14 @@ export function runCheck(args: string[]): CliResult {
       const beforeLedger = readAtRef(normalizePath(relative(root, ledgerPath)));
       const initialOpaque = initialOpaqueInventory(root, flags['--against']![0]!);
       const against = (finding: { code: string; kind: string; owner: string; recorded: number; measured: number }): string => `against: ${finding.code} ${finding.kind} ${finding.owner} ${finding.recorded} -> ${finding.measured}`;
+      // The first record of H15 is let through once: a base whose rule list has no H15 has no counts to compare with.
+      const baseTypes = readAtRef('scripts/ui-hints/types.ts');
+      const ruleIsNew = baseTypes !== undefined && !baseTypes.includes("'H15'");
       if (found) {
-        // Preserve every original integrity check; bootstrap replaces only H14 growth findings.
+        // Preserve every original integrity check; bootstrap replaces only H14 growth findings and the first H15 record.
         errors.push(...compareBaselines(previous, baseline)
-          .filter(finding => !(initialOpaque !== undefined && finding.code === 'H14' && finding.kind === 'new')).map(against));
+          .filter(finding => !(initialOpaque !== undefined && finding.code === 'H14' && finding.kind === 'new'))
+          .filter(finding => !(ruleIsNew && finding.code === 'H15' && finding.kind === 'new')).map(against));
         const review = markerReview(previous, baseline);
         errors.push(...review.errors);
         reviewNotices.push(...review.notices);

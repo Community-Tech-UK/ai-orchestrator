@@ -43,7 +43,7 @@ describe('RoutingMatrixComponent (S4.2)', () => {
 
   it('renders a row for every orchestration gate', () => {
     expect(rowLabels(mount().fixture)).toEqual([
-      'Loop iterations', 'Workflow tasks', 'Verify', 'Review', 'Debate rounds', 'Debate synthesis',
+      'Loop rounds', 'Workflow tasks', 'Verify', 'Review', 'Debate rounds', 'Debate synthesis',
     ]);
   });
 
@@ -78,7 +78,7 @@ describe('RoutingMatrixComponent (S4.2)', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('Loop iterations now runs on');
+    expect(fixture.nativeElement.textContent).toContain('Loop rounds now runs on');
   });
 
   it('offers a reset only on a row that differs from its default', () => {

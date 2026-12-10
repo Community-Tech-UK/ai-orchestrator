@@ -31,7 +31,7 @@ export function steeringDowngradedActivity(
     seq: state?.totalIterations ?? 0,
     stage: state?.currentStage ?? '',
     kind: 'status',
-    message: 'Live steering unavailable; queued for the next iteration',
+    message: 'Live steering unavailable; queued for the next round',
     timestamp: Date.now(),
     detail: {
       reason: event.reason,

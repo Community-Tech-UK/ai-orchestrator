@@ -115,7 +115,7 @@ export const SETTINGS_HEALTH_NOTICES: readonly SettingsHealthNotice[] = [
       && isEmptyJsonList(s['auxiliaryLlmEndpointsJson']),
     message: () =>
       'Routing prefers local models, but no local endpoint is configured and localhost Ollama is off, '
-      + 'so every auxiliary call falls through to a paid model. '
+      + 'so every helper call falls through to a paid model. '
       + 'Add an endpoint, enable localhost Ollama, or change the routing mode.',
   },
   {

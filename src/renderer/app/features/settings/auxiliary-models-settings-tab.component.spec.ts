@@ -438,7 +438,7 @@ describe('AuxiliaryModelsSettingsTabComponent', () => {
       expect(fixture.nativeElement.querySelector('#panel-models')).toBeNull();
       expect(fixture.nativeElement.querySelector('#panel-slots')).toBeNull();
       expect(fixture.nativeElement.querySelector('#panel-advanced')).toBeNull();
-      expect(fixture.nativeElement.textContent).toContain('Enable auxiliary models');
+      expect(fixture.nativeElement.textContent).toContain('Enable helper models');
       expect(fixture.nativeElement.textContent).toContain('Endpoint health');
       expect(fixture.nativeElement.querySelector('#quick-model')).toBeNull();
     });

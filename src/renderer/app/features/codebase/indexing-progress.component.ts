@@ -245,11 +245,11 @@ export class IndexingProgressComponent {
   /** Human-readable status label */
   statusLabel = computed(() => {
     const statusMap: Record<IndexingStatus, string> = {
-      idle: 'Idle',
+      idle: 'Ready',
       scanning: 'Scanning',
       chunking: 'Chunking',
       complete: 'Complete',
-      error: 'Error',
+      error: 'Problem',
       cancelled: 'Cancelled',
     };
     return statusMap[this.progress()?.status || 'idle'];

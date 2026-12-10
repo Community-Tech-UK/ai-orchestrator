@@ -93,7 +93,7 @@
           <span class="ls-verdict" tabindex="0" [attr.data-verdict]="verdict.value" [appTooltip]="verdict.title">{{ verdict.label }}</span>
         }
         <span class="ls-text" [appTooltip]="metricStripTooltip()" appTooltipVariant="dense">
-          {{ runningIteration() ? ('iteration ' + iterationNumber(runningIteration()!.seq) + ' running') : (a.totalIterations + ' iterations run') }}
+          {{ runningIteration() ? ('round ' + iterationNumber(runningIteration()!.seq) + ' running') : (a.totalIterations + ' rounds run') }}
           · {{ iterationCapLabel(a.config.caps.maxIterations) === '∞' ? 'no cap' : 'max ' + iterationCapLabel(a.config.caps.maxIterations) }}
           @if (metricStageOrPhase(); as sop) {
             · {{ sop }}
@@ -114,7 +114,7 @@
             <button type="button" (click)="onResumeAnyway()" [appTooltip]="resumeTooltip()" aria-label="Resume loop">Resume</button>
           }
           <button type="button" (click)="onToggleInspector()" [appTooltip]="copy('loop.inspect')" aria-label="Inspect loop trace">{{ inspectorExpanded() ? 'Hide trace' : 'Inspect' }}</button>
-          <button type="button" (click)="onInjectHint()" [appTooltip]="copy('loop.hint')" aria-label="Inject a hint into the next iteration">Hint</button>
+          <button type="button" (click)="onInjectHint()" [appTooltip]="copy('loop.hint')" aria-label="Inject a hint into the next round">Hint</button>
           <button type="button" (click)="onQueueFollowUp()" [appTooltip]="copy('loop.followUp')" aria-label="Queue a follow-up before the loop finishes">Follow-up</button>
           <button type="button" class="ls-stop" (click)="onStop()" [appTooltip]="copy('loop.stop')" aria-label="Stop loop">Stop</button>
           <app-help-link topic="loop" label="Help: Loop Mode" />
@@ -319,7 +319,7 @@
         @if (currentIterationStats(); as cur) {
           <div class="li-current">
             <div class="li-current-head">
-              <span>iter {{ iterationNumber(cur.seq) }} · {{ cur.stage }} · in progress…</span>
+              <span>round {{ iterationNumber(cur.seq) }} · {{ cur.stage }} · in progress…</span>
               <span>{{ duration(currentIterationElapsed()) }} · {{ cur.toolCount }} tool calls</span>
             </div>
             @if (cur.toolBreakdown) {
@@ -341,7 +341,7 @@
             @for (iter of inspectorIterations(); track iter.id) {
               <details class="li-iter" [open]="iter.seq === latestIterationSeq()">
                 <summary>
-                  <span>iter {{ iterationNumber(iter.seq) }} · {{ iter.stage }} · {{ verdictHeader(iter.progressVerdict) }}</span>
+                  <span>round {{ iterationNumber(iter.seq) }} · {{ iter.stage }} · {{ verdictHeader(iter.progressVerdict) }}</span>
                   <span>{{ duration(iterationDuration(iter)) }} · {{ tokens(iter.tokens) }} · {{ cost(iter.costCents) }}</span>
                 </summary>
                 <div class="li-grid">

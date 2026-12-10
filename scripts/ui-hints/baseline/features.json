@@ -2,6 +2,29 @@
   "rules": {
     "H14": {
       "src/renderer/app/features/remote-nodes/remote-nodes-page.component.ts": 1
+    },
+    "H15": {
+      "src/renderer/app/features/campaign/campaign-page.component.ts": 1,
+      "src/renderer/app/features/channels/components/channel-connections/channel-connections.component.ts": 1,
+      "src/renderer/app/features/channels/components/channel-messages/channel-messages.component.ts": 1,
+      "src/renderer/app/features/channels/components/channel-settings/channel-settings.component.ts": 1,
+      "src/renderer/app/features/chats/chat-detail.component.ts": 1,
+      "src/renderer/app/features/instance-list/instance-list.component.ts": 2,
+      "src/renderer/app/features/instance-list/instance-row.component.ts": 2,
+      "src/renderer/app/features/instance-list/status-indicator.component.ts": 2,
+      "src/renderer/app/features/local-ai-guard/local-ai-effectiveness-panel.component.ts": 1,
+      "src/renderer/app/features/logs/logs-page.component.ts": 1,
+      "src/renderer/app/features/loop/loop-config-panel.component.ts": 12,
+      "src/renderer/app/features/loop/loop-control.component.ts": 12,
+      "src/renderer/app/features/loop/loop-iteration-evidence.component.ts": 1,
+      "src/renderer/app/features/loop/rlm-storage-maintenance.component.ts": 1,
+      "src/renderer/app/features/plan-queue/components/plan-queue-health.component.ts": 1,
+      "src/renderer/app/features/plan-queue/components/plan-queue-run-controls.component.ts": 1,
+      "src/renderer/app/features/plan-queue/plan-queue-page.component.ts": 1,
+      "src/renderer/app/features/remote-nodes/node-card.component.ts": 1,
+      "src/renderer/app/features/security/security-page.component.ts": 1,
+      "src/renderer/app/features/settings/auxiliary-models-settings-tab.component.ts": 10,
+      "src/renderer/app/features/settings/review-settings-tab.component.ts": 2
     }
   },
   "markers": {

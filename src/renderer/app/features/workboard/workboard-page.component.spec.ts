@@ -148,7 +148,7 @@ describe('WorkboardPageComponent', () => {
     const headings = Array.from(
       fixture.nativeElement.querySelectorAll('.wb-lane-name'),
     ).map((el) => (el as HTMLElement).textContent?.trim());
-    expect(headings).toEqual(['Needs you', 'Working', 'Waiting', 'Done / Idle']);
+    expect(headings).toEqual(['Needs you', 'Working', 'Waiting', 'Done / Ready']);
   });
 
   it('renders request rows before work cards and includes them in the lane count', async () => {
