@@ -53,6 +53,8 @@ export interface ContextAttributionInput {
     'id' | 'workingDirectory' | 'outputBuffer' | 'contextUsage'
   > & {
     provider?: Instance['provider'];
+    /** Missing is treated as a local session. */
+    executionLocation?: Instance['executionLocation'];
   };
   mcpProfile: McpInjectionProfile;
 }
@@ -213,6 +215,8 @@ export async function computeContextAttribution(
         }
       },
       homeDir: homedir(),
+      workingDirectory: instance.workingDirectory,
+      remote: instance.executionLocation?.type === 'remote',
     });
     for (const source of stack.sources) {
       if (!source.loaded || !source.applied) continue;

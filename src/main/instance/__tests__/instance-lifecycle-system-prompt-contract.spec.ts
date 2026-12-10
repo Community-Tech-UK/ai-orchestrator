@@ -687,6 +687,27 @@ describe('instance-lifecycle system-prompt composition (WS-B4 regression)', () =
     } finally { harness.manager.destroy(); }
   });
 
+  it('hands the working directory to the native-ownership check when it builds the instruction stack', async () => {
+    mocks.resolveInstructionStack.mockResolvedValue({ mergedContent: 'Project rules.', sources: [
+      { path: '/tmp/project/AGENTS.md', kind: 'agents', scope: 'project', loaded: true, applied: true, label: 'Project rules' },
+    ] });
+    mocks.resolveCliType.mockResolvedValue('claude');
+    mocks.createAdapter.mockReturnValue(makeFakeAdapter());
+    const harness = makeHarness();
+    const ownership = await import('../../core/config/native-instruction-ownership');
+    const realOmit = ownership.omitNativeOwnedInstructionStack;
+    const seen: unknown[] = [];
+    vi.spyOn(ownership, 'omitNativeOwnedInstructionStack').mockImplementation((resolution, provider, reader, home, options) => {
+      seen.push(options);
+      return realOmit(resolution, provider, reader, home, options);
+    });
+    try {
+      const instance = await harness.manager.createInstance({ workingDirectory: '/tmp/project', provider: 'claude' });
+      await instance.readyPromise;
+      expect(seen).toEqual([{ remote: false, workingDirectory: '/tmp/project' }]);
+    } finally { harness.manager.destroy(); }
+  });
+
   it.each((['gemini', 'antigravity'] as const).flatMap(provider =>
     (['explicit', 'auto', 'default', 'forced-remote'] as const).map(selection => ({ provider, selection }))))('carries composed provenance and raw markdown mode changes through the real $provider factory ($selection)', async ({ provider, selection }) => {
     const root = mkdtempSync(join(tmpdir(), 'aio-google-governing-'));

@@ -10,6 +10,7 @@
  * to a different CLI that reads different files.
  */
 
+import { realpathSync } from 'node:fs';
 import * as path from 'node:path';
 import type { InstructionSourceKind, InstructionSourceScope } from '../../../shared/types/instruction-source.types';
 
@@ -27,7 +28,13 @@ export interface NativeInstructionOwnershipOptions {
   sources: readonly NativeInstructionSource[];
   readFile(filePath: string): string | null;
   homeDir?: string;
+  /** The session's working directory. Without it, the checks that depend on it never fire. */
+  workingDirectory?: string;
+  /** The session runs on another computer, whose files were not checked. */
+  remote?: boolean;
 }
+
+const CLAUDE_INSTRUCTION_FILE_NAMES = ['CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'CLAUDE.local.md'];
 
 function normalizePath(value: string): string {
   return path.normalize(path.resolve(value));
@@ -66,11 +73,41 @@ export function collectClaudeAtImportPaths(
   return imports;
 }
 
-function claudeOwnedPaths(
-  sources: readonly NativeInstructionSource[],
-  readFile: (filePath: string) => string | null,
-  homeDir: string,
-): Set<string> {
+/** The working directory and every folder above it, nearest first. */
+function folderChain(workingDirectory: string): string[] {
+  const chain: string[] = [];
+  let directory = normalizePath(workingDirectory);
+  for (;;) {
+    chain.push(directory);
+    const parent = path.dirname(directory);
+    if (parent === directory) return chain;
+    directory = parent;
+  }
+}
+
+/**
+ * Claude's built-in `agents-md` module loads a project `AGENTS.md` only when no Claude instruction
+ * file is in the working directory or any folder above it. The person's own `~/.claude/CLAUDE.md`
+ * does not count. Anything we cannot be sure of is not owned, so it is still sent.
+ */
+function claudeLoadsProjectAgentsFiles(
+  options: NativeInstructionOwnershipOptions,
+  chain: readonly string[],
+): boolean {
+  const home = options.homeDir ? normalizePath(options.homeDir) : '';
+  const listedInStack = options.sources.some((source) => {
+    if (!source.loaded || source.kind !== 'claude' || source.scope === 'user') return false;
+    const folder = path.dirname(normalizePath(source.path));
+    return chain.includes(path.basename(folder) === '.claude' ? path.dirname(folder) : folder);
+  });
+  return !listedInStack && !chain.some((directory) => CLAUDE_INSTRUCTION_FILE_NAMES.some((name) =>
+    !(directory === home && name === path.join('.claude', 'CLAUDE.md'))
+    && options.readFile(path.join(directory, name)) !== null));
+}
+
+function claudeOwnedPaths(options: NativeInstructionOwnershipOptions): Set<string> {
+  const { sources, readFile } = options;
+  const homeDir = options.homeDir ?? '';
   const owned = new Set<string>();
   const queue: string[] = [];
   for (const source of sources) {
@@ -80,6 +117,18 @@ function claudeOwnedPaths(
     const normalized = normalizePath(source.path);
     owned.add(normalized);
     queue.push(normalized);
+  }
+
+  if (options.workingDirectory && !options.remote) {
+    const chain = folderChain(options.workingDirectory);
+    if (claudeLoadsProjectAgentsFiles(options, chain)) {
+      for (const source of sources) {
+        if (source.loaded && source.kind === 'agents' && source.scope === 'project'
+          && chain.includes(path.dirname(normalizePath(source.path)))) {
+          owned.add(normalizePath(source.path));
+        }
+      }
+    }
   }
 
   const visited = new Set<string>();
@@ -115,7 +164,7 @@ export function nativeOwnedInstructionPaths(
 
   const skipKinds = new Set<InstructionSourceKind>();
   if (provider === 'claude') {
-    return claudeOwnedPaths(options.sources, options.readFile, options.homeDir ?? '');
+    return claudeOwnedPaths(options);
   }
   if (provider === 'codex' || provider === 'cursor' || provider === 'opencode') {
     skipKinds.add('agents');
@@ -136,7 +185,41 @@ export function nativeOwnedInstructionPaths(
       owned.add(normalizePath(source.path));
     }
   }
+  if (provider === 'opencode') {
+    addOpenCodeLoadedGlobalFiles(options, owned);
+  }
   return owned;
+}
+
+function realPathOrSelf(filePath: string): string {
+  try {
+    return realpathSync(filePath);
+  } catch {
+    return normalizePath(filePath);
+  }
+}
+
+/**
+ * OpenCode loads `AGENTS.md` from the working directory and every folder above it up to the home
+ * folder. A loaded global file that is a link to one of those (the same real file) is already sent.
+ * A different real file is kept.
+ */
+function addOpenCodeLoadedGlobalFiles(options: NativeInstructionOwnershipOptions, owned: Set<string>): void {
+  if (!options.workingDirectory || !options.homeDir || options.remote) return;
+  const home = normalizePath(options.homeDir);
+  const chain = folderChain(options.workingDirectory);
+  const homeIndex = chain.indexOf(home);
+  if (homeIndex === -1) return;
+  const loadedByOpenCode = new Set(chain.slice(0, homeIndex + 1)
+    .map((directory) => path.join(directory, 'AGENTS.md'))
+    .filter((file) => options.readFile(file) !== null)
+    .map(realPathOrSelf));
+  if (loadedByOpenCode.size === 0) return;
+  for (const source of options.sources) {
+    if (source.loaded && source.scope === 'user' && loadedByOpenCode.has(realPathOrSelf(source.path))) {
+      owned.add(normalizePath(source.path));
+    }
+  }
 }
 
 interface InstructionParagraph {
@@ -216,7 +299,7 @@ export function omitNativeOwnedInstructionStack<T extends NativeInstructionSourc
   provider: string | undefined,
   readFile: (filePath: string) => string | null,
   homeDir?: string,
-  options: { remote?: boolean } = {},
+  options: { remote?: boolean; workingDirectory?: string } = {},
 ): OmitNativeOwnedResolution<T> {
   // Gemini gets the digest only when its own global GEMINI.md is really there to load the rules
   // (a session on another computer was not checked, so it keeps the full text). Antigravity's
@@ -234,6 +317,8 @@ export function omitNativeOwnedInstructionStack<T extends NativeInstructionSourc
     sources: resolution.sources,
     readFile,
     homeDir,
+    workingDirectory: options.workingDirectory,
+    remote: options.remote,
   });
   const nativeCodexText = normalizeProvider(provider) === 'codex' && !options.remote && homeDir
     ? readFile(path.join(homeDir, '.codex', 'AGENTS.override.md')) ?? readFile(path.join(homeDir, '.codex', 'AGENTS.md'))

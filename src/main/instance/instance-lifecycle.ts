@@ -1238,7 +1238,7 @@ export class InstanceLifecycleManager extends EventEmitter {
         }
       },
       homedir(),
-      options,
+      { ...options, workingDirectory: workDir },
     );
     for (const source of resolution.sources) {
       logger.debug('Resolved instruction source for instance prompt', {

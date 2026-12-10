@@ -7523,6 +7523,10 @@
       "lines": 930
     },
     {
+      "path": "src/main/instance/__tests__/instance-lifecycle-system-prompt-contract.spec.ts",
+      "lines": 928
+    },
+    {
       "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
       "lines": 928
     },
@@ -7553,10 +7557,6 @@
     {
       "path": "src/renderer/app/features/verification/dashboard/verification-dashboard.component.spec.ts",
       "lines": 908
-    },
-    {
-      "path": "src/main/instance/__tests__/instance-lifecycle-system-prompt-contract.spec.ts",
-      "lines": 907
     },
     {
       "path": "src/main/orchestration/loop-coordinator-terminal-intents.spec.ts",

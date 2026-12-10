@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import { estimateTokens } from '../../shared/utils/token-estimate';
 import type { OutputMessage } from '../../shared/types/instance.types';
 import {
@@ -202,4 +205,35 @@ it('keeps Copilot user-global instruction attribution while excluding native pro
     readFile: async () => 'Read before editing.',
   }));
   expect(bucket(report, 'instructionFiles')?.detail?.map((entry) => entry.label)).toEqual(['/home/.claude/CLAUDE.md']);
+});
+
+
+describe('instruction ownership uses the real working directory', () => {
+  const folders: string[] = [];
+  afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }); });
+  const projectWithAgentsOnly = (): string => {
+    const folder = mkdtempSync(join(tmpdir(), 'aio-attribution-'));
+    folders.push(folder);
+    writeFileSync(join(folder, 'AGENTS.md'), 'project rules');
+    return folder;
+  };
+  const labelsFor = async (workingDirectory: string, overrides: Partial<ContextAttributionInput['instance']>) => {
+    const report = await computeContextAttribution(makeInput({ provider: 'claude', workingDirectory, ...overrides }), makeDeps({
+      resolveInstructionStack: async () => ({ sources: [
+        { path: join(workingDirectory, 'AGENTS.md'), kind: 'agents', scope: 'project', loaded: true, applied: true },
+      ] }),
+      readFile: async () => 'project rules',
+    }));
+    return bucket(report, 'instructionFiles')?.detail?.map((entry) => entry.label) ?? [];
+  };
+
+  it('leaves out a project AGENTS.md that Claude loads itself', async () => {
+    expect(await labelsFor(projectWithAgentsOnly(), {})).toEqual([]);
+  });
+
+  it('keeps it for a session on another computer', async () => {
+    const folder = projectWithAgentsOnly();
+    expect(await labelsFor(folder, { executionLocation: { type: 'remote', nodeId: 'windows-pc' } }))
+      .toEqual([join(folder, 'AGENTS.md')]);
+  });
 });
