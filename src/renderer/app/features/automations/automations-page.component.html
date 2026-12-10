@@ -309,6 +309,13 @@
                     <input name="cronExpression" [ngModel]="form().cronExpression" (ngModelChange)="patchForm({ cronExpression: $event })" required />
                     <span class="hint">{{ formCronLabel() }}</span>
                   </label>
+                  <label>
+                    <span>Ends on (optional)</span>
+                    <input name="endsOnLocal" type="date" [ngModel]="form().endsOnLocal" (ngModelChange)="patchForm({ endsOnLocal: $event })" />
+                    @if (endsOnError(); as endsError) {
+                      <span class="hint" role="alert">{{ endsError }}</span>
+                    }
+                  </label>
                 } @else {
                   <label>
                     <span>Run At</span>
@@ -647,12 +654,15 @@
                   <div><span>Schedule</span><strong>{{ scheduleLabel(automation) }}</strong></div>
                   <div><span>Next</span><strong><app-automation-countdown [automation]="automation" /></strong></div>
                   <div><span>Last</span><strong>{{ formatTime(automation.lastFiredAt) }}</strong></div>
-                  <div><span>Status</span><strong>{{ automation.enabled && automation.active ? 'Active' : 'Paused' }}</strong></div>
+                  <div><span>Status</span><strong>{{ statusWord(automation) }}</strong></div>
                   @if (checkStatsLine(); as statsLine) {
                     <div class="stats__check"><span>Checks</span><strong>{{ statsLine }}</strong></div>
                   }
                 </div>
 
+                @if (scheduleEnd(automation.schedule); as endsLine) {
+                  <p>{{ endsLine }}</p>
+                }
                 @if (failureGraceLine(automation); as graceLine) {
                   <p>{{ graceLine }}</p>
                 }

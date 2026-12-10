@@ -76,7 +76,9 @@ const BUDGET = {
   guide: { chars: 1600, render: () => HARNESS_GUIDE },
   // 9 Dec 2026 (scheduled jobs plan 07, Step 6): the scheduling rules now say new jobs use missedRunPolicy "runOnce" and a
   // job that runs more often than every 30 minutes uses "skip" (124 characters added). Measured: 1,687; rounded up to 100.
-  schedulingReminder: { chars: 1700, render: () => buildSchedulingRules(new Date('2026-10-20T12:00:00.000Z'), 'UTC') },
+  // 10 Dec 2026 (scheduled jobs plan 07, Step 7): the scheduling rules gain the one-date rule ("A job for one date is
+  // one-time with runAt, never a cron with a fixed day and month", 88 characters). Measured: 1,775; rounded up to 100.
+  schedulingReminder: { chars: 1800, render: () => buildSchedulingRules(new Date('2026-10-20T12:00:00.000Z'), 'UTC') },
   consensusReminder: { chars: 1000, render: () => CONSENSUS_RULES },
   child: { chars: 2600, render: () => generateChildPrompt('child-budget', 'parent-budget', 'Inspect fixture.ts', 'task-budget', 'Pinned parent context') },
   childWindows: { chars: 2900, render: () => generateChildPrompt('child-budget', 'parent-budget', 'Inspect fixture.ts', 'task-budget', 'Pinned parent context', { executionPlatform: 'win32', workerName: 'windows-pc' }) },

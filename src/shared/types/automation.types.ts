@@ -74,6 +74,8 @@ export type AutomationSchedule =
       type: 'cron';
       expression: string;
       timezone: string;
+      /** Epoch milliseconds of the last moment the job may start; none means it never ends. */
+      endsAt?: number;
     }
   | {
       type: 'oneTime';

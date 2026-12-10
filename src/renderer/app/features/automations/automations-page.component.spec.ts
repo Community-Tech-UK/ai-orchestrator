@@ -832,6 +832,75 @@ describe('AutomationsPageComponent row actions', () => {
     expect(component.form()).toMatchObject({ model: 'opus', reasoningEffort: 'ultra' });
   });
 
+  describe('end date', () => {
+    const endsAt = Date.UTC(2099, 0, 31, 23, 59, 59, 999);
+
+    it('shows the end date field for a repeating job and not for a one-time job', () => {
+      const component = fixture.componentInstance;
+      component.select(automations()[0]);
+      component.editSelected();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Ends on (optional)');
+      expect(fixture.nativeElement.querySelector('input[name="endsOnLocal"]')).not.toBeNull();
+      component.patchForm({ scheduleType: 'oneTime' });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('input[name="endsOnLocal"]')).toBeNull();
+    });
+
+    it('refuses a date that has already passed, with its message, and saves a future one as endsAt', async () => {
+      const component = fixture.componentInstance;
+      component.select(automations()[0]);
+      component.editSelected();
+      component.patchForm({ endsOnLocal: '2020-01-01' });
+      fixture.detectChanges();
+      expect(component.canSave()).toBe(false);
+      expect(fixture.nativeElement.textContent).toContain('That end date has already passed.');
+
+      component.patchForm({ endsOnLocal: '2099-01-31' });
+      expect(component.canSave()).toBe(true);
+      await component.save();
+      expect(store.update).toHaveBeenCalledWith('automation-1', expect.objectContaining({
+        schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt },
+      }));
+    });
+
+    it('saves no end date when the field is cleared', async () => {
+      automations.set([makeAutomation({ schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt } })]);
+      const component = fixture.componentInstance;
+      component.select(automations()[0]);
+      component.editSelected();
+      expect(component.form().endsOnLocal).toBe('2099-01-31');
+      component.patchForm({ endsOnLocal: '' });
+      await component.save();
+      expect(store.update).toHaveBeenCalledWith('automation-1', expect.objectContaining({
+        schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC' },
+      }));
+    });
+
+    it('shows Ends <date> on the detail view, and Expired once the date has gone and nothing is left to start', () => {
+      const past = Date.UTC(2020, 0, 31, 23, 59, 59, 999);
+      automations.set([makeAutomation({ schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt } })]);
+      const component = fixture.componentInstance;
+      component.select(automations()[0]);
+      fixture.detectChanges();
+      const detail = fixture.nativeElement.textContent as string;
+      expect(detail).toMatch(/Ends .*2099/);
+      expect(detail).toContain('Active');
+      expect(detail).not.toContain('Expired');
+
+      automations.set([makeAutomation({ schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt: past }, nextFireAt: null })]);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Expired');
+    });
+
+    it('shows no Ends line for a job without an end date', () => {
+      const component = fixture.componentInstance;
+      component.select(automations()[0]);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).not.toMatch(/\bEnds\b/);
+    });
+  });
+
   function findButton(label: string): HTMLButtonElement {
     const button = fixture.nativeElement.querySelector(
       `button[aria-label="${label}"]`,

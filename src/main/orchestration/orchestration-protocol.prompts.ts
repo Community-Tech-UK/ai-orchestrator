@@ -53,6 +53,7 @@ export function buildSchedulingRules(now: Date, timeZone: string): string {
   return `## Harness scheduling rules
 This message may ask for recurring or later work. If it does, create a Harness automation with \`create_automation\`; the CLI's own scheduler and cloud routines run without this machine's browser and tools, and the user cannot manage them in Harness. If time is only mentioned in passing, continue with the task.
 - Repeating work: \`schedule.type\` "cron" with a 5-field expression and an IANA timezone. One later run: "oneTime" with \`runAt\` in Unix milliseconds.
+- A job for one date is one-time with \`runAt\`, never a cron with a fixed day and month.
 - Write a prompt that stands alone: what to do on each run, how to report, and the project path.
 - When the cadence is unclear, ask with \`request_user_action\` before creating anything.
 - Use \`missedRunPolicy\` "runOnce" and \`concurrencyPolicy\` "skip" unless the user asks otherwise; use \`missedRunPolicy\` "skip" for a job that runs more often than every 30 minutes, because the next run is already close. The working directory defaults to this session's folder.

@@ -33,6 +33,9 @@ const SkipWhenUnchangedSchema = z.object({
   target: z.string().trim().min(1).max(2000),
 }).strict();
 
+const UNTIL_DESCRIPTION = "Last day this repeating job may run, in the job's time zone. Leave out for no end.";
+const UntilDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'until must be a date like 2027-03-31.');
+
 export const CreateAutomationArgsSchema = z
   .object({
     /** Short title for the automation (e.g. "Daily PR review"). */
@@ -49,6 +52,8 @@ export const CreateAutomationArgsSchema = z
     runAt: z.string().min(1).max(100).optional(),
     /** IANA timezone (e.g. "America/New_York"). Defaults to the app's timezone. */
     timezone: z.string().min(1).max(100).optional(),
+    /** Last day a repeating job may run (YYYY-MM-DD), in the job's time zone. */
+    until: UntilDateSchema.optional(),
     /**
      * Absolute working directory the automation runs in. Optional — defaults to
      * the calling chat's project folder.
@@ -217,6 +222,8 @@ export const UpdateAutomationArgsSchema = z
     runAt: z.string().min(1).max(100).optional(),
     /** New IANA timezone. Omit to keep the existing timezone. */
     timezone: z.string().min(1).max(100).optional(),
+    /** New last day a repeating job may run (YYYY-MM-DD), in the job's time zone. */
+    until: UntilDateSchema.optional(),
     /** New absolute working directory. Omit to leave unchanged. */
     workingDirectory: WorkingDirectorySchema.optional(),
     /** New CLI provider. Omit to leave unchanged. */
@@ -378,6 +385,10 @@ export function createAutomationToolDefinitions(
             type: 'string',
             description: 'IANA timezone (e.g. "America/New_York"). Defaults to the app timezone.',
           },
+          until: {
+            type: 'string',
+            description: UNTIL_DESCRIPTION,
+          },
           workingDirectory: {
             type: 'string',
             description:
@@ -507,6 +518,10 @@ export function createAutomationToolDefinitions(
           timezone: {
             type: 'string',
             description: 'New IANA timezone (e.g. "America/New_York"). Omit to keep the existing timezone.',
+          },
+          until: {
+            type: 'string',
+            description: UNTIL_DESCRIPTION,
           },
           workingDirectory: {
             type: 'string',

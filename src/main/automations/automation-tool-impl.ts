@@ -43,6 +43,7 @@ import type { AutomationEventMap } from './automation-events';
 import { resolveNewAutomationModelSelection } from '../../shared/automations/new-automation-model-default';
 import { assertAgentCadenceAllowed } from '../../shared/automations/automation-cadence';
 import { assertCheckedJobStays } from './automation-pre-check-guard';
+import { END_DATE_PASSED_MESSAGE, endOfDateInZone } from '../../shared/automations/automation-end-date';
 
 /** Minimal scheduler surface the automation tools depend on. */
 export interface AutomationToolScheduler {
@@ -99,9 +100,19 @@ export interface AutomationToolImplementations {
 
 function scheduleSummaryOf(schedule: AutomationSchedule): string {
   return schedule.type === 'cron'
-    ? `cron ${schedule.expression} (${schedule.timezone})`
+    ? `cron ${schedule.expression} (${schedule.timezone})${schedule.endsAt === undefined ? '' : ` until ${new Date(schedule.endsAt).toISOString()}`}`
     : `once at ${new Date(schedule.runAt).toISOString()}`;
 }
+
+/** The last moment of the `until` date in the job's time zone; a date already gone, or one that is not a date, is refused. */
+function endsAtFromUntil(until: string, timezone: string, now: number): number {
+  const endsAt = endOfDateInZone(until, timezone);
+  if (endsAt === null) throw new Error(`until must be a real date like 2027-03-31 and the time zone "${timezone}" must exist.`);
+  if (endsAt < now) throw new Error(END_DATE_PASSED_MESSAGE);
+  return endsAt;
+}
+
+const ONE_TIME_HAS_AN_END = 'A one-time job already has an end.';
 
 /**
  * Build the confirmation summary returned by the automation mutation tools
@@ -164,7 +175,7 @@ function builtInPreCheck(requested: { kind: 'folder' | 'page'; target: string },
 }
 
 /** Reuse may not silently discard an explicitly requested copy setting. */
-function assertEquivalentCopyChoices(existing: Automation, input: CreateAutomationInput, args: CreateAutomationArgs): void {
+function assertEquivalentCopyChoices(existing: Automation, input: CreateAutomationInput, args: CreateAutomationArgs, endsAt: number | undefined): void {
   // A shell check is page-only, so a copy cannot carry it; a built-in test can be copied.
   if (existing.destination.kind !== 'newInstance' || existing.action.attachments?.length
     || (existing.action.preCheck && isShellPreCheck(existing.action.preCheck))
@@ -180,6 +191,7 @@ function assertEquivalentCopyChoices(existing: Automation, input: CreateAutomati
       : existing.action[key];
     if (!isDeepStrictEqual(actual, input.action[key])) different.push(key);
   }
+  if (endsAt !== undefined && (existing.schedule.type !== 'cron' || existing.schedule.endsAt !== endsAt)) different.push('until');
   if (args.skipWhenUnchanged !== undefined) {
     const existingTest = existing.action.preCheck && !isShellPreCheck(existing.action.preCheck)
       ? { kind: existing.action.preCheck.kind, target: existing.action.preCheck.target }
@@ -220,6 +232,7 @@ export function createAutomationToolImplementations(
         );
       }
       const timezone = args.timezone?.trim() || resolveTimezone();
+      const endsAt = args.until?.trim() && args.cron?.trim() ? endsAtFromUntil(args.until, timezone, now()) : undefined;
 
       let schedule: AutomationSchedule;
       if (args.cron?.trim()) {
@@ -236,8 +249,9 @@ export function createAutomationToolImplementations(
             }`,
           );
         }
-        schedule = { type: 'cron', expression, timezone };
+        schedule = { type: 'cron', expression, timezone, ...(endsAt === undefined ? {} : { endsAt }) };
       } else {
+        if (args.until?.trim()) throw new Error(ONE_TIME_HAS_AN_END);
         const runAt = Date.parse(args.runAt ?? '');
         if (Number.isNaN(runAt)) {
           throw new Error('runAt must be an ISO-8601 timestamp.');
@@ -285,7 +299,7 @@ export function createAutomationToolImplementations(
           ? enforceAutomationAuthority(existing.action, meta.callerInstanceId ? deps.resolveCaller?.(meta.callerInstanceId) : undefined)
           : undefined;
         if (checked) assertBoundedAutomationDestination(checked, existing.destination);
-        assertEquivalentCopyChoices(existing, input, args);
+        assertEquivalentCopyChoices(existing, input, args, endsAt);
         if (checked) {
           // Pin inherited defaults before acknowledging reuse; never rewrite higher authority silently.
           await store.update(existing.id, { action: checked }, undefined);
@@ -368,8 +382,12 @@ export function createAutomationToolImplementations(
       const timezone = args.timezone?.trim() || existing.schedule.timezone || resolveTimezone();
 
       const scheduleProvided = Boolean(
-        args.cron?.trim() || args.runAt?.trim() || args.timezone?.trim(),
+        args.cron?.trim() || args.runAt?.trim() || args.timezone?.trim() || args.until?.trim(),
       );
+      if (args.until?.trim() && (args.runAt?.trim() || (!args.cron?.trim() && existing.schedule.type !== 'cron'))) {
+        throw new Error(ONE_TIME_HAS_AN_END);
+      }
+      const untilEndsAt = args.until?.trim() ? endsAtFromUntil(args.until, timezone, now()) : undefined;
       let schedule: AutomationSchedule = existing.schedule;
       if (args.cron?.trim()) {
         const expression = args.cron.trim();
@@ -385,16 +403,18 @@ export function createAutomationToolImplementations(
             }`,
           );
         }
-        schedule = { type: 'cron', expression, timezone };
+        // A new cron keeps the job's end date unless a new one is given.
+        const endsAt = untilEndsAt ?? (existing.schedule.type === 'cron' ? existing.schedule.endsAt : undefined);
+        schedule = { type: 'cron', expression, timezone, ...(endsAt === undefined ? {} : { endsAt }) };
       } else if (args.runAt?.trim()) {
         const runAt = Date.parse(args.runAt);
         if (Number.isNaN(runAt)) {
           throw new Error('runAt must be an ISO-8601 timestamp.');
         }
         schedule = { type: 'oneTime', runAt, timezone };
-      } else if (args.timezone?.trim()) {
-        // Timezone-only change: keep the same schedule kind/value.
-        schedule = { ...existing.schedule, timezone };
+      } else if (args.timezone?.trim() || args.until?.trim()) {
+        // Timezone-only or end-date-only change: keep the same schedule kind/value.
+        schedule = { ...existing.schedule, timezone, ...(untilEndsAt === undefined ? {} : { endsAt: untilEndsAt }) };
       }
 
       if (scheduleProvided) assertAgentCadenceAllowed(schedule, args.confirmedByUser);

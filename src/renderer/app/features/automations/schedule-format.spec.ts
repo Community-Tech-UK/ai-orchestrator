@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeCron, describeSchedule } from './schedule-format';
+import { describeCron, describeSchedule, describeScheduleEnd } from './schedule-format';
 
 describe('describeCron', () => {
   it('describes daily schedules with unpadded hour and padded minute', () => {
@@ -54,5 +54,17 @@ describe('describeSchedule', () => {
     const runAt = new Date('2030-01-15T08:00:00Z').getTime();
     const label = describeSchedule({ type: 'oneTime', runAt });
     expect(label.startsWith('Once on ')).toBe(true);
+  });
+});
+
+describe('describeScheduleEnd', () => {
+  it('says when a repeating job ends, in the job time zone', () => {
+    const line = describeScheduleEnd({ type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt: Date.UTC(2027, 2, 31, 23, 59, 59, 999) });
+    expect(line).toMatch(/^Ends .*31.*2027|^Ends .*2027.*31/);
+  });
+
+  it('says nothing for a job with no end date or a one-time job', () => {
+    expect(describeScheduleEnd({ type: 'cron', expression: '0 9 * * *', timezone: 'UTC' })).toBeNull();
+    expect(describeScheduleEnd({ type: 'oneTime', runAt: 1_000 })).toBeNull();
   });
 });

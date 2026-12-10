@@ -35,4 +35,30 @@ describe('automation schedule helpers', () => {
 
     expect(next).toBe(Date.UTC(2026, 3, 26, 9, 0));
   });
+
+  describe('end date', () => {
+    const hourly = { type: 'cron' as const, expression: '0 * * * *', timezone: 'UTC', endsAt: Date.UTC(2026, 3, 26, 10, 30) };
+
+    it('returns the next time up to the end date and null after it', () => {
+      expect(computeNextFireAt(hourly, Date.UTC(2026, 3, 26, 8, 30))).toBe(Date.UTC(2026, 3, 26, 9, 0));
+      expect(computeNextFireAt(hourly, Date.UTC(2026, 3, 26, 9, 30))).toBe(Date.UTC(2026, 3, 26, 10, 0));
+      expect(computeNextFireAt(hourly, Date.UTC(2026, 3, 26, 10, 0))).toBeNull();
+    });
+
+    it('allows a run exactly at the end moment', () => {
+      expect(computeNextFireAt({ ...hourly, endsAt: Date.UTC(2026, 3, 26, 10, 0) }, Date.UTC(2026, 3, 26, 9, 30)))
+        .toBe(Date.UTC(2026, 3, 26, 10, 0));
+    });
+
+    it('does not end a job that has no end date', () => {
+      expect(computeNextFireAt({ ...hourly, endsAt: undefined }, Date.UTC(2026, 3, 26, 10, 0))).toBe(Date.UTC(2026, 3, 26, 11, 0));
+    });
+
+    it('drops missed times after the end date', () => {
+      expect(computeMissedFireTimes(hourly, Date.UTC(2026, 3, 26, 8, 30), Date.UTC(2026, 3, 26, 12, 30))).toEqual([
+        Date.UTC(2026, 3, 26, 9, 0),
+        Date.UTC(2026, 3, 26, 10, 0),
+      ]);
+    });
+  });
 });

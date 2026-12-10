@@ -9,6 +9,7 @@ import {
 import type { FileAttachment } from '../../../../shared/types/instance.types';
 import { CLAUDE_MODELS } from '../../../../shared/types/provider.types';
 import { resolveNewAutomationModelSelection } from '../../../../shared/automations/new-automation-model-default';
+import { END_DATE_PASSED_MESSAGE, endOfDateInZone } from '../../../../shared/automations/automation-end-date';
 
 export type AutomationPreCheckFormKind = 'never' | 'folder' | 'page' | 'command';
 
@@ -21,6 +22,8 @@ export interface AutomationFormModel {
   cronExpression: string;
   timezone: string;
   runAtLocal: string;
+  /** Last day a repeating job may run, as `YYYY-MM-DD` in the job's time zone; empty for no end. */
+  endsOnLocal: string;
   missedRunPolicy: AutomationMissedRunPolicy;
   concurrencyPolicy: AutomationConcurrencyPolicy;
   /** WS5: what starts this automation — the schedule, or a webhook route. */
@@ -78,6 +81,7 @@ export function emptyForm(): AutomationFormModel {
     cronExpression: '0 9 * * *',
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     runAtLocal: toLocalDateInput(Date.now() + 60 * 60 * 1000),
+    endsOnLocal: '',
     missedRunPolicy: 'runOnce',
     concurrencyPolicy: 'skip',
     triggerKind: 'schedule',
@@ -106,6 +110,18 @@ export function emptyForm(): AutomationFormModel {
     preCheckTarget: '',
     preCheckOnError: 'run-anyway',
   };
+}
+
+/** The form's end date as a moment (the last of that day in the job's time zone), or undefined for none. */
+export function formEndsAt(model: AutomationFormModel): number | undefined {
+  if (model.scheduleType !== 'cron' || !model.endsOnLocal) return undefined;
+  return endOfDateInZone(model.endsOnLocal, model.timezone || 'UTC') ?? undefined;
+}
+
+/** Why the end date cannot be saved, or null when it can. */
+export function endsOnError(model: AutomationFormModel, now = Date.now()): string | null {
+  const endsAt = formEndsAt(model);
+  return endsAt !== undefined && endsAt < now ? END_DATE_PASSED_MESSAGE : null;
 }
 
 export function formToPreCheck(model: AutomationFormModel): AutomationAction['preCheck'] {

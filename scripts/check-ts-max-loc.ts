@@ -588,7 +588,7 @@ const ALLOWLIST: Record<string, number> = {
   // automation-model-preview.ts.
   // Re-tightened 782 -> 737: form/label mappers extracted to
   // automation-form-mappers.ts.
-  'src/renderer/app/features/automations/automations-page.component.ts': 800, // raised 737 -> 800 (2026-11-06): Phase 1 token levers merged on top of main's own growth
+  'src/renderer/app/features/automations/automations-page.component.ts': 810, // raised 737 -> 800 (2026-11-06): Phase 1 token levers merged on top of main's own growth; 800 -> 810 (2026-12-10): scheduled jobs plan 07 end date (field, Ends line, status word)
   // Raised 1074 -> 1125 (2026-09-02): loop HUD diagnosis/issue-card wiring
   // already in the working tree; file sat 1 over 1074+50 slack and failed
   // check:ts-max-loc. Re-tighten after a HUD-strip extract.

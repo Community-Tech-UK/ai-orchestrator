@@ -50,6 +50,7 @@ export const AutomationScheduleSchema = z.discriminatedUnion('type', [
     type: z.literal('cron'),
     expression: z.string().min(1).max(200),
     timezone: z.string().min(1).max(100),
+    endsAt: z.number().int().min(0).optional(),
   }),
   z.object({
     type: z.literal('oneTime'),

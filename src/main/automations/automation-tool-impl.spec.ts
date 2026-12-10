@@ -660,4 +660,79 @@ describe('createAutomationToolImplementations', () => {
       expect(result.automations.map((a) => a.name).sort()).toEqual(['A', 'B']);
     });
   });
+
+  describe('until (the last day a repeating job may run)', () => {
+    const END = Date.UTC(2024, 2, 31, 23, 59, 59, 999); // the last moment of 31 March 2024 in UTC
+    const create = (extra: Partial<Parameters<AutomationToolImplementations['createAutomation']>[0]> = {}) =>
+      impls.createAutomation({ name: 'Spring check', prompt: 'Check status', cron: '0 9 * * *', until: '2024-03-31', ...extra },
+        { callerInstanceId: 'copy-session' });
+
+    it('saves the last moment of that day in the job time zone as endsAt', async () => {
+      const created = await create({ timezone: 'America/New_York' });
+      const stored = await store.get(created.id);
+      expect(stored?.schedule).toMatchObject({ type: 'cron', timezone: 'America/New_York', endsAt: Date.UTC(2024, 3, 1, 3, 59, 59, 999) });
+    });
+
+    it('reuses the job when the same date is given again, and refuses a different or missing date', async () => {
+      const first = await create();
+      expect((await store.get(first.id))?.schedule).toMatchObject({ endsAt: END });
+      await expect(create({ name: 'Copy' })).resolves.toMatchObject({ id: first.id, reused: true });
+      await expect(create({ name: 'Copy', until: '2024-04-30' })).rejects.toThrow(/already exists with different until/);
+      expect(await store.list()).toHaveLength(1);
+    });
+
+    it('refuses to reuse a job with no end date when an end date is asked for', async () => {
+      await create({ until: undefined });
+      await expect(create()).rejects.toThrow(/already exists with different until/);
+    });
+
+    it('refuses until with a one-time job', async () => {
+      await expect(create({ cron: undefined, runAt: new Date(NOW + HOUR).toISOString() })).rejects.toThrow('A one-time job already has an end.');
+      expect(await store.list()).toHaveLength(0);
+    });
+
+    it('refuses an end date that has already passed', async () => {
+      await expect(create({ until: '2023-11-13' })).rejects.toThrow('That end date has already passed.');
+    });
+
+    it('refuses something that is not a date', async () => {
+      await expect(create({ until: '2024-02-31' })).rejects.toThrow(/until must be a real date/);
+    });
+
+    it('keeps the end date when an update gives a new cron without until', async () => {
+      const job = await seed({ schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt: END } });
+      await impls.updateAutomation({ id: job.id, cron: '0 10 * * *' });
+      expect((await store.get(job.id))?.schedule).toEqual({ type: 'cron', expression: '0 10 * * *', timezone: 'UTC', endsAt: END });
+    });
+
+    it('changes the end date with a new cron and until, or with until alone', async () => {
+      const job = await seed({ schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt: END } });
+      await impls.updateAutomation({ id: job.id, cron: '0 10 * * *', until: '2024-05-31' });
+      expect((await store.get(job.id))?.schedule).toMatchObject({ expression: '0 10 * * *', endsAt: Date.UTC(2024, 4, 31, 23, 59, 59, 999) });
+      await impls.updateAutomation({ id: job.id, until: '2024-06-30' });
+      expect((await store.get(job.id))?.schedule).toEqual({ type: 'cron', expression: '0 10 * * *', timezone: 'UTC', endsAt: Date.UTC(2024, 5, 30, 23, 59, 59, 999) });
+    });
+
+    it('keeps the end date when only the time zone changes', async () => {
+      const job = await seed({ schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', endsAt: END } });
+      await impls.updateAutomation({ id: job.id, timezone: 'Europe/London' });
+      expect((await store.get(job.id))?.schedule).toMatchObject({ timezone: 'Europe/London', endsAt: END });
+    });
+
+    it('refuses until on a one-time job, whether it is updated to cron-less or given runAt', async () => {
+      const once = await seed({ schedule: { type: 'oneTime', runAt: NOW + HOUR, timezone: 'UTC' } });
+      await expect(impls.updateAutomation({ id: once.id, until: '2024-03-31' })).rejects.toThrow('A one-time job already has an end.');
+      const repeating = await seed({ name: 'Repeating' });
+      await expect(impls.updateAutomation({ id: repeating.id, runAt: new Date(NOW + HOUR).toISOString(), until: '2024-03-31' }))
+        .rejects.toThrow('A one-time job already has an end.');
+    });
+
+    it('leaves no next time when the end date is before the next run, and one when it is after', async () => {
+      const job = await seed({ schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC' } });
+      await impls.updateAutomation({ id: job.id, until: '2023-11-15' });
+      expect((await store.get(job.id))?.nextFireAt).toBe(Date.UTC(2023, 10, 15, 9));
+      await impls.updateAutomation({ id: job.id, until: '2023-11-14' });
+      expect((await store.get(job.id))?.nextFireAt).toBeNull();
+    });
+  });
 });

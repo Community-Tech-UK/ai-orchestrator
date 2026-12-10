@@ -7562,6 +7562,10 @@
       "lines": 922
     },
     {
+      "path": "src/renderer/app/features/automations/automations-page.component.spec.ts",
+      "lines": 922
+    },
+    {
       "path": "src/main/memory/skills-loader.spec.ts",
       "lines": 919
     },
@@ -7742,15 +7746,15 @@
       "lines": 857
     },
     {
+      "path": "src/renderer/app/features/automations/automations-page.component.ts",
+      "lines": 856
+    },
+    {
       "path": "src/renderer/app/features/mcp/mcp-page.component.scss",
       "lines": 855
     },
     {
       "path": "src/renderer/app/core/state/instance/instance-list.store.ts",
-      "lines": 853
-    },
-    {
-      "path": "src/renderer/app/features/automations/automations-page.component.spec.ts",
       "lines": 853
     },
     {
@@ -7763,10 +7767,6 @@
     },
     {
       "path": "src/main/services/voice/providers/local-whisper-transcription-provider.ts",
-      "lines": 851
-    },
-    {
-      "path": "src/renderer/app/features/automations/automations-page.component.ts",
       "lines": 851
     },
     {

@@ -7,9 +7,9 @@ const databases: ReturnType<typeof defaultDriverFactory>[] = [];
 afterEach(() => databases.splice(0).forEach(db => db.close()));
 
 describe('scheduled job failure grace migration', () => {
-  it('is the next free number, listed last, with a name no other migration uses', () => {
+  it('is listed just before the one-off fixes migration, with a name no other migration uses', () => {
     expect(AUTOMATION_FAILURE_GRACE_MIGRATION.name).toBe('087_automation_failure_grace');
-    expect(MIGRATIONS.at(-1)).toBe(AUTOMATION_FAILURE_GRACE_MIGRATION);
+    expect(MIGRATIONS.at(-2)).toBe(AUTOMATION_FAILURE_GRACE_MIGRATION);
     expect(MIGRATIONS.filter(migration => migration.name === AUTOMATION_FAILURE_GRACE_MIGRATION.name)).toHaveLength(1);
   });
 

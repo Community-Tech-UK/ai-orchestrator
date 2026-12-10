@@ -42,6 +42,7 @@ import {
 import {
   emptyForm,
   checkKindPatch,
+  endsOnError,
   formToAction,
   formToPreCheck,
   preCheckTargetMissing,
@@ -55,7 +56,7 @@ import { AutomationIpcService } from '../../core/services/ipc/automation-ipc.ser
 import { FileIpcService } from '../../core/services/ipc/file-ipc.service';
 import { readStagedFiles, StagedFileError } from '../../core/state/instance/instance-attachments';
 import type { WebhookRouteConfig } from '../../../../shared/types/webhook.types';
-import { describeSchedule } from './schedule-format';
+import { automationStatusWord, describeSchedule, describeScheduleEnd } from './schedule-format';
 import { AutomationCountdownComponent } from '../../shared/components/automation-countdown.component';
 import {
   automationByline,
@@ -191,6 +192,10 @@ export class AutomationsPageComponent {
   isActive(automation: Automation): boolean {
     return automation.enabled && automation.active;
   }
+
+  readonly scheduleEnd = describeScheduleEnd;
+  readonly statusWord = (automation: Automation): string => automationStatusWord(automation, Date.now());
+  readonly endsOnError = (): string | null => endsOnError(this.form());
 
   selected = computed(() =>
     this.store.automations().find((automation) => automation.id === this.selectedId()) ?? null
@@ -624,7 +629,7 @@ export class AutomationsPageComponent {
     // verify command — dispatch adopts the working directory's own verifier and
     // fails the run with the WS6 policy error only when there is none at all.
     if ((model.triggerKind === 'webhook' && !model.webhookRouteId.trim()) || this.pinnedCheckBlocksSave()
-      || this.oneTimeCheckBlocksSave() || this.containedCheckBlocksSave() || this.checkTargetMissing()) return false;
+      || this.oneTimeCheckBlocksSave() || this.containedCheckBlocksSave() || this.checkTargetMissing() || this.endsOnError()) return false;
     return Boolean(model.name.trim() && model.workingDirectory.trim() && model.prompt.trim() && !this.store.preflightLoading()
       && this.validRunMinutes() && this.validTokenLimit() && !this.attachmentsLoading());
   }

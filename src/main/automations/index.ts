@@ -9,6 +9,7 @@ import { AutomationScheduler } from './automation-scheduler';
 import { CatchUpCoordinator } from './catch-up-coordinator';
 import { getAutomationEvents } from './automation-events';
 import { startProviderLimitResumeReconciler } from './provider-limit-resume-reconciler';
+import { tidyDatedAutomations } from './automation-dated-jobs-tidy';
 import { _resetAutomationCheckStoreForTesting, getAutomationCheckStore } from './automation-check-store';
 
 export { getAutomationCheckStore };
@@ -69,6 +70,12 @@ export function getAutomationScheduler(): AutomationScheduler {
 export async function initializeAutomations(instanceManager: InstanceManager): Promise<void> {
   const automationRunner = getAutomationRunner();
   automationRunner.initialize(instanceManager);
+  // Once, on the first start after the update that added end dates; before catch-up so a job it ends is not caught up.
+  try {
+    tidyDatedAutomations(getRLMDatabase().getRawDb(), Date.now());
+  } catch (error) {
+    logger.error('Dated job tidy failed', error instanceof Error ? error : undefined);
+  }
   // Built here (not after the sweep) so the runner's retry callback is
   // registered before any catch-up fire can fail and ask for a retry.
   const automationScheduler = getAutomationScheduler();

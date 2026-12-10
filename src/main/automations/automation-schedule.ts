@@ -11,7 +11,8 @@ export function computeNextFireAt(schedule: AutomationSchedule, after: number): 
     paused: true,
   });
   try {
-    return cron.nextRun(new Date(after))?.getTime() ?? null;
+    const next = cron.nextRun(new Date(after))?.getTime() ?? null;
+    return next !== null && schedule.endsAt !== undefined && next > schedule.endsAt ? null : next;
   } finally {
     cron.stop();
   }
@@ -39,7 +40,7 @@ export function computeMissedFireTimes(
     return cron
       .previousRuns(maxRuns, new Date(until))
       .map((date) => date.getTime())
-      .filter((time) => time > since && time <= until)
+      .filter((time) => time > since && time <= until && (schedule.endsAt === undefined || time <= schedule.endsAt))
       .sort((a, b) => a - b);
   } finally {
     cron.stop();

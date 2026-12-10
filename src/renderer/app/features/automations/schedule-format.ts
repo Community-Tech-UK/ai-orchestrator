@@ -7,7 +7,8 @@
  * not recognise, so it never lies about what an automation will do.
  */
 
-import type { AutomationSchedule } from '../../../../shared/types/automation.types';
+import { hasExpired } from '../../../../shared/automations/automation-end-date';
+import type { Automation, AutomationSchedule } from '../../../../shared/types/automation.types';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -91,6 +92,19 @@ export function describeCron(expression: string): string | null {
   }
 
   return null;
+}
+
+/** "Ends <date>" for a repeating job with an end date, otherwise null. */
+export function describeScheduleEnd(schedule: AutomationSchedule): string | null {
+  if (schedule.type !== 'cron' || schedule.endsAt === undefined) return null;
+  const date = new Date(schedule.endsAt).toLocaleDateString(undefined, { timeZone: schedule.timezone, year: 'numeric', month: 'short', day: 'numeric' });
+  return `Ends ${date}`;
+}
+
+/** The detail view's status word: a job whose end date has passed and has nothing left to start is Expired. */
+export function automationStatusWord(automation: Automation, now: number): 'Active' | 'Paused' | 'Expired' {
+  if (hasExpired(automation, now)) return 'Expired';
+  return automation.enabled && automation.active ? 'Active' : 'Paused';
 }
 
 /** Full schedule label for an automation, including the one-time case. */

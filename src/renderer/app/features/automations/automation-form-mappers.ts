@@ -13,9 +13,11 @@ import type {
   AutomationSchedule,
 } from '../../../../shared/types/automation.types';
 import type { AutomationDraft } from '../../core/state/automation.store';
+import { dateInZone } from '../../../../shared/automations/automation-end-date';
 import { describeSchedule } from './schedule-format';
 import {
   emptyForm,
+  formEndsAt,
   fromLocalDateInput,
   newAutomationFormModelSelection,
   preCheckToFormFields,
@@ -103,6 +105,8 @@ export function automationToForm(automation: Automation): AutomationFormModel {
       ? automation.schedule.timezone
       : automation.schedule.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     runAtLocal: automation.schedule.type === 'oneTime' ? toLocalDateInput(automation.schedule.runAt) : toLocalDateInput(Date.now() + 60 * 60 * 1000),
+    endsOnLocal: automation.schedule.type === 'cron' && automation.schedule.endsAt !== undefined
+      ? dateInZone(automation.schedule.endsAt, automation.schedule.timezone) : '',
     missedRunPolicy: automation.missedRunPolicy,
     concurrencyPolicy: automation.concurrencyPolicy,
     hidden: automation.hidden ?? false,
@@ -140,9 +144,11 @@ export function formToSchedule(model: AutomationFormModel): AutomationSchedule {
     };
   }
 
+  const endsAt = formEndsAt(model);
   return {
     type: 'cron',
     expression: model.cronExpression,
     timezone: model.timezone || 'UTC',
+    ...(endsAt === undefined ? {} : { endsAt }),
   };
 }
