@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerNodeInfo } from '../../../../shared/types/worker-node.types';
 import { setSignInRepairRequester } from '../../../providers/account-pool/provider-sign-in-repair-hook';
 import { resolveExecutionLocation } from '../execution-location-resolver';
+import { ForcedWorkerUnavailableError } from '../forced-worker-unavailable-error';
 
 afterEach(() => setSignInRepairRequester(null));
 
@@ -100,6 +101,14 @@ describe('resolveExecutionLocation', () => {
       workingDirectory: '/tmp/project',
       forceNodeId: 'disconnected-node',
     })).toThrow(/forced worker node "disconnected-node" is unavailable/i);
+  });
+
+  it('refuses a forced node that is off with an error the failure notice can put in plain words', () => {
+    const offline = { status: 'disconnected', capabilities: {} } as WorkerNodeInfo;
+    expect(() => resolveExecutionLocation(
+      { workingDirectory: '/tmp/project', forceNodeId: 'her-worker' },
+      { getNode: () => offline, selectNode: vi.fn() },
+    )).toThrow(ForcedWorkerUnavailableError);
   });
 
   describe('asking for a sign-in repair', () => {

@@ -1,6 +1,7 @@
 import { EventEmitter } from 'events';
 import { getLogger } from '../logging/logger';
 import { generateId } from '../../shared/utils/id-generator';
+import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { estimateTokens as sharedEstimateTokens } from '../../shared/utils/token-estimate';
 import type {
   RawObservation,
@@ -277,6 +278,8 @@ export class ObservationIngestor extends EventEmitter {
   }
 
   private isMachineCapture(instanceId: string | undefined, metadata: Record<string, unknown>): boolean {
+    // A phone-app member's conversation is not the owner's to remember either.
+    if (instanceId && memberProfileIdOf(this.instanceManager?.getInstance?.(instanceId)?.metadata)) return true;
     return isUnattendedSession(instanceId, metadata, {
       getInstance: (id) => this.instanceManager?.getInstance?.(id),
       isMachineSession: this.isMachineSession,

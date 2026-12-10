@@ -6,6 +6,7 @@ import { normalizeOpenCodeAdditionalDirectories } from '../../../shared/utils/op
 import type { WorkerNodeRegistry } from '../../remote-node/worker-node-registry';
 import { requestSignInRepair } from '../../providers/account-pool/provider-sign-in-repair-hook';
 import { getLogger } from '../../logging/logger';
+import { ForcedWorkerUnavailableError } from './forced-worker-unavailable-error';
 
 const logger = getLogger('InstanceLifecycle');
 
@@ -103,7 +104,7 @@ export function resolveExecutionLocation(config: InstanceCreateConfig, registryO
       registry = registryOverride ?? require('../../remote-node').getWorkerNodeRegistry();
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
-      throw new Error(`Forced worker node "${config.forceNodeId}" is unavailable: ${detail}`);
+      throw new ForcedWorkerUnavailableError(`Forced worker node "${config.forceNodeId}" is unavailable: ${detail}`);
     }
     const node = registry.getNode(config.forceNodeId);
     if (directories?.length && node?.capabilities.openCodeMajor !== 2) throw new Error('Additional directories require a worker with OpenCode 2.');
@@ -117,7 +118,7 @@ export function resolveExecutionLocation(config: InstanceCreateConfig, registryO
       });
       return { type: 'remote', nodeId: config.forceNodeId };
     }
-    throw new Error(forcedWorkerUnavailableMessage(config.forceNodeId, node?.status));
+    throw new ForcedWorkerUnavailableError(forcedWorkerUnavailableMessage(config.forceNodeId, node?.status));
   }
 
   if (nodePlacement) {

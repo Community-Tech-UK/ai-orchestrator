@@ -5,7 +5,7 @@ import {
   reservedWorkerNodeIds,
   type MobileDevicePersistence,
 } from './mobile-device-registry';
-import { MOBILE_OWNER_PROFILE_ID } from '../../shared/types/mobile-gateway.types';
+import { MOBILE_OWNER_PROFILE_ID, type MobileMemberSessionSettings } from '../../shared/types/mobile-gateway.types';
 
 function memPersistence(): MobileDevicePersistence & {
   dump: () => string | undefined;
@@ -455,10 +455,10 @@ describe('MobileDeviceRegistry people', () => {
 });
 
 describe('MobileDeviceRegistry member session settings', () => {
-  const settings = {
+  const settings: MobileMemberSessionSettings = {
     workerNodeId: 'her-worker',
     workingDirectory: '/home/member/work',
-    allowedAccountProfileIds: ['acct-claude', 'acct-codex'],
+    allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }, { provider: 'codex', id: 'acct-codex' }],
   };
 
   it('saves where a person works and keeps it across a restart', () => {
@@ -478,7 +478,7 @@ describe('MobileDeviceRegistry member session settings', () => {
 
     expect(() => registry.setMemberSession(member.profileId, { ...settings, workerNodeId: ' ' })).toThrow();
     expect(() => registry.setMemberSession(member.profileId, { ...settings, workingDirectory: 'relative/path' })).toThrow();
-    expect(() => registry.setMemberSession(member.profileId, { ...settings, allowedAccountProfileIds: [] })).toThrow();
+    expect(() => registry.setMemberSession(member.profileId, { ...settings, allowedAccounts: [] })).toThrow();
     expect(() => registry.setMemberSession('nobody', settings)).toThrow();
     expect(registry.getMember(member.profileId)?.session).toBeUndefined();
   });
@@ -486,8 +486,43 @@ describe('MobileDeviceRegistry member session settings', () => {
   it('accepts Windows and Linux folders and drops repeated accounts', () => {
     expect(normalizeMemberSession({ ...settings, workingDirectory: 'C:\\Users\\member\\work' })?.workingDirectory)
       .toBe('C:\\Users\\member\\work');
-    expect(normalizeMemberSession({ ...settings, allowedAccountProfileIds: ['a', 'a', ' b '] })?.allowedAccountProfileIds)
-      .toEqual(['a', 'b']);
+    expect(normalizeMemberSession({
+      ...settings,
+      allowedAccounts: [{ provider: 'claude', id: 'a' }, { provider: 'claude', id: 'a' }, { provider: 'claude', id: ' b ' }],
+    })?.allowedAccounts).toEqual([{ provider: 'claude', id: 'a' }, { provider: 'claude', id: 'b' }]);
+  });
+
+  it('keeps the default Claude and Codex accounts apart even though both are called legacy', () => {
+    const persistence = memPersistence();
+    const registry = new MobileDeviceRegistry(persistence);
+    const member = registry.addMember('Second person');
+    registry.setMemberSession(member.profileId, { ...settings, allowedAccounts: [{ provider: 'claude', id: 'legacy' }] });
+    expect(new MobileDeviceRegistry(persistence).getMember(member.profileId)?.session?.allowedAccounts)
+      .toEqual([{ provider: 'claude', id: 'legacy' }]);
+    const both = normalizeMemberSession({
+      ...settings,
+      allowedAccounts: [{ provider: 'claude', id: 'legacy' }, { provider: 'codex', id: 'legacy' }],
+    })?.allowedAccounts;
+    expect(both).toHaveLength(2);
+  });
+
+  it('reads a list of bare account ids saved before accounts carried their provider as that id on both providers', () => {
+    const { allowedAccounts: _unused, ...rest } = settings;
+    expect(normalizeMemberSession({ ...rest, allowedAccountProfileIds: ['legacy', 'legacy', 'acct-x'] })?.allowedAccounts)
+      .toEqual([
+        { provider: 'claude', id: 'legacy' },
+        { provider: 'codex', id: 'legacy' },
+        { provider: 'claude', id: 'acct-x' },
+        { provider: 'codex', id: 'acct-x' },
+      ]);
+    expect(normalizeMemberSession({ ...rest, allowedAccountProfileIds: [] })).toBeUndefined();
+  });
+
+  it('drops account entries that name no provider', () => {
+    expect(normalizeMemberSession({
+      ...settings,
+      allowedAccounts: [{ provider: 'gemini', id: 'a' }, { id: 'b' }, null] as never,
+    })).toBeUndefined();
   });
 
   it('treats damaged saved settings as not set up, so the person cannot start a session', () => {

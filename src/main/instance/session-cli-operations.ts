@@ -10,7 +10,7 @@
 import type { SessionCliOperations } from '../mcp/session-cli';
 import type { Instance, RuntimeChangeRequest } from '../../shared/types/instance.types';
 import { machineSessionReasonOf } from '../../shared/utils/machine-session';
-import { assertLinearSessionKeepsProvider } from './lifecycle/linear-session-provider-guard';
+import { assertSessionKeepsProvider } from './lifecycle/linear-session-provider-guard';
 import { getLogger } from '../logging/logger';
 
 const logger = getLogger('SessionCli');
@@ -33,7 +33,7 @@ export function createSessionCliOperations(instances: SessionCliInstances): Sess
       if (!target) throw new Error(SESSION_CLI_NOT_FOUND(sessionId));
       if (target.parentId !== callerInstanceId) throw new Error(SESSION_CLI_NOT_YOURS);
       if (machineSessionReasonOf(target) === 'plan-queue') {
-        if (provider !== target.provider) assertLinearSessionKeepsProvider(target);
+        if (provider !== target.provider) assertSessionKeepsProvider(target);
         throw new Error(SESSION_CLI_QUEUE_SESSION);
       }
       const changed = await instances.requestModelChange(sessionId, { provider, ...(model ? { model } : {}) });

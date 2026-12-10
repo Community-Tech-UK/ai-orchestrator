@@ -152,6 +152,14 @@ describe('archiveRecoverableSessionsToHistory', () => {
     expect(await service.listCandidates()).toEqual([]);
   });
 
+  it("files a phone-app member's autosave as theirs, not the owner's", async () => {
+    const { history, run } = await setup([continuityState('hers', { mobileProfileId: 'member-1' })]);
+
+    expect(await run()).toMatchObject({ archived: 1, failed: [] });
+
+    expect(history.getEntries()[0]?.mobileProfileId).toBe('member-1');
+  });
+
   it('retains extra folders in the archived metadata and compressed conversation', async () => {
     const { history } = await setup([]);
     const { createInstance } = await import('../../shared/types/instance.types');

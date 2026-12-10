@@ -18,6 +18,10 @@ import type { UserActionRequest } from '../../orchestration/orchestration-handle
 
 let admissionTestDb: SqliteDriver | undefined;
 
+// These member sessions run on this Mac only so the adapter mock serves them; the real rule has its own spec.
+const mockMemberSpawnGuard = vi.hoisted(() => vi.fn());
+vi.mock('../lifecycle/member-session-spawn-guard', () => ({ assertMemberSpawnsOnTheirComputer: mockMemberSpawnGuard }));
+
 const {
   mockCreateCliAdapter,
   mockCommandExecuteCommandString,
@@ -1734,6 +1738,14 @@ describe('InstanceManager', () => {
 
       expect(manager.getInstance(instance.id)?.lastActivity).toBeGreaterThan(staleAt);
       expect(manager.getIdleInstances(5 * 60 * 1000).map((i) => i.id)).not.toContain(instance.id);
+    });
+
+    it("keeps a phone-app member's messages out of the owner's prompt history", async () => {
+      const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR, metadata: { mobileProfileId: 'member-1' } });
+
+      await manager.sendInput(instance.id, 'her private words');
+
+      expect(mockPromptHistoryRecord).not.toHaveBeenCalled();
     });
 
     it('records sent prompts in main-process prompt history', async () => {

@@ -416,10 +416,11 @@ describe('reviveContinuitySession crash recovery', () => {
       profileId: 'member-1',
       name: 'Second person',
       createdAt: 1,
-      session: { workerNodeId: 'her-worker', workingDirectory: '/home/member/work', allowedAccountProfileIds: ['acct-claude'] },
+      session: { workerNodeId: 'her-worker', workingDirectory: '/home/member/work', allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }] },
     });
     const resolved = resolvedCandidate({ state: {
       mobileProfileId: 'member-1',
+      accountProfileId: 'acct-claude',
       executionLocation: { type: 'remote', nodeId: 'her-worker' },
     } });
     const { deps, createRecoveryInstance } = makeCrashDeps();
@@ -432,6 +433,8 @@ describe('reviveContinuitySession crash recovery', () => {
       workingDirectory: '/home/member/work',
       yoloMode: true,
       allowedAccountProfileIds: ['acct-claude'],
+      // Named, so a native resume stays on her account instead of falling to the default one.
+      accountProfileId: 'acct-claude',
       metadata: { mobileProfileId: 'member-1', continuityRevival: true, reason: 'crash-recovery' },
     });
     revivalMembers.clear();
@@ -444,7 +447,7 @@ describe('reviveContinuitySession crash recovery', () => {
   ])("does not revive a member's session that ran %s", async (_label, location) => {
     revivalMembers.set('member-1', {
       profileId: 'member-1', name: 'Second person', createdAt: 1,
-      session: { workerNodeId: 'her-worker', workingDirectory: '/home/member/work', allowedAccountProfileIds: ['acct-claude'] },
+      session: { workerNodeId: 'her-worker', workingDirectory: '/home/member/work', allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }] },
     });
     const resolved = resolvedCandidate({ state: { mobileProfileId: 'member-1', ...location } });
     const { deps, createRecoveryInstance } = makeCrashDeps();
@@ -452,6 +455,58 @@ describe('reviveContinuitySession crash recovery', () => {
     await expect(reviveContinuitySession(deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolved }))
       .rejects.toThrow('Recovery candidate validation failed');
     expect(createRecoveryInstance).not.toHaveBeenCalled();
+    revivalMembers.clear();
+  });
+
+  it("does not revive a member's session on an AI they are allowed no account of any more", async () => {
+    revivalMembers.set('member-1', {
+      profileId: 'member-1', name: 'Second person', createdAt: 1,
+      session: { workerNodeId: 'her-worker', workingDirectory: '/home/member/work', allowedAccounts: [{ provider: 'codex', id: 'acct-codex' }] },
+    });
+    const resolved = resolvedCandidate({ state: {
+      mobileProfileId: 'member-1',
+      executionLocation: { type: 'remote', nodeId: 'her-worker' },
+    } });
+    const { deps, createRecoveryInstance } = makeCrashDeps();
+
+    await expect(reviveContinuitySession(deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolved }))
+      .rejects.toThrow('Recovery candidate validation failed');
+    expect(createRecoveryInstance).not.toHaveBeenCalled();
+    revivalMembers.clear();
+  });
+
+  it.each([['an account since unticked', 'acct-removed-tick'], ['the default account, never ticked', undefined]])(
+    "does not revive a member's session that ran on %s", async (_label, accountProfileId) => {
+      revivalMembers.set('member-1', {
+        profileId: 'member-1', name: 'Second person', createdAt: 1,
+        session: { workerNodeId: 'her-worker', workingDirectory: '/home/member/work', allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }] },
+      });
+      const resolved = resolvedCandidate({ state: {
+        mobileProfileId: 'member-1', accountProfileId, executionLocation: { type: 'remote', nodeId: 'her-worker' },
+      } });
+      const { deps, createRecoveryInstance } = makeCrashDeps();
+
+      await expect(reviveContinuitySession(deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolved }))
+        .rejects.toThrow('Recovery candidate validation failed');
+      expect(createRecoveryInstance).not.toHaveBeenCalled();
+      revivalMembers.clear();
+    });
+
+  it("replays a member's session on a ticked account when there is nothing to resume natively", async () => {
+    revivalMembers.set('member-1', {
+      profileId: 'member-1', name: 'Second person', createdAt: 1,
+      session: { workerNodeId: 'her-worker', workingDirectory: '/home/member/work', allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }] },
+    });
+    const resolved = resolvedCandidate({ state: {
+      mobileProfileId: 'member-1', accountProfileId: 'acct-removed-tick', nativeResumeFailedAt: NOW - 500,
+      executionLocation: { type: 'remote', nodeId: 'her-worker' },
+    } });
+    const { deps, createRecoveryInstance } = makeCrashDeps();
+
+    await reviveContinuitySession(deps, { sourceInstanceId: 'source-1', reason: 'crash-recovery', resolvedCandidate: resolved });
+
+    expect(createRecoveryInstance).toHaveBeenCalledWith(expect.objectContaining({ allowedAccountProfileIds: ['acct-claude'] }));
+    expect(createRecoveryInstance.mock.calls[0]![0]).not.toHaveProperty('accountProfileId');
     revivalMembers.clear();
   });
 

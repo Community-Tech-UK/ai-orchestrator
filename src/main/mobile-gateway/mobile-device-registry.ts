@@ -8,6 +8,7 @@ import {
   type MobileDevice,
   type MobileDeviceRole,
   type MobileDeviceSummary,
+  type MobileMemberAccount,
   type MobileMemberProfile,
   type MobileMemberSessionSettings,
   type MobilePairingCredential,
@@ -64,20 +65,43 @@ export function deviceProfileId(device: Pick<MobileDevice, 'profileId'>): string
   return device.profileId ?? MOBILE_OWNER_PROFILE_ID;
 }
 
+const MEMBER_ACCOUNT_PROVIDERS = ['claude', 'codex'] as const;
+
+/**
+ * Session settings as saved. Before accounts carried their provider, the choice was a bare list of ids
+ * (`allowedAccountProfileIds`); an id that is not a default account belongs to one provider, and the default
+ * accounts both used `legacy`, so an old list is read as that id on both providers.
+ */
+type SavedMemberSession = Partial<MobileMemberSessionSettings> & { allowedAccountProfileIds?: unknown };
+
+function normalizeMemberAccounts(settings: SavedMemberSession): MobileMemberAccount[] {
+  const candidates: unknown[] = Array.isArray(settings.allowedAccounts)
+    ? settings.allowedAccounts
+    : Array.isArray(settings.allowedAccountProfileIds)
+      ? settings.allowedAccountProfileIds.flatMap((id) => MEMBER_ACCOUNT_PROVIDERS.map((provider) => ({ provider, id })))
+      : [];
+  const accounts = new Map<string, MobileMemberAccount>();
+  for (const candidate of candidates) {
+    const { provider, id } = (candidate ?? {}) as { provider?: unknown; id?: unknown };
+    if (typeof id !== 'string' || id.trim() === '') continue;
+    if (provider !== 'claude' && provider !== 'codex') continue;
+    accounts.set(`${provider}:${id.trim()}`, { provider, id: id.trim() });
+  }
+  return [...accounts.values()];
+}
+
 /** Valid session settings, or undefined when any part is missing or malformed. */
 export function normalizeMemberSession(
-  settings: Partial<MobileMemberSessionSettings> | undefined,
+  settings: SavedMemberSession | undefined,
 ): MobileMemberSessionSettings | undefined {
   if (!settings) return undefined;
   const workerNodeId = typeof settings.workerNodeId === 'string' ? settings.workerNodeId.trim() : '';
   const workingDirectory = typeof settings.workingDirectory === 'string' ? settings.workingDirectory.trim() : '';
-  const accounts = Array.isArray(settings.allowedAccountProfileIds)
-    ? [...new Set(settings.allowedAccountProfileIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '').map((id) => id.trim()))]
-    : [];
+  const allowedAccounts = normalizeMemberAccounts(settings);
   // The folder lives on the worker, which may be Windows or Linux, so either style counts as absolute.
   const absolute = path.posix.isAbsolute(workingDirectory) || path.win32.isAbsolute(workingDirectory);
-  if (!workerNodeId || !workingDirectory || !absolute || accounts.length === 0) return undefined;
-  return { workerNodeId, workingDirectory, allowedAccountProfileIds: accounts };
+  if (!workerNodeId || !workingDirectory || !absolute || allowedAccounts.length === 0) return undefined;
+  return { workerNodeId, workingDirectory, allowedAccounts };
 }
 
 /** The workers reserved for people other than the owner, from the saved settings text. */

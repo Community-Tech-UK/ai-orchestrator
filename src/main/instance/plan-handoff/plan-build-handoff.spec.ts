@@ -56,6 +56,14 @@ describe('PlanBuildHandoff', () => {
     });
   });
 
+  it("does not take a phone-app member's plan into a new session, which would be the owner's", async () => {
+    const { handoff, createInstance } = harness(planInstance({ metadata: { mobileProfileId: 'member-1' } }));
+
+    expect(handoff.preview('plan-1')).toMatchObject({ canStart: false, reason: expect.stringContaining('another person') });
+    expect(await handoff.start({ sourceId: 'plan-1' })).toMatchObject({ ok: false });
+    expect(createInstance).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['never reported occupancy', { used: 14_200 }],
     ['an estimate placeholder of 0', { used: 0 }],

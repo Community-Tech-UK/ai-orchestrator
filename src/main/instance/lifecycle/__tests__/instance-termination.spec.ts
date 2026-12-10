@@ -293,6 +293,22 @@ describe('InstanceTerminationCoordinator', () => {
     );
   });
 
+  it.each(['terminate', 'hibernate'] as const)("never mines a phone-app member's transcript into the owner's memory (%s)", (source) => {
+    const instance = makeInstance({
+      metadata: { mobileProfileId: 'member-1' },
+      outputBuffer: [
+        makeMessage('1', 'user', 'A'.repeat(60)),
+        makeMessage('2', 'assistant', 'B'.repeat(60)),
+        makeMessage('3', 'user', 'C'.repeat(60)),
+        makeMessage('4', 'assistant', 'D'.repeat(60)),
+      ],
+    });
+
+    new InstanceTerminationCoordinator(deps).mineTranscript(instance.id, instance, source);
+
+    expect(deps.importTranscript).not.toHaveBeenCalled();
+  });
+
   it('mines transcripts during forced termination by default', async () => {
     const instance = makeInstance({
       outputBuffer: [

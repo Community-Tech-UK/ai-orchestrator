@@ -8,7 +8,7 @@ import { MobileApnsSender } from './mobile-apns-sender';
 import { MOBILE_PROFILE_METADATA_KEY } from '../../shared/utils/mobile-profile-stamp';
 import { _resetIdempotencyStoreForTesting } from '../transport/idempotency-store';
 import type { Instance } from '../../shared/types/instance.types';
-import type { MobilePauseDto } from '../../shared/types/mobile-gateway.types';
+import type { MobileMemberSessionSettings, MobilePauseDto } from '../../shared/types/mobile-gateway.types';
 
 function inst(partial: Partial<Instance>): Instance {
   return {
@@ -302,10 +302,10 @@ describe('MobileGatewayServer with a second person', () => {
   });
 
   describe('starting a session as a member', () => {
-    const memberSession = {
+    const memberSession: MobileMemberSessionSettings = {
       workerNodeId: 'her-worker',
       workingDirectory: '/home/member/work',
-      allowedAccountProfileIds: ['acct-claude', 'acct-codex'],
+      allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }, { provider: 'codex', id: 'acct-codex' }],
     };
 
     beforeEach(() => {
@@ -344,7 +344,7 @@ describe('MobileGatewayServer with a second person', () => {
       expect(config).toMatchObject({
         workingDirectory: '/home/member/work',
         forceNodeId: 'her-worker',
-        allowedAccountProfileIds: ['acct-claude', 'acct-codex'],
+        allowedAccountProfileIds: ['acct-codex'],
         yoloMode: true,
         provider: 'codex',
         modelOverride: 'a-model',
@@ -364,7 +364,7 @@ describe('MobileGatewayServer with a second person', () => {
     });
 
     it('refuses a provider the owner cannot limit to one person, or one with no account for them', async () => {
-      registry.setMemberSession(memberProfileId, { ...memberSession, allowedAccountProfileIds: ['acct-claude'] });
+      registry.setMemberSession(memberProfileId, { ...memberSession, allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }] });
       const member = await pair(memberProfileId);
 
       expect((await call(member.token, '/api/instances', 'POST', { provider: 'gemini' })).status).toBe(400);

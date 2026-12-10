@@ -6,6 +6,7 @@ import { normalizeRecoveryExecutionLocation } from '../session/session-recovery-
 import { automationMetadataFromProvenance } from '../session/continuity-automation-provenance';
 import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
 import { linearRunSessionMark } from '../../shared/utils/linear-run-session';
+import { MOBILE_PROFILE_METADATA_KEY } from '../../shared/utils/mobile-profile-stamp';
 import type { ArchiveInstanceOptions, ArchiveInstanceOutcome } from './should-archive-instance';
 import type {
   ResolvedRecoveryCandidate,
@@ -56,8 +57,9 @@ export function buildArchiveInstanceFromRecovery(
   const sessionId = state.sessionId?.trim() || undefined;
   const modelId = state.modelId?.trim() || undefined;
   const executionLocation = normalizeRecoveryExecutionLocation(state.executionLocation);
-  // History derives its hidden, automation and Sort out flags from metadata.
+  // History derives its hidden, automation, Sort out and phone-app member flags from metadata.
   const metadata = {
+    ...(state.mobileProfileId ? { [MOBILE_PROFILE_METADATA_KEY]: state.mobileProfileId } : {}),
     ...(state.hideFromProjectRail === true ? { hideFromProjectRail: true } : {}),
     ...automationMetadataFromProvenance(state.automation),
     ...(state.planQueueSetAsideFolder ? { [SET_ASIDE_FOLDER_METADATA]: state.planQueueSetAsideFolder } : {}),

@@ -89,6 +89,27 @@ function projectReadModel(overrides: Partial<ProjectKnowledgeReadModel> = {}): P
 }
 
 describe('ProjectMemoryBriefService', () => {
+  it("leaves a phone-app member's conversation out of the owner's brief", async () => {
+    const expandSnippetsOnDemand = vi.fn(async () => []);
+    const service = new ProjectMemoryBriefService({
+      promptHistory: { getForProject: vi.fn(() => promptAlias([])) },
+      history: {
+        getEntries: vi.fn(() => [historyEntry({
+          mobileProfileId: 'member-1',
+          snippets: [{ position: 1, excerpt: 'her private auth words', score: 0.9 }],
+        })]),
+      },
+      snippets: { expandSnippetsOnDemand },
+      recall: emptyRecall(),
+      projectKnowledge: emptyProjectKnowledge(),
+    });
+
+    const brief = await service.buildBrief({ projectPath: '/repo', initialPrompt: 'auth' });
+
+    expect(brief.text).not.toContain('her private');
+    expect(expandSnippetsOnDemand).not.toHaveBeenCalled();
+  });
+
   it('returns an empty valid brief when no project history exists', async () => {
     const service = new ProjectMemoryBriefService({
       promptHistory: {

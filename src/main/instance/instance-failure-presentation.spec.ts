@@ -4,6 +4,7 @@ import { ProviderConcurrencyTimeoutError } from '../cli/provider-concurrency-lim
 import { errorMessageText } from '../util/error-utils';
 import { presentFailure } from './instance-failure-presentation';
 import { AccountRoutingError } from './lifecycle/account-routing-error';
+import { ForcedWorkerUnavailableError } from './lifecycle/forced-worker-unavailable-error';
 
 vi.mock('../logging/logger', () => ({
   getLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }),
@@ -35,6 +36,22 @@ describe('presentFailure', () => {
     expect(failure.content).toBe(`This session could not start. ${detail}`);
     expect(failure.metadata['accountRouteFailure']).toBe('automation-disallowed');
     expect(failure.metadata['errorPresentation']).toMatchObject({ rawDetail: detail });
+  });
+
+  it('says in plain words that the computer a session is tied to is off, with the technical reason under Details', () => {
+    const reason = 'Forced worker node "her-worker" is unavailable (disconnected)';
+    const failure = presentFailure({
+      error: new ForcedWorkerUnavailableError(reason),
+      message: reason,
+      instance: claude,
+      lead: 'This session could not start.',
+    });
+
+    expect(failure.content).toBe(
+      'This session could not start. The computer this session has to run on is off or not connected to Harness. Switch it on, wait for it to connect, then try again.',
+    );
+    expect(failure.content).not.toContain('Check Details');
+    expect(failure.metadata['errorPresentation']).toMatchObject({ rawDetail: reason });
   });
 
   it('turns a failure the app cannot name into a plain sentence, with the real reason for Details only', () => {

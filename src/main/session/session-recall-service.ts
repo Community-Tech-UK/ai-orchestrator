@@ -257,7 +257,9 @@ export class SessionRecallService {
         if (added >= cap) {
           break;
         }
-        if (query.repositoryPath && !projectMemoryKeysEqual(entry.workingDirectory, query.repositoryPath)) {
+        // A phone-app member's conversation is theirs: History lists it, memory search does not return it.
+        if (entry.mobileProfileId
+          || (query.repositoryPath && !projectMemoryKeysEqual(entry.workingDirectory, query.repositoryPath))) {
           continue;
         }
 

@@ -576,6 +576,11 @@ sections below. The historical reproduction remains unchanged.
 | LT-1228 | P2 | **SOURCE FIX IMPLEMENTED 2026-12-07; live proof recorded.** After Stop on a Codex turn the window's copy of the session kept a stale active turn id, so the composer never offered Continue (Phase E check 4, second item). The stop-settled update (and the force-cancel update) now carry no turn id. In a dev app on the test Mac, Stop then Continue worked twice on a Codex session, and the reply resumed straight after the stopped output. Claude has no turn ids and was not affected. | [Detail](#lt-1228) | [Phase E live checks, 7 December](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back) |
 | LT-1229 | P4 | **SOURCE FIX IMPLEMENTED 2026-12-07; live proof recorded.** A Copilot account that is not signed in was not shown as signed out: the quota popover printed the probe's raw sentence `Copilot CLI is not signed in (no ~/.copilot/config.json found)` (a file path, outside Details) with no Sign in button, and the title-bar strip had no Copilot entry. The Copilot probe now marks that state as needing sign-in. In a dev app on the test Mac the strip read `CL Signed out CX 17% CP Signed out CU 12%` and the popover read "Signed out of Copilot." with Sign in and the path under a closed Details. | [Detail](#lt-1229) | [Phase E live checks, 7 December](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back) |
 | LT-1230 | P4 | **OPEN — reproduced live 2026-12-07 (this Mac, real Claude records); not fixed.** The Costs card's "Output size limit" button opens Settings > Storage & buffers, but the setting it is about ("Command output Claude sees directly") is hidden behind "7 more advanced settings — Show advanced", so a person landing there does not see it. | [Detail](#lt-1230) | [Phase E live checks, 7 December](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back) |
+| LT-1250 | P3 | **FIXED AND RE-RUN LIVE 2026-12-07 (test-Mac dev copy).** Was: in Settings > Mobile > People, when the only accounts are the two default ones ("Existing Claude account" and "Existing Codex account", both with the id `legacy`), ticking one box ticks and unticks both, so Claude and Codex cannot be allowed separately for a person. | [Detail](#lt-1250) | [Cyntia phone live checks, 7 December](2026-11-05-cyntia-mobile-profile_plan_livetest.md#evidence-run--2026-12-07-test-mac-dev-copy-with-a-disposable-worker) |
+| LT-1251 | P3 | **FIXED AND RE-RUN LIVE 2026-12-07 (test-Mac dev copy).** Was: a phone member who starts a session while their computer is off gets an immediate "started" answer; the session then fails with the generic "This session could not start… Check Details" text, and nothing says their computer is off. (It does correctly never run on the owner's Mac.) | [Detail](#lt-1251) | [Cyntia phone live checks, 7 December](2026-11-05-cyntia-mobile-profile_plan_livetest.md#evidence-run--2026-12-07-test-mac-dev-copy-with-a-disposable-worker) |
+| LT-1259 | P2 | **FIXED 2026-12-07; reproduced and re-run live.** A phone member's own words were copied into the owner's long-term context store and prompt history. | [Detail](#lt-1259) | [Cyntia phone live checks, second run](2026-11-05-cyntia-mobile-profile_plan_livetest.md#evidence-run--2026-12-07-to-08-fixes-re-run-live) |
+| LT-1260 | P2 | **FIXED 2026-12-07; reproduced by test only.** Recovery at app start filed a member's unfinished session in History as the owner's. | [Detail](#lt-1260) | [Cyntia phone live checks, second run](2026-11-05-cyntia-mobile-profile_plan_livetest.md#evidence-run--2026-12-07-to-08-fixes-re-run-live) |
+| LT-1263 | P1 | **FIXED 2026-12-08; found by independent review.** A member's session could leave their own computer or ticked accounts through restart, fork, restore, crash recovery or a provider change. | [Detail](#lt-1263) | [Cyntia phone live checks, second run](2026-11-05-cyntia-mobile-profile_plan_livetest.md#evidence-run--2026-12-07-to-08-fixes-re-run-live) |
 
 ### New findings — 2026-10-27 human/external residual campaign
 
@@ -1253,6 +1258,90 @@ The action is `{ kind: 'open-settings', tab: 'memory', label: 'Output size limit
 ### Required behaviour and acceptance
 
 The button lands on the setting itself (fold opened and the setting scrolled to or highlighted). Acceptance: click "Output size limit" on the Costs card and see "Command output Claude sees directly" without further clicks.
+
+<a id="lt-1250"></a>
+
+## LT-1250
+
+### LT-1250 — The People screen cannot tell the default Claude account from the default Codex account
+
+**Status: FIXED 7 December 2026 and re-run live the same day (Claude ticked alone stayed so after save and reload; a Codex start from the phone was refused with 409). Reproduced that day in a dev app on the test Mac (fresh profile, default accounts only).**
+Fix: a person's allowed accounts are saved as provider + id (`allowedAccounts`), the screen ticks by provider + id, a member session is fenced to the ids of its own provider only (`memberSessionPolicy(member, provider)`), and an old saved list of bare ids is read as that id on both providers. Tests: `mobile-gateway-member-session.spec.ts`, `mobile-device-registry.spec.ts`, `mobile-settings-tab.component.spec.ts`.
+Origin: [Cyntia phone live checks](2026-11-05-cyntia-mobile-profile_plan_livetest.md#evidence-run--2026-12-07-test-mac-dev-copy-with-a-disposable-worker), check 5.
+
+### Observed behaviour
+
+`mobileGatewayListPeople` returned `accounts: [{id:"legacy",provider:"claude"},{id:"legacy",provider:"codex"}]`. In the People card, one click on "Existing Claude account (Claude)" left both boxes ticked; one click on the Codex box cleared both. Claude or Codex alone cannot be chosen.
+
+### Root cause (read in source)
+
+`listAccounts` (`mobile-gateway-handlers.ts`) returns the account store's profiles as they are, and the default profile of each provider has the same id (`legacy`). The screen keys boxes by `account.id` (`track account.id`, `accountIds.includes(account.id)`) and the saved fence (`allowedAccountProfileIds`) is a bare list of ids, so the two defaults are one entry.
+
+### Required behaviour and acceptance
+
+Each provider's account can be allowed on its own, and the saved choice keeps the provider with the id (or the fence is per provider). Acceptance: on a profile with only the default accounts, tick Claude alone, save, reload: only Claude is ticked and a Codex session start from that person's phone is refused with "No Codex account is set up for you yet."
+
+<a id="lt-1251"></a>
+
+## LT-1251
+
+### LT-1251 — A member's session on an offline computer says "started", then fails with a generic message
+
+**Status: FIXED 7 December 2026 and re-run live the same day (the phone and the desktop showed the plain sentence; nothing ran on the host). Reproduced that day in a dev app on the test Mac.**
+Fix: the forced-computer refusal is now a `ForcedWorkerUnavailableError`, and `presentFailure` shows its plain sentence ("The computer this session has to run on is off or not connected to Harness. Switch it on, wait for it to connect, then try again.") with the technical reason under Details. The create call itself still answers at once, as before; the session's own message carries the words. Tests: `instance-failure-presentation.spec.ts`, `execution-location-resolver.spec.ts`.
+Origin: [Cyntia phone live checks](2026-11-05-cyntia-mobile-profile_plan_livetest.md#evidence-run--2026-12-07-test-mac-dev-copy-with-a-disposable-worker), check 4 (worker switched off).
+
+### Observed behaviour
+
+With her computer disconnected (`remoteNodeList` status `disconnected`), `POST /api/instances` from the member's phone token answered 200 with `status: "initializing"`. The session then went to `error` with the text "This session could not start. What to do: Check Details, then try again." The log shows the real reason, from `execution-location-resolver.ts`: `Forced worker node "<id>" is unavailable (<status>)`. No Claude process ran in her folder and no remote session was created, so the safety half of the rule holds.
+
+### Root cause (read in source)
+
+The refusal happens in the background start after the create call has answered, and its wording is the generic start failure, not a sentence a member can use.
+
+### Required behaviour and acceptance
+
+The phone is told in words that her computer is not available, either as the create call's answer or as the session's message. Acceptance: with her worker off, a new session from her phone shows a message naming the cause in plain words (her computer is off or not connected); nothing runs on the owner's Mac.
+
+<a id="lt-1259"></a>
+
+## LT-1259
+
+### LT-1259 — A phone member's words are copied into the owner's memory
+
+**Status: FIXED 7 December 2026, reproduced and re-run live that day on a test-Mac dev copy with a scripted stand-in for Claude.**
+Origin: [Cyntia phone live checks, second run](2026-11-05-cyntia-mobile-profile_plan_livetest.md#evidence-run--2026-12-07-to-08-fixes-re-run-live), check 4.
+Observed: after a member's start, send, end and restore, a marker from their messages was in `context_sections`, `verbatim_segments` and `prompt-history.json`.
+Fix: member sessions are left out of prompt history, the long-term context stores, transcript mining, observations, the learning scan, the project memory brief and history recall.
+Acceptance: the same journey leaves no member marker in those stores while an owner control appears in them. Met on the live re-run.
+
+<a id="lt-1260"></a>
+
+## LT-1260
+
+### LT-1260 — Startup recovery files a member's session as the owner's
+
+**Status: FIXED 7 December 2026, reproduced by test only (not live).**
+Origin: [Cyntia phone live checks, second run](2026-11-05-cyntia-mobile-profile_plan_livetest.md#evidence-run--2026-12-07-to-08-fixes-re-run-live).
+Observed: archiving a recoverable session at app start did not carry the member stamp or account, so the History entry read as the owner's.
+Fix: the archive copies the stamp and account from the saved session state.
+Acceptance: `archive-recoverable-sessions.spec.ts` and `session-recovery-initialization.spec.ts`.
+
+<a id="lt-1263"></a>
+
+## LT-1263
+
+### LT-1263 — A member's session can leave their own computer or ticked accounts
+
+**Status: FIXED 8 December 2026.** Found by independent code review, not by a live check.
+Origin: [Cyntia phone live checks, second run](2026-11-05-cyntia-mobile-profile_plan_livetest.md#evidence-run--2026-12-07-to-08-fixes-re-run-live).
+Observed (read in source; the account cases also failed new tests before the fix):
+- A session that failed because the computer was off records this Mac; Restart or fork would have started it here. The recorded location was seen live; the start on this Mac itself was never reproduced.
+- A native resume from History or crash recovery kept an account since unticked.
+- A fork dropped the account fence and could fail over; a provider change carried account ids to another provider.
+- "Build this plan" on their session would have made an owner session holding their words.
+Fix: every start passes `assertMemberSpawnsOnTheirComputer`; restart refuses before tearing anything down; resumes and forks use the ticks saved now; member sessions keep their provider and have no failover; plan build is refused.
+Acceptance: on a live copy, restart and fork of the failed session are refused with it unchanged, and restart with their computer off says so plainly (both met 8 December). Account, provider and plan-build rules are proven by tests only.
 
 ## LT-003: Document-Review Draft State Does Not Meet Reload/Reselection Contract
 

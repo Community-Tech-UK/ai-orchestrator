@@ -20,7 +20,7 @@ import { isToolOutcomeMessage, isVisibleOutputMessage } from '../../../shared/ty
 import { recordToolOutcome } from '../../learning/tool-outcome-store';
 import { computeResumeConfigFingerprint } from './session-recovery';
 import { getMobileDeviceRegistry } from '../../mobile-gateway/mobile-device-registry';
-import { memberSessionPolicy } from '../../mobile-gateway/mobile-gateway-member-session';
+import { memberAllowsAccount, memberAllowsProvider, memberSessionPolicy } from '../../mobile-gateway/mobile-gateway-member-session';
 import { SET_ASIDE_FOLDER_METADATA } from '../../../shared/utils/plan-queue-set-aside-agent';
 import { linearRunSessionMark } from '../../../shared/utils/linear-run-session';
 import { restoreHistoryMessages, selectRestoredEntries } from './wake-buffer-restore';
@@ -327,19 +327,23 @@ async function reviveCrashRecovery(
   let replacement: Instance | undefined;
   let creation: ContinuityRecoveryCreation | undefined;
   // A revived member session stays the member's, on their account fence, and only on the computer set up for them: one
-  // that ran anywhere else, or has no recorded computer, is not revived (it could land on this Mac or a shared computer).
+  // that ran anywhere else, or has no recorded computer, is not revived (it could land on this Mac or a shared computer),
+  // and neither is one on a provider they are no longer allowed an account of. A native resume also keeps the account it
+  // ran on, so that one must still be ticked; a replay is routed within the fence.
   const member = state.mobileProfileId ? getMobileDeviceRegistry().getMember(state.mobileProfileId) : undefined;
-  if (member && (executionLocation?.type !== 'remote' || executionLocation.nodeId !== member.session?.workerNodeId)) {
+  const provider = state.provider ?? resolved.candidate.provider;
+  if (member && (executionLocation?.type !== 'remote' || executionLocation.nodeId !== member.session?.workerNodeId
+    || !memberAllowsProvider(member, provider) || (nativeCursor && !memberAllowsAccount(member, provider, state.accountProfileId)))) {
     throw recoveryValidationError();
   }
-  const memberPolicy = member ? memberSessionPolicy(member) : undefined;
+  const memberPolicy = member ? memberSessionPolicy(member, provider) : undefined;
 
   try {
     creation = await deps.createRecoveryInstance({
       workingDirectory: state.workingDirectory,
       nodePlacement: normalizeRecoveryNodePlacement(state.nodePlacement),
       ...(executionLocation?.type === 'remote' ? { forceNodeId: executionLocation.nodeId } : {}),
-      additionalDirectories: normalizeOpenCodeAdditionalDirectories(state.additionalDirectories, state.provider ?? resolved.candidate.provider),
+      additionalDirectories: normalizeOpenCodeAdditionalDirectories(state.additionalDirectories, provider),
       displayName: state.displayName,
       isRenamed: state.isRenamed,
       ...(state.watcherMuted ? { watcherMuted: true } : {}),
@@ -348,10 +352,12 @@ async function reviveCrashRecovery(
       ...(nativeCursor ? { sessionId: nativeCursor.threadId.trim(), resume: true } : {}),
       initialOutputBuffer,
       agentId: state.agentId,
-      provider: state.provider ?? resolved.candidate.provider,
+      provider,
       modelOverride: state.modelId?.trim() || undefined,
       copilotAccountProfileId: state.copilotAccountProfileId,
       ...memberPolicy,
+      // Named, so a member's native resume stays on that account instead of falling to the default one.
+      ...(member && nativeCursor ? { accountProfileId: state.accountProfileId } : {}),
       metadata: {
         ...memberPolicy?.metadata,
         ...(state.planQueueSetAsideFolder ? { [SET_ASIDE_FOLDER_METADATA]: state.planQueueSetAsideFolder } : {}),

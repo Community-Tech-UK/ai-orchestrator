@@ -34,6 +34,7 @@ import { changeAgentModeImpl } from './lifecycle/agent-mode-change';
 import { getAgentRegistry } from '../agents/agent-registry';
 import { getPermissionManager } from '../security/permission-manager';
 import { generateId } from '../../shared/utils/id-generator';
+import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import type {
   DesiredRuntime,
   Instance,
@@ -136,7 +137,8 @@ import { detectAvailableClis } from '../cli/cli-detection';
 import { DesiredRuntimeQueue } from './lifecycle/desired-runtime-queue';
 import { isAdapterOnLoan, onAdapterLoanReleased, warnIfLoanLooksWedged } from './lifecycle/adapter-loan-registry';
 import { describeLoopProviderDivergence } from './lifecycle/loop-provider-divergence';
-import { assertLinearSessionKeepsProvider } from './lifecycle/linear-session-provider-guard';
+import { assertSessionKeepsProvider } from './lifecycle/linear-session-provider-guard';
+import { assertMemberSpawnsOnTheirComputer } from './lifecycle/member-session-spawn-guard';
 import { RuntimeReconciler } from './lifecycle/runtime-reconciler';
 import type { SwapTargetProvider } from './lifecycle/model-change-provider-swap';
 import { PlanModeManager } from './lifecycle/plan-mode-manager';
@@ -648,7 +650,7 @@ export class InstanceLifecycleManager extends EventEmitter {
     }
     const provider = request.provider === 'auto' ? undefined : request.provider;
     // Refused now, not when the queued change would be applied: the answer reaches the person who asked.
-    if (provider && provider !== instance.provider) assertLinearSessionKeepsProvider(instance);
+    if (provider && provider !== instance.provider) assertSessionKeepsProvider(instance);
     return this.desiredRuntimeQueue.requestChange(instanceId, {
       ...request,
       provider: provider ?? instance.provider,
@@ -850,6 +852,8 @@ export class InstanceLifecycleManager extends EventEmitter {
     routing?: Pick<AttachAccountRouteOptions, 'moveOffLimitedAccount'>,
   ): Promise<CliAdapter> {
     const instance = options.instanceId ? this.deps.getInstance(options.instanceId) : undefined;
+    // Every start, restart, wake and runtime change passes through here.
+    if (instance) assertMemberSpawnsOnTheirComputer(instance, executionLocation);
     if (instance) configureInstanceTaskTools(instance, this.settings.getAll().claudeShowTaskList, executionLocation ?? instance.executionLocation, cliType);
     // Queue sessions never push: every start, respawn and resume passes through here (plan-queue-push-guard.ts).
     const queueSession = isQueueSession(instance, (id) => this.deps.getInstance(id));
@@ -1453,7 +1457,7 @@ export class InstanceLifecycleManager extends EventEmitter {
     if (initialPromptText.trim().length > 0 || (initialAttachmentNames?.length ?? 0) > 0) {
       this.triggerAutoTitle(instance, initialPromptText, initialAttachmentNames);
     }
-    if (initialPromptText.trim().length > 0) {
+    if (initialPromptText.trim().length > 0 && !memberProfileIdOf(instance.metadata)) {
       try {
         const promptHistoryService = getPromptHistoryService();
         promptHistoryService.record({
@@ -1526,8 +1530,8 @@ export class InstanceLifecycleManager extends EventEmitter {
 
         if (signal.aborted) return;
 
-        // Ingest initial output buffer to RLM
-        if (config.initialOutputBuffer && config.initialOutputBuffer.length > 0) {
+        // Ingest initial output buffer to RLM. A phone-app member's restored words stay out of the owner's memory.
+        if (config.initialOutputBuffer && config.initialOutputBuffer.length > 0 && !memberProfileIdOf(instance.metadata)) {
           this.deps.ingestInitialOutputToRlm(instance, config.initialOutputBuffer);
         }
 
@@ -2758,6 +2762,8 @@ export class InstanceLifecycleManager extends EventEmitter {
       if (!instance) {
         throw new Error(`Instance ${instanceId} not found`);
       }
+      // Refused before anything is torn down, so the session is left as it was.
+      assertMemberSpawnsOnTheirComputer(instance, instance.executionLocation);
       // Input sent while the adapter is rebuilt waits for the restart instead of failing against a missing adapter.
       releaseInputHold = holdInputWhileRestarting(instance);
       const isCrashRecovery = instance.metadata?.['reason'] === 'crash-recovery';
@@ -2943,6 +2949,7 @@ export class InstanceLifecycleManager extends EventEmitter {
       if (!instance) {
         throw new Error(`Instance ${instanceId} not found`);
       }
+      assertMemberSpawnsOnTheirComputer(instance, instance.executionLocation);
       const cliType = await this.resolveCliTypeForInstance(instance);
       assertBeforeRestart?.();
       // Newer input revokes ownership immediately, then waits for the replacement.

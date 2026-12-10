@@ -24,15 +24,21 @@ import {
   MOBILE_OWNER_PROFILE_ID,
   type MobileGatewayStatus,
   type MobileDeviceSummary,
+  type MobileMemberAccount,
   type MobileMemberProfile,
   type MobilePeopleOverview,
 } from '../../../../shared/types/mobile-gateway.types';
+
+/** The default Claude and Codex accounts share an id, so an account is told apart by provider and id. */
+function sameAccount(a: MobileMemberAccount, b: MobileMemberAccount): boolean {
+  return a.provider === b.provider && a.id === b.id;
+}
 
 /** What is typed in for one person's sessions before it is saved. */
 interface PersonDraft {
   workerNodeId: string;
   workingDirectory: string;
-  accountIds: string[];
+  accounts: MobileMemberAccount[];
 }
 
 @Component({
@@ -194,12 +200,12 @@ interface PersonDraft {
             </label>
             <div class="field">
               <span>Accounts they may use</span>
-              @for (account of accounts(); track account.id) {
+              @for (account of accounts(); track account.provider + ':' + account.id) {
                 <label class="checkbox">
                   <input
                     type="checkbox"
-                    [ngModel]="draftFor(person).accountIds.includes(account.id)"
-                    (ngModelChange)="toggleAccount(person, account.id, $event)"
+                    [ngModel]="isAccountChosen(person, account)"
+                    (ngModelChange)="toggleAccount(person, account, $event)"
                   />
                   <span>{{ account.label }} ({{ account.provider === 'claude' ? 'Claude' : 'Codex' }})</span>
                 </label>
@@ -452,7 +458,10 @@ export class MobileSettingsTabComponent implements OnInit {
       next[person.profileId] = previous[person.profileId] ?? {
         workerNodeId: person.session?.workerNodeId ?? '',
         workingDirectory: person.session?.workingDirectory ?? '',
-        accountIds: [...(person.session?.allowedAccountProfileIds ?? [])],
+        // Only accounts that have a box: a saved one that is no longer listed could not be unticked, and would
+        // make every later save fail.
+        accounts: (person.session?.allowedAccounts ?? [])
+          .filter((saved) => overview?.accounts.some((listed) => sameAccount(listed, saved))),
       };
     }
     this.drafts.set(next);
@@ -463,21 +472,25 @@ export class MobileSettingsTabComponent implements OnInit {
   }
 
   protected draftFor(person: MobileMemberProfile): PersonDraft {
-    return this.drafts()[person.profileId] ?? { workerNodeId: '', workingDirectory: '', accountIds: [] };
+    return this.drafts()[person.profileId] ?? { workerNodeId: '', workingDirectory: '', accounts: [] };
   }
 
   protected updateDraft(person: MobileMemberProfile, change: Partial<PersonDraft>): void {
     this.drafts.update((all) => ({ ...all, [person.profileId]: { ...this.draftFor(person), ...change } }));
   }
 
-  protected toggleAccount(person: MobileMemberProfile, accountId: string, checked: boolean): void {
-    const current = this.draftFor(person).accountIds.filter((id) => id !== accountId);
-    this.updateDraft(person, { accountIds: checked ? [...current, accountId] : current });
+  protected isAccountChosen(person: MobileMemberProfile, account: MobileMemberAccount): boolean {
+    return this.draftFor(person).accounts.some((chosen) => sameAccount(chosen, account));
+  }
+
+  protected toggleAccount(person: MobileMemberProfile, account: MobileMemberAccount, checked: boolean): void {
+    const current = this.draftFor(person).accounts.filter((chosen) => !sameAccount(chosen, account));
+    this.updateDraft(person, { accounts: checked ? [...current, { provider: account.provider, id: account.id }] : current });
   }
 
   protected canSave(person: MobileMemberProfile): boolean {
     const draft = this.draftFor(person);
-    return Boolean(draft.workerNodeId && draft.workingDirectory.trim() && draft.accountIds.length > 0);
+    return Boolean(draft.workerNodeId && draft.workingDirectory.trim() && draft.accounts.length > 0);
   }
 
   protected async addPerson(): Promise<void> {
@@ -500,7 +513,7 @@ export class MobileSettingsTabComponent implements OnInit {
         profileId: person.profileId,
         workerNodeId: draft.workerNodeId,
         workingDirectory: draft.workingDirectory.trim(),
-        allowedAccountProfileIds: draft.accountIds,
+        allowedAccounts: draft.accounts,
       });
       this.savedPerson.set(person.profileId);
       setTimeout(() => this.savedPerson.set(null), 2000);

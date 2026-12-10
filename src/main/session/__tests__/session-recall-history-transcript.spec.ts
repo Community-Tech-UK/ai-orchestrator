@@ -80,6 +80,14 @@ describe('SessionRecallService history-transcript source', () => {
     });
   });
 
+  it("never returns a phone-app member's conversation", async () => {
+    const service = makeService([makeEntry({ id: 'hers', mobileProfileId: 'member-1' }), makeEntry({ id: 'mine' })]);
+
+    const results = await service.search({ query: 'auth', sources: ['history-transcript'], includeHistoryTranscripts: true });
+
+    expect(results.map((result) => result.id)).toEqual(['mine:1']);
+  });
+
   it('caps history-transcript results', async () => {
     const entries = Array.from({ length: 20 }, (_, index) => makeEntry({
       id: `history-${index}`,

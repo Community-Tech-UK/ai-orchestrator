@@ -290,7 +290,8 @@ export class HistoryRestoreCoordinator {
       ? this.isRemoteNodeReachable(restoreNodeId)
       : true;
 
-    const { policy: memberPolicy, problem } = resolveMemberRestore(data.entry.mobileProfileId, restoreNodeId, remoteNodeAvailable);
+    const { policy: memberPolicy, problem } = resolveMemberRestore(data.entry.mobileProfileId, restoreNodeId, remoteNodeAvailable, restoreProvider,
+      nativeResumeSessionId || accountPlan.explicitAccountProfileId ? { accountProfileId: restoreAccountProfileId } : undefined);
     if (problem) throw new HistoryRestoreError(problem.code, problem.message);
     // The Sort out agent reopened from History keeps its Plan Queue tools. A fork is a new conversation, not that agent.
     const setAsideFolder = opts.forkAs ? undefined : data.entry.planQueueSetAsideFolder;

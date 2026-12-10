@@ -111,8 +111,17 @@ export interface MobileMemberSessionSettings {
   workerNodeId: string;
   /** The folder, on that worker, their sessions start in. */
   workingDirectory: string;
-  /** The only Claude and Codex accounts their sessions may run on. */
-  allowedAccountProfileIds: string[];
+  /**
+   * The only Claude and Codex accounts their sessions may run on. Each carries its provider, because the default
+   * Claude and Codex accounts share the id `legacy`.
+   */
+  allowedAccounts: MobileMemberAccount[];
+}
+
+/** One Claude or Codex account, named by provider and id. */
+export interface MobileMemberAccount {
+  provider: 'claude' | 'codex';
+  id: string;
 }
 
 /** Another person who uses the phone app with only their own sessions. */

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Instance } from '../../shared/types/instance.types';
-import { LINEAR_SESSION_PROVIDER_FIXED, assertLinearSessionKeepsProvider } from './lifecycle/linear-session-provider-guard';
+import { LINEAR_SESSION_PROVIDER_FIXED, assertSessionKeepsProvider } from './lifecycle/linear-session-provider-guard';
 import { createSessionCliOperations, SESSION_CLI_NOT_FOUND, SESSION_CLI_NOT_YOURS, SESSION_CLI_QUEUE_SESSION } from './session-cli-operations';
 
 function world(sessions: Record<string, Partial<Instance>>, apply: (instance: Instance) => Partial<Instance> = () => ({})) {
@@ -8,7 +8,7 @@ function world(sessions: Record<string, Partial<Instance>>, apply: (instance: In
   const requestModelChange = vi.fn(async (id: string, request: { provider?: string }) => {
     const instance = getInstance(id)!;
     // The composer's own step refuses a Linear ticket session before anything changes.
-    if (request.provider && request.provider !== instance.provider) assertLinearSessionKeepsProvider(instance);
+    if (request.provider && request.provider !== instance.provider) assertSessionKeepsProvider(instance);
     return { ...instance, ...apply(instance) } as Instance;
   });
   return { operations: createSessionCliOperations({ getInstance, requestModelChange }), requestModelChange };

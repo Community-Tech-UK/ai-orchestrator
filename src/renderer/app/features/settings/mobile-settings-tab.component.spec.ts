@@ -9,12 +9,15 @@ import { MobileGatewayIpcService } from '../../core/services/ipc/mobile-gateway-
 import { SettingsIpcService } from '../../core/services/ipc/settings-ipc.service';
 import { MobilePeopleStore } from '../../core/state/mobile-people.store';
 import { ConfirmService } from '../../shared/confirm/confirm.service';
-import type { MobilePeopleOverview } from '../../../../shared/types/mobile-gateway.types';
+import type { MobileMemberSessionSettings, MobilePeopleOverview } from '../../../../shared/types/mobile-gateway.types';
 
-const overview = (session?: { workerNodeId: string; workingDirectory: string; allowedAccountProfileIds: string[] }): MobilePeopleOverview => ({
+const overview = (
+  session?: MobileMemberSessionSettings,
+  accounts: MobilePeopleOverview['accounts'] = [{ id: 'acct-claude', provider: 'claude', label: 'Claude A' }],
+): MobilePeopleOverview => ({
   members: [{ profileId: 'p1', name: 'Second person', createdAt: 1, ...(session ? { session } : {}) }],
   computers: [{ id: 'her-worker', name: 'Her computer', online: true }],
-  accounts: [{ id: 'acct-claude', provider: 'claude', label: 'Claude A' }],
+  accounts,
 });
 
 describe('MobileSettingsTabComponent people', () => {
@@ -95,16 +98,75 @@ describe('MobileSettingsTabComponent people', () => {
       profileId: 'p1',
       workerNodeId: 'her-worker',
       workingDirectory: '/home/member/work',
-      allowedAccountProfileIds: ['acct-claude'],
+      allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }],
     });
   });
 
+  it('lets the default Claude and Codex accounts, which share an id, be chosen one at a time', async () => {
+    await open(overview(undefined, [
+      { id: 'legacy', provider: 'claude', label: 'Existing Claude account' },
+      { id: 'legacy', provider: 'codex', label: 'Existing Codex account' },
+    ]));
+    const select = root.querySelector('select') as HTMLSelectElement;
+    select.value = 'her-worker';
+    select.dispatchEvent(new Event('change'));
+    const folder = root.querySelector('input[placeholder="/home/cyntia/work"]') as HTMLInputElement;
+    folder.value = '/home/member/work';
+    folder.dispatchEvent(new Event('input'));
+    const [claude, codex] = Array.from(root.querySelectorAll('.person input[type="checkbox"]')) as HTMLInputElement[];
+
+    claude.click();
+    await settle();
+    expect(claude.checked).toBe(true);
+    expect(codex.checked).toBe(false);
+
+    button('Save choices')!.click();
+    await settle();
+    expect(ipc.setPersonSession).toHaveBeenCalledWith(expect.objectContaining({
+      allowedAccounts: [{ provider: 'claude', id: 'legacy' }],
+    }));
+
+    codex.click();
+    await settle();
+    claude.click();
+    await settle();
+    expect(claude.checked).toBe(false);
+    expect(codex.checked).toBe(true);
+  });
+
   it('starts the choices from what is already saved', async () => {
-    await open(overview({ workerNodeId: 'her-worker', workingDirectory: '/home/member/work', allowedAccountProfileIds: ['acct-claude'] }));
+    await open(overview({ workerNodeId: 'her-worker', workingDirectory: '/home/member/work', allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }] }));
 
     expect(root.textContent).not.toContain('Not set up yet');
     expect((root.querySelector('select') as HTMLSelectElement).value).toBe('her-worker');
     expect(button('Save choices')?.disabled).toBe(false);
+  });
+
+  // A choice saved as bare ids is read as each id on both providers; an account can also be switched off or removed
+  // later. Neither has a box to untick, so saving must send only what the boxes show.
+  it('saves only the accounts that have a box, dropping saved ones that are not listed', async () => {
+    await open(overview({
+      workerNodeId: 'her-worker',
+      workingDirectory: '/home/member/work',
+      allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }, { provider: 'codex', id: 'acct-claude' }],
+    }));
+
+    button('Save choices')!.click();
+    await settle();
+
+    expect(ipc.setPersonSession).toHaveBeenCalledWith(expect.objectContaining({
+      allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }],
+    }));
+  });
+
+  it('keeps Save disabled when none of the saved accounts is listed any more', async () => {
+    await open(overview({
+      workerNodeId: 'her-worker',
+      workingDirectory: '/home/member/work',
+      allowedAccounts: [{ provider: 'claude', id: 'acct-removed' }],
+    }));
+
+    expect(button('Save choices')?.disabled).toBe(true);
   });
 
   it('adds a person by name and shows the reason when it is refused', async () => {

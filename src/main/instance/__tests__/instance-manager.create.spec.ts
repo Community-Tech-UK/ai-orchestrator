@@ -13,6 +13,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 
+// These member sessions run on this Mac only so the adapter mock serves them; the real rule has its own spec.
+const mockMemberSpawnGuard = vi.hoisted(() => vi.fn());
+vi.mock('../lifecycle/member-session-spawn-guard', () => ({ assertMemberSpawnsOnTheirComputer: mockMemberSpawnGuard }));
+
 const {
   mockCreateCliAdapter,
   mockCommandExecuteCommandString,
@@ -23,6 +27,7 @@ const {
   mockProjectMemoryBuildBrief,
   mockPromptHistoryRecord,
   mockPromptHistoryClearForInstance,
+  mockIngestInitialOutputToRlm,
   mockSessionContinuity,
   mockResourceGovernorGetCreationBlockReason,
   mockLoopCoordinator,
@@ -59,6 +64,7 @@ const {
   }),
   mockPromptHistoryRecord: vi.fn(),
   mockPromptHistoryClearForInstance: vi.fn(),
+  mockIngestInitialOutputToRlm: vi.fn().mockResolvedValue(undefined),
   mockSessionContinuity: {
     startTracking: vi.fn().mockResolvedValue(undefined),
     stopTracking: vi.fn().mockResolvedValue(undefined),
@@ -549,7 +555,7 @@ vi.mock('../context-worker-client', () => ({
     buildProjectMemoryBrief: mockContextWorkerBuildProjectMemoryBrief,
     initializeRlm: vi.fn().mockResolvedValue(undefined),
     endRlmSession: vi.fn(),
-    ingestInitialOutputToRlm: vi.fn().mockResolvedValue(undefined),
+    ingestInitialOutputToRlm: mockIngestInitialOutputToRlm,
     ingestToRLM: vi.fn(),
     ingestToUnifiedMemory: vi.fn(),
     recordTaskOutcome: vi.fn(),
@@ -916,6 +922,7 @@ describe('InstanceManager', () => {
     });
     mockPromptHistoryRecord.mockReset();
     mockPromptHistoryClearForInstance.mockReset();
+    mockIngestInitialOutputToRlm.mockClear();
     mockSessionContinuity.startTracking.mockResolvedValue(undefined);
     mockSessionContinuity.stopTracking.mockResolvedValue(undefined);
     mockSessionContinuity.resumeSession.mockResolvedValue(null);
@@ -1578,6 +1585,45 @@ describe('InstanceManager', () => {
         model: 'opus',
         wasSlashCommand: false,
       }));
+    });
+
+    // A phone-app member's words stay out of the owner's prompt history and long-term context store.
+    it.each([
+      ['the owner', undefined, 1],
+      ['a phone-app member', { mobileProfileId: 'member-1' }, 0],
+    ])('records prompts and restored transcripts in shared memory for %s only', async (_who, metadata, times) => {
+      const started = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR, initialPrompt: 'first words', metadata });
+      await started.readyPromise;
+      const restored = await manager.createInstance({
+        workingDirectory: TEST_WORKING_DIR,
+        isRestoredSession: true,
+        metadata,
+        initialOutputBuffer: [{ id: 'archived-user', type: 'user', content: 'old words', timestamp: 1 }],
+      });
+      await restored.readyPromise;
+
+      expect(mockPromptHistoryRecord).toHaveBeenCalledTimes(times);
+      expect(mockIngestInitialOutputToRlm).toHaveBeenCalledTimes(times);
+    });
+
+    it("checks a member's computer at the first start and at a restart, and starts nothing when refused", async () => {
+      mockMemberSpawnGuard.mockImplementation(() => { throw new Error('not their computer'); });
+      try {
+        const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR, metadata: { mobileProfileId: 'member-1' } });
+        await instance.readyPromise?.catch(() => undefined);
+
+        expect(mockMemberSpawnGuard).toHaveBeenCalledWith(expect.objectContaining({ id: instance.id }), { type: 'local' });
+        expect(mockCreateCliAdapter).not.toHaveBeenCalled();
+        const failedStatus = instance.status;
+        await expect(manager.restartInstance(instance.id)).rejects.toThrow('not their computer');
+        await expect(manager.restartFreshInstance(instance.id)).rejects.toThrow('not their computer');
+        expect(mockCreateCliAdapter).not.toHaveBeenCalled();
+        // Refused before anything was torn down: it is not left half-restarted.
+        expect(instance.status).toBe(failedStatus);
+        expect(instance.restartCount).toBe(0);
+      } finally {
+        mockMemberSpawnGuard.mockReset();
+      }
     });
 
     it.each(['The old user question', ''])('restores transcript text %j without sending a provider prompt', async content => {

@@ -69,7 +69,7 @@ export class MobileGatewayIpcService {
     profileId: string;
     workerNodeId: string;
     workingDirectory: string;
-    allowedAccountProfileIds: string[];
+    allowedAccounts: { provider: 'claude' | 'codex'; id: string }[];
   }): Promise<void> {
     const res = await this.ipc.getApi()?.mobileGatewaySetPersonSession(settings);
     if (!res?.success) throw new Error(presentError(res?.error).rawDetail || 'Could not save these choices.');

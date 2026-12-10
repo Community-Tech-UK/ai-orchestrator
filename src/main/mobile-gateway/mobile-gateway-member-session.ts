@@ -10,6 +10,7 @@
 import type { FileAttachment, InstanceCreateConfig } from '../../shared/types/instance.types';
 import type { MobileMemberProfile } from '../../shared/types/mobile-gateway.types';
 import type { ReasoningEffort } from '../../shared/types/provider.types';
+import { LEGACY_ACCOUNT_PROFILE_ID } from '../../shared/types/provider-account.types';
 import { MOBILE_PROFILE_METADATA_KEY } from '../../shared/utils/mobile-profile-stamp';
 import type { QuotaAccountProfile } from '../../shared/utils/provider-quota-account-sections';
 
@@ -56,13 +57,13 @@ export function buildMemberCreateConfig(
   const hasAccount = accounts.some(
     (account) => account.provider === provider
       && account.enabled
-      && session.allowedAccountProfileIds.includes(account.id),
+      && session.allowedAccounts.some((allowed) => allowed.provider === provider && allowed.id === account.id),
   );
   if (!hasAccount) {
     throw new MobileSessionRequestError(409, `No ${provider === 'claude' ? 'Claude' : 'Codex'} account is set up for you yet.`);
   }
   return {
-    ...memberSessionPolicy(member),
+    ...memberSessionPolicy(member, provider),
     // Naming the worker makes a session fail to start when it is offline, rather than run here.
     forceNodeId: session.workerNodeId,
     provider,
@@ -73,25 +74,49 @@ export function buildMemberCreateConfig(
   };
 }
 
+/** Whether the owner allows this person any account of that provider. */
+export function memberAllowsProvider(member: MobileMemberProfile, provider: string | undefined): boolean {
+  return member.session?.allowedAccounts.some((account) => account.provider === provider) ?? false;
+}
+
+/**
+ * Whether the owner ticked this account. For resuming on the account a conversation ran on, which routing does not
+ * check against the fence; a session with none recorded ran on the default one.
+ */
+export function memberAllowsAccount(member: MobileMemberProfile, provider: string | undefined, accountProfileId: string | undefined): boolean {
+  const id = accountProfileId ?? LEGACY_ACCOUNT_PROFILE_ID;
+  return member.session?.allowedAccounts.some((account) => account.provider === provider && account.id === id) ?? false;
+}
+
 /**
  * What every session of this member carries, however it starts (new, restored
- * or woken): their stamp, their account fence, the folder currently saved for
+ * or woken): their stamp, their account fence for the session's provider, the folder currently saved for
  * them (a restored or revived session must not keep an older folder), and no
  * approval prompts, since the separate login on the worker is the protection
- * and Codex has no approval step to offer.
+ * and Codex has no approval step to offer. They never fail over to another
+ * provider: the account fence is per provider.
  */
 export type MemberSessionPolicy = Pick<
   InstanceCreateConfig,
-  'metadata' | 'yoloMode' | 'allowedAccountProfileIds' | 'workingDirectory'
+  'metadata' | 'yoloMode' | 'allowedAccountProfileIds' | 'workingDirectory' | 'failoverProviders'
 >;
 
-export function memberSessionPolicy(member: MobileMemberProfile): MemberSessionPolicy {
+export function memberSessionPolicy(member: MobileMemberProfile, provider: string | undefined): MemberSessionPolicy {
   const session = member.session;
   if (!session) throw new MobileSessionRequestError(409, 'Sessions are not set up for this person yet.');
+  // Account routing reads an empty list as "any account", so no account for this provider means no session.
+  if (!memberAllowsProvider(member, provider)) {
+    throw new MobileSessionRequestError(409, 'This person is not allowed an account for this session.');
+  }
   return {
     workingDirectory: session.workingDirectory,
     metadata: { [MOBILE_PROFILE_METADATA_KEY]: member.profileId },
     yoloMode: true,
-    allowedAccountProfileIds: [...session.allowedAccountProfileIds],
+    failoverProviders: [],
+    // Only this provider's accounts: the default Claude and Codex accounts share an id, so a bare list of ids
+    // would let a session fenced to one use the other.
+    allowedAccountProfileIds: session.allowedAccounts
+      .filter((account) => account.provider === provider)
+      .map((account) => account.id),
   };
 }

@@ -27,7 +27,7 @@ export function createMobileGatewayDomain(ipcRenderer: IpcRenderer, ch: typeof I
       profileId: string;
       workerNodeId: string;
       workingDirectory: string;
-      allowedAccountProfileIds: string[];
+      allowedAccounts: { provider: 'claude' | 'codex'; id: string }[];
     }): Promise<IpcResponse> => ipcRenderer.invoke(ch.MOBILE_GATEWAY_SET_PERSON_SESSION, payload),
 
     mobileGatewayListDevices: (): Promise<IpcResponse> =>

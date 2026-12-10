@@ -155,7 +155,7 @@ describe('mobile-gateway-handlers people', () => {
       profileId: 'p1',
       workerNodeId: 'her-worker',
       workingDirectory: '/home/member/work',
-      allowedAccountProfileIds: ['acct-claude', 'acct-codex'],
+      allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }, { provider: 'codex', id: 'acct-codex' }],
     };
 
     const result = await invoke(IPC_CHANNELS.MOBILE_GATEWAY_SET_PERSON_SESSION, settings);
@@ -164,21 +164,22 @@ describe('mobile-gateway-handlers people', () => {
     expect(registryMocks.setMemberSession).toHaveBeenCalledWith('p1', {
       workerNodeId: 'her-worker',
       workingDirectory: '/home/member/work',
-      allowedAccountProfileIds: ['acct-claude', 'acct-codex'],
+      allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }, { provider: 'codex', id: 'acct-codex' }],
     });
   });
 
   it.each([
     ['a computer that is not paired', { workerNodeId: 'unknown-computer' }],
-    ['an account that is switched off', { allowedAccountProfileIds: ['acct-off'] }],
-    ['an account for another provider', { allowedAccountProfileIds: ['acct-gemini'] }],
-    ['an account that does not exist', { allowedAccountProfileIds: ['acct-missing'] }],
+    ['an account that is switched off', { allowedAccounts: [{ provider: 'claude', id: 'acct-off' }] }],
+    ['an account under the wrong provider', { allowedAccounts: [{ provider: 'codex', id: 'acct-claude' }] }],
+    ['a Gemini account', { allowedAccounts: [{ provider: 'gemini', id: 'acct-gemini' }] }],
+    ['an account that does not exist', { allowedAccounts: [{ provider: 'claude', id: 'acct-missing' }] }],
   ])('refuses %s without saving anything', async (_label, change) => {
     const result = await invoke(IPC_CHANNELS.MOBILE_GATEWAY_SET_PERSON_SESSION, {
       profileId: 'p1',
       workerNodeId: 'her-worker',
       workingDirectory: '/home/member/work',
-      allowedAccountProfileIds: ['acct-claude'],
+      allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }],
       ...change,
     });
 

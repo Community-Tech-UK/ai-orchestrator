@@ -11,6 +11,10 @@ import { normalizeRecoveryNodePlacement } from '../session/session-recovery-node
 import { normalizeRecoveryExecutionLocation } from '../session/session-recovery-execution-location';
 import { requireOpenCodeNativeForkPlacement } from './lifecycle/opencode-native-fork-placement';
 import { isLinearRunSession, linearRunSessionMark } from '../../shared/utils/linear-run-session';
+import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
+import { getMobileDeviceRegistry } from '../mobile-gateway/mobile-device-registry';
+import { memberSessionPolicy } from '../mobile-gateway/mobile-gateway-member-session';
+import { MEMBER_SESSION_NOT_ON_THEIR_COMPUTER } from './lifecycle/member-session-spawn-guard';
 import type {
   Instance,
   InstanceCreateConfig,
@@ -160,6 +164,16 @@ export class InstancePersistenceManager {
       initialContextBlock,
       attachments: config.attachments ?? sourceMessage?.attachments,
     };
+    // A phone-app member's fork stays theirs: on their computer, on the folder and accounts saved for them now (a
+    // provider with none ticked is refused) and never failing over. A removed person has only the source's fence.
+    const memberId = memberProfileIdOf(sourceInstance.metadata);
+    if (memberId) {
+      if (!createConfig.forceNodeId) throw new Error(MEMBER_SESSION_NOT_ON_THEIR_COMPUTER);
+      const member = getMobileDeviceRegistry().getMember(memberId);
+      Object.assign(createConfig, member
+        ? { ...memberSessionPolicy(member, sourceInstance.provider), metadata: createConfig.metadata }
+        : { allowedAccountProfileIds: sourceInstance.allowedAccountProfileIds, failoverProviders: [] });
+    }
     const nativeForkEligible = sourceInstance.provider === 'opencode' && sourceInstance.status === 'idle'
       && config.preserveRuntimeSettings !== false && config.supersedeSource !== true && forkIndex === forkSourceMessages.length
       && this.deps.supportsNativeFork?.(sourceInstance.id) === true;

@@ -10,6 +10,7 @@ import type { CliAdapter } from '../../cli/adapters/adapter-factory';
 import { getLogger } from '../../logging/logger';
 import type { ConversationEndStatus } from '../../../shared/types/history.types';
 import type { Instance, InstanceStatus, InstanceWaitReason, OutputMessage } from '../../../shared/types/instance.types';
+import { memberProfileIdOf } from '../../../shared/utils/mobile-profile-stamp';
 import { emitPluginHook } from '../../plugins/hook-emitter';
 import { normalizeProjectMemoryKey } from '../../memory/project-memory-key';
 import { clearToolOutcomes } from '../../learning/tool-outcome-store';
@@ -181,7 +182,8 @@ export class InstanceTerminationCoordinator {
   }
 
   mineTranscript(instanceId: string, instance: Instance, source: 'terminate' | 'hibernate'): void {
-    if (instance.parentId || instance.outputBuffer.length < 4) {
+    // A phone-app member's conversation never goes into the owner's memory.
+    if (instance.parentId || instance.outputBuffer.length < 4 || memberProfileIdOf(instance.metadata)) {
       return;
     }
 

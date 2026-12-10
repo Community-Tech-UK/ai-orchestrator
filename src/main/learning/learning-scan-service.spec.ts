@@ -164,6 +164,15 @@ describe('LearningScanService.runScan', () => {
     expect(history.loadConversation).not.toHaveBeenCalledWith('e3');
   });
 
+  it("never learns from a phone-app member's conversation", async () => {
+    const history = makeHistoryFake([makeEntry('hers', 5000, { mobileProfileId: 'member-1' })], new Map());
+    const service = new LearningScanService(history, makeProposalsFake(), makeCheckpointsFake());
+
+    await service.runScan({ workspaceId: '/repo' });
+
+    expect(history.loadConversation).not.toHaveBeenCalled();
+  });
+
   it('mines a real correction and creates exactly one governed rule proposal', async () => {
     const entry = makeEntry('e1', 1000);
     const messages = correctionMessages('npm test --flag-x', "unrecognized option '--flag-x'", 'npm test --flag-y');

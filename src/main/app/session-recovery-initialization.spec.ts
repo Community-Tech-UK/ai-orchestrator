@@ -126,6 +126,15 @@ describe('initializeSessionRecoveryRuntime', () => {
     expect(history.archiveInstance.mock.calls.map(([instance]) => instance.id)).toEqual(['root']);
   });
 
+  // The bare last-stop entry carries no label, so a member's session waits for the autosave archive, which does.
+  it("leaves a phone-app member's last-stop session to the autosave archive", async () => {
+    snapshotSessions.value = [lastStopSession('root'), lastStopSession('hers')];
+
+    await initialize(continuityWith({ root: { parentId: null }, hers: { parentId: null, mobileProfileId: 'member-1' } }));
+
+    expect(history.archiveInstance.mock.calls.map(([instance]) => instance.id)).toEqual(['root']);
+  });
+
   it('does not ingest or offer a pre-marker sidechat after startup clears its runtime link', async () => {
     sideChatThreads.value = ['thread-crashed'];
     snapshotSessions.value = [lastStopSession('crashed')];

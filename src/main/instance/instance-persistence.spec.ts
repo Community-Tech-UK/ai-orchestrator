@@ -6,10 +6,16 @@ import type {
   OutputMessage,
 } from '../../shared/types/instance.types';
 import { createDefaultContextInheritance } from '../../shared/types/supervision.types';
+import type { MobileMemberProfile } from '../../shared/types/mobile-gateway.types';
 
 const loadMessagesMock = vi.fn();
 const getInstanceStatsMock = vi.fn();
 const deleteInstanceMock = vi.fn();
+const members = vi.hoisted(() => new Map<string, MobileMemberProfile>());
+
+vi.mock('../mobile-gateway/mobile-device-registry', () => ({
+  getMobileDeviceRegistry: () => ({ getMember: (id: string) => members.get(id) }),
+}));
 
 vi.mock('../memory/output-storage', () => ({
   getOutputStorageManager: () => ({
@@ -85,6 +91,7 @@ describe('InstancePersistenceManager', () => {
     loadMessagesMock.mockReset();
     getInstanceStatsMock.mockReset();
     deleteInstanceMock.mockReset();
+    members.clear();
 
     sourceInstance = createInstance({
       outputBuffer: [message('live-1'), message('live-2'), message('live-3')],
@@ -102,6 +109,64 @@ describe('InstancePersistenceManager', () => {
       getInstance: (id) => (id === sourceInstance.id ? sourceInstance : undefined),
       createInstance: createInstanceMock,
     });
+  });
+
+  // The owner can fork a phone-app member's session; the copy is still that person's.
+  it("keeps a member's fork on their computer, account fence and provider", async () => {
+    sourceInstance.metadata = { mobileProfileId: 'member-1' };
+    sourceInstance.executionLocation = { type: 'remote', nodeId: 'her-worker' };
+    sourceInstance.allowedAccountProfileIds = ['acct-claude'];
+    loadMessagesMock.mockResolvedValue([]);
+
+    await manager.forkInstance({ instanceId: sourceInstance.id });
+
+    expect(createInstanceMock).toHaveBeenCalledWith(expect.objectContaining({
+      forceNodeId: 'her-worker', allowedAccountProfileIds: ['acct-claude'], failoverProviders: [],
+      metadata: { mobileProfileId: 'member-1' },
+    }));
+  });
+
+  const ticked = (...allowedAccounts: { provider: 'claude' | 'codex'; id: string }[]) => members.set('member-1', {
+    profileId: 'member-1', name: 'Second person', createdAt: 1,
+    session: { workerNodeId: 'her-worker', workingDirectory: '/home/member/work', allowedAccounts },
+  });
+
+  it("gives a member's fork the accounts and folder saved for them now, not the ones it started with", async () => {
+    sourceInstance.metadata = { mobileProfileId: 'member-1' };
+    sourceInstance.executionLocation = { type: 'remote', nodeId: 'her-worker' };
+    sourceInstance.allowedAccountProfileIds = ['acct-a', 'acct-since-unticked'];
+    ticked({ provider: 'claude', id: 'acct-a' });
+    loadMessagesMock.mockResolvedValue([]);
+
+    await manager.forkInstance({ instanceId: sourceInstance.id });
+
+    expect(createInstanceMock).toHaveBeenCalledWith(expect.objectContaining({
+      allowedAccountProfileIds: ['acct-a'], workingDirectory: '/home/member/work', failoverProviders: [],
+      forceNodeId: 'her-worker', metadata: { mobileProfileId: 'member-1' },
+    }));
+  });
+
+  it("refuses to fork a member's session on a provider they are no longer allowed", async () => {
+    sourceInstance.metadata = { mobileProfileId: 'member-1' };
+    sourceInstance.executionLocation = { type: 'remote', nodeId: 'her-worker' };
+    ticked({ provider: 'codex', id: 'acct-codex' });
+    loadMessagesMock.mockResolvedValue([]);
+
+    await expect(manager.forkInstance({ instanceId: sourceInstance.id })).rejects.toThrow('not allowed an account');
+    expect(createInstanceMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['never reached their computer', { type: 'local' as const }, undefined],
+    ['would start over on default settings', { type: 'remote' as const, nodeId: 'her-worker' }, false],
+  ])("refuses to fork a member's session that %s", async (_label, executionLocation, preserveRuntimeSettings) => {
+    sourceInstance.metadata = { mobileProfileId: 'member-1' };
+    sourceInstance.executionLocation = executionLocation;
+    loadMessagesMock.mockResolvedValue([]);
+
+    await expect(manager.forkInstance({ instanceId: sourceInstance.id, preserveRuntimeSettings }))
+      .rejects.toThrow('belongs to another person on your phone app');
+    expect(createInstanceMock).not.toHaveBeenCalled();
   });
 
   it('forks against the combined stored and live transcript', async () => {

@@ -57,7 +57,6 @@ import type {
   OutputMessage,
   RuntimeChangeRequest
 } from '../../shared/types/instance.types';
-import { createPromptHistoryEntryId } from '../../shared/types/prompt-history.types';
 import { generateId, generateInstanceId } from '../../shared/utils/id-generator';
 import { addAllowedRoot } from '../security/path-validator';
 import {
@@ -139,7 +138,7 @@ import {
   type HistoryRestoreCoordinatorOptions,
   type HistoryRestoreCoordinatorResult,
 } from '../history/history-restore-coordinator';
-import { getPromptHistoryService } from '../prompt-history/prompt-history-service';
+import { recordSentPrompt } from '../prompt-history/record-sent-prompt';
 import { resolveSpawnReasoningEffort } from './lifecycle/reasoning-effort-resolution';
 import {
   INPUT_CONTEXT_DEADLINE_MS,
@@ -1648,24 +1647,7 @@ export class InstanceManager extends EventEmitter {
     throwIfInstanceInputAborted(options?.signal);
 
     const recordPromptHistory = (): void => {
-      if (options?.isRetry || internalSource || !message.trim()) return;
-      try {
-        getPromptHistoryService().record({
-          instanceId,
-          id: createPromptHistoryEntryId(),
-          text: message.trim(),
-          createdAt: Date.now(),
-          projectPath: instance.workingDirectory,
-          provider: instance.provider,
-          model: instance.currentModel,
-          wasSlashCommand: Boolean(resolvedCommandName),
-        });
-      } catch (error) {
-        logger.warn('Failed to record prompt history in main process', {
-          instanceId,
-          ...errorDiagnostic(error),
-        });
-      }
+      if (!options?.isRetry && !internalSource) recordSentPrompt(instance, message, Boolean(resolvedCommandName));
     };
     if (!deferInputCommitUntilDispatch) recordPromptHistory();
 

@@ -39,7 +39,10 @@ const MobileGatewaySetPersonSessionPayloadSchema = z.object({
   profileId: z.string().min(1).max(200),
   workerNodeId: z.string().min(1).max(200),
   workingDirectory: z.string().min(1).max(1000),
-  allowedAccountProfileIds: z.array(z.string().min(1).max(200)).min(1).max(50),
+  allowedAccounts: z.array(z.object({
+    provider: z.enum(['claude', 'codex']),
+    id: z.string().min(1).max(200),
+  })).min(1).max(50),
 });
 
 /** Worker computers, connected now or paired before, by name. */
@@ -221,17 +224,17 @@ export function registerMobileGatewayHandlers(): void {
     validatedHandler(
       IPC_CHANNELS.MOBILE_GATEWAY_SET_PERSON_SESSION,
       MobileGatewaySetPersonSessionPayloadSchema,
-      async ({ profileId, workerNodeId, workingDirectory, allowedAccountProfileIds }): Promise<IpcResponse> => {
+      async ({ profileId, workerNodeId, workingDirectory, allowedAccounts }): Promise<IpcResponse> => {
         if (!listComputers().some((computer) => computer.id === workerNodeId)) {
           throw new Error('That computer is not paired with Harness.');
         }
-        const known = new Set(listAccounts().map((account) => account.id));
-        if (!allowedAccountProfileIds.every((id) => known.has(id))) {
+        const known = new Set(listAccounts().map((account) => `${account.provider}:${account.id}`));
+        if (!allowedAccounts.every((account) => known.has(`${account.provider}:${account.id}`))) {
           throw new Error('Choose only Claude or Codex accounts that are set up and switched on.');
         }
         return {
           success: true,
-          data: getMobileDeviceRegistry().setMemberSession(profileId, { workerNodeId, workingDirectory, allowedAccountProfileIds }),
+          data: getMobileDeviceRegistry().setMemberSession(profileId, { workerNodeId, workingDirectory, allowedAccounts }),
         };
       },
       { errorCode: 'MOBILE_GATEWAY_SET_PERSON_SESSION_FAILED' },

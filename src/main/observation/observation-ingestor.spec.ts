@@ -57,6 +57,17 @@ describe('ObservationIngestor', () => {
     });
   });
 
+  it("captures nothing from a phone-app member's session", () => {
+    const instances = new Map([['member', { metadata: { mobileProfileId: 'member-1' } }], ['inst-1', { metadata: {} }]]);
+    Object.assign(mockInstanceManager, { getInstance: (id: string) => instances.get(id) });
+    ingestor.initialize(mockInstanceManager);
+
+    emitOutput('her private words', 'member');
+    expect(ingestor.getBufferSize()).toBe(0);
+    emitOutput("the owner's words", 'inst-1');
+    expect(ingestor.getBufferSize()).toBe(1);
+  });
+
   describe('initialization', () => {
     it('should initialize and attach listeners', () => {
       const listenerCountBefore = mockInstanceManager.listenerCount('provider:normalized-event');

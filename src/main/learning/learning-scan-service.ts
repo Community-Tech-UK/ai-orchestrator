@@ -181,7 +181,7 @@ export class LearningScanService {
     try {
       const entries = this.history
         .getEntries({ workingDirectory: params.workspaceId })
-        .filter((entry) => entry.endedAt > sinceTs)
+        .filter((entry) => entry.endedAt > sinceTs && !entry.mobileProfileId)
         .sort((a, b) => a.endedAt - b.endedAt)
         .slice(0, sessionLimit);
 

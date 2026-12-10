@@ -142,11 +142,12 @@ describe('HistoryRestoreCoordinator for the Sort out agent', () => {
       profileId: 'member-1',
       name: 'Second person',
       createdAt: 1,
-      session: { workerNodeId: 'her-worker', workingDirectory: FOLDER, allowedAccountProfileIds: ['acct-claude'] },
+      session: { workerNodeId: 'her-worker', workingDirectory: FOLDER, allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }] },
     };
     members.set('member-1', member);
     loadConversation.mockResolvedValue(conversation({
       mobileProfileId: 'member-1',
+      accountProfileId: 'acct-claude',
       executionLocation: { type: 'remote', nodeId: 'her-worker' },
     }));
 

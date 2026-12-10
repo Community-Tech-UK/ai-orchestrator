@@ -282,7 +282,7 @@ export class ProjectMemoryBriefService {
       projectScope: 'current',
       source: 'history-transcript',
       limit: scanLimit,
-    });
+    }).filter((entry) => !entry.mobileProfileId);
     const candidates: BriefCandidate[] = [];
 
     for (const entry of entries.slice(0, HISTORY_EXPAND_LIMIT)) {

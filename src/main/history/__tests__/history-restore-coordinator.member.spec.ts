@@ -25,7 +25,7 @@ const member: MobileMemberProfile = {
   session: {
     workerNodeId: 'her-worker',
     workingDirectory: '/home/member/work',
-    allowedAccountProfileIds: ['acct-claude'],
+    allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }],
   },
 };
 
@@ -48,11 +48,12 @@ function conversation(overrides: Partial<ConversationData['entry']> = {}): Conve
       sessionId: 'native-session',
       historyThreadId: 'history-thread',
       provider: 'claude',
+      accountProfileId: 'acct-claude',
       executionLocation: { type: 'remote', nodeId: 'her-worker' },
       mobileProfileId: 'member-1',
       ...overrides,
     },
-    messages: [message('u1', 'user', 'Plan my week'), message('u2', 'user', 'Continue')],
+    messages: [message('u1', 'user', 'Plan my week'), message('a1', 'assistant', 'Here is a plan'), message('u2', 'user', 'Continue')],
   };
 }
 
@@ -120,6 +121,39 @@ describe('HistoryRestoreCoordinator for a phone-app member', () => {
     for (const [config] of createInstance.mock.calls as [Record<string, unknown>][]) {
       expect(config['workingDirectory']).toBe('/home/member/work');
     }
+  });
+
+  // A resume keeps the account the conversation ran on without asking routing again, so it is checked here.
+  it.each([
+    ['one since unticked', { accountProfileId: 'acct-removed-tick' }, undefined],
+    ['the default one, never ticked', { accountProfileId: undefined }, undefined],
+    ['one chosen at restore that they are not allowed', {}, 'acct-owner-only'],
+  ])('refuses to continue on %s, and starts nothing', async (_label, entry, requested) => {
+    loadConversation.mockResolvedValue(conversation(entry));
+
+    await expect(coordinator.restore(manager, 'entry-1', { accountProfileId: requested }))
+      .rejects.toMatchObject({ code: 'MEMBER_NO_ACCOUNT' });
+    expect(createInstance).not.toHaveBeenCalled();
+  });
+
+  // With nothing to resume natively no account is named, so routing picks one inside the fence.
+  it('replays on a ticked account a conversation that cannot resume natively', async () => {
+    loadConversation.mockResolvedValue(conversation({ accountProfileId: 'acct-removed-tick', nativeResumeFailedAt: Date.now() }));
+
+    await coordinator.restore(manager, 'entry-1');
+
+    expect(createInstance).toHaveBeenCalled();
+    for (const [config] of createInstance.mock.calls as [Record<string, unknown>][]) {
+      expect(config['accountProfileId']).toBeUndefined();
+      expect(config['allowedAccountProfileIds']).toEqual(['acct-claude']);
+    }
+  });
+
+  it('refuses a conversation on an AI its person is allowed no account of any more, and starts nothing', async () => {
+    members.set('member-1', { ...member, session: { ...member.session!, allowedAccounts: [{ provider: 'codex', id: 'acct-codex' }] } });
+
+    await expect(coordinator.restore(manager, 'entry-1')).rejects.toMatchObject({ code: 'MEMBER_NO_ACCOUNT' });
+    expect(createInstance).not.toHaveBeenCalled();
   });
 
   it('refuses a conversation that ran on a computer no longer set up for its person, and starts nothing', async () => {
