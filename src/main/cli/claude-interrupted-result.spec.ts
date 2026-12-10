@@ -65,4 +65,22 @@ describe('installed Claude interrupted result classification', () => {
       expect(sendInput).not.toHaveBeenCalled();
     } finally { unsubscribe(); continuation.stop(); }
   });
+
+  it.each([
+    { name: 'no terminal reason', raw: { type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Upstream request failed' } },
+    { name: 'a non-Stop terminal reason', raw: { type: 'result', subtype: 'error_during_execution', terminal_reason: 'model_error', is_error: true, result: 'Upstream request failed' } },
+  ])('keeps a genuine failed result with $name an error through real provider ingress', ({ raw }) => {
+    const adapter = new EventEmitter();
+    const normalized = vi.fn();
+    const unsubscribe = observeAdapterRuntimeEvents(adapter, (event) => normalized(event.event));
+    try {
+      adapter.emit('complete', parseClaudeOutput(JSON.stringify(raw), 'failed-response', () => undefined));
+
+      expect(normalized).toHaveBeenCalledTimes(1);
+      const [event] = normalized.mock.calls[0] as [{ kind: string; turnErrored?: boolean; turnEnding?: { evidence?: string; autoContinueSuppressed?: boolean } }];
+      expect(event).toMatchObject({ kind: 'complete', turnErrored: true });
+      expect(event.turnEnding?.evidence).not.toBe('client_cancelled');
+      expect(event.turnEnding?.autoContinueSuppressed).not.toBe(true);
+    } finally { unsubscribe(); }
+  });
 });
