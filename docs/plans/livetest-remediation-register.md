@@ -801,6 +801,7 @@ A resume always carries the overlay (the same text the session started with). Fi
 | ID | Priority | Status / observed defect | Evidence | Acceptance owner |
 | --- | --- | --- | --- | --- |
 | LT-1200 | P1 | **REPRODUCED LIVE 2026-11-21 in the installed app; NOT FIXED (needs a decision on what a hardened, non-YOLO Codex session may write).** Every shell command in a hardened Codex session that is not in YOLO mode fails at once with `sandbox-exec: sandbox_apply: Operation not permitted` (exit 71), because Codex wraps each command in its own macOS sandbox inside Harness's. | [Codex exec progress live test, 21 November](2026-10-15-codex-exec-progress_livetest.md#evidence-run--2026-11-21-hardened-launch-from-a-root-session); [detail](#lt-1200) | Codex exec progress live test |
+| LT-1209 | P3 | **REPRODUCED LIVE 2026-12-07; FIX WRITTEN 2026-12-08 (`scripts/remote-ios/setup.js` writes a `~/.profile` block), tested in a temporary home; not yet applied to this Mac's real home or re-run in a live Codex session.** The iPhone redirect (`~/.local/bin/xcodebuild`, `xcrun`, `maestro`) is skipped when an agent runs its command through a login `sh` (`sh -lc`): macOS's `/etc/profile` (`path_helper`) puts `/usr/bin` ahead of `~/.local/bin`, and `~/.zprofile` is not read by `sh`. A Codex session did this (`rtk proxy sh -lc '...'`) and `command -v xcodebuild` answered `/usr/bin/xcodebuild`, so a real build would have started on this Mac. | [iPhone builds on the test Mac live test, 7 December](2026-11-12-iphone-builds-on-test-mac_plan_livetest.md#evidence-run--2026-12-07); [detail](#lt-1209) | iPhone builds on the test Mac live test |
 
 ## LT-1152
 
@@ -17349,6 +17350,44 @@ sessions pass `danger-full-access`, so Codex applies no sandbox of its own and i
 - Acceptance: both checks in the Codex exec progress live test pass in a hardened Codex session
   started with `spawn_child hardened:true` from a root session in the rebuilt app, and a
   `touch` in the working directory from that session is refused.
+
+
+## LT-1209
+
+### LT-1209 — the iPhone redirect is bypassed when an agent runs commands through a login `sh`
+
+**Status: reproduced live 7 December 2026 in a dev app on this Mac. Fix written 8 December 2026: `scripts/remote-ios/setup.js` adds a marked `export PATH="$HOME/.local/bin:$PATH"` block to `~/.profile` (tests: `remote-ios.spec.ts`, `remote-ios.darwin.spec.ts`). Open until `setup.js` is run from the root checkout and the live Codex acceptance below passes.**
+
+### Observed behaviour
+
+7 December 2026, about 04:45Z: five dev-app sessions in `~/work/heyfocus` were asked to print
+`command -v xcodebuild xcrun` and then, only if both were under `~/.local/bin`, run the build. The
+first Codex session ran `/bin/zsh -lc "rtk proxy sh -lc '...'"` and printed `/usr/bin/xcodebuild`,
+`/usr/bin/xcrun` and a PATH with `/usr/bin` ahead of `~/.local/bin` (`shell=/bin/sh`). Three later
+Codex sessions ran plain `/bin/zsh -lc` and got `~/.local/bin` first, so it depends on how the agent
+wraps its command. (In that first run the dev app also lacked the `aio-mcp` build, so the session
+marker was unset; that is a test-setup gap and is not what this defect is about.)
+
+Reproduced without any agent: `env -i HOME=$HOME PATH="$HOME/.local/bin:/usr/bin:/bin" /bin/sh -lc 'command -v xcodebuild'`
+prints `/usr/bin/xcodebuild`, while the same with `/bin/zsh -lc` prints `~/.local/bin/xcodebuild`.
+
+### Root cause
+
+A login `sh` on macOS reads `/etc/profile`, which runs `path_helper`; it moves the system folders
+to the front of PATH. `~/.zprofile` and `~/.zshrc` (where `~/.local/bin` is put first) are not read
+by `sh`, and there is no `~/.profile`. `buildCliPath` (`src/main/cli/cli-environment.ts`) does put
+`~/.local/bin` ahead of `/usr/bin` in the environment Harness hands the tool; the reordering
+happens afterwards, inside the tool's own shell.
+
+### Required behaviour and acceptance
+
+- A session's `xcodebuild`, `xcrun simctl` and `maestro` reach the redirect whether the agent's
+  shell is zsh, bash or a login `sh`. One option is for `scripts/remote-ios/setup.js` to also make
+  `~/.local/bin` first in `~/.profile` (read by a login `sh`); another is for Harness to set `ENV`
+  or equivalent for the tool. Choose by testing against Codex's `sh -lc` wrapping.
+- Acceptance: in a Codex session, `sh -lc 'command -v xcodebuild xcrun'` prints the two
+  `~/.local/bin` paths, and `sh -lc 'xcodebuild -project ios/App/App.xcodeproj -scheme App build'`
+  in `~/work/heyfocus` exits 64 with the aio-ios line.
 
 
 ## LT-1036
