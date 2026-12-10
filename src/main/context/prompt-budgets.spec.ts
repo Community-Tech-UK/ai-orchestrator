@@ -108,22 +108,28 @@ const BUDGET = {
   // worker prompt). Measured: worker 8,342, ordinary worker 7,582, livetest worker 7,870, resume 8,784 / 8,024, resume + conflicts
   // 9,806 / 9,046, step-up 10,504 / 9,744, livetest step-up 10,032, reminder 2,426, ticket worker 6,276, ticket resume 6,637,
   // ticket step-up 8,299; rounded up to 100.
-  queueWorker: { chars: 8400, render: () => buildWorkerPrompt(closeOut) },
-  queueWorkerOrdinary: { chars: 7600, render: () => buildWorkerPrompt(queue) },
+  // 9 Dec 2026 (leaner sessions, Step 7): the missing-tool rules (report, schema, example, authority, cross-project) moved
+  // into the description of `plan_queue_report_capability_gap`; a local queue prompt keeps one pointer line (the remote
+  // variant keeps the full text and is not logged here). About 1,516 characters shorter on every prompt that carried them.
+  // Measured: worker 6,826 / 6,066 ordinary, livetest worker 6,354, resume 7,268 / 6,508, resume + conflicts 8,290 / 7,530,
+  // step-up 8,988 / 8,228, livetest step-up 8,516, verifier 8,815 / 8,480, livetest verifier 6,811, triage 6,365, ticket
+  // worker 4,760, ticket resume 5,121, ticket step-up 6,783; each ceiling is the new size rounded up to 100.
+  queueWorker: { chars: 6900, render: () => buildWorkerPrompt(closeOut) },
+  queueWorkerOrdinary: { chars: 6100, render: () => buildWorkerPrompt(queue) },
   // 13 Nov: the livetest worker starts its dev app on the test Mac with a named command and port, instead of building
   // here. Measured: livetest worker 5,289, livetest step-up 7,321 before the capability-gap rules. 14 Nov (Step 8): it
   // no longer repeats the autonomy rules in its own bullet; ceilings round up to 100 (see the 14 Nov note above).
   // 9 Dec 2026 (upkeep plan 13, Step 2): the register-archive line added 209 characters to the livetest worker and so to the
   // livetest step-up that contains it. Measured: livetest worker 7,661, livetest step-up 9,823; rounded up to 100.
-  queueLivetestWorker: { chars: 7900, render: () => buildWorkerPrompt({ ...queue, kind: 'livetests' }) },
+  queueLivetestWorker: { chars: 6400, render: () => buildWorkerPrompt({ ...queue, kind: 'livetests' }) },
   queueFix: { chars: 1400, render: () => buildFixPrompt(1, 3, [{ severity: 'high', confidence: 90, summary: 'The fixture retry is missing.', file: 'fixture.ts:1', evidence: 'Pinned evidence.' }]) },
   // 26 Nov: the conflict prompt gained Phase B Step 8(i) (prefer the base branch; regenerate generated files with the repository's own generators). Measured: conflict 1,020, continue + conflict 1,189, resume + conflicts 8,837; ceilings round up to 100.
   queueConflict: { chars: 1100, render: () => buildConflictPrompt('main', ['fixture.ts']) },
   queueGateFailure: { chars: 500, render: () => buildGateFailurePrompt('npm run lint', 'Pinned failure output') },
   queueActiveDocuments: { chars: 1000, render: () => buildActiveDocumentsPrompt(['/workspace/docs/fixture_plan.md']) },
   // The resumed worker carries that same dependency-preserving rule (3,759 chars).
-  queueResume: { chars: 8800, render: () => buildResumePrompt(closeOut, 'Continue verified earlier work') },
-  queueResumeOrdinary: { chars: 8100, render: () => buildResumePrompt(queue, 'Continue verified earlier work') },
+  queueResume: { chars: 7300, render: () => buildResumePrompt(closeOut, 'Continue verified earlier work') },
+  queueResumeOrdinary: { chars: 6600, render: () => buildResumePrompt(queue, 'Continue verified earlier work') },
   // Nov-07: every worker turn now ends with the plan_queue_report_ready instruction (about 650 characters; later turns
   // add a shorter "report again" clause). Renders: worker 4,510, livetest worker 5,010, fix 1,352, conflict 574,
   // gate failure 452, active documents 983, resume 4,901, continue + conflicts 743, resume + conflicts 5,477,
@@ -134,12 +140,12 @@ const BUDGET = {
   // 8 Nov (replay onto main with the Oct-2 stack): the stack's Status-block, root-history, foreground-checks and step-scope rules sit on top of main's deferred-checks wording. Measured: worker 5,189, resume 5,631, resume + conflicts 6,207, step-up 7,221, livetest step-up 7,224, triage 4,763; ceilings round up to 100.
   queueContinue: { chars: 200, render: () => buildContinuePrompt(queue, 'Continue verified earlier work') },
   queueContinueConflict: { chars: 1300, render: () => buildContinuePrompt(queue, 'Continue verified earlier work') + conflictAddendum() },
-  queueResumeConflict: { chars: 9900, render: () => buildResumePrompt(closeOut, 'Continue verified earlier work') + conflictAddendum() },
-  queueResumeConflictOrdinary: { chars: 9100, render: () => buildResumePrompt(queue, 'Continue verified earlier work') + conflictAddendum() },
-  queueStepUp: { chars: 10600, render: () => buildStepUpPrompt(closeOut, 3, findings) },
-  queueStepUpOrdinary: { chars: 9800, render: () => buildStepUpPrompt(queue, 3, findings) },
+  queueResumeConflict: { chars: 8300, render: () => buildResumePrompt(closeOut, 'Continue verified earlier work') + conflictAddendum() },
+  queueResumeConflictOrdinary: { chars: 7600, render: () => buildResumePrompt(queue, 'Continue verified earlier work') + conflictAddendum() },
+  queueStepUp: { chars: 9000, render: () => buildStepUpPrompt(closeOut, 3, findings) },
+  queueStepUpOrdinary: { chars: 8300, render: () => buildStepUpPrompt(queue, 3, findings) },
   // 9 Dec 2026 (upkeep plan 13, Step 2): same register-archive line; measure given above the livetest worker entry.
-  queueLivetestStepUp: { chars: 10100, render: () => buildStepUpPrompt({ ...queue, kind: 'livetests' }, 3, findings) },
+  queueLivetestStepUp: { chars: 8600, render: () => buildStepUpPrompt({ ...queue, kind: 'livetests' }, 3, findings) },
   queueWorkerReminder: { chars: 2500, render: () => buildWorkerReminderPrompt(item.id, 1, 2, WORKER_WAIT_RULE) },
   queueWorkerRetry: { chars: 100, render: () => QUEUE_WORKER_RETRY_PROMPT },
   queueVerifierReminder: { chars: 1300, render: () => buildVerifierReminderPrompt(item.id, 1, 2) },
@@ -150,18 +156,18 @@ const BUDGET = {
   // _livetest.md (~110 chars on every worker prompt; measured: 4,623 / 5,123 / 5,014 / 5,590 / 6,576 / 7,076). The verifier gained
   // the finding-kind rules, the plan deferral rules and the PASS/FAIL example calls: 7,080 / 5,550.
   // 26 Nov (October follow-ups 4c): one rating rule tells the verifier when a finding is critical or high (about 195 characters). Measured: 9,996 / 8,327, rounded up to 100.
-  queueVerifier: { chars: 10400, render: () => buildVerifierPrompt(closeOutVerifier) },
-  queueVerifierOrdinary: { chars: 10000, render: () => buildVerifierPrompt(verifier) },
-  queueLivetestVerifier: { chars: 8400, render: () => buildVerifierPrompt({ ...verifier, kind: 'livetests' }) },
+  queueVerifier: { chars: 8900, render: () => buildVerifierPrompt(closeOutVerifier) },
+  queueVerifierOrdinary: { chars: 8500, render: () => buildVerifierPrompt(verifier) },
+  queueLivetestVerifier: { chars: 6900, render: () => buildVerifierPrompt({ ...verifier, kind: 'livetests' }) },
   // 17 Nov (Linear step 4): the five ticket prompts, measured with the small fixture brief above (worker 5,956, fix 1,806, resume 6,317, step-up 7,849, checker 6,100) and rounded up to 100.
   // They share the plan prompts' rules by import; a ticket's own text adds up to 12,000 characters inside its block.
-  queueTicketWorker: { chars: 6300, render: () => buildTicketWorkerPrompt(ticketPrompt) },
+  queueTicketWorker: { chars: 4800, render: () => buildTicketWorkerPrompt(ticketPrompt) },
   queueTicketFix: { chars: 2050, render: () => buildTicketFixPrompt(ticketPrompt, 1, 3, findings) },
-  queueTicketResume: { chars: 6700, render: () => buildTicketResumePrompt(ticketPrompt, 'Continue verified earlier work') },
-  queueTicketStepUp: { chars: 8300, render: () => buildTicketStepUpPrompt(ticketPrompt, 3, findings) },
+  queueTicketResume: { chars: 5200, render: () => buildTicketResumePrompt(ticketPrompt, 'Continue verified earlier work') },
+  queueTicketStepUp: { chars: 6800, render: () => buildTicketStepUpPrompt(ticketPrompt, 3, findings) },
   queueTicketChecker: { chars: 6200, render: () => buildTicketCheckerPrompt({ ...ticketPrompt, baseBranch: 'main', gates: ['npm run lint', 'npm run test:quiet'] }) },
   // 16 Nov (merge): main's capability-gap triage wording plus the tool-discovery steps (LT-722): 7,881 chars, rounded to 100.
-  queueTriage: { chars: 7900, render: () => buildTriagePrompt('run-budget', ['/workspace/docs/fixture_plan.md']) },
+  queueTriage: { chars: 6400, render: () => buildTriagePrompt('run-budget', ['/workspace/docs/fixture_plan.md']) },
   structuredReview: { chars: 3700, render: () => buildStructuredReviewPrompt('Review the fixture', 'Pinned implementation', REVIEW_ANGLES[0], ['fixture.ts']) },
   tieredReview: { chars: 4600, render: () => buildTieredReviewPrompt('Review the fixture', 'Pinned implementation', REVIEW_ANGLES[0], ['fixture.ts']) },
   structuredRepair: { chars: 1300, render: () => buildReviewFormatRepairPrompt('structured', 'Pinned invalid response') },

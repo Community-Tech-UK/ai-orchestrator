@@ -75,7 +75,7 @@ describe('orchestrator-mcp-stable-tools', () => {
       const tools = createStableOrchestratorTools(stubTools(), { remoteWorkersConnected: false });
       const byName = (name: string) => tools.find((tool) => tool.name === name)!;
 
-      const found = (await byName(ORCHESTRATOR_TOOL_SEARCH_NAME).handler({ query: 'terminate_node_instance' })) as { matches: Array<{ name: string }> };
+      const found = (await byName(ORCHESTRATOR_TOOL_SEARCH_NAME).handler({ query: 'terminate_node_instance' })) as { matches: { name: string }[] };
       expect(found.matches.map((match) => match.name)).toContain('terminate_node_instance');
       await expect(byName(ORCHESTRATOR_TOOL_DESCRIBE_NAME).handler({ name: 'run_on_node' })).resolves.toMatchObject({
         name: 'run_on_node',
@@ -135,5 +135,24 @@ describe('orchestrator-mcp-stable-tools', () => {
       });
       expect(tools.map((tool) => tool.name)).not.toContain(name);
     }
+  });
+
+  // The Codex reviewer gets this stable form (orchestrator-tools-mcp-config.spec.ts). The missing-tool rules moved out
+  // of its prompt into this tool's description, so it must be able to read that description in full.
+  it('lets a stable-form session read the full missing-tool rules of plan_queue_report_capability_gap', async () => {
+    const { createOrchestratorToolsForwarderTools } = await import('./orchestrator-tools-mcp-forwarder');
+    const { CAPABILITY_TOOL_SPECS } = await import('./plan-queue-capability-tools');
+    const name = 'plan_queue_report_capability_gap';
+    const tools = createStableOrchestratorTools(createOrchestratorToolsForwarderTools({ call: async () => ({}) }));
+    expect(ORCHESTRATOR_CORE_TOOL_NAMES).not.toContain(name);
+    expect(tools.map((tool) => tool.name)).not.toContain(name);
+
+    const described = await tools.find((tool) => tool.name === ORCHESTRATOR_TOOL_DESCRIBE_NAME)!.handler({ name });
+    expect(described).toMatchObject({
+      name, description: CAPABILITY_TOOL_SPECS[name].description, invocation: { tool: ORCHESTRATOR_TOOL_EXECUTE_NAME, name },
+    });
+    const search = tools.find((tool) => tool.name === ORCHESTRATOR_TOOL_SEARCH_NAME)!;
+    const found = (await search.handler({ query: 'capability gap missing tool' })) as { matches: { name: string }[] };
+    expect(found.matches.map((match) => match.name)).toContain(name);
   });
 });

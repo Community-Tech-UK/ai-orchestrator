@@ -57,7 +57,11 @@ const BUDGET = {
   // Dec-09: `skipWhenUnchanged` on create_automation and update_automation (a built-in folder or web page test that
   // decides whether a scheduled run starts the AI; descriptions kept short) takes the full set to 94,494 bytes
   // (about 93,570 before); next 1 KiB ceiling is 95,232.
-  orchestratorFull: { bytes: 95232, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // Dec-09 (later, leaner sessions Step 7): the missing-tool rules moved out of every queue prompt into the description of
+  // plan_queue_report_capability_gap (470 to 1,801 characters, under the 2,048 Claude Code keeps), which takes the full
+  // set to 96,244 bytes (+1,750); next 1 KiB ceiling is 96,256. The deferred and stable lists hold only core tools and
+  // did not move (measured 9,147 / 3,196 and 9,457 / 3,506 against unchanged ceilings).
+  orchestratorFull: { bytes: 96256, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10240, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

@@ -10,17 +10,22 @@ export function hasHarnessRuntimeLauncher(repoRoot: string): boolean {
   return existsSync(path.join(repoRoot, 'scripts/remote-checks/dev-app.js'));
 }
 
+/** The static missing-tool rules a queue job needs only when a check cannot run; a local job reads them from this tool. */
+const GAP_TOOL = 'plan_queue_report_capability_gap';
+
 export function capabilityRules(repoRoot?: string, remote = false): string[] {
   const runbook = repoRoot && path.join(repoRoot, 'docs/plans/livetest-capability-repair-runbook.md');
   return [
     '- Investigate missing tools, stale builds, fixtures and test controls before asking a human. Check tool discovery, health and safe alternatives; record recent, redacted observations.',
-    remote
-      ? '- This computer has no Harness tools. Put investigated gaps in `capability_gaps` in your existing turn report file (up to eight); the coordinator authenticates and retains them before clearing that report. End the turn with the original checks open.'
-      : '- Report your own evidence through `plan_queue_report_capability_gap`: item_id, or run_id and exact document_path for triage. After acceptance of a technical gap, keep the original check open and end your turn; Harness saves your work and creates a linked bounded repair plan.',
-    '- Follow the gap schema below: stable lowercase capabilityKey/provider, exact acceptance text in check, current Unix milliseconds in observedAt, and a bounded implementation proposal. Other platform values: windows/linux/any; other classifications: setup/human-authority/human-input. Include no secrets or raw session contents.',
-    `- Complete gap example; use your actual observations: ${JSON.stringify({ capabilityKey: 'owned-test-session', check: 'Create an owned test session', requiredAction: 'Create a disposable restricted session', platform: 'macos', provider: 'codex', classification: 'capability', attempts: [{ operation: 'Find owned session controls', observedAt: Date.now(), result: 'No creation control found.' }], alternative: 'Production sessions are outside test authority.', expectedResult: 'Session responds, then is removed.', implementation: 'Extend the test-owned session interface; test ownership and cleanup.' })}`,
-    '- Capture grants no authority. Implementation needs existing user authority for the source repository; only the owning parent can enable `plan_queue_authorize_capability_repairs`. Repairs cannot create another repair run: report the prerequisite and stop.',
-    '- For a control owned by Harness or another project, give its repository path on the computer running the queue in repairRepository (other paths are refused) for owner handoff, not permission to edit there. Do not work around missing Harness controls by changing the blocked application.',
+    ...(remote
+      ? [
+        '- This computer has no Harness tools. Put investigated gaps in `capability_gaps` in your existing turn report file (up to eight); the coordinator authenticates and retains them before clearing that report. End the turn with the original checks open.',
+        '- Follow the gap schema below: stable lowercase capabilityKey/provider, exact acceptance text in check, current Unix milliseconds in observedAt, and a bounded implementation proposal. Other platform values: windows/linux/any; other classifications: setup/human-authority/human-input. Include no secrets or raw session contents.',
+        `- Complete gap example; use your actual observations: ${JSON.stringify({ capabilityKey: 'owned-test-session', check: 'Create an owned test session', requiredAction: 'Create a disposable restricted session', platform: 'macos', provider: 'codex', classification: 'capability', attempts: [{ operation: 'Find owned session controls', observedAt: Date.now(), result: 'No creation control found.' }], alternative: 'Production sessions are outside test authority.', expectedResult: 'Session responds, then is removed.', implementation: 'Extend the test-owned session interface; test ownership and cleanup.' })}`,
+        '- Capture grants no authority. Implementation needs existing user authority for the source repository; only the owning parent can enable `plan_queue_authorize_capability_repairs`. Repairs cannot create another repair run: report the prerequisite and stop.',
+        '- For a control owned by Harness or another project, give its repository path on the computer running the queue in repairRepository (other paths are refused) for owner handoff, not permission to edit there. Do not work around missing Harness controls by changing the blocked application.',
+      ]
+      : [`- When a check cannot run because a tool, fixture or setup is missing, investigate it first, then read the description of \`${GAP_TOOL}\` (find it with tool search if it is not listed) and follow it.`]),
     ...(runbook && existsSync(runbook) ? [`- For this Harness checkout, also read the operational runbook at ${runbook}.`] : []),
   ];
 }

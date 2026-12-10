@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { getPath: () => os.tmpdir() } }));
 vi.mock('../operator/operator-database', () => ({ defaultOperatorDbPath: () => '/tmp/never-opened.db' }));
+import { CAPABILITY_TOOL_SPECS } from './plan-queue-capability-tools';
+import { capabilityRules } from '../plan-queue/plan-queue-capability-prompts';
 import { OrchestratorToolsRpcServer } from './orchestrator-tools-rpc-server';
 import {
   createPlanQueueToolDefinitions,
@@ -340,5 +342,40 @@ describe('plan queue tool replies say what to do next', () => {
     }
     expect(await definition(ops, PARENT, 'plan_queue_set_aside').handler({})).toEqual({ ok: 'setAside' });
     expect(await definition(ops, WORKER, 'plan_queue_livetest_child_read').handler({ child_id: 'c1' })).toEqual({ ok: 'livetestChildRead' });
+  });
+});
+
+describe('the missing-tool rules the queue prompts point to', () => {
+  const gap = CAPABILITY_TOOL_SPECS.plan_queue_report_capability_gap.description;
+
+  it('keeps every capability tool description within the 2,048 characters Claude Code keeps', () => {
+    for (const [name, spec] of Object.entries(CAPABILITY_TOOL_SPECS)) {
+      expect(spec.description.length, name).toBeLessThanOrEqual(2048);
+    }
+  });
+
+  it('points a local job at the tool, whose description holds the report, authority and cross-project rules', () => {
+    const pointer = capabilityRules('/workspace').join('\n');
+    expect(pointer).toContain('plan_queue_report_capability_gap');
+    expect(pointer).not.toContain('capabilityKey');
+    expect(gap).toMatch(/item_id, or run_id and document_path for triage/);
+    expect(gap).toContain('keep the original check open and end your turn');
+    expect(gap).toContain('capabilityKey and provider stable lowercase');
+    expect(gap).toContain('human-authority');
+    expect(gap).toContain('"capabilityKey":"owned-test-session"');
+    expect(gap).toContain('A report grants no authority');
+    expect(gap).toContain('plan_queue_authorize_capability_repairs');
+    expect(gap).toContain('cannot create another repair');
+    expect(gap).toContain('repairRepository (other paths are refused)');
+    expect(gap).toContain('Never work around a missing Harness control by changing the blocked application');
+  });
+
+  it('keeps the whole text in the prompt of a computer that has no Harness tools', () => {
+    const remote = capabilityRules('/workspace', true).join('\n');
+    expect(remote).toContain('capability_gaps');
+    expect(remote).toContain('Follow the gap schema below');
+    expect(remote).toContain('Complete gap example');
+    expect(remote).toContain('Capture grants no authority');
+    expect(remote).toContain('repairRepository');
   });
 });

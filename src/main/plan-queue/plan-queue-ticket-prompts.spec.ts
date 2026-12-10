@@ -29,7 +29,7 @@ const BUILDERS: readonly (readonly [string, (ctx: TicketPromptContext) => string
   ['the checker', (ctx) => buildTicketCheckerPrompt({ ...ctx, baseBranch: 'main', gates: ['npm run lint'] })],
 ];
 
-// The worker's capability rules print the current time in their example, so two builds must see the same clock.
+// A remote worker's capability rules print the current time in their example, so two builds must see the same clock.
 beforeEach(() => { vi.spyOn(Date, 'now').mockReturnValue(1_794_927_012_915); });
 afterEach(() => { vi.restoreAllMocks(); });
 
