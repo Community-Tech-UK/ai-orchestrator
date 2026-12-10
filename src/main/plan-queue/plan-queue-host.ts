@@ -15,6 +15,7 @@ import type { TurnCostTag } from '../instance/turn-cost-tag';
 import type { PlanQueueHistoryStore } from './plan-queue-history-store';
 import type { PlanQueueStore } from './plan-queue-store';
 import type { PlanQueueRemoteTurns } from './remote/plan-queue-remote-turns';
+import type { PlanQueueRoutingDeps } from './plan-queue-routing';
 
 export interface PlanQueueInstanceRecord {
   id: string;
@@ -81,6 +82,8 @@ export interface PlanQueueFlowHost {
   readonly remote?: PlanQueueRemoteTurns;
   readonly tracker: PlanQueueInstanceTracker;
   selectVerifier(input: VerifierSelectInput): Promise<VerifierSelection>;
+  /** The saved-routing overrides the app was given; absent means the app's own usage check and never-auto-pick list. */
+  readonly routing?: Pick<PlanQueueRoutingDeps, 'routeUsage' | 'isProviderExcluded' | 'listInstalledProviders'>;
   getRun(runId: string): PlanQueueRun;
   getItem(itemId: string): PlanQueueItem;
   /** Persist and announce. Throws on a failed write. */

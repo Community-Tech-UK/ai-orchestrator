@@ -41,6 +41,9 @@ export type PlanQueueTimingReason = (typeof TIMING_REASONS)[keyof typeof TIMING_
 /** Ordinary history events (not timing rows) that mark a stretch of waiting for usage: it began, and it came to be named as long. */
 export const USAGE_WAIT_BEGAN = 'usage-wait-began';
 export const USAGE_WAIT_LONG = 'usage-wait-long';
+/** Ordinary history events: a job moved to another provider after two hours without usage, and a wait for an account that nothing could take over. */
+export const USAGE_MOVED = 'usage-moved';
+export const USAGE_WAIT_ACCOUNT_NONE = 'usage-wait-account-none';
 
 const TIMING_REASON_LIST = Object.values(TIMING_REASONS);
 const SQL_LIST = TIMING_REASON_LIST.map(reason => `'${reason}'`).join(', ');

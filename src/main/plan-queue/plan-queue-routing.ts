@@ -44,7 +44,7 @@ import { pickRouteChoice, type PlanQueueRouteUsageCheck } from './plan-queue-rou
 import {
   accountPreferencesFor, accountRuleTier, choiceBlockedByNeverUse, copilotLabel, poolLabel,
 } from './plan-queue-account-rules';
-import type { PlanQueueRun } from './plan-queue.types';
+import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 
 const logger = getLogger('PlanQueueRouting');
 
@@ -393,7 +393,8 @@ function isTriageRetry(config: InstanceCreateConfig): boolean {
  * (workers and first triage), with choices since added to the "never
  * auto-pick" list left out; empty for any other spawn. A worker for a document
  * handed to the step-up worker (`planQueueSteppedUp`) takes the run's step-up
- * choice instead, or the ordinary list once that choice has been removed. When
+ * choice instead, or the ordinary list once that choice has been removed. A job moved
+ * off a provider after two hours without usage (`usageMove`) takes its saved worker. When
  * every choice is on that list the first stays, so `routeQueueSpawn` refuses
  * with the reason.
  */
@@ -401,11 +402,13 @@ export function queueWorkerChoices(
   config: InstanceCreateConfig,
   run: PlanQueueRun | null | undefined,
   isExcluded: (provider: string) => boolean = isProviderExcludedFromAutomation,
+  item?: Pick<PlanQueueItem, 'usageMove'> | null,
 ): PlanQueueRouteChoice[] {
   const role = config.metadata?.['planQueueRole'];
   if ((role !== 'worker' && role !== 'triage') || isTriageRetry(config)) return [];
   const stepUp = role === 'worker' && config.metadata?.['planQueueSteppedUp'] === true ? run?.config.routing?.stepUp : undefined;
-  const choices = stepUp ? [stepUp] : run?.config.routing?.workers ?? [];
+  const moved = item?.usageMove?.worker;
+  const choices = stepUp ? [stepUp] : moved ? [moved] : run?.config.routing?.workers ?? [];
   if (run?.config.relaxSettings) return choices;
   const allowed = choices.filter((choice) => !isExcluded(choice.provider));
   return allowed.length > 0 ? allowed : choices.slice(0, 1);

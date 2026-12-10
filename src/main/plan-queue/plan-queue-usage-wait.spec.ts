@@ -8,7 +8,7 @@ import { newPlanQueueItem } from './plan-queue-state';
 import { PlanQueueStore } from './plan-queue-store';
 import { readQueueHealth } from './plan-queue-health';
 import { recordSessionStart } from './plan-queue-timings';
-import { nextUsageWait, PlanQueueUsageWaits, USAGE_LONG_RECHECK_MS, usageWaitPlan, type UsageWaitInput } from './plan-queue-usage-wait';
+import { nextUsageWait, PlanQueueUsageWaits, USAGE_LONG_RECHECK_MS, usageWaitPlan, type UsageWaitHost, type UsageWaitInput } from './plan-queue-usage-wait';
 
 const HOUR = 60 * 60_000;
 const now = 1_000 * HOUR;
@@ -101,7 +101,7 @@ describe('a stretch of waiting for usage, through the real history', () => {
     store.upsertItem(item);
     const host = { getItem: () => item, getRun: () => run, history: store.history, notifyParent: vi.fn() };
     const ended: unknown[] = [];
-    const make = () => new PlanQueueUsageWaits((id, kind, waitedMs) => ended.push({ id, kind, waitedMs }), host);
+    const make = () => new PlanQueueUsageWaits((id, kind, waitedMs) => ended.push({ id, kind, waitedMs }), host as unknown as UsageWaitHost);
     const rows = (reason: string) => db.prepare('SELECT detail_head FROM plan_queue_item_events WHERE item_id = ? AND reason = ? ORDER BY rowid')
       .all<{ detail_head: string | null }>('job', reason).map(row => (row.detail_head ? JSON.parse(row.detail_head) as Record<string, unknown> : null));
     const count = (reason: string) => (db.prepare('SELECT COUNT(*) AS n FROM plan_queue_item_events WHERE item_id = ? AND reason = ?').get<{ n: number }>('job', reason))!.n;

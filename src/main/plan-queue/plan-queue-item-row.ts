@@ -3,11 +3,12 @@
 import { getLogger } from '../logging/logger';
 import { PlanQueueRoundActivitySchema } from '@contracts/schemas/plan-queue';
 import type { PlanQueueItemState, PlanQueueParkReason, PlanQueueQuestion, PlanQueueSourceKind, PlanQueueVerdict, PlanQueueWorkerReport } from '@contracts/schemas/plan-queue';
-import type { PlanQueueItem, PlanQueueRemoteJob } from './plan-queue.types';
+import type { PlanQueueItem, PlanQueueRemoteJob, PlanQueueUsageMove } from './plan-queue.types';
 
 export interface ItemRow {
   section: number | null;
   close_it: number;
+  usage_move_json?: string | null;
   planning_note: string | null;
   unpriced_tokens: number;
   round_activity_json: string | null;
@@ -111,6 +112,7 @@ export function rowToItem(row: ItemRow): PlanQueueItem {
     ...(row.section === null || row.section === undefined ? {} : { section: row.section }),
     ...(row.planning_note ? { planningNote: row.planning_note } : {}),
     ...(row.close_it ? { closeIt: true } : {}),
+    ...(row.usage_move_json ? { usageMove: JSON.parse(row.usage_move_json) as PlanQueueUsageMove } : {}),
     roundActivity: readRoundActivity(row),
     ...(row.tokens || row.cost_usd || row.exact_cost_usd ? { spend: { tokens: row.tokens, costUsd: row.cost_usd, exactUsd: row.exact_cost_usd, ...(row.unpriced_tokens ? { unpricedTokens: row.unpriced_tokens } : {}) } } : {}),
     workerSession: readWorkerSession(row),

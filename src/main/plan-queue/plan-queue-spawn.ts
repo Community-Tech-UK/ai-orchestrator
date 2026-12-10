@@ -119,7 +119,7 @@ export async function spawnQueueInstance(
     const routing = JSON.stringify(runOf()?.config.routing);
     const rules = JSON.stringify(accountRules());
     const changed = () => JSON.stringify(runOf()?.config.routing) !== routing || JSON.stringify(accountRules()) !== rules;
-    worker = await chooseQueueWorker(queueWorkerChoices(config, runOf(), isExcluded), usage, String(runId), runOf()?.workspaceCwd);
+    worker = await chooseQueueWorker(queueWorkerChoices(config, runOf(), isExcluded, typeof itemId === 'string' ? host.getItem(itemId) : null), usage, String(runId), runOf()?.workspaceCwd);
     assertAllowed();
     const route = resolveRoute();
     const left = await usageLeft(route, usage);

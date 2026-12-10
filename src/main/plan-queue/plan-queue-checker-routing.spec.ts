@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
-import { selectCurrentQueueVerifier } from './plan-queue-checker-routing';
+import { REVIEW_MOVED_OFF_REASON, selectCurrentQueueVerifier } from './plan-queue-checker-routing';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import { newPlanQueueItem } from './plan-queue-state';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -30,6 +30,18 @@ describe('selectCurrentQueueVerifier', () => {
     flowHost.getRun = () => ({ ...run, config: { ...run.config, capabilityRepairAccountRules: accountRules, capabilityRepairExcludedProviders: ['copilot'] } });
     await selectCurrentQueueVerifier(flowHost, item);
     expect(selectVerifier).toHaveBeenCalledWith(expect.objectContaining({ accountRules, excludedProviders: ['copilot'] }));
+  });
+
+  it('leaves out the providers this job\'s review moved off, with the reason, next to what the run already leaves out', async () => {
+    const { flowHost, selectVerifier } = host(undefined);
+    flowHost.getRun = () => ({ ...run, config: { ...run.config, capabilityRepairExcludedProviders: ['copilot'] } });
+    await selectCurrentQueueVerifier(flowHost, { ...item, usageMove: { avoidCheckers: ['claude', 'cursor'] } });
+    expect(selectVerifier).toHaveBeenCalledWith(expect.objectContaining({
+      excludedProviders: ['copilot', 'claude', 'cursor'],
+      excludedBecause: { claude: REVIEW_MOVED_OFF_REASON, cursor: REVIEW_MOVED_OFF_REASON },
+    }));
+    await selectCurrentQueueVerifier(flowHost, item);
+    expect(selectVerifier).toHaveBeenLastCalledWith(expect.not.objectContaining({ excludedBecause: expect.anything() }));
   });
 
   it('judges the live worker session when it is still there', async () => {

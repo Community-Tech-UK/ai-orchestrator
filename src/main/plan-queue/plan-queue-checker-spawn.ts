@@ -6,7 +6,7 @@ import type { InstanceProvider } from '../../shared/types/instance.types';
 import { getLogger } from '../logging/logger';
 import { snapshotTree, type TreeSnapshot } from './plan-queue-git';
 import { PlanQueueSpawnRoutingChanged } from './plan-queue-checker-routing';
-import { parkAfterVerifierRestoreFailure, PlanQueueSpawnRunPaused, restoreVerifierTree, usageWaitNote } from './plan-queue-run-hold';
+import { parkAfterVerifierRestoreFailure, PlanQueueSpawnRunPaused, restoreVerifierTree } from './plan-queue-run-hold';
 import { PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
 import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
@@ -89,8 +89,7 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
       if (error instanceof PlanQueueSpawnOutOfUsage) {
         // No checker started, so the tree is untouched and no round is counted.
         deps.snapshots.delete(item.id);
-        deps.host.transition(deps.host.getItem(item.id), 'awaiting-slot', { detail: usageWaitNote(error.message, error.noAccount, deps.usageWaits.nextTryAt(item.id, error)) });
-        deps.usageWaits.start(item.id, error, 'check');
+        await deps.usageWaits.holdOrMove(deps.host.getItem(item.id), error, 'check', async (current, note) => { deps.host.transition(current, 'awaiting-slot', { detail: note }); });
         return;
       }
       if (error instanceof PlanQueueTicketHeld) {

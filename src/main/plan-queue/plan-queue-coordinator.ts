@@ -339,6 +339,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       getAllInstances: () => inner.getAllInstances(),
     };
   }
+  get routing() { return this.requireDeps().routing; }
   get worktrees(): PlanQueueWorktreeService { return this.require(this.worktreeService); }
   get remote(): PlanQueueRemoteTurns | undefined { return this.remoteTurns ?? undefined; }
   get tracker(): PlanQueueInstanceTracker { return this.require(this.trackerInstance); }

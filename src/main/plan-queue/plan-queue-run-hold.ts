@@ -12,6 +12,7 @@ import type { PlanQueueItem } from './plan-queue.types';
 
 const USAGE_WAIT_PREFIX = 'Waiting for usage: ';
 const ACCOUNT_WAIT_PREFIX = 'Waiting for an account: ';
+const USAGE_MOVE_PREFIX = 'Moving to another provider: ';
 /**
  * Saved on items by builds before 2026-11-02, when queue checkouts counted toward
  * the app-wide worktree limit. The queue no longer writes it, but queued rows
@@ -29,9 +30,14 @@ export function usageWaitNote(reason: string, noAccount: boolean, nextTryAt: num
   return `${USAGE_WAIT_PREFIX}${reason}. ${next}`;
 }
 
+/** The note on a job that waited two hours and is starting on another provider: a hold note, so the queue starts it at once. */
+export function usageMoveNote(from: string, to: string): string {
+  return `${USAGE_MOVE_PREFIX}${from} had no usage for two hours, so this is starting on ${to}.`;
+}
+
 /** A hold's note on the item: a status for James, never an instruction to send the worker, and cleared when held work restarts. */
 export function isHoldNote(detail: string | null | undefined): boolean {
-  return detail === LEGACY_WORKTREE_WAIT_NOTE || detail === 'Paused' || detail === NEVER_USE_HOLD_REASON || !!detail?.startsWith(USAGE_WAIT_PREFIX) || !!detail?.startsWith(ACCOUNT_WAIT_PREFIX) || isTicketHoldNote(detail);
+  return detail === LEGACY_WORKTREE_WAIT_NOTE || detail === 'Paused' || detail === NEVER_USE_HOLD_REASON || !!detail?.startsWith(USAGE_WAIT_PREFIX) || !!detail?.startsWith(ACCOUNT_WAIT_PREFIX) || !!detail?.startsWith(USAGE_MOVE_PREFIX) || isTicketHoldNote(detail);
 }
 
 /** Why a held or parked item is resumed: James's action, the queue moving it off a never-use account, or usage or an account coming back. */
@@ -39,6 +45,7 @@ export function resumeReason(item: PlanQueueItem): string {
   if (!item.heldAt) return 'James resumed this parked item';
   if (item.detail === NEVER_USE_HOLD_REASON) return 'the queue moved this item off an account on your never-use list';
   if (item.detail?.startsWith(ACCOUNT_WAIT_PREFIX)) return 'it waited for an account that could start it';
+  if (item.detail?.startsWith(USAGE_MOVE_PREFIX)) return 'it waited two hours for usage, so it moved to another provider';
   return item.detail?.startsWith(USAGE_WAIT_PREFIX)
     ? 'it waited for usage to come back on its provider'
     : 'James resumed this paused item';

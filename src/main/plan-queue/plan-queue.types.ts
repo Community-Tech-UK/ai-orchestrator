@@ -13,9 +13,18 @@ import type {
   PlanQueueRunStatus,
   PlanQueueSourceKind,
   PlanQueueRoundActivity,
+  PlanQueueRouteChoice,
   PlanQueueVerdict,
   PlanQueueWorkerReport,
 } from '@contracts/schemas/plan-queue';
+
+/** Where a job goes after two hours of waiting for usage (`plan-queue-usage-move.ts`). */
+export interface PlanQueueUsageMove {
+  /** The worker route the job starts on from then on, in place of the run's ranked workers. */
+  worker?: PlanQueueRouteChoice;
+  /** Checker providers this job's review stays off: they had no usage for two hours. */
+  avoidCheckers?: string[];
+}
 
 /** Settings the run overrode, with the value to put back and the value applied. */
 export interface PlanQueueRelaxationSnapshot {
@@ -151,6 +160,8 @@ export interface PlanQueueItem {
   livetestPort?: number | null;
   /** When the document was handed to the run's step-up worker; set once, never cleared. */
   steppedUpAt?: number | null;
+  /** Set after two hours of waiting for usage: the worker route the job starts on from then on, and the checker providers its review stays off. */
+  usageMove?: PlanQueueUsageMove;
   question: PlanQueueQuestion | null;
   answer: string | null;
   parkReason: PlanQueueParkReason | null;

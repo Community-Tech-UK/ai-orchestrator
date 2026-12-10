@@ -359,8 +359,7 @@ export class PlanQueueItemFlow {
       }
       if (error instanceof PlanQueueSpawnOutOfUsage) {
         // Never parked and never a round: the worker would only hit its limit and fail.
-        await this.holdUnlocked(this.host.getItem(item.id), usageWaitNote(error.message, error.noAccount, this.usageWaits.nextTryAt(item.id, error)));
-        this.usageWaits.start(item.id, error, 'worker');
+        await this.usageWaits.holdOrMove(this.host.getItem(item.id), error, 'worker', (current, note) => this.holdUnlocked(current, note));
         return;
       }
       if (error instanceof PlanQueueProviderNotAllowed) {

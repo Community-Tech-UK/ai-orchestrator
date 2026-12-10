@@ -385,3 +385,17 @@ describe('worker conversation continuity', () => {
     expect(vi.mocked(instances.createInstance).mock.calls[1][0].accountPreferences).toEqual({ avoid: ['frozen', 'account'], last: [] });
   });
 });
+
+it('starts a job that has a saved move on its saved worker, and the usage check and the start both use it', async () => {
+  run.config.routing = { workers: [{ provider: 'claude' }], verifiers: [] };
+  const moved = { ...newPlanQueueItem('item', run.id, '/queue-test/a_plan.md', 1), usageMove: { worker: { provider: 'codex', model: 'gpt-6.1-sol' } } };
+  const routeUsage = vi.fn(async () => ({ usable: true, resumeAt: null }));
+  const movedHost = { ...host(Promise.resolve()), getItem: () => moved, routeUsage };
+  await spawnQueueInstance({ ...config, metadata: { ...config.metadata, planQueueItemId: 'item' } }, movedHost);
+  expect(instances.createInstance).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex', modelOverride: 'gpt-6.1-sol' }));
+  expect(routeUsage).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex' }), 'automation', expect.anything());
+  expect(routeUsage).not.toHaveBeenCalledWith(expect.objectContaining({ provider: 'claude' }), expect.anything(), expect.anything());
+  // Out of usage on the new provider: the wait names that provider, so the next move leaves it.
+  routeUsage.mockResolvedValue({ usable: false, resumeAt: null });
+  await expect(spawnQueueInstance({ ...config, metadata: { ...config.metadata, planQueueItemId: 'item' } }, movedHost)).rejects.toMatchObject({ provider: 'codex' });
+});

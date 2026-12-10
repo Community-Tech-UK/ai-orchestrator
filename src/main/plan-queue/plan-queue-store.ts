@@ -253,8 +253,8 @@ export class PlanQueueStore {
         base_commit, checkpoint_commit, verified_main_commit, landed_commit,
         worker_instance_id, verifier_instance_id, question_json, answer, park_reason, detail,
         verdict_json, created_at, updated_at, held_at, pending_instruction, worker_provider, worker_model, stepped_up_at, worker_session_json, livetest_port, base_conflicts, discarded_at, discarded_by, discard_ref_expires_at,
-        landing_wait_since, landing_wait_paths, landing_automatic, worker_report_json, round_activity_json, section, planning_note, remote_json, close_it
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        landing_wait_since, landing_wait_paths, landing_automatic, worker_report_json, round_activity_json, section, planning_note, remote_json, close_it, usage_move_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         state                = excluded.state,
         round                = excluded.round,
@@ -292,6 +292,7 @@ export class PlanQueueStore {
         planning_note        = excluded.planning_note,
         remote_json          = excluded.remote_json,
         close_it             = excluded.close_it,
+        usage_move_json      = excluded.usage_move_json,
         updated_at           = excluded.updated_at
     `).run(
       item.id,
@@ -339,6 +340,7 @@ export class PlanQueueStore {
       item.planningNote ?? null,
       item.remote ? JSON.stringify(item.remote) : null,
       item.closeIt ? 1 : 0,
+      item.usageMove ? JSON.stringify(item.usageMove) : null,
     );
   }
 

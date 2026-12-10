@@ -262,6 +262,29 @@ describe('selectPlanQueueVerifier — James\'s checker choices', () => {
     );
     expect(result).toEqual({ ok: false, reason: expect.stringContaining('cursor is not installed; copilot is on the "never auto-pick" list') });
   });
+
+  describe('a named checker the queue left out for another reason', () => {
+    const select = (input: Partial<Parameters<typeof selectPlanQueueVerifier>[0]>) => selectPlanQueueVerifier(
+      { ...base, workerProvider: 'claude', choices: [{ provider: 'codex' }, { provider: 'copilot' }], ...input },
+      { ...deps, listInstalledProviders: async () => ['claude', 'codex', 'copilot'] },
+    );
+
+    it('says why, in the words it was given, instead of the never-auto-pick list', async () => {
+      const result = await select({ excludedProviders: ['codex', 'copilot'], excludedBecause: { codex: 'has no usage left, so this job\'s review moved off it', copilot: 'could not start twice in a row' } });
+      expect(result).toEqual({ ok: false, reason: 'none of the checkers chosen for this run can check it: codex has no usage left, so this job\'s review moved off it; copilot could not start twice in a row' });
+    });
+
+    it('keeps the never-auto-pick words for a provider with no entry, and for one that is on that list', async () => {
+      excluded = new Set(['copilot']);
+      const result = await select({ excludedProviders: ['codex', 'copilot'], excludedBecause: { copilot: 'has no usage left, so this job\'s review moved off it' } });
+      expect(result).toEqual({ ok: false, reason: 'none of the checkers chosen for this run can check it: codex is on the "never auto-pick" list; copilot is on the "never auto-pick" list' });
+    });
+
+    it('still picks a checker that is not left out', async () => {
+      const result = await select({ excludedProviders: ['codex'], excludedBecause: { codex: 'has no usage left, so this job\'s review moved off it' } });
+      expect(result).toMatchObject({ ok: true, choice: { provider: 'copilot' } });
+    });
+  });
 });
 
 describe('selectPlanQueueVerifier: account rules', () => {

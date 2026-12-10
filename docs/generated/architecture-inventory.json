@@ -7461,15 +7461,15 @@
       "lines": 947
     },
     {
-      "path": "src/main/plan-queue/plan-queue-item-flow.ts",
-      "lines": 944
-    },
-    {
       "path": "src/worker-agent/provider-runtime-diagnostics.spec.ts",
       "lines": 944
     },
     {
       "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
+      "lines": 943
+    },
+    {
+      "path": "src/main/plan-queue/plan-queue-item-flow.ts",
       "lines": 943
     },
     {
@@ -7558,7 +7558,7 @@
     },
     {
       "path": "src/main/plan-queue/plan-queue-coordinator.ts",
-      "lines": 909
+      "lines": 910
     },
     {
       "path": "src/renderer/app/features/verification/dashboard/verification-dashboard.component.spec.ts",

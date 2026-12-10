@@ -57,6 +57,8 @@ export interface VerifierSelectInput {
   accountRules?: PlanQueueAccountRules;
   /** Provider exclusions frozen by the source run; current exclusions still apply. */
   excludedProviders?: readonly string[];
+  /** Why a provider in `excludedProviders` is left out, in words for James, when it is not the "never auto-pick" list. */
+  excludedBecause?: Readonly<Record<string, string>>;
 }
 
 export interface VerifierSelectDeps extends CheckerPlanDeps {
@@ -243,7 +245,11 @@ async function selectFromChoices(
   for (const choice of input.choices ?? []) {
     const provider = normalizeReviewerCli(choice.provider);
     if (!installed.includes(provider)) { skipped.push(`${provider} is not installed`); continue; }
-    if (isExcluded(provider) || input.excludedProviders?.includes(provider)) { skipped.push(`${provider} is on the "never auto-pick" list`); continue; }
+    if (isExcluded(provider) || input.excludedProviders?.includes(provider)) {
+      const because = !isExcluded(provider) ? input.excludedBecause?.[provider] : undefined;
+      skipped.push(because ? `${provider} ${because}` : `${provider} is on the "never auto-pick" list`);
+      continue;
+    }
     // The same rule the run's start check applied (multi-maker-providers.ts), so a list accepted there is not skipped here.
     if (provider === worker && !sameProviderCheckerCanDiffer(provider, choice.model, input.workerModel, (a, b) => !sameFamily(a, b))) {
       skipped.push(`${provider} is the worker's provider and no different-family model was chosen`);

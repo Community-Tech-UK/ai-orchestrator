@@ -10,7 +10,9 @@ import { getLogger } from '../logging/logger';
 import type { PlanQueueItemState } from '@contracts/schemas/plan-queue';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueHistoryStore } from './plan-queue-history-store';
+import { usageWaitNote } from './plan-queue-run-hold';
 import { USAGE_RECHECK_MS, type PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
+import { applyUsageMove, type UsageMoveHost } from './plan-queue-usage-move';
 import { closeUsageStretch, recordTiming, TIMING_REASONS, USAGE_WAIT_BEGAN, USAGE_WAIT_LONG } from './plan-queue-timings';
 import type { PlanQueueItem } from './plan-queue.types';
 import { workSourceFor } from './plan-queue-work-sources';
@@ -117,7 +119,7 @@ export function takeUsageHold(history: Pick<PlanQueueHistoryStore, 'listEvents' 
   return waitMs;
 }
 
-export type UsageWaitHost = Pick<PlanQueueFlowHost, 'getItem' | 'getRun' | 'history' | 'notifyParent'>;
+export type UsageWaitHost = UsageMoveHost & Pick<PlanQueueFlowHost, 'requestPump'>;
 
 export class PlanQueueUsageWaits {
   /** When each waiting item may be tried again, and since when this stretch of waiting began. A `stretch` entry belongs to a stretch in history. */
@@ -153,6 +155,23 @@ export class PlanQueueUsageWaits {
     const plan = planUsageTry(history, item, error, now);
     this.until.set(itemId, { retryAt: now + plan.waitMs, since: now, kind, stretch: true });
     if (plan.longWait && !history.usageStretchHas(itemId, USAGE_WAIT_LONG)) this.nameLongWait(item, error, now);
+  }
+
+  /**
+   * A try at a start that found no usage. A job whose stretch is two hours old moves to another provider when it can
+   * (`applyUsageMove`) and is held with a note that has the queue start it at once; any other is held with the time of its
+   * next try and waits. `hold` puts the job back with the note.
+   */
+  async holdOrMove(item: PlanQueueItem, error: PlanQueueSpawnOutOfUsage, kind: UsageWaitKind, hold: (item: PlanQueueItem, note: string) => Promise<void>): Promise<void> {
+    const moved = planUsageTry(this.host.history, item, error).moveDue ? await applyUsageMove(this.host, item, error, kind) : null;
+    if (moved === null) {
+      await hold(this.host.getItem(item.id), usageWaitNote(error.message, error.noAccount, this.nextTryAt(item.id, error)));
+      this.start(item.id, error, kind);
+      return;
+    }
+    this.clear(item.id);
+    await hold(this.host.getItem(item.id), moved);
+    this.host.requestPump();
   }
 
   isWaiting(itemId: string): boolean {

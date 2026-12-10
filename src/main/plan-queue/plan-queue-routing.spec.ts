@@ -475,6 +475,20 @@ describe('step-up choice', () => {
       .toEqual({ provider: 'copilot', copilotProfileId: 'work' });
   });
 
+  it('routes a job moved after two hours without usage to its saved worker, and a handed-over one to the step-up choice', () => {
+    const run = (stepUp?: typeof opus) => ({ id: 'run-1', config: { relaxSettings: false, routing: { workers: [haiku, { provider: 'codex' }], verifiers: [], ...(stepUp ? { stepUp } : {}) } } }) as unknown as PlanQueueRun;
+    const spawn = (role: string, metadata: Record<string, unknown> = {}): InstanceCreateConfig =>
+      ({ metadata: { planQueueRunId: 'run-1', planQueueRole: role, ...metadata } }) as unknown as InstanceCreateConfig;
+    const never = () => false;
+    const moved = { usageMove: { worker: { provider: 'copilot' } } };
+    expect(queueWorkerChoices(spawn('worker'), run(), never, moved)).toEqual([{ provider: 'copilot' }]);
+    expect(queueWorkerChoices(spawn('worker'), run(), never, {})).toEqual([haiku, { provider: 'codex' }]);
+    // A move that only keeps a review off a provider leaves the worker alone.
+    expect(queueWorkerChoices(spawn('worker'), run(), never, { usageMove: { avoidCheckers: ['claude'] } })).toEqual([haiku, { provider: 'codex' }]);
+    expect(queueWorkerChoices(spawn('worker', { planQueueSteppedUp: true }), run(opus), never, moved)).toEqual([opus]);
+    expect(queueWorkerChoices(spawn('verifier'), run(), never, moved)).toEqual([]);
+  });
+
   it('routes only a handed-over document\'s workers to the step-up choice', () => {
     const run = (stepUp?: typeof opus) => ({ id: 'run-1', config: { relaxSettings: false, routing: { workers: [haiku, { provider: 'codex' }], verifiers: [], ...(stepUp ? { stepUp } : {}) } } }) as unknown as PlanQueueRun;
     const spawn = (role: string, metadata: Record<string, unknown> = {}): InstanceCreateConfig =>
