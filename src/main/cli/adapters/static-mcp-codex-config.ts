@@ -12,6 +12,8 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
+import { approvableToolsIn, ORCHESTRATOR_TOOLS_PREAPPROVED_ENV } from '../../mcp/livetest-child-tool-approval';
+import { ORCHESTRATOR_TOOL_STABLE_ENV, ORCHESTRATOR_TOOL_EXECUTE_NAME } from '../../mcp/orchestrator-mcp-stable-tools';
 import { CodexTomlEditor, type CodexTomlServer } from '../../mcp/adapters/codex-toml-editor';
 
 /**
@@ -86,6 +88,19 @@ function isHarnessOrchestratorBridge(name: string, server: JsonMcpServer): boole
     Boolean(server.env?.['AI_ORCHESTRATOR_ORCHESTRATOR_TOOLS_SOCKET']) &&
     Boolean(server.env?.['AI_ORCHESTRATOR_INSTANCE_ID'])
   );
+}
+
+/**
+ * Approvals for a live-test child started with `approve_tools`. In stable mode every non-core tool runs through the one
+ * `orchestrator.tool_execute` wrapper, so the wrapper is approved; the app then refuses every call but the named tools
+ * (`OrchestratorToolsRpcServer`), so this is not a wider grant. In eager mode the tools are approved by name.
+ */
+function livetestChildToolApprovals(env: Record<string, string> | undefined): Record<string, 'approve'> {
+  const tools = approvableToolsIn(env?.[ORCHESTRATOR_TOOLS_PREAPPROVED_ENV]?.split(','));
+  if (tools.length === 0) return {};
+  return env?.[ORCHESTRATOR_TOOL_STABLE_ENV] === '1'
+    ? { [ORCHESTRATOR_TOOL_EXECUTE_NAME]: 'approve' }
+    : Object.fromEntries(tools.map((tool) => [tool, 'approve' as const]));
 }
 
 /**
@@ -172,6 +187,7 @@ export function buildInlineMcpServersCodexConfigToml(
       if (isHarnessOrchestratorBridge(name, server)) {
         codexServer.toolApprovalModes = {
           ...ORCHESTRATOR_SELF_MANAGEMENT_TOOL_APPROVALS,
+          ...livetestChildToolApprovals(server.env),
         };
       }
       toml = editor.upsertMcpServer(toml, name, codexServer);

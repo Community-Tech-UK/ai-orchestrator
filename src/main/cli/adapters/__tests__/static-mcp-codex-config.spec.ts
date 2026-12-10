@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { buildOrchestratorToolsMcpConfig } from '../../../mcp/orchestrator-tools-mcp-config';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -150,5 +151,58 @@ describe('buildInlineMcpServersCodexConfigToml', () => {
     expect(toml).toContain('[mcp_servers.orchestrator.tools.update_automation]');
     expect(toml.match(/approval_mode = "approve"/g)).toHaveLength(2);
     expect(toml).not.toContain('[mcp_servers.orchestrator.tools.delete_automation]');
+  });
+
+  describe('a live-test child started with approve_tools', () => {
+    const bridgeFor = (options: { provider: string; toolDeferral?: boolean; preApprovedTools?: readonly ('install_test_browser_extension' | 'restore_test_browser_extension')[] }) =>
+      buildOrchestratorToolsMcpConfig({
+        aioMcpCliPath: '/Applications/Harness.app/Contents/Resources/aio-mcp-cli/aio-mcp',
+        socketPath: '/tmp/harness/orchestrator-tools.sock',
+        instanceId: 'child-1',
+        exists: () => true,
+        ...options,
+      });
+
+    it('approves only the stable wrapper, beside the two automation tools', () => {
+      const toml = buildInlineMcpServersCodexConfigToml([bridgeFor({
+        provider: 'codex', toolDeferral: true, preApprovedTools: ['install_test_browser_extension', 'restore_test_browser_extension'],
+      })!]) ?? '';
+      expect(toml).toContain('[mcp_servers.orchestrator.tools."orchestrator.tool_execute"]');
+      expect(toml.match(/approval_mode = "approve"/g)).toHaveLength(3);
+      expect(toml).not.toContain('tools.install_test_browser_extension');
+    });
+
+    it('approves the named tools when they are listed directly (eager mode)', () => {
+      const toml = buildInlineMcpServersCodexConfigToml([bridgeFor({ provider: 'codex', preApprovedTools: ['restore_test_browser_extension'] })!]) ?? '';
+      expect(toml).toContain('[mcp_servers.orchestrator.tools.restore_test_browser_extension]');
+      expect(toml).not.toContain('install_test_browser_extension');
+      expect(toml).not.toContain('tool_execute');
+    });
+
+    it('adds nothing for an ordinary session', () => {
+      const toml = buildInlineMcpServersCodexConfigToml([bridgeFor({ provider: 'codex', toolDeferral: true })!]) ?? '';
+      expect(toml.match(/approval_mode = "approve"/g)).toHaveLength(2);
+      expect(toml).not.toContain('tool_execute');
+    });
+
+    it('ignores names that are not approvable, even if the bridge environment is edited', () => {
+      const inline = JSON.stringify({
+        mcpServers: {
+          orchestrator: {
+            command: '/Applications/Harness.app/Contents/Resources/aio-mcp-cli/aio-mcp',
+            args: ['orchestrator-tools'],
+            env: {
+              AI_ORCHESTRATOR_ORCHESTRATOR_TOOLS_SOCKET: '/tmp/harness/orchestrator-tools.sock',
+              AI_ORCHESTRATOR_INSTANCE_ID: 'child-1',
+              AI_ORCHESTRATOR_ORCHESTRATOR_TOOL_STABLE: '1',
+              AI_ORCHESTRATOR_ORCHESTRATOR_TOOLS_PREAPPROVED: 'run_on_node,set_setting',
+            },
+          },
+        },
+      });
+      const toml = buildInlineMcpServersCodexConfigToml([inline]) ?? '';
+      expect(toml).not.toContain('tool_execute');
+      expect(toml.match(/approval_mode = "approve"/g)).toHaveLength(2);
+    });
   });
 });

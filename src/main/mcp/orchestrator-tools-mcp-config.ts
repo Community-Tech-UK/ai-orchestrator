@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { isOrchestratorRuntimeInjectionProvider } from '../../shared/types/mcp-scopes.types';
 import { ORCHESTRATOR_TOOL_DEFERRAL_ENV } from './orchestrator-mcp-deferral';
 import { ORCHESTRATOR_TOOL_STABLE_ENV } from './orchestrator-mcp-stable-tools';
+import { ORCHESTRATOR_TOOLS_PREAPPROVED_ENV, type LivetestChildApprovableTool } from './livetest-child-tool-approval';
 import { INTER_SESSION_MESSAGING_ENABLED_ENV } from './orchestrator-session-messaging-tools';
 import type { ClaudeNativeToolSearchState } from '../cli/adapters/claude-native-tool-search';
 
@@ -44,6 +45,8 @@ export interface OrchestratorToolsMcpConfigOptions {
   nativeToolSearch?: ClaudeNativeToolSearchState;
   /** Advertise the cross-session messaging MCP tools for this spawned CLI. */
   sessionMessagingEnabled?: boolean;
+  /** Tools a live-test child may call without an approval; Codex's own approval setting is written from this. */
+  preApprovedTools?: readonly LivetestChildApprovableTool[];
   exists?: (candidatePath: string) => boolean;
 }
 
@@ -93,6 +96,9 @@ export function resolveOrchestratorToolsBridgeSpec(
         : {}),
       ...(options.sessionMessagingEnabled
         ? { [INTER_SESSION_MESSAGING_ENABLED_ENV]: '1' }
+        : {}),
+      ...(options.preApprovedTools?.length
+        ? { [ORCHESTRATOR_TOOLS_PREAPPROVED_ENV]: options.preApprovedTools.join(',') }
         : {}),
       ...(toolMode === 'stable'
         ? { [ORCHESTRATOR_TOOL_STABLE_ENV]: '1' }

@@ -6,6 +6,7 @@ import {
   resolveOrchestratorToolsBridgeSpec,
 } from '../orchestrator-tools-mcp-config';
 import { ORCHESTRATOR_TOOL_DEFERRAL_ENV } from '../orchestrator-mcp-deferral';
+import { ORCHESTRATOR_TOOLS_PREAPPROVED_ENV } from '../livetest-child-tool-approval';
 import { ORCHESTRATOR_TOOL_STABLE_ENV } from '../orchestrator-mcp-stable-tools';
 import { INTER_SESSION_MESSAGING_ENABLED_ENV } from '../orchestrator-session-messaging-tools';
 
@@ -29,6 +30,15 @@ describe('orchestrator tools MCP config helpers', () => {
         AI_ORCHESTRATOR_INSTANCE_ID: 'inst-1',
       },
     });
+  });
+
+  it('names the pre-approved tools of a live-test child in the bridge environment, and only then', () => {
+    const base = { aioMcpCliPath: AIO_MCP, socketPath: SOCKET, instanceId: 'inst-1', exists: () => true };
+    const env = (extra: object) => resolveOrchestratorToolsBridgeSpec({ ...base, ...extra })?.env ?? {};
+    expect(env({ preApprovedTools: ['install_test_browser_extension', 'restore_test_browser_extension'] })[ORCHESTRATOR_TOOLS_PREAPPROVED_ENV])
+      .toBe('install_test_browser_extension,restore_test_browser_extension');
+    expect(env({})).not.toHaveProperty(ORCHESTRATOR_TOOLS_PREAPPROVED_ENV);
+    expect(env({ preApprovedTools: [] })).not.toHaveProperty(ORCHESTRATOR_TOOLS_PREAPPROVED_ENV);
   });
 
   it('includes the capability token env var only when one is supplied', () => {

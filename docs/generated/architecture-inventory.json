@@ -7498,10 +7498,6 @@
       "lines": 942
     },
     {
-      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
-      "lines": 941
-    },
-    {
       "path": "src/shared/types/instance.types.ts",
       "lines": 941
     },
@@ -7511,6 +7507,10 @@
     },
     {
       "path": "docs/plans/2026-12-03-spare-weekly-usage_plan_completed.md",
+      "lines": 939
+    },
+    {
+      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
       "lines": 939
     },
     {

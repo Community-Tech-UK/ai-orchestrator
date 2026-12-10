@@ -4,6 +4,7 @@ import { evaluateOrchestrationCapability, inferRoleFromContext } from '../orches
 import type { SpawnChildCommand } from '../orchestration/orchestration-protocol.types';
 import { machineSessionReasonOf } from '../../shared/utils/machine-session';
 import { LIVETEST_CHILD_LIMIT, LIVETEST_CHILD_OWNER_KEY, LivetestChildService } from './plan-queue-livetest-child';
+import { approvedToolsOf, LIVETEST_CHILD_APPROVED_TOOLS_KEY } from '../mcp/livetest-child-tool-approval';
 import type { PlanQueueInstanceRecord } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
 
@@ -102,6 +103,32 @@ describe('LivetestChildService', () => {
       // Machine work for the Copilot account policy, but not a queue run member (no run mark, so never nested under the run).
       expect(machineSessionReasonOf({ metadata: config['metadata'] as Record<string, unknown> })).toBe('plan-queue');
       expect(config['metadata']).not.toHaveProperty('planQueueRunId');
+    });
+
+    it('records the tools a child may call without approval on the child, once each, and nothing when none are asked', async () => {
+      const asked = setup();
+      await asked.service.start(OWNER, { ...START, approve_tools: ['install_test_browser_extension', 'restore_test_browser_extension', 'install_test_browser_extension'] });
+      expect(asked.host.instances.createInstance.mock.calls[0]![0].metadata).toMatchObject({
+        [LIVETEST_CHILD_OWNER_KEY]: OWNER,
+        [LIVETEST_CHILD_APPROVED_TOOLS_KEY]: ['install_test_browser_extension', 'restore_test_browser_extension'],
+      });
+      expect(approvedToolsOf(asked.instances.get('child-1')?.metadata)).toEqual(['install_test_browser_extension', 'restore_test_browser_extension']);
+
+      const none = setup();
+      await none.service.start(OWNER, START);
+      expect(none.host.instances.createInstance.mock.calls[0]![0].metadata).not.toHaveProperty(LIVETEST_CHILD_APPROVED_TOOLS_KEY);
+    });
+
+    it('drops a tool that cannot be approved even if the schema were bypassed', async () => {
+      const { service, host } = setup();
+      await service.start(OWNER, { ...START, approve_tools: ['run_on_node' as never] });
+      expect(host.instances.createInstance.mock.calls[0]![0].metadata).not.toHaveProperty(LIVETEST_CHILD_APPROVED_TOOLS_KEY);
+    });
+
+    it('does not let an approval start a child for a caller that may not start one', async () => {
+      const { service, host } = setup({ owner: { metadata: {} } });
+      await expect(service.start(OWNER, { ...START, approve_tools: ['install_test_browser_extension'] })).rejects.toThrow('Only a Plan Queue live-test worker or checker');
+      expect(host.instances.createInstance).not.toHaveBeenCalled();
     });
 
     it('gives the child the Linear run mark from a marked caller, and none from an unmarked one', async () => {

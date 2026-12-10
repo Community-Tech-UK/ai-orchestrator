@@ -67,6 +67,7 @@ import {
   getInstanceBrowserToolsMode,
   resolveBrowserToolsMode,
 } from './browser-tool-scoping';
+import { approvedToolsOf } from '../../mcp/livetest-child-tool-approval';
 import { mcpServersSkippedForRole, staticMcpConfigEntries, type McpRoleSubject, type RoleSkippableMcpServer } from './mcp-role-policy';
 
 const logger = getLogger('SpawnConfigBuilder');
@@ -393,6 +394,7 @@ export class SpawnConfigBuilder {
       settings.orchestratorMcpToolDeferral,
     );
     const sessionMessagingEnabled = settings.interSessionMessaging.enabled === true;
+    const preApprovedTools = approvedToolsOf(this.getInstance?.(instanceId)?.metadata);
     this.schemaTelemetry.reportOrchestrator(
       instanceId, provider, settings.orchestratorMcpToolDeferral, sessionMessagingEnabled);
     return {
@@ -403,6 +405,7 @@ export class SpawnConfigBuilder {
       ...(provider ? { provider } : {}),
       ...(toolMode !== 'eager' ? { toolDeferral: true } : {}),
       ...(sessionMessagingEnabled ? { sessionMessagingEnabled } : {}),
+      ...(preApprovedTools.length > 0 ? { preApprovedTools } : {}),
     };
   }
 

@@ -64,7 +64,9 @@ const BUDGET = {
   // Dec-10 (merge): `send_node_input` (a follow-up prompt to an instance started with run_on_node; two short
   // fields, one description) plus its mention in the run_on_node and remote-node hints adds about 1,018 bytes
   // on top of the above: 97,262 bytes; next 1 KiB ceiling is 97,280.
-  orchestratorFull: { bytes: 97280, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // Dec-10 (capability repair): `approve_tools` on plan_queue_livetest_child_start (the install/restore tools a live-test
+  // child may call, one short description) adds 321 bytes: 97,583 bytes; next 1 KiB ceiling is 98,304.
+  orchestratorFull: { bytes: 98304, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10240, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
-import { _resetLiveTestQuestionFoldersForTesting } from '../cli/adapters/live-test-question-fixtures';
+import { _resetLiveTestQuestionFoldersForTesting, isLiveTestQuestionFolder } from '../cli/adapters/live-test-question-fixtures';
 import { createPlanQueueToolDefinitions, type PlanQueueToolOperations } from '../mcp/plan-queue-tools';
 import {
   CHILD_CALLER_LIMIT,
@@ -16,6 +16,8 @@ import { LIVETEST_CHILD_OWNER_KEY, LivetestChildService } from './plan-queue-liv
 import type { PlanQueueInstanceRecord } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
 
+vi.mock('../app/live-test-context', () => ({ isHarnessLiveTest: () => true }));
+
 const FIXTURE = '00000000-0000-4000-8000-000000000001';
 const PLANS_FIXTURE = '00000000-0000-4000-8000-000000000002';
 const START = { provider: 'codex', task: 'Say hello.' };
@@ -26,6 +28,7 @@ let instances: Map<string, PlanQueueInstanceRecord>;
 let runs: Map<string, RunLike>;
 let created: number;
 let createFails: boolean;
+let createChildFails: boolean;
 let terminated: string[];
 let callers: LivetestChildCallers;
 
@@ -37,6 +40,7 @@ function build(): LivetestChildCallers {
       getInstance: (id: string) => instances.get(id),
       getAllInstances: () => [...instances.values()],
       createInstance: vi.fn(async (config: { metadata?: Record<string, unknown>; workingDirectory: string; hardened?: boolean }) => {
+        if (createChildFails) throw new Error('No child could start');
         const id = `child-${++created}`;
         instances.set(id, { id, status: 'initializing', outputBuffer: [], provider: 'codex', hardened: config.hardened, metadata: config.metadata, workingDirectory: config.workingDirectory });
         return { id };
@@ -89,6 +93,7 @@ beforeEach(() => {
   instances = new Map();
   created = 0;
   createFails = false;
+  createChildFails = false;
   terminated = [];
   runs = new Map<string, RunLike>([
     ['run-live', { kind: 'livetests', status: 'running', config: DEFAULT_PLAN_QUEUE_CONFIG.livetests }],
@@ -175,6 +180,28 @@ describe('the real tools, called as a caller', () => {
     expect(await call(worker, 'message', { child_id: started.childId, message: 'again' })).toMatchObject({ queued: true });
     expect(await call(worker, 'remove', { child_id: started.childId })).toMatchObject({ removed: true });
     expect(instances.get(started.childId)!.status).toBe('terminated');
+  });
+
+  it('gives the child its own plain folder inside the caller folder, not the caller\'s OpenCode-only question folder', async () => {
+    const worker = (await callers.create({ fixtureId: FIXTURE, role: 'worker' })).callerInstanceId;
+    const callerFolder = instances.get(worker)!.workingDirectory!;
+    const started = await call(worker, 'start', START) as { childId: string; workingDirectory: string };
+    const childFolder = instances.get(started.childId)!.workingDirectory!;
+    expect(isLiveTestQuestionFolder(callerFolder)).toBe(true);
+    expect(isLiveTestQuestionFolder(childFolder)).toBe(false);
+    expect(childFolder.startsWith(join(callerFolder, 'child-'))).toBe(true);
+    expect(started.workingDirectory).toBe(childFolder);
+    expect(existsSync(childFolder)).toBe(true);
+    await callers.remove(worker);
+    expect(existsSync(childFolder)).toBe(false);
+  });
+
+  it('leaves no child folder behind when the child cannot start', async () => {
+    const worker = (await callers.create({ fixtureId: FIXTURE, role: 'worker' })).callerInstanceId;
+    const callerFolder = instances.get(worker)!.workingDirectory!;
+    createChildFails = true;
+    await expect(call(worker, 'start', START)).rejects.toThrow('No child could start');
+    expect(readdirSync(callerFolder)).toEqual([]);
   });
 
   it('refuses an ordinary plans run with the tool\'s plain reason and creates no child', async () => {

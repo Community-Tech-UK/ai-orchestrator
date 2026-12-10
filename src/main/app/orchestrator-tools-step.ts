@@ -79,6 +79,7 @@ import { reserveHelperAdmission } from '../work-admission/helper-admission';
 import { waitForRunOnNodeReadiness } from './run-on-node-readiness';
 import { createSendNodeInput } from './send-node-input';
 import { configureAutomationInvocationMcp } from '../automations/automation-invocation-mcp';
+import { approvedToolsOf } from '../mcp/livetest-child-tool-approval';
 const logger = getLogger('AppInitialization');
 const isRemoteSpawn = (instance: Instance): boolean => typeof instance.metadata?.['spawnDepth'] === 'number';
 const nodeControl = () => ({ server: getWorkerNodeConnectionServer(), registry: getWorkerNodeRegistry() });
@@ -191,6 +192,10 @@ export function createOrchestratorToolsStep(
           return Boolean(instance && instance.executionLocation.type === 'local' &&
             (resumingApprovedCall || !RPC_INACTIVE_STATUSES.has(instance.status)) &&
             instance.waitReason?.kind !== 'terminating' && !instance.abortController?.signal.aborted);
+        },
+        restrictedTools: (instanceId) => {
+          const tools = approvedToolsOf(instanceManager.getInstance(instanceId)?.metadata);
+          return tools.length > 0 ? tools : undefined;
         },
         getInstanceGeneration: (instanceId) => {
           const instance = instanceManager.getInstance(instanceId);

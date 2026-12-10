@@ -18,15 +18,22 @@
  *   turn, which would hide whether it goes idle only after completion.
  * - Read, message and remove act only on a session this caller started, found by the owner mark on the session itself,
  *   so a restart cannot lose it. Anything else is refused with one plain reason.
+ * - `approve_tools` can pre-approve only the tools in `LIVETEST_CHILD_APPROVABLE_TOOLS` for that one child (a hardened
+ *   child cannot ask), which lets a live check use a genuinely different session as a tool caller. The grant is on the
+ *   child's metadata and enforced by the RPC server (see livetest-child-tool-approval.ts), so it ends with the child.
  * - At most `LIVETEST_CHILD_LIMIT` live children per owner. A child whose owner is gone or ended is removed when the
  *   owner is removed and again at the next start.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { InstanceStatus } from '@contracts/types/instance-events';
 import type { CanonicalCliType } from '../../shared/types/settings.types';
 import { canRunLinearTickets, isLinearRunSession, linearRunProviderRefusal, linearRunSessionMark } from '../../shared/utils/linear-run-session';
 import { providerToolName } from '../../shared/display-names';
+import { isLiveTestQuestionFolder } from '../cli/adapters/live-test-question-fixtures';
 import { getLogger } from '../logging/logger';
 import { hardenedChildRefusal } from '../orchestration/hardened-child-gate';
+import { approvableToolsIn, LIVETEST_CHILD_APPROVED_TOOLS_KEY, type LivetestChildApprovableTool } from '../mcp/livetest-child-tool-approval';
 import type { PlanQueueInstancePort, PlanQueueInstanceRecord } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
 
@@ -47,7 +54,7 @@ export interface LivetestChildHost {
   isProviderExcluded(provider: string): boolean;
 }
 
-export interface LivetestChildStartArgs { provider: string; task: string; name?: string; model?: string }
+export interface LivetestChildStartArgs { provider: string; task: string; name?: string; model?: string; approve_tools?: readonly LivetestChildApprovableTool[] }
 export interface LivetestChildStarted { childId: string; provider: string; hardened: true; status: InstanceStatus; workingDirectory: string }
 
 const NOT_YOURS = 'No live-test child with that id was started by this session (it may already be removed).';
@@ -87,25 +94,38 @@ export class LivetestChildService {
     if (this.liveChildrenOf(callerId).length >= LIVETEST_CHILD_LIMIT) {
       throw new Error(`Cannot start a hardened test child: this session already has ${LIVETEST_CHILD_LIMIT}. Remove one first.`);
     }
-    const child = await this.host.instances.createInstance({
-      workingDirectory: caller.workingDirectory,
-      displayName: `Live test child: ${args.name?.trim() || args.provider}`,
-      initialPrompt: args.task,
-      provider,
-      ...(args.model ? { modelOverride: args.model } : {}),
-      hardened: true,
-      yoloMode: false,
-      accountRouteOrigin: 'automation',
-      failoverProviders: [],
-      metadata: {
-        [LIVETEST_CHILD_OWNER_KEY]: callerId, spendPurpose: 'plan-queue',
-        ...linearRunSessionMark(isLinearRunSession(caller.metadata)),
-      },
-    });
-    logger.info('Live-test hardened child started', { ownerId: callerId, childId: child.id, provider });
+    const approvedTools = approvableToolsIn(args.approve_tools);
+    const workingDirectory = isLiveTestQuestionFolder(caller.workingDirectory)
+      // A stand-in caller's folder is claimed as an OpenCode-only question folder, where any other provider is refused;
+      // the child gets its own plain folder inside it, which ends with the caller's folder.
+      ? mkdtempSync(join(caller.workingDirectory, 'child-'))
+      : caller.workingDirectory;
+    let child;
+    try {
+      child = await this.host.instances.createInstance({
+        workingDirectory,
+        displayName: `Live test child: ${args.name?.trim() || args.provider}`,
+        initialPrompt: args.task,
+        provider,
+        ...(args.model ? { modelOverride: args.model } : {}),
+        hardened: true,
+        yoloMode: false,
+        accountRouteOrigin: 'automation',
+        failoverProviders: [],
+        metadata: {
+          [LIVETEST_CHILD_OWNER_KEY]: callerId, spendPurpose: 'plan-queue',
+          ...(approvedTools.length > 0 ? { [LIVETEST_CHILD_APPROVED_TOOLS_KEY]: approvedTools } : {}),
+          ...linearRunSessionMark(isLinearRunSession(caller.metadata)),
+        },
+      });
+    } catch (error) {
+      if (workingDirectory !== caller.workingDirectory) rmSync(workingDirectory, { recursive: true, force: true });
+      throw error;
+    }
+    logger.info('Live-test hardened child started', { ownerId: callerId, childId: child.id, provider, approvedTools });
     return {
       childId: child.id, provider, hardened: true,
-      status: this.host.instances.getInstance(child.id)?.status ?? 'initializing', workingDirectory: caller.workingDirectory,
+      status: this.host.instances.getInstance(child.id)?.status ?? 'initializing', workingDirectory,
     };
   }
 

@@ -1,3 +1,4 @@
+import { assertToolAllowed } from './livetest-child-tool-approval';
 import { SESSION_READ_RPC_SPECS } from './orchestrator-session-read-tools';
 import { parseOrchestratorToolsRpcParams, type OrchestratorToolsRpcParams } from './orchestrator-tools-rpc-params';
 /**
@@ -145,6 +146,8 @@ export interface OrchestratorToolsRpcServerOptions extends FileTransferToolConte
   operatorDbPath?: string;
   userDataPath?: string;
   isKnownLocalInstance?: (instanceId: string) => boolean;
+  /** The only tools a session may call (a live-test child with `approve_tools`); `undefined` leaves its tools as they are. */
+  restrictedTools?: (instanceId: string) => readonly string[] | undefined;
   getInstanceGeneration?: (instanceId: string) => string | undefined;
   /** Mint-time check (default `isKnownLocalInstance`). Must also accept unpublished
    *  crash-recovery instances, whose CLI spawns first; requests still use `isKnownLocalInstance`. */
@@ -223,6 +226,7 @@ export class OrchestratorToolsRpcServer {
   private readonly operatorDbPath: string;
   private readonly userDataPath: string;
   private readonly isKnownLocalInstance: (instanceId: string) => boolean;
+  private readonly restrictedTools: (instanceId: string) => readonly string[] | undefined;
   private readonly getInstanceGeneration: (instanceId: string) => string | undefined;
   private readonly canMintInstanceCapability: (instanceId: string) => boolean;
   private readonly maxPayloadBytes: number;
@@ -286,6 +290,7 @@ export class OrchestratorToolsRpcServer {
     this.operatorDbPath = options.operatorDbPath ?? defaultOperatorDbPath();
     this.userDataPath = options.userDataPath ?? app.getPath('userData');
     this.isKnownLocalInstance = options.isKnownLocalInstance ?? (() => false);
+    this.restrictedTools = options.restrictedTools ?? (() => undefined);
     this.getInstanceGeneration = options.getInstanceGeneration ?? (() => undefined);
     this.canMintInstanceCapability = options.canMintInstanceCapability ?? this.isKnownLocalInstance;
     this.maxPayloadBytes = options.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES;
@@ -392,6 +397,7 @@ export class OrchestratorToolsRpcServer {
       throw new Error('unknown orchestrator-tools instance');
     }
     if (invocation && request.method !== 'orchestrator_tools.automation_result') throw new Error('This scheduled invocation is scoped to automation_result');
+    assertToolAllowed(this.restrictedTools(params.instanceId), request.method);
     this.enforceRateLimit(params.instanceId);
     this.enforcePayloadSize(params.payload);
     if (request.method.startsWith('connectors.')) {
@@ -506,18 +512,10 @@ export class OrchestratorToolsRpcServer {
         if (!tool) throw new Error('issue_remote_node_pairing tool unavailable');
         return tool.handler(validated);
       }
-      case 'orchestrator_tools.install_test_browser_extension': {
-        const validated = InstallTestBrowserExtensionArgsSchema.parse(params.payload);
-        const tool = this.getToolsForInstance(params.instanceId, abortSignal).find((t) => t.name === 'install_test_browser_extension');
-        if (!tool) throw new Error('install_test_browser_extension tool unavailable');
-        return tool.handler(validated);
-      }
-      case 'orchestrator_tools.restore_test_browser_extension': {
-        const validated = RestoreTestBrowserExtensionArgsSchema.parse(params.payload);
-        const tool = this.getToolsForInstance(params.instanceId, abortSignal).find((t) => t.name === 'restore_test_browser_extension');
-        if (!tool) throw new Error('restore_test_browser_extension tool unavailable');
-        return tool.handler(validated);
-      }
+      case 'orchestrator_tools.install_test_browser_extension':
+        return this.dispatchValidatedTool('install_test_browser_extension', InstallTestBrowserExtensionArgsSchema, params, abortSignal);
+      case 'orchestrator_tools.restore_test_browser_extension':
+        return this.dispatchValidatedTool('restore_test_browser_extension', RestoreTestBrowserExtensionArgsSchema, params, abortSignal);
       case 'orchestrator_tools.list_host_processes':
       case 'orchestrator_tools.stop_leftover_processes':
       case 'orchestrator_tools.account_trial':
