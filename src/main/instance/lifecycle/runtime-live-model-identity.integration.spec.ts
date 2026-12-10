@@ -78,7 +78,7 @@ function harness(
     assertLocalModelRuntimeAvailable: unexpected, residentClaudeForSpawn: () => true,
     createRuntimeAdapter: unexpected, evaluateResumeHealth: unexpected,
     waitForInputReadinessBoundary: unexpected, prepareStatusForAdapterInput: unexpected,
-    buildReplayContinuityMessage: unexpected, buildFallbackHistory: unexpected,
+    buildReplayContinuityMessage: unexpected, buildFallbackHistory: unexpected, swapSystemPrompt: unexpected,
     emitModelSelectionDegradation: unexpected, emitSystemNotice, emitRuntimeChanged,
     emitYoloToggled: unexpected, getSettings: () => ({ ...DEFAULT_SETTINGS, defaultCli: 'claude' }),
     get spawnConfigBuilder(): RuntimeReconcilerDeps['spawnConfigBuilder'] { return unexpected(); },

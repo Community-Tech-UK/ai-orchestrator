@@ -53,6 +53,7 @@ function harness(provider: 'claude' | 'codex' | 'copilot', enable: boolean, defe
     assertLocalModelRuntimeAvailable: vi.fn(), residentClaudeForSpawn: () => false, createRuntimeAdapter,
     evaluateResumeHealth: async () => 'healthy', waitForInputReadinessBoundary: vi.fn(), prepareStatusForAdapterInput: vi.fn(),
     buildReplayContinuityMessage: () => 'carried replay context', buildFallbackHistory: async () => 'fallback context',
+    swapSystemPrompt: async (_instance: unknown, agent: { systemPrompt: string }) => ({ systemPrompt: agent.systemPrompt }),
     holdContinuityUntilAnswered: vi.fn(), emitModelSelectionDegradation: vi.fn(), emitSystemNotice,
     emitRuntimeChanged, emitYoloToggled: vi.fn(), getSettings: () => DEFAULT_SETTINGS,
     spawnConfigBuilder: { getMcpConfig: () => [], getChromeDevtoolsMcpOptions: () => null,

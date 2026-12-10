@@ -773,7 +773,10 @@ describe('instance-lifecycle system-prompt composition (WS-B4 regression)', () =
       expect(captures.get(adapter)).toHaveLength(4);
       for (const prompt of captures.get(adapter)!) expect(prompt).toContain(raw);
       expect(nativeGuard).not.toHaveBeenCalled();
-      expect(mocks.createAdapter.mock.calls.at(-1)![0].options.systemPromptAfterFirstTurn).toBeUndefined();
+      // A mode change rebuilds the prompt as a fresh session's is (swap-system-prompt.ts), so the later-turn prompt carries the agent text and permission note too.
+      const afterModeChange = mocks.createAdapter.mock.calls.at(-1)![0].options.systemPromptAfterFirstTurn;
+      expect(afterModeChange).toContain(raw);
+      expect(afterModeChange).toContain(buildToolPermissionPrompt(instance.yoloMode));
     } finally {
       try { await Promise.all([...captures.keys()].map(adapter => adapter.terminate(false))); }
       finally { harness.manager.destroy(); AgentRegistry._resetForTesting(); rmSync(root, { recursive: true, force: true }); }

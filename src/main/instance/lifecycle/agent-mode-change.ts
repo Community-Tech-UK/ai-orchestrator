@@ -13,6 +13,7 @@ import { getLogger } from '../../logging/logger';
 import { errorDiagnostic } from '../../logging/source-diagnostics';
 import type { LifecycleDependencies } from '../instance-lifecycle.types';
 import type { SpawnConfigBuilder } from './spawn-config-builder';
+import type { SwapSystemPromptBuilder } from './swap-system-prompt';
 import { attachToolFilterMetadata, buildToolPermissionConfig } from './tool-permission-config';
 import { removeTurnStart } from '../turn-start-registry';
 
@@ -30,6 +31,7 @@ export interface AgentModeChangeDeps extends Pick<LifecycleDependencies,
   prepareStatusForAdapterInput: (instance: Instance) => void;
   buildFallbackHistory: (instance: Instance, reason: string) => Promise<string>;
   buildReplayContinuityMessage: (instance: Instance, reason: string) => string;
+  swapSystemPrompt: SwapSystemPromptBuilder;
   spawnConfigBuilder: Pick<SpawnConfigBuilder, 'getMcpConfig' | 'getChromeDevtoolsMcpOptions' | 'getBrowserGatewayMcpOptions' | 'getPermissionHookPath' | 'getRtkSpawnConfig'>;
   emitAgentChanged: (payload: { instanceId: string; oldAgentId: string; newAgentId: string; agentName: string }) => void;
   emitSystemNotice: (instance: Instance, content: string, metadata: Record<string, unknown>) => void;
@@ -135,7 +137,7 @@ export async function changeAgentModeImpl(deps: AgentModeChangeDeps, instanceId:
         instanceId: instance.id,
         sessionId: shouldResume ? resumeSourceSessionId : newSessionId,
         workingDirectory: instance.workingDirectory,
-        systemPrompt: newAgent.systemPrompt,
+        ...(await deps.swapSystemPrompt(instance, newAgent, cliType, shouldResume)),
         yoloMode: instance.yoloMode,
         launchMode: instance.launchMode,
         model: instance.currentModel,
@@ -182,7 +184,7 @@ export async function changeAgentModeImpl(deps: AgentModeChangeDeps, instanceId:
             adapter.removeAllListeners();
             await adapter.terminate(true);
 
-            const fallbackOptions = { ...spawnOptions, resume: false, forkSession: false, sessionId: generateId(),
+            const fallbackOptions = { ...spawnOptions, resume: false, forkSession: false, sessionId: generateId(), ...(await deps.swapSystemPrompt(instance, newAgent, cliType, false)),
               mcpConfig: deps.spawnConfigBuilder.getMcpConfig(instance.executionLocation, instance.id, cliType, instance.workingDirectory),
               browserGatewayMcp: deps.spawnConfigBuilder.getBrowserGatewayMcpOptions(instance.executionLocation, instance.id, cliType) ?? undefined,
             };

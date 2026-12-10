@@ -1350,10 +1350,12 @@ describe('InstanceManager', () => {
       manager.updateInstanceStatus(instance.id, 'idle');
       await new Promise<void>((resolve) => setImmediate(resolve));
       // The apply respawns asynchronously; give the mutex + spawn a beat.
+      // The provider is set early in the apply; the queue clears only once the
+      // restarted session has its system prompt and has spawned.
       await vi.waitFor(() => {
         expect(instance.provider).toBe('codex');
+        expect(instance.desiredRuntime).toBeUndefined();
       });
-      expect(instance.desiredRuntime).toBeUndefined();
       expect(mockCreateCliAdapter).toHaveBeenCalledWith(
         'codex',
         expect.objectContaining({ model: 'gpt-5.5' }),

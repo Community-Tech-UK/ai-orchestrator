@@ -38,7 +38,7 @@ import {
   isDynamicProviderModelId,
   resolveModelForTier,
 } from '../../../shared/types/provider.types';
-import { getAgentById, getDefaultAgent } from '../../../shared/types/agent.types';
+import { getAgentRegistry } from '../../agents/agent-registry';
 import {
   attachToolFilterMetadata,
   buildToolPermissionConfig,
@@ -282,7 +282,7 @@ export class RuntimeReconciler {
         instance.yoloMode = nextYoloMode;
 
         // Resolve agent and permissions
-        const agent = getAgentById(instance.agentId) || getDefaultAgent();
+        const agent = await getAgentRegistry().resolveAgent(instance.workingDirectory, instance.agentId); assertCurrent(); // as creation: project-defined agents too
         const toolPermissions = buildToolPermissionConfig(
           instance.toolPermissionsOverride ?? agent.permissions,
           {
@@ -442,7 +442,7 @@ export class RuntimeReconciler {
           ...(copilotAccountRoute ? { copilotAccountRoute } : {}),
           sessionId: shouldResume ? resumeSourceSessionId : newSessionId,
           workingDirectory: instance.workingDirectory,
-          systemPrompt: agent.systemPrompt,
+          ...(await this.deps.swapSystemPrompt(instance, agent, cliType, shouldResume)),
           model: validatedModel,
           yoloMode: instance.yoloMode,
           launchMode: instance.launchMode,
@@ -507,7 +507,7 @@ export class RuntimeReconciler {
             await adapter.terminate(true);
             assertCurrent();
 
-            const fallbackOptions = { ...spawnOptions, resume: false, forkSession: false, sessionId: generateId(),
+            const fallbackOptions = { ...spawnOptions, resume: false, forkSession: false, sessionId: generateId(), ...(await this.deps.swapSystemPrompt(instance, agent, cliType, false)),
               mcpConfig: spawnConfigBuilder.getMcpConfig(instance.executionLocation, instance.id, cliType, instance.workingDirectory),
               browserGatewayMcp: spawnConfigBuilder.getBrowserGatewayMcpOptions(instance.executionLocation, instance.id, cliType) ?? undefined,
             };

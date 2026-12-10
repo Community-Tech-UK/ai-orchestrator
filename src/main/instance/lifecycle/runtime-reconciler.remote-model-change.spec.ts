@@ -51,6 +51,7 @@ describe('RuntimeReconciler remote model changes', () => {
       createRuntimeAdapter: vi.fn(async (_provider, options) => new RemoteCliAdapter(connection, 'worker', provider, options)),
       evaluateResumeHealth: vi.fn().mockResolvedValue('healthy'), waitForInputReadinessBoundary: async () => undefined,
       prepareStatusForAdapterInput: vi.fn(), buildReplayContinuityMessage: () => 'REPLAY HISTORY', buildFallbackHistory: async () => 'FALLBACK HISTORY',
+      swapSystemPrompt: async (_instance: unknown, agent: { systemPrompt: string }) => ({ systemPrompt: agent.systemPrompt }),
       holdContinuityUntilAnswered: vi.fn(),
       emitModelSelectionDegradation: vi.fn(), emitSystemNotice: vi.fn(), emitRuntimeChanged: vi.fn(), emitYoloToggled: vi.fn(),
       getSettings: () => ({ defaultCli: provider }), queueUpdate: vi.fn(),

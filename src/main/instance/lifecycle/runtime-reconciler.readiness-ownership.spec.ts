@@ -15,6 +15,11 @@ vi.mock('electron', () => ({
 vi.mock('../../logging/logger', () => ({
   getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));
+// The real registry reads the project's agent folders from disk, which cannot finish under fake timers.
+vi.mock('../../agents/agent-registry', async () => {
+  const { getDefaultAgent } = await import('../../../shared/types/agent.types');
+  return { getAgentRegistry: () => ({ resolveAgent: async () => getDefaultAgent() }) };
+});
 vi.mock('../../observability/lifecycle-trace', () => ({ recordLifecycleTrace: vi.fn() }));
 vi.mock('../../session/session-mutex', () => ({
   getSessionMutex: () => ({ acquire: vi.fn().mockResolvedValue(() => undefined) }),
@@ -120,6 +125,7 @@ async function startRuntimeChange(crashRecovery = false) {
     prepareStatusForAdapterInput: vi.fn(),
     buildReplayContinuityMessage: () => 'Example continuity',
     buildFallbackHistory: vi.fn().mockResolvedValue('Example history'),
+    swapSystemPrompt: async (_instance, agent) => ({ systemPrompt: agent.systemPrompt }),
     holdContinuityUntilAnswered: vi.fn(),
     emitModelSelectionDegradation: vi.fn(),
     emitSystemNotice: vi.fn(),

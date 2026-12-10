@@ -181,6 +181,7 @@ import { applyInstanceSpawnPolicy } from './lifecycle/instance-spawn-policy';
 import { normalizeOpenCodeAdditionalDirectories } from '../../shared/utils/opencode-additional-directories';
 import { getLocalModelInventoryService } from '../local-models/local-model-inventory-service';
 import { assembleInstanceSystemPrompt } from './instance-system-prompt';
+import { buildSwapSystemPrompt, type SwapSystemPromptBuilder } from './lifecycle/swap-system-prompt';
 import { restoreWokenOutputBuffer } from './lifecycle/wake-buffer-restore';
 import { recoverySessionDiagnostic } from './instance-recovery-redaction';
 import type {
@@ -1264,6 +1265,15 @@ export class InstanceLifecycleManager extends EventEmitter {
     }
     return capped.parts;
   }
+
+  /** A restarted session's system prompt, built as a fresh one's is (model, provider and agent-mode changes). */
+  private swapSystemPrompt: SwapSystemPromptBuilder = (instance, agent, cliType, resumed) => buildSwapSystemPrompt({
+    buildObservationContext: this.deps.buildObservationContext,
+    buildWakeContextText: this.deps.buildWakeContextText,
+    buildMcpRuntimeToolContextSelection: this.deps.buildMcpRuntimeToolContextSelection,
+    deferEnricherPreamble: (instanceId, label, text) => this.deferEnricherPreamble(instanceId, label, text),
+    loadPromptHierarchy: (workDir, provider, options) => this.loadPromptHierarchy(workDir, provider, options),
+  }, instance, agent, cliType, resumed);
 
   // ============================================
   // Instance Creation
@@ -3096,6 +3106,7 @@ export class InstanceLifecycleManager extends EventEmitter {
       waitForInputReadinessBoundary: (id, adapter) => this.waitForInputReadinessBoundary(id, adapter),
       prepareStatusForAdapterInput: (instance) => this.prepareStatusForAdapterInput(instance),
       buildFallbackHistory: (instance, reason) => this.buildFallbackHistory(instance, reason),
+      swapSystemPrompt: this.swapSystemPrompt,
       buildReplayContinuityMessage: (instance, reason) => this.buildReplayContinuityMessage(instance, reason),
       spawnConfigBuilder: this.spawnConfigBuilder,
       emitAgentChanged: (payload) => { this.emit('agent-changed', payload); },
@@ -3349,6 +3360,7 @@ export class InstanceLifecycleManager extends EventEmitter {
       prepareStatusForAdapterInput: (instance) => this.prepareStatusForAdapterInput(instance),
       buildReplayContinuityMessage: (instance, reason) => this.buildReplayContinuityMessage(instance, reason),
       buildFallbackHistory: (instance, reason) => this.buildFallbackHistory(instance, reason),
+      swapSystemPrompt: this.swapSystemPrompt,
       holdContinuityUntilAnswered: (id, text, attachments) => this.deps.holdContinuityUntilAnswered?.(id, text, attachments),
       emitModelSelectionDegradation: (instance, degradation) =>
         this.emitModelSelectionDegradation(instance, degradation),

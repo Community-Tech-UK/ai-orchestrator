@@ -25,7 +25,7 @@ function harness(resume = false, fork = false) {
     resolveCliTypeForInstance: async () => 'claude', residentClaudeForSpawn: () => true,
     createRuntimeAdapter: vi.fn().mockResolvedValue(adapter), waitForResumeHealth: async () => true,
     waitForInputReadinessBoundary: async () => undefined, prepareStatusForAdapterInput: vi.fn(),
-    buildFallbackHistory: async () => 'history', buildReplayContinuityMessage: () => 'replay', emitAgentChanged: vi.fn(),
+    buildFallbackHistory: async () => 'history', buildReplayContinuityMessage: () => 'replay', swapSystemPrompt: async (_instance, agent) => ({ systemPrompt: agent.systemPrompt }), emitAgentChanged: vi.fn(),
     emitSystemNotice,
     spawnConfigBuilder: { getMcpConfig: () => [], getChromeDevtoolsMcpOptions: () => null, getBrowserGatewayMcpOptions: () => null, getPermissionHookPath: () => undefined, getRtkSpawnConfig: () => undefined },
   };

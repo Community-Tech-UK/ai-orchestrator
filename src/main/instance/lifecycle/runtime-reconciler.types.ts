@@ -20,6 +20,7 @@ import type { LifecycleDependencies } from '../instance-lifecycle.types';
 import type { ModelSelectionDegradation } from './model-selection-degradation';
 import type { ResumeHealthVerdict } from './runtime-readiness';
 import type { SpawnConfigBuilder } from './spawn-config-builder';
+import type { SwapSystemPromptBuilder } from './swap-system-prompt';
 
 export type { DesiredRuntime };
 
@@ -147,6 +148,8 @@ export interface RuntimeReconcilerDeps {
   prepareStatusForAdapterInput(instance: Instance): void;
   buildReplayContinuityMessage(instance: Instance, reason: string): string;
   buildFallbackHistory(instance: Instance, reason: string): Promise<string>;
+  /** The system prompt a restarted session is given, as a fresh one is (the model, provider and fresh-fallback spawns). */
+  swapSystemPrompt: SwapSystemPromptBuilder;
   /** Keep condensed history sent as its own turn until the model replies, so a stopped turn cannot lose it. */
   holdContinuityUntilAnswered(instanceId: string, text: string, attachments?: FileAttachment[]): void;
   emitModelSelectionDegradation(instance: Instance, degradation: ModelSelectionDegradation): void;

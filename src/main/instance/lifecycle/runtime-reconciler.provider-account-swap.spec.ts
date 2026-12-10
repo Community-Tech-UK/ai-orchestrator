@@ -111,6 +111,7 @@ function harness(
     waitForInputReadinessBoundary: vi.fn().mockResolvedValue(undefined), prepareStatusForAdapterInput: vi.fn(),
     buildReplayContinuityMessage: () => 'Example conversation continuity',
     buildFallbackHistory: async () => 'Example fallback continuity',
+    swapSystemPrompt: async (_instance, agent) => ({ systemPrompt: agent.systemPrompt }),
     holdContinuityUntilAnswered: vi.fn(),
     emitModelSelectionDegradation: vi.fn(), emitSystemNotice: vi.fn(),
     emitRuntimeChanged: vi.fn(), emitYoloToggled: vi.fn(),

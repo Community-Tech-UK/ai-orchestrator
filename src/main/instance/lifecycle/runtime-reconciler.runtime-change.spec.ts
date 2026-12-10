@@ -188,6 +188,7 @@ function makeHarness(
     prepareStatusForAdapterInput: vi.fn(),
     buildReplayContinuityMessage: () => 'replay preamble',
     buildFallbackHistory: deps.buildFallbackHistory,
+    swapSystemPrompt: async (_instance: unknown, agent: { systemPrompt: string }) => ({ systemPrompt: agent.systemPrompt }),
     holdContinuityUntilAnswered: deps.holdContinuityUntilAnswered,
     emitModelSelectionDegradation: deps.emitModelSelectionDegradation,
     emitSystemNotice: deps.emitSystemNotice,

@@ -1260,8 +1260,8 @@ describe('InstanceManager', () => {
       await new Promise<void>((resolve) => setImmediate(resolve));
       await vi.waitFor(() => {
         expect(instance.yoloMode).toBe(true);
+        expect(instance.desiredRuntime).toBeUndefined();
       });
-      expect(instance.desiredRuntime).toBeUndefined();
       expect(mockCreateCliAdapter).toHaveBeenCalledWith(
         'claude',
         expect.objectContaining({ yoloMode: true }),
@@ -1301,6 +1301,7 @@ describe('InstanceManager', () => {
       await new Promise<void>((resolve) => setImmediate(resolve));
       await vi.waitFor(() => {
         expect(instance.yoloMode).toBe(true);
+        expect(instance.desiredRuntime).toBeUndefined();
       });
       expect(instance.currentModel).toBe('opus');
       expect(mockCreateCliAdapter).toHaveBeenCalledWith(
