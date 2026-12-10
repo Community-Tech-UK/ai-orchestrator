@@ -16,18 +16,25 @@
  * (`plan-queue-livetest-fixture-route.ts`), so a live test can watch a job's failure being compared with `main`. Its
  * `routeCutOnce` option makes the first comparison with `main` run on another machine than the job's check. The route state
  * is a file in the fixture's own folder; nothing outside that folder is read or changed.
+ *
+ * `scriptedChecker` replaces the run's checker with a stand-in that reports the supplied verdict (see
+ * `plan-queue-livetest-scripted-checker.ts`). The verdict is kept in this fixture's record, which is how the queue finds it:
+ * `scriptedCheckerForRun` answers only for the run this record names, on the repository this module made.
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { PlanQueueRouteChoiceSchema, type PlanQueueControlPayload, type PlanQueueItemState, type PlanQueueRunStatus } from '@contracts/schemas/plan-queue';
 import { harnessLiveTestDataPath } from '../app/live-test-context';
+import { releaseScriptedCheckerFolder } from '../cli/adapters/live-test-scripted-checker';
 import { getLogger } from '../logging/logger';
 import { gitExec } from '../workspace/git/git-exec';
 import {
   FAILING_TEST_FILES, FAILING_TEST_PLAN, FIXTURE_GATE_COMMAND, FIXTURE_ROUTE_FILE, fixtureRouteControl, type FixtureRouteControl,
 } from './plan-queue-livetest-fixture-route';
+import { refuseInconsistentVerdict } from './plan-queue-deferred-checks';
+import { ScriptedCheckerVerdictSchema, type ScriptedCheckerSource, type ScriptedCheckerVerdict } from './plan-queue-livetest-scripted-checker';
 import type { StartRunInput } from './plan-queue-start.types';
 
 const logger = getLogger('PlanQueueLiveTestFixture');
@@ -36,6 +43,7 @@ export const LIVETEST_FIXTURE_LIMIT = 3;
 const FIXTURE_FOLDER = 'queue-fixtures';
 const REGISTRY_FILE = 'registry.json';
 const PLAN_PATHS = { plans: 'docs/plans/queue-fixture_plan.md', livetests: 'docs/plans/queue-fixture_livetest.md' } as const;
+const SCRIPTED_CHECKER_FOLDER = 'scripted-checker';
 const ID_PATTERN = /^[a-f0-9-]{36}$/;
 
 export const PlanQueueLiveTestFixtureStartSchema = z.object({
@@ -59,6 +67,12 @@ export const PlanQueueLiveTestFixtureStartSchema = z.object({
    * machine than the job's check, then the route is back. The control lives in this fixture's own folder.
    */
   routeCutOnce: z.boolean().optional(),
+  /**
+   * Replaces the run's checker with a stand-in that reports this verdict in every round, through the queue's own verdict tool
+   * (`verdict`, `findings`, ... exactly as `plan_queue_report_verdict` takes them, without `item_id`). The routing's checker
+   * is still used to choose and admit the checker; no model runs.
+   */
+  scriptedChecker: ScriptedCheckerVerdictSchema.optional(),
 }).strict().refine(input => !input.routeCutOnce || input.workload === 'failing-test', {
   message: 'routeCutOnce only applies to the failing-test workload',
   path: ['routeCutOnce'],
@@ -67,7 +81,10 @@ export const PlanQueueLiveTestFixtureRemoveSchema = z.object({ fixtureId: z.stri
 export type PlanQueueLiveTestFixtureStart = z.infer<typeof PlanQueueLiveTestFixtureStartSchema>;
 
 type FixtureWorkload = PlanQueueLiveTestFixtureStart['workload'];
-interface FixtureRecord { id: string; runId: string | null; parentInstanceId: string; workload: FixtureWorkload; kind?: 'plans' | 'livetests'; routeCutOnce?: boolean; createdAt: number }
+interface FixtureRecord {
+  id: string; runId: string | null; parentInstanceId: string; workload: FixtureWorkload; kind?: 'plans' | 'livetests'; routeCutOnce?: boolean;
+  scriptedChecker?: ScriptedCheckerVerdict; createdAt: number;
+}
 
 const kindOf = (record: FixtureRecord): 'plans' | 'livetests' => record.kind ?? 'plans';
 
@@ -102,6 +119,8 @@ export interface LiveTestFixtureSummary {
   kind: 'plans' | 'livetests';
   /** `failing-test` with `routeCutOnce` only: `armed` until the comparison with main has taken the cut, then `used`. */
   routeCut: 'armed' | 'used' | null;
+  /** What the scripted checker reports (never its findings' text); null when this run has a real checker. */
+  scriptedChecker: { verdict: 'PASS' | 'FAIL'; findings: number } | null;
   repoExists: boolean;
   repo: string;
   planPath: string;
@@ -174,14 +193,9 @@ export class PlanQueueLiveTestFixtures {
     }
   }
 
-  private readRecords(): FixtureRecord[] {
-    const file = this.registryPath();
-    if (!existsSync(file)) return [];
-    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    const records = (parsed as { fixtures?: unknown } | null)?.fixtures;
-    if (!Array.isArray(records)) throw new Error('The test fixture record is damaged; it was not changed.');
-    return records as FixtureRecord[];
-  }
+  private scriptedFolderOf(id: string): string { return join(this.folderOf(id), SCRIPTED_CHECKER_FOLDER); }
+
+  private readRecords(): FixtureRecord[] { return readFixtureRecords(this.base()); }
 
   private writeRecords(records: FixtureRecord[]): void {
     mkdirSync(this.base(), { recursive: true, mode: 0o700 });
@@ -195,6 +209,7 @@ export class PlanQueueLiveTestFixtures {
     return {
       fixtureId: record.id, runId: record.runId, parentInstanceId: record.parentInstanceId, workload: record.workload,
       routeCut: this.routeCutOf(record),
+      scriptedChecker: record.scriptedChecker ? { verdict: record.scriptedChecker.verdict, findings: record.scriptedChecker.findings.length } : null,
       runStatus: record.runId ? this.deps.coordinator.getRunDto(record.runId)?.status ?? null : null,
       kind: kindOf(record), repoExists: existsSync(repo), repo, planPath: join(repo, PLAN_PATHS[kindOf(record)]),
     };
@@ -211,10 +226,12 @@ export class PlanQueueLiveTestFixtures {
       if (existing.length >= LIVETEST_FIXTURE_LIMIT) {
         throw new Error(`This copy already has ${existing.length} test queue runs. Remove one first (fixtureId: ${existing.map(r => r.id).join(', ')}).`);
       }
+      // A verdict the queue would refuse is refused here, before anything is made, rather than in every round.
+      if (input.scriptedChecker) refuseInconsistentVerdict({ findings: input.scriptedChecker.findings, deferredChecks: input.scriptedChecker.deferred_checks, criteriaTotal: input.scriptedChecker.criteria_total });
       const id = this.deps.newId();
       if (!ID_PATTERN.test(id)) throw new Error('A test fixture id must be a UUID.');
       const record: FixtureRecord = { id, runId: null, parentInstanceId: input.parentInstanceId, workload: input.workload, kind: input.kind,
-        ...(input.routeCutOnce ? { routeCutOnce: true } : {}), createdAt: this.deps.now() };
+        ...(input.routeCutOnce ? { routeCutOnce: true } : {}), ...(input.scriptedChecker ? { scriptedChecker: input.scriptedChecker } : {}), createdAt: this.deps.now() };
       // Recorded before anything is made, so a crash part-way still leaves a fixture that can be removed.
       this.writeRecords([...existing, record]);
       const repo = this.repoOf(id);
@@ -266,6 +283,7 @@ export class PlanQueueLiveTestFixtures {
           throw new Error(`The test queue run still has ${left.length} job(s) that are not stopped, so its folder was kept. Try again.`);
         }
       }
+      releaseScriptedCheckerFolder(this.scriptedFolderOf(fixtureId));
       this.discardFolder(fixtureId);
       this.writeRecords(records.filter(candidate => candidate.id !== fixtureId));
       logger.info('Test queue run removed', { fixtureId, cancelledRun, discardedJobs });
@@ -303,6 +321,40 @@ export class PlanQueueLiveTestFixtures {
     if (!plain || !realpathSync(folder).startsWith(`${realpathSync(this.base())}${sep}`)) throw new Error(`The test fixture folder ${folder} is not a plain folder inside the fixture folder, so it was left alone.`);
     rmSync(folder, { recursive: true, force: true });
   }
+}
+
+function readFixtureRecords(base: string): FixtureRecord[] {
+  const file = join(base, REGISTRY_FILE);
+  if (!existsSync(file)) return [];
+  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  const records = (parsed as { fixtures?: unknown } | null)?.fixtures;
+  if (!Array.isArray(records)) throw new Error('The test fixture record is damaged; it was not changed.');
+  return records as FixtureRecord[];
+}
+
+/** The queue records the repository's top folder as git reports it, which can differ from the one made here only in spelling. */
+function samePlace(left: string, right: string): boolean {
+  const canonical = (place: string): string => {
+    let real: string;
+    try { real = realpathSync(place); } catch { real = resolve(place); }
+    return process.platform === 'win32' ? real.toLowerCase() : real;
+  };
+  return canonical(left) === canonical(right);
+}
+
+/**
+ * The scripted checker of a run, or null when the run is not a test queue run of this copy that was started with one.
+ * Answers only for the run the record names and only when the run is on the repository this module made for that record, so
+ * no other run, in a live-test copy or not, can be given a scripted verdict. Null outside a live-test copy.
+ */
+export function scriptedCheckerForRun(
+  run: { id: string; workspaceCwd: string } | null, dataPath: string | null = harnessLiveTestDataPath(),
+): ScriptedCheckerSource | null {
+  if (!run || !dataPath) return null;
+  const base = join(dataPath, FIXTURE_FOLDER);
+  const record = readFixtureRecords(base).find(candidate => candidate.runId === run.id && candidate.scriptedChecker);
+  if (!record?.scriptedChecker || !ID_PATTERN.test(record.id) || !samePlace(run.workspaceCwd, join(base, record.id, 'repo'))) return null;
+  return { verdict: ScriptedCheckerVerdictSchema.parse(record.scriptedChecker), folder: join(base, record.id, SCRIPTED_CHECKER_FOLDER) };
 }
 
 let instance: PlanQueueLiveTestFixtures | null = null;

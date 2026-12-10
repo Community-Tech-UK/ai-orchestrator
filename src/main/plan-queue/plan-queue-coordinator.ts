@@ -331,6 +331,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         isShuttingDown: () => this.tracker.isShuttingDown(), userCloseEpoch: () => this.userCloseEpoch,
         isProviderExcluded: this.requireDeps().routing?.isProviderExcluded, routeUsage: this.requireDeps().routing?.routeUsage,
         readAccountRules: () => (this.requireDeps().routing ?? defaultPlanQueueRoutingDeps()).readAccountRules(),
+        reportVerdict: (caller, args) => this.reportVerdict(caller, args),
       }),
       sendInput: (instanceId, message, attachments, options) => inner.sendInput(instanceId, message, attachments, options),
       terminateInstance: (instanceId, graceful) => inner.terminateInstance(instanceId, graceful),

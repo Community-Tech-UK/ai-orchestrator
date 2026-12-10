@@ -14,6 +14,7 @@
 
 import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
+import type { ScriptedCheckerReport } from './live-test-scripted-checker';
 
 export type LiveTestQuestionScenario = 'choice' | 'free-text' | 'permission';
 
@@ -89,6 +90,12 @@ function promptText(params: unknown): string {
     .join('\n');
 }
 
+/**
+ * A scripted Plan Queue checker's peer (live-test-scripted-checker.ts): its one prompt is not read for a scenario, since a
+ * real checker prompt is long and could name any of them. It reports the scripted verdict and ends the turn.
+ */
+export interface LiveTestScriptedCheckerOptions { report: ScriptedCheckerReport; instanceId?: string }
+
 export class LiveTestQuestionPeer extends EventEmitter {
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
@@ -104,7 +111,7 @@ export class LiveTestQuestionPeer extends EventEmitter {
   private promptId: string | number | null = null;
   private readonly waiting = new Map<string | number, (response: Json) => void>();
 
-  constructor() {
+  constructor(private readonly scripted?: LiveTestScriptedCheckerOptions) {
     super();
     this.stdin = new Writable({
       write: (chunk: Buffer, _encoding, done) => {
@@ -206,7 +213,24 @@ export class LiveTestQuestionPeer extends EventEmitter {
     this.send({ id, result: { stopReason } });
   }
 
+  private async runScriptedChecker(id: string | number, scripted: LiveTestScriptedCheckerOptions): Promise<void> {
+    this.promptId = id;
+    let outcome: string;
+    try {
+      outcome = await scripted.report(scripted.instanceId);
+    } catch (error) {
+      outcome = `Scripted checker verdict was refused: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    // Same pause as after an answer: ending the turn in the same breath as the prompt can leave the session "busy".
+    await new Promise((resolve) => setTimeout(resolve, ANSWER_LATENCY_MS));
+    // A cancel or exit while reporting already ended the turn.
+    if (this.promptId !== id) return;
+    this.say(outcome);
+    this.endPrompt('end_turn');
+  }
+
   private async runPrompt(id: string | number, prompt: string): Promise<void> {
+    if (this.scripted) { await this.runScriptedChecker(id, this.scripted); return; }
     this.promptId = id;
     const scenario = pickLiveTestQuestionScenario(prompt);
     const form = scenario === 'free-text' ? FREE_TEXT_FORM : CHOICE_FORM;

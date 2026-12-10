@@ -9,6 +9,11 @@ import { newPlanQueueItem } from './plan-queue-state';
 import type { PlanQueueRun } from './plan-queue.types';
 import { PlanQueueSpawnStoppedByUser } from './plan-queue-user-close';
 import { planQueueRouteUsage, type PlanQueueRouteUsageCheck, type PlanQueueRouteUsageDeps } from './plan-queue-route-usage';
+import { scriptedCheckerForRun } from './plan-queue-livetest-fixture';
+import { startScriptedChecker } from './plan-queue-livetest-scripted-checker';
+
+vi.mock('./plan-queue-livetest-fixture', () => ({ scriptedCheckerForRun: vi.fn(() => null) }));
+vi.mock('./plan-queue-livetest-scripted-checker', () => ({ startScriptedChecker: vi.fn() }));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -398,4 +403,57 @@ it('starts a job that has a saved move on its saved worker, and the usage check 
   // Out of usage on the new provider: the wait names that provider, so the next move leaves it.
   routeUsage.mockResolvedValue({ usable: false, resumeAt: null });
   await expect(spawnQueueInstance({ ...config, metadata: { ...config.metadata, planQueueItemId: 'item' } }, movedHost)).rejects.toMatchObject({ provider: 'codex' });
+});
+
+describe('a scripted checker of a test queue run', () => {
+  const scripted = { verdict: { verdict: 'PASS' }, folder: '/profile/queue-fixtures/f/scripted-checker' };
+  const verifier = (): InstanceCreateConfig => ({ ...config, metadata: { ...config.metadata, planQueueRole: 'verifier', planQueueItemId: 'item', planQueueRouting: JSON.stringify(run.config.routing) } });
+  const reportVerdict = vi.fn();
+
+  beforeEach(() => {
+    vi.mocked(scriptedCheckerForRun).mockReset().mockReturnValue(null);
+    vi.mocked(startScriptedChecker).mockReset().mockResolvedValue({ id: 'stand-in' });
+    reportVerdict.mockReset();
+  });
+
+  it('starts the stand-in in place of the real checker, choosing and checking no provider', async () => {
+    vi.mocked(scriptedCheckerForRun).mockReturnValue(scripted as never);
+    const routeUsage = vi.fn(async () => ({ usable: true, resumeAt: null }));
+    const result = await spawnQueueInstance(verifier(), { ...host(Promise.resolve()), routeUsage, reportVerdict });
+    expect(result).toEqual({ id: 'stand-in' });
+    expect(scriptedCheckerForRun).toHaveBeenCalledWith(run);
+    expect(startScriptedChecker).toHaveBeenCalledWith({ instances, reportVerdict }, scripted, verifier());
+    expect(routeUsage).not.toHaveBeenCalled();
+    expect(instances.createInstance).not.toHaveBeenCalled();
+  });
+
+  it('is asked about only for a checker: a worker, or a triage session, of the same run takes the ordinary path', async () => {
+    vi.mocked(scriptedCheckerForRun).mockReturnValue(scripted as never);
+    run.config.routing = { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'codex' }] };
+    await spawnQueueInstance(config, { ...host(Promise.resolve()), reportVerdict });
+    expect(scriptedCheckerForRun).not.toHaveBeenCalled();
+    expect(startScriptedChecker).not.toHaveBeenCalled();
+    expect(instances.createInstance).toHaveBeenCalledWith(expect.objectContaining({ provider: 'claude' }));
+  });
+
+  it('leaves a checker of any other run on the real path', async () => {
+    run.config.routing = { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'codex' }] };
+    await spawnQueueInstance(verifier(), { ...host(Promise.resolve()), reportVerdict });
+    expect(startScriptedChecker).not.toHaveBeenCalled();
+    expect(instances.createInstance).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ planQueueRole: 'verifier' }) }));
+  });
+
+  it('stops the stand-in and says so when the run is paused while it is being made, like any session', async () => {
+    vi.mocked(scriptedCheckerForRun).mockReturnValue(scripted as never);
+    vi.mocked(startScriptedChecker).mockImplementationOnce(async () => { run = { ...run, status: 'paused' }; return { id: 'stand-in' }; });
+    await expect(spawnQueueInstance(verifier(), { ...host(Promise.resolve()), reportVerdict })).rejects.toBeInstanceOf(PlanQueueSpawnRunPaused);
+    expect(instances.terminateInstance).toHaveBeenCalledWith('stand-in', true);
+  });
+
+  it('refuses to start one when the host has no verdict tool to give it', async () => {
+    vi.mocked(scriptedCheckerForRun).mockReturnValue(scripted as never);
+    await expect(spawnQueueInstance(verifier(), host(Promise.resolve()))).rejects.toThrow(/verdict tool/);
+    expect(startScriptedChecker).not.toHaveBeenCalled();
+    expect(instances.createInstance).not.toHaveBeenCalled();
+  });
 });

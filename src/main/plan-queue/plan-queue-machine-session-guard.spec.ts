@@ -69,6 +69,9 @@ describe('plan queue machine session call-site guard', () => {
       // it under the run (adoptOrphans), and the child-completion handler would then end it after every turn. It is
       // tagged `spendPurpose: 'plan-queue'`, which machineSessionReasonOf reads.
       { file: 'plan-queue-livetest-child.ts', role: 'MISSING', hasRun: false },
+      // A live-test copy's stand-in checker takes the real checker's metadata (role and run) from the config it replaces, so
+      // the guard cannot read literals; it adds `spendPurpose: 'plan-queue'` itself.
+      { file: 'plan-queue-livetest-scripted-checker.ts', role: 'MISSING', hasRun: false },
       // James starts this one and talks to it, so it is an ordinary session, not a machine one.
       { file: 'plan-queue-set-aside.ts', role: 'MISSING', hasRun: false },
       { file: 'plan-queue-triage.ts', role: 'triage', hasRun: true },

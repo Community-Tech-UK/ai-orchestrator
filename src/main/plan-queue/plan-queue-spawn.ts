@@ -14,6 +14,9 @@ import { isProviderExcludedFromAutomation } from '../providers/automation-provid
 import { mergePlanQueueAccountRules } from './plan-queue-account-rules';
 import { assertLinearRunSessionProvider, getLinearProviderPolicy } from './plan-queue-linear-providers';
 import { workSourceFor } from './plan-queue-work-sources';
+import { scriptedCheckerForRun } from './plan-queue-livetest-fixture';
+import { startScriptedChecker } from './plan-queue-livetest-scripted-checker';
+import type { PlanQueueReportVerdictArgs } from '@contracts/schemas/plan-queue';
 import { isLinearRunSession, linearRunSessionMark } from '../../shared/utils/linear-run-session';
 
 /** How long work that found no usage left waits before the queue looks again. */
@@ -47,6 +50,8 @@ export async function spawnQueueInstance(
     isProviderExcluded?: (provider: string) => boolean;
     readAccountRules: () => PlanQueueAccountRules;
     routeUsage?: PlanQueueRouteUsageCheck;
+    /** The queue's verdict tool; only a scripted checker of a test queue run reports through it (live-test copies). */
+    reportVerdict?: (callerInstanceId: string, args: PlanQueueReportVerdictArgs) => unknown;
   },
 ): ReturnType<PlanQueueInstancePort['createInstance']> {
   const epoch = host.userCloseEpoch();
@@ -69,6 +74,15 @@ export async function spawnQueueInstance(
   assertAllowed();
   const itemId = config.metadata?.['planQueueItemId'];
   const role = config.metadata?.['planQueueRole'];
+  // A test queue run made with a scripted checker gets a stand-in session in place of the real checker: no provider, route or
+  // account is used, so none is chosen or checked. Every other run, and every other role, takes the ordinary path below.
+  const scripted = role === 'verifier' ? scriptedCheckerForRun(runOf()) : null;
+  if (scripted) {
+    if (!host.reportVerdict) throw new Error('A scripted checker needs the queue\'s verdict tool, and this host gave none.');
+    const standIn = await startScriptedChecker({ instances: host.instances, reportVerdict: host.reportVerdict }, scripted, config);
+    await refuseIfStoppedDuringCreation(host, standIn, assertAllowed);
+    return standIn;
+  }
   // A Linear ticket is checked against what James approved as the last wait before each session is created, so a change
   // made while the route or its usage is being worked out is still seen. A change opens a question and throws
   // `PlanQueueTicketHeld`: the caller holds the job and no session starts.
@@ -152,9 +166,19 @@ export async function spawnQueueInstance(
     await checkTicket();
     instance = await host.instances.createInstance(resolveRoute());
   }
+  await refuseIfStoppedDuringCreation(host, instance, assertAllowed);
+  // What the session actually receives: the short continue prompt when its own conversation was reopened.
+  const continuePrompt = config.metadata?.['planQueueContinuePrompt'];
+  logQueuePrompt(instance.queueResumed && typeof continuePrompt === 'string' ? continuePrompt : route.initialPrompt, instance.id);
+  return instance;
+}
+
+/** A pause can land while createInstance is awaiting its adapter. Never leak its session. */
+async function refuseIfStoppedDuringCreation(
+  host: { instances: PlanQueueInstancePort }, instance: Awaited<ReturnType<PlanQueueInstancePort['createInstance']>>, assertAllowed: (checkRouting?: boolean) => void,
+): Promise<void> {
   try { assertAllowed(false); }
   catch (error) {
-    // A pause can land while createInstance is awaiting its adapter. Never leak its session.
     instance.readyPromise?.catch(() => undefined);
     try { await host.instances.terminateInstance(instance.id, true); }
     catch (stopError) {
@@ -165,10 +189,6 @@ export async function spawnQueueInstance(
     }
     throw error;
   }
-  // What the session actually receives: the short continue prompt when its own conversation was reopened.
-  const continuePrompt = config.metadata?.['planQueueContinuePrompt'];
-  logQueuePrompt(instance.queueResumed && typeof continuePrompt === 'string' ? continuePrompt : route.initialPrompt, instance.id);
-  return instance;
 }
 
 /** Usage left on the route a session would start on. A session with no named provider yet is not checked. */

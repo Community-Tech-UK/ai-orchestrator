@@ -3,8 +3,15 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanQueueControlPayload } from '@contracts/schemas/plan-queue';
 import { gitExec } from '../workspace/git/git-exec';
+import { ScriptedCheckerVerdictSchema } from './plan-queue-livetest-scripted-checker';
+
+vi.mock('../app/live-test-context', async (importOriginal) => ({ ...await importOriginal<typeof import('../app/live-test-context')>(), isHarnessLiveTest: () => true }));
+
+import { claimScriptedCheckerFolder, scriptedCheckerReportFor, _resetScriptedCheckerFoldersForTesting } from '../cli/adapters/live-test-scripted-checker';
+import { _resetLiveTestQuestionFoldersForTesting, isLiveTestQuestionFolder } from '../cli/adapters/live-test-question-fixtures';
 import {
   LIVETEST_FIXTURE_LIMIT,
+  scriptedCheckerForRun,
   PlanQueueLiveTestFixtureRemoveSchema,
   PlanQueueLiveTestFixtureStartSchema,
   PlanQueueLiveTestFixtures,
@@ -56,6 +63,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  _resetScriptedCheckerFoldersForTesting();
+  _resetLiveTestQuestionFoldersForTesting();
   for (const dir of [dataPath, outside]) if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -132,6 +141,32 @@ describe('starting a test queue run', () => {
     expect(coordinator.startRun.mock.calls[0][0].config).toEqual({ keepOnThisMac: true });
   });
 
+  it('keeps a scripted checker\'s verdict in the record, lists what it reports without its text, and still has it after a restart', async () => {
+    const scriptedChecker = ScriptedCheckerVerdictSchema.parse({
+      verdict: 'FAIL', findings: [{ severity: 'high', summary: 'Secret-free but specific wording.', confidence: 90 }, { severity: 'low', summary: 'Nit.', confidence: 50 }],
+    });
+    const summary = await make().start({ ...start, scriptedChecker });
+    expect(summary.scriptedChecker).toEqual({ verdict: 'FAIL', findings: 2 });
+    expect(JSON.stringify(summary)).not.toContain('specific wording');
+    expect(make().list()).toEqual([expect.objectContaining({ scriptedChecker: { verdict: 'FAIL', findings: 2 } })]);
+    // The run itself starts as any run does: the routing still names a checker, and no other option changes.
+    expect(coordinator.startRun.mock.calls[0][0]).toMatchObject({ routing: ROUTING, config: { keepOnThisMac: true } });
+  });
+
+  it('refuses a scripted verdict the queue would refuse, before it makes anything', async () => {
+    const scriptedChecker = ScriptedCheckerVerdictSchema.parse({
+      verdict: 'FAIL', findings: [{ severity: 'high', kind: 'environment', summary: 'Needs a thing.', confidence: 80 }],
+    });
+    await expect(make().start({ ...start, scriptedChecker })).rejects.toThrow(/must name the exact missing thing/);
+    expect(coordinator.startRun).not.toHaveBeenCalled();
+    expect(existsSync(join(dataPath!, 'queue-fixtures', uuid(1)))).toBe(false);
+    expect(make().list()).toEqual([]);
+  });
+
+  it('gives a run with no scripted checker no scripted summary', async () => {
+    expect((await make().start(start)).scriptedChecker).toBeNull();
+  });
+
   it('makes a longer plan for the long workload', async () => {
     const summary = await make().start({ ...start, workload: 'long' });
     expect(readFileSync(summary.planPath, 'utf8')).toContain('part-30.txt');
@@ -199,6 +234,19 @@ describe('removing a test queue run', () => {
     expect(controls).toEqual([]);
   });
 
+  it('lets go of a scripted checker\'s stand-in folder with the fixture', async () => {
+    const fixtures = make();
+    await fixtures.start({ ...start, scriptedChecker: ScriptedCheckerVerdictSchema.parse({ verdict: 'PASS' }) });
+    const folder = join(dataPath!, 'queue-fixtures', uuid(1), 'scripted-checker');
+    mkdirSync(folder, { recursive: true });
+    expect(claimScriptedCheckerFolder(folder, async () => 'x')).toBe(true);
+    expect(isLiveTestQuestionFolder(folder)).toBe(true);
+    await fixtures.remove(uuid(1));
+    expect(isLiveTestQuestionFolder(folder)).toBe(false);
+    expect(scriptedCheckerReportFor(folder)).toBeNull();
+    expect(existsSync(folder)).toBe(false);
+  });
+
   it('refuses an id this copy never made and touches nothing', async () => {
     const fixtures = make();
     await fixtures.start(start);
@@ -246,7 +294,65 @@ describe('removing a test queue run', () => {
   });
 });
 
+describe('which run a scripted checker answers for', () => {
+  const verdict = ScriptedCheckerVerdictSchema.parse({ verdict: 'PASS', findings: [{ severity: 'low', summary: 'Suggestion.', confidence: 50 }] });
+  const repoOf = (n: number): string => join(dataPath!, 'queue-fixtures', uuid(n), 'repo');
+
+  it('answers for the fixture run on the repository the fixture made, with the verdict and the stand-in folder inside the fixture', async () => {
+    await make().start({ ...start, scriptedChecker: verdict });
+    expect(scriptedCheckerForRun({ id: 'run-1', workspaceCwd: repoOf(1) }, dataPath)).toEqual({
+      verdict, folder: join(dataPath!, 'queue-fixtures', uuid(1), 'scripted-checker'),
+    });
+  });
+
+  it('answers for nothing outside a live-test copy, whatever the record holds', async () => {
+    await make().start({ ...start, scriptedChecker: verdict });
+    expect(scriptedCheckerForRun({ id: 'run-1', workspaceCwd: repoOf(1) }, null)).toBeNull();
+    expect(scriptedCheckerForRun(null, dataPath)).toBeNull();
+  });
+
+  it('answers for no other run: not a run this copy made, not another fixture\'s run, not the same run on another repository', async () => {
+    await make().start({ ...start, scriptedChecker: verdict });
+    await make().start(start);
+    expect(scriptedCheckerForRun({ id: 'real-run', workspaceCwd: repoOf(1) }, dataPath)).toBeNull();
+    expect(scriptedCheckerForRun({ id: 'run-1', workspaceCwd: outside }, dataPath)).toBeNull();
+    expect(scriptedCheckerForRun({ id: 'run-1', workspaceCwd: repoOf(2) }, dataPath)).toBeNull();
+    // A fixture made without a scripted checker has a real one.
+    expect(scriptedCheckerForRun({ id: 'run-2', workspaceCwd: repoOf(2) }, dataPath)).toBeNull();
+  });
+
+  it('answers for nothing when there are no fixtures, and does not guess when the record is damaged', async () => {
+    expect(scriptedCheckerForRun({ id: 'run-1', workspaceCwd: repoOf(1) }, dataPath)).toBeNull();
+    mkdirSync(join(dataPath!, 'queue-fixtures'), { recursive: true });
+    writeFileSync(join(dataPath!, 'queue-fixtures', 'registry.json'), '{"nope":true}');
+    expect(() => scriptedCheckerForRun({ id: 'run-1', workspaceCwd: repoOf(1) }, dataPath)).toThrow(/damaged/);
+  });
+
+  it('answers for nothing once the fixture is removed', async () => {
+    const fixtures = make();
+    await fixtures.start({ ...start, scriptedChecker: verdict });
+    await fixtures.remove(uuid(1));
+    expect(scriptedCheckerForRun({ id: 'run-1', workspaceCwd: repoOf(1) }, dataPath)).toBeNull();
+  });
+
+  it('re-checks a record\'s verdict instead of trusting the file', async () => {
+    await make().start({ ...start, scriptedChecker: verdict });
+    const file = join(dataPath!, 'queue-fixtures', 'registry.json');
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as { fixtures: Array<Record<string, unknown>> };
+    saved.fixtures[0]!['scriptedChecker'] = { verdict: 'MAYBE' };
+    writeFileSync(file, JSON.stringify(saved));
+    expect(() => scriptedCheckerForRun({ id: 'run-1', workspaceCwd: repoOf(1) }, dataPath)).toThrow();
+  });
+});
+
 describe('fixture payloads', () => {
+  it('takes a scripted checker only in the verdict tool\'s own shape, with no item, and nothing else', () => {
+    expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, scriptedChecker: { verdict: 'PASS' } }).success).toBe(true);
+    expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, scriptedChecker: { verdict: 'PASS', item_id: 'item-1' } }).success).toBe(false);
+    expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, scriptedChecker: { verdict: 'PASS', provider: 'claude' } }).success).toBe(false);
+    expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ ...start, scriptedChecker: { verdict: 'ok' } }).success).toBe(false);
+  });
+
   it('needs workers and checkers named, and refuses a folder, a path or an unknown field', () => {
     expect(PlanQueueLiveTestFixtureStartSchema.safeParse(start).success).toBe(true);
     expect(PlanQueueLiveTestFixtureStartSchema.parse({ ...start, workload: undefined }).workload).toBe('small');

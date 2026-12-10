@@ -51,6 +51,8 @@ export function createPlanQueueDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_C
       workload?: 'small' | 'long' | 'failing-test';
       kind?: 'plans' | 'livetests';
       routeCutOnce?: boolean;
+      /** Replaces the run's checker with a stand-in that reports this verdict (`plan_queue_report_verdict` arguments, without `item_id`). */
+      scriptedChecker?: { verdict: 'PASS' | 'FAIL' } & Record<string, unknown>;
     }): Promise<IpcResponse> => ipcRenderer.invoke(ch.PLAN_QUEUE_LIVETEST_FIXTURE_START, payload),
 
     planQueueLiveTestFixtureRemove: (payload: { fixtureId: string }): Promise<IpcResponse> =>

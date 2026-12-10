@@ -7579,7 +7579,7 @@
     },
     {
       "path": "src/main/plan-queue/plan-queue-coordinator.ts",
-      "lines": 910
+      "lines": 911
     },
     {
       "path": "src/renderer/app/features/verification/dashboard/verification-dashboard.component.spec.ts",

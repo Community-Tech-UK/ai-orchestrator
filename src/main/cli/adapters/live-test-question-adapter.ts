@@ -1,6 +1,7 @@
 /**
  * The adapter of a live-test question session: the real ACP adapter, with a
- * scripted in-process agent in place of the provider's process. Everything
+ * scripted in-process agent in place of the provider's process. A scripted Plan
+ * Queue checker (`live-test-scripted-checker.ts`) is the same adapter. Everything
  * from the protocol up (the question and permission cards, answers, receipts,
  * cancel and exit handling) is the code a real session runs.
  */
@@ -10,6 +11,7 @@ import { AcpCliAdapter } from './acp-cli-adapter';
 import { buildAcpPermissionContext } from './adapter-spawn-helpers';
 import type { UnifiedSpawnOptions } from './adapter-factory.types';
 import { LiveTestQuestionPeer } from './live-test-question-peer';
+import { scriptedCheckerReportFor } from './live-test-scripted-checker';
 import type { CliStatus } from './base-cli-adapter.types';
 import { getPermissionRegistry } from '../../orchestration/permission-registry';
 import { isLiveTestQuestionFolder } from './live-test-question-fixtures';
@@ -18,6 +20,8 @@ import type { ExecutionLocation } from '../../../shared/types/worker-node.types'
 
 export class LiveTestQuestionAdapter extends AcpCliAdapter {
   private peer: LiveTestQuestionPeer | null = null;
+  private readonly folder: string | undefined;
+  private readonly instanceId: string | undefined;
 
   constructor(options: UnifiedSpawnOptions) {
     super({
@@ -28,6 +32,8 @@ export class LiveTestQuestionAdapter extends AcpCliAdapter {
       // Never YOLO: a YOLO session would answer the permission card for itself.
       permissionContext: buildAcpPermissionContext({ ...options, yoloMode: false }, 'live-test-question'),
     });
+    this.folder = options.workingDirectory;
+    this.instanceId = options.instanceId;
     // The question form is only turned into a native card for OpenCode 2 sessions.
     this.configureOpenCodeV2(true);
   }
@@ -38,7 +44,9 @@ export class LiveTestQuestionAdapter extends AcpCliAdapter {
 
   protected override spawnProcess(args: string[]): ChildProcess {
     void args;
-    this.peer = new LiveTestQuestionPeer();
+    // A scripted Plan Queue checker's folder makes the peer report a chosen verdict instead of asking a question.
+    const report = scriptedCheckerReportFor(this.folder);
+    this.peer = new LiveTestQuestionPeer(report ? { report, instanceId: this.instanceId } : undefined);
     return this.peer as unknown as ChildProcess;
   }
 
