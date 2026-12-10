@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-26-closed-login-approval_livetest.md",
+      "sha256": "b742bfc535a3bee55223d8bda8226af9dc2e4294f276809970f288e87b7a1a7b",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-26-closed-login-approval_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-26-closed-login-approval_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-26-closed-login-approval_livetest_completed.md",
+      "sha256": "b742bfc535a3bee55223d8bda8226af9dc2e4294f276809970f288e87b7a1a7b"
+    }
+  ]
+}
