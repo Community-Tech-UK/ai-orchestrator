@@ -49,6 +49,7 @@ export function createPlanQueueDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_C
       parentInstanceId: string;
       routing: { workers: PlanQueueRouteChoice[]; verifiers: PlanQueueRouteChoice[]; stepUp?: PlanQueueRouteChoice };
       workload?: 'small' | 'long' | 'failing-test';
+      kind?: 'plans' | 'livetests';
       routeCutOnce?: boolean;
     }): Promise<IpcResponse> => ipcRenderer.invoke(ch.PLAN_QUEUE_LIVETEST_FIXTURE_START, payload),
 

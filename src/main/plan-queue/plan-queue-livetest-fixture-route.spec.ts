@@ -22,7 +22,7 @@ const ID = '00000000-0000-4000-8000-000000000001';
 
 async function makeFixture(routeCutOnce: boolean): Promise<void> {
   const fixtures = new PlanQueueLiveTestFixtures({ coordinator, dataPath: () => dataPath, newId: () => ID, now: () => 1 });
-  await fixtures.start({ parentInstanceId: 'p', routing: { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'claude' }] }, workload: 'failing-test', routeCutOnce });
+  await fixtures.start({ parentInstanceId: 'p', routing: { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'claude' }] }, workload: 'failing-test', kind: 'plans', routeCutOnce });
   repo = join(dataPath, 'queue-fixtures', ID, 'repo');
   routeFile = join(dataPath, 'queue-fixtures', ID, 'route.json');
 }

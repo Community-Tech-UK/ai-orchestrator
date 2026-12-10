@@ -70,6 +70,12 @@ export const INSTANCE_CHANNELS = {
   /** Live-test app only: start or remove a disposable session that raises a real question card. */
   LIVE_TEST_QUESTION_SESSION_CREATE: 'instance:live-test-question-session-create',
   LIVE_TEST_QUESTION_SESSION_REMOVE: 'instance:live-test-question-session-remove',
+  /** Live-test copy only: a stand-in queue worker/checker/triage session that can call the live-test child tools. */
+  LIVE_TEST_CHILD_CALLER_CREATE: 'instance:live-test-child-caller-create',
+  /** Live-test copy only: run one live-test child tool as a caller made by the create channel. */
+  LIVE_TEST_CHILD_CALL: 'instance:live-test-child-call',
+  /** Live-test copy only: end a caller made by the create channel, with its children. */
+  LIVE_TEST_CHILD_CALLER_REMOVE: 'instance:live-test-child-caller-remove',
   /** Live-test app only: set, read or reset the main window's real page zoom. */
   LIVE_TEST_PAGE_ZOOM: 'instance:live-test-page-zoom',
   /** Live-test app only: start, read or remove a disposable Codex session on a loopback stand-in provider. */

@@ -22,5 +22,17 @@ export function createLiveTestQuestionDomain(
     /** Remove a session createLiveTestQuestionSession started; refuses any other. */
     removeLiveTestQuestionSession: (payload: { instanceId: string }): Promise<IpcResponse> =>
       ipc.invoke(ch.LIVE_TEST_QUESTION_SESSION_REMOVE, withAuth(payload)),
+    /**
+     * Make a stand-in Plan Queue session (worker, verifier or triage) of a test queue run this copy made
+     * (planQueueLiveTestFixtureStart, kind 'livetests' for a live-check run), to be the caller of the live-test child tools.
+     */
+    planQueueLiveTestChildCallerCreate: (payload: { fixtureId: string; role: 'worker' | 'verifier' | 'triage' }): Promise<IpcResponse> =>
+      ipc.invoke(ch.LIVE_TEST_CHILD_CALLER_CREATE, withAuth(payload)),
+    /** Run plan_queue_livetest_child_<tool> as a caller made above; args are the tool's own (child_id, provider, task...). */
+    planQueueLiveTestChildCall: (payload: { callerInstanceId: string; tool: 'start' | 'read' | 'message' | 'remove'; args?: Record<string, unknown> }): Promise<IpcResponse> =>
+      ipc.invoke(ch.LIVE_TEST_CHILD_CALL, withAuth(payload)),
+    /** End a caller made above, with the children it started. */
+    planQueueLiveTestChildCallerRemove: (payload: { callerInstanceId: string }): Promise<IpcResponse> =>
+      ipc.invoke(ch.LIVE_TEST_CHILD_CALLER_REMOVE, withAuth(payload)),
   };
 }

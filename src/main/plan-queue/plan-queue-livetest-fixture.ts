@@ -35,7 +35,7 @@ const logger = getLogger('PlanQueueLiveTestFixture');
 export const LIVETEST_FIXTURE_LIMIT = 3;
 const FIXTURE_FOLDER = 'queue-fixtures';
 const REGISTRY_FILE = 'registry.json';
-const PLAN_RELATIVE_PATH = 'docs/plans/queue-fixture_plan.md';
+const PLAN_PATHS = { plans: 'docs/plans/queue-fixture_plan.md', livetests: 'docs/plans/queue-fixture_livetest.md' } as const;
 const ID_PATTERN = /^[a-f0-9-]{36}$/;
 
 export const PlanQueueLiveTestFixtureStartSchema = z.object({
@@ -52,6 +52,8 @@ export const PlanQueueLiveTestFixtureStartSchema = z.object({
    * `failing-test` adds a test that fails on `main` on purpose and checks the job with it, through a stand-in test route.
    */
   workload: z.enum(['small', 'long', 'failing-test']).default('small'),
+  /** `livetests` makes a live-check run, the only kind a live-test worker may start hardened children under. */
+  kind: z.enum(['plans', 'livetests']).default('plans'),
   /**
    * `failing-test` only. Makes the stand-in route fail for one run: the first comparison with `main` runs on another
    * machine than the job's check, then the route is back. The control lives in this fixture's own folder.
@@ -65,7 +67,9 @@ export const PlanQueueLiveTestFixtureRemoveSchema = z.object({ fixtureId: z.stri
 export type PlanQueueLiveTestFixtureStart = z.infer<typeof PlanQueueLiveTestFixtureStartSchema>;
 
 type FixtureWorkload = PlanQueueLiveTestFixtureStart['workload'];
-interface FixtureRecord { id: string; runId: string | null; parentInstanceId: string; workload: FixtureWorkload; routeCutOnce?: boolean; createdAt: number }
+interface FixtureRecord { id: string; runId: string | null; parentInstanceId: string; workload: FixtureWorkload; kind?: 'plans' | 'livetests'; routeCutOnce?: boolean; createdAt: number }
+
+const kindOf = (record: FixtureRecord): 'plans' | 'livetests' => record.kind ?? 'plans';
 
 export interface LiveTestFixtureRun {
   id: string;
@@ -95,6 +99,7 @@ export interface LiveTestFixtureSummary {
   runStatus: PlanQueueRunStatus | null;
   parentInstanceId: string;
   workload: FixtureWorkload;
+  kind: 'plans' | 'livetests';
   /** `failing-test` with `routeCutOnce` only: `armed` until the comparison with main has taken the cut, then `used`. */
   routeCut: 'armed' | 'used' | null;
   repoExists: boolean;
@@ -191,7 +196,7 @@ export class PlanQueueLiveTestFixtures {
       fixtureId: record.id, runId: record.runId, parentInstanceId: record.parentInstanceId, workload: record.workload,
       routeCut: this.routeCutOf(record),
       runStatus: record.runId ? this.deps.coordinator.getRunDto(record.runId)?.status ?? null : null,
-      repoExists: existsSync(repo), repo, planPath: join(repo, PLAN_RELATIVE_PATH),
+      kind: kindOf(record), repoExists: existsSync(repo), repo, planPath: join(repo, PLAN_PATHS[kindOf(record)]),
     };
   }
 
@@ -208,7 +213,7 @@ export class PlanQueueLiveTestFixtures {
       }
       const id = this.deps.newId();
       if (!ID_PATTERN.test(id)) throw new Error('A test fixture id must be a UUID.');
-      const record: FixtureRecord = { id, runId: null, parentInstanceId: input.parentInstanceId, workload: input.workload,
+      const record: FixtureRecord = { id, runId: null, parentInstanceId: input.parentInstanceId, workload: input.workload, kind: input.kind,
         ...(input.routeCutOnce ? { routeCutOnce: true } : {}), createdAt: this.deps.now() };
       // Recorded before anything is made, so a crash part-way still leaves a fixture that can be removed.
       this.writeRecords([...existing, record]);
@@ -216,10 +221,10 @@ export class PlanQueueLiveTestFixtures {
       let started: Awaited<ReturnType<LiveTestFixtureCoordinator['startRun']>>;
       try {
         mkdirSync(repo, { recursive: true, mode: 0o700 });
-        await this.makeRepository(repo, input.workload);
+        await this.makeRepository(repo, input.workload, input.kind);
         if (input.workload === 'failing-test') this.writeRouteControl(id, input.routeCutOnce === true);
         started = await this.deps.coordinator.startRun({
-          parentInstanceId: input.parentInstanceId, kind: 'plans', workspaceCwd: repo, glob: PLAN_RELATIVE_PATH, routing: input.routing,
+          parentInstanceId: input.parentInstanceId, kind: input.kind, workspaceCwd: repo, glob: PLAN_PATHS[input.kind], routing: input.routing,
           // The repository exists only in this copy's profile, so no job may be sent to another computer.
           config: { keepOnThisMac: true, ...(input.workload === 'failing-test' ? { verifierGates: [FIXTURE_GATE_COMMAND] } : {}) },
         });
@@ -231,7 +236,7 @@ export class PlanQueueLiveTestFixtures {
       }
       record.runId = started.run.id;
       this.writeRecords([...existing, record]);
-      logger.info('Test queue run made', { fixtureId: id, runId: record.runId, workload: input.workload });
+      logger.info('Test queue run made', { fixtureId: id, runId: record.runId, workload: input.workload, kind: input.kind });
       return { ...this.summarise(record), routingSetAside: started.routingSetAside };
     });
   }
@@ -273,7 +278,7 @@ export class PlanQueueLiveTestFixtures {
     writeFileSync(this.routeFileOf(id), `${JSON.stringify(fixtureRouteControl(cutBaselineOnce))}\n`, { mode: 0o600 });
   }
 
-  private async makeRepository(repo: string, workload: FixtureWorkload): Promise<void> {
+  private async makeRepository(repo: string, workload: FixtureWorkload, kind: 'plans' | 'livetests'): Promise<void> {
     await gitExec(['init', '--quiet', '--initial-branch=main'], repo);
     const files = workload === 'failing-test'
       ? FAILING_TEST_FILES
@@ -286,7 +291,7 @@ export class PlanQueueLiveTestFixtures {
     await gitExec(['-c', 'user.name=Queue fixture', '-c', 'user.email=queue-fixture@invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Queue fixture'], repo);
     // Left uncommitted, like a real plan: planning documents are never part of the work's commits.
     mkdirSync(join(repo, 'docs', 'plans'), { recursive: true });
-    writeFileSync(join(repo, PLAN_RELATIVE_PATH), PLANS[workload]);
+    writeFileSync(join(repo, PLAN_PATHS[kind]), PLANS[workload]);
   }
 
   /** Deletes the folder derived from the id, and only when it is a real folder inside the fixture folder. */

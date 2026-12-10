@@ -34,6 +34,8 @@ const MACHINE_SITES: Record<string, SiteKind[]> = {
   'plan-queue/plan-queue-checker-spawn.ts': ['plan-queue'],
   'plan-queue/plan-queue-triage.ts': ['plan-queue'],
   'plan-queue/plan-queue-livetest-child.ts': ['plan-queue'],
+  // A live-test copy's stand-in queue caller over a scripted agent; it carries the queue's marks but no model is called.
+  'plan-queue/plan-queue-livetest-child-call.ts': ['plan-queue'],
   // Both the resume attempt and its fresh-session retry forward the tagged queue config.
   'plan-queue/plan-queue-spawn.ts': ['forwarded', 'forwarded'],
   'repo-jobs/repo-job-service.ts': ['repo-job'],

@@ -13,7 +13,7 @@ import {
 } from './plan-queue-livetest-fixture';
 
 const ROUTING = { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'claude' }] };
-const start = { parentInstanceId: 'parent-1', routing: ROUTING, workload: 'small' as const };
+const start = { parentInstanceId: 'parent-1', routing: ROUTING, workload: 'small' as const, kind: 'plans' as const };
 
 let dataPath: string | null;
 let outside: string;
@@ -82,6 +82,23 @@ describe('starting a test queue run', () => {
       parentInstanceId: 'parent-1', kind: 'plans', workspaceCwd: repo, glob: 'docs/plans/queue-fixture_plan.md', routing: ROUTING,
       config: { keepOnThisMac: true },
     });
+  });
+
+  it('makes a live-check run when asked: a _livetest document, started as the livetests kind, listed with its kind', async () => {
+    const fixtures = make();
+    const summary = await fixtures.start({ ...start, kind: 'livetests' });
+    expect(summary).toMatchObject({ kind: 'livetests', planPath: join(dataPath!, 'queue-fixtures', uuid(1), 'repo', 'docs/plans/queue-fixture_livetest.md') });
+    expect(readFileSync(summary.planPath, 'utf8')).toContain('queue fixture ok');
+    expect(coordinator.startRun).toHaveBeenCalledWith(expect.objectContaining({ kind: 'livetests', glob: 'docs/plans/queue-fixture_livetest.md' }));
+    expect(fixtures.list()[0]).toMatchObject({ kind: 'livetests' });
+  });
+
+  it('defaults to a plans run, and a record saved before kinds existed reads as plans', () => {
+    expect(PlanQueueLiveTestFixtureStartSchema.parse({ parentInstanceId: 'p', routing: ROUTING }).kind).toBe('plans');
+    expect(PlanQueueLiveTestFixtureStartSchema.safeParse({ parentInstanceId: 'p', routing: ROUTING, kind: 'tickets' }).success).toBe(false);
+    mkdirSync(join(dataPath!, 'queue-fixtures'), { recursive: true });
+    writeFileSync(join(dataPath!, 'queue-fixtures', 'registry.json'), JSON.stringify({ version: 1, fixtures: [{ id: uuid(9), runId: null, parentInstanceId: 'p', workload: 'small', createdAt: 1 }] }));
+    expect(make().list()[0]).toMatchObject({ kind: 'plans' });
   });
 
   it('makes a repository whose one test fails on main for the failing-test workload, and checks the job with it', async () => {
