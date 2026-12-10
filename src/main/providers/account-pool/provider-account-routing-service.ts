@@ -124,7 +124,7 @@ export interface ProviderAccountRoutingDeps {
   /** When each parked profile's newest limit was recorded (ledger); newer usage evidence lifts the park. */
   getParkedSince?: (provider: PooledProvider, model: string | null) => ReadonlyMap<string, number>;
   getSoonestResumeAt?: (provider: PooledProvider, model: string | null, profileIds: readonly string[]) => number | null;
-  getQuotaEvidence?: (provider: PooledProvider, profileId: string) => AccountQuotaEvidence | null;
+  getQuotaEvidence?: (provider: PooledProvider, profileId: string, model?: string | null) => AccountQuotaEvidence | null;
   /** Tell the user a restart moved the session off a limited account (the same notice a failover gives). */
   notify?: (input: { kind: string; instanceId: string; title: string; body: string }) => void;
   now?: () => number;
@@ -407,7 +407,7 @@ export class ProviderAccountRoutingService {
     const parkedSince = parked.length > 0 ? this.readParkedSince(request.provider, model) : undefined;
     const quotaByProfile = new Map<string, AccountQuotaEvidence>();
     for (const profile of profiles) {
-      const evidence = this.readQuota(request.provider, profile.id);
+      const evidence = this.readQuota(request.provider, profile.id, model);
       if (evidence) quotaByProfile.set(profile.id, evidence);
     }
     let policyThreshold: number | null = null;
@@ -555,7 +555,7 @@ export class ProviderAccountRoutingService {
     const model = request.model ?? null;
     if (!this.readParked(request.provider, model).includes(persisted.id)) return null;
     const parkedSince = this.readParkedSince(request.provider, model)?.get(persisted.id);
-    if (evidenceLiftsPark(this.readQuota(request.provider, persisted.id), parkedSince, { allowCredits: true })) return null;
+    if (evidenceLiftsPark(this.readQuota(request.provider, persisted.id, model), parkedSince, { allowCredits: true })) return null;
 
     const fence = request.restrictTo?.length ? new Set(request.restrictTo) : null;
     const candidates = fence ? profiles.filter((profile) => fence.has(profile.id)) : profiles;
@@ -607,9 +607,9 @@ export class ProviderAccountRoutingService {
     }
   }
 
-  private readQuota(provider: PooledProvider, profileId: string): AccountQuotaEvidence | null {
+  private readQuota(provider: PooledProvider, profileId: string, model: string | null): AccountQuotaEvidence | null {
     try {
-      return this.deps.getQuotaEvidence?.(provider, profileId) ?? null;
+      return this.deps.getQuotaEvidence?.(provider, profileId, model) ?? null;
     } catch {
       return null;
     }
@@ -675,7 +675,7 @@ export function getProviderAccountRoutingService(): ProviderAccountRoutingServic
       getParkedSince: (provider, model) => getProviderLimitLedgerPort().getParkedSince({ provider, model }),
       getSoonestResumeAt: (provider, model, profileIds) =>
         getProviderLimitLedgerPort().getSoonestResumeAt({ provider, model, profileIds }),
-      getQuotaEvidence: (provider, profileId) => readAccountQuotaEvidence(provider, profileId),
+      getQuotaEvidence: readAccountQuotaEvidence,
       // Loaded on use: the notification service pulls in Electron, which this module otherwise avoids.
       notify: (input) => {
         void import('../../notifications/notification-service')

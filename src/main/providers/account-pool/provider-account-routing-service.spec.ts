@@ -70,6 +70,12 @@ beforeEach(() => {
 });
 
 describe('ProviderAccountRoutingService', () => {
+  it('reads usage evidence for the model the session would start on (LT-1269)', async () => {
+    const getQuotaEvidence = vi.fn(() => null);
+    await service({ getQuotaEvidence }).preview({ provider: 'claude', model: 'claude-sonnet-5-5', origin: 'interactive' });
+    expect(getQuotaEvidence).toHaveBeenCalledWith('claude', expect.any(String), 'claude-sonnet-5-5');
+  });
+
   it.each(['unauthenticated', 'unavailable'] as const)('fresh admission refuses current %s despite an authenticated cache', async (state) => {
     const target = profile('max-b', 1, { provider: 'opencode', region: 'ams' });
     let output: string | null = '┌  Credentials\n●  aio-mimo-max-b api\n└  1 credentials\n';

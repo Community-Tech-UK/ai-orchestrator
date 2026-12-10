@@ -5,7 +5,7 @@
  * purchased credits).
  */
 
-import type { ProviderQuotaSnapshot } from '../../../shared/types/provider-quota.types';
+import type { ProviderQuotaSnapshot, ProviderQuotaWindow } from '../../../shared/types/provider-quota.types';
 import type { PooledProvider } from '../../../shared/types/provider-account.types';
 import { getProviderQuotaService, knownWindowDurationMs } from '../../core/system/provider-quota-service';
 import type { AccountQuotaEvidence } from './provider-account-selector';
@@ -13,7 +13,21 @@ import type { AccountQuotaEvidence } from './provider-account-selector';
 const FIVE_HOUR_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-export function quotaEvidenceFromSnapshot(snapshot: ProviderQuotaSnapshot | null): AccountQuotaEvidence | null {
+const CLAUDE_MODEL_WEEKLY_PREFIX = 'claude.weekly-';
+
+/**
+ * Whether a weekly window counts for the model a session would start on. The all-models window always does. A Claude
+ * allowance for one model (id `claude.weekly-<model>`) counts only for that model: a spent Fable allowance must not
+ * stop Sonnet or Haiku. Without a model (account-level callers) only the all-models window speaks for the account.
+ */
+function weeklyWindowAppliesTo(window: ProviderQuotaWindow, model: string | null | undefined): boolean {
+  if (!window.id.startsWith(CLAUDE_MODEL_WEEKLY_PREFIX)) return true;
+  if (!model) return false;
+  const wanted = model.toLowerCase();
+  return window.id.slice(CLAUDE_MODEL_WEEKLY_PREFIX.length).split('-').some((word) => /^[a-z]{3,}$/.test(word) && word !== 'claude' && wanted.includes(word));
+}
+
+export function quotaEvidenceFromSnapshot(snapshot: ProviderQuotaSnapshot | null, model?: string | null): AccountQuotaEvidence | null {
   if (!snapshot?.ok) return null;
   let fiveHourPct: number | null = null;
   let weeklyPct: number | null = null;
@@ -35,6 +49,7 @@ export function quotaEvidenceFromSnapshot(snapshot: ProviderQuotaSnapshot | null
     if (duration === FIVE_HOUR_MS) {
       fiveHourPct = Math.max(fiveHourPct ?? 0, pct);
     } else if (duration === WEEK_MS) {
+      if (!weeklyWindowAppliesTo(window, model)) continue;
       weeklyPct = Math.max(weeklyPct ?? 0, pct);
       if (window.resetsAt !== null) {
         weeklyResetsAt = weeklyResetsAt === null ? window.resetsAt : Math.min(weeklyResetsAt, window.resetsAt);
@@ -70,6 +85,6 @@ export function quotaEvidenceFromSnapshot(snapshot: ProviderQuotaSnapshot | null
   return { fiveHourPct, weeklyPct, weeklyResetsAt, ...(allowancePct === null ? {} : { allowancePct }), usable, creditsOnly, observedAt: access?.observedAt ?? snapshot.takenAt };
 }
 
-export function readAccountQuotaEvidence(provider: PooledProvider, profileId: string): AccountQuotaEvidence | null {
-  return quotaEvidenceFromSnapshot(getProviderQuotaService().getSnapshot(provider, profileId));
+export function readAccountQuotaEvidence(provider: PooledProvider, profileId: string, model?: string | null): AccountQuotaEvidence | null {
+  return quotaEvidenceFromSnapshot(getProviderQuotaService().getSnapshot(provider, profileId), model);
 }
