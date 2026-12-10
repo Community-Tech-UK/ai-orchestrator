@@ -136,6 +136,26 @@ export class AcpDelegatedTaskLiveness {
     };
   }
 
+  /**
+   * True when the absolute ceiling, not inactivity, is what ends the foreground delegation: the child was
+   * still being heard from inside the final inactivity window, so "stopped showing activity" would be false.
+   */
+  reachedCeiling(inactiveMs: number, absoluteMs: number): boolean {
+    let earliest = Number.POSITIVE_INFINITY;
+    let ceiling = false;
+    for (const task of this.tasks.values()) {
+      if (task.nativeBackground) continue;
+      const inactiveDeadline = task.progressAt + inactiveMs;
+      const ceilingDeadline = task.startedAt + absoluteMs;
+      const deadline = Math.min(inactiveDeadline, ceilingDeadline);
+      if (deadline < earliest) {
+        earliest = deadline;
+        ceiling = ceilingDeadline <= inactiveDeadline;
+      }
+    }
+    return ceiling;
+  }
+
   clear(): void {
     this.tasks.clear();
     this.parentSessionId = null;

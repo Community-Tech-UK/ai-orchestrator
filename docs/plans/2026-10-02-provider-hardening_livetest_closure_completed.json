@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-02-provider-hardening_livetest.md",
+      "sha256": "b1e2631e778b789fa30cae8092079fd4e257151627d6fd0098fdc6de917c5d1d",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-02-provider-hardening_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-02-provider-hardening_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-02-provider-hardening_livetest_completed.md",
+      "sha256": "91cb4801317fc00d192a9e6b8986a5126fffd950940bc31010aa48bae8de7cf1"
+    }
+  ]
+}

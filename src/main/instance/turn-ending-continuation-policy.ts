@@ -65,6 +65,7 @@ export const TURN_CONTINUATION_POLICY: Record<ProviderTurnEndingReason, TurnCont
   context_overflow: { notice: `The provider could not fit this request into its context window. ${KEPT} Reduce the context before resuming.`, source: 'context-overflow' },
   doom_loop: { notice: `The provider was stopped because repeated tool calls made no progress. ${KEPT} Change approach before resuming.`, source: 'doom-loop' },
   parent_silent: { notice: `The delegated task stopped showing any activity before its time ran out. ${KEPT} Check the child task before resuming.`, source: 'parent-silent' },
+  delegated_time_limit: { notice: `The delegated task was still working when it reached its time limit, so Harness stopped waiting for it. The child task may still be running. ${KEPT} Check the child task before resuming.`, source: 'delegated-time-limit' },
   retryable: { notice: `The provider had a temporary problem, such as an overloaded model. ${KEPT} If it does not carry on by itself, send a message to try again.`, source: 'retryable' },
   empty_result: { notice: `The model sent no reply. ${KEPT}`, source: 'empty-result', action: 'retry' },
   unknown_error: { notice: `The provider ended this turn with an error. ${KEPT}`, source: 'unknown-error', action: 'retry' },

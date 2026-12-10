@@ -214,7 +214,7 @@ export interface ProviderContextEvent {
 export type ProviderTurnEndingReason =
   | 'completed' | 'max_output' | 'content_filter' | 'truncated_transport'
   | 'quota' | 'auth' | 'billing' | 'context_overflow' | 'retryable'
-  | 'doom_loop' | 'parent_silent' | 'crash' | 'dangling_tool_result' | 'empty_result' | 'unknown_error';
+  | 'doom_loop' | 'parent_silent' | 'delegated_time_limit' | 'crash' | 'dangling_tool_result' | 'empty_result' | 'unknown_error';
 
 /** Diagnostic evidence identifiers contain no prompt, answer, or thinking text. */
 export interface TurnEndingClassification {

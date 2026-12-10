@@ -2073,6 +2073,52 @@ describe('AcpCliAdapter', () => {
     proc.exit();
   });
 
+  it('reports the time limit, not silence, when a still-active child reaches the delegation ceiling', async () => {
+    const proc = createInitializedAgentHarness();
+    let childProgress: ((child: { sessionId: string; title: string; createdAt: number }) => void) | undefined;
+
+    proc.onRequest('session/prompt', () => {
+      proc.notify('session/update', {
+        sessionId: 'sess-acp-1',
+        update: { sessionUpdate: 'tool_call', toolCallId: 'gate', title: 'task', kind: 'think', status: 'in_progress' },
+      });
+      setTimeout(() => {
+        proc.notify('session/update', {
+          sessionId: 'sess-acp-1',
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'gate',
+            title: 'C5a gate round 3 fresh',
+            status: 'in_progress',
+            rawInput: { description: 'C5a gate round 3 fresh', prompt: 'Verify the commit.' },
+          },
+        });
+      }, 10);
+      // The child keeps working right up to the ceiling, so it never goes quiet for a whole inactivity window.
+      for (const at of [40, 90, 130]) {
+        setTimeout(() => childProgress?.({
+          sessionId: 'child-1', title: 'C5a gate round 3 fresh (@agent subagent)', createdAt: Date.now(),
+        }), at);
+      }
+    });
+
+    const adapter = new TestAcpCliAdapter(proc, {
+      command: process.execPath,
+      workingDirectory: '/tmp',
+      promptTimeoutMs: 30,
+      activeToolTimeoutMs: 60,
+      delegatedTaskTimeoutMs: 160,
+      stallWarningMs: 0,
+      childProgressSource: { start: (_parent, onProgress) => { childProgress = onProgress; return () => undefined; } },
+    });
+    await adapter.spawn();
+
+    const failure = await adapter.sendMessage({ role: 'user', content: 'run the gate' }).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ delegatedTimeLimit: true, turnEnding: { reason: 'delegated_time_limit' } });
+    expect(failure).not.toHaveProperty('parentSilent');
+    proc.exit();
+  });
+
   it.each(['completed', 'failed', 'cancelled'] as const)(
     'restores promptTimeoutMs after the last active ACP tool becomes %s',
     async (terminalStatus) => {

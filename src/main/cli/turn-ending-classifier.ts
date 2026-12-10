@@ -85,6 +85,7 @@ export function classifyTurnEnding(input: TurnEndingInput): TurnEndingClassifica
     return result('content_filter', native.includes('refusal') || native.includes('content_filter') ? 'native_content_filter' : 'content_filter_fallback', input.lastToolReadLike || meta['contentFilterFromTool'] === true ? { contentFilterFromTool: true } : {});
   }
   if (meta['doomLoop'] === true || /\bdoom[_ ]loop\b/i.test(failureText)) return result('doom_loop', 'provider_doom_loop');
+  if (meta['delegatedTimeLimit'] === true || errorRecord['delegatedTimeLimit'] === true) return result('delegated_time_limit', 'delegated_task_ceiling_reached');
   if (meta['parentSilent'] === true || errorRecord['parentSilent'] === true) return result('parent_silent', 'delegated_task_lease_expired');
   if (meta['crash'] === true || /\b(?:ACP agent exited|process exited|socket closed|connection closed unexpectedly)\b/i.test(failureText)) return result('crash', 'provider_process_exit');
   if (meta['transportFailure'] || findTrailingTransportFailure(input.text)) return result('truncated_transport', 'transport_failure');

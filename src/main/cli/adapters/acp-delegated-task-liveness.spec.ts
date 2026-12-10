@@ -31,6 +31,24 @@ describe('delegated task activity', () => {
     expect(liveness.leaseMs(10, 60, 100)).toBe(20);
   });
 
+  it('tells the absolute ceiling apart from an inactivity expiry', () => {
+    let progress: ((child: AcpChildActivity) => void) | undefined;
+    const liveness = new AcpDelegatedTaskLiveness({ start: (_, callback) => { progress = callback; return () => undefined; } });
+    liveness.observe('t', task, 'parent');
+    // Silent child: the inactivity window (60) closes before the ceiling (100).
+    expect(liveness.reachedCeiling(60, 100)).toBe(false);
+    vi.advanceTimersByTime(50);
+    progress?.({ sessionId: 'child', title: 'Gate (@agent subagent)', createdAt: 10_001 });
+    // Child heard from at 50: its inactivity window would close at 110, after the ceiling at 100.
+    expect(liveness.reachedCeiling(60, 100)).toBe(true);
+    // Child work at 20 with a 60 window closes at 80, before the ceiling.
+    const quieter = new AcpDelegatedTaskLiveness();
+    quieter.observe('q', task, 'parent');
+    expect(quieter.reachedCeiling(60, 100)).toBe(false);
+    quieter.clear();
+    expect(quieter.reachedCeiling(60, 100)).toBe(false);
+  });
+
   it('background updates release the source and do not retain a task ceiling', () => {
     let stopped = false;
     const liveness = new AcpDelegatedTaskLiveness({ start: () => () => { stopped = true; } });

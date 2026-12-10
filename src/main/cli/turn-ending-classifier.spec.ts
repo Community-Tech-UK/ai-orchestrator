@@ -87,6 +87,7 @@ describe('turn-ending corpus', () => {
     expect(classifyTurnEnding({ kind: 'complete', cancelled: true, metadata: { stopReason: 'max_tokens' } })).toMatchObject({ reason: 'completed', autoContinueSuppressed: true });
     expect(classifyTurnEnding({ kind: 'complete', metadata: { stopReason: 'tool_calls' } })).toMatchObject({ reason: 'completed', autoContinueSuppressed: true });
     expect(classifyTurnEnding({ kind: 'error', metadata: { parentSilent: true } }).reason).toBe('parent_silent');
+    expect(classifyTurnEnding({ kind: 'error', error: { delegatedTimeLimit: true } })).toMatchObject({ reason: 'delegated_time_limit', evidence: 'delegated_task_ceiling_reached' });
   });
 
   it('requires explicit turn-scoped transcript proof before recovering a dangling tool result', () => {

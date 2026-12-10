@@ -69,6 +69,13 @@ describe('turn-ending notice table', () => {
     expect(turnNoticeMetadata(TURN_CONTINUATION_POLICY.doom_loop)).toEqual({ source: 'doom-loop' });
   });
 
+  it('does not say a delegated task went quiet when it ran into its time limit', () => {
+    expect(TURN_CONTINUATION_POLICY.delegated_time_limit.notice).not.toMatch(/stopped showing any activity/);
+    expect(TURN_CONTINUATION_POLICY.delegated_time_limit.notice).toMatch(/still working when it reached its time limit/);
+    expect(TURN_CONTINUATION_POLICY.parent_silent.notice).toMatch(/stopped showing any activity/);
+    expect(TURN_CONTINUATION_POLICY.delegated_time_limit.action).toBeUndefined();
+  });
+
   it('leaves the automatic-continuation budgets as they were', () => {
     expect(CONTINUATION_DISPATCH_POLICY.cutoff.limit).toBe(2);
   });

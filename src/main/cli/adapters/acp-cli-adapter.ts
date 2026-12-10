@@ -2417,10 +2417,16 @@ export class AcpCliAdapter extends BaseCliAdapter {
       const error = new Error(
         `ACP ${method} request timed out after ${timeoutMs}ms${promptInactivityText} (id=${id}). ${cause}`,
       );
-      if (method === 'session/prompt' && this.delegatedLiveness.describe(
-        this.acpConfig.activeToolTimeoutMs ?? DEFAULT_ACTIVE_TOOL_TIMEOUT_MS,
-        this.acpConfig.delegatedTaskTimeoutMs ?? DEFAULT_DELEGATED_TASK_TIMEOUT_MS,
-      )) Object.assign(error, { parentSilent: true });
+      if (method === 'session/prompt') {
+        const activeToolTimeoutMs = this.acpConfig.activeToolTimeoutMs ?? DEFAULT_ACTIVE_TOOL_TIMEOUT_MS;
+        const delegatedTaskTimeoutMs = this.acpConfig.delegatedTaskTimeoutMs ?? DEFAULT_DELEGATED_TASK_TIMEOUT_MS;
+        if (this.delegatedLiveness.describe(activeToolTimeoutMs, delegatedTaskTimeoutMs)) {
+          // A child that was still working when the absolute ceiling hit did not go quiet: say so.
+          Object.assign(error, this.delegatedLiveness.reachedCeiling(activeToolTimeoutMs, delegatedTaskTimeoutMs)
+            ? { delegatedTimeLimit: true }
+            : { parentSilent: true });
+        }
+      }
       logger.warn('ACP request timeout', {
         adapter: this.getName(),
         method,

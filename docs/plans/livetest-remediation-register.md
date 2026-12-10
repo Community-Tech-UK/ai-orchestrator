@@ -1002,6 +1002,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1267 | P2 | **REPRODUCED LIVE 8 December 2026; NOT REPAIRED.** Submitting a saved-login form with `expectUrlChange` returns `outcome: "failed"` (`browser_effect_observation_unverified`) although the click was sent and the sign-in worked; the expected result is `succeeded` / `browser_click_sent_page_protected`. Seen on windows-pc and ct-test-mac, extension 0.2.64. | [LT-1267 detail](#lt-1267) | Separate repair |
 | LT-1252 | P3 | **FIXED in the computers-remote-first queue branch (not yet on main), verified live on a Windows PC dev copy 7 December 2026.** On Settings, Other computers, changing a control from the keyboard usually dropped keyboard focus to the page body (12 of 16 changes on a test-Mac dev copy). The change itself saved correctly. With the fix, focus stayed on the control for 20 of 20 changes (10 of 20 on the same build with the fix switched off). A project's Check button is fixed too, covered by a component test only. | [LT-1252 detail](#lt-1252) | [Computers page live checks](2026-11-07-computers-remote-first_livetest.md) |
 | LT-1270 | P3 | **FOUND IN DATA 9 December 2026; NOT REPAIRED.** The Cursor reviewer reached its 120-second review deadline 230 times and finished 31 times in the app log's window (3 to 9 December), so an automatic review that picks Cursor almost never gets Cursor's answer. Whether Cursor is slow or hung is not known. [Detail](#lt-1270) | [Close-the-trials Step 8 finding](2026-12-06-dec-02-close-the-trials_history.md) | Separate repair |
+| LT-1272 | P3 | **FIXED in the provider-hardening queue branch (not yet on main), 10 December 2026; covered by unit and adapter tests, the four-hour live case was not re-run.** Reproduced live 9 December 2026 (test Mac). Before the fix, when a delegated OpenCode task hit the four-hour absolute ceiling while its child is still working, the user was told "The delegated task stopped showing any activity before its time ran out." The child's last activity was 33 seconds before the cut-off, so the notice said the opposite of what happened. Now the ceiling gets its own ending (`delegated_time_limit`) and notice. [Detail](#lt-1272) | [Provider hardening check 2](2026-10-02-provider-hardening_livetest.md) | Done in this branch |
 | LT-1274 | P3 | **REPRODUCED LIVE 9 December 2026; NOT REPAIRED.** When a Claude model or thinking change cannot switch the running session in place (for example a change to the `workflow` thinking level), Harness restarts the session from a summary and sends that summary to the model as a real turn. The summary names the person's last message as the "Current objective", so the model answers it, and the transcript shows an assistant reply nobody asked for. [Detail](#lt-1274) | [Session-restore live checks, 9 December 2026 run](2026-10-11-session-restore-instruction-discovery_plan_livetest.md) | Separate repair |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
@@ -17775,3 +17776,27 @@ Either the shortcuts work on every platform (decide whether they change the page
 output font size, as their descriptions say) or they are removed from the list and stop cancelling the key. Acceptance: on a
 Windows desktop copy, Ctrl+= changes what its row says it changes and Ctrl+0 resets it; on the Mac, Cmd+= and the View menu
 agree; a unit test covers the handler or the removal.
+
+## LT-1272
+
+### LT-1272 — The four-hour delegation ceiling reports "stopped showing any activity" for a child that was still working
+
+**Status: reproduced live on 9 December 2026; fixed in the provider-hardening queue branch on 10 December 2026 (not yet on main). Priority P3 (wording only; the cut-off itself behaved as specified).**
+
+Origin: [provider hardening check 2](2026-10-02-provider-hardening_livetest.md), 2026-12-09 evidence run (queue item f0182ba8).
+
+### Observed behaviour
+
+Test Mac copy, OpenCode 1.19.x, free `opencode/big-pickle` model, root orchestrated instance `iak52y0sy`. A foreground Task child ran one `bash` command printing a tick every 55 seconds (290 ticks, about 4.4 hours). The parent turn started 10:39:10Z; the Task tool call started 10:39:17Z. The turn ended at 14:39:15Z (4 hours after the delegation started), and the child's own output shows tick 262 at 14:38:42Z, so the child was producing output 33 seconds before the cut-off. The transcript notice read "The delegated task stopped showing any activity before its time ran out. Your message and the work above are kept. Check the child task before resuming." with `recoverableKind: acp-prompt-timeout`. The instance was `idle` and nothing restarted it in the following 2.5 hours (the LT-1067 repeat did not occur).
+
+### Root cause
+
+`createRequestTimeout` in `acp-cli-adapter.ts` (about line 2420) sets `parentSilent: true` on the timeout error whenever `delegatedLiveness.describe(...)` returns a value, which is true for any live foreground delegation. It does not tell an inactivity expiry (no child activity for 60 minutes) from the absolute ceiling (`startedAt + 4 hours` in `acp-delegated-task-liveness.ts` `leaseMs`). Both map to `parent_silent` and the one notice in `turn-ending-continuation-policy.ts`.
+
+### Required behaviour and acceptance
+
+When the ceiling ends a delegation whose child was still active, the notice should say the task ran into the four-hour limit and the child may still be running, not that it stopped showing activity. Acceptance: a spec in `acp-delegated-task-liveness.spec.ts` or the classifier spec where an expiry at the ceiling with recent child activity yields a different notice from an inactivity expiry; the inactivity wording is unchanged.
+
+### Fix as built (10 December 2026)
+
+`AcpDelegatedTaskLiveness.reachedCeiling` reports that the absolute ceiling (`startedAt + absoluteMs`) closes no later than the inactivity window (`progressAt + inactiveMs`) for the foreground task that expires first, which only happens when the child was heard from inside the final inactivity window. `createRequestTimeout` then sets `delegatedTimeLimit: true` instead of `parentSilent: true`; `classifyTurnEnding` maps it to the new `delegated_time_limit` reason (contract type and schema updated) and `TURN_CONTINUATION_POLICY.delegated_time_limit` says: "The delegated task was still working when it reached its time limit, so Harness stopped waiting for it. The child task may still be running." Inactivity expiry keeps `parent_silent` and its wording. Tests: `acp-delegated-task-liveness.spec.ts` (ceiling versus inactivity), `turn-ending-classifier.spec.ts`, `turn-ending-continuation-policy.spec.ts`, and `acp-cli-adapter.spec.ts` (a child heard from until the ceiling ends with `delegatedTimeLimit` and the new reason; the silent-child case still ends with `parentSilent`). Not re-run live: a real four-hour child run; the live evidence is the 9 December reproduction.
