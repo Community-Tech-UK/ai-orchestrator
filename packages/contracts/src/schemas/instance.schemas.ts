@@ -407,6 +407,26 @@ export const LiveTestPageZoomPayloadSchema = z.discriminatedUnion('action', [
 
 export type LiveTestPageZoomPayload = z.infer<typeof LiveTestPageZoomPayloadSchema>;
 
+/**
+ * Live-test app only (see browser-live-test-chrome-control.ts): close one fixture tab inside a disposable worker's
+ * own test browser, or stop that browser's extension service worker. `ipcAuthToken` is added by the preload bridge.
+ */
+export const LiveTestBrowserChromeControlPayloadSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('close-tab'),
+    profileId: z.string().min(1).max(300),
+    targetId: z.string().min(1).max(300),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('stop-service-worker'),
+    nodeId: z.string().min(1).max(200),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
+]);
+
+export type LiveTestBrowserChromeControlPayload = z.infer<typeof LiveTestBrowserChromeControlPayloadSchema>;
+
 // ============ Live-test Codex stand-in provider ============
 
 /** Codex retries a dropped stream 5 times by itself: up to 5 drops recover, more make it stop retrying. */

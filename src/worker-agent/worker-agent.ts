@@ -216,6 +216,7 @@ export class WorkerAgent extends EventEmitter {
         sendHeartbeat: () => this.sendHeartbeat(),
       }),
       extensionTestInstall: this.extensionTestInstall,
+      testBrowser: this.testBrowser,
       sendResult: (id, result) => this.notifier.sendResult(id, result),
       sendError: (id, code, message) => this.notifier.sendError(id, code, message),
       replayDurableEvents: (cursors) => this.notifier.replayDurableEvents(cursors),

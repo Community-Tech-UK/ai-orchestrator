@@ -951,3 +951,59 @@ describe('WorkerRpcDispatcher browser.extension.testInstall', () => {
     expect(sendError).toHaveBeenLastCalledWith(73, expect.any(Number), expect.stringContaining('lease_active'));
   });
 });
+
+describe('WorkerRpcDispatcher browser.testBrowser.control', () => {
+  function makeWithTestBrowser(control: ReturnType<typeof vi.fn>, withTestBrowser = true) {
+    const sendResult = vi.fn();
+    const sendError = vi.fn();
+    const dispatcher = new WorkerRpcDispatcher({
+      config: { workingDirectories: [process.cwd()] },
+      ...(withTestBrowser ? { testBrowser: { control } } : {}),
+      sendResult,
+      sendError,
+    } as never);
+    return { dispatcher, sendResult, sendError };
+  }
+
+  it('needs service scope, validates the payload and delegates to the test browser', async () => {
+    const control = vi.fn(async () => ({ action: 'close_tab', closed: true }));
+    const { dispatcher, sendResult, sendError } = makeWithTestBrowser(control);
+    const params = { action: 'close_tab', url: 'http://127.0.0.1:9/a' };
+
+    await dispatcher.handleRpcRequest(request('browser.testBrowser.control', params));
+    expect(control).not.toHaveBeenCalled();
+    expect(sendError).toHaveBeenLastCalledWith(73, RPC_ERROR_CODES.UNAUTHORIZED, expect.stringContaining('scope=service'));
+
+    sendError.mockClear();
+    for (const bad of [{ action: 'close_tab' }, { action: 'navigate', url: 'http://127.0.0.1:9/a' }, { action: 'stop_service_worker', extra: 1 }]) {
+      await dispatcher.handleRpcRequest(request('browser.testBrowser.control', bad, 'service'));
+    }
+    expect(control).not.toHaveBeenCalled();
+    expect(sendError).toHaveBeenCalledTimes(3);
+
+    sendError.mockClear();
+    await dispatcher.handleRpcRequest(request('browser.testBrowser.control', params, 'service'));
+    expect(control).toHaveBeenCalledWith(params);
+    expect(sendResult).toHaveBeenLastCalledWith(73, { action: 'close_tab', closed: true });
+    expect(sendError).not.toHaveBeenCalled();
+  });
+
+  it('reports a refusal from the test browser as an RPC error naming the code', async () => {
+    const { dispatcher, sendError } = makeWithTestBrowser(vi.fn(async () => { throw new Error('test_browser_control_refused:test_browser_not_running'); }));
+    await dispatcher.handleRpcRequest(request('browser.testBrowser.control', { action: 'stop_service_worker' }, 'service'));
+    expect(sendError).toHaveBeenLastCalledWith(73, expect.any(Number), expect.stringContaining('test_browser_not_running'));
+  });
+
+  it('refuses a result that does not match the contract', async () => {
+    const { dispatcher, sendResult, sendError } = makeWithTestBrowser(vi.fn(async () => ({ action: 'close_tab', closed: false })));
+    await dispatcher.handleRpcRequest(request('browser.testBrowser.control', { action: 'close_tab', url: 'http://127.0.0.1:9/a' }, 'service'));
+    expect(sendResult).not.toHaveBeenCalled();
+    expect(sendError).toHaveBeenCalledTimes(1);
+  });
+
+  it('says plainly when the worker has no test browser', async () => {
+    const { dispatcher, sendError } = makeWithTestBrowser(vi.fn(), false);
+    await dispatcher.handleRpcRequest(request('browser.testBrowser.control', { action: 'stop_service_worker' }, 'service'));
+    expect(sendError).toHaveBeenLastCalledWith(73, expect.any(Number), expect.stringContaining('unavailable'));
+  });
+});

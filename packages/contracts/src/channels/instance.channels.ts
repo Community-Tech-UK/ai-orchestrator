@@ -78,6 +78,8 @@ export const INSTANCE_CHANNELS = {
   LIVE_TEST_CHILD_CALLER_REMOVE: 'instance:live-test-child-caller-remove',
   /** Live-test app only: set, read or reset the main window's real page zoom. */
   LIVE_TEST_PAGE_ZOOM: 'instance:live-test-page-zoom',
+  /** Live-test app only: close a fixture tab inside, or stop the extension's service worker of, a disposable worker's test browser. */
+  LIVE_TEST_BROWSER_CHROME_CONTROL: 'instance:live-test-browser-chrome-control',
   /** Live-test app only: start, read or remove a disposable Codex session on a loopback stand-in provider. */
   LIVE_TEST_CODEX_STAND_IN: 'instance:live-test-codex-stand-in',
 

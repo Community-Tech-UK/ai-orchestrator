@@ -57,6 +57,7 @@ import { registerInstanceComputerUseHandler } from './instance-computer-use-hand
 import { registerLiveTestQuestionSessionHandlers } from './live-test-question-session-handlers';
 import { registerLiveTestChildCallHandlers } from './live-test-child-call-handlers';
 import { registerLiveTestPageZoomHandler } from './live-test-page-zoom-handlers';
+import { registerLiveTestBrowserChromeControlHandler } from './live-test-browser-chrome-control-handlers';
 import { registerLiveTestCodexStandInHandler } from './live-test-codex-stand-in-handlers';
 import { prepareUserClose } from './instance-close-all';
 import { sendInstanceInput } from './instance-send-continuation';
@@ -82,6 +83,7 @@ export function registerInstanceHandlers(deps: {
   registerLiveTestQuestionSessionHandlers(deps);
   registerLiveTestChildCallHandlers(deps);
   registerLiveTestPageZoomHandler(deps);
+  registerLiveTestBrowserChromeControlHandler(deps);
   registerLiveTestCodexStandInHandler(deps);
 
   // ============================================

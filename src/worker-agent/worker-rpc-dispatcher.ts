@@ -102,6 +102,8 @@ import {
   BrowserExtensionTestResultSchema,
 } from '../main/remote-node/extension-test-install-rpc';
 import type { WorkerExtensionTestInstall } from './worker-extension-test-install';
+import { TestBrowserControlParamsSchema, TestBrowserControlResultSchema } from '../main/remote-node/test-browser-control-rpc';
+import type { WorkerTestBrowser } from './worker-test-browser';
 import type { QueueJobHostApi } from '../main/remote-node/queue-job-rpc-schemas';
 import { runQueueJobCall } from './queue-jobs/queue-job-dispatch';
 
@@ -129,6 +131,7 @@ interface WorkerRpcDispatcherDeps {
   executeNodeCommand?: (params: NodeExecParams) => Promise<NodeExecResult>;
   recoverExtensionRelay?: () => Promise<BrowserExtensionRecoverResult>;
   extensionTestInstall?: Pick<WorkerExtensionTestInstall, 'handle'>;
+  testBrowser?: Pick<WorkerTestBrowser, 'control'>;
   sendResult: (id: string | number, result: unknown) => void;
   /** WS15 — durable-stream replay/ack (absent only in stripped-down tests). */
   replayDurableEvents?: (cursors: { instanceId: string; afterSeq: number }[]) =>
@@ -541,6 +544,15 @@ export class WorkerRpcDispatcher {
             throw new Error('Test extension install is unavailable on this worker');
           }
           result = BrowserExtensionTestResultSchema.parse(await this.deps.extensionTestInstall.handle(validated));
+          break;
+        }
+        case COORDINATOR_TO_NODE.BROWSER_TEST_BROWSER_CONTROL: {
+          if (!this.hasServiceScope(msg)) return;
+          const validated = TestBrowserControlParamsSchema.parse(params);
+          if (!this.deps.testBrowser) {
+            throw new Error('Test browser control is unavailable on this worker');
+          }
+          result = TestBrowserControlResultSchema.parse(await this.deps.testBrowser.control(validated));
           break;
         }
         case COORDINATOR_TO_NODE.AUXILIARY_MODEL_LIST: {

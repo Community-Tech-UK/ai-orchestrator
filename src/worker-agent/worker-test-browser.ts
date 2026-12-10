@@ -3,7 +3,14 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import type { WorkerNodeExtensionRelaySummary, WorkerNodeTestBrowserSummary } from '../shared/types/worker-node.types';
+import {
+  TestBrowserControlRefusal,
+  type TestBrowserControlParams,
+  type TestBrowserControlResult,
+} from '../main/remote-node/test-browser-control-rpc';
 import { workerBrowserExtensionFolder } from './browser-extension-folder';
+import { TestBrowserCdp, type TestBrowserCdpConnection } from './worker-test-browser-cdp';
+import { runTestBrowserControl } from './worker-test-browser-control';
 import { WorkerTestSharedTab, type WorkerTestSharedTabOptions } from './worker-test-browser-shared-tab';
 import {
   isDefaultWorkerHome,
@@ -42,6 +49,8 @@ export interface WorkerTestBrowserOptions {
   earlyExitWatchMs?: number;
   logger?: Pick<Console, 'info' | 'warn'>;
   now?: () => number;
+  /** Builds the DevTools connection over the browser's pipe; replaced in tests. */
+  openCdp?: (child: ChildProcess) => TestBrowserCdpConnection | undefined;
 }
 
 interface OwnerRecord {
@@ -68,6 +77,13 @@ export function testBrowserRefusal(options: {
   return undefined;
 }
 
+/** The real pipe connection, or none when the child has no pipe (a stand-in child in tests). */
+function defaultOpenCdp(child: ChildProcess): TestBrowserCdpConnection | undefined {
+  const toBrowser = child.stdio?.[3];
+  const fromBrowser = child.stdio?.[4];
+  return toBrowser && fromBrowser ? new TestBrowserCdp(fromBrowser as Readable, toBrowser as Writable) : undefined;
+}
+
 function defaultCommandLineOf(pid: number): string | undefined {
   try {
     const output = execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'command='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -88,6 +104,8 @@ function defaultCommandLineOf(pid: number): string | undefined {
  */
 export class WorkerTestBrowser {
   private child: ChildProcess | null = null;
+  private cdp: TestBrowserCdpConnection | undefined;
+  private controlBusy = false;
   private summary: WorkerNodeTestBrowserSummary | undefined;
   private sharedTab: WorkerTestSharedTab | undefined;
   private stopping = false;
@@ -99,6 +117,7 @@ export class WorkerTestBrowser {
   private readonly earlyExitWatchMs: number;
   private readonly logger: Pick<Console, 'info' | 'warn'>;
   private readonly now: () => number;
+  private readonly openCdp: (child: ChildProcess) => TestBrowserCdpConnection | undefined;
 
   constructor(private readonly options: WorkerTestBrowserOptions) {
     this.platform = options.platform ?? process.platform;
@@ -109,6 +128,7 @@ export class WorkerTestBrowser {
     this.earlyExitWatchMs = options.earlyExitWatchMs ?? EARLY_EXIT_WATCH_MS;
     this.logger = options.logger ?? console;
     this.now = options.now ?? Date.now;
+    this.openCdp = options.openCdp ?? defaultOpenCdp;
   }
 
   /** True when the config asks for a test-owned browser at all. */
@@ -163,11 +183,13 @@ export class WorkerTestBrowser {
         '--no-default-browser-check',
         '--use-mock-keychain',
         '--password-store=basic',
-        // The shared-tab step talks to the browser over inherited pipes (fds 3 and 4), never a debugging port.
-        ...(this.options.sharedTab ? ['--remote-debugging-pipe'] : []),
+        // A private DevTools pipe (fds 3 and 4), never a port: only this worker can drive the browser. The control
+        // action and the shared-tab step both use it.
+        '--remote-debugging-pipe',
         'about:blank',
-      ], { detached: true, stdio: this.options.sharedTab ? ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] : 'ignore' });
+      ], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
       this.child = child;
+      this.cdp = this.openCdp(child);
       child.once('error', (error) => this.onGone(child, `test_browser_spawn_failed:${(error as NodeJS.ErrnoException).code ?? 'error'}`));
       child.once('exit', (code, signal) => this.onGone(child, `test_browser_exited:${signal ?? code}`));
       if (typeof child.pid !== 'number') {
@@ -188,12 +210,41 @@ export class WorkerTestBrowser {
     }
   }
 
+  /**
+   * Closes a page or stops the extension's service worker in this worker's own browser, for a live-test copy's
+   * capability probes. Refused unless this worker started the browser and its private DevTools pipe is still open.
+   */
+  async control(params: TestBrowserControlParams): Promise<TestBrowserControlResult> {
+    if (this.summary?.state !== 'running' || !this.child) throw new TestBrowserControlRefusal('test_browser_not_running');
+    const cdp = this.cdp;
+    if (!cdp || cdp.isClosed) throw new TestBrowserControlRefusal('test_browser_control_unavailable');
+    if (this.controlBusy) throw new TestBrowserControlRefusal('test_browser_control_busy');
+    this.controlBusy = true;
+    try {
+      return await runTestBrowserControl(cdp, params);
+    } catch (error) {
+      if (error instanceof TestBrowserControlRefusal) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      throw new TestBrowserControlRefusal(message.startsWith('test_browser_command_timeout')
+        ? 'test_browser_control_timeout'
+        : 'test_browser_control_unavailable');
+    } finally {
+      this.controlBusy = false;
+    }
+  }
+
+  private closeCdp(): void {
+    this.cdp?.close();
+    this.cdp = undefined;
+  }
+
   /** Stops the browser this worker started and deletes everything it owned. Safe to call at any time, more than once. */
   async stop(): Promise<void> {
     this.stopping = true;
     const child = this.child;
     this.child = null;
     await this.sharedTab?.stop();
+    this.closeCdp();
     if (child?.pid !== undefined) await this.terminate(child.pid);
     // Without a summary nothing was started or refused here, and a refusal wrote nothing: touch no files (a worker on
     // the default home, or with no test browser configured, must never delete anything).
@@ -215,6 +266,7 @@ export class WorkerTestBrowser {
   private onGone(child: ChildProcess, reason: string): void {
     if (this.child !== child) return;
     this.child = null;
+    this.closeCdp();
     if (this.stopping) return;
     this.logger.warn('[WorkerTestBrowser] The test-owned browser is gone', { reason });
     this.summary = { state: 'failed', reason };

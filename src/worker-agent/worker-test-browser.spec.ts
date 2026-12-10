@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_WORKER_HOME, workerTestBrowserNativeMessagingDir, workerTestBrowserProfileDir, workerTestBrowserRoot } from './worker-home';
 import { WorkerTestBrowser, testBrowserRefusal } from './worker-test-browser';
+import type { TestBrowserCdpConnection } from './worker-test-browser-cdp';
 
 class FakeChild extends EventEmitter {
   stdio = [null, null, null, new PassThrough(), new PassThrough()];
@@ -294,11 +295,9 @@ describe('WorkerTestBrowser', () => {
       expect(instance.getSummary()?.sharedTab?.state).toBe(state);
     };
 
-    it('adds no pipe, no debugging flag and no summary field unless the config asks for it', async () => {
-      const { instance, spawned } = harness();
+    it('adds no shared-tab summary field unless the config asks for it', async () => {
+      const { instance } = harness();
       await instance.start();
-      expect(spawned[0]!.args).not.toContain('--remote-debugging-pipe');
-      expect(spawned[0]!.stdio).toBe('ignore');
       expect(instance.getSummary()).toEqual({ state: 'running' });
     });
 
@@ -344,5 +343,101 @@ describe('WorkerTestBrowser', () => {
       expect(h.spawned).toEqual([]);
       expect(h.instance.getSummary()).toEqual({ state: 'refused', reason: 'test_browser_windows_registry_is_machine_wide' });
     });
+  });
+});
+
+describe('WorkerTestBrowser control', () => {
+  function fakeConnection(send: TestBrowserCdpConnection['send'] = async () => ({ targetInfos: [], success: true }) as never) {
+    const connection = { isClosed: false, closed: 0, sent: [] as string[] } as { isClosed: boolean; closed: number; sent: string[] } & TestBrowserCdpConnection;
+    connection.send = (async (method: string, ...rest: never[]) => { connection.sent.push(method); return (send as (...a: unknown[]) => unknown)(method, ...rest); }) as TestBrowserCdpConnection['send'];
+    connection.onEvent = () => () => undefined;
+    connection.close = () => { connection.closed += 1; connection.isClosed = true; };
+    return connection;
+  }
+  const closeTab = { action: 'close_tab' as const, url: 'http://127.0.0.1:9/a' };
+
+  it('opens a private DevTools pipe, and no port, when it launches the browser', async () => {
+    const opened: unknown[] = [];
+    const spawnOptions: unknown[] = [];
+    const { instance, spawned } = harness({
+      openCdp: (child) => { opened.push(child); return fakeConnection(); },
+      spawnProcess: ((exe: string, args: string[], options: unknown) => {
+        spawned.push({ exe, args });
+        spawnOptions.push(options);
+        return new FakeChild(4321);
+      }) as unknown as typeof spawn,
+    });
+    await instance.start();
+    expect(spawned[0]!.args).toContain('--remote-debugging-pipe');
+    expect(spawned[0]!.args.some((arg) => arg.startsWith('--remote-debugging-port'))).toBe(false);
+    expect(spawnOptions[0]).toMatchObject({ detached: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    expect(opened).toHaveLength(1);
+  });
+
+  it('refuses when no browser was started, and when a refused or stopped one is asked', async () => {
+    const off = harness({ executablePath: undefined });
+    await expect(off.instance.control(closeTab)).rejects.toMatchObject({ code: 'test_browser_not_running' });
+    const refused = harness({ platform: 'win32' });
+    await refused.instance.start();
+    await expect(refused.instance.control(closeTab)).rejects.toMatchObject({ code: 'test_browser_not_running' });
+    const stopped = harness({ openCdp: () => fakeConnection() });
+    await stopped.instance.start();
+    await stopped.instance.stop();
+    await expect(stopped.instance.control(closeTab)).rejects.toMatchObject({ code: 'test_browser_not_running' });
+  });
+
+  it('refuses when the browser has no usable pipe', async () => {
+    const noPipe = harness({ openCdp: () => undefined });
+    await noPipe.instance.start();
+    await expect(noPipe.instance.control(closeTab)).rejects.toMatchObject({ code: 'test_browser_control_unavailable' });
+    const closedPipe = fakeConnection();
+    closedPipe.isClosed = true;
+    const dead = harness({ openCdp: () => closedPipe });
+    await dead.instance.start();
+    await expect(dead.instance.control(closeTab)).rejects.toMatchObject({ code: 'test_browser_control_unavailable' });
+  });
+
+  it('runs the action over the pipe, one at a time', async () => {
+    let release: (() => void) | undefined;
+    const connection = fakeConnection((async (method: string) => {
+      if (method === 'Target.getTargets') {
+        await new Promise<void>((resolve) => { release = resolve; });
+        return { targetInfos: [{ targetId: 't', type: 'page', url: closeTab.url }] };
+      }
+      return { success: true };
+    }) as never);
+    const { instance } = harness({ openCdp: () => connection });
+    await instance.start();
+    const first = instance.control(closeTab);
+    await expect(instance.control(closeTab)).rejects.toMatchObject({ code: 'test_browser_control_busy' });
+    release?.();
+    await expect(first).resolves.toEqual({ action: 'close_tab', closed: true });
+    expect(connection.sent).toEqual(['Target.getTargets', 'Target.closeTarget']);
+  });
+
+  it('names a timeout or a lost pipe as a refusal, never a raw error', async () => {
+    const timeout = harness({ openCdp: () => fakeConnection(async () => { throw new Error('test_browser_command_timeout:Target.getTargets'); }) });
+    await timeout.instance.start();
+    await expect(timeout.instance.control(closeTab)).rejects.toMatchObject({ code: 'test_browser_control_timeout' });
+    const lost = harness({ openCdp: () => fakeConnection(async () => { throw new Error('test_browser_pipe_closed'); }) });
+    await lost.instance.start();
+    await expect(lost.instance.control(closeTab)).rejects.toMatchObject({ code: 'test_browser_control_unavailable' });
+    // A failed action does not leave the control stuck busy.
+    await expect(lost.instance.control(closeTab)).rejects.toMatchObject({ code: 'test_browser_control_unavailable' });
+  });
+
+  it('closes the pipe when the browser is stopped or exits by itself', async () => {
+    const stoppedConnection = fakeConnection();
+    const stopped = harness({ openCdp: () => stoppedConnection });
+    await stopped.instance.start();
+    await stopped.instance.stop();
+    expect(stoppedConnection.closed).toBe(1);
+
+    const exitedConnection = fakeConnection();
+    const exited = harness({ openCdp: () => exitedConnection });
+    await exited.instance.start();
+    exited.child()!.emit('exit', 1, null);
+    expect(exitedConnection.closed).toBe(1);
+    expect(exited.instance.getSummary()).toMatchObject({ state: 'failed' });
   });
 });
