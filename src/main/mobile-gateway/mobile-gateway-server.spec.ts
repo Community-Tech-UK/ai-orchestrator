@@ -262,6 +262,7 @@ describe('history serializers', () => {
     expect(archived.live).toBe(false);
     expect(archived.instanceId).toBeUndefined();
     expect(archived.projectName).toBe('alpha');
+    expect(archived.hiddenFromProjects).toBe(true);
 
     const live = serializeHistorySession({
       id: 'c2',
@@ -279,6 +280,7 @@ describe('history serializers', () => {
     expect(live.instanceId).toBe('i-live');
     expect(live.workingDirectory).toBe('');
     expect(live.projectName).toBe('No workspace');
+    expect(live).not.toHaveProperty('hiddenFromProjects');
   });
 
   it('maps ledger roles onto phone message types', () => {
@@ -341,6 +343,14 @@ describe('history serializers', () => {
     expect(serializeInstanceHistorySession(entry)).not.toHaveProperty('hiddenFromProjects');
     expect(serializeInstanceHistorySession({ ...entry, hideFromProjectRail: true }).hiddenFromProjects).toBe(true);
     expect(serializeInstanceHistorySession({ ...entry, isHiddenAutomation: true }).hiddenFromProjects).toBe(true);
+    // Archived by the user on the desktop.
+    expect(serializeInstanceHistorySession({ ...entry, archivedAt: 3 }).hiddenFromProjects).toBe(true);
+    expect(serializeInstanceHistorySession({ ...entry, archivedAt: null })).not.toHaveProperty('hiddenFromProjects');
+    // Imported from a Claude Code transcript: listed, but flagged so the phone can apply the project rule.
+    const imported = serializeInstanceHistorySession({ ...entry, importSource: 'native-claude' });
+    expect(imported.importedFromClaudeCode).toBe(true);
+    expect(imported).not.toHaveProperty('hiddenFromProjects');
+    expect(serializeInstanceHistorySession(entry)).not.toHaveProperty('importedFromClaudeCode');
     // A finished Plan Queue run without a parent session; History still lists it.
     expect(serializeInstanceHistorySession({ ...entry, workingDirectory: queueFolder, parentId: null }).hiddenFromProjects).toBe(true);
     expect(serializeInstanceHistorySession({ ...entry, workingDirectory: queueFolder, parentId: 'parent' })).not.toHaveProperty('hiddenFromProjects');

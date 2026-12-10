@@ -14,7 +14,6 @@ import {
 } from '../../core/status';
 import { providerDisplayName } from '../new-session/new-session.presentation';
 import { isMiMoModel } from '../../../../../../src/shared/display-names';
-import { isWorktreePath } from '../../../../../../src/shared/utils/worktree-project-path';
 import { NO_WORKSPACE_KEY, projectKeyFor } from '../../core/project-key';
 import type { MobileSessionRowView } from '../../shared/mobile-session-row.component';
 
@@ -54,18 +53,23 @@ export interface ProjectGroupRenderState {
 interface ProjectAccumulator {
   project: MobileProjectDto;
   sessionKeys: Set<string>;
+  /** Every session so far was imported from a Claude Code transcript. */
+  onlyImported: boolean;
 }
 
 /**
  * The projects the list shows, built the way the desktop project rail builds
  * them: sessions in a `.worktrees/` checkout count toward their repository,
- * past sessions the host marks hidden from projects are left out, and an
- * unpinned worktree folder is not a project of its own.
+ * past sessions the host marks hidden from projects are left out, and a recent
+ * folder with no sessions, or a project whose only sessions were imported from
+ * Claude Code transcripts, is listed only when it is pinned, on the host or on
+ * this phone (`phonePins`, project keys).
  */
 export function mergeProjects(
   liveInstances: MobileInstanceDto[],
   history: MobileHistorySessionDto[],
   recentDirs: MobileRecentDirDto[],
+  phonePins: ReadonlySet<string>,
 ): MobileProjectDto[] {
   const liveIds = new Set(liveInstances.map((instance) => instance.id));
   const byKey = new Map<string, ProjectAccumulator>();
@@ -74,6 +78,7 @@ export function mergeProjects(
     const key = projectKeyFor(instance.workingDirectory);
     const entry = ensureProject(byKey, key, instance.workingDirectory, instance.projectName, instance.lastActivity);
     entry.sessionKeys.add(`live:${instance.id}`);
+    entry.onlyImported = false;
     entry.project.lastActivity = Math.max(entry.project.lastActivity, instance.lastActivity);
     if (isWorkingOrLooping(instance)) entry.project.busyCount += 1;
     entry.project.pendingApprovalCount += instance.pendingApprovalCount;
@@ -86,18 +91,23 @@ export function mergeProjects(
     const key = projectKeyFor(session.workingDirectory);
     const entry = ensureProject(byKey, key, session.workingDirectory, session.projectName, session.lastActiveAt);
     entry.sessionKeys.add(`history:${session.id}`);
+    if (session.importedFromClaudeCode !== true) entry.onlyImported = false;
     entry.project.lastActivity = Math.max(entry.project.lastActivity, session.lastActiveAt);
   }
 
+  const hostPins = new Set(recentDirs.filter((directory) => directory.isPinned).map((directory) => directory.path));
+  const pinned = (key: string) => hostPins.has(key) || phonePins.has(key);
   for (const directory of recentDirs) {
-    if (!directory.isPinned && isWorktreePath(directory.path)) continue;
+    if (!pinned(directory.path)) continue;
     ensureProject(byKey, directory.path, directory.path, directory.displayName, directory.lastAccessed);
   }
 
-  const projects = [...byKey.values()].map(({ project, sessionKeys }) => ({
-    ...project,
-    sessionCount: sessionKeys.size,
-  }));
+  const projects = [...byKey.values()]
+    .filter(({ project, onlyImported }) => !onlyImported || pinned(project.key))
+    .map(({ project, sessionKeys }) => ({
+      ...project,
+      sessionCount: sessionKeys.size,
+    }));
 
   return projects.sort((left, right) => {
     const rankDifference = projectRank(right) - projectRank(left);
@@ -109,8 +119,9 @@ export function buildProjectGroups(
   liveInstances: MobileInstanceDto[],
   history: MobileHistorySessionDto[],
   recentDirs: MobileRecentDirDto[],
+  phonePins: ReadonlySet<string>,
 ): ProjectListGroup[] {
-  const projects = mergeProjects(liveInstances, history, recentDirs);
+  const projects = mergeProjects(liveInstances, history, recentDirs, phonePins);
   const liveIds = new Set(liveInstances.map((instance) => instance.id));
   const visibleHistory = projectHistory(history, liveIds);
 
@@ -270,7 +281,7 @@ function ensureProject(
     needsAttentionCount: 0,
     lastActivity,
   };
-  const created = { project, sessionKeys: new Set<string>() };
+  const created = { project, sessionKeys: new Set<string>(), onlyImported: true };
   projects.set(key, created);
   return created;
 }

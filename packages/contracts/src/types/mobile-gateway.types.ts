@@ -438,11 +438,13 @@ export interface MobileHistorySessionDto {
   live: boolean;
   instanceId?: string;
   /**
-   * Kept out of the Projects list, as the desktop project rail does: helper and
-   * hidden-automation sessions, and finished Plan Queue runs. It still shows in
-   * History. Absent from hosts that predate it.
+   * Kept out of the Projects list, as the desktop project rail does: archived
+   * sessions and chats, helper and hidden-automation sessions, and finished
+   * Plan Queue runs. It still shows in History. Absent from hosts that predate it.
    */
   hiddenFromProjects?: boolean;
+  /** From a Claude Code transcript; a project of only these is listed only if pinned. Absent from older hosts. */
+  importedFromClaudeCode?: boolean;
 }
 
 /** Result of POST /api/history/:id/continue — a restored (new) instance. */
