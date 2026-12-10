@@ -699,7 +699,12 @@ tools' sign-ins, none of which work from the system service or an SSH shell. It 
 
 - names the computer (`--name`; otherwise the hostname without `.local`);
 - turns browser features on when Chrome is installed (`--no-browser` leaves them off), and prints where to load the
-  unpacked Chrome extension;
+  unpacked Chrome extension. When another install on the Mac (the Harness app) already owns Chrome's older shared
+  native-host link, it is left alone and this worker's relay uses its own link, so the extension still works;
+  `aio-worker install-browser-extension --force` takes the older link over;
+- sets the folders sessions may run in: `--workdir <folder>` (repeatable) names them; with none named and none saved,
+  it allows the home folder, so a freshly paired computer can start a session without editing `worker-node.json`.
+  `aio-worker pair` keeps the saved folders (and gives a computer with none its home folder);
 - checks this Mac's settings for unattended work and prints each problem with its fix: sleep on power, Remote Login
   access for this account, Local Network access, Tailscale, and FileVault. It opens Tailscale itself if it is installed
   but not running; the rest need an admin password, so they are steps for you. Run `aio-worker check-host` at any time

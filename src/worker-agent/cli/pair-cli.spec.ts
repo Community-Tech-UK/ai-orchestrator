@@ -267,6 +267,27 @@ describe('pair-cli computer set-up', () => {
     expect(setUpBrowser).not.toHaveBeenCalled();
   });
 
+  it('gives a computer with no work folder its home folder, so the first session can start', async () => {
+    const configPath = path.join(tempDir, 'worker-node.json');
+
+    await runPairCommand([link, '--config', configPath, '--no-probe', '--no-start', '--no-browser'], {
+      ...offline, stdout: vi.fn(), isInteractive: false,
+    });
+
+    expect(JSON.parse(fs.readFileSync(configPath, 'utf-8')).workingDirectories).toEqual([os.homedir()]);
+  });
+
+  it('keeps the work folders saved by install-agent when the link names none', async () => {
+    const configPath = path.join(tempDir, 'worker-node.json');
+    fs.writeFileSync(configPath, JSON.stringify({ nodeId: 'node-1', name: 'ct-test-mac', workingDirectories: ['/Users/me/work'] }));
+
+    await runPairCommand([link, '--config', configPath, '--no-probe', '--no-start', '--no-browser'], {
+      ...offline, stdout: vi.fn(), isInteractive: false,
+    });
+
+    expect(JSON.parse(fs.readFileSync(configPath, 'utf-8')).workingDirectories).toEqual(['/Users/me/work']);
+  });
+
   it('tells a Mac user to allow Local Network access', async () => {
     const configPath = path.join(tempDir, 'worker-node.json');
     const stdout = vi.fn();

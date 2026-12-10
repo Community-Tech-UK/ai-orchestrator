@@ -394,7 +394,13 @@ export function createOrchestratorToolsStep(
             ),
           );
           const allowedDirs = node.capabilities?.workingDirectories ?? [];
-          const workingDirectory = args.workingDirectory || allowedDirs[0] || process.cwd();
+          const workingDirectory = args.workingDirectory || allowedDirs[0];
+          if (!workingDirectory) {
+            throw new Error(
+              `${node.name} has no working folders set, so it cannot start a session. `
+              + 'Add one on that computer with aio-worker install-agent --workdir <folder>, or name a folder in the request.',
+            );
+          }
           // Count the session against the helper-agent limit from here: it has no parent, so concurrent calls would
           // otherwise each see an empty count until the session exists. Once created, its spawn depth counts it.
           const releaseHelperSlot = reserveHelperAdmission({ otherComputer: true });

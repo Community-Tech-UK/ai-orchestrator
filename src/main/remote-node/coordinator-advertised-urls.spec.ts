@@ -124,6 +124,54 @@ describe('readCoordinatorReachableHosts', () => {
   });
 });
 
+describe('readCoordinatorReachableHosts when no Tailscale tool answers', () => {
+  const noTool = {
+    getTailscaleIp: () => '100.68.10.5',
+    getTailscaleIpv6: () => 'fd7a:115c:a1e0::1234',
+    readTailscaleStatus: async () => null,
+    getLocalIps: () => ['192.168.1.8'],
+  };
+
+  it('uses the name on the TLS certificate, so the pairing offers the one name the certificate accepts', async () => {
+    const readCertificateDnsName = vi.fn(() => 'macbook-pro.tail4fc107.ts.net');
+    const hosts = await readCoordinatorReachableHosts({ ...noTool, tlsCertPath: '/certs/harness.crt', readCertificateDnsName });
+
+    expect(readCertificateDnsName).toHaveBeenCalledWith('/certs/harness.crt');
+    expect(hosts.tailscaleDnsName).toBe('macbook-pro.tail4fc107.ts.net');
+    expect(buildCoordinatorUrls(
+      { ...config, tlsCertPath: '/certs/harness.crt', tlsKeyPath: '/certs/harness.key' },
+      hosts,
+    )[0]).toBe('wss://macbook-pro.tail4fc107.ts.net:4878');
+  });
+
+  it('has no name when there is no certificate or it names nothing', async () => {
+    await expect(readCoordinatorReachableHosts(noTool)).resolves.toMatchObject({ tailscaleDnsName: null });
+    await expect(readCoordinatorReachableHosts({
+      ...noTool,
+      tlsCertPath: '/certs/harness.crt',
+      readCertificateDnsName: () => null,
+    })).resolves.toMatchObject({ tailscaleDnsName: null });
+  });
+
+  it('does not use the certificate name when Tailscale answered that it is stopped, or there is no Tailscale', async () => {
+    const readCertificateDnsName = vi.fn(() => 'mac.ts.net');
+    await expect(readCoordinatorReachableHosts({
+      ...noTool,
+      tlsCertPath: '/certs/harness.crt',
+      readCertificateDnsName,
+      readTailscaleStatus: async () => ({ backendState: 'Stopped', dnsName: 'mac.ts.net' }),
+    })).resolves.toMatchObject({ tailscaleDnsName: null });
+    await expect(readCoordinatorReachableHosts({
+      tlsCertPath: '/certs/harness.crt',
+      readCertificateDnsName,
+      getTailscaleIp: () => null,
+      getTailscaleIpv6: () => null,
+      getLocalIps: () => ['192.168.1.8'],
+    })).resolves.toMatchObject({ tailscaleDnsName: null });
+    expect(readCertificateDnsName).not.toHaveBeenCalled();
+  });
+});
+
 // A worker pinned to a private listener must never be sent a LAN fallback.
 describe('orderCoordinatorHosts explicit listen address', () => {
   const hosts = { tailscaleDnsName: 'home.ts.net', tailscaleIp: '100.64.0.2', tailscaleIpv6: 'fd7a:115c:a1e0::2', localIps: ['192.168.1.2'] };

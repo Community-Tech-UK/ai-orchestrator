@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as tls from 'node:tls';
 import * as readline from 'node:readline/promises';
-import { DEFAULT_CONFIG_PATH, defaultWorkerName } from '../worker-config';
+import { DEFAULT_CONFIG_PATH, defaultWorkerName, defaultWorkingDirectories, loadWorkerConfig } from '../worker-config';
 import {
   assertPairingNamespace,
   buildCoordinatorUrl,
@@ -75,7 +75,19 @@ export async function runPairCommand(
   // Browser settings go in first, so a worker waiting to be paired starts
   // with them: it starts as soon as the file holds an address.
   const browserLines = options.browser ? (deps.setUpBrowser ?? setUpBrowserFeatures)(options.configPath) : [];
-  const config = writePairedWorkerConfig(options.configPath, reachable, options.force);
+  // A pairing link names no folders. Keep the ones saved here (install-agent sets them), and give a computer with
+  // none its home folder, since a computer with no work folder cannot start a session. This happens before the
+  // write: a worker waiting to be paired starts as soon as the file has an address.
+  const savedFolders = reachable.workingDirectories.length === 0
+    ? loadWorkerConfig(options.configPath).workingDirectories
+    : [];
+  const config = writePairedWorkerConfig(
+    options.configPath,
+    reachable.workingDirectories.length > 0
+      ? reachable
+      : { ...reachable, workingDirectories: savedFolders.length > 0 ? savedFolders : defaultWorkingDirectories() },
+    options.force,
+  );
   // Any report beside the config is about the previous pairing.
   clearWorkerConnectionStatus(options.configPath);
   const coordinator = safeCoordinatorDisplay(config.coordinatorUrl);

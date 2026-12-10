@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import {
   getLocalIpv4Addresses,
   getTailscaleIpv4Address,
@@ -6,6 +7,7 @@ import {
   type TailscaleSelfStatus,
 } from '../util/network-addresses';
 import { formatHostForUrl, isAllInterfacesHost } from '../../shared/remote-node/host-address';
+import { extractCertHostname } from '../mobile-gateway/mobile-gateway-http-utils';
 import type { RemoteNodeConfig } from './remote-node-config';
 
 /** Upper bound on URLs sent to a worker; mirrors the RPC schema's limit. */
@@ -53,6 +55,9 @@ export function buildCoordinatorUrls(
 }
 
 export interface ReadReachableHostsDeps {
+  /** The TLS certificate workers connect to, when there is one. Its name is the one they must use. */
+  tlsCertPath?: string;
+  readCertificateDnsName?: (certPath: string) => string | null;
   readTailscaleStatus?: () => Promise<TailscaleSelfStatus | null>;
   getTailscaleIp?: () => string | null;
   getTailscaleIpv6?: () => string | null;
@@ -61,24 +66,42 @@ export interface ReadReachableHostsDeps {
 
 export type ResolveAdvertisedUrlsDeps = ReadReachableHostsDeps;
 
+/** The DNS name a TLS certificate file is issued for, or null when it has none or cannot be read. */
+export function readTlsCertificateDnsName(certPath: string): string | null {
+  try {
+    return extractCertHostname(fs.readFileSync(certPath, 'utf-8'));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Every host this computer answers on right now. Async so the MagicDNS lookup
  * (a CLI call) never blocks the main thread.
  *
  * The MagicDNS name is only included while Tailscale is actually running; a
  * stopped backend still reports its last name, and advertising it would hand
- * the worker a route that cannot currently answer.
+ * the worker a route that cannot currently answer. When no Tailscale tool
+ * answered at all (it is missing, or macOS refuses to let Harness run it) the
+ * name on the TLS certificate stands in: it is the only name that certificate
+ * accepts, and the certificate was issued for this computer's Tailscale name.
  */
 export async function readCoordinatorReachableHosts(
   deps: ReadReachableHostsDeps = {},
 ): Promise<Required<CoordinatorUrlHosts>> {
   const tailscaleIp = (deps.getTailscaleIp ?? getTailscaleIpv4Address)();
   const tailscaleIpv6 = (deps.getTailscaleIpv6 ?? getTailscaleIpv6Address)();
-  const status = tailscaleIp || tailscaleIpv6
-    ? await (deps.readTailscaleStatus ?? readTailscaleSelfStatus)()
-    : null;
+  let tailscaleDnsName: string | null = null;
+  if (tailscaleIp || tailscaleIpv6) {
+    const status = await (deps.readTailscaleStatus ?? readTailscaleSelfStatus)();
+    if (status) {
+      tailscaleDnsName = status.backendState === 'Running' ? status.dnsName : null;
+    } else if (deps.tlsCertPath) {
+      tailscaleDnsName = (deps.readCertificateDnsName ?? readTlsCertificateDnsName)(deps.tlsCertPath);
+    }
+  }
   return {
-    tailscaleDnsName: status?.backendState === 'Running' ? status.dnsName : null,
+    tailscaleDnsName,
     tailscaleIp,
     tailscaleIpv6,
     localIps: (deps.getLocalIps ?? getLocalIpv4Addresses)(),
@@ -90,5 +113,5 @@ export async function resolveAdvertisedCoordinatorUrls(
   config: Pick<RemoteNodeConfig, 'serverHost' | 'serverPort' | 'tlsCertPath' | 'tlsKeyPath'>,
   deps: ResolveAdvertisedUrlsDeps = {},
 ): Promise<string[]> {
-  return buildCoordinatorUrls(config, await readCoordinatorReachableHosts(deps));
+  return buildCoordinatorUrls(config, await readCoordinatorReachableHosts({ tlsCertPath: config.tlsCertPath, ...deps }));
 }

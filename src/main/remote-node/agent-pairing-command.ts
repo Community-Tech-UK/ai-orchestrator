@@ -19,7 +19,9 @@ export interface AgentPairingDeps {
   auth: Pick<RemoteAuthService, 'issuePairingCredential'>;
   isServerRunning: () => boolean;
   readConfig: () => Pick<RemoteNodeConfig, 'serverHost' | 'serverPort' | 'namespace' | 'tlsCertPath' | 'tlsKeyPath'>;
-  readAddresses: () => Promise<Pick<PairingEndpointStatus, 'localIps' | 'tailscaleIp' | 'tailscaleIpv6' | 'tailscaleDnsName'>>;
+  readAddresses: (
+    config: Pick<RemoteNodeConfig, 'tlsCertPath'>,
+  ) => Promise<Pick<PairingEndpointStatus, 'localIps' | 'tailscaleIp' | 'tailscaleIpv6' | 'tailscaleDnsName'>>;
 }
 
 /**
@@ -38,7 +40,7 @@ export async function issueAgentPairingCommand(
     );
   }
   const config = deps.readConfig();
-  const addresses = await deps.readAddresses();
+  const addresses = await deps.readAddresses(config);
   const credential = deps.auth.issuePairingCredential({
     ...(args.label ? { label: args.label } : {}),
     ...(args.ttlMinutes ? { ttlMs: args.ttlMinutes * 60_000 } : {}),
@@ -68,7 +70,8 @@ export async function issueAgentPairingCommand(
  * thread on the Tailscale CLI. The MagicDNS name only counts while Tailscale
  * is running, as for the addresses advertised to connected workers.
  */
-const readPairingAddresses: AgentPairingDeps['readAddresses'] = () => readCoordinatorReachableHosts();
+const readPairingAddresses: AgentPairingDeps['readAddresses'] = (config) =>
+  readCoordinatorReachableHosts({ tlsCertPath: config.tlsCertPath });
 
 function defaultAgentPairingDeps(): AgentPairingDeps {
   return {

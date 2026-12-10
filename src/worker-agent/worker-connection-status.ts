@@ -37,17 +37,30 @@ export const SILENT_COORDINATOR_MESSAGE = 'It stopped answering.';
 export const NO_SAVED_ADDRESS_MESSAGE = 'This computer has no saved address for it and could not find it on this network.';
 export const INTERNAL_CONNECT_ERROR_MESSAGE = WORKER_INTERNAL_CONNECT_ERROR;
 
-/** "No answer from mac:4878, 100.64.0.2:4878." — addresses as host:port, not full URLs. */
-export function noAnswerMessage(urls: string[]): string {
-  const hosts = urls.map((url) => {
+function hostsOf(urls: string[]): string {
+  return urls.map((url) => {
     try {
       return new URL(url).host || url;
     } catch {
       return url;
     }
-  });
-  return `No answer from ${hosts.join(', ')}.`;
+  }).join(', ');
 }
+
+/** "No answer from mac:4878, 100.64.0.2:4878." — addresses as host:port, not full URLs. */
+export function noAnswerMessage(urls: string[]): string {
+  return `No answer from ${hostsOf(urls)}.`;
+}
+
+/**
+ * Harness answered but its security certificate is for another name (it was
+ * reached by address, not by its computer name), so this computer refused it.
+ */
+export function certificateMismatchMessage(urls: string[]): string {
+  return `Harness answered at ${hostsOf(urls)}, but its certificate is for a different name. `
+    + 'Pair this computer again, or save the main computer\'s name as its address.';
+}
+
 /** A live worker that has not rewritten its report for this long may be stuck. */
 const STALE_AFTER_MS = 2 * 60_000;
 /** A report from a worker that exited is still worth showing for this long. */

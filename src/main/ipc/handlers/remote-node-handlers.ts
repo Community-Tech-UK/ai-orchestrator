@@ -8,6 +8,7 @@ import {
 import { COORDINATOR_TO_NODE } from '../../remote-node/worker-node-rpc';
 import { sendServiceRpc } from '../../remote-node/service-rpc-client';
 import { getRemoteNodeConfig } from '../../remote-node/remote-node-config';
+import { readTlsCertificateDnsName } from '../../remote-node/coordinator-advertised-urls';
 import { getDiscoveryService } from '../../remote-node/discovery-service';
 import { generateAuthToken } from '../../remote-node/auth-validator';
 import {
@@ -294,6 +295,11 @@ export function registerRemoteNodeHandlers(): void {
       try {
         const server = getWorkerNodeConnectionServer();
         const config = getRemoteNodeConfig();
+        const tailscaleIp = getTailscaleIpv4Address();
+        const tailscaleIpv6 = getTailscaleIpv6Address();
+        // When the Tailscale tool will not run for Harness, the certificate's name is the one workers must use.
+        const tailscaleDnsName = getTailscaleMagicDnsName()
+          ?? ((tailscaleIp || tailscaleIpv6) && config.tlsCertPath ? readTlsCertificateDnsName(config.tlsCertPath) : null);
         return {
           success: true,
           data: {
@@ -309,9 +315,9 @@ export function registerRemoteNodeHandlers(): void {
                 }
               : null,
             localIps: getLocalIpv4Addresses(),
-            tailscaleIp: getTailscaleIpv4Address(),
-            tailscaleIpv6: getTailscaleIpv6Address(),
-            tailscaleDnsName: getTailscaleMagicDnsName(),
+            tailscaleIp,
+            tailscaleIpv6,
+            tailscaleDnsName,
             requireTls: Boolean(config.tlsCertPath && config.tlsKeyPath),
           },
         };

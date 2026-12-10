@@ -37,6 +37,7 @@ function worker(coordinatorUrl?: string): WorkerAgent {
     sendRegistration: () => undefined,
     armRegistrationWatchdog: () => undefined,
     discoveryClient: null,
+    certificateMismatchUrls: new Set<string>(),
   };
   for (const [key, value] of Object.entries(fields)) Reflect.set(agent, key, value);
   return agent;

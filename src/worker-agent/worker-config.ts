@@ -217,6 +217,15 @@ export function normalizeWorkingDirectories(
   return out;
 }
 
+/**
+ * Where sessions may run on a computer nobody has chosen folders for: the
+ * signed-in user's home folder. The worker already runs as that user, so this
+ * grants nothing the user does not have; `--workdir` narrows it.
+ */
+export function defaultWorkingDirectories(homedir: string = os.homedir()): string[] {
+  return [homedir];
+}
+
 /** The hostname without macOS's `.local` suffix, used until a friendly name is given. */
 export function defaultWorkerName(hostname: string = os.hostname()): string {
   return hostname.replace(/\.local$/i, '') || hostname;

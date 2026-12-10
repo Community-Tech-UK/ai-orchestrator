@@ -57,7 +57,7 @@ import {
   prepareLegacyExtensionRelayNativeHostRuntime,
 } from './extension-relay-native-registration';
 import type { RpcMessage } from './worker-rpc-types';
-import { INTERNAL_CONNECT_ERROR_MESSAGE, NO_SAVED_ADDRESS_MESSAGE, noAnswerMessage, SILENT_COORDINATOR_MESSAGE, type WorkerConnectionReporter } from './worker-connection-status';
+import { INTERNAL_CONNECT_ERROR_MESSAGE, NO_SAVED_ADDRESS_MESSAGE, certificateMismatchMessage, noAnswerMessage, SILENT_COORDINATOR_MESSAGE, type WorkerConnectionReporter } from './worker-connection-status';
 import { resolveWorkerChildCommand } from './worker-supervisor';
 import { blocksWorkerRestart } from './worker-exec-turn';
 import { WorkerKeepAwake } from './worker-keep-awake';
@@ -98,6 +98,8 @@ export class WorkerAgent extends EventEmitter {
   private capabilities: WorkerNodeCapabilities | null = null;
   private isShuttingDown = false;
   private connecting = false;
+  /** Addresses that answered during this connect attempt but whose certificate is for another name. */
+  private certificateMismatchUrls = new Set<string>();
   private reconnectAttempt = 0;
   private connectedAt = 0;
   private pendingRegistrationId: string | number | null = null;
@@ -291,6 +293,7 @@ export class WorkerAgent extends EventEmitter {
       // Probe routes concurrently before authenticating. A stale LAN address
       // must not add its full socket timeout to every startup retry.
       let remainingCandidates = candidates;
+      this.certificateMismatchUrls.clear();
       while (remainingCandidates.length > 0) {
         const readyCandidate = await firstReachableCoordinatorCandidate(
           remainingCandidates,
@@ -319,7 +322,10 @@ export class WorkerAgent extends EventEmitter {
       // is advertising a fresh address, then retry on the usual backoff.
       this.connectionStatus?.set('unreachable', {
         coordinatorUrl: candidates[0],
-        message: this.localNetwork.notice() ?? noAnswerMessage(candidates),
+        message: this.localNetwork.notice()
+          ?? (this.certificateMismatchUrls.size > 0
+            ? certificateMismatchMessage([...this.certificateMismatchUrls])
+            : noAnswerMessage(candidates)),
       });
       const rediscovered = this.config.discoveryEnabled === false ? null : await new DiscoveryClient().discover(
         this.config.namespace,
@@ -436,6 +442,9 @@ export class WorkerAgent extends EventEmitter {
           console.warn(
             `Connection to ${url} failed: ${err instanceof Error ? err.message : err}`
           );
+          if ((err as NodeJS.ErrnoException).code === 'ERR_TLS_CERT_ALTNAME_INVALID') {
+            this.certificateMismatchUrls.add(url);
+          }
           clearTimeout(timer);
           resolve(false);
           return;

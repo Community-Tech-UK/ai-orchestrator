@@ -56,6 +56,25 @@ describe('issueAgentPairingCommand', () => {
     expect(result).toMatchObject({ label: 'ct-test-mac', createdAt: 1_000, expiresAt: 1_000 + 15 * 60_000 });
   });
 
+  it('hands the TLS certificate path to the address lookup, so the certificate name can stand in for MagicDNS', async () => {
+    const readAddresses = vi.fn(async () => ({
+      localIps: ['192.168.1.50'],
+      tailscaleIp: '100.101.102.103',
+      tailscaleDnsName: 'studio-mac.tailnet-abcd.ts.net',
+    }));
+    const deps = makeDeps({
+      readConfig: () => ({
+        serverHost: '0.0.0.0', serverPort: 4878, namespace: 'default', tlsCertPath: '/certs/harness.crt', tlsKeyPath: '/certs/harness.key',
+      }),
+      readAddresses,
+    });
+
+    const result = await issueAgentPairingCommand({ label: 'ct-test-mac', issuedBy }, deps);
+
+    expect(readAddresses).toHaveBeenCalledWith(expect.objectContaining({ tlsCertPath: '/certs/harness.crt' }));
+    expect(result.connectionConfig['coordinatorUrl']).toBe('wss://studio-mac.tailnet-abcd.ts.net:4878');
+  });
+
   it('gives the worker the label as its name and lists the Tailscale IPv6 address in brackets', async () => {
     const deps = makeDeps({
       readAddresses: async () => ({

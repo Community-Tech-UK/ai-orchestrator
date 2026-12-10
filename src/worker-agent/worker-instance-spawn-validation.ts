@@ -41,6 +41,12 @@ export async function assertWorkerCopilotBinding(route: {
 }
 
 export function validateWorkerSpawnDirectories(params: SpawnParams, allowedDirs: string[]): void {
+  if (allowedDirs.length === 0) {
+    throw new Error(
+      'This computer has no working folders set, so it cannot start a session. '
+      + 'Add one with aio-worker install-agent --workdir <folder>, or list it under workingDirectories in worker-node.json.',
+    );
+  }
   // Enforce working directory sandboxing
   const resolved = path.resolve(params.workingDirectory);
   const isAllowed = allowedDirs.some((allowed) =>

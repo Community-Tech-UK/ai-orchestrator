@@ -1945,6 +1945,26 @@ describe('WorkerAgent', () => {
       });
     });
 
+    it('says the address answered but its certificate is for another name, not "No answer"', async () => {
+      const status = statusRecorder();
+      agent = new WorkerAgent(mockConfig, '/tmp/aio-worker-node-test.json', status.writer);
+
+      const connect = agent.connect();
+      const socket = await waitForSocket();
+      socket.emit('error', Object.assign(new Error("Hostname/IP does not match certificate's altnames"), {
+        code: 'ERR_TLS_CERT_ALTNAME_INVALID',
+      }));
+      socket.emit('close', 1006);
+      await connect;
+
+      expect(status.states).toEqual(['connecting', 'unreachable']);
+      expect(status.details[1]).toEqual({
+        coordinatorUrl: 'ws://localhost:4878',
+        message: 'Harness answered at localhost:4878, but its certificate is for a different name. '
+          + 'Pair this computer again, or save the main computer\'s name as its address.',
+      });
+    });
+
     it('reports a refusal once there is no other credential left to try', async () => {
       const status = statusRecorder();
       agent = new WorkerAgent(

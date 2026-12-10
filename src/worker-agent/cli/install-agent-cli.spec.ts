@@ -49,7 +49,7 @@ describe('install-agent', () => {
   it('writes and loads a per-user LaunchAgent, names the computer and sets up the browser', async () => {
     const d = deps();
 
-    const code = await runInstallAgent({ configPath, name: 'ct-test-mac', browser: true }, d);
+    const code = await runInstallAgent({ configPath, name: 'ct-test-mac', workingDirectories: [], browser: true }, d);
 
     expect(code).toBe(0);
     const plistPath = path.join(tempDir, 'Library', 'LaunchAgents', 'com.aiorchestrator.worker.user.plist');
@@ -70,7 +70,7 @@ describe('install-agent', () => {
   it('opens Tailscale itself and lists the steps that need James', async () => {
     const d = deps();
 
-    await runInstallAgent({ configPath, browser: false }, d);
+    await runInstallAgent({ configPath, workingDirectories: [], browser: false }, d);
 
     const out = lines.join('\n');
     expect(d.setUpBrowser).not.toHaveBeenCalled();
@@ -90,7 +90,7 @@ describe('install-agent', () => {
       return bootstraps < 2 ? { code: 5, output: 'Bootstrap failed: 5: Input/output error' } : { code: 0, output: '' };
     });
 
-    const code = await runInstallAgent({ configPath, browser: false }, deps({ launchctl }));
+    const code = await runInstallAgent({ configPath, workingDirectories: [], browser: false }, deps({ launchctl }));
 
     expect(code).toBe(0);
     expect(bootstraps).toBe(2);
@@ -101,7 +101,7 @@ describe('install-agent', () => {
       ? { code: 3, output: 'Boot-out failed: 3: No such process' }
       : { code: 125, output: 'Bootstrap failed: 125: Domain does not support specified action' }));
 
-    const code = await runInstallAgent({ configPath, browser: false }, deps({ launchctl }));
+    const code = await runInstallAgent({ configPath, workingDirectories: [], browser: false }, deps({ launchctl }));
 
     expect(code).toBe(1);
     expect(launchctl.mock.calls.filter(([args]) => args[0] === 'bootstrap')).toHaveLength(4);
@@ -109,14 +109,14 @@ describe('install-agent', () => {
   });
 
   it('refuses outside macOS and under sudo', async () => {
-    expect(await runInstallAgent({ configPath, browser: true }, deps({ platform: 'win32' }))).toBe(1);
-    expect(await runInstallAgent({ configPath, browser: true }, deps({ uid: 0 }))).toBe(1);
+    expect(await runInstallAgent({ configPath, workingDirectories: [], browser: true }, deps({ platform: 'win32' }))).toBe(1);
+    expect(await runInstallAgent({ configPath, workingDirectories: [], browser: true }, deps({ uid: 0 }))).toBe(1);
     expect(fs.existsSync(configPath)).toBe(false);
   });
 
   it('uninstalls by stopping the agent and removing its file', async () => {
     const d = deps();
-    await runInstallAgent({ configPath, browser: false }, d);
+    await runInstallAgent({ configPath, workingDirectories: [], browser: false }, d);
 
     await runUninstallAgent(d);
 
@@ -125,8 +125,26 @@ describe('install-agent', () => {
   });
 
   it('parses its options', () => {
-    expect(parseInstallAgentArgs(['--name', 'ct-test-mac', '--no-browser'])).toEqual({ name: 'ct-test-mac', browser: false });
+    expect(parseInstallAgentArgs(['--name', 'ct-test-mac', '--no-browser'])).toEqual({ name: 'ct-test-mac', workingDirectories: [], browser: false });
+    expect(parseInstallAgentArgs(['--workdir', '/Users/me/work', '--workdir', '/Users/me/src']).workingDirectories)
+      .toEqual(['/Users/me/work', '/Users/me/src']);
     expect(() => parseInstallAgentArgs(['--bogus'])).toThrow(/Unknown install-agent option/);
     expect(() => parseInstallAgentArgs(['--name'])).toThrow(/requires a value/);
+  });
+
+  it('gives a fresh computer the home folder as its work folder, so it can start a session without a hand edit', async () => {
+    const code = await runInstallAgent({ configPath, workingDirectories: [], browser: false }, deps());
+
+    expect(code).toBe(0);
+    expect(JSON.parse(fs.readFileSync(configPath, 'utf-8')).workingDirectories).toEqual([tempDir]);
+    expect(lines.join('\n')).toContain(`Sessions can run in: ${tempDir}.`);
+  });
+
+  it('uses the folders named with --workdir, and keeps saved folders on a later install', async () => {
+    await runInstallAgent({ configPath, workingDirectories: ['/Users/me/work'], browser: false }, deps());
+    expect(JSON.parse(fs.readFileSync(configPath, 'utf-8')).workingDirectories).toEqual(['/Users/me/work']);
+
+    await runInstallAgent({ configPath, workingDirectories: [], browser: false }, deps());
+    expect(JSON.parse(fs.readFileSync(configPath, 'utf-8')).workingDirectories).toEqual(['/Users/me/work']);
   });
 });

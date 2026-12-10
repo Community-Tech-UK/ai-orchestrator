@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import {
   DEFAULT_CONFIG_PATH,
   getConfiguredCoordinatorUrl,
+  defaultWorkingDirectories,
   loadWorkerConfig,
   persistConfig,
 } from '../worker-config';
@@ -21,6 +22,8 @@ import { setUpBrowserFeatures } from './browser-setup';
 export interface InstallAgentOptions {
   configPath?: string;
   name?: string;
+  /** Folders sessions may run in. Empty keeps the saved ones, or the home folder when none are saved. */
+  workingDirectories: string[];
   browser: boolean;
 }
 
@@ -60,9 +63,15 @@ export async function runInstallAgent(options: InstallAgentOptions, deps: Instal
   const config = loadWorkerConfig(configPath);
   if (options.name) {
     config.name = options.name;
-    persistConfig(configPath, config);
   }
+  if (options.workingDirectories.length > 0) {
+    config.workingDirectories = [...options.workingDirectories];
+  } else if (config.workingDirectories.length === 0) {
+    config.workingDirectories = defaultWorkingDirectories(homedir);
+  }
+  persistConfig(configPath, config);
   say(`This computer is named ${config.name}.${options.name ? '' : ' Use --name to change it.'}`);
+  say(`Sessions can run in: ${config.workingDirectories.join(', ')}.${options.workingDirectories.length > 0 ? '' : ' Use --workdir <folder> to choose others.'}`);
   if (options.browser) {
     (deps.setUpBrowser ?? setUpBrowserFeatures)(configPath).forEach(say);
   }
@@ -161,9 +170,9 @@ function runLaunchctl(args: string[]): Promise<{ code: number; output: string }>
   });
 }
 
-/** Parse `install-agent [--name <n>] [--no-browser] [--config <path>]`. */
+/** Parse `install-agent [--name <n>] [--workdir <folder>]... [--no-browser] [--config <path>]`. */
 export function parseInstallAgentArgs(argv: string[]): InstallAgentOptions {
-  const options: InstallAgentOptions = { browser: true };
+  const options: InstallAgentOptions = { workingDirectories: [], browser: true };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = (): string => {
@@ -172,6 +181,7 @@ export function parseInstallAgentArgs(argv: string[]): InstallAgentOptions {
       return next;
     };
     if (arg === '--name') options.name = value();
+    else if (arg === '--workdir' || arg === '--working-directory') options.workingDirectories.push(value());
     else if (arg === '--config') options.configPath = value();
     else if (arg === '--no-browser') options.browser = false;
     else throw new Error(`Unknown install-agent option: ${arg}`);

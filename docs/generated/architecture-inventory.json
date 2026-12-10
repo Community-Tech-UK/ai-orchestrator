@@ -6391,7 +6391,7 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 17877
+      "lines": 17941
     },
     {
       "path": "resources/browser-extension/background.js",
@@ -6642,16 +6642,16 @@
       "lines": 2015
     },
     {
+      "path": "src/worker-agent/__tests__/worker-agent.spec.ts",
+      "lines": 2014
+    },
+    {
       "path": "docs/superpowers/plans/2026-04-17-wave1-contracts-subpath-exports_completed.md",
       "lines": 2009
     },
     {
       "path": "src/renderer/app/features/instance-detail/input-panel.component.ts",
       "lines": 2005
-    },
-    {
-      "path": "src/worker-agent/__tests__/worker-agent.spec.ts",
-      "lines": 1994
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-11-knowledge-ui-completion_completed.md",
@@ -7182,6 +7182,10 @@
       "lines": 1155
     },
     {
+      "path": "src/worker-agent/worker-agent.ts",
+      "lines": 1146
+    },
+    {
       "path": "docs/_archive/plans/completed/claude2_completed.md",
       "lines": 1145
     },
@@ -7200,10 +7204,6 @@
     {
       "path": "docs/_archive/superpowers/specs/2026-04-28-wave2-navigation-pickers-prompt-recall-design_completed.md",
       "lines": 1139
-    },
-    {
-      "path": "src/worker-agent/worker-agent.ts",
-      "lines": 1137
     },
     {
       "path": "src/main/ipc/handlers/__tests__/pair-both-handlers.spec.ts",
@@ -7318,6 +7318,10 @@
       "lines": 1038
     },
     {
+      "path": "docs/WORKER_AGENT_SETUP.md",
+      "lines": 1034
+    },
+    {
       "path": "src/main/cli/adapters/base-cli-adapter.ts",
       "lines": 1033
     },
@@ -7328,10 +7332,6 @@
     {
       "path": "src/main/repo-jobs/repo-job-service.ts",
       "lines": 1030
-    },
-    {
-      "path": "docs/WORKER_AGENT_SETUP.md",
-      "lines": 1029
     },
     {
       "path": "src/main/instance/instance-provider-limit-handler.ts",

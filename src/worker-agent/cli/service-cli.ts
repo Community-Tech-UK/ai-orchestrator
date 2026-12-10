@@ -170,6 +170,7 @@ export async function runServiceCommand(cmd: ServiceCommand): Promise<number> {
       process.stdout.write(
         [
           `Browser extension relay native host installed: ${result.manifestPath}`,
+          ...(result.note ? [result.note] : []),
           loadExtensionInstruction(path.dirname(cmd.configPath ?? DEFAULT_CONFIG_PATH)),
           '',
         ].join('\n'),

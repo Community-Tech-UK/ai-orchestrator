@@ -1009,6 +1009,9 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1270 | P3 | **FOUND IN DATA 9 December 2026; NOT REPAIRED.** The Cursor reviewer reached its 120-second review deadline 230 times and finished 31 times in the app log's window (3 to 9 December), so an automatic review that picks Cursor almost never gets Cursor's answer. Whether Cursor is slow or hung is not known. [Detail](#lt-1270) | [Close-the-trials Step 8 finding](2026-12-06-dec-02-close-the-trials_history.md) | Separate repair |
 | LT-1272 | P3 | **FIXED in the provider-hardening queue branch (not yet on main), 10 December 2026; covered by unit and adapter tests, the four-hour live case was not re-run.** Reproduced live 9 December 2026 (test Mac). Before the fix, when a delegated OpenCode task hit the four-hour absolute ceiling while its child is still working, the user was told "The delegated task stopped showing any activity before its time ran out." The child's last activity was 33 seconds before the cut-off, so the notice said the opposite of what happened. Now the ceiling gets its own ending (`delegated_time_limit`) and notice. [Detail](#lt-1272) | [Provider hardening check 2](2026-10-02-provider-hardening_livetest.md) | Done in this branch |
 | LT-1274 | P3 | **REPRODUCED LIVE 9 December 2026; NOT REPAIRED.** When a Claude model or thinking change cannot switch the running session in place (for example a change to the `workflow` thinking level), Harness restarts the session from a summary and sends that summary to the model as a real turn. The summary names the person's last message as the "Current objective", so the model answers it, and the transcript shows an assistant reply nobody asked for. [Detail](#lt-1274) | [Session-restore live checks, 9 December 2026 run](2026-10-11-session-restore-instruction-discovery_plan_livetest.md) | Separate repair |
+| LT-1290 | P2 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (needs the rebuilt worker there).** `install-agent` and `pair` now leave the older shared Chrome link alone when another install owns it, set the relay up under the worker's own link name, say so in one line and print the extension folder line (`--force` still takes the older link over). Original report: reproduced live 10 December 2026. `aio-worker install-agent` (and `pair`) on a Mac that also has a Harness app leaves the browser extension relay off: it refuses to touch the Chrome native-host manifest the Harness app owns and says to run `install-browser-extension --force`, which would take that manifest from the app. The only other way to a working relay is a hand edit of `legacyNameRegistration`. [Detail](#lt-1290) | [LT-1290 detail](#lt-1290) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
+| LT-1291 | P1 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run needs a rebuilt and restarted Harness (it is the coordinator side).** When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026. When the Tailscale command-line tool refuses to run for Harness (it now answers "only available to users in the admin group" on the main Mac), Harness cannot read its own MagicDNS name, so `remote-nodes pair` hands out bare Tailscale and LAN addresses. The coordinator's TLS certificate is for the MagicDNS name only, so a freshly paired worker rejects every address and reports `unreachable` "No answer from ..." although the server answered. [Detail](#lt-1291) | [LT-1291 detail](#lt-1291) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
+| LT-1292 | P3 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending.** `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026. A computer set up with `install-agent` and `pair` has no allowed working folders, so `run_on_node` fails with `Working directory "/" is not in allowed working directories:` and an empty list. A new computer cannot take a session until `workingDirectories` is hand edited. [Detail](#lt-1292) | [LT-1292 detail](#lt-1292) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -17874,3 +17877,64 @@ When the ceiling ends a delegation whose child was still active, the notice shou
 ### Fix as built (10 December 2026)
 
 `AcpDelegatedTaskLiveness.reachedCeiling` reports that the absolute ceiling (`startedAt + absoluteMs`) closes no later than the inactivity window (`progressAt + inactiveMs`) for the foreground task that expires first, which only happens when the child was heard from inside the final inactivity window. `createRequestTimeout` then sets `delegatedTimeLimit: true` instead of `parentSilent: true`; `classifyTurnEnding` maps it to the new `delegated_time_limit` reason (contract type and schema updated) and `TURN_CONTINUATION_POLICY.delegated_time_limit` says: "The delegated task was still working when it reached its time limit, so Harness stopped waiting for it. The child task may still be running." Inactivity expiry keeps `parent_silent` and its wording. Tests: `acp-delegated-task-liveness.spec.ts` (ceiling versus inactivity), `turn-ending-classifier.spec.ts`, `turn-ending-continuation-policy.spec.ts`, and `acp-cli-adapter.spec.ts` (a child heard from until the ceiling ends with `delegatedTimeLimit` and the new reason; the silent-child case still ends with `parentSilent`). Not re-run live: a real four-hour child run; the live evidence is the 9 December reproduction.
+
+
+## LT-1290
+
+### LT-1290 — a fresh worker install on a Mac that has a Harness app cannot turn the browser relay on
+
+**Status: FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (needs the rebuilt worker there). `install-agent` and `pair` now leave the older shared Chrome link alone when another install owns it, set the relay up under the worker's own link name, say so in one line and print the extension folder line (`--force` still takes the older link over). Original report: reproduced live 10 December 2026.**
+
+Origin: [worker install readiness check 1](2026-11-07-worker-install-readiness_plan_livetest.md), 10 December 2026 evidence run.
+
+### Observed behaviour
+
+On the test Mac (which has `/Applications/Harness.app`), after moving `~/.orchestrator/worker-node.json` aside and running `node dist/worker-agent/index.js install-agent --name ct-test-mac`, the output said "Browser features turned on (Chrome found)" and then "The Chrome extension link was not set up: Refusing to overwrite existing Chrome native host manifest at .../NativeMessagingHosts/com.ai_orchestrator.browser_gateway.json; use --force ...". The "where to load the extension" line was not printed. `pair` printed the same refusal. After pairing, the roster showed `browserAutomation.enabled: true` but `hasExtensionRelay: false` and `extensionRelay.enabled: false`, so the test Mac stopped being a browser computer. The manifest in question belongs to the Harness app (its `path` is under `Application Support/harness`). The old worker had `extensionRelay.legacyNameRegistration: false` (hand set), which is why it was never blocked. Putting that one setting back (copying the old `extensionRelay` block) and running `install-agent` again printed the "Load the Chrome extension on this computer: chrome://extensions ..." line and the roster showed `hasExtensionRelay: true`, registration `ok`.
+
+### Root cause
+
+`installExtensionRelay` (`src/worker-agent/cli/browser-setup.ts`) takes `legacyNameRegistration` as true for the default worker home (`src/worker-agent/worker-config.ts`, about line 264). It then calls `assertBrowserExtensionNativeHostManifestWritable` for the legacy host name, which throws for a manifest another install wrote, before the config is saved. `setUpBrowserFeatures` catches the throw and returns the refusal lines, so the relay stays off. The relay's own host name (`..._relay`) was never in conflict.
+
+### Required behaviour and acceptance
+
+When only the legacy host name is owned by another install, set up the relay under its own host name alone (`legacyNameRegistration: false`), say so in one plain line, print the extension folder line, and leave the other install's manifest untouched; keep `--force` for an explicit takeover. Acceptance: on a Mac with the Harness app's manifest present, `install-agent` on a fresh home ends with `hasExtensionRelay: true` in the roster and the Harness app's manifest unchanged; a spec in `browser-setup.spec.ts` covers the foreign legacy manifest case.
+
+## LT-1291
+
+### LT-1291 — pairing hands out addresses the coordinator's certificate rejects when the Tailscale tool will not run
+
+**Status: FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run needs a rebuilt and restarted Harness (it is the coordinator side). When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026.**
+
+Origin: [worker install readiness check 1](2026-11-07-worker-install-readiness_plan_livetest.md), 10 December 2026 evidence run.
+
+### Observed behaviour
+
+On 14 November 2026 `remote-nodes pair` gave `macbook-pro.tail4fc107.ts.net:4878` and the worker connected. On 10 December 2026 the same command gave `wss://100.68.10.5:4878` with `wss://[fd7a:115c:a1e0::bd01:a1d]:4878` and `wss://192.168.1.8:4878` as the others (no MagicDNS name). The worker's log showed "Connection to wss://100.68.10.5:4878 failed: Hostname/IP does not match certificate's altnames: IP: 100.68.10.5 is not in the cert's list" for each address, and its status file said `unreachable`, "No answer from 100.68.10.5:4878, [fd7a:115c:a1e0::bd01:a1d]:4878, 192.168.1.8:4878." The server had answered each time. Replacing the worker's `coordinatorUrl` by hand with `wss://macbook-pro.tail4fc107.ts.net:4878` connected it at once. On the main Mac `tailscale status --json --self` and `/Applications/Tailscale.app/Contents/MacOS/Tailscale status` both print "The Tailscale CLI failed to start: Permission denied: the Tailscale CLI is only available to users in the \"admin\" group.", and `dseditgroup -o checkmember -m suas admin` says the user is not a member. The installed Tailscale app file is dated 4 December 2026; whether that update or a group change caused the refusal was not established.
+
+### Root cause
+
+`readCoordinatorReachableHosts` (`src/main/remote-node/coordinator-advertised-urls.ts`) gets the MagicDNS name only from `readTailscaleSelfStatus` (`src/main/util/network-addresses.ts`), which runs the CLI. When every candidate refuses, the name is null and `orderCoordinatorHosts` advertises only IPs, but the server still uses a TLS certificate issued for the name. Nothing connects the two, so the pairing looks fine and the worker cannot connect. The worker also words a certificate mismatch as "No answer from ...".
+
+### Required behaviour and acceptance
+
+Harness must not offer addresses its own certificate will refuse. Either read the name another way when the CLI is refused (the name on the configured TLS certificate is the one workers must use), or leave the pairing out until a name is known and say why; and the worker's status for a certificate mismatch must say the address answered but the certificate did not match, not "No answer". Acceptance: with the CLI refusing, `remote-nodes pair` lists the certificate's name first and a fresh worker connects with no edit; specs cover the fallback in `coordinator-advertised-urls.spec.ts` and the worker's message.
+
+## LT-1292
+
+### LT-1292 — a worker set up with install-agent and pair cannot run any session
+
+**Status: FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending. `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026.**
+
+Origin: [worker install readiness checks 1 and 7](2026-11-07-worker-install-readiness_plan_livetest.md), 10 December 2026 evidence run.
+
+### Observed behaviour
+
+After a fresh `install-agent` and `pair` the new worker's roster entry had `workingDirectories: []`, and `run_on_node` with `requiresIos: true` landed on it (routing worked) but then failed with `RPC error -32003: Working directory "/" is not in allowed working directories:` (and the same for `/Users/suas/work`), with nothing after the colon. After `workingDirectories` was set to `["/Users/suas/work"]` in the worker's config (as the old worker had it) and the worker restarted, the same call started a session.
+
+### Root cause
+
+The default worker config has `workingDirectories: []` (`src/worker-agent/worker-config.ts`, about line 233) and the pairing configuration carries the empty list through (`src/worker-agent/cli/pairing-config.ts`). Nothing in `install-agent` or `pair` asks for a folder, and the refusal does not say the list is empty.
+
+### Required behaviour and acceptance
+
+A computer set up with `install-agent` and `pair` should be able to start a session without editing `worker-node.json`: give `install-agent` a way to name the work folder (or default to a sensible one) and make the refusal say that no working folders are set and how to add one. Acceptance: on a fresh home, install, pair, then `run_on_node` with no `workingDirectory` starts a session; a spec covers the empty-list message.

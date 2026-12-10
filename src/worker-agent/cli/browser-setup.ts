@@ -16,12 +16,26 @@ import {
 import { resolveChromeExecutablePath } from '../capability-reporter';
 import { workerBrowserExtensionFolder } from '../browser-extension-folder';
 
+export interface InstalledExtensionRelay {
+  manifestPath: string;
+  /** Set when the older shared host name was left alone because another install owns it. */
+  note?: string;
+}
+
+const LEGACY_HOST_LEFT_ALONE_NOTE =
+  'Another Harness install on this computer already owns the older Chrome link, so it was left alone. '
+  + 'This worker uses its own Chrome link (use --force to take over the older one).';
+
 /**
  * Turn on the extension relay in the config and register the Chrome native
- * host for it. Throws when the legacy host name belongs to another program
- * and `force` was not given.
+ * host for it. The relay always has its own host name. The older shared host
+ * name is registered too only while nothing else owns it: when another install
+ * (typically the Harness app) owns it and `force` was not given, it is left
+ * untouched and `note` says so, so setup still ends with a working relay.
+ * Throws when the relay's own host name belongs to another program and `force`
+ * was not given.
  */
-export function installExtensionRelay(configPath: string, force: boolean): { manifestPath: string } {
+export function installExtensionRelay(configPath: string, force: boolean): InstalledExtensionRelay {
   const config = loadWorkerConfig(configPath);
   const extensionRelay = ensureExtensionRelayDefaults(
     { ...config.extensionRelay, enabled: true, ...(!isDefaultWorkerHome(path.dirname(configPath)) ? { legacyNameRegistration: false } : {}) },
@@ -31,15 +45,21 @@ export function installExtensionRelay(configPath: string, force: boolean): { man
     throw new Error('Failed to prepare extension relay config');
   }
   const userDataPath = path.dirname(configPath);
+  let note: string | undefined;
   if (extensionRelay.legacyNameRegistration !== false) {
-    assertBrowserExtensionNativeHostManifestWritable({
-      manifestPath: browserExtensionNativeHostManifestPath(undefined, BROWSER_EXTENSION_NATIVE_HOST_NAME),
-      nativeDir: browserExtensionNativeHostPaths({
-        userDataPath,
-        hostName: BROWSER_EXTENSION_NATIVE_HOST_NAME,
-      }).nativeDir,
-      force,
-    });
+    try {
+      assertBrowserExtensionNativeHostManifestWritable({
+        manifestPath: browserExtensionNativeHostManifestPath(undefined, BROWSER_EXTENSION_NATIVE_HOST_NAME),
+        nativeDir: browserExtensionNativeHostPaths({
+          userDataPath,
+          hostName: BROWSER_EXTENSION_NATIVE_HOST_NAME,
+        }).nativeDir,
+        force,
+      });
+    } catch {
+      extensionRelay.legacyNameRegistration = false;
+      note = LEGACY_HOST_LEFT_ALONE_NOTE;
+    }
   }
   const relayHostName = workerRelayHostName(userDataPath);
   assertBrowserExtensionNativeHostManifestWritable({
@@ -59,7 +79,7 @@ export function installExtensionRelay(configPath: string, force: boolean): { man
     hostCommand: currentWorkerNativeHostCommand(),
     hostName,
   }));
-  return { manifestPath: result.manifestPath };
+  return { manifestPath: result.manifestPath, ...(note ? { note } : {}) };
 }
 
 /** How to load the unpacked extension on this computer. */
@@ -75,7 +95,7 @@ export function loadExtensionInstruction(workerHome = resolveWorkerHome()): stri
 
 export interface BrowserSetupDeps {
   resolveChromePath?: () => string | null;
-  installRelay?: (configPath: string) => { manifestPath: string };
+  installRelay?: (configPath: string) => InstalledExtensionRelay;
 }
 
 /**
@@ -96,7 +116,10 @@ export function setUpBrowserFeatures(configPath: string, deps: BrowserSetupDeps 
 
   const lines = ['Browser features turned on (Chrome found). Use --no-browser to leave them off.'];
   try {
-    (deps.installRelay ?? ((p) => installExtensionRelay(p, false)))(configPath);
+    const installed = (deps.installRelay ?? ((p) => installExtensionRelay(p, false)))(configPath);
+    if (installed.note) {
+      lines.push(installed.note);
+    }
   } catch (error) {
     lines.push(
       `The Chrome extension link was not set up: ${error instanceof Error ? error.message : String(error)}`,
