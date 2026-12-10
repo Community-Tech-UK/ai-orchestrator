@@ -18,6 +18,7 @@ describe('createOrchestratorToolsForwarderTools', () => {
       'issue_remote_node_pairing',
       'install_test_browser_extension',
       'restore_test_browser_extension',
+      'send_node_input',
       'list_host_processes',
       'stop_leftover_processes',
       'account_trial',
@@ -439,6 +440,31 @@ describe('createOrchestratorToolsForwarderTools', () => {
       limit: 10,
     });
     expect(result).toEqual({ status: 'idle', done: true, messages: [] });
+  });
+
+  it('forwards send_node_input invocations with the canonical method name', async () => {
+    const call = vi.fn(async () => ({ instanceId: 'inst-1', status: 'busy', started: true }));
+    const sendTool = createOrchestratorToolsForwarderTools(stubClient(call)).find(
+      (t) => t.name === 'send_node_input',
+    );
+
+    const result = await sendTool!.handler({ instanceId: 'inst-1', message: 'second prompt' });
+
+    expect(call).toHaveBeenCalledWith('orchestrator_tools.send_node_input', {
+      instanceId: 'inst-1',
+      message: 'second prompt',
+    });
+    expect(result).toEqual({ instanceId: 'inst-1', status: 'busy', started: true });
+  });
+
+  it('rejects malformed send_node_input args before contacting the parent', async () => {
+    const call = vi.fn();
+    const sendTool = createOrchestratorToolsForwarderTools(stubClient(call)).find(
+      (t) => t.name === 'send_node_input',
+    );
+
+    await expect(sendTool!.handler([] as never)).rejects.toThrow(/args must be an object/);
+    expect(call).not.toHaveBeenCalled();
   });
 
   it('rejects malformed read_node_output args before contacting the parent', async () => {

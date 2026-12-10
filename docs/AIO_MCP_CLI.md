@@ -479,6 +479,26 @@ revoked there. Chat agents without a shell can use the deferred
 Only Harness-spawned local sessions can issue a credential. Agents running on a
 worker computer are refused.
 
+### Sending a follow-up prompt to a `run_on_node` session
+
+`run_on_node` starts an agent on a worker computer and `read_node_output` reads
+its reply. To give that same session a second (third, ...) prompt, use the
+orchestrator tool `send_node_input` with `{instanceId, message}` (search the
+orchestrator tools for "follow-up prompt to run_on_node"). It returns as soon as
+the turn has started (`started: true`); read the reply with `read_node_output`
+and `waitMs`. If the turn has not visibly started within 15 seconds it returns
+`started: false` and the message is still being delivered, so read the output
+before sending again.
+
+It is deliberately narrow. It only accepts an instance the calling session
+itself started with `run_on_node` (the instance must be remote and record the
+caller as its spawn parent), and only while that instance is idle. It refuses
+interactive user sessions, other sessions' instances, local instances, an
+instance that is working, waiting for an answer or finished, and a second send
+while the first is still starting. It is not on the ask-first allowlist, so an
+ask-first session holds the call for approval. Terminate the instance with
+`terminate_node_instance` when you are done.
+
 ## Local AI Guard
 
 Local AI Guard targets are durable runtime records rather than ordinary

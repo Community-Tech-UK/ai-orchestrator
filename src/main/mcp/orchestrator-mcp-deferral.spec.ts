@@ -124,8 +124,8 @@ describe('orchestrator-mcp-deferral', () => {
     const remote = REMOTE_WORKER_CORE_TOOL_NAMES;
     const settings = ORCHESTRATOR_CORE_TOOL_NAMES.filter((name) => !remote.includes(name));
 
-    it('lists the four remote-worker tools in the core by default', () => {
-      expect([...remote].sort()).toEqual(['list_remote_nodes', 'read_node_output', 'run_on_node', 'terminate_node_instance']);
+    it('lists the five remote-worker tools in the core by default', () => {
+      expect([...remote].sort()).toEqual(['list_remote_nodes', 'read_node_output', 'run_on_node', 'send_node_input', 'terminate_node_instance']);
       for (const name of remote) expect(ORCHESTRATOR_CORE_TOOL_NAMES).toContain(name);
     });
 

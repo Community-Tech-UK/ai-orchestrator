@@ -724,6 +724,44 @@ describe('OrchestratorToolsRpcServer.handleRequest', () => {
     expect(result).toMatchObject({ done: true });
   });
 
+  it('dispatches send_node_input to the matching tool with validated payload', async () => {
+    const sendHandler = vi.fn(async (_args: unknown) => ({ instanceId: 'inst-1', status: 'busy', started: true }));
+    const { server } = makeServer({
+      toolFactory: () => [
+        { name: 'send_node_input', description: 'test tool', inputSchema: { type: 'object' }, handler: sendHandler },
+      ],
+    });
+
+    const result = await server.handleRequest({
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'orchestrator_tools.send_node_input',
+      params: { instanceId: KNOWN_INSTANCE, payload: { instanceId: 'inst-1', message: 'again' } },
+    });
+
+    expect(sendHandler.mock.calls[0]?.[0]).toEqual({ instanceId: 'inst-1', message: 'again' });
+    expect(result).toMatchObject({ started: true });
+  });
+
+  it('rejects send_node_input payloads that fail the schema (empty message, extra keys)', async () => {
+    const sendHandler = vi.fn();
+    const { server } = makeServer({
+      toolFactory: () => [
+        { name: 'send_node_input', description: 'test tool', inputSchema: { type: 'object' }, handler: sendHandler },
+      ],
+    });
+
+    for (const payload of [{ instanceId: 'inst-1', message: '' }, { instanceId: 'inst-1', message: 'x', extra: 1 }]) {
+      await expect(server.handleRequest({
+        jsonrpc: '2.0',
+        id: 14,
+        method: 'orchestrator_tools.send_node_input',
+        params: { instanceId: KNOWN_INSTANCE, payload },
+      })).rejects.toThrow();
+    }
+    expect(sendHandler).not.toHaveBeenCalled();
+  });
+
   it('dispatches list_remote_nodes to the matching tool with validated payload', async () => {
     const listHandler = vi.fn(async (args: unknown) => ({
       connectedCount: 1,

@@ -22,6 +22,7 @@ export const REMOTE_WORKER_CORE_TOOL_NAMES: readonly string[] = [
   'list_remote_nodes',
   'run_on_node',
   'read_node_output',
+  'send_node_input',
   'terminate_node_instance',
 ];
 

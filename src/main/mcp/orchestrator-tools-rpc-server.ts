@@ -60,6 +60,7 @@ import {
   type ResetNodeConnectionFn,
   type RestoreTestBrowserExtensionFn,
 } from './orchestrator-node-connection-tools';
+import { SendNodeInputArgsSchema, type SendNodeInputFn } from './orchestrator-node-input-tools';
 import type { HostProcessToolContext } from './orchestrator-host-process-tools';
 import type { AccountTrialOperations } from '../../shared/types/account-trial.types';
 import {
@@ -122,7 +123,7 @@ const logger = getLogger('OrchestratorToolsRpcServer');
 
 /** Per-surface tool scoping for spawn-depth defense-in-depth. */
 const ORCHESTRATOR_TOOLSETS = createToolsetRegistry([
-  { name: 'orchestrator-tools-full', tools: ['git_batch_pull', 'list_remote_nodes', 'run_on_node', 'exec_on_node', 'account_trial', 'read_node_output', ...FILE_TRANSFER_TOOL_NAMES, 'list_settings', 'get_setting', 'set_setting', 'reset_setting', 'update_node_config', 'automation_result', 'create_automation', 'list_automations', 'delete_automation', 'update_automation', 'postpone_automation', 'request_doc_review', 'get_doc_review_result', ...PLAN_QUEUE_TOOL_NAMES, 'evidence_list', 'evidence_search', 'evidence_read', 'evidence_compare', 'evidence_verify'] },
+  { name: 'orchestrator-tools-full', tools: ['git_batch_pull', 'list_remote_nodes', 'run_on_node', 'exec_on_node', 'account_trial', 'read_node_output', 'send_node_input', ...FILE_TRANSFER_TOOL_NAMES, 'list_settings', 'get_setting', 'set_setting', 'reset_setting', 'update_node_config', 'automation_result', 'create_automation', 'list_automations', 'delete_automation', 'update_automation', 'postpone_automation', 'request_doc_review', 'get_doc_review_result', ...PLAN_QUEUE_TOOL_NAMES, 'evidence_list', 'evidence_search', 'evidence_read', 'evidence_compare', 'evidence_verify'] },
   { name: 'orchestrator-tools-leaf', includes: ['orchestrator-tools-full'], tools: ['!run_on_node', '!exec_on_node', '!account_trial'] },
 ]);
 
@@ -163,6 +164,8 @@ export interface OrchestratorToolsRpcServerOptions extends FileTransferToolConte
   readInstanceOutput?: ReadInstanceOutputFn | null;
   /** Backs `terminate_node_instance`. */
   terminateNodeInstances?: TerminateNodeInstancesFn | null;
+  /** Backs `send_node_input`. */
+  sendNodeInput?: SendNodeInputFn | null;
   /** SettingsManager used by settings_* MCP tools. */
   settingsManager?: SettingsManagerForTools | null;
   /** Renderer broadcast hook used after tool-initiated settings writes. */
@@ -230,6 +233,7 @@ export class OrchestratorToolsRpcServer {
   private readonly execOnNode: ExecOnNodeFn | null;
   private readonly readInstanceOutput: ReadInstanceOutputFn | null;
   private readonly terminateNodeInstances: TerminateNodeInstancesFn | null;
+  private readonly sendNodeInput: SendNodeInputFn | null;
   private readonly resetNodeConnection: ResetNodeConnectionFn | null;
   private readonly issueRemoteNodePairing: IssueRemoteNodePairingFn | null;
   private readonly installTestBrowserExtension: InstallTestBrowserExtensionFn | null;
@@ -301,6 +305,7 @@ export class OrchestratorToolsRpcServer {
     this.execOnNode = options.execOnNode ?? null;
     this.readInstanceOutput = options.readInstanceOutput ?? null;
     this.terminateNodeInstances = options.terminateNodeInstances ?? null;
+    this.sendNodeInput = options.sendNodeInput ?? null;
     this.resetNodeConnection = options.resetNodeConnection ?? null;
     this.issueRemoteNodePairing = options.issueRemoteNodePairing ?? null;
     this.installTestBrowserExtension = options.installTestBrowserExtension ?? null;
@@ -472,6 +477,12 @@ export class OrchestratorToolsRpcServer {
         if (!tool) {
           throw new Error('read_node_output tool unavailable');
         }
+        return tool.handler(validated);
+      }
+      case 'orchestrator_tools.send_node_input': {
+        const validated = SendNodeInputArgsSchema.parse(params.payload);
+        const tool = this.getToolsForInstance(params.instanceId, abortSignal).find((t) => t.name === 'send_node_input');
+        if (!tool) throw new Error('send_node_input tool unavailable');
         return tool.handler(validated);
       }
       case 'orchestrator_tools.terminate_node_instance': {
@@ -777,6 +788,7 @@ export class OrchestratorToolsRpcServer {
         execOnNode: this.execOnNode,
         readInstanceOutput: this.readInstanceOutput,
         terminateNodeInstances: this.terminateNodeInstances,
+        sendNodeInput: this.sendNodeInput,
         resetNodeConnection: this.resetNodeConnection,
         issueRemoteNodePairing: this.issueRemoteNodePairing,
         installTestBrowserExtension: this.installTestBrowserExtension,
@@ -816,6 +828,7 @@ export class OrchestratorToolsRpcServer {
       execOnNode: this.execOnNode,
       readInstanceOutput: this.readInstanceOutput,
       terminateNodeInstances: this.terminateNodeInstances,
+        sendNodeInput: this.sendNodeInput,
       resetNodeConnection: this.resetNodeConnection,
       issueRemoteNodePairing: this.issueRemoteNodePairing,
       installTestBrowserExtension: this.installTestBrowserExtension,

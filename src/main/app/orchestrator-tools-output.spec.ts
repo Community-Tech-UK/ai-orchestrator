@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReadInstanceOutputFn } from '../mcp/orchestrator-tools';
+import type { SendNodeInputFn } from '../mcp/orchestrator-node-input-tools';
 import type { Instance } from '../../shared/types/instance.types';
 
-const captured = vi.hoisted(() => ({ read: null as ReadInstanceOutputFn | null }));
+const captured = vi.hoisted(() => ({ read: null as ReadInstanceOutputFn | null, send: null as SendNodeInputFn | null }));
 vi.mock('./account-trial-wiring', () => ({ startAccountTrial: async () => ({}) }));
-vi.mock('../mcp/orchestrator-tools-rpc-server', () => ({ initializeOrchestratorToolsRpcServer: async (options: { readInstanceOutput: ReadInstanceOutputFn }) => { captured.read = options.readInstanceOutput; } }));
+vi.mock('../mcp/orchestrator-tools-rpc-server', () => ({ initializeOrchestratorToolsRpcServer: async (options: { readInstanceOutput: ReadInstanceOutputFn; sendNodeInput: SendNodeInputFn }) => { captured.read = options.readInstanceOutput; captured.send = options.sendNodeInput; } }));
 vi.mock('../core/config/settings-manager', () => ({ getSettingsManager: () => ({ get: () => 0, getAll: () => ({ graphScopesJson: '[]', graphAgentWritableAccountsJson: '[]' }) }) }));
 vi.mock('../operator/operator-database', () => ({ defaultOperatorDbPath: () => '/fixture', getOperatorDatabase: () => ({ db: {} }) }));
 vi.mock('../graph/graph-token-store', () => ({ GraphTokenStore: class {} }));
@@ -31,7 +32,7 @@ async function setup(getInstance: () => Instance | undefined) {
   await createOrchestratorToolsStep({ getInstance } as never, {} as never).fn();
   return captured.read!;
 }
-beforeEach(() => { vi.clearAllMocks(); captured.read = null; });
+beforeEach(() => { vi.clearAllMocks(); captured.read = null; captured.send = null; });
 
 describe('read_node_output ownership', () => {
   it('returns not found for an interactive session', async () => {
@@ -46,5 +47,21 @@ describe('read_node_output ownership', () => {
     const lookup = vi.fn().mockReturnValueOnce(instance({ spawnDepth: 1 }, 'busy')).mockReturnValue(instance());
     const read = await setup(lookup);
     expect(await read({ instanceId: 'fixture', waitMs: 5 })).toBeNull();
+  });
+});
+
+describe('send_node_input wiring', () => {
+  it('is injected into the RPC server and refuses an interactive session', async () => {
+    const sendInput = vi.fn();
+    await createOrchestratorToolsStep({ getInstance: () => instance(), sendInput, on: vi.fn(), off: vi.fn() } as never, {} as never).fn();
+    await expect(captured.send!({ instanceId: 'fixture', message: 'hi', callerInstanceId: 'caller' })).rejects.toThrow(/only instances this session started/);
+    expect(sendInput).not.toHaveBeenCalled();
+  });
+  it('sends to a run_on_node session the caller started', async () => {
+    const sendInput = vi.fn().mockResolvedValue(undefined);
+    const owned = { ...instance({ spawnDepth: 1, spawnParentInstanceId: 'caller' }), executionLocation: { type: 'remote', nodeId: 'n' } } as Instance;
+    await createOrchestratorToolsStep({ getInstance: () => owned, sendInput, on: vi.fn(), off: vi.fn() } as never, {} as never).fn();
+    await expect(captured.send!({ instanceId: 'fixture', message: 'hi', callerInstanceId: 'caller' })).resolves.toMatchObject({ started: true });
+    expect(sendInput).toHaveBeenCalledWith('fixture', 'hi');
   });
 });

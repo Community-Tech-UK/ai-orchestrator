@@ -356,7 +356,9 @@ const ALLOWLIST: Record<string, number> = {
   // Raised 821 -> 875: earlier creep up to the slack edge plus the mint-time
   // canMintInstanceCapability option for crash-recovery spawns (2026-10-18).
   // Raised 875 -> 877: routing for `aio-mcp about` and `cost-history` (2026-12-09).
-  'src/main/mcp/orchestrator-tools-rpc-server.ts': 877,
+  // Raised 877 -> 940: send_node_input option, dispatch case and context wiring (2026-12-09);
+  // the file was already at the edge of its slack.
+  'src/main/mcp/orchestrator-tools-rpc-server.ts': 940,
   // Crossed 700 registering send_session_message / list_messageable_sessions
   // in the stdio forwarder's settings-gated tool list (2026-09-16).
   'src/main/mcp/orchestrator-tools-mcp-forwarder.ts': 707,

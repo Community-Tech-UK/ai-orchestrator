@@ -61,7 +61,10 @@ const BUDGET = {
   // plan_queue_report_capability_gap (470 to 1,801 characters, under the 2,048 Claude Code keeps), which takes the full
   // set to 96,244 bytes (+1,750); next 1 KiB ceiling is 96,256. The deferred and stable lists hold only core tools and
   // did not move (measured 9,147 / 3,196 and 9,457 / 3,506 against unchanged ceilings).
-  orchestratorFull: { bytes: 96256, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // Dec-10 (merge): `send_node_input` (a follow-up prompt to an instance started with run_on_node; two short
+  // fields, one description) plus its mention in the run_on_node and remote-node hints adds about 1,018 bytes
+  // on top of the above: 97,262 bytes; next 1 KiB ceiling is 97,280.
+  orchestratorFull: { bytes: 97280, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10240, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

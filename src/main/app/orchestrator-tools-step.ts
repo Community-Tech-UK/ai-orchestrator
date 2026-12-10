@@ -77,6 +77,7 @@ import { isResumingAfterDeferredPermission } from '../instance/lifecycle/deferre
 import { runAutomaticStartup } from '../work-admission/automatic-startup';
 import { reserveHelperAdmission } from '../work-admission/helper-admission';
 import { waitForRunOnNodeReadiness } from './run-on-node-readiness';
+import { createSendNodeInput } from './send-node-input';
 import { configureAutomationInvocationMcp } from '../automations/automation-invocation-mcp';
 const logger = getLogger('AppInitialization');
 const isRemoteSpawn = (instance: Instance): boolean => typeof instance.metadata?.['spawnDepth'] === 'number';
@@ -505,6 +506,8 @@ export function createOrchestratorToolsStep(
           });
           return { terminated, skipped };
         },
+        // Backs the `send_node_input` MCP tool: a follow-up prompt to an instance the caller started with run_on_node.
+        sendNodeInput: createSendNodeInput(instanceManager),
         // Backs the `read_node_output` MCP tool: serialize a remote-spawned
         // instance's output buffer + status so an external agent can read the
         // results back. Optionally polls until the turn completes.
