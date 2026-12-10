@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-25-plan-queue-ranked-routing_livetest.md",
+      "sha256": "0d99edf95499e7630f1cb78a66fe8382a0a4ab5a487824631258e60e5dbb95a2",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-25-plan-queue-ranked-routing_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-25-plan-queue-ranked-routing_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-25-plan-queue-ranked-routing_livetest_completed.md",
+      "sha256": "0d99edf95499e7630f1cb78a66fe8382a0a4ab5a487824631258e60e5dbb95a2"
+    }
+  ]
+}

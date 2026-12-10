@@ -6957,3 +6957,44 @@ The source investigation recorded in the active repair plan identifies synchroni
 **Required behaviour:** in a git workspace the index skips every untracked file git ignores, by git's own rules, and drops chunks already indexed for such files. Non-git workspaces keep the current rules.
 
 **Acceptance:** a regression test with a nested `.gitignore` and an `.git/info/exclude` entry shows those files are not indexed or watched. After a rebuild, the `git check-ignore` count above falls to near 0 for each workspace, and ordinary code search still finds the right file at the measured rate.
+
+<a id="lt-1127-archived-detail"></a>
+
+## LT-1127
+
+### LT-1127 — a spent Claude week on credits does not move a ranked worker list down
+
+**Status: CLOSED 10 December 2026. Reproduced live 12 November 2026; source fix and unit test 14 November 2026; on 10 December James accepted the unit test as enough and waived the live recheck with a spent Claude week (it cannot be arranged on demand).** Filed on 12 November as LT-1018; that number, and then LT-1099, were taken by other defects on the base branch, so this one is LT-1127.
+
+### Observed behaviour
+
+Dev app on an empty profile (only the pre-pools "Existing Claude account"), build `dba478375`. Saved worker list
+Claude then Codex. The Usage pill and `quotaGetAll` showed Claude's `claude.weekly` at 100/100 with
+`usageAccess.ordinaryUsageAllowed: false` and extra-usage credits available; Codex was at 31%. A chat session started
+a queue run: the triage session and the worker session were both created on Claude (dev log 01:55:38Z and 01:55:49Z,
+run `297f4f2c`), the Claude CLI logged "Provider rate limit active" with an overage status and the turn still
+completed, and the run card later showed "$0.84 across 1 document". No "worker choice picked by usage left" line was
+written because the first choice counted as usable. A third run (`9cdbe431`) behaved the same after a recorded limit
+was cleared, which is correct there.
+
+### Root cause
+
+`planQueueRouteUsage` (`src/main/plan-queue/plan-queue-route-usage.ts`) previews the pool route for Claude. With only
+the pre-pools sign-in the route's source is `legacy`, and the function returns `limitFor(null)`: the provider-limit
+ledger alone. A spent plan is read from usage figures only for non-pooled providers (`planSpent`, Cursor and Grok
+windows). Claude with credits on never produces a ledger record, so the ledger is empty and the choice is usable. The
+pool path would veto an account whose evidence is `creditsOnly` (`account-quota-evidence.ts`), and the file's own
+rule is that unattended queue work never counts purchased credits; the pre-pools path does not apply it.
+
+### Required behaviour and acceptance
+
+For a pooled provider on its pre-pools sign-in, a snapshot saying ordinary usage is not allowed (plan spent, credits
+only) counts as no usage for queue work, as it does for an account in a pool. Acceptance: a unit case in
+`plan-queue-route-usage.spec.ts` with a legacy route, an empty ledger and a Claude snapshot with
+`ordinaryUsageAllowed: false` returns `usable: false`; on a rebuilt app with Claude's week spent and no recorded limit,
+a Claude-then-Codex list starts triage and worker on Codex and logs "worker choice picked by usage left". Note the
+live check recorded a limit by writing a row to the profile's own limit table, which is what a CLI that stops would do.
+
+### Fix (14 November 2026)
+
+`planQueueRouteUsage` (`plan-queue-route-usage.ts`) now applies the pool's usage veto to the pre-pools sign-in too: a pooled provider on its `legacy` route whose usage figures show the plan spent, or running only on purchased credits, has no usage for queue work (`signInSpent`, using the shared `usageVetoFor` in `provider-account-selector.ts`, with windows already past their reset cleared first). Unit case: "has no usage for the pre-pools sign-in whose plan is spent and runs only on credits" in `plan-queue-route-usage.spec.ts`. Live recheck still needs Claude's real week spent with no recorded limit, plus Codex installed; Claude's week was 3% on 14 November.
