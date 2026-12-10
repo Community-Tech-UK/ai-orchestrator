@@ -18,7 +18,7 @@ import type { SqliteDriver } from '../db/sqlite-driver';
 import { planQueueFindingId } from './plan-queue-progress';
 import type { PlanQueueItemPin } from './plan-queue-plan-pins';
 import type { PlanQueueItem } from './plan-queue.types';
-import { NOT_TIMING_SQL, TIMING_REASONS } from './plan-queue-timings';
+import { NOT_TIMING_SQL, TIMING_REASONS, USAGE_WAIT_BEGAN } from './plan-queue-timings';
 import { roundsKey } from './plan-queue-sections';
 import { VERDICT_RECEIPT_REASON } from './plan-queue-verdict-receipts';
 
@@ -251,6 +251,31 @@ export class PlanQueueHistoryStore {
       .prepare(`SELECT * FROM plan_queue_item_events WHERE item_id = ? AND ${NOT_TIMING_SQL} ORDER BY at DESC, rowid DESC LIMIT ?`)
       .all<EventRow>(itemId, limit)
       .map(rowToEvent);
+  }
+
+  /**
+   * The item's open stretch of waiting for usage, or null. `startedAt` is its newest `usage-wait-began` row that no
+   * `usage-wait` row follows; `lastResetAt` is the newest `usage-wait-reset` row after that, or null. Everything goes by
+   * `rowid`, never `at`, as `listVerdicts` does: the wall clock can step back. Timing rows are left out of `listEvents`,
+   * so a stretch cannot be read from it.
+   */
+  openUsageStretchAt(itemId: string): { startedAt: number; lastResetAt: number | null } | null {
+    const began = this.db.prepare(`SELECT rowid AS seq, at FROM plan_queue_item_events WHERE item_id = ? AND reason = ?
+      ORDER BY rowid DESC LIMIT 1`).get<{ seq: number; at: number }>(itemId, USAGE_WAIT_BEGAN);
+    if (!began) return null;
+    const rowAfter = (reason: string) => this.db.prepare(`SELECT detail_head FROM plan_queue_item_events
+      WHERE item_id = ? AND reason = ? AND rowid > ? ORDER BY rowid DESC LIMIT 1`).get<{ detail_head: string | null }>(itemId, reason, began.seq);
+    if (rowAfter(TIMING_REASONS.usageWait)) return null;
+    const reset = rowAfter(TIMING_REASONS.usageWaitReset);
+    const resetAt = reset?.detail_head ? (JSON.parse(reset.detail_head) as { resetAt?: unknown }).resetAt : null;
+    return { startedAt: began.at, lastResetAt: typeof resetAt === 'number' ? resetAt : null };
+  }
+
+  /** True when the item has a row with this reason after its latest `usage-wait-began` row. By `rowid`, with no row limit. */
+  usageStretchHas(itemId: string, reason: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM plan_queue_item_events WHERE item_id = ? AND reason = ?
+      AND rowid > (SELECT MAX(rowid) FROM plan_queue_item_events WHERE item_id = ? AND reason = ?) LIMIT 1`)
+      .get(itemId, reason, itemId, USAGE_WAIT_BEGAN) !== undefined;
   }
 
   /**

@@ -40,9 +40,11 @@ let item: PlanQueueItem;
 let host: PlanQueueFlowHost;
 let flow: PlanQueueItemFlow;
 let roles: Map<string, PlanQueueRoleRecord>;
+let stretchStartedAt: number | null;
 const fail: PlanQueueVerdict = { verdict: 'FAIL', findings: [{ severity: 'high', confidence: 95, summary: 'Fix missing guard' }], gatesRun: [], documentComplete: false, needJames: [] };
 
 beforeEach(() => {
+  stretchStartedAt = null;
   directory = mkdtempSync(join(tmpdir(), 'queue-hold-'));
   run = { id: 'run', parentInstanceId: 'parent', parentHistoryThreadId: null, kind: 'plans', workspaceCwd: directory,
     status: 'paused', config: { ...DEFAULT_PLAN_QUEUE_CONFIG.plans, checkBatchSize: 1, baseBranch: 'main' }, relaxation: null,
@@ -55,7 +57,10 @@ beforeEach(() => {
     store: { listActiveRuns: () => [run], listItems: () => [item], listWorkspaceRoots: () => [directory],
       listAutomaticLandingsInEndedRuns: () => [], listRunsWithRelaxation: () => [],
       capabilities: { forRepairItem: () => undefined } } as unknown as PlanQueueFlowHost['store'],
-    history: { getPin: () => null, recordPinIfAbsent: vi.fn(), listEvents: () => [], listVerdicts: () => [] } as unknown as PlanQueueFlowHost['history'],
+    history: { getPin: () => null, recordPinIfAbsent: vi.fn(), listEvents: () => [], listVerdicts: () => [],
+      // Just enough of a stretch of waiting for usage: it opens with `usage-wait-began` and closes with `usage-wait`.
+      recordEvent: vi.fn((event: { reason: string }) => { if (event.reason === 'usage-wait-began') stretchStartedAt = 1; if (event.reason === 'usage-wait') stretchStartedAt = null; }),
+      openUsageStretchAt: () => (stretchStartedAt === null ? null : { startedAt: stretchStartedAt, lastResetAt: null }), usageStretchHas: () => false } as unknown as PlanQueueFlowHost['history'],
     checksAdmitted: () => true, setRunHold: vi.fn(),
     getRun: () => run, getItem: () => item,
     save: vi.fn((next) => (item = next)), transition: vi.fn((next, state, patch) => (item = { ...next, ...patch, state })),
@@ -117,7 +122,7 @@ describe('paused runs never continue work or park it', () => {
     vi.mocked(queueGit.revertToSnapshot).mockRejectedValueOnce(new Error('The saved queue checkout is invalid'));
     const snapshots = new Map();
     const forgetCheck = vi.fn();
-    await expect(spawnQueueChecker({ host, snapshots, checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(),
+    await expect(spawnQueueChecker({ host, snapshots, checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(() => undefined, host),
       prompt: async () => 'Review', hold: vi.fn(), select: vi.fn(), stop: id => flow.stopInstance(id),
       forgetCheck, erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn() }, item, run, 'main', { provider: 'codex' })).resolves.toBeUndefined();
     expect(item).toMatchObject({ state: 'parked', parkReason: 'worktree-error', worktreePath: directory,
@@ -183,7 +188,7 @@ describe('paused runs never continue work or park it', () => {
     });
     const snapshots = new Map<string, queueGit.TreeSnapshot>();
     const erroredRound = vi.fn(async () => undefined);
-    await spawnQueueChecker({ host, snapshots, checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(),
+    await spawnQueueChecker({ host, snapshots, checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(() => undefined, host),
       prompt: async () => 'Review', hold: vi.fn(), select: vi.fn(), stop: id => flow.stopInstance(id),
       forgetCheck: vi.fn(), erroredRound, park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn() }, item, run, 'main', { provider: 'codex' });
     expect(host.instances.createInstance).toHaveBeenCalledTimes(1);
@@ -201,7 +206,7 @@ describe('paused runs never continue work or park it', () => {
     void ready.catch(() => undefined);
     vi.mocked(host.instances.createInstance).mockResolvedValueOnce({ id: 'fresh', ...{ readyPromise: ready } });
     vi.mocked(host.instances.terminateInstance).mockRejectedValueOnce(new Error('checker stop failed'));
-    await spawnQueueChecker({ host, snapshots: new Map(), checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(),
+    await spawnQueueChecker({ host, snapshots: new Map(), checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(() => undefined, host),
       prompt: async () => 'Review', hold: vi.fn(), select: vi.fn(), stop: id => flow.stopInstance(id),
       forgetCheck: vi.fn(), erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: (id, outcome) => flow.onVerifierOutcome(id, outcome) }, item, run, 'main', { provider: 'codex' });
     await flow.whenSettled();
@@ -259,7 +264,7 @@ describe('paused runs never continue work or park it', () => {
     vi.mocked(host.instances.terminateInstance).mockImplementation(async id => { if (id === 'worker') throw new Error('Worker stop refused'); });
     const snapshots = new Map();
     const forgetCheck = vi.fn();
-    await expect(spawnQueueChecker({ host, snapshots, checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(),
+    await expect(spawnQueueChecker({ host, snapshots, checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(() => undefined, host),
       prompt: async () => 'Review', hold: vi.fn(), select: vi.fn(), stop: id => flow.stopInstance(id),
       forgetCheck, erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn() }, item, run, 'main', { provider: 'codex' })).rejects.toThrow('Worker stop refused');
     expect(item).toMatchObject({ state: 'verifying', workerInstanceId: 'worker' });
@@ -342,6 +347,7 @@ describe('paused runs never continue work or park it', () => {
     await Promise.all([starting, pausing]);
     expect(item.detail).toBe('Paused');
     expect(flow.isWaitingForUsage(item.id)).toBe(false);
+    expect(stretchStartedAt).toBeNull(); // the Pause closed the stretch the refused start had opened
   });
 
   it('holds an item whose folder was half-removed without committing in it', async () => {
@@ -481,16 +487,17 @@ describe('the note on work waiting for a session it can start', () => {
 
   it('calls an account fault an account wait and says what to do, never a usage wait', () => {
     const fault = 'codex (gpt-6.1-sol) cannot start. None of the Codex accounts this session is limited to exist any more. Start it again with accounts that exist.';
-    const note = usageWaitNote(fault, true);
-    expect(note).toBe(`Waiting for an account: ${fault} To use other accounts, change this run's providers and accounts on the Plan Queue page. The queue tries again every few minutes.`);
+    const note = usageWaitNote(fault, true, new Date(2026, 11, 10, 14, 5).getTime());
+    expect(note).toBe(`Waiting for an account: ${fault} To use other accounts, change this run's providers and accounts on the Plan Queue page. Next try at 14:05.`);
     expect(note).not.toContain('usage');
     expect(isHoldNote(note)).toBe(true);
     expect(resumeReason(waiting(note))).toBe('it waited for an account that could start it');
   });
 
   it('keeps the usage wait for a real limit', () => {
-    const note = usageWaitNote('claude has no usage left');
-    expect(note).toBe('Waiting for usage: claude has no usage left. The queue tries again every few minutes.');
+    const note = usageWaitNote('claude has no usage left', false, new Date(2026, 11, 10, 9, 0).getTime());
+    expect(note).toBe('Waiting for usage: claude has no usage left. Next try at 09:00.');
+    expect(note).not.toContain('every few minutes');
     expect(isHoldNote(note)).toBe(true);
     expect(resumeReason(waiting(note))).toBe('it waited for usage to come back on its provider');
   });

@@ -74,6 +74,7 @@ function fixture() {
   const host = {
     // This run is the document's only attempt.
     store: { newerAttemptLanded: () => false, newerAttemptCommits: () => [] },
+    history: { openUsageStretchAt: () => null },
     getRun: () => run, getItem: (id: string) => items.get(id)!, save, worktrees,
     transition: (next: PlanQueueItem, state: PlanQueueItem['state'], patch: Partial<PlanQueueItem> = {}) => {
       assertItemTransition(next.state, state); return save({ ...next, ...patch, state });

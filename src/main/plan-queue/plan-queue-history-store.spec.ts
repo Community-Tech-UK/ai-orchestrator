@@ -198,3 +198,61 @@ describe('queue round history', () => {
     expect(events[1].detailHead).not.toContain('/Users/');
   });
 });
+
+describe('a stretch of waiting for usage', () => {
+  const seed = () => {
+    let now = 1_000;
+    db = createSqliteWasmDatabase(':memory:'); runLoopMigrations(db);
+    const store = new PlanQueueStore(db, () => now);
+    store.upsertRun({
+      id: 'run', parentInstanceId: 'parent', parentHistoryThreadId: null, kind: 'plans', workspaceCwd: '/repo',
+      status: 'running', config: DEFAULT_PLAN_QUEUE_CONFIG.plans, relaxation: null,
+      workerProvider: 'claude', workerModel: null, startedAt: 1, endedAt: null,
+    });
+    store.upsertItem(newPlanQueueItem('job', 'run', '/repo/job_plan.md', 1));
+    const write = (reason: string, detail: object | null = null, at = now, state: 'queued' | 'working' = 'queued') => store.history.recordEvent({
+      itemId: 'job', runId: 'run', fromState: state, toState: state, reason, detailHead: detail ? JSON.stringify(detail) : null, round: 0, tokens: 0, at });
+    return { store, write, clock: (at: number) => { now = at; } };
+  };
+
+  it('is null with no rows, opens with usage-wait-began and closes with the next usage-wait row', () => {
+    const { store, write } = seed();
+    expect(store.history.openUsageStretchAt('job')).toBeNull();
+    write('usage-wait-began', null, 5_000);
+    expect(store.history.openUsageStretchAt('job')).toEqual({ startedAt: 5_000, lastResetAt: null });
+    write('usage-wait', { kind: 'worker', waitedMs: 10 }, 6_000);
+    expect(store.history.openUsageStretchAt('job')).toBeNull();
+  });
+
+  it('gives the resetAt of the newest reset row after the began row, never one from a closed stretch, and goes by row order not time', () => {
+    const { store, write } = seed();
+    write('usage-wait-began', null, 5_000);
+    write('usage-wait-reset', { resetAt: 7_000 }, 9_000);
+    write('usage-wait-reset', { resetAt: 9_999 }, 8_000); // the clock stepped back: still the newest row
+    expect(store.history.openUsageStretchAt('job')).toEqual({ startedAt: 5_000, lastResetAt: 9_999 });
+    write('usage-wait', { kind: 'worker', waitedMs: 1 }, 10_000);
+    write('usage-wait-began', null, 11_000);
+    expect(store.history.openUsageStretchAt('job')).toEqual({ startedAt: 11_000, lastResetAt: null });
+  });
+
+  it('finds a named event after the stretch began however many state rows follow, and not in the next stretch', () => {
+    const { store, write } = seed();
+    write('usage-wait-began');
+    expect(store.history.usageStretchHas('job', 'usage-wait-long')).toBe(false);
+    write('usage-wait-long');
+    for (let i = 0; i < 1_200; i += 1) write('state-note', null, 2_000 + i, i % 2 ? 'working' : 'queued');
+    expect(store.history.usageStretchHas('job', 'usage-wait-long')).toBe(true);
+    expect(store.history.listEvents('job', 1000).some(event => event.reason === 'usage-wait-long')).toBe(false); // pushed out of any window
+    write('usage-wait', { kind: 'worker', waitedMs: 1 });
+    write('usage-wait-began');
+    expect(store.history.usageStretchHas('job', 'usage-wait-long')).toBe(false);
+  });
+
+  it('keeps the hidden reset row out of the history list but shows the stretch\'s own entry', () => {
+    const { store, write } = seed();
+    write('usage-wait-began');
+    write('usage-wait-reset', { resetAt: 5 });
+    write('usage-wait', { kind: 'worker', waitedMs: 1 });
+    expect(store.history.listEvents('job').map(event => event.reason).filter(reason => reason?.startsWith('usage-wait'))).toEqual(['usage-wait-began']);
+  });
+});

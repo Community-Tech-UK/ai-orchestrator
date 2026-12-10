@@ -20,12 +20,13 @@ const ACCOUNT_WAIT_PREFIX = 'Waiting for an account: ';
 const LEGACY_WORKTREE_WAIT_NOTE = 'Waiting for a free worktree (Harness allows 5 at once).';
 
 /**
- * The note on work held because its route has no usage left; the queue tries it again later. `noAccount` is for a route
- * no account can start on: `reason` is then whole sentences naming the account fault, and the note is not a usage wait.
+ * The note on work held because its route has no usage left; the queue tries it again at `nextTryAt`. `noAccount` is for a
+ * route no account can start on: `reason` is then whole sentences naming the account fault, and the note is not a usage wait.
  */
-export function usageWaitNote(reason: string, noAccount = false): string {
-  if (noAccount) return `${ACCOUNT_WAIT_PREFIX}${reason} To use other accounts, change this run's providers and accounts on the Plan Queue page. The queue tries again every few minutes.`;
-  return `${USAGE_WAIT_PREFIX}${reason}. The queue tries again every few minutes.`;
+export function usageWaitNote(reason: string, noAccount: boolean, nextTryAt: number): string {
+  const next = `Next try at ${new Date(nextTryAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}.`;
+  if (noAccount) return `${ACCOUNT_WAIT_PREFIX}${reason} To use other accounts, change this run's providers and accounts on the Plan Queue page. ${next}`;
+  return `${USAGE_WAIT_PREFIX}${reason}. ${next}`;
 }
 
 /** A hold's note on the item: a status for James, never an instruction to send the worker, and cleared when held work restarts. */

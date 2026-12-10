@@ -120,7 +120,7 @@ export class PlanQueueItemFlow {
   readonly breaker: PlanQueueRunBreaker;
 
   constructor(private readonly host: PlanQueueFlowHost) {
-    this.usageWaits = new PlanQueueUsageWaits((id, kind, waitedMs) => recordItemTiming(host, id, TIMING_REASONS.usageWait, { kind, waitedMs }));
+    this.usageWaits = new PlanQueueUsageWaits((id, kind, waitedMs) => recordItemTiming(host, id, TIMING_REASONS.usageWait, { kind, waitedMs }), host);
     this.verification = new PlanQueueVerification(host, new PlanQueueGateRunner(), {
       lock: (id, action) => this.withItemLock(id, action), waiting: id => this.isWaitingForUsage(id),
     });
@@ -359,7 +359,7 @@ export class PlanQueueItemFlow {
       }
       if (error instanceof PlanQueueSpawnOutOfUsage) {
         // Never parked and never a round: the worker would only hit its limit and fail.
-        await this.holdUnlocked(this.host.getItem(item.id), usageWaitNote(error.message, error.noAccount));
+        await this.holdUnlocked(this.host.getItem(item.id), usageWaitNote(error.message, error.noAccount, this.usageWaits.nextTryAt(item.id, error)));
         this.usageWaits.start(item.id, error, 'worker');
         return;
       }
@@ -523,7 +523,7 @@ export class PlanQueueItemFlow {
           if (waitMs === null) { await this.parkUnlocked(item, 'provider-limit', outcome.notice); return; }
           const waiting = new PlanQueueSpawnOutOfUsage(null, "this worker's provider");
           this.usageWaits.start(item.id, waiting, 'worker', waitMs);
-          await this.holdUnlocked(item, usageWaitNote(waiting.message));
+          await this.holdUnlocked(item, usageWaitNote(waiting.message, false, Date.now() + waitMs));
           return;
         }
         case 'stopped-by-harness':
@@ -655,7 +655,7 @@ export class PlanQueueItemFlow {
       const waitMs = takeUsageHold(this.host.history, item, 'awaiting-slot');
       this.verification.forgetCheck(item.id);
       if (waitMs === null) { await this.parkUnlocked(item, 'provider-limit', outcome.notice); return; }
-      this.host.transition(item, 'awaiting-slot', { detail: usageWaitNote(waiting.message) });
+      this.host.transition(item, 'awaiting-slot', { detail: usageWaitNote(waiting.message, false, Date.now() + waitMs) });
       this.usageWaits.start(item.id, waiting, 'check', waitMs);
       return;
     }

@@ -109,6 +109,18 @@ describe('Queue health', () => {
     expect(store.queueHealth().waiting.workingMs).toBe(35 * MIN);
   });
 
+  it('adds nothing to any figure for the hidden reset rows or the stretch events of a usage wait', () => {
+    const { store, run, timing } = fixture();
+    run('a', NOW - 2 * DAY, 'landed');
+    timing('a', TIMING_REASONS.usageWait, NOW - 2 * DAY, { kind: 'worker', waitedMs: 7 * MIN });
+    const before = store.queueHealth();
+    timing('a', TIMING_REASONS.usageWaitReset, NOW - 2 * DAY, { resetAt: NOW - DAY });
+    timing('a', TIMING_REASONS.usageWaitReset, NOW - 2 * DAY + MIN, { resetAt: NOW });
+    timing('a', 'usage-wait-began', NOW - 2 * DAY, {});
+    expect(store.queueHealth()).toEqual(before);
+    expect(before.waiting.waitingMs).toBe(7 * MIN);
+  });
+
   it('leaves out attempts that began before the window', () => {
     const { store, run } = fixture();
     run('old', NOW - 20 * DAY, 'landed');

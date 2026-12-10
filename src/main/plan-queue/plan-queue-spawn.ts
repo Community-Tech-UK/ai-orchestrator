@@ -28,7 +28,7 @@ export const USAGE_RECHECK_MS = 5 * 60_000;
 export class PlanQueueSpawnOutOfUsage extends Error {
   /** True when an account fault, not a usage limit, stops the session. */
   readonly noAccount: boolean;
-  constructor(readonly resumeAt: number | null, route: string, blocked?: string) {
+  constructor(readonly resumeAt: number | null, route: string, blocked?: string, readonly provider: string | null = null) {
     super(blocked
       ? `${route} cannot start. ${blocked}`
       : `${route} has no usage left${resumeAt ? ` until ${new Date(resumeAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`);
@@ -125,7 +125,7 @@ export async function spawnQueueInstance(
     const left = await usageLeft(route, usage);
     assertAllowed();
     if (changed()) continue;
-    if (!left.usable) throw new PlanQueueSpawnOutOfUsage(left.resumeAt, route.modelOverride ? `${route.provider} (${route.modelOverride})` : String(route.provider), left.blocked);
+    if (!left.usable) throw new PlanQueueSpawnOutOfUsage(left.resumeAt, route.modelOverride ? `${route.provider} (${route.modelOverride})` : String(route.provider), left.blocked, String(route.provider));
     await checkTicket();
     if (changed()) continue;
     break;

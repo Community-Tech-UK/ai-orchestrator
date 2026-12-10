@@ -463,7 +463,7 @@ describe('ownership proof failures retain their real cause', () => {
       getItem: () => item, getRun: () => run, worktrees: service, store: { capabilities: { forRepairItem: () => undefined } },
       save: (next: PlanQueueItem) => (item = next),
       transition: (next: PlanQueueItem, state: PlanQueueItem['state'], patch: Partial<PlanQueueItem>) => (item = { ...next, ...patch, state }),
-      history: { listEvents: () => [], listVerdicts: () => [], getPin: () => null },
+      history: { listEvents: () => [], listVerdicts: () => [], getPin: () => null, openUsageStretchAt: () => null },
       instances: { createInstance: vi.fn(async () => ({ id: 'checker' })), getInstance: () => ({ id: 'checker', status: 'idle', outputBuffer: [] }),
         terminateInstance: vi.fn(async () => undefined) },
       selectVerifier: async () => ({ ok: true, choice: { provider: 'codex' } }),

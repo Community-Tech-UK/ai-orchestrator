@@ -249,7 +249,7 @@ describe('PlanQueueCoordinator — providers and accounts', { timeout: 30_000 },
     const { run } = await coordinator.startRun({ parentInstanceId: parent.id, kind: 'plans' });
     await vi.waitFor(() => expect(store.listItems(run.id)[0]).toMatchObject({
       state: 'queued', parkReason: null, round: 0,
-      detail: `Waiting for an account: claude (claude-opus-5) cannot start. ${removed} To use other accounts, change this run's providers and accounts on the Plan Queue page. The queue tries again every few minutes.`,
+      detail: expect.stringMatching(new RegExp(`^Waiting for an account: claude \\(claude-opus-5\\) cannot start\\. ${removed.replace(/\./g, '\\.')} To use other accounts, change this run's providers and accounts on the Plan Queue page\\. Next try at \\d\\d:\\d\\d\\.$`)),
     }), { timeout: 15_000, interval: 25 });
     coordinator.requestPump();
     await coordinator._whenSettledForTesting();

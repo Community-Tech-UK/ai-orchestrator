@@ -53,7 +53,7 @@ const item = (id: string): PlanQueueItem => store.getItem(id)!;
 function makeHost(): PlanQueueFlowHost {
   const save = (next: PlanQueueItem): PlanQueueItem => { store.upsertItem(next); return next; };
   return {
-    store, history: {}, getRun: () => run, getItem: item, save,
+    store, history: { openUsageStretchAt: () => null }, getRun: () => run, getItem: item, save,
     transition: (next: PlanQueueItem, state: PlanQueueItem['state'], patch: Partial<PlanQueueItem> = {}) => {
       assertItemTransition(next.state, state); return save({ ...next, ...patch, state });
     },

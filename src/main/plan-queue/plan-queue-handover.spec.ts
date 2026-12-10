@@ -234,7 +234,7 @@ it('transfers a real parked flow despite its retained historical worker ID, incl
     const index = sessions.findIndex(session => session.id === id); if (index >= 0) sessions.splice(index, 1);
   });
   const host = {
-    instances: deps.instances, tracker, getRun: deps.getRun, getItem: () => item,
+    instances: deps.instances, tracker, getRun: deps.getRun, getItem: () => item, history: { openUsageStretchAt: () => null },
     save: (updated: PlanQueueItem) => (item = updated),
     transition: (before: PlanQueueItem, state: PlanQueueItem['state'], patch: Partial<PlanQueueItem>) => {
       assertItemTransition(before.state, state); return (item = { ...before, ...patch, state });
@@ -291,7 +291,7 @@ it.each(['awaiting-slot', 'landed'] as const)('blocks handover after failed %s c
   const tracker = new PlanQueueInstanceTracker({ on: vi.fn(), getInstance: deps.instances.getInstance }, vi.fn());
   tracker.track('retained-worker');
   const host = {
-    instances: deps.instances, tracker, getRun: deps.getRun, getItem: () => item,
+    instances: deps.instances, tracker, getRun: deps.getRun, getItem: () => item, history: { openUsageStretchAt: () => null },
     save: (updated: PlanQueueItem) => (item = updated),
     transition: (before: PlanQueueItem, next: PlanQueueItem['state'], patch: Partial<PlanQueueItem>) => {
       assertItemTransition(before.state, next); return (item = { ...before, ...patch, state: next });

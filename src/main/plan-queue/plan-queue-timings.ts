@@ -22,8 +22,13 @@ export const TIMING_REASONS = {
   sessionEnd: 'session-end',
   /** `{ kind: 'worker' | 'check', waitedMs, freeToStartMs }`: time an item was ready but every slot was taken. */
   slotWait: 'slot-wait',
-  /** `{ kind: 'worker' | 'check', waitedMs }`: time an item waited for provider usage to come back. */
+  /**
+   * `{ kind: 'worker' | 'check', waitedMs }`: time an item waited for provider usage to come back. A wait at a start is
+   * one row for the whole stretch (see `closeUsageStretch`); a limit hit in the middle of a turn writes one for each hold.
+   */
   usageWait: 'usage-wait',
+  /** `{ resetAt }` (epoch ms): a reset time the usage check gave during a stretch of waiting. Hidden, so the history never shows it. */
+  usageWaitReset: 'usage-wait-reset',
   /** `{ outcome, syncMs?, mergeCheckMs?, commitCheckMs?, publishMs?, totalMs, loadStart?, loadEnd? }` (loads are the 1-minute average) */
   landing: 'landing-timing',
   /** `{}`: the item's turn in the one-at-a-time landing line began; until then it was waiting behind another landing. */
@@ -33,6 +38,10 @@ export const TIMING_REASONS = {
 } as const;
 export type PlanQueueTimingReason = (typeof TIMING_REASONS)[keyof typeof TIMING_REASONS];
 
+/** Ordinary history events (not timing rows) that mark a stretch of waiting for usage: it began, and it came to be named as long. */
+export const USAGE_WAIT_BEGAN = 'usage-wait-began';
+export const USAGE_WAIT_LONG = 'usage-wait-long';
+
 const TIMING_REASON_LIST = Object.values(TIMING_REASONS);
 const SQL_LIST = TIMING_REASON_LIST.map(reason => `'${reason}'`).join(', ');
 /** Condition for queries that read state history: a timing row is not a state change. */
@@ -40,7 +49,7 @@ export const notTimingSql = (column = 'reason') => `(${column} IS NULL OR ${colu
 export const NOT_TIMING_SQL = notTimingSql();
 export const IS_TIMING_SQL = `reason IN (${SQL_LIST})`;
 
-type TimedItem = { id: string; runId: string; state: PlanQueueItemState; round: number };
+interface TimedItem { id: string; runId: string; state: PlanQueueItemState; round: number }
 
 /** Write one timing row. Never throws: losing a measurement must not park or stall an item. */
 export function recordTiming(history: Pick<PlanQueueHistoryStore, 'recordEvent'>, item: TimedItem, reason: PlanQueueTimingReason,
@@ -65,7 +74,18 @@ export function recordItemTiming(host: Pick<PlanQueueFlowHost, 'getItem' | 'hist
 /** A worker or checker session began. `provider` and `model` are what the queue asked for or the session reported. */
 export function recordSessionStart(host: Pick<PlanQueueFlowHost, 'getItem' | 'history'>, itemId: string, role: 'worker' | 'checker',
   instanceId: string, provider: string | null | undefined, model: string | null | undefined): void {
+  closeUsageStretch(host, itemId, role === 'worker' ? 'worker' : 'check');
   recordItemTiming(host, itemId, TIMING_REASONS.sessionStart, { role, instanceId, provider: provider ?? null, model: model ?? null });
+}
+
+/**
+ * Ends the item's stretch of waiting for usage, if one is open, with one `usage-wait` row covering the whole stretch.
+ * With none open it does nothing, so any session that starts or any clear of the wait may call it.
+ */
+export function closeUsageStretch(host: Pick<PlanQueueFlowHost, 'getItem' | 'history'>, itemId: string, kind: 'worker' | 'check',
+  now = Date.now()): void {
+  const stretch = host.history.openUsageStretchAt(itemId);
+  if (stretch) recordItemTiming(host, itemId, TIMING_REASONS.usageWait, { kind, waitedMs: Math.max(0, now - stretch.startedAt) });
 }
 
 /** Runs while a session is being stopped, so like every timing write it must never throw into the stop. */
