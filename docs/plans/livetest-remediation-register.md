@@ -996,6 +996,8 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1232 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026 (Phase F queue branch); independent review pending.** On the Plan Mode page, picking a session the main process does not know shows the raw error "Instance <id> not found" in the red banner, so the old word "instance" reaches the screen. Seen with a stand-in session; a real session that closes while the page is open could show the same text. | [LT-1232 detail](#lt-1232) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
+| LT-1261 | P2 | **FIXED IN SOURCE (10 December 2026), live rechecked on a dev copy; not yet landed.** With "Start sessions and scheduled jobs on other computers when they can" on, a session or scheduled job that names no AI tool, while the default AI tool is "auto" (James's real setting), never moves to another computer, and says "only Claude and Codex sessions can start on another computer by themselves" although it then runs as Claude. | [Detail](#lt-1261) | [Agent sessions on other computers live check, 7 Dec 2026](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer) | same |
+| LT-1262 | P3 | **FIXED IN SOURCE (10 December 2026), live rechecked on a dev copy; not yet landed.** On the new-session screen, picking "This Mac" is forgotten (the session goes to another computer) when the screen opened with another computer already pre-selected: the screen's reset runs inside an effect that also reads the draft's computer. | [Detail](#lt-1262) | [Agent sessions on other computers live check, 7 Dec 2026](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer) | same |
 | LT-1246 | P3 | **OPEN — reproduced 7 December 2026.** Settings → Keyboard lists Zoom In (Ctrl+=), Zoom Out (Ctrl+-) and Reset Zoom (Ctrl+0), described as changing the font size, but nothing handles them: on Windows pressing them changes neither the page zoom nor the font size (Windows has no app menu, so there is no other zoom route either), and on the Mac the shortcut handler cancels Cmd+= before the View menu's own Zoom In can see it. | [LT-1246 detail](#lt-1246) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1255 | P2 | **FIXED 7 December 2026; live rechecked; not yet landed.** A background helper was treated as finished when the main conversation's turn ended: its spend was booked part-way through (about 14% of helper tokens in the installed app, 1 to 7 December) and a later restart or account switch did not list it to be carried on. [Detail](#lt-1255) | [LT-1255 detail](#lt-1255) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
 | LT-1256 | P2 | **FIXED 7 December 2026; covered by test and live rechecked; not yet landed.** A resumed helper's spend was summed from its whole transcript, so earlier runs were counted again (about 129 million tokens recounted, 1 to 7 December). [Detail](#lt-1256) | [LT-1256 detail](#lt-1256) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
@@ -17553,6 +17555,54 @@ On the first build, across two runs with nine Codex sessions that were busy in a
 ### Required behaviour and acceptance
 
 Waiting for a session to stop means waiting until it can take input. The three stop waits now use `mode: 'input-ready'`. If a turn really does ignore the budget, the fallback now uses Harness's own force-stop (a second interrupt, leaving the session `cancelled`, which Resume reopens in place), leaves an idle session alone, and refuses to call Pause safe when the session survives it. Acceptance: `global-pause-runtime.spec.ts` "waits for the interrupted session to be ready for input...", "force-stops a turn that ignored the interrupt budget...", "refuses to call Pause safe when a turn survives the force-stop" and "leaves a session alone that is already waiting for input..." (the first three fail against the old code). Live, on the rebuilt copy: Pause with notes on four busy sessions gave four agent notes in 14.7 s, and Resume of a ten-session batch reported "Resumed 10 pieces of work." with no failures.
+
+<a id="lt-1261"></a>
+
+## LT-1261
+
+### LT-1261 — "Other computers" placement ignores sessions and jobs that leave the AI tool on "auto"
+
+**Status: fixed in source on 10 December 2026; live rechecked on a test-Mac dev copy with a disposable PC worker; not yet landed.** Found 7 December 2026.
+
+Fix: `default-computer-placement.ts` asks `peekDefaultCliType()` (`src/main/cli/peek-auto-cli-type.ts`, the non-explicit part of `resolveCliType` read from the last detection: the saved default tool when it is installed on this Mac, else the first installed tool in the automatic order) when the session names no tool, applies the Claude/Codex rule to that, names the tool in the reason when it is something else, and returns the tool with a computer it chose; `instance-lifecycle.ts` then runs the session as that tool. Round 2 correction (10 December 2026): the first version only asked about the tool when the saved default was `auto`, so a saved default of Codex that isn't installed here kept the session on this Mac even though `resolveCliType` would fall back to Claude and a Claude computer could take it; it now settles the same way `resolveCliType` does. Specs: `default-computer-placement.spec.ts` (four new), `peek-auto-cli-type.spec.ts` (new), `instance-lifecycle-computer-choice.spec.ts` (one new). Live recheck: [10 December 2026 section of the livetest](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--10-december-2026-fixes-for-lt-1261-and-lt-1262-test-mac-dev-copy-with-a-disposable-pc-worker).
+
+Source: [agent-sessions livetest](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer), checks 1 and 5.
+
+### Observed behaviour
+
+On a test-Mac dev copy with a disposable computer connected (signed in to Claude, with the folder and room), setting `preferOtherComputers` on and `defaultCli` at its default `auto`: (a) a scheduled job with `provider: 'auto'` and (b) a session started from the new-session screen without picking a provider both stayed on this Mac. Each transcript carried "Running on this Mac: only Claude and Codex sessions can start on another computer by themselves." and then ran as Claude ("Signed out of Claude" from the copy's own Claude). The same job and session with Claude named explicitly went to the other computer. James's real app has `defaultCli` set to `auto` (read from its settings file on 7 December), so with the switch on his ordinary sessions would never move and would give a reason that is wrong, because they are Claude sessions.
+
+### Root cause
+
+`resolveNewSessionPlacement` (`src/main/instance/lifecycle/default-computer-placement.ts`) takes `requested` as `config.provider` unless it is missing or `auto`, then `settingsDefaultCli`, and refuses anything that is not `claude` or `codex`. `auto` from both sources reaches the refusal. The tool `auto` really runs is only decided later, when the instance is created, so placement decides on a value that is not yet the real one. The welcome screen sends no provider for an untouched picker (`welcome-coordinator.service.ts`, `prepareWelcomeLaunch`), and the job path passes `resolveAutomationSpawnTarget(...).provider`, which is also `auto` here.
+
+### Required behaviour and acceptance
+
+Placement uses the tool `auto` would resolve to on this Mac (the same resolution the spawn uses), then applies the Claude/Codex rule. A session that would be Claude with `auto` placed on a computer that is signed in, has the folder and has room, goes there. When `auto` would resolve to something else, the reason names that tool instead of saying only Claude and Codex can move. Acceptance: a spec with `defaultCli: 'auto'` and no provider that places on a computer; the live check 5 repeated with the picker untouched.
+
+<a id="lt-1262"></a>
+
+## LT-1262
+
+### LT-1262 — Picking "This Mac" on the new-session screen is forgotten when another computer was pre-selected
+
+**Status: fixed in source on 10 December 2026; live rechecked on a test-Mac dev copy with a disposable PC worker; not yet landed.** Found 7 December 2026.
+
+Fix: `WelcomeCoordinatorService.resetState` reads the draft's computer inside `untracked`, so the instance view's effect no longer re-runs (and erases the pick) when the computer changes. Spec: `welcome-coordinator.service.spec.ts` ("keeps a This Mac pick when the screen opened with another computer already chosen"; fails without the fix, passes with it). Live recheck: [10 December 2026 section of the livetest](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--10-december-2026-fixes-for-lt-1261-and-lt-1262-test-mac-dev-copy-with-a-disposable-pc-worker).
+
+Source: [agent-sessions livetest](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer), check 5.
+
+### Observed behaviour
+
+With the setting on, a new-session screen opened from a project whose session ran on the other computer showed that computer selected. Choosing "This Mac" in the computer menu showed "this Mac" in the menu, but the session sent next went to the other computer ("Resolved execution location … defaultComputer"; its `forceNodeId` was empty). Reading the screen's state over the debugging port: after the pick, `choseThisMac` was `false` although the selected computer was empty. A patched `resetState` logged one call straight after each change of computer. From a screen with no computer pre-selected, the same pick kept `choseThisMac` true and the session stayed here.
+
+### Root cause
+
+`InstanceDetailComponent.instanceChangeSync` (`instance-detail.component.ts`, the effect that calls `welcomeCoordinator.resetState()`) reads `newSessionDraft.nodeId()` through `resetState`, so Angular tracks it as a dependency of the effect. Changing the draft's computer (other computer to This Mac) re-runs the effect, and `resetState` sets `choseThisMac` back to false, which erases the pick the user has just made. When the draft's computer does not change (null to null) the effect does not re-run, which is why the plain flow works.
+
+### Required behaviour and acceptance
+
+A "This Mac" pick survives until the session is sent or the visible session changes. Fix: make the reset's read of the draft's computer untracked (or run the reset only for the two selectors the effect is meant to watch). Acceptance: a component spec that pre-selects a computer, picks This Mac, and expects the created session's config to carry no `preferOtherComputer`; the live check 5 repeated from a project's new-session button.
 
 <a id="lt-1255"></a>
 

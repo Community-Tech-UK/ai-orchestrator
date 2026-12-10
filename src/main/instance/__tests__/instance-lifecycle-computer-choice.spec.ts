@@ -101,4 +101,14 @@ describe('a session that asked for another computer and stayed on this Mac', () 
     expect(prepare.mock.calls[0]?.[0].config).toMatchObject({ accountProfileId: 'work' });
     prepare.mockRestore();
   });
+
+  it('runs a session placed from "auto" as the tool placement chose, not whatever this Mac would resolve', async () => {
+    mocks.resolveCliType.mockResolvedValue('codex');
+    vi.spyOn(placement, 'resolveNewSessionPlacement').mockReturnValue({ location: { type: 'remote', nodeId: 'pc' }, tool: 'claude', accountProfileId: 'work' });
+    const prepare = vi.spyOn(InstanceSpawnPreflightChain.prototype, 'prepare').mockRejectedValue(new Error('stop after the tool is chosen'));
+    await harness.manager.createInstance({ workingDirectory: '/tmp/project', provider: 'auto', preferOtherComputer: true }).catch(() => undefined);
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalled());
+    expect(prepare.mock.calls[0]?.[0].provider).toBe('claude');
+    prepare.mockRestore();
+  });
 });

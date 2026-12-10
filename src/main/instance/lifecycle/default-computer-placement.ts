@@ -6,6 +6,8 @@ import { isUsableSignIn, nodeHasFolder, nodeSignInState } from '../../remote-nod
 import { getProviderAccountRoutingService } from '../../providers/account-pool/provider-account-routing-service';
 import { askForSignInRepair, resolveExecutionLocation } from './execution-location-resolver';
 import { resolveModelCandidate } from './model-selection-resolver';
+import { peekDefaultCliType } from '../../cli/peek-auto-cli-type';
+import type { CliType as SettingsCliType } from '../../../shared/types/settings.types';
 import { getLogger } from '../../logging/logger';
 
 const logger = getLogger('DefaultComputerPlacement');
@@ -14,6 +16,8 @@ type PlacementRegistry = Pick<WorkerNodeRegistry, 'getNode' | 'selectNode' | 'ge
 
 export interface SessionPlacement {
   location: ExecutionLocation;
+  /** Set with a computer that was chosen: the tool the session runs there, which "auto" was settled to when placing it. */
+  tool?: 'claude' | 'codex';
   /**
    * Set when a computer was chosen because it is signed in to this account. The session must run on exactly this
    * account: the pool picks again at spawn time with the model it resolves by then, and could pick another account
@@ -68,7 +72,8 @@ function whyNoComputer(
  * run with on another computer (the one it named, else the agent's), because that decides which account it picks.
  *
  * Only Claude and Codex sessions qualify, because they are the two whose sign-in a computer reports. A session that
- * can't be moved safely never asks: restored and resumed sessions, and anything that needs this Mac's own tools.
+ * leaves the tool on "auto" qualifies when "auto" would pick one of them here. A session that can't be moved safely
+ * never asks: restored and resumed sessions, and anything that needs this Mac's own tools.
  */
 export function resolveNewSessionPlacement(
   config: InstanceCreateConfig,
@@ -84,9 +89,15 @@ export function resolveNewSessionPlacement(
     return { location: { type: 'local' }, stayedHereBecause: reason, ...(mightWait ? { mightWaitForComputer: true } : {}) };
   };
   if (config.computerRule?.stayHere) return here(config.computerRule.stayHere);
-  const requested = config.provider && config.provider !== 'auto' ? config.provider : settingsDefaultCli;
+  // A tool the session names stands. Otherwise "auto" and the saved default are decided when the session is created, but
+  // the computer has to be chosen first, so ask what they would settle to here, including the fallback when the saved
+  // default tool isn't installed on this Mac.
+  const namesTool = config.provider !== undefined && config.provider !== 'auto';
+  const requested = namesTool ? config.provider : peekDefaultCliType(settingsDefaultCli as SettingsCliType | undefined);
   if (requested !== 'claude' && requested !== 'codex') {
-    return here('only Claude and Codex sessions can start on another computer by themselves');
+    return here(!namesTool && requested
+      ? `this session would use ${providerName(requested)}, and only Claude and Codex sessions can start on another computer by themselves`
+      : 'only Claude and Codex sessions can start on another computer by themselves');
   }
   if (config.additionalDirectories?.length) return here('it uses extra folders');
 
@@ -121,7 +132,7 @@ export function resolveNewSessionPlacement(
   });
   if (node) {
     logger.info('Resolved execution location', { type: 'remote', reason: 'defaultComputer', nodeId: node.id });
-    return { location: { type: 'remote', nodeId: node.id }, accountProfileId: profileId };
+    return { location: { type: 'remote', nodeId: node.id }, tool: requested, accountProfileId: profileId };
   }
   const candidates = registry.getHealthyNodes().filter(candidate => !config.computerRule || config.computerRule.onlyNodeIds.includes(candidate.id));
   const choices = registry.getComputerChoices();
