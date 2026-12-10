@@ -704,10 +704,16 @@ export class InputPanelComponent implements OnDestroy {
     const draftValue = this.newSessionDraft.yoloMode();
     return draftValue ?? this.settingsStore.defaultYoloMode();
   });
-  readonly draftPostureSentence = computed(() => describePostureSentence(postureFromInstance({
-    agentId: this.selectedAgentId(), yoloMode: this.effectiveYoloMode(),
-    hardened: this.draftHardened() && !this.hardenedUnavailable(),
-  })));
+  readonly draftPostureSentence = computed(() => describePostureSentence({
+    ...postureFromInstance({
+      agentId: this.selectedAgentId(), yoloMode: this.effectiveYoloMode(),
+      hardened: this.draftHardened() && !this.hardenedUnavailable(),
+    }),
+    signalFenceOff: this.draftFenceOff() && !this.draftHardened(),
+    interactive: this.effectiveLaunchMode() === 'interactive',
+  }));
+  /** The Session options panel on the new-session row. */
+  readonly draftOptionsOpen = signal(false);
 
   /** Fast mode is supported by Claude and Codex and remembered per provider. */
   readonly showDraftFastModeToggle = computed(() => {

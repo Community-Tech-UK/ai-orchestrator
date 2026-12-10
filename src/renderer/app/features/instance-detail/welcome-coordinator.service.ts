@@ -397,7 +397,7 @@ export class WelcomeCoordinatorService {
     // instead of creating one that can only fail.
     if (hardened && provider && !isHardenedModeSupported(provider)) {
       return this.failPreparation(
-        `Hardened mode is not supported for ${hardenedProviderName(provider)} yet. Turn Hardened off or choose Claude, then send again.`,
+        `Not available for ${hardenedProviderName(provider)}: turn off "Can only write inside this folder" in Session options or choose Claude, then send again.`,
       );
     }
     const copilotAccountProfileId = this.newSessionDraft.copilotAccountProfileId();

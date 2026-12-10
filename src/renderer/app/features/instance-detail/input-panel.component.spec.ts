@@ -876,7 +876,7 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     expect(text).not.toContain('will prompt for approvals');
     expect(text).not.toContain('Click to enable faster output');
     expect(text).not.toContain('Write a message or attach a file or folder before sending');
-    expect(hintFor('.fast-toggle').appTooltip()).toBe('Faster replies at some capability cost. Click to enable');
+    expect(hintFor('.fast-toggle').appTooltip()).toBe("Off: quicker replies using the provider's faster service. It can cost more and is not available on every model. Click to turn on.");
     expect(hintFor('.btn-send').appTooltipDisabledReason()).toBe('Write a message or attach a file or folder before sending');
   });
 
@@ -933,14 +933,14 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     expect(component.hardenedLabel()).toBe('off');
 
     newSessionDraft.provider.set('gemini');
-    fixture.detectChanges();
+    openSessionOptions();
     expect(component.hardenedUnavailable()).toBe(true);
     expect(component.hardenedLabel()).toBe('not available for Gemini');
-    let hardenedButton = fixture.nativeElement.querySelector('.hardened-toggle') as HTMLButtonElement;
+    let hardenedButton = fixture.nativeElement.querySelector('.hardened-option') as HTMLInputElement;
     expect(hardenedButton.disabled).toBe(false);
     expect(hardenedButton.getAttribute('aria-disabled')).toBe('true');
-    expect(hardenedButton.textContent).toContain('Hardened: not available for Gemini');
-    expect(hintFor('.hardened-toggle').appTooltipDisabledReason()).toContain('not supported for Gemini yet');
+    expect(hardenedButton.closest('label')?.textContent).toContain('Can only write inside this folder');
+    expect(hintFor('.hardened-option').appTooltipDisabledReason()).toBe('Not available for Gemini.');
     hardenedButton.click();
     expect(newSessionDraft.setHardened).not.toHaveBeenCalled();
 
@@ -949,9 +949,9 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     fixture.detectChanges();
     expect(component.hardenedLabel()).toBe('not available for Gemini');
     expect(component.hardenedTitle()).toContain('Click to turn it off');
-    hardenedButton = fixture.nativeElement.querySelector('.hardened-toggle') as HTMLButtonElement;
+    hardenedButton = fixture.nativeElement.querySelector('.hardened-option') as HTMLInputElement;
     expect(hardenedButton.disabled).toBe(false);
-    expect(hardenedButton.textContent).toContain('Hardened: not available for Gemini');
+    expect(hardenedButton.checked).toBe(true);
     hardenedButton.click();
     expect(newSessionDraft.setHardened).toHaveBeenCalledWith(null);
 
@@ -959,30 +959,31 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     newSessionDraft.provider.set('auto');
     fixture.detectChanges();
     expect(component.hardenedUnavailable()).toBe(false);
-    expect((fixture.nativeElement.querySelector('.hardened-toggle') as HTMLButtonElement).disabled).toBe(false);
+    expect((fixture.nativeElement.querySelector('.hardened-option') as HTMLInputElement).disabled).toBe(false);
   });
 
   it('toggles the per-session signal fence and explains when it is locked', () => {
     fixture.componentRef.setInput('instanceId', 'new');
     newSessionDraft.provider.set('claude');
-    fixture.detectChanges();
-    const fenceButton = () => fixture.nativeElement.querySelector('.fence-toggle') as HTMLButtonElement;
-    expect(fenceButton().textContent).toContain('Fence: on');
-    expect(fenceButton().disabled).toBe(false);
-    fenceButton().click();
+    openSessionOptions();
+    const fenceBox = () => fixture.nativeElement.querySelector('.fence-option') as HTMLInputElement;
+    expect(fenceBox().checked).toBe(true);
+    expect(fenceBox().disabled).toBe(false);
+    fenceBox().click();
     expect(newSessionDraft.setSignalFenceOff).toHaveBeenCalledWith(true);
 
     newSessionDraft.signalFenceOff.set(true);
     fixture.detectChanges();
-    expect(fenceButton().textContent).toContain('Fence: off');
-    expect(hintFor('.fence-toggle').appTooltip()).toContain('can stop any program you own');
+    expect(fenceBox().checked).toBe(false);
+    expect(hintFor('.fence-option').appTooltip()).toContain('can stop any program you own');
 
     // A hardened jail always blocks cross-session signals.
     newSessionDraft.hardened.set(true);
     fixture.detectChanges();
-    expect(fenceButton().textContent).toContain('Fence: on');
-    expect(fenceButton().disabled).toBe(false);
-    expect(fenceButton().getAttribute('aria-disabled')).toBe('true');
+    expect(fenceBox().checked).toBe(true);
+    expect(fenceBox().disabled).toBe(false);
+    expect(fenceBox().getAttribute('aria-disabled')).toBe('true');
+    expect(hintFor('.fence-option').appTooltipDisabledReason()).toBe('Always on for sessions that can only write inside their folder.');
     newSessionDraft.hardened.set(null);
 
     // The Settings switch turns it off for every session.
@@ -990,13 +991,139 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     appSettings.set({ providerSignalFenceEnabled: false });
     fixture.detectChanges();
     try {
-      expect(fenceButton().textContent).toContain('Fence: off');
-      expect(fenceButton().disabled).toBe(false);
-    expect(fenceButton().getAttribute('aria-disabled')).toBe('true');
-      expect(hintFor('.fence-toggle').appTooltipDisabledReason()).toContain('Settings');
+      expect(fenceBox().checked).toBe(false);
+      expect(fenceBox().disabled).toBe(false);
+      expect(fenceBox().getAttribute('aria-disabled')).toBe('true');
+      expect(hintFor('.fence-option').appTooltipDisabledReason()).toBe('Off for every session (Settings, Advanced, Security).');
     } finally {
       appSettings.set({ providerSignalFenceEnabled: true });
     }
+  });
+
+  describe('Session options panel on the new-session row', () => {
+    const rowText = () => (fixture.nativeElement.querySelector('.default-controls') as HTMLElement).textContent ?? '';
+
+    it('keeps Hardened, Fence and the launch choice off the row and behind one icon button', () => {
+      fixture.componentRef.setInput('instanceId', 'new');
+      (component as unknown as { showLaunchModeSelector: unknown }).showLaunchModeSelector = signal(true);
+      fixture.detectChanges();
+      const text = rowText();
+      for (const word of ['Hardened', 'Fence', 'Orchestrated', 'Interactive', 'Run through Harness']) expect(text).not.toContain(word);
+      expect(fixture.nativeElement.querySelector('.hardened-toggle, .fence-toggle, .launch-mode-segments')).toBeNull();
+      expect(text).toContain('Auto-approve');
+      expect(text).toContain('Fast');
+      const trigger = fixture.nativeElement.querySelector('.draft-options-trigger') as HTMLButtonElement;
+      expect(trigger.getAttribute('aria-label')).toBe('Session options');
+      // The icon-button directive supplies both the accessible name and the hover text.
+      expect(fixture.debugElement.query(By.css('.draft-options-trigger')).injector.get(AppIconButtonDirective).label()).toBe('Session options');
+      expect(fixture.nativeElement.querySelector('.draft-options-panel')).toBeNull();
+    });
+
+    it('opens from the button and closes on Escape or a click outside', () => {
+      fixture.componentRef.setInput('instanceId', 'new');
+      fixture.detectChanges();
+      const trigger = fixture.nativeElement.querySelector('.draft-options-trigger') as HTMLButtonElement;
+      trigger.click();
+      fixture.detectChanges();
+      const panel = fixture.nativeElement.querySelector('.draft-options-panel') as HTMLElement;
+      expect(panel.getAttribute('role')).toBe('dialog');
+      expect(panel.getAttribute('aria-label')).toBe('Session options');
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+      panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.draft-options-panel')).toBeNull();
+
+      trigger.click();
+      fixture.detectChanges();
+      (fixture.nativeElement.querySelector('.draft-options-backdrop') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.draft-options-panel')).toBeNull();
+    });
+
+    it('holds the launch choice and both checkboxes on macOS with Claude, and each reaches its handler', () => {
+      fixture.componentRef.setInput('instanceId', 'new');
+      newSessionDraft.provider.set('claude');
+      (component as unknown as { showLaunchModeSelector: unknown }).showLaunchModeSelector = signal(true);
+      openSessionOptions();
+      const panel = fixture.nativeElement.querySelector('.draft-options-panel') as HTMLElement;
+      expect(panel.querySelector('legend')?.textContent).toBe('How it runs');
+      expect(panel.textContent).toContain('Run through Harness');
+      expect(panel.textContent).toContain('You drive it in a Claude terminal');
+      expect(panel.textContent).toContain('Can only write inside this folder');
+      expect(panel.textContent).toContain('Can only stop programs it started');
+      expect(hintFor('.launch-orchestrated').appTooltip()).toBe('Harness handles approvals and can run workflows.');
+      expect(hintFor('.launch-interactive').appTooltip()).toBe('You work in a Claude terminal. Workflows are not available.');
+
+      const launchSpy = vi.spyOn(component, 'onLaunchModeSelected');
+      const hardenedSpy = vi.spyOn(component, 'onToggleHardened');
+      const fenceSpy = vi.spyOn(component, 'onToggleFence');
+      (panel.querySelector('.launch-interactive') as HTMLInputElement).click();
+      expect(launchSpy).toHaveBeenCalledWith('interactive');
+      (panel.querySelector('.launch-orchestrated') as HTMLInputElement).click();
+      expect(launchSpy).toHaveBeenCalledWith('orchestrated');
+      (panel.querySelector('.hardened-option') as HTMLInputElement).click();
+      expect(hardenedSpy).toHaveBeenCalledTimes(1);
+      expect(newSessionDraft.setHardened).toHaveBeenCalledWith(true);
+      (panel.querySelector('.fence-option') as HTMLInputElement).click();
+      expect(fenceSpy).toHaveBeenCalledTimes(1);
+      expect(newSessionDraft.setSignalFenceOff).toHaveBeenCalledWith(true);
+    });
+
+    it('leaves out the launch group when another provider is selected', () => {
+      fixture.componentRef.setInput('instanceId', 'new');
+      newSessionDraft.provider.set('codex');
+      openSessionOptions();
+      const panel = fixture.nativeElement.querySelector('.draft-options-panel') as HTMLElement;
+      expect(panel.querySelector('legend')).toBeNull();
+      expect(panel.textContent).not.toContain('Run through Harness');
+      expect(panel.querySelector('.hardened-option')).not.toBeNull();
+    });
+
+    it('leaves out Hardened and the fence off macOS', () => {
+      fixture.componentRef.setInput('instanceId', 'new');
+      const ipc = TestBed.inject(ElectronIpcService) as unknown as { platform: string };
+      ipc.platform = 'linux';
+      try {
+        openSessionOptions();
+        const panel = fixture.nativeElement.querySelector('.draft-options-panel') as HTMLElement;
+        expect(panel.querySelector('.hardened-option')).toBeNull();
+        expect(panel.querySelector('.fence-option')).toBeNull();
+      } finally {
+        ipc.platform = 'darwin';
+      }
+    });
+
+    it('adds the fence-off choice to the sentence only when set, and never under Hardened', () => {
+      fixture.componentRef.setInput('instanceId', 'new');
+      newSessionDraft.provider.set('claude');
+      fixture.detectChanges();
+      expect(component.draftPostureSentence()).not.toContain('can stop any program you own');
+
+      newSessionDraft.signalFenceOff.set(true);
+      fixture.detectChanges();
+      expect((fixture.nativeElement.querySelector('.draft-posture') as HTMLElement).textContent)
+        .toContain('can stop any program you own');
+
+      // A hardened jail keeps the fence on whatever the saved choice says.
+      newSessionDraft.hardened.set(true);
+      fixture.detectChanges();
+      expect(component.draftPostureSentence()).not.toContain('can stop any program you own');
+    });
+
+    it('adds the Claude terminal choice to the sentence only when Interactive is chosen', () => {
+      fixture.componentRef.setInput('instanceId', 'new');
+      newSessionDraft.provider.set('claude');
+      const launchMode = signal<'orchestrated' | 'interactive'>('orchestrated');
+      (component as unknown as { effectiveLaunchMode: unknown }).effectiveLaunchMode = launchMode;
+      fixture.detectChanges();
+      expect(component.draftPostureSentence()).not.toContain('Claude terminal');
+
+      launchMode.set('interactive');
+      fixture.detectChanges();
+      expect((fixture.nativeElement.querySelector('.draft-posture') as HTMLElement).textContent)
+        .toContain('you drive it in a Claude terminal');
+    });
   });
 
   it('explains that a queued Codex message will send after provider compaction', () => {
@@ -1068,6 +1195,11 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     expect(banners.instanceId).toBe('inst-2');
     expect(readiness.instanceId()).toBe('inst-2');
   });
+
+  function openSessionOptions(): void {
+    component.draftOptionsOpen.set(true);
+    fixture.detectChanges();
+  }
 
   function hintFor(selector: string): AioTooltipDirective {
     return fixture.debugElement.query(By.css(selector)).injector.get(AioTooltipDirective);

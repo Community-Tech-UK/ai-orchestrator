@@ -60,7 +60,7 @@ const MODE_AFTER = { Build: 'Plan', Plan: 'Review', Review: 'Build' } as const;
           <div class="option">
             <button type="button" [disabled]="isTogglingFastMode()" [appTooltip]="instance().fastMode ? copy('header.fastOn') : copy('header.fastOff')" [appTooltipDisabledReason]="locked() ? copy('header.fastLocked') : null"
               (click)="!locked() && !isTogglingFastMode() && toggleFastMode.emit()">{{ isTogglingFastMode() ? 'Changing…' : 'Fast: ' + (instance().fastMode ? 'on' : 'off') }}</button>
-            <small>Faster replies at some capability cost</small>
+            <small>Quicker replies. It can cost more and is not available on every model.</small>
           </div>
         }
         @if (settings().computerUseEnabled === true) {

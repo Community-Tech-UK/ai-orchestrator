@@ -49,7 +49,6 @@
     "src/renderer/app/features/instance-detail/context-attribution-panel.component.ts": 1,
     "src/renderer/app/features/instance-detail/context-bar.component.ts": 1,
     "src/renderer/app/features/instance-detail/cross-model-review-indicator.component.ts": 1,
-    "src/renderer/app/features/instance-detail/input-panel.component.ts": 1,
     "src/renderer/app/features/instance-detail/instance-header.component.ts": 2,
     "src/renderer/app/features/instance-detail/output-stream.component.ts": 1,
     "src/renderer/app/features/instance-detail/session-computer-use-control.component.ts": 1,

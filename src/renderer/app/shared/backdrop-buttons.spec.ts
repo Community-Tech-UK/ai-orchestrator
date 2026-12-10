@@ -23,9 +23,9 @@ describe('invisible backdrop buttons', () => {
   // artifacts strip, instance header, session progress panel, child
   // diagnostic bundle, both settings scrims, node picker, recent
   // directories dropdown, help drawer, context details popover, session
-  // options menu).
+  // options menu, new-session Session options panel).
   it('keeps the inventory present so the guard cannot pass vacuously', () => {
-    expect(backdrops).toHaveLength(11);
+    expect(backdrops).toHaveLength(12);
   });
   it.each(backdrops)('$path removes the scrim from keyboard and screen-reader navigation', ({ tag }) => {
     expect(tag).toContain('tabindex="-1"');

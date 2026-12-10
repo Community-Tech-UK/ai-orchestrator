@@ -7,6 +7,10 @@ export interface SessionPostureInput {
   /** The CLI runs with a filtered environment, so inherited secrets never reach it. */
   containedExecution?: boolean;
   browserToolsMode?: string;
+  /** New-session row only: the signal fence is off, so the session can stop any program you own. */
+  signalFenceOff?: boolean;
+  /** New-session row only: the launch choice is a Claude terminal you drive yourself. */
+  interactive?: boolean;
   permissions: AgentToolPermissions | null;
   modeName?: string;
   nodeName?: string;
@@ -66,6 +70,8 @@ export function describePostureSentence(input: SessionPostureInput): string {
   }
   if (input.containedExecution) parts.push('secrets filtered');
   if (input.browserToolsMode === 'off') parts.push('no browser tools');
+  if (input.signalFenceOff) parts.push('can stop any program you own');
+  if (input.interactive) parts.push('you drive it in a Claude terminal');
   if (input.nodeName) parts.push(`runs on ${input.nodeName}`);
   if (input.computerUseEnabled && input.computerUseMode) parts.push(`desktop control: ${input.computerUseMode}`);
   return parts.join(' · ');

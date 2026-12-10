@@ -393,10 +393,10 @@ describe('WelcomeCoordinatorService workflow launch', () => {
 
     expect(result).toEqual({
       ok: false,
-      error: 'Hardened mode is not supported for Gemini yet. Turn Hardened off or choose Claude, then send again.',
+      error: 'Not available for Gemini: turn off "Can only write inside this folder" in Session options or choose Claude, then send again.',
     });
     expect(store.setError).toHaveBeenCalledWith(
-      'Hardened mode is not supported for Gemini yet. Turn Hardened off or choose Claude, then send again.',
+      'Not available for Gemini: turn off "Can only write inside this folder" in Session options or choose Claude, then send again.',
     );
     expect(store.createInstanceWithMessageResult).not.toHaveBeenCalled();
     expect(creatingChange).not.toHaveBeenCalled();

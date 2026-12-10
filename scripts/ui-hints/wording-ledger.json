@@ -251,7 +251,8 @@
     "id": "0dbba00cf9829e2a",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Interactive: human-driven Claude terminal session; workflows and Loop Mode are unavailable",
-    "why": "long"
+    "why": "long",
+    "retired": "Step 8 (V5): Interactive launch hover rewritten as 'You drive it in a Claude terminal', now in the Session options panel"
   },
   {
     "id": "286cdb74bdb502be",
@@ -296,7 +297,8 @@
     "id": "b87fc6b80a3e1f43",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": " yet. Click to turn it off, or choose Claude",
-    "why": "long"
+    "why": "long",
+    "retired": "Step 8 (V5): hardened-unsupported-on hover reworded as 'Not available for {provider}.' with the turn-off hint"
   },
   {
     "id": "cc1e9a9d27daa086",
@@ -308,7 +310,8 @@
     "id": "eb76fafa3fae95b7",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Orchestrated: full Harness routing, workflows, Loop Mode, and managed approvals",
-    "why": "long"
+    "why": "long",
+    "retired": "Step 8 (V5): Orchestrated launch hover rewritten as 'Run through Harness', now in the Session options panel"
   },
   {
     "id": "098e13c932f5e8aa",
@@ -1585,7 +1588,8 @@
     "id": "ac1b24fd0958c693",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Hardened mode is not supported for {provider} yet. Click to turn it off, or choose Claude",
-    "why": "long"
+    "why": "long",
+    "retired": "Step 8 (V5): hardened-unsupported hover reworded as 'Not available for {provider}.' (one of two copies of the old words)"
   },
   {
     "id": "e00c1e93187b4897",
@@ -1597,7 +1601,8 @@
     "id": "f44760615b515549",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Hardened mode is not supported for {provider} yet",
-    "why": "long"
+    "why": "long",
+    "retired": "Step 8 (V5): hardened-unsupported hover reworded as 'Not available for {provider}.' (second copy of the old words)"
   },
   {
     "id": "57a642b5c2406b93",
@@ -2810,7 +2815,8 @@
     "id": "0f9a335619fe67e7",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Faster replies at some capability cost. Click to disable",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Step 8 (V5): Fast-on hover no longer says capability cost; says it can cost more and is not on every model"
   },
   {
     "id": "2f51e162833822f3",
@@ -2822,7 +2828,8 @@
     "id": "a2b7b851becc4fec",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Faster replies at some capability cost. Click to enable",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Step 8 (V5): Fast-off hover no longer says capability cost; says it can cost more and is not on every model"
   },
   {
     "id": "f1a1b781ae74dea9",
@@ -2955,7 +2962,8 @@
     "id": "44e27415456d22d1",
     "owner": "src/renderer/app/features/instance-detail/session-options-menu.component.ts",
     "text": "Fast Mode: faster output (Opus / Codex priority tier). Click to disable",
-    "why": "long"
+    "why": "long",
+    "retired": "Step 8: Fast-on hover in Session options rewritten to say it can cost more and is not on every model"
   },
   {
     "id": "5ae8b35516f4a823",
@@ -2991,7 +2999,8 @@
     "id": "e4f0c4120e558874",
     "owner": "src/renderer/app/features/instance-detail/session-options-menu.component.ts",
     "text": "Fast Mode: faster output at some capability cost. Click to enable",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Step 8 (V5): Session options menu Fast note no longer says capability cost; says it can cost more and is not on every model"
   },
   {
     "id": "e79171b8c5357f1d",
@@ -3015,31 +3024,36 @@
     "id": "04cabc3a541dda17",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Fence is on: this session can only stop programs it started. Click to let it stop any program you own",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Step 8 (V5): Fence-on hover reworded under the plain name 'Can only stop programs it started'"
   },
   {
     "id": "471019f9507dea76",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Hardened is on: the CLI runs inside the macOS Seatbelt sandbox (writes confined to the workspace)",
-    "why": "long"
+    "why": "long",
+    "retired": "Step 8 (V5): Hardened-on hover no longer names the Seatbelt sandbox; says what the session cannot do instead"
   },
   {
     "id": "8e3c718e980bb24c",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Fence is off: this session can stop any program you own, including other sessions. Click to turn the fence back on",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Step 8 (V5): Fence-off hover reworded under the plain name 'Can only stop programs it started'"
   },
   {
     "id": "bf12c15fbe582c0a",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Hardened is off: the CLI runs unsandboxed",
-    "why": "long"
+    "why": "long",
+    "retired": "Step 8 (V5): Hardened-off hover no longer says 'unsandboxed'; says the session can change files anywhere you can"
   },
   {
     "id": "d647555345eb182e",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Fence is off for every session (Settings > Advanced > Security)",
-    "why": "long"
+    "why": "long",
+    "retired": "Step 8 (V5): Fence-in-Settings hover reworded as 'Off for every session (Settings, Advanced, Security).'"
   },
   {
     "id": "6f9b19efe3e53731",
@@ -3190,6 +3204,49 @@
     "id": "71799a2ba77e2c8d",
     "owner": "src/renderer/app/features/settings/auxiliary-models-settings-tab.component.ts",
     "text": "When on, this slot may escalate to the main frontier model if no helper model produces output. Turn off to cap this slot at your configured helper endpoints — if none is available it uses a deterministic local summary. Note: this only blocks the frontier model; content is still sent to whatever helper endpoints you configure, which may be cloud.",
+    "why": "consequence"
+  },
+  {
+    "id": "6cb030d96c898b07",
+    "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
+    "text": "Off: quicker replies using the provider's faster service. It can cost more and is not available on every model. Click to turn on.",
+    "why": "consequence"
+  },
+  {
+    "id": "7f04731890ef5858",
+    "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
+    "text": "Harness handles approvals and can run workflows.",
+    "why": "long"
+  },
+  {
+    "id": "8bf764fd08389ccb",
+    "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
+    "text": "You work in a Claude terminal. Workflows are not available.",
+    "why": "long"
+  },
+  {
+    "id": "f932dd116e78f1c3",
+    "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
+    "text": "On: quicker replies using the provider's faster service. It can cost more and is not available on every model. Click to turn off.",
+    "why": "consequence"
+  },
+  {
+    "id": "6fce67308a691701",
+    "owner": "src/renderer/app/features/instance-detail/session-options-menu.component.ts",
+    "text": "Fast Mode: quicker output. It can cost more and is not available on every model. Click to enable",
+    "why": "consequence",
+    "retired": "Step 8: Fast-off hover in Session options now says Click to turn on, not Click to enable"
+  },
+  {
+    "id": "05b5c92ac99cc689",
+    "owner": "src/renderer/app/features/instance-detail/session-options-menu.component.ts",
+    "text": "Off: quicker replies using the provider's faster service. It can cost more and is not available on every model. Click to turn on.",
+    "why": "consequence"
+  },
+  {
+    "id": "25b2350a73481a37",
+    "owner": "src/renderer/app/features/instance-detail/session-options-menu.component.ts",
+    "text": "On: quicker replies using the provider's faster service. It can cost more and is not available on every model. Click to turn off.",
     "why": "consequence"
   }
 ]

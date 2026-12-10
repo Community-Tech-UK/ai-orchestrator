@@ -21,6 +21,16 @@ describe('session posture', () => {
     expect(describePostureSentence(postureFromInstance(instance))).toMatch(/runs on node-1$/);
     expect(describePostureSentence(postureFromInstance({ agentId: 'build', browserToolsMode: 'deferred' }))).not.toContain('browser');
   });
+  it('shows the fence-off and Interactive choices only when they are set', () => {
+    const base = postureFromInstance({ agentId: 'build' });
+    const plain = 'Asks before acting · can edit files · web allowed';
+    expect(describePostureSentence(base)).toBe(plain);
+    expect(describePostureSentence({ ...base, signalFenceOff: false, interactive: false })).toBe(plain);
+    expect(describePostureSentence({ ...base, signalFenceOff: true })).toBe(`${plain} · can stop any program you own`);
+    expect(describePostureSentence({ ...base, interactive: true })).toBe(`${plain} · you drive it in a Claude terminal`);
+    expect(describePostureSentence({ ...base, signalFenceOff: true, interactive: true }))
+      .toBe(`${plain} · can stop any program you own · you drive it in a Claude terminal`);
+  });
   it('words capability states from one table', () => {
     expect(capabilityLine('Fast', CAPABILITY_WORDS.unavailable('Copilot'))).toBe('Fast: not available for Copilot');
     expect(capabilityLine('Desktop control', CAPABILITY_WORDS['off-in-settings'])).toBe('Desktop control: off in Settings');

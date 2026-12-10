@@ -154,7 +154,8 @@ describe('SessionOptionsMenuComponent', () => {
     const fixture = open(session());
     const content = fixture.nativeElement.textContent as string;
     expect(content).toContain('Runs tools and edits without asking you');
-    expect(content).toContain('Faster replies at some capability cost');
+    expect(content).toContain('Quicker replies. It can cost more and is not available on every model.');
+    expect(content).not.toContain('capability cost');
     expect(content).not.toMatch(/YOLO|ON\/OFF|N\/A/);
   });
 

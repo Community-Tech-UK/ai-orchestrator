@@ -6647,7 +6647,7 @@
     },
     {
       "path": "src/renderer/app/features/instance-detail/input-panel.component.ts",
-      "lines": 1999
+      "lines": 2005
     },
     {
       "path": "src/worker-agent/__tests__/worker-agent.spec.ts",
@@ -6774,6 +6774,10 @@
       "lines": 1561
     },
     {
+      "path": "src/renderer/app/features/instance-detail/input-panel.component.spec.ts",
+      "lines": 1552
+    },
+    {
       "path": "docs/_archive/superpowers/specs/2026-04-28-pause-on-vpn-design_completed.md",
       "lines": 1540
     },
@@ -6848,10 +6852,6 @@
     {
       "path": "src/main/instance/auto-title-service.spec.ts",
       "lines": 1431
-    },
-    {
-      "path": "src/renderer/app/features/instance-detail/input-panel.component.spec.ts",
-      "lines": 1420
     },
     {
       "path": "src/main/automations/automation-runner.spec.ts",
@@ -6962,6 +6962,10 @@
       "lines": 1298
     },
     {
+      "path": "src/renderer/app/features/instance-detail/input-panel.component.scss",
+      "lines": 1296
+    },
+    {
       "path": "src/main/instance/instance-context.ts",
       "lines": 1292
     },
@@ -7032,10 +7036,6 @@
     {
       "path": "src/worker-agent/worker-node-exec-policy.spec.ts",
       "lines": 1253
-    },
-    {
-      "path": "src/renderer/app/features/instance-detail/input-panel.component.scss",
-      "lines": 1247
     },
     {
       "path": "docs/_archive/fable_todo_completed.md",

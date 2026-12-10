@@ -160,26 +160,6 @@
             [chosenProfileId]="newSessionDraft.accountProfileId()"
             (accountChosen)="newSessionDraft.setAccountProfileId($event)"
           />
-          @if (showLaunchModeSelector()) {
-            <div class="launch-mode-segments" role="group" aria-label="Claude launch mode">
-              <button
-                type="button"
-                [class.active]="effectiveLaunchMode() === 'orchestrated'"
-                (click)="onLaunchModeSelected('orchestrated')"
-                [appTooltip]="copy('composer.launchOrchestrated')"
-              >
-                Orchestrated
-              </button>
-              <button
-                type="button"
-                [class.active]="effectiveLaunchMode() === 'interactive'"
-                (click)="onLaunchModeSelected('interactive')"
-                [appTooltip]="copy('composer.launchInteractive')"
-              >
-                Interactive
-              </button>
-            </div>
-          }
           <button
             class="yolo-toggle"
             [class.active]="effectiveYoloMode()"
@@ -199,28 +179,66 @@
               <span class="yolo-label">Fast: {{ effectiveDraftFastMode() ? 'on' : 'off' }}</span>
             </button>
           }
-          @if (showHardenedToggle()) {
-            @let hardenedHint = hardenedTitle();
-            @let fenceHint = fenceTitle();
+          <div class="draft-options">
             <button
-              class="yolo-toggle hardened-toggle"
-              [class.active]="draftHardened()"
-              [appTooltipDisabledReason]="hardenedUnavailable() && !draftHardened() ? hardenedHint : null"
-              (click)="onToggleHardened()"
-              [appTooltip]="hardenedTitle()"
+              type="button"
+              class="draft-options-trigger"
+              [class.active]="draftOptionsOpen()"
+              appIconButton="Session options"
+              aria-haspopup="dialog"
+              [attr.aria-expanded]="draftOptionsOpen()"
+              (click)="draftOptionsOpen.set(!draftOptionsOpen())"
+              (keydown.escape)="draftOptionsOpen.set(false)"
             >
-              <span class="yolo-label">Hardened: {{ hardenedLabel() }}</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" />
+              </svg>
             </button>
-            <button
-              class="yolo-toggle fence-toggle"
-              [class.active]="draftFenceOff() && !draftHardened()"
-              [appTooltipDisabledReason]="fenceOffInSettings() || draftHardened() ? fenceHint : null"
-              (click)="onToggleFence()"
-              [appTooltip]="fenceTitle()"
-            >
-              <span class="yolo-label">Fence: {{ draftFenceOff() && !draftHardened() ? 'off' : 'on' }}</span>
-            </button>
-          }
+            @if (draftOptionsOpen()) {
+              <button type="button" class="draft-options-backdrop" tabindex="-1" aria-hidden="true" aria-label="Close Session options" (click)="draftOptionsOpen.set(false)"></button>
+              <section class="draft-options-panel" role="dialog" aria-label="Session options" (keydown.escape)="draftOptionsOpen.set(false)">
+                @if (showLaunchModeSelector()) {
+                  <fieldset class="draft-option-group">
+                    <legend>How it runs</legend>
+                    <label class="draft-option">
+                      <input type="radio" name="draft-launch-mode" class="launch-orchestrated"
+                        [checked]="effectiveLaunchMode() === 'orchestrated'"
+                        [appTooltip]="copy('composer.launchOrchestrated')"
+                        (change)="onLaunchModeSelected('orchestrated')" />
+                      Run through Harness
+                    </label>
+                    <label class="draft-option">
+                      <input type="radio" name="draft-launch-mode" class="launch-interactive"
+                        [checked]="effectiveLaunchMode() === 'interactive'"
+                        [appTooltip]="copy('composer.launchInteractive')"
+                        (change)="onLaunchModeSelected('interactive')" />
+                      You drive it in a Claude terminal
+                    </label>
+                  </fieldset>
+                }
+                @if (showHardenedToggle()) {
+                  @let hardenedHint = hardenedTitle();
+                  @let fenceHint = fenceTitle();
+                  <label class="draft-option">
+                    <input type="checkbox" class="hardened-option"
+                      [checked]="draftHardened()"
+                      [appTooltipDisabledReason]="hardenedUnavailable() && !draftHardened() ? hardenedHint : null"
+                      [appTooltip]="hardenedHint"
+                      (click)="$event.preventDefault(); onToggleHardened()" />
+                    Can only write inside this folder
+                  </label>
+                  <label class="draft-option">
+                    <input type="checkbox" class="fence-option"
+                      [checked]="!(draftFenceOff() && !draftHardened())"
+                      [appTooltipDisabledReason]="fenceOffInSettings() || draftHardened() ? fenceHint : null"
+                      [appTooltip]="fenceHint"
+                      (click)="$event.preventDefault(); onToggleFence()" />
+                    Can only stop programs it started
+                  </label>
+                }
+              </section>
+            }
+          </div>
         </div>
         <div class="draft-posture">This session will: {{ draftPostureSentence() }}</div>
       </div>

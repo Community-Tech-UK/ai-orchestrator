@@ -8,4 +8,12 @@ describe('RESUME_COMPOSER_COPY wording', () => {
       .map(([key]) => key);
     expect(offenders).toEqual([]);
   });
+
+  it('says Fast costs more and is not on every model, in the composer and the header', () => {
+    for (const key of ['composer.fastOn', 'composer.fastOff', 'header.fastOn', 'header.fastOff'] as const) {
+      const text = RESUME_COMPOSER_COPY[key].meaning;
+      expect(text, key).toContain('It can cost more and is not available on every model.');
+      expect(text, key).not.toMatch(/priority tier|capability cost|Fast Mode/i);
+    }
+  });
 });
