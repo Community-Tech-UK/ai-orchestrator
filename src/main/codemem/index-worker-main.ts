@@ -168,6 +168,12 @@ indexManager.on('code-index:changed', (event: { workspaceHash: string; paths: st
   } satisfies IndexWorkerOutboundMsg);
 });
 
+indexManager.on('code-index:ignore-rules-failed', (event: { workspacePath: string; error: string }) => {
+  // File changes are skipped while the rules are unavailable, so the next warm reconciles again.
+  reconciledWorkspaces.delete(workspaceHashForPath(event.workspacePath));
+  transport.postMessage({ type: 'ignore-rules-failed', ...event } satisfies IndexWorkerOutboundMsg);
+});
+
 // ── IPC ───────────────────────────────────────────────────────────────────────
 
 function respond(id: number, result?: unknown, error?: string): void {
@@ -371,6 +377,9 @@ async function warmWorkspace(msg: WarmWorkspaceMsg): Promise<void> {
       reconciledWorkspaces.delete(workspaceHash);
     }
   } catch (error) {
+    // A failed reconcile has not repaired the index either (for example git could not list ignored
+    // paths, LT-1253), so the next warm tries again.
+    reconciledWorkspaces.delete(workspaceHash);
     logger.warn('Codemem warm reconcile failed', {
       error: error instanceof Error ? error.message : String(error),
     });
@@ -447,10 +456,13 @@ async function runPeriodicDriftScan(): Promise<void> {
       if (shuttingDown) {
         return;
       }
-      await periodicScan.runOnce(workspaceHash as WorkspaceHash);
+      try {
+        await periodicScan.runOnce(workspaceHash as WorkspaceHash);
+      } catch (error) {
+        // One workspace that cannot be scanned must not stop the others being scanned.
+        logger.warn('Codemem periodic drift scan failed', { error: error instanceof Error ? error.message : String(error) });
+      }
     }
-  } catch (error) {
-    logger.warn('Codemem periodic drift scan failed', { error: error instanceof Error ? error.message : String(error) });
   } finally {
     periodicScanRunning = false;
   }

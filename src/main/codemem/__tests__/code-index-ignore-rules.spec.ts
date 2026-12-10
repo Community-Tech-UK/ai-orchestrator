@@ -87,6 +87,16 @@ describe('loadCodeIndexIgnoreRules', () => {
     expect(rules.ignores('generated/')).toBe(true);
   });
 
+  it('rejects instead of using the root .gitignore alone when git cannot list ignored paths (LT-1253)', async () => {
+    git(root, 'init', '-q');
+    await put(root, 'apps/web/.gitignore', '/dist-xa\n');
+    await put(root, 'apps/web/dist-xa/index.html');
+    // A damaged index makes git fail inside a work tree, as a timeout on a loaded Mac does.
+    await writeFile(join(root, '.git/index'), 'not an index');
+
+    await expect(loadCodeIndexIgnoreRules(root)).rejects.toThrow(/Could not read git ignore rules/);
+  });
+
   it('uses only the root .gitignore outside git', async () => {
     await put(root, '.gitignore', 'generated/\n');
     await put(root, 'generated/out.ts');

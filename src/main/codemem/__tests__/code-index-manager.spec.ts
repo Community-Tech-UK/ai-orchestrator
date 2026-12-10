@@ -138,6 +138,50 @@ describe('CodeIndexManager (cold index)', () => {
     }
   });
 
+  it('indexes nothing and drops nothing while git cannot list ignored paths (LT-1253)', async () => {
+    const workDir = join(tmpdir(), `codemem-git-fails-${Date.now()}-${Math.random()}`);
+    await mkdir(join(workDir, 'apps/web/dist-xa'), { recursive: true });
+    await mkdir(join(workDir, 'apps/web/src'), { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: workDir, stdio: 'ignore' });
+    await writeFile(join(workDir, 'apps/web/.gitignore'), '/dist-xa\n');
+    await writeFile(join(workDir, 'apps/web/dist-xa/main.js'), 'export function built(): number { return 1; }\n');
+    await writeFile(join(workDir, 'apps/web/src/app.ts'), 'export function app(): number { return 2; }\n');
+
+    try {
+      const result = await mgr.coldIndex(workDir);
+      const indexedPaths = (): string[] =>
+        store.listManifestEntries(result.workspaceHash).map((entry) => entry.pathFromRoot).sort();
+      expect(indexedPaths()).toEqual(['apps/web/src/app.ts']);
+
+      // Damaging the git index makes `git ls-files` fail, as a timeout on a loaded Mac does.
+      await writeFile(join(workDir, '.git/index'), 'not an index');
+      const failingMgr = new CodeIndexManager({ store });
+      const reported: { workspacePath: string; error: string }[] = [];
+      failingMgr.on('code-index:ignore-rules-failed', (event) => reported.push(event));
+      try {
+        await expect(failingMgr.reconcileIndex(workDir)).rejects.toThrow(/Could not read git ignore rules/);
+        await expect(failingMgr.coldIndex(workDir)).rejects.toThrow(/Could not read git ignore rules/);
+        expect(store.getIndexStatus(result.workspaceHash)).toEqual(
+          expect.objectContaining({ state: 'failed', errorMessage: expect.stringContaining('git ignore rules') }),
+        );
+
+        // A change event must neither throw (the watcher calls it from a timer) nor index an ignored file.
+        await failingMgr.onFileChange(join(workDir, 'apps/web/dist-xa/main.js'), result.workspaceHash);
+
+        // One report for the whole outage, naming the workspace and git's own error.
+        expect(reported).toEqual([
+          { workspacePath: workDir, error: expect.stringContaining('Could not read git ignore rules') },
+        ]);
+      } finally {
+        await failingMgr.stop();
+      }
+
+      expect(indexedPaths()).toEqual(['apps/web/src/app.ts']);
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
   it('coldIndex ignores archive backup files', async () => {
     const workDir = join(tmpdir(), `codemem-archive-skip-${Date.now()}-${Math.random()}`);
     await mkdir(join(workDir, 'src'), { recursive: true });

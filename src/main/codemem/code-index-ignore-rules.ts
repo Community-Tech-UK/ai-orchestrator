@@ -3,13 +3,12 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import ignore from 'ignore';
-import { getLogger } from '../logging/logger';
 import { DEFAULT_CODE_INDEX_IGNORES } from './code-index-ignores';
 
 const execFileAsync = promisify(execFile);
-const logger = getLogger('CodeIndexIgnoreRules');
 
-const GIT_TIMEOUT_MS = 15_000;
+// Generous because a busy Mac can take far longer than the 0.1 s a quiet one needs; a timeout fails the index pass.
+const GIT_TIMEOUT_MS = 60_000;
 const GIT_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 /** Decides whether a workspace-relative path, with folders ending in `/`, stays out of the code index. */
@@ -22,12 +21,14 @@ interface GitIgnoredPaths {
   folders: Set<string>;
 }
 
-const warnedWorkspaces = new Set<string>();
-
 /**
  * The code index skips `DEFAULT_CODE_INDEX_IGNORES` everywhere. In a git work tree it also skips every
  * untracked file git ignores, by git's own rules: nested `.gitignore` files, `.git/info/exclude` and
  * the global excludes file. Elsewhere it reads the workspace root's `.gitignore`.
+ *
+ * Rejects when git is installed and the folder is in a work tree but listing its ignored paths fails
+ * (timeout, output cap, git error). Indexing on the root `.gitignore` alone would add every folder only a
+ * nested `.gitignore` excludes (LT-1253), so the caller's index pass fails instead and runs again later.
  */
 export async function loadCodeIndexIgnoreRules(workspacePath: string): Promise<CodeIndexIgnoreRules> {
   const defaults = ignore().add(['.gitignore', ...DEFAULT_CODE_INDEX_IGNORES]);
@@ -63,7 +64,8 @@ function isListed(listed: GitIgnoredPaths, relativePath: string): boolean {
 
 /**
  * Null when the workspace is not governed by a git work tree's rules: outside git, git not installed,
- * or the whole workspace is itself ignored by an enclosing repository (git then answers `./`).
+ * or the whole workspace is itself ignored by an enclosing repository (older git answers `./`, newer git
+ * fails and `check-ignore` says so). Throws when git runs but fails.
  */
 async function listGitIgnoredPaths(workspacePath: string): Promise<GitIgnoredPaths | null> {
   let stdout: string;
@@ -82,14 +84,15 @@ async function listGitIgnoredPaths(workspacePath: string): Promise<GitIgnoredPat
       },
     ));
   } catch (error) {
-    if (!isOutsideGit(error) && !warnedWorkspaces.has(workspacePath)) {
-      warnedWorkspaces.add(workspacePath);
-      logger.warn('Could not read git ignore rules; using the root .gitignore only', {
-        workspacePath,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    if (isOutsideGit(error) || await isIgnoredByEnclosingRepository(workspacePath)) {
+      return null;
     }
-    return null;
+    // A timed-out command's own message does not say it was stopped.
+    const stopped = (error as { killed?: boolean }).killed ? ` (stopped after ${GIT_TIMEOUT_MS / 1000} s)` : '';
+    throw new Error(
+      `Could not read git ignore rules for ${workspacePath}${stopped}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
   }
 
   const listed: GitIgnoredPaths = { files: new Set<string>(), folders: new Set<string>() };
@@ -99,6 +102,25 @@ async function listGitIgnoredPaths(workspacePath: string): Promise<GitIgnoredPat
     (entry.endsWith('/') ? listed.folders : listed.files).add(entry);
   }
   return listed;
+}
+
+/**
+ * Newer git versions fail `ls-files` in a folder the enclosing repository ignores ("directory entry not
+ * superset of prefix") instead of answering `./`. `check-ignore` exits 0 for that folder, 1 when it is not
+ * ignored, and 128 when git itself is broken, which the caller must still surface.
+ */
+async function isIgnoredByEnclosingRepository(workspacePath: string): Promise<boolean> {
+  try {
+    await execFileAsync('git', ['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '.'], {
+      cwd: workspacePath,
+      env: { ...process.env, LC_ALL: 'C' },
+      timeout: GIT_TIMEOUT_MS,
+      windowsHide: true,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isOutsideGit(error: unknown): boolean {

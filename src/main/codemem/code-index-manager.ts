@@ -56,6 +56,8 @@ export class CodeIndexManager extends EventEmitter {
   private readonly maxIncrementalMerkleRecomputeManifestEntries: number;
   private readonly loggedLargeIncrementalManifests = new Set<WorkspaceHash>();
   private readonly ignoreRules = new Map<string, { loadedAt: number; rules: Promise<CodeIndexIgnoreRules> }>();
+  /** Workspaces whose last rule load failed, so each outage is reported once. */
+  private readonly ignoreRulesFailing = new Set<string>();
 
   constructor(protected readonly opts: CodeIndexManagerOptions) {
     super();
@@ -434,6 +436,18 @@ export class CodeIndexManager extends EventEmitter {
     }
     const rules = loadCodeIndexIgnoreRules(workspacePath);
     this.ignoreRules.set(workspacePath, { loadedAt: now, rules });
+    // Callers still see the rejection; this only reports it.
+    void rules.then(
+      () => this.ignoreRulesFailing.delete(workspacePath),
+      (error: unknown) => {
+        if (this.ignoreRulesFailing.has(workspacePath)) return;
+        this.ignoreRulesFailing.add(workspacePath);
+        this.emit('code-index:ignore-rules-failed', {
+          workspacePath,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      },
+    );
     return rules;
   }
 
@@ -680,7 +694,15 @@ export class CodeIndexManager extends EventEmitter {
     }
 
     const relativePath = this.toRelativePath(workspacePath, absoluteFilePath);
-    const ig = await this.loadIgnoreRules(workspacePath);
+    let ig: CodeIndexIgnoreRules;
+    try {
+      ig = await this.loadIgnoreRules(workspacePath);
+    } catch {
+      // Without git's rules the file could be one git ignores (LT-1253). Leave the index as it is; a later
+      // reconcile picks the change up. The watcher calls this from a timer, so it must not throw.
+      // loadIgnoreRules has already reported the failure.
+      return null;
+    }
 
     try {
       const stat = await fs.stat(absoluteFilePath);

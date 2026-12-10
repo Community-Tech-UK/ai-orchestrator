@@ -67,6 +67,23 @@ describe('IndexWorkerGateway', () => {
     expect(gateway.getMetrics().processed).toBe(1);
   });
 
+  it('logs an ignore rule failure the worker reports, since worker logs never reach app.log', async () => {
+    const { getLogManager } = await import('../../logging/logger');
+
+    fakeWorker.emit('message', {
+      type: 'ignore-rules-failed',
+      workspacePath: '/project',
+      error: 'Could not read git ignore rules for /project: spawn EBADF',
+    });
+
+    expect(getLogManager().getRecentLogs({ subsystem: 'CodememIndexGateway' })).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        data: { workspacePath: '/project', error: 'Could not read git ignore rules for /project: spawn EBADF' },
+      }),
+    );
+  });
+
   it('sends search-workspace-chunks and resolves with the worker search response', async () => {
     const expectedResponse = {
       indexed: true,

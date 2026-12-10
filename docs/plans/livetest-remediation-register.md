@@ -997,6 +997,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1232 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026 (Phase F queue branch); independent review pending.** On the Plan Mode page, picking a session the main process does not know shows the raw error "Instance <id> not found" in the red banner, so the old word "instance" reaches the screen. Seen with a stand-in session; a real session that closes while the page is open could show the same text. | [LT-1232 detail](#lt-1232) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
+| LT-1253 | P2 | **PATCHED IN SOURCE + CHECKED ON A PC DEV COPY 7 December 2026; independent review and the installed-app recheck after a rebuild pending.** The installed app's code index holds files git ignores again: 6,464 of 18,704 indexed paths in `ai-orchestrator` and 11,810 of 17,884 in `communitytech/work-finding`. Cause: when the git listing of ignored files failed, the index pass silently carried on with only the top-level `.gitignore`; which git error triggered it was never recorded. Now the pass changes nothing, tries again later, and the error reaches `app.log`. | [LT-1253 detail](#lt-1253) | [Installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md); related [LT-729](#lt-729) |
 | LT-1261 | P2 | **FIXED IN SOURCE (10 December 2026), live rechecked on a dev copy; not yet landed.** With "Start sessions and scheduled jobs on other computers when they can" on, a session or scheduled job that names no AI tool, while the default AI tool is "auto" (James's real setting), never moves to another computer, and says "only Claude and Codex sessions can start on another computer by themselves" although it then runs as Claude. | [Detail](#lt-1261) | [Agent sessions on other computers live check, 7 Dec 2026](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer) | same |
 | LT-1262 | P3 | **FIXED IN SOURCE (10 December 2026), live rechecked on a dev copy; not yet landed.** On the new-session screen, picking "This Mac" is forgotten (the session goes to another computer) when the screen opened with another computer already pre-selected: the screen's reset runs inside an effect that also reads the draft's computer. | [Detail](#lt-1262) | [Agent sessions on other computers live check, 7 Dec 2026](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer) | same |
 | LT-1246 | P3 | **OPEN — reproduced 7 December 2026.** Settings → Keyboard lists Zoom In (Ctrl+=), Zoom Out (Ctrl+-) and Reset Zoom (Ctrl+0), described as changing the font size, but nothing handles them: on Windows pressing them changes neither the page zoom nor the font size (Windows has no app menu, so there is no other zoom route either), and on the Mac the shortcut handler cancels Cmd+= before the View menu's own Zoom In can see it. | [LT-1246 detail](#lt-1246) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
@@ -17594,6 +17595,44 @@ On the first build, across two runs with nine Codex sessions that were busy in a
 ### Required behaviour and acceptance
 
 Waiting for a session to stop means waiting until it can take input. The three stop waits now use `mode: 'input-ready'`. If a turn really does ignore the budget, the fallback now uses Harness's own force-stop (a second interrupt, leaving the session `cancelled`, which Resume reopens in place), leaves an idle session alone, and refuses to call Pause safe when the session survives it. Acceptance: `global-pause-runtime.spec.ts` "waits for the interrupted session to be ready for input...", "force-stops a turn that ignored the interrupt budget...", "refuses to call Pause safe when a turn survives the force-stop" and "leaves a session alone that is already waiting for input..." (the first three fail against the old code). Live, on the rebuilt copy: Pause with notes on four busy sessions gave four agent notes in 14.7 s, and Resume of a ten-session batch reported "Resumed 10 pieces of work." with no failures.
+
+<a id="lt-1253"></a>
+
+## LT-1253
+
+### LT-1253 — The live code index fills up with git-ignored files again after LT-729
+
+The index row above owns the status. Implementation notes and check evidence are in the installed-checks document below.
+
+Source: [installed checks, evidence run 7 December 2026](2026-11-07-search-repair-livetest-defects_plan_livetest.md).
+
+### Observed behaviour
+
+Measured read-only on the real `codemem.sqlite` with the LT-729 check's own command (distinct indexed paths piped through `git check-ignore --stdin`), 21:07 UTC, about 11 hours after the installed app was rebuilt (`app.asar` written 10:12) and after each workspace's status row was last updated (10:19):
+
+| Workspace | Distinct indexed paths | Ignored |
+| --- | --- | --- |
+| `ai-orchestrator` | 18,704 | 6,464 (all under `apps/mobile`: 5,952 `ios/build-device`, about 400 `ios/App/Pods`, 49 `ios/App/App/public`, 49 `www`) |
+| `communitytech/work-finding` | 17,884 | 11,810 (`documents/plans` by its own `.gitignore`, `.superpowers/sdd`, `apps/desk`, `apps/radar`, `.claude-attachments`) |
+| `communitytech` | 685 | 1 (matched by the global excludes file, `.ao/`) |
+| `12steps` | 2,427 | 0 |
+| `easy-tech/mytrademail` | 1,619 | 0 |
+
+On 14 November the same command gave 0 for `ai-orchestrator` (12,229 paths) and `work-finding` (5,089). The ignored `ai-orchestrator` chunks have `updated_at` 16:18:47 to 16:19:15 UTC today (`build-device`) and 16:19:15 to 16:19:16 (`www`), 6 hours after the status row's last update. No file under `build-device` was written after 15:00 today (13,485 files, none newer), so this was a full index pass over unchanged files, not a reaction to a file change. The `work-finding` `documents/plans` chunks run from 23 October to 14:35 today.
+
+Today, `loadCodeIndexIgnoreRules` run from source on the same working tree answers `true` for all 6,464 `ai-orchestrator` paths and for 11,801 of the 11,810 `work-finding` ones (the other 9 are retained-copy file names under `followup-jobs/` that git no longer lists). `git ls-files --others --ignored --exclude-standard --directory` lists `apps/mobile/ios/build-device/` and the other folders, and runs in 0.1 s here. The app log has nothing from the index worker, so the cause was not read from a log.
+
+### Root cause
+
+`loadCodeIndexIgnoreRules` treated a failed git listing like a folder outside git and fell back to the top-level `.gitignore`. That pass then added every folder only a nested `.gitignore` excludes. The one warning it logged was written in the index worker, whose log lines never reach `app.log`.
+
+Evidence that the fallback is what ran, read-only on 7 December: walking each real working tree with the defaults plus the top-level `.gitignore` only reproduces the ignored files in the index. In `ai-orchestrator` that walk yields 6,471 git-ignored files, which include all 6,464 in the index. In `work-finding` it yields 11,810, matching the index's 11,810 apart from 9 each way (retained copies that have since come and gone). The installed `app.asar` carries the same rule loader as `main`. The only writers of index rows are the cold index, reconcile and file-change paths, which all load these rules.
+
+Not established: why git did not answer. The `work-finding` rows arrived in the first reconcile after the 10:12 rebuild (10:19 to 10:33 UTC), the `ai-orchestrator` rows at 16:18 to 16:19 UTC. The same command answers in about 0.1 s now. The next failure records git's error in `app.log`.
+
+### Required behaviour and acceptance
+
+In a git workspace the index never holds a file git ignores, including after a slow or failed git listing: a failed listing is surfaced and the index pass does not run on the weaker rules (no silent fallback), and the next reconcile removes anything that got in. Acceptance: a regression test where the git listing fails or times out shows no nested-ignored file is indexed and a warning reaches `app.log`; after a rebuild, the LT-729 check's command gives 0 (or close to it) for `ai-orchestrator` and `work-finding` and stays there for a day of normal use, including an Xcode build under `apps/mobile/ios`.
 
 <a id="lt-1261"></a>
 
