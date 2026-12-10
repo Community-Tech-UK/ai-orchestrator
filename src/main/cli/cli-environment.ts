@@ -166,10 +166,18 @@ function getExistingPathValue(env: NodeJS.ProcessEnv): string {
   return env['PATH'] || env['Path'] || env['path'] || '';
 }
 
+/**
+ * Set only by a disposable worker whose config file asks for isolated provider state (`applyWorkerProviderStateEnv`):
+ * its own command folder, searched before every installed CLI so the stand-in `claude` there is the one it checks and
+ * runs. Read from this process, not from the env a caller passes in: callers pass filtered or hand-built child envs.
+ */
+export const ISOLATED_WORKER_CLI_DIR_ENV = 'AIO_ISOLATED_WORKER_CLI_DIR';
+
 export function getCliAdditionalPaths(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): string[] {
+  const isolatedWorkerCliDir = process.env[ISOLATED_WORKER_CLI_DIR_ENV]?.trim() || '';
   const isWindows = platform === 'win32';
   const userProfile = env['USERPROFILE'] || '';
   const homeDir = env['HOME'] || userProfile || '';
@@ -265,9 +273,7 @@ export function getCliAdditionalPaths(
     `${systemRoot}\\System32\\WindowsPowerShell\\v1.0`,
   ];
 
-  const candidates = platform === 'win32'
-    ? [...windowsPaths, ...posixPaths]
-    : posixPaths;
+  const candidates = [isolatedWorkerCliDir, ...(platform === 'win32' ? [...windowsPaths, ...posixPaths] : posixPaths)];
 
   return [...new Set(candidates.filter(Boolean))];
 }

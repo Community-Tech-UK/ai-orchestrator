@@ -3,9 +3,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ensureExtensionRelayDefaults, loadWorkerConfig } from './worker-config';
+import { buildCliPath, ISOLATED_WORKER_CLI_DIR_ENV } from '../main/cli/cli-environment';
 import { ConfigUpdateParamsSchema, WorkerNodeExtensionRelaySummarySchema } from '../main/remote-node/rpc-schemas';
 import { WorkerBrowserManager } from './worker-browser-manager';
-import { resolveWorkerHome, workerProviderStateRoot, workerRelayHostName, workerRelaySocketPath } from './worker-home';
+import { applyWorkerProviderStateEnv, isolatedWorkerFolders, resolveWorkerHome, workerProviderStateRoot, workerRelayHostName, workerRelaySocketPath } from './worker-home';
 
 const folders: string[] = [];
 afterEach(() => folders.splice(0).forEach(folder => fs.rmSync(folder, { recursive: true, force: true })));
@@ -52,6 +53,42 @@ describe('worker home', () => {
     expect(workerRelaySocketPath(first, 'win32')).not.toBe(workerRelaySocketPath(second, 'win32'));
     expect(workerProviderStateRoot(second, false)).toBe(first);
     expect(workerProviderStateRoot('/service', true)).toBe('/service');
+  });
+  it('keeps an isolated disposable worker\'s provider sign-ins in its own home, and only the config file can ask for that', () => {
+    const home = checkout();
+    expect(workerProviderStateRoot(home, false, true)).toBe(home);
+    expect(workerProviderStateRoot(home, false)).toBe(path.join(os.homedir(), '.orchestrator'));
+    const folders = isolatedWorkerFolders(home);
+    expect(folders.claudeConfigDir.startsWith(home)).toBe(true);
+    expect(folders.codexHome.startsWith(home)).toBe(true);
+    expect(folders.cliDir.startsWith(home)).toBe(true);
+    const saved = { ...process.env };
+    try {
+      applyWorkerProviderStateEnv(home, false, true);
+      expect(process.env['AI_ORCHESTRATOR_STATE_ROOT']).toBe(home);
+      expect(process.env['CLAUDE_CONFIG_DIR']).toBe(folders.claudeConfigDir);
+      expect(process.env['CODEX_HOME']).toBe(folders.codexHome);
+      // Its own command folder comes before every installed CLI, whatever env a caller builds for the child.
+      expect(buildCliPath({ PATH: '/usr/bin' }, 'linux').split(':')[0]).toBe(folders.cliDir);
+      expect(buildCliPath({ PATH: 'C:\\Windows' }, 'win32').split(';')[0]).toBe(folders.cliDir);
+      delete process.env['CODEX_HOME'];
+      // A worker that is not isolated drops a command folder it inherited, so only its config file can ask for one.
+      applyWorkerProviderStateEnv(home, false, false);
+      expect(process.env['AI_ORCHESTRATOR_STATE_ROOT']).toBe(path.join(os.homedir(), '.orchestrator'));
+      expect(process.env['CODEX_HOME']).toBeUndefined();
+      expect(process.env[ISOLATED_WORKER_CLI_DIR_ENV]).toBeUndefined();
+      expect(buildCliPath({ PATH: '/usr/bin' }, 'linux').split(':')).not.toContain(folders.cliDir);
+    } finally {
+      for (const key of ['AI_ORCHESTRATOR_STATE_ROOT', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', ISOLATED_WORKER_CLI_DIR_ENV]) {
+        if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
+      }
+    }
+    const configPath = path.join(home, 'worker-node.json');
+    fs.writeFileSync(configPath, JSON.stringify({ isolatedProviderState: true }));
+    expect(loadWorkerConfig(configPath).isolatedProviderState).toBe(true);
+    fs.writeFileSync(configPath, JSON.stringify({ isolatedProviderState: 'yes' }));
+    expect(loadWorkerConfig(configPath)).not.toHaveProperty('isolatedProviderState');
+    expect(ConfigUpdateParamsSchema.parse({ isolatedProviderState: true })).not.toHaveProperty('isolatedProviderState');
   });
   it('accepts the test-owned browser summary in a worker report and rejects an unknown state', () => {
     const base = { enabled: true, running: true };

@@ -107,6 +107,11 @@ export interface WorkerConfig {
   codexDeviceLogin?: CodexDeviceLoginPolicy;
   /** Same, for a Copilot account (named by its GitHub login). */
   copilotDeviceLogin?: CopilotDeviceLoginPolicy;
+  /**
+   * A disposable worker keeps its Claude and Codex sign-ins in its own home instead of sharing this computer's.
+   * File only (the installer-less test fixture writes it); config.update cannot set it.
+   */
+  isolatedProviderState?: true;
   /** Explicit local policy for Claude one-year tokens (mint here, hold for sessions here); not settable by config.update. */
   claudeToken?: { enabled: true };
   /** Explicit local policy for Copilot and Cursor keys (hold them for sessions here); not settable by config.update. */
@@ -357,6 +362,7 @@ function normalizeFileConfig(fileConfig: Partial<WorkerConfig> & PairingConfigFi
   normalized.browserAutomation = normalizeBrowserAutomation(fileConfig.browserAutomation);
   normalized.androidAutomation = normalizeAndroidAutomation(fileConfig.androidAutomation);
   normalized.extensionRelay = normalizeExtensionRelay(fileConfig.extensionRelay);
+  if (fileConfig.isolatedProviderState !== true) delete normalized.isolatedProviderState;
 
   return normalized;
 }

@@ -250,6 +250,25 @@ describe('Codex binding', () => {
   });
 });
 
+describe('Codex default sign-in folder', () => {
+  it('is the one CODEX_HOME names, so an isolated worker never reads this computer\'s real ~/.codex', async () => {
+    const seen: string[] = [];
+    const bindings = new ProviderAccountBindingService({
+      resolveHome: () => ({ kind: 'legacy' }),
+      readCodexAuthHead: async (home) => { seen.push(home); return null; },
+      now: () => now,
+    });
+    const before = process.env['CODEX_HOME'];
+    try {
+      process.env['CODEX_HOME'] = '/isolated/codex-default';
+      expect((await bindings.checkBinding(profile('codex', 'legacy'), 'n1')).state).toBe('unauthenticated');
+      expect(seen).toEqual(['/isolated/codex-default']);
+    } finally {
+      if (before === undefined) delete process.env['CODEX_HOME']; else process.env['CODEX_HOME'] = before;
+    }
+  });
+});
+
 describe('ProviderAccountBindingService checks running side by side', () => {
   /** A Claude check whose answers arrive only when the test releases them, in any order. */
   function controlledChecks() {

@@ -99,6 +99,21 @@ describe('resolveWindowsCliLauncher', () => {
     });
   });
 
+  describe('the disposable worker\'s stand-in claude (remote-run.sh, --claude-stand-in)', () => {
+    it('runs the stand-in script with node, ahead of the installed claude, and needs nothing else from its launcher', () => {
+      const bin = 'C:\\Users\\u\\AppData\\Local\\Temp\\aio-lt-winworker-9500\\home\\bin';
+      const script = `${bin}\\claude-stand-in.js`;
+      // The isolated worker's own folder comes first on the CLI path (cli-environment).
+      cliPath = `${bin};${DIR}`;
+      files.set(normalize(`${bin}\\claude.cmd`), `@echo off\r\n"C:\\Program Files\\nodejs\\node.exe" "${script}" %*\r\n`);
+      files.set(normalize(script), 'script');
+      files.set(normalize(`${DIR}\\claude.cmd`), CLAUDE_CMD);
+      files.set(normalize(CLAUDE_EXE), 'binary');
+      files.set(normalize(NODE_EXE), 'binary');
+      expect(resolveWindowsCliLauncher('claude')).toEqual({ command: NODE_EXE, prefixArgs: [script] });
+    });
+  });
+
   describe('node-script shims (codex / copilot)', () => {
     it('resolves codex.cmd to node.exe + codex.js, ignoring the quoted node.exe', () => {
       files.set(normalize(`${DIR}\\codex.cmd`), CODEX_CMD);

@@ -339,7 +339,8 @@ export class ProviderAccountBindingService {
   ): Promise<AccountBindingStatus> {
     const dir = home.kind === 'derived'
       ? home.home
-      : (this.deps.legacyCodexHome?.() ?? join(process.env['HOME'] || process.env['USERPROFILE'] || homedir(), '.codex'));
+      : (this.deps.legacyCodexHome?.() || process.env['CODEX_HOME']?.trim()
+        || join(process.env['HOME'] || process.env['USERPROFILE'] || homedir(), '.codex'));
     const raw = await (this.deps.readCodexAuthHead ?? defaultReadCodexAuthHead)(dir);
     if (raw === null) {
       return this.build(profile, nodeId, 'unauthenticated', { errorCode: 'no-auth' });

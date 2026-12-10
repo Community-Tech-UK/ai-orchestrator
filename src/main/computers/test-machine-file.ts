@@ -9,6 +9,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { TestMachineView, WorkToday } from '../../shared/types/computers.types';
+import { harnessLiveTestDataPath } from '../app/live-test-context';
 import { ComputersTestMachineChangeSchema, type ValidatedTestMachineChange } from '@contracts/schemas/remote-node';
 import { liveTestRemoteChecksDir } from './live-test-test-mac';
 
@@ -21,9 +22,18 @@ export type TestMachine = TestMachineView;
 
 export type TestMachineChange = ValidatedTestMachineChange;
 
+/**
+ * Where the file is: `AIO_REMOTE_CHECKS_DIR` when set, else the computer's own folder under the home. A live-test copy
+ * keeps its own folder in its own profile, so its Computers page and a test that names a stand-in worker as the test
+ * machine can never read or change the real file on the computer the copy runs on.
+ */
 export function remoteChecksDir(): string {
   // A live-test copy that armed its own test Mac reads and writes that, never the real file.
-  return liveTestRemoteChecksDir() ?? (process.env['AIO_REMOTE_CHECKS_DIR'] || join(homedir(), '.ai-orchestrator', 'remote-checks'));
+  const armed = liveTestRemoteChecksDir();
+  if (armed) return armed;
+  const ownProfile = harnessLiveTestDataPath();
+  return process.env['AIO_REMOTE_CHECKS_DIR']
+    || (ownProfile ? join(ownProfile, 'remote-checks') : join(homedir(), '.ai-orchestrator', 'remote-checks'));
 }
 
 function configPath(dir: string): string {

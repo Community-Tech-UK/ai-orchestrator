@@ -22,6 +22,8 @@
  *   node .../dev-app.js start --pc ...                 # a copy on the PC, for a check of Windows paths
  *   node .../dev-app.js worker-start --port <p> --coordinator-port <n> [--codex-login-identity <email>] < token    # a disposable Windows worker for it
  *                                                                   # (a copy on the test Mac, which has the AI tools, is joined over Tailscale)
+ *   node .../dev-app.js worker-start ... --claude-stand-in [--stand-in-seconds <n>] < token    # the worker reports Claude signed in (a stand-in)
+ *   node .../dev-app.js worker-hold --port <p> | worker-resume --port <p>   # drop and bring back the same worker (same node)
  *   node .../dev-app.js worker-stop --port <p>
  *   node .../dev-app.js start --windows ...                         # on the PC's Windows desktop, not its Linux space
  *   node .../dev-app.js seed --port <debugging port>                # stand-ins for a copy with no AI tool signed in
@@ -45,11 +47,13 @@
  */
 
 const { execFileSync, spawn } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
 const { appendRunLog, isLoopRun, readConfig, remoteChecksDir } = require('./route');
 const { SSH_OPTIONS, sendScript, sendSnapshot, sshCommand } = require('./run-remote');
 const { SnapshotRefused, cleanGitEnv, snapshotFileHash, takeSnapshot } = require('./snapshot');
@@ -91,6 +95,20 @@ const INSTALLED_COORDINATOR_PORT = 4878;
 // command line and a Windows script, and remote-run.sh and the Windows script apply this same pattern again.
 const EXPECTED_IDENTITY = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,250}\.[A-Za-z]{2,24}$/;
 const WORKER_LIMIT_MS = 5 * 60_000;
+/** The stand-in `claude` a worker may be given (--claude-stand-in), and how long a turn of it pretends to take by default. */
+const STAND_IN_FILE = path.join(__dirname, 'claude-limit-stand-in.js');
+const DEFAULT_STAND_IN_SECONDS = 120;
+/** The placeholder account the stand-in's `auth status` answers with (claude-limit-stand-in.js). */
+const STAND_IN_IDENTITY = 'stand-in@example.invalid';
+/**
+ * How long a stand-in start waits for the copy to list the worker's Claude sign-in. A worker's first report carries none;
+ * its check runs in the background and a later heartbeat (every 10 seconds) carries it: under a minute on the PC.
+ */
+const STAND_IN_SIGN_IN_WAIT_SECONDS = 180;
+const MAX_STAND_IN_SECONDS = 3600;
+/** The least life a piped pairing token must have left: the far start registers the worker within about a minute of sending it. */
+const TOKEN_MARGIN_SECONDS = 120;
+const WORKER_BUILD_LIMIT_MS = 5 * 60_000;
 /** The range Tailscale gives its machines. A worker on the PC is only ever pointed at an address in it. */
 const TAILNET_ADDRESS = /^100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$/;
 /** The longest `extend` may ask for; the far script also refuses anything past 7 days after the copy started. */
@@ -131,7 +149,7 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       Keeps that copy running until that many hours from now, for a check that must outlast a real sign-in expiry. It
       never shortens a copy's time, touches only the copy on that port, and is refused when it would run longer than
       7 days after it started. The copy still stops by itself at the new time; stop it when the check ends.
-  worker-start --port <debugging port> --coordinator-port <port> [--codex-login-identity <email>]
+  worker-start --port <debugging port> --coordinator-port <port> [--codex-login-identity <email>] [--claude-stand-in [--stand-in-seconds <1-${MAX_STAND_IN_SECONDS}>]]
       Starts a disposable Windows worker on the PC and joins it to the copy's coordinator on <coordinator port> (not
       4878, the installed Harness's). For a copy on the PC that is by Windows's loopback or, when that cannot reach it, by
       the Linux space's own address. For a copy on the test Mac (which has the AI tools the PC lacks) it is by that Mac's
@@ -143,6 +161,23 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       the one account its Codex login may end up on, so the worker reports the sign-in route as available. It signs
       nothing in: the route still needs an encrypted coordinator link and the Browser Gateway approvals, and the
       login lands in the worker's own home, which worker-stop removes. Without the flag the worker has no policy.
+      --claude-stand-in gives the worker a \`claude\` of its own, in a folder it searches before any installed one,
+      that answers \`auth status\` as signed in (a placeholder account) and takes --stand-in-seconds (default ${DEFAULT_STAND_IN_SECONDS}) over each turn, then reports
+      success and changes nothing. The worker then reports Claude as signed in, which is what the Plan Queue needs
+      before it will place a job there: the start waits (up to ${STAND_IN_SIGN_IN_WAIT_SECONDS} seconds) until the copy lists that
+      sign-in, puts it in the receipt as claudeSignIn, and fails, leaving the worker running, if it never does. Before
+      the PC is asked anything it checks that the copy holds the piped token unused, with at least ${TOKEN_MARGIN_SECONDS} seconds left
+      (pipe the bare token, no quotes or JSON), and fails saying so if not. It
+      copies no real login and never contacts a provider. Without the flag the worker has no Claude. The worker also
+      reads none of the real Claude or Codex sign-ins of the PC: it uses its own empty folders for them. That needs the worker program of this checkout, so a stand-in start builds it here (a
+      minute or so) and sends it to the PC in place of the installed one.
+  worker-hold --port <debugging port>
+      Ends that worker's processes but keeps its folder and its node in the copy, so the copy sees the computer go
+      away while it keeps what it saved for it (takes jobs, jobs at once, project checks). The copy notices after about
+      30 seconds. Says whether the processes are gone. Does not revoke anything: worker-stop still removes it all.
+  worker-resume --port <debugging port>
+      Starts a held worker again from its own folder; it reconnects as the same node, and the answer comes once the
+      copy has accepted it. A resume that fails leaves it held. Needs no token: the worker saved its own.
   worker-stop --port <debugging port>
       Stops that worker, removes its folder and revokes its node in the copy (through the debugging port), so the copy
       no longer lists it; says whether each happened. A copy that stops takes its worker too (stop does it first, so the
@@ -172,10 +207,11 @@ class UsageError extends Error {}
 function parse(argv) {
   const [action, ...rest] = argv;
   if (!action || ['help', '--help', '-h'].includes(action)) return { action: 'help' };
-  if (!['start', 'stop', 'extend', 'shell', 'status', 'seed', 'worker-start', 'worker-stop', 'sr-start', 'sr-focus', 'sr-log', 'sr-stop'].includes(action)) throw new UsageError(`there is no dev-app ${action}`);
+  if (!['start', 'stop', 'extend', 'shell', 'status', 'seed', 'worker-start', 'worker-stop', 'worker-hold', 'worker-resume', 'sr-start', 'sr-focus', 'sr-log', 'sr-stop'].includes(action)) throw new UsageError(`there is no dev-app ${action}`);
   const options = {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
     checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null, codexLoginIdentity: null,
+    claudeStandIn: false, standInSeconds: null,
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
@@ -213,6 +249,12 @@ function parse(argv) {
       const value = rest[++at];
       if (!value || !EXPECTED_IDENTITY.test(value)) throw new UsageError('--codex-login-identity takes one plain email address, the account the worker\'s Codex login must end up on');
       options.codexLoginIdentity = value;
+    } else if (arg === '--claude-stand-in' && action === 'worker-start') {
+      options.claudeStandIn = true;
+    } else if (arg === '--stand-in-seconds' && action === 'worker-start') {
+      const text = rest[++at];
+      if (!/^[1-9][0-9]{0,3}$/.test(text ?? '') || Number(text) > MAX_STAND_IN_SECONDS) throw new UsageError(`--stand-in-seconds takes a whole number from 1 to ${MAX_STAND_IN_SECONDS}`);
+      options.standInSeconds = Number(text);
     } else if (arg === '--after' && action === 'sr-log') {
       const value = Number(rest[++at]);
       if (!Number.isInteger(value) || value < 0) throw new UsageError('--after takes the number of speech lines already read');
@@ -245,6 +287,7 @@ function parse(argv) {
   if (action === 'extend' && !options.hours) throw new UsageError('extend needs --hours');
   if (action === 'shell' && !options.command.join(' ').trim()) throw new UsageError('dev-app shell needs a command');
   if (action === 'worker-start' && !options.coordinatorPort) throw new UsageError('worker-start needs --coordinator-port');
+  if (options.standInSeconds !== null && !options.claudeStandIn) throw new UsageError('--stand-in-seconds goes with --claude-stand-in');
   if (options.macOnly && options.pcOnly) throw new UsageError('--mac and --pc cannot be used together');
   if (options.pcOnly && options.mode === 'packaged') throw new UsageError('a signed package needs a Mac, so it cannot use --pc');
   if (options.unlockSigning && options.mode !== 'packaged') throw new UsageError('--signing-password-stdin requires --packaged');
@@ -1097,6 +1140,76 @@ async function revokeWorkerNode(port, nodeId, write) {
   return { ok: false, revoked: false };
 }
 
+/**
+ * Waits until the copy lists the stand-in worker's default Claude sign-in as signed in, the sign-in a Plan Queue job
+ * needs before it is placed there, and gives that entry, or `{ error }` saying what the copy showed instead.
+ */
+async function standInSignIn(port, nodeId) {
+  const target = await firstPageOf(port);
+  if (!target) return { error: 'the copy does not answer' };
+  if (typeof WebSocket === 'undefined') return { error: 'this Node has no WebSocket to ask the copy with' };
+  const id = JSON.stringify(nodeId);
+  const done = await targetEvaluate(port, target.id, `(async () => {
+    const api = window.electronAPI;
+    if (!api || !api.remoteNodeList) return { error: 'the copy has no remote node controls' };
+    for (let tries = 0; ; tries += 1) {
+      const listed = await api.remoteNodeList();
+      if (!listed || !Array.isArray(listed.data)) return { error: 'the copy did not list its nodes' };
+      const node = listed.data.find(row => row.id === ${id});
+      const signIns = node && node.capabilities ? node.capabilities.signIns : undefined;
+      const claude = Array.isArray(signIns) ? signIns.find(entry => entry.provider === 'claude' && entry.profileId === 'legacy') : undefined;
+      if (claude && claude.state === 'signed-in') return { signIn: claude };
+      const seen = !node ? 'the node is not listed' : !Array.isArray(signIns) ? 'the worker has reported no sign-ins'
+        : claude ? 'Claude is ' + claude.state : 'the worker reported no Claude sign-in';
+      if (tries >= ${STAND_IN_SIGN_IN_WAIT_SECONDS / 2}) return { error: seen + ' after ${STAND_IN_SIGN_IN_WAIT_SECONDS} seconds' };
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  })()`, (STAND_IN_SIGN_IN_WAIT_SECONDS + 15) * 1000);
+  const signIn = done.value?.signIn;
+  if (!signIn) return { error: done.error ?? done.value?.error ?? 'the copy gave no answer' };
+  // Any other account means the worker read a real sign-in on the PC instead of its stand-in.
+  if (signIn.identity !== STAND_IN_IDENTITY) return { error: 'Claude is signed in, but not as the stand-in\'s placeholder account' };
+  return { signIn: { state: signIn.state, identity: signIn.identity } };
+}
+
+/**
+ * Whether the copy still holds the piped pairing token unused, with long enough left. Otherwise the copy only refuses it once
+ * the worker runs on the PC ("Invalid or expired pairing token"), which says nothing of why. Only the token's SHA-256 goes to
+ * the copy, which compares it with the hashes of its own unused tokens. `{ ok: true }` or `{ error }`, in plain words.
+ */
+async function pairingTokenHeld(port, token) {
+  const target = await firstPageOf(port);
+  if (!target) return { error: 'the copy does not answer, so the pairing token could not be checked' };
+  if (typeof WebSocket === 'undefined') return { error: 'this Node has no WebSocket, so the pairing token could not be checked with the copy' };
+  const digest = JSON.stringify(crypto.createHash('sha256').update(token).digest('hex'));
+  const done = await targetEvaluate(port, target.id, `(async () => {
+    const api = window.electronAPI;
+    if (!api || !api.remoteNodeListPairings) return { error: 'the copy has no remote node controls' };
+    const listed = await api.remoteNodeListPairings();
+    if (!listed || !Array.isArray(listed.data)) return { error: 'the copy did not list its pairing tokens' };
+    for (const pairing of listed.data) {
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(pairing.token))));
+      if (Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('') === ${digest}) return { held: true, expiresAt: pairing.expiresAt };
+    }
+    return { held: false };
+  })()`, CDP_LIMIT_MS);
+  const value = done.value;
+  if (!value || value.error || typeof value.held !== 'boolean') {
+    return { error: `the pairing token could not be checked with the copy: ${done.error ?? value?.error ?? 'it gave no answer'}` };
+  }
+  if (!value.held) {
+    return { error: `the copy on port ${port} holds no unused pairing token matching the one piped in. Issue one in this copy `
+      + '(electronAPI.remoteNodeIssuePairing) and pipe only its token, the bare text with no quotes or JSON around it; a token '
+      + 'that was used, has run out or came from another Harness is refused the same way' };
+  }
+  const left = Math.floor((Number(value.expiresAt) - Date.now()) / 1000);
+  if (!(left >= TOKEN_MARGIN_SECONDS)) {
+    return { error: `the pairing token piped in runs out in ${Math.max(left, 0)} seconds, too soon for the worker to register with it. `
+      + `Issue one that lasts at least ${TOKEN_MARGIN_SECONDS} seconds (without ttlMs it lasts an hour)` };
+  }
+  return { ok: true };
+}
+
 /** The record that a copy on another computer may have a worker on the PC, kept here until that worker is confirmed stopped. */
 function workerRecordFile(env, port) {
   return path.join(stateDir(env), `${port}.worker.json`);
@@ -1130,8 +1243,38 @@ async function coordinatorAddress(copyOn, port, coordinatorPort, write) {
   return null;
 }
 
-async function workerStart({ options, env, write, secretInput }) {
+/**
+ * The worker program built from this checkout, gzipped, or null when it could not be built (the reason is written).
+ * Built the way the worker's own updater builds it (build-worker-agent.ts with AIO_WORKER_BUILD_OUTFILE), into a folder
+ * of its own that is removed again, so nothing in the checkout is touched but its ignored dist/worker-tools.
+ */
+function buildWorkerBundle(write) {
+  const root = path.resolve(__dirname, '..', '..');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'aio-worker-bundle-'));
+  const outfile = path.join(folder, 'worker-agent', 'index.js');
+  try {
+    write('dev-app: building the worker program from this checkout for the stand-in worker\n');
+    execFileSync(process.execPath, [path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'build-worker-agent.ts'], {
+      cwd: root, env: { ...process.env, AIO_WORKER_BUILD_OUTFILE: outfile }, stdio: ['ignore', 'ignore', 'pipe'], timeout: WORKER_BUILD_LIMIT_MS,
+    });
+    return zlib.gzipSync(fs.readFileSync(outfile), { level: 9 });
+  } catch (err) {
+    const detail = String(err.stderr || err.message).trim().split('\n').slice(-3).join(' ').slice(0, 300);
+    write(`dev-app: the worker program could not be built from this checkout: ${detail}\n`);
+    return null;
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+async function workerStart({ options, env, write, secretInput, buildBundle }) {
   const { port, coordinatorPort, codexLoginIdentity } = options;
+  const standInSeconds = options.claudeStandIn ? options.standInSeconds ?? DEFAULT_STAND_IN_SECONDS : null;
+  // Read before anything is sent, so a checkout with no stand-in fails here, plainly, and not on the PC.
+  const standIn = standInSeconds === null ? null : fs.readFileSync(STAND_IN_FILE).toString('base64');
+  // A stand-in worker runs this checkout's worker program: the one installed on the PC may predate its isolation from the PC's real sign-ins.
+  const bundle = standInSeconds === null ? null : buildBundle(write);
+  if (standInSeconds !== null && !bundle) return 1;
   const found = await windowsMachineFor(env, port, true, write, true);
   if (!found) return 1;
   const { machine, copyOn } = found;
@@ -1140,6 +1283,16 @@ async function workerStart({ options, env, write, secretInput }) {
   if (copyOn && !address) return 1;
   const token = await readSecretPipe(secretInput, 15_000, 'The pairing token');
   try {
+    // The pipe's own bytes, minus a trailing newline: the secret is never made into a string here.
+    let end = token.length;
+    while (end > 0 && [0x0a, 0x0d, 0x20].includes(token[end - 1])) end -= 1;
+    // A stand-in start has taken a minute to build by now, and the copy answers its debugging port (the sign-in wait below
+    // needs it too), so the token is checked with the copy before the PC is asked anything.
+    const held = standInSeconds === null ? null : await pairingTokenHeld(port, token.subarray(0, end));
+    if (held?.error) {
+      write(`dev-app: no worker was started: ${held.error}.\n`);
+      return 1;
+    }
     const { script, sent: placed } = await sendScript(machine, null);
     if (placed.code !== 0 || placed.timedOut) {
       write(`dev-app: ${machine.label} could not be reached\n`);
@@ -1152,12 +1305,12 @@ async function workerStart({ options, env, write, secretInput }) {
       fs.mkdirSync(stateDir(env), { recursive: true });
       fs.writeFileSync(workerRecordFile(env, port), `${JSON.stringify({ host: machine.host, copyHost: copyOn.host, port, startedAt: started })}\n`);
     }
-    // The pipe's own bytes, minus a trailing newline: the secret is never made into a string here.
-    let end = token.length;
-    while (end > 0 && [0x0a, 0x0d, 0x20].includes(token[end - 1])) end -= 1;
-    const input = Buffer.concat([token.subarray(0, end), Buffer.from('\n')]);
-    // The account comes before the address, `-` standing for none.
-    const extra = address ? ` ${codexLoginIdentity ?? '-'} ${address}` : codexLoginIdentity ? ` ${codexLoginIdentity}` : '';
+    const input = Buffer.concat([token.subarray(0, end), Buffer.from(standIn === null ? '\n' : `\n${standIn}\n${bundle.toString('base64')}\n`)]);
+    // In order: the Codex sign-in account, the coordinator's address, the stand-in's work time; `-` stands for none, and
+    // what none follows is left off.
+    const positional = [codexLoginIdentity ?? '-', address ?? '-', standInSeconds === null ? '-' : String(standInSeconds)];
+    while (positional.length && positional[positional.length - 1] === '-') positional.pop();
+    const extra = positional.length ? ` ${positional.join(' ')}` : '';
     const ran = await sshCommand(machine, `bash ${script} devapp-worker-start ${port} ${coordinatorPort}${extra}`, { input, timeoutMs: WORKER_LIMIT_MS });
     input.fill(0);
     const result = resultOf(ran.stdout);
@@ -1178,9 +1331,18 @@ async function workerStart({ options, env, write, secretInput }) {
     }
     write(`dev-app: the Windows worker "${result.name}" (node ${result.nodeId}) is connected to the copy on port ${port}. Its workspace `
       + `is ${result.workspace}. Stop it with: node ${__filename} worker-stop --port ${port}\n`);
+    // The stand-in is only of use once the copy sees its Claude sign-in: the Plan Queue places no job before that.
+    const claude = standInSeconds === null ? null : await standInSignIn(port, result.nodeId);
+    if (claude?.error) {
+      write(`dev-app: the copy does not show the stand-in worker signed in to Claude: ${claude.error}. The worker is still running; `
+        + `stop it with: node ${__filename} worker-stop --port ${port}\n`);
+      return 1;
+    }
+    if (claude) write(`dev-app: the copy shows the worker signed in to Claude as ${claude.signIn.identity}, so the Plan Queue can place jobs there.\n`);
     write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({
       computer: computerName(machine), port, startedAt: started, joined: result.joined, nodeId: result.nodeId, name: result.name,
       workspace: result.workspace, folder: result.folder, codexLoginPolicy: result.codexLoginPolicy === true,
+      ...(standInSeconds === null ? {} : { claudeStandIn: result.claudeStandIn === true, standInSeconds, claudeSignIn: claude.signIn }),
       ...(copyOn ? { copyComputer: computerName(copyOn), coordinatorAddress: address } : {}),
     })}\n`);
     return 0;
@@ -1231,6 +1393,38 @@ async function stopWorker({ machine, port, env, write }) {
   write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result, nodeRevoked: revoked.revoked })}\n`);
   if (clean && revoked.ok) fs.rmSync(workerRecordFile(env, port), { force: true });
   return clean && revoked.ok ? 0 : 1;
+}
+
+/**
+ * worker-hold and worker-resume: one call to the far script, then what it answered. Neither removes anything, so there is
+ * no revoke and no record to clear; the worker stays the copy's until worker-stop. 0 when the worker is as asked.
+ */
+async function workerHoldOrResume(action, { options, env, write }) {
+  const { port } = options;
+  const found = await windowsMachineFor(env, port, action === 'resume', write, true);
+  if (!found) return 1;
+  const { machine } = found;
+  const { script, sent: placed } = await sendScript(machine, null);
+  if (placed.code !== 0 || placed.timedOut) {
+    write(`dev-app: ${machine.label} could not be reached\n`);
+    return 1;
+  }
+  const ran = await sshCommand(machine, `bash ${script} devapp-worker-${action} ${port}`, { timeoutMs: WORKER_LIMIT_MS });
+  const result = ran.code !== 0 || ran.timedOut ? null : resultOf(ran.stdout);
+  if (!result) {
+    write(`dev-app: ${machine.label} gave no answer to worker-${action}${ran.timedOut ? ' in time' : ''}. Look with: node ${__filename} status\n`);
+    return 1;
+  }
+  write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({ computer: computerName(machine), port, ...result })}\n`);
+  const done = action === 'hold' ? result.status === 'held' && result.processGone === true : result.status === 'resumed';
+  if (!done) {
+    write(`dev-app: the worker for port ${port} was not ${action === 'hold' ? 'held' : 'resumed'}: ${result.reason ?? 'its processes could not be confirmed gone'}.\n`);
+    return 1;
+  }
+  write(action === 'hold'
+    ? `dev-app: the worker for port ${port} is held: its processes are gone and its node stays the copy's. The copy notices in about 30 seconds. Bring it back with: node ${__filename} worker-resume --port ${port}\n`
+    : `dev-app: the worker for port ${port} is back as node ${result.nodeId}${result.joined ? ' (it was already running)' : ''}.\n`);
+  return 0;
 }
 
 async function workerStop({ options, env, write }) {
@@ -1367,13 +1561,13 @@ async function seed({ options, env, write, evaluate }) {
 
 /**
  * Resolves with the exit code. `commonDir` (the Harness repository's git folder), `answers` (whether a debugging port
- * answers), `localLoad` (this Mac's load) and `secretInput` (where a pairing token is piped in) are only ever different
- * in tests.
+ * answers), `localLoad` (this Mac's load), `secretInput` (where a pairing token is piped in) and `buildBundle` (builds the
+ * worker program a stand-in worker runs) are only ever different in tests.
  */
 async function main(argv, {
   cwd = process.cwd(), env = process.env, write = text => process.stdout.write(text),
   commonDir = gitPath(__dirname, '--git-common-dir'), answers = answersOnPort, localLoad = thisMacLoad, evaluate = cdpEvaluate,
-  secretInput = process.stdin,
+  secretInput = process.stdin, buildBundle = buildWorkerBundle,
 } = {}) {
   try {
     const { action, options } = parse(argv);
@@ -1385,8 +1579,9 @@ async function main(argv, {
     if (action === 'stop') return await stop({ options, env, write });
     if (action === 'extend') return await extend({ options, env, write });
     if (action === 'shell') return await shell({ options, env, write });
-    if (action === 'worker-start') return await workerStart({ options, env, write, secretInput });
+    if (action === 'worker-start') return await workerStart({ options, env, write, secretInput, buildBundle });
     if (action === 'worker-stop') return await workerStop({ options, env, write });
+    if (action === 'worker-hold' || action === 'worker-resume') return await workerHoldOrResume(action.slice('worker-'.length), { options, env, write });
     if (action === 'seed') return await seed({ options, env, write, evaluate });
     if (action.startsWith('sr-')) return await screenReader(action.slice(3), { options, env, write });
     const root = harnessRoot(cwd, commonDir);

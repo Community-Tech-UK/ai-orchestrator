@@ -322,6 +322,36 @@ address, and the receipt adds `copyComputer` and `coordinatorAddress`. `worker-s
 and revokes the worker first. If the copy was lost without a stop, the worker ends by itself 4 hours after it started (the next
 copy started on the PC removes it).
 
+A check that needs a worker which **reports Claude as signed in but does no real work** (Plan Queue placement, waiting,
+limits: LT-B2a to LT-B2c) adds `--claude-stand-in [--stand-in-seconds <1-3600>]` to `worker-start` (default 120 seconds per
+turn). The worker gets a `claude` of its own in its `home\bin` folder, which that worker (only a worker whose config asks for
+isolated sign-ins) searches before any Claude installed on the PC. It answers `auth status` as signed in with a placeholder
+account and, for each turn, waits that long and reports success changing nothing (`scripts/remote-checks/claude-limit-stand-in.js`).
+The start then waits (up to 180 seconds) until the copy lists that sign-in, which is what the Plan Queue needs before it places a
+job there, and puts it in the receipt as `claudeSignIn`; if the copy never shows it, the start exits 1 saying what the copy showed.
+In the copy the sign-ins are in `remoteNodeList()`'s `data[i].capabilities.signIns`, not a top-level field.
+Pipe the **bare** token: a script that prints the token as JSON gives it in quotes, which the copy refuses as "Invalid or
+expired pairing token" (seen 10 December 2026). Before the PC is asked anything the start checks, by the token's hash, that
+the copy holds it unused with at least 120 seconds left, and exits 1 saying so if not.
+No real login is copied and no provider is contacted. `worker-hold --port <p>` ends only that worker's processes (the copy sees
+the computer go away after about 30 seconds, and keeps what it saved for it); `worker-resume --port <p>` starts it again from
+its own folder as the **same node**; `worker-stop` still removes and revokes it. A live-test copy keeps its own test-machine
+file at `<data folder>/remote-checks/config.json` (never the computer's real `~/.ai-orchestrator/remote-checks/config.json`).
+Make the stand-in the copy's "test Mac" with this switched off, then use the copy's own Computers and Plan Queue controls:
+
+```bash
+node .../dev-app.js shell --port <p> 'mkdir -p "$AIO_DEV_USER_DATA_PATH/remote-checks" && printf "%s\n" \
+  "{\"host\":\"stand-in-test-mac\",\"label\":\"the test Mac\",\"platform\":\"darwin\",\"nodeName\":\"lt-disposable-windows-worker\",\"useThisMac\":false}" \
+  > "$AIO_DEV_USER_DATA_PATH/remote-checks/config.json"'
+# then, over CDP at http://127.0.0.1:<p>, with the receipt's node id:
+#   electronAPI.computersChangeQueueJobs({nodeId, change: {takesJobs: true, jobsAtOnce: 1}})      # B2c's limit
+#   electronAPI.computersCheckQueueProject({nodeId, repoRoot})   # once the fixture run below has made the queue work in repoRoot
+#   electronAPI.planQueueLiveTestFixtureStart({parentInstanceId, routing: {workers: ['claude'], verifiers: ['claude']}, workload: 'small'})
+#   B2a: worker-hold, start the run, read the job's reason, worker-resume.  B2b: hold past ten minutes.  B2c: three jobs, limit 1.
+```
+
+Only the fixture folder named for the owned port is ever touched; the installed Harness's port 4878 stays refused.
+
 ### A Windows screen reader on a `--windows` copy — what NVDA announces, as text
 
 A check that needs to know what a real screen reader says (a tooltip host, a badge, an icon button) starts the copy with

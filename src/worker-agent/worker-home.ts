@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
+import { ISOLATED_WORKER_CLI_DIR_ENV } from '../main/cli/cli-environment';
 
 /** One checkout owns one worker. The installer writes an absolute path here. */
 export const WORKER_HOME_MARKER = '.aio-worker-home';
@@ -24,9 +25,40 @@ export function isDefaultWorkerHome(home: string): boolean {
     : resolved === DEFAULT_WORKER_HOME;
 }
 
-/** Provider accounts are deliberately shared by both workers for this OS user. */
-export function workerProviderStateRoot(workerHome: string, serviceMode: boolean): string {
-  return serviceMode ? workerHome : DEFAULT_WORKER_HOME;
+/**
+ * Provider accounts are deliberately shared by both workers for this OS user. A disposable worker that asks for isolated
+ * state keeps its own, so it never reads or reports this computer's real sign-ins.
+ */
+export function workerProviderStateRoot(workerHome: string, serviceMode: boolean, isolated = false): string {
+  return serviceMode || isolated ? workerHome : DEFAULT_WORKER_HOME;
+}
+
+/**
+ * An isolated worker's own folders, inside its home: its default (no account profile) Claude and Codex sign-ins, and
+ * the commands it finds before any installed on this computer (the disposable fixture puts its stand-in `claude` there).
+ */
+export function isolatedWorkerFolders(workerHome: string): { claudeConfigDir: string; codexHome: string; cliDir: string } {
+  return {
+    claudeConfigDir: path.join(workerHome, 'claude-default'),
+    codexHome: path.join(workerHome, 'codex-default'),
+    cliDir: path.join(workerHome, 'bin'),
+  };
+}
+
+/**
+ * Points this worker process at its provider state: the shared root, or (isolated) folders of its own. A worker that is
+ * not isolated clears any inherited command folder, so only the config file can redirect which `claude` it runs.
+ */
+export function applyWorkerProviderStateEnv(workerHome: string, serviceMode: boolean, isolated: boolean): void {
+  process.env['AI_ORCHESTRATOR_STATE_ROOT'] = workerProviderStateRoot(workerHome, serviceMode, isolated);
+  if (!isolated) {
+    delete process.env[ISOLATED_WORKER_CLI_DIR_ENV];
+    return;
+  }
+  const folders = isolatedWorkerFolders(workerHome);
+  process.env['CLAUDE_CONFIG_DIR'] = folders.claudeConfigDir;
+  process.env['CODEX_HOME'] = folders.codexHome;
+  process.env[ISOLATED_WORKER_CLI_DIR_ENV] = folders.cliDir;
 }
 
 export function workerRelayHostName(home: string): string {

@@ -69,7 +69,7 @@ import {
   COORDINATOR_PROBE_TIMEOUT_MS,
 } from './coordinator-network-readiness';
 import { LocalNetworkEvidence } from './local-network-evidence';
-import { isDefaultWorkerHome, workerProviderStateRoot, workerRelayHostName } from './worker-home';
+import { isDefaultWorkerHome, applyWorkerProviderStateEnv, workerRelayHostName } from './worker-home';
 import { WorkerTestBrowser } from './worker-test-browser';
 import { WorkerClaudeToken } from './worker-claude-token';
 import { WorkerProviderKey } from './worker-provider-key';
@@ -173,7 +173,7 @@ export class WorkerAgent extends EventEmitter {
     this.nodeExecutor = new WorkerNodeExecutor(() => configuredNodeExecRoots(config));
     // Both user-session workers use this computer's existing provider sign-ins.
     // Service mode retains its separate service account storage.
-    process.env['AI_ORCHESTRATOR_STATE_ROOT'] = workerProviderStateRoot(path.dirname(this.configPath), serviceMode);
+    applyWorkerProviderStateEnv(path.dirname(this.configPath), serviceMode, config.isolatedProviderState === true);
     this.codexDeviceLogin = new WorkerCodexDeviceLogin({ config, getSocket: () => this.ws,
       getRegistered: () => this.registrationAccepted, getToken: () => this.config.nodeToken ?? this.config.authToken });
     this.claudeToken = new WorkerClaudeToken({ config, getSocket: () => this.ws,

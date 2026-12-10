@@ -2,8 +2,11 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { changeTestMachine, findTestMachineSshTarget, readRunLog, readTestMachines, readUseThisMac, setUseThisMac, summariseWorkToday } from './test-machine-file';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { harnessLiveTestDataPath } from '../app/live-test-context';
+import { changeTestMachine, findTestMachineSshTarget, readRunLog, readTestMachines, readUseThisMac, remoteChecksDir, setUseThisMac, summariseWorkToday } from './test-machine-file';
+
+vi.mock('../app/live-test-context', () => ({ harnessLiveTestDataPath: vi.fn(() => null) }));
 
 const require = createRequire(import.meta.url);
 const { readConfig } = require('../../../scripts/remote-checks/route.js') as {
@@ -12,6 +15,8 @@ const { readConfig } = require('../../../scripts/remote-checks/route.js') as {
 
 const dirs: string[] = [];
 afterEach(() => {
+  vi.mocked(harnessLiveTestDataPath).mockReturnValue(null);
+  vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -168,5 +173,30 @@ describe('finding the ssh target of a test machine', () => {
   it('says there is none when the machine or the file is missing', () => {
     expect(findTestMachineSshTarget('windows-pc', folder(LISTED))).toBeNull();
     expect(findTestMachineSshTarget('ct-test-mac', folder(null))).toBeNull();
+  });
+});
+
+describe('where the file is', () => {
+  it('is the computer\'s own folder in a normal app', () => {
+    vi.stubEnv('AIO_REMOTE_CHECKS_DIR', '');
+    expect(remoteChecksDir()).toMatch(/[\\/]\.ai-orchestrator[\\/]remote-checks$/);
+  });
+
+  it('is a folder in the copy\'s own profile in a live-test copy, so the real file is never read or changed', () => {
+    vi.stubEnv('AIO_REMOTE_CHECKS_DIR', '');
+    vi.mocked(harnessLiveTestDataPath).mockReturnValue('/tmp/aio-lt-example');
+    expect(remoteChecksDir()).toBe(join('/tmp/aio-lt-example', 'remote-checks'));
+  });
+
+  it('lets AIO_REMOTE_CHECKS_DIR choose in either', () => {
+    vi.stubEnv('AIO_REMOTE_CHECKS_DIR', '/somewhere/else');
+    vi.mocked(harnessLiveTestDataPath).mockReturnValue('/tmp/aio-lt-example');
+    expect(remoteChecksDir()).toBe('/somewhere/else');
+  });
+
+  it('names a stand-in worker as the test Mac from a file the copy owns, with this Mac switched off', () => {
+    const dir = folder({ host: 'stand-in-test-mac', label: 'the test Mac', platform: 'darwin', nodeName: 'lt-disposable-windows-worker', useThisMac: false });
+    expect(readTestMachines(dir)).toMatchObject([{ label: 'the test Mac', nodeName: 'lt-disposable-windows-worker', platform: 'darwin' }]);
+    expect(readUseThisMac(dir)).toBe(false);
   });
 });

@@ -11,13 +11,21 @@
  *
  * Do this before creating the session: the choice is made when the session is created.
  *
- * Behaviour: answers `--version` and `--help`; otherwise speaks the stream-json protocol. On each
- * user message it replies with a rejected `rate_limit_event` whose reset is
- * AIO_STAND_IN_RESET_MINUTES (default 3) ahead, then a 429 error result. It never contacts a provider.
- * Each reply is appended to AIO_STAND_IN_LOG when that is set, so a test can see whether it ran.
+ * Behaviour: answers `--version`, `--help` and `auth status [--json]` (signed in, as a placeholder account at
+ * example.invalid); otherwise speaks the stream-json protocol. On each user message it replies with a rejected
+ * `rate_limit_event` whose reset is AIO_STAND_IN_RESET_MINUTES (default 3) ahead, then a 429 error result. It never
+ * contacts a provider. Each reply is appended to AIO_STAND_IN_LOG when that is set, so a test can see whether it ran.
+ *
+ * With a `claude-stand-in.json` of `{"mode":"work","workSeconds":N}` beside this script it is the `claude` of a
+ * disposable queue worker instead (dev-app.js worker-start --claude-stand-in puts both in that worker's own command
+ * folder): each user message is answered, after N seconds (default 30) of pretending to work, with a plain success
+ * result, so a job occupies its computer for a known time. Nothing is changed in any folder. The settings are a file,
+ * not variables set by the launcher, because Harness on Windows runs a `.cmd` launcher's script directly and never
+ * runs the launcher's other lines.
  */
 
 const fs = require('node:fs');
+const path = require('node:path');
 const readline = require('node:readline');
 const { randomUUID } = require('node:crypto');
 
@@ -38,11 +46,33 @@ if (args.includes('--help')) {
   process.exit(0);
 }
 
+if (args[0] === 'auth' && args[1] === 'status') {
+  log('auth-status');
+  process.stdout.write(`${JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'stand-in@example.invalid', subscriptionType: 'stand-in' })}\n`);
+  process.exit(0);
+}
+
 const flagValue = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const sessionId = flagValue('--session-id') || flagValue('--resume') || randomUUID();
 const minutes = Number(process.env.AIO_STAND_IN_RESET_MINUTES) > 0 ? Number(process.env.AIO_STAND_IN_RESET_MINUTES) : 3;
+const readSettings = () => {
+  try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'claude-stand-in.json'), 'utf8')) ?? {}; } catch (error) {
+    if (error.code === 'ENOENT') return {};
+    throw error;
+  }
+};
+const settings = readSettings();
+const works = settings.mode === 'work';
+const seconds = typeof settings.workSeconds === 'number' ? settings.workSeconds : Number.NaN;
+const workMs = (Number.isFinite(seconds) && seconds >= 0 ? seconds : 30) * 1000;
 const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
 let initialised = false;
+// A message being "worked on" when the input closes (a one-shot run) is still answered before the process ends.
+let working = 0;
+let inputClosed = false;
+const exitWhenIdle = () => {
+  if (inputClosed && working === 0) { log('exit'); process.exit(0); }
+};
 
 log('start', { sessionId, args: args.filter(arg => arg.startsWith('--')) });
 const lines = readline.createInterface({ input: process.stdin });
@@ -54,6 +84,19 @@ lines.on('line', line => {
     initialised = true;
     send({ type: 'system', subtype: 'init', session_id: sessionId, claude_code_version: '2.1.999', model: 'live-test-stand-in', tools: [] });
   }
+  if (works) {
+    working += 1;
+    setTimeout(() => {
+      send({
+        type: 'result', subtype: 'success', is_error: false, session_id: sessionId, result: 'Stand-in worked and changed nothing.',
+        duration_ms: workMs, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 },
+      });
+      log('worked', { workMs });
+      working -= 1;
+      exitWhenIdle();
+    }, workMs);
+    return;
+  }
   const resetsAt = Math.floor(Date.now() / 1000) + minutes * 60;
   send({ type: 'rate_limit_event', session_id: sessionId, rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt } });
   send({
@@ -63,5 +106,5 @@ lines.on('line', line => {
   });
   log('limit-reported', { resetsAt });
 });
-lines.on('close', () => { log('exit'); process.exit(0); });
+lines.on('close', () => { inputClosed = true; exitWhenIdle(); });
 process.on('SIGTERM', () => { log('exit'); process.exit(0); });

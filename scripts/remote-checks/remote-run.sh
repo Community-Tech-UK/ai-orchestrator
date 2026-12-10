@@ -15,8 +15,12 @@
 #   devapp-shell <port>                      run a script from stdin beside a copy
 #   devapp-extend <port> <hours>             keep a live copy longer, to 7 days after it started at most
 #   devapp-status                            list the copies here
-#   devapp-worker-start <port> <coordinator> [account|-] [tailnet address]   a disposable Windows worker for the copy on <port>
-#                                            (token on stdin), here or, with an address, on another computer; see below
+#   devapp-worker-start <port> <coordinator> [account|-] [tailnet address|-] [stand-in seconds|-]   a disposable Windows worker for the copy on <port>
+#                                            (token on stdin, then, when seconds are given, the stand-in Claude script and the gzipped
+#                                            worker program built from the caller's checkout, each as one base64 line),
+#                                            here or, with an address, on another computer; see below
+#   devapp-worker-hold <port>                end that worker's processes but keep its folder and node, so it can come back as the same computer
+#   devapp-worker-resume <port>              start a held worker again; it reconnects as the same node
 #   devapp-coordinator <port> <coordinator>  this computer's Tailscale address, and proof the copy's coordinator listens on it
 #   devapp-worker-stop <port>                stop it and remove its folder
 #   devapp-sr <start|focus|log|stop> <port> [seen] the Windows screen reader (NVDA) of a Windows desktop copy; see below
@@ -1556,7 +1560,7 @@ WINWORKER_START_SECONDS="${AIO_WINWORKER_START_SECONDS:-240}"
 # The Windows side's script, sent whole to PowerShell as a file in Windows's temp folder. It sits in a single-quoted
 # string here, so it can hold no single quote.
 WINWORKER_PS='
-param([string]$Action, [int]$Port, [int]$CoordinatorPort, [string]$LinuxAddress = "none", [string]$CoordinatorHost = "none")
+param([string]$Action, [int]$Port, [int]$CoordinatorPort, [string]$LinuxAddress = "none", [string]$CoordinatorHost = "none", [string]$Bundle = "")
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $root = Join-Path ([IO.Path]::GetTempPath()) "aio-lt-winworker-$Port"
@@ -1568,20 +1572,50 @@ function OwnProcesses {
   @(Get-CimInstance Win32_Process | Where-Object {
     ($_.Name -eq "node.exe" -or $_.Name -eq "cmd.exe") -and $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.IndexOf($mark, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
 }
-function Stop-Fixture {
-  # The node id is read before the folder goes: the copy keeps a record of the worker that signed in, which its owner must revoke.
-  $nodeId = $null
-  try { $nodeId = (Get-Content -Raw -LiteralPath "$root\home\worker-node.json" -ErrorAction Stop | ConvertFrom-Json).nodeId } catch { $nodeId = $null }
+function Read-NodeId {
+  try { return (Get-Content -Raw -LiteralPath "$root\home\worker-node.json" -ErrorAction Stop | ConvertFrom-Json).nodeId } catch { return $null }
+}
+# Ends the fixture processes and says whether none is left. The folder is not touched.
+function Stop-OwnProcesses {
   # taskkill complains about a process that has already gone (its parent took it down first); that is not a failure, and
   # to PowerShell its message is an error that would end this script. What counts is the check below.
   foreach ($p in OwnProcesses) { try { & taskkill.exe /PID $p.ProcessId /T /F 2>&1 | Out-Null } catch { $null = $_ } }
   $deadline = (Get-Date).AddSeconds(15)
   while ((OwnProcesses).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
-  $processGone = (OwnProcesses).Count -eq 0
+  return ((OwnProcesses).Count -eq 0)
+}
+function Stop-Fixture {
+  # The node id is read before the folder goes: the copy keeps a record of the worker that signed in, which its owner must revoke.
+  $nodeId = Read-NodeId
+  $processGone = Stop-OwnProcesses
   for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $root); $try++) {
     try { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 500 }
   }
   [pscustomobject]@{ processGone = $processGone; folderGone = -not (Test-Path -LiteralPath $root); nodeId = $nodeId }
+}
+# Starts the worker from the config already in the fixture and waits for the coordinator to accept it, as the same node
+# each time (its saved token is in its home). A stand-in Claude is in home\bin, which an isolated worker searches first itself.
+function Start-Worker($seconds) {
+  $node = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
+  if (-not $node) { return [pscustomobject]@{ ok = $false; reason = "Node is not installed on Windows"; process = $null } }
+  $entry = "$root\dist\worker-agent\index.js"
+  $config = "$root\home\worker-node.json"
+  # Started through cmd.exe without any redirection of its own, which makes Windows start it by shell execution: it then
+  # takes no handles from this script. A worker started with redirected output keeps the pipe to WSL open, so the caller
+  # waits for the worker to end (it waited out the whole start bound). The environment, token included, is still passed on.
+  $workerLine = "`"$node`" `"$entry`" --config `"$config`" > `"$root\worker.out`" 2> `"$root\worker.err`""
+  $process = Start-Process -FilePath "cmd.exe" -ArgumentList @("/d", "/s", "/c", "`"$workerLine`"") -WorkingDirectory $root -WindowStyle Hidden -PassThru
+  $deadline = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $deadline) {
+    if ($process.HasExited) { break }
+    if ((Test-Path -LiteralPath "$root\worker.out") -and (Select-String -Path "$root\worker.out" -Pattern "Registration accepted" -Quiet -ErrorAction SilentlyContinue)) {
+      return [pscustomobject]@{ ok = $true; reason = $null; process = $process }
+    }
+    Start-Sleep -Milliseconds 500
+  }
+  $tail = (Get-Content -Tail 4 -LiteralPath "$root\worker.out", "$root\worker.err" -ErrorAction SilentlyContinue) -join " | "
+  if ($tail.Length -gt 600) { $tail = $tail.Substring($tail.Length - 600) }
+  return [pscustomobject]@{ ok = $false; reason = ("the worker did not register with the coordinator: " + $tail); process = $process }
 }
 function Fail($reason) {
   $gone = Stop-Fixture
@@ -1593,6 +1627,26 @@ if ($Action -eq "stop") {
   Say ([ordered]@{ status = "stopped"; processGone = $gone.processGone; folderGone = $gone.folderGone; nodeId = $gone.nodeId })
   exit 0
 }
+# A held worker is only its processes ended: the folder, its saved node record and its token stay, so a resume is the same
+# computer coming back, with whatever the copy kept for it (taking jobs, its limit, its project checks).
+if ($Action -eq "hold" -or $Action -eq "resume") {
+  if (-not (Test-Path -LiteralPath "$root\home\worker-node.json")) { Say ([ordered]@{ status = "failed"; reason = "there is no worker here for that port" }); exit 0 }
+  if ($Action -eq "hold") {
+    $processGone = Stop-OwnProcesses
+    Say ([ordered]@{ status = "held"; processGone = $processGone; nodeId = (Read-NodeId); folder = $root })
+    exit 0
+  }
+  if ((OwnProcesses).Count -gt 0) { Say ([ordered]@{ status = "resumed"; joined = $true; nodeId = (Read-NodeId); folder = $root }); exit 0 }
+  $resumed = Start-Worker 60
+  if (-not $resumed.ok) {
+    # Back to held, so a failed resume leaves nothing running; the folder stays for a stop to remove.
+    $processGone = Stop-OwnProcesses
+    Say ([ordered]@{ status = "failed"; reason = $resumed.reason; processGone = $processGone; nodeId = (Read-NodeId) })
+    exit 0
+  }
+  Say ([ordered]@{ status = "resumed"; joined = $false; nodeId = (Read-NodeId); folder = $root; pid = $resumed.process.Id })
+  exit 0
+}
 if ($Action -ne "start") { Say ([ordered]@{ status = "failed"; reason = "unknown action" }); exit 0 }
 if (-not $env:AIO_WORKER_TOKEN) { Say ([ordered]@{ status = "failed"; reason = "no pairing token reached Windows" }); exit 0 }
 
@@ -1600,6 +1654,23 @@ if (-not $env:AIO_WORKER_TOKEN) { Say ([ordered]@{ status = "failed"; reason = "
 # checked again here, before it reaches a config file.
 $wantPolicy = "$($env:AIO_WORKER_CODEX_IDENTITY)"
 if ($wantPolicy -ne "" -and $wantPolicy -notmatch "^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,250}\.[A-Za-z]{2,24}$") { Say ([ordered]@{ status = "failed"; reason = "the Codex sign-in account is not a plain email address" }); exit 0 }
+# A claude of its own for the worker (dev-app.js worker-start --claude-stand-in): a script that answers as signed in and
+# does no work, and how many seconds a turn pretends to take. Both come from the caller and are checked again here.
+$standIn = "$($env:AIO_WORKER_CLAUDE_STAND_IN)"
+$standInSeconds = "$($env:AIO_WORKER_CLAUDE_STAND_IN_SECONDS)"
+if ($standIn -ne "" -and ($standIn -notmatch "^[A-Za-z0-9+/=]{1,200000}$" -or $standInSeconds -notmatch "^[1-9][0-9]{0,3}$" -or [int]$standInSeconds -gt 3600)) {
+  Say ([ordered]@{ status = "failed"; reason = "the stand-in Claude or its work time is not in the form expected" }); exit 0
+}
+$wantStandIn = if ($standIn -ne "") { $standInSeconds } else { "" }
+# A stand-in worker runs the worker program built from the checkout that asked for it (a gzip file the Linux side put in
+# this temp folder), not the installed one: the installed program may be older than the code that keeps a stand-in worker
+# off the real sign-ins of this computer. Without a stand-in the installed program is copied as it is and no file is sent.
+# The hash of the file tells a fixture that is already running whether it holds this same build.
+$bundleHash = ""
+if ($wantStandIn -ne "") {
+  if (-not $Bundle -or -not (Test-Path -LiteralPath $Bundle)) { Say ([ordered]@{ status = "failed"; reason = "the stand-in worker needs the worker program built from the checkout, and none reached Windows" }); exit 0 }
+  $bundleHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Bundle).Hash
+}
 # A copy on another computer is reached at the Tailscale address of that computer, and only there: 100.64.0.0/10, checked again here.
 $remoteHost = $CoordinatorHost -ne "none"
 if ($remoteHost) {
@@ -1616,8 +1687,12 @@ if ((OwnProcesses).Count -gt 0 -and (Test-Path -LiteralPath $config)) {
   $registered = (Test-Path -LiteralPath "$root\worker.out") -and (Select-String -Path "$root\worker.out" -Pattern "Registration accepted" -Quiet)
   $havePolicy = if ($existing.codexDeviceLogin -and $existing.codexDeviceLogin.enabled -eq $true) { "$($existing.codexDeviceLogin.expectedIdentity)" } else { "" }
   $sameUrl = if ($remoteHost) { $existing.coordinatorUrl -ceq "ws://${CoordinatorHost}:$CoordinatorPort" } else { $existing.coordinatorUrl -match "^ws://[0-9.]+:$CoordinatorPort$" }
-  if ($registered -and $havePolicy -ceq $wantPolicy -and $sameUrl) {
-    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne "") })
+  $haveStandIn = ""
+  if (Test-Path -LiteralPath "$root\home\bin\claude-stand-in.json") { $haveStandIn = "$((Get-Content -Raw -LiteralPath "$root\home\bin\claude-stand-in.json" | ConvertFrom-Json).workSeconds)" }
+  $haveBundle = ""
+  if (Test-Path -LiteralPath "$root\bundle.sha256") { $haveBundle = (Get-Content -Raw -LiteralPath "$root\bundle.sha256").Trim() }
+  if ($registered -and $havePolicy -ceq $wantPolicy -and $sameUrl -and $haveStandIn -ceq $wantStandIn -and $haveBundle -ceq $bundleHash) {
+    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne "") })
     exit 0
   }
 }
@@ -1643,6 +1718,15 @@ function Copy-Tree($from, $to, $skip) {
 }
 Copy-Tree "$installed\dist\worker-agent" "$root\dist\worker-agent" @()
 Remove-Item -LiteralPath "$root\dist\worker-agent\index.prev.js" -Force -ErrorAction SilentlyContinue
+if ($Bundle -ne "") {
+  # The checkout build replaces the installed program; its other files (hooks, the rtk tool) are the installed ones.
+  $packed = [IO.File]::OpenRead($Bundle)
+  try {
+    $unpacker = New-Object IO.Compression.GZipStream($packed, [IO.Compression.CompressionMode]::Decompress)
+    $program = [IO.File]::Create("$root\dist\worker-agent\index.js")
+    try { $unpacker.CopyTo($program) } finally { $program.Close(); $unpacker.Close() }
+  } catch { Fail "the worker program built from the checkout could not be unpacked" } finally { $packed.Close() }
+}
 foreach ($module in $modules.Keys) { Copy-Tree "$installed\node_modules\$module" "$root\node_modules\$module" $modules[$module] }
 
 $utf8 = New-Object Text.UTF8Encoding $false
@@ -1650,6 +1734,19 @@ $null = New-Item -ItemType Directory -Force -Path "$root\node_modules\electron"
 [IO.File]::WriteAllText("$root\node_modules\electron\package.json", "{`"name`":`"electron`",`"version`":`"0.0.0`",`"main`":`"index.js`"}", $utf8)
 [IO.File]::WriteAllText("$root\node_modules\electron\index.js", "module.exports = " + ("$installed\node_modules\electron\dist\electron.exe" | ConvertTo-Json) + ";", $utf8)
 [IO.File]::WriteAllText("$root\.aio-worker-home", "$root\home", $utf8)
+if ($standIn -ne "") {
+  # The own command folder of the worker (isolatedProviderState below): the worker searches it before every installed CLI, so
+  # this is the `claude` its sign-in check and its turns run, never the one installed on this computer. Harness runs the
+  # script named in claude.cmd directly, so the launcher carries nothing else; the settings file beside the script says
+  # it is the Claude of a worker and how long a turn takes.
+  $bin = "$root\home\bin"
+  $null = New-Item -ItemType Directory -Force -Path $bin
+  try { $standInBytes = [Convert]::FromBase64String($standIn) } catch { Fail "the stand-in Claude was not valid base64" }
+  [IO.File]::WriteAllBytes("$bin\claude-stand-in.js", $standInBytes)
+  [IO.File]::WriteAllText("$bin\claude-stand-in.json", ([ordered]@{ mode = "work"; workSeconds = [int]$standInSeconds } | ConvertTo-Json -Compress), $utf8)
+  [IO.File]::WriteAllText("$bin\claude.cmd", "@echo off`r`n`"$node`" `"$bin\claude-stand-in.js`" %*`r`n", $utf8)
+  [IO.File]::WriteAllText("$root\bundle.sha256", $bundleHash, $utf8)
+}
 # The copy runs in the Linux space on this PC. Windows normally reaches a port there on its own loopback (WSL copies the
 # listener over). When that forwarding is off or does not cover the port, the Linux address given in LinuxAddress (the
 # copy listens on every address) is the other way in; the worker is pointed at whichever answers.
@@ -1677,6 +1774,9 @@ $settings = [ordered]@{
 # Worker-local only: the coordinator cannot switch this on. The worker still refuses the route on a link that is not
 # verified TLS, and the login lands in this fixture home, which the stop removes with the rest of the folder.
 if ($wantPolicy -ne "") { $settings["codexDeviceLogin"] = [ordered]@{ enabled = $true; expectedIdentity = $wantPolicy } }
+# With the stand-in Claude the worker answers only as the stand-in: its sign-ins and account folders are its own, in this
+# fixture, so it never reads or reports the real Claude or Codex accounts of this computer. File only, like the policy above.
+if ($wantStandIn -ne "") { $settings["isolatedProviderState"] = $true }
 [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Depth 5), $utf8)
 
 $entry = "$root\dist\worker-agent\index.js"
@@ -1686,29 +1786,18 @@ $check = & $node $entry --self-check --config $config 2>&1 | Out-String
 $checkCode = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
 if ($checkCode -ne 0) { Fail ("the copied worker did not pass its own check: " + (($check -replace "\s+", " ").Trim() | Select-Object -First 1).Substring(0, [Math]::Min(500, $check.Length))) }
-# Started through cmd.exe without any redirection of its own, which makes Windows start it by shell execution: it then
-# takes no handles from this script. A worker started with redirected output keeps the pipe to WSL open, so the caller
-# waits for the worker to end (it waited out the whole start bound). The environment, token included, is still passed on.
-$workerLine = "`"$node`" `"$entry`" --config `"$config`" > `"$root\worker.out`" 2> `"$root\worker.err`""
-$process = Start-Process -FilePath "cmd.exe" -ArgumentList @("/d", "/s", "/c", "`"$workerLine`"") -WorkingDirectory $root -WindowStyle Hidden -PassThru
-$deadline = (Get-Date).AddSeconds(60)
-while ((Get-Date) -lt $deadline) {
-  if ($process.HasExited) { break }
-  if ((Test-Path -LiteralPath "$root\worker.out") -and (Select-String -Path "$root\worker.out" -Pattern "Registration accepted" -Quiet -ErrorAction SilentlyContinue)) {
-    Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $process.Id; codexLoginPolicy = ($wantPolicy -ne "") })
-    exit 0
-  }
-  Start-Sleep -Milliseconds 500
+$started = Start-Worker 60
+if ($started.ok) {
+  Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne "") })
+  exit 0
 }
-$tail = (Get-Content -Tail 4 -LiteralPath "$root\worker.out", "$root\worker.err" -ErrorAction SilentlyContinue) -join " | "
-if ($tail.Length -gt 600) { $tail = $tail.Substring($tail.Length - 600) }
-Fail ("the worker did not register with the coordinator: " + $tail)
+Fail $started.reason
 '
 
 # Runs the Windows script for one action and prints its result as this file's own result line. The token reaches Windows
 # only as an environment variable (WSLENV), never in a command line or a file.
 winworker_ps() {
-  local action="$1" port="$2" coordinator="${3:-0}" tailnet="${4:-none}" temp temp_here script out line linux_address
+  local action="$1" port="$2" coordinator="${3:-0}" tailnet="${4:-none}" temp temp_here script out line linux_address bundle_args
   cd "$WINDOWS_MOUNT/c" 2>/dev/null || true
   temp="$("$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -Command '[IO.Path]::GetTempPath()' 2>/dev/null < /dev/null | tr -d '\r')"
   case "$temp" in [A-Za-z]:\\*) ;; *) devapp_result failed 'Windows did not say where its temp folder is'; return 0 ;; esac
@@ -1716,13 +1805,19 @@ winworker_ps() {
   temp_here="$WINDOWS_MOUNT/$(printf '%s' "${temp:0:1}" | tr '[:upper:]' '[:lower:]')/$(printf '%s' "${temp:3}" | tr '\\' '/')"
   [ -n "$temp_here" ] && [ -d "$temp_here" ] || { devapp_result failed 'the Windows temp folder is not reachable from here'; return 0; }
   script="aio-lt-winworker-$port.ps1"
+  # The worker program of a stand-in worker goes beside the script, in the same temp folder, and is removed with it.
+  bundle_args=()
+  if [ "$action" = start ] && [ -n "${AIO_WORKER_BUNDLE_FILE:-}" ]; then
+    cp -- "$AIO_WORKER_BUNDLE_FILE" "$temp_here/aio-lt-winworker-$port.bundle.gz" || { devapp_result failed 'the worker program could not be put in the Windows temp folder'; return 0; }
+    bundle_args=(-Bundle "${temp}aio-lt-winworker-$port.bundle.gz")
+  fi
   # This Linux space's own address, the second way for Windows to reach the coordinator; a stop needs none, and a copy on
   # another computer is reached only at that computer's Tailscale address.
   [ "$action" != start ] || [ "$tailnet" != none ] || linux_address="$(linux_space_address)"
   printf '%s\n' "$WINWORKER_PS" > "$temp_here/$script"
   out="$("$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$temp$script" \
-    -Action "$action" -Port "$port" -CoordinatorPort "$coordinator" -LinuxAddress "${linux_address:-none}" -CoordinatorHost "$tailnet" 2>&1 < /dev/null | tr -d '\r')"
-  rm -f -- "$temp_here/$script"
+    -Action "$action" -Port "$port" -CoordinatorPort "$coordinator" -LinuxAddress "${linux_address:-none}" -CoordinatorHost "$tailnet" ${bundle_args[@]+"${bundle_args[@]}"} 2>&1 < /dev/null | tr -d '\r')"
+  rm -f -- "$temp_here/$script" "$temp_here/aio-lt-winworker-$port.bundle.gz"
   line="$(printf '%s\n' "$out" | grep '^AIO_WINWORKER_RESULT ' | tail -n 1)"
   if [ -n "$line" ]; then
     printf '%s%s\n' "$RESULT_PREFIX" "${line#AIO_WINWORKER_RESULT }"
@@ -1810,7 +1905,7 @@ winworker_stop_for_copy() {
   esac
 }
 
-# devapp-worker-do <action> <port> [coordinator port] [tailnet address]: the part of start and stop that runs under the lock. The worker's
+# devapp-worker-do <action> <port> [coordinator port] [tailnet address]: the part of start, stop, hold and resume that runs under the lock. The worker's
 # node id is kept in a file beside the lock, because the fixture folder that holds it is removed with the worker: a start
 # that was cut off after the worker signed in is cleaned up here with nobody listening, and the later stop must still be
 # able to say which node the copy has to revoke.
@@ -1833,10 +1928,16 @@ cmd_devapp_worker_do() {
 # PC lacks) and the worker joins its coordinator at that computer's Tailscale address: nothing about the copy is checked
 # here, and the worker is marked in winworker-<port>.remote so the tidy of a later start removes it after the copy's
 # standard limit even when nothing stops it sooner. The optional account (a plain email address, `-` for none) becomes the
-# worker's own Codex sign-in policy; it is no secret.
+# worker's own Codex sign-in policy; it is no secret. With stand-in seconds (a whole number from 1 to 3600) a second stdin
+# line carries the stand-in Claude script, base64 on one line: the worker gets a `claude` of its own that answers as signed
+# in and takes that long over each turn (scripts/remote-checks/claude-limit-stand-in.js). A third line carries the gzipped
+# worker program (dist/worker-agent/index.js) built from the caller's checkout, base64 on one line: a stand-in worker runs
+# that, because the installed worker program on this computer may predate the code that keeps it off the real sign-ins.
 cmd_devapp_worker_start() {
-  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" token dir code
+  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" standin_seconds="${5:-}" token standin bundle bundle_file dir code
   [ "$identity" != - ] || identity=
+  [ "$tailnet" != - ] || tailnet=
+  [ "$standin_seconds" != - ] || standin_seconds=
   { devapp_port_ok "$port" && devapp_port_ok "$coordinator"; } || { echo 'remote-run.sh: the ports must be numbers from 1024 to 65535' >&2; exit 4; }
   [ "$coordinator" != "$WINWORKER_PRODUCTION_COORDINATOR_PORT" ] || { echo "remote-run.sh: port $WINWORKER_PRODUCTION_COORDINATOR_PORT is the installed Harness's own" >&2; exit 4; }
   if [ -n "$identity" ]; then
@@ -1849,6 +1950,18 @@ cmd_devapp_worker_start() {
   IFS= read -r token
   case "$token" in '' | *[[:space:][:cntrl:]]*) echo 'remote-run.sh: the pairing token must be one word' >&2; exit 4 ;; esac
   [ "${#token}" -le 4096 ] || { echo 'remote-run.sh: the pairing token is too long' >&2; exit 4; }
+  standin=
+  bundle=
+  if [ -n "$standin_seconds" ]; then
+    case "$standin_seconds" in [1-9] | [1-9][0-9] | [1-9][0-9][0-9] | [1-9][0-9][0-9][0-9]) ;; *) echo 'remote-run.sh: the stand-in work time must be a whole number of seconds from 1 to 3600' >&2; exit 4 ;; esac
+    [ "$standin_seconds" -le 3600 ] || { echo 'remote-run.sh: the stand-in work time must be a whole number of seconds from 1 to 3600' >&2; exit 4; }
+    IFS= read -r standin
+    case "$standin" in '' | *[!A-Za-z0-9+/=]*) echo 'remote-run.sh: the stand-in Claude must be one line of base64' >&2; exit 4 ;; esac
+    [ "${#standin}" -le 200000 ] || { echo 'remote-run.sh: the stand-in Claude is too long' >&2; exit 4; }
+    IFS= read -r bundle
+    case "$bundle" in '' | *[!A-Za-z0-9+/=]*) echo 'remote-run.sh: the worker program must be one line of base64' >&2; exit 4 ;; esac
+    [ "${#bundle}" -le 16000000 ] || { echo 'remote-run.sh: the worker program is too long' >&2; exit 4; }
+  fi
   dir="$(devapp_dir "$port")"
   if [ -z "$tailnet" ] && ! { devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; }; then
     devapp_result failed 'there is no running Harness copy on that debugging port here'
@@ -1871,11 +1984,25 @@ cmd_devapp_worker_start() {
   else
     echo "$coordinator" > "$dir/winworker"
   fi
+  # The worker program is a file, not an environment variable: Windows limits one to 32,767 characters.
+  bundle_file=
+  if [ -n "$bundle" ]; then
+    bundle_file="$(mktemp "$DEVAPPS/winworker-$port.bundle.XXXXXX")" || { devapp_result failed 'the worker program could not be put on this computer'; return 0; }
+    if ! { printf '%s' "$bundle" | base64 -d > "$bundle_file" && gzip -t "$bundle_file"; } 2>/dev/null; then
+      rm -f -- "$bundle_file"
+      devapp_result failed 'the worker program sent is not a valid gzip file'
+      return 0
+    fi
+  fi
+  export AIO_WORKER_BUNDLE_FILE="$bundle_file"
   export AIO_WORKER_TOKEN="$token"
   export AIO_WORKER_CODEX_IDENTITY="$identity"
-  export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY${WSLENV:+:$WSLENV}"
-  unset token
+  export AIO_WORKER_CLAUDE_STAND_IN="$standin"
+  export AIO_WORKER_CLAUDE_STAND_IN_SECONDS="$standin_seconds"
+  export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS${WSLENV:+:$WSLENV}"
+  unset token bundle
   winworker_start_guarded "$port" "$coordinator" "$tailnet"
+  [ -z "$bundle_file" ] || rm -f -- "$bundle_file"
   return 0
 }
 
@@ -1939,6 +2066,22 @@ cmd_devapp_worker_stop() {
   case "$result" in *'"processGone":true'*'"folderGone":true'*) rm -f -- "$DEVAPPS/winworker-$port.remote" ;; esac
 }
 
+# devapp-worker-hold|devapp-worker-resume <port>: under the same lock as a start and a stop. Neither removes anything: a hold
+# ends the worker's processes and a resume starts them again from the folder, as the same node. Only the fixture folder named
+# for the port is ever touched, so they are safe to run with nothing there (they say so).
+winworker_hold_or_resume() {
+  local action="$1" port="${2:-}" result code
+  devapp_port_ok "$port" || exit 4
+  winworker_available || { devapp_result failed 'this computer has no Windows side, so there is no worker here'; return 0; }
+  mkdir -p "$DEVAPPS"
+  result="$(with_lock "$DEVAPPS/winworker-$port.lock" bash "$SELF" devapp-worker-do "$action" "$port")"
+  code=$?
+  [ "$code" -ne "$BUSY" ] || { devapp_result busy 'another start or stop of that worker is running'; return 0; }
+  printf '%s\n' "$result"
+}
+cmd_devapp_worker_hold() { winworker_hold_or_resume hold "$@"; }
+cmd_devapp_worker_resume() { winworker_hold_or_resume resume "$@"; }
+
 # devapp-coordinator <port> <coordinator port>, asked of the computer a copy runs on when its worker is to run on another:
 # this computer's own Tailscale address, and proof that the copy's coordinator accepts connections on it. The remote nodes
 # server of a copy listens on 127.0.0.1 unless its host setting says otherwise, which a worker on another computer
@@ -1995,7 +2138,9 @@ case "$command_name" in
   devapp-worker-start) cmd_devapp_worker_start "$@" ;;
   devapp-worker-do) cmd_devapp_worker_do "$@" ;;
   devapp-worker-stop) cmd_devapp_worker_stop "$@" ;;
+  devapp-worker-hold) cmd_devapp_worker_hold "$@" ;;
+  devapp-worker-resume) cmd_devapp_worker_resume "$@" ;;
   devapp-coordinator) cmd_devapp_coordinator "$@" ;;
   devapp-providers) cmd_devapp_providers ;;
-  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop|devapp-coordinator" >&2; exit 2 ;;
+  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop|devapp-worker-hold|devapp-worker-resume|devapp-coordinator" >&2; exit 2 ;;
 esac
