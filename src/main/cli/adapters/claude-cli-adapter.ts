@@ -37,7 +37,7 @@ import { resolveClaudeBashOutputMaxChars } from './claude-output-caps';
 import { computeTokenCost } from '../../../shared/data/model-pricing';
 import { ClaudeCompactionObserver } from './claude-compaction-observer';
 import { ClaudeNativeCompaction } from './claude-native-compaction';
-import { flushClaudeSubagentUsage, getClaudeSubagentTracker } from './claude-subagent-usage';
+import { drainClaudeSubagentUsage, flushClaudeSubagentUsage, getClaudeSubagentTracker } from './claude-subagent-usage';
 import { claudeSubagentTranscriptPath, claudeTranscriptLocation, locateClaudeSubagent } from './claude-subagent-meta';
 import { ClaudeBackgroundWorkTermination } from './claude-background-work-termination';
 import { nativeTranscriptExists, readLastClaudeCostState } from './claude-transcript-registry';
@@ -1415,6 +1415,7 @@ export class ClaudeCliAdapter extends BaseCliAdapter {
       this.processCliMessage(message);
     }
     this.reportStoppedHelpers();
+    drainClaudeSubagentUsage(this);
     this.nativeCompaction.cancel();
     this.residentSettlement.settle();
     this.livePermissions.dropAll('exited');

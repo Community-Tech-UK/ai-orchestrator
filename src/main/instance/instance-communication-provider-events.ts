@@ -3,7 +3,7 @@ import type { ClaudeSelfWakeupEvent } from '../cli/adapters/claude-cli-self-wake
 import type { CliAdapter } from '../cli/adapters/adapter-factory';
 import type { CliToolCall, TurnStartedEvent } from '../cli/adapters/base-cli-adapter';
 import type { CliAsyncWorkEvent } from '../cli/adapters/claude-cli-async-work';
-import { subagentAttributionDetails, type ClaudeSubagentUsage } from '../cli/adapters/claude-subagent-usage';
+import { retainClaudeSubagentRecorder, subagentAttributionDetails, type ClaudeSubagentUsage } from '../cli/adapters/claude-subagent-usage';
 import { recordClaudeCacheLifetime, type ClaudeCacheLifetime } from '../cli/adapters/claude-cache-lifetime';
 import type { Instance } from '../../shared/types/instance.types';
 import { recordCostAttribution } from '../core/system/cost-attribution';
@@ -53,8 +53,10 @@ export function bindRawAdapterProviderEvents(input: BindRawAdapterProviderEvents
 
   const lastSubagentPush = new Map<string, number>();
   const recordedSubagents = new Set<string>();
-  input.adapter.on('subagent_usage', (sample: ClaudeSubagentUsage) => {
-    if (input.isStale('subagent_usage') || recordedSubagents.has(sample.toolUseId)) return;
+  const recordSubagentUsage = (sample: ClaudeSubagentUsage): void => {
+    // A final sample is money already spent: a helper that stopped with its runtime reports after the session has
+    // moved on, so only live progress is dropped as stale.
+    if ((!sample.final && input.isStale('subagent_usage')) || recordedSubagents.has(sample.toolUseId)) return;
     const instance = input.getInstance?.();
     if (!instance) return;
     const now = Date.now();
@@ -70,7 +72,9 @@ export function bindRawAdapterProviderEvents(input: BindRawAdapterProviderEvents
       provider:'claude',instanceId:instance.id,sessionId:instance.sessionId,costSource:'unknown',costKnown:false,
       subagentUsage:true,includedInParentTurn:true,finalContextTokens:sample.finalContextTokens,toolUses:sample.toolUses,
       durationMs:sample.durationMs,toolUseId:sample.toolUseId,...subagentAttributionDetails(sample)});
-  });
+  };
+  input.adapter.on('subagent_usage', recordSubagentUsage);
+  retainClaudeSubagentRecorder(input.adapter, recordSubagentUsage);
   // Terminal provider turn failure is distinct from a broken adapter. The
   // send rejection still owns overflow/limit/auth recovery; this records the
   // canonical ending synchronously without teardown, hooks or a second notice.

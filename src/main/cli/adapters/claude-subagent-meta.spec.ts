@@ -145,7 +145,7 @@ describe('sumClaudeSubagentTranscriptUsage', () => {
   });
 
   it('gives up on an oversized transcript instead of reading it', () => {
-    write('agent-big.jsonl', 'x'.repeat(10 * 1024 * 1024 + 1));
+    write('agent-big.jsonl', 'x'.repeat(32 * 1024 * 1024 + 1));
     expect(sumClaudeSubagentTranscriptUsage(location, { agentId: 'big' })).toBeUndefined();
   });
 });

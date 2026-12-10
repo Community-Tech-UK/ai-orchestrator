@@ -5,6 +5,7 @@ import type { CliAdapter } from '../cli/adapters/adapter-factory';
 import type { Instance, OutputMessage } from '../../shared/types/instance.types';
 import { getSelfWakeupTracker, SelfWakeupTracker } from './self-wakeup-tracker';
 import { bindRawAdapterProviderEvents } from './instance-communication-provider-events';
+import { drainClaudeSubagentUsage, observeClaudeSubagentUsage } from '../cli/adapters/claude-subagent-usage';
 import {
   buildParsedToolResultEvidenceIngress,
   buildRawToolResultEvidenceIngress,
@@ -12,6 +13,34 @@ import {
 import type { CliAsyncWorkEvent } from '../cli/adapters/claude-cli-async-work';
 
 describe('raw adapter provider-event evidence ingress', () => {
+  it('records what a helper spent even when it stopped with a runtime the session has already left',()=>{
+    const adapter=new EventEmitter() as CliAdapter;
+    const records:unknown[]=[];
+    const unsubscribe=subscribeCostAttribution(record=>records.push(record));
+    bindRawAdapterProviderEvents({adapter,isStale:()=>true,emit:vi.fn(),getInstance:()=>evidenceInstance()});
+    const sample={toolUseId:'agent-tool',finalContextTokens:100,toolUses:2,durationMs:3,final:false};
+    adapter.emit('subagent_usage',sample);
+    adapter.emit('subagent_usage',{...sample,final:true,transcriptCost:0.5});
+    unsubscribe();
+    expect(records).toEqual([expect.objectContaining({subagentUsage:true,toolUseId:'agent-tool',helperTranscriptCost:0.5})]);
+  });
+
+  // Hibernation, fork and respawn remove the listeners first, then stop the process.
+  it('records an unfinished helper although teardown removed the listeners before stopping the process',()=>{
+    const adapter=new EventEmitter() as CliAdapter;
+    const records:unknown[]=[];
+    const unsubscribe=subscribeCostAttribution(record=>records.push(record));
+    bindRawAdapterProviderEvents({adapter,isStale:()=>false,emit:vi.fn(),getInstance:()=>evidenceInstance()});
+    observeClaudeSubagentUsage(adapter,{type:'system',subtype:'task_started',task_type:'local_agent',task_id:'a1',
+      tool_use_id:'agent-tool',is_backgrounded:true});
+    observeClaudeSubagentUsage(adapter,{type:'system',subtype:'task_progress',task_id:'a1',tool_use_id:'agent-tool',
+      usage:{total_tokens:100,tool_uses:2,duration_ms:3}});
+    adapter.removeAllListeners();
+    drainClaudeSubagentUsage(adapter);
+    unsubscribe();
+    expect(records).toEqual([expect.objectContaining({subagentUsage:true,toolUseId:'agent-tool',toolUses:2})]);
+  });
+
   it('records one finished subagent with parent identity and numeric telemetry only',()=>{
     const adapter=new EventEmitter() as CliAdapter;
     const records:unknown[]=[];

@@ -196,7 +196,8 @@ export interface ClaudeSubagentTranscriptUsage {
   models: string[];
 }
 
-const MAX_TRANSCRIPT_BYTES = 10 * 1024 * 1024;
+// The longest helpers write well over 10 MB, and they are the ones that cost most.
+const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
 const SAFE_MESSAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**

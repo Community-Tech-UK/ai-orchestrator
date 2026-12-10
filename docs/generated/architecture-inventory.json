@@ -6364,7 +6364,7 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 17603
+      "lines": 17720
     },
     {
       "path": "resources/browser-extension/background.js",
@@ -6572,7 +6572,7 @@
     },
     {
       "path": "src/main/cli/adapters/claude-cli-adapter.ts",
-      "lines": 2172
+      "lines": 2173
     },
     {
       "path": "src/main/channels/__tests__/channel-message-router.spec.ts",
@@ -6656,7 +6656,7 @@
     },
     {
       "path": "src/main/session/session-continuity.ts",
-      "lines": 1847
+      "lines": 1851
     },
     {
       "path": "src/main/desktop-gateway/desktop-gateway-service.spec.ts",

@@ -872,8 +872,12 @@ export class SessionContinuityManager extends EventEmitter {
    * and continue them. Scalar metadata only: unlike conversation content it is
    * persisted regardless of `persistSessionContent`. Merges by `toolUseId`
    * (newer entries win) and keeps the newest {@link MAX_STOPPED_HELPERS}. The
-   * save is queued before returning so it completes before any later shutdown
+   * save completes before returning, so it lands before any later shutdown
    * write. Never throws — an unrecorded helper must not abort a stop.
+   *
+   * This and {@link takeStoppedHelpers} write with `persistState`, never the
+   * save queue: restart and runtime changes call both while holding the
+   * non-reentrant session lock, which a queued save would wait on.
    */
   async persistStoppedHelpers(instanceId: string, helpers: StoppedHelper[]): Promise<boolean> {
     if (helpers.length === 0) return false;
@@ -900,7 +904,7 @@ export class SessionContinuityManager extends EventEmitter {
         .sort((a, b) => a.lastActivityAt - b.lastActivityAt)
         .slice(-MAX_STOPPED_HELPERS);
       this.dirty.add(instanceId);
-      await this.queueStateSaveAsync(instanceId);
+      await this.persistState(instanceId);
       return true;
     } catch (error) {
       logger.warn('Could not persist stopped helper agents', { instanceId, ...errorDiagnostic(error) });
@@ -933,7 +937,7 @@ export class SessionContinuityManager extends EventEmitter {
     if (helpers.length === 0) return null;
     this.dirty.add(instanceId);
     try {
-      await this.queueStateSaveAsync(instanceId);
+      await this.persistState(instanceId);
     } catch (error) {
       logger.warn('Could not save the stopped-helper take', { instanceId, ...errorDiagnostic(error) });
     }

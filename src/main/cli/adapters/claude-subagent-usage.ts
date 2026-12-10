@@ -1,6 +1,8 @@
+import { realpathSync } from 'node:fs';
 import { asUnknownRecord } from './claude-cli-adapter.types';
 import { ClaudeNativeHelpers } from './claude-native-helpers';
 import {
+  claudeSubagentTranscriptPath,
   locateClaudeSubagent,
   readClaudeSubagentTranscriptModel,
   sumClaudeSubagentTranscriptUsage,
@@ -68,6 +70,13 @@ export function subagentAttributionDetails(sample:ClaudeSubagentUsage) {
     ...(sample.transcriptCost!==undefined ? {helperTranscriptCost:sample.transcriptCost} : {}),
   };
 }
+/** One run of a helper, from its start frame. A resumed helper starts a new run under a new tool-use id. */
+interface HelperRun {
+  /** A background helper keeps running after the main turn that started it ends. */
+  background:boolean;
+  /** Started by another helper: it ends with that one, not with the main turn. */
+  nested:boolean;
+}
 const MAX_TRACKED=1000;
 const SAFE_MODEL=/^[A-Za-z0-9._\[\]:-]{1,100}$/;
 function remember<V>(map:Map<string,V>,key:string,value:V):void {
@@ -86,6 +95,19 @@ function transcriptUsageSince(now:ClaudeSubagentTranscriptUsage,before:ClaudeSub
     cacheWrite1hTokens:gain(now.cacheWrite1hTokens,before.cacheWrite1hTokens),
     models:now.models.slice(before.models.length),
   };
+}
+/**
+ * Helper transcript file -> whole-file totals already counted. A continued helper finishes again under a new tool-use id and the same agent id; only what its file gained since is booked.
+ * Shared by every tracker in the app run, not held per tracker: an account switch or restart replaces the adapter (and its tracker) while the helper's file carries on, and a fresh tracker would book the whole file a second time.
+ * Keyed by the file's real path, because every account profile's `projects/` folder links to one shared store. After an app restart a continued helper is counted from its start once.
+ */
+const countedByFile=new Map<string,ClaudeSubagentTranscriptUsage>();
+/** Test access to the shared counted-file map. */
+export function _countedHelperFilesForTesting():ReadonlyMap<string,ClaudeSubagentTranscriptUsage> {return countedByFile;}
+function countedKey(location:ClaudeTranscriptLocation,agentId:string):string|undefined {
+  const path=claudeSubagentTranscriptPath(location,agentId);
+  if (!path) return undefined;
+  try {return realpathSync(path);} catch {return path;}
 }
 /** Final samples are summed this long after the finish notification: the CLI appends the helper's own final transcript line just after it, so a sum taken at the notification frame books only part of the run (LT-1091). `flush()` settles earlier. */
 export const FINAL_SETTLE_MS=2000;
@@ -106,8 +128,7 @@ export class ClaudeSubagentUsageTracker {
   private readonly models=new Map<string,string>();
   /** Helper tool-use id -> agent id (names the helper's files). */
   private readonly agentIds=new Map<string,string>();
-  /** Helper agent id -> whole-file totals already counted. A continued helper finishes again under a new tool-use id and the same agent id; only what its file gained since is booked. Lives in the tracker, so after an app restart a continued helper is counted from its start once. */
-  private readonly counted=new Map<string,ClaudeSubagentTranscriptUsage>();
+  private readonly runs=new Map<string,HelperRun>();
   private location:ClaudeTranscriptLocationSource=null;
   constructor(options?:ClaudeSubagentUsageTrackerOptions) {
     this.onFinal=options?.onFinal;
@@ -132,9 +153,12 @@ export class ClaudeSubagentUsageTracker {
       && typeof raw['task_id']==='string' && typeof raw['tool_use_id']==='string') {
       this.ids.set(raw['task_id'],raw['tool_use_id']);
       remember(this.agentIds,raw['tool_use_id'],raw['task_id']);
+      const nested=typeof raw['spawn_depth']==='number' && raw['spawn_depth']>1;
+      remember(this.runs,raw['tool_use_id'],{background:raw['is_backgrounded']===true,nested});
     }
+    this.observeBackgrounding(raw);
     if (raw?.['task_type']==='local_bash' || (typeof raw?.['task_id']==='string' && this.ignoredTasks.has(raw['task_id']))) return null;
-    const sample=parseClaudeSubagentUsage(message);
+    const sample=parseClaudeSubagentUsage(message) ?? this.finishedWithoutUsage(raw);
     if (!sample) return null;
     sample.toolUseId=this.ids.get(sample.toolUseId) ?? sample.toolUseId;
     if (this.finished.has(sample.toolUseId) || this.timers.has(sample.toolUseId)) return null;
@@ -148,6 +172,21 @@ export class ClaudeSubagentUsageTracker {
     this.timers.set(sample.toolUseId,timer);
     return null;
   }
+  /** A foreground helper can be moved to the background while it runs. */
+  private observeBackgrounding(raw:Record<string,unknown>|null):void {
+    if (raw?.['subtype']!=='task_updated' || typeof raw['task_id']!=='string') return;
+    const run=this.runs.get(this.ids.get(raw['task_id']) ?? '');
+    const background=asUnknownRecord(raw['patch'])?.['is_backgrounded'];
+    if (run && typeof background==='boolean') run.background=background;
+  }
+  /** A helper the CLI stops (an interrupt, a stop request) sends its finish notice with no usage: settle it on what it last reported. */
+  private finishedWithoutUsage(raw:Record<string,unknown>|null):ClaudeSubagentUsage|null {
+    if (raw?.['subtype']!=='task_notification' || typeof raw['task_id']!=='string') return null;
+    const toolUseId=this.ids.get(raw['task_id']);
+    if (!toolUseId || !this.runs.has(toolUseId)) return null;
+    const last=this.samples.get(toolUseId) ?? {toolUseId,finalContextTokens:0,toolUses:0,durationMs:0};
+    return {...last,final:true};
+  }
   /** Settle a pending final now: sum its transcript, mark it done and hand the sample to `onFinal`. */
   private settle(id:string):void {
     const sample=this.samples.get(id);
@@ -157,11 +196,30 @@ export class ClaudeSubagentUsageTracker {
     this.finish(id);
     try {this.onFinal?.(enriched);} catch {/* telemetry must never break the turn */}
   }
+  /** The main turn ended, so its foreground helpers are over. Background and nested helpers run on and settle from their own finish notice. */
   flush():ClaudeSubagentUsage[] {
+    const runsOn=(run:HelperRun|undefined):boolean=>run!==undefined && (run.background || run.nested);
+    for (const [id,run] of this.runs) if (!runsOn(run) && !this.samples.has(id)) this.runs.delete(id);
+    return this.finalise([...this.samples.keys()].filter(id=>!runsOn(this.runs.get(id))));
+  }
+  /** The process is gone, so every helper is over: hand back what each one spent. */
+  drain():ClaudeSubagentUsage[] {
+    const unreported=[...this.runs.keys()].filter(id=>!this.samples.has(id));
+    const finals=this.finalise([...this.samples.keys()]);
+    for (const toolUseId of unreported) {
+      const sample=this.enrich({toolUseId,finalContextTokens:0,toolUses:0,durationMs:0,final:true});
+      this.finish(toolUseId);
+      if (Object.values(sample.transcriptUsage ?? {}).some(count=>count>0)) finals.push(sample);
+    }
+    return finals;
+  }
+  private finalise(ids:string[]):ClaudeSubagentUsage[] {
     const finals:ClaudeSubagentUsage[]=[];
-    for (const sample of [...this.samples.values()]) {
+    for (const id of ids) {
+      const sample=this.samples.get(id);
+      if (!sample) continue;
       finals.push(this.enrich({...sample,final:true}));
-      this.finish(sample.toolUseId);
+      this.finish(id);
     }
     return finals;
   }
@@ -171,6 +229,11 @@ export class ClaudeSubagentUsageTracker {
     for (const sample of this.samples.values()) {
       if (sample.final) continue;
       out.push({toolUseId:sample.toolUseId,agentId:this.agentIds.get(sample.toolUseId),toolUses:sample.toolUses});
+    }
+    // A helper that has not reported progress yet is running all the same.
+    for (const toolUseId of this.runs.keys()) {
+      if (this.samples.has(toolUseId)) continue;
+      out.push({toolUseId,agentId:this.agentIds.get(toolUseId),toolUses:0});
     }
     return out;
   }
@@ -191,9 +254,10 @@ export class ClaudeSubagentUsageTracker {
           if (!streamModel) transcriptModel=readClaudeSubagentTranscriptModel(location,{agentId});
           const whole=sumClaudeSubagentTranscriptUsage(location,{agentId});
           if (whole) {
-            const before=this.counted.get(agentId);
+            const key=countedKey(location,agentId);
+            const before=key ? countedByFile.get(key) : undefined;
             const usage=before ? transcriptUsageSince(whole,before) : whole;
-            remember(this.counted,agentId,whole);
+            if (key) remember(countedByFile,key,whole);
             out.transcriptUsage={
               inputTokens:usage.inputTokens,
               outputTokens:usage.outputTokens,
@@ -234,7 +298,7 @@ export class ClaudeSubagentUsageTracker {
   private finish(id:string):void {
     const timer=this.timers.get(id);
     if (timer) {clearTimeout(timer);this.timers.delete(id);}
-    this.samples.delete(id);this.finished.add(id);this.models.delete(id);this.agentIds.delete(id);
+    this.samples.delete(id);this.finished.add(id);this.models.delete(id);this.agentIds.delete(id);this.runs.delete(id);
     for (const [task,tool] of this.ids) if (tool===id) {this.finished.add(task);this.ids.delete(task);}
     while (this.finished.size>10000) this.finished.delete(this.finished.values().next().value!);
   }
@@ -249,9 +313,17 @@ function updateNativeHelpers(host: Host, observe: (helpers: ClaudeNativeHelpers)
   observe(helpers);
   if (before !== helpers.summary.running) host.emit('native_helpers', helpers.summary);
 }
+const retainedRecorders=new WeakMap<Host,(sample:ClaudeSubagentUsage)=>void>();
+/** Teardown can remove the adapter's listeners before it stops the process; what helpers spent must still be recorded. */
+export function retainClaudeSubagentRecorder(host:Host,record:(sample:ClaudeSubagentUsage)=>void):void {
+  retainedRecorders.set(host,record);
+}
+function deliverFinal(host:Host,sample:ClaudeSubagentUsage):void {
+  if (!host.emit('subagent_usage',sample)) retainedRecorders.get(host)?.(sample);
+}
 function tracker(host:Host):ClaudeSubagentUsageTracker {
   let value=trackers.get(host);
-  if (!value) {value=new ClaudeSubagentUsageTracker({onFinal:sample=>host.emit('subagent_usage',sample)});trackers.set(host,value);}
+  if (!value) {value=new ClaudeSubagentUsageTracker({onFinal:sample=>deliverFinal(host,sample)});trackers.set(host,value);}
   return value;
 }
 /** Expose the per-host tracker so a stop reporter can snapshot in-flight helpers. */
@@ -271,5 +343,9 @@ export function observeClaudeSubagentModel(host:Host,message:unknown):void {
 }
 export function flushClaudeSubagentUsage(host:Host):void {
   updateNativeHelpers(host, helpers => helpers.finishTurn());
-  for (const sample of tracker(host).flush()) host.emit('subagent_usage',sample);
+  for (const sample of tracker(host).flush()) deliverFinal(host,sample);
+}
+/** Call when the CLI process has exited, after the stopped helpers have been listed. */
+export function drainClaudeSubagentUsage(host:Host):void {
+  for (const sample of tracker(host).drain()) deliverFinal(host,sample);
 }

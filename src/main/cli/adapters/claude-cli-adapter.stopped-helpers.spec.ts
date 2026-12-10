@@ -50,6 +50,31 @@ function stoppedHelpersOf(message: OutputMessage): unknown {
 }
 
 describe('ClaudeCliAdapter stopped helper capture', () => {
+  it('still lists a background helper after the main turn that started it has ended, and records its spend once', () => {
+    const adapter = new ClaudeCliAdapter();
+    const outputs: OutputMessage[] = [];
+    const usage = vi.fn();
+    adapter.on('output', (message: OutputMessage) => outputs.push(message));
+    adapter.on('subagent_usage', usage);
+    const ingress = adapter as unknown as Ingress;
+    ingress.processCliMessage({
+      type: 'system', subtype: 'task_started', task_type: 'local_agent',
+      task_id: 'agent-1', tool_use_id: 'toolu-1', is_backgrounded: true,
+    });
+    ingress.processCliMessage({
+      type: 'system', subtype: 'task_progress', task_id: 'agent-1', tool_use_id: 'toolu-1',
+      usage: { total_tokens: 50, tool_uses: 4, duration_ms: 600 },
+    });
+    ingress.processCliMessage({ type: 'result', usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0.01 });
+    expect(usage.mock.calls.map((call) => call[0].final)).toEqual([false]);
+
+    ingress.handleExit(null, 'SIGTERM');
+
+    const [records] = outputs.map(stoppedHelpersOf).filter((value) => value !== undefined);
+    expect(records).toEqual([expect.objectContaining({ toolUseId: 'toolu-1', agentId: 'agent-1', toolUseCount: 4 })]);
+    expect(usage.mock.calls.map((call) => call[0].final)).toEqual([false, true]);
+  });
+
   it('captures live helpers on exit with the settled wording and record shape', () => {
     const adapter = new ClaudeCliAdapter();
     const outputs: OutputMessage[] = [];

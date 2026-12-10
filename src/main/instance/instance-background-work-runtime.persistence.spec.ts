@@ -13,7 +13,7 @@ vi.mock('../logging/logger', () => ({ getLogger: () => ({ info: vi.fn(), warn: v
 vi.mock('../session/safe-storage-accessor', () => ({ getSafeStorage: () => ({ isEncryptionAvailable: () => false }) }));
 import * as continuity from '../session/session-continuity';
 import { _resetSessionPersistenceQueueForTesting, getSessionPersistenceQueue } from '../session/session-persistence-queue';
-import { _resetSessionMutexForTesting } from '../session/session-mutex';
+import { _resetSessionMutexForTesting, getSessionMutex } from '../session/session-mutex';
 import { outputMessageToContinuityEntry } from '../session/continuity-message-projection';
 import { restoreWokenOutputBuffer } from './lifecycle/wake-buffer-restore';
 import { bindBackgroundWorkTerminationReporter } from './instance-background-work-runtime';
@@ -231,6 +231,30 @@ describe('persistStoppedHelpers bookkeeping', () => {
     const manager = await createManager();
     await expect(manager.persistStoppedHelpers('placeholder-unknown-session', [helperRecord])).resolves.toBe(false);
   });
+});
+
+describe('stopped helpers during a lifecycle operation that holds the session lock', () => {
+  // Restart and runtime changes hold the per-instance lock across terminate and
+  // respawn, and both calls below happen inside it.
+  it('saves and takes the helpers without waiting for the lock', async () => {
+    const manager = await createManager();
+    const instance = makeInstance('placeholder-claude-session', 'running');
+    await manager.startTracking(instance);
+    const stateFile = join(manager.getRetentionContext().stateDir, `${instance.id}.json`);
+    const savedHelpers = async () => {
+      const raw = JSON.parse(await readFile(stateFile, 'utf8')) as { data: string };
+      return (JSON.parse(raw.data) as SessionState).stoppedHelpers ?? [];
+    };
+    const release = await getSessionMutex().acquire(instance.id, 'restart');
+    try {
+      await expect(manager.persistStoppedHelpers(instance.id, [helperRecord])).resolves.toBe(true);
+      await expect(savedHelpers()).resolves.toEqual([helperRecord]);
+      await expect(manager.takeStoppedHelpers(instance.id)).resolves.toEqual([helperRecord]);
+      await expect(savedHelpers()).resolves.toEqual([]);
+    } finally {
+      release();
+    }
+  }, 5_000);
 });
 
 describe('takeStoppedHelpers one-shot delivery', () => {

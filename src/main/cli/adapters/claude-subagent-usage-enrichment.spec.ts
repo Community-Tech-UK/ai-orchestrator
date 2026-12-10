@@ -1,9 +1,10 @@
 import { EventEmitter } from 'node:events';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  _countedHelperFilesForTesting,
   ClaudeSubagentUsageTracker,
   FINAL_SETTLE_MS,
   flushClaudeSubagentUsage,
@@ -292,7 +293,7 @@ describe('Claude helper that finishes more than once (S2)', () => {
   it('keeps the counted-helper map bounded', () => {
     meta('a0', { requestShape: 'background', spawnDepth: 1, model: 'sonnet' });
     const tracker = track();
-    const counted = (tracker as unknown as { counted: Map<string, unknown> }).counted;
+    const counted = _countedHelperFilesForTesting();
     for (let i = 0; i < 1100; i++) {
       const id = `bulk${i}`;
       meta(id, { requestShape: 'background', spawnDepth: 1, model: 'sonnet' });
@@ -300,7 +301,7 @@ describe('Claude helper that finishes more than once (S2)', () => {
       finishAs(tracker, id, `toolu_bulk${i}`);
     }
     expect(counted.size).toBe(1000);
-    expect(counted.has('bulk0')).toBe(false);
-    expect(counted.has('bulk1099')).toBe(true);
+    expect(counted.has(realpathSync(file('bulk0')))).toBe(false);
+    expect(counted.has(realpathSync(file('bulk1099')))).toBe(true);
   });
 });

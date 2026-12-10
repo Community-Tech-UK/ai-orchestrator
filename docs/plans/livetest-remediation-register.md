@@ -487,7 +487,7 @@ sections below. The historical reproduction remains unchanged.
 | LT-1088 | P1 | **SOURCE FIX VERIFIED 2026-11-13; rebuilt-app rollout still gated.** With the rewrite-only RTK hook on, `FOO=1 git push`, `timeout 5 git push` and `git -C <dir> push` ran in a Claude session whose project denies `Bash(git push*)`: the hook rewrote them to `FOO=1 rtk git push` and the like, Claude matched its deny rule against the rewritten text and the push executed (it stopped only because the scratch repo had no remote). The hook no longer rewrites a command that starts with a `NAME=value` word, a wrapper such as `timeout`, or `git` plus a global option. | [LT-1088 detail](#lt-1088) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
 | LT-1089 | P4 | **REPRODUCED LIVE 2026-11-13; NOT FIXED.** Renaming a new Claude chat within about 300 ms of its first message makes the title service log "AI title upgrade skipped: no live session and spawning a new CLI for a label is switched off" for that Claude chat. The rename is kept and no second process starts, so only the log reason is misleading; the livetest expects that line only for non-Claude chats. | [LT-1089 detail](#lt-1089) | [Token levers live checks](2026-10-10-oct-phase1-token-levers_livetest.md) |
 | LT-1160 | P2 | **REPRODUCED 2026-11-10; FIXED on this branch and re-checked live 2026-11-14.** The shared Help panel ("Words used in Harness", "Working in a session", "Loop Mode") opens under the title bar. Its own title and Close button sit beneath the status chips and the title-bar drag strip, so a mouse click on the "×" does nothing, and when a glossary word opens the panel the highlighted entry is scrolled flush to the top edge, partly hidden under the chips. Escape and the dark backdrop still close it. | [LT-1160 detail](#lt-1160) | [Phase 4 tooltips live checks](2026-10-10-oct-phase4-tooltips_livetest.md#evidence-run--2026-11-10) |
-| LT-1091 | P2 | **REPRODUCED LIVE 2026-11-14; NOT FIXED.** The "of which helper agents" figure undercounts the helper's own transcript: it is summed from `agent-<id>.jsonl` at the helper's finish notification, which arrives before the Claude CLI appends the helper's final assistant message line, and the later re-sum never refreshes final samples. The check-2 run booked $0.075014 against $0.0837263 for the same helper at repo rates (10.4% short, the final message); an earlier stub run booked all zeros. The sum itself is correct when re-read after the fact. | [LT-1091 detail](#lt-1091) | [Usage burn followups live checks](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-11-13) |
+| LT-1091 | P2 | **FIXED (the sum now waits after the finish notice); LIVE-RECHECKED 2026-12-07.** The recheck booked a figure equal to the transcript and the audit script. Reproduced 2026-11-14: The "of which helper agents" figure undercounts the helper's own transcript: it is summed from `agent-<id>.jsonl` at the helper's finish notification, which arrives before the Claude CLI appends the helper's final assistant message line, and the later re-sum never refreshes final samples. The check-2 run booked $0.075014 against $0.0837263 for the same helper at repo rates (10.4% short, the final message); an earlier stub run booked all zeros. The sum itself is correct when re-read after the fact. | [LT-1091 detail](#lt-1091) | [Usage burn followups live checks](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-11-13) |
 | LT-1028 | P2 | **FIX LANDED 2026-11-10 (661f79daa); rebuilt-app check pending.** On a Control Center window 840px wide or narrower, the new hub menu (Oct2 later 3.2) stacked all twelve hubs in a column above the page: the Automations page kept 280 of 800px of height, Git 168px, and the last hub was clipped. The narrow-layout strip CSS was written for the old menu's side-by-side groups. Fixed by a one-row sideways strip that keeps its own height and scrolls the open hub into view. | [LT-1028 detail](#lt-1028--the-hub-menu-fills-half-a-narrow-window) | [Oct2 later live checks, section 4](2026-10-20-oct2-later_livetest.md) |
 | LT-1029 | P2 | **OBSERVED + ROOT-CAUSED 2026-11-11; NOT A PRODUCT DEFECT (test-harness spawn lifecycle).** A disposable worker spawned from a `run_on_node` agent turn registered successfully (`Node registered via RPC`, session issued) but its WebSocket closed 1006 seven-to-eight seconds later — exactly when the agent turn ended and its background task was reaped — so the roster showed the enrolled node `disconnected` and later gate calls failed node matching. Started via Task Scheduler (outside the agent process tree), the same worker stayed connected and the signed-out-Cursor gate call succeeded. The same evidence live-verifies LT-604's router fix on the packaged build. | [LT-1029 detail](#lt-1029) | [Browser Gateway wedged-tab livetest](/Users/suas/work/communitytech/browser-gateway-wedged-tab-and-node-recovery-2026-09-11_livetest.md) |
 | LT-1174 | P2 | **PARTLY REPAIRED IN SOURCE 2026-11-14 (extension 0.2.60, unit-tested, not yet live); the refusal itself is NOT fixed because its cause is unproven.** What changed: a refused attach now fails as `browser_tab_debugger_attach_refused`, says no key or input was sent, and carries the tab's pending-URL and debugger-target origins to settle the cause on the next live run; a viewport reset now succeeds when our session is already gone, so the emulation is no longer stranded until a reload. Still open: ten consecutive Tabs through a page with text fields. Live observation on 0.2.51: While a text field holds focus, Chrome refuses every debugger attach on the tab with `Cannot access a chrome-extension:// URL of different extension`: `press_key`, `evaluate` and `screenshot` all fail, and they keep failing after a pause or a new key. A reload clears it. With emulation active, the same situation leaves the emulation dropped and the viewport reset refused (`browser_tab_debugger_busy`) until the page is reloaded. A page with no text fields took ten Tabs in a row with no failure. Cause still not proven; the password-manager-ignore hints on the fields did not help. | [LT-1174 detail](#lt-1174) | [Input controls check 1](2026-10-14-browser-gateway-input-controls_livetest.md) |
@@ -990,6 +990,11 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1225 | P3 | **PATCHED IN SOURCE 7 December 2026; independent review pending, live recheck needs a Plan Queue round.** The Plan Queue's per-round activity record never counted tool calls from Claude or Codex workers, so every round of theirs read "0 tools" and a round that ended with a short summary after heavy tool use would be counted as a status-only turn. [Detail](#lt-1225) | [Oct2 later live checks, 7 Dec 2026 repeat run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-repeat-short-tool-free-round) | same |
 | LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
+| LT-1255 | P2 | **FIXED 7 December 2026; live rechecked; not yet landed.** A background helper was treated as finished when the main conversation's turn ended: its spend was booked part-way through (about 14% of helper tokens in the installed app, 1 to 7 December) and a later restart or account switch did not list it to be carried on. [Detail](#lt-1255) | [LT-1255 detail](#lt-1255) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
+| LT-1256 | P2 | **FIXED 7 December 2026; covered by test and live rechecked; not yet landed.** A resumed helper's spend was summed from its whole transcript, so earlier runs were counted again (about 129 million tokens recounted, 1 to 7 December). [Detail](#lt-1256) | [LT-1256 detail](#lt-1256) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
+| LT-1257 | P1 | **FIXED 7 December 2026; live rechecked; not yet landed.** Restarting (or changing the runtime of) a session with a running helper froze it for about four minutes: saving the helper list waited for the session lock its caller already held. [Detail](#lt-1257) | [LT-1257 detail](#lt-1257) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
+| LT-1258 | P2 | **OPEN; reproduced 7 December 2026; not fixed.** Interrupting a turn also stops its background helpers. Harness does not say so or carry them on, the Claude CLI refuses to resume them, and after account switches some listed helpers could not be resumed. [Detail](#lt-1258) | [LT-1258 detail](#lt-1258) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
+| LT-1273 | P3 | **OPEN; seen once 7 December 2026; cause not traced; not fixed.** A message sent straight after restarting a Claude session that had a helper to carry on showed "The model sent no reply. Your message and the work above are kept." about a second later, and the model then answered that same message normally. [Detail](#lt-1273) | [LT-1273 detail](#lt-1273) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
 | LT-1254 | P2 | **REPRODUCED LIVE 7 December 2026; NOT REPAIRED.** At the smallest allowed window size (800 x 600) the conversation of an ordinary session has no usable height: 0 px with the setup banner showing, 15 px without it. | [LT-1254 detail](#lt-1254) | Separate repair |
 | LT-1268 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 8 December 2026.** When a Codex session could not start because the live-test tool-server overlay was refused, the session's error Details said only "Failed to prepare isolated CODEX_HOME; refusing to start Codex without state isolation"; the cause (the overlay rule) appeared only in a warning in `app.log`. Any other reason the session home could not be prepared was hidden the same way. | [LT-1268 detail](#lt-1268) | Capability repair live check |
 | LT-1267 | P2 | **REPRODUCED LIVE 8 December 2026; NOT REPAIRED.** Submitting a saved-login form with `expectUrlChange` returns `outcome: "failed"` (`browser_effect_observation_unverified`) although the click was sent and the sign-in worked; the expected result is `succeeded` / `browser_click_sent_page_protected`. Seen on windows-pc and ct-test-mac, extension 0.2.64. | [LT-1267 detail](#lt-1267) | Separate repair |
@@ -16128,7 +16133,7 @@ New Hall School Trust reads a company number that exists on the register and a f
 
 ## LT-1091 — The "of which helper agents" figure undercounts the helper's own transcript: the finish-time sum races the CLI's transcript write
 
-**Status: reproduced live 2026-11-14 in the dev app built from this branch; not fixed. Priority P2** (the helper line appears, totals are right and nothing is double-counted, but the figure is short of the helper's own spend; a bigger helper can lose more than one message). Found by the usage-burn followups livetest, check 2 ("Helper spend shows in the cost breakdown").
+**Status: fixed (`FINAL_SETTLE_MS` delays the sum past the finish notice); live-rechecked 7 December 2026 in the usage burn followups live checks. Reproduced live 2026-11-14. Priority P2** (the helper line appears, totals are right and nothing is double-counted, but the figure is short of the helper's own spend; a bigger helper can lose more than one message). Found by the usage-burn followups livetest, check 2 ("Helper spend shows in the cost breakdown").
 
 ### Observed behaviour
 
@@ -17468,6 +17473,118 @@ On the first build, across two runs with nine Codex sessions that were busy in a
 ### Required behaviour and acceptance
 
 Waiting for a session to stop means waiting until it can take input. The three stop waits now use `mode: 'input-ready'`. If a turn really does ignore the budget, the fallback now uses Harness's own force-stop (a second interrupt, leaving the session `cancelled`, which Resume reopens in place), leaves an idle session alone, and refuses to call Pause safe when the session survives it. Acceptance: `global-pause-runtime.spec.ts` "waits for the interrupted session to be ready for input...", "force-stops a turn that ignored the interrupt budget...", "refuses to call Pause safe when a turn survives the force-stop" and "leaves a session alone that is already waiting for input..." (the first three fail against the old code). Live, on the rebuilt copy: Pause with notes on four busy sessions gave four agent notes in 14.7 s, and Resume of a ten-session batch reported "Resumed 10 pieces of work." with no failures.
+
+<a id="lt-1255"></a>
+
+## LT-1255
+
+### LT-1255 — A background helper is booked and forgotten when the main turn ends
+
+**Status: fixed in source on 7 December 2026; live rechecked on an isolated dev copy; not yet landed.**
+
+Source: [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07).
+
+### Observed behaviour
+
+In the installed app's records for 1 to 7 December, 402 background helper rows were booked more than 5 seconds before the helper finished, covering 541 of 3,873 million helper tokens. Live on the unchanged build, the row was booked at the end of a follow-up turn with 9 of 14 steps done, and a restart two steps later said nothing about the helper, which stayed stopped.
+
+### Root cause
+
+`ClaudeSubagentUsageTracker.flush()` ran at every main-turn end and finalised every helper, including background ones, which removed them from both the cost tracking and the list of unfinished helpers. A helper that had not yet reported progress was never listed either. A helper started by another helper reports `is_backgrounded: false` with `spawn_depth` 2 (captured from CLI 2.1.337), so it was cut off the same way.
+
+### Required behaviour and acceptance
+
+Background and nested helpers settle from their own finish notice, including the usage-free `stopped` notice the CLI sends after an interrupt, or when the process exits, also on the teardown routes that detach listeners before stopping it (hibernation, fork, some respawns). The teardown guarantee covers sessions on this computer; remote-node sessions were not traced. Unfinished ones are listed for carry-on. Transcripts up to 32 MiB are summed (6 of 819 were over the old 10 MiB ceiling). Acceptance: `claude-subagent-background.spec.ts`; live, the row appears when the helper finishes and equals its transcript, and a restart mid-run lists it.
+
+<a id="lt-1256"></a>
+
+## LT-1256
+
+### LT-1256 — A resumed helper's earlier runs are counted again
+
+**Status: fixed in source on 7 December 2026; live rechecked on an isolated dev copy; not yet landed.**
+
+Source: [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07).
+
+### Observed behaviour
+
+A helper continued with `SendMessage` keeps one transcript but gets a new tool-use id. In the installed app's records for 1 to 7 December, 37 resumed helpers had been booked more than once, recounting about 129 of 1,758 million tokens.
+
+### Root cause
+
+The finish-time sum read the whole transcript for every run.
+
+### Required behaviour and acceptance
+
+Each run counts only the lines written since its own start frame. Acceptance: `claude-subagent-background.spec.ts` "counts only what the new run spent"; live, the rows for one helper add up to exactly its transcript total.
+
+<a id="lt-1257"></a>
+
+## LT-1257
+
+### LT-1257 — Restart with a running helper freezes the session for about four minutes
+
+**Status: fixed in source on 7 December 2026; live rechecked on an isolated dev copy; not yet landed.**
+
+Source: [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07).
+
+### Observed behaviour
+
+Restarting a session with a background helper running logged "Could not persist stopped helper agents" after 120 seconds and "Could not save the stopped-helper take" after another 120, and only then resumed. The installed app's lifecycle log for 22 November shows the same two 120 second waits after an automatic interrupt. A stuck save also held up the single save queue for every other session.
+
+### Root cause
+
+Restart and runtime changes hold the non-reentrant session lock across terminate and respawn. `persistStoppedHelpers` and `takeStoppedHelpers` saved through the save queue, which takes the same lock.
+
+### Required behaviour and acceptance
+
+Both write with the lock-free atomic writer already used for transcript checkpoints. Acceptance: `instance-background-work-runtime.persistence.spec.ts` "saves and takes the helpers without waiting for the lock"; live, a restart mid-run returns in seconds (4 seconds measured), shows the carry-on line once and resumes the helper.
+
+<a id="lt-1258"></a>
+
+## LT-1258
+
+### LT-1258 — Interrupt stops background helpers and nothing offers to carry them on
+
+**Status: open; reproduced 7 December 2026; not fixed.**
+
+Source: [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07).
+
+### Observed behaviour
+
+Interrupting a turn while a background helper ran stopped the helper (Claude CLI 2.1.337 sends `task_notification` status `stopped`). The session showed only "The agent stopped", a later restart listed nothing, and `SendMessage` to the helper was refused because it "was stopped and won't be resumed". Same on the fixed build (instance `ccnqpbxkp`, interrupt 23:05:41 UTC): the helper's spend was booked once, correctly, but nothing listed or carried it on.
+
+Real account switches in the installed app, read from its records on 7 December 2026: 14 stopped-helper notices were delivered, each after an "Account switched … (usage limit…)" line (13 November, 1, session `590c79e4`; 17 November, 1, `dcb164fc`; 22 to 23 November, 12, `6bc18a87`). Each named agent id and transcript, none was delivered twice, and no replacement helper with the same description appeared. But 5 listed helpers refused to resume, and top-level background helpers cut off by an interrupt 2 to 4 minutes before the switch were often left out while helpers they had started were listed: 28 of the 32 listed Agent call ids are not in the main conversation's transcript.
+
+### Root cause
+
+The CLI treats an interrupt as the user stopping the helpers. Why Harness interrupts before some account switches, and why nested helpers were listed when their parents were not, has not been traced.
+
+### Required behaviour and acceptance
+
+Needs a design decision: either do not interrupt background helpers when Harness itself is about to switch, or tell the user and the model which helpers were stopped and must be replaced. Acceptance: a live automatic switch with a background helper running ends with that work carried on exactly once.
+
+<a id="lt-1273"></a>
+
+## LT-1273
+
+### LT-1273 — A message sent straight after a restart shows "The model sent no reply" although the model answers
+
+**Status: open; seen once 7 December 2026; cause not traced; not fixed.**
+
+Source: [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07), check 3, the repeat on the final build.
+
+### Observed behaviour
+
+Local dev app built from the usage-burn queue worktree, real Claude turns on Haiku, instance `ckx903woz` with a background helper 12 steps in. Restarted at 23:07:20 UTC, back at 23:07:24. A message was sent straight after the restart. About a second later the conversation showed "The model sent no reply. Your message and the work above are kept." Then the model answered that message normally: it took the carry-on notice, resumed the helper with `SendMessage`, and all 12 files were written. It was seen on this one try only and was not retried. The dev profile and its log were removed after the run, so the provider turn record behind the line is not kept.
+
+### Root cause
+
+Not traced. The line is the `empty_result` notice (`turn-ending-continuation-policy.ts`), raised when `adapter-turn-ending-observation.ts` sees a `complete` event with no text, no tool activity and no thinking. The likely shape is an empty `complete` from the restarted process (for example its first, resume-only result) being taken as the reply to the message sent before the real reply arrived. Related but different triggers were fixed or filed before: LT-1085 (Claude `/compact`) and LT-1047 (OpenCode compaction).
+
+### Required behaviour and acceptance
+
+A message sent at any moment after a restart gets no "no reply" line when the model then replies. Acceptance: reproduce first (restart a Claude session, send within a second, repeat several times, keep the app log's `Provider turn completed` lines for each try); then fix, add a test for the empty completion seen, and recheck live with no false line in the same number of tries.
 
 <a id="lt-1268"></a>
 
