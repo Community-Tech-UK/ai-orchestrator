@@ -435,7 +435,7 @@ export class InstanceLifecycleManager extends EventEmitter {
           this.spawnConfigBuilder.getBrowserGatewayMcpOptions(loc, instanceId, provider),
         getChromeDevtoolsMcpOptions: (loc, instanceId) => this.spawnConfigBuilder.getChromeDevtoolsMcpOptions(loc, instanceId),
         getPermissionHookPath: (yolo) => this.spawnConfigBuilder.getPermissionHookPath(yolo),
-        waitForResumeHealth: (id) => this.waitForResumeHealth(id),
+        evaluateResumeHealth: (id) => this.evaluateResumeHealth(id),
         createCliAdapter: (cliType, options, loc) => this.createRuntimeAdapter(cliType as CliType, options, loc),
         acquireSessionMutex: (id, label) => {
           const lockInstance = this.deps.getInstance(id);

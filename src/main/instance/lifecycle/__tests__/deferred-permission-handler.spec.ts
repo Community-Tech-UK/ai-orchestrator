@@ -78,6 +78,7 @@ describe('DeferredPermissionHandler', () => {
     const newAdapter = {
       config: {},
       spawn: vi.fn().mockResolvedValue(4321),
+      sendInput: vi.fn().mockResolvedValue(undefined),
     } as const;
 
     const deps = {
@@ -97,7 +98,7 @@ describe('DeferredPermissionHandler', () => {
       resolveCliTypeForInstance: vi.fn().mockResolvedValue('claude-cli'),
       getMcpConfig: vi.fn().mockReturnValue(['mcp.json']),
       getPermissionHookPath: vi.fn().mockReturnValue('/hook.js'),
-      waitForResumeHealth: vi.fn().mockResolvedValue(true),
+      evaluateResumeHealth: vi.fn().mockResolvedValue('healthy'),
       createCliAdapter: vi.fn().mockReturnValue(newAdapter),
       acquireSessionMutex: vi.fn().mockResolvedValue(() => undefined),
     };
@@ -146,7 +147,7 @@ describe('DeferredPermissionHandler', () => {
 
   it('names the instance to every MCP getter so a Plan Queue role still applies after a permission resume', async () => {
     const instance = makeInstance({ metadata: { planQueueRole: 'verifier' } });
-    const newAdapter = { config: {}, spawn: vi.fn().mockResolvedValue(4321) } as const;
+    const newAdapter = { config: {}, spawn: vi.fn().mockResolvedValue(4321), sendInput: vi.fn().mockResolvedValue(undefined) } as const;
     const ops = {
       transitionState: vi.fn((target: Instance, status: Instance['status']) => { target.status = status; }),
       resolveCliTypeForInstance: vi.fn().mockResolvedValue('claude-cli'),
@@ -154,7 +155,7 @@ describe('DeferredPermissionHandler', () => {
       getBrowserGatewayMcpOptions: vi.fn().mockReturnValue(null),
       getChromeDevtoolsMcpOptions: vi.fn().mockReturnValue(null),
       getPermissionHookPath: vi.fn().mockReturnValue('/hook.js'),
-      waitForResumeHealth: vi.fn().mockResolvedValue(true),
+      evaluateResumeHealth: vi.fn().mockResolvedValue('healthy'),
       createCliAdapter: vi.fn().mockReturnValue(newAdapter),
       acquireSessionMutex: vi.fn().mockResolvedValue(() => undefined),
     };
@@ -199,7 +200,7 @@ describe('DeferredPermissionHandler', () => {
         resolveCliTypeForInstance: vi.fn(),
         getMcpConfig: vi.fn(),
         getPermissionHookPath: vi.fn(),
-        waitForResumeHealth: vi.fn(),
+        evaluateResumeHealth: vi.fn(),
         createCliAdapter: vi.fn(),
         acquireSessionMutex: vi.fn().mockResolvedValue(() => undefined),
       },
@@ -266,6 +267,7 @@ describe('DeferredPermissionHandler', () => {
     const newAdapter = {
       config: {},
       spawn: vi.fn().mockResolvedValue(4321),
+      sendInput: vi.fn().mockResolvedValue(undefined),
     } as const;
 
     const handler = new DeferredPermissionHandler(
@@ -284,7 +286,7 @@ describe('DeferredPermissionHandler', () => {
         resolveCliTypeForInstance: vi.fn().mockResolvedValue('claude-cli'),
         getMcpConfig: vi.fn().mockReturnValue(['mcp.json']),
         getPermissionHookPath: vi.fn().mockReturnValue('/hook.js'),
-        waitForResumeHealth: vi.fn().mockResolvedValue(true),
+        evaluateResumeHealth: vi.fn().mockResolvedValue('healthy'),
         createCliAdapter: vi.fn().mockReturnValue(newAdapter),
         acquireSessionMutex: vi.fn().mockResolvedValue(() => undefined),
       },
@@ -333,6 +335,7 @@ describe('DeferredPermissionHandler', () => {
     const newAdapter = {
       config: {},
       spawn: vi.fn().mockResolvedValue(4321),
+      sendInput: vi.fn().mockResolvedValue(undefined),
     } as const;
 
     const deps = {
@@ -352,7 +355,7 @@ describe('DeferredPermissionHandler', () => {
       resolveCliTypeForInstance: vi.fn().mockResolvedValue('claude-cli'),
       getMcpConfig: vi.fn().mockReturnValue(['mcp.json']),
       getPermissionHookPath: vi.fn().mockReturnValue('/hook.js'),
-      waitForResumeHealth: vi.fn().mockResolvedValue(true),
+      evaluateResumeHealth: vi.fn().mockResolvedValue('healthy'),
       createCliAdapter: vi.fn().mockReturnValue(newAdapter),
       // Simulate a concurrent InterruptRespawnHandler.interrupt() flipping the
       // instance to 'interrupting' while resumeAfterDeferredPermission is
@@ -401,7 +404,7 @@ describe('live permission fast path', () => {
     } };
     const adapter = { livePermissions: broker, getDeferredToolUse: () => null, terminate: vi.fn() };
     const deps = { getInstance: () => instance, getAdapter: vi.fn().mockReturnValue(adapter), setAdapter: vi.fn(), deleteAdapter: vi.fn(), setupAdapterEvents: vi.fn(), queueUpdate: vi.fn() };
-    const ops = { transitionState: vi.fn(), resolveCliTypeForInstance: vi.fn(), getMcpConfig: vi.fn(), getPermissionHookPath: vi.fn(), waitForResumeHealth: vi.fn(), createCliAdapter: vi.fn(), acquireSessionMutex: vi.fn().mockResolvedValue(() => undefined) };
+    const ops = { transitionState: vi.fn(), resolveCliTypeForInstance: vi.fn(), getMcpConfig: vi.fn(), getPermissionHookPath: vi.fn(), evaluateResumeHealth: vi.fn(), createCliAdapter: vi.fn(), acquireSessionMutex: vi.fn().mockResolvedValue(() => undefined) };
     const services = { writeDecision: vi.fn(), getDecisionDir: vi.fn(), createDiffTracker: vi.fn() };
     return { instance, pending, answers, adapter, ops, services, handler: new DeferredPermissionHandler(deps, ops, services) };
   }
@@ -484,7 +487,7 @@ describe('live permission fast path', () => {
         resolveCliTypeForInstance: vi.fn(),
         getMcpConfig: vi.fn(),
         getPermissionHookPath: vi.fn(),
-        waitForResumeHealth: vi.fn(),
+        evaluateResumeHealth: vi.fn(),
         createCliAdapter: vi.fn(),
         acquireSessionMutex: vi.fn().mockResolvedValue(() => undefined),
       },
@@ -517,7 +520,7 @@ describe('DeferredPermissionHandler: a loop is awaiting the held call (LT-1133)'
     const ops = {
       transitionState: vi.fn((target: Instance, status: Instance['status']) => { target.status = status; }),
       resolveCliTypeForInstance: vi.fn(), getMcpConfig: vi.fn(), getPermissionHookPath: vi.fn(),
-      waitForResumeHealth: vi.fn().mockResolvedValue(true), createCliAdapter: vi.fn(),
+      evaluateResumeHealth: vi.fn().mockResolvedValue('healthy'), createCliAdapter: vi.fn(),
       acquireSessionMutex: vi.fn().mockResolvedValue(() => undefined),
     };
     const services = { writeDecision: vi.fn(), getDecisionDir: vi.fn().mockReturnValue('/tmp/decisions'), createDiffTracker: vi.fn(), pauseLoopForDeclinedPermission: vi.fn() };
@@ -559,7 +562,7 @@ describe('DeferredPermissionHandler: a replacement that cannot start (3 December
       resolveCliTypeForInstance: vi.fn().mockResolvedValue('claude'),
       getMcpConfig: vi.fn().mockReturnValue([]),
       getPermissionHookPath: vi.fn().mockReturnValue('/hook.js'),
-      waitForResumeHealth: vi.fn().mockResolvedValue(true),
+      evaluateResumeHealth: vi.fn().mockResolvedValue('healthy'),
       createCliAdapter: vi.fn(createCliAdapter),
       acquireSessionMutex: vi.fn().mockResolvedValue(() => undefined),
     };
@@ -605,7 +608,8 @@ describe('DeferredPermissionHandler: a replacement that cannot start (3 December
 
   it('builds the replacement, records the answer, stops the held CLI, then starts the new one', async () => {
     const instance = makeInstance();
-    const newAdapter = { config: {}, spawn: vi.fn().mockResolvedValue(4321), terminate: vi.fn() };
+    const newAdapter = { config: {}, spawn: vi.fn().mockResolvedValue(4321),
+      sendInput: vi.fn().mockResolvedValue(undefined), terminate: vi.fn() };
     const s = setup(instance, async () => newAdapter);
 
     await s.handler.resumeAfterDeferredPermission(instance.id, true);

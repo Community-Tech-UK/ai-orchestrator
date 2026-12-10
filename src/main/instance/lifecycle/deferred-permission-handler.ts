@@ -23,6 +23,7 @@ import { livePermissionsOf, type ResumeDeferredOptions } from './deferred-permis
 import { residentClaudeForSpawn } from './interrupt-utils';
 import { harnessRefusal } from '../../cli/adapters/claude-permission-response';
 import { clearDeferredPermissionResume, markDeferredPermissionResume } from './deferred-permission-resume-registry';
+import type { ResumeHealthVerdict } from './runtime-readiness';
 
 const logger = getLogger('DeferredPermissionHandler');
 
@@ -45,6 +46,15 @@ const INTERRUPT_IN_FLIGHT_STATUSES = new Set<InstanceStatus>([
   'terminated',
   'failed',
 ]);
+
+/**
+ * Claude CLI 2.1.339 in resident (stream-json) mode replays the approved call only
+ * after it reads its first stdin line, and says nothing until then (measured on the
+ * test Mac, 9 December 2026: no output for 3 minutes, then the call ran within 60 ms of
+ * the first line). This adapter-level line, not shown in the transcript, starts the
+ * replay; a CLI that already replayed at start just answers it with a short extra turn.
+ */
+const RESUME_NUDGE = 'Your pending tool call has been answered. Carry on from where you left off.';
 
 /** Narrow interface for the subset of lifecycle/deps operations this handler needs. */
 export interface DeferredPermissionDeps {
@@ -77,7 +87,8 @@ export interface DeferredPermissionLifecycleOps {
     instanceId: string | undefined,
   ) => ChromeDevtoolsMcpConfigOptions | null;
   getPermissionHookPath: (yoloMode: boolean) => string | undefined;
-  waitForResumeHealth: (instanceId: string) => Promise<boolean>;
+  /** Three-way verdict (see `requireResumeAlive`). */
+  evaluateResumeHealth: (instanceId: string) => Promise<ResumeHealthVerdict>;
   /** Async so Copilot account routing can resolve before the respawn. */
   createCliAdapter: (
     cliType: string,
@@ -255,7 +266,9 @@ export class DeferredPermissionHandler {
         try {
           instance.processId = await oldAdapter.resumePendingResidentRequest(this.services.getDecisionDir(), instance.yoloMode);
           instance.sessionId = deferred.sessionId;
-          if (!await this.ops.waitForResumeHealth(instanceId)) throw new Error('Native resume did not stabilize after deferred permission');
+          // A borrowed request completes only on the CLI's own result events and no safe
+          // nudge exists for it, so an unconfirmed resume stays a failure here.
+          if (await this.ops.evaluateResumeHealth(instanceId) !== 'healthy') throw new Error('Native resume did not stabilize after deferred permission');
           if (this.deps.getInstance(instanceId) !== instance) throw new Error('Instance closed during deferred permission recovery');
           this.ops.transitionState(instance, oldAdapter.hasPendingResidentRequest() ? 'busy' : 'idle');
           this.deps.queueUpdate(instanceId, instance.status, instance.contextUsage);
@@ -342,10 +355,7 @@ export class DeferredPermissionHandler {
         instance.processId = pid;
         instance.sessionId = deferred.sessionId;
 
-        const resumeHealthy = await this.ops.waitForResumeHealth(instanceId);
-        if (!resumeHealthy) {
-          throw new Error('Native resume did not stabilize after deferred permission');
-        }
+        await this.requireResumeAlive(instanceId);
 
         this.ops.transitionState(instance, 'idle');
         logger.info('Resumed after deferred permission successfully', {
@@ -354,6 +364,8 @@ export class DeferredPermissionHandler {
           approved,
           toolName: deferred.toolName,
         });
+        // After the idle transition, so the busy status this input raises is not overwritten.
+        await adapter.sendInput(RESUME_NUDGE);
       } catch (error) {
         instance.yoloMode = previousYoloMode;
         this.ops.transitionState(instance, 'error');
@@ -374,6 +386,22 @@ export class DeferredPermissionHandler {
     } finally {
       clearDeferredPermissionResume(instanceId);
       release?.();
+    }
+  }
+
+  /**
+   * The restarted CLI echoes its session id only after it has started its MCP
+   * servers, and a resident one stays silent until it reads input, so a live
+   * process that has not confirmed within the probe window is `inconclusive`,
+   * not dead (about 6 s for `account_trial` on the test Mac). Keep it. Only a
+   * process that died, or resumed the wrong or no session, fails the answer.
+   * Reported live on 9 December 2026 (LT-1139).
+   */
+  private async requireResumeAlive(instanceId: string): Promise<void> {
+    const verdict = await this.ops.evaluateResumeHealth(instanceId);
+    if (verdict === 'unrecoverable') throw new Error('Native resume did not stabilize after deferred permission');
+    if (verdict === 'inconclusive') {
+      logger.warn('Resumed session has not confirmed within the probe window; keeping it so the approved call can run', { instanceId });
     }
   }
 

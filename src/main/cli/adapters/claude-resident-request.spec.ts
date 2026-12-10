@@ -128,7 +128,7 @@ describe('borrowed Claude resident requests', () => {
       deleteAdapter: vi.fn(), setupAdapterEvents: vi.fn(), queueUpdate: vi.fn() };
     const ops = { transitionState: (target: Instance, status: Instance['status']) => { target.status = status; },
       resolveCliTypeForInstance: vi.fn(), getMcpConfig: vi.fn(), getPermissionHookPath: vi.fn(),
-      waitForResumeHealth: async () => true, createCliAdapter: vi.fn(),
+      evaluateResumeHealth: async (): Promise<'healthy'> => 'healthy', createCliAdapter: vi.fn(),
       acquireSessionMutex: async () => () => undefined };
     const services = { writeDecision: vi.fn(), getDecisionDir: () => '/disposable-decisions', createDiffTracker: vi.fn() };
     await new DeferredPermissionHandler(deps, ops, services).resumeAfterDeferredPermission(instance.id, approved);
