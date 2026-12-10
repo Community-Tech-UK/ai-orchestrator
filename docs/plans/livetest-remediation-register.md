@@ -1012,6 +1012,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1290 | P2 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (needs the rebuilt worker there).** `install-agent` and `pair` now leave the older shared Chrome link alone when another install owns it, set the relay up under the worker's own link name, say so in one line and print the extension folder line (`--force` still takes the older link over). Original report: reproduced live 10 December 2026. `aio-worker install-agent` (and `pair`) on a Mac that also has a Harness app leaves the browser extension relay off: it refuses to touch the Chrome native-host manifest the Harness app owns and says to run `install-browser-extension --force`, which would take that manifest from the app. The only other way to a working relay is a hand edit of `legacyNameRegistration`. [Detail](#lt-1290) | [LT-1290 detail](#lt-1290) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1291 | P1 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run needs a rebuilt and restarted Harness (it is the coordinator side).** When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026. When the Tailscale command-line tool refuses to run for Harness (it now answers "only available to users in the admin group" on the main Mac), Harness cannot read its own MagicDNS name, so `remote-nodes pair` hands out bare Tailscale and LAN addresses. The coordinator's TLS certificate is for the MagicDNS name only, so a freshly paired worker rejects every address and reports `unreachable` "No answer from ..." although the server answered. [Detail](#lt-1291) | [LT-1291 detail](#lt-1291) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1292 | P3 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending.** `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026. A computer set up with `install-agent` and `pair` has no allowed working folders, so `run_on_node` fails with `Working directory "/" is not in allowed working directories:` and an empty list. A new computer cannot take a session until `workingDirectories` is hand edited. [Detail](#lt-1292) | [LT-1292 detail](#lt-1292) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
+| LT-1296 | P2 | **REPRODUCED LIVE 8 and 10 December 2026; NOT REPAIRED.** A site's secret protection never lifts once the extension has lost its record of the typed values, even with no tab open on the site. On `windows-pc` MultiQuote, every new tab is born locked, `request_credential_access` is refused (`target_secret_protected`), and no agent can sign in until James approves `recover_secret_observation`. Unattended evening runs cannot sign in there. [Detail](#lt-1296) | [Agent portal sign-in live checks, 10 December 2026 run](2026-12-05-agent-portal-sign-in_livetest.md#evidence--10-december-2026-run-3) | Separate repair |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -17938,3 +17939,45 @@ The default worker config has `workingDirectories: []` (`src/worker-agent/worker
 ### Required behaviour and acceptance
 
 A computer set up with `install-agent` and `pair` should be able to start a session without editing `worker-node.json`: give `install-agent` a way to name the work folder (or default to a sensible one) and make the refusal say that no working folders are set and how to add one. Acceptance: on a fresh home, install, pair, then `run_on_node` with no `workingDirectory` starts a session; a spec covers the empty-list message.
+
+## LT-1296
+
+### LT-1296 — a locked site stays locked after every tab on it is closed
+
+**Status: REPRODUCED LIVE 8 and 10 December 2026 (windows-pc, extension 0.2.64); NOT REPAIRED.**
+
+Origin: [agent portal sign-in checks 1, 3, 6 and 7](2026-12-05-agent-portal-sign-in_livetest.md), 10 December 2026 evidence run.
+
+### Observed behaviour
+
+`windows-pc`, extension 0.2.64, worker build `c355faf7`. MultiQuote has been locked since the 6 December
+evening fills. On 10 December at 21:09 `browser.find_or_open` of the sign-in page opened a tab that was
+`secret_tainted` at once ("Secret-filled tab"); `browser.snapshot` on it was refused and
+`browser.request_credential_access` was refused (`target_secret_protected`), so no `vaultItemRef` and no fill. A
+second protected MultiQuote tab (`...:771609296`) was already open, left by an unattended run that hit the same
+lock (it opened after the 8 December run and is not from this session). Both tabs were closed with
+`browser.close_tab`; after 60 seconds a fresh `find_or_open` again gave a tab born `secret_tainted`, and a snapshot
+gave the standard refusal. Nothing but `recover_secret_observation` (an approval from James in Harness) clears it.
+Sell2Wales was signed in by an unattended run in the same window (two closed Sell2Wales response tabs), so the lock is
+per site and the unattended runs that need MultiQuote are the ones stuck.
+
+### Root cause
+
+Read from source; the loss of the value record is inferred, not read live (nothing can read the extension's state
+without breaking the protection). The taint (`secretTaintedOrigins`) is persisted in `chrome.storage.local`. The
+written-value checks that let a site release live in memory and `chrome.storage.session`
+(`resources/browser-extension/background.js`, `secretValueChecks`), which a reload, update or Chrome restart
+clears. `autoReleaseSecretProtectionLocked` returns false when `!secretValuesKnown(origin)`, and it runs only from
+`releaseSecretProtectionIfClear`, before an observation command on a tab. So a site locked before the 7 December
+reload to 0.2.64 has no record, can never pass the check, and every later tab on the origin inherits the origin
+taint. Closing tabs changes nothing, because release is only ever tried when a tab is read.
+
+### Required behaviour and acceptance
+
+A site whose values this worker does not know must not stay locked for good when nothing can still be holding them.
+The written values lived only in the page that was filled, so once no tab that carried the lock remains open (and no
+other tab has a protected frame from the site), the origin can be released, either when the worker starts or when a
+tab opened after that is first read. Acceptance: a unit test with taint present, no value record and no open tab on
+the origin releases the origin; one with a still-open locked tab does not. Live on `windows-pc`: with a site locked
+before an extension reload, close every tab on it, open a fresh tab, and `request_credential_access` then
+`fill_credential` work with no `recover_secret_observation` request.
