@@ -119,6 +119,15 @@ export interface WorkerNodeTestBrowserSummary {
   state: 'running' | 'stopped' | 'refused' | 'failed';
   /** Stable reason string for `refused` and `failed`; never a path or a secret. */
   reason?: string;
+  /** Present only when the worker was configured to share a local sign-in tab from this browser. */
+  sharedTab?: WorkerNodeTestSharedTabSummary;
+}
+
+/** The sign-in tab a disposable worker's test browser shares with the gateway (see worker-test-browser-shared-tab.ts). */
+export interface WorkerNodeTestSharedTabSummary {
+  state: 'pending' | 'shared' | 'failed' | 'stopped';
+  /** Stable reason string for `failed`; never a path or a secret. */
+  reason?: string;
 }
 
 /**

@@ -88,6 +88,11 @@ export interface WorkerExtensionRelayConfig {
    * home and on Windows. See worker-test-browser.ts.
    */
   testBrowserPath?: string;
+  /**
+   * With `testBrowserPath`: the test browser opens a local sign-in page and shares it as a tab, so saved-login requests
+   * can be tried against this disposable worker. Config file only, like `testBrowserPath`.
+   */
+  testBrowserSharedTab?: boolean;
 }
 
 export interface WorkerFileTransferConfig {
@@ -483,6 +488,9 @@ function normalizeExtensionRelay(
   }
   if (typeof obj['testBrowserPath'] === 'string' && obj['testBrowserPath'].trim().length > 0) {
     result.testBrowserPath = obj['testBrowserPath'];
+  }
+  if (obj['testBrowserSharedTab'] === true) {
+    result.testBrowserSharedTab = true;
   }
   return result;
 }

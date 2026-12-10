@@ -68,4 +68,17 @@ describe('worker home', () => {
     const update = ConfigUpdateParamsSchema.parse({ extensionRelay: { enabled: true, testBrowserPath: '/tmp/anything' } });
     expect(update.extensionRelay).toEqual({ enabled: true });
   });
+  it('reads the shared sign-in tab switch from the config file only, and only when it is exactly true', () => {
+    const home = checkout();
+    const configPath = path.join(home, 'worker-node.json');
+    fs.writeFileSync(configPath, JSON.stringify({ extensionRelay: { enabled: true, testBrowserPath: '/opt/cft/chrome', testBrowserSharedTab: true } }));
+    expect(loadWorkerConfig(configPath).extensionRelay?.testBrowserSharedTab).toBe(true);
+    for (const value of ['true', 1, false]) {
+      fs.writeFileSync(configPath, JSON.stringify({ extensionRelay: { enabled: true, testBrowserSharedTab: value } }));
+      expect(loadWorkerConfig(configPath).extensionRelay).not.toHaveProperty('testBrowserSharedTab');
+    }
+    expect(ConfigUpdateParamsSchema.parse({ extensionRelay: { enabled: true, testBrowserSharedTab: true } }).extensionRelay).toEqual({ enabled: true });
+    expect(WorkerNodeExtensionRelaySummarySchema.safeParse({ enabled: true, running: true, testBrowser: { state: 'running', sharedTab: { state: 'shared' } } }).success).toBe(true);
+    expect(WorkerNodeExtensionRelaySummarySchema.safeParse({ enabled: true, running: true, testBrowser: { state: 'running', sharedTab: { state: 'odd' } } }).success).toBe(false);
+  });
 });

@@ -24,6 +24,10 @@ export const WorkerNodeExtensionRelaySummarySchema = z.object({
   testBrowser: z.object({
     state: z.enum(['running', 'stopped', 'refused', 'failed']),
     reason: z.string().max(200).optional(),
+    sharedTab: z.object({
+      state: z.enum(['pending', 'shared', 'failed', 'stopped']),
+      reason: z.string().max(200).optional(),
+    }).optional(),
   }).optional(),
 });
 

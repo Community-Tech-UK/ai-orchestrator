@@ -163,7 +163,7 @@ export class WorkerAgent extends EventEmitter {
       sendRequest: (method, params, timeoutMs) => this.sendRequest(method, params, timeoutMs),
     });
     this.extensionTestInstall = createWorkerExtensionTestInstall(path.dirname(this.configPath), this.extensionRelay);
-    this.testBrowser = new WorkerTestBrowser({ home: path.dirname(this.configPath), executablePath: config.extensionRelay?.testBrowserPath });
+    this.testBrowser = new WorkerTestBrowser({ home: path.dirname(this.configPath), executablePath: config.extensionRelay?.testBrowserPath, sharedTab: config.extensionRelay?.testBrowserSharedTab });
     this.extensionRelayRegistration = new ExtensionRelayNativeRegistration({
       userDataPath: path.dirname(this.configPath),
       hostName: workerRelayHostName(path.dirname(this.configPath)),

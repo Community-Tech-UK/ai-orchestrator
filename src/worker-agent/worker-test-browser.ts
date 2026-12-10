@@ -1,8 +1,10 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { Readable, Writable } from 'node:stream';
 import type { WorkerNodeExtensionRelaySummary, WorkerNodeTestBrowserSummary } from '../shared/types/worker-node.types';
 import { workerBrowserExtensionFolder } from './browser-extension-folder';
+import { WorkerTestSharedTab, type WorkerTestSharedTabOptions } from './worker-test-browser-shared-tab';
 import {
   isDefaultWorkerHome,
   workerTestBrowserNativeMessagingDir,
@@ -24,6 +26,10 @@ export interface WorkerTestBrowserOptions {
   home: string;
   /** From the worker config; undefined means this worker has no test-owned browser. */
   executablePath: string | undefined;
+  /** Share a local sign-in page as a tab once the browser is up; ignored unless a browser is configured. */
+  sharedTab?: boolean;
+  /** Overrides for the shared-tab step; tests only. */
+  sharedTabOptions?: Partial<WorkerTestSharedTabOptions>;
   /** The checkout's unpacked extension; defaults to this worker's own, and an empty string means there is none. */
   extensionFolder?: string;
   platform?: NodeJS.Platform;
@@ -83,6 +89,7 @@ function defaultCommandLineOf(pid: number): string | undefined {
 export class WorkerTestBrowser {
   private child: ChildProcess | null = null;
   private summary: WorkerNodeTestBrowserSummary | undefined;
+  private sharedTab: WorkerTestSharedTab | undefined;
   private stopping = false;
   private readonly platform: NodeJS.Platform;
   private readonly spawnProcess: typeof spawn;
@@ -110,12 +117,13 @@ export class WorkerTestBrowser {
   }
 
   getSummary(): WorkerNodeTestBrowserSummary | undefined {
-    return this.summary;
+    return this.summary && this.sharedTab ? { ...this.summary, sharedTab: this.sharedTab.getState() } : this.summary;
   }
 
   /** The relay summary with this browser's state added; unchanged when no test-owned browser is configured. */
   addTo(relay: WorkerNodeExtensionRelaySummary | undefined): WorkerNodeExtensionRelaySummary | undefined {
-    return relay && this.summary ? { ...relay, testBrowser: this.summary } : relay;
+    const testBrowser = this.getSummary();
+    return relay && testBrowser ? { ...relay, testBrowser } : relay;
   }
 
   /** Where the relay manifest goes for this browser; undefined (the usual folder) when none is configured. */
@@ -155,8 +163,10 @@ export class WorkerTestBrowser {
         '--no-default-browser-check',
         '--use-mock-keychain',
         '--password-store=basic',
+        // The shared-tab step talks to the browser over inherited pipes (fds 3 and 4), never a debugging port.
+        ...(this.options.sharedTab ? ['--remote-debugging-pipe'] : []),
         'about:blank',
-      ], { detached: true, stdio: 'ignore' });
+      ], { detached: true, stdio: this.options.sharedTab ? ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] : 'ignore' });
       this.child = child;
       child.once('error', (error) => this.onGone(child, `test_browser_spawn_failed:${(error as NodeJS.ErrnoException).code ?? 'error'}`));
       child.once('exit', (code, signal) => this.onGone(child, `test_browser_exited:${signal ?? code}`));
@@ -169,6 +179,7 @@ export class WorkerTestBrowser {
       this.summary = { state: 'running' };
       this.logger.info('[WorkerTestBrowser] Test-owned browser started');
       await this.sleep(this.earlyExitWatchMs);
+      this.startSharedTab(child, extensionFolder);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? 'error';
       this.logger.warn('[WorkerTestBrowser] Could not start the test-owned browser', { error: error instanceof Error ? error.message : String(error) });
@@ -182,6 +193,7 @@ export class WorkerTestBrowser {
     this.stopping = true;
     const child = this.child;
     this.child = null;
+    await this.sharedTab?.stop();
     if (child?.pid !== undefined) await this.terminate(child.pid);
     // Without a summary nothing was started or refused here, and a refusal wrote nothing: touch no files (a worker on
     // the default home, or with no test browser configured, must never delete anything).
@@ -190,12 +202,24 @@ export class WorkerTestBrowser {
     if (this.summary.state === 'running') this.summary = { state: 'stopped' };
   }
 
+  /** Starts sharing the local sign-in tab in the background; its outcome is reported in the summary, never thrown. */
+  private startSharedTab(child: ChildProcess, extensionFolder: string | undefined): void {
+    const toBrowser = child.stdio?.[3];
+    const fromBrowser = child.stdio?.[4];
+    if (!this.options.sharedTab || !extensionFolder || this.child !== child || !toBrowser || !fromBrowser) return;
+    const sharedTab = new WorkerTestSharedTab({ extensionFolder, logger: this.logger, ...this.options.sharedTabOptions });
+    this.sharedTab = sharedTab;
+    void sharedTab.run(toBrowser as Writable, fromBrowser as Readable);
+  }
+
   private onGone(child: ChildProcess, reason: string): void {
     if (this.child !== child) return;
     this.child = null;
     if (this.stopping) return;
     this.logger.warn('[WorkerTestBrowser] The test-owned browser is gone', { reason });
     this.summary = { state: 'failed', reason };
+    // Nothing is left to share to, so release the loopback sign-in server now rather than when the worker stops.
+    void this.sharedTab?.stop();
   }
 
   /** Removes what a worker that was killed left behind. Never signals a process this profile does not own. */

@@ -424,6 +424,34 @@ machine-wide, and the PC's already holds a real `_home_base` key) and on the def
    home signals the old browser only if its command line still names that profile; with no restart, kill the pid in
    `owner.json` after the same check, then delete the worker's home and the Chrome for Testing folder, and revoke the node.
 
+##### A shared sign-in tab on that browser (saved-login requests, browser-channel outage)
+
+Source: `src/worker-agent/worker-test-browser-shared-tab.ts`. To try saved-login access on a shared tab without touching
+the real `windows-pc` browser, add `"testBrowserSharedTab": true` beside `testBrowserPath` in the same disposable config
+(file only; the coordinator cannot set it). The worker then starts the browser with `--remote-debugging-pipe` (inherited
+pipes, no port), serves a local sign-in page on `127.0.0.1` (a username box and a password box, no secret, posts
+nowhere), opens it, and shares it by sending the extension its own `share_active_tab` message (what the popup's Share
+button sends), retrying about once a second for up to a minute until the relay has a coordinator.
+
+1. Read it back: `extensionRelay.testBrowser.sharedTab.state` in `remoteNodeList()` is `pending`, then `shared`
+   (`failed` carries a stable reason such as `shared_tab_no_recipient` or `cdp_timeout:<method>`). The tab then shows in
+   the copy's Browser Gateway tab list for that node as an `existing-tab:` profile on `http://127.0.0.1:<port>/`.
+2. In the copy, `browserAllowSharedTabCredentialFill` must be `true` (a setting in that copy only).
+3. File the request as a session of the copy: `createLiveTestQuestionSession()`, then speak
+   `orchestrator_tools.browser_credentials.request` as that session (the socket recipe above), with `purposes: ["register"]`
+   so no password-manager item is needed, and that tab's `profileId`/`targetId`. Read the exact payload from
+   `BrowserCredentialsCliRequestPayloadSchema` (`src/main/mcp/browser-credentials-cli-contracts.ts`).
+4. Outage: pause the worker process (`kill -STOP <worker pid>`, after checking its command line names your config) until
+   the copy's roster shows the node disconnected (about 30 s), click Approve, and read that the request stays pending with
+   `operationError: computer_offline`. `kill -CONT <worker pid>`, wait for `connected`, approve again. A restart is not a
+   recovery here: the browser dies with the worker and the tab is then gone (`target_closed`).
+5. Closed tab: close the shared tab (the gateway's own close-tab tool on that target) and approve; expect `expired`, the
+   owner session's expiry message and the approvals panel dropping the request. Stopping the worker removes the browser,
+   the page server and `<home>/test-browser`.
+
+Steps 3 to 5 are the recipe for the originating check; they were not run when this was written. Record anything that
+differs in the check's evidence.
+
 #### Two browser-ready disposable computers, and calling the gateway as a chosen session (test Mac)
 
 For a check about how browser work is shared between computers. Source: `scripts/remote-checks/gateway-balance.js`, run on

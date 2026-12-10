@@ -3,11 +3,13 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { spawn } from 'node:child_process';
+import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_WORKER_HOME, workerTestBrowserNativeMessagingDir, workerTestBrowserProfileDir, workerTestBrowserRoot } from './worker-home';
 import { WorkerTestBrowser, testBrowserRefusal } from './worker-test-browser';
 
 class FakeChild extends EventEmitter {
+  stdio = [null, null, null, new PassThrough(), new PassThrough()];
   constructor(public pid: number | undefined) { super(); }
 }
 
@@ -25,11 +27,12 @@ beforeEach(() => {
   fs.writeFileSync(browser, '');
   extension = path.join(scratch, 'extension');
   fs.mkdirSync(extension);
+  fs.writeFileSync(path.join(extension, 'manifest.json'), JSON.stringify({ key: 'AAAA' }));
 });
 afterEach(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
 function harness(overrides: Partial<ConstructorParameters<typeof WorkerTestBrowser>[0]> = {}) {
-  const spawned: Array<{ exe: string; args: string[] }> = [];
+  const spawned: Array<{ exe: string; args: string[]; stdio?: unknown }> = [];
   const signals: Array<{ pid: number; signal: NodeJS.Signals | 0 }> = [];
   const alive = new Set<number>();
   let child: FakeChild | undefined;
@@ -38,8 +41,8 @@ function harness(overrides: Partial<ConstructorParameters<typeof WorkerTestBrows
     executablePath: browser,
     extensionFolder: extension,
     platform: 'darwin',
-    spawnProcess: ((exe: string, args: string[]) => {
-      spawned.push({ exe, args });
+    spawnProcess: ((exe: string, args: string[], spawnOptions?: { stdio?: unknown }) => {
+      spawned.push({ exe, args, stdio: spawnOptions?.stdio });
       child = new FakeChild(4321);
       alive.add(4321);
       return child;
@@ -282,6 +285,64 @@ describe('WorkerTestBrowser', () => {
       fs.writeFileSync(manifest, '{}');
       await h.instance.start();
       expect(fs.existsSync(manifest)).toBe(true);
+    });
+  });
+
+  describe('the shared sign-in tab', () => {
+    const waitForState = async (instance: WorkerTestBrowser, state: string) => {
+      for (let i = 0; i < 200 && instance.getSummary()?.sharedTab?.state !== state; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(instance.getSummary()?.sharedTab?.state).toBe(state);
+    };
+
+    it('adds no pipe, no debugging flag and no summary field unless the config asks for it', async () => {
+      const { instance, spawned } = harness();
+      await instance.start();
+      expect(spawned[0]!.args).not.toContain('--remote-debugging-pipe');
+      expect(spawned[0]!.stdio).toBe('ignore');
+      expect(instance.getSummary()).toEqual({ state: 'running' });
+    });
+
+    it('launches with debugging pipes (never a port), shares in the background, and reports it in the summary', async () => {
+      const h = harness({ sharedTab: true, sharedTabOptions: { sleep: async () => undefined, shareRetryMs: 0, shareDeadlineMs: 0, requestTimeoutMs: 50 } });
+      await h.instance.start();
+      expect(h.spawned[0]!.args).toContain('--remote-debugging-pipe');
+      expect(h.spawned[0]!.args.some((arg) => arg.startsWith('--remote-debugging-port'))).toBe(false);
+      expect(h.spawned[0]!.stdio).toEqual(['ignore', 'ignore', 'ignore', 'pipe', 'pipe']);
+      // start() does not wait for the share; the fake browser never answers, so it ends in a stable timeout reason.
+      expect(h.instance.getSummary()).toEqual({ state: 'running', sharedTab: { state: 'pending' } });
+      await waitForState(h.instance, 'failed');
+      expect(h.instance.getSummary()?.sharedTab?.reason).toBe('cdp_timeout:Target.createTarget');
+      expect(h.instance.addTo({ enabled: true, running: true })?.testBrowser?.sharedTab?.state).toBe('failed');
+      await h.instance.stop();
+    });
+
+    it('stops the shared-tab step before the browser, and reports it stopped', async () => {
+      const h = harness({ sharedTab: true, sharedTabOptions: { sleep: async () => undefined, requestTimeoutMs: 5_000 } });
+      await h.instance.start();
+      await h.instance.stop();
+      expect(h.instance.getSummary()).toEqual({ state: 'stopped', sharedTab: { state: 'stopped' } });
+      expect(fs.existsSync(workerTestBrowserRoot(home))).toBe(false);
+    });
+
+    it('closes the sign-in server as soon as the browser exits on its own', async () => {
+      const h = harness({ sharedTab: true, sharedTabOptions: { sleep: async () => undefined, requestTimeoutMs: 5_000 } });
+      await h.instance.start();
+      const serverOf = () => (h.instance as unknown as { sharedTab?: { server?: { listening: boolean } } }).sharedTab?.server;
+      for (let i = 0; i < 200 && !serverOf()?.listening; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+      const server = serverOf();
+      expect(server?.listening).toBe(true);
+      h.child()!.emit('exit', 1, null);
+      for (let i = 0; i < 200 && server?.listening; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(server?.listening).toBe(false);
+      expect(h.instance.getSummary()?.state).toBe('failed');
+      await h.instance.stop();
+    });
+
+    it('starts no shared-tab step for a refused browser', async () => {
+      const h = harness({ sharedTab: true, platform: 'win32' });
+      await h.instance.start();
+      expect(h.spawned).toEqual([]);
+      expect(h.instance.getSummary()).toEqual({ state: 'refused', reason: 'test_browser_windows_registry_is_machine_wide' });
     });
   });
 });
