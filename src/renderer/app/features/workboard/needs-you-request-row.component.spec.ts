@@ -13,6 +13,7 @@ import { PermissionApprovalsStore } from '../../core/state/permission-approvals.
 import { ToolLoopAlertStore } from '../../core/state/tool-loop-alert.store';
 import { SessionWatcherStore } from '../../core/state/session-watcher.store';
 import { AutomationStore } from '../../core/state/automation.store';
+import type { NeedsYouEntry } from '../../../../shared/attention/needs-you';
 import type { SessionWatcherFlagPayload } from '@contracts/schemas/session-watcher';
 
 await resolveComponentResources((url) => Promise.resolve(url.endsWith('.html') || url.endsWith('.scss')
@@ -23,9 +24,11 @@ describe('NeedsYouRequestRowComponent', () => {
   const refreshOutstanding = vi.fn(), openSession = vi.fn();
   const stopTurn = vi.fn<(id: string) => Promise<boolean>>(), letContinue = vi.fn();
   const stopping = signal(new Set<string>());
-  const updateAutomation = vi.fn<(id: string, updates: { resolveNote?: { id: string } }) => Promise<boolean>>();
+  const updateAutomation = vi.fn<(id: string, updates: { resolveNote?: { id: string; putBack?: true } }) => Promise<boolean>>();
   const noteText = 'Research worker reached its token limit in 3 runs in a row. The limit is 30 million and those runs used about 31 million each.';
-  const automations = signal([{ id: 'job-1', notes: [{ id: 'note-1', kind: 'limit-hit', text: noteText, createdAt: 5 }] }]);
+  const automations = signal([{ id: 'job-1', notes: [{ id: 'note-1', kind: 'limit-hit', text: noteText, createdAt: 5 }] },
+    { id: 'job-2', notes: [{ id: 'note-2', kind: 'model-moved', text: 'Leads check was moved to Sonnet.', createdAt: 6 }] },
+    { id: 'job-3', notes: [{ id: 'note-3', kind: 'instructions-changed', text: 'Harness changed the instructions of Backups.', createdAt: 7 }] }]);
   const item = { id: 'd', kind: 'decision-applied', status: 'open', text: 'Use the existing helper', recommendedAnswer: 'Use helper', firstSeenRound: 1 };
   beforeEach(() => {
     vi.clearAllMocks();
@@ -117,14 +120,46 @@ describe('NeedsYouRequestRowComponent', () => {
 
   describe('a note on a scheduled job', () => {
     const noteEntry = { key: 'automation-note:note-1', source: 'automation-note', kind: 'applied', title: noteText, route: '/automations', since: 5, version: 'note-1' } as const;
-    const noteRow = () => {
+    const noteRow = (entry: NeedsYouEntry = noteEntry) => {
       const fixture = TestBed.createComponent(NeedsYouRequestRowComponent);
-      fixture.componentRef.setInput('entry', noteEntry);
+      fixture.componentRef.setInput('entry', entry);
       fixture.detectChanges();
       const element = fixture.nativeElement as HTMLElement;
-      const gotIt = () => [...element.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Got it');
-      return { fixture, element, gotIt };
+      const button = (label: string) => [...element.querySelectorAll('button')].find(b => b.textContent?.trim() === label);
+      return { fixture, element, gotIt: () => button('Got it'), putItBack: () => button('Put it back') };
     };
+    const changeEntry = (id: string, noteKind: 'model-moved' | 'instructions-changed', title: string): NeedsYouEntry =>
+      ({ key: `automation-note:${id}`, source: 'automation-note', kind: 'applied', noteKind, title, route: '/automations', since: 5, version: id });
+    const movedEntry = changeEntry('note-2', 'model-moved', 'Leads check was moved to Sonnet.');
+    const changedEntry = changeEntry('note-3', 'instructions-changed', 'Harness changed the instructions of Backups.');
+
+    it('has no Put it back for a token-limit note', () => {
+      const { putItBack } = noteRow({ ...noteEntry, noteKind: 'limit-hit' });
+      expect(putItBack()).toBeUndefined();
+    });
+
+    it.each([[movedEntry, 'job-2', 'note-2'], [changedEntry, 'job-3', 'note-3']] as const)(
+      'offers Put it back before Got it for a note about a change Harness made (%#), and sends putBack on its own job', async (entry, jobId, noteId) => {
+        const { fixture, element, putItBack } = noteRow(entry);
+        expect([...element.querySelectorAll('.request-actions button')].map(b => b.textContent?.trim())).toEqual(['Open', 'Put it back', 'Got it']);
+        expect(putItBack()?.getAttribute('aria-label')).toBe(`Put it back: ${entry.title}`);
+        putItBack()!.click(); await fixture.whenStable();
+        expect(updateAutomation).toHaveBeenCalledOnce();
+        expect(updateAutomation).toHaveBeenCalledWith(jobId, { resolveNote: { id: noteId, putBack: true } });
+      });
+
+    it('says so when the change could not be put back', async () => {
+      updateAutomation.mockResolvedValueOnce(false);
+      const { fixture, element, putItBack } = noteRow(movedEntry);
+      putItBack()!.click(); await fixture.whenStable(); fixture.detectChanges();
+      expect(element.querySelector('[role="alert"]')?.textContent).toBe('Could not put this back.');
+    });
+
+    it('Got it on a model note only dismisses it', async () => {
+      const { fixture, gotIt } = noteRow(movedEntry);
+      gotIt()!.click(); await fixture.whenStable();
+      expect(updateAutomation).toHaveBeenCalledWith('job-2', { resolveNote: { id: 'note-2' } });
+    });
 
     it('is labelled "Scheduled job note" and shows its words with Open and Got it', () => {
       const { element, gotIt } = noteRow();

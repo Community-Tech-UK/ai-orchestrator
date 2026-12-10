@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { readMonitorState, recordMonitorOutcome, dismissMonitorHint } from './automation-monitor';
-import { noteRepeatedLimitHits, openNotes, resolveNote } from './automation-notes';
+import { noteRepeatedLimitHits, openNotes } from './automation-notes';
+import { withFullModelEveryTenth } from './automation-model-move';
+import { applyUpdateEffects, readActionJson } from './automation-update-effects';
 import { interruptRunningJobs, RESTART_INTERRUPTION } from './automation-restart-retry';
 import { withRunLimits } from './automation-run-policy';
 import { readRunFacts, writeRunResult, markDeliveryStarted, addProcessedUsage, recordStopFailure } from './automation-run-facts';
@@ -60,6 +62,12 @@ export type { AutomationRunDecisionOptions } from './automation-store-types';
  * successful run (or re-enabling the automation) resets the counter.
  */
 export const DEFAULT_MAX_CONSECUTIVE_FAILURES = AUTOMATION_FAILURE_LIMIT;
+
+/** Every job column plus how many of its finished runs the user has not seen. */
+const SELECT_WITH_UNREAD_COUNT = `SELECT a.*,
+  (SELECT COUNT(*) FROM automation_runs r WHERE r.automation_id = a.id
+    AND r.status IN ('succeeded', 'failed', 'skipped', 'cancelled', 'needs-attention') AND r.seen_at IS NULL) AS unread_run_count
+  FROM automations a`;
 
 type FireDecision =
   | { kind: 'missing'; reason: string }
@@ -123,7 +131,7 @@ export class AutomationStore {
 
   async update(
     id: string,
-    updates: UpdateAutomationInput & { dismissModelHint?: boolean },
+    updates: UpdateAutomationInput & { dismissModelHint?: boolean; decisionNote?: string },
     nextFireAt: number | null | undefined,
     now = Date.now(),
   ): Promise<Automation> {
@@ -145,6 +153,7 @@ export class AutomationStore {
     const destination = updates.destination ? normalizeDestination(updates.destination) : existing.destination;
 
     const write = this.db.transaction(() => {
+      const previousActionJson = readActionJson(this.db, id);
       this.db.prepare(`
         UPDATE automations
         SET name = ?,
@@ -181,10 +190,10 @@ export class AutomationStore {
       );
       this.writeDestination(id, destination);
       if (updates.dismissModelHint) dismissMonitorHint(this.db, id);
-      if (updates.resolveNote) resolveNote(this.db, id, updates.resolveNote.id, now);
       if ((updates.schedule && !isDeepStrictEqual(updates.schedule, existing.schedule)) || (updates.action && updates.action.prompt !== existing.action.prompt)) {
         this.db.prepare('DELETE FROM automation_monitor_state WHERE automation_id = ?').run(id);
       }
+      applyUpdateEffects(this.db, { existing, updates, mergedAction, previousActionJson, now });
       if (prepared) {
         this.attachmentService.replacePrepared(id, prepared);
       }
@@ -212,16 +221,7 @@ export class AutomationStore {
   }
 
   async get(id: string): Promise<Automation | null> {
-    const row = this.db.prepare(`
-      SELECT a.*,
-             (SELECT COUNT(*)
-              FROM automation_runs r
-              WHERE r.automation_id = a.id
-                AND r.status IN ('succeeded', 'failed', 'skipped', 'cancelled', 'needs-attention')
-                AND r.seen_at IS NULL) AS unread_run_count
-      FROM automations a
-      WHERE a.id = ?
-    `).get<AutomationRow>(id);
+    const row = this.db.prepare(`${SELECT_WITH_UNREAD_COUNT} WHERE a.id = ?`).get<AutomationRow>(id);
     return row ? this.mapAutomation(row) : null;
   }
 
@@ -230,14 +230,7 @@ export class AutomationStore {
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) {
       throw new RangeError('Automation list limit must be a non-negative integer');
     }
-    const rows = this.db.prepare(`
-      SELECT a.*,
-             (SELECT COUNT(*)
-              FROM automation_runs r
-              WHERE r.automation_id = a.id
-                AND r.status IN ('succeeded', 'failed', 'skipped', 'cancelled', 'needs-attention')
-                AND r.seen_at IS NULL) AS unread_run_count
-      FROM automations a
+    const rows = this.db.prepare(`${SELECT_WITH_UNREAD_COUNT}
       ORDER BY active DESC, enabled DESC, next_fire_at IS NULL ASC, next_fire_at ASC, updated_at DESC
       ${limit === undefined ? '' : 'LIMIT ?'}
     `).all<AutomationRow>(...(limit === undefined ? [] : [limit]));
@@ -773,7 +766,8 @@ export class AutomationStore {
     extras: RunInsertExtras = {},
   ): AutomationRun {
     const id = generateId();
-    const snapshot = toSnapshot(automation);
+    const snapshot = withFullModelEveryTenth(this.db, toSnapshot(automation), automation.id,
+      { trigger, status, attempt: extras.attempt ?? 1 });
     this.db.prepare(`
       INSERT INTO automation_runs
         (id, automation_id, status, trigger, scheduled_at, started_at, finished_at,

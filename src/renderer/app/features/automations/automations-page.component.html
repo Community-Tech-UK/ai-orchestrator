@@ -671,7 +671,7 @@
                   <p>Quiet runs in a row: {{ quietRuns }}</p>
                 }
                 @if (showMonitorSuggestion(automation)) {
-                  <p class="hint">The last ten checks needed no action. Consider Sonnet at low effort for this monitor. Harness will leave the model as you chose it.</p>
+                  <p class="hint">{{ monitorSuggestionText(automation) }}</p>
                   <button type="button" class="btn" (click)="dismissMonitorSuggestion(automation)">Dismiss suggestion</button>
                 }
                 <pre class="prompt">{{ automation.action.prompt }}</pre>

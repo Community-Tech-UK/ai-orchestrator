@@ -149,7 +149,7 @@ export class NeedsYouStore {
         note: flag.note, requestCount: flag.requestCount, since: flag.since,
       })), ...sideChatQuestions],
       automationNotes: this.automations.automations().flatMap(automation => (automation.notes ?? [])
-        .map(note => ({ id: note.id, automationId: automation.id, text: note.text, createdAt: note.createdAt }))),
+        .map(note => ({ id: note.id, automationId: automation.id, kind: note.kind, text: note.text, createdAt: note.createdAt }))),
     }, untracked(this.now));
     return sortNeedsYou([...work, ...requests]);
   });

@@ -72,7 +72,10 @@ const BUDGET = {
   // sentence of the description, so a chat can put a left-out reviewer back) adds 232 bytes. All merged: about 98,065 bytes
   // (computed; the test below checks the ceiling); next 1 KiB ceiling is 98,304. The deferred and stable lists hold only core
   // tools and did not move.
-  orchestratorFull: { bytes: 98304, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // Dec-10 (scheduled jobs Step 9): `decisionNote` on update_automation (one short sentence the agent sends with a new prompt,
+  // shown to the user once with a button to put the job back; one description) adds about 336 bytes: 98,401 bytes measured;
+  // next 1 KiB ceiling is 99,328.
+  orchestratorFull: { bytes: 99328, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10240, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

@@ -1,6 +1,7 @@
 import { NEEDS_YOU_RECENCY_MS, type NeedsYouEntry } from '../../../../shared/attention/needs-you';
 import { countsTowardNeedsYou, loopQuestionLabel, loopQuestionNeed } from '../../../../shared/attention/question-need';
 import { sideChatParentKey, type SideChatAttention } from '../../../../shared/types/side-chat.types';
+import type { AutomationNoteKind } from '../../../../shared/types/automation.types';
 import type { WorkboardItem } from './workboard.types';
 import { planQueueDocumentLabel } from '../../../../shared/utils/plan-queue-item-display';
 import type { LoopOutstandingItem } from '../../../../shared/types/loop-outstanding.types';
@@ -26,7 +27,7 @@ export interface NeedsYouSources {
    */
   sessionQuestions: readonly { instanceId: string; sessionName?: string; question: string; note?: string; questionCard?: boolean; requestCount: number; since: number }[];
   /** Notes on scheduled jobs the user has not dismissed; `Got it` needs the job's id. */
-  automationNotes: readonly { id: string; automationId: string; text: string; createdAt: number }[];
+  automationNotes: readonly { id: string; automationId: string; kind: AutomationNoteKind; text: string; createdAt: number }[];
 }
 
 export function workboardEntry(item: WorkboardItem): NeedsYouEntry {
@@ -129,6 +130,6 @@ export function requestEntries(sources: NeedsYouSources, now: number): NeedsYouE
     { instanceId: item.instanceId, detail: item.note ?? sessionQuestionLine(item), version: String(item.requestCount) });
   // Tells the user something Harness did or noticed; it leaves when the note is dismissed, not when a source clears.
   for (const item of sources.automationNotes) add('automation-note', item.id, item.text, item.createdAt,
-    { kind: 'applied', route: '/automations', version: item.id });
+    { kind: 'applied', route: '/automations', version: item.id, noteKind: item.kind });
   return entries;
 }

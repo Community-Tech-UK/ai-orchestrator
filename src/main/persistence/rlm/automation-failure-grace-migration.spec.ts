@@ -9,7 +9,7 @@ afterEach(() => databases.splice(0).forEach(db => db.close()));
 describe('scheduled job failure grace migration', () => {
   it('is listed just before the one-off fixes migration, with a name no other migration uses', () => {
     expect(AUTOMATION_FAILURE_GRACE_MIGRATION.name).toBe('087_automation_failure_grace');
-    expect(MIGRATIONS.at(-2)).toBe(AUTOMATION_FAILURE_GRACE_MIGRATION);
+    expect(MIGRATIONS[MIGRATIONS.indexOf(AUTOMATION_FAILURE_GRACE_MIGRATION) + 1]?.name).toBe('088_automation_one_off_fixes');
     expect(MIGRATIONS.filter(migration => migration.name === AUTOMATION_FAILURE_GRACE_MIGRATION.name)).toHaveLength(1);
   });
 

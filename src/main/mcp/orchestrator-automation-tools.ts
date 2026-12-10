@@ -263,6 +263,8 @@ export const UpdateAutomationArgsSchema = z
     /** Set the test, or `null` to clear it. Omit to leave unchanged. */
     skipWhenUnchanged: SkipWhenUnchangedSchema.nullable().optional(),
     confirmedByUser: z.boolean().optional(),
+    /** Only when you change the instructions of a job the user wrote without being asked: one short sentence on what you changed and why. Send it with a new prompt and nothing else. Harness shows it to the user once, with a button to put the job back. */
+    decisionNote: z.string().min(1).max(200).optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -272,6 +274,10 @@ export const UpdateAutomationArgsSchema = z
         path: ['cron'],
         message: 'Provide either "cron" or "runAt", not both.',
       });
+    }
+    if (value.decisionNote !== undefined
+      && (value.prompt === undefined || Object.entries(value).some(([key, field]) => field !== undefined && !['id', 'prompt', 'decisionNote'].includes(key)))) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['decisionNote'], message: 'decisionNote goes with a new prompt and nothing else.' });
     }
   });
 
@@ -583,6 +589,7 @@ export function createAutomationToolDefinitions(
             type: 'boolean',
             description: 'Set true only after James has agreed in this chat to this faster schedule.',
           },
+          decisionNote: { type: 'string', minLength: 1, maxLength: 200, description: 'Only when you change the instructions of a job the user wrote without being asked: one short sentence on what you changed and why. Send it with a new prompt and nothing else. Harness shows it to the user once, with a button to put the job back.' },
         },
         required: ['id'],
         additionalProperties: false,

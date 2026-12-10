@@ -491,7 +491,7 @@ export function createAutomationToolImplementations(
         'update',
       );
 
-      const updated = await store.update(args.id, updates, nextFireAt);
+      const updated = await store.update(args.id, { ...updates, ...(args.decisionNote ? { decisionNote: args.decisionNote } : {}) }, nextFireAt);
       scheduler.schedule(updated);
       events.emitChanged({ automation: updated, automationId: updated.id, type: 'updated' });
       if (enabled && existing.active && updated.trigger.kind === 'schedule' && (actionChanged || executionTransition)) {

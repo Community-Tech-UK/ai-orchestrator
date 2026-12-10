@@ -16,6 +16,7 @@ import type { Automation, CreateAutomationInput } from '../../shared/types/autom
 import { CLAUDE_MODELS } from '../../shared/types/provider.types';
 import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
 import { assertCheckOriginAllowed } from './automation-pre-check-guard';
+import { UpdateAutomationArgsSchema } from '../mcp/orchestrator-automation-tools';
 
 const rlmTemplate = useSqliteTemplate((db) => {
   db.pragma('foreign_keys = ON');
@@ -733,6 +734,133 @@ describe('createAutomationToolImplementations', () => {
       expect((await store.get(job.id))?.nextFireAt).toBe(Date.UTC(2023, 10, 15, 9));
       await impls.updateAutomation({ id: job.id, until: '2023-11-14' });
       expect((await store.get(job.id))?.nextFireAt).toBeNull();
+    });
+  });
+
+  describe('changing the instructions of a job with a decisionNote', () => {
+    const sonnetCaller = () => ({ provider: 'claude', currentModel: 'sonnet', reasoningEffort: 'low' as const, yoloMode: false });
+    const agent = { callerInstanceId: 'caller' };
+    const PROMPT = 'Check status, and also the backup folder';
+    const NOTE = 'Added the backup folder to the check because the leads folder moved';
+    const stored = async (id: string) => (await store.get(id))!.action;
+    const keptAction = (id: string) => db.prepare("SELECT previous_text FROM automation_notes WHERE automation_id = ? AND kind = 'instructions-changed'")
+      .all<{ previous_text: string }>(id).map(row => JSON.parse(row.previous_text) as Record<string, unknown>);
+    const openNotes = async (id: string) => (await store.get(id))!.notes!;
+    /** A job the user wrote with no provider or model of its own, as `Auto` saves it. */
+    const userJob = () => seed({ action: { prompt: 'Check status', workingDirectory: '/repo', provider: 'auto' } });
+
+    it('keeps the job as it was, adds one note, and leaves the job within the caller\'s limits (the rule as before)', async () => {
+      const job = await userJob();
+      const guarded = makeImpls({ resolveCaller: sonnetCaller });
+      await guarded.updateAutomation({ id: job.id, prompt: PROMPT, decisionNote: NOTE }, agent);
+
+      const after = await stored(job.id);
+      expect(after).toMatchObject({ prompt: PROMPT, provider: 'claude', yoloMode: false });
+      expect(after.model).toMatch(/sonnet/i);
+      expect(after.executionAuthority).toBeDefined();
+      const notes = await openNotes(job.id);
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toMatchObject({ kind: 'instructions-changed' });
+      expect(notes[0]!.text).toContain('Harness changed the instructions of Daily check: ');
+      expect(notes[0]!.text).toContain(`${NOTE}.`);
+      expect(notes[0]!.text).toContain("the job now runs within that session's limits (provider, model, effort and auto-approval)");
+      expect(notes[0]!.text).toContain('"Put it back" restores the old instructions and settings.');
+      expect(keptAction(job.id)).toEqual([{ prompt: 'Check status', workingDirectory: '/repo', provider: 'auto', maxRunMinutes: 90, maxProcessedTokens: 30_000_000 }]);
+    });
+
+    it('adds nothing for a second change while the note is open, and keeps the first kept action', async () => {
+      const job = await userJob();
+      const guarded = makeImpls({ resolveCaller: sonnetCaller });
+      await guarded.updateAutomation({ id: job.id, prompt: PROMPT, decisionNote: NOTE }, agent);
+      await guarded.updateAutomation({ id: job.id, prompt: 'Check status once more', decisionNote: 'Changed it again' }, agent);
+      expect(await openNotes(job.id)).toHaveLength(1);
+      expect(keptAction(job.id)).toHaveLength(1);
+      expect(keptAction(job.id)[0]).toMatchObject({ prompt: 'Check status', provider: 'auto' });
+    });
+
+    it('adds no note for the same call without a decisionNote, or when the prompt did not change', async () => {
+      const job = await userJob();
+      const guarded = makeImpls({ resolveCaller: sonnetCaller });
+      await guarded.updateAutomation({ id: job.id, prompt: PROMPT }, agent);
+      expect(await openNotes(job.id)).toEqual([]);
+      const same = await userJob();
+      await guarded.updateAutomation({ id: same.id, prompt: 'Check status', decisionNote: NOTE }, agent);
+      expect(await openNotes(same.id)).toEqual([]);
+    });
+
+    it('is refused by the schema without a new prompt, or with any other argument beside the id and the prompt', () => {
+      const refusal = (args: object) => {
+        const result = UpdateAutomationArgsSchema.safeParse({ id: 'job', ...args });
+        return result.success ? null : result.error.issues.map(issue => issue.message);
+      };
+      expect(refusal({ decisionNote: NOTE })).toEqual(['decisionNote goes with a new prompt and nothing else.']);
+      expect(refusal({ prompt: PROMPT, decisionNote: NOTE, name: 'Other name' })).toEqual(['decisionNote goes with a new prompt and nothing else.']);
+      expect(refusal({ prompt: PROMPT, decisionNote: NOTE, enabled: true })).toEqual(['decisionNote goes with a new prompt and nothing else.']);
+      expect(refusal({ prompt: PROMPT, decisionNote: NOTE, model: 'sonnet' })).toEqual(['decisionNote goes with a new prompt and nothing else.']);
+      expect(refusal({ prompt: PROMPT, decisionNote: '' })).not.toBeNull();
+      expect(refusal({ prompt: PROMPT, decisionNote: 'x'.repeat(201) })).not.toBeNull();
+      expect(refusal({ prompt: PROMPT, decisionNote: NOTE })).toBeNull();
+    });
+
+    it('is still refused by the existing rule for a session below the job\'s model tier, and adds no note', async () => {
+      const job = await seed({ action: { prompt: 'Check status', workingDirectory: '/repo', provider: 'claude', model: 'opus', reasoningEffort: 'low' } });
+      const guarded = makeImpls({ resolveCaller: sonnetCaller });
+      await expect(guarded.updateAutomation({ id: job.id, prompt: PROMPT, decisionNote: NOTE }, agent)).rejects.toThrow(/calling session|ask the user/i);
+      expect((await stored(job.id)).prompt).toBe('Check status');
+      expect(await openNotes(job.id)).toEqual([]);
+    });
+
+    describe('"Put it back"', () => {
+      const SIX = ['prompt', 'provider', 'model', 'reasoningEffort', 'yoloMode', 'executionAuthority'] as const;
+      const six = (action: Automation['action']) => Object.fromEntries(SIX.map(field => [field, action[field]])) as Record<string, unknown>;
+
+      it('returns the six fields to what they were, keeps a token limit changed since, clears the monitor state and resolves the note', async () => {
+        const job = await userJob();
+        const before = six(await stored(job.id));
+        expect(before).toEqual({ prompt: 'Check status', provider: 'auto' });
+        await makeImpls({ resolveCaller: sonnetCaller }).updateAutomation({ id: job.id, prompt: PROMPT, decisionNote: NOTE }, agent);
+        await store.update(job.id, { action: { ...(await stored(job.id)), maxProcessedTokens: 5_000_000 } }, undefined, NOW);
+        db.prepare('INSERT OR REPLACE INTO automation_monitor_state(automation_id, quiet_runs) VALUES (?, 4)').run(job.id);
+        const [note] = await openNotes(job.id);
+        await store.update(job.id, { resolveNote: { id: note!.id, putBack: true } }, undefined, NOW);
+
+        const after = await stored(job.id);
+        expect(six(after)).toEqual(before);
+        expect(Object.keys(after)).not.toContain('executionAuthority');
+        expect(after.maxProcessedTokens).toBe(5_000_000);
+        expect(db.prepare('SELECT COUNT(*) AS n FROM automation_monitor_state WHERE automation_id = ?').get(job.id)).toEqual({ n: 0 });
+        expect(await openNotes(job.id)).toEqual([]);
+      });
+
+      it('restores a snapshot, model, effort and auto-approval the job had', async () => {
+        const job = await seed({ action: { prompt: 'Check status', workingDirectory: '/repo', provider: 'claude', model: 'sonnet', reasoningEffort: 'low', yoloMode: false } });
+        // First an agent edit that takes a snapshot, so the job has one to keep.
+        await makeImpls({ resolveCaller: () => ({ provider: 'claude', currentModel: 'opus', reasoningEffort: 'high', yoloMode: true }) })
+          .updateAutomation({ id: job.id, prompt: 'Step one' }, agent);
+        const before = six(await stored(job.id));
+        expect(before['executionAuthority']).toBeDefined();
+        await makeImpls({ resolveCaller: () => ({ provider: 'claude', currentModel: 'opus', reasoningEffort: 'max', yoloMode: true }) })
+          .updateAutomation({ id: job.id, prompt: 'Step two', decisionNote: NOTE }, agent);
+        const [note] = await openNotes(job.id);
+        await store.update(job.id, { resolveNote: { id: note!.id, putBack: true } }, undefined, NOW);
+        expect(six(await stored(job.id))).toEqual(before);
+      });
+
+      it('"Got it" only resolves the note and leaves the new prompt', async () => {
+        const job = await userJob();
+        await makeImpls({ resolveCaller: sonnetCaller }).updateAutomation({ id: job.id, prompt: PROMPT, decisionNote: NOTE }, agent);
+        const [note] = await openNotes(job.id);
+        await store.update(job.id, { resolveNote: { id: note!.id } }, undefined, NOW);
+        expect(await openNotes(job.id)).toEqual([]);
+        expect((await stored(job.id)).prompt).toBe(PROMPT);
+        expect((await stored(job.id)).provider).toBe('claude');
+      });
+
+      it('is a plain dismissal for a note that has already gone', async () => {
+        const job = await userJob();
+        await store.update(job.id, { resolveNote: { id: 'missing', putBack: true } }, undefined, NOW);
+        expect(await stored(job.id)).toMatchObject({ prompt: 'Check status', provider: 'auto' });
+      });
     });
   });
 });

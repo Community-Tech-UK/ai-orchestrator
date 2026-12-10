@@ -6,8 +6,16 @@ export function isQuietRun(run: AutomationRun): boolean {
 }
 export function monitorSuggestion(automation: Automation): boolean {
   const state = automation.monitorState;
-  return Boolean(state && state.quietRuns >= 10 && !state.modelHintDismissed
+  // A job Harness moved (or moved and put back) has its own note and is never moved again, so it gets no suggestion.
+  return Boolean(state && state.quietRuns >= 10 && !state.modelHintDismissed && !state.modelMove
     && !(automation.action.model === 'sonnet' && automation.action.reasoningEffort === 'low'));
+}
+/** The suggestion for a job that keeps its model, with what its quiet runs used in the last 30 days when that is known. */
+export function monitorSuggestionText(automation: Automation): string {
+  const tokens = automation.monitorState?.quietTokens;
+  const millions = tokens === undefined ? null : Math.round(tokens / 1_000_000);
+  const used = millions === null ? '' : `, and the quiet runs used ${millions === 0 ? 'under 1 million' : `about ${millions} million`} tokens in the last 30 days`;
+  return `The last ten checks needed no action${used}. Consider Sonnet at low effort for this job. Harness will leave the model as you chose it.`;
 }
 export function nextCheckExplanation(automation: Automation, now = Date.now()): string {
   if (automation.nextFireAt === null) return 'No check scheduled';

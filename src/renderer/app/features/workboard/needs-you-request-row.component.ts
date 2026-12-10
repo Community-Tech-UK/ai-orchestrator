@@ -54,6 +54,9 @@ const REQUEST_KIND_LABELS: Partial<Record<NeedsYouEntry['source'], string>> = {
           <button type="button" [attr.aria-label]="openLabel() + ' ' + entry().title" (click)="open()">{{ openLabel() }}</button>
           @if (entry().kind === 'check') { <button type="button" (click)="store.markSeen(entry().key)">Got it</button> }
           @if (entry().source === 'automation-note') {
+            @if (canPutBackNote()) {
+              <button type="button" [attr.aria-label]="'Put it back: ' + entry().title" [disabled]="busy()" (click)="dismissNote(true)">Put it back</button>
+            }
             <button type="button" [attr.aria-label]="'Got it: ' + entry().title" [disabled]="busy()" (click)="dismissNote()">Got it</button>
           }
         </div>
@@ -153,16 +156,19 @@ export class NeedsYouRequestRowComponent {
     catch { this.error.set('Could not send your answer.'); }
     finally { this.busy.set(false); }
   }
-  /** Dismisses the job's note; the entry leaves the list once the refreshed job has no open note. */
-  async dismissNote(): Promise<void> {
+  /** A note about something Harness changed in the job (its model, or its instructions) can be undone as well as dismissed. */
+  protected readonly canPutBackNote = computed(() => ['model-moved', 'instructions-changed'].includes(this.entry().noteKind ?? ''));
+  /** Dismisses the job's note, undoing the change it describes when `putBack`; the entry leaves the list once the refreshed job has no open note. */
+  async dismissNote(putBack = false): Promise<void> {
     const noteId = this.entry().key.slice('automation-note:'.length);
     const automations = this.injector.get(AutomationStore);
     const automation = automations.automations().find(item => item.notes?.some(note => note.id === noteId));
     if (!automation || this.busy()) return;
+    const failure = putBack ? 'Could not put this back.' : 'Could not dismiss this note.';
     this.busy.set(true); this.error.set(null);
     try {
-      if (!await automations.update(automation.id, { resolveNote: { id: noteId } })) this.error.set('Could not dismiss this note.');
-    } catch { this.error.set('Could not dismiss this note.'); }
+      if (!await automations.update(automation.id, { resolveNote: putBack ? { id: noteId, putBack: true } : { id: noteId } })) this.error.set(failure);
+    } catch { this.error.set(failure); }
     finally { this.busy.set(false); }
   }
   async answer(payload: LoopAnswerOutstandingPayload): Promise<void> {

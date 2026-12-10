@@ -250,7 +250,7 @@ export const AutomationUpdatePayloadSchema = z.object({
     active: z.boolean().optional(),
     hidden: z.boolean().optional(),
     dismissModelHint: z.literal(true).optional(),
-    resolveNote: z.object({ id: z.string().min(1).max(200) }).optional(),
+    resolveNote: z.object({ id: z.string().min(1).max(200), putBack: z.literal(true).optional() }).optional(),
   }).superRefine(validatePreCheck),
 });
 
@@ -299,11 +299,13 @@ export const AutomationMonitorStateSchema = z.object({
   intervalMultiplier: z.number().int().min(1).max(4),
   quietRuns: z.number().int().nonnegative(),
   modelHintDismissed: z.boolean(),
+  quietTokens: z.number().int().nonnegative().optional(),
+  modelMove: z.enum(['moved', 'returned']).optional(),
 });
 
 export const AutomationNoteSchema = z.object({
   id: z.string().min(1).max(200),
-  kind: z.enum(['limit-hit']),
+  kind: z.enum(['limit-hit', 'model-moved', 'instructions-changed']),
   text: z.string().min(1).max(2000),
   createdAt: z.number().int().nonnegative(),
 });

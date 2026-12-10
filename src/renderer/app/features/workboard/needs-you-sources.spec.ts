@@ -177,10 +177,20 @@ describe('needs-you source mapping', () => {
     expect(sortNeedsYou(requestEntries(sources, now)).map((entry) => entry.key))
       .toEqual(['sidechat:chat:older', 'sidechat:chat:newer']);
   });
-  it('lists each note on a scheduled job once, as an applied entry that opens the Automations page', () => {
+  it('lists each note on a scheduled job once, as an applied entry that opens the Automations page and says what the note is about', () => {
     const sources = empty();
-    sources.automationNotes = [{ id: 'n1', automationId: 'job-1', text: 'Research worker reached its token limit in 3 runs in a row.', createdAt: 70 }];
-    expect(requestEntries(sources, now)).toEqual([{ key: 'automation-note:n1', source: 'automation-note', kind: 'applied',
-      title: 'Research worker reached its token limit in 3 runs in a row.', since: 70, version: 'n1', route: '/automations' }]);
+    sources.automationNotes = [
+      { id: 'n1', automationId: 'job-1', kind: 'limit-hit', text: 'Research worker reached its token limit in 3 runs in a row.', createdAt: 70 },
+      { id: 'n2', automationId: 'job-2', kind: 'model-moved', text: 'Leads check was moved to Sonnet.', createdAt: 71 },
+      { id: 'n3', automationId: 'job-3', kind: 'instructions-changed', text: 'Harness changed the instructions of Backups.', createdAt: 72 },
+    ];
+    expect(requestEntries(sources, now)).toEqual([
+      { key: 'automation-note:n1', source: 'automation-note', kind: 'applied', noteKind: 'limit-hit',
+        title: 'Research worker reached its token limit in 3 runs in a row.', since: 70, version: 'n1', route: '/automations' },
+      { key: 'automation-note:n2', source: 'automation-note', kind: 'applied', noteKind: 'model-moved',
+        title: 'Leads check was moved to Sonnet.', since: 71, version: 'n2', route: '/automations' },
+      { key: 'automation-note:n3', source: 'automation-note', kind: 'applied', noteKind: 'instructions-changed',
+        title: 'Harness changed the instructions of Backups.', since: 72, version: 'n3', route: '/automations' },
+    ]);
   });
 });

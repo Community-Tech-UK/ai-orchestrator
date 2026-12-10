@@ -1,4 +1,4 @@
-import { failureGraceLine, monitorSuggestion, nextCheckExplanation } from './automation-run-presentation';
+import { failureGraceLine, monitorSuggestion, monitorSuggestionText, nextCheckExplanation } from './automation-run-presentation';
 import type { AutomationUpdatePayload } from '@contracts/schemas/automation';
 import { AUTOMATIONS_CHOOSE_FOLDER, AUTOMATIONS_ENTER_PROMPT, AUTOMATIONS_PAUSE_SCHEDULE, AUTOMATIONS_RESUME_SCHEDULE } from './tooltip-copy-automations';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
@@ -127,6 +127,7 @@ export class AutomationsPageComponent {
   confirmingDeleteId = signal<string | null>(null);
   readonly nextCheckExplanation = nextCheckExplanation;
   readonly failureGraceLine = failureGraceLine;
+  readonly monitorSuggestionText = monitorSuggestionText;
   readonly dismissedMonitorHints = signal<ReadonlySet<string>>(new Set());
   showMonitorSuggestion(automation: Automation): boolean {
     return !this.dismissedMonitorHints().has(automation.id) && monitorSuggestion(automation);

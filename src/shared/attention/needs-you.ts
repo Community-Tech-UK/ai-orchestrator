@@ -1,4 +1,5 @@
 import type { InstanceStatus } from '@contracts/types/instance-events';
+import type { AutomationNoteKind } from '../types/automation.types';
 import { attentionLevelForInstanceStatus } from './attention-level';
 
 export type NeedsYouKind = 'answer' | 'check' | 'applied';
@@ -15,6 +16,8 @@ export interface NeedsYouEntry {
   instanceId?: string;
   route?: string;
   deadlineAt?: number;
+  /** What a scheduled job's note is about; only set for an `automation-note` entry. */
+  noteKind?: AutomationNoteKind;
   since: number;
   version: string;
 }

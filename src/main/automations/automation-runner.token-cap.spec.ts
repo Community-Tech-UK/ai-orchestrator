@@ -73,18 +73,18 @@ describe('a run stopped at its token limit is partial, not failed', () => {
   }
   const latest = (id: string): AutomationRun => store.listRuns({ automationId: id })[0]!;
   /** One run whose turn ended with `reply` after going over the token limit by `tokens` (a child session's usage). */
-  async function cappedRun(id: string, reply: string | null, tokens = CAP + 1_000_000): Promise<void> {
+  async function cappedRun(id: string, reply: string | null, tokens = CAP + 1_000_000, trigger: 'manual' | 'scheduled' = 'manual'): Promise<void> {
     clock += 1_000;
-    await runner.fire(id, { trigger: 'manual' });
+    await runner.fire(id, { trigger, scheduledAt: clock });
     instances.set('child', { id: 'child', parentId: 'root', childrenIds: [] });
     if (reply !== null) event('output', { messageType: 'assistant', content: reply });
     event('complete', { inputTokens: tokens }, 'child');
     event('complete');
     instances.delete('child');
   }
-  async function quietRun(id: string): Promise<void> {
+  async function quietRun(id: string, trigger: 'manual' | 'scheduled' = 'manual'): Promise<void> {
     clock += 1_000;
-    await runner.fire(id, { trigger: 'manual' });
+    await runner.fire(id, { trigger, scheduledAt: clock });
     runner.recordResult('root', { outcome: 'no_change', notify: false });
     event('complete');
   }
@@ -169,5 +169,30 @@ describe('a run stopped at its token limit is partial, not failed', () => {
     clock += 60_000; await vi.advanceTimersByTimeAsync(60_000);
     event('complete');
     expect(latest(job.id)).toMatchObject({ status: 'failed', error: 'Stopped after 1 minutes' });
+  });
+
+  it('keeps a moved job on the cheaper model when a scheduled run is stopped at its token limit after a reply', async () => {
+    const job = await store.create({ name: 'Leads check', schedule: { type: 'cron', expression: '*/10 * * * *', timezone: 'UTC' },
+      action: { prompt: 'Check', workingDirectory: '/repo', provider: 'claude', model: 'opus', reasoningEffort: 'high', maxProcessedTokens: CAP } }, 600_000, clock);
+    for (let i = 0; i < 10; i++) await quietRun(job.id, 'scheduled');
+    const stored = async () => (await store.get(job.id))!;
+    expect((await stored()).action).toMatchObject({ model: 'sonnet', reasoningEffort: 'low' });
+    expect((await stored()).notes).toEqual([expect.objectContaining({ kind: 'model-moved' })]);
+
+    await cappedRun(job.id, 'Found something, but I ran out of room', CAP + 1_000_000, 'scheduled');
+    expect(latest(job.id)).toMatchObject({ status: 'succeeded', outcome: 'partial', trigger: 'scheduled' });
+    expect(vi.mocked(monitor.recordMonitorOutcome).mock.calls.at(-1)?.[3]).toMatchObject({ partial: true });
+    expect((await stored()).action).toMatchObject({ model: 'sonnet', reasoningEffort: 'low' });
+    expect((await stored()).monitorState?.modelMove).toBe('moved');
+    expect((await stored()).notes).toHaveLength(1);
+
+    // The same job, when a scheduled run finishes and reports something, does go back.
+    clock += 1_000;
+    await runner.fire(job.id, { trigger: 'scheduled', scheduledAt: clock });
+    runner.recordResult('root', { outcome: 'done', notify: true });
+    event('complete');
+    expect((await stored()).action).toMatchObject({ model: 'opus', reasoningEffort: 'high' });
+    expect((await stored()).monitorState?.modelMove).toBe('returned');
+    expect((await stored()).notes).toEqual([]);
   });
 });

@@ -26,6 +26,19 @@ export function resolveNote(db: SqliteDriver, automationId: string, noteId: stri
     .run(now, noteId, automationId);
 }
 
+/** Dismisses every open note of one kind on a job. */
+export function resolveOpenNotesOfKind(db: SqliteDriver, automationId: string, kind: AutomationNoteKind, now: number): void {
+  db.prepare('UPDATE automation_notes SET resolved_at = ? WHERE automation_id = ? AND kind = ? AND resolved_at IS NULL')
+    .run(now, automationId, kind);
+}
+
+/** One open note of this job, with the text kept beside it; undefined once it is dismissed or when it belongs to another job. */
+export function readOpenNote(db: SqliteDriver, automationId: string, noteId: string): { kind: AutomationNoteKind; previousText: string | null } | undefined {
+  const row = db.prepare('SELECT kind, previous_text FROM automation_notes WHERE id = ? AND automation_id = ? AND resolved_at IS NULL')
+    .get<{ kind: AutomationNoteKind; previous_text: string | null }>(noteId, automationId);
+  return row ? { kind: row.kind, previousText: row.previous_text } : undefined;
+}
+
 /** Whole millions with at most one decimal: 8 million, 19.5 million. */
 export function formatMillions(tokens: number): string {
   const millions = Math.round(tokens / 100_000) / 10;

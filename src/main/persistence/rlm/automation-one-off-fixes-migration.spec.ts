@@ -7,9 +7,9 @@ const databases: ReturnType<typeof defaultDriverFactory>[] = [];
 afterEach(() => databases.splice(0).forEach(db => db.close()));
 
 describe('automation one-off fixes migration', () => {
-  it('is the next free number, listed last, with a name no other migration uses', () => {
+  it('has its own number, is listed just before the model moves migration, with a name no other migration uses', () => {
     expect(AUTOMATION_ONE_OFF_FIXES_MIGRATION.name).toBe('088_automation_one_off_fixes');
-    expect(MIGRATIONS.at(-1)).toBe(AUTOMATION_ONE_OFF_FIXES_MIGRATION);
+    expect(MIGRATIONS.at(-2)).toBe(AUTOMATION_ONE_OFF_FIXES_MIGRATION);
     expect(MIGRATIONS.filter(migration => migration.name === AUTOMATION_ONE_OFF_FIXES_MIGRATION.name)).toHaveLength(1);
   });
 

@@ -228,7 +228,7 @@ export interface AutomationConfigSnapshot {
 }
 
 /** What a note on a scheduled job is about. Steps that move a job's model or instructions add their own kinds. */
-export type AutomationNoteKind = 'limit-hit';
+export type AutomationNoteKind = 'limit-hit' | 'model-moved' | 'instructions-changed';
 
 /** A short message about a job, shown once on the needs-you list until the user taps "Got it". */
 export interface AutomationNote {
@@ -239,7 +239,15 @@ export interface AutomationNote {
 }
 
 export interface Automation {
-  monitorState?: { intervalMultiplier: number; quietRuns: number; modelHintDismissed: boolean };
+  monitorState?: {
+    intervalMultiplier: number;
+    quietRuns: number;
+    modelHintDismissed: boolean;
+    /** Tokens used by the job's quiet runs in the last 30 days; only set once ten quiet runs have happened in a row. */
+    quietTokens?: number;
+    /** Set once Harness has moved the job to a cheaper model; `returned` means it went back and is never moved again. */
+    modelMove?: 'moved' | 'returned';
+  };
   /** Notes the user has not yet dismissed, oldest first. */
   notes?: AutomationNote[];
   id: string;
@@ -367,8 +375,8 @@ export interface CreateAutomationInput {
 
 export interface UpdateAutomationInput {
   dismissModelHint?: true;
-  /** Marks one of the job's notes as dismissed ("Got it"). */
-  resolveNote?: { id: string };
+  /** Marks one of the job's notes as dismissed ("Got it"); `putBack` also undoes what the note says Harness changed. */
+  resolveNote?: { id: string; putBack?: true };
   name?: string;
   description?: string;
   enabled?: boolean;

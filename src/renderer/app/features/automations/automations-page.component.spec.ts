@@ -757,7 +757,7 @@ describe('AutomationsPageComponent row actions', () => {
   });
 
   it('greys semantic quiet runs and gives a dismissible model suggestion after ten quiet runs', async () => {
-    const a = { ...makeAutomation(), nextFireAt: Date.now() + 40 * 60_000, monitorState: { quietRuns: 10, modelHintDismissed: false, intervalMultiplier: 4 } };
+    const a = { ...makeAutomation(), nextFireAt: Date.now() + 40 * 60_000, monitorState: { quietRuns: 10, modelHintDismissed: false, intervalMultiplier: 4, quietTokens: 30_800_000 } };
     automations.set([a]);
     store.runs.set([{ id: 'run-quiet', automationId: a.id, status: 'succeeded', trigger: 'manual', scheduledAt: 1000,
       result: { outcome: 'no_change', notify: false } }]);
@@ -768,10 +768,19 @@ describe('AutomationsPageComponent row actions', () => {
     expect(fixture.nativeElement.textContent).toContain('Nothing needed action');
     expect(fixture.nativeElement.textContent).toContain('Next check in 40 min (nothing to report for 10 runs in a row)');
     expect(fixture.nativeElement.textContent).toContain('Sonnet at low effort');
+    expect(fixture.nativeElement.textContent).toContain('the quiet runs used about 31 million tokens in the last 30 days. Consider Sonnet at low effort for this job.');
     const dismiss = [...fixture.nativeElement.querySelectorAll('button')].find((button: unknown) => (button as HTMLButtonElement).textContent?.trim() === 'Dismiss suggestion') as HTMLButtonElement;
     expect(dismiss).toBeDefined(); dismiss.click(); await fixture.whenStable(); fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain('Sonnet at low effort');
     expect(store.update).toHaveBeenCalledWith(a.id, { dismissModelHint: true });
+  });
+  it('gives no model suggestion for a job Harness has moved to a cheaper model', () => {
+    const moved = { ...makeAutomation(), monitorState: { quietRuns: 12, modelHintDismissed: false, intervalMultiplier: 1, quietTokens: 1_000_000, modelMove: 'moved' as const } };
+    automations.set([moved]);
+    fixture.componentInstance.select(moved); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Quiet runs in a row: 12');
+    expect(fixture.nativeElement.textContent).not.toContain('Consider Sonnet at low effort');
+    expect(fixture.nativeElement.textContent).not.toContain('Dismiss suggestion');
   });
   it('shows how many quiet runs in a row a job has, and nothing when it has none', () => {
     const a = { ...makeAutomation(), monitorState: { quietRuns: 12, modelHintDismissed: false, intervalMultiplier: 1 } };

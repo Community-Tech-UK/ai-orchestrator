@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Automation } from '../../../../shared/types/automation.types';
-import { failureGraceLine } from './automation-run-presentation';
+import { failureGraceLine, monitorSuggestion, monitorSuggestionText } from './automation-run-presentation';
 
 const DAY = 24 * 60 * 60 * 1000;
 const job = (overrides: Partial<Automation>): Automation => ({ enabled: true, ...overrides }) as Automation;
@@ -16,5 +16,30 @@ describe('failureGraceLine', () => {
     expect(failureGraceLine(job({ failureGraceStartedAt: null }))).toBeNull();
     expect(failureGraceLine(job({}))).toBeNull();
     expect(failureGraceLine(job({ failureGraceStartedAt: 5, enabled: false }))).toBeNull();
+  });
+});
+
+describe('the suggestion to use a cheaper model', () => {
+  const quietJob = (state: Partial<NonNullable<Automation['monitorState']>>, model = 'opus', reasoningEffort = 'high'): Automation =>
+    job({ action: { model, reasoningEffort } as Automation['action'],
+      monitorState: { intervalMultiplier: 1, quietRuns: 10, modelHintDismissed: false, ...state } });
+
+  it('shows after ten quiet runs for a job that keeps its model, and gives the 30-day token figure rounded to millions', () => {
+    expect(monitorSuggestion(quietJob({ quietTokens: 19_400_000 }))).toBe(true);
+    expect(monitorSuggestionText(quietJob({ quietTokens: 19_400_000 })))
+      .toBe('The last ten checks needed no action, and the quiet runs used about 19 million tokens in the last 30 days. Consider Sonnet at low effort for this job. Harness will leave the model as you chose it.');
+  });
+
+  it('says "under 1 million" for a figure that rounds to none, and leaves the figure out when it is not known', () => {
+    expect(monitorSuggestionText(quietJob({ quietTokens: 300_000 }))).toContain('used under 1 million tokens in the last 30 days');
+    expect(monitorSuggestionText(quietJob({}))).toBe('The last ten checks needed no action. Consider Sonnet at low effort for this job. Harness will leave the model as you chose it.');
+  });
+
+  it('is hidden for a job Harness moved, or moved and put back, for a dismissed hint, and for a job already on Sonnet at low effort', () => {
+    expect(monitorSuggestion(quietJob({ modelMove: 'moved' }))).toBe(false);
+    expect(monitorSuggestion(quietJob({ modelMove: 'returned' }))).toBe(false);
+    expect(monitorSuggestion(quietJob({ modelHintDismissed: true }))).toBe(false);
+    expect(monitorSuggestion(quietJob({}, 'sonnet', 'low'))).toBe(false);
+    expect(monitorSuggestion(quietJob({ quietRuns: 9 }))).toBe(false);
   });
 });
