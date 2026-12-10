@@ -436,3 +436,14 @@ Applied retirement batches are listed below.
 | docs/plans/2026-11-04-pq-c1-deferred-checks_plan_completed.md | 2026-11-08 | Plan Queue programme: deferred checks, finding kinds and a passed plan always cl |
 | docs/plans/2026-11-04-pq-c2-step-up-code-only_plan_completed.md | 2026-11-08 | Plan Queue programme: step up only for code problems — implementation plan |
 | docs/plans/2026-11-05-one-time-code-field-stop_plan_completed.md | 2026-11-07 | Plan — two-factor stop driven by the page's own code box |
+
+## Batch 2026-12-10
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-10-20-oct2-later_plan_completed.md | 2026-11-10 | Oct-2 later (P2): useful, not before the rest |
+| docs/plans/2026-10-20-oct2-later_plan_history_3569b6aac09a5fc3ee0c5a209c029e4091dc35755fd6162f5d4deb513d5c4990_completed.md | 2026-11-10 | Snapshot of 2026-10-20-oct2-later_history.md |
+| docs/plans/2026-11-07-password-box-check_plan_completed.md | 2026-11-10 | Plan: the typing password stop reads the page's own box |
+| docs/plans/2026-11-08-scheduled-session-tool-approvals_plan_completed.md | 2026-11-10 | Scheduled sessions: tool approvals that work |
+| docs/specs/2026-11-07-agent-issued-remote-node-pairing_spec_completed.md | 2026-11-10 | Agents can pair a new worker computer without the Settings screen |
+| docs/specs/2026-11-07-worker-install-readiness_spec_completed.md | 2026-11-10 | A new worker computer comes out of install ready to use |
