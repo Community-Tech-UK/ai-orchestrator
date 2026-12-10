@@ -347,8 +347,28 @@ describe('selectPlanQueueVerifier: account rules', () => {
     );
     expect(result).toEqual({
       ok: false,
-      reason: 'the work Copilot seat for this folder is on your never-use list; choose checkers on the Plan Queue page',
+      reason: 'no reviewer can check this: the work Copilot seat "Work seat" is tied to /repo and is on your never-use list. Take it off that list, or choose other reviewers on the Plan Queue page.',
     });
+  });
+
+  it('names the folder\'s Copilot seat when a run\'s own list names Copilot and that seat is on the never-use list', async () => {
+    const result = await selectPlanQueueVerifier(
+      { ...base, workerProvider: 'claude', choices: [{ provider: 'copilot' }] },
+      { ...common, listInstalledProviders: async () => ['claude', 'copilot'], accountRules: accounts([{ provider: 'copilot', accountId: 'work' }], [], 'work') },
+    );
+    expect(result).toEqual({
+      ok: false,
+      reason: 'none of the checkers chosen for this run can check it: this folder\'s Copilot account "Work seat" is on the never-use list',
+    });
+  });
+
+  it('says a reviewer left out for failing to start is left out for that, not that it is on the "never auto-pick" list', async () => {
+    const reason = 'could not start twice in a row and is left out until it starts again';
+    const result = await selectPlanQueueVerifier(
+      { ...base, workerProvider: 'claude', choices: [{ provider: 'antigravity' }], excludedProviders: ['antigravity'], excludedBecause: { antigravity: reason } },
+      { ...common, listInstalledProviders: async () => ['claude', 'antigravity'], accountRules: accounts([]) },
+    );
+    expect(result).toEqual({ ok: false, reason: `none of the checkers chosen for this run can check it: antigravity ${reason}` });
   });
 
   it('keeps a saved checker that still has an allowed account when one of its accounts is on the never-use list', async () => {

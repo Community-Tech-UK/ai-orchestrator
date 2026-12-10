@@ -3,7 +3,7 @@
  * RPC-authenticated instance id, never a tool argument.
  */
 
-import { DEFAULT_PLAN_QUEUE_ACCOUNT_RULES, type PlanQueueControlArgs, type PlanQueueControlPayload, type PlanQueueItemDto, type PlanQueueRunDto } from '@contracts/schemas/plan-queue';
+import { DEFAULT_PLAN_QUEUE_ACCOUNT_RULES, type PlanQueueControlArgs, type PlanQueueControlPayload, type PlanQueueItemDto, type PlanQueueItemState, type PlanQueueRunDto } from '@contracts/schemas/plan-queue';
 import type { PlanQueueToolOperations } from '../mcp/plan-queue-tools';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { getLogger } from '../logging/logger';
@@ -16,6 +16,8 @@ import { getLivetestChildService, isLivetestChild } from './plan-queue-livetest-
 import { describeRunEvidence, PLAN_QUEUE_EVIDENCE_EVENT_LIMIT } from './plan-queue-run-evidence';
 import { describeQueueHealth } from '../../shared/utils/plan-queue-health-lines';
 import { planQueueRunCanMove } from '../../shared/utils/plan-queue-run-movable';
+import { providerName } from '../../shared/display-names';
+import { CHECKER_PUT_BACK } from './plan-queue-checker-health';
 
 const logger = getLogger('PlanQueueToolOperations');
 
@@ -65,7 +67,7 @@ function runSummary(run: PlanQueueRunDto) {
   };
 }
 
-function toControlPayload(args: PlanQueueControlArgs): PlanQueueControlPayload {
+function toControlPayload(args: Exclude<PlanQueueControlArgs, { action: 'put-checker-back' }>): PlanQueueControlPayload {
   switch (args.action) {
     case 'handover':
       return { action: 'handover', runId: args.run_id, targetInstanceId: args.target_instance_id };
@@ -86,6 +88,24 @@ function toControlPayload(args: PlanQueueControlArgs): PlanQueueControlPayload {
       if (!args.item_id) throw new Error(`${args.action} needs item_id`);
       return { action: args.action, itemId: args.item_id };
   }
+}
+
+/**
+ * Puts a reviewer Harness left out back into use. Not a run or item action, so it does not go to the coordinator's control.
+ * A queue session may not do it, as with `moveRun`: its own run's reviewers are not for it to change.
+ */
+function putCheckerBack(queue: PlanQueueCoordinator, callerInstanceId: string, providerAsGiven: string) {
+  if (queue.isQueueInstance(callerInstanceId) || isLivetestChild(callerInstanceId)) throw new Error('Plan Queue workers, checkers and triage cannot put a reviewer back.');
+  const provider = providerAsGiven.toLowerCase();
+  const name = providerName(provider);
+  const health = queue.store.checkerHealth;
+  const job = health.latestNoticeJob(provider);
+  if (!health.putCheckerBack(provider)) return { done: true, message: `The ${name} reviewer was not left out, so there was nothing to put back.` };
+  // From and to the same state: a null "from" would read as the job entering that state.
+  if (job) queue.history.recordEvent({ itemId: job.itemId, runId: job.runId, fromState: job.state as PlanQueueItemState, toState: job.state as PlanQueueItemState, reason: CHECKER_PUT_BACK, round: job.round, tokens: 0,
+    detailHead: `The ${name} reviewer was put back by hand, so it is back in use.` });
+  logger.info('Plan queue reviewer put back through aio-mcp', { provider, requestedBy: callerInstanceId });
+  return { done: true, message: `The ${name} reviewer is back in use in the Plan Queue.` };
 }
 
 export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordinator): PlanQueueToolOperations {
@@ -165,6 +185,7 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
       return { recorded: true };
     },
     async control(callerInstanceId, args) {
+      if (args.action === 'put-checker-back') return putCheckerBack(coordinator(), callerInstanceId, args.provider);
       await coordinator().control(toControlPayload(args), callerInstanceId);
       return { done: true };
     },

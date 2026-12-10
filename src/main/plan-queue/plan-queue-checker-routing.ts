@@ -1,6 +1,7 @@
 /** Checker selection can yield; repeat it if James edits routing meanwhile. */
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import { excludedProvidersForRun } from './plan-queue-linear-providers';
+import { CHECKER_HELD_OUT_REASON, CHECKER_LEFT_OUT_REASON, noteCheckersHeld, type TrialClaim } from './plan-queue-checker-health';
 import { PlanQueueSpawnRunPaused } from './plan-queue-run-hold';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import type { VerifierSelectInput, VerifierSelection } from './plan-queue-verifier-select';
@@ -38,15 +39,47 @@ export function verifierSelectInput(host: Pick<PlanQueueFlowHost, 'instances'>, 
   };
 }
 
+/**
+ * The reviewers left out for failing to start (`PlanQueueCheckerHealth`), added to what the choice leaves out, each with its
+ * reason. A reviewer due its once-a-day trial is let through and its trial is taken on the spot (`claimTrial`), so another
+ * job choosing a reviewer while this one waits does not let the same reviewer through too; `trials` holds the claims.
+ */
+function withReviewersLeftOut(host: Pick<PlanQueueFlowHost, 'store'>, input: VerifierSelectInput, now: number): { input: VerifierSelectInput; trials: TrialClaim[] } {
+  const health = host.store.checkerHealth;
+  const trials: TrialClaim[] = [];
+  const because: Record<string, string> = {};
+  for (const { provider, held } of health.outProviders()) {
+    const claim = health.claimTrial(provider, now);
+    if (claim) trials.push(claim);
+    else because[provider] = held ? CHECKER_HELD_OUT_REASON : CHECKER_LEFT_OUT_REASON;
+  }
+  const out = Object.keys(because);
+  if (out.length === 0) return { input, trials };
+  return { trials, input: { ...input,
+    excludedProviders: [...new Set([...(input.excludedProviders ?? []), ...out])],
+    excludedBecause: { ...because, ...input.excludedBecause } } };
+}
+
 export async function selectCurrentQueueVerifier(host: PlanQueueFlowHost, item: PlanQueueItem) {
   while (true) {
     const run = host.getRun(item.runId);
     if (run.status === 'paused') throw new PlanQueueSpawnRunPaused();
+    const now = Date.now();
+    noteCheckersHeld(host, run, item.id, now);
+    let trials: TrialClaim[] = [];
+    // Trials taken for this choice that its pick does not use go back, whatever way the choice ends.
+    const giveBack = (picked?: string) => { for (const claim of trials) if (claim.provider !== picked) host.store.checkerHealth.releaseTrial(claim); };
     // A failed lookup (the run's teams, usage, provider detection) parks the item with the reason; it must never stay "verifying" with no checker.
-    const selection: VerifierSelection = await (async () => host.selectVerifier(verifierSelectInput(host, run, item)))()
+    const selection: VerifierSelection = await (async () => {
+      const left = withReviewersLeftOut(host, verifierSelectInput(host, run, item), now);
+      trials = left.trials;
+      return host.selectVerifier(left.input);
+    })()
       .catch((error: unknown) => ({ ok: false, reason: `could not choose a checker: ${error instanceof Error ? error.message : String(error)}` }));
     const current = host.getRun(item.runId);
-    if (current.status === 'paused') throw new PlanQueueSpawnRunPaused();
-    if (JSON.stringify(current.config.routing) === JSON.stringify(run.config.routing)) return { run: current, selection };
+    if (current.status === 'paused') { giveBack(); throw new PlanQueueSpawnRunPaused(); }
+    if (JSON.stringify(current.config.routing) !== JSON.stringify(run.config.routing)) { giveBack(); continue; }
+    giveBack(selection.ok ? selection.choice.provider : undefined);
+    return { run: current, selection };
   }
 }

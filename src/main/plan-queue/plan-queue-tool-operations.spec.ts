@@ -1,10 +1,16 @@
+import Database from 'better-sqlite3';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanQueueCapabilityService } from './plan-queue-capability-service';
-import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
+import { DEFAULT_PLAN_QUEUE_CONFIG, PlanQueueControlArgsSchema } from '@contracts/schemas/plan-queue';
+import type { SqliteDriver } from '../db/sqlite-driver';
+import { runLoopMigrations } from '../orchestration/loop-schema';
+import { CHECKER_PUT_BACK, noteCheckerStartFailed } from './plan-queue-checker-health';
+import { newPlanQueueItem } from './plan-queue-state';
+import { PlanQueueStore } from './plan-queue-store';
 import { createPlanQueueToolDefinitions } from '../mcp/plan-queue-tools';
 import { PlanQueueCoordinator } from './plan-queue-coordinator';
 import { PLAN_QUEUE_EVIDENCE_EVENT_LIMIT } from './plan-queue-run-evidence';
@@ -366,5 +372,60 @@ describe('Plan Queue tool operations: live-test children', () => {
     const ops = createPlanQueueToolOperations(() => new PlanQueueCoordinator());
     await expect(ops.livetestChildStart('worker', { provider: 'codex', task: 'x' })).rejects.toThrow('Only a Plan Queue live-test worker or checker');
     await expect(ops.livetestChildRemove('worker', { child_id: 'c' })).rejects.toThrow('Only a Plan Queue live-test worker or checker');
+  });
+});
+
+describe('Plan Queue tool operations: put-checker-back', () => {
+  const run = { id: 'run', parentInstanceId: 'chat', parentHistoryThreadId: null, kind: 'plans' as const, workspaceCwd: '/repo', status: 'running' as const,
+    config: DEFAULT_PLAN_QUEUE_CONFIG.plans, relaxation: null, workerProvider: null, workerModel: null, startedAt: 1, endedAt: null };
+
+  /** A queue whose reviewer `antigravity` has been left out by two failed starts, with its notice written on one job. */
+  function leftOut() {
+    const db = new Database(':memory:') as unknown as SqliteDriver;
+    runLoopMigrations(db);
+    const store = new PlanQueueStore(db);
+    store.upsertRun(run);
+    store.upsertItem(newPlanQueueItem('item', 'run', '/repo/a_plan.md', 1, { state: 'verifying' }));
+    const host = { store, history: store.history, getItem: (id: string) => store.getItem(id)!, notifyParent: vi.fn() };
+    noteCheckerStartFailed(host, run, 'item', 'antigravity');
+    noteCheckerStartFailed(host, run, 'item', 'antigravity');
+    const coordinator = new PlanQueueCoordinator();
+    vi.spyOn(coordinator, 'store', 'get').mockReturnValue(store);
+    const control = vi.spyOn(coordinator, 'control');
+    const putBackEvents = () => db.prepare('SELECT detail_head AS detail FROM plan_queue_item_events WHERE reason = ?').all<{ detail: string }>(CHECKER_PUT_BACK);
+    return { coordinator, store, control, putBackEvents };
+  }
+
+  it('puts the reviewer back, says so in a plain sentence, and records one event', async () => {
+    const { coordinator, store, control, putBackEvents } = leftOut();
+    vi.spyOn(coordinator, 'isQueueInstance').mockReturnValue(false);
+    const result = await createPlanQueueToolOperations(() => coordinator).control('some-chat', { action: 'put-checker-back', provider: 'Antigravity' });
+    expect(result).toEqual({ done: true, message: 'The Antigravity reviewer is back in use in the Plan Queue.' });
+    expect(store.checkerHealth.isOut('antigravity', Date.now())).toBe(false);
+    expect(putBackEvents()).toHaveLength(1);
+    expect(control).not.toHaveBeenCalled();
+  });
+
+  it('says there was nothing to put back for a reviewer that was not left out', async () => {
+    const { coordinator, putBackEvents } = leftOut();
+    vi.spyOn(coordinator, 'isQueueInstance').mockReturnValue(false);
+    const result = await createPlanQueueToolOperations(() => coordinator).control('some-chat', { action: 'put-checker-back', provider: 'cursor' });
+    expect(result).toEqual({ done: true, message: 'The Cursor reviewer was not left out, so there was nothing to put back.' });
+    expect(putBackEvents()).toHaveLength(0);
+  });
+
+  it('is refused from a session the queue started, and changes nothing', async () => {
+    const { coordinator, store, putBackEvents } = leftOut();
+    vi.spyOn(coordinator, 'isQueueInstance').mockReturnValue(true);
+    await expect(createPlanQueueToolOperations(() => coordinator).control('queue-checker', { action: 'put-checker-back', provider: 'antigravity' }))
+      .rejects.toThrow('cannot put a reviewer back');
+    expect(store.checkerHealth.isOut('antigravity', Date.now())).toBe(true);
+    expect(putBackEvents()).toHaveLength(0);
+  });
+
+  it('takes a provider and nothing else', () => {
+    expect(PlanQueueControlArgsSchema.parse({ action: 'put-checker-back', provider: ' antigravity ' })).toEqual({ action: 'put-checker-back', provider: 'antigravity' });
+    expect(() => PlanQueueControlArgsSchema.parse({ action: 'put-checker-back' })).toThrow();
+    expect(() => PlanQueueControlArgsSchema.parse({ action: 'put-checker-back', provider: 'antigravity', run_id: 'run' })).toThrow();
   });
 });

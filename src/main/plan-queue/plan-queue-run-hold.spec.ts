@@ -56,7 +56,7 @@ beforeEach(() => {
   host = {
     store: { listActiveRuns: () => [run], listItems: () => [item], listWorkspaceRoots: () => [directory],
       listAutomaticLandingsInEndedRuns: () => [], listRunsWithRelaxation: () => [],
-      capabilities: { forRepairItem: () => undefined } } as unknown as PlanQueueFlowHost['store'],
+      capabilities: { forRepairItem: () => undefined }, checkerHealth: { holdExpired: () => [], outProviders: () => [] } } as unknown as PlanQueueFlowHost['store'],
     history: { getPin: () => null, recordPinIfAbsent: vi.fn(), listEvents: () => [], listVerdicts: () => [],
       // Just enough of a stretch of waiting for usage: it opens with `usage-wait-began` and closes with `usage-wait`.
       recordEvent: vi.fn((event: { reason: string }) => { if (event.reason === 'usage-wait-began') stretchStartedAt = 1; if (event.reason === 'usage-wait') stretchStartedAt = null; }),

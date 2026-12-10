@@ -126,7 +126,7 @@ for a folder on James's saved Plan Queue folder list or one he linked to a Linea
 Queue lists always win for any role he set; the gate lists default to this app's checklist, so pass the
 target repository's own commands or `[]` for any other repository), `plan_queue_status` (`run_id?`),
 `plan_queue_answer` (`item_id`, `option_id`) and `plan_queue_control`
-(`action`, `run_id?`, `item_id?`, `routing?`, `move_in_progress?`). Use them when James asks to work through the
+(`action`, `run_id?`, `item_id?`, `provider?`, `routing?`, `move_in_progress?`). Use them when James asks to work through the
 plan or livetest documents; ask James any question the queue sends back and
 record his choice with `plan_queue_answer`. Answer and control are refused
 from anyone but the session that started the run, with two exceptions. Any session
@@ -139,6 +139,8 @@ will not hand it over, use `$AIO_MCP plan-queue move <run_id>` (see Main Command
 verifier and worker sessions and are refused from anyone else (a worker may report
 only its own item). These are MCP tools, not `$AIO_MCP` CLI
 subcommands, though `plan-queue discard` does the same as `discard-item`.
+
+`plan_queue_control` with `action: "put-checker-back"` and `provider` (for example `antigravity`) puts a reviewer Harness left out back into use. A reviewer that could not start twice in a row is left out; Harness tries it once a day for 14 days and puts it back at its first start, and after 14 days with no start it is held out until this is called. Use it when James asks. A Plan Queue worker, checker or triage session is refused.
 
 `plan_queue_status` shows an `accountRules` line with account labels when James has set
 never-use or use-last account rules.

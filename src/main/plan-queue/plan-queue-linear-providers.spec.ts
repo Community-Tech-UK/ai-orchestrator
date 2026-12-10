@@ -216,7 +216,7 @@ describe('automatic checker choice', () => {
     expect(excludedProvidersForRun(run)).toEqual(expect.arrayContaining(['grok', 'cursor', 'antigravity']));
     expect(excludedProvidersForRun(run)).not.toContain('claude');
     const selectVerifier = vi.fn().mockResolvedValue({ ok: true, choice: { provider: 'codex' } });
-    const host = { getRun: () => run, instances: { getInstance: () => undefined }, selectVerifier } as unknown as PlanQueueFlowHost;
+    const host = { getRun: () => run, instances: { getInstance: () => undefined }, selectVerifier, store: { checkerHealth: { holdExpired: () => [], outProviders: () => [] } } } as unknown as PlanQueueFlowHost;
     const item: PlanQueueItem = { ...newPlanQueueItem('item', run.id, 'linear:abc', 1, { workerInstanceId: 'gone' }), workerProvider: 'claude' };
     await selectCurrentQueueVerifier(host, item);
     expect(selectVerifier.mock.calls[0]![0].excludedProviders).toEqual(excludedProvidersForRun(run));
@@ -247,7 +247,7 @@ describe('automatic checker choice', () => {
     _setLinearProviderPolicyForTesting(new LinearProviderPolicy({ readTeams: () => saved, teamsOfRun: () => { throw new Error('table unavailable'); } }));
     const run = ticketsRun();
     const selectVerifier = vi.fn();
-    const host = { getRun: () => run, instances: { getInstance: () => undefined }, selectVerifier } as unknown as PlanQueueFlowHost;
+    const host = { getRun: () => run, instances: { getInstance: () => undefined }, selectVerifier, store: { checkerHealth: { holdExpired: () => [], outProviders: () => [] } } } as unknown as PlanQueueFlowHost;
     const item: PlanQueueItem = newPlanQueueItem('item', run.id, 'linear:abc', 1, { workerInstanceId: 'gone' });
     await expect(selectCurrentQueueVerifier(host, item)).resolves.toMatchObject({ selection: { ok: false, reason: 'could not choose a checker: table unavailable' } });
     expect(selectVerifier).not.toHaveBeenCalled();

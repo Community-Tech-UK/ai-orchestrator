@@ -7694,12 +7694,12 @@
       "lines": 876
     },
     {
-      "path": "docs/plans/2026-10-10-oct-phase4c-tooltips-finish_plan_completed.md",
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
       "lines": 874
     },
     {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 872
+      "path": "docs/plans/2026-10-10-oct-phase4c-tooltips-finish_plan_completed.md",
+      "lines": 874
     },
     {
       "path": "packages/contracts/src/schemas/instance.schemas.ts",

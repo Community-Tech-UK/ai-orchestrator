@@ -63,7 +63,7 @@ beforeEach(() => {
     routing: { routeUsage: async choice => { if (usageCheckFails) throw new Error('usage data unavailable'); return { usable: usable.has(choice.provider), resumeAt: null }; }, isProviderExcluded: () => false,
       listInstalledProviders: async () => ['claude', 'codex', 'copilot'] },
     store: { listActiveRuns: () => [run], listItems: () => [item], listWorkspaceRoots: () => [directory], listAutomaticLandingsInEndedRuns: () => [],
-      listRunsWithRelaxation: () => [], capabilities: { forRepairItem: () => undefined } } as unknown as PlanQueueFlowHost['store'],
+      listRunsWithRelaxation: () => [], capabilities: { forRepairItem: () => undefined }, checkerHealth: { holdExpired: () => [], outProviders: () => [] } } as unknown as PlanQueueFlowHost['store'],
     history: store.history, checksAdmitted: () => true, setRunHold: vi.fn(), getRun: () => run, getItem: () => item,
     save: vi.fn((next) => (item = next)), transition: vi.fn((next, state, patch) => (item = { ...next, ...patch, state })),
     instances: { createInstance: vi.fn(async () => ({ id: 'fresh' })), sendInput: vi.fn(), restartFreshInstance: vi.fn(), terminateInstance: vi.fn(async () => undefined),

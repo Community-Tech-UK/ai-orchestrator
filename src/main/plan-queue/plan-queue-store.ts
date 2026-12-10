@@ -10,24 +10,18 @@
  */
 
 import * as path from 'node:path';
-import { getLogger } from '../logging/logger';
 import { linkedSpecPaths } from './plan-queue-document-review';
 import type { SqliteDriver } from '../db/sqlite-driver';
-import { DEFAULT_PLAN_QUEUE_CONFIG, PlanQueueRoundActivitySchema } from '@contracts/schemas/plan-queue';
+import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import type {
   PlanQueueItemState,
   PlanQueueKind,
-  PlanQueueParkReason,
-  PlanQueueQuestion,
   PlanQueueRunConfig,
   PlanQueueRunDto,
   PlanQueueRunStatus,
-  PlanQueueSourceKind,
-  PlanQueueVerdict,
-  PlanQueueWorkerReport,
 } from '@contracts/schemas/plan-queue';
 import { upgradePlanQueueRouting, type StoredPlanQueueRouting } from '../../shared/utils/plan-queue-routing-upgrade';
-import type { PlanQueueItem, PlanQueueRelaxationSnapshot, PlanQueueRemoteJob, PlanQueueRun, PlanQueueSpendEntry } from './plan-queue.types';
+import type { PlanQueueItem, PlanQueueRelaxationSnapshot, PlanQueueRun, PlanQueueSpendEntry } from './plan-queue.types';
 import { PlanQueueHistoryStore, PLAN_QUEUE_CHECK_SUMMARIES_SQL } from './plan-queue-history-store';
 import { readQueueHealth } from './plan-queue-health';
 import { PlanQueueSlotWaits } from './plan-queue-timings';
@@ -35,6 +29,7 @@ import { itemHoldsWorkerSlot } from './plan-queue-state';
 import { PlanQueueCapabilityStore } from './plan-queue-capability-store';
 import { rowToItem, type ItemRow } from './plan-queue-item-row';
 import { PlanQueueStepLandingsStore } from './plan-queue-step-landings-store';
+import { PlanQueueCheckerHealth } from './plan-queue-checker-health';
 
 interface RunRow {
   unpriced_tokens: number;
@@ -60,12 +55,13 @@ export class PlanQueueStore {
   readonly capabilities: PlanQueueCapabilityStore;
   readonly history: PlanQueueHistoryStore;
   readonly stepLandings: PlanQueueStepLandingsStore;
+  readonly checkerHealth: PlanQueueCheckerHealth;
   /** Slot waits the scheduler measures (in memory); they are written to the history when the item starts. */
   readonly waits: PlanQueueSlotWaits;
   constructor(
     private readonly db: SqliteDriver,
     private readonly now: () => number = Date.now,
-  ) { this.history = new PlanQueueHistoryStore(db, now); this.waits = new PlanQueueSlotWaits(this.history, now); this.capabilities = new PlanQueueCapabilityStore(db, now); this.stepLandings = new PlanQueueStepLandingsStore(db); }
+  ) { this.history = new PlanQueueHistoryStore(db, now); this.waits = new PlanQueueSlotWaits(this.history, now); this.capabilities = new PlanQueueCapabilityStore(db, now); this.stepLandings = new PlanQueueStepLandingsStore(db); this.checkerHealth = new PlanQueueCheckerHealth(db, now); }
 
   /** Runs `fn` as one unit: all its writes are kept or none, and it must not await. Writes by other stores over this database join it. */
   inTransaction<R>(fn: () => R): R { return this.db.transaction(fn)(); }

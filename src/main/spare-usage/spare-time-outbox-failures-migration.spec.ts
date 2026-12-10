@@ -11,8 +11,8 @@ afterEach(() => db.close());
 describe('migration 063, counting failed outbox writes', () => {
   it('is registered under its own number and name', () => {
     expect(SPARE_TIME_OUTBOX_FAILURES_MIGRATION).toMatchObject({ version: 63, name: '063_spare_time_outbox_failures' });
-    expect(LOOP_SCHEMA_VERSION).toBe(66);
-    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 4]).toBe(SPARE_TIME_OUTBOX_FAILURES_MIGRATION);
+    expect(LOOP_SCHEMA_VERSION).toBe(67);
+    expect(LOOP_MIGRATIONS[LOOP_MIGRATIONS.length - 5]).toBe(SPARE_TIME_OUTBOX_FAILURES_MIGRATION);
   });
 
   it('adds the column to a database that already has outbox rows, starting them at zero, and is not run twice', () => {

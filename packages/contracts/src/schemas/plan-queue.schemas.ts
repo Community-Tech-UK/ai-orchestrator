@@ -670,7 +670,7 @@ export const PlanQueueControlArgsSchema = z.discriminatedUnion('action', [z.obje
   move_in_progress: z.boolean().optional(),
 }), z.object({
   action: z.literal('handover'), run_id: IdSchema, target_instance_id: IdSchema,
-}).strict()]);
+}).strict(), z.object({ action: z.literal('put-checker-back'), provider: z.string().trim().min(1).max(64) }).strict()]);
 
 /** One run changed; `run` is null once it no longer exists. */
 export const PlanQueueStateChangedEventSchema = z.object({

@@ -66,6 +66,10 @@ const BUDGET = {
   // on top of the above: 97,262 bytes; next 1 KiB ceiling is 97,280.
   // Dec-10 (capability repair): `approve_tools` on plan_queue_livetest_child_start (the install/restore tools a live-test
   // child may call, one short description) adds 321 bytes: 97,583 bytes; next 1 KiB ceiling is 98,304.
+  // Dec-10 (queue keeps going Step 11): `put-checker-back` on plan_queue_control (the action name, a `provider` property and one
+  // sentence of the description, so a chat can put a left-out reviewer back) adds 232 bytes. Merged with the line above: 97,815 bytes
+  // (computed; the test below checks the ceiling); next 1 KiB ceiling is 98,304. The deferred and stable lists hold only core
+  // tools and did not move.
   orchestratorFull: { bytes: 98304, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10240, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },

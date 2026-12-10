@@ -21,7 +21,7 @@ import { normalizeAgenticReviewerCliList, normalizeReviewerCli } from '../orches
 import { classifyCheckerScope, modelOverrideOptionFor, resolveCheckerPlan, type CheckerPlanDeps } from '../review/checker-plan';
 import { defaultPlanQueueRouteUsage, pickRouteChoice, type PlanQueueRouteUsageCheck } from './plan-queue-route-usage';
 import { defaultPlanQueueRoutingDeps, type PlanQueueRoutingDeps } from './plan-queue-routing';
-import { accountRuleTier, choiceBlockedByNeverUse, choiceWithoutNeverUse, mergePlanQueueAccountRules } from './plan-queue-account-rules';
+import { accountRuleTier, choiceBlockedByNeverUse, copilotLabel, choiceWithoutNeverUse, mergePlanQueueAccountRules } from './plan-queue-account-rules';
 
 const logger = getLogger('PlanQueueVerifierSelect');
 
@@ -150,8 +150,8 @@ export async function selectPlanQueueVerifier(
     (c) => c.rationale === 'licence-pinned' || normalizeReviewerCli(c.provider) !== worker,
   );
   if (!candidate) {
-    if (ruled.seatOnNeverList) {
-      return { ok: false, reason: 'the work Copilot seat for this folder is on your never-use list; choose checkers on the Plan Queue page' };
+    if (ruled.seatOnNeverList !== null) {
+      return { ok: false, reason: `no reviewer can check this: the work Copilot seat "${ruled.seatOnNeverList}" is tied to ${input.workingDirectory} and is on your never-use list. Take it off that list, or choose other reviewers on the Plan Queue page.` };
     }
     return {
       ok: false,
@@ -178,7 +178,7 @@ export async function selectPlanQueueVerifier(
 /**
  * Automatic checkers under James's account rules and usage. A checker whose
  * every account is on the never-use list is dropped, and so is a Copilot
- * checker on a never-use seat (`seatOnNeverList` says when that was the
+ * checker on a never-use seat (`seatOnNeverList` is that seat's label when that was the
  * reason). A checker with no usage left, or left only with use-last accounts,
  * moves behind the others: it runs only when nothing else can.
  */
@@ -187,11 +187,11 @@ async function applyAccountRules(
   input: VerifierSelectInput,
   accounts: NonNullable<VerifierSelectDeps['accountRules']>,
   usage: PlanQueueRouteUsageCheck,
-): Promise<{ candidates: CheckerCandidate[]; seatOnNeverList: boolean }> {
+): Promise<{ candidates: CheckerCandidate[]; seatOnNeverList: string | null }> {
   const rules = mergePlanQueueAccountRules(accounts.readAccountRules(), input.accountRules);
   const kept: CheckerCandidate[] = [];
   const lastOnly: CheckerCandidate[] = [];
-  let seatOnNeverList = false;
+  let seatOnNeverList: string | null = null;
   for (const candidate of candidates) {
     const choice = {
       provider: candidate.provider,
@@ -201,8 +201,8 @@ async function applyAccountRules(
     if (candidate.provider === 'copilot') {
       const seat = candidate.copilotProfileId ?? (input.workingDirectory ? accounts.copilotProfileFor(input.workingDirectory, 'verification') : null);
       const tier = seat ? accountRuleTier(rules, 'copilot', seat) : null;
-      if (tier === 'never') {
-        seatOnNeverList = true;
+      if (seat && tier === 'never') {
+        seatOnNeverList = copilotLabel(accounts.copilotProfiles(), seat);
         continue;
       }
       // A licence-pinned seat cannot be moved: it is the work seat the folder's rule requires.
@@ -259,7 +259,7 @@ async function selectFromChoices(
     if ('blocked' in usable) { skipped.push(`${provider}: ${usable.blocked}`); continue; }
     if (provider === 'copilot' && !choice.copilotProfileId && input.workingDirectory) {
       const seat = accounts.copilotProfileFor(input.workingDirectory, 'verification');
-      if (seat && accountRuleTier(rules, 'copilot', seat) === 'never') { skipped.push('this folder\'s Copilot account is on the never-use list'); continue; }
+      if (seat && accountRuleTier(rules, 'copilot', seat) === 'never') { skipped.push(`this folder's Copilot account "${copilotLabel(accounts.copilotProfiles(), seat)}" is on the never-use list`); continue; }
     }
     eligible.push({ ...usable.choice, provider });
   }
