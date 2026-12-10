@@ -25,6 +25,7 @@ import {
   DEFAULT_PLAN_QUEUE_ACCOUNT_RULES, DEFAULT_PLAN_QUEUE_ROUTING, PLAN_QUEUE_PROVIDER_EFFORTS, type PlanQueueAccountRules, type PlanQueueRole,
   type PlanQueueRouteChoice, type PlanQueueRouteChoiceArgs, type PlanQueueRouting,
 } from '@contracts/schemas/plan-queue';
+import { PLAN_QUEUE_CHECKER_REFUSED, PLAN_QUEUE_CHECKER_SETTING_HINT } from '../../shared/utils/plan-queue-checker-refusal';
 import type { CopilotAccountProfile, CopilotInvocationOrigin } from '../../shared/types/copilot-account.types';
 import type { InstanceCreateConfig } from '../../shared/types/instance.types';
 import { isLogicalMiMoModel, isPooledProvider, type ProviderAccountProfile } from '../../shared/types/provider-account.types';
@@ -118,6 +119,15 @@ export class PlanQueueRoutingError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'PlanQueueRoutingError';
+  }
+}
+
+/** No chosen checker can judge the run's workers. Its IPC code lets the page offer the checker setting (LT-1231). */
+export class PlanQueueCheckerRefused extends PlanQueueRoutingError {
+  readonly ipcCode = PLAN_QUEUE_CHECKER_REFUSED;
+  constructor(reason: string) {
+    super(`${reason} ${PLAN_QUEUE_CHECKER_SETTING_HINT}`);
+    this.name = 'PlanQueueCheckerRefused';
   }
 }
 
@@ -284,7 +294,7 @@ export function checkersCanDiffer(
 function assertCheckersCanDiffer(workers: readonly PlanQueueRouteChoice[], verifiers: readonly PlanQueueRouteChoice[], stepUp: PlanQueueRouteChoice | undefined): void {
   if (verifiers.length === 0) return;
   if (stepUp && !checkersCanDiffer(stepUp, verifiers)) {
-    throw new PlanQueueRoutingError(
+    throw new PlanQueueCheckerRefused(
       `None of the chosen checkers can check the step-up worker: they all use ${stepUp.provider}, its provider, without a model from a different maker. `
       + 'Add a checker on another provider, give one a model from a different maker, or choose a step-up worker on another provider.',
     );
@@ -293,7 +303,7 @@ function assertCheckersCanDiffer(workers: readonly PlanQueueRouteChoice[], verif
   if (index < 0) return;
   const worker = workers[index]!;
   const which = workers.length > 1 ? `worker choice ${index + 1}'s provider` : 'the workers\' provider';
-  throw new PlanQueueRoutingError(
+  throw new PlanQueueCheckerRefused(
     `None of the chosen checkers can check ${workers.length > 1 ? 'every worker choice' : 'this run'}: they all use ${worker.provider}, ${which}, without a model from a different maker. `
     + 'Add a checker on another provider, or give one a model from a different maker (on OpenCode, also name the workers\' model).',
   );

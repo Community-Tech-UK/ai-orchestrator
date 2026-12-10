@@ -1,5 +1,5 @@
 /**
- * LT-1093, with real processes and no mocks: a provider CLI runs its shell commands in a process group of their own,
+ * LT-1226, with real processes and no mocks: a provider CLI runs its shell commands in a process group of their own,
  * so stopping the CLI by group used to leave them running, orphaned under pid 1. Everything started here expires by
  * itself within 30 seconds even if the assertions fail.
  */

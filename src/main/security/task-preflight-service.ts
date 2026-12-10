@@ -4,10 +4,11 @@ import { parseJsonWithRepair } from '../cli/json-parse';
 import { resolveInstructionStack } from '../core/config/instruction-resolver';
 import { getBrowserAutomationHealthService } from '../browser-automation/browser-automation-health';
 import { BranchFreshness } from '../git/branch-freshness';
-import { getStaleBranchPolicy } from '../git/stale-branch-policy';
+import { getStaleBranchPolicy, type StaleBranchPolicyDecision } from '../git/stale-branch-policy';
 import { getLogger } from '../logging/logger';
 import { getMcpManager } from '../mcp/mcp-manager';
-import { getWorkerNodeRegistry, isAndroidAutomationReady } from '../remote-node';
+import { COORDINATOR_TO_NODE, getWorkerNodeConnectionServer, getWorkerNodeRegistry, isAndroidAutomationReady } from '../remote-node';
+import { nodeHasFolder } from '../remote-node/node-eligibility';
 import { getAuxiliaryLlmService } from '../rlm/auxiliary-llm-service';
 import { getFilesystemPolicy } from './filesystem-policy';
 import { getNetworkPolicy } from './network-policy';
@@ -21,6 +22,8 @@ import type {
   TaskPreflightReport,
   TaskPreflightRequest,
 } from '../../shared/types/task-preflight.types';
+import type { ResolvedInstructionSource } from '../../shared/types/instruction-source.types';
+import type { FsStatResult } from '../../shared/types/remote-fs.types';
 
 const logger = getLogger('TaskPreflightService');
 
@@ -47,7 +50,10 @@ export class TaskPreflightService {
   }
 
   async getAutomationPreflight(request: AutomationPreflightRequest): Promise<AutomationPreflightReport> {
-    const workingDirectory = path.resolve(request.workingDirectory);
+    // A job pinned to a worker runs in a folder on that worker, so the folder is judged there and its path is never
+    // resolved against this computer's disk (LT-1238).
+    const onWorker = request.forceNodeId !== undefined;
+    const workingDirectory = onWorker ? request.workingDirectory : path.resolve(request.workingDirectory);
     const requiresWrite = this.inferRequiresWrite(request.prompt);
     const requiresNetwork = this.inferRequiresNetwork(request.prompt);
     const baseReport = await this.getPreflight({
@@ -56,11 +62,15 @@ export class TaskPreflightService {
       taskType: 'automation',
       requiresWrite,
       requiresNetwork,
-    });
+    }, onWorker ? 'on-worker' : 'here');
 
     const blockers = [...baseReport.blockers];
     const warnings = new Set(baseReport.warnings);
-    if (!(await this.directoryExists(workingDirectory))) {
+    if (request.forceNodeId !== undefined) {
+      const folder = await this.checkWorkerFolder(request.forceNodeId, workingDirectory);
+      if (folder.blocker) blockers.push(folder.blocker);
+      if (folder.warning) warnings.add(folder.warning);
+    } else if (!(await this.directoryExists(workingDirectory))) {
       blockers.push('The selected working directory does not exist or is not a directory.');
     }
 
@@ -88,7 +98,8 @@ export class TaskPreflightService {
       blockers,
       warnings: Array.from(warnings),
       okToSave: blockers.length === 0,
-      suggestedPermissionRules: request.yoloMode
+      // The suggested rules are written into the folder's own permission file, which for a worker is not on this computer.
+      suggestedPermissionRules: request.yoloMode || onWorker
         ? []
         : this.buildSuggestedPermissionRules({
             workingDirectory,
@@ -100,8 +111,13 @@ export class TaskPreflightService {
     };
   }
 
-  async getPreflight(request: TaskPreflightRequest): Promise<TaskPreflightReport> {
-    const workingDirectory = path.resolve(request.workingDirectory);
+  /**
+   * `on-worker`: the folder is on a remote worker, so the checks that read it here (instructions, branch, filesystem
+   * policy, the project permission file) are left out; the caller asks the worker whether the folder exists.
+   */
+  async getPreflight(request: TaskPreflightRequest, folder: 'here' | 'on-worker' = 'here'): Promise<TaskPreflightReport> {
+    const here = folder === 'here';
+    const workingDirectory = here ? path.resolve(request.workingDirectory) : request.workingDirectory;
     const requiresWrite = Boolean(request.requiresWrite);
     const requiresNetwork = Boolean(request.requiresNetwork || request.requiresBrowser);
     const requiresBrowser = Boolean(request.requiresBrowser);
@@ -115,16 +131,24 @@ export class TaskPreflightService {
           browserToolNames: [],
         });
     const [instructionSummary, browserHealth] = await Promise.all([
-      resolveInstructionStack({ workingDirectory }),
+      here
+        ? resolveInstructionStack({ workingDirectory })
+        : { projectRoot: workingDirectory, warnings: [] as string[], sources: [] as ResolvedInstructionSource[] },
       browserHealthPromise,
     ]);
-    const branchFreshness = await new BranchFreshness().inspect(workingDirectory);
-    const branchPolicy = getStaleBranchPolicy().evaluate(branchFreshness, {
-      workingDirectory,
-      surface: request.surface,
-      taskType: request.taskType,
-      requiresWrite,
-    });
+    // A worker's branch is not inspected from here; `not_repo` is the state the preflight card leaves out.
+    const branchPolicy: StaleBranchPolicyDecision = here
+      ? getStaleBranchPolicy().evaluate(await new BranchFreshness().inspect(workingDirectory), {
+        workingDirectory,
+        surface: request.surface,
+        taskType: request.taskType,
+        requiresWrite,
+      })
+      : {
+        state: 'not_repo', action: 'allow', branch: null, upstream: null, ahead: 0, behind: 0,
+        summary: 'The folder is on a worker, so its branch was not checked from here.',
+        recommendedRemediation: 'none', requiresManualResolution: false,
+      };
 
     const filesystem = getFilesystemPolicy();
     const filesystemConfig = filesystem.getConfig();
@@ -139,8 +163,10 @@ export class TaskPreflightService {
     let hasProjectPermissionFile = false;
     let projectPermissionAccessWarning: string | null = null;
     try {
-      await fsp.access(projectPermissionsPath);
-      hasProjectPermissionFile = true;
+      if (here) {
+        await fsp.access(projectPermissionsPath);
+        hasProjectPermissionFile = true;
+      }
     } catch (error) {
       if (!isMissingPathError(error)) {
         projectPermissionAccessWarning =
@@ -171,8 +197,9 @@ export class TaskPreflightService {
     const predictions: TaskPreflightPrediction[] = [];
     const links: TaskPreflightLink[] = [];
 
-    const canReadWorkingDirectory = filesystem.canRead(workingDirectory);
-    const canWriteWorkingDirectory = filesystem.canWrite(path.join(workingDirectory, '.orchestrator-preflight-write-test'));
+    // This computer's filesystem policy does not govern a worker's folder.
+    const canReadWorkingDirectory = !here || filesystem.canRead(workingDirectory);
+    const canWriteWorkingDirectory = !here || filesystem.canWrite(path.join(workingDirectory, '.orchestrator-preflight-write-test'));
 
     if (!canReadWorkingDirectory) {
       blockers.push('The current filesystem policy denies reads in the selected working directory.');
@@ -365,6 +392,30 @@ export class TaskPreflightService {
 
   private inferRequiresNetwork(prompt: string): boolean {
     return /\b(fetch|download|install|npm\s+install|pnpm\s+install|yarn\s+add|curl|wget|api|github|pull\s+request|pr)\b/i.test(prompt);
+  }
+
+  /**
+   * Asks the pinned worker whether the job's folder is there and inside its own folders. A worker that cannot answer leaves a
+   * warning, not a refusal.
+   */
+  private async checkWorkerFolder(nodeId: string, directory: string): Promise<{ blocker?: string; warning?: string }> {
+    const node = getWorkerNodeRegistry().getNode(nodeId);
+    if (!node) return { blocker: 'The chosen computer is not one Harness knows, so the job could never run there.' };
+    if (node.status !== 'connected' && node.status !== 'degraded') {
+      return { warning: `The computer "${node.name}" is not connected, so the folder could not be checked there. The job fails when it runs if the folder is missing.` };
+    }
+    // The worker refuses to start a session outside its own folders, so a folder elsewhere would fail every run.
+    if (!nodeHasFolder(node.capabilities, directory)) {
+      return { blocker: `The selected working directory is not inside the folders the computer "${node.name}" lets jobs use (${node.capabilities.workingDirectories.join(', ')}).` };
+    }
+    try {
+      const stat = await getWorkerNodeConnectionServer().sendRpc<FsStatResult>(node.id, COORDINATOR_TO_NODE.FS_STAT, { path: directory });
+      return stat.exists && stat.isDirectory
+        ? {}
+        : { blocker: `The selected working directory does not exist on the computer "${node.name}", or is not a folder.` };
+    } catch (error) {
+      return { warning: `The computer "${node.name}" could not check the folder (${error instanceof Error ? error.message : String(error)}).` };
+    }
   }
 
   private async directoryExists(directory: string): Promise<boolean> {

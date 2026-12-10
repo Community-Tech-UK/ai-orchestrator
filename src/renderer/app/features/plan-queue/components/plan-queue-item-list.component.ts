@@ -39,8 +39,9 @@ const SKIPPABLE_STATES: ReadonlySet<PlanQueueItemState> = new Set<PlanQueueItemS
   'queued',
 ]);
 
+/** The document's file name, whichever separator its path uses: a Windows path would otherwise show whole (LT-1234). */
 export function planQueueDocumentBasename(documentPath: string): string {
-  const parts = documentPath.split('/');
+  const parts = documentPath.split(/[\\/]/);
   return parts[parts.length - 1] || documentPath;
 }
 

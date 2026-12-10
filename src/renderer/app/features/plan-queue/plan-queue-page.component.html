@@ -1,5 +1,12 @@
 <div class="pq-page">
-  @if (store.lastError(); as err) { <div class="pq-error" role="alert">{{ err }}</div> }
+  @if (store.lastError(); as err) {
+    <div class="pq-error" role="alert">
+      {{ err }}
+      @if (store.lastErrorNeedsCheckerSetting()) {
+        <button type="button" class="pq-error-action" (click)="onOpenCheckerSetup()">Choose checkers</button>
+      }
+    </div>
+  }
   <div class="pq-tabs" role="tablist" aria-label="Plan queue">
     @for (tab of tabs; track tab.id; let index = $index) {
       <button type="button" role="tab" [id]="'pq-tab-' + tab.id" [attr.aria-controls]="'pq-panel-' + tab.id"
@@ -160,7 +167,7 @@
     </section>
   }
   <section class="pq-section pq-section-routing" aria-labelledby="pq-routing-heading">
-    <h2 id="pq-routing-heading">Providers and accounts</h2>
+    <h2 id="pq-routing-heading" tabindex="-1">Providers and accounts</h2>
     <p class="pq-purpose">
       Which providers, models and accounts new runs use, in order of preference. Runs started from chat use them too.
     </p>

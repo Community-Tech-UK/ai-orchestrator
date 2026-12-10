@@ -109,6 +109,7 @@ describe('PlanQueuePageComponent', () => {
     reconcilerAlerts: ReturnType<typeof signal<unknown[]>>;
     isLoading: ReturnType<typeof signal<boolean>>;
     lastError: ReturnType<typeof signal<string | null>>;
+    lastErrorNeedsCheckerSetting: ReturnType<typeof signal<boolean>>;
     retryProgress: ReturnType<typeof signal<{ done: number; total: number; stopping: boolean } | null>>;
     retryLandings: ReturnType<typeof vi.fn>;
     stopRetrying: ReturnType<typeof vi.fn>;
@@ -153,6 +154,7 @@ describe('PlanQueuePageComponent', () => {
       reconcilerAlerts: signal([]),
       isLoading: signal(false),
       lastError: signal(null),
+      lastErrorNeedsCheckerSetting: signal(false),
       retryProgress: signal<{ done: number; total: number; stopping: boolean } | null>(null),
       retryLandings: vi.fn().mockResolvedValue(undefined),
       stopRetrying: vi.fn(),
@@ -431,6 +433,25 @@ describe('PlanQueuePageComponent', () => {
     await fixture.whenStable();
 
     expect(fixture.nativeElement.textContent).toContain('Failed to start plan queue run');
+    expect(fixture.nativeElement.querySelector('.pq-error .pq-error-action')).toBeNull();
+  });
+
+  it('offers Choose checkers on a run refused for want of a checker, which opens the providers and accounts editor (LT-1231)', async () => {
+    store.lastError.set('None of the chosen checkers can check this run: they all use codex.');
+    store.lastErrorNeedsCheckerSetting.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const action = fixture.nativeElement.querySelector('.pq-error[role="alert"] button.pq-error-action') as HTMLButtonElement;
+    expect(action.textContent?.trim()).toBe('Choose checkers');
+    action.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const setupTab = fixture.nativeElement.querySelector('#pq-tab-setup') as HTMLElement;
+    expect(setupTab.getAttribute('aria-selected')).toBe('true');
+    expect(fixture.nativeElement.querySelector('.pq-section-routing app-plan-queue-routing-panel')).not.toBeNull();
+    expect(document.activeElement?.id).toBe('pq-routing-heading');
   });
 
   it('links alerts to the existing housekeeping card and refreshes them', () => {

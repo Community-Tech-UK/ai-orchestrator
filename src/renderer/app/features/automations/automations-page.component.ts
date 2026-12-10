@@ -820,6 +820,7 @@ export class AutomationsPageComponent {
       model: model.model || undefined,
       yoloMode: model.yoloMode,
       expectedUnattended: true,
+      forceNodeId: model.forceNodeId || undefined,
     });
     if (report && report.warnings.length === 0) {
       this.preflightAcknowledged.set(true);

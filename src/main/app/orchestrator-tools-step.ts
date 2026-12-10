@@ -19,6 +19,7 @@ import {
   getWorkerNodeRegistry,
 } from '../remote-node';
 import { COORDINATOR_TO_NODE } from '../remote-node/worker-node-rpc';
+import { placedOnNodeRecorder, setRemoteAutomationResultRecorder } from '../remote-node/rpc-automation-result';
 import {
   ConfigUpdateParamsSchema,
   NodeExecParamsSchema,
@@ -132,6 +133,11 @@ export function createOrchestratorToolsStep(
       // MCP tools. Extracted to ../automations/automation-tool-impl.ts so the
       // logic is integration-tested against a real in-memory store; here we wire
       // the real singletons + caller-instance working-directory resolution.
+      // A scheduled job's session on a worker reports through that worker (LT-1237): only for an instance placed there.
+      setRemoteAutomationResultRecorder(placedOnNodeRecorder(
+        id => instanceManager.getInstance(id)?.executionLocation,
+        (id, result) => getAutomationRunner().recordResult(id, result),
+      ));
       const automationTools = createAutomationToolImplementations({
         store: getAutomationStore(),
         scheduler: getAutomationScheduler(),

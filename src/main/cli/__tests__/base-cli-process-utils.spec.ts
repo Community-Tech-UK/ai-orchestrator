@@ -62,7 +62,7 @@ describe('killProcessGroup', () => {
       expect(killSpy).toHaveBeenNthCalledWith(2, 1234, 'SIGTERM');
     });
 
-    describe('descendants outside the process group (LT-1093)', () => {
+    describe('descendants outside the process group (LT-1226)', () => {
       /** pgrep -P output keyed by parent pid, for a comma-separated parent list as the real pgrep takes. */
       function childrenOf(table: Record<number, number[]>): void {
         spawnSyncMock.mockImplementation((_cmd: string, args: string[]) => {

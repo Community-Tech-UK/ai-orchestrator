@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PlanQueueRoutingSchema, PlanQueueStartArgsSchema, type PlanQueueRouting } from '@contracts/schemas/plan-queue';
+import { PLAN_QUEUE_CHECKER_REFUSED } from '../../shared/utils/plan-queue-checker-refusal';
 import type { CopilotAccountProfile } from '../../shared/types/copilot-account.types';
 import type { InstanceCreateConfig } from '../../shared/types/instance.types';
 import type { ProviderAccountProfile } from '../../shared/types/provider-account.types';
@@ -203,6 +204,12 @@ describe('resolveRunRouting — checkers that could never check the work', () =>
   it('refuses a same-provider checker on a single-maker provider when the workers\' model is not named', () => {
     expect(() => resolveRouting({}, { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'codex', model: 'gpt-5.5' }] }, deps()))
       .toThrow('they all use codex');
+    // LT-1231: the refusal says where checkers are chosen and carries the code the page turns into a Choose checkers button.
+    expect(() => resolveRouting({}, { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'codex' }] }, deps()))
+      .toThrow(expect.objectContaining({
+        ipcCode: PLAN_QUEUE_CHECKER_REFUSED,
+        message: expect.stringContaining('Choose checkers on the Plan Queue page, under Setup → Providers and accounts'),
+      }));
     expect(() => resolveRouting({}, { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'claude', model: 'claude-sonnet-5' }] }, deps()))
       .toThrow('they all use claude');
   });

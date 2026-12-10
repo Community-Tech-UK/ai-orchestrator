@@ -12,6 +12,7 @@ import type { IpcResponse } from '../services/ipc/electron-ipc.service';
 import { PlanQueueIpcService } from '../services/ipc/plan-queue-ipc.service';
 import { planQueueIsDiscarded } from '../../../../shared/utils/plan-queue-discarded';
 import { planQueueWaitsForTicketAnswer } from '../../../../shared/utils/plan-queue-item-display';
+import { PLAN_QUEUE_CHECKER_REFUSED } from '../../../../shared/utils/plan-queue-checker-refusal';
 
 /**
  * One "real" open check from a livetest verdict — the classification a worker
@@ -60,7 +61,7 @@ export class PlanQueueStore {
   private alertsSignal = signal<PlanQueueAlert[]>([]);
   private healthSignal = signal<PlanQueueHealth | null>(null);
   private loading = signal(false);
-  private error = signal<string | null>(null);
+  private error = signal<{ text: string; code: string | null } | null>(null);
   private retryProgressSignal = signal<{ done: number; total: number; stopping: boolean } | null>(null);
   private retryStopped = false;
   private landingWait: { itemId: string; updatedAt: number | undefined; resolve: () => void } | null = null;
@@ -72,7 +73,9 @@ export class PlanQueueStore {
   /** Recent landing measures, refreshed with each load of the list. */
   readonly queueHealth = computed(() => this.healthSignal());
   readonly isLoading = computed(() => this.loading());
-  readonly lastError = computed(() => this.error());
+  readonly lastError = computed(() => this.error()?.text ?? null);
+  /** The last error refused a run for want of a usable checker, so the page offers the checker setting (LT-1231). */
+  readonly lastErrorNeedsCheckerSetting = computed(() => this.error()?.code === PLAN_QUEUE_CHECKER_REFUSED);
   /** Where a "try merging all again" has got to, or null when none is running. */
   readonly retryProgress = computed(() => this.retryProgressSignal());
 
@@ -155,10 +158,14 @@ export class PlanQueueStore {
     if (!this.loadRequested) void this.load();
   }
 
+  private setError(text: string | null, code?: string): void {
+    this.error.set(text === null ? null : { text, code: code ?? null });
+  }
+
   async load(limit = 50): Promise<void> {
     this.loadRequested = true;
     this.loading.set(true);
-    this.error.set(null);
+    this.setError(null);
     try {
       const res = await this.ipc.list(limit);
       if (res.success && res.data) {
@@ -169,7 +176,7 @@ export class PlanQueueStore {
       } else {
         // A failed first load must not stop the next `ensureLoaded` from trying again.
         this.loadRequested = false;
-        this.error.set(res.error?.message ?? 'Failed to load plan queue runs');
+        this.setError(res.error?.message ?? 'Failed to load plan queue runs');
       }
     } finally {
       this.loading.set(false);
@@ -181,7 +188,7 @@ export class PlanQueueStore {
     if (res.success && res.data) {
       this.alertsSignal.set(res.data.alerts);
     } else {
-      this.error.set(res.error?.message ?? 'Failed to refresh reconciler alerts');
+      this.setError(res.error?.message ?? 'Failed to refresh reconciler alerts');
     }
   }
 
@@ -196,7 +203,7 @@ export class PlanQueueStore {
     if (res.success && res.data?.run) {
       this.upsertRun(res.data.run);
     } else if (!res.success) {
-      this.error.set(res.error?.message ?? 'Failed to start plan queue run');
+      this.setError(res.error?.message ?? 'Failed to start plan queue run', res.error?.code);
     }
     return res;
   }
@@ -205,19 +212,19 @@ export class PlanQueueStore {
   async startSetAsideAgent(workspaceCwd: string): Promise<string | null> {
     const res = await this.ipc.startSetAsideAgent(workspaceCwd);
     if (res.success && res.data) return res.data.instanceId;
-    this.error.set(res.error?.message ?? 'Failed to start the set-aside agent');
+    this.setError(res.error?.message ?? 'Failed to start the set-aside agent');
     return null;
   }
 
   async answer(itemId: string, optionId: string): Promise<void> {
     const res = await this.ipc.answer(itemId, optionId);
-    if (!res.success) this.error.set(res.error?.message ?? 'Failed to submit answer');
+    if (!res.success) this.setError(res.error?.message ?? 'Failed to submit answer');
   }
 
   async control(payload: PlanQueueControlPayload): Promise<IpcResponse<null>> {
     const res = await this.ipc.control(payload);
-    if (!res.success) this.error.set(res.error?.message ?? 'Failed to send control action');
-    else this.error.set(null);
+    if (!res.success) this.setError(res.error?.message ?? 'Failed to send control action', res.error?.code);
+    else this.setError(null);
     return res;
   }
 
@@ -232,7 +239,7 @@ export class PlanQueueStore {
         failures.push(error instanceof Error ? error.message : String(error));
       }
     }
-    this.error.set(failures.length ? `${failures.length} of ${itemIds.length} could not be resumed. ${failures[0]}` : null);
+    this.setError(failures.length ? `${failures.length} of ${itemIds.length} could not be resumed. ${failures[0]}` : null);
   }
 
   /**
@@ -268,7 +275,7 @@ export class PlanQueueStore {
     this.retryProgressSignal.set(null);
     const summary = this.retryStopped ? `Stopped after merging ${merged} of ${itemIds.length}.`
       : `Merged ${merged} of ${itemIds.length}. The rest have not merged; check Set aside and Runs.`;
-    this.error.set(merged === itemIds.length ? null : `${summary}${firstFailure ? ` ${firstFailure}` : ''}`);
+    this.setError(merged === itemIds.length ? null : `${summary}${firstFailure ? ` ${firstFailure}` : ''}`);
   }
 
   /**
@@ -315,9 +322,9 @@ export class PlanQueueStore {
     try {
       const res = await this.ipc.diffstat(itemId);
       if (res.success && res.data) return res.data.diffstat;
-      this.error.set(res.error?.message ?? 'Failed to load diffstat');
+      this.setError(res.error?.message ?? 'Failed to load diffstat');
     } catch (error) {
-      this.error.set(error instanceof Error ? error.message : String(error));
+      this.setError(error instanceof Error ? error.message : String(error));
     }
     return '';
   }

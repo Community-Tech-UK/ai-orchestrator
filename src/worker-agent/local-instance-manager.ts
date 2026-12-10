@@ -29,6 +29,7 @@ import { workerSpawnMetadata, type RemoteSpawnMetadata } from '../main/remote-no
 import { buildQueuePushGuardEnv } from '../main/plan-queue/plan-queue-push-guard';
 import type { QueueJobFolderControl, QueueJobFolders } from './queue-jobs/queue-job-env';
 import { QueueJobFolderRegistry, anySessionInFolders } from './queue-jobs/queue-job-folder-registry';
+import type { WorkerAutomationResultRelay } from './worker-automation-result';
 
 const logger = getLogger('LocalInstanceManager');
 const ACTIVITY_WATCHDOG_INTERVAL_MS = 5_000;
@@ -143,6 +144,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
     maxInstances = 10,
     browserManager: WorkerBrowserManager | null = null,
     androidManager: WorkerAndroidManager | null = null,
+    private readonly automationResult: WorkerAutomationResultRelay | null = null,
   ) {
     super();
     this.allowedDirs = allowedDirs.map((d) => path.resolve(d));
@@ -198,9 +200,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
     }
   }
 
-  private releaseAndroidLease(instanceId: string): void {
-    this.androidManager?.releaseLeaseForInstance(instanceId);
-  }
+  private releaseInstanceLeases(id: string): void { this.androidManager?.releaseLeaseForInstance(id); this.automationResult?.release(id); }
 
   private appendAndroidLeasePrompt(systemPrompt: string | undefined, attach: MobileMcpSpawnAttach | null): string | undefined {
     if (!attach) {
@@ -374,7 +374,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
         forkSession: params.forkSession,
         transcriptKnown: params.transcriptKnown,
         additionalDirectories: params.additionalDirectories,
-        mcpConfig: params.mcpConfig,
+        mcpConfig: this.automationResult ? await this.automationResult.mcpConfigWith(params) : params.mcpConfig,
         env: Object.keys(env).length > 0 ? env : undefined,
         nodePlacement: params.nodePlacement,
         ...(params.copilotAccountRoute
@@ -437,7 +437,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
             this.clearWatchdog(params.instanceId);
             this.instances.delete(params.instanceId);
             this.relayedResumeProof.delete(params.instanceId);
-            this.releaseAndroidLease(params.instanceId);
+            this.releaseInstanceLeases(params.instanceId);
             if (!this.modelChanges.isChanging(params.instanceId)) {
               this.emit('instance:exit', params.instanceId, { code: event.code, signal: event.signal });
             }
@@ -488,7 +488,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
       adapter.on('exit', () => {
         if (endsOnlyTheTurn(adapter)) return;
         if (this.instances.get(params.instanceId)?.adapter !== adapter) return;
-        this.releaseAndroidLease(params.instanceId);
+        this.releaseInstanceLeases(params.instanceId);
       });
 
       adapter.on('stream:idle', () => {
@@ -544,7 +544,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
         pendingFailure = { error };
       } else {
         runtimeObserverCleanup();
-        this.releaseAndroidLease(params.instanceId);
+        this.releaseInstanceLeases(params.instanceId);
       }
       throw error;
     } finally {
@@ -608,7 +608,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
     inst.runtimeObserverCleanup();
     this.instances.delete(instanceId);
     this.relayedResumeProof.delete(instanceId);
-    this.releaseAndroidLease(instanceId);
+    this.releaseInstanceLeases(instanceId);
   }
 
   /**

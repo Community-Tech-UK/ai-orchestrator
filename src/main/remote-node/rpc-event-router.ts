@@ -18,6 +18,7 @@ import { CodexDeviceTransferRegistry } from './codex-device-transfer';
 import { handleCodexDeviceDelivery, eraseCodexDeviceDelivery } from './rpc-codex-device-delivery';
 import { ClaudeTokenMintRegistry } from './claude-token-mint-registry';
 import { handleClaudeTokenDelivery, eraseClaudeTokenDelivery } from './rpc-claude-token-delivery';
+import { handleRemoteAutomationResult } from './rpc-automation-result';
 const logger = getLogger('RpcEventRouter');
 export class RpcEventRouter {
   readonly codexDeviceTransfers = new CodexDeviceTransferRegistry();
@@ -212,6 +213,7 @@ export class RpcEventRouter {
         case NODE_TO_COORDINATOR.BROWSER_EXT_DISCONNECTED:
           this.handleBrowserExtDisconnected(nodeId, request, respond);
           break;
+        case NODE_TO_COORDINATOR.AUTOMATION_RESULT: handleRemoteAutomationResult(nodeId, request, respond); break;
         default:
           logger.warn('Unknown RPC method received', { nodeId, method: request.method });
           respond(

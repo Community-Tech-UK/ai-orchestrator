@@ -466,10 +466,11 @@ sections below. The historical reproduction remains unchanged.
 | LT-1187 | P2 | **OPEN — observed 2026-11-11 in one real session; NOT reproduced on 2026-11-14: a different MiMo session compacted normally after a reopen on 2026-11-13.** A MiMo Plan Queue worker compacted twice at about 120k tokens, then, after Harness reopened the same OpenCode session (`resume: true`, same session id), never compacted again while its context grew from 94k to 722k tokens over 3.5 hours (501 calls, 2.89B credits). The 140k input limit this plan sets is applied at every spawn, so the cause after a reopen is not yet known. | [LT-1187 detail](#lt-1187) | [Plan Queue MiMo spend: live checks](2026-10-28-plan-queue-mimo-spend_plan_livetest.md) |
 | LT-1188 | P3 | **FIXED ON MAIN, VERIFIED LIVE 2026-11-21** (capability repair `capability-d7663a38…`; a job held by the limit now shows "Waiting for a free work folder (2 in use)", starts when a folder frees, and the note clears; test Mac copy of the worktree merged with main). Originally reproduced 2026-11-18 on a live-test copy (test Mac). A Plan Queue job held back because the "Worktrees in use at once" limit is full stays `queued` with no note at all. The "Waiting for a free work folder (N in use)" wording the MiMo-spend plan and its live check expect is never shown for it: the queue's own limit in the pump holds the job before any folder is requested, and the only code that writes that wording is the capacity-error path, which queue folders no longer reach. Nothing parks and the job starts when a folder is freed, so the behaviour is right and only the reason is missing. | [LT-1188 detail](#lt-1188) | [Plan Queue MiMo spend: live checks](2026-10-28-plan-queue-mimo-spend_plan_livetest.md) |
 | LT-1119 | P3 | **SOURCE FIX VERIFIED 2026-11-12; REBUILT COPY CHECKED 2026-11-14 (no failed or slow read occurred, so the back-off itself is covered by specs only).** Observed in the real Harness log 2026-11-11: the leftover-program sweeper's process-table read took a median 1.2 s (up to 8.3 s) on the busy Mac, against the livetest's "well under 500 ms"; 16 reads failed and 4,012 identical `spawn EPERM` warnings were logged. The sweeper had no back-off; it now waits up to 6 ticks after a slow or failed read and logs a repeating failure once. Cause of the slow reads and failures unconfirmed (host load was 50 to 350 on 18 cores). | [Detail](#lt-1119) | [Evidence run](2026-10-24-agent-leftover-processes_livetest.md) |
-| LT-1118 | P3 | **REPRODUCED LIVE 2026-11-14; NOT REPAIRED.** A Harness copy started by `dev-app.js` on the test Mac runs with its working folder set to `/`, so `resolveAioMcpCliPath` (which looks under `process.cwd()` in a development run) never finds `dist/aio-mcp-cli-sea/aio-mcp`. Sessions in that copy get no `AI_ORCHESTRATOR_INSTANCE_ID` marker, no `AIO_MCP`, no orchestrator tools (`list_host_processes` is not available) and no codemem tools, so a live check that relies on the marker or on those tools cannot run there. | [LT-1118 detail](#lt-1118) | [Evidence run](2026-10-24-agent-leftover-processes_livetest.md) |
+| LT-1118 | P3 | **REPRODUCED LIVE 2026-11-14; NOT REPAIRED.** A Harness copy started by `dev-app.js` on the test Mac runs with its working folder set to `/`, so `resolveAioMcpCliPath` (which looks under `process.cwd()` in a development run) never finds `dist/aio-mcp-cli-sea/aio-mcp`. Sessions in that copy get no `AI_ORCHESTRATOR_INSTANCE_ID` marker, no `AIO_MCP`, no orchestrator tools (`list_host_processes` is not available) and no codemem tools, so a live check that relies on the marker or on those tools cannot run there. The Phase C queue worktree moves an unpackaged app's working folder to `app.getAppPath()` (`src/main/index.ts`, with a spec in `initialization-failure.spec.ts`); the Phase C live check first called this defect "LT-1092", a number the register had already given to the Escape defect. | [LT-1118 detail](#lt-1118) | [Evidence run](2026-10-24-agent-leftover-processes_livetest.md) |
 
 | LT-1092 | P2 | **FIXED + REGRESSION-TESTED + LIVE RE-CHECKED 2026-11-11 (working tree); landing pending.** Pressing Escape inside the Storage clean-up dialog or the work-folder removal dialog also closed Settings (a real key press sent the page back to the dashboard). Both dialogs now keep Escape for themselves. | [LT-1092 detail](#lt-1092) | [Oct-2 housekeeping check 1](2026-10-20-oct2-housekeeping_livetest.md#evidence-run--2026-11-11-plan-queue-worker) |
 | LT-1093 | P2 | **FIXED + REGRESSION-TESTED + LIVE RE-CHECKED 2026-11-11 (working tree); landing pending.** Inside Electron, `lstat` reports a `.asar` file as a folder, so the work-folder size scan failed with ENOTDIR and the archive fingerprint disagreed with the plain-Node one. A Harness-made retired folder holding `node_modules/electron` could never be inspected, archived or removed. | [LT-1093 detail](#lt-1093) | [Oct-2 housekeeping check 2](2026-10-20-oct2-housekeeping_livetest.md#evidence-run--2026-11-11-plan-queue-worker) |
+| LT-1226 | P2 | **FIXED + REGRESSION-TESTED + LIVE RE-CHECKED 2026-11-11 (queue worktree); landing pending.** When a scheduled job hit its time limit, Harness stopped the provider CLI but not the shell command the agent was running: the `zsh` and its `sleep 240` were re-parented to pid 1 and ran on for about 4 minutes. `killProcessGroup` now also signals the CLI's descendants (listed with `pgrep -P` before the group is signalled). | [LT-1226 detail](#lt-1226) | [Phase C live check, section 2](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#section-2-scheduled-job-controls) |
 | LT-1094 | P2 | **FIXED + REGRESSION-TESTED + LIVE RE-CHECKED 2026-11-11 (working tree); landing pending.** Every CLI update pill refresh was dropped before the renderer because the strict event schema did not list `waitingSessionCount`, so the "sessions waiting" number could never arrive by push. | [LT-1094 detail](#lt-1094) | [Oct-2 housekeeping check 3](2026-10-20-oct2-housekeeping_livetest.md#evidence-run--2026-11-11-plan-queue-worker) |
 | LT-1095 | P3 | **FIXED + REGRESSION-TESTED + LIVE RE-CHECKED 2026-11-11 (working tree); landing pending.** The Doctor tab showed the leftover-work-folders card twice (one copy inside the storage card with no working folder), with two competing loads and two dialogs. | [LT-1095 detail](#lt-1095) | [Oct-2 housekeeping check 2](2026-10-20-oct2-housekeeping_livetest.md#evidence-run--2026-11-11-plan-queue-worker) |
 | LT-1096 | P3 | **OPEN — reproduced live 2026-11-11.** When the profile folder sits behind a symlink (macOS `/tmp`), the storage card reports "Total: 0 B" and 0 B for every store with no explanation, while the conversation history row still shows its real size. | [LT-1096 detail](#lt-1096) | [Oct-2 housekeeping check 1](2026-10-20-oct2-housekeeping_livetest.md#evidence-run--2026-11-11-plan-queue-worker) |
@@ -994,6 +995,11 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1223 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026; independent review pending.** A quiet first turn in a same-session loop never got the "not done" nudge when a verify command was set: the loop's own starting-checks note was already waiting in the pending list, and the nudge treated any waiting item as someone steering. The nudge now ignores that one note. [Detail](#lt-1223) | [Oct2 later live checks, 7 Dec 2026 run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-quiet-loop-nudge) | same |
 | LT-1224 | P2 | **FIXED IN THE QUEUE-03CEA6 WORKTREE 8 December 2026 (same change as the parked queue-0f39ba branch), live re-run recorded in the existing-blockers livetest; independent verification pending.** Reproduced 2026-12-07 (hardened Codex session on a test-Mac dev copy, real Codex). In a hardened Codex session (exec mode, which Codex runs with approvals set to never) Browser Gateway's `browser.tool_execute` is refused before it runs ("MCP tool call requires approval, but approval policy is never"), because it is not marked read-only. In the default deferred tool mode `tool_execute` is the only route to `browser.health` and `browser.preflight_target`, so neither can be called; in eager mode `browser.health` works but `browser.preflight_target` is refused the same way. Only the read-only direct tools (`tool_search`, `list_targets`) work. A non-hardened session reaches a permission prompt instead. | [LT-1224 detail](#lt-1224) | [Browser Gateway hardened startup livetest, 2026-12-07 evidence](2026-10-18-browser-gateway-hardened-startup_livetest.md#evidence-run--2026-12-07-hardened-codex-on-a-test-mac-dev-copy-with-a-test-owned-browser-relay) |
 | LT-1225 | P3 | **PATCHED IN SOURCE 7 December 2026; independent review pending, live recheck needs a Plan Queue round.** The Plan Queue's per-round activity record never counted tool calls from Claude or Codex workers, so every round of theirs read "0 tools" and a round that ended with a short summary after heavy tool use would be counted as a status-only turn. [Detail](#lt-1225) | [Oct2 later live checks, 7 Dec 2026 repeat run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-repeat-short-tool-free-round) | same |
+| LT-1231 | P3 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 (not yet landed; dev copy on the PC). Reproduced 2026-12-07 on the test-Mac dev app.** A run refused at start because no chosen checker can differ from the worker shows the reason in the page's error banner as plain text, with no link to the Plan Queue checker setting; this refusal's text does not even say where the setting is. Plan Step 3.4 asks for "the reason and a link to the setting". [Detail](#lt-1231) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
+| LT-1234 | P3 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 on the Windows desktop (not yet landed). Reproduced 2026-12-07 (dev copy on the Windows PC's desktop, seeded Plan Queue page).** On Windows every Plan Queue document name shows as its whole path (`C:\Users\<name>\…\docs\plans\live1_plan.md`) instead of the file name: the run line ("working on …", "next …"), the document list, the Set aside cards and the resume preview. `planQueueDocumentBasename` splits only on `/`. This also puts the Windows user name on screen, which the Details fold is careful to strip. [Detail](#lt-1234) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
+| LT-1235 | P2 | **OPEN — reproduced 2026-12-07 (Harness copy on the Windows PC's desktop with a disposable Windows worker).** On a Harness that runs on Windows, every session on a remote worker is marked "Runtime lost" within one 15-second check of going busy, while the worker's CLI carries on. The remote adapter reports process id -1 and the stale-runtime check probes it with `process.kill(-1, 0)`, which on Mac and Linux happens to succeed (it addresses every process) and on Windows throws. [Detail](#lt-1235) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md) |
+| LT-1237 | P2 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 on a disposable Windows worker running this branch's bundle (not yet landed; the installed worker needs the normal update). Reproduced 2026-12-07 (PC Linux-space copy with a disposable Windows worker, build `fdfdd98dc`).** A scheduled job placed on a remote worker has no `automation_result` tool, so it can never report a structured result (a quiet `no_change` is impossible; only reply text counts). The controller passes a remote session no tool servers at all: `getMcpConfig` returns `[]` for a remote location, and the worker agent has no route to Harness's tools. [Detail](#lt-1237) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
+| LT-1238 | P2 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 (not yet landed; dev copy on the PC). Reproduced 2026-12-07 (PC Linux-space copy with a disposable Windows worker).** The Automations form cannot save a job that runs on a remote worker in a folder that exists only on that worker: its pre-save check resolves the folder on the controller (`path.resolve`, so `C:\Users\…` became `/home/checks/…/repo/C:\Users\…`) and blocks with "The selected working directory does not exist or is not a directory." The chosen worker is ignored. The same job saved through the automation IPC/tool path runs on the worker without trouble. [Detail](#lt-1238) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
 | LT-1232 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026 (Phase F queue branch); independent review pending.** On the Plan Mode page, picking a session the main process does not know shows the raw error "Instance <id> not found" in the red banner, so the old word "instance" reaches the screen. Seen with a stand-in session; a real session that closes while the page is open could show the same text. | [LT-1232 detail](#lt-1232) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
@@ -18092,3 +18098,159 @@ The default worker config has `workingDirectories: []` (`src/worker-agent/worker
 ### Required behaviour and acceptance
 
 A computer set up with `install-agent` and `pair` should be able to start a session without editing `worker-node.json`: give `install-agent` a way to name the work folder (or default to a sensible one) and make the refusal say that no working folders are set and how to add one. Acceptance: on a fresh home, install, pair, then `run_on_node` with no `workingDirectory` starts a session; a spec covers the empty-list message.
+
+## LT-1226
+
+### LT-1226 — a scheduled job's time limit leaves the command the agent was running alive
+
+**Status: fixed in the queue worktree 11 November 2026 (first filed as LT-1029, renumbered LT-1093 on 14 November, which collided with the `.asar` defect above; the durable number is LT-1226); landing pending.**
+
+### Observed behaviour
+
+Isolated dev app on the test Mac, a one-off job with a one-minute limit whose agent ran `sleep 240` through the Bash tool. Run `fc71ee3c` failed at 60.003 s with "Stopped after 1 minutes", partial output kept, no retry. The CLI process was gone, but the `zsh` (parent 1) and `sleep 240` it had started were still present 66 s and 90 s after the stop and ended only when `sleep` expired about 4 minutes in.
+
+### Root cause
+
+A provider CLI runs its shell commands in a process group of their own, so the signal sent to the CLI's group never reaches them, and once the CLI exits they are re-parented to pid 1.
+
+### Required behaviour and acceptance
+
+A stop (time limit, explicit Stop, quit) ends the CLI's descendants as well. `killProcessGroup` (`src/main/cli/adapters/base-cli-process-utils.ts`) lists descendants with `pgrep -P` (works inside Harness's sandbox, where `ps` does not) before signalling, signals each one for SIGTERM and SIGKILL, and remembers the SIGTERM list for the SIGKILL that follows. Acceptance: `base-cli-process-utils.spec.ts` ("descendants outside the process group") and `base-cli-process-utils.tree.spec.ts` (real processes, no mocks); live on a rebuilt dev app, the fixture's `zsh` and `sleep 240` were gone at the first sample after the stop. Not yet checked on an installed app or a remote Windows worker (deferred in the Phase C live check).
+
+
+## LT-1231
+
+### LT-1231 — a Plan Queue run refused for want of a second model gives no way to the setting
+
+**Status: see the index row (fixed in the queue-72621b worktree and checked live 7 December 2026, not yet landed; fix notes in [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238)).**
+
+Source: [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-3-test-mac-copy-with-codex-and-cursor), section 7.
+
+### Observed behaviour
+
+In a live-test copy on the test Mac (Codex and Cursor signed in), the saved Plan Queue routing was set to workers `codex`, checkers `codex`. Choosing a parent session on the Plan Queue
+page and pressing **Start run** refused the run, and no job started. The page showed, in its `role="alert"` banner (`div.pq-error`), only: "None of the chosen checkers can check this run:
+they all use codex, the workers' provider, without a model from a different maker. Add a checker on another provider, or give one a model from a different maker (on OpenCode, also name the
+workers' model)." The banner holds no link or button, and the text does not name the screen where checkers are chosen. The live-test fixture start with the same routing returned the same text.
+
+### Root cause
+
+Two places. `assertCheckersCanDiffer` (`src/main/plan-queue/plan-queue-routing.ts`) runs before the start preflight and throws its own message without the pointer that
+`plan-queue-run-preflight.ts` adds to its refusal ("Choose an allowed checker in Settings → Plan Queue, then try again."). And the page renders every start error as plain text
+(`plan-queue-page.component.html`, `@if (store.lastError(); as err) { <div class="pq-error" role="alert">{{ err }}</div> }`), so neither message can carry a link.
+
+### Required behaviour and acceptance
+
+A run refused at start for a checker or routing reason says what is wrong and offers one control that opens the Plan Queue setting where workers and checkers are chosen (the Setup tab's
+routing section). Acceptance: with routing workers `codex` / checkers `codex`, Start run is refused, no job starts, the banner shows the reason and a working link or button to that
+setting; the preflight's own refusal (no other installed provider) shows the same control; a renderer spec covers the banner with and without the control.
+
+## LT-1234
+
+### LT-1234 — on Windows the Plan Queue page shows each document's whole path instead of its file name
+
+**Status: see the index row (fixed in the queue-72621b worktree and checked live 7 December 2026, not yet landed; fix notes in [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238)).**
+
+Source: [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-3-test-mac-copy-with-codex-and-cursor), section 6 on the Windows PC.
+
+### Observed behaviour
+
+A live-test copy started with `dev-app.js start --windows` (`navigator.platform` Win32) had its Plan Queue store seeded with runs whose documents live under `C:\Users\fixture\work\repo\docs\plans\`.
+The run line read `Running · working on C:\Users\fixture\work\repo\docs\plans\live1_plan.md`, every row of the document list and every Set aside card was headed by the full path, and
+the resume preview listed full paths. On the test Mac the same page shows `live1_plan.md`. The Details fold on the same cards correctly showed `…/bar.ts` for both `C:\Users\…` and
+`/Users/…` text, so the page already treats the user's folder as something not to show.
+
+### Root cause
+
+`planQueueDocumentBasename` (`src/renderer/app/features/plan-queue/components/plan-queue-item-list.component.ts`) is `documentPath.split('/')`, so a path with backslashes comes back whole.
+It is used by the run controls, the item list, the parked list and the question list.
+
+### Required behaviour and acceptance
+
+The document name is the last part of the path whichever separator it uses. Acceptance: a spec feeds `C:\Users\x\repo\docs\plans\a_plan.md`, `/Users/x/repo/docs/plans/a_plan.md`
+and a ticket reference, and gets `a_plan.md`, `a_plan.md` and the reference unchanged; on a `--windows` copy with the same seeded store no `C:\Users\` text appears in the run
+line, document list, Set aside cards or resume preview.
+
+## LT-1235
+
+### LT-1235 — a Harness on Windows declares every remote-worker session dead as soon as it goes busy
+
+**Status: open; reproduced 7 December 2026.**
+
+Source: [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-3-test-mac-copy-with-codex-and-cursor), section 4 attempt on the Windows PC.
+Log slice: `2026-10-20-oct2-phaseC-queue-that-finishes_evidence/livetest-20261207-r3-queue-72621b/lt1235-windows-controller-runtime-lost-slice.jsonl`.
+
+### Observed behaviour
+
+A copy started with `dev-app.js start --windows` had its remote-nodes server on (port 4991) and a disposable Windows worker joined with `dev-app.js worker-start` (worker build `fdfdd98dc`).
+A Claude session on that worker answered a no-tool prompt normally. A second session, asked to run a two-minute shell command, went busy at 14:38:57 UTC; at 14:39:03 the copy logged
+`StaleRuntimeReconciler: Stale runtime detected — CLI process is gone {pid: -1, status: busy}` and set it to `error` with "Runtime lost — the CLI process exited unexpectedly". The worker's
+CLI was still running: its status updates kept arriving every 5 seconds and were rejected ("Illegal lifecycle transition blocked … from error to processing", 9 times) until the session was
+terminated by hand.
+
+### Root cause
+
+`RemoteCliAdapter.getPid()` returns `-1` ("no local PID for remote instances", `src/main/cli/adapters/remote-cli-adapter.ts`) and the adapter has no `getAdapterCapabilities`, so
+`shouldProbeAdapterProcess` (`src/main/instance/stale-runtime-reconciler.ts`) falls back to the legacy probe and `isProcessAlive(-1)` calls `process.kill(-1, 0)`. On POSIX a negative pid
+addresses every process the user may signal, so the zero-signal probe succeeds and the bug is hidden on a Mac or Linux controller; on Windows it throws, so the session is marked lost.
+
+### Required behaviour and acceptance
+
+The stale-runtime check probes only a real local process id: never a remote session's placeholder, never a value below 1. A remote session's liveness comes from its worker, not from a
+local process probe. Acceptance: a spec covers a remote adapter (pid -1) and a pid of 0 or less on every platform and asserts no probe and no `markRuntimeLost`; on a `--windows` copy with a
+disposable Windows worker, a worker session runs a two-minute shell command to the end without "Runtime lost".
+
+## LT-1237
+
+### LT-1237 — a scheduled job on a remote worker has no `automation_result` tool
+
+**Status: see the index row (fixed in the queue-72621b worktree and checked live 7 December 2026, not yet landed; fix notes in [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238)).** Same symptom as LT-1118, different cause: LT-1118 was a local copy that could not find its `aio-mcp` helper; this is every worker-hosted session.
+
+Source: [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-3-test-mac-copy-with-codex-and-cursor), deferred check 10 on the Windows worker.
+
+### Observed behaviour
+
+A copy started with `dev-app.js start --pc` (remote-nodes server on port 4991) and a disposable Windows worker (`dev-app.js worker-start`, worker build `fdfdd98dc`). A fixture job,
+destination `newInstance`, `forceNodeId` the worker, Claude Sonnet, asked to call `automation_result` once with `{"outcome":"no_change","notify":false}` and end without reply text. Run
+`bedc3eda` ended `succeeded` in 8.1 s with `result: null`, `outcome: null`, and its reply said the tool was not in its tool list or among the deferred tools after two ToolSearch lookups.
+The controller's log for the session shows `Chat helper servers resolved … ["lsp","imap","codemem","browser-gateway","orchestrator"]`, then the spawn was dispatched to the worker; the
+worker's logs mention no tool server.
+
+### Root cause
+
+`SpawnConfigBuilder.getMcpConfig` (`src/main/instance/lifecycle/spawn-config-builder.ts`) returns `[]` for an `executionLocation` of type `remote`, because its configs are local file paths.
+The worker agent (`src/worker-agent/`) has no orchestrator-tools forwarder, so nothing replaces them on the worker. Every Harness tool, `automation_result` included, is missing from
+worker-hosted sessions, and the scheduled-job rules that expect a structured result cannot be met there.
+
+### Required behaviour and acceptance
+
+A scheduled job on a remote worker can call `automation_result`, and its result reaches the controller's run with the same caller attribution as a local job; or, if that is not to be
+supported, the job form and runner say so plainly before such a job is saved, instead of a run that quietly cannot report. Acceptance: on a `--pc` copy with a disposable Windows worker,
+the same fixture job ends `succeeded` with `outcome: no_change` and no notification, and a job finishing with neither result nor reply fails, as on a local session.
+
+## LT-1238
+
+### LT-1238 — the Automations form refuses a job for a remote worker because it looks for the folder on the controller
+
+**Status: see the index row (fixed in the queue-72621b worktree and checked live 7 December 2026, not yet landed; fix notes in [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238)).**
+
+Source: [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-3-test-mac-copy-with-codex-and-cursor), section 9 on the Windows PC.
+
+### Observed behaviour
+
+In a copy started with `dev-app.js start --pc` and a disposable Windows worker joined, the Automations page's new-job form was filled for the weekly campaign: cron `0 9 * * 1`,
+`Europe/London`, worker node selected, working folder `C:\Users\<user>\AppData\Local\Temp\aio-lt-winworker-9769\work\campaign-fixture` (a git repository on the worker). Save ran the
+pre-save check and the form stayed open with `okToSave: false` and the blocker "The selected working directory does not exist or is not a directory."; the report's `workingDirectory`
+was `/home/checks/remote-checks/devapps/apps/9769/repo/C:\Users\…\campaign-fixture` and its git check said "not a git repository". Nothing was saved. Jobs created through
+`automationCreate` with the same worker and folder ran on the worker normally (runs `51a8a00d`, `bedc3eda`).
+
+### Root cause
+
+`TaskPreflightService.getAutomationPreflight` (`src/main/security/task-preflight-service.ts`) does `path.resolve(request.workingDirectory)` and `directoryExists` on the controller, and
+the branch, filesystem and instruction checks behind it are local too. The request carries no worker, so a job for another computer is judged against this one's disk.
+
+### Required behaviour and acceptance
+
+When a job names a worker, the pre-save check judges the folder on that worker (ask the worker, or skip the local folder checks and say they were not run), and never resolves a foreign
+absolute path against the controller's working folder. Acceptance: on a `--pc` copy with a disposable Windows worker, the form saves a job whose folder exists only on the worker, and a
+folder that exists nowhere is still refused with a reason that names the worker; a spec covers both, plus a Windows path on a POSIX controller.

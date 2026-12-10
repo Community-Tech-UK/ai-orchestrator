@@ -35,6 +35,8 @@ export const NODE_TO_COORDINATOR = {
   BROWSER_EXT_COMMAND_RECEIVED: 'browser.ext.commandReceived',
   // Native host announcing its extension port closed (Chrome quit / SW replaced).
   BROWSER_EXT_DISCONNECTED: 'browser.ext.disconnected',
+  // A scheduled job's session on the node reporting its result (rpc-automation-result.ts).
+  AUTOMATION_RESULT: 'automation.result',
 } as const;
 
 /** Methods sent FROM coordinator TO worker node */

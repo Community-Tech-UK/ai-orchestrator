@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { PooledProvider } from '../../shared/types/provider-account.types';
 import type { WorkerNodeCapabilities, WorkerNodeSignIn } from '../../shared/types/worker-node.types';
 
@@ -11,9 +12,12 @@ export function setClaudeTokenCoverage(covers: ((profileId: string) => boolean) 
 }
 export type NodeSignInState = WorkerNodeSignIn['state'] | 'unreported';
 
-/** Folders compare the way the worker checks them: either slash, and case ignored on a Windows drive. */
-function folderParts(path: string): string {
-  const slashed = path.replace(/\\/g, '/').replace(/\/+$/, '');
+/**
+ * Folders compare the way the worker checks them: either slash, `.` and `..` resolved (the worker resolves the path
+ * before its check, so `C:\work\..\Windows` is not inside `C:\work`), and case ignored on a Windows drive.
+ */
+function folderParts(folder: string): string {
+  const slashed = path.posix.normalize(folder.replace(/\\/g, '/')).replace(/\/+$/, '');
   return /^[a-z]:/i.test(slashed) ? slashed.toLowerCase() : slashed;
 }
 

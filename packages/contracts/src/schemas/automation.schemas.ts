@@ -293,6 +293,7 @@ export const AutomationPreflightPayloadSchema = z.object({
   model: ModelIdSchema.optional(),
   yoloMode: z.boolean().optional(),
   expectedUnattended: z.boolean().optional(),
+  forceNodeId: z.string().uuid().optional(),
 });
 
 export const AutomationMonitorStateSchema = z.object({

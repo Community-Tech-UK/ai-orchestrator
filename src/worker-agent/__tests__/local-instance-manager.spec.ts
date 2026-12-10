@@ -99,6 +99,19 @@ describe('LocalInstanceManager', () => {
     });
   });
 
+  it('gives a scheduled job\'s session this node\'s automation_result server and retires it with the session (LT-1237)', async () => {
+    const relay = { mcpConfigWith: vi.fn(async () => ['{"mcpServers":{"orchestrator":{}}}']), release: vi.fn() };
+    const withRelay = new LocalInstanceManager(['/tmp/allowed'], 10, null, null, relay as never);
+    const params = { instanceId: 'job-1', owningInstanceId: 'inst-1', sessionKind: 'automation' as const, cliType: 'claude' as const, workingDirectory: '/tmp/allowed' };
+
+    await withRelay.spawn(params);
+    expect(relay.mcpConfigWith).toHaveBeenCalledWith(params);
+    expect(mockCreateCliAdapter).toHaveBeenCalledWith('claude', expect.objectContaining({ mcpConfig: ['{"mcpServers":{"orchestrator":{}}}'] }));
+
+    await withRelay.terminate('job-1');
+    expect(relay.release).toHaveBeenCalledWith('job-1');
+  });
+
   it('rejects spawn for invalid working directory', async () => {
     await expect(
       manager.spawn({
@@ -242,8 +255,8 @@ describe('LocalInstanceManager', () => {
   describe('spawn failure accounting (worker-side leak invariants)', () => {
     const spyRelease = (m: LocalInstanceManager) =>
       vi.spyOn(
-        m as unknown as { releaseAndroidLease: (id: string) => void },
-        'releaseAndroidLease',
+        m as unknown as { releaseInstanceLeases: (id: string) => void },
+        'releaseInstanceLeases',
       );
 
     it('adapter creation throwing mid-spawn leaves no leaked accounting', async () => {

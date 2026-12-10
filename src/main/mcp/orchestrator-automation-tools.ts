@@ -13,6 +13,7 @@
  */
 
 import { z } from 'zod';
+import { AUTOMATION_RESULT_TOOL } from './automation-result-tool';
 import { AutomationResultSchema, AutomationActionSchema, type AutomationResult } from '@contracts/schemas/automation';
 // LT-031 sibling: these MUST be the same bounds the entity/event schemas use.
 // The MCP write path does NOT validate against AutomationCreatePayloadSchema
@@ -355,11 +356,7 @@ export function createAutomationToolDefinitions(
 ): McpServerToolDefinition[] {
   return [
     {
-      name: 'automation_result',
-      description: 'Report the outcome of this scheduled job. Use no_change when nothing needs action, done for completed work, or needs_attention when a human should look. Set notify explicitly. Available from the first turn; do not infer failure from ordinary text.',
-      inputSchema: { type: 'object', properties: {
-        outcome: { type: 'string', enum: ['no_change', 'done', 'needs_attention'] }, notify: { type: 'boolean' },
-      }, required: ['outcome', 'notify'], additionalProperties: false },
+      ...AUTOMATION_RESULT_TOOL,
       handler: async (args) => {
         const result = AutomationResultSchema.parse(args);
         if (!context.automationResult) throw new Error('automation_result is unavailable in this process');

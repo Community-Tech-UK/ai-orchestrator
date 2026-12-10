@@ -19,6 +19,7 @@ import { FileAttachmentSchema } from '@contracts/schemas/common';
 import { BrowserAttachExistingTabRequestSchema } from '@contracts/schemas/browser';
 import { BrowserEmptyTabInventoryRequestSchema, withoutNestedExtensionInstanceId } from '../browser-gateway/browser-extension-rpc-payloads';
 import { WorkerAgentBuildSummarySchema } from './worker-agent-build-schema';
+import { AutomationResultRelayParamsSchema } from './rpc-automation-result';
 import { WorkerAccountProfileIdsSchema, WorkerCopilotSignInsSchema, WorkerSignInsSchema } from './worker-account-capability-schemas';
 import {
   LocalAiDiagnosticReportSchema,
@@ -686,6 +687,7 @@ export const RPC_PARAM_SCHEMAS: Record<string, z.ZodType> = {
   'browser.ext.commandResult': BrowserExtCommandResultParamsSchema,
   'browser.ext.commandReceived': BrowserExtCommandReceivedParamsSchema,
   'browser.ext.disconnected': BrowserExtDisconnectedParamsSchema,
+  'automation.result': AutomationResultRelayParamsSchema,
   'instance.spawn': InstanceSpawnParamsSchema,
   'instance.changeModel': InstanceChangeModelParamsSchema,
   'instance.sampleStallProcess': InstanceSampleStallProcessParamsSchema,
