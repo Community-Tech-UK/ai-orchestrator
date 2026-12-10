@@ -5,6 +5,7 @@ import { registerCleanup } from '../util/cleanup-registry';
 import { getJitterScheduler } from '../tasks/jitter-scheduler';
 import { getInstanceTurnEnding } from '../instance/instance-turn-ending-state';
 import { getInstanceAsyncWorkRegistry } from '../instance/instance-async-work-registry';
+import { getSelfWakeupTracker } from '../instance/self-wakeup-tracker';
 
 const logger = getLogger('HibernationManager');
 
@@ -214,6 +215,10 @@ export class HibernationManager extends EventEmitter {
       !this.hibernated.has(inst.id) &&
       getInstanceTurnEnding(inst.id) === undefined &&
       !getInstanceAsyncWorkRegistry().hasInhibitor(inst.id) &&
+      // A Claude ScheduleWakeup only fires inside the running CLI, so hibernating
+      // first silently cancels it. The tracker drops a request 10 minutes after
+      // it falls due, so this delays hibernation by at most about 70 minutes.
+      !getSelfWakeupTracker().hasPending(inst.id, now) &&
       !this.isInCooldown(inst.id, now)
     ).sort((a, b) => a.lastActivity - b.lastActivity);
   }

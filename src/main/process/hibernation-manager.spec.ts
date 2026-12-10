@@ -12,6 +12,7 @@ vi.mock('electron', () => electronHarness.module);
 import { HibernationManager } from './hibernation-manager';
 import { recordInstanceTurnEnding, clearInstanceTurnEnding } from '../instance/instance-turn-ending-state';
 import { JitterScheduler } from '../tasks/jitter-scheduler';
+import { getSelfWakeupTracker, SelfWakeupTracker } from '../instance/self-wakeup-tracker';
 
 describe('HibernationManager', () => {
   let manager: HibernationManager;
@@ -19,6 +20,7 @@ describe('HibernationManager', () => {
   beforeEach(() => {
     JitterScheduler._resetForTesting();
     HibernationManager._resetForTesting();
+    SelfWakeupTracker._resetForTesting();
     manager = HibernationManager.getInstance();
   });
 
@@ -73,6 +75,15 @@ describe('HibernationManager', () => {
     expect(manager.getHibernationCandidates(instances, now)).toEqual([]);
     clearInstanceTurnEnding('cut-off');
     expect(manager.getHibernationCandidates(instances, now).map((value) => value.id)).toEqual(['cut-off']);
+  });
+
+  it('keeps a session awake while its Claude wake-up is pending, then lets it sleep', () => {
+    const now = Date.now();
+    const instances = [{ id: 'waiting', status: 'idle', lastActivity: now - 40 * 60_000 }];
+    vi.spyOn(getSelfWakeupTracker(), 'hasPending').mockImplementation((id) => id === 'waiting');
+    expect(manager.getHibernationCandidates(instances, now)).toEqual([]);
+    vi.mocked(getSelfWakeupTracker().hasPending).mockReturnValue(false);
+    expect(manager.getHibernationCandidates(instances, now).map((value) => value.id)).toEqual(['waiting']);
   });
 
   describe('hysteresis cooldown', () => {

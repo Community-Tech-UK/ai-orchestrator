@@ -7023,6 +7023,10 @@
       "lines": 1243
     },
     {
+      "path": "src/renderer/app/features/instance-detail/output-stream.component.ts",
+      "lines": 1240
+    },
+    {
       "path": "docs/_archive/superpowers/plans/2026-03-21-discord-whatsapp-channels_completed.md",
       "lines": 1239
     },
@@ -7037,10 +7041,6 @@
     {
       "path": "src/main/security/permission-manager.ts",
       "lines": 1229
-    },
-    {
-      "path": "src/renderer/app/features/instance-detail/output-stream.component.ts",
-      "lines": 1228
     },
     {
       "path": "src/renderer/app/core/state/local-ai-guard.store.spec.ts",
@@ -7524,7 +7524,7 @@
     },
     {
       "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
-      "lines": 926
+      "lines": 928
     },
     {
       "path": "src/preload/domains/orchestration.preload.ts",
