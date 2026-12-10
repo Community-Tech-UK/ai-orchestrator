@@ -7075,6 +7075,10 @@
       "lines": 1203
     },
     {
+      "path": "docs/AIO_MCP_CLI.md",
+      "lines": 1200
+    },
+    {
       "path": "src/main/orchestration/__tests__/multi-verify-coordinator.spec.ts",
       "lines": 1200
     },
@@ -7117,10 +7121,6 @@
     {
       "path": "docs/_archive/superpowers/plans/2026-04-02-streaming-tool-executor.COMPLETED.md",
       "lines": 1177
-    },
-    {
-      "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1176
     },
     {
       "path": "src/renderer/app/core/state/instance/instance-list.store.spec.ts",
@@ -7671,6 +7671,10 @@
       "lines": 874
     },
     {
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "lines": 872
+    },
+    {
       "path": "docs/_archive/plans/2026-06-26-loop-engine-overhaul-spec_completed.md",
       "lines": 867
     },
@@ -7729,10 +7733,6 @@
     {
       "path": "src/renderer/app/features/automations/automations-page.component.ts",
       "lines": 851
-    },
-    {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 850
     },
     {
       "path": "src/main/cli/adapters/adapter-factory.ts",

@@ -781,6 +781,28 @@ campaigns, branch-select and the Worktrees page may have in use together. Plan Q
 held to it; the queue's worker slots limit them. When a loop fails with "Harness allows N worktrees in use at once",
 finish or remove one, or raise this setting.
 
+## Build details and cost history restoration
+
+```bash
+$AIO_MCP about [--json]
+$AIO_MCP cost-history status [--json]
+$AIO_MCP cost-history restore [--json]
+$AIO_MCP cost-history undo [--json]
+```
+
+`about` prints the same lines as Settings > Health > About's "Copy build details": version, build time, branch, commit,
+whether the build had local changes, data folder, and each database's migration level. For the memory database that is
+the last migration applied, which is not always the highest-numbered; for loops and queue it is the highest version. A
+value the app cannot read prints as `Unverified`.
+
+`cost-history` is the Costs page's "Cost history restoration" card. `status` is read-only: how many checked Claude rows
+the old history repair changed, the recorded and original totals of all checked rows, and how many rows cannot be
+identified with confidence (those are never written). `restore` puts the changed rows back from the automatic backup,
+atomically, and `undo` reverses the last restore. Both refresh the app's cost totals at once. Run `restore` or `undo` only when James
+asks. They exit non-zero when the app reports the restore could not run or failed, or when Harness could not be
+reached; nothing is changed then. Any other error once Harness was reached (a timeout, a lost connection, a refusal)
+ends "Recorded history may have changed": run `status` to see where it stands.
+
 ## Microsoft 365 accounts
 
 ```bash
