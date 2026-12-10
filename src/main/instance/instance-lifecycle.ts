@@ -124,6 +124,7 @@ import { leaveOutToolGuidance, setInstanceLeanToolGuidance } from './lifecycle/l
 import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { removeInstanceSignalFence, setInstanceSignalFence } from './lifecycle/signal-fence-scoping';
 import { isLiveTestQuestionFolder } from '../cli/adapters/live-test-question-fixtures';
+import { isLiveTestCodexStandInFolder } from '../cli/adapters/live-test-codex-stand-in';
 import { attemptInstanceFailover } from './instance-failover';
 import { classifyLoopError } from '../core/loop-error-classification';
 import { getFailoverManager } from '../providers/failover-manager';
@@ -826,7 +827,7 @@ export class InstanceLifecycleManager extends EventEmitter {
       return instance.provider as CliType;
     }
     // A live-test question session has no installed CLI to detect; it must keep its requested provider.
-    if (isLiveTestQuestionFolder(instance.workingDirectory)) return instance.provider as CliType;
+    if (isLiveTestQuestionFolder(instance.workingDirectory) || isLiveTestCodexStandInFolder(instance.workingDirectory)) return instance.provider as CliType;
     const settingsAll = this.settings.getAll();
     return resolveCliType(instance.provider, settingsAll.defaultCli);
   }
@@ -1562,7 +1563,9 @@ export class InstanceLifecycleManager extends EventEmitter {
           default: settingsAll.defaultCli,
           preserveForcedRemoteProvider,
         });
-        const resolvedCliType = preserveForcedRemoteProvider || isLiveTestQuestionFolder(instance.workingDirectory)
+        const resolvedCliType = preserveForcedRemoteProvider
+          || isLiveTestQuestionFolder(instance.workingDirectory)
+          || isLiveTestCodexStandInFolder(instance.workingDirectory)
           ? config.provider as CliType
           : await resolveCliType(config.provider, settingsAll.defaultCli);
 

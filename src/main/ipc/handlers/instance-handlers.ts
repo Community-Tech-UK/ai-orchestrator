@@ -56,6 +56,7 @@ import type { ComputerUseAutonomyLevel } from '../../../shared/types/desktop-gat
 import { registerInstanceComputerUseHandler } from './instance-computer-use-handler';
 import { registerLiveTestQuestionSessionHandlers } from './live-test-question-session-handlers';
 import { registerLiveTestPageZoomHandler } from './live-test-page-zoom-handlers';
+import { registerLiveTestCodexStandInHandler } from './live-test-codex-stand-in-handlers';
 import { prepareUserClose } from './instance-close-all';
 import { sendInstanceInput } from './instance-send-continuation';
 import { GlobalPauseService } from '../../global-pause/global-pause-service';
@@ -79,6 +80,7 @@ export function registerInstanceHandlers(deps: {
   registerInstanceComputerUseHandler(deps);
   registerLiveTestQuestionSessionHandlers(deps);
   registerLiveTestPageZoomHandler(deps);
+  registerLiveTestCodexStandInHandler(deps);
 
   // ============================================
   // Instance Lifecycle Handlers

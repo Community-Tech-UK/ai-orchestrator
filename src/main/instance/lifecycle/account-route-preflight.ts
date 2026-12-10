@@ -23,6 +23,7 @@ import {
 } from '../../providers/account-pool/provider-account-routing-service';
 import { LOCAL_ACCOUNT_NODE_ID } from '../../providers/account-pool/provider-account-binding-service';
 import { AccountRoutingError } from './account-routing-error';
+import { isLiveTestCodexStandInFolder } from '../../cli/adapters/live-test-codex-stand-in';
 
 /**
  * Record the resolved account on the instance before the adapter spawns, as
@@ -106,6 +107,10 @@ export async function attachAccountRoute(
   attachOptions: AttachAccountRouteOptions = {},
 ): Promise<UnifiedSpawnOptions> {
   if (!isPooledProvider(cliType)) {
+    return options;
+  }
+  // A live-test Codex stand-in session talks to a loopback provider: it never takes, or counts against, a real account.
+  if (cliType === 'codex' && isLiveTestCodexStandInFolder(options.workingDirectory)) {
     return options;
   }
   // Model selection (including remembered defaults) resolves before preflight.

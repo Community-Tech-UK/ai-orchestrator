@@ -407,6 +407,24 @@ export const LiveTestPageZoomPayloadSchema = z.discriminatedUnion('action', [
 
 export type LiveTestPageZoomPayload = z.infer<typeof LiveTestPageZoomPayloadSchema>;
 
+// ============ Live-test Codex stand-in provider ============
+
+/** Codex retries a dropped stream 5 times by itself: up to 5 drops recover, more make it stop retrying. */
+export const LIVE_TEST_CODEX_MAX_DROPS = 10;
+
+export const LiveTestCodexStandInPayloadSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('start'),
+    /** How many of the first requests have their stream cut after the opening event (default 1). */
+    dropStreams: z.number().int().min(0).max(LIVE_TEST_CODEX_MAX_DROPS).optional(),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
+  z.object({ action: z.literal('status'), instanceId: InstanceIdSchema, ipcAuthToken: z.string().optional() }).strict(),
+  z.object({ action: z.literal('remove'), instanceId: InstanceIdSchema, ipcAuthToken: z.string().optional() }).strict(),
+]);
+
+export type LiveTestCodexStandInPayload = z.infer<typeof LiveTestCodexStandInPayloadSchema>;
+
 // ============ Input Required Response ============
 
 export const InputRequiredResponsePayloadSchema = z.object({

@@ -72,6 +72,8 @@ export const INSTANCE_CHANNELS = {
   LIVE_TEST_QUESTION_SESSION_REMOVE: 'instance:live-test-question-session-remove',
   /** Live-test app only: set, read or reset the main window's real page zoom. */
   LIVE_TEST_PAGE_ZOOM: 'instance:live-test-page-zoom',
+  /** Live-test app only: start, read or remove a disposable Codex session on a loopback stand-in provider. */
+  LIVE_TEST_CODEX_STAND_IN: 'instance:live-test-codex-stand-in',
 
   // Queue persistence (Pause on VPN feature)
   INSTANCE_QUEUE_SAVE: 'instance:queue-save',

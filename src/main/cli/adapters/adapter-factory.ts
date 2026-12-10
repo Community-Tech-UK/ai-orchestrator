@@ -34,6 +34,7 @@ import { assertRemoteQueuePushGuardSupported } from './remote-queue-push-guard';
 import { getLogger } from '../../logging/logger';
 import { configureHardenedAdapter } from './hardened-adapter-config';
 import { createLiveTestQuestionAdapter } from './live-test-question-adapter';
+import { assertLiveTestCodexStandInPlacement, liveTestCodexStandInSpawn } from './live-test-codex-stand-in';
 import { hardenedModeUnsupportedMessage, isHardenedModeSupported } from '../../../shared/hardened-mode-support';
 import { providerToolName } from '../../../shared/display-names';
 import { isInstanceHardened } from '../../instance/lifecycle/hardened-mode-scoping';
@@ -299,7 +300,7 @@ export function createClaudeAdapter(options: UnifiedSpawnOptions): ClaudeCliAdap
  * Creates a Codex CLI adapter
  */
 export function createCodexAdapter(options: UnifiedSpawnOptions): CodexCliAdapter {
-  const account = resolveCodexAccountSpawnConfig(options);
+  const account = liveTestCodexStandInSpawn(options.workingDirectory) ?? resolveCodexAccountSpawnConfig(options);
   const linearRun = isInstanceLinearRun(options.instanceId);
   if (linearRun) assertNoProjectLinearServers(options.workingDirectory ?? process.cwd());
   const codexTomlBlocks = [
@@ -694,6 +695,7 @@ export function createCliAdapter(
 ): CliAdapter {
   const questionFixture = createLiveTestQuestionAdapter(cliType, options, executionLocation);
   if (questionFixture) return questionFixture;
+  assertLiveTestCodexStandInPlacement(cliType, options.workingDirectory, executionLocation);
   // WS-C7: a contained-execution-profile instance (registered by
   // AutomationRunner via contained-execution-scoping.ts) always spawns with a
   // filtered environment, on every provider adapter and across respawns —
