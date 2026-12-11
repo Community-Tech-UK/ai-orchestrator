@@ -1025,6 +1025,8 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1291 | P1 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run needs a rebuilt and restarted Harness (it is the coordinator side).** When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026. When the Tailscale command-line tool refuses to run for Harness (it now answers "only available to users in the admin group" on the main Mac), Harness cannot read its own MagicDNS name, so `remote-nodes pair` hands out bare Tailscale and LAN addresses. The coordinator's TLS certificate is for the MagicDNS name only, so a freshly paired worker rejects every address and reports `unreachable` "No answer from ..." although the server answered. [Detail](#lt-1291) | [LT-1291 detail](#lt-1291) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1292 | P3 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending.** `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026. A computer set up with `install-agent` and `pair` has no allowed working folders, so `run_on_node` fails with `Working directory "/" is not in allowed working directories:` and an empty list. A new computer cannot take a session until `workingDirectories` is hand edited. [Detail](#lt-1292) | [LT-1292 detail](#lt-1292) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1296 | P2 | **REPRODUCED LIVE 8 and 10 December 2026; NOT REPAIRED.** A site's secret protection never lifts once the extension has lost its record of the typed values, even with no tab open on the site. On `windows-pc` MultiQuote, every new tab is born locked, `request_credential_access` is refused (`target_secret_protected`), and no agent can sign in until James approves `recover_secret_observation`. Unattended evening runs cannot sign in there. [Detail](#lt-1296) | [Agent portal sign-in live checks, 10 December 2026 run](2026-12-05-agent-portal-sign-in_livetest.md#evidence--10-december-2026-run-3) | Separate repair |
+| LT-1305 | P3 | **REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** The live-test `stand-in-fill` control is refused (`fill_failed:browser_tab_held_by_another_session`) for 30 minutes after any session command on the fixture tab, including the `find_or_open` that the control's own live-test document says to open the tab with. [Detail](#lt-1305) | [Agent portal sign-in live checks, 11 December 2026 run](2026-12-05-agent-portal-sign-in_livetest.md#evidence--11-december-2026-run-4) | Separate repair |
+| LT-1306 | P3 | **REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** The live-test `close-tab` control cannot close a tab after `stand-in-fill`: the store keeps only the page's origin for a protected tab, the worker matches pages by exact address, so a fixture page at `/signin.html` answers `worker_refused:test_browser_page_not_found`. Only a fixture served at `/` can be closed. [Detail](#lt-1306) | [Agent portal sign-in live checks, 11 December 2026 run](2026-12-05-agent-portal-sign-in_livetest.md#evidence--11-december-2026-run-4) | Separate repair |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -18310,3 +18312,59 @@ tab opened after that is first read. Acceptance: a unit test with taint present,
 the origin releases the origin; one with a still-open locked tab does not. Live on `windows-pc`: with a site locked
 before an extension reload, close every tab on it, open a fresh tab, and `request_credential_access` then
 `fill_credential` work with no `recover_secret_observation` request.
+
+## LT-1305
+
+### LT-1305 — `stand-in-fill` is refused while a session holds the tab
+
+**Status: REPRODUCED LIVE 11 December 2026 (test Mac, extension 0.2.64, disposable worker with Chrome for Testing 159); NOT REPAIRED.**
+
+Origin: [agent portal sign-in check 4](2026-12-05-agent-portal-sign-in_livetest.md), 11 December 2026 evidence run.
+
+### Observed behaviour
+
+A fixture tab opened with `browser.find_or_open` (the opening step in the control's own live-test document) was refused by
+`liveTestBrowserChromeControl({action: 'stand-in-fill', ...})` with `chrome_control_refused:fill_failed:browser_tab_held_by_another_session`,
+on every attempt for the next 30 minutes (tested every 5 seconds for 2 minutes, then again after 30 minutes). The same
+control succeeded (`filled: true`) on the first attempt made after the 30 minutes had passed since the last session command on the
+tab, three times (127.0.0.1:8777 at 05:32, localhost:8777 at 06:12, 127.0.0.1:8778 at 06:47).
+
+### Root cause
+
+From source, matching the observation: the extension keeps a per-tab session claim with a 30 minute lease
+(`resources/browser-extension/browser-session-claims.js`, `authorize`: a held tab refuses a command whose `sessionOwner` differs,
+and an undefined owner differs). The control calls `fillStandInForLiveTest` → `driverTypeForTarget`, which sends the `type`
+command with no session owner, so any claim made by the session that opened or read the tab blocks it until it expires.
+
+### Required behaviour and acceptance
+
+The control must work on a tab a session has opened or read, in the same minute: either send the command as the tab's current
+owner or say plainly in the control's document that the tab must be opened by a route that makes no claim. Acceptance: on a
+disposable worker, `find_or_open` of a fixture page followed at once by `stand-in-fill` returns `filled: true`; a spec covers
+the claimed-tab case.
+
+## LT-1306
+
+### LT-1306 — `close-tab` cannot close a protected fixture tab whose page is not at the origin root
+
+**Status: REPRODUCED LIVE 11 December 2026 (test Mac, disposable worker); NOT REPAIRED.**
+
+Origin: [agent portal sign-in check 4](2026-12-05-agent-portal-sign-in_livetest.md), 11 December 2026 evidence run.
+
+### Observed behaviour
+
+After `stand-in-fill` on `http://localhost:8777/signin.html`, `liveTestBrowserChromeControl({action: 'close-tab', ...})` for that tab
+answered `chrome_control_refused:worker_refused:test_browser_page_not_found` while the page was open (a `type` probe on the same tab
+reached the page). With the fixture served at `http://127.0.0.1:8778/` the same sequence closed the tab (`closed: true`).
+The tab's row in `list_targets` also shows the address cut to the origin (`http://localhost:8777/`).
+
+### Root cause
+
+From source: a protected tab's stored address is its origin only, and the worker closes "the one page with this exact address"
+(`closeTestBrowserPage`, `src/worker-agent/worker-test-browser-control.ts`, `sameAddress`), so the full page address never matches.
+
+### Required behaviour and acceptance
+
+Closing a protected fixture tab must work wherever its page lives. Either match on origin plus the tab's own Chrome tab id, or
+document that fixture pages must be at `/` and refuse earlier with a clear reason. Acceptance: fill then close of a fixture page at
+`/signin.html` closes the tab; a spec covers a protected tab with a masked address.
