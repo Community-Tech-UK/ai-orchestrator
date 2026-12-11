@@ -1,6 +1,9 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { createBwRunner } from './browser-bw-runner';
 
+const liveTest = vi.hoisted(() => ({ standIn: vi.fn<() => string | null>(() => null) }));
+vi.mock('../app/live-test-context', () => ({ resolveLiveTestBwStandIn: liveTest.standIn }));
+
 interface Captured {
   file: string;
   args: string[];
@@ -140,5 +143,45 @@ describe('createBwRunner', () => {
     });
     await runner.run(['sync'], { session: 's' });
     expect(captured?.file).toBe('/opt/bw');
+  });
+});
+
+describe('createBwRunner binary choice', () => {
+  const run = async (options: Parameters<typeof createBwRunner>[0] = {}) => {
+    const files: string[] = [];
+    await createBwRunner({
+      baseEnv: { PATH: '/usr/bin' },
+      execFileFn: fakeExecFile((call) => files.push(call.file), { stdout: '[]' }),
+      ...options,
+    }).run(['sync']);
+    return files[0];
+  };
+
+  it('runs the real bw from PATH when there is no live-test stand-in', async () => {
+    liveTest.standIn.mockReturnValue(null);
+    expect(await run()).toBe('bw');
+  });
+
+  it('runs the live-test stand-in, looked up on every command so one installed after the runner was made is used', async () => {
+    liveTest.standIn.mockReturnValue(null);
+    const files: string[] = [];
+    const runner = createBwRunner({
+      baseEnv: { PATH: '/usr/bin' },
+      execFileFn: fakeExecFile((call) => files.push(call.file), { stdout: '[]' }),
+    });
+    await runner.run(['sync']);
+    liveTest.standIn.mockReturnValue('/tmp/aio-lt-x/live-test-overrides/bw');
+    await runner.run(['sync']);
+    expect(files).toEqual(['bw', '/tmp/aio-lt-x/live-test-overrides/bw']);
+  });
+
+  it('lets an explicit binary win over the stand-in', async () => {
+    liveTest.standIn.mockReturnValue('/tmp/aio-lt-x/live-test-overrides/bw');
+    expect(await run({ binary: '/opt/bw' })).toBe('/opt/bw');
+  });
+
+  it('surfaces an unsafe stand-in as a failure instead of quietly running the real bw', async () => {
+    liveTest.standIn.mockImplementation(() => { throw new Error('Live-test Bitwarden stand-in must be a plain file'); });
+    await expect(run()).rejects.toThrow(/Bitwarden stand-in/);
   });
 });

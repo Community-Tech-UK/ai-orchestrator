@@ -108,6 +108,7 @@ export function harnessLiveTestDataPath(): string | null { return context?.dataP
 /** Folder inside the owned profile that holds test-only stand-ins. The runner empties it on every start. */
 export const LIVE_TEST_OVERRIDES_DIR = 'live-test-overrides';
 const CLAUDE_STAND_IN_FILE = 'claude';
+const BW_STAND_IN_FILE = 'bw';
 
 /**
  * The stand-in Claude CLI a live test placed in its own profile, or null when there is none or this
@@ -115,21 +116,34 @@ const CLAUDE_STAND_IN_FILE = 'claude';
  * CLI instead would spend the user's real allowance, so there is no quiet fallback.
  */
 export function resolveLiveTestClaudeStandIn(): string | null {
+  return resolveStandIn(CLAUDE_STAND_IN_FILE, 'Claude');
+}
+
+/**
+ * The stand-in Bitwarden CLI (scripts/remote-checks/bw-stand-in.js) a live test placed in its own profile, or null when
+ * there is none or this is not an owned live-test run. One that is present but not safe throws: the real `bw` would
+ * open a real vault, so there is no quiet fallback.
+ */
+export function resolveLiveTestBwStandIn(): string | null {
+  return resolveStandIn(BW_STAND_IN_FILE, 'Bitwarden');
+}
+
+function resolveStandIn(fileName: string, label: string): string | null {
   if (!context) return null;
-  const file = join(context.dataPath, LIVE_TEST_OVERRIDES_DIR, CLAUDE_STAND_IN_FILE);
+  const file = join(context.dataPath, LIVE_TEST_OVERRIDES_DIR, fileName);
   if (!lstatOrNull(file)) return null;
   // The profile must still be the one this process was started for.
   const marker = JSON.parse(readFileSync(join(context.dataPath, '.aio-livetest-profile.json'), 'utf8')) as Partial<HarnessLiveTestContext>;
   if (marker.schemaVersion !== 1 || marker.mode !== context.mode || marker.dataPath !== context.dataPath) {
-    throw new Error('Live-test profile no longer matches its ownership marker; refusing its Claude stand-in');
+    throw new Error(`Live-test profile no longer matches its ownership marker; refusing its ${label} stand-in`);
   }
   const stat = lstatSync(file);
   if (!stat.isFile() || (process.getuid && stat.uid !== process.getuid()) || (stat.mode & 0o022) !== 0) {
-    throw new Error('Live-test Claude stand-in must be a plain file owned by this user and not writable by others');
+    throw new Error(`Live-test ${label} stand-in must be a plain file owned by this user and not writable by others`);
   }
   accessSync(file, constants.X_OK);
   const real = realpathSync(file);
-  if (!contains(context.dataPath, real)) throw new Error('Live-test Claude stand-in must live inside its profile');
+  if (!contains(context.dataPath, real)) throw new Error(`Live-test ${label} stand-in must live inside its profile`);
   return real;
 }
 
