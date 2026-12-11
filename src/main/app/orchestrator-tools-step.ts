@@ -29,6 +29,7 @@ import { resolveWorkerNodeTarget } from '../remote-node/worker-node-registry';
 import { sendServiceRpc } from '../remote-node/service-rpc-client';
 import { resetWorkerNodeConnection, resolveConnectedWorkerNode } from '../remote-node/worker-node-connection-control';
 import { installTestBrowserExtension, restoreTestBrowserExtension } from '../remote-node/extension-test-install-service';
+import { probeTestBrowserUnsharedTab } from '../remote-node/test-browser-probe-service';
 import { issueAgentPairingCommand } from '../remote-node/agent-pairing-command';
 import { createRemoteNodeFileTransferImplementations } from '../remote-node/remote-node-file-transfer-mcp-service';
 import { evaluateSpawn } from '../orchestration/subagent-spawn-guard';
@@ -153,8 +154,7 @@ export function createOrchestratorToolsStep(
       });
       const testExtensionDeps = () => ({
         nodeControl: nodeControl(),
-        sendRpc: (nodeId: string, method: string, params: unknown, timeoutMs: number) =>
-          sendServiceRpc(nodeId, method, params, timeoutMs),
+        sendRpc: sendServiceRpc,
         resolveWorkspace: (instanceId: string) => instanceManager.getInstance(instanceId)?.workingDirectory,
         isBrowserComputer: (nodeId: string) => getRemoteNodeRosterService().get(nodeId)?.browserComputer === true,
       });
@@ -636,6 +636,7 @@ export function createOrchestratorToolsStep(
           resetWorkerNodeConnection(nodeControl(), args.node, 'Agent reset_node_connection'),
         installTestBrowserExtension: async (args) => installTestBrowserExtension(testExtensionDeps(), args),
         restoreTestBrowserExtension: async (args) => restoreTestBrowserExtension(testExtensionDeps(), args),
+        probeTestBrowserUnsharedTab: async (args) => probeTestBrowserUnsharedTab(testExtensionDeps(), args),
         issueRemoteNodePairing: async ({ instanceId, ...args }) => issueAgentPairingCommand({
           ...args,
           issuedBy: { instanceId, name: instanceManager.getInstance(instanceId)?.displayName ?? instanceId },

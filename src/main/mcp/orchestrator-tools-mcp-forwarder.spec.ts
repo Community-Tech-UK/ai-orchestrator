@@ -18,6 +18,7 @@ describe('createOrchestratorToolsForwarderTools', () => {
       'issue_remote_node_pairing',
       'install_test_browser_extension',
       'restore_test_browser_extension',
+      'probe_test_browser_unshared_tab',
       'send_node_input',
       'list_host_processes',
       'stop_leftover_processes',

@@ -2,6 +2,8 @@ import type { McpServerToolDefinition } from './mcp-server-tools';
 import type { OrchestratorToolsRpcClientLike } from './orchestrator-tools-rpc-client';
 import { z } from 'zod/v4';
 import type { ExtensionTestInstallToolResult } from '../remote-node/extension-test-install-service';
+import type { TestBrowserProbeToolResult } from '../remote-node/test-browser-probe-service';
+import { TEST_BROWSER_PROBE_MAX_WAIT_MS, TEST_BROWSER_PROBE_MIN_WAIT_MS } from '../remote-node/test-browser-probe-rpc';
 
 const RESET_NODE_CONNECTION_DESCRIPTION =
   'Close a connected worker node\'s coordinator WebSocket WITHOUT revoking it; the worker reconnects on its own backoff. '
@@ -66,6 +68,32 @@ const RESTORE_TEST_BROWSER_EXTENSION_DESCRIPTION =
   'Put back the extension that install_test_browser_extension replaced and wait for the browser to reload onto it. '
   + 'Only the installing session may restore before the lease ends. Exact node name or id.';
 
+const PROBE_TEST_BROWSER_UNSHARED_TAB_DESCRIPTION =
+  'Open an http(s) URL in a NEW tab of a disposable worker\'s test-owned browser (list_remote_nodes: '
+  + 'extensionRelay.testBrowser.state running; never a real browser computer\'s Chrome) that no Browser Gateway session '
+  + 'shares, and report the page status and challenge scheme (or Chrome\'s network error) plus what the extension holds for the tab: shared inventory, '
+  + 'control, and any recorded sign-in challenge. No credentials in the URL. The tab is closed before returning. No image '
+  + 'of Chrome\'s dialog. Exact node name or id.';
+
+export const ProbeTestBrowserUnsharedTabArgsSchema = z.object({
+  node: z.string().trim().min(1).max(200),
+  url: z.string().trim().min(1).max(2048),
+  waitMs: z.number().int().min(TEST_BROWSER_PROBE_MIN_WAIT_MS).max(TEST_BROWSER_PROBE_MAX_WAIT_MS).optional(),
+}).strict();
+export type ProbeTestBrowserUnsharedTabArgs = z.infer<typeof ProbeTestBrowserUnsharedTabArgsSchema>;
+export type ProbeTestBrowserUnsharedTabFn = (args: ProbeTestBrowserUnsharedTabArgs) => Promise<TestBrowserProbeToolResult>;
+
+const probeTestBrowserInputSchema = {
+  type: 'object',
+  properties: {
+    node: { type: 'string', description: 'Exact node name or id.' },
+    url: { type: 'string', description: 'http(s) URL to open in the new tab.' },
+    waitMs: { type: 'integer', minimum: TEST_BROWSER_PROBE_MIN_WAIT_MS, maximum: TEST_BROWSER_PROBE_MAX_WAIT_MS, description: 'Milliseconds to wait for the page to answer, default 8000.' },
+  },
+  required: ['node', 'url'],
+  additionalProperties: false,
+};
+
 export const InstallTestBrowserExtensionArgsSchema = z.object({
   node: z.string().trim().min(1).max(200),
   sourceDir: z.string().trim().min(1).max(4096),
@@ -88,6 +116,7 @@ export interface NodeConnectionToolContext {
   issueRemoteNodePairing?: IssueRemoteNodePairingFn | null;
   installTestBrowserExtension?: InstallTestBrowserExtensionFn | null;
   restoreTestBrowserExtension?: RestoreTestBrowserExtensionFn | null;
+  probeTestBrowserUnsharedTab?: ProbeTestBrowserUnsharedTabFn | null;
 }
 
 const installTestExtensionInputSchema = {
@@ -177,6 +206,17 @@ export function createNodeConnectionToolDefinitions(
       if (!context.instanceId) throw new Error('restore_test_browser_extension needs the calling session');
       return context.restoreTestBrowserExtension({ ...parsed, instanceId: context.instanceId });
     },
+  }, {
+    name: 'probe_test_browser_unshared_tab',
+    description: PROBE_TEST_BROWSER_UNSHARED_TAB_DESCRIPTION,
+    inputSchema: probeTestBrowserInputSchema,
+    handler: async (args) => {
+      const parsed = ProbeTestBrowserUnsharedTabArgsSchema.parse(args);
+      if (!context.probeTestBrowserUnsharedTab) {
+        throw new Error('probe_test_browser_unshared_tab is unavailable: the test browser probe is not wired in this process');
+      }
+      return context.probeTestBrowserUnsharedTab(parsed);
+    },
   }];
 }
 
@@ -199,5 +239,6 @@ export function createNodeConnectionForwarderTools(
     forward('issue_remote_node_pairing', ISSUE_REMOTE_NODE_PAIRING_DESCRIPTION, issuePairingInputSchema),
     forward('install_test_browser_extension', INSTALL_TEST_BROWSER_EXTENSION_DESCRIPTION, installTestExtensionInputSchema),
     forward('restore_test_browser_extension', RESTORE_TEST_BROWSER_EXTENSION_DESCRIPTION, inputSchema),
+    forward('probe_test_browser_unshared_tab', PROBE_TEST_BROWSER_UNSHARED_TAB_DESCRIPTION, probeTestBrowserInputSchema),
   ];
 }

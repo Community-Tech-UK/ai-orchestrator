@@ -481,6 +481,31 @@ machine-wide, and the PC's already holds a real `_home_base` key) and on the def
    home signals the old browser only if its command line still names that profile; with no restart, kill the pid in
    `owner.json` after the same check, then delete the worker's home and the Chrome for Testing folder, and revoke the node.
 
+##### Opening a tab no gateway session shares, in that test-owned browser
+
+To check what Chrome and the extension do with a tab the Browser Gateway never shared (for example the sign-in prompt of a
+protected site), use the `probe_test_browser_unshared_tab {node, url, waitMs?}` tool against the disposable worker once its
+`extensionRelay.testBrowser.state` is `running`. Source: `src/worker-agent/worker-test-browser-probe.ts`. It drives the
+browser over the worker's private DevTools pipe (no port), the same one the control action uses, so it also works with
+`testBrowserSharedTab` on; a browser whose pipe has closed refuses with `test_browser_devtools_unavailable`.
+The worker opens a NEW tab there, navigates it, and reads the extension through its own service worker with one fixed script
+(nothing the caller sends is evaluated; Chrome's own component extensions also run a `background.js` worker, so it
+tries each until one holds the Harness extension's state). It returns the page's status and challenge scheme, Chrome's
+network error when the navigation failed (`navigation.errorText`), whether the tab is in the
+extension's shared-tab inventory, controlled or observed by the gateway, whether a challenge is recorded for it or would be
+reported to the gateway, and `tabHeldOnPromptPage` (the extension's own test for Chrome's blocked-on-prompt page). It then
+closes the tab and reports `tabClosed`. Refused: a node with no running test-owned browser (so never a real browser
+computer's Chrome, and never Windows), a second probe at once, and any URL that is not http(s) or carries a user name or
+password. It makes **no image of Chrome's own dialog**: the browser is headless and the debugging protocol cannot capture
+browser windows; an image of the dialog stays a human or desktop-capture step. A fixture that answers `401` with
+`WWW-Authenticate: Basic realm="x"` is enough (for example a one-line `node:http` server on the worker's loopback; stop it
+in cleanup). Check it answers (`curl -si http://127.0.0.1:<port>/` shows `401`) right before the probe: a fixture started
+in the background of a shell that has since exited is usually gone. Headless Chrome for Testing 159 gives up on the
+challenge, so a working fixture returns `status: 401`, `challengeScheme: "Basic"` and
+`errorText: "net::ERR_INVALID_AUTH_CREDENTIALS"` (measured 10 December 2026). No status with
+`errorText: "net::ERR_CONNECTION_REFUSED"` means nothing was listening; `tabHeldOnPromptPage` is still true then, because
+Chrome's network error page passes the extension's prompt-page test too.
+
 ##### A shared sign-in tab on that browser (saved-login requests, browser-channel outage)
 
 Source: `src/worker-agent/worker-test-browser-shared-tab.ts`. To try saved-login access on a shared tab without touching
