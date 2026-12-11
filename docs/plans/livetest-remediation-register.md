@@ -1027,6 +1027,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1302 | P1 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested and live checked on a test-Mac copy with a disposable Windows worker (with LT-1304); not yet landed.** When the computer running a Plan Queue job on another computer drops mid-turn, the job was never held as away: stopping the lost worker session threw, so the job stayed "working" with no worker until Harness restarted. Original report: reproduced live 10 December 2026 (worker cut off mid-turn). About 90 seconds after the cut the in-flight call is aborted, the session settles to idle and the queue sees a finished turn with no report; the reminder cannot be sent, then the queue's stop of the session on the lost computer fails (`Node not connected`) and the step that marks the job away never runs. [Detail](#lt-1302) |  [LT-1302 detail](#lt-1302) | [Plan Queue jobs on other computers, 11 December 2026 run](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc) |
 | LT-1304 | P1 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested and live checked on a test-Mac copy with a disposable Windows worker (with LT-1302); not yet landed.** A Plan Queue job held because its computer went away never carried on here after ten minutes: the scheduler started the held job every 5 seconds, each start found the computer away and held it again, and every hold restarted the 15-second away check, so the check never ran. Original report: reproduced live 10 December 2026. 244 queued to preparing to queued flips in 20 minutes on one held job, still held 12 minutes after the computer went away. [Detail](#lt-1304) |  [LT-1304 detail](#lt-1304) | [Plan Queue jobs on other computers, 11 December 2026 run](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc) |
 | LT-1307 | P2 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested; live re-run recorded in the livetest document; not yet landed.** A worker on another computer that writes a report file the queue cannot use (a field of the wrong type, such as `as_built` as a list) is reminded to call `plan_queue_report_ready`, a tool that computer does not have, with no mention of the report file or of what was wrong, so it never corrects the file and the job is parked after two reminders ("the worker ended its turn without reporting its work ready"). Reproduced live 11 December 2026 on a Codex worker on the Windows PC. [Detail](#lt-1307) |  [LT-1307 detail](#lt-1307) | [Plan Queue jobs on other computers, 11 December 2026 round 2](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-round-2-queue-worker-test-mac-copy-with-the-new---remote-checks-worker) |
+| LT-1308 | P3 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** One failed action on the Browser page's Unattended tab (for example the "Enrol an existing login" refusal) shows the same error banner four times, in three panels that have nothing to do with it (credential authorizations, campaigns, escalations) plus the form itself. | [LT-1308 detail](#lt-1308) |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -18344,3 +18345,20 @@ On a test-Mac copy with a disposable Windows worker, a Plan Queue job (worker Co
 
 A job on another computer is reminded about its report file: the reminder names the file and says what was wrong with the last one (not valid JSON, or the fields and why), and does not mention the tool. The first prompt says `as_built` and each deferred-check field are text. Acceptance: the specs in `plan-queue-worker-report.spec.ts`, `plan-queue-remote-turns.spec.ts` and `plan-queue-prompts-direct-changes.spec.ts`; and live, a Windows worker whose first report has a wrong-typed field is reminded with the reason, rewrites the file and the job carries on to checking.
 
+## LT-1308
+
+### LT-1308: one store error is shown four times on the Browser page's Unattended tab
+
+**Status: open, reproduced live 11 December 2026, not repaired. Priority P3.** Found while running the rendered "Enrol an existing login" form against a test-owned Bitwarden stand-in on a test-Mac copy (`browser-gateway-credential-login_livetest.md`, evidence run 2026-12-11). Seen first, but not traced, in the capability repair b3759b4a trial run.
+
+### Observed behaviour
+
+With the vault unlocked, submitting the form with "move into folder" off is refused correctly ("Vault item <id> is not inside the AIO-Agent folder"). The page then holds four visible `.error-banner` elements with that same text: one in `app-browser-credential-authorization-panel` (top), one in the enrol form (`enrolError`), one in `app-browser-campaign-list` and one in `app-browser-escalation-queue`. After a successful submit there are none.
+
+### Root cause
+
+`BrowserUnattendedStore` has one `errorMessage` signal that every failed store action sets (`browser-unattended.store.ts`). The authorization panel, the campaign list and the escalation queue each render that same signal in their own banner, so one failure of one panel appears in all three. The enrol form also copies it into its own `enrolError` (`browser-credential-authorization-panel.component.ts`, `enrol()`), which is the fourth.
+
+### Required behaviour and acceptance
+
+A failure is shown once, next to the control that caused it. Acceptance: a component spec renders the three panels together with a failed enrol and counts one banner containing the message; live, the same form refusal on a test-computer copy leaves exactly one `.error-banner`.
