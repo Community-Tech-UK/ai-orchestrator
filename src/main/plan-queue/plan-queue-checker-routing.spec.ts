@@ -90,7 +90,7 @@ describe('selectCurrentQueueVerifier', () => {
     const { flowHost, selectVerifier } = host(undefined);
     selectVerifier.mockRejectedValueOnce(new Error('database is locked'));
     await expect(selectCurrentQueueVerifier(flowHost, item)).resolves.toMatchObject({
-      selection: { ok: false, reason: 'could not choose a checker: database is locked' },
+      selection: { ok: false, reason: 'could not choose a reviewer: database is locked' },
     });
   });
 

@@ -79,7 +79,7 @@ async function checkGates(repoRoot: string, gates: readonly string[], shell: Rea
     if (/^npm run\s+-/.test(gate.trim())) continue;
     const script = /^npm run (\S+)/.exec(gate.trim())?.[1];
     if (script !== undefined) {
-      if (typeof scripts?.[script] !== 'string') return `the check "${gate}" cannot run: the project has no "${script}" command in its package.json. Give the run the project's own checks, or leave them empty so the checker uses the project's documented checks.`;
+      if (typeof scripts?.[script] !== 'string') return `the check "${gate}" cannot run: the project has no "${script}" command in its package.json. Give the run the project's own checks, or leave them empty so the reviewer uses the project's documented checks.`;
       continue;
     }
     const program = gate.trim().split(/\s+/)[0] ?? '';

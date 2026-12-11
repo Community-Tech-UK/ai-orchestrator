@@ -74,7 +74,7 @@ export async function changeRunRouting(
   if (!['running', 'paused'].includes(latest.status) && !host.hasParkedWork(latest)) throw new PlanQueueRoutingError('This run has finished and has no parked documents to resume.');
   assertLinearProviders();
   host.upsertRun({ ...latest, workerProvider: updated.workerProvider, workerModel: updated.workerModel, config: { ...latest.config, routing } });
-  const message = `James changed this run's workers from ${before.workers} to ${after.workers}; checkers from ${before.checkers} to ${after.checkers}; `
+  const message = `James changed this run's workers from ${before.workers} to ${after.workers}; reviewers from ${before.checkers} to ${after.checkers}; `
     + `if a worker gets stuck, from ${before.stepUp} to ${after.stepUp}.`
     + (moveInProgress && current.status === 'running' ? ' Documents in progress are moving to the new choice now.' : ' New sessions use this choice.');
   logger.info('Plan queue: routing changed', { runId: run.id, actor, before, after, moveInProgress });

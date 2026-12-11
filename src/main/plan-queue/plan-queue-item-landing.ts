@@ -511,7 +511,7 @@ export class PlanQueueItemLanding {
 
   private reviewedDocuments(item: PlanQueueItem): DocumentReview {
     const hash = this.ctx.host.history.reviewedDocuments(item.id);
-    if (!hash) throw new Error('The source document has no recorded checker identity; check it again before closing it.');
+    if (!hash) throw new Error('The source document has no recorded reviewer identity; check it again before closing it.');
     return hash;
   }
 

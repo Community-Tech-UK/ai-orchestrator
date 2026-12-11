@@ -249,7 +249,7 @@ describe('automatic checker choice', () => {
     const selectVerifier = vi.fn();
     const host = { getRun: () => run, instances: { getInstance: () => undefined }, selectVerifier, store: { checkerHealth: { holdExpired: () => [], outProviders: () => [] } } } as unknown as PlanQueueFlowHost;
     const item: PlanQueueItem = newPlanQueueItem('item', run.id, 'linear:abc', 1, { workerInstanceId: 'gone' });
-    await expect(selectCurrentQueueVerifier(host, item)).resolves.toMatchObject({ selection: { ok: false, reason: 'could not choose a checker: table unavailable' } });
+    await expect(selectCurrentQueueVerifier(host, item)).resolves.toMatchObject({ selection: { ok: false, reason: 'could not choose a reviewer: table unavailable' } });
     expect(selectVerifier).not.toHaveBeenCalled();
   });
 });

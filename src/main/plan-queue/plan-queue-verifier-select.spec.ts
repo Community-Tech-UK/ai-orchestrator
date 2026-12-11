@@ -271,13 +271,13 @@ describe('selectPlanQueueVerifier — James\'s checker choices', () => {
 
     it('says why, in the words it was given, instead of the never-auto-pick list', async () => {
       const result = await select({ excludedProviders: ['codex', 'copilot'], excludedBecause: { codex: 'has no usage left, so this job\'s review moved off it', copilot: 'could not start twice in a row' } });
-      expect(result).toEqual({ ok: false, reason: 'none of the checkers chosen for this run can check it: codex has no usage left, so this job\'s review moved off it; copilot could not start twice in a row' });
+      expect(result).toEqual({ ok: false, reason: 'none of the reviewers chosen for this run can check it: codex has no usage left, so this job\'s review moved off it; copilot could not start twice in a row' });
     });
 
     it('keeps the never-auto-pick words for a provider with no entry, and for one that is on that list', async () => {
       excluded = new Set(['copilot']);
       const result = await select({ excludedProviders: ['codex', 'copilot'], excludedBecause: { copilot: 'has no usage left, so this job\'s review moved off it' } });
-      expect(result).toEqual({ ok: false, reason: 'none of the checkers chosen for this run can check it: codex is on the "never auto-pick" list; copilot is on the "never auto-pick" list' });
+      expect(result).toEqual({ ok: false, reason: 'none of the reviewers chosen for this run can check it: codex is on the "never auto-pick" list; copilot is on the "never auto-pick" list' });
     });
 
     it('still picks a checker that is not left out', async () => {
@@ -336,7 +336,7 @@ describe('selectPlanQueueVerifier: account rules', () => {
     );
     expect(result).toEqual({
       ok: false,
-      reason: 'none of the checkers chosen for this run can check it: codex: the codex account "Label pro-2" is on your never-use list',
+      reason: 'none of the reviewers chosen for this run can check it: codex: the codex account "Label pro-2" is on your never-use list',
     });
   });
 
@@ -358,7 +358,7 @@ describe('selectPlanQueueVerifier: account rules', () => {
     );
     expect(result).toEqual({
       ok: false,
-      reason: 'none of the checkers chosen for this run can check it: this folder\'s Copilot account "Work seat" is on the never-use list',
+      reason: 'none of the reviewers chosen for this run can check it: this folder\'s Copilot account "Work seat" is on the never-use list',
     });
   });
 
@@ -368,7 +368,7 @@ describe('selectPlanQueueVerifier: account rules', () => {
       { ...base, workerProvider: 'claude', choices: [{ provider: 'antigravity' }], excludedProviders: ['antigravity'], excludedBecause: { antigravity: reason } },
       { ...common, listInstalledProviders: async () => ['claude', 'antigravity'], accountRules: accounts([]) },
     );
-    expect(result).toEqual({ ok: false, reason: `none of the checkers chosen for this run can check it: antigravity ${reason}` });
+    expect(result).toEqual({ ok: false, reason: `none of the reviewers chosen for this run can check it: antigravity ${reason}` });
   });
 
   it('keeps a saved checker that still has an allowed account when one of its accounts is on the never-use list', async () => {

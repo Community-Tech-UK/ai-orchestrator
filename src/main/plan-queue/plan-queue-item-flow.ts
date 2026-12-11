@@ -645,13 +645,13 @@ export class PlanQueueItemFlow {
 
     let verdict = reported?.verifierId === instanceId ? reported.verdict : null;
     if (closedByUser) {
-      this.host.transition(item, 'awaiting-slot', { detail: 'Its checker was closed; it will be checked again.' }); this.verification.forgetCheck(item.id);
+      this.host.transition(item, 'awaiting-slot', { detail: 'Its reviewer was closed; it will be checked again.' }); this.verification.forgetCheck(item.id);
       this.host.requestPump();
       return;
     }
     if (outcome.kind === 'provider-limit' && !verdict && !treeChanged) {
       // A checker at its usage limit judged nothing, so this is a wait, not an errored round.
-      const waiting = new PlanQueueSpawnOutOfUsage(null, "this checker's provider");
+      const waiting = new PlanQueueSpawnOutOfUsage(null, "this reviewer's provider");
       const waitMs = takeUsageHold(this.host.history, item, 'awaiting-slot');
       this.verification.forgetCheck(item.id);
       if (waitMs === null) { await this.parkUnlocked(item, 'provider-limit', outcome.notice); return; }
