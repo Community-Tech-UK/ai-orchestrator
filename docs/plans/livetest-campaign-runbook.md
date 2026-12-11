@@ -682,6 +682,30 @@ establish whether the *feature* is broken or your *call* was wrong before writin
 2026-07-26 session nearly filed a bogus "IPC broken end-to-end" finding that was actually a stale
 renderer bundle plus an unused preload wrapper.
 
+### Nightly run and the lines under a check
+
+Harness runs the open live-check files by itself each night. A saved job, `Nightly live checks`
+(`0 21 * * *`), has one session call `plan_queue_start` with `kind: "livetests"` and
+`window_ends_at: "01:30"`; Harness then ends the run at 01:30 itself, on the test computers only
+(never this Mac). A job the end time cuts off is discarded the same night when its branch holds
+nothing.
+
+Two lines under a check tell the run what not to try again. A worker writes them directly under the
+check (and ticks the box of a check that passes):
+
+- `> Needs you (<date>): <what is missing>` for a check that waits for James or for something only
+  he can supply.
+- `> Failed (<date>): LT-<number>` for a check that failed and whose defect was filed.
+
+A check that carries either line is not run again: a `Failed` line only while the register still
+lists the defect as OPEN, REPRODUCED, REOPENED or NOT FIXED (a defect with no register row yet counts
+as open for 14 days). In a file with no tick boxes, `> Passed (<date>)` under a check marks it passed.
+
+The run leaves a whole file out when every open check in it is waiting this way, when its last nightly
+job was set aside as `needs-setup` or `needs-james` less than seven days ago, or when its last
+nightly job ran less than seven days ago and found nothing to run (`passed 0; failed 0; needs you 0`).
+Each file that ran gets one `nightly-file-result` line in the job's history.
+
 ---
 
 ## 6. Cleanup checklist

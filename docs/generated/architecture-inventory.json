@@ -7063,12 +7063,12 @@
       "lines": 1239
     },
     {
-      "path": "src/main/instance/instance-provider-limit-handler.spec.ts",
-      "lines": 1238
+      "path": "docs/AIO_MCP_CLI.md",
+      "lines": 1239
     },
     {
-      "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1237
+      "path": "src/main/instance/instance-provider-limit-handler.spec.ts",
+      "lines": 1238
     },
     {
       "path": "docs/superpowers/plans/2026-03-14-session-recovery-features_completed.md",
@@ -7660,7 +7660,7 @@
     },
     {
       "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 891
+      "lines": 893
     },
     {
       "path": "src/main/ipc/handlers/mcp-handlers.ts",
