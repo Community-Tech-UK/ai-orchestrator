@@ -127,7 +127,7 @@ describe('reviewed root document through landing and closure', () => {
       worktreeHead: last.worktreeHead, documentSha256: last.documentSha256, documentReview: last.documentReview! });
     host.save({ ...host.getItem(item.id), verdict: { ...fail, documentComplete: true, needJames: [] } });
     await flow.enqueueLanding(item.id); await flow.whenSettled();
-    expect(host.getItem(item.id)).toMatchObject({ state: 'parked', parkReason: 'land-blocked', detail: expect.stringContaining('no recorded checker identity') });
+    expect(host.getItem(item.id)).toMatchObject({ state: 'parked', parkReason: 'land-blocked', detail: expect.stringContaining('no recorded reviewer identity') });
     host.save({ ...host.getItem(item.id), state: 'landing', parkReason: null, detail: null });
     store.history.recordEvent({ itemId: item.id, runId: 'run', fromState: 'verifying', toState: 'verifying', reason: 'landed-on-setup-findings',
       detailHead: JSON.stringify({ verdictId: store.history.listVerdicts(item.id).at(-1)!.id, checks: 1 }), round: 2, tokens: 0 });

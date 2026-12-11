@@ -267,7 +267,7 @@ async function selectFromChoices(
     ? await pickRouteChoice(eligible, 'verification', verifierUsage(input, deps), input.workingDirectory)
     : null;
   const choice = picked?.choice ?? eligible[0];
-  if (!choice) return { ok: false, reason: `none of the checkers chosen for this run can check it: ${skipped.join('; ')}` };
+  if (!choice) return { ok: false, reason: `none of the reviewers chosen for this run can check it: ${skipped.join('; ')}` };
   const model = choice.model
     ? { modelOverride: choice.model }
     : checkerModelFor(choice.provider, input, worker, deps);

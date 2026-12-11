@@ -65,7 +65,7 @@ describe('changing a run route', () => {
   it.each([
     [{ excluded: ['claude'] }, choice, 'never auto-pick'],
     [{ installed: ['codex'] }, choice, 'claude is not installed'],
-    [{}, { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'claude' }] }, 'None of the chosen checkers'],
+    [{}, { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'claude' }] }, 'None of the chosen reviewers'],
     [{}, { workers: [{ provider: 'codex', accountProfileIds: ['missing'] }], verifiers: [] }, 'there is no codex account'],
   ])('refuses invalid routing without saving or stopping sessions %#', async (options, routing, reason) => {
     const { host, run, deps } = fixture(options);
@@ -114,7 +114,7 @@ describe('changing a run\'s step-up choice', () => {
   it.each([
     [{ installed: ['codex', 'copilot'] }, { workers: [{ provider: 'codex' }], verifiers: [], stepUp: opus }, 'claude is not installed'],
     [{ excluded: ['claude'] }, { workers: [{ provider: 'codex' }], verifiers: [], stepUp: opus }, 'Plan Queue step-up worker: claude is on the "never auto-pick'],
-    [{}, { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'claude' }], stepUp: opus }, 'None of the chosen checkers can check the step-up worker'],
+    [{}, { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'claude' }], stepUp: opus }, 'None of the chosen reviewers can check the step-up worker'],
   ])('refuses a step-up the run could not use, without saving %#', async (options, routing, reason) => {
     const { host, run, deps } = fixture(options);
     await expect(changeRunRouting(host, run, routing, 'panel', false, deps)).rejects.toThrow(reason);

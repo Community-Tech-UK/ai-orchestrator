@@ -110,7 +110,7 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
       }
       if (error instanceof InvalidQueueCheckoutError) {
         deps.snapshots.delete(item.id);
-        parkAfterVerifierRestoreFailure(deps.host, deps.host.getItem(item.id), error, 'No checker was started: the saved work folder is not this job\'s own folder.');
+        parkAfterVerifierRestoreFailure(deps.host, deps.host.getItem(item.id), error, 'No reviewer was started: the saved work folder is not this job\'s own folder.');
         deps.forgetCheck(item.id);
         return;
       }
@@ -142,14 +142,14 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
           const current = deps.host.getItem(item.id);
           if (current.workerInstanceId) await deps.stop(current.workerInstanceId);
           deps.snapshots.delete(item.id);
-          parkAfterVerifierRestoreFailure(deps.host, current, restoreError, 'Its checker was closed.');
+          parkAfterVerifierRestoreFailure(deps.host, current, restoreError, 'Its reviewer was closed.');
           deps.forgetCheck(item.id);
           return;
         }
       }
       deps.snapshots.delete(item.id);
       if (error instanceof PlanQueueSpawnStoppedByUser) {
-        deps.host.transition(deps.host.getItem(item.id), 'awaiting-slot', { verifierInstanceId: null, detail: 'Its checker was closed; it will be checked again.' });
+        deps.host.transition(deps.host.getItem(item.id), 'awaiting-slot', { verifierInstanceId: null, detail: 'Its reviewer was closed; it will be checked again.' });
       } else await deps.erroredRound(deps.host.getItem(item.id), `Could not start the verifier: ${errorMessage(error)}`);
     }
 }

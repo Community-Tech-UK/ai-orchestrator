@@ -76,6 +76,8 @@ export const INSTANCE_CHANNELS = {
   LIVE_TEST_CHILD_CALL: 'instance:live-test-child-call',
   /** Live-test copy only: end a caller made by the create channel, with its children. */
   LIVE_TEST_CHILD_CALLER_REMOVE: 'instance:live-test-child-caller-remove',
+  /** Live-test copy only: make, restore after a restart, read or clear a stand-in child whose owner is gone. */
+  LIVE_TEST_CHILD_ORPHAN: 'instance:live-test-child-orphan',
   /** Live-test app only: set, read or reset the main window's real page zoom. */
   LIVE_TEST_PAGE_ZOOM: 'instance:live-test-page-zoom',
   /** Live-test app only: close a fixture tab inside, or stop the extension's service worker of, a disposable worker's test browser. */

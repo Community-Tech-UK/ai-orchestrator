@@ -69,3 +69,68 @@ describe('PlanQueueWorkerSessions.firstPrompt', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+describe('PlanQueueWorkerSessions nightly result line', () => {
+  const FILE_TEXT = '- [x] one\n- [ ] two\n  > Needs you (2026-12-09): a device\n';
+
+  function nightly(windowEndsAt: number | undefined) {
+    const dir = mkdtempSync(join(tmpdir(), 'nightly-events-'));
+    const file = join(dir, 'a_livetest.md');
+    writeFileSync(file, FILE_TEXT);
+    const events: { itemId: string; reason: string | null; detailHead: string | null; fromState: string; toState: string; tokens: number }[] = [];
+    const base = setup('livetests', { sourceRef: file });
+    (base.host as unknown as { store: unknown }).store = {
+      history: {
+        recordEvent: (event: (typeof events)[number]) => { events.unshift(event); },
+        listEvents: (itemId: string) => events.filter(event => event.itemId === itemId),
+      },
+      listItems: () => [],
+    };
+    const run = { ...base.run, workspaceCwd: '/repo', config: { baseBranch: null, ...(windowEndsAt === undefined ? {} : { scheduledWindow: { endsAt: windowEndsAt } }) } } as unknown as PlanQueueRun;
+    return { ...base, run, file, events, dir };
+  }
+
+  it('records the root file\'s counts when a nightly job\'s worker first starts, once', async () => {
+    const { sessions, run, current, events, dir } = nightly(Date.now() + 1000);
+    try {
+      await sessions.firstPrompt(run, current());
+      await sessions.firstPrompt(run, current());
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ reason: 'nightly-file-start', tokens: 0, detailHead: JSON.stringify({ passed: 1, failed: 0, needsYou: 1 }) });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('records none for an ordinary live-check job', async () => {
+    const { sessions, run, current, events, dir } = nightly(undefined);
+    try {
+      await sessions.firstPrompt(run, current());
+      await sessions.recordNightlyResult(run, current());
+      expect(events).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('puts the end time in the worker\'s prompt only for a nightly job', async () => {
+    const endsAt = new Date(2026, 11, 9, 1, 30).getTime();
+    const night = nightly(endsAt);
+    const ordinary = nightly(undefined);
+    try {
+      expect(await night.sessions.firstPrompt(night.run, night.current())).toContain('ends this job at 01:30');
+      expect(await ordinary.sessions.firstPrompt(ordinary.run, ordinary.current())).not.toContain('ends this job at');
+    } finally { rmSync(night.dir, { recursive: true, force: true }); rmSync(ordinary.dir, { recursive: true, force: true }); }
+  });
+
+  it('records what the file gained from the start counts, and nothing for a job with no start row', async () => {
+    const { sessions, run, current, events, file, dir } = nightly(Date.now() + 1000);
+    try {
+      await sessions.recordNightlyResult(run, current());
+      expect(events).toEqual([]);
+      await sessions.firstPrompt(run, current());
+      writeFileSync(file, '- [x] one\n- [x] two\n- [x] three\n> Failed (2026-12-09): LT-5\n- [ ] four\n  > Needs you (2026-12-09): a device\n');
+      await sessions.recordNightlyResult(run, current());
+      expect(events[0]).toMatchObject({ reason: 'nightly-file-result', tokens: 0, detailHead: 'passed 2; failed 1; needs you 0' });
+      writeFileSync(file, '- [x] one\n- [x] two\n- [x] three\n- [x] four\n');
+      await sessions.recordNightlyResult(run, current());
+      expect(events.filter(event => event.reason === 'nightly-file-result')).toHaveLength(1);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});

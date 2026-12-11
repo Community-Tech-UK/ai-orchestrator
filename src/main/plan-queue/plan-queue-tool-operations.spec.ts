@@ -79,6 +79,42 @@ describe('Plan Queue tool operation adoption routing', () => {
     expect(startRun.mock.calls[1]![0].config).toEqual({});
   });
 
+  describe('window_ends_at', () => {
+    const livetestRun = { run: { id: 'night', parentInstanceId: 'caller', kind: 'livetests', workspaceCwd: '/repo', status: 'running',
+      config: DEFAULT_PLAN_QUEUE_CONFIG.livetests, workerProvider: 'claude', relaxedSettings: [], startedAt: 1, endedAt: null, items: [] },
+    excluded: [], routingSetAside: [], accountNotes: [], checklistSetAside: false };
+
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('turns the local time into the next such moment and passes it as the run window, for a livetests run', async () => {
+      const coordinator = new PlanQueueCoordinator();
+      const startRun = vi.spyOn(coordinator, 'startRun').mockResolvedValue(livetestRun as never);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 11, 8, 21, 0, 0));
+      await createPlanQueueToolOperations(() => coordinator).start('caller', { kind: 'livetests', window_ends_at: '01:30' });
+      expect(startRun.mock.calls[0]![0].config).toEqual({ scheduledWindow: { endsAt: new Date(2026, 11, 9, 1, 30, 0).getTime() } });
+    });
+
+    it('is refused for a plans run, before anything starts', async () => {
+      const coordinator = new PlanQueueCoordinator();
+      const startRun = vi.spyOn(coordinator, 'startRun');
+      await expect(createPlanQueueToolOperations(() => coordinator).start('caller', { kind: 'plans', window_ends_at: '01:30' }))
+        .rejects.toThrow('window_ends_at is only for livetests runs.');
+      expect(startRun).not.toHaveBeenCalled();
+    });
+
+    it('names the files a nightly run left out, by count and the first five names', async () => {
+      const coordinator = new PlanQueueCoordinator();
+      vi.spyOn(coordinator, 'startRun').mockResolvedValue({ ...livetestRun,
+        leftOut: Array.from({ length: 6 }, (_, index) => ({ path: `/repo/docs/plans/f${index}_livetest.md`, reason: 'x' })) } as never);
+      const result = await createPlanQueueToolOperations(() => coordinator).start('caller', { kind: 'livetests', window_ends_at: '01:30' }) as { message: string };
+      expect(result.message).toContain('6 live-check files were left out');
+      expect(result.message).toContain('f4_livetest.md and 1 more');
+      expect(result.message).toContain('No file was left to run.');
+      expect(result.message).not.toContain('No matching documents were found.');
+    });
+  });
+
   it('adds a compact Queue health summary to the overview status, in the same words as the page, but not to one run\'s status', async () => {
     const coordinator = new PlanQueueCoordinator();
     const NOTHING = { count: 0, of: 0, share: null };

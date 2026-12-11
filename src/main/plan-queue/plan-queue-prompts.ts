@@ -97,6 +97,8 @@ export interface ItemPromptContext {
   remote?: RemoteJobPrompt;
   /** Changes made directly on the base branch that the job must keep (plan-queue-direct-changes.ts). */
   directChanges?: readonly DirectChange[];
+  /** The end time of a nightly live-check run, in epoch milliseconds (`config.scheduledWindow.endsAt`); set only for a run that has one. */
+  windowEndsAt?: number;
 }
 
 /**
@@ -244,6 +246,28 @@ export function buildWorkerPrompt(ctx: ItemPromptContext): string {
   ].join('\n');
 }
 
+/** An end time as local 24-hour `HH:MM`. */
+function clockTime(epochMs: number): string {
+  const at = new Date(epochMs);
+  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Where the dev app may run: a nightly run uses test computers only (`--remote-only` waits for one and never picks this Mac). */
+const devAppLocation = (windowEndsAt: number | undefined): string => windowEndsAt === undefined
+  ? 'Start it here only on exit 75 or for a check that needs this Mac, and say why.'
+  : `Never start it on this Mac. The launcher waits for a test computer; if none is free the queue ends this job at ${clockTime(windowEndsAt)}, so leave the check open and say so.`;
+
+/**
+ * How a live-check worker marks what it did. Harness counts a night's result from these lines, in a file of any layout,
+ * and leaves out of the nightly run a check that carries a `Needs you` line or a `Failed` line whose defect is still open.
+ */
+const MARKING_RULE = '- Mark a check as needing James only for human authority not already granted, a physical device or identity step you cannot perform, or a necessary human fact unavailable from evidence. '
+  + 'When you mark one, write a line directly under that check: "> Needs you (<date>): <what is missing>". '
+  + 'When a check fails and you file the defect, write "> Failed (<date>): LT-<number>" under it. '
+  + 'When a check passes, tick its box; if the document has no tick box for it, write "> Passed (<date>)" directly under it. '
+  + 'A check the document already records as passed needs only that mark, not another run. '
+  + 'Do not run again a check that carries a "Needs you" line, or a "Failed" line whose defect the register still lists as OPEN, REPRODUCED, REOPENED or NOT FIXED; leave it as it is.';
+
 function buildLivetestWorkerPrompt(ctx: ItemPromptContext, answer: string[]): string {
   const env = livetestEnvironmentFor(ctx.item);
   return [
@@ -255,7 +279,7 @@ function buildLivetestWorkerPrompt(ctx: ItemPromptContext, answer: string[]): st
     ...autonomyRules(),
     WORKER_EVIDENCE_CLEANUP_RULE,
     `- Read \`${path.join(ctx.repoRoot, RUNBOOK_RELATIVE)}\` in full first and follow it.`,
-    `- From your worktree, start the dev app: \`node ${path.join(ctx.repoRoot, DEV_APP_RELATIVE)} start --port ${env.debugPort} --data ${env.userDataPath}\`, then drive it at http://127.0.0.1:${env.debugPort}. Start it here only on exit 75 or for a check that needs this Mac, and say why. Enable focus emulation before any DOM assertion.`,
+    `- From your worktree, start the dev app: \`node ${path.join(ctx.repoRoot, DEV_APP_RELATIVE)} start --port ${env.debugPort} --data ${env.userDataPath}${ctx.windowEndsAt === undefined ? '' : ' --remote-only'}\`, then drive it at http://127.0.0.1:${env.debugPort}. ${devAppLocation(ctx.windowEndsAt)} Enable focus emulation before any DOM assertion.`,
     '- Record per-check evidence in the document as a new dated section. File every reproduced defect in the remediation register as the runbook describes.',
     ctx.remote
       ? '- For a new defect, have the coordinator run `node scripts/next-lt-id.mjs --reserve` in the authoritative root checkout and return the reserved identifier. Never allocate from this independent remote clone. Retain unnumbered evidence until the reservation arrives; do not invent a number.'
@@ -263,7 +287,7 @@ function buildLivetestWorkerPrompt(ctx: ItemPromptContext, answer: string[]): st
     '- The register index row owns status; implementation notes belong in the plan or live-check document fixing it, never in a closed plan. Read the register archive only when an index row points there.',
     // Prevents the register growing back: after the November hand move nothing repeated it, so closed entries stayed in it.
     '- When you finish, run `npm run register:archive -- --apply` from your worktree and keep what it changes with your work. It moves closed register entries to the archive and touches nothing that is still open.',
-    '- Mark a check as needing James only for human authority not already granted, a physical device or identity step you cannot perform, or a necessary human fact unavailable from evidence.',
+    MARKING_RULE,
     '- Stop the dev app you launched before you finish.',
     ...answer,
     ...directChangesSection(ctx.directChanges, 'worker'),

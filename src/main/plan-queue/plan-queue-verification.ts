@@ -68,7 +68,7 @@ export class PlanQueueVerification {
 
   checkedBase(itemId: string): string {
     const base = this.checkedBases.get(itemId);
-    if (!base) throw new Error('The checker has no prepared base commit.');
+    if (!base) throw new Error('The reviewer has no prepared base commit.');
     return base;
   }
 
@@ -208,7 +208,7 @@ export class PlanQueueVerification {
       // Selection and the read-only snapshot await after preparation. Recheck here,
       // retaining the original group source identity rather than capturing its replacement.
       if (!await this.groups.confirmPending(item.id, receipts)) {
-        throw new Error('The work or source document changed before its checker started; it will be checked again.');
+        throw new Error('The work or source document changed before its reviewer started; it will be checked again.');
       }
     } else this.checkedDocuments.set(item.id, await source.reviewFingerprint(item));
     // "No code checks ran" is said only when this job's checks were left out; a documents-only job checked in a group did get receipts.

@@ -64,7 +64,7 @@ export function parkingForFailure(verdict: PlanQueueVerdict): VerdictParking | n
   ];
   return {
     reason: human.length ? 'needs-james' : 'needs-setup',
-    detail: `The checker could not pass this work, and nothing it found is a code change a worker can make. ${lines.join('\n')}\nResume once this is provided.`,
+    detail: `The reviewer could not pass this work, and nothing it found is a code change a worker can make. ${lines.join('\n')}\nResume once this is provided.`,
   };
 }
 

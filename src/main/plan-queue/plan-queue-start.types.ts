@@ -21,4 +21,6 @@ export interface StartRunResult {
   accountNotes: string[];
   /** Gates the caller passed that the folder's saved checklist replaced. */
   checklistSetAside: boolean;
+  /** Files a nightly live-check run left out, with the reason for each; absent for every other run. */
+  leftOut?: { path: string; reason: string }[];
 }

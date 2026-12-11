@@ -39,7 +39,7 @@ const REASON_MAX_CHARS = 500;
 /** Plain words for each way a job is set aside. A new reason in the contract is a compile error here. */
 const PARK_REASON_WORDS: Record<PlanQueueParkReason, string> = {
   'round-limit': 'The work used all its rounds without passing its checks.',
-  'verifier-unreliable': 'The checker stopped twice without giving a verdict.',
+  'verifier-unreliable': 'The reviewer stopped twice without giving a verdict.',
   'no-diverse-verifier': 'No second model that is allowed to check this work was available.',
   'worker-error': 'The worker stopped with an error.',
   'triage-failed': 'Harness could not run its readiness check.',

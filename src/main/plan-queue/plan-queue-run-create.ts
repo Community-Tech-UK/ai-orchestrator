@@ -11,6 +11,7 @@ import { assertRunReady } from './plan-queue-run-readiness';
 import { claimDocumentsAndCreateItems } from './plan-queue-run-start';
 import { settleLandedSteps } from './plan-queue-sections';
 import { workSourceForRun } from './plan-queue-work-sources';
+import { selectNightlyFiles } from './plan-queue-nightly-input';
 import { defaultRunConfigFor } from './plan-queue-default-gates';
 import { resolveRunGates, savedChecklistFor } from './plan-queue-folder-checklists';
 import { isExactPlanQueueSelection } from './plan-queue-discovery-paths';
@@ -147,7 +148,11 @@ export async function createPlanQueueRun(input: StartRunInput, host: RunCreateHo
       excludedProviders: providersWithoutLinearRun(),
     } : {}),
   });
-  const documents = await workSourceForRun({ kind: input.kind }).discover(repoRoot, { kind: input.kind, glob });
+  const discovered = await workSourceForRun({ kind: input.kind }).discover(repoRoot, { kind: input.kind, glob });
+  // A nightly run (one with an end time) leaves out the files nothing could be run in; they are not claimed.
+  const { kept: documents, leftOut } = config.scheduledWindow
+    ? await selectNightlyFiles(host.store, repoRoot, discovered, host.now())
+    : { kept: discovered, leftOut: undefined };
   // Old landing records get their text code and tick before any step is claimed; the claiming block below has no awaits.
   if (input.kind === 'plans') {
     for (const document of documents) {
@@ -180,5 +185,5 @@ export async function createPlanQueueRun(input: StartRunInput, host: RunCreateHo
     run, documents, { queueDirectly: isExactPlanQueueSelection(glob) });
   const items = host.store.listItems(run.id);
   logger.info('Plan queue run started', { runId: run.id, kind: run.kind, items: items.length, excluded: excluded.length });
-  return { run, excluded, routingSetAside: setAside, accountNotes, checklistSetAside };
+  return { run, excluded, routingSetAside: setAside, accountNotes, checklistSetAside, ...(leftOut ? { leftOut } : {}) };
 }

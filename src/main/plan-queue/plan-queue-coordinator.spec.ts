@@ -572,7 +572,7 @@ describe('PlanQueueCoordinator — whole run against a temp repo', { timeout: 30
     const verifier = fake.created.find(instance => instance.role === 'verifier')!;
     coordinator.noteUserClosing([verifier.id], 'all');
     await fake.terminateInstance(verifier.id); await waitForState(0, run.id, 'awaiting-slot');
-    expect(store.getItem(run.items[0].id)).toMatchObject({ erroredRounds: 0, round: 0, detail: 'Its checker was closed; it will be checked again.' });
+    expect(store.getItem(run.items[0].id)).toMatchObject({ erroredRounds: 0, round: 0, detail: 'Its reviewer was closed; it will be checked again.' });
   });
 
   it('leaves a removed worker working during app shutdown and starts no further item', async () => {

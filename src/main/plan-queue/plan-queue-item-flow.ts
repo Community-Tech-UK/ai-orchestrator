@@ -645,13 +645,13 @@ export class PlanQueueItemFlow {
 
     let verdict = reported?.verifierId === instanceId ? reported.verdict : null;
     if (closedByUser) {
-      this.host.transition(item, 'awaiting-slot', { detail: 'Its checker was closed; it will be checked again.' }); this.verification.forgetCheck(item.id);
+      this.host.transition(item, 'awaiting-slot', { detail: 'Its reviewer was closed; it will be checked again.' }); this.verification.forgetCheck(item.id);
       this.host.requestPump();
       return;
     }
     if (outcome.kind === 'provider-limit' && !verdict && !treeChanged) {
       // A checker at its usage limit judged nothing, so this is a wait, not an errored round.
-      const waiting = new PlanQueueSpawnOutOfUsage(null, "this checker's provider");
+      const waiting = new PlanQueueSpawnOutOfUsage(null, "this reviewer's provider");
       const waitMs = takeUsageHold(this.host.history, item, 'awaiting-slot');
       this.verification.forgetCheck(item.id);
       if (waitMs === null) { await this.parkUnlocked(item, 'provider-limit', outcome.notice); return; }
@@ -669,7 +669,6 @@ export class PlanQueueItemFlow {
       await this.erroredRound(item, reason);
       return;
     }
-
     const round = item.round + 1;
     const settled = await settleFindings({ host: this.host, item, round, recorded: await this.verification.record(item, verdict), park: (current, reason, detail) => this.parkUnlocked(current, reason, detail) });
     if (settled === 'stop') return;
@@ -678,6 +677,7 @@ export class PlanQueueItemFlow {
       await this.parkUnlocked({ ...item, round, verdict }, 'stuck-on-same-finding', 'The same finding failed in three rounds. Reproduce it before another fix.'); return;
     }
     if (verdict.verdict === 'PASS') {
+      await this.workerSessions.recordNightlyResult(this.host.getRun(item.runId), item);
       const landing = this.host.transition(item, 'landing', { round, verdict, detail: null });
       void this.enqueueLanding(landing.id);
       return;
@@ -797,6 +797,7 @@ export class PlanQueueItemFlow {
   private async parkUnlocked(item: PlanQueueItem, reason: PlanQueueParkReason, detail: string, requireCheckpoint = false): Promise<void> {
     if (hasPendingLandingCleanup(item)) return this.landing.finishCleanup(item);
     if (item.state === 'landed' || item.state === 'parked' || item.state === 'skipped') return;
+    if (reason !== 'provider-limit' && reason !== 'stopped-by-harness') await this.workerSessions.recordNightlyResult(this.host.getRun(item.runId), item);
     // A stop Harness chose is recorded first, so a restart during the slower steps below parks the job instead of restarting its work.
     if (isNeverAutoRetried(reason)) item = this.host.save({ ...item, parkReason: reason, detail });
     const run = this.host.getRun(item.runId);

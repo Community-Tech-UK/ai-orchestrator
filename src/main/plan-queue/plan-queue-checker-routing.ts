@@ -75,7 +75,7 @@ export async function selectCurrentQueueVerifier(host: PlanQueueFlowHost, item: 
       trials = left.trials;
       return host.selectVerifier(left.input);
     })()
-      .catch((error: unknown) => ({ ok: false, reason: `could not choose a checker: ${error instanceof Error ? error.message : String(error)}` }));
+      .catch((error: unknown) => ({ ok: false, reason: `could not choose a reviewer: ${error instanceof Error ? error.message : String(error)}` }));
     const current = host.getRun(item.runId);
     if (current.status === 'paused') { giveBack(); throw new PlanQueueSpawnRunPaused(); }
     if (JSON.stringify(current.config.routing) !== JSON.stringify(run.config.routing)) { giveBack(); continue; }

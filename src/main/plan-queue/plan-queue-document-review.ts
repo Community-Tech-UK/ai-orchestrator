@@ -26,6 +26,6 @@ export async function readDocumentReview(documentPath: string): Promise<Document
 
 export function assertDocumentReview(actual: DocumentReview, reviewed: DocumentReview): void {
   if (actual.documentSha256 !== reviewed.documentSha256 || JSON.stringify(actual.linkedSpecSha256) !== JSON.stringify(reviewed.linkedSpecSha256)) {
-    throw new Error('The source document or linked specification changed after its checker passed; keep it open and check it again.');
+    throw new Error('The source document or linked specification changed after its reviewer passed; keep it open and check it again.');
   }
 }

@@ -293,6 +293,8 @@ export const PlanQueueRunConfigSchema = z.object({
   keepOnThisMac: z.boolean().optional(),
   /** The Linear query of a `tickets` run: ids and hashes only, never ticket text. Set only by the Linear start (the Plan Queue page's, or `aio-mcp plan-queue start-tickets`) and the spare-time start. */
   linear: PlanQueueLinearRunQuerySchema.optional(),
+  /** Harness ends the run itself at this time (epoch milliseconds): the nightly live-check run. Absent on every other run. */
+  scheduledWindow: z.object({ endsAt: z.number().int() }).optional(),
 });
 
 // -------------------------------------------------------------------------
@@ -577,6 +579,8 @@ export const PlanQueueStartArgsSchema = z.object({
   step_up: PlanQueueRouteChoiceArgsSchema.optional(),
   /** Start the run in this project folder (an absolute path) instead of the session's own; only a folder on James's saved Plan Queue folder list or linked by him to a Linear project. */
   workspace: z.string().min(1).max(4000).optional(),
+  /** Local clock time (24-hour HH:MM) at which Harness ends a livetests run on its own: the nightly live-check run. */
+  window_ends_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
 }).strict();
 
 export const PlanQueueStatusArgsSchema = z.object({

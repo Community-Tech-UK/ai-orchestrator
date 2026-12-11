@@ -119,7 +119,7 @@ It also exposes the Plan Queue tools: `plan_queue_start` (args: `kind` =
 `max_rounds`, `relax_settings`, `keep_on_this_mac` (keep every job on this Mac), `verifier_gates`, `post_merge_gate`, and
 `workers` / `verifiers` provider-and-account choices in preference order, and one
 `step_up` choice a document is handed to once when its worker fails every round — pass
-those only when James asks for specific providers or accounts; optional `workspace`, the full path
+those only when James asks for specific providers or accounts; optional `window_ends_at`, a local 24-hour `HH:MM` at which Harness ends a `livetests` run on its own (refused for `plans`; the nightly live-check run uses it, and its jobs use test computers only); optional `workspace`, the full path
 of a project's top folder to start the run in instead of this session's own folder, accepted only
 for a folder on James's saved Plan Queue folder list or one he linked to a Linear project (when he asks, add one with
 `$AIO_MCP settings set planQueueFolders`, keeping the folders already listed); his saved Plan
@@ -139,6 +139,8 @@ will not hand it over, use `$AIO_MCP plan-queue move <run_id>` (see Main Command
 verifier and worker sessions and are refused from anyone else (a worker may report
 only its own item). These are MCP tools, not `$AIO_MCP` CLI
 subcommands, though `plan-queue discard` does the same as `discard-item`.
+
+Plan Queue action tools reply with what to do next: an accepted call ends with `Accepted. Do not send this again.`, a refused one with `Refused: <reason>. Do not retry unless the reason has changed.`, and a call that timed out says the action may still have been applied, so check the status before retrying. `plan_queue_set_aside_clear` and `plan_queue_report_triage` are the two exceptions, because their reply can mean "call again".
 
 `plan_queue_control` with `action: "put-checker-back"` and `provider` (for example `antigravity`) puts a reviewer Harness left out back into use. A reviewer that could not start twice in a row is left out; Harness tries it once a day for 14 days and puts it back at its first start, and after 14 days with no start it is held out until this is called. Use it when James asks. A Plan Queue worker, checker or triage session is refused.
 

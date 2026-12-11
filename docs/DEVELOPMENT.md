@@ -74,7 +74,7 @@ src/
 │   │   └── gemini-cli-provider.ts     # Gemini CLI wrapper
 │   ├── remote/                        # Remote observer server
 │   ├── repo-jobs/                     # Repository job management
-│   ├── rlm/                           # Reinforcement Learning from Memory
+│   ├── rlm/                           # Recursive Language Model
 │   ├── routing/                       # Message routing
 │   ├── security/                      # Secret detection, path validation, redaction
 │   ├── session/                       # Session recovery system

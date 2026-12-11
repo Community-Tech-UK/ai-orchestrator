@@ -186,7 +186,7 @@ export function assertRouteChoice(
 ): void {
   const asGiven = choice.provider.trim().toLowerCase();
   const provider = canonicalProvider(choice.provider);
-  const label = `Plan Queue ${role === 'verifier' ? 'checker' : role === 'step-up' ? 'step-up worker' : 'worker'}${position ? ` choice ${position}` : ''}`;
+  const label = `Plan Queue ${role === 'verifier' ? 'reviewer' : role === 'step-up' ? 'step-up worker' : 'worker'}${position ? ` choice ${position}` : ''}`;
   const known = role === 'verifier' ? CHECKER_PROVIDERS : KNOWN_PROVIDERS;
   if (!known.has(provider)) {
     throw new PlanQueueRoutingError(`${label}: "${choice.provider}" is not a provider the queue can use here (${[...known].join(', ')}).`);
@@ -295,8 +295,8 @@ function assertCheckersCanDiffer(workers: readonly PlanQueueRouteChoice[], verif
   if (verifiers.length === 0) return;
   if (stepUp && !checkersCanDiffer(stepUp, verifiers)) {
     throw new PlanQueueCheckerRefused(
-      `None of the chosen checkers can check the step-up worker: they all use ${stepUp.provider}, its provider, without a model from a different maker. `
-      + 'Add a checker on another provider, give one a model from a different maker, or choose a step-up worker on another provider.',
+      `None of the chosen reviewers can check the step-up worker: they all use ${stepUp.provider}, its provider, without a model from a different maker. `
+      + 'Add a reviewer on another provider, give one a model from a different maker, or choose a step-up worker on another provider.',
     );
   }
   const index = workers.findIndex((worker) => !checkersCanDiffer(worker, verifiers));
@@ -304,8 +304,8 @@ function assertCheckersCanDiffer(workers: readonly PlanQueueRouteChoice[], verif
   const worker = workers[index]!;
   const which = workers.length > 1 ? `worker choice ${index + 1}'s provider` : 'the workers\' provider';
   throw new PlanQueueCheckerRefused(
-    `None of the chosen checkers can check ${workers.length > 1 ? 'every worker choice' : 'this run'}: they all use ${worker.provider}, ${which}, without a model from a different maker. `
-    + 'Add a checker on another provider, or give one a model from a different maker (on OpenCode, also name the workers\' model).',
+    `None of the chosen reviewers can check ${workers.length > 1 ? 'every worker choice' : 'this run'}: they all use ${worker.provider}, ${which}, without a model from a different maker. `
+    + 'Add a reviewer on another provider, or give one a model from a different maker (on OpenCode, also name the workers\' model).',
   );
 }
 
@@ -344,8 +344,8 @@ export function resolveRunRouting(
   const perRunCheckers = !savedCheckers && verifiers.length > 0;
   if (perRunCheckers && override?.workspaceCwd && deps.checkerScopeKind(override.workspaceCwd) !== 'none') {
     throw new PlanQueueRoutingError(
-      'This repository is covered by a protected work Copilot rule (or its rule could not be worked out), so checkers given for one run cannot replace the work seat here. '
-      + 'Choose the checkers on the Plan Queue page instead, or start the run without a checker list.',
+      'This repository is covered by a protected work Copilot rule (or its rule could not be worked out), so reviewers given for one run cannot replace the work seat here. '
+      + 'Choose the reviewers on the Plan Queue page instead, or start the run without a reviewer list.',
     );
   }
   const checkersChosenBy = verifiers.length === 0 ? {} : { checkersChosenBy: perRunCheckers ? 'run' as const : 'saved' as const };

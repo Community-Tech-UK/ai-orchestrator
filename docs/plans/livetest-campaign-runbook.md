@@ -390,7 +390,34 @@ Things to know:
 
 #### A disposable worker, and a session's Plan Queue tools, in a copy on the test Mac
 
-Done by hand on 30 November 2026 (evidence: the existing-blockers history file); there is no runner command for it yet.
+Done by hand on 30 November 2026 (evidence: the existing-blockers history file). For a worker that must join over verified
+TLS (every worker sign-in route needs it, and a plain `ws://` copy never has it), and optionally with its own test browser, a
+runner script does the work: `scripts/remote-checks/disposable-worker.js`, run through `dev-app.js shell --port <p> '...'` in a
+copy started with `--mac`.
+
+1. `prepare --port <p> --coordinator-port <n>` (n free, not 4878): makes a one-day certificate authority and a loopback server
+   certificate under `<data>-tls` (the authority's key is deleted once it has signed) and saves the copy's remote-node
+   settings (on, `127.0.0.1`, `<n>`, custom certificate, require TLS). Stop and start the copy with the same `--data`, then run
+   `dev-app.js shell --port <p> 'npm run build:worker-agent'`.
+2. `start --port <p> --coordinator-port <n> [--codex-login-identity <email>] [--test-browser [--chrome-path <absolute path>]]`:
+   refuses unless the server answers TLS that certificate verifies, issues the pairing token inside the copy (it reaches the
+   worker's environment only, never a file, a command line or the output), starts a worker with a fresh home `<data>-worker`
+   whose own environment trusts that one certificate, and prints `AIO_DISPOSABLE_WORKER_RECEIPT` (`verifiedTls`, node id, the
+   node's capability names). `--codex-login-identity` writes the worker-local Codex sign-in policy, as `worker-start` does.
+   `--test-browser` also gives the worker a test-owned Chrome for Testing carrying the Browser Gateway extension (the recipe
+   in "A test-owned browser relay" below, done for you): the pinned build is fetched into `<data>-worker/cft` unless
+   `--chrome-path` names one, the config gets browser automation and the extension relay, the start waits until `remoteNodeList()`
+   shows the node with browser automation, `hasExtensionRelay` and `extensionRelay.testBrowser.state` of `running`, and the
+   receipt adds those fields with `signedIn: false`. Stable Chrome, Windows and a data folder whose relay socket path passes
+   100 bytes are refused. A failed start undoes itself, naming the worker's own reason when it refused the browser.
+3. `stop --port <p>`: stops the worker only if its command line names its own config, ends a browser a killed worker left behind
+   only if its command line names the worker's own profile, revokes its node, removes the worker folder (Chrome for Testing
+   included) and the certificates, and says whether each happened (exit 1 when any could not be confirmed).
+
+It signs nothing in and copies no login. The worker's browser starts signed out and its home has no AI tool signed in. Signing
+the browser in to a test identity (for example OpenAI for the Codex device login) is a separate step through the Browser Gateway's
+secure credential route and its approvals for that exact account, on that node's tab; this script never types or reads a secret.
+The plain `ws://` recipe below still serves checks that need no sign-in.
 The test Mac already runs James's own worker, so this worker must never be started with its default config or home.
 
 1. Save `remoteNodesServerPort` (free, not 4878), `remoteNodesServerHost` `127.0.0.1` and `remoteNodesEnabled` `true` in
@@ -681,6 +708,30 @@ Be precise about confidence. "Exists in source" is not "runs on this path". If a
 establish whether the *feature* is broken or your *call* was wrong before writing it up — the
 2026-07-26 session nearly filed a bogus "IPC broken end-to-end" finding that was actually a stale
 renderer bundle plus an unused preload wrapper.
+
+### Nightly run and the lines under a check
+
+Harness runs the open live-check files by itself each night. A saved job, `Nightly live checks`
+(`0 21 * * *`), has one session call `plan_queue_start` with `kind: "livetests"` and
+`window_ends_at: "01:30"`; Harness then ends the run at 01:30 itself, on the test computers only
+(never this Mac). A job the end time cuts off is discarded the same night when its branch holds
+nothing.
+
+Two lines under a check tell the run what not to try again. A worker writes them directly under the
+check (and ticks the box of a check that passes):
+
+- `> Needs you (<date>): <what is missing>` for a check that waits for James or for something only
+  he can supply.
+- `> Failed (<date>): LT-<number>` for a check that failed and whose defect was filed.
+
+A check that carries either line is not run again: a `Failed` line only while the register still
+lists the defect as OPEN, REPRODUCED, REOPENED or NOT FIXED (a defect with no register row yet counts
+as open for 14 days). In a file with no tick boxes, `> Passed (<date>)` under a check marks it passed.
+
+The run leaves a whole file out when every open check in it is waiting this way, when its last nightly
+job was set aside as `needs-setup` or `needs-james` less than seven days ago, or when its last
+nightly job ran less than seven days ago and found nothing to run (`passed 0; failed 0; needs you 0`).
+Each file that ran gets one `nightly-file-result` line in the job's history.
 
 ---
 

@@ -45,6 +45,7 @@ import { applyLiveAccountRules, liveQueueSessionsHost, type PlanQueueAccountRule
 import { getWorkAdmission } from '../work-admission/work-admission';
 import { queueAdmission } from '../work-admission/queue-admission';
 import { pumpPlanQueue } from './plan-queue-pump';
+import { endRunsPastTheirWindow } from './plan-queue-run-window';
 import { assertPlanQueueParent, authorizePlanQueueControl, authorizeSpareTimeStop } from './plan-queue-control-authority';
 import { authorizeLandAnyway } from './plan-queue-land-anyway-authority';
 import { getInputTurnRegistry, type InputTurnRegistry } from '../instance/input-turn-registry';
@@ -713,6 +714,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
   private async pump(): Promise<void> {
     void this.remoteTurns?.retryRemovals();
     await this.capabilities.reconcile();
+    await endRunsPastTheirWindow({ listActiveRuns: () => this.store.listActiveRuns(), listItems: id => this.store.listItems(id), getItem: id => this.getItem(id), getRun: id => this.getRun(id), now: () => this.requireDeps().now(), cancelRun: (run, actor) => this.cancelRun(run, actor), discard: (id, actor) => this.requireFlow().discard(id, actor), lastCheckOfUnfinishedRepair: id => this.capabilities.lastCheckOfUnfinishedRepair(id) });
     await pumpPlanQueue({
       store: this.store, flow: this.requireFlow(), triage: this.triage,
       getRun: id => this.getRun(id), getItem: id => this.getItem(id),

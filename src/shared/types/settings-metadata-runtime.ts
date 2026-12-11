@@ -80,8 +80,8 @@ export const RUNTIME_SETTINGS_METADATA: SettingMetadata[] = [
   },
   {
     key: 'codexCheckerSkillCatalog',
-    label: 'Skills list for Codex checkers',
-    description: 'Plan Queue checkers on Codex. By default a check sees Codex\'s automatic skills list. Leaving it out makes every request lighter, and a skill a check needs is still loaded by name. Applies to checks started after you change it.',
+    label: 'Skills list for Codex reviewers',
+    description: 'Plan Queue reviewers on Codex. By default a check sees Codex\'s automatic skills list. Leaving it out makes every request lighter, and a skill a check needs is still loaded by name. Applies to checks started after you change it.',
     type: 'select', category: 'advanced',
     options: [
       { value: 'full', label: 'Always show the list' },

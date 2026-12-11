@@ -237,7 +237,7 @@ async function buildClosure(documentPath: string, candidate: CandidateHistory | 
 
 function assertReviewedHash(actual: string | null | undefined, reviewedSha256: DocumentReview | null): void {
   if (reviewedSha256 !== null && actual !== reviewedSha256.documentSha256) {
-    throw new Error('The source document changed after its checker passed; keep it open and check it again.');
+    throw new Error('The source document changed after its reviewer passed; keep it open and check it again.');
   }
 }
 
@@ -248,7 +248,7 @@ function assertReviewedClosure(closure: Closure, documentPath: string, reviewedS
     const specs = linkedSpecPaths(documentPath);
     const actual = specs.map(file => closure.sources.find(source => source.retire && path.resolve(path.dirname(documentPath), source.relativePath) === file)?.sha256 ?? null);
     // Closure retires the first existing spec only; reject an ambiguous second spec.
-    if (JSON.stringify(actual) !== JSON.stringify(reviewedSha256.linkedSpecSha256)) throw new Error('The linked specification has no matching checker identity; check it again.');
+    if (JSON.stringify(actual) !== JSON.stringify(reviewedSha256.linkedSpecSha256)) throw new Error('The linked specification has no matching reviewer identity; check it again.');
   }
 }
 

@@ -36,6 +36,8 @@ const MACHINE_SITES: Record<string, SiteKind[]> = {
   'plan-queue/plan-queue-livetest-child.ts': ['plan-queue'],
   // A live-test copy's stand-in queue caller over a scripted agent; it carries the queue's marks but no model is called.
   'plan-queue/plan-queue-livetest-child-call.ts': ['plan-queue'],
+  // A live-test copy's stand-in for a child left behind by a restart; no model is called, and it is tagged like the real child it imitates.
+  'plan-queue/plan-queue-livetest-child-orphan.ts': ['plan-queue'],
   // A live-test copy's stand-in checker; it is tagged plan-queue itself because its spend must not file under a child session.
   'plan-queue/plan-queue-livetest-scripted-checker.ts': ['plan-queue'],
   // Both the resume attempt and its fresh-session retry forward the tagged queue config.

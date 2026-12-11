@@ -171,6 +171,7 @@ export const PLAN_QUEUE_TOOL_SPECS = {
         verifiers: { type: 'array', maxItems: 10, items: ROUTE_CHOICE_SCHEMA, description: 'Checkers this run may use, in preference order: each check uses the first that can run with usage left. Used only when James saved no checker list; his list always wins. Omit to use his list, else automatic selection. Pass only when James asked for specific checkers.' },
         step_up: { ...ROUTE_CHOICE_SCHEMA, description: STEP_UP_DESCRIPTION },
         workspace: { type: 'string', description: 'Start the run in this project folder (the full path of its Git project\'s top folder) instead of this session\'s own folder. Allowed only for a folder on James\'s Plan Queue folder list, or one he has linked to a project in his issue tracker on that page (when he asks, add one with `$AIO_MCP settings set planQueueFolders`); others are refused. Omit to use this session\'s own folder.' },
+        window_ends_at: { type: 'string', description: 'Local clock time (24-hour, HH:MM) at which Harness ends this run on its own. Only for livetests runs; used for the nightly live-check run.' },
       },
       required: ['kind'],
       additionalProperties: false,

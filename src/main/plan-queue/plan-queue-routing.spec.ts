@@ -146,7 +146,7 @@ describe('resolveRunRouting — saved and per-run choices', () => {
 
   it('checks a legacy alias under both the id chosen and the CLI that actually runs', () => {
     expect(() => resolveRouting({}, { verifiers: [{ provider: 'gemini' }] }, deps({ excluded: ['antigravity'] })))
-      .toThrow('Plan Queue checker: antigravity is on the "never auto-pick these providers" list');
+      .toThrow('Plan Queue reviewer: antigravity is on the "never auto-pick these providers" list');
     expect(() => resolveRouting({}, { workers: [{ provider: 'gemini' }] }, deps({ excluded: ['gemini'] })))
       .toThrow('Plan Queue worker: gemini is on the "never auto-pick these providers" list');
     expect(() => resolveRouting({ provider: 'gemini' }, undefined, deps({ excluded: ['gemini'] })))
@@ -160,12 +160,12 @@ describe('resolveRunRouting — saved and per-run choices', () => {
     expect(() => resolveRouting({}, { workers: [{ provider: 'copilot' }] }, d))
       .toThrow('Plan Queue worker: copilot is on the "never auto-pick these providers" list');
     expect(() => resolveRouting({}, { verifiers: [{ provider: 'copilot' }] }, d))
-      .toThrow('Plan Queue checker: copilot is on the "never auto-pick these providers" list');
+      .toThrow('Plan Queue reviewer: copilot is on the "never auto-pick these providers" list');
   });
 
   it.each([
     [{ workers: [{ provider: 'nope' }] }, 'Plan Queue worker: "nope" is not a provider the queue can use here'],
-    [{ verifiers: [{ provider: 'ollama' }] }, 'Plan Queue checker: "ollama" is not a provider the queue can use here'],
+    [{ verifiers: [{ provider: 'ollama' }] }, 'Plan Queue reviewer: "ollama" is not a provider the queue can use here'],
     [{ workers: [{ provider: 'cursor', accountProfileIds: ['x'] }] }, 'cursor has no account pool'],
     [{ workers: [{ provider: 'claude', accountProfileIds: ['missing'] }] }, 'there is no claude account "missing"'],
     [{ workers: [{ provider: 'claude', accountProfileIds: ['pro-1'] }] }, 'there is no claude account "pro-1"'],
@@ -186,9 +186,23 @@ describe('resolveRunRouting — saved and per-run choices', () => {
 describe('resolveRunRouting — checkers that could never check the work', () => {
   it('refuses checkers that all share the workers\' provider without a different-maker model', () => {
     expect(() => resolveRouting({ provider: 'claude' }, { verifiers: [{ provider: 'claude' }] }, deps()))
-      .toThrow('None of the chosen checkers can check this run: they all use claude');
+      .toThrow('None of the chosen reviewers can check this run: they all use claude');
     expect(() => resolveRouting({}, { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'openai' }] }, deps()))
       .toThrow('they all use codex');
+  });
+
+  it('words the refusal with reviewers, never checkers', () => {
+    const refusals = [
+      () => resolveRouting({ provider: 'claude' }, { verifiers: [{ provider: 'claude' }] }, deps()),
+      () => resolveRouting({}, { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'claude' }], stepUp: { provider: 'claude' } }, deps()),
+    ];
+    for (const refuse of refusals) {
+      let message = '';
+      try { refuse(); } catch (error) { message = error instanceof Error ? error.message : String(error); }
+      expect(message).toContain('reviewers');
+      expect(message).toContain('Add a reviewer on another provider');
+      expect(message.toLowerCase()).not.toContain('checker');
+    }
   });
 
   it('accepts a same-provider checker with a model from another maker, or any checker on another provider', () => {
@@ -228,14 +242,14 @@ describe('resolveRunRouting — checkers that could never check the work', () =>
 
   it('needs a checker that can judge every worker choice', () => {
     expect(() => resolveRouting({}, { workers: [{ provider: 'codex' }, { provider: 'claude' }], verifiers: [{ provider: 'claude' }] }, deps()))
-      .toThrow('None of the chosen checkers can check every worker choice: they all use claude, worker choice 2\'s provider');
+      .toThrow('None of the chosen reviewers can check every worker choice: they all use claude, worker choice 2\'s provider');
     expect(resolveRouting({}, { workers: [{ provider: 'codex' }, { provider: 'claude' }], verifiers: [{ provider: 'claude' }, { provider: 'codex' }] }, deps()).verifiers)
       .toHaveLength(2);
   });
 
   it('refuses a same-family model on the workers\' provider', () => {
     expect(() => resolveRouting({}, { workers: [{ provider: 'copilot', model: 'gpt-5.5' }], verifiers: [{ provider: 'copilot', model: 'gpt-5.4' }] }, deps()))
-      .toThrow('None of the chosen checkers can check this run');
+      .toThrow('None of the chosen reviewers can check this run');
   });
 });
 
@@ -265,7 +279,7 @@ describe('resolveRunRouting — a pinned run (spare time)', () => {
     expect(resolveRouting(undefined, { pinned: pin }, deps({ saved, pool: pools() })))
       .toEqual({ workers: [{ provider: 'claude', accountProfileIds: ['max-b'] }], verifiers: [{ provider: 'codex' }], checkersChosenBy: 'saved' });
     // A checker on the pinned worker's own provider, with no model from another maker, could not check it: the run is refused.
-    expect(() => resolveRouting(undefined, { pinned: pin }, deps({ saved: { workers: [], verifiers: [{ provider: 'claude' }] }, pool: pools() }))).toThrow('None of the chosen checkers can check');
+    expect(() => resolveRouting(undefined, { pinned: pin }, deps({ saved: { workers: [], verifiers: [{ provider: 'claude' }] }, pool: pools() }))).toThrow('None of the chosen reviewers can check');
   });
 
   it.each([
@@ -296,7 +310,7 @@ describe('resolveRunRouting — the work Copilot seat', () => {
   it('refuses a per-run checker list where a work Copilot rule applies, but not the saved list', () => {
     const saved: PlanQueueRouting = { workers: [], verifiers: [{ provider: 'claude' }] };
     expect(() => resolveRouting({ provider: 'codex' }, { verifiers: [{ provider: 'claude' }], workspaceCwd: '/repo' }, deps({ scope: 'protected' })))
-      .toThrow('checkers given for one run cannot replace the work seat here');
+      .toThrow('reviewers given for one run cannot replace the work seat here');
     expect(() => resolveRouting({ provider: 'codex' }, { verifiers: [{ provider: 'claude' }], workspaceCwd: '/repo' }, deps({ scope: 'indeterminate' })))
       .toThrow('cannot replace the work seat');
     expect(resolveRouting({ provider: 'codex' }, { workspaceCwd: '/repo' }, deps({ saved, scope: 'protected' })).checkersChosenBy).toBe('saved');
@@ -468,7 +482,7 @@ describe('step-up choice', () => {
   it('refuses explicit checkers that could not judge the step-up worker', () => {
     // Codex workers with a Claude checker are fine; a Claude step-up leaves nothing to check it.
     expect(() => resolveRouting({}, { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'claude' }], stepUp: opus }, deps()))
-      .toThrow('None of the chosen checkers can check the step-up worker: they all use claude, its provider, without a model from a different maker.');
+      .toThrow('None of the chosen reviewers can check the step-up worker: they all use claude, its provider, without a model from a different maker.');
     expect(resolveRouting({}, { workers: [haiku], verifiers: [{ provider: 'codex' }], stepUp: opus }, deps()).stepUp).toEqual(opus);
     // Automatic checkers are chosen per check, so nothing is refused up front.
     expect(resolveRouting({}, { workers: [{ provider: 'codex' }], stepUp: opus }, deps()).stepUp).toEqual(opus);

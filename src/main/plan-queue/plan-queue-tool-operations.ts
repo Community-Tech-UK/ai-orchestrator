@@ -18,6 +18,8 @@ import { describeQueueHealth } from '../../shared/utils/plan-queue-health-lines'
 import { planQueueRunCanMove } from '../../shared/utils/plan-queue-run-movable';
 import { providerName } from '../../shared/display-names';
 import { CHECKER_PUT_BACK } from './plan-queue-checker-health';
+import { nextLocalClockTime } from './plan-queue-run-window';
+import { describeLeftOut } from './plan-queue-nightly-selection';
 
 const logger = getLogger('PlanQueueToolOperations');
 
@@ -122,12 +124,13 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
       return { authorised: true, message: 'Repairs may run in this repository under the existing restrictions. Original checks remain open until independently verified.' };
     },
     async start(callerInstanceId, args) {
+      if (args.window_ends_at !== undefined && args.kind !== 'livetests') throw new Error('window_ends_at is only for livetests runs.');
       // Checked before anything starts: a folder James has neither listed nor linked to a Linear project is refused,
       // in words the session can pass on. The two settings are read side by side; neither is copied into the other.
       const workspaceCwd = args.workspace === undefined
         ? undefined
         : await resolveListedWorkspace(args.workspace, [...readSavedPlanQueueFolders(), ...readLinkedPlanQueueFolders()]);
-      const { run, excluded, routingSetAside, accountNotes, checklistSetAside } = await coordinator().startRun({
+      const { run, excluded, routingSetAside, accountNotes, checklistSetAside, leftOut } = await coordinator().startRun({
         parentInstanceId: callerInstanceId,
         ...(workspaceCwd === undefined ? {} : { workspaceCwd }),
         kind: args.kind,
@@ -142,6 +145,7 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
           ...(args.keep_on_this_mac !== undefined ? { keepOnThisMac: args.keep_on_this_mac } : {}),
           ...(args.verifier_gates ? { verifierGates: args.verifier_gates } : {}),
           ...(args.post_merge_gate ? { postMergeGate: args.post_merge_gate } : {}),
+          ...(args.window_ends_at ? { scheduledWindow: { endsAt: nextLocalClockTime(Date.now(), args.window_ends_at) } } : {}),
         },
         routing: {
           ...(args.workers ? { workers: args.workers.map(routeChoiceFromArgs) } : {}),
@@ -153,7 +157,7 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
         ...runSummary(run),
         excluded,
         message: (run.items.length === 0
-          ? 'No matching documents were found.'
+          ? (leftOut?.length ? 'No file was left to run.' : 'No matching documents were found.')
           : 'The run has started. Workers appear nested under this session. ' + (getSettingsManager().get('planQueueQuestionsDestination') === 'parent-chat'
             ? 'Documents that need James will arrive as a message with questions to ask him'
             : 'Documents that need James wait on the Plan Queue page for him to answer; plan_queue_status lists them')
@@ -161,7 +165,8 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
           + (excluded.length ? ' Some documents belong to another active run. If its session no longer exists, adopt that run instead of starting again.' : '')
           + (routingSetAside.length ? ` James's saved Plan Queue choice for ${setAsideRoles(routingSetAside)} was used instead of the one you passed.` : '')
           + (checklistSetAside ? ' James\'s saved checklist for this folder was used instead of the verifier_gates and post_merge_gate you passed.' : '')
-          + accountNotes.map((note) => ` ${note}`).join(''),
+          + accountNotes.map((note) => ` ${note}`).join('')
+          + (leftOut?.length ? ` ${describeLeftOut(leftOut)}` : ''),
       };
     },
     status(_callerInstanceId, runId, evidence) {
