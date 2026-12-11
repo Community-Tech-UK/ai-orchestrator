@@ -1074,10 +1074,9 @@ export class UnifiedMemoryController extends EventEmitter {
       return { shortTerm: [], longTerm: [], procedural: [] };
     }
 
-    const queryTerms = query
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((term) => term.length > 0);
+    // Whole words of four or more letters; a section sharing none is not about the message, so
+    // recency alone must not bring it in (LT-1301, same cause as LT-1184).
+    const queryTerms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu))];
     const totalSections = store.sections.length || 1;
     const maxItems = this.config.rlmMaxResults ?? 6;
 
@@ -1099,10 +1098,9 @@ export class UnifiedMemoryController extends EventEmitter {
       const content = section.content;
       if (!content) return;
 
-      const lowerContent = content.toLowerCase();
-      const matches = queryTerms.filter((term) =>
-        lowerContent.includes(term)
-      ).length;
+      const words = new Set(content.toLowerCase().match(/[\p{L}\p{N}_]+/gu));
+      const matches = queryTerms.filter((term) => words.has(term)).length;
+      if (matches === 0) return;
       const recency = (index + 1) / totalSections;
       const baseScore =
         matches * 0.7 + recency * 0.3 + (section.depth > 0 ? 0.05 : 0);

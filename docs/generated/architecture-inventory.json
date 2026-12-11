@@ -6391,7 +6391,7 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 18257
+      "lines": 18270
     },
     {
       "path": "resources/browser-extension/background.js",
@@ -6887,7 +6887,7 @@
     },
     {
       "path": "src/main/memory/unified-controller.ts",
-      "lines": 1360
+      "lines": 1358
     },
     {
       "path": "src/renderer/app/core/state/source-control.store.spec.ts",
