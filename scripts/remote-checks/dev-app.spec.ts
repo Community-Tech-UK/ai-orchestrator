@@ -20,7 +20,7 @@ const { main, parse, readSecretPipe } = require('./dev-app.js') as {
     answers?: (port: number, waitMs?: number) => Promise<boolean>; localLoad?: () => Load; secretInput?: Readable & { isTTY?: boolean };
     evaluate?: (port: number, expression: string) => Promise<unknown>; buildBundle?: (write: (text: string) => void) => Buffer | null;
   }): Promise<number>;
-  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null } };
+  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean } };
 };
 
 const LIMIT = 60_000;
@@ -92,6 +92,7 @@ case "$cmd" in
   *' devapp-worker-start '*)
     cat > "$FAKE_DIR/worker-token"
     case "$cmd" in *@*) policy=true ;; *) policy=false ;; esac
+    case "$cmd" in *linux-space) checks=true ;; *) checks=false ;; esac
     # A second stdin line is the stand-in Claude, which only a stand-in worker is sent.
     if [ "$(wc -l < "$FAKE_DIR/worker-token")" -ge 2 ]; then standin=true; else standin=false; fi
     worker="$(cat "$FAKE_DIR/worker-scenario" 2>/dev/null || echo pass)"
@@ -99,7 +100,7 @@ case "$cmd" in
       lost | lost-unclean | lost-busy) exit 255 ;;
       fails) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
       fails-unclean) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":false,"folderGone":true}' ;;
-      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42,"codexLoginPolicy":'"$policy"',"claudeStandIn":'"$standin"'}' ;;
+      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42,"codexLoginPolicy":'"$policy"',"claudeStandIn":'"$standin"',"remoteChecks":'"$checks"'}' ;;
     esac
     ;;
   *' devapp-worker-hold '*)
@@ -1190,6 +1191,32 @@ describe('dev-app Windows worker', () => {
     expect(code).toBe(0);
     expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791$`, 'm'));
     expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1])).toMatchObject({ codexLoginPolicy: false });
+  }, LIMIT);
+
+  it('takes --remote-checks only for worker-start', () => {
+    const base = ['worker-start', '--port', '9444', '--coordinator-port', '49791'];
+    expect(parse(base).options.remoteChecks).toBe(false);
+    expect(parse([...base, '--remote-checks']).options.remoteChecks).toBe(true);
+    for (const action of ['worker-stop', 'worker-hold', 'worker-resume', 'status']) {
+      expect(() => parse([action, '--port', '9444', '--remote-checks']), action).toThrow(/doesn't take/);
+    }
+    expect(() => parse(['start', '--port', '9444', '--data', '/tmp/aio-lt-x', '--remote-checks'])).toThrow(/doesn't take/);
+  });
+
+  it('asks the far script for remote checks as its last argument, keeping the other arguments in their places, and reports it in the receipt', async () => {
+    const { setup, port } = await copyOnPc();
+    const { code, output, sshLog } = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--remote-checks'], {
+      workerScenario: 'pass', secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
+    });
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 - - - linux-space$`, 'm'));
+    expect(sshLog).not.toContain(TOKEN);
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1])).toMatchObject({ nodeId: WORKER_ID, remoteChecks: true });
+    // Without the flag the receipt says there are none, and the argument list is as it was.
+    const plain = await worker(setup, port);
+    expect(plain.sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791$`, 'm'));
+    const receipts = [...plain.output.matchAll(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/gm)];
+    expect(JSON.parse(receipts.at(-1)![1]!)).toMatchObject({ remoteChecks: false });
   }, LIMIT);
 
   it('takes a stand-in Claude only for worker-start, with a work time from 1 to 3600 seconds only alongside it', () => {

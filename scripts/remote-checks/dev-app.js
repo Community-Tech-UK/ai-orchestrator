@@ -23,6 +23,7 @@
  *   node .../dev-app.js worker-start --port <p> --coordinator-port <n> [--codex-login-identity <email>] < token    # a disposable Windows worker for it
  *                                                                   # (a copy on the test Mac, which has the AI tools, is joined over Tailscale)
  *   node .../dev-app.js worker-start ... --claude-stand-in [--stand-in-seconds <n>] < token    # the worker reports Claude signed in (a stand-in)
+ *   node .../dev-app.js worker-start ... --remote-checks < token    # test runs from that worker's jobs go to the PC's Linux space
  *   node .../dev-app.js worker-hold --port <p> | worker-resume --port <p>   # drop and bring back the same worker (same node)
  *   node .../dev-app.js worker-stop --port <p>
  *   node .../dev-app.js start --windows ...                         # on the PC's Windows desktop, not its Linux space
@@ -149,7 +150,7 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       Keeps that copy running until that many hours from now, for a check that must outlast a real sign-in expiry. It
       never shortens a copy's time, touches only the copy on that port, and is refused when it would run longer than
       7 days after it started. The copy still stops by itself at the new time; stop it when the check ends.
-  worker-start --port <debugging port> --coordinator-port <port> [--codex-login-identity <email>] [--claude-stand-in [--stand-in-seconds <1-${MAX_STAND_IN_SECONDS}>]]
+  worker-start --port <debugging port> --coordinator-port <port> [--codex-login-identity <email>] [--claude-stand-in [--stand-in-seconds <1-${MAX_STAND_IN_SECONDS}>]] [--remote-checks]
       Starts a disposable Windows worker on the PC and joins it to the copy's coordinator on <coordinator port> (not
       4878, the installed Harness's). For a copy on the PC that is by Windows's loopback or, when that cannot reach it, by
       the Linux space's own address. For a copy on the test Mac (which has the AI tools the PC lacks) it is by that Mac's
@@ -171,6 +172,12 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       copies no real login and never contacts a provider. Without the flag the worker has no Claude. The worker also
       reads none of the real Claude or Codex sign-ins of the PC: it uses its own empty folders for them. That needs the worker program of this checkout, so a stand-in start builds it here (a
       minute or so) and sends it to the PC in place of the installed one.
+      --remote-checks gives the worker a test-machine config of its own (in its own folder, found through
+      AIO_REMOTE_CHECKS_DIR, which only that worker's jobs inherit) naming the PC's Linux space, and a key only that worker holds,
+      so \`npm run test:quiet\` and \`npm run checks\` in its jobs go to the Linux space as they do from the PC user's own
+      profile, which is never read or changed. The key's public half sits in the Linux user's authorized_keys (tagged, limited
+      to this computer's own addresses) until worker-stop, a failed or cut-off start or the 4-hour tidy removes it. The start signs in to
+      the Linux space with that key before the worker runs, and fails, leaving nothing, if it cannot. The receipt says remoteChecks.
   worker-hold --port <debugging port>
       Ends that worker's processes but keeps its folder and its node in the copy, so the copy sees the computer go
       away while it keeps what it saved for it (takes jobs, jobs at once, project checks). The copy notices after about
@@ -211,7 +218,7 @@ function parse(argv) {
   const options = {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
     checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null, codexLoginIdentity: null,
-    claudeStandIn: false, standInSeconds: null,
+    claudeStandIn: false, standInSeconds: null, remoteChecks: false,
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
@@ -251,6 +258,8 @@ function parse(argv) {
       options.codexLoginIdentity = value;
     } else if (arg === '--claude-stand-in' && action === 'worker-start') {
       options.claudeStandIn = true;
+    } else if (arg === '--remote-checks' && action === 'worker-start') {
+      options.remoteChecks = true;
     } else if (arg === '--stand-in-seconds' && action === 'worker-start') {
       const text = rest[++at];
       if (!/^[1-9][0-9]{0,3}$/.test(text ?? '') || Number(text) > MAX_STAND_IN_SECONDS) throw new UsageError(`--stand-in-seconds takes a whole number from 1 to ${MAX_STAND_IN_SECONDS}`);
@@ -1306,9 +1315,9 @@ async function workerStart({ options, env, write, secretInput, buildBundle }) {
       fs.writeFileSync(workerRecordFile(env, port), `${JSON.stringify({ host: machine.host, copyHost: copyOn.host, port, startedAt: started })}\n`);
     }
     const input = Buffer.concat([token.subarray(0, end), Buffer.from(standIn === null ? '\n' : `\n${standIn}\n${bundle.toString('base64')}\n`)]);
-    // In order: the Codex sign-in account, the coordinator's address, the stand-in's work time; `-` stands for none, and
+    // In order: the Codex sign-in account, the coordinator's address, the stand-in's work time, remote checks; `-` stands for none, and
     // what none follows is left off.
-    const positional = [codexLoginIdentity ?? '-', address ?? '-', standInSeconds === null ? '-' : String(standInSeconds)];
+    const positional = [codexLoginIdentity ?? '-', address ?? '-', standInSeconds === null ? '-' : String(standInSeconds), options.remoteChecks ? 'linux-space' : '-'];
     while (positional.length && positional[positional.length - 1] === '-') positional.pop();
     const extra = positional.length ? ` ${positional.join(' ')}` : '';
     const ran = await sshCommand(machine, `bash ${script} devapp-worker-start ${port} ${coordinatorPort}${extra}`, { input, timeoutMs: WORKER_LIMIT_MS });
@@ -1341,7 +1350,7 @@ async function workerStart({ options, env, write, secretInput, buildBundle }) {
     if (claude) write(`dev-app: the copy shows the worker signed in to Claude as ${claude.signIn.identity}, so the Plan Queue can place jobs there.\n`);
     write(`AIO_DEV_APP_WORKER_RECEIPT ${JSON.stringify({
       computer: computerName(machine), port, startedAt: started, joined: result.joined, nodeId: result.nodeId, name: result.name,
-      workspace: result.workspace, folder: result.folder, codexLoginPolicy: result.codexLoginPolicy === true,
+      workspace: result.workspace, folder: result.folder, codexLoginPolicy: result.codexLoginPolicy === true, remoteChecks: result.remoteChecks === true,
       ...(standInSeconds === null ? {} : { claudeStandIn: result.claudeStandIn === true, standInSeconds, claudeSignIn: claude.signIn }),
       ...(copyOn ? { copyComputer: computerName(copyOn), coordinatorAddress: address } : {}),
     })}\n`);

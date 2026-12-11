@@ -15,7 +15,7 @@
 #   devapp-shell <port>                      run a script from stdin beside a copy
 #   devapp-extend <port> <hours>             keep a live copy longer, to 7 days after it started at most
 #   devapp-status                            list the copies here
-#   devapp-worker-start <port> <coordinator> [account|-] [tailnet address|-] [stand-in seconds|-]   a disposable Windows worker for the copy on <port>
+#   devapp-worker-start <port> <coordinator> [account|-] [tailnet address|-] [stand-in seconds|-] [linux-space|-]   a disposable Windows worker for the copy on <port>
 #                                            (token on stdin, then, when seconds are given, the stand-in Claude script and the gzipped
 #                                            worker program built from the caller's checkout, each as one base64 line),
 #                                            here or, with an address, on another computer; see below
@@ -1604,6 +1604,9 @@ function Start-Worker($seconds) {
   # takes no handles from this script. A worker started with redirected output keeps the pipe to WSL open, so the caller
   # waits for the worker to end (it waited out the whole start bound). The environment, token included, is still passed on.
   $workerLine = "`"$node`" `"$entry`" --config `"$config`" > `"$root\worker.out`" 2> `"$root\worker.err`""
+  # A worker made with remote checks has its own test-machine config; its jobs (and their agents) inherit this, so they read
+  # it and never the real profile of the PC user.
+  if (Test-Path -LiteralPath "$root\remote-checks\config.json") { $env:AIO_REMOTE_CHECKS_DIR = "$root\remote-checks" }
   $process = Start-Process -FilePath "cmd.exe" -ArgumentList @("/d", "/s", "/c", "`"$workerLine`"") -WorkingDirectory $root -WindowStyle Hidden -PassThru
   $deadline = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $deadline) {
@@ -1662,6 +1665,17 @@ if ($standIn -ne "" -and ($standIn -notmatch "^[A-Za-z0-9+/=]{1,200000}$" -or $s
   Say ([ordered]@{ status = "failed"; reason = "the stand-in Claude or its work time is not in the form expected" }); exit 0
 }
 $wantStandIn = if ($standIn -ne "") { $standInSeconds } else { "" }
+# Remote checks (dev-app.js worker-start --remote-checks): a key for this worker alone, the host key of the Linux space, the
+# user to sign in as and the port of sshd. All four come from the Linux side and are checked again here.
+$checksKey = "$($env:AIO_WORKER_CHECKS_KEY)"
+$checksHostKey = "$($env:AIO_WORKER_CHECKS_HOSTKEY)"
+$checksUser = "$($env:AIO_WORKER_CHECKS_USER)"
+$checksPort = "$($env:AIO_WORKER_CHECKS_PORT)"
+$wantChecks = $checksKey -ne ""
+if ($wantChecks -and ($checksKey -notmatch "^[A-Za-z0-9+/=]{1,4000}$" -or $checksHostKey -notmatch "^ssh-ed25519 [A-Za-z0-9+/=]{1,200}$" `
+    -or $checksUser -notmatch "^[a-z_][a-z0-9_-]{0,31}$" -or $checksPort -notmatch "^[0-9]{1,5}$" -or [int]$checksPort -lt 1 -or [int]$checksPort -gt 65535)) {
+  Say ([ordered]@{ status = "failed"; reason = "the remote-checks key, host key, user or port is not in the form expected" }); exit 0
+}
 # A stand-in worker runs the worker program built from the checkout that asked for it (a gzip file the Linux side put in
 # this temp folder), not the installed one: the installed program may be older than the code that keeps a stand-in worker
 # off the real sign-ins of this computer. Without a stand-in the installed program is copied as it is and no file is sent.
@@ -1691,8 +1705,9 @@ if ((OwnProcesses).Count -gt 0 -and (Test-Path -LiteralPath $config)) {
   if (Test-Path -LiteralPath "$root\home\bin\claude-stand-in.json") { $haveStandIn = "$((Get-Content -Raw -LiteralPath "$root\home\bin\claude-stand-in.json" | ConvertFrom-Json).workSeconds)" }
   $haveBundle = ""
   if (Test-Path -LiteralPath "$root\bundle.sha256") { $haveBundle = (Get-Content -Raw -LiteralPath "$root\bundle.sha256").Trim() }
-  if ($registered -and $havePolicy -ceq $wantPolicy -and $sameUrl -and $haveStandIn -ceq $wantStandIn -and $haveBundle -ceq $bundleHash) {
-    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne "") })
+  $haveChecks = Test-Path -LiteralPath "$root\remote-checks\config.json"
+  if ($registered -and $havePolicy -ceq $wantPolicy -and $sameUrl -and $haveStandIn -ceq $wantStandIn -and $haveBundle -ceq $bundleHash -and $haveChecks -eq $wantChecks) {
+    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks })
     exit 0
   }
 }
@@ -1750,10 +1765,10 @@ if ($standIn -ne "") {
 # The copy runs in the Linux space on this PC. Windows normally reaches a port there on its own loopback (WSL copies the
 # listener over). When that forwarding is off or does not cover the port, the Linux address given in LinuxAddress (the
 # copy listens on every address) is the other way in; the worker is pointed at whichever answers.
-function Test-Reach($address) {
+function Test-Reach($address, $port = $CoordinatorPort) {
   $probe = New-Object Net.Sockets.TcpClient
   try {
-    $connecting = $probe.BeginConnect($address, $CoordinatorPort, $null, $null)
+    $connecting = $probe.BeginConnect($address, [int]$port, $null, $null)
     return ($connecting.AsyncWaitHandle.WaitOne(3000) -and $probe.Connected)
   } catch { return $false } finally { $probe.Close() }
 }
@@ -1763,6 +1778,35 @@ if ($LinuxAddress -match "^[0-9]{1,3}(\.[0-9]{1,3}){3}$" -and $LinuxAddress -not
 if ($remoteHost) { $tried = @($CoordinatorHost) }
 $coordinatorHost = $tried | Where-Object { Test-Reach $_ } | Select-Object -First 1
 if (-not $coordinatorHost) { Fail ("Windows cannot reach the coordinator on port $CoordinatorPort (tried " + ($tried -join ", ") + ")") }
+
+# Remote checks: this worker gets a test-machine config of its own, in its own folder, naming the Linux space of this PC and a key
+# that only this worker holds. Its jobs find it through AIO_REMOTE_CHECKS_DIR (Start-Worker), so the real profile of the PC
+# user is never read or changed. The public half of the key is in authorized_keys of the Linux user until the stop removes it.
+if ($wantChecks) {
+  $checksDir = "$root\remote-checks"
+  $sshProgram = (Get-Command ssh.exe -ErrorAction SilentlyContinue).Source
+  if (-not $sshProgram) { Fail "Windows has no OpenSSH client (ssh.exe) for the worker to reach the Linux space with" }
+  $sshAddress = @("127.0.0.1", $LinuxAddress) | Where-Object { $_ -match "^[0-9]{1,3}(\.[0-9]{1,3}){3}$" } | Where-Object { Test-Reach $_ $checksPort } | Select-Object -First 1
+  if (-not $sshAddress) { Fail "Windows cannot reach ssh on the Linux space, port $checksPort (tried 127.0.0.1 and $LinuxAddress)" }
+  $null = New-Item -ItemType Directory -Force -Path $checksDir
+  $keyFile = "$checksDir\id_ed25519"
+  try { [IO.File]::WriteAllBytes($keyFile, [Convert]::FromBase64String($checksKey)) } catch { Fail "the remote-checks key could not be written" }
+  # ssh refuses a key other accounts can read: leave the owner alone on it.
+  & icacls.exe $keyFile /inheritance:r /grant:r ("{0}:(F)" -f [Security.Principal.WindowsIdentity]::GetCurrent().Name) | Out-Null
+  if ($LASTEXITCODE -ne 0) { Fail "the remote-checks key could not be made private to its owner" }
+  $slash = $checksDir -replace "\\", "/"
+  [IO.File]::WriteAllText("$checksDir\known_hosts", "[$sshAddress]:$checksPort $checksHostKey`n", $utf8)
+  $sshConfig = @("Host aio-lt-linux-space", "  HostName $sshAddress", "  Port $checksPort", "  User $checksUser", "  IdentityFile `"$slash/id_ed25519`"",
+    "  IdentitiesOnly yes", "  UserKnownHostsFile `"$slash/known_hosts`"", "  StrictHostKeyChecking yes", "  BatchMode yes", "") -join "`n"
+  [IO.File]::WriteAllText("$checksDir\ssh_config", $sshConfig, $utf8)
+  $machine = [ordered]@{ host = "aio-lt-linux-space"; label = ("the Windows PC" + [char]39 + "s Linux space"); sshConfig = "$checksDir\ssh_config"; ssh = $sshProgram; queueChecks = $true }
+  [IO.File]::WriteAllText("$checksDir\config.json", ($machine | ConvertTo-Json -Depth 3), $utf8)
+  # Proof the key works before the worker starts: the same ssh and config file a test run will use.
+  $ErrorActionPreference = "Continue"
+  $proof = & $sshProgram -F "$checksDir\ssh_config" -T -o ConnectTimeout=15 aio-lt-linux-space "echo aio-remote-checks-ok" 2>&1 | Out-String
+  $ErrorActionPreference = "Stop"
+  if ($proof -notmatch "aio-remote-checks-ok") { Fail ("Windows could not sign in to the Linux space with the worker key: " + (($proof -replace "[^A-Za-z0-9 .:_/@-]", " ").Trim() | Select-Object -First 1)) }
+}
 
 $nodeId = [guid]::NewGuid().ToString()
 # Room for a forced parent session plus its side chat and a spare: with one slot the side chat is refused as "at capacity".
@@ -1788,7 +1832,7 @@ $ErrorActionPreference = "Stop"
 if ($checkCode -ne 0) { Fail ("the copied worker did not pass its own check: " + (($check -replace "\s+", " ").Trim() | Select-Object -First 1).Substring(0, [Math]::Min(500, $check.Length))) }
 $started = Start-Worker 60
 if ($started.ok) {
-  Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne "") })
+  Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks })
   exit 0
 }
 Fail $started.reason
@@ -1812,8 +1856,9 @@ winworker_ps() {
     bundle_args=(-Bundle "${temp}aio-lt-winworker-$port.bundle.gz")
   fi
   # This Linux space's own address, the second way for Windows to reach the coordinator; a stop needs none, and a copy on
-  # another computer is reached only at that computer's Tailscale address.
-  [ "$action" != start ] || [ "$tailnet" != none ] || linux_address="$(linux_space_address)"
+  # another computer is reached only at that computer's Tailscale address. A worker with remote checks needs it too, to
+  # reach this space's ssh, whichever computer its copy is on.
+  [ "$action" != start ] || { [ "$tailnet" != none ] && [ -z "${AIO_WORKER_CHECKS:-}" ]; } || linux_address="$(linux_space_address)"
   printf '%s\n' "$WINWORKER_PS" > "$temp_here/$script"
   out="$("$WINDOWS_POWERSHELL" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$temp$script" \
     -Action "$action" -Port "$port" -CoordinatorPort "$coordinator" -LinuxAddress "${linux_address:-none}" -CoordinatorHost "$tailnet" ${bundle_args[@]+"${bundle_args[@]}"} 2>&1 < /dev/null | tr -d '\r')"
@@ -1899,10 +1944,100 @@ winworker_stop_for_copy() {
     return 0
   fi
   result="$(winworker_ps stop "${dir##*/}")"
+  winworker_forget_keys "${dir##*/}"
   case "$result" in
     *'"processGone":true'*'"folderGone":true'*) echo "stopped the disposable Windows worker for the copy on port ${dir##*/}" ;;
     *) echo "the disposable Windows worker for the copy on port ${dir##*/} could not be confirmed stopped: $result" ;;
   esac
+}
+
+# ---- Remote checks for a disposable Windows worker (dev-app.js worker-start --remote-checks) -----------------------------
+# A job on the PC's Windows side sends a full test run to the PC's Linux space over ssh, which needs a config naming the
+# space and a key Windows can use. The Windows user's own profile has neither, and a queue worker may not write it, so the
+# worker gets both of its own: a key pair made here for this worker alone, its public half added to the `checks` user's
+# authorized_keys (tagged, restricted to this computer's own addresses) and removed again by every route that stops the
+# worker. The Windows user could already run anything as `checks` through wsl.exe, so this opens no new reach. The private
+# half goes to Windows only through the environment (as the pairing token does) and is never written here.
+WINWORKER_SSHD_DIR="${AIO_SSHD_DIR:-/etc/ssh}"
+WINWORKER_AUTHORIZED_KEYS="${AIO_WINWORKER_AUTHORIZED_KEYS:-$HOME/.ssh/authorized_keys}"
+WINWORKER_KEY_TAG='aio-lt-winworker-'
+
+# devapp-authkeys add <line> | remove <tag or tag prefix>, always run under the keys lock (winworker_keys). A key line
+# ends with its tag, so remove drops every line whose last field starts with the given text, and nothing else.
+cmd_devapp_authkeys() {
+  local action="${1:-}" file="$WINWORKER_AUTHORIZED_KEYS" keep code
+  case "$action" in
+    add)
+      mkdir -p "$(dirname "$file")" && [ -f "$file" ] || { install -d -m 700 "$(dirname "$file")" && install -m 600 /dev/null "$file"; } || return 1
+      # A file that does not end in a newline would swallow the line.
+      [ ! -s "$file" ] || [ -z "$(tail -c 1 "$file")" ] || printf '\n' >> "$file"
+      printf '%s\n' "${2:-}" >> "$file"
+      ;;
+    remove)
+      [ -n "${2:-}" ] || return 1
+      [ -f "$file" ] || return 0
+      keep="$(mktemp "$DEVAPPS/authkeys.XXXXXX")" || return 1
+      # Written back over the file, not moved over it, so its owner and mode stay.
+      awk -v t="$2" 'substr($NF, 1, length(t)) != t' "$file" > "$keep" && cat "$keep" > "$file"
+      code=$?
+      rm -f -- "$keep"
+      return "$code"
+      ;;
+    *) return 2 ;;
+  esac
+}
+
+winworker_keys() {
+  local try code
+  mkdir -p "$DEVAPPS"
+  for try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    with_lock "$DEVAPPS/authkeys.lock" bash "$SELF" devapp-authkeys "$@"
+    code=$?
+    [ "$code" -ne "$BUSY" ] && return "$code"
+    sleep 0.25
+  done
+  return "$BUSY"
+}
+
+# Gives back every key made for this port's worker. Safe with none.
+winworker_forget_keys() {
+  winworker_keys remove "$WINWORKER_KEY_TAG$1-" || echo "the remote-checks key of the worker for port $1 could not be removed from $WINWORKER_AUTHORIZED_KEYS: remove the line ending $WINWORKER_KEY_TAG$1-"
+}
+
+# Makes the key, authorizes it and exports what the Windows side needs (WINWORKER_CHECKS_TAG says which line is this
+# start's). On a refusal, WINWORKER_CHECKS_WHY says why, in plain words, and nothing is left authorized.
+winworker_checks_prepare() {
+  local port="$1" host_key sshd_port user work key_b64 public tag
+  WINWORKER_CHECKS_TAG=
+  WINWORKER_CHECKS_WHY=
+  host_key="$(awk 'NR == 1 { print $1 " " $2 }' "$WINWORKER_SSHD_DIR/ssh_host_ed25519_key.pub" 2>/dev/null)"
+  printf '%s' "$host_key" | grep -Eq '^ssh-ed25519 [A-Za-z0-9+/=]{1,200}$' \
+    || { WINWORKER_CHECKS_WHY='this Linux space has no ed25519 ssh host key to pin, so it is not set up as a test machine'; return 1; }
+  sshd_port="$(awk '$1 == "Port" { print $2; exit }' "$WINWORKER_SSHD_DIR/sshd_config.d/10-harness-checks.conf" 2>/dev/null)"
+  case "$sshd_port" in '' | *[!0-9]*) WINWORKER_CHECKS_WHY='this Linux space has no test-machine ssh port (setup-linux.sh has not been run here)'; return 1 ;; esac
+  [ "$sshd_port" -ge 1 ] && [ "$sshd_port" -le 65535 ] || { WINWORKER_CHECKS_WHY='the test-machine ssh port of this Linux space is not a port number'; return 1; }
+  user="$(id -un)"
+  printf '%s' "$user" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$' || { WINWORKER_CHECKS_WHY='the user of this Linux space is not a plain name'; return 1; }
+  command -v ssh-keygen >/dev/null 2>&1 || { WINWORKER_CHECKS_WHY='ssh-keygen is not installed in this Linux space'; return 1; }
+  mkdir -p "$DEVAPPS"
+  work="$(mktemp -d "$DEVAPPS/winkey.XXXXXX")" || { WINWORKER_CHECKS_WHY='a place for the worker key could not be made'; return 1; }
+  if ! ssh-keygen -q -t ed25519 -N '' -C '' -f "$work/key" >/dev/null 2>&1; then
+    rm -rf -- "$work"
+    WINWORKER_CHECKS_WHY='the worker key could not be made'
+    return 1
+  fi
+  key_b64="$(base64 < "$work/key" | tr -d '\n')"
+  public="$(awk 'NR == 1 { print $1 " " $2 }' "$work/key.pub")"
+  rm -rf -- "$work"
+  tag="$WINWORKER_KEY_TAG$port-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+  if ! winworker_keys add "restrict,from=\"127.0.0.1,172.16.0.0/12\" $public $tag"; then
+    winworker_keys remove "$tag" >/dev/null 2>&1
+    WINWORKER_CHECKS_WHY="the worker key could not be added to $WINWORKER_AUTHORIZED_KEYS"
+    return 1
+  fi
+  WINWORKER_CHECKS_TAG="$tag"
+  export AIO_WORKER_CHECKS_KEY="$key_b64" AIO_WORKER_CHECKS_HOSTKEY="$host_key" AIO_WORKER_CHECKS_USER="$user" AIO_WORKER_CHECKS_PORT="$sshd_port"
+  export WSLENV="AIO_WORKER_CHECKS_KEY:AIO_WORKER_CHECKS_HOSTKEY:AIO_WORKER_CHECKS_USER:AIO_WORKER_CHECKS_PORT${WSLENV:+:$WSLENV}"
 }
 
 # devapp-worker-do <action> <port> [coordinator port] [tailnet address]: the part of start, stop, hold and resume that runs under the lock. The worker's
@@ -1910,9 +2045,19 @@ winworker_stop_for_copy() {
 # that was cut off after the worker signed in is cleaned up here with nobody listening, and the later stop must still be
 # able to say which node the copy has to revoke.
 cmd_devapp_worker_do() {
-  local action="${1:-}" port="${2:-}" result id file
+  local action="${1:-}" port="${2:-}" result id file tag=
   file="$DEVAPPS/winworker-$port.node"
+  if [ "$action" = start ] && [ -n "${AIO_WORKER_CHECKS:-}" ]; then
+    winworker_checks_prepare "$port" || { devapp_result failed "$WINWORKER_CHECKS_WHY"; return 0; }
+    tag="$WINWORKER_CHECKS_TAG"
+  fi
   result="$(winworker_ps "$@")"
+  case "$action" in
+    # The key made for this start stays only when a worker that holds it came up; a failed start or one that joined a worker
+    # already running (which keeps its own key) gives it back. A stop gives back every key of that port.
+    start) [ -z "$tag" ] || case "$result" in *'"status":"ready","joined":false'*) ;; *) winworker_keys remove "$tag" ;; esac ;;
+    stop) winworker_forget_keys "$port" ;;
+  esac
   id="$(printf '%s' "$result" | sed -n 's/.*"nodeId":"\([0-9a-fA-F-]*\)".*/\1/p')"
   if [ -n "$id" ]; then
     printf '%s\n' "$id" > "$file"
@@ -1933,11 +2078,15 @@ cmd_devapp_worker_do() {
 # in and takes that long over each turn (scripts/remote-checks/claude-limit-stand-in.js). A third line carries the gzipped
 # worker program (dist/worker-agent/index.js) built from the caller's checkout, base64 on one line: a stand-in worker runs
 # that, because the installed worker program on this computer may predate the code that keeps it off the real sign-ins.
+# A last argument `linux-space` (dev-app.js worker-start --remote-checks) gives that worker its own test-machine config
+# naming this PC's Linux space, and a key only it holds (winworker_checks_prepare), so test runs from its jobs go there.
 cmd_devapp_worker_start() {
-  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" standin_seconds="${5:-}" token standin bundle bundle_file dir code
+  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" standin_seconds="${5:-}" checks="${6:-}" token standin bundle bundle_file dir code
   [ "$identity" != - ] || identity=
   [ "$tailnet" != - ] || tailnet=
   [ "$standin_seconds" != - ] || standin_seconds=
+  [ "$checks" != - ] || checks=
+  case "$checks" in '' | linux-space) ;; *) echo 'remote-run.sh: the remote checks option is linux-space, or - for none' >&2; exit 4 ;; esac
   { devapp_port_ok "$port" && devapp_port_ok "$coordinator"; } || { echo 'remote-run.sh: the ports must be numbers from 1024 to 65535' >&2; exit 4; }
   [ "$coordinator" != "$WINWORKER_PRODUCTION_COORDINATOR_PORT" ] || { echo "remote-run.sh: port $WINWORKER_PRODUCTION_COORDINATOR_PORT is the installed Harness's own" >&2; exit 4; }
   if [ -n "$identity" ]; then
@@ -1999,6 +2148,8 @@ cmd_devapp_worker_start() {
   export AIO_WORKER_CODEX_IDENTITY="$identity"
   export AIO_WORKER_CLAUDE_STAND_IN="$standin"
   export AIO_WORKER_CLAUDE_STAND_IN_SECONDS="$standin_seconds"
+  # Set (or emptied, so nothing ambient can turn it on) for the start under the lock, which makes the worker's key.
+  export AIO_WORKER_CHECKS="$checks"
   export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS${WSLENV:+:$WSLENV}"
   unset token bundle
   winworker_start_guarded "$port" "$coordinator" "$tailnet"
@@ -2137,6 +2288,7 @@ case "$command_name" in
   devapp-load) cmd_devapp_load "$@" ;;
   devapp-worker-start) cmd_devapp_worker_start "$@" ;;
   devapp-worker-do) cmd_devapp_worker_do "$@" ;;
+  devapp-authkeys) cmd_devapp_authkeys "$@" ;;
   devapp-worker-stop) cmd_devapp_worker_stop "$@" ;;
   devapp-worker-hold) cmd_devapp_worker_hold "$@" ;;
   devapp-worker-resume) cmd_devapp_worker_resume "$@" ;;
