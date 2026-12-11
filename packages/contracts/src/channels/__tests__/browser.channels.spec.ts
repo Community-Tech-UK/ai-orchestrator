@@ -41,6 +41,7 @@ describe('BROWSER_CHANNELS', () => {
       BROWSER_GET_AUDIT_LOG: 'browser:get-audit-log',
       BROWSER_GET_HEALTH: 'browser:get-health',
       BROWSER_CHANGED: 'browser:changed',
+      BROWSER_LIVE_TEST_PRESS_INTERRUPTION: 'browser:live-test-press-interruption',
       BROWSER_VAULT_UNLOCK: 'browser:vault-unlock',
       BROWSER_VAULT_LOCK: 'browser:vault-lock',
       BROWSER_VAULT_STATUS: 'browser:vault-status',

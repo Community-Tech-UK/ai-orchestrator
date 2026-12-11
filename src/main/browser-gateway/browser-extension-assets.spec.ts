@@ -380,6 +380,9 @@ describe('browser extension assets', () => {
     // LT-1207: probe_field_origin, a secret-free field-origin probe that answers on a protected tab, so a fill reaches
     // the clean-up of idle locked tabs.
     '0.2.64': 'c9d99bc185c1',
+    // A viewport set or read on a page that refuses script injection (an error page, about:blank) reads the
+    // size through the debugger session instead of failing a correct emulation as a 0x0 mismatch.
+    '0.2.65': '7247faaa3727',
   };
 
   it('ships each background bundle under its own manifest version', () => {
@@ -4744,6 +4747,7 @@ describe('browser extension assets', () => {
       let metrics: { innerWidth: number; innerHeight: number } | undefined;
       let ignoreMetrics = false;
       let failKey = false;
+      let injectable = true;
       const originalScript = harness.chrome.scripting.executeScript.getMockImplementation()!;
       const dimensions = () => metrics ?? { innerWidth: 1280, innerHeight: attached && debuggingBar ? 760 : 800 };
       harness.chrome.debugger.attach.mockImplementation(async () => {
@@ -4765,18 +4769,23 @@ describe('browser extension assets', () => {
         }
         if (method === 'Emulation.clearDeviceMetricsOverride') metrics = undefined;
         if (method === 'Input.dispatchKeyEvent' && failKey) throw new Error('Key transport failed');
+        if (method === 'Runtime.evaluate' && String(params?.['expression']).includes('innerWidth')) {
+          return { result: { value: dimensions() } };
+        }
         if (method === 'Runtime.evaluate') return { result: { value: { focus: { tagName: 'A' } } } };
         return { nodes: [] };
       });
-      harness.chrome.scripting.executeScript.mockImplementation(async (input) => (
-        String(input.func).includes('innerWidth')
-          ? [{ result: dimensions() }]
-          : originalScript(input)
-      ));
+      harness.chrome.scripting.executeScript.mockImplementation(async (input) => {
+        if (!String(input.func).includes('innerWidth')) return originalScript(input);
+        // An error page or about:blank refuses injection.
+        if (!injectable) throw new Error('Cannot access contents of the page.');
+        return [{ result: dimensions() }];
+      });
       return {
         harness, dimensions,
         ignoreMetrics: () => { ignoreMetrics = true; },
         failKeys: () => { failKey = true; },
+        blockInjection: () => { injectable = false; },
         detach: (externalDebugger = false) => {
           attached = false;
           metrics = undefined;
@@ -5172,6 +5181,30 @@ describe('browser extension assets', () => {
       });
       const again = await dispatchControlCommand(harness, `zoom-${factor}-again`, 'set_viewport', { width: 768, height: 1024 });
       expect(again?.['ok']).toBe(true);
+    });
+
+    // A page that refuses script injection (an error page, about:blank) used to
+    // read back 0x0 and fail a correctly applied emulation as a mismatch.
+    it('reads the viewport through the debugger when the page refuses script injection', async () => {
+      const fixture = await viewportHarness();
+      fixture.blockInjection();
+      const set = await dispatchControlCommand(fixture.harness, 'blocked-set', 'set_viewport', { width: 768, height: 1024 });
+      expect(set?.['ok']).toBe(true);
+      expect(set?.['result']).toMatchObject({ mode: 'tab_emulation', actual: { innerWidth: 768, innerHeight: 1024 } });
+      const read = await dispatchControlCommand(fixture.harness, 'blocked-read', 'set_viewport');
+      expect(read?.['ok']).toBe(true);
+      expect(read?.['result']).toMatchObject({ actual: { innerWidth: 768, innerHeight: 1024 } });
+      const reset = await dispatchControlCommand(fixture.harness, 'blocked-reset', 'set_viewport', { reset: true });
+      expect(reset?.['ok']).toBe(true);
+    });
+
+    it('still fails honestly on a page that refuses injection when Chrome ignores the emulation', async () => {
+      const fixture = await viewportHarness();
+      fixture.blockInjection();
+      fixture.ignoreMetrics();
+      const set = await dispatchControlCommand(fixture.harness, 'blocked-ignored', 'set_viewport', { width: 768, height: 1024 });
+      expect(set?.['ok']).toBe(false);
+      expect(String(set?.['error'])).toContain('browser_tab_viewport_dimensions_mismatch');
     });
 
     it('still reports a mismatch at browser zoom 2 when Chrome ignores the emulation', async () => {

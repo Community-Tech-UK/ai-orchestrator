@@ -46,6 +46,8 @@ import {
   setCredentialAccessSessionResolver,
 } from '../../browser-gateway/browser-credential-access-session';
 
+import { registerLiveTestBrowserPressInterruptionHandlers } from './live-test-browser-press-interruption-handlers';
+
 const logger = getLogger('BrowserGatewayHandlers');
 
 const EmptyPayloadSchema = z.object({}).strict().optional().default({});
@@ -70,6 +72,7 @@ interface RegisterBrowserGatewayHandlersDeps {
 export function registerBrowserGatewayHandlers(
   deps: RegisterBrowserGatewayHandlersDeps = {},
 ): void {
+  registerLiveTestBrowserPressInterruptionHandlers({ ensureTrustedSender: deps.ensureTrustedSender });
   if (deps.instanceManager) {
     const manager = deps.instanceManager;
     const describeSession = (instanceId: string) => {

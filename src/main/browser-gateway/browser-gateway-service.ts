@@ -196,6 +196,7 @@ import { stageBrowserUploadOnNode } from './browser-remote-upload-staging';
 import { BrowserTargetDiscoveryOperations } from './browser-target-discovery-operations';
 import { BrowserCloseTabOperations } from './browser-close-tab-operations';
 import { BrowserAgentTabLedger } from './browser-agent-tab-ledger';
+import type { BrowserLiveTestPressInterruption } from './browser-live-test-press-interruption';
 import { BrowserProtectedTabHygiene } from './browser-protected-tab-hygiene';
 import type { BrowserTargetPreflightResult } from './browser-target-preflight';
 import { withBrowserSnapshotLiveness } from './browser-target-liveness';
@@ -313,6 +314,8 @@ export class BrowserGatewayService {
   private readonly secretRecovery: BrowserSecretRecoveryOperations;
   private readonly mutationEffectVerifier: BrowserMutationEffectVerifier;
   private readonly inputControls: BrowserInputControlOperations;
+  /** Set only by a live-test copy's own handler registration; a normal app never has one. */
+  private liveTestPressInterruption: Pick<BrowserLiveTestPressInterruption, 'claim'> | undefined;
   constructor(options: BrowserGatewayServiceOptions = {}) {
     this.profileStore = options.profileStore ?? getBrowserProfileStore();
     this.profileRegistry = options.profileRegistry ?? getBrowserProfileRegistry();
@@ -454,7 +457,8 @@ export class BrowserGatewayService {
     this.inputControls = createBrowserInputControlOperations({
       result: <T>(params: BrowserGatewayResultInput<T>) => this.result(params),
       getExistingTab: (profileId, targetId) => this.extensionTabStore.getTab(profileId, targetId) ?? undefined,
-      sendCommand: (attachment, command, payload, timeoutMs, onJournaled) => this.existingTabOperations.sendCommand(attachment, command, payload, timeoutMs, onJournaled),
+      sendCommand: (attachment, command, payload, timeoutMs, onJournaled, beforeDispatch, onQueued, onReceived) => this.existingTabOperations.sendCommand(attachment, command, payload, timeoutMs, onJournaled, beforeDispatch, onQueued, onReceived),
+      claimPressInterruption: (profileId, targetId) => this.liveTestPressInterruption?.claim(profileId, targetId),
       recordFinalMutationFailure: (attachment, seq, reason) => this.existingTabOperations.recordFinalMutationFailure(attachment, seq, reason),
       actionGuard: this.actionGuard,
       effectVerifier: this.mutationEffectVerifier,
@@ -497,6 +501,17 @@ export class BrowserGatewayService {
     if (options.stageUploadFileOnNode) {
       this.stageUploadFileOnNode = options.stageUploadFileOnNode;
     }
+  }
+
+  /** Live-test copy composition only: lets one armed plan interrupt the next press on its tab. */
+  setLiveTestPressInterruption(control: Pick<BrowserLiveTestPressInterruption, 'claim'> | undefined): void {
+    this.liveTestPressInterruption = control;
+  }
+
+  /** The tab as the gateway knows it (shared Chrome tabs only), for live-test controls that must check ownership. */
+  getSharedTabForLiveTest(profileId: string, targetId: string): { nodeId?: string; url: string } | undefined {
+    const tab = this.extensionTabStore.getTab(profileId, targetId);
+    return tab ? { ...(tab.nodeId ? { nodeId: tab.nodeId } : {}), url: tab.url } : undefined;
   }
 
   /** Main-process composition only; ordinary and device fills must invalidate each other. */

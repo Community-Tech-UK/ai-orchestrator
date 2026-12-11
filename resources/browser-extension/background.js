@@ -4375,7 +4375,7 @@ function createDialogWatch(tabId) {
     if (desired) {
       try {
         await applyTabViewportOverride(watch.debuggee, desired);
-        await assertTabViewportDimensions(tabId, await readTabViewportMetrics(tabId), desired);
+        await assertTabViewportDimensions(tabId, await readTabViewportMetrics(tabId, watch.debuggee), desired);
       } catch (error) {
         if (dialogWatches.get(tabId) === watch) {
           dialogWatches.delete(tabId);
@@ -4943,20 +4943,46 @@ function rememberViewportWindowBaseline(windowId, baseline) {
   viewportWindowBaselines.set(windowId, baseline);
 }
 
-async function readTabViewportMetrics(tabId) {
+// Page injection cannot read an error page, about:blank or any non-http(s) page,
+// and a failed read used to come back as 0x0, which made a correctly applied
+// emulation look like a mismatch. With a debugger session in hand, fall back to
+// asking the page through CDP, which works on every page the session can attach
+// to. Without a session (a reset, or a zoom read) the 0x0 stays: nothing is
+// asserted against it.
+function finiteViewportMetrics(value) {
+  return Number.isFinite(value?.innerWidth) && Number.isFinite(value?.innerHeight)
+    ? { innerWidth: value.innerWidth, innerHeight: value.innerHeight }
+    : null;
+}
+
+async function readTabViewportMetrics(tabId, debuggee) {
   try {
     const injectionResults = await chrome.scripting.executeScript({
       target: { tabId },
       func: () => ({ innerWidth: window.innerWidth, innerHeight: window.innerHeight }),
     });
-    const value = injectionResults?.[0]?.result;
-    return {
-      innerWidth: Number.isFinite(value?.innerWidth) ? value.innerWidth : 0,
-      innerHeight: Number.isFinite(value?.innerHeight) ? value.innerHeight : 0,
-    };
+    const injected = finiteViewportMetrics(injectionResults?.[0]?.result);
+    if (injected) return injected;
   } catch {
-    return { innerWidth: 0, innerHeight: 0 };
+    // Fall through to the debugger read below.
   }
+  if (debuggee) {
+    try {
+      const evaluated = await withCdpDeadline(
+        chrome.debugger.sendCommand(debuggee, 'Runtime.evaluate', {
+          expression: VIEWPORT_READ_EXPRESSION,
+          returnByValue: true,
+        }),
+        'Runtime.evaluate',
+        CDP_CONTROL_TIMEOUT_MS,
+      );
+      const measured = finiteViewportMetrics(evaluated?.result?.value);
+      if (measured) return measured;
+    } catch {
+      // Report the unreadable page as 0x0 below.
+    }
+  }
+  return { innerWidth: 0, innerHeight: 0 };
 }
 
 function readTabEmulation(tabId) {
@@ -5062,8 +5088,10 @@ async function setTabViewportState(tabId, payload) {
   }
   // Reset/read can release the debugging bar, which changes the content box.
   // Read the final dimensions after session cleanup, not before the detach.
-  const actual = await readTabViewportMetrics(tabId);
   const desired = tabViewportOverrides.get(tabId);
+  // The session is still ours while an emulation is recorded, so it can be
+  // asked to read a page that cannot be injected into; a reset has none.
+  const actual = await readTabViewportMetrics(tabId, desired ? watch?.debuggee : undefined);
   if (desired) {
     await assertTabViewportDimensions(tabId, actual, desired);
   }

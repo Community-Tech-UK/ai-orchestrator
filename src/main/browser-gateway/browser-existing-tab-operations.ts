@@ -247,10 +247,11 @@ export class BrowserExistingTabOperations {
     onJournaled?: (seq: number) => void,
     beforeDispatch?: () => void,
     onQueued?: (commandId: string) => void,
+    onReceived?: () => void,
   ): Promise<unknown> {
     const sentinel = this.deps.persistenceSentinel;
     if (!sentinel || !isAppStateMutatingCommand(command)) {
-      return this.dispatchCommand(attachment, command, payload, timeoutMs, beforeDispatch, onQueued);
+      return this.dispatchCommand(attachment, command, payload, timeoutMs, beforeDispatch, onQueued, onReceived);
     }
     // Channel first: an unreachable node fails fast with the channel error —
     // scanning a dead channel would only add a slow, misleading timeout.
@@ -271,7 +272,7 @@ export class BrowserExistingTabOperations {
       attachment,
       command,
       payload,
-      () => this.dispatchCommand(attachment, command, payload, timeoutMs, beforeDispatch, onQueued),
+      () => this.dispatchCommand(attachment, command, payload, timeoutMs, beforeDispatch, onQueued, onReceived),
     );
   }
 
@@ -309,6 +310,7 @@ export class BrowserExistingTabOperations {
     timeoutMs = 30_000,
     beforeDispatch?: () => void,
     onQueued?: (commandId: string) => void,
+    onReceived?: () => void,
   ): Promise<unknown> {
     try {
       this.ensureChannelReachable(attachment);
@@ -334,6 +336,7 @@ export class BrowserExistingTabOperations {
       executionTimeoutMs: timeoutMs,
       undeliveredWaitMs,
       ...(onQueued ? { onQueued } : {}),
+      ...(onReceived ? { onReceived } : {}),
       ...(beforeDispatch ? { beforeDelivery: beforeDispatch } : {}),
       describeChannelState: () => ({
         active: attachment.nodeId
