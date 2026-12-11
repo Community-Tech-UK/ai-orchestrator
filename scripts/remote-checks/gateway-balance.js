@@ -126,6 +126,16 @@ const layout = (data) => {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+/** Installs the pinned Chrome for Testing into `folder` (the check's own) and returns its executable's absolute path. */
+function installChromeForTesting(folder) {
+  const out = execFileSync('npx', ['--yes', BROWSERS_PACKAGE, 'install', `chrome@${CHROME_VERSION}`, '--path', folder], {
+    encoding: 'utf8', timeout: INSTALL_LIMIT_MS, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const line = out.split('\n').reverse().find(row => row.startsWith(`chrome@${CHROME_VERSION} `));
+  if (!line) throw new Error('the Chrome for Testing install did not name its executable');
+  return line.slice(`chrome@${CHROME_VERSION} `.length).trim();
+}
+
 /** The real world: files, processes, the copy's page. Tests replace the lot. */
 function realDeps(env) {
   return {
@@ -156,14 +166,7 @@ function realDeps(env) {
       child.unref();
       return child.pid;
     },
-    installChrome(folder) {
-      const out = execFileSync('npx', ['--yes', BROWSERS_PACKAGE, 'install', `chrome@${CHROME_VERSION}`, '--path', folder], {
-        encoding: 'utf8', timeout: INSTALL_LIMIT_MS, stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      const line = out.split('\n').reverse().find(row => row.startsWith(`chrome@${CHROME_VERSION} `));
-      if (!line) throw new Error('the Chrome for Testing install did not name its executable');
-      return line.slice(`chrome@${CHROME_VERSION} `.length).trim();
-    },
+    installChrome: installChromeForTesting,
     buildWorker(checkout) {
       execFileSync('npm', ['run', 'build:worker-agent'], { cwd: checkout, stdio: 'ignore', timeout: INSTALL_LIMIT_MS });
     },
@@ -608,4 +611,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { main, parse, nonLoopbackAddress, browserVars, redact, CALL_METHODS, processRunsCopyOf };
+module.exports = { main, parse, nonLoopbackAddress, browserVars, redact, CALL_METHODS, processRunsCopyOf, installChromeForTesting };
