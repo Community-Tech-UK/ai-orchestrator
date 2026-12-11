@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-14-browser-gateway-input-controls_livetest.md",
+      "sha256": "05fb55e705c8f535f5785707302d6edb5b5f5e71f175becf4dd0a088939d9ed9",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-14-browser-gateway-input-controls_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-14-browser-gateway-input-controls_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-14-browser-gateway-input-controls_livetest_completed.md",
+      "sha256": "bd3a5c2f99dbbed94a393504b783e92b8496170f81e34dfbde6bafddc4b8cc59"
+    },
+    {
+      "relativePath": "2026-10-14-browser-gateway-input-controls_livetest_history_3c2546387285aa4d0620f8859ad56f2a1dc1700032fcfa2e2f7997184e17043c_completed.md",
+      "sha256": "73b7b1c6ba1b3264b63bc92049755c178bd043df5ba9558cd8977344192983a8"
+    }
+  ]
+}
