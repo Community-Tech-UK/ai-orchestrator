@@ -170,6 +170,11 @@ export function handleGetTaskStatus(
   }
 }
 
+/**
+ * Stores a helper's reported result. The listener answers with a summary only for a
+ * helper the completion path skips (an engine session); any other helper's result reaches
+ * the parent once, with its completion, so it is held and capped with its siblings' (LT-1293).
+ */
 export function handleReportResult(
   host: OrchestrationChildOpsHost,
   childId: string,
@@ -189,7 +194,7 @@ export function handleReportResult(
       if (response) {
         host.injectResponse(ctx.parentId!, 'child_result', true, {
           ...response,
-          message: `Child ${childId} reported result: ${response.summary}`,
+          message: `Child ${childId} reported its result.`,
         });
       }
     },

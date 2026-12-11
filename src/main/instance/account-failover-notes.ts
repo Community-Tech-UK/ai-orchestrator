@@ -4,6 +4,7 @@
  */
 
 import type { AccountFailoverOutcome } from '../providers/account-pool/account-failover-coordinator';
+import { switchByHandSentence } from '../cli/usage-limit-notice';
 
 export interface AccountFailoverNote {
   content: string;
@@ -29,11 +30,11 @@ export function accountFailoverNote(outcome: AccountFailoverOutcome, parked: boo
     // The pool moved to asking mid-switch: the offer notification went out, and the turn waits.
     return parked
       ? {
-          content: 'Usage limit reached. Another account is available: switch accounts from the session header to continue now, or this session resumes when the limit lifts.',
+          content: 'Usage limit reached. Another account is available: switch to it with the account button next to the model to continue now, or this session resumes when the limit lifts.',
           metadata: { providerLimitParked: true, accountFailover: true, accountFailoverOutcome: 'offered' },
         }
       : {
-          content: 'Usage limit reached. Another account is available: switch accounts from the session header, then send your message again.',
+          content: 'Usage limit reached. Another account is available: switch to it with the account button next to the model, then send your message again.',
           metadata: { accountFailover: true, accountFailoverOutcome: 'offered' },
         };
   }
@@ -42,25 +43,27 @@ export function accountFailoverNote(outcome: AccountFailoverOutcome, parked: boo
     const unchecked = "Usage limit reached. Couldn't check whether the other accounts in this pool are signed in because the check didn't finish in time, which usually means the computer is busy.";
     return parked
       ? {
-          content: `${unchecked} This session is parked and will resume when the limit lifts; to continue sooner, switch accounts from the session header.`,
+          content: `${unchecked} This session is parked and will resume when the limit lifts; to continue sooner, switch accounts with the account button next to the model.`,
           metadata: { providerLimitParked: true, accountFailover: true, accountFailoverOutcome: outcome.reason },
         }
       : {
-          content: `${unchecked} Switch accounts from the session header in a moment, or send your message again once the limit resets.`,
+          content: `${unchecked} Switch accounts with the account button next to the model in a moment, or send your message again once the limit resets.`,
           metadata: { accountFailover: true, accountFailoverOutcome: outcome.reason },
         };
   }
+  // Accounts Harness never picks by itself, which the user still can.
+  const byHand = outcome.reason === 'no-candidate' ? switchByHandSentence(outcome.byHand ?? []) : null;
   if (parked) {
     return {
       content: outcome.reason === 'no-candidate'
-        ? 'No other account in this pool is available, so this session is parked and will resume when the limit lifts.'
+        ? ['No other account can take over automatically, so this session is parked and will resume when the limit lifts.', byHand].filter(Boolean).join(' ')
         : 'The session could not be moved to another account, so it is parked and will resume when the limit lifts.',
       metadata: { providerLimitParked: true, accountFailover: true, accountFailoverOutcome: outcome.reason },
     };
   }
   return {
     content: outcome.reason === 'no-candidate'
-      ? 'Usage limit reached, and no other account in this pool is available right now.'
+      ? ['Usage limit reached, and no other account can take over automatically right now.', byHand, byHand && 'Then send your message again.'].filter(Boolean).join(' ')
       : 'Usage limit reached. The session could not be moved to another account; send your message again once the limit resets.',
     metadata: { accountFailover: true, accountFailoverOutcome: outcome.reason },
   };

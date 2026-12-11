@@ -65,6 +65,7 @@ describe('InstanceChildCompletionHandler: a settled parent closes its burst (pla
       terminateInstance: vi.fn().mockResolvedValue(undefined),
       getOrchestrationHandler: () => orchestration,
       storage: {
+        whenReported: async () => undefined,
         hasResult: () => true,
         storeFromOutputBuffer: vi.fn().mockResolvedValue(undefined),
         getChildSummary: async (childId: string) => ({

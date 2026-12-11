@@ -784,6 +784,23 @@ describe('OrchestrationHandler helper result payloads (13b)', () => {
     expect(data).not.toHaveProperty('message');
   });
 
+  it('child_completed points at stored findings, which the parent can no longer ask the closed helper for (LT-1293)', () => {
+    const orchestration = new OrchestrationHandler();
+    orchestration.registerInstance('parent-3', '/tmp', null);
+    orchestration.addChild('parent-3', 'child-3');
+    const injected = captureInjections(orchestration);
+
+    orchestration.notifyChildTerminated('parent-3', 'child-3', {
+      name: 'route-audit', summary: 'Found 5 gaps', success: true, conclusions: [], artifactCount: 5,
+    });
+
+    const data = responseData(injected.find((item) => item.includes('Action: child_completed'))!);
+    expect(data).toMatchObject({
+      artifactCount: 5,
+      getArtifacts: '{"action": "get_child_artifacts", "childId": "child-3"}',
+    });
+  });
+
   it('child_completed keeps its short message when the child left no result', () => {
     const orchestration = new OrchestrationHandler();
     orchestration.registerInstance('parent-2', '/tmp', null);

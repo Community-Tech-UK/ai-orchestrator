@@ -17,6 +17,14 @@ const delivered = (shown: ReturnType<typeof result>[], moreStored: number, other
   }).length;
 
 describe('the all-helpers-finished prompt', () => {
+  it('says how to read stored findings only when a listed result has some (LT-1293)', () => {
+    const hint = 'get_child_artifacts';
+    expect(formatAllChildrenCompleted([result('a', 10)])).not.toContain(hint);
+    const withFindings = formatAllChildrenCompleted([{ ...result('a', 10), artifactCount: 5 }]);
+    expect(withFindings).toContain('"artifactCount": 5');
+    expect(withFindings).toContain('{\\"action\\": \\"get_child_artifacts\\", \\"childId\\": \\"<childId>\\"}');
+  });
+
   it('shows every result when they fit', () => {
     const results = [result('a', 100), result('b', 200)];
     expect(capChildSummaries(results)).toEqual({ shown: results, moreStored: 0 });

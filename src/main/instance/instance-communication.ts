@@ -472,18 +472,21 @@ export class InstanceCommunicationManager extends EventEmitter {
     );
   }
 
-  private notifyChildTurnCompleted(instanceId: string, instance: Instance): void {
+  /** `heldOutput` settles once output queued before the child finished (a report_result among it) is handled (LT-1293). */
+  private notifyChildFinished(instanceId: string, instance: Instance, exitCode: number | null, heldOutput: Promise<void> | undefined): void {
     try {
-      const result = this.deps.onChildExit?.(instanceId, instance, 0);
+      const result = heldOutput
+        ? heldOutput.then(() => this.deps.onChildExit?.(instanceId, instance, exitCode))
+        : this.deps.onChildExit?.(instanceId, instance, exitCode);
       Promise.resolve(result).catch((error: unknown) => {
-        logger.error('Failed to notify parent about completed child turn', undefined, {
+        logger.error('Failed to notify parent about a finished child', undefined, {
           ...errorDiagnostic(error),
           instanceId,
           parentId: instance.parentId,
         });
       });
     } catch (error) {
-      logger.error('Failed to notify parent about completed child turn', undefined, {
+      logger.error('Failed to notify parent about a finished child', undefined, {
         ...errorDiagnostic(error),
         instanceId,
         parentId: instance.parentId,
@@ -1639,13 +1642,13 @@ export class InstanceCommunicationManager extends EventEmitter {
               instance.diffStats = diffStats;
               this.deps.queueUpdate(instanceId, normalizedStatus, instance.contextUsage, diffStats);
               if (notifyChildTurnCompleted) {
-                this.notifyChildTurnCompleted(instanceId, instance);
+                this.notifyChildFinished(instanceId, instance, 0, outputOrder.pending());
               }
             } catch (err) {
               logger.debug('computeDiff failed', { instanceId, ...errorDiagnostic(err) });
               this.deps.queueUpdate(instanceId, normalizedStatus, instance.contextUsage);
               if (notifyChildTurnCompleted) {
-                this.notifyChildTurnCompleted(instanceId, instance);
+                this.notifyChildFinished(instanceId, instance, 0, outputOrder.pending());
               }
             }
             return;
@@ -1654,7 +1657,7 @@ export class InstanceCommunicationManager extends EventEmitter {
 
         this.deps.queueUpdate(instanceId, normalizedStatus, instance.contextUsage);
         if (notifyChildTurnCompleted) {
-          this.notifyChildTurnCompleted(instanceId, instance);
+          this.notifyChildFinished(instanceId, instance, 0, outputOrder.pending());
         }
       }
     };
@@ -2303,7 +2306,7 @@ export class InstanceCommunicationManager extends EventEmitter {
 
         // Notify parent when a child instance exits
         if (instance.parentId && this.deps.onChildExit) {
-          this.deps.onChildExit(instanceId, instance, code);
+          this.notifyChildFinished(instanceId, instance, code, outputOrder.pending());
         }
 
         // NOTE: History archiving is handled exclusively by terminateInstance()

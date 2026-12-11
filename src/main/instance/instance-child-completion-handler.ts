@@ -43,6 +43,7 @@ interface ChildCompletionOrchestration {
       summary: string;
       success: boolean;
       conclusions: string[];
+      artifactCount?: number;
     }>,
     options?: { othersStillRunning?: boolean; moreStored?: number },
   ): void;
@@ -54,6 +55,7 @@ interface ChildCompletionTaskManager {
 }
 
 interface ChildCompletionStorage {
+  whenReported(childId: string): Promise<void>;
   hasResult(childId: string): boolean;
   storeFromOutputBuffer(
     childId: string,
@@ -151,6 +153,8 @@ export class InstanceChildCompletionHandler {
     const taskManager = this.deps.taskManager ?? getTaskManager();
     const storage = this.deps.storage ?? getChildResultStorage();
 
+    // A report_result parsed just before the turn ended may still be storing; its result is the one the parent gets.
+    await storage.whenReported(childId);
     if (!storage.hasResult(childId)) {
       const task = taskManager.getTaskByChildId(childId);
       const summary = this.buildFallbackSummary(child);
@@ -181,6 +185,7 @@ export class InstanceChildCompletionHandler {
           summary: childSummaryData.summary,
           success: childSummaryData.success,
           conclusions: childSummaryData.conclusions,
+          ...(childSummaryData.artifactCount > 0 ? { artifactCount: childSummaryData.artifactCount } : {}),
         }
       : undefined;
 
@@ -361,22 +366,24 @@ export class InstanceChildCompletionHandler {
     if (!canNotify()) return;
     const completedIds = orchestration.getCompletedChildIds(parentId);
     const pendingIds = this.batcher.takeUnreported(parentId, completedIds);
+    const heldNames = this.batcher.takeNames(parentId, pendingIds);
     const summaries = await Promise.all(
       pendingIds.map(async (cId) => {
+        const name = heldNames.get(cId) || this.deps.getInstance(cId)?.displayName || cId;
         try {
           const s = await storage.getChildSummary(cId);
-          const inst = this.deps.getInstance(cId);
           return {
             childId: cId,
-            name: inst?.displayName || s?.childId || cId,
+            name,
             summary: s?.summary || 'No summary available',
             success: s?.success ?? false,
             conclusions: s?.conclusions || [],
+            ...(s && s.artifactCount > 0 ? { artifactCount: s.artifactCount } : {}),
           };
         } catch {
           return {
             childId: cId,
-            name: cId,
+            name,
             summary: 'Failed to retrieve summary',
             success: false,
             conclusions: [],

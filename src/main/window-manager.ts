@@ -4,7 +4,7 @@
 
 import { execFile } from 'child_process';
 import * as fs from 'fs';
-import { app, BrowserWindow, screen, Menu, shell, clipboard, nativeImage, session } from 'electron';
+import { app, BrowserWindow, dialog, screen, Menu, shell, clipboard, nativeImage, session } from 'electron';
 import type { WebContents } from 'electron';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
@@ -18,10 +18,15 @@ import { USER_ACTION_DEFAULT_BODY } from './notifications/user-action-notificati
 import type { UserActionRequest } from './orchestration/orchestration-handler.types';
 import { getNotificationService } from './notifications/notification-service';
 import { isAppDocumentNavigation } from './window-navigation-policy';
+import { getRendererHeartbeatMonitor, HIDDEN_HEARTBEAT_STALL_THRESHOLD_MS } from './logging/renderer-heartbeat-monitor';
+import { BOOT_HEARTBEAT_TIMEOUT_MS, ERR_ABORTED, isAbortedLoadError, WindowRecoveryController, type WindowRecoveryReport } from './window-recovery';
 
 const logger = getLogger('WindowManager');
 const SAMPLE_DURATION_SECONDS = 5;
 const SAMPLE_INTERVAL_MS = 10;
+
+/** What the main window hosts. Resolved once: the window's current URL is not the app document (see reloadAppDocument). */
+type AppDocument = { kind: 'url'; url: string } | { kind: 'file'; indexPath: string };
 
 function resolveWindowIconPath(): string | undefined {
   if (process.platform === 'darwin') {
@@ -39,13 +44,44 @@ function resolveWindowIconPath(): string | undefined {
 
 export class WindowManager {
   private mainWindow: BrowserWindow | null = null;
+  /** Start-up opens the first window after every other start-up step; until then nothing else may open one. */
+  private firstWindowOpened = false;
   private isDev: boolean;
   private sampleCaptureInFlight = new Set<number>();
   private readonly mainEventBus: MainEventBus;
   private readonly electronWindowTransport: ElectronWindowTransport;
+  private readonly appDocument: AppDocument;
+  private readonly appUrl: string;
+  private readonly recovery: WindowRecoveryController;
+  private ownerMenuItems: Electron.MenuItemConstructorOptions[] = [];
 
   constructor() {
     this.isDev = process.env['NODE_ENV'] === 'development' || !app.isPackaged;
+    if (this.isDev) {
+      // Development: the Angular dev server.
+      this.appDocument = { kind: 'url', url: `http://localhost:${process.env['PORT'] || '4567'}` };
+      this.appUrl = this.appDocument.url;
+    } else {
+      const indexPath = path.join(__dirname, '../renderer/browser/index.html');
+      this.appDocument = { kind: 'file', indexPath };
+      this.appUrl = pathToFileURL(indexPath).href;
+    }
+    this.recovery = new WindowRecoveryController({
+      reload: (reason) => this.reloadAppDocument(reason),
+      recreate: () => this.recreateMainWindow(),
+      giveUp: () => this.showRecoveryFailedDialog(),
+      hasBeatSince: (since) => {
+        const window = this.mainWindow;
+        return !!window && !window.isDestroyed() && getRendererHeartbeatMonitor().hasBeatSince(window.webContents.id, since);
+      },
+      bootTimeoutMs: () => {
+        const window = this.mainWindow;
+        // A hidden window's timers are throttled, so its renderer gets the hidden stall allowance.
+        return window && !window.isDestroyed() && window.isVisible() && !window.isMinimized()
+          ? BOOT_HEARTBEAT_TIMEOUT_MS : HIDDEN_HEARTBEAT_STALL_THRESHOLD_MS;
+      },
+      writeReport: (report) => this.writeCrashArtifact(report),
+    });
     this.mainEventBus = getMainEventBus();
     this.electronWindowTransport = new ElectronWindowTransport(() => this.mainWindow?.webContents);
     this.mainEventBus.addTransport(this.electronWindowTransport);
@@ -61,6 +97,7 @@ export class WindowManager {
   async createMainWindow(): Promise<BrowserWindow> {
     const { width, height } = screen.getPrimaryDisplay().workAreaSize;
     const isMac = process.platform === 'darwin';
+    this.firstWindowOpened = true;
 
     this.mainWindow = new BrowserWindow({
       width: Math.min(1400, width * 0.9),
@@ -115,27 +152,12 @@ export class WindowManager {
       this.createMacMenu();
     }
 
-    // Load the app
-    let appUrl: string;
-    if (this.isDev) {
-      // Development: load from Angular dev server
-      // Check both ports in case start:fresh was used
-      const port = process.env['PORT'] || '4567';
-      appUrl = `http://localhost:${port}`;
-      await this.mainWindow.loadURL(appUrl);
-
-      // Don't auto-open DevTools - user can open with Cmd+Option+I if needed
-      // this.mainWindow.webContents.openDevTools();
-    } else {
-      // Production: load built files
-      const indexPath = path.join(__dirname, '../renderer/browser/index.html');
-      appUrl = pathToFileURL(indexPath).href;
-      await this.mainWindow.loadFile(indexPath);
-    }
-
-    // Handle window closed
-    this.mainWindow.on('closed', () => {
+    // Handle window closed. Recovery can replace the window, so only forget it if it is still the main one.
+    const window = this.mainWindow;
+    window.on('closed', () => {
+      if (this.mainWindow !== window) return;
       this.mainWindow = null;
+      this.recovery.windowClosed();
     });
 
     // Show context menu on right-click (Electron doesn't show one by default)
@@ -200,7 +222,7 @@ export class WindowManager {
     // including a relative link resolved against the file:// base URL, would
     // replace the whole UI with a blank error page.
     this.mainWindow.webContents.on('will-navigate', (event, url) => {
-      if (!isAppDocumentNavigation(url, appUrl)) {
+      if (!isAppDocumentNavigation(url, this.appUrl)) {
         event.preventDefault();
         logger.warn('Blocked main window navigation away from the app', { url });
       }
@@ -214,7 +236,110 @@ export class WindowManager {
       return { action: 'deny' };
     });
 
-    return this.mainWindow;
+    // Load last, so a failing first load still has every handler above. A load cut short by a newer one is no failure.
+    await this.loadAppDocument(window).catch((error: unknown) => { if (!isAbortedLoadError(error)) throw error; });
+    return window;
+  }
+
+  /** Start-up and Dock opening: a page that does not load goes to window recovery (quitting would stop every session). */
+  async openMainWindow(): Promise<void> {
+    try {
+      await this.createMainWindow();
+    } catch (error) {
+      // Electron's load errors carry a numeric errno; anything else is a fault in setting the window up, still fatal.
+      if (typeof (error as { errno?: unknown } | null)?.errno !== 'number') throw error;
+      if (!this.mainWindow || this.mainWindow.isDestroyed()) return void logger.info('Window closed during its first load');
+      logger.warn('The window did not load; window recovery takes over', { error: String(error) });
+      this.recovery.requestRecovery('first-load-failed', String(error));
+    }
+  }
+
+  /**
+   * Loads the app document into the main window, creating a window if there is none. This is the only way the
+   * window is reloaded: `webContents.reload()` reloads the current URL, and Angular's router rewrites that to the
+   * renderer directory (`<base href="./">` plus path routing), which does not load.
+   */
+  async reloadAppDocument(reason: string): Promise<void> {
+    const window = this.mainWindow;
+    if (!window || window.isDestroyed()) {
+      logger.info('No main window to reload; creating one', { reason });
+      await this.createMainWindow();
+      return;
+    }
+    logger.info('Loading the app document into the main window', { reason, previousUrl: window.webContents.getURL() });
+    // The old renderer's beats must not count as the new one checking in.
+    getRendererHeartbeatMonitor().forget(window.webContents.id);
+    await this.loadAppDocument(window);
+  }
+
+  /** James asked for the window back (View menu, Dock menu). Starts window recovery with a full retry budget. */
+  async reloadMainWindow(reason: string): Promise<void> {
+    // A window opened now would be orphaned by start-up's own, and would call IPC handlers not yet registered.
+    if (!this.firstWindowOpened) throw new Error('Harness is still starting. It opens the window when it is ready.');
+    await this.recovery.reloadNow(reason);
+  }
+
+  /** The window dialogs attach to, opened and shown if need be (on macOS a parentless dialog blocks the main process). */
+  async windowForDialog(): Promise<BrowserWindow | null> {
+    if (!this.firstWindowOpened) return null;
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) await this.reloadMainWindow('a dialog needs a window');
+    const window = this.mainWindow;
+    if (!window || window.isDestroyed()) return null;
+    // A security question has to be seen, and a sheet on a hidden or minimised window is not.
+    if (window.isMinimized()) window.restore();
+    if (!window.isVisible()) window.show();
+    return window;
+  }
+
+  /** Extra items for the macOS app menu, placed after Settings. Owned by the owner pause controls. */
+  setOwnerMenuItems(items: Electron.MenuItemConstructorOptions[]): void {
+    this.ownerMenuItems = items;
+    if (process.platform === 'darwin' && this.mainWindow) this.createMacMenu();
+  }
+
+  private loadAppDocument(window: BrowserWindow): Promise<void> {
+    return this.appDocument.kind === 'url' ? window.loadURL(this.appDocument.url) : window.loadFile(this.appDocument.indexPath);
+  }
+
+  /** Same path as clicking the Dock icon with no window: a new window, then the dead one is closed. */
+  private async recreateMainWindow(): Promise<void> {
+    const previous = this.mainWindow;
+    try {
+      // Create first: on Windows and Linux closing the last window quits Harness.
+      await this.createMainWindow();
+      logger.warn('Replaced the main window during recovery');
+    } finally {
+      if (previous && !previous.isDestroyed() && previous !== this.mainWindow) previous.destroy();
+    }
+  }
+
+  private showRecoveryFailedDialog(): void {
+    const parent = this.mainWindow;
+    // Attached to the blank window: a macOS dialog with no parent would block the main process, and the work with it.
+    if (!parent || parent.isDestroyed()) return void logger.warn('No window to show the window recovery message on');
+    const detail = process.platform === 'darwin'
+      ? 'Your sessions and queue runs are still running. To get the window back, choose "Reload window" from the Harness menu or from the Harness icon in the Dock, or close this window and click the Harness icon in the Dock.'
+      : 'Your sessions and queue runs are still running. Quit Harness and open it again to get the window back.';
+    parent.show();
+    void dialog.showMessageBox(parent, {
+      type: 'warning', title: 'Harness', message: 'The Harness window could not be brought back.', detail, buttons: ['OK'],
+    }).catch((error: unknown) => {
+      logger.error('Could not show the window recovery dialog', error instanceof Error ? error : undefined);
+    });
+  }
+
+  /** Auto-writes a redacted crash artefact so crashes are captured even when James never exports one. */
+  private writeCrashArtifact(windowRecovery?: WindowRecoveryReport): void {
+    // Import lazily to avoid a circular reference at module load time.
+    void import('./diagnostics/operator-artifact-exporter').then(({ OperatorArtifactExporter }) => {
+      return OperatorArtifactExporter.getInstance().export({ force: true }, windowRecovery ? { windowRecovery } : {});
+    }).then((result) => {
+      logger.info('Auto-wrote crash artifact after renderer crash', { bundlePath: result.bundlePath, recoveryOutcome: windowRecovery?.outcome });
+    }).catch((err: unknown) => {
+      logger.warn('Failed to auto-write crash artifact', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
   }
 
   private configurePermissions(): void {
@@ -274,31 +399,17 @@ export class WindowManager {
         reason: details.reason,
         exitCode: details.exitCode,
       });
+      if (window !== this.mainWindow) return;
 
-      // Auto-write a redacted crash artifact so crashes are captured even
-      // when the user never manually triggers an export. Import lazily to
-      // avoid a circular reference at module load time.
-      void import('./diagnostics/operator-artifact-exporter').then(({ OperatorArtifactExporter }) => {
-        return OperatorArtifactExporter.getInstance().export({ force: true });
-      }).then((result) => {
-        logger.info('Auto-wrote crash artifact after renderer crash', { bundlePath: result.bundlePath });
-      }).catch((err: unknown) => {
-        logger.warn('Failed to auto-write crash artifact', {
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
-
-      // For unclean exits (crash/killed) attempt to reload the window so the
-      // user sees a recoverable state instead of a permanently dead window.
-      // "clean-exit" is the only intentional exit reason — don't reload it.
-      if (details.reason !== 'clean-exit') {
-        logger.info('Attempting renderer reload after unclean renderer exit', { reason: details.reason });
-        setTimeout(() => {
-          if (!window.isDestroyed()) {
-            window.webContents.reload();
-          }
-        }, 1000);
+      // "clean-exit" is the only intentional exit reason: record it, don't reload.
+      if (details.reason === 'clean-exit') {
+        this.writeCrashArtifact();
+        return;
       }
+      // Crash/killed/oom: bring the window back. The crash artefact is written when recovery
+      // finishes, so it records what recovery did.
+      getRendererHeartbeatMonitor().forget(window.webContents.id);
+      this.recovery.requestRecovery(`render-process-gone:${details.reason}`, `exit code ${details.exitCode}`);
     });
 
     window.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -309,6 +420,14 @@ export class WindowManager {
         validatedURL,
         isMainFrame,
       });
+      // ERR_ABORTED fires for a load superseded by a newer one, which is not a failure.
+      if (isMainFrame && errorCode !== ERR_ABORTED && window === this.mainWindow) {
+        this.recovery.requestRecovery('did-fail-load', `${errorCode} ${errorDescription}`);
+      }
+    });
+
+    window.webContents.on('did-finish-load', () => {
+      if (window === this.mainWindow) this.recovery.loadFinished();
     });
   }
 
@@ -433,6 +552,9 @@ export class WindowManager {
             }
           },
           { type: 'separator' },
+          ...(this.ownerMenuItems.length > 0
+            ? [...this.ownerMenuItems, { type: 'separator' } satisfies Electron.MenuItemConstructorOptions]
+            : []),
           { role: 'services' },
           { type: 'separator' },
           { role: 'hide' },
@@ -471,8 +593,9 @@ export class WindowManager {
       {
         label: 'View',
         submenu: [
-          { role: 'reload' },
-          { role: 'forceReload' },
+          // Not the reload roles: they reload the current URL, which is not the app document.
+          { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => { void this.reloadMainWindow('menu:reload'); } },
+          { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: () => { void this.reloadMainWindow('menu:force-reload'); } },
           { role: 'toggleDevTools' },
           { type: 'separator' },
           { role: 'resetZoom' },

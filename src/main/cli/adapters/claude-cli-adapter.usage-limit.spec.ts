@@ -37,7 +37,7 @@ interface Options {
   guard?: boolean;
   autoResume?: boolean;
   account?: ResolvedAccountRoute;
-  failover?: 'switch';
+  failover?: 'switch' | 'none-left';
 }
 
 function setup(options: Options = {}) {
@@ -68,6 +68,19 @@ function setup(options: Options = {}) {
         offer: vi.fn(),
         shouldSwitchPreemptively: () => false,
         release: vi.fn(),
+      },
+    } as never : {}),
+    ...(options.failover === 'none-left' ? {
+      accountFailover: {
+        plan: () => ({ kind: 'none', reason: 'no-candidate' }),
+        perform: vi.fn(),
+        offer: vi.fn(),
+        shouldSwitchPreemptively: () => false,
+        release: vi.fn(),
+        explainNoCandidate: () => ({
+          considered: [{ profileId: 'legacy', vetoReason: 'automation-disallowed' }, { profileId: 'adapt', vetoReason: 'parked' }],
+          byHand: [{ id: 'legacy', label: 'ClaudeSUAS' }],
+        }),
       },
     } as never : {}),
   });
@@ -181,6 +194,20 @@ describe('Claude usage limit: one message', () => {
     expect(content).not.toContain('What to do:');
     expect(h.outputs[0].metadata).toMatchObject({ rateLimit: true, accountFailover: true });
     expect(h.outputs[0].metadata).not.toHaveProperty('providerLimitParked');
+  });
+
+  it('says no other account can take over, and names the one the user can still pick, when Harness has to wait', () => {
+    const h = run({ account: route('work-1', 'Work'), failover: 'none-left' });
+    h.feed(rejected({ rateLimitType: 'five_hour' }));
+
+    expect(h.messages()).toHaveLength(1);
+    const [content] = h.messages();
+    expect(content).toContain('Your Work Claude account has used its current allowance.');
+    expect(content).toContain('What to do: No other Claude account can take over automatically. To carry on now, switch this session to '
+      + 'ClaudeSUAS with the account button next to the model; Harness uses ClaudeSUAS only when you pick it.');
+    expect(content).toContain('Harness will pick this session up again once the allowance resets.');
+    expect(content).not.toContain('or switch account');
+    expect(h.handler.isParked(INSTANCE)).toBe(true);
   });
 
   it('still tells the user, by the adapter alone, when nothing is holding the session', () => {

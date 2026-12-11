@@ -21,6 +21,9 @@
  * `reportedChildIds` (second half of 17.1) also lives here: `takeUnreported`
  * is what keeps a second wave's synthesis listing only its own children.
  *
+ * A held child is closed while it waits, so its name is kept apart from the
+ * held result until the synthesis takes it (`takeNames`, LT-1294).
+ *
  * Plain class, owned by `InstanceChildCompletionHandler`; no singleton. Batch
  * state is dropped when the batch completes or its timer fires. If the parent
  * is gone, delivery is suppressed by the admission service exactly as before,
@@ -38,6 +41,8 @@ export interface ChildCompletionResultData {
   summary: string;
   success: boolean;
   conclusions: string[];
+  /** Findings the helper stored with its report; present only when there are some. */
+  artifactCount?: number;
 }
 
 export type ChildBatchDecision = 'send-now' | 'hold' | 'final';
@@ -61,6 +66,7 @@ interface ParentBatchState {
   held: Map<string, ChildCompletionResultData | undefined>;
   holdTimer: ReturnType<typeof setTimeout> | null;
   reported: Set<string>;
+  names: Map<string, string>;
 }
 
 export class ChildCompletionBatcher {
@@ -129,6 +135,7 @@ export class ChildCompletionBatcher {
     if (this.disposed) return;
     const state = this.state(parentId);
     state.held.set(childId, resultData);
+    if (resultData) state.names.set(childId, resultData.name);
     if (!state.holdTimer) {
       const timer = setTimeout(() => this.releaseAllHeld(parentId), CHILD_BATCH_MAX_HOLD_MS);
       if (typeof timer.unref === 'function') timer.unref();
@@ -141,6 +148,7 @@ export class ChildCompletionBatcher {
     const state = this.parents.get(parentId);
     if (!state) return;
     state.reported.add(childId);
+    state.names.delete(childId);
     if (state.held.delete(childId)) this.clearTimerIfIdle(state);
   }
 
@@ -161,10 +169,24 @@ export class ChildCompletionBatcher {
     return fresh;
   }
 
+  /** The names held children had when they finished, removed as they are taken. */
+  takeNames(parentId: string, childIds: string[]): Map<string, string> {
+    const names = new Map<string, string>();
+    const state = this.parents.get(parentId);
+    if (!state) return names;
+    for (const id of childIds) {
+      const name = state.names.get(id);
+      if (name === undefined) continue;
+      names.set(id, name);
+      state.names.delete(id);
+    }
+    return names;
+  }
+
   /**
    * The parent's whole child set has finished (remaining count reached zero).
    * Drops burst/held/timer state; `reported` is kept so a later wave's
-   * synthesis lists only its own children.
+   * synthesis lists only its own children, and `names` so it can name them.
    */
   noteParentSettled(parentId: string): void {
     const state = this.parents.get(parentId);
@@ -207,6 +229,7 @@ export class ChildCompletionBatcher {
         held: new Map<string, ChildCompletionResultData | undefined>(),
         holdTimer: null,
         reported: new Set<string>(),
+        names: new Map<string, string>(),
       };
       this.parents.set(parentId, state);
     }
@@ -231,6 +254,7 @@ export class ChildCompletionBatcher {
       if (state.held.has(id)) {
         released.push([id, state.held.get(id)]);
         state.held.delete(id);
+        state.names.delete(id);
       }
     }
     this.clearTimerIfIdle(state);
@@ -244,6 +268,7 @@ export class ChildCompletionBatcher {
     const state = this.parents.get(parentId);
     if (!state) return;
     const released = Array.from(state.held.entries());
+    for (const [id] of released) state.names.delete(id);
     state.held.clear();
     state.bursts.clear();
     state.openBurst = null;

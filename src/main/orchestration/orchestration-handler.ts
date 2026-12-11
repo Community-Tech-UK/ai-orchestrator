@@ -56,7 +56,8 @@ import type {
   ChildTerminationResult,
   CompletedChildSummary,
 } from './orchestration-handler.types';
-import { buildAllChildrenCompletedData } from './all-children-completed-message';
+import { buildAllChildrenCompletedData, storedFindingsCommand } from './all-children-completed-message';
+import type { ChildCompletionResultData } from './child-completion-batcher';
 import { isParentUnavailableSuppression, OrchestrationResponseDelivery } from './orchestration-response-delivery';
 import { UserActionLifecycle, type UserActionChannel } from './user-action-lifecycle';
 import { computeCommandSignature } from './orchestration-command-signature';
@@ -1056,7 +1057,7 @@ export class OrchestrationHandler extends EventEmitter {
   notifyChildTerminated(
     parentId: string,
     childId: string,
-    resultData?: { name: string; summary: string; success: boolean; conclusions: string[] },
+    resultData?: ChildCompletionResultData,
     options?: { deliver?: boolean },
   ): ChildTerminationResult {
     const ctx = this.contexts.get(parentId);
@@ -1086,7 +1087,7 @@ export class OrchestrationHandler extends EventEmitter {
   deliverChildCompleted(
     parentId: string,
     childId: string,
-    resultData?: { name: string; summary: string; success: boolean; conclusions: string[] },
+    resultData?: ChildCompletionResultData,
   ): void {
     const responseData: Record<string, unknown> = { childId };
     if (resultData) {
@@ -1094,6 +1095,10 @@ export class OrchestrationHandler extends EventEmitter {
       responseData['summary'] = resultData.summary;
       responseData['success'] = resultData.success;
       responseData['conclusions'] = resultData.conclusions;
+      if (resultData.artifactCount) {
+        responseData['artifactCount'] = resultData.artifactCount;
+        responseData['getArtifacts'] = storedFindingsCommand(childId);
+      }
     } else {
       responseData['message'] = 'Child instance terminated';
     }

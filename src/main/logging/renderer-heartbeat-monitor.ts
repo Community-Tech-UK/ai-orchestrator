@@ -7,7 +7,9 @@
  * Electron's `unresponsive` event misses when the user isn't interacting
  * (the "7-hour silent freeze" class of incident). Log-only by design: it
  * writes a stall entry when beats stop and a recovery entry (with the outage
- * duration) when they resume, giving every freeze a diagnosis trail. A
+ * duration) when they resume, giving every freeze a diagnosis trail. (Window
+ * recovery reads `hasBeatSince()` to tell a renderer that never booted after a
+ * load from one that is merely slow; it never acts on a late beat.) A
  * renderer whose last beat said its document was hidden is judged against a
  * longer threshold, because Chromium throttles hidden timers (LT-022).
  */
@@ -112,6 +114,12 @@ export class RendererHeartbeatMonitor {
   /** Whether the renderer is currently tracked at all. */
   isTracking(senderId: number): boolean {
     return this.entries.has(senderId);
+  }
+
+  /** Whether a renderer has sent a heartbeat at or after `since` (window recovery's boot check). */
+  hasBeatSince(senderId: number, since: number): boolean {
+    const entry = this.entries.get(senderId);
+    return !!entry && entry.lastBeatAt >= since;
   }
 
   private ensureWatchdog(): void {

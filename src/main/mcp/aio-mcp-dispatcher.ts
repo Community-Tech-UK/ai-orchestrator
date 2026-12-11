@@ -112,7 +112,7 @@ function formatHelp(): string {
     '  copilot-account     Inspect Copilot profiles and workspace routing',
     '  loop                List parked loops and resume one',
     '  plan-queue          See who owns each Plan Queue run, move one, list or discard set-aside jobs, read Queue health',
-    '  pause               Check, hold or release new work',
+    '  pause               Check, hold or release new work; outside a session, pause, restart or resume Harness',
     '  about               Print the running build and database migration levels (Settings > Health > About)',
     '  cost-history        Check, run or undo the Claude cost history restoration (the Costs page card)',
     '  session             Move a session this session started to another provider (set-provider)',

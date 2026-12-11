@@ -72,6 +72,60 @@ describe('announceUsageLimit', () => {
       expect(emit).not.toHaveBeenCalled();
     });
 
+    it('adds, once, that no other account can take over when the window was announced without it', () => {
+      const emit = vi.fn();
+      const noneLeft: UsageLimitHandling = { ...parked, noOtherAccount: { byHand: ['ClaudeSUAS'] } } as UsageLimitHandling;
+      const transcript: OutputMessage[] = [earlier({ provider: 'claude', accountProfileId: 'work-1', resetAt: FIVE_PM, now: NOON.getTime() - 60_000 })];
+      announceUsageLimit((instanceId, content, metadata) => {
+        emit(instanceId, content, metadata);
+        transcript.push({ id: 'added', timestamp: NOON.getTime(), type: 'system', content, metadata });
+      }, announcement({ transcript, handling: noneLeft }));
+
+      expect(emit).toHaveBeenCalledTimes(1);
+      const [, content, metadata] = emit.mock.calls[0];
+      expect(content).toBe('No other Claude account can take over automatically. To carry on now, switch this session to ClaudeSUAS '
+        + 'with the account button next to the model; Harness uses ClaudeSUAS only when you pick it. '
+        + 'Harness will pick this session up again once the allowance resets.');
+      // The window it follows up, unchanged, so it can never stand for a later refusal.
+      expect(metadata).toMatchObject({ providerLimitParked: true, usageLimitWindow: transcript[0].metadata?.[USAGE_LIMIT_WINDOW_KEY] });
+      expect(metadata).not.toHaveProperty('errorPresentation');
+
+      // The same park reported again adds nothing more.
+      announceUsageLimit(emit, announcement({ transcript, handling: noneLeft }));
+      expect(emit).toHaveBeenCalledTimes(1);
+    });
+
+    it('still announces a fresh refusal after the reset, when the follow-up came from a turn error with no reset time', () => {
+      const emit = vi.fn();
+      const noneLeft: UsageLimitHandling = { ...parked, noOtherAccount: { byHand: [] } } as UsageLimitHandling;
+      // Claude's note named a 17:00 reset; the failed turn's error named none.
+      const transcript: OutputMessage[] = [earlier({ provider: 'claude', accountProfileId: 'work-1', resetAt: FIVE_PM, now: NOON.getTime() - 60_000 })];
+      const sink = (instanceId: string, content: string, metadata: Record<string, unknown>) => {
+        emit(instanceId, content, metadata);
+        transcript.push({ id: `n${transcript.length}`, timestamp: Date.now(), type: 'system', content, metadata });
+      };
+      vi.setSystemTime(new Date(2026, 9, 20, 16, 30));
+      announceUsageLimit(sink, announcement({ transcript, handling: noneLeft, resetAt: undefined }));
+      expect(emit).toHaveBeenCalledTimes(1);
+
+      // 17:20: the window reset at 17:00 and the account is refused again.
+      vi.setSystemTime(new Date(2026, 9, 20, 17, 20));
+      announceUsageLimit(sink, announcement({ transcript, resetAt: new Date(2026, 9, 20, 22).getTime() }));
+      expect(emit).toHaveBeenCalledTimes(2);
+      expect(emit.mock.calls[1][1]).toContain('has used its current allowance.');
+    });
+
+    it('adds nothing when the window note already gave that advice', () => {
+      const emit = vi.fn();
+      const noneLeft: UsageLimitHandling = { ...parked, noOtherAccount: { byHand: [] } } as UsageLimitHandling;
+      const first = vi.fn();
+      announceUsageLimit(first, announcement({ handling: noneLeft }));
+      const [, content, metadata] = first.mock.calls[0];
+      const transcript: OutputMessage[] = [{ id: 'note', timestamp: NOON.getTime(), type: 'system', content, metadata }];
+      announceUsageLimit(emit, announcement({ transcript, handling: noneLeft }));
+      expect(emit).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['another account', { provider: 'claude', accountProfileId: 'home-2', resetAt: FIVE_PM, now: NOON.getTime() - 10 * 60_000 }],
       ['another provider', { provider: 'codex', accountProfileId: 'work-1', resetAt: FIVE_PM, now: NOON.getTime() - 10 * 60_000 }],

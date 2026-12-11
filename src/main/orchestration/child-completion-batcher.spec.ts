@@ -134,6 +134,32 @@ describe('ChildCompletionBatcher', () => {
       expect(batcher.takeUnreported('p', ['a', 'b', 'c'])).toEqual(['c']);
     });
 
+    it('keeps a held child\'s name through the batch ending and gives it once (LT-1294)', () => {
+      batcher.noteSpawn('p', 'a', 0);
+      batcher.noteSpawn('p', 'b', 100);
+      expect(batcher.decide('p', 'a', { success: true })).toBe('hold');
+      batcher.hold('p', 'a', { ...result, name: 'Helper A' });
+      expect(batcher.decide('p', 'b', { success: true })).toBe('final');
+      batcher.noteParentSettled('p');
+
+      expect(batcher.takeUnreported('p', ['a', 'b'])).toEqual(['a', 'b']);
+      expect(batcher.takeNames('p', ['a', 'b'])).toEqual(new Map([['a', 'Helper A']]));
+      expect(batcher.takeNames('p', ['a'])).toEqual(new Map());
+    });
+
+    it('drops a held name once its result is delivered on its own', () => {
+      batcher.noteSpawn('p', 'a', 0);
+      batcher.noteSpawn('p', 'b', 100);
+      batcher.noteSpawn('p', 'c', 200);
+      batcher.hold('p', 'a', { ...result, name: 'Helper A' });
+      batcher.hold('p', 'b', { ...result, name: 'Helper B' });
+      batcher.markReported('p', 'a');
+      vi.advanceTimersByTime(CHILD_BATCH_MAX_HOLD_MS);
+
+      expect(released.map((entry) => entry.resultData?.name)).toEqual(['Helper B']);
+      expect(batcher.takeNames('p', ['a', 'b'])).toEqual(new Map());
+    });
+
     it('markReported drops a held copy so the timer never re-delivers it', () => {
       batcher.noteSpawn('p', 'a', 0);
       batcher.noteSpawn('p', 'b', 100);

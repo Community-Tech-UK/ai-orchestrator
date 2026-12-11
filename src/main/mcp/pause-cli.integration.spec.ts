@@ -10,6 +10,9 @@ import { runPauseCli } from './pause-cli';
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }));
 
+/** The environment a Harness session gives its command line. */
+const env = { AI_ORCHESTRATOR_ORCHESTRATOR_TOOLS_SOCKET: '/tmp/s.sock', AI_ORCHESTRATOR_INSTANCE_ID: 'caller', AI_ORCHESTRATOR_ORCHESTRATOR_TOOLS_CAPABILITY: 'cap' };
+
 describe('pause CLI through the parent dispatcher', () => {
   let db: SqliteDriver;
   let service: GlobalPauseService;
@@ -32,9 +35,9 @@ describe('pause CLI through the parent dispatcher', () => {
     params: { instanceId, payload: {} } });
   it('holds and releases new queue work through the real parent dispatch', async () => {
     const client = { call: (method: string) => request(method) };
-    await runPauseCli(['hold'], { client, stdout: () => undefined });
+    await runPauseCli(['hold'], { client, env, stdout: () => undefined });
     expect(admission.check('queue-job').allowed).toBe(false);
-    await runPauseCli(['release'], { client, stdout: () => undefined });
+    await runPauseCli(['release'], { client, env, stdout: () => undefined });
     expect(admission.check('queue-job').allowed).toBe(true);
   });
   it('cannot release or resume restart pause, and status omits saved notes', async () => {
