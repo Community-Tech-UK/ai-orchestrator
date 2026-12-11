@@ -13876,7 +13876,7 @@ On the test Mac (copy built from this worktree, load 24 to 36 on 10 cores) the f
 
 ### LT-1118 — a dev app started on the test Mac cannot find the `aio-mcp` helper, so its sessions get no marker and no orchestrator tools
 
-**Status: reproduced live 14 November 2026; not repaired. Test tooling and path lookup, found while running the leftover-programs live checks.**
+**Status: reproduced live 14 November 2026; not reproduced on 10 December 2026 on a build with the LT-1103 path change (retest below). Test tooling and path lookup, found while running the leftover-programs live checks.**
 
 ### Observed behaviour
 
@@ -13911,6 +13911,10 @@ lists the orchestrator tools (`list_host_processes`), and `app.log` shows no `Or
 ### Second reproduction, 14 November 2026
 
 The agent-issued pairing live checks hit the same fault independently (`dev-app.js start --port 9755`, test Mac): two yolo Claude sessions had no `AIO_MCP` or `AI_ORCHESTRATOR_*` variables, `$AIO_MCP remote-nodes pair` found nothing, and ToolSearch did not list `issue_remote_node_pairing`. The root cause is the one above (`resolveAioMcpCliPath`, `src/main/util/aio-mcp-cli-path.ts`, working folder `/` under `open`). Evidence: [agent-issued pairing live checks](2026-11-07-agent-issued-remote-node-pairing_plan_livetest.md).
+
+### Retest, 10 December 2026
+
+A copy started with `dev-app.js start --port 9588` (test Mac) from the agent-issued pairing queue worktree, which contains the candidate beside the compiled file in `src/main/util/aio-mcp-cli-path.ts`, and whose start builds the helper (`remote-run.sh`, `npm run build:aio-mcp-dist`). A yolo Claude session in it had `AIO_MCP` and `AI_ORCHESTRATOR_INSTANCE_ID` set, `$AIO_MCP remote-nodes pair` ran (exit 0), ToolSearch listed `mcp__orchestrator__issue_remote_node_pairing` and the call worked, and the copy's `app.log` had no `Orchestrator-tools MCP not configured` line. The required behaviour above holds on that build; the owner can close the item once it is satisfied the fix is on the base branch. Evidence: [agent-issued pairing live checks](2026-11-07-agent-issued-remote-node-pairing_plan_livetest.md#evidence-run--2026-12-10).
 
 <a id="lt-1099"></a>
 
