@@ -1024,6 +1024,9 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1290 | P2 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (needs the rebuilt worker there).** `install-agent` and `pair` now leave the older shared Chrome link alone when another install owns it, set the relay up under the worker's own link name, say so in one line and print the extension folder line (`--force` still takes the older link over). Original report: reproduced live 10 December 2026. `aio-worker install-agent` (and `pair`) on a Mac that also has a Harness app leaves the browser extension relay off: it refuses to touch the Chrome native-host manifest the Harness app owns and says to run `install-browser-extension --force`, which would take that manifest from the app. The only other way to a working relay is a hand edit of `legacyNameRegistration`. [Detail](#lt-1290) | [LT-1290 detail](#lt-1290) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1291 | P1 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run needs a rebuilt and restarted Harness (it is the coordinator side).** When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026. When the Tailscale command-line tool refuses to run for Harness (it now answers "only available to users in the admin group" on the main Mac), Harness cannot read its own MagicDNS name, so `remote-nodes pair` hands out bare Tailscale and LAN addresses. The coordinator's TLS certificate is for the MagicDNS name only, so a freshly paired worker rejects every address and reports `unreachable` "No answer from ..." although the server answered. [Detail](#lt-1291) | [LT-1291 detail](#lt-1291) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1292 | P3 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending.** `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026. A computer set up with `install-agent` and `pair` has no allowed working folders, so `run_on_node` fails with `Working directory "/" is not in allowed working directories:` and an empty list. A new computer cannot take a session until `workingDirectories` is hand edited. [Detail](#lt-1292) | [LT-1292 detail](#lt-1292) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
+| LT-1302 | P1 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested and live checked on a test-Mac copy with a disposable Windows worker (with LT-1304); not yet landed.** When the computer running a Plan Queue job on another computer drops mid-turn, the job was never held as away: stopping the lost worker session threw, so the job stayed "working" with no worker until Harness restarted. Original report: reproduced live 10 December 2026 (worker cut off mid-turn). About 90 seconds after the cut the in-flight call is aborted, the session settles to idle and the queue sees a finished turn with no report; the reminder cannot be sent, then the queue's stop of the session on the lost computer fails (`Node not connected`) and the step that marks the job away never runs. [Detail](#lt-1302) |  [LT-1302 detail](#lt-1302) | [Plan Queue jobs on other computers, 11 December 2026 run](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc) |
+| LT-1304 | P1 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested and live checked on a test-Mac copy with a disposable Windows worker (with LT-1302); not yet landed.** A Plan Queue job held because its computer went away never carried on here after ten minutes: the scheduler started the held job every 5 seconds, each start found the computer away and held it again, and every hold restarted the 15-second away check, so the check never ran. Original report: reproduced live 10 December 2026. 244 queued to preparing to queued flips in 20 minutes on one held job, still held 12 minutes after the computer went away. [Detail](#lt-1304) |  [LT-1304 detail](#lt-1304) | [Plan Queue jobs on other computers, 11 December 2026 run](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc) |
+| LT-1307 | P2 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested; live re-run recorded in the livetest document; not yet landed.** A worker on another computer that writes a report file the queue cannot use (a field of the wrong type, such as `as_built` as a list) is reminded to call `plan_queue_report_ready`, a tool that computer does not have, with no mention of the report file or of what was wrong, so it never corrects the file and the job is parked after two reminders ("the worker ended its turn without reporting its work ready"). Reproduced live 11 December 2026 on a Codex worker on the Windows PC. [Detail](#lt-1307) |  [LT-1307 detail](#lt-1307) | [Plan Queue jobs on other computers, 11 December 2026 round 2](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-round-2-queue-worker-test-mac-copy-with-the-new---remote-checks-worker) |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -18279,3 +18282,65 @@ the branch, filesystem and instruction checks behind it are local too. The reque
 When a job names a worker, the pre-save check judges the folder on that worker (ask the worker, or skip the local folder checks and say they were not run), and never resolves a foreign
 absolute path against the controller's working folder. Acceptance: on a `--pc` copy with a disposable Windows worker, the form saves a job whose folder exists only on the worker, and a
 folder that exists nowhere is still refused with a reason that names the worker; a spec covers both, plus a Windows path on a POSIX controller.
+
+## LT-1302
+
+### LT-1302 — a job whose computer drops mid-turn is never held as away
+
+**Status: see the index row.**
+
+Source: [Plan Queue jobs on other computers, check 3](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc).
+
+### Observed behaviour
+
+On a test-Mac copy with a disposable Windows worker, a Plan Queue job (worker Codex, report required) was working on the Windows worker when the worker's processes were ended (`dev-app.js worker-hold`, the same socket loss as switching the PC off). The copy logged the socket close, then 90 seconds later `Remote node: work aborted - node disconnected` for the in-flight `instance.sendInput`, `Plan queue: could not read the report file`, `could not remind the worker` and `Remote terminate RPC failed ... Node not connected`, then `handling worker reminder failure failed`. The job stayed in `working` with no worker and no "went away; waiting for it" line, until the copy was restarted. Log slice: `_scratch/lt-queue-jobs-2026-12-10/check3-attempt2-app-log-slice.txt` in the queue worktree.
+
+### Root cause
+
+The aborted call leaves the session idle, so the tracker reports a finished turn (not a failed one). With no report, the report gate sends a reminder; sending to the lost computer fails and is reported as a failed turn; `PlanQueueItemFlow.onWorkerOutcome` then takes its "failed and the computer is away" branch, which awaited `stopInstance(...)` before `goAway(...)`. Terminating a session on a computer that cannot be reached rejects, so `goAway` never ran, and the hold's own stop of the same session rejected the same way.
+
+### Required behaviour and acceptance
+
+A computer that cannot be reached is not a reason to skip holding the job: the stop of its session there is best effort, and the session is stopped when the computer is back (`awayTick`). Acceptance: cut the worker off mid-turn; within about 90 seconds the job says "<computer> went away; waiting for it". Covered by `plan-queue-remote-jobs.spec.ts` (a cut turn that ends as complete, with the send and the terminate both failing) and checked live (item `6818b2ff`, run `b3f32aa2`).
+
+
+## LT-1304
+
+### LT-1304 — a job held for its away computer is restarted by the scheduler every 5 seconds, so the ten minutes never end
+
+**Status: see the index row.**
+
+Source: [Plan Queue jobs on other computers, check 3](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc).
+
+### Observed behaviour
+
+With LT-1302 fixed, the job showed "went away; waiting for it" but was still held 12 minutes after the computer went away (the plan says it carries on here after ten). Its event log shows `queued -> preparing -> queued` every 5 seconds, 244 times in 20 minutes (`_scratch/lt-queue-jobs-2026-12-10/check3-p7-scheduler-restarts-events.txt` in the queue worktree).
+
+### Root cause
+
+`PlanQueueRemoteTurns.computerPlacement` answered `here` for any job on a computer that is away, so the scheduler started the held job on every pass. Each start went through `arrange`, found the job's uncollected turn, tried to collect it, found the computer away and held the job again through `goAway`, whose `markAway` restarts the 15-second away check (`AwayWatch.start` clears the old timer). The check never reached its first tick.
+
+### Required behaviour and acceptance
+
+While the away check is running for a job, the scheduler leaves it alone (`wait`, "<computer> went away; waiting for it"); once the check is gone (an app restart) one start sets it up again. Acceptance: ten minutes after the computer went away the job carries on here from its last saved point and lands, and the computer's copy of the job is removed when it is back. Covered by `plan-queue-remote-turns.spec.ts` (placement while the check runs) and checked live: cut at 1796958333, away line at +89 s, carried on at +600 s, landed `4580db4` (run `b3f32aa2`); the PC's job folder was gone 30 seconds after the worker returned.
+
+## LT-1307
+
+### LT-1307 — a remote worker's refused report file is never explained to it, so the job is parked
+
+**Status: see the index row.**
+
+Source: [Plan Queue jobs on other computers, check 5, 11 December 2026 round 2](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-round-2-queue-worker-test-mac-copy-with-the-new---remote-checks-worker).
+
+### Observed behaviour
+
+On a test-Mac copy with a disposable Windows worker, a Plan Queue job (worker Codex) wrote its report file with `as_built` and `deferred_checks[0].steps` as lists. The copy read the file (`queue.readReport`), refused it ("expected string, received array", shown in the job's note), sent two reminders, read the file again each time (three reads in all, unchanged) and parked the job: "the worker ended its turn without reporting its work ready, after 2 reminders". The work itself (the file, the live-check document) was saved.
+
+### Root cause
+
+`PlanQueueWorkerReports.afterTurn` sent every worker the reminder built for the tool route (`buildWorkerReminderPrompt`: "find `plan_queue_report_ready` and call it"). A job on another computer has no Harness tools and reports through a file, so the reminder neither named the file nor said why it was refused (the reason was only in the job's note for the human). On a job here the tool refuses a bad report at once, with the reason, so the same mistake is corrected in the same turn. The first prompt also called `as_built` "what you built" and `steps` a field of an object without saying they are text.
+
+### Required behaviour and acceptance
+
+A job on another computer is reminded about its report file: the reminder names the file and says what was wrong with the last one (not valid JSON, or the fields and why), and does not mention the tool. The first prompt says `as_built` and each deferred-check field are text. Acceptance: the specs in `plan-queue-worker-report.spec.ts`, `plan-queue-remote-turns.spec.ts` and `plan-queue-prompts-direct-changes.spec.ts`; and live, a Windows worker whose first report has a wrong-typed field is reminded with the reason, rewrites the file and the job carries on to checking.
+

@@ -38,6 +38,36 @@ describe('the reminder to a worker that ended its turn without reporting', () =>
   });
 });
 
+describe('the reminder to a worker on another computer', () => {
+  function remoteReminder(reportProblem?: string): string {
+    const sendInput = vi.fn().mockResolvedValue(undefined);
+    const promptFor = vi.fn(() => ({ computerLabel: 'the Windows PC', repoRoot: '/repo', jobFolder: 'C:\\job', planningFolder: 'C:\\plan', reportFile: 'C:\\reports\\turn.json', ...(reportProblem ? { reportProblem } : {}) }));
+    const host = {
+      instances: { getInstance: () => ({ provider: 'codex', status: 'idle' }), sendInput },
+      tracker: { beginTurn: () => undefined, isShuttingDown: () => false },
+      getRun: () => ({ workerProvider: 'codex', workspaceCwd: '/repo' }),
+      remote: { promptFor },
+    } as unknown as PlanQueueFlowHost;
+    const item = newPlanQueueItem('item-1', 'run-1', '/repo/docs/plans/a_plan.md', 1, { workerProvider: 'codex' });
+    const remoteItem = { ...item, remote: { nodeId: 'n', label: 'the Windows PC', branch: 'b', lastExchangedCommit: null, turnStartCommit: null, turnId: 't', instanceId: null } };
+    expect(new PlanQueueWorkerReports(host, () => undefined).afterTurn(remoteItem, 'worker-1')).toBe('reminded');
+    expect(promptFor).toHaveBeenCalledWith(remoteItem, '/repo');
+    return sendInput.mock.calls[0][1] as string;
+  }
+
+  it('names the report file and why the last one was refused, and never sends the worker to a Harness tool it does not have', () => {
+    const reminder = remoteReminder('as_built: Invalid input: expected string, received array');
+    expect(reminder).toContain('`C:\\reports\\turn.json`');
+    expect(reminder).toContain('could not use it: as_built: Invalid input: expected string, received array');
+    expect(reminder).not.toContain('Search Harness for');
+    expect(reminder).toContain('write your report as one JSON file');
+  });
+
+  it('says the file is missing when the coordinator found none', () => {
+    expect(remoteReminder()).toContain('found no report file at `C:\\reports\\turn.json`');
+  });
+});
+
 describe('nothing_to_change in a worker report', () => {
   const args = { item_id: 'item-1', summary: 'Done.', as_built: 'Already on main.', checks_run: [], deferred_checks: [], follow_ups: [] };
   const record = (extra: object) => {

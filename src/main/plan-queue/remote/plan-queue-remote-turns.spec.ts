@@ -258,6 +258,19 @@ describe('the report', () => {
     expect(stored.detail).toContain('names another job');
   });
 
+  it('keeps why a report file was refused for the reminder, and forgets it once a good report arrives', async () => {
+    rows.set(JOB, await turns.arrange(current(), run));
+    writeFileSync(reportFile(), JSON.stringify({ item_id: JOB, summary: 'done', as_built: ['built'], checks_run: [], deferred_checks: [], follow_ups: [] }));
+    await turns.storeReport(current(), 'worker-1', run);
+    expect(turns.promptFor(current(), root)?.reportProblem).toContain('as_built: Invalid input: expected string, received array');
+    writeFileSync(reportFile(), '{ not json');
+    await turns.storeReport(current(), 'worker-1', run);
+    expect(turns.promptFor(current(), root)?.reportProblem).toBe('it is not valid JSON');
+    writeFileSync(reportFile(), REPORT(JOB));
+    await turns.storeReport(current(), 'worker-1', run);
+    expect(turns.promptFor(current(), root)?.reportProblem).toBeUndefined();
+  });
+
   it('never reads an earlier turn\'s file, and a new turn deletes it', async () => {
     rows.set(JOB, await turns.arrange(current(), run));
     const oldFile = reportFile();
@@ -379,6 +392,19 @@ describe('leaving the computer', () => {
     expect(here.remote).toBeNull();
     expect(here.detail).toContain('Carrying on here from the last saved point');
     expect(turns.promptFor(here, root)).toBeUndefined();
+  });
+
+  it('does not let the scheduler start a job that is held for its away computer while that is being checked', async () => {
+    // Seen live (11 Dec 2026): the scheduler started the held job every 5 s; each start found the computer away and held it
+    // again, which restarted the 15-second away check each time, so the ten minutes never ended.
+    rows.set(JOB, await turns.arrange(current(), run));
+    connected = false;
+    expect(turns.computerPlacement(current(), run)).toEqual({ kind: 'here' });
+    turns.markAway(current(), async () => 'again');
+    expect(turns.computerPlacement(current(), run)).toEqual({ kind: 'wait', reason: 'the Windows PC went away; waiting for it' });
+    // The check is gone (an app restart): one start sets it up again.
+    turns.stopWatching(JOB);
+    expect(turns.computerPlacement(current(), run)).toEqual({ kind: 'here' });
   });
 
   it('counts ten minutes away from when it was found away', async () => {

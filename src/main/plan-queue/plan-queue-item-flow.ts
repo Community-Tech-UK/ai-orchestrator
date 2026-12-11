@@ -297,7 +297,7 @@ export class PlanQueueItemFlow {
     if (item.workerInstanceId) { this.workerSessions.record(item.id, item.workerInstanceId); item = this.host.getItem(item.id); }
     const copyBack = item.remote && this.remoteFlow
       ? async (stopped: PlanQueueItem) => (await this.remoteFlow!.copyBackForStop(stopped, this.host.getRun(stopped.runId))).item : undefined;
-    await holdItem(this.host, item, (id) => this.stopInstance(id), async (checking) => {
+    await holdItem(this.host, item, (id) => this.remoteFlow ? this.remoteFlow.stopUnlessAway(item, id, other => this.stopInstance(other)) : this.stopInstance(id), async (checking) => {
       try { await restoreVerifierTree(checking, this.host.getRun(checking.runId).workspaceCwd, this.snapshots.get(checking.id)); }
       catch (error) {
         if (error instanceof InvalidQueueCheckoutError) { this.snapshots.delete(checking.id); this.pendingVerdicts.delete(checking.id); }
@@ -470,7 +470,7 @@ export class PlanQueueItemFlow {
         await this.parkUnlocked(item, 'needs-setup', 'Waiting for the linked capability repair; the original check remains open.'); return;
       }
       if (outcome.kind === 'failed' && item.remote && this.remoteFlow && this.host.remote?.isAway(item)) {
-        await this.stopInstance(instanceId); await this.remoteFlow.goAway(this.host.getItem(item.id)); return;
+        await this.remoteFlow.stopUnlessAway(item, instanceId, id => this.stopInstance(id)); await this.remoteFlow.goAway(this.host.getItem(item.id)); return;
       }
       if (outcome.kind === 'turn-complete') {
         // A turn that ended without its report is reminded; once the reminders are spent it is a failed turn.

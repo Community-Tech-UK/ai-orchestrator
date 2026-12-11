@@ -6396,7 +6396,7 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 18282
+      "lines": 18347
     },
     {
       "path": "resources/browser-extension/background.js",
