@@ -14,6 +14,7 @@ import { getAutomationEvents } from '../automations/automation-events';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { getProviderQuotaService } from '../core/system/provider-quota-service';
 import { hasConfiguredInitialPrompt } from '../instance/lifecycle/initial-prompt-dispatch';
+import { resolveModelCandidate } from '../instance/lifecycle/model-selection-resolver';
 import type { InstanceManager, InstanceStateChangedEvent } from '../instance/instance-manager';
 import { getLogger } from '../logging/logger';
 import { isActiveLoopChat } from '../observation/active-loop-chat';
@@ -28,6 +29,7 @@ import { getPlanQueueLinearTicketStore } from '../plan-queue/plan-queue-linear-t
 import { getProviderAccountStore } from '../providers/account-pool/provider-account-store';
 import { getWorkAdmission } from '../work-admission/work-admission';
 import type { ProviderId } from '../../shared/types/provider-quota.types';
+import type { CliType } from '../cli/cli-detection';
 import { announceSpareTimeChanged } from './spare-time-changes';
 import { getSpareTimeClaimStore, getSpareTimeOutboxStore } from './spare-time-claim-store-singleton';
 import { getSpareTimeOutboxSender } from './spare-time-outbox-sender-singleton';
@@ -96,6 +98,12 @@ function realDependencies(instanceManager: InstanceManager): SpareUsageDependenc
     accounts: () => getProviderAccountStore().listProfiles(),
     settings: {
       paidCreditsAllowed: () => settings.get('sessionAllowProviderOverage') === true,
+      // A spare run's worker spawns locally with no model and no agent: these are the spawn's own inputs, with retired
+      // ids replaced and tiers expanded as the spawn does them.
+      workerModel: (provider) => {
+        const all = settings.getAll();
+        return resolveModelCandidate({ provider: provider as CliType, defaultModelByProvider: all.defaultModelByProvider, defaultModel: all.defaultModel }).model;
+      },
       accountRules: () => settings.getAll().planQueueAccountRules ?? DEFAULT_PLAN_QUEUE_ACCOUNT_RULES,
       teams: () => settings.getAll().planQueueLinearTeams ?? [],
       providerAllowed: (team, provider) => team !== undefined && isProviderAllowedForTeam(team, provider),

@@ -315,7 +315,7 @@ export class SpareUsageService extends EventEmitter {
       switchedOn: profile?.useSpareUsage === true,
       allowedForAutomaticWork: profile !== null && profile.enabled && profile.automationPolicy === 'allow-routed' && !neverUse,
       paidCreditsAllowed: this.deps.settings.paidCreditsAllowed(),
-      windows: readSpareUsageWindows(snapshot),
+      windows: readSpareUsageWindows(snapshot, this.deps.settings.workerModel(provider)),
       weeklyReadAt: readAt,
       lastUsedByUserAt: busy.has(key) ? now : this.memory.lastUse(provider, accountProfileId),
       runningJobs: running.get(key) ?? 0,
@@ -326,7 +326,8 @@ export class SpareUsageService extends EventEmitter {
 
   private otherAccountHasUsage(profile: ProviderAccountProfile, now: number): boolean {
     return this.deps.accounts().some((other) => other.provider === profile.provider && other.id !== profile.id && other.enabled
-      && accountHasUsageToFallBackOn(readSpareUsageWindows(this.reading(other.provider, other.id).snapshot), this.memory.weeklyReadAt(other.provider, other.id), now));
+      && accountHasUsageToFallBackOn(readSpareUsageWindows(this.reading(other.provider, other.id).snapshot, this.deps.settings.workerModel(other.provider)),
+        this.memory.weeklyReadAt(other.provider, other.id), now));
   }
 
   // ─── a pass ────────────────────────────────────────────────────────────────

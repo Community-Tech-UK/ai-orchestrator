@@ -104,6 +104,8 @@ export interface SpareUsageDependencies {
   accounts(): readonly ProviderAccountProfile[];
   settings: {
     paidCreditsAllowed(): boolean;
+    /** The model a spare run's worker of this provider starts on: the run names none, so a new session's default. */
+    workerModel(provider: string): string | undefined;
     accountRules(): PlanQueueAccountRules;
     teams(): readonly PlanQueueLinearTeam[];
     /** Whether the team's rules let this provider see its ticket text. A team with no saved rules allows none. */

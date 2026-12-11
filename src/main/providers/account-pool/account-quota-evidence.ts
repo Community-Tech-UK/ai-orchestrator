@@ -5,27 +5,14 @@
  * purchased credits).
  */
 
-import type { ProviderQuotaSnapshot, ProviderQuotaWindow } from '../../../shared/types/provider-quota.types';
+import type { ProviderQuotaSnapshot } from '../../../shared/types/provider-quota.types';
 import type { PooledProvider } from '../../../shared/types/provider-account.types';
 import { getProviderQuotaService, knownWindowDurationMs } from '../../core/system/provider-quota-service';
 import type { AccountQuotaEvidence } from './provider-account-selector';
+import { weeklyWindowAppliesTo } from './weekly-window-model';
 
 const FIVE_HOUR_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-const CLAUDE_MODEL_WEEKLY_PREFIX = 'claude.weekly-';
-
-/**
- * Whether a weekly window counts for the model a session would start on. The all-models window always does. A Claude
- * allowance for one model (id `claude.weekly-<model>`) counts only for that model: a spent Fable allowance must not
- * stop Sonnet or Haiku. Without a model (account-level callers) only the all-models window speaks for the account.
- */
-function weeklyWindowAppliesTo(window: ProviderQuotaWindow, model: string | null | undefined): boolean {
-  if (!window.id.startsWith(CLAUDE_MODEL_WEEKLY_PREFIX)) return true;
-  if (!model) return false;
-  const wanted = model.toLowerCase();
-  return window.id.slice(CLAUDE_MODEL_WEEKLY_PREFIX.length).split('-').some((word) => /^[a-z]{3,}$/.test(word) && word !== 'claude' && wanted.includes(word));
-}
 
 export function quotaEvidenceFromSnapshot(snapshot: ProviderQuotaSnapshot | null, model?: string | null): AccountQuotaEvidence | null {
   if (!snapshot?.ok) return null;
