@@ -39,6 +39,7 @@ import {
   LOCAL_MODEL_PROBE_TIMEOUT_MS,
 } from './local-model-config';
 import { workerBrowserExtensionFolder } from './browser-extension-folder';
+import { getCachedExtensionInstallRecord } from './extension-install-record';
 
 const EXTENSION_FOLDER = workerBrowserExtensionFolder();
 
@@ -153,6 +154,10 @@ export async function reportCapabilities(
   const signIns = getCachedWorkerSignIns({ supportedClis, accountProfileIds });
   const copilotSignIns = await listWorkerCopilotSignIns(supportedClis);
   const iosAutomation = getCachedIosAutomation({ workingDirectories, configDir: extras.configDir });
+  // What Chrome's own profile files say about the unpacked extension (read-only, cached for a minute).
+  const installRecord = extensionRelay?.enabled && EXTENSION_FOLDER
+    ? await getCachedExtensionInstallRecord(EXTENSION_FOLDER)
+    : undefined;
   const hostReadiness = getCachedHostReadiness({
     localNetwork: extras.localNetwork ?? 'unknown',
     ...(extras.localNetworkBinaryName ? { binaryName: extras.localNetworkBinaryName } : {}),
@@ -199,7 +204,9 @@ export async function reportCapabilities(
     ...(browserAutomation ? { browserAutomation } : {}),
     hasExtensionRelay: (extensionRelay?.enabled ?? false) && (extensionRelay?.running ?? false),
     // Where to load the unpacked extension, so Settings can say it until the extension makes contact.
-    ...(extensionRelay ? { extensionRelay: { ...extensionRelay, ...extensionFolderField() } } : {}),
+    ...(extensionRelay
+      ? { extensionRelay: { ...extensionRelay, ...extensionFolderField(), ...(installRecord ? { installRecord } : {}) } }
+      : {}),
     hasAndroidMcp: (androidAutomation?.enabled ?? false) && Boolean(androidAutomation?.adbVersion),
     ...(androidAutomation ? { androidAutomation } : {}),
     ...(iosAutomation ? { iosAutomation } : {}),

@@ -84,8 +84,12 @@ const BUDGET = {
   // is 99,328.
   // Dec-11 (merge): those plus `probe_test_browser_unshared_tab` (about 1 KB, above): 99,738 bytes measured; next 1 KiB
   // ceiling is 100,352. The deferred and stable lists hold only core tools and did not move.
+  // Dec-11 (capability probe): list_remote_nodes names extensionRelay.installRecord (Chrome's own record of the unpacked
+  // Harness extension) in its description, +about 190 bytes, which takes the deferred connected list (it holds
+  // list_remote_nodes) from about 10,210 to 10,401 bytes; next 1 KiB ceiling is 10,752. Full list: 99,738 measured before,
+  // still under its ceiling.
   orchestratorFull: { bytes: 100352, render: all, measure: measureOrchestratorToolSchemaBytes },
-  orchestratorDeferredConnected: { bytes: 10240, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
+  orchestratorDeferredConnected: { bytes: 10752, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableOffline: { bytes: 5120, render: () => stable(false), measure: measureOrchestratorToolSchemaBytes },

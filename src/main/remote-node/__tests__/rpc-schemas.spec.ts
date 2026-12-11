@@ -197,6 +197,40 @@ describe('rpc-schemas', () => {
       expect(result.capabilities.extensionRelay?.extensionFolder).toBe('/Users/a/ext');
     });
 
+    it('keeps a valid extension install record and drops a malformed one without failing the heartbeat', () => {
+      const base = {
+        nodeId: 'node-1',
+        capabilities: {
+          platform: 'win32', arch: 'x64', cpuCores: 8, totalMemoryMB: 16000, availableMemoryMB: 8000,
+          supportedClis: [], hasBrowserRuntime: true, hasBrowserMcp: true, hasDocker: false, maxConcurrentInstances: 4,
+          workingDirectories: [],
+        },
+        activeInstances: 0,
+      };
+      const installRecord = {
+        checkedAt: 1_700_000_000_000,
+        profiles: [{
+          profile: 'Profile 2', extensionId: 'abcdefghijklmnopabcdefghijklmnop', location: 'unpacked', enabled: true,
+          disableReasons: [], reapprovalRequired: false, developerMode: true,
+          activePermissions: ['webRequest', 'webRequestAuthProvider'], grantedPermissions: ['webRequest'],
+        }],
+      };
+      const good = NodeHeartbeatParamsSchema.parse({
+        ...base, capabilities: { ...base.capabilities, extensionRelay: { enabled: true, running: true, installRecord } },
+      });
+      expect(good.capabilities.extensionRelay?.installRecord).toEqual(installRecord);
+
+      const bad = NodeHeartbeatParamsSchema.parse({
+        ...base,
+        capabilities: {
+          ...base.capabilities,
+          extensionRelay: { enabled: true, running: true, extensionVersion: '0.2.64', installRecord: { ...installRecord, profiles: [{ profile: '/etc/passwd' }] } },
+        },
+      });
+      expect(bad.capabilities.extensionRelay?.installRecord).toBeUndefined();
+      expect(bad.capabilities.extensionRelay?.extensionVersion).toBe('0.2.64');
+    });
+
     it('drops a malformed iOS block, host block or over-long notice without failing the heartbeat', () => {
       const result = NodeHeartbeatParamsSchema.safeParse({
         nodeId: 'node-1',

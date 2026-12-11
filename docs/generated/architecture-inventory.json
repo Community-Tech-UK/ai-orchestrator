@@ -7155,6 +7155,10 @@
       "lines": 1177
     },
     {
+      "path": "src/main/remote-node/__tests__/rpc-schemas.spec.ts",
+      "lines": 1177
+    },
+    {
       "path": "src/renderer/app/core/state/instance/instance-list.store.spec.ts",
       "lines": 1172
     },
@@ -7197,10 +7201,6 @@
     {
       "path": "src/renderer/app/features/models/model-selection-panel.component.ts",
       "lines": 1145
-    },
-    {
-      "path": "src/main/remote-node/__tests__/rpc-schemas.spec.ts",
-      "lines": 1143
     },
     {
       "path": "src/renderer/app/core/state/loop.store.spec.ts",
@@ -7367,6 +7367,10 @@
       "lines": 1009
     },
     {
+      "path": "src/worker-agent/capability-reporter.spec.ts",
+      "lines": 1007
+    },
+    {
       "path": "src/worker-agent/worker-extension-relay.spec.ts",
       "lines": 1007
     },
@@ -7404,10 +7408,6 @@
     },
     {
       "path": "src/main/core/error-recovery.ts",
-      "lines": 991
-    },
-    {
-      "path": "src/worker-agent/capability-reporter.spec.ts",
       "lines": 991
     },
     {
