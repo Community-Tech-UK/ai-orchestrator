@@ -25,7 +25,7 @@ import { PlanQueueCoordinator } from './plan-queue-coordinator';
 import { _setPlanQueueDataDirForTesting } from './plan-queue-data-dir';
 import type { PlanQueueInstanceRecord } from './plan-queue-host';
 import { PlanQueueStore } from './plan-queue-store';
-import { _setReportRequiredProvidersForTesting } from './plan-queue-worker-report';
+import { _setReportRequiredProvidersForTesting, recordWorkerReport } from './plan-queue-worker-report';
 import { RpcQueueJobLink } from './remote/queue-job-link';
 import { RemoteQueueJobs } from './remote/queue-job-remote';
 
@@ -322,6 +322,30 @@ describe('a plan job that runs on another computer', { timeout: 60_000 }, () => 
     expect(readFileSync(plan, 'utf8')).toContain('James edited this here.');
     expect(readFileSync(plan, 'utf8')).not.toContain('done on the PC');
     expect(git(['status', '--porcelain', '--untracked-files=all', '--', 'docs'])).toContain('.from-queue-');
+  });
+
+  it('holds a job whose computer is cut off mid-turn, when the cut turn ends as complete, then carries on here', async () => {
+    // Seen live (10 Dec 2026, a worker that must report): the cut work call is aborted and the session settles to idle, so the
+    // turn looks finished with no report; the reminder cannot be sent, and stopping the session on the lost computer fails too.
+    // Neither may stop the job being held as away.
+    _setReportRequiredProvidersForTesting(new Set(['claude']));
+    planDoc();
+    const lost = (id: string): boolean => !connected && Boolean(fake.live.get(id)?.config.forceNodeId);
+    const sendInput = fake.sendInput.bind(fake);
+    const terminateInstance = fake.terminateInstance.bind(fake);
+    fake.sendInput = async (id, message) => { if (lost(id)) throw new Error('Node not connected'); return sendInput(id, message); };
+    fake.terminateInstance = async id => { if (lost(id)) throw new Error('Node not connected'); return terminateInstance(id); };
+    fake.scripts.worker = async instance => {
+      if (instance.config.forceNodeId) { connected = false; return; }
+      farWorker()(instance, '');
+      recordWorkerReport(coordinator, instance.id, { item_id: itemIdOf(instance), summary: 'Built it here.', as_built: 'Done.', checks_run: [], deferred_checks: [], follow_ups: [] });
+    };
+    const run = await start();
+    await waitForRun(run.id);
+    expect(store.listItems(run.id)[0]!.state).toBe('landed');
+    expect(workers().filter(w => w.config.forceNodeId)).toHaveLength(1);
+    expect(workers().some(w => !w.config.forceNodeId)).toBe(true);
+    expect(git(['show', 'main:alpha.feature.txt'])).toBe('built alpha');
   });
 
   it('carries on here from the last checkpoint when the computer goes away and stays away', async () => {

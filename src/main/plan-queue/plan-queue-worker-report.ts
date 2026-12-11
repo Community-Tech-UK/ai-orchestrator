@@ -16,7 +16,7 @@ import { logPromptInjection } from '../logging/prompt-injection-log';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueTurnOutcome } from './plan-queue-instance-tracker';
 import { WORKER_WAIT_RULE } from './plan-queue-prompts';
-import { buildWorkerReminderPrompt } from './plan-queue-report-prompts';
+import { buildRemoteWorkerReminderPrompt, buildWorkerReminderPrompt } from './plan-queue-report-prompts';
 import type { PlanQueueItem } from './plan-queue.types';
 import { redactValue } from '../diagnostics/redaction';
 
@@ -91,7 +91,11 @@ export class PlanQueueWorkerReports {
     this.host.tracker.beginTurn(instanceId);
     // Not awaited, like the first turn: some adapters settle sendInput only when the turn ends, and the caller
     // holds the item lock that Pause and Cancel need.
-    const prompt = buildWorkerReminderPrompt(item.id, count + 1, MAX_WORKER_REMINDERS, WORKER_WAIT_RULE, item.sourceKind !== 'linear');
+    // A job on another computer has no Harness tools: its reminder names the report file and why the last one was refused.
+    const remote = item.remote ? this.host.remote?.promptFor(item, this.host.getRun(item.runId).workspaceCwd) : undefined;
+    const prompt = remote
+      ? buildRemoteWorkerReminderPrompt(item.id, count + 1, MAX_WORKER_REMINDERS, WORKER_WAIT_RULE, remote)
+      : buildWorkerReminderPrompt(item.id, count + 1, MAX_WORKER_REMINDERS, WORKER_WAIT_RULE, item.sourceKind !== 'linear');
     logPromptInjection('queueWorkerReminder', prompt, instanceId);
     void this.host.instances.sendInput(instanceId, prompt, undefined, { automatedInput: true, internalSource: 'plan-queue' })
       .catch((error: unknown) => {

@@ -60,6 +60,8 @@ export interface SavedRound { item: PlanQueueItem; hold: string | null }
 export class PlanQueueRemoteTurns {
   private readonly paths = new Map<string, RemoteTurnPaths>();
   private readonly reservationTurns = new Map<string, string>();
+  /** Why the last report file of a job's turn could not be used, for the reminder that follows (item id to reason). */
+  private readonly reportProblems = new Map<string, string>();
   /** Jobs the scheduler has sent to start on a computer whose place `arrange` has not saved yet (item id to node id). */
   private readonly reserved = new Map<string, string>();
   private readonly removals: PendingRemovals;
@@ -85,7 +87,8 @@ export class PlanQueueRemoteTurns {
   /** The prompt's view of the current turn's folders, or undefined for a job that runs here. */
   promptFor(item: Pick<PlanQueueItem, 'id'>, repoRoot: string): RemoteJobPrompt | undefined {
     const paths = this.paths.get(item.id);
-    return paths ? { ...paths, repoRoot } : undefined;
+    const reportProblem = this.reportProblems.get(item.id);
+    return paths ? { ...paths, repoRoot, ...(reportProblem ? { reportProblem } : {}) } : undefined;
   }
 
   /** Session settings for a job on another computer: the node, and the folder there. */
@@ -120,10 +123,16 @@ export class PlanQueueRemoteTurns {
   /**
    * Where this job's next turn would go. `there`: another computer, so the scheduler counts it apart from this Mac's own
    * limits. `here`: this Mac. `wait`: this Mac is switched off for jobs and every computer that could take the job is
-   * busy, paused or away, so it must not start yet. A job already on a computer stays there (its away rules apply).
+   * busy, paused or away, so it must not start yet; or the job is held for its own away computer. A job already on a
+   * computer stays there (its away rules apply).
    */
   computerPlacement(item: PlanQueueItem, run: PlanQueueRun): { kind: 'there' | 'here' } | { kind: 'wait'; reason: string } {
-    if (item.remote) return { kind: this.isAway(item) ? 'here' : 'there' };
+    if (item.remote) {
+      if (!this.isAway(item)) return { kind: 'there' };
+      // Held for its computer while the away check runs: a start here would find it away, hold it again and restart that check,
+      // so the ten minutes would never end. Once the check is gone (an app restart) one start sets it up again.
+      return this.watch.isWatching(item.id) ? { kind: 'wait', reason: `${item.remote.label} went away; waiting for it` } : { kind: 'here' };
+    }
     const placement = this.placementFor(item, run);
     return placement.kind === 'wait' ? placement : { kind: placement.kind };
   }
@@ -207,6 +216,7 @@ export class PlanQueueRemoteTurns {
     await this.deps.jobs.send({ computer, repoRoot: run.workspaceCwd, item, commit, baseBranch: baseBranch ?? 'HEAD',
       startCommit: item.baseCommit ?? commit, lastExchanged: remote.lastExchangedCommit });
     const turnId = (this.deps.newTurnId ?? randomUUID)();
+    if (newTurn) this.reportProblems.delete(item.id);
     const prepared = await this.deps.jobs.prepare({ computer, repoRoot: run.workspaceCwd, item, commit, turnId });
     this.paths.set(item.id, { computerLabel: computer.label, jobFolder: prepared.jobFolder,
       planningFolder: prepared.planningFolder, reportFile: prepared.reportFile });
@@ -229,7 +239,7 @@ export class PlanQueueRemoteTurns {
       logger.warn('Plan queue: could not read the report file; the turn counts as having none', { itemId: item.id, error: error instanceof Error ? error.message : String(error) });
       return { item };
     }
-    if (text === null) return { item };
+    if (text === null) { this.reportProblems.delete(item.id); return { item }; }
     let raw: unknown;
     try { raw = JSON.parse(text); } catch { raw = undefined; }
     if (raw && typeof raw === 'object' && 'reserve_defect_ids' in raw) {
@@ -248,8 +258,10 @@ export class PlanQueueRemoteTurns {
     const parsed = PlanQueueReportReadyArgsSchema.safeParse(raw);
     if (!parsed.success || parsed.data.item_id !== item.id) {
       const named = parsed.success ? 'it names another job' : parsed.error.issues.slice(0, 3).map(issue => `${issue.path.join('.') || 'the file'}: ${issue.message}`).join('; ');
+      this.reportProblems.set(item.id, raw === undefined ? 'it is not valid JSON' : named);
       return { item: this.host.save({ ...item, detail: `The report file from ${remote.label} could not be used (${named}), so this turn counts as having no report.` }) };
     }
+    this.reportProblems.delete(item.id);
     recordWorkerReport(this.host, instanceId, parsed.data);
     await this.captureCapabilities(instanceId, parsed.data);
     return { item: this.host.getItem(item.id) };

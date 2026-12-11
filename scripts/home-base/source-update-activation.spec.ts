@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 interface Dependencies {
   verifyApp: (app: string, commit: string) => Promise<void>;
   parentIdentity: (pid: number) => Promise<string | null>;
+  parentStart: (pid: number) => Promise<string | null>;
   targetRunning: () => Promise<boolean>;
   alive: (pid: number) => boolean;
   sleep: (ms: number) => Promise<void>;
@@ -23,6 +24,7 @@ const activation = () => require('./source-update-activation.cjs') as {
   acknowledge: (config: SourceUpdateConfig, request: { commit: string; pid: number; restored?: boolean }, deps?: Partial<Dependencies>) => Promise<{ acknowledged: boolean; sessions: SessionIdentity[] }>;
   recover: (config: SourceUpdateConfig, deps?: Partial<Dependencies>) => Promise<void>;
   recoverStandalone: (config: SourceUpdateConfig, deps?: Partial<Dependencies>) => Promise<{ status: 'ready' | 'busy' | 'blocked' }>;
+  processStart: (pid: number, runner: (file: string, args: string[]) => Promise<{ code: number; stdout: string }>) => Promise<string | null>;
 };
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
@@ -46,7 +48,8 @@ function fixture() {
   let parent = true; let clock = 0; let launched = 0; let childExited = false;
   let onSleep: (() => Promise<void>) | undefined;
   const deps: Dependencies = {
-    verifyApp: async () => undefined, parentIdentity: async () => parent ? 'exact-parent-start' : null,
+    verifyApp: async () => undefined, parentIdentity: async () => parent ? 'exact-parent-identity' : null,
+    parentStart: async () => parent ? 'exact-parent-start' : null,
     targetRunning: async () => parent, alive: () => !childExited,
     now: () => clock, sleep: async ms => { clock += ms; await onSleep?.(); },
     launch: async () => { launched++; return { pid: 456, exited: () => childExited }; },
@@ -91,7 +94,7 @@ describe('source update activation', () => {
     f.deps.rename = (from, to) => { if (from === f.staged) throw new Error('fixture rename failed'); renameSync(from, to); };
     const prepared = await activation().prepare(f.config, f.request, f.deps); f.parentGone();
     await expect(prepared.commit()).rejects.toThrow('rename');
-    expect(f.marker()).toBe('old'); expect(f.launched()).toBe(0);
+    expect(f.marker()).toBe('old'); expect(f.launched()).toBe(1);
   });
   it('returns unfinished restoration identities to a later verified bootstrap', async () => {
     const f = fixture(); const prepared = await activation().prepare(f.config, f.request, f.deps); f.parentGone();
@@ -116,7 +119,7 @@ describe('source update activation', () => {
     };
     const prepared = await activation().prepare(f.config, f.request, f.deps); f.parentGone();
     await expect(prepared.commit()).rejects.toThrow('helper selection');
-    expect(f.marker()).toBe('old'); expect(f.helper()).toBe('old helper'); expect(f.launched()).toBe(0);
+    expect(f.marker()).toBe('old'); expect(f.helper()).toBe('old helper'); expect(f.launched()).toBe(1);
   });
   it('retains new and prior bundles after early child exit without downgrading user data', async () => {
     const f = fixture(); const data = path.join(f.root, 'user-data'); writeFileSync(data, 'migrated data');
@@ -157,6 +160,122 @@ describe('source update activation', () => {
     expect(await activation().recoverStandalone(f.config, f.deps)).toEqual({ status: 'busy' });
     f.parentGone(); f.exitChild(); await expect(prepared.commit()).rejects.toThrow('readiness');
     expect(await activation().recoverStandalone(f.config, f.deps)).toEqual({ status: 'blocked' }); expect(f.marker()).toBe('new');
+  });
+  it('waits for the parent by start time without rechecking its app path', async () => {
+    const f = fixture(); const prepared = await activation().prepare(f.config, f.request, f.deps);
+    f.deps.parentIdentity = async () => { throw new Error('Updater parent is not the configured app'); };
+    let polls = 0;
+    f.onSleep(async () => {
+      if (++polls === 3) f.parentGone();
+      if (f.launched()) await activation().acknowledge(f.config, { commit: f.request.commit, pid: 456 }, f.deps);
+    });
+    await prepared.commit();
+    expect(polls).toBeGreaterThanOrEqual(3); expect(f.marker()).toBe('new'); expect(f.state().installedCommit).toBe(f.request.commit);
+  });
+  it('reopens the previous app when activation stops after the parent has quit', async () => {
+    const f = fixture(); const prepared = await activation().prepare(f.config, f.request, f.deps);
+    const launchedFiles: string[] = [];
+    f.deps.launch = async file => { launchedFiles.push(file); return { pid: 457, exited: () => false }; };
+    f.deps.verifyApp = async () => { throw new Error('Application signature verification failed'); };
+    f.parentGone();
+    await expect(prepared.commit()).rejects.toThrow('signature');
+    expect(f.marker()).toBe('old'); expect(launchedFiles).toEqual([path.join(f.config.appPath, 'Contents/MacOS/Harness')]);
+    expect(f.state()).toMatchObject({ failed: { commit: f.request.commit, permanent: false } }); expect(f.state().activation).toBeUndefined();
+    const log = readFileSync(path.join(f.root, 'source-update.log'), 'utf8');
+    expect(log).toContain('Source activation stopped: Verify the candidate app 1'); expect(log).toContain('Reopen the previous app 0');
+  });
+  it('still reopens the previous app when the failure cannot be logged', async () => {
+    const f = fixture(); const prepared = await activation().prepare(f.config, f.request, f.deps);
+    f.deps.verifyApp = async () => { throw new Error('Application signature verification failed'); };
+    f.parentGone();
+    writeFileSync(path.join(f.root, 'elsewhere.log'), ''); symlinkSync(path.join(f.root, 'elsewhere.log'), path.join(f.root, 'source-update.log'));
+    const failure = await prepared.commit().then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(AggregateError); expect((failure as AggregateError).message).toContain('signature');
+    expect((failure as AggregateError).errors[0]).toMatchObject({ message: 'Application signature verification failed' });
+    expect(f.state()).toMatchObject({ failed: { commit: f.request.commit } }); expect(f.launched()).toBe(1); expect(f.marker()).toBe('old');
+  });
+  it('still reopens the previous app when the failure cannot be written to state', async () => {
+    const f = fixture(); const prepared = await activation().prepare(f.config, f.request, f.deps);
+    const stateFile = path.join(f.root, 'source-update-state.json');
+    f.deps.verifyApp = async () => {
+      renameSync(stateFile, path.join(f.root, 'elsewhere.json')); symlinkSync(path.join(f.root, 'elsewhere.json'), stateFile);
+      throw new Error('Application signature verification failed');
+    };
+    f.parentGone();
+    const failure = await prepared.commit().then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect((failure as AggregateError).errors[0]).toMatchObject({ message: 'Application signature verification failed' });
+    expect(f.launched()).toBe(1); expect(f.marker()).toBe('old');
+    expect(readFileSync(path.join(f.root, 'source-update.log'), 'utf8')).toContain('Source activation stopped: Verify the candidate app 1');
+  });
+  it('keeps waiting through a failed process check while the parent quits', async () => {
+    const f = fixture(); let checks = 0;
+    f.deps.parentStart = async () => {
+      checks++;
+      if (checks === 2) throw new Error('Could not inspect exact app process');
+      return checks < 4 ? 'exact-parent-start' : null;
+    };
+    const prepared = await activation().prepare(f.config, f.request, f.deps);
+    f.onSleep(async () => {
+      if (checks >= 3) f.parentGone();
+      if (f.launched()) await activation().acknowledge(f.config, { commit: f.request.commit, pid: 456 }, f.deps);
+    });
+    await prepared.commit();
+    expect(checks).toBe(4); expect(f.marker()).toBe('new'); expect(f.state().installedCommit).toBe(f.request.commit);
+  });
+  it('waits for a parent that is still quitting before reopening it after an early stop', async () => {
+    const f = fixture(); const prepared = await activation().prepare(f.config, f.request, f.deps);
+    const stateFile = path.join(f.root, 'source-update-state.json');
+    renameSync(stateFile, path.join(f.root, 'elsewhere.json')); symlinkSync(path.join(f.root, 'elsewhere.json'), stateFile);
+    let polls = 0; f.onSleep(async () => { if (++polls === 2) f.parentGone(); });
+    await expect(prepared.commit()).rejects.toThrow('symlink');
+    expect(polls).toBeGreaterThanOrEqual(2); expect(f.launched()).toBe(1); expect(f.marker()).toBe('old');
+  });
+  it('reopens the untouched app when the state write fails before any bundle moves', async () => {
+    const f = fixture(); const prepared = await activation().prepare(f.config, f.request, f.deps);
+    const stateFile = path.join(f.root, 'source-update-state.json');
+    f.deps.verifyApp = async () => { renameSync(stateFile, path.join(f.root, 'elsewhere.json')); symlinkSync(path.join(f.root, 'elsewhere.json'), stateFile); };
+    f.parentGone();
+    await expect(prepared.commit()).rejects.toThrow('symlink');
+    expect(f.launched()).toBe(1); expect(f.marker()).toBe('old'); expect(existsSync(f.staged)).toBe(true);
+  });
+  it('reopens the previous app even when the running-copy check fails', async () => {
+    const f = fixture(); const prepared = await activation().prepare(f.config, f.request, f.deps);
+    f.deps.verifyApp = async () => { throw new Error('Application signature verification failed'); };
+    f.parentGone(); let checks = 0;
+    f.deps.targetRunning = async () => { if (++checks > 1) throw new Error('Could not inspect installed app processes'); return false; };
+    await expect(prepared.commit()).rejects.toThrow('signature');
+    expect(f.launched()).toBe(1);
+  });
+  it('does not reopen anything when moved bundles cannot be restored', async () => {
+    const f = fixture();
+    f.deps.rename = (from, to) => { if (to === f.config.appPath) throw new Error('fixture rename failed'); renameSync(from, to); };
+    const prepared = await activation().prepare(f.config, f.request, f.deps); f.parentGone();
+    const failure = await prepared.commit().then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect((failure as AggregateError).errors[0]).toMatchObject({ message: 'fixture rename failed' });
+    expect(f.launched()).toBe(0);
+    expect(readFileSync(path.join(f.root, 'source-update.log'), 'utf8')).toContain('Source activation stopped: Install the candidate app 1');
+  });
+  it('does not reopen the previous app while another copy is already running', async () => {
+    const f = fixture(); let parentPresent = true;
+    f.deps.parentStart = async () => parentPresent ? 'exact-parent-start' : null;
+    const prepared = await activation().prepare(f.config, f.request, f.deps);
+    parentPresent = false; // the parent has quit, but another copy is still up
+    await expect(prepared.commit()).rejects.toThrow('Another installed app');
+    expect(f.marker()).toBe('old'); expect(f.launched()).toBe(0);
+    expect(readFileSync(path.join(f.root, 'source-update.log'), 'utf8')).toContain('Reopen the previous app: a copy is already running 0');
+  });
+  it('reads only user and start time for the quitting parent', async () => {
+    const runner = async (_file: string, args: string[]) => {
+      expect(args).toEqual(['-p', '123', '-o', 'uid=,lstart=,stat=']);
+      return { code: 0, stdout: '  502 Fri Dec 11 08:43:47 2026     S\n' };
+    };
+    expect(await activation().processStart(123, runner)).toBe('502 Fri Dec 11 08:43:47 2026');
+    for (const exited of ['Z', 'Z+']) expect(await activation().processStart(123, async () => ({ code: 0, stdout: `502 Fri Dec 11 08:43:47 2026 ${exited}\n` }))).toBeNull();
+    expect(await activation().processStart(123, async () => ({ code: 0, stdout: '502 Fri Dec 11 08:43:47 2026     Ss\n' }))).toBe('502 Fri Dec 11 08:43:47 2026');
+    expect(await activation().processStart(123, async () => ({ code: 1, stdout: '' }))).toBeNull();
+    await expect(activation().processStart(123, async () => ({ code: 2, stdout: '' }))).rejects.toThrow('inspect');
   });
   it('rejects arbitrary candidate paths and identity payloads before preparing', async () => {
     const f = fixture();

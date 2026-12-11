@@ -85,6 +85,16 @@ export class PlanQueueRemoteFlow {
     throw error;
   }
 
+  /**
+   * Stops a worker session that may be on a computer that has gone away. That session cannot be reached now (`awayTick` stops it
+   * once the computer is back), so failing to stop it there must not stop the job being held or carried on here.
+   */
+  stopUnlessAway(item: PlanQueueItem, instanceId: string, stop: (instanceId: string) => Promise<void>): Promise<void> {
+    const stopped = stop(instanceId);
+    if (!item.remote || !this.deps.turns.isAway(item)) return stopped;
+    return stopped.catch((error: unknown) => logger.info('Plan queue: could not stop a worker on its computer, which is away', { itemId: item.id, instanceId, error: errorMessage(error) }));
+  }
+
   /** The job's computer went away: hold the job, say so, and keep checking for ten minutes. */
   async goAway(item: PlanQueueItem): Promise<void> {
     const label = item.remote?.label ?? 'the other computer';

@@ -48,6 +48,7 @@ describe('plan queue prompts and changes made directly on main', () => {
   it('names stale_plan_text in both report instructions and the checker\'s example call, which stays a valid PASS', () => {
     expect(reportReadyTask('item')).toContain('`stale_plan_text`');
     expect(reportFileTask('item', { reportFile: '/r.json' })).toContain('`stale_plan_text`');
+    expect(reportFileTask('item', { reportFile: '/r.json' })).toContain('write `steps` as one string and not a list');
     const checker = buildVerifierPrompt({ item, kind: 'plans', repoRoot: '/repo', worktreePath: '/w', baseBranch: 'main', gates: [] });
     const start = checker.indexOf('{', checker.indexOf('that passes with one deferred check and one stale plan sentence'));
     const pass = PlanQueueReportVerdictArgsSchema.parse(JSON.parse(checker.slice(start, checker.indexOf('A plan that fails, with a code finding'))));

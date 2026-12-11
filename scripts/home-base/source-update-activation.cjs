@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { commit, paths, privateFile, validateSessions } = require('./source-update-config.cjs');
 const { acquireLock, alive, atomicJson, checkBackoff, exclusiveJson, failed, readState, writeState } = require('./source-update-state.cjs');
-const { run } = require('./source-update-runtime.cjs');
+const { record, run } = require('./source-update-runtime.cjs');
 
 const readyFile = config => path.join(config.stateDirectory, 'source-update-ready.json');
 function assertApp(app) {
@@ -31,6 +31,16 @@ async function processIdentity(config, pid, runner = run) {
   const uid = /^\d+/u.exec(text)?.[0];
   if (uid !== String(process.getuid()) || !text.endsWith(path.join(config.appPath, 'Contents/MacOS/Harness'))) throw new Error('Updater parent is not the configured app');
   return text;
+}
+// While the parent quits, macOS reports its command as `<defunct>` or a bare
+// name rather than the app path, so the wait loop matches only user and start
+// time. An exited process nobody has collected yet counts as gone.
+async function processStart(pid, runner = run) {
+  const result = await runner('/bin/ps', ['-p', String(pid), '-o', 'uid=,lstart=,stat='], { timeoutMs: 10_000 });
+  if (result.code === 1 && !result.stdout.trim()) return null;
+  if (result.code !== 0) throw new Error('Could not inspect exact app process');
+  const fields = result.stdout.trim().split(/\s+/u);
+  return fields.pop()?.startsWith('Z') ? null : fields.join(' ');
 }
 async function targetRunning(config) {
   const result = await run('/bin/ps', ['-axo', 'comm='], { timeoutMs: 10_000 });
@@ -192,6 +202,9 @@ async function prepare(config, request, deps = {}) {
     const identify = deps.parentIdentity ?? (pid => processIdentity(config, pid));
     const parentIdentity = await identify(request.parentPid);
     if (!parentIdentity) throw new Error('Source activation parent has already exited');
+    const startOf = deps.parentStart ?? (pid => processStart(pid));
+    const parentStart = await startOf(request.parentPid);
+    if (!parentStart) throw new Error('Source activation parent has already exited');
     // Retain each earlier backup under its own recorded name. Do not delete an
     // unowned .app or lose the known-good bundle after a failed startup.
     if (fs.existsSync(locations.previous)) {
@@ -218,24 +231,47 @@ async function prepare(config, request, deps = {}) {
         const now = deps.now ?? Date.now; const sleep = deps.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
         const rename = deps.rename ?? fs.renameSync;
         const selectHelper = deps.switchHelper ?? (source => switchHelper(config, source));
-        let couldHaveRun = false;
-        try {
-          entry.phase = 'waiting_parent'; writeState(config, state);
-          const deadline = now() + (deps.parentTimeoutMs ?? 60_000);
-          while (await identify(entry.parentPid) === entry.parentIdentity) {
-            if (now() >= deadline) throw new Error('Source activation parent did not exit before timeout');
+        const running = deps.targetRunning ?? (() => targetRunning(config));
+        const launchApp = deps.launch ?? launch;
+        let couldHaveRun = false; let parentExited = false; let step = 'Wait for the old app to quit';
+        const reopenPrevious = async () => {
+          let outcome; let alreadyRunning = false;
+          // If the check itself fails, launch anyway: the app's single-instance lock
+          // makes a duplicate quit at once, which is better than no app at all.
+          try { alreadyRunning = await running(); } catch { /* launch anyway */ }
+          try {
+            if (alreadyRunning) outcome = ['Reopen the previous app: a copy is already running', 0];
+            else { await launchApp(path.join(config.appPath, 'Contents/MacOS/Harness')); outcome = ['Reopen the previous app', 0]; }
+          } catch { outcome = ['Reopen the previous app', 1]; }
+          // A log write failure must not replace the activation error being reported.
+          try { record(config, ...outcome); } catch { /* the activation error is rethrown below */ }
+        };
+        const deadline = now() + (deps.parentTimeoutMs ?? 60_000);
+        // A failed process check is retried: giving up while the parent is still
+        // quitting would leave nothing to reopen it.
+        const parentQuits = async () => {
+          while (true) {
+            try { if (await startOf(entry.parentPid) !== parentStart) return true; } catch { /* retry until the deadline */ }
+            if (now() >= deadline) return false;
             await sleep(250);
           }
-          if (await (deps.targetRunning ?? (() => targetRunning(config)))()) throw new Error('Another installed app process is still running');
+        };
+        try {
+          entry.phase = 'waiting_parent'; writeState(config, state);
+          if (!(await parentQuits())) throw new Error('Source activation parent did not exit before timeout');
+          parentExited = true; step = 'Check no other app copy is running';
+          if (await running()) throw new Error('Another installed app process is still running');
+          step = 'Verify the candidate app';
           await (deps.verifyApp ?? ((app, source) => require('./source-update-build.cjs').verifyApp(config, app, source)))(entry.appPath, entry.commit);
+          step = 'Install the candidate app';
           entry.phase = 'old_moving'; writeState(config, state); rename(config.appPath, locations.previous);
           entry.phase = 'old_moved'; writeState(config, state);
           entry.phase = 'new_moving'; writeState(config, state); rename(entry.appPath, config.appPath);
           entry.phase = 'new_installed'; writeState(config, state);
           entry.phase = 'helper_switching'; writeState(config, state); selectHelper(entry.commit);
           entry.phase = 'helper_selected'; writeState(config, state);
-          entry.phase = 'launching'; writeState(config, state);
-          const child = await (deps.launch ?? launch)(path.join(config.appPath, 'Contents/MacOS/Harness'));
+          entry.phase = 'launching'; writeState(config, state); step = 'Launch the candidate app';
+          const child = await launchApp(path.join(config.appPath, 'Contents/MacOS/Harness'));
           couldHaveRun = true; entry.childPid = child.pid; entry.phase = 'awaiting_ack'; writeState(config, state);
           const readyDeadline = now() + (deps.readinessTimeoutMs ?? 120_000);
           while (true) {
@@ -248,9 +284,27 @@ async function prepare(config, request, deps = {}) {
             entry.phase = 'startup_failed'; writeState(config, state);
             failed(config, entry.commit, 'Candidate startup readiness was not acknowledged', true);
           } else {
-            if (['old_moving', 'old_moved', 'new_moving', 'new_installed', 'helper_switching', 'helper_selected', 'launching'].includes(entry.phase)) restoreBeforeLaunch(config, state, rename, selectHelper);
-            else { delete state.activation; writeState(config, state); }
-            failed(config, sourceCommit, 'Source activation or launch failed');
+            // The parent quits once the handoff is committed, even if this helper
+            // stopped first, so wait out its deadline before deciding to reopen.
+            if (!parentExited && entry.phase === 'waiting_parent') parentExited = await parentQuits();
+            const problems = [];
+            const attempt = action => { try { action(); } catch (cause) { problems.push(cause); } };
+            attempt(() => record(config, `Source activation stopped: ${step}`, 1));
+            // Reopen only an app known to be back in place: either the restore
+            // succeeded, or the disk shows the old bundle was never moved.
+            let restored = true;
+            if (['old_moving', 'old_moved', 'new_moving', 'new_installed', 'helper_switching', 'helper_selected', 'launching'].includes(entry.phase)) {
+              try { restoreBeforeLaunch(config, state, rename, selectHelper); }
+              catch (cause) {
+                problems.push(cause);
+                try { restored = fs.existsSync(config.appPath) && !fs.existsSync(locations.previous) && fs.existsSync(entry.appPath); } catch { restored = false; }
+              }
+            } else attempt(() => { delete state.activation; writeState(config, state); });
+            attempt(() => failed(config, sourceCommit, 'Source activation or launch failed'));
+            // The old app has already quit for this handoff, so reopen it rather
+            // than leave the Mac with no Harness running.
+            if (parentExited && restored) await reopenPrevious();
+            if (problems.length) throw new AggregateError([error, ...problems], error instanceof Error ? error.message : 'Source activation failed');
           }
           throw error;
         } finally { unlock(); }
@@ -258,4 +312,4 @@ async function prepare(config, request, deps = {}) {
     };
   } catch (error) { unlock(); throw error; }
 }
-module.exports = { acknowledge, launch, prepare, processIdentity, recover, recoverStandalone, restorationPending, targetRunning };
+module.exports = { acknowledge, launch, prepare, processIdentity, processStart, recover, recoverStandalone, restorationPending, targetRunning };
