@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import type { BwCommandResult, BwRunner } from './browser-credential-vault';
 import { buildCliEnv } from '../cli/cli-environment';
+import { resolveLiveTestBwStandIn } from '../app/live-test-context';
 
 /**
  * Default Bitwarden `bw` CLI runner for the credential vault.
@@ -23,7 +24,10 @@ type ExecFileFn = (
 ) => { stdin: { end: (input?: string) => void } | null };
 
 export interface BwRunnerOptions {
-  /** Path to the bw binary. Default 'bw' (resolved from PATH). */
+  /**
+   * Path to the bw binary. Default: the live-test stand-in when this is an owned live-test copy that has one installed
+   * (looked up on every command, so installing it after start works), otherwise 'bw' (resolved from PATH).
+   */
   binary?: string;
   timeoutMs?: number;
   /** Injected for tests; defaults to node:child_process execFile. */
@@ -35,7 +39,6 @@ export interface BwRunnerOptions {
 }
 
 export function createBwRunner(options: BwRunnerOptions = {}): BwRunner {
-  const binary = options.binary ?? 'bw';
   const timeoutMs = options.timeoutMs ?? 30_000;
   const execFileFn = options.execFileFn ?? (execFile as unknown as ExecFileFn);
   const baseEnv = buildCliEnv(options.baseEnv ?? process.env, options.platform);
@@ -55,7 +58,7 @@ export function createBwRunner(options: BwRunnerOptions = {}): BwRunner {
         : [...args, '--nointeraction'];
       return new Promise<BwCommandResult>((resolve) => {
         const child = execFileFn(
-          binary,
+          options.binary ?? resolveLiveTestBwStandIn() ?? 'bw',
           nonInteractiveArgs,
           { env, timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, encoding: 'utf-8' },
           (error, stdout, stderr) => {

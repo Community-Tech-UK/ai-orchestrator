@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   harnessLiveTestDataPath, initializeHarnessLiveTest, isHarnessLiveTest, isOwnedProfilePath, LIVE_TEST_OVERRIDES_DIR,
-  resolveLiveTestClaudeStandIn, writeHarnessLiveTestReceipt,
+  resolveLiveTestBwStandIn, resolveLiveTestClaudeStandIn, writeHarnessLiveTestReceipt,
 } from './live-test-context';
 
 const dirs: string[] = [];
@@ -235,5 +235,56 @@ describe('live-test Claude stand-in', () => {
     writeFileSync(join(outside, 'claude'), '#!/bin/sh\n', { mode: 0o700 });
     symlinkSync(outside, dir);
     expect(() => resolveLiveTestClaudeStandIn()).toThrow(/inside its profile/);
+  });
+});
+
+describe('live-test Bitwarden stand-in', () => {
+  function install(f: ReturnType<typeof fixture>, mode = 0o700) {
+    const dir = join(f.data, LIVE_TEST_OVERRIDES_DIR);
+    mkdirSync(dir, { mode: 0o700, recursive: true });
+    const file = join(dir, 'bw');
+    writeFileSync(file, '#!/bin/sh\n', { mode });
+    chmodSync(file, mode);
+    return { dir, file };
+  }
+
+  it('is ignored outside a live test, even when a file sits where it would be, so the real bw is used', () => {
+    const f = fixture();
+    install(f);
+    expect(isHarnessLiveTest()).toBe(false);
+    expect(resolveLiveTestBwStandIn()).toBeNull();
+  });
+
+  it('returns nothing in a live test that has none, and the real path of an owned, private, executable one', () => {
+    const f = fixture();
+    initializeHarnessLiveTest(f.options);
+    expect(resolveLiveTestBwStandIn()).toBeNull();
+    const { file } = install(f);
+    expect(resolveLiveTestBwStandIn()).toBe(file);
+  });
+
+  it('is not the Claude stand-in: each is found only under its own name', () => {
+    const f = fixture();
+    install(f);
+    initializeHarnessLiveTest(f.options);
+    expect(resolveLiveTestClaudeStandIn()).toBeNull();
+  });
+
+  it('refuses one that is not executable or writable by others, a link, and a profile whose marker changed', () => {
+    const f = fixture();
+    const { file } = install(f, 0o600);
+    initializeHarnessLiveTest(f.options);
+    expect(() => resolveLiveTestBwStandIn()).toThrow();
+    chmodSync(file, 0o777);
+    expect(() => resolveLiveTestBwStandIn()).toThrow(/Bitwarden stand-in must be a plain file/);
+    rmSync(file);
+    const target = join(f.data, 'elsewhere');
+    writeFileSync(target, '#!/bin/sh\n', { mode: 0o700 });
+    symlinkSync(target, file);
+    expect(() => resolveLiveTestBwStandIn()).toThrow(/plain file/);
+    rmSync(file);
+    install(f);
+    writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: '/tmp/aio-lt-elsewhere' }));
+    expect(() => resolveLiveTestBwStandIn()).toThrow(/no longer matches.*Bitwarden/);
   });
 });
