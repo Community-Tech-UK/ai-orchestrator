@@ -117,7 +117,7 @@ function formatHelp(): string {
     '  cost-history        Check, run or undo the Claude cost history restoration (the Costs page card)',
     '  session             Move a session this session started to another provider (set-provider)',
     '  connector           Connect a session to an assigned connector',
-    '  microsoft365        Ask James to approve adding a Microsoft 365 account connector',
+    '  microsoft365        Ask James to approve adding a Microsoft 365 account connector, or renaming one',
     '  admin-action        Ask James to approve one allow-listed administrator action on his test Mac or Windows PC',
     '  home-base           Pair with another Harness, start and check sessions there, or print a one-time pairing code on a home base',
     '',

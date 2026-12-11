@@ -7062,6 +7062,10 @@
       "lines": 1238
     },
     {
+      "path": "docs/AIO_MCP_CLI.md",
+      "lines": 1237
+    },
+    {
       "path": "docs/superpowers/plans/2026-03-14-session-recovery-features_completed.md",
       "lines": 1234
     },
@@ -7072,10 +7076,6 @@
     {
       "path": "src/renderer/app/core/state/local-ai-guard.store.spec.ts",
       "lines": 1227
-    },
-    {
-      "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1220
     },
     {
       "path": "src/main/orchestration/debate-coordinator.ts",
@@ -7646,6 +7646,10 @@
       "lines": 894
     },
     {
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "lines": 891
+    },
+    {
       "path": "src/main/ipc/handlers/mcp-handlers.ts",
       "lines": 889
     },
@@ -7696,10 +7700,6 @@
     {
       "path": "docs/_archive/superpowers/plans/2026-04-02-error-recovery-resilience.COMPLETED.md",
       "lines": 876
-    },
-    {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 874
     },
     {
       "path": "docs/plans/2026-10-10-oct-phase4c-tooltips-finish_plan_completed.md",
