@@ -14660,6 +14660,18 @@ into `error`, and if the resume truly fails the user is told the approved call d
 session with a chip shows the card, **Allow this once** leaves the session `busy` then `idle`, the read audit has a `read` row for it, and `app.log` has no
 `Native resume did not stabilize after deferred permission` line. Add a regression test with a resume whose echo arrives after the probe window.
 
+### Reproduced again, 9 December 2026 (capability-repair `account_trial` live check 0)
+
+Dev copy on the test Mac (`--port 9727 --data /tmp/aio-lt-queue-242b5920`, tree `311eeb2d`, Claude signed in), five fresh `yoloMode: false` Claude sessions, each
+failing with the same error 5 to 6 s after the allow (`Failed to resume after deferred permission` in the copy's `app.log`, session `error`, nothing run):
+`mcp__orchestrator__account_trial` allowed after 42 s and again straight away (about 0.2 s), and `Bash` (`echo lt-control-ok`) allowed straight away, after 30 s and
+after 2 s. So unlike 14 November, the Bash control no longer resumes cleanly in this copy: the fault is any deferred-permission resume here, not only MCP tool
+cards. The old process exits 143 (expected, `terminate(true)`), the replacement is spawned, and the 5 s `waitForResumeHealth` probe expires with
+`Native resume attempted but unconfirmed within probe window` every time. The approved call never ran (no `account_trial reserved` line). Not established: whether
+the replacement process is alive and healthy at the 5 s mark (one sample attempt did not land inside the window), and whether this is a regression since
+14 November or the test Mac's installed Claude CLI. The required behaviour and acceptance above are unchanged; the capability-repair `account_trial` live check 0
+cannot pass until this is repaired.
+
 <a id="lt-1121"></a>
 
 ## LT-1121
