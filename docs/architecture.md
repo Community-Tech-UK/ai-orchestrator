@@ -46,7 +46,7 @@ src/main/
 ├── remote/           # Remote observer server
 ├── remote-node/      # Remote node pairing, service control, and filesystem bridge
 ├── repo-jobs/        # Repository job management
-├── rlm/              # Reinforcement Learning from Memory
+├── rlm/              # Recursive Language Model
 ├── routing/          # Message routing
 ├── security/         # Secret detection, path validation, redaction
 ├── session/          # Session continuity, checkpoints, recovery
