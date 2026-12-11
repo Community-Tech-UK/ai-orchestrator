@@ -15,14 +15,26 @@ import { isHarnessLiveTest } from '../../app/live-test-context';
 export const MAX_LIVE_TEST_QUESTION_SESSIONS = 8;
 
 const folders = new Set<string>();
+/** The claimed folders whose session is recorded as placed on a worker computer. The stand-in still runs here. */
+const remoteStandInFolders = new Set<string>();
 
-/** Returns false when the limit is reached; the caller must not create the session. */
-export function claimLiveTestQuestionFolder(folder: string): boolean {
+/**
+ * Returns false when the limit is reached; the caller must not create the session. `remoteStandIn` marks a folder whose
+ * session the live-test child-caller control places on a worker computer in the session record only: nothing runs there.
+ */
+export function claimLiveTestQuestionFolder(folder: string, options: { remoteStandIn?: boolean } = {}): boolean {
   const key = resolve(folder);
-  if (folders.has(key)) return true;
-  if (folders.size >= MAX_LIVE_TEST_QUESTION_SESSIONS) return false;
-  folders.add(key);
+  if (!folders.has(key)) {
+    if (folders.size >= MAX_LIVE_TEST_QUESTION_SESSIONS) return false;
+    folders.add(key);
+  }
+  if (options.remoteStandIn) remoteStandInFolders.add(key);
   return true;
+}
+
+/** False outside a live-test app. Only a folder claimed with `remoteStandIn` may be given a worker placement. */
+export function isLiveTestRemoteStandInFolder(folder: string | undefined): boolean {
+  return isHarnessLiveTest() && folder !== undefined && remoteStandInFolders.has(resolve(folder));
 }
 
 /** False outside a live-test app, whatever was claimed. */
@@ -32,8 +44,10 @@ export function isLiveTestQuestionFolder(folder: string | undefined): boolean {
 
 export function releaseLiveTestQuestionFolder(folder: string): void {
   folders.delete(resolve(folder));
+  remoteStandInFolders.delete(resolve(folder));
 }
 
 export function _resetLiveTestQuestionFoldersForTesting(): void {
   folders.clear();
+  remoteStandInFolders.clear();
 }

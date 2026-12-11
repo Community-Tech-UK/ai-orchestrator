@@ -16,7 +16,11 @@
  *   queue session, so the tools' own checks and refusal wording apply.
  * - At most `CHILD_CALLER_LIMIT` callers at once. Removing one ends its children and deletes only the folder this module
  *   made for it, and only when that folder is a plain folder inside the caller folder.
- * - A caller on a worker computer is not supported: a stand-in cannot run on a node, and fixtures keep their jobs here.
+ * - With `nodeId` the stand-in's session record is placed on a worker computer, so a check can see how the tools treat a
+ *   caller whose run is on another computer. The app's own placement accepts only a node in this copy's own roster that is
+ *   connected or degraded (a disposable worker joined to this copy; the real computers are not in it), and the result is
+ *   checked afterwards. Nothing runs, is read or is written on that computer: the scripted agent still runs here, and a
+ *   real queue job on a computer is not reachable this way. The node going away ends the session like any remote one.
  */
 import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { join, sep } from 'node:path';
@@ -42,6 +46,8 @@ const AUTH = { ipcAuthToken: z.string().optional() };
 export const ChildCallerCreateSchema = z.object({
   fixtureId: z.string().regex(/^[a-f0-9-]{36}$/),
   role: z.enum(['worker', 'verifier', 'triage']),
+  /** A worker computer of this copy to place the stand-in on; omitted for a caller on this computer. */
+  nodeId: z.string().trim().min(1).max(200).optional(),
   ...AUTH,
 }).strict();
 export const ChildCallerRemoveSchema = z.object({ callerInstanceId: z.string().min(1).max(200), ...AUTH }).strict();
@@ -61,7 +67,8 @@ export interface ChildCallerDeps {
   instances: Pick<PlanQueueInstancePort, 'getInstance' | 'getAllInstances' | 'terminateInstance'> & {
     createInstance(config: {
       workingDirectory: string; provider: CanonicalCliType; yoloMode: boolean; displayName: string; metadata: Record<string, unknown>;
-    }): Promise<{ id: string }>;
+      forceNodeId?: string;
+    }): Promise<{ id: string; readyPromise?: Promise<unknown> }>;
   };
   /** The test queue runs this copy's fixtures made. */
   fixtures: () => ReadonlyArray<{ fixtureId: string; runId: string | null; kind: 'plans' | 'livetests' }>;
@@ -71,7 +78,11 @@ export interface ChildCallerDeps {
   removeChildrenOf: (callerInstanceId: string) => Promise<void>;
 }
 
-export interface ChildCallerSummary { callerInstanceId: string; role: string; fixtureId: string; runId: string; runKind: 'plans' | 'livetests' }
+export interface ChildCallerSummary {
+  callerInstanceId: string; role: string; fixtureId: string; runId: string; runKind: 'plans' | 'livetests';
+  /** The worker computer the stand-in is placed on, or absent for a caller on this computer. */
+  nodeId?: string;
+}
 
 export class LivetestChildCallers {
   constructor(private readonly deps: ChildCallerDeps) {}
@@ -96,7 +107,7 @@ export class LivetestChildCallers {
     return caller;
   }
 
-  async create(input: Pick<ChildCallerCreate, 'fixtureId' | 'role'>): Promise<ChildCallerSummary> {
+  async create(input: Pick<ChildCallerCreate, 'fixtureId' | 'role' | 'nodeId'>): Promise<ChildCallerSummary> {
     const base = this.base();
     const fixture = this.deps.fixtures().find(candidate => candidate.fixtureId === input.fixtureId);
     if (!fixture) throw new Error(`This copy made no test queue run ${input.fixtureId}, so no caller can belong to it.`);
@@ -106,24 +117,39 @@ export class LivetestChildCallers {
     }
     mkdirSync(base, { recursive: true, mode: 0o700 });
     const folder = mkdtempSync(join(base, 'caller-'));
-    if (!claimLiveTestQuestionFolder(folder)) {
+    if (!claimLiveTestQuestionFolder(folder, { remoteStandIn: input.nodeId !== undefined })) {
       rmSync(folder, { recursive: true, force: true });
       throw new Error(`At most ${MAX_LIVE_TEST_QUESTION_SESSIONS} stand-in sessions may exist at once in this copy. Remove one first.`);
     }
+    let callerId: string | null = null;
     try {
       const instance = await this.deps.instances.createInstance({
         workingDirectory: folder,
         provider: 'opencode',
         yoloMode: false,
         displayName: `Live-test child caller (${input.role})`,
+        ...(input.nodeId ? { forceNodeId: input.nodeId } : {}),
         metadata: { planQueueRole: input.role, planQueueRunId: fixture.runId, [CHILD_CALLER_MARK]: fixture.fixtureId },
       });
-      logger.info('Live-test child caller made', { callerId: instance.id, role: input.role, fixtureId: fixture.fixtureId });
-      return { callerInstanceId: instance.id, role: input.role, fixtureId: fixture.fixtureId, runId: fixture.runId, runKind: fixture.kind };
+      callerId = instance.id;
+      // The computer is chosen while the session starts, so it is read back only once that has finished.
+      await instance.readyPromise;
+      if (input.nodeId) this.requirePlacedOn(callerId, input.nodeId);
+      logger.info('Live-test child caller made', { callerId, role: input.role, fixtureId: fixture.fixtureId, nodeId: input.nodeId });
+      return { callerInstanceId: callerId, role: input.role, fixtureId: fixture.fixtureId, runId: fixture.runId, runKind: fixture.kind, ...(input.nodeId ? { nodeId: input.nodeId } : {}) };
     } catch (error) {
+      if (callerId) await this.deps.instances.terminateInstance(callerId, false).catch((cause: unknown) => logger.warn('Could not end a stand-in that failed to start', { callerId, cause: cause instanceof Error ? cause.message : String(cause) }));
       releaseLiveTestQuestionFolder(folder);
       rmSync(folder, { recursive: true, force: true });
       throw error;
+    }
+  }
+
+  /** The app's placement is trusted, but a stand-in that did not land on the named computer must not be handed out as one that did. */
+  private requirePlacedOn(callerId: string, nodeId: string): void {
+    const placed = this.deps.instances.getInstance(callerId)?.executionLocation;
+    if (placed?.type !== 'remote' || placed.nodeId !== nodeId) {
+      throw new Error(`The stand-in was not placed on worker computer ${nodeId} (it is ${placed?.type ?? 'unplaced'}), so no remote caller was made.`);
     }
   }
 

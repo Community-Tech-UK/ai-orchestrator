@@ -66,6 +66,15 @@ describe('live-test child call handlers', () => {
     expect(instanceManager.terminateInstance).not.toHaveBeenCalled();
   });
 
+  it('accept a worker computer on a caller but still refuse a fixture this copy did not make, creating nothing', async () => {
+    registerLiveTestChildCallHandlers({ instanceManager });
+    expect(await invoke(IPC_CHANNELS.LIVE_TEST_CHILD_CALLER_CREATE, { fixtureId: '00000000-0000-4000-8000-000000000001', role: 'worker', nodeId: 'pc-worker' }))
+      .toMatchObject({ success: false, error: { code: 'LIVE_TEST_CHILD_CALLER_CREATE_FAILED', message: expect.stringContaining('made no test queue run') } });
+    expect(await invoke(IPC_CHANNELS.LIVE_TEST_CHILD_CALLER_CREATE, { fixtureId: '00000000-0000-4000-8000-000000000001', role: 'worker', nodeId: '' }))
+      .toMatchObject({ success: false, error: { code: 'VALIDATION_FAILED' } });
+    expect(instanceManager.createInstance).not.toHaveBeenCalled();
+  });
+
   it('refuse a fixture this copy did not make and a malformed payload', async () => {
     registerLiveTestChildCallHandlers({ instanceManager });
     expect(await invoke(IPC_CHANNELS.LIVE_TEST_CHILD_CALLER_CREATE, { fixtureId: '00000000-0000-4000-8000-000000000001', role: 'worker' }))

@@ -14,6 +14,8 @@ import { LiveTestQuestionAdapter } from './live-test-question-adapter';
 import {
   _resetLiveTestQuestionFoldersForTesting,
   claimLiveTestQuestionFolder,
+  isLiveTestRemoteStandInFolder,
+  releaseLiveTestQuestionFolder,
 } from './live-test-question-fixtures';
 import { _resetScriptedCheckerFoldersForTesting, claimScriptedCheckerFolder } from './live-test-scripted-checker';
 import type { LiveTestQuestionPeer } from './live-test-question-peer';
@@ -41,6 +43,17 @@ describe('createCliAdapter for a live-test question session', () => {
     const options = { workingDirectory: FOLDER, instanceId: 'inst-1' };
     expect(() => createCliAdapter('claude', options)).toThrow('runs locally as an OpenCode session');
     expect(() => createCliAdapter('opencode', options, { type: 'remote', nodeId: 'node-1' })).toThrow('runs locally');
+  });
+
+  it('gives the scripted adapter a remote placement only for a folder claimed as a remote stand-in', () => {
+    const standIn = '/tmp/aio-lt-question-factory-spec/remote-stand-in';
+    expect(claimLiveTestQuestionFolder(standIn, { remoteStandIn: true })).toBe(true);
+    const remote = { type: 'remote' as const, nodeId: 'node-1' };
+    expect(createCliAdapter('opencode', { workingDirectory: standIn, instanceId: 'inst-3' }, remote)).toBeInstanceOf(LiveTestQuestionAdapter);
+    expect(() => createCliAdapter('claude', { workingDirectory: standIn, instanceId: 'inst-3' }, remote)).toThrow('runs locally as an OpenCode session');
+    expect(() => createCliAdapter('opencode', { workingDirectory: FOLDER, instanceId: 'inst-1' }, remote)).toThrow('runs locally');
+    releaseLiveTestQuestionFolder(standIn);
+    expect(isLiveTestRemoteStandInFolder(standIn)).toBe(false);
   });
 
   it('is not used in an app that is not a live-test copy, even for a claimed folder', () => {
