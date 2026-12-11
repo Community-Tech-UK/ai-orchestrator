@@ -366,10 +366,6 @@ export class InstanceListComponent implements OnDestroy {
     this.visibleInstanceResolver.clearProjectGroupsSource(this.projectGroups);
   }
 
-  onStatusFilterChange(event: Event): void {
-    this.setStatusFilter((event.target as HTMLSelectElement).value);
-  }
-
   setStatusFilter(value: string): void {
     this.statusFilter.set(value);
     saveStatusFilter(value);

@@ -5,12 +5,10 @@ import { glossaryLabel, glossaryPlain } from '../../../../shared/glossary/glossa
 import {
   CONTROL_SURFACES,
   getControlSurface,
-  listControlNavGroups,
-  listDashboardNavGroups,
-  listSettingsExternalLinks,
+  listControlNavItems,
 } from './control-surface.registry';
+import { controlSurfaceIcon } from './control-surface-icons';
 import type {
-  ControlSurfaceGroup,
   ControlSurfaceKind,
   ControlSurfaceLayout,
 } from './control-surface.types';
@@ -69,17 +67,6 @@ const EXPECTED_PATHS = [
   '/local-ai',
 ] as const;
 
-const VALID_GROUPS: readonly ControlSurfaceGroup[] = [
-  'settings',
-  'automation',
-  'agents',
-  'knowledge',
-  'code',
-  'monitoring',
-  'integrations',
-  'storage',
-];
-
 const VALID_KINDS: readonly ControlSurfaceKind[] = [
   'setting',
   'tool',
@@ -96,8 +83,8 @@ describe('control surface registry', () => {
   it('hides unfinished and unused pages while preserving their route metadata', () => {
     for (const id of ['chat-search', 'campaigns', 'workflows']) {
       expect(CONTROL_SURFACES.find((item) => item.id === id)?.path).toBe(`/${id}`);
-      expect(listControlNavGroups().flatMap((group) => group.items).some((item) => item.id === id)).toBe(false);
-      expect(listDashboardNavGroups().flatMap((group) => group.items).some((item) => item.id === id)).toBe(false);
+      expect(listControlNavItems().some((item) => item.id === id)).toBe(false);
+      expect(CONTROL_SURFACES.filter((item) => item.showInDashboardNav).some((item) => item.id === id)).toBe(false);
     }
   });
   it('marks the hidden pages hidden, yet they still resolve by id and path', () => {
@@ -110,7 +97,7 @@ describe('control surface registry', () => {
   });
 
   it('lists every other surface in the Control Center nav', () => {
-    const listed = listControlNavGroups(true).flatMap((group) => group.items.map((item) => item.id));
+    const listed = listControlNavItems(true).map((item) => item.id);
 
     expect(listed).toHaveLength(CONTROL_SURFACES.length - 3);
   });
@@ -144,13 +131,12 @@ describe('control surface registry', () => {
     expect(getControlSurface('rlm').subtitle).toContain('Recursive Language Model');
   });
 
-  it('registers the Workboard as a full-bleed automation view visible in navigation', () => {
+  it('registers the Workboard as a full-bleed view visible in navigation', () => {
     const workboard = CONTROL_SURFACES.find((surface) => surface.id === 'workboard');
     expect(workboard).toBeDefined();
     expect(workboard?.path).toBe('/work');
     expect(workboard?.label).toBe('Work');
     expect(workboard?.title).toBe('Work');
-    expect(workboard?.group).toBe('automation');
     expect(workboard?.kind).toBe('view');
     expect(workboard?.layout).toBe('fullBleed');
     expect(workboard?.showInDashboardNav).toBe(true);
@@ -169,7 +155,6 @@ describe('control surface registry', () => {
       path: '/local-ai',
       label: 'Local models',
       title: 'Local models',
-      group: 'monitoring',
       kind: 'diagnostic',
       layout: 'wide',
       showInDashboardNav: true,
@@ -184,21 +169,23 @@ describe('control surface registry', () => {
       expect(surface.label.trim()).not.toBe('');
       expect(surface.title.trim()).not.toBe('');
       expect(surface.icon.trim()).not.toBe('');
-      expect(VALID_GROUPS).toContain(surface.group);
       expect(VALID_KINDS).toContain(surface.kind);
       expect(VALID_LAYOUTS).toContain(surface.layout);
       expect(['everyday', 'more']).toContain(surface.tier);
     }
   });
 
+  it('gives every page its own icon, with no page falling back to a group icon', () => {
+    for (const surface of CONTROL_SURFACES) {
+      expect(controlSurfaceIcon(surface.id), surface.id).toBe(surface.icon);
+      expect(surface.icon.trim(), surface.id).toMatch(/^</);
+    }
+  });
+
   it('keeps dashboard and settings links inside the Control Center nav', () => {
-    const controlIds = new Set(
-      listControlNavGroups().flatMap((group) => group.items.map((item) => item.id)),
-    );
-    const dashboardIds = listDashboardNavGroups().flatMap((group) =>
-      group.items.map((item) => item.id),
-    );
-    const settingsExternalIds = listSettingsExternalLinks().map((item) => item.id);
+    const controlIds = new Set(listControlNavItems(true).map((item) => item.id));
+    const dashboardIds = CONTROL_SURFACES.filter((item) => item.showInDashboardNav).map((item) => item.id);
+    const settingsExternalIds = CONTROL_SURFACES.filter((item) => item.showInSettingsNav).map((item) => item.id);
 
     for (const id of [...dashboardIds, ...settingsExternalIds]) {
       expect(controlIds.has(id)).toBe(true);

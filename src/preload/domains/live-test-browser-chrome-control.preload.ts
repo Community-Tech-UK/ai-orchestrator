@@ -15,10 +15,15 @@ export function createLiveTestBrowserChromeControlDomain(
     /**
      * In a disposable worker's own test browser: close one loopback fixture tab inside Chrome
      * (`{action: 'close-tab', profileId, targetId}`), or stop the extension's service worker
-     * (`{action: 'stop-service-worker', nodeId}`; it restarts by itself within about 30 seconds).
+     * (`{action: 'stop-service-worker', nodeId}`; it restarts by itself within about 30 seconds), or type a fixed
+     * non-secret stand-in into one field of a loopback fixture tab as a protected write
+     * (`{action: 'stand-in-fill', profileId, targetId, selector}`).
      */
     liveTestBrowserChromeControl: (
-      payload: { action: 'close-tab'; profileId: string; targetId: string } | { action: 'stop-service-worker'; nodeId: string },
+      payload:
+        | { action: 'close-tab'; profileId: string; targetId: string }
+        | { action: 'stop-service-worker'; nodeId: string }
+        | { action: 'stand-in-fill'; profileId: string; targetId: string; selector: string },
     ): Promise<IpcResponse> => ipc.invoke(ch.LIVE_TEST_BROWSER_CHROME_CONTROL, withAuth({ ...payload })),
   };
 }

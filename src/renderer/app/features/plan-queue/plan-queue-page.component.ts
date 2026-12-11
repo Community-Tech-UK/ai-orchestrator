@@ -146,6 +146,13 @@ export class PlanQueuePageComponent implements OnInit {
 
   onChooseChecker(runId: string): void { this.checkerRunId.set(runId); this.activeTab.set('setup'); }
 
+  /** Opens Setup with the providers and accounts editor open, for a run refused because no checker could judge it. */
+  onOpenCheckerSetup(): void {
+    this.activeTab.set('setup');
+    this.editingDefaults.set(true);
+    afterNextRender(() => document.getElementById('pq-routing-heading')?.focus(), { injector: this.injector });
+  }
+
   protected readonly editingDefaults = signal(false);
   protected readonly defaultsSummary = computed(() => planQueueRoutingSummary(
     upgradePlanQueueRouting(this.settingsStore.settings().planQueueRouting ?? DEFAULT_PLAN_QUEUE_ROUTING),

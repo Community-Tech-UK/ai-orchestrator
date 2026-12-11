@@ -406,6 +406,7 @@ export class ProjectsComponent implements OnInit {
       this.gateway.snapshot()?.instances ?? [],
       this.gateway.historySessions(),
       this.recentDirs(),
+      new Set(this.pins.keysFor(this.hostId())),
     ),
   );
   protected readonly visibleGroups = computed(() => orderPinnedGroups(

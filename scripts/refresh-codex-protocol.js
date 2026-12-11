@@ -11,6 +11,13 @@ function refreshCodexProtocol(options = {}) {
   const run = options.run ?? spawnSync;
   const warn = options.warn ?? console.warn;
   const root = options.root ?? process.cwd();
+  const env = options.env ?? process.env;
+  // The home base's source updater builds an exact published commit and refuses a source tree the build changed,
+  // so it asks for the committed snapshot instead of one regenerated for whatever Codex CLI that Mac has.
+  if (env.AIO_CODEX_PROTOCOL_SNAPSHOT === 'committed') {
+    warn('Building with the committed Codex protocol snapshot, as requested; the installed Codex CLI was not checked.');
+    return 'committed';
+  }
   const result = run('codex', ['--version'], { cwd: root, encoding: 'utf8', timeout: 15_000 });
   if (result.error?.code === 'ENOENT') {
     warn('Codex CLI unavailable; protocol snapshot not verified. Building with the committed snapshot.');

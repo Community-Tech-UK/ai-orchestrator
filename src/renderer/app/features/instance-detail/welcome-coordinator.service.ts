@@ -1,4 +1,4 @@
-import { Injectable, inject, signal, computed, effect } from '@angular/core';
+import { Injectable, inject, signal, computed, effect, untracked } from '@angular/core';
 import { InstanceStore } from '../../core/state/instance.store';
 import { RemoteNodeStore } from '../../core/state/remote-node.store';
 import { SettingsStore } from '../../core/state/settings.store';
@@ -164,11 +164,14 @@ export class WelcomeCoordinatorService {
    * Resets all welcome-screen transient state.
    * Call this whenever the selected instance changes so state doesn't bleed
    * across sessions.
+   *
+   * The caller is an effect that watches the visible session. Reading the draft's computer here must not make that
+   * effect watch the computer too: choosing "This Mac" changes it, and the effect would run again and erase the pick.
    */
   resetState(): void {
     // A "This Mac" pick belongs to the draft being written, not to the next session shown.
     this.choseThisMac = false;
-    this.welcomeSelectedNodeId.set(this.newSessionDraft.nodeId());
+    this.welcomeSelectedNodeId.set(untracked(() => this.newSessionDraft.nodeId()));
     this.remoteBrowseOpen.set(false);
     this.remoteBrowseNodeId.set(null);
     this.welcomeProjectSnapshot.set(null);

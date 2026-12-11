@@ -224,6 +224,67 @@ describe('codemem index worker main', () => {
     expect(indexManager.reconcileIndex).toHaveBeenCalledTimes(2);
   });
 
+  it('reconciles again on the next warm when the reconcile failed', async () => {
+    const repo = path.resolve('/repo');
+    store.getWorkspaceRootByPath.mockReturnValue({ absPath: repo, primaryLanguage: 'typescript' });
+    indexManager.reconcileIndex.mockRejectedValueOnce(new Error('Could not read git ignore rules'));
+
+    await importWorker();
+    for (const id of [1, 2, 3]) {
+      parentPort.emit('message', { type: 'warm-workspace', id, workspacePath: '/repo' });
+      await flushMicrotasks();
+    }
+
+    // Failed, then completed; the third warm finds it already reconciled.
+    expect(indexManager.reconcileIndex).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells the main process when ignore rules fail, and reconciles on the next warm', async () => {
+    const repo = path.resolve('/repo');
+    store.getWorkspaceRootByPath.mockReturnValue({ absPath: repo, primaryLanguage: 'typescript' });
+
+    await importWorker();
+    parentPort.emit('message', { type: 'warm-workspace', id: 1, workspacePath: '/repo' });
+    await flushMicrotasks();
+    // A watcher change skipped because git did not answer.
+    indexManager.emit('code-index:ignore-rules-failed', { workspacePath: repo, error: 'git did not answer' });
+    parentPort.emit('message', { type: 'warm-workspace', id: 2, workspacePath: '/repo' });
+    await flushMicrotasks();
+
+    expect(parentPort.postMessage).toHaveBeenCalledWith({
+      type: 'ignore-rules-failed',
+      workspacePath: repo,
+      error: 'git did not answer',
+    });
+    expect(indexManager.reconcileIndex).toHaveBeenCalledTimes(2);
+  });
+
+  it('scans the other watched workspaces when one periodic scan fails', async () => {
+    const runOnce = vi.fn().mockRejectedValueOnce(new Error('Could not read git ignore rules')).mockResolvedValue(undefined);
+    vi.doMock('../periodic-scan', () => ({
+      PeriodicScan: vi.fn(function () { return { runOnce }; }),
+    }));
+    store.getWorkspaceRootByPath.mockReturnValue({ absPath: '/repo', primaryLanguage: 'typescript' });
+    vi.useFakeTimers();
+    try {
+      await importWorker();
+      for (const [id, workspacePath] of [[1, '/repo-a'], [2, '/repo-b']] as const) {
+        parentPort.emit('message', { type: 'warm-workspace', id, workspacePath });
+        await flushMicrotasks();
+      }
+
+      await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+
+      expect(runOnce.mock.calls).toEqual([
+        [`hash:${path.resolve('/repo-a')}`],
+        [`hash:${path.resolve('/repo-b')}`],
+      ]);
+    } finally {
+      vi.useRealTimers();
+      vi.doUnmock('../periodic-scan');
+    }
+  });
+
   it('re-arms warm reconcile after the workspace watcher is stopped', async () => {
     const repo = path.resolve('/repo');
     store.getWorkspaceRootByPath.mockReturnValue({ absPath: repo, primaryLanguage: 'typescript' });

@@ -31,6 +31,7 @@ const RISK_BY_ACTION: Record<string, PermissionRiskInfo> = {
   calendar_mutation: { label: 'Calendar change', tier: 'warning' },
   calendar_account_connect: { label: 'Microsoft account connection', tier: 'warning' },
   microsoft365_add_account: { label: 'Add a Microsoft 365 account', tier: 'warning' },
+  microsoft365_rename_connector: { label: 'Rename a Microsoft 365 connector', tier: 'warning' },
   microsoft365_mutation: { label: 'Microsoft 365 change', tier: 'warning' },
   admin_action_run: { label: 'Administrator action on your computer', tier: 'critical' },
 };

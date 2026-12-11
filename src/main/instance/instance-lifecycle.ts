@@ -1577,11 +1577,14 @@ export class InstanceLifecycleManager extends EventEmitter {
           default: settingsAll.defaultCli,
           preserveForcedRemoteProvider,
         });
-        const resolvedCliType = preserveForcedRemoteProvider
+        // A session placed on another computer runs the tool placement settled "auto" to, never a second guess here.
+        const usesRequestedProvider = preserveForcedRemoteProvider
           || isLiveTestQuestionFolder(instance.workingDirectory)
-          || isLiveTestCodexStandInFolder(instance.workingDirectory)
-          ? config.provider as CliType
-          : await resolveCliType(config.provider, settingsAll.defaultCli);
+          || isLiveTestCodexStandInFolder(instance.workingDirectory);
+        const resolvedCliType: CliType = placement.tool
+          ?? (usesRequestedProvider
+            ? config.provider as CliType
+            : await resolveCliType(config.provider, settingsAll.defaultCli));
 
         if (signal.aborted) return;
 

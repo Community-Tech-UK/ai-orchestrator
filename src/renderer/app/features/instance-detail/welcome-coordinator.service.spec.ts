@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { signal } from '@angular/core';
+import { effect, Injector, runInInjectionContext, signal } from '@angular/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { InstanceStore } from '../../core/state/instance.store';
 import { RemoteNodeStore } from '../../core/state/remote-node.store';
@@ -322,6 +322,26 @@ describe('WelcomeCoordinatorService workflow launch', () => {
       service.onWelcomeNodeChange(null);
       service.resetState();
       expect((await launch())['preferOtherComputer']).toBe(true);
+    });
+
+    it('keeps a This Mac pick when the screen opened with another computer already chosen, while the visible session is unchanged', async () => {
+      settingValues['preferOtherComputers'] = true;
+      remoteNodeStore.nodeById.mockReturnValue(makeRemoteNode('connected', true));
+      newSessionDraft.nodeId.set('node-1');
+      // The same shape as the instance view's effect: it watches the visible session only, then resets the screen.
+      const visibleSession = signal('session-1');
+      runInInjectionContext(TestBed.inject(Injector), () => effect(() => {
+        void visibleSession();
+        service.resetState();
+      }));
+      TestBed.flushEffects();
+      expect(service.welcomeSelectedNodeId()).toBe('node-1');
+
+      service.onWelcomeNodeChange(null);
+      TestBed.flushEffects();
+
+      expect(service.welcomeSelectedNodeId()).toBeNull();
+      expect('preferOtherComputer' in (await launch())).toBe(false);
     });
 
     it('does not ask when a computer is named or a local model is chosen', async () => {

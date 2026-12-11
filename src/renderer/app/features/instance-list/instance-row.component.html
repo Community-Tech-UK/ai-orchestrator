@@ -24,7 +24,7 @@
         <span
           class="provider-badge"
           [class.provider-busy]="showActivitySpinner()"
-          [class.provider-looping]="isLooping()"
+          [class.provider-looping]="showLoopRing()"
           [class.provider-hibernated]="isHibernated()"
           [class.provider-needs-attention]="needsAttention()"
           [class.provider-background-waiting]="isWaitingOnBackgroundWork()"
@@ -95,9 +95,9 @@
                 </svg>
               }
             }
-          @if (needsAttention()) {
+          @if (rowState() === 'needs-you') {
             <span class="attention-overlay-dot" aria-hidden="true"></span>
-          } @else if (isHibernated()) {
+          } @else if (isHibernated() && rowState() === 'ready') {
             <span class="hibernated-overlay-dot" aria-hidden="true"></span>
           }
         </span>
@@ -105,8 +105,8 @@
 
       <div class="instance-info">
         <div class="instance-name-row">
-          @if (hasUnreadCompletion()) {
-            <span class="unread-dot" role="img" appTooltip="Completed — click to view" aria-label="Completed"></span>
+          @if (rowState() === 'finished' || rowState() === 'failed') {
+            <span class="row-state" [class.failed]="rowState() === 'failed'">{{ rowState() === 'failed' ? 'Failed' : 'Finished' }}</span>
           }
           @if (isAutomation()) {
             <span class="automation-clock" role="img" appTooltip="Started by a scheduled automation" aria-label="Automation session">

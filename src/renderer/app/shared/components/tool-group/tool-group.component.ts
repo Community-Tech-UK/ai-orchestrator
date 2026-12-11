@@ -54,6 +54,9 @@ import { SubagentUsageStore } from '../../../core/state/subagent-usage.store';
               @if (helperText(msg); as text) {
                 <p class="helper-usage" tabindex="0" [appTooltip]="helperTooltip">{{ text }}</p>
               }
+              @if (resultOutcome(msg); as outcome) {
+                <p class="tool-item-outcome">{{ outcome }}</p>
+              }
               <pre class="tool-item-content"><code>{{ formatContent(msg) }}</code></pre>
             </div>
           }
@@ -190,6 +193,12 @@ import { SubagentUsageStore } from '../../../core/state/subagent-usage.store';
       color: var(--text-secondary);
     }
 
+    .tool-item-outcome {
+      margin: 0 0 4px;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
     .tool-item-content code {
       font-family: var(--font-mono);
     }
@@ -247,10 +256,29 @@ export class ToolGroupComponent {
     return message.type === 'tool_use' ? 'Tool Call' : 'Result';
   }
 
+  /**
+   * A result's body is what the tool printed. Its metadata (id, input, status, exit code) is shown as the
+   * outcome line, never as the body, or a command's output would be hidden (LT-1036). A call, or a result
+   * with no text, still shows its metadata.
+   */
   formatContent(message: OutputMessage): string {
+    if (message.type === 'tool_result' && message.content?.trim()) {
+      return message.content;
+    }
     if (message.metadata) {
       return JSON.stringify(message.metadata, null, 2);
     }
     return message.content || '';
+  }
+
+  /** Plain-words outcome for a result that has output text: "Failed · exit code 2". */
+  resultOutcome(message: OutputMessage): string | null {
+    if (message.type !== 'tool_result' || !message.content?.trim() || !message.metadata) return null;
+    const { status, exitCode } = message.metadata;
+    const parts: string[] = [];
+    if (status === 'failed') parts.push('Failed');
+    else if (status === 'completed') parts.push('Completed');
+    if (typeof exitCode === 'number') parts.push(`exit code ${exitCode}`);
+    return parts.length > 0 ? parts.join(' · ') : null;
   }
 }

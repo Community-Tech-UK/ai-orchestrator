@@ -447,3 +447,29 @@ Applied retirement batches are listed below.
 | docs/plans/2026-11-08-scheduled-session-tool-approvals_plan_completed.md | 2026-11-10 | Scheduled sessions: tool approvals that work |
 | docs/specs/2026-11-07-agent-issued-remote-node-pairing_spec_completed.md | 2026-11-10 | Agents can pair a new worker computer without the Settings screen |
 | docs/specs/2026-11-07-worker-install-readiness_spec_completed.md | 2026-11-10 | A new worker computer comes out of install ready to use |
+
+## Batch 2026-12-11
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-09-25-mimo-session-resilience_livetest_completed.md | 2026-11-10 | MiMo session resilience — Live Test |
+| docs/plans/2026-09-27-codex-compaction-reliability_livetest_completed.md | 2026-11-10 | Codex Compaction Reliability — Live Test |
+| docs/plans/2026-09-28-crash-turn-auto-continue_livetest_completed.md | 2026-11-10 | Crash-Turn Auto-Continue — Live Test |
+| docs/plans/2026-10-04-local-ai-cli-parity_livetest_completed.md | 2026-11-10 | Local AI CLI parity — Live Test |
+| docs/plans/2026-10-07-automation-standard-opus_plan_livetest_completed.md | 2026-11-10 | Automation standard Opus activation check |
+| docs/plans/2026-10-20-oct2-phaseF-tooltips_plan_completed.md | 2026-11-10 | Oct-2 Phase F: help and tooltips everywhere, and keep it that way |
+| docs/plans/2026-10-20-oct2-phaseF-tooltips_plan_history_c954462cd40ae32fb2e621fbf23fa54fd88e6dcc32124127dcc5cbb0a34a9fce_completed.md | 2026-11-10 | Snapshot of 2026-10-20-oct2-phaseF-tooltips_history.md |
+| docs/plans/2026-10-25-plan-queue-ranked-routing_plan_completed.md | 2026-11-07 | Plan Queue ranked provider lists |
+| docs/plans/2026-10-26-closed-login-approval_plan_completed.md | 2026-10-31 | Closed sign-in tab approval repair |
+| docs/plans/2026-10-27-cursor-empty-completed-investigation_plan_completed.md | 2026-11-10 | Cursor empty-completed outcome investigation |
+| docs/plans/2026-10-27-cursor-empty-completed-investigation_plan_history_e68c51b1cb581e64d56eb1a9813578da11a8cff468e69851455cc87fc1ce1108_completed.md | 2026-11-10 | Snapshot of 2026-10-27-cursor-empty-completed-investigation_history.md |
+| docs/plans/2026-10-27-human-external-review2_plan_completed.md | 2026-11-10 | Human/external live-test review corrections |
+| docs/plans/2026-10-27-human-external-review2_plan_history_f17ccf84ae23206b890a51a25e6a7af5bf25986a7f907b839f084bcc4bd5ffd8_completed.md | 2026-11-10 | Snapshot of 2026-10-27-human-external-review2_history.md |
+| docs/plans/2026-10-27-mimo-account-state-remediation_plan_completed.md | 2026-11-10 | MiMo account state remediation plan |
+| docs/plans/2026-10-27-mimo-account-state-remediation_plan_history_15d2631a39f48b244bc8956321404b8c7bd39234670cf8dfe196d9a44015f160_completed.md | 2026-11-10 | Snapshot of 2026-10-27-mimo-account-state-remediation_history.md |
+| docs/plans/2026-10-27-mimo-hook-correction_plan_completed.md | 2026-11-10 | MiMo queue hook correction |
+| docs/plans/2026-10-27-mimo-hook-correction_plan_history_8e17c2da04fdbf8a6cc314ac01dd7f5eee7f7b7463fe8b6799410b69951df8b1_completed.md | 2026-11-10 | Snapshot of 2026-10-27-mimo-hook-correction_history.md |
+| docs/plans/2026-10-27-mimo-stale-session-warning_plan_completed.md | 2026-11-10 | MiMo stale-session warning retention |
+| docs/plans/2026-10-27-mimo-stale-session-warning_plan_history_f02fd96c7953e9df06d6cd730e6b04ab04c5ae3e04661ead6e4c32cc6c9bcff1_completed.md | 2026-11-10 | Snapshot of 2026-10-27-mimo-stale-session-warning_history.md |
+| docs/plans/2026-11-10-queue-hook-probe_plan_completed.md | 2026-11-10 | Queue hook probe |
+| docs/plans/2026-11-10-queue-hook-probe_plan_history_f483ca35bd78b4d3a31d72f021d8b667c370a34188bde744cb71399ee29807e8_completed.md | 2026-11-10 | Snapshot of 2026-11-10-queue-hook-probe_history.md |

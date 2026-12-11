@@ -14,7 +14,7 @@ import { LiveTestQuestionPeer } from './live-test-question-peer';
 import { scriptedCheckerReportFor } from './live-test-scripted-checker';
 import type { CliStatus } from './base-cli-adapter.types';
 import { getPermissionRegistry } from '../../orchestration/permission-registry';
-import { isLiveTestQuestionFolder } from './live-test-question-fixtures';
+import { isLiveTestQuestionFolder, isLiveTestRemoteStandInFolder } from './live-test-question-fixtures';
 import type { CliType } from '../cli-detection';
 import type { ExecutionLocation } from '../../../shared/types/worker-node.types';
 
@@ -65,7 +65,9 @@ export class LiveTestQuestionAdapter extends AcpCliAdapter {
  * The adapter for a session made by the live-test handler, found by its folder
  * on every spawn; null for any other session, and always null outside a
  * live-test app. A fixture folder with another provider or a remote placement
- * is refused rather than started as a real session.
+ * is refused rather than started as a real session. The one exception is a folder
+ * claimed as a remote stand-in (the Plan Queue child-caller control): its session
+ * record names a worker computer, but the scripted agent still runs here.
  */
 export function createLiveTestQuestionAdapter(
   cliType: CliType,
@@ -73,7 +75,7 @@ export function createLiveTestQuestionAdapter(
   executionLocation?: ExecutionLocation,
 ): LiveTestQuestionAdapter | null {
   if (!isLiveTestQuestionFolder(options.workingDirectory)) return null;
-  if (cliType !== 'opencode' || executionLocation?.type === 'remote') {
+  if (cliType !== 'opencode' || (executionLocation?.type === 'remote' && !isLiveTestRemoteStandInFolder(options.workingDirectory))) {
     throw new Error('A live-test question session runs locally as an OpenCode session.');
   }
   return new LiveTestQuestionAdapter(options);

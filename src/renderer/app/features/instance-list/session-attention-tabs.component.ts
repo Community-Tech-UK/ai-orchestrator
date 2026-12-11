@@ -26,7 +26,7 @@ export class SessionAttentionTabsComponent {
     return [
       { value: 'attn:needs-you', label: 'Needs you', count: instances.filter((item) => this.needsYou.sessionIds().has(item.id)).length },
       { value: 'attn:working', label: 'Working', count: levels.filter((level) => level === 'working').length },
-      { value: 'attn:idle', label: 'Idle', count: levels.filter((level) => level === 'idle' || level === 'waiting').length },
+      { value: 'attn:idle', label: 'Ready', count: levels.filter((level) => level === 'idle' || level === 'waiting').length },
       { value: 'all', label: 'All', count: instances.length },
     ];
   });

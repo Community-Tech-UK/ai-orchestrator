@@ -24,6 +24,8 @@ import { SessionHoverDetailsComponent } from './session-hover-details.component'
 import type { SideChatParentRef } from '../../../../shared/types/side-chat.types';
 import { sideChatRowBadge } from '../side-chat/side-chat-badge';
 import { computerName, providerName } from '../../../../shared/display-names';
+import { NeedsYouStore } from '../workboard/needs-you.store';
+import { sessionRowState } from './session-row-state';
 import {
   describeInstanceStatus,
   presentInstanceStatus,
@@ -47,6 +49,7 @@ export class InstanceRowComponent {
   private readonly toolLoopAlerts = inject(ToolLoopAlertStore);
   private readonly sideChatStore = inject(SideChatStore);
   private readonly mobilePeople = inject(MobilePeopleStore);
+  private readonly needsYouStore = inject(NeedsYouStore);
 
   // Required inputs
   instance = input.required<Instance>();
@@ -112,6 +115,14 @@ export class InstanceRowComponent {
   });
 
   readonly hasUnreadCompletion = computed(() => !!this.instance().hasUnreadCompletion);
+
+  /** The one state this row shows; Finished and Failed last until the session is opened. */
+  readonly rowState = computed(() => sessionRowState({
+    needsYou: this.needsAttention() || this.needsYouStore.sessionIds().has(this.instance().id),
+    working: this.isRunning() || this.ownsBackgroundWork(),
+    status: this.instance().status,
+    unread: this.hasUnreadCompletion(),
+  }));
 
   private readonly sideChatParent = computed<SideChatParentRef>(() => ({
     kind: 'session',
@@ -236,22 +247,27 @@ export class InstanceRowComponent {
   readonly needsAttention = computed(() =>
     this.statusPresentation().needsYou || this.hasToolLoopAlert()
   );
-  readonly showActivitySpinner = computed(() =>
+  /** Mid-turn or in a loop run: the two reasons for a spinning ring. */
+  private readonly isRunning = computed(() =>
     this.isLooping() || this.statusPresentation().inProgress
   );
+  /** Idle between turns while the provider still owns a background shell or agent. */
+  private readonly ownsBackgroundWork = computed(() => {
+    const { status, backgroundWork } = this.instance();
+    return (backgroundWork?.count ?? 0) > 0 && (status === 'idle' || status === 'ready');
+  });
+  /** Every ring on the badge is the Working state, so none shows beside the Needs-you dot. */
+  readonly showActivitySpinner = computed(() => this.rowState() === 'working' && this.isRunning());
+  readonly showLoopRing = computed(() => this.rowState() === 'working' && this.isLooping());
   readonly isHibernated = computed(() => this.instance().status === 'hibernated');
   /**
    * Idle between turns, but the provider still owns a background shell or
    * agent. Not finished, not busy, and not waiting on the user, so it gets its
    * own indicator rather than borrowing the spinner or the amber dot.
    */
-  readonly isWaitingOnBackgroundWork = computed(() => {
-    const { status, backgroundWork } = this.instance();
-    return (backgroundWork?.count ?? 0) > 0
-      && (status === 'idle' || status === 'ready')
-      && !this.showActivitySpinner()
-      && !this.needsAttention();
-  });
+  readonly isWaitingOnBackgroundWork = computed(() =>
+    this.rowState() === 'working' && !this.isRunning() && this.ownsBackgroundWork()
+  );
   private readonly backgroundWorkLabel = computed(() => {
     const work = this.instance().backgroundWork;
     if (!work) return '';
@@ -326,7 +342,7 @@ export class InstanceRowComponent {
   readonly leadingIndicatorTooltip = computed(() => {
     const parts: string[] = [this.providerVisual().label];
     // A problem reaches none of the computeds below — `needsAttention`,
-    // `showActivitySpinner` and `isHibernated` all exclude it — so before this
+    // `isRunning` and `isHibernated` all exclude it — so before this
     // an errored instance was announced as just "Claude" and shown as an
     // 8%-opacity red row tint. Colour alone, for the one state a user most
     // needs to notice.
@@ -335,7 +351,7 @@ export class InstanceRowComponent {
     const presentation = this.statusPresentation();
     const settledAsleep = presentation.label === 'Asleep' && !presentation.inProgress;
     if (presentation.label === 'Problem' || settledAsleep) parts.push(describeInstanceStatus(presentation));
-    else if (this.needsAttention() || this.showActivitySpinner()) parts.push(this.activityLabel());
+    else if (this.needsAttention() || this.isRunning()) parts.push(this.activityLabel());
     else if (this.isWaitingOnBackgroundWork()) parts.push(this.backgroundWorkLabel());
     return parts.filter(Boolean).join(' · ');
   });

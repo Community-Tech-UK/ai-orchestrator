@@ -15,6 +15,9 @@ const getFilesystemStatsMock = vi.fn();
 const getNetworkConfigMock = vi.fn();
 const getPermissionConfigMock = vi.fn();
 const getWorkerNodesMock = vi.fn();
+const getWorkerNodeMock = vi.fn();
+const sendRpcMock = vi.fn();
+const auxiliaryGenerateMock = vi.fn();
 
 vi.mock('fs/promises', async () => {
   const actual = await vi.importActual<typeof import('fs/promises')>('fs/promises');
@@ -55,9 +58,16 @@ vi.mock('../../mcp/mcp-manager', () => ({
   }),
 }));
 
+vi.mock('../../rlm/auxiliary-llm-service', () => ({
+  getAuxiliaryLlmService: () => ({ generate: auxiliaryGenerateMock }),
+}));
+
 vi.mock('../../remote-node', () => ({
+  COORDINATOR_TO_NODE: { FS_STAT: 'fs.stat' },
+  getWorkerNodeConnectionServer: () => ({ sendRpc: sendRpcMock }),
   getWorkerNodeRegistry: () => ({
     getAllNodes: getWorkerNodesMock,
+    getNode: getWorkerNodeMock,
   }),
   isAndroidAutomationReady: (capabilities: {
     hasAndroidMcp?: boolean;
@@ -121,6 +131,10 @@ describe('TaskPreflightService', () => {
     getNetworkConfigMock.mockReset();
     getPermissionConfigMock.mockReset();
     getWorkerNodesMock.mockReset();
+    getWorkerNodeMock.mockReset();
+    sendRpcMock.mockReset();
+    auxiliaryGenerateMock.mockReset();
+    auxiliaryGenerateMock.mockRejectedValue(new Error('no auxiliary model in tests'));
     fsPromisesAccessMock.mockReset();
     fsPromisesAccessMock.mockImplementation((filePath: fs.PathLike) => fs.promises.access(filePath));
 
@@ -458,5 +472,88 @@ describe('TaskPreflightService', () => {
     );
     expect(report.mcp.androidStatus).toBe('missing');
     expect(report.mcp.androidNodeNames).toEqual([]);
+  });
+
+  describe('a job pinned to a worker (LT-1238)', () => {
+    const worker = {
+      id: '7a6fd95f-0000-4000-8000-000000000001', name: 'lt-windows-worker', status: 'connected',
+      capabilities: { workingDirectories: ['C:\\Users\\fixture\\AppData\\Local\\Temp\\work'] },
+    };
+    const windowsFolder = 'C:\\Users\\fixture\\AppData\\Local\\Temp\\work\\campaign-fixture';
+    const request = { workingDirectory: windowsFolder, prompt: 'Report the status.', expectedUnattended: true, forceNodeId: worker.id };
+
+    it('saves a folder that exists only on the worker, without resolving its Windows path on this computer', async () => {
+      getWorkerNodeMock.mockReturnValue(worker);
+      sendRpcMock.mockResolvedValue({ exists: true, isDirectory: true, size: 0, modifiedAt: 1, platform: 'win32', withinBrowsableRoot: true });
+
+      const { getTaskPreflightService } = await import('../task-preflight-service');
+      const report = await getTaskPreflightService().getAutomationPreflight(request);
+
+      expect(sendRpcMock).toHaveBeenCalledWith(worker.id, 'fs.stat', { path: windowsFolder });
+      expect(report.okToSave).toBe(true);
+      expect(report.blockers).toEqual([]);
+      expect(report.workingDirectory).toBe(windowsFolder);
+      expect(resolveInstructionStackMock).not.toHaveBeenCalled();
+      expect(inspectBranchFreshnessMock).not.toHaveBeenCalled();
+      expect(canReadMock).not.toHaveBeenCalled();
+      expect(fsPromisesAccessMock).not.toHaveBeenCalled();
+      expect(report.suggestedPermissionRules).toEqual([]);
+    });
+
+    it('refuses a folder the worker does not have, naming the worker', async () => {
+      getWorkerNodeMock.mockReturnValue(worker);
+      sendRpcMock.mockResolvedValue({ exists: false, isDirectory: false, size: 0, modifiedAt: 0, platform: 'win32', withinBrowsableRoot: false });
+
+      const { getTaskPreflightService } = await import('../task-preflight-service');
+      const report = await getTaskPreflightService().getAutomationPreflight(request);
+
+      expect(report.okToSave).toBe(false);
+      expect(report.blockers).toEqual(['The selected working directory does not exist on the computer "lt-windows-worker", or is not a folder.']);
+    });
+
+    it('refuses a folder outside the worker\'s own folders without asking the worker, since the worker would refuse every run', async () => {
+      getWorkerNodeMock.mockReturnValue(worker);
+
+      const { getTaskPreflightService } = await import('../task-preflight-service');
+      const report = await getTaskPreflightService().getAutomationPreflight({ ...request, workingDirectory: 'c:\\users\\fixture\\other-repo' });
+
+      expect(sendRpcMock).not.toHaveBeenCalled();
+      expect(report.okToSave).toBe(false);
+      expect(report.blockers).toEqual([
+        'The selected working directory is not inside the folders the computer "lt-windows-worker" lets jobs use (C:\\Users\\fixture\\AppData\\Local\\Temp\\work).',
+      ]);
+    });
+
+    it('refuses a folder that only looks inside the worker\'s folders until its ".." is resolved', async () => {
+      getWorkerNodeMock.mockReturnValue(worker);
+
+      const { getTaskPreflightService } = await import('../task-preflight-service');
+      const report = await getTaskPreflightService().getAutomationPreflight({
+        ...request, workingDirectory: 'C:\\Users\\fixture\\AppData\\Local\\Temp\\work\\..\\..\\..\\Windows',
+      });
+
+      expect(sendRpcMock).not.toHaveBeenCalled();
+      expect(report.okToSave).toBe(false);
+      expect(report.blockers).toEqual([expect.stringContaining('is not inside the folders the computer "lt-windows-worker" lets jobs use')]);
+    });
+
+    it('warns, without refusing, when the worker is offline and cannot be asked', async () => {
+      getWorkerNodeMock.mockReturnValue({ ...worker, status: 'disconnected' });
+
+      const { getTaskPreflightService } = await import('../task-preflight-service');
+      const report = await getTaskPreflightService().getAutomationPreflight(request);
+
+      expect(sendRpcMock).not.toHaveBeenCalled();
+      expect(report.okToSave).toBe(true);
+      expect(report.warnings).toEqual(expect.arrayContaining([expect.stringContaining('"lt-windows-worker" is not connected')]));
+    });
+
+    it('still checks the folder of a job with no worker on this computer', async () => {
+      const { getTaskPreflightService } = await import('../task-preflight-service');
+      const report = await getTaskPreflightService().getAutomationPreflight({ workingDirectory: windowsFolder, prompt: 'Report the status.' });
+
+      expect(sendRpcMock).not.toHaveBeenCalled();
+      expect(report.blockers).toContain('The selected working directory does not exist or is not a directory.');
+    });
   });
 });

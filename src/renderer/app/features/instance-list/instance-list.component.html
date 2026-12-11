@@ -81,21 +81,6 @@
                   <option value="month">Last month</option>
                 </select>
               </label>
-              <label class="filter-select-group">
-                <span class="filter-select-label">State</span>
-                <select
-                  class="status-filter"
-                  [value]="statusFilter()"
-                  (change)="onStatusFilterChange($event)"
-                >
-                  <option value="all">All</option>
-                  <option value="active">Active</option>
-                  <option value="idle">Idle</option>
-                  <option value="busy">Busy</option>
-                  <option value="waiting_for_input">Waiting</option>
-                  <option value="error">Problem</option>
-                </select>
-              </label>
               @if (remoteNodeStore.hasNodes()) {
                 <label class="filter-select-group">
                   <span class="filter-select-label">Location</span>

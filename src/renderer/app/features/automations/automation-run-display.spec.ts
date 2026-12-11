@@ -13,6 +13,14 @@ function run(patch: Partial<AutomationRun>): AutomationRun {
   };
 }
 
+describe('describeRun for a run that is still waiting to start', () => {
+  it('shows why it has not started', () => {
+    const waiting = 'Waiting for the test Mac: the test Mac is away';
+    expect(describeRun(run({ status: 'pending', startedAt: null, finishedAt: null, instanceId: null, outputSummary: waiting })))
+      .toMatchObject({ text: waiting, detail: waiting });
+  });
+});
+
 describe('describeRun for a run whose check found nothing changed', () => {
   it('a scheduled run that was skipped keeps "Nothing changed" and stays quiet', () => {
     expect(describeRun(run({ trigger: 'scheduled', status: 'skipped', outcome: 'no-change', instanceId: null })))

@@ -33,7 +33,7 @@ export interface PlanQueueInstanceRecord {
   workingDirectory?: string;
   /** Running inside the macOS Seatbelt jail. */
   hardened?: boolean;
-  executionLocation?: { type: string };
+  executionLocation?: { type: string; nodeId?: string };
   metadata?: Record<string, unknown>;
   parentId?: string | null;
   /** App-owned conversation identity; survives a restart that changes the id. */

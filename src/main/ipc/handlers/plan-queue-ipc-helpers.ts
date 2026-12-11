@@ -5,8 +5,10 @@
 import { ipcMain, IpcMainInvokeEvent } from 'electron';
 import type { IpcResponse } from '../../../shared/types/ipc.types';
 
+/** An error may name its own code (`ipcCode`) when the page acts on that kind of failure, as with a refused checker. */
 export function fail(code: string, error: unknown): IpcResponse {
-  return { success: false, error: { code, message: (error as Error).message, timestamp: Date.now() } };
+  const own = (error as { ipcCode?: unknown } | null)?.ipcCode;
+  return { success: false, error: { code: typeof own === 'string' ? own : code, message: (error as Error).message, timestamp: Date.now() } };
 }
 
 export function handle(channel: string, code: string, fn: (payload: unknown) => Promise<unknown> | unknown): void {

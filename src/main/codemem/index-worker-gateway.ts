@@ -13,6 +13,7 @@
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import * as path from 'node:path';
+import { getLogger } from '../logging/logger';
 import { createIsolatedWorkerProcess, type IsolatedWorkerProcess } from '../runtime/isolated-worker-process';
 import type {
   CodeIndexStatusSnapshot,
@@ -22,6 +23,8 @@ import type {
   WarmWorkspaceResult,
 } from './index-worker-protocol';
 import type { WorkspaceChunkSearchResponse } from './workspace-chunk-search';
+
+const logger = getLogger('CodememIndexGateway');
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -325,6 +328,14 @@ export class IndexWorkerGateway extends EventEmitter {
         paths: msg.paths,
         timestamp: msg.timestamp,
       } satisfies IndexWorkerCodeIndexChangedEvent);
+      return;
+    }
+
+    if (msg.type === 'ignore-rules-failed') {
+      logger.warn('Code index left unchanged: git ignore rules unavailable', {
+        workspacePath: msg.workspacePath,
+        error: msg.error,
+      });
       return;
     }
 

@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { describe, expect, it, vi } from 'vitest';
 import { SettingsStore } from '../../core/state/settings.store';
-import { listControlNavGroups, listDashboardNavGroups } from '../../shared/control-surface/control-surface.registry';
+import { listControlNavItems } from '../../shared/control-surface/control-surface.registry';
 import { observationMemoryGuard } from './observation-memory.guard';
 
 describe('Observation memory visibility', () => {
@@ -18,10 +18,8 @@ describe('Observation memory visibility', () => {
     expect(result).toEqual(enabled ? true : redirect);
   });
 
-  it('hides both navigation entries by default and restores them on explicit opt-in', () => {
-    for (const groups of [listControlNavGroups, listDashboardNavGroups]) {
-      expect(groups().flatMap(group => group.items).some(item => item.id === 'observations')).toBe(false);
-      expect(groups(true).flatMap(group => group.items).some(item => item.id === 'observations')).toBe(true);
-    }
+  it('hides the navigation entry by default and restores it on explicit opt-in', () => {
+    expect(listControlNavItems().some(item => item.id === 'observations')).toBe(false);
+    expect(listControlNavItems(true).some(item => item.id === 'observations')).toBe(true);
   });
 });

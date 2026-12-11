@@ -11,6 +11,13 @@ vi.mock('../../../providers/account-pool/provider-account-routing-service', () =
   }),
 }));
 
+// What the Mac would run for a session that names no tool: the saved default when it is installed here, else what "auto" picks.
+const autoTool = vi.hoisted(() => ({ pick: vi.fn(), notInstalled: new Set<string>() }));
+vi.mock('../../../cli/peek-auto-cli-type', () => ({
+  peekDefaultCliType: (defaultType?: string) =>
+    defaultType && defaultType !== 'auto' && !autoTool.notInstalled.has(defaultType) ? defaultType : autoTool.pick(),
+}));
+
 import { WorkerNodeRegistry } from '../../../remote-node/worker-node-registry';
 import { setSignInRepairRequester } from '../../../providers/account-pool/provider-sign-in-repair-hook';
 import type { SignInRepairRequest } from '../../../providers/account-pool/provider-sign-in-repair';
@@ -44,12 +51,14 @@ describe('resolveNewSessionPlacement', () => {
     WorkerNodeRegistry._resetForTesting();
     registry = WorkerNodeRegistry.getInstance();
     pool.peek.mockReset().mockReturnValue('legacy');
+    autoTool.pick.mockReset().mockReturnValue('claude');
+    autoTool.notInstalled.clear();
   });
 
   it('places a session that asks for another computer on one that can run it', () => {
     registry.registerNode(node('pc'));
     expect(resolveNewSessionPlacement(config(), 'claude', undefined, registry))
-      .toEqual({ location: { type: 'remote', nodeId: 'pc' }, accountProfileId: 'legacy' });
+      .toEqual({ location: { type: 'remote', nodeId: 'pc' }, tool: 'claude', accountProfileId: 'legacy' });
   });
 
   it('stays here but asks for the account to be signed in on each computer that has the tool', () => {
@@ -75,6 +84,47 @@ describe('resolveNewSessionPlacement', () => {
     registry.registerNode(node('pc'));
     expect(resolveNewSessionPlacement(config({ provider: 'auto' }), 'claude', undefined, registry).location).toEqual({ type: 'remote', nodeId: 'pc' });
     expect(resolveNewSessionPlacement(config({ provider: undefined }), 'gemini', undefined, registry).stayedHereBecause).toMatch(/only Claude and Codex/);
+  });
+
+  it('places a session that leaves the tool on auto, when auto would pick Claude here', () => {
+    registry.registerNode(node('pc'));
+    for (const provider of [undefined, 'auto'] as const) {
+      expect(resolveNewSessionPlacement(config({ provider }), 'auto', undefined, registry))
+        .toEqual({ location: { type: 'remote', nodeId: 'pc' }, tool: 'claude', accountProfileId: 'legacy' });
+    }
+    expect(pool.request).toMatchObject({ provider: 'claude' });
+  });
+
+  it('settles to the tool this Mac would fall back to when the saved default tool is not installed here', () => {
+    autoTool.notInstalled.add('codex');
+    autoTool.pick.mockReturnValue('claude');
+    registry.registerNode(node('pc'));
+    for (const provider of [undefined, 'auto'] as const) {
+      expect(resolveNewSessionPlacement(config({ provider }), 'codex', undefined, registry))
+        .toEqual({ location: { type: 'remote', nodeId: 'pc' }, tool: 'claude', accountProfileId: 'legacy' });
+    }
+    expect(pool.request).toMatchObject({ provider: 'claude' });
+    // A tool the session names still stands, whatever this Mac has installed.
+    expect(resolveNewSessionPlacement(config({ provider: 'codex' }), 'claude', undefined, registry).stayedHereBecause).toMatch(/Codex isn't signed in/);
+  });
+
+  it('asks the pool and the computer about the tool auto picks, so a Codex pick needs Codex signed in there', () => {
+    autoTool.pick.mockReturnValue('codex');
+    registry.registerNode(node('pc'));
+    const placement = resolveNewSessionPlacement(config({ provider: undefined }), 'auto', undefined, registry);
+    expect(placement.location).toEqual({ type: 'local' });
+    expect(placement.stayedHereBecause).toMatch(/Codex isn't signed in/);
+    expect(pool.request).toMatchObject({ provider: 'codex' });
+  });
+
+  it('names the tool when auto would pick one that cannot start on another computer', () => {
+    autoTool.pick.mockReturnValue('gemini');
+    registry.registerNode(node('pc'));
+    const placement = resolveNewSessionPlacement(config({ provider: undefined }), 'auto', undefined, registry);
+    expect(placement.location).toEqual({ type: 'local' });
+    expect(placement.stayedHereBecause).toBe('this session would use Gemini, and only Claude and Codex sessions can start on another computer by themselves');
+    autoTool.pick.mockReturnValue(null);
+    expect(resolveNewSessionPlacement(config({ provider: undefined }), 'auto', undefined, registry).stayedHereBecause).toMatch(/only Claude and Codex/);
   });
 
   it('still obeys a named computer or a placement, which the default never overrides', () => {
@@ -143,7 +193,7 @@ describe('resolveNewSessionPlacement', () => {
     registry.registerNode(node('pc', { signIns: [{ provider: 'claude', profileId: 'work', state: 'signed-in' }] }));
     // The account the computer was checked for is handed back so the session is started on that account.
     expect(resolveNewSessionPlacement(config(), 'claude', undefined, registry))
-      .toEqual({ location: { type: 'remote', nodeId: 'pc' }, accountProfileId: 'work' });
+      .toEqual({ location: { type: 'remote', nodeId: 'pc' }, tool: 'claude', accountProfileId: 'work' });
   });
 
   it('stays here when no account can run the session', () => {

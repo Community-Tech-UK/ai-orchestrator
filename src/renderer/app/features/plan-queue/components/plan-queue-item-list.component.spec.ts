@@ -52,6 +52,15 @@ describe('planQueueDocumentBasename', () => {
   it('returns the path unchanged when there is no slash', () => {
     expect(planQueueDocumentBasename('foo_plan.md')).toBe('foo_plan.md');
   });
+
+  it('returns just the filename from a Windows or an absolute POSIX path', () => {
+    expect(planQueueDocumentBasename('C:\\Users\\x\\repo\\docs\\plans\\a_plan.md')).toBe('a_plan.md');
+    expect(planQueueDocumentBasename('/Users/x/repo/docs/plans/a_plan.md')).toBe('a_plan.md');
+  });
+
+  it('leaves a ticket reference unchanged', () => {
+    expect(planQueueDocumentBasename('ENG-123')).toBe('ENG-123');
+  });
 });
 
 describe('planQueueVerdictSummary', () => {

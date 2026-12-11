@@ -43,9 +43,12 @@ export const LinearLabelSchema = z.object({ id: Id, name: Name });
 export type LinearLabel = z.infer<typeof LinearLabelSchema>;
 export const LinearLabelsPageSchema = z.object({ labels: z.array(LinearLabelSchema), ...pageFields });
 
-/** A project with the teams it belongs to. The projects tool only returns `teams` when asked for that field. */
+/**
+ * A project with the teams it belongs to. Asked for by field: the projects tool returns only the fields it is asked
+ * for, and its `id` is the short name (P-ORC-25). Tickets name their project by Linear's own id, which is `uuid`.
+ */
 export const LinearProjectSchema = z.object({
-  id: Id,
+  uuid: Id,
   name: Name,
   teams: z.array(z.object({ id: Id, key: z.string().min(1).max(20), name: Name })),
 });

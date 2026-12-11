@@ -58,10 +58,47 @@ describe('adapter factory — hardened remote execution', () => {
     }) as unknown as { hardenedMode: { writableRoots: string[] } | null };
 
     const roots = adapter.hardenedMode?.writableRoots ?? [];
-    expect(roots).toContain('/tmp/hardened-ws');
+    // A non-YOLO Codex session is read-only: its workspace gets no write grant (LT-1200, below).
+    if (cliType === 'codex') expect(roots).not.toContain('/tmp/hardened-ws');
+    else expect(roots).toContain('/tmp/hardened-ws');
     for (const relative of extra) expect(roots).toContain(path.join(os.homedir(), relative));
     // Another provider's private state stays read-only.
     if (cliType !== 'grok') expect(roots).not.toContain(path.join(os.homedir(), '.grok'));
+  });
+
+  // LT-1200: Codex's own `--sandbox read-only` wrapper cannot start inside the Seatbelt jail (macOS refuses a
+  // sandbox inside a sandbox), so every command exited 71. The jail is the only sandbox for a hardened session.
+  describe('hardened Codex sandbox (LT-1200)', () => {
+    const build = (instanceId: string, yoloMode: boolean) => {
+      setInstanceHardened(instanceId, true);
+      return createCliAdapter('codex', { instanceId, workingDirectory: '/tmp/hardened-ws', yoloMode }) as unknown as {
+        cliConfig: { sandboxMode?: string };
+        hardenedMode: { writableRoots: string[] } | null;
+      };
+    };
+
+    it('does not ask Codex for its own read-only sandbox, and leaves the workspace read-only in the jail', () => {
+      const adapter = build('hardened-codex-readonly', false);
+
+      expect(adapter.cliConfig.sandboxMode).toBe('danger-full-access');
+      expect(adapter.hardenedMode?.writableRoots).not.toContain('/tmp/hardened-ws');
+      expect(adapter.hardenedMode?.writableRoots).toContain(path.join(os.homedir(), '.codex'));
+    });
+
+    it('still lets a YOLO session write to its workspace', () => {
+      const adapter = build('hardened-codex-yolo', true);
+
+      expect(adapter.cliConfig.sandboxMode).toBe('danger-full-access');
+      expect(adapter.hardenedMode?.writableRoots).toContain('/tmp/hardened-ws');
+    });
+
+    it('keeps the read-only Codex sandbox when the session is not hardened', () => {
+      const adapter = createCliAdapter('codex', { instanceId: 'plain-codex-ro', workingDirectory: '/tmp/hardened-ws' }) as unknown as {
+        cliConfig: { sandboxMode?: string };
+      };
+
+      expect(adapter.cliConfig.sandboxMode).toBe('read-only');
+    });
   });
 
   it('grants a routed hardened Copilot session its own account home, and not another provider\'s state', () => {

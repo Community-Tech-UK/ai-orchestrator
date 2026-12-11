@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkerNodeSignIn } from '../../shared/types/worker-node.types';
-import { isUsableSignIn, nodeHasAccountReady, nodeSignInState, setClaudeTokenCoverage } from './node-eligibility';
+import { isUsableSignIn, nodeHasAccountReady, nodeHasFolder, nodeSignInState, setClaudeTokenCoverage } from './node-eligibility';
 
 const signIns = (...entries: Pick<WorkerNodeSignIn, 'state'>[]): { signIns: WorkerNodeSignIn[] } => ({
   signIns: entries.map((entry, index) => ({ provider: 'codex', profileId: `acc-${index}`, ...entry })),
@@ -67,5 +67,23 @@ describe('a Claude account on its one-year token', () => {
     expect(nodeSignInState({ claudeToken: 1, signIns: [] }, 'codex', 'max-a-1a2b')).toBe('signed-out');
     setClaudeTokenCoverage(null);
     expect(nodeSignInState({ claudeToken: 1, signIns: [] }, 'claude', 'max-a-1a2b')).toBe('signed-out');
+  });
+});
+
+describe('a folder on a computer', () => {
+  const windows = { workingDirectories: ['C:\\work'] };
+  const posix = { workingDirectories: ['/srv/work/'] };
+
+  it('is inside an allowed folder with either slash and any drive-letter case', () => {
+    expect(nodeHasFolder(windows, 'c:/work/repo')).toBe(true);
+    expect(nodeHasFolder(windows, 'C:\\WORK\\repo\\')).toBe(true);
+    expect(nodeHasFolder(posix, '/srv/work')).toBe(true);
+    expect(nodeHasFolder(windows, 'C:\\work-other')).toBe(false);
+  });
+
+  it('resolves "." and ".." first, as the worker does, so a path cannot climb out of an allowed folder', () => {
+    expect(nodeHasFolder(windows, 'C:\\work\\..\\Windows')).toBe(false);
+    expect(nodeHasFolder(posix, '/srv/work/../../etc')).toBe(false);
+    expect(nodeHasFolder(posix, '/srv/work/./a/../repo')).toBe(true);
   });
 });

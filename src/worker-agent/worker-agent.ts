@@ -47,6 +47,7 @@ import { WorkerCdpTunnel } from './worker-cdp-tunnel';
 import { wireCdpTunnelEvents, wireInstanceEvents } from './worker-event-wiring';
 import { WorkerAndroidManager } from './android/worker-android-manager';
 import { WorkerExtensionRelay } from './worker-extension-relay';
+import { WorkerAutomationResultRelay } from './worker-automation-result';
 import { WorkerActivity } from './worker-activity';
 import { WorkerNodeExecutor } from './worker-node-executor';
 import { buildWorkerFileTransferSummary } from './worker-file-transfer-summary';
@@ -121,6 +122,7 @@ export class WorkerAgent extends EventEmitter {
   private readonly androidManager: WorkerAndroidManager;
   private readonly cdpTunnel: WorkerCdpTunnel;
   private readonly extensionRelay: WorkerExtensionRelay;
+  private readonly automationResult = new WorkerAutomationResultRelay((method, params, timeoutMs) => this.sendRequest(method, params, timeoutMs));
   private readonly extensionTestInstall: WorkerExtensionTestInstall;
   private readonly extensionRelayRegistration: ExtensionRelayNativeRegistration;
   private readonly testBrowser: WorkerTestBrowser;
@@ -185,7 +187,8 @@ export class WorkerAgent extends EventEmitter {
       config.workingDirectories,
       config.maxConcurrentInstances,
       this.browserManager,
-      this.androidManager
+      this.androidManager,
+      this.automationResult,
     );
     this.localModelSessionManager = new LocalModelSessionManager({
       maxSessions: config.maxConcurrentInstances,
@@ -509,6 +512,7 @@ export class WorkerAgent extends EventEmitter {
     this.extensionTestInstall.dispose();
     await this.testBrowser.stop();
     await this.extensionRelay.stop();
+    await this.automationResult.stop();
     await this.browserManager.shutdown();
     await this.androidManager.shutdown();
     if (this.ws) {

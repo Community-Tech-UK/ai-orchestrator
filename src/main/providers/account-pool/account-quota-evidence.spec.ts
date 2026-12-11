@@ -58,6 +58,31 @@ describe('quotaEvidenceFromSnapshot', () => {
     }))).toMatchObject({ usable: true, observedAt: 1_000 });
   });
 
+  describe('Claude allowances for one model (LT-1269)', () => {
+    const windows = [window('claude.5h', 10), window('claude.weekly', 67, 9_000), window('claude.weekly-fable', 100, 12_000)];
+    const claude = () => snapshot({ provider: 'claude', windows });
+
+    it('does not let a spent allowance for one model stop another model', () => {
+      expect(quotaEvidenceFromSnapshot(claude(), 'claude-sonnet-5-5')).toMatchObject({ weeklyPct: 67, weeklyResetsAt: 9_000 });
+      expect(quotaEvidenceFromSnapshot(claude(), 'haiku')).toMatchObject({ weeklyPct: 67 });
+    });
+
+    it('still stops the model whose own allowance is spent', () => {
+      expect(quotaEvidenceFromSnapshot(claude(), 'claude-fable-5-2')).toMatchObject({ weeklyPct: 100, weeklyResetsAt: 9_000 });
+    });
+
+    it('lets only the all-models window speak for the account when no model is given', () => {
+      expect(quotaEvidenceFromSnapshot(claude())).toMatchObject({ weeklyPct: 67 });
+      expect(quotaEvidenceFromSnapshot(claude(), null)).toMatchObject({ weeklyPct: 67 });
+    });
+
+    it('still stops every model when the all-models window is spent', () => {
+      const spent = snapshot({ provider: 'claude', windows: [window('claude.weekly', 100, 9_000)] });
+      expect(quotaEvidenceFromSnapshot(spent, 'sonnet')).toMatchObject({ weeklyPct: 100 });
+      expect(quotaEvidenceFromSnapshot(spent)).toMatchObject({ weeklyPct: 100 });
+    });
+  });
+
   it('returns null for a failed or empty snapshot', () => {
     expect(quotaEvidenceFromSnapshot(snapshot({ ok: false }))).toBeNull();
     expect(quotaEvidenceFromSnapshot(snapshot())).toBeNull();

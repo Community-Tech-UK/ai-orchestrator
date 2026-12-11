@@ -434,7 +434,7 @@ machine-wide, and the PC's already holds a real `_home_base` key) and on the def
    path. Use one already on the computer, or install a pinned one into the check's own folder:
    `npx --yes @puppeteer/browsers install chrome@<version> --path /tmp/aio-lt-<name>-cft` (a download from Google's Chrome
    for Testing storage; delete the folder in cleanup). Note the executable's absolute path.
-2. In the disposable worker's own config file (never the real one; the coordinator cannot set this) add
+2. Keep the config file in a folder that is **not** `$HOME/.orchestrator`, even with `HOME` overridden (for example `<home>/cfg/worker-node.json`). The worker's home is the config file's folder, and `isDefaultWorkerHome` compares it with `os.homedir()/.orchestrator`, which follows the overridden `HOME`, so the recipe's `.orchestrator` location is refused with `test_browser_needs_disposable_home` (seen 7 December 2026). Also pick the Chrome folder by the `mac_arm-*` (or `mac_x64-*`) directory name, because `@puppeteer/browsers` leaves a hidden `.metadata` folder beside it. In the disposable worker's own config file (never the real one; the coordinator cannot set this) add
    `"extensionRelay": { "enabled": true, "legacyNameRegistration": false, "testBrowserPath": "<absolute path>" }`, then start
    the worker as in the recipe above, from the copy's own build (`npm run build:worker-agent`, so the extension folder
    `resources/browser-extension` sits beside it). **Keep the config out of `<HOME>/.orchestrator`.** The worker's

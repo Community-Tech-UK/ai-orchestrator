@@ -11,16 +11,6 @@ export type ControlSurfaceLayout =
   | 'wide'
   | 'fullBleed';
 
-export type ControlSurfaceGroup =
-  | 'settings'
-  | 'automation'
-  | 'agents'
-  | 'knowledge'
-  | 'code'
-  | 'monitoring'
-  | 'integrations'
-  | 'storage';
-
 export type ControlSurfaceId =
   | 'settings'
   | 'chat-search'
@@ -82,19 +72,12 @@ export interface ControlSurfaceItem {
   readonly title: string;
   readonly subtitle?: string;
   readonly icon: string;
-  readonly group: ControlSurfaceGroup;
   readonly kind: ControlSurfaceKind;
   readonly layout: ControlSurfaceLayout;
   readonly showInDashboardNav: boolean;
   readonly showInControlNav: boolean;
   readonly showInSettingsNav: boolean;
   readonly backRoute?: string;
-}
-
-export interface ControlSurfaceNavGroup {
-  readonly id: ControlSurfaceGroup;
-  readonly label: string;
-  readonly items: readonly ControlSurfaceItem[];
 }
 
 export interface ControlSurfaceRouteData {

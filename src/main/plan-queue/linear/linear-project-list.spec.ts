@@ -17,7 +17,8 @@ import { listLinearProjectChoices } from './linear-project-list';
 const fakes: FakeLinearConnector[] = [];
 
 const team = (key: string) => ({ id: `team-${key}`, key, name: `Team ${key}` });
-const proj = (id: string, name: string, ...teams: string[]) => ({ id, name, teams: teams.map(team) });
+// Linear's own id is `uuid`; the tool's `id` is the project's short name.
+const proj = (uuid: string, name: string, ...teams: string[]) => ({ id: `P-${name}`, uuid, name, teams: teams.map(team) });
 
 async function setup(listProjects: FakeToolHandler, connected = true) {
   const connector = await startFakeLinearConnector({ acceptedToken: 'PLACEHOLDER_TOKEN', tools: { list_projects: listProjects } });
@@ -38,7 +39,7 @@ afterEach(async () => {
 });
 
 describe('listing Linear teams and projects for the editor', () => {
-  it('reads every page, asks for the teams of each project, and groups the projects by team', async () => {
+  it('reads every page, asks for the id, name and teams of each project, and groups the projects by team', async () => {
     const pages: Record<string, unknown> = {
       first: { projects: [proj('P-2', 'Zebra', 'COM'), proj('P-1', 'Apple', 'COM')], hasNextPage: true, cursor: 'second' },
       second: { projects: [proj('P-3', 'Private work', 'JAM')], hasNextPage: false },
@@ -50,9 +51,22 @@ describe('listing Linear teams and projects for the editor', () => {
       { teamId: 'team-JAM', teamKey: 'JAM', teamName: 'Team JAM', projects: [{ id: 'P-3', name: 'Private work' }] },
     ]);
     expect(connector.calls.map((call) => call.args)).toEqual([
-      { fields: ['teams'], limit: 50 },
-      { fields: ['teams'], limit: 50, cursor: 'second' },
+      { fields: ['uuid', 'name', 'teams'], limit: 50 },
+      { fields: ['uuid', 'name', 'teams'], limit: 50, cursor: 'second' },
     ]);
+  });
+
+  it('offers each project by Linear\'s own id, never the short name the tool calls its id', async () => {
+    // The answer Linear gave on 11 December 2026 for fields uuid, name, teams.
+    const answer = { projects: [{ id: 'P-ORC-26', uuid: 'a6ace326-10c0-46db-a225-469373e5c519', name: 'Scratch', teams: [team('ORC')] }], hasNextPage: false };
+    const { deps } = await setup(() => structured(answer));
+    const choices = await listLinearProjectChoices(deps);
+    expect(choices.teams[0].projects).toEqual([{ id: 'a6ace326-10c0-46db-a225-469373e5c519', name: 'Scratch' }]);
+  });
+
+  it('fails rather than offering a project without Linear\'s own id', async () => {
+    const { deps } = await setup(() => structured({ projects: [{ id: 'P-ORC-26', name: 'Scratch', teams: [team('ORC')] }], hasNextPage: false }));
+    await expect(listLinearProjectChoices(deps)).rejects.toMatchObject({ code: 'unexpected-result' });
   });
 
   it('offers a project that belongs to two teams under each, and lists it once per team', async () => {

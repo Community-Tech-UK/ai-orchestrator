@@ -216,6 +216,7 @@ export class AutomationRunner {
       ? automaticProviderExclusionReason(automation.action, automation.destination.kind, this.automationModelDefaults(), this.isProviderExcluded)
       : undefined;
     const admission = automation ? await this.admissionContext(automation.action, automation.destination.kind) : {};
+    const admissionCheck = getWorkAdmission().check('automation-run', admission);
     const decision = this.store.decideAndInsertRun(
       automation,
       options.trigger,
@@ -228,7 +229,7 @@ export class AutomationRunner {
         maxAttempts: this.maxRetryAttempts,
         attempt: 1,
         promptOverride,
-        admissionHeld: !getWorkAdmission().check('automation-run', admission).allowed,
+        admissionHeld: !admissionCheck.allowed,
         ...(preflightSkipReason ? { preflightSkipReason } : {}),
       },
     );
@@ -246,8 +247,9 @@ export class AutomationRunner {
     }
 
     if (decision.kind === 'queued') {
-      this.events.emitRunChanged({ automationId: decision.run.automationId, run: decision.run });
-      return { status: 'queued', run: decision.run };
+      const held = (!admissionCheck.allowed && this.noteWhyHeld(decision.run, admissionCheck.detail)) || decision.run;
+      this.events.emitRunChanged({ automationId: held.automationId, run: held });
+      return { status: 'queued', run: held };
     }
 
     const run = decision.run;
@@ -262,6 +264,13 @@ export class AutomationRunner {
     return { status: 'started', run };
   }
 
+  /** Records why a pending run is not starting (for example "Waiting for the test Mac: ...") on the run and in the log. */
+  private noteWhyHeld(run: AutomationRun, note: string | null | undefined): AutomationRun | null {
+    const updated = this.store.setPendingNote(run.id, note ?? null, this.now());
+    if (updated && note) logger.info('Scheduled job run is waiting to start', { automationId: run.automationId, runId: run.id, reason: note });
+    return updated;
+  }
+
   async promotePendingIfAny(automationId?: string): Promise<void> {
     const manager = this.requireInstanceManager();
     // Only the global hold applies before we know the candidate's computer.
@@ -270,7 +279,17 @@ export class AutomationRunner {
     let claimed: ClaimedAutomationRun | null;
     try {
       const contexts = new Map<string, AdmissionContext>(); // the store's check is synchronous, so read each run's computer first
-      for (const run of this.store.listPendingRuns(automationId)) if (run.configSnapshot) contexts.set(run.id, await this.admissionContext(run.configSnapshot.action, run.configSnapshot.destination.kind));
+      for (const run of this.store.listPendingRuns(automationId)) if (run.configSnapshot) {
+        const context = await this.admissionContext(run.configSnapshot.action, run.configSnapshot.destination.kind);
+        contexts.set(run.id, context);
+        // The wait is asked again here, so a changed reason (away, then busy) is kept up to date on the run.
+        const check = getWorkAdmission().check('automation-run', context);
+        const note = check.allowed ? null : check.detail ?? null;
+        if (note !== run.outputSummary) {
+          const updated = this.noteWhyHeld(run, note);
+          if (updated) this.events.emitRunChanged({ automationId: updated.automationId, run: updated });
+        }
+      }
       claimed = this.store.claimNextPending(automationId, this.now(), run => (run.attempt > 1 || !this.hasStoppingRun(run.automationId)) && getWorkAdmission().check('automation-run', contexts.get(run.id) ?? {}).allowed);
     }
     finally { this.promotingPending = false; }

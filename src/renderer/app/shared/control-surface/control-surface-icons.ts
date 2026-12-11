@@ -1,17 +1,6 @@
-import type { ControlSurfaceGroup, ControlSurfaceId } from './control-surface.types';
+import type { ControlSurfaceId } from './control-surface.types';
 
-const groupIcon = {
-  settings: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/>',
-  automation: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  agents: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>',
-  knowledge: '<circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><line x1="8.5" y1="7.5" x2="15.5" y2="7.5"/>',
-  code: '<path d="M16 18l6-6-6-6"/><path d="M8 6l-6 6 6 6"/>',
-  monitoring: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
-  integrations: '<path d="M9 12h6"/><path d="M8 8H6a4 4 0 0 0 0 8h2"/><path d="M16 8h2a4 4 0 0 1 0 8h-2"/>',
-  storage: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><line x1="10" y1="12" x2="14" y2="12"/>',
-} satisfies Record<ControlSurfaceGroup, string>;
-
-const surfaceIcon: Partial<Record<ControlSurfaceId, string>> = {
+const surfaceIcon: Record<ControlSurfaceId, string> = {
   'local-ai': '<path d="M3 7h4l2-3 4 8 2-5h6"/><path d="M3 17h5l2-3 3 5 2-4h6"/>',
   workboard: '<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="10" y="4" width="4" height="10" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/>',
   channels: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8"/><path d="M8 14h4"/>',
@@ -53,8 +42,18 @@ const surfaceIcon: Partial<Record<ControlSurfaceId, string>> = {
   mcp: '<path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>',
   plugins: '<path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5l6.74-6.76z"/><line x1="16" y1="8" x2="2" y2="22"/><line x1="17.5" y1="15" x2="9" y2="15"/>',
   models: '<rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+  settings: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/>',
+  'chat-search': '<circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><line x1="8.5" y1="7.5" x2="15.5" y2="7.5"/>',
+  'doc-review': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>',
+  'memory-stats': '<circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><line x1="8.5" y1="7.5" x2="15.5" y2="7.5"/>',
+  'verification-settings': '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/>',
+  files: '<path d="M9 12h6"/><path d="M8 8H6a4 4 0 0 0 0 8h2"/><path d="M16 8h2a4 4 0 0 1 0 8h-2"/>',
+  'memory-review': '<circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><line x1="8.5" y1="7.5" x2="15.5" y2="7.5"/>',
+  'worker-mode': '<path d="M9 12h6"/><path d="M8 8H6a4 4 0 0 0 0 8h2"/><path d="M16 8h2a4 4 0 0 1 0 8h-2"/>',
+  'ask-council': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>',
+  'compare-split': '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
 };
 
-export function controlSurfaceIcon(id: ControlSurfaceId, group: ControlSurfaceGroup): string {
-  return surfaceIcon[id] ?? groupIcon[group];
+export function controlSurfaceIcon(id: ControlSurfaceId): string {
+  return surfaceIcon[id];
 }

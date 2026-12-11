@@ -26,7 +26,7 @@ export function createLiveTestQuestionDomain(
      * Make a stand-in Plan Queue session (worker, verifier or triage) of a test queue run this copy made
      * (planQueueLiveTestFixtureStart, kind 'livetests' for a live-check run), to be the caller of the live-test child tools.
      */
-    planQueueLiveTestChildCallerCreate: (payload: { fixtureId: string; role: 'worker' | 'verifier' | 'triage' }): Promise<IpcResponse> =>
+    planQueueLiveTestChildCallerCreate: (payload: { fixtureId: string; role: 'worker' | 'verifier' | 'triage'; nodeId?: string }): Promise<IpcResponse> =>
       ipc.invoke(ch.LIVE_TEST_CHILD_CALLER_CREATE, withAuth(payload)),
     /** Run plan_queue_livetest_child_<tool> as a caller made above; args are the tool's own (child_id, provider, task...). */
     planQueueLiveTestChildCall: (payload: { callerInstanceId: string; tool: 'start' | 'read' | 'message' | 'remove'; args?: Record<string, unknown> }): Promise<IpcResponse> =>

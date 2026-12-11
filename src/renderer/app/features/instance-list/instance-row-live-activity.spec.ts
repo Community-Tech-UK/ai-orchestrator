@@ -7,6 +7,7 @@ import { InstanceRowComponent } from './instance-row.component';
 import { InstanceStore, type Instance } from '../../core/state/instance.store';
 import { RemoteNodeStore } from '../../core/state/remote-node.store';
 import { ToolLoopAlertStore } from '../../core/state/tool-loop-alert.store';
+import { NeedsYouStore } from '../workboard/needs-you.store';
 import { SideChatStore } from '../../core/state/side-chat.store';
 await resolveComponentResources(async url => url.endsWith('.html') ? readFileSync(join(__dirname, basename(url)), 'utf8') : '');
 describe('session row live activity', () => {
@@ -17,6 +18,7 @@ describe('session row live activity', () => {
       { provide: InstanceStore, useValue: { liveActivities, instanceActivities: () => new Map([['session', 'Agent active']]) } },
       { provide: RemoteNodeStore, useValue: { nodeById: () => undefined } },
       { provide: ToolLoopAlertStore, useValue: { hasCriticalAlert: () => false } },
+      { provide: NeedsYouStore, useValue: { sessionIds: () => new Set<string>() } },
       { provide: SideChatStore, useValue: { attentionFor: () => null } },
     ] }).compileComponents();
   });

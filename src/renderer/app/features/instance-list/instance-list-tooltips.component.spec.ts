@@ -78,7 +78,7 @@ describe('Session list tooltip DOM', () => {
     const toggle = fixture.debugElement.query(By.css('.filters-toggle'));
     expect(toggle.nativeElement.getAttribute('aria-label')).toBe('Filter and sort options');
     expect(toggle.injector.get(AioTooltipDirective).appTooltip()).toBe('Filter and sort');
-    fixture.componentInstance.statusFilter.set('active'); fixture.detectChanges();
+    fixture.componentInstance.statusFilter.set('attn:working'); fixture.detectChanges();
     expect(toggle.nativeElement.getAttribute('aria-label')).toBe('Filter and sort options, filters on');
     expect(toggle.injector.get(AioTooltipDirective).appTooltip()).toBe('Filter and sort, filters on');
     for (const selector of ['.project-drag-handle', '.project-action-btn', '.history-entry-pin', '.history-entry-tree-toggle', '.history-entry-action']) {

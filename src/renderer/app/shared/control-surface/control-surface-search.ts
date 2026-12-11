@@ -1,7 +1,8 @@
 import { searchSettings, settingsSearchCatalog, type SettingsSearchEntry } from '../../../../shared/types/settings-search-catalog';
 import { NAV_ITEMS } from '../../features/settings/settings-navigation';
 import { getControlSurface } from './control-surface.registry';
-import type { ControlSurfaceNavGroup } from './control-surface.types';
+import { hubOfSurface } from './navigation-hubs';
+import type { ControlSurfaceItem } from './control-surface.types';
 
 export interface ControlNavSearchResult {
   readonly id: string;
@@ -36,17 +37,17 @@ const SETTING_CATALOG = settingsSearchCatalog();
  * Pages, Settings sections and single settings that match a query, best first. A blank query returns null, which
  * means "not searching". A Settings section sharing a page's name is left out: it would be the same place twice.
  */
-export function searchControlNav(query: string, navGroups: readonly ControlSurfaceNavGroup[]): readonly ControlNavSearchGroup[] | null {
+export function searchControlNav(query: string, navItems: readonly ControlSurfaceItem[]): readonly ControlNavSearchGroup[] | null {
   if (!query.trim()) return null;
-  const surfaces = new Map(navGroups.flatMap(group => group.items.map(item => [item.id as string, { item, group }] as const)));
-  const pageCatalog = [...surfaces.values()].map(({ item, group }) => ({
-    key: item.id, label: item.label, description: `${group.label} ${item.subtitle ?? ''}`, tab: '',
+  const surfaces = new Map(navItems.map(item => [item.id as string, item] as const));
+  const pageCatalog = navItems.map(item => ({
+    key: item.id, label: item.label, description: `${hubOfSurface(item.id)?.label ?? ''} ${item.subtitle ?? ''}`, tab: '',
   }));
   const pages = searchSettings(query, pageCatalog).flatMap(match => {
     const surface = surfaces.get(match.key);
     return surface ? [{
-      id: match.key, label: surface.item.label, section: null, icon: surface.item.icon,
-      path: surface.item.path, queryParams: null, fragment: undefined, score: match.score,
+      id: match.key, label: surface.label, section: null, icon: surface.icon,
+      path: surface.path, queryParams: null, fragment: undefined, score: match.score,
     }] : [];
   });
 

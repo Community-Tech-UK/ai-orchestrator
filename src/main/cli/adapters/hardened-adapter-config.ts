@@ -9,11 +9,21 @@
 import { mkdirSync } from 'node:fs';
 import { isLegacyAccountProfileId } from '../../../shared/types/provider-account.types';
 import { getLogger } from '../../logging/logger';
-import { getInstanceExtraWritableRoots } from '../../instance/lifecycle/hardened-mode-scoping';
+import { getInstanceExtraWritableRoots, isInstanceHardened } from '../../instance/lifecycle/hardened-mode-scoping';
 import { defaultHardenedWritableRoots, providerHardenedWritableRoots } from '../../sandbox/seatbelt';
 import type { CliAdapter, UnifiedSpawnOptions } from './adapter-factory.types';
 import { BaseCliAdapter } from './base-cli-adapter';
 import { ClaudeCliAdapter } from './claude-cli-adapter';
+
+/**
+ * Codex's own sandbox mode. A hardened session already runs inside Harness's Seatbelt jail, and
+ * macOS refuses a sandbox inside a sandbox, so Codex's `read-only` wrapper made every command
+ * exit 71 (LT-1200). The jail is the only sandbox there; a non-YOLO one stays read-only because
+ * `configureHardenedAdapter` leaves the working directory out of the jail's writable roots.
+ */
+export function codexSandboxMode(options: UnifiedSpawnOptions): 'danger-full-access' | 'read-only' {
+  return options.yoloMode || isInstanceHardened(options.instanceId) ? 'danger-full-access' : 'read-only';
+}
 
 export function configureHardenedAdapter(
   adapter: CliAdapter,
@@ -54,7 +64,9 @@ export function configureHardenedAdapter(
   }
   adapter.configureHardenedMode({
     writableRoots: [
-      ...defaultHardenedWritableRoots(options.workingDirectory),
+      // A non-YOLO Codex session is read-only. The jail is its only sandbox (see `createCodexAdapter`),
+      // so the working directory gets no write grant; the check is the jail, not Codex's own wrapper.
+      ...defaultHardenedWritableRoots(cliType === 'codex' && !options.yoloMode ? undefined : options.workingDirectory),
       ...providerHardenedWritableRoots(cliType),
       ...(derivedClaudeHome ? [derivedClaudeHome] : []),
       ...(copilotHome ? [copilotHome] : []),

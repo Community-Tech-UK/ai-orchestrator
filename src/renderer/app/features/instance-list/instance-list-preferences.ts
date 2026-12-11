@@ -130,7 +130,8 @@ export function saveShowHiddenAutomations(value: boolean): void {
 export function loadStatusFilter(): string {
   try {
     const saved = localStorage.getItem(STATUS_FILTER_STORAGE_KEY);
-    return saved && saved !== 'active' ? saved : 'all';
+    // Only the tabs set this filter; an older raw-status value no control can set loads as `all`.
+    return saved === 'all' || saved?.startsWith('attn:') ? saved : 'all';
   } catch {
     return 'all';
   }

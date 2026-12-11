@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
-import { _resetLiveTestQuestionFoldersForTesting, isLiveTestQuestionFolder } from '../cli/adapters/live-test-question-fixtures';
+import { _resetLiveTestQuestionFoldersForTesting, isLiveTestQuestionFolder, isLiveTestRemoteStandInFolder } from '../cli/adapters/live-test-question-fixtures';
 import { createPlanQueueToolDefinitions, type PlanQueueToolOperations } from '../mcp/plan-queue-tools';
 import {
   CHILD_CALLER_LIMIT,
@@ -21,6 +21,8 @@ vi.mock('../app/live-test-context', () => ({ isHarnessLiveTest: () => true }));
 const FIXTURE = '00000000-0000-4000-8000-000000000001';
 const PLANS_FIXTURE = '00000000-0000-4000-8000-000000000002';
 const START = { provider: 'codex', task: 'Say hello.' };
+/** The worker computers joined to the test copy: the only ones a stand-in may be placed on. */
+const CONNECTED_NODES = new Set(['pc-worker']);
 type RunLike = Pick<PlanQueueRun, 'kind' | 'status' | 'config'>;
 
 let dataPath: string | null;
@@ -29,6 +31,8 @@ let runs: Map<string, RunLike>;
 let created: number;
 let createFails: boolean;
 let createChildFails: boolean;
+/** Makes the stand-in's placement ignore the computer it was asked for, as a broken placement would. */
+let ignoreNode: boolean;
 let terminated: string[];
 let callers: LivetestChildCallers;
 
@@ -68,8 +72,15 @@ function build(): LivetestChildCallers {
       createInstance: async (config) => {
         if (createFails) throw new Error('No stand-in could start');
         const id = `caller-${++created}`;
-        instances.set(id, { id, status: 'idle', outputBuffer: [], provider: config.provider, metadata: config.metadata, workingDirectory: config.workingDirectory, executionLocation: { type: 'local' } });
-        return { id };
+        const placed = config.forceNodeId !== undefined && !ignoreNode;
+        // The app places a session in the background: a computer it will not use makes the session's ready promise fail.
+        const refused = placed && !CONNECTED_NODES.has(config.forceNodeId!);
+        instances.set(id, {
+          id, status: refused ? 'failed' : 'idle', outputBuffer: [], provider: config.provider, metadata: config.metadata,
+          workingDirectory: config.workingDirectory,
+          executionLocation: placed && !refused ? { type: 'remote', nodeId: config.forceNodeId } : { type: 'local' },
+        });
+        return { id, readyPromise: refused ? Promise.reject(new Error(`Forced worker node "${config.forceNodeId}" is unavailable (not found)`)) : Promise.resolve() };
       },
     },
     fixtures: () => [
@@ -94,6 +105,7 @@ beforeEach(() => {
   created = 0;
   createFails = false;
   createChildFails = false;
+  ignoreNode = false;
   terminated = [];
   runs = new Map<string, RunLike>([
     ['run-live', { kind: 'livetests', status: 'running', config: DEFAULT_PLAN_QUEUE_CONFIG.livetests }],
@@ -151,6 +163,10 @@ describe('making a caller', () => {
   it('validates the payloads strictly', () => {
     expect(ChildCallerCreateSchema.safeParse({ fixtureId: FIXTURE, role: 'parent' }).success).toBe(false);
     expect(ChildCallerCreateSchema.safeParse({ fixtureId: FIXTURE, role: 'worker', extra: 1 }).success).toBe(false);
+    expect(ChildCallerCreateSchema.safeParse({ fixtureId: FIXTURE, role: 'worker', nodeId: 'pc-worker' }).success).toBe(true);
+    expect(ChildCallerCreateSchema.safeParse({ fixtureId: FIXTURE, role: 'worker', nodeId: '  ' }).success).toBe(false);
+    expect(ChildCallerCreateSchema.safeParse({ fixtureId: FIXTURE, role: 'worker', nodeId: 'n'.repeat(201) }).success).toBe(false);
+    expect(ChildCallerCreateSchema.safeParse({ fixtureId: FIXTURE, role: 'worker', nodeId: 5 }).success).toBe(false);
     expect(ChildCallSchema.safeParse({ callerInstanceId: 'c', tool: 'start_all' }).success).toBe(false);
     expect(ChildCallSchema.safeParse({ callerInstanceId: 'c', tool: 'read', args: {}, secret: 'x' }).success).toBe(false);
     expect(ChildCallSchema.parse({ callerInstanceId: 'c', tool: 'read' }).args).toEqual({});
@@ -167,6 +183,84 @@ describe('who can be a caller', () => {
     }
     expect(terminated).toEqual([]);
     expect([...instances.keys()]).toEqual(['prod', 'real-worker']);
+  });
+});
+
+describe('a caller whose run is on another computer', () => {
+  const NODE = 'pc-worker';
+
+  it('is placed on the named worker computer, in a folder only a remote stand-in may have', async () => {
+    const made = await callers.create({ fixtureId: FIXTURE, role: 'worker', nodeId: NODE });
+    expect(made).toMatchObject({ role: 'worker', fixtureId: FIXTURE, runId: 'run-live', nodeId: NODE });
+    const record = instances.get(made.callerInstanceId)!;
+    expect(record.executionLocation).toEqual({ type: 'remote', nodeId: NODE });
+    expect(record.metadata).toEqual({ planQueueRole: 'worker', planQueueRunId: 'run-live', [CHILD_CALLER_MARK]: FIXTURE });
+    expect(isLiveTestRemoteStandInFolder(record.workingDirectory)).toBe(true);
+  });
+
+  it('keeps a caller on this computer an ordinary stand-in: no node, no remote folder', async () => {
+    const made = await callers.create({ fixtureId: FIXTURE, role: 'worker' });
+    expect(made).not.toHaveProperty('nodeId');
+    expect(isLiveTestRemoteStandInFolder(instances.get(made.callerInstanceId)!.workingDirectory)).toBe(false);
+  });
+
+  for (const role of ['worker', 'verifier'] as const) {
+    it(`gets the plain remote refusal as a ${role} and no hardened child is made`, async () => {
+      const remote = (await callers.create({ fixtureId: FIXTURE, role, nodeId: NODE })).callerInstanceId;
+      await expect(call(remote, 'start', START)).rejects.toThrow(
+        /Refused: Cannot start a hardened test child: Hardened mode is not supported for remote instances/);
+      expect([...instances.keys()].filter(id => id.startsWith('child-'))).toEqual([]);
+      expect(created).toBe(1);
+    });
+  }
+
+  it('is refused for a computer that is not joined to this copy, and leaves nothing behind', async () => {
+    await expect(callers.create({ fixtureId: FIXTURE, role: 'worker', nodeId: 'her-real-laptop' })).rejects.toThrow('Forced worker node "her-real-laptop" is unavailable');
+    const failed = [...instances.values()].filter(record => record.id.startsWith('caller-'));
+    expect(terminated).toEqual(failed.map(record => record.id));
+    expect(readdirSync(join(dataPath!, 'child-callers'))).toEqual([]);
+    expect(isLiveTestQuestionFolder(failed[0]!.workingDirectory)).toBe(false);
+    expect(isLiveTestRemoteStandInFolder(failed[0]!.workingDirectory)).toBe(false);
+  });
+
+  it('is not handed out as remote when the placement did not land on the named computer', async () => {
+    ignoreNode = true;
+    await expect(callers.create({ fixtureId: FIXTURE, role: 'worker', nodeId: NODE })).rejects.toThrow('was not placed on worker computer pc-worker (it is local)');
+    expect(terminated).toEqual(['caller-1']);
+    expect(readdirSync(join(dataPath!, 'child-callers'))).toEqual([]);
+    expect(isLiveTestRemoteStandInFolder(instances.get('caller-1')!.workingDirectory)).toBe(false);
+  });
+
+  it('is removed with its folder and its remote mark, and frees its place', async () => {
+    const made = await callers.create({ fixtureId: FIXTURE, role: 'worker', nodeId: NODE });
+    const folder = instances.get(made.callerInstanceId)!.workingDirectory!;
+    await callers.remove(made.callerInstanceId);
+    expect(instances.get(made.callerInstanceId)!.status).toBe('terminated');
+    expect(existsSync(folder)).toBe(false);
+    expect(isLiveTestRemoteStandInFolder(folder)).toBe(false);
+    expect(isLiveTestQuestionFolder(folder)).toBe(false);
+  });
+
+  it('is still removed after its computer went away and the app ended the session', async () => {
+    const made = await callers.create({ fixtureId: FIXTURE, role: 'worker', nodeId: NODE });
+    const record = instances.get(made.callerInstanceId)!;
+    record.status = 'failed';
+    await callers.remove(made.callerInstanceId);
+    expect(terminated).toEqual([]);
+    expect(existsSync(record.workingDirectory!)).toBe(false);
+    expect(isLiveTestRemoteStandInFolder(record.workingDirectory)).toBe(false);
+  });
+
+  it('counts toward the same limit as a caller on this computer', async () => {
+    for (let index = 0; index < CHILD_CALLER_LIMIT - 1; index += 1) await callers.create({ fixtureId: FIXTURE, role: 'worker' });
+    await callers.create({ fixtureId: FIXTURE, role: 'worker', nodeId: NODE });
+    await expect(callers.create({ fixtureId: FIXTURE, role: 'worker', nodeId: NODE })).rejects.toThrow(`already has ${CHILD_CALLER_LIMIT}`);
+  });
+
+  it('is refused outside a live-test copy', async () => {
+    dataPath = null;
+    await expect(callers.create({ fixtureId: FIXTURE, role: 'worker', nodeId: NODE })).rejects.toThrow(/live-test copy/);
+    expect(instances.size).toBe(0);
   });
 });
 

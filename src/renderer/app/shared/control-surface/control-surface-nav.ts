@@ -1,17 +1,13 @@
 export {
   getControlSurface,
-  listControlNavGroups,
-  listDashboardNavGroups,
-  listSettingsExternalLinks,
+  listControlNavItems,
   tryGetControlSurface,
 } from './control-surface.registry';
 
 export type {
-  ControlSurfaceGroup,
   ControlSurfaceId,
   ControlSurfaceItem,
   ControlSurfaceKind,
   ControlSurfaceLayout,
-  ControlSurfaceNavGroup,
   ControlSurfaceRouteData,
 } from './control-surface.types';

@@ -809,6 +809,7 @@ ends "Recorded history may have changed": run `status` to see where it stands.
 
 ```bash
 $AIO_MCP microsoft365 add <connector-name> [--mail] [--json]
+$AIO_MCP microsoft365 rename <current-name> <new-name> [--json]
 ```
 
 Adds one Microsoft 365 account as a connector, for example `m365-fortitude`. Harness first asks James to approve the
@@ -823,6 +824,22 @@ The new connector reaches sessions started afterwards, not ones already running.
 changes, sending mail) stays James's switch on the connector; this command cannot set it, and the Microsoft sign-in
 settings are James's to change. Another organisation may require its IT administrator to approve the app before anyone
 there can sign in, and the sign-in then fails. Report what Microsoft said; do not try to work around it.
+
+`rename` gives an existing Microsoft 365 connector a new name, for example
+`$AIO_MCP microsoft365 rename m365-community-tech m365-communitytech`, without signing in again. The current name
+matches in any case; it must be a Microsoft 365 connector, and the new name must follow the same rules as `add` and
+not be used by another connector (changing only the case of its own name is allowed). Harness asks James to approve
+it first (five minutes to answer; automatic approval never counts) and checks both names again once he has answered.
+The command waits up to 10 minutes; stopped earlier, the request is withdrawn and nothing changes. It prints the new
+name, the old name and the account's email (`--json` gives `{ name, previousName, username }`; `username` is missing
+when the account is no longer signed in on this Harness).
+
+The connector keeps its account, email access, sessions it is offered to, and write permission, and James's "Always
+allow" choices for Microsoft 365 changes stay, because those belong to the account, not the name. Tool names follow
+the connector name (`mcp__<new-name>__graph_calendar_list_events`), so new sessions see the new name. Sessions
+already running were given the old name and lose the connector's tools; start a new session to use them. Allow rules
+saved for a tool by its full old name (`mcp__<old-name>__...`), in Harness or in a provider's own settings, are not
+moved and no longer match.
 
 ## Administrator actions (test Mac and Windows PC)
 

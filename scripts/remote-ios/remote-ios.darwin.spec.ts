@@ -338,3 +338,25 @@ describe.runIf(process.platform === 'darwin')('shim.sh', () => {
     expect([missing.status, missing.stderr]).toEqual([127, 'xcrun: command not found\n']);
   });
 });
+
+describe.runIf(process.platform === 'darwin')('setup and a login sh', () => {
+  const { install } = require('./setup.js') as { install(options: { home: string }): string[] };
+
+  it('puts the redirect ahead of /usr/bin for `sh -lc`, which Codex uses (LT-1209)', () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'remote-ios-login-sh-')));
+    try {
+      install({ home });
+      const run = (shell: string): string =>
+        execFileSync(shell, ['-lc', 'command -v xcodebuild xcrun maestro'], {
+          encoding: 'utf8',
+          env: { HOME: home, PATH: `${join(home, '.local', 'bin')}:/usr/bin:/bin:/usr/sbin:/sbin` },
+        }).trim();
+      // zsh is covered by the user's own ~/.zprofile and ~/.zshrc, which setup does not write.
+      for (const shell of ['/bin/sh', '/bin/bash']) {
+        expect(run(shell).split('\n'), shell).toEqual(['xcodebuild', 'xcrun', 'maestro'].map(tool => join(home, '.local', 'bin', tool)));
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});

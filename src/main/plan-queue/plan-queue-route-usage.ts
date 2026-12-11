@@ -73,7 +73,7 @@ export interface PlanQueueRouteUsageDeps {
   /** The model a new session on this choice starts on, resolved exactly as the spawn resolves it. */
   spawnModel: (choice: PlanQueueRouteChoice) => Promise<string | null>;
   /** The provider's latest usage evidence for one account (null = the pre-pools sign-in). */
-  quotaEvidence: (provider: string, accountProfileId: string | null) => AccountQuotaEvidence | null;
+  quotaEvidence: (provider: string, accountProfileId: string | null, model: string | null) => AccountQuotaEvidence | null;
   /** The latest usage figures for a provider outside the account pools. */
   providerQuota: (provider: string) => ProviderQuotaSnapshot | null;
   /** James's never-use and use-last lists, read live. */
@@ -111,7 +111,7 @@ export async function planQueueRouteUsage(
     const quotaBlind = provider === 'copilot' && active.source === COPILOT_RATE_LIMIT_SOURCE;
     const since = deps.ledger.getParkedSince({ provider: provider as ProviderId, model: scope.model, anyModel: scope.model === null, now })
       .get(scope.accountProfileId ?? LEGACY_ACCOUNT_PROFILE_ID);
-    if (scope.quotaApplies && !quotaBlind && evidenceLiftsPark(deps.quotaEvidence(provider, scope.accountProfileId), since, { allowCredits: false })) {
+    if (scope.quotaApplies && !quotaBlind && evidenceLiftsPark(deps.quotaEvidence(provider, scope.accountProfileId, model), since, { allowCredits: false })) {
       return { usable: true, resumeAt: null };
     }
     return { usable: false, resumeAt: active.resumeAt };
@@ -138,7 +138,7 @@ export async function planQueueRouteUsage(
   if (route.source === 'legacy') {
     if (!options.allowLast && accountRuleTier(rules, provider, route.profileId) === 'last') return { usable: false, resumeAt: null };
     const limit = limitFor(null);
-    return limit.usable ? signInSpent(deps.providerQuota(provider), now) ?? limit : limit;
+    return limit.usable ? signInSpent(deps.providerQuota(provider), now, model) ?? limit : limit;
   }
   // The pool's first pass picks an unvetoed account; with none it falls back to a vetoed one to wait on.
   if (!preview.considered.some((entry) => entry.profileId === route.profileId)) {
@@ -174,9 +174,9 @@ function planSpent(snapshot: ProviderQuotaSnapshot | null, now: number): PlanQue
  * its CLI keeps going on credits without recording a limit, so only the figures
  * can tell. This is the veto an account in a pool gets with credits disallowed.
  */
-function signInSpent(snapshot: ProviderQuotaSnapshot | null, now: number): PlanQueueRouteUsage | null {
+function signInSpent(snapshot: ProviderQuotaSnapshot | null, now: number, model: string | null): PlanQueueRouteUsage | null {
   if (!snapshot?.ok) return null;
-  const evidence = quotaEvidenceFromSnapshot(clearElapsedQuotaWindows(snapshot, now));
+  const evidence = quotaEvidenceFromSnapshot(clearElapsedQuotaWindows(snapshot, now), model);
   if (!evidence || !usageVetoFor(evidence, false)) return null;
   const weekly = evidence.weeklyResetsAt;
   return { usable: false, resumeAt: (evidence.weeklyPct ?? 0) >= 100 && typeof weekly === 'number' && weekly > now ? weekly : null };
@@ -199,7 +199,7 @@ export function defaultPlanQueueRouteUsage(): PlanQueueRouteUsageCheck {
       });
       return resolved.model ?? null;
     },
-    quotaEvidence: (provider, accountProfileId) => quotaEvidenceFromSnapshot(getProviderQuotaService().getSnapshot(provider as ProviderId, accountProfileId)),
+    quotaEvidence: (provider, accountProfileId, model) => quotaEvidenceFromSnapshot(getProviderQuotaService().getSnapshot(provider as ProviderId, accountProfileId), model),
     providerQuota: (provider) => getProviderQuotaService().getSnapshot(provider as ProviderId),
     now: Date.now,
   });

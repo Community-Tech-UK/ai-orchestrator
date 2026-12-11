@@ -75,6 +75,10 @@ export interface GatewayInstanceHistoryEntry {
   parentId?: string | null;
   isHiddenAutomation?: boolean;
   hideFromProjectRail?: boolean;
+  /** Set when the user archived the session on the desktop. */
+  archivedAt?: number | null;
+  /** `native-claude` for a session imported from a Claude Code transcript. */
+  importSource?: string;
 }
 
 /**
@@ -210,6 +214,7 @@ export function serializeHistorySession(chat: GatewayHistoryChat): MobileHistory
     archived: chat.archivedAt != null,
     live: chat.currentInstanceId != null,
     instanceId: chat.currentInstanceId ?? undefined,
+    ...(chat.archivedAt != null ? { hiddenFromProjects: true } : {}),
   };
 }
 
@@ -250,17 +255,20 @@ export function serializeInstanceHistorySession(
     archived: true,
     live: false,
     ...(isHiddenFromProjects(entry) ? { hiddenFromProjects: true } : {}),
+    ...(entry.importSource === 'native-claude' ? { importedFromClaudeCode: true } : {}),
   };
 }
 
 /**
- * The desktop project rail's rules for an archived session
- * (`project-rail-builder.service.ts`): helper sessions, hidden automations that
- * finished cleanly, and finished Plan Queue runs that lost their parent stay
- * out of the project list. History still lists them.
+ * The desktop project rail's rules for a past session
+ * (`project-rail-builder.service.ts`): sessions the user archived, helper
+ * sessions, hidden automations that finished cleanly, and finished Plan Queue
+ * runs that lost their parent stay out of the project list. History still
+ * lists them.
  */
 function isHiddenFromProjects(entry: GatewayInstanceHistoryEntry): boolean {
-  return entry.hideFromProjectRail === true
+  return entry.archivedAt != null
+    || entry.hideFromProjectRail === true
     || entry.isHiddenAutomation === true
     || (!entry.parentId && isPlanQueueWorktreePath(entry.workingDirectory));
 }

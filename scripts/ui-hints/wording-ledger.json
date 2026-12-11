@@ -2385,7 +2385,8 @@
     "id": "b030f6da8216ab5a",
     "owner": "src/renderer/app/features/instance-detail/composer-toolbar.component.ts",
     "text": "Ask this running Claude conversation a question without saving the answer to its transcript. It rereads the current conversation.",
-    "why": "long"
+    "why": "long",
+    "retired": "Quick ask hover text moved from the composer toolbar into the new Ask aside menu component."
   },
   {
     "id": "73f65dbf13197294",
@@ -3247,6 +3248,30 @@
     "id": "25b2350a73481a37",
     "owner": "src/renderer/app/features/instance-detail/session-options-menu.component.ts",
     "text": "On: quicker replies using the provider's faster service. It can cost more and is not available on every model. Click to turn off.",
+    "why": "consequence"
+  },
+  {
+    "id": "0bc8c10429c22cce",
+    "owner": "src/renderer/app/features/instance-detail/ask-aside-menu.component.ts",
+    "text": "Ask a question without interrupting this session.",
+    "why": "long"
+  },
+  {
+    "id": "1bac48450d44613b",
+    "owner": "src/renderer/app/features/instance-detail/ask-aside-menu.component.ts",
+    "text": "Ask this running Claude conversation a question without saving the answer to its transcript. It rereads the current conversation.",
+    "why": "long"
+  },
+  {
+    "id": "5395aae2ccbe5e1a",
+    "owner": "src/renderer/app/features/instance-detail/ask-aside-menu.component.ts",
+    "text": "A separate conversation beside the main session, so you can ask something without interrupting it.",
+    "why": "long"
+  },
+  {
+    "id": "bf3c2b06527af535",
+    "owner": "src/renderer/app/features/instance-detail/ask-aside-menu.component.ts",
+    "text": "Sends one question to several artificial intelligence models at once and shows their answers side by side.",
     "why": "consequence"
   }
 ]

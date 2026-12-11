@@ -423,6 +423,13 @@ export const LiveTestBrowserChromeControlPayloadSchema = z.discriminatedUnion('a
     nodeId: z.string().min(1).max(200),
     ipcAuthToken: z.string().optional(),
   }).strict(),
+  z.object({
+    action: z.literal('stand-in-fill'),
+    profileId: z.string().min(1).max(300),
+    targetId: z.string().min(1).max(300),
+    selector: z.string().min(1).max(500),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
 ]);
 
 export type LiveTestBrowserChromeControlPayload = z.infer<typeof LiveTestBrowserChromeControlPayloadSchema>;

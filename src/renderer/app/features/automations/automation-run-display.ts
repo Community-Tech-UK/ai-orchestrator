@@ -6,7 +6,7 @@ import { isQuietRun } from './automation-run-presentation';
 
 export interface AutomationRunDisplay {
   label: string;
-  /** What went wrong, in words and what to do. Only a failed run has it. */
+  /** What went wrong, in words and what to do, or why a waiting run has not started. */
   text: string | null;
   /** The raw text, shown under "Details". */
   detail: string | null;
@@ -27,7 +27,8 @@ const CHECKED_FIRST_NO_CHANGE_TEXT = 'Checked first: nothing had changed. Starte
 /** A plain label and sentence for each run, with the raw error or result kept under Details. */
 export function describeRun(run: AutomationRun): AutomationRunDisplay {
   const detail = run.error || run.outputSummary || null;
-  const text = run.error ? renderUserMessage(presentAutomationFailure(run.error)) : null;
+  // A run still waiting to start keeps the reason in its note, for example "Waiting for the test Mac: ...".
+  const text = run.error ? renderUserMessage(presentAutomationFailure(run.error)) : run.status === 'pending' ? run.outputSummary : null;
   // Stopped at its token limit: never quiet, even if the job had already reported that nothing needed action.
   if (run.outcome === 'partial') return { label: 'Stopped at its limit', text: PARTIAL_RUN_TEXT, detail, quiet: false };
   // The agent itself reported nothing needed action (automation_result), independent of any pre-check.

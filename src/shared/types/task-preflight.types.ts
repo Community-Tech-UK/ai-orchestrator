@@ -113,6 +113,8 @@ export interface AutomationPreflightRequest {
   model?: string;
   yoloMode?: boolean;
   expectedUnattended?: boolean;
+  /** The worker the job is pinned to: its folder is checked on that worker, not here. */
+  forceNodeId?: string;
 }
 
 export interface SuggestedPermissionRule {

@@ -349,6 +349,20 @@ describe('PlanQueueStore', () => {
     await store.startRun({ parentInstanceId: 'inst-1', kind: 'plans', workspaceCwd: '/repo' });
 
     expect(store.lastError()).toBe('no worker slots');
+    expect(store.lastErrorNeedsCheckerSetting()).toBe(false);
+  });
+
+  it('marks a run refused for want of a checker, and forgets it once another error replaces it (LT-1231)', async () => {
+    ipc.start.mockResolvedValue({ success: false, error: { message: 'None of the chosen checkers can check this run.', code: 'PLAN_QUEUE_CHECKER_REFUSED' } });
+    const store = TestBed.inject(PlanQueueStore);
+
+    await store.startRun({ parentInstanceId: 'inst-1', kind: 'plans', workspaceCwd: '/repo' });
+    expect(store.lastErrorNeedsCheckerSetting()).toBe(true);
+
+    ipc.answer.mockResolvedValue({ success: false, error: { message: 'unknown item' } });
+    await store.answer('item-1', 'opt-1');
+    expect(store.lastError()).toBe('unknown item');
+    expect(store.lastErrorNeedsCheckerSetting()).toBe(false);
   });
 
   it('surfaces an error when answering fails', async () => {

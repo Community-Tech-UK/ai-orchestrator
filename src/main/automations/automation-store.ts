@@ -524,6 +524,7 @@ export class AutomationStore {
         UPDATE automation_runs
         SET status = 'running',
             started_at = ?,
+            output_summary = NULL,
             updated_at = ?
         WHERE id = ? AND status = 'pending'
       `).run(now, now, row.id);
@@ -540,6 +541,19 @@ export class AutomationStore {
       };
     });
     return tx();
+  }
+
+  /**
+   * Why a pending run has not started yet (shown as its note), or null once nothing holds it. Only a pending run
+   * has one: starting it clears the note. Returns the run when the note changed, otherwise null.
+   */
+  setPendingNote(runId: string, note: string | null, now = Date.now()): AutomationRun | null {
+    const changed = this.db.prepare(`
+      UPDATE automation_runs
+      SET output_summary = ?, updated_at = ?
+      WHERE id = ? AND status = 'pending' AND output_summary IS NOT ?
+    `).run(note, now, runId, note).changes;
+    return changed ? this.getRun(runId) : null;
   }
 
   /** Pending runs in the order `claimNextPending` considers them. */

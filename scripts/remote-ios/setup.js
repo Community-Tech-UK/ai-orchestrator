@@ -12,7 +12,9 @@
  *   everything on this Mac uses, so they must keep working whatever this checkout has on disk. Run this again after
  *   shim.sh changes. A file there that isn't one of ours is never replaced or removed.
  *
- * ~/.local/bin comes before /usr/bin in the shells Harness's agents use, because ~/.zprofile and ~/.zshrc put it first.
+ * - ~/.profile gets a marked block that puts ~/.local/bin first. zsh already does that through ~/.zprofile and ~/.zshrc,
+ *   but a login `sh` (what Codex runs as `sh -lc`) reads only /etc/profile, whose path_helper moves /usr/bin to the
+ *   front, and then ~/.profile. Without the block that shell finds the real xcodebuild (LT-1209).
  */
 
 const fs = require('fs');
@@ -22,6 +24,9 @@ const path = require('path');
 /** shim.sh's second line starts with this. */
 const MARKER = '\n# aio-ios redirect.';
 const SHIMMED = ['xcodebuild', 'xcrun', 'maestro'];
+const PROFILE_START = '# >>> aio-ios redirect >>>';
+const PROFILE_END = '# <<< aio-ios redirect <<<';
+const PROFILE_BLOCK = `${PROFILE_START}\n# Put the iPhone redirect ahead of /usr/bin for login sh. Added by scripts/remote-ios/setup.js.\nexport PATH="$HOME/.local/bin:$PATH"\n${PROFILE_END}\n`;
 
 function isOurs(file) {
   try {
@@ -29,6 +34,40 @@ function isOurs(file) {
   } catch {
     return false;
   }
+}
+
+/** The profile text without our block, and whether there was one. */
+function withoutProfileBlock(text) {
+  const start = text.indexOf(PROFILE_START);
+  const end = text.indexOf(PROFILE_END, start);
+  if (start === -1 || end === -1) return { text, found: false };
+  const after = text.slice(end + PROFILE_END.length).replace(/^\n/, '');
+  return { text: text.slice(0, start) + after, found: true };
+}
+
+function readProfile(file) {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return '';
+    throw err;
+  }
+}
+
+/** Adds the block to ~/.profile, or refreshes it, keeping everything else. */
+function writeProfileBlock(file) {
+  const rest = withoutProfileBlock(readProfile(file)).text;
+  const separator = rest === '' || rest.endsWith('\n') ? '' : '\n';
+  fs.writeFileSync(file, rest + separator + PROFILE_BLOCK);
+}
+
+/** Takes our block out of ~/.profile; deletes the file only if nothing else was in it. Returns whether it changed. */
+function removeProfileBlock(file) {
+  const { text, found } = withoutProfileBlock(readProfile(file));
+  if (!found) return false;
+  if (text.trim() === '') fs.unlinkSync(file);
+  else fs.writeFileSync(file, text);
+  return true;
 }
 
 function link(target, at) {
@@ -63,6 +102,9 @@ function install({ home = os.homedir(), repo = path.resolve(__dirname, '..', '..
     fs.renameSync(`${at}.new`, at);
     lines.push(`redirect: ${at}`);
   }
+  const profile = path.join(home, '.profile');
+  writeProfileBlock(profile);
+  lines.push(`login sh: ${profile}`);
   return lines;
 }
 
@@ -77,6 +119,8 @@ function remove({ home = os.homedir() } = {}) {
       lines.push(`removed ${at}`);
     }
   }
+  const profile = path.join(home, '.profile');
+  if (removeProfileBlock(profile)) lines.push(`removed the redirect block from ${profile}`);
   for (const at of [path.join(bin, 'aio-ios'), path.join(store, 'aio-ios'), path.join(store, 'redirect.js')]) {
     try {
       if (fs.lstatSync(at).isSymbolicLink()) {

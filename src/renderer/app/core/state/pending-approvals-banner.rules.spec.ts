@@ -18,8 +18,9 @@ describe('classifyPermissionRisk', () => {
     expect(classifyPermissionRisk('desktop_computer_use_grant').tier).toBe('warning');
   });
 
-  it('labels Microsoft 365 account additions and changes plainly, as warnings', () => {
+  it('labels Microsoft 365 account additions, connector renames and changes plainly, as warnings', () => {
     expect(classifyPermissionRisk('microsoft365_add_account')).toEqual({ label: 'Add a Microsoft 365 account', tier: 'warning' });
+    expect(classifyPermissionRisk('microsoft365_rename_connector')).toEqual({ label: 'Rename a Microsoft 365 connector', tier: 'warning' });
     expect(classifyPermissionRisk('microsoft365_mutation')).toEqual({ label: 'Microsoft 365 change', tier: 'warning' });
   });
 

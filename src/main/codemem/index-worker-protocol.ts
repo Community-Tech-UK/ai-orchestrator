@@ -103,7 +103,18 @@ export interface CodeIndexChangedMsg {
   timestamp: number;
 }
 
-export type IndexWorkerOutboundMsg = WorkerReadyMsg | WorkerRpcResponseMsg | CodeIndexChangedMsg;
+/** Worker log lines do not reach app.log, so the main process logs this one. */
+export interface IgnoreRulesFailedMsg {
+  type: 'ignore-rules-failed';
+  workspacePath: string;
+  error: string;
+}
+
+export type IndexWorkerOutboundMsg =
+  | WorkerReadyMsg
+  | WorkerRpcResponseMsg
+  | CodeIndexChangedMsg
+  | IgnoreRulesFailedMsg;
 
 // ── Shared result types ───────────────────────────────────────────────────────
 

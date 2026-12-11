@@ -2,6 +2,7 @@ import type { PlanQueueAccountRules, PlanQueueRouting } from '@contracts/schemas
 import { currentBranch } from './plan-queue-git';
 import { excludedProvidersForRun } from './plan-queue-linear-providers';
 import { assertRunReady } from './plan-queue-run-readiness';
+import { PlanQueueCheckerRefused } from './plan-queue-routing';
 import type { VerifierSelectInput, VerifierSelection } from './plan-queue-verifier-select';
 import type { PlanQueueRun } from './plan-queue.types';
 
@@ -18,7 +19,7 @@ export async function preflightPlanQueueRun(input: {
       choicesOverrideLicence: input.routing.checkersChosenBy === 'saved',
       ...(input.excludedProviders ? { excludedProviders: input.excludedProviders } : {}),
       ...(input.accountRules ? { accountRules: input.accountRules } : {}) });
-    if (!checker.ok) throw new Error(`This run cannot start: ${checker.reason}. Choose an allowed checker in Settings → Plan Queue, then try again.`);
+    if (!checker.ok) throw new PlanQueueCheckerRefused(`This run cannot start: ${checker.reason}.`);
   }
 }
 

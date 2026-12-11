@@ -6391,7 +6391,7 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 17941
+      "lines": 18270
     },
     {
       "path": "resources/browser-extension/background.js",
@@ -6455,7 +6455,7 @@
     },
     {
       "path": "src/main/instance/instance-lifecycle.ts",
-      "lines": 3603
+      "lines": 3606
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-06-08-50-hour-loop-resilience_completed.md",
@@ -6502,16 +6502,16 @@
       "lines": 2809
     },
     {
+      "path": "src/main/browser-gateway/browser-gateway-service.ts",
+      "lines": 2751
+    },
+    {
       "path": "docs/superpowers/plans/2026-04-21-cursor-cli-provider_completed.md",
       "lines": 2737
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-03-20-cross-model-review_completed.md",
       "lines": 2734
-    },
-    {
-      "path": "src/main/browser-gateway/browser-gateway-service.ts",
-      "lines": 2728
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-28-wave5-orchestration-hud-verification-verdicts-plan_completed.md",
@@ -6559,7 +6559,7 @@
     },
     {
       "path": "src/main/mobile-gateway/mobile-gateway-server.spec.ts",
-      "lines": 2468
+      "lines": 2478
     },
     {
       "path": "src/main/history/history-manager.spec.ts",
@@ -6590,12 +6590,12 @@
       "lines": 2245
     },
     {
-      "path": "docs/plans/2026-10-10-oct-housekeeping_plan_completed.md",
-      "lines": 2191
+      "path": "src/main/browser-gateway/browser-gateway-service.credentials.spec.ts",
+      "lines": 2242
     },
     {
-      "path": "src/main/browser-gateway/browser-gateway-service.credentials.spec.ts",
-      "lines": 2187
+      "path": "docs/plans/2026-10-10-oct-housekeeping_plan_completed.md",
+      "lines": 2191
     },
     {
       "path": "src/main/cli/adapters/claude-cli-adapter.ts",
@@ -6799,7 +6799,7 @@
     },
     {
       "path": "src/renderer/app/features/instance-list/instance-list.component.ts",
-      "lines": 1489
+      "lines": 1485
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-01-claude-code-audit-phase2.COMPLETED.md",
@@ -6814,7 +6814,7 @@
       "lines": 1463
     },
     {
-      "path": "docs/plans/2026-09-27-codex-compaction-reliability_livetest_completed.md",
+      "path": "docs/_archive/plans/2026-09-27-codex-compaction-reliability_livetest_completed.md",
       "lines": 1461
     },
     {
@@ -6887,7 +6887,7 @@
     },
     {
       "path": "src/main/memory/unified-controller.ts",
-      "lines": 1360
+      "lines": 1358
     },
     {
       "path": "src/renderer/app/core/state/source-control.store.spec.ts",
@@ -7014,11 +7014,11 @@
       "lines": 1270
     },
     {
-      "path": "docs/_archive/superpowers/plans/2026-04-13-collapsible-system-events_completed.md",
+      "path": "docs/_archive/plans/2026-09-25-mimo-session-resilience_livetest_completed.md",
       "lines": 1268
     },
     {
-      "path": "docs/plans/2026-09-25-mimo-session-resilience_livetest_completed.md",
+      "path": "docs/_archive/superpowers/plans/2026-04-13-collapsible-system-events_completed.md",
       "lines": 1268
     },
     {
@@ -7062,6 +7062,10 @@
       "lines": 1238
     },
     {
+      "path": "docs/AIO_MCP_CLI.md",
+      "lines": 1237
+    },
+    {
       "path": "docs/superpowers/plans/2026-03-14-session-recovery-features_completed.md",
       "lines": 1234
     },
@@ -7072,10 +7076,6 @@
     {
       "path": "src/renderer/app/core/state/local-ai-guard.store.spec.ts",
       "lines": 1227
-    },
-    {
-      "path": "docs/AIO_MCP_CLI.md",
-      "lines": 1220
     },
     {
       "path": "src/main/orchestration/debate-coordinator.ts",
@@ -7183,7 +7183,7 @@
     },
     {
       "path": "src/worker-agent/worker-agent.ts",
-      "lines": 1146
+      "lines": 1150
     },
     {
       "path": "docs/_archive/plans/completed/claude2_completed.md",
@@ -7502,6 +7502,10 @@
       "lines": 943
     },
     {
+      "path": "src/main/automations/automation-store.ts",
+      "lines": 942
+    },
+    {
       "path": "src/main/cli/adapters/codex-cli-adapter.provider-turns.spec.ts",
       "lines": 942
     },
@@ -7562,10 +7566,6 @@
       "lines": 930
     },
     {
-      "path": "src/main/automations/automation-store.ts",
-      "lines": 928
-    },
-    {
       "path": "src/preload/domains/orchestration.preload.ts",
       "lines": 922
     },
@@ -7590,12 +7590,20 @@
       "lines": 911
     },
     {
+      "path": "src/renderer/app/features/instance-list/instance-row.component.spec.ts",
+      "lines": 909
+    },
+    {
       "path": "src/renderer/app/features/verification/dashboard/verification-dashboard.component.spec.ts",
       "lines": 908
     },
     {
       "path": "src/main/orchestration/loop-coordinator-terminal-intents.spec.ts",
       "lines": 906
+    },
+    {
+      "path": "src/main/automations/automation-runner.ts",
+      "lines": 905
     },
     {
       "path": "src/main/instance/lifecycle/runtime-reconciler.ts",
@@ -7646,6 +7654,10 @@
       "lines": 894
     },
     {
+      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
+      "lines": 891
+    },
+    {
       "path": "src/main/ipc/handlers/mcp-handlers.ts",
       "lines": 889
     },
@@ -7659,10 +7671,6 @@
     },
     {
       "path": "scripts/run-tests-quiet.js",
-      "lines": 886
-    },
-    {
-      "path": "src/main/automations/automation-runner.ts",
       "lines": 886
     },
     {
@@ -7686,6 +7694,10 @@
       "lines": 881
     },
     {
+      "path": "packages/contracts/src/schemas/instance.schemas.ts",
+      "lines": 879
+    },
+    {
       "path": "src/main/instance/__tests__/instance-manager.normalized-event.spec.ts",
       "lines": 879
     },
@@ -7698,16 +7710,8 @@
       "lines": 876
     },
     {
-      "path": "docs/llm/AIO_MCP_CLI_REFERENCE.md",
-      "lines": 874
-    },
-    {
       "path": "docs/plans/2026-10-10-oct-phase4c-tooltips-finish_plan_completed.md",
       "lines": 874
-    },
-    {
-      "path": "packages/contracts/src/schemas/instance.schemas.ts",
-      "lines": 872
     },
     {
       "path": "docs/_archive/plans/2026-06-26-loop-engine-overhaul-spec_completed.md",
@@ -7730,15 +7734,15 @@
       "lines": 862
     },
     {
+      "path": "src/renderer/app/features/automations/automations-page.component.ts",
+      "lines": 861
+    },
+    {
       "path": "src/main/orchestration/loop-stage-machine.spec.ts",
       "lines": 860
     },
     {
       "path": "src/renderer/app/core/state/instance/instance-messaging.store.ts",
-      "lines": 860
-    },
-    {
-      "path": "src/renderer/app/features/automations/automations-page.component.ts",
       "lines": 860
     },
     {
@@ -7850,6 +7854,10 @@
       "lines": 833
     },
     {
+      "path": "src/renderer/app/features/plan-queue/plan-queue-page.component.spec.ts",
+      "lines": 832
+    },
+    {
       "path": "docs/plans/2026-10-22-aio-tidies-up-after-itself_plan_completed.md",
       "lines": 829
     },
@@ -7864,6 +7872,10 @@
     {
       "path": "src/main/learning/ab-testing.ts",
       "lines": 824
+    },
+    {
+      "path": "src/main/codemem/code-index-manager.ts",
+      "lines": 823
     },
     {
       "path": "docs/superpowers/plans/2026-07-13-codex-context-pressure-observability-discovery-plan_livetest_completed.md",
@@ -7895,10 +7907,6 @@
     },
     {
       "path": "src/renderer/app/features/loop/loop-config-panel.component.spec.ts",
-      "lines": 811
-    },
-    {
-      "path": "src/renderer/app/features/plan-queue/plan-queue-page.component.spec.ts",
       "lines": 811
     },
     {
@@ -7939,10 +7947,6 @@
     },
     {
       "path": "docs/plans/2026-10-20-oct2-phaseB-land-built-work_plan_history_ae12f841fd1b2baddff976ffcac35a3b48c2fd2f64f7bacdbac9aebe03fbed04_completed.md",
-      "lines": 801
-    },
-    {
-      "path": "src/main/codemem/code-index-manager.ts",
       "lines": 801
     },
     {

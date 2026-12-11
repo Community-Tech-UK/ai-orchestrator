@@ -15,6 +15,7 @@ import {
   runUninstallAgent,
 } from './cli/install-agent-cli';
 import { runBrowserExtensionNativeHost } from '../main/browser-gateway/browser-extension-native-host';
+import { AUTOMATION_RESULT_SUBCOMMAND, runAutomationResultMcp } from './worker-automation-result';
 import { installWorkerFileLogging } from './worker-file-logger';
 import { previousChildPidFromEnv, runWorkerSupervisor } from './worker-supervisor';
 import { acquireSingleInstanceLock } from './single-instance-lock';
@@ -35,6 +36,10 @@ async function main(): Promise<void> {
   }
   if (argv[0] === 'native-host') {
     await runBrowserExtensionNativeHost();
+    return;
+  }
+  if (argv[0] === AUTOMATION_RESULT_SUBCOMMAND) {
+    await runAutomationResultMcp();
     return;
   }
 

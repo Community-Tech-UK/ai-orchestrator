@@ -64,9 +64,13 @@ function packageArguments(output) {
   return ['--mac', '--dir', '--arm64', '--publish=never', '--config.mac.notarize=false', '--config.mac.timestamp=none',
     '--config.mac.sign=scripts/sign-local-macos.js', '--config.afterPack=scripts/localbuild-after-pack.js', `--config.directories.output=${output}`];
 }
+// The build must leave the clone exactly at the published commit (see inspect after packaging). Without this,
+// `prebuild:main` regenerates the tracked Codex protocol snapshot whenever this Mac's Codex CLI differs from it,
+// and that one changed file then blocks this and every later update.
+const PACKAGE_ENVIRONMENT = { AIO_CODEX_PROTOCOL_SNAPSHOT: 'committed' };
 async function packageApp(config, _sourceCommit, runner) {
   const npm = npmCli(config);
-  const execute = (args, label, timeout) => checked(config, runner, config.nodePath, [npm, ...args], label, timeout);
+  const execute = (args, label, timeout) => checked(config, runner, config.nodePath, [npm, ...args], label, timeout, PACKAGE_ENVIRONMENT);
   await execute(['ci', '--no-audit', '--no-fund'], 'Install locked dependencies', 30 * 60_000);
   await execute(['run', 'rebuild:native'], 'Prepare native dependencies', 20 * 60_000);
   await execute(['run', 'build'], 'Build complete application', 30 * 60_000);
@@ -191,4 +195,4 @@ async function build(config, request, deps = {}) {
     }
   } finally { release(); }
 }
-module.exports = { assertHelpers, build, inspect, packageArguments, probe, readStamp, verifyApp };
+module.exports = { assertHelpers, build, inspect, packageApp, packageArguments, probe, readStamp, verifyApp };

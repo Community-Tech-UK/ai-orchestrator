@@ -67,6 +67,8 @@ const history: MobileHistorySessionDto[] = [
   },
 ];
 
+const noPins = new Set<string>();
+
 const recent: MobileRecentDirDto[] = [
   {
     path: '/work/empty',
@@ -77,17 +79,16 @@ const recent: MobileRecentDirDto[] = [
 ];
 
 describe('project list view model', () => {
-  it('merges live, history, and recent directories without double-counting live history', () => {
-    const projects = mergeProjects(live, history, recent);
+  it('merges live and history sessions without double-counting live history', () => {
+    const projects = mergeProjects(live, history, recent, noPins);
 
     expect(projects.map((project) => [project.name, project.sessionCount])).toEqual([
       ['aio', 2],
-      ['empty', 0],
     ]);
   });
 
   it('builds one live and one history row with the live status presentation', () => {
-    const groups = buildProjectGroups(live, history, recent);
+    const groups = buildProjectGroups(live, history, recent, noPins);
 
     expect(groups[0].sessions.map((row) => row.id)).toEqual(['live-1', 'history-2']);
     expect(groups[0].sessions[0]).toMatchObject({
@@ -100,7 +101,7 @@ describe('project list view model', () => {
   });
 
   it('filters session matches without losing project context', () => {
-    const groups = buildProjectGroups(live, history, recent);
+    const groups = buildProjectGroups(live, history, recent, noPins);
 
     expect(filterProjectGroups(groups, 'older')[0].sessions.map((row) => row.id)).toEqual([
       'history-2',
@@ -139,6 +140,7 @@ describe('project list view model', () => {
       ],
       history,
       recent,
+      noPins,
     );
 
     const active = filterProjectGroups(groups, '', 'active');
@@ -148,7 +150,7 @@ describe('project list view model', () => {
   });
 
   it('applies text search without restoring rows removed by the active filter', () => {
-    const groups = buildProjectGroups(live, history, recent);
+    const groups = buildProjectGroups(live, history, recent, noPins);
 
     expect(filterProjectGroups(groups, 'older', 'active')).toEqual([]);
     expect(
@@ -157,7 +159,7 @@ describe('project list view model', () => {
   });
 
   it('routes live and history rows to their existing destinations', () => {
-    const groups = buildProjectGroups(live, history, recent);
+    const groups = buildProjectGroups(live, history, recent, noPins);
 
     expect(sessionTargetRoute('/work/aio', groups[0].sessions[0])).toEqual([
       '/projects',
@@ -191,6 +193,7 @@ describe('project list view model', () => {
       ],
       [],
       [],
+      noPins,
     );
 
     expect(groups[0].sessions.map((row) => [row.id, row.tone])).toEqual([
@@ -200,7 +203,7 @@ describe('project list view model', () => {
   });
 
   it('initially expands projects with sessions and toggles disclosure immutably', () => {
-    const groups = buildProjectGroups(live, history, recent);
+    const groups = buildProjectGroups(live, history, recent, noPins);
     const initial = initialExpandedProjectKeys(groups);
     const collapsed = toggleExpandedProjectKey(initial, '/work/aio');
 
@@ -210,8 +213,8 @@ describe('project list view model', () => {
   });
 
   it('holds live resorting during a press and releases the newest pending groups', () => {
-    const original = buildProjectGroups(live, history, recent);
-    const updated = buildProjectGroups([{ ...live[0], lastActivity: 100 }], history, recent);
+    const original = buildProjectGroups(live, history, recent, noPins);
+    const updated = buildProjectGroups([{ ...live[0], lastActivity: 100 }], history, recent, noPins);
     const held = reconcileProjectGroupUpdate(original, null, updated, true);
 
     expect(held.rendered).toBe(original);
@@ -220,7 +223,7 @@ describe('project list view model', () => {
   });
 
   it('flattens sessions by activity and names project compose actions', () => {
-    const groups = buildProjectGroups(live, history, recent);
+    const groups = buildProjectGroups(live, history, recent, noPins);
 
     expect(flattenChronologicalSessions(groups).map((row) => row.id)).toEqual([
       'live-1',
@@ -240,6 +243,7 @@ describe('project attention and large-group previews', () => {
       ],
       [],
       [],
+      noPins,
     );
 
     expect(projects[0].needsAttentionCount).toBe(2);
@@ -251,7 +255,7 @@ describe('project attention and large-group previews', () => {
       { ...live[0], id: 'failed', status: 'failed' },
       { ...live[0], id: 'approval', pendingApprovalCount: 1, status: 'waiting_for_permission' },
       { ...live[0], id: 'hibernated', status: 'hibernated' },
-    ], [], []);
+    ], [], [], noPins);
     expect(filterProjectGroups(groups, '', 'attention')[0].sessions.map((row) => row.id)).toEqual(['failed', 'approval']);
     expect(filterProjectGroups(groups, '', 'active')[0].sessions.map((row) => row.id)).toEqual(['live-1', 'approval', 'hibernated']);
     expect(projectSummary(groups[0])).toBe('1 running · 1 needs you · 1 failed');
@@ -259,7 +263,7 @@ describe('project attention and large-group previews', () => {
 
   it('limits disclosure previews while searching every row and disambiguating duplicate folders', () => {
     const rows = Array.from({ length: 12 }, (_, i) => ({ ...live[0], id: `row-${i}`, displayName: `Session ${i}`, lastActivity: i }));
-    const groups = buildProjectGroups([...rows, { ...live[0], id: 'other', workingDirectory: '/different/aio' }], [], []);
+    const groups = buildProjectGroups([...rows, { ...live[0], id: 'other', workingDirectory: '/different/aio' }], [], [], noPins);
     const group = groups.find((value) => value.project.key === '/work/aio')!;
     expect(projectSessionPreview(group, '', false)).toHaveLength(5);
     expect(projectSessionPreview(group, '', true)).toHaveLength(12);
@@ -272,7 +276,7 @@ describe('project attention and large-group previews', () => {
     const groups = buildProjectGroups([
       { ...live[0], workingDirectory: '/one/shared/work/aio' },
       { ...live[0], id: 'other', workingDirectory: '/two/shared/work/aio' },
-    ], [], []);
+    ], [], [], noPins);
     expect(projectParentLabel(groups[0], groups)).toBe('one/shared/work');
     expect(projectParentLabel(groups[1], groups)).toBe('two/shared/work');
   });
@@ -280,7 +284,7 @@ describe('project attention and large-group previews', () => {
   it('handles a 30-project and 200-session browse fixture without losing results', () => {
     const rows = Array.from({ length: 200 }, (_, i) => ({ ...live[0], id: `row-${i}`, displayName: `Fixture session ${i}`, workingDirectory: `/work/project-${i % 30}`, projectName: `project-${i % 30}`, lastActivity: i }));
     const started = performance.now();
-    const groups = buildProjectGroups(rows, [], []);
+    const groups = buildProjectGroups(rows, [], [], noPins);
     const found = filterProjectGroups(groups, 'Fixture session 199');
     const duration = performance.now() - started;
     expect(groups).toHaveLength(30);
@@ -293,7 +297,7 @@ describe('project attention and large-group previews', () => {
 
 describe('canonical session words and colours on actual project rows', () => {
   it('keeps a live question distinct from the pending-permission counter', () => {
-    const groups = buildProjectGroups([{ ...live[0], status: 'waiting_for_input', pendingApprovalCount: 1 }], [], []);
+    const groups = buildProjectGroups([{ ...live[0], status: 'waiting_for_input', pendingApprovalCount: 1 }], [], [], noPins);
     expect(groups[0].sessions[0]).toMatchObject({ statusLabel: 'Needs your answer', tone: 'attention', color: '#f59e0b' });
   });
 
@@ -301,7 +305,7 @@ describe('canonical session words and colours on actual project rows', () => {
     const groups = buildProjectGroups([
       { ...live[0], id: 'mimo', provider: 'opencode', model: 'aio-mimo-account-placeholder/mimo-v2.6-pro' },
       { ...live[0], id: 'zen', provider: 'opencode', model: 'opencode/big-pickle' },
-    ], [], []);
+    ], [], [], noPins);
     const rows = groups[0].sessions;
     expect(rows.find(row => row.id === 'mimo')?.subtitle).toBe('MiMo · mimo-v2.6-pro');
     expect(rows.find(row => row.id === 'zen')?.subtitle).toBe('OpenCode · opencode/big-pickle');
@@ -312,7 +316,7 @@ describe('canonical session words and colours on actual project rows', () => {
     ['hibernated', 'Asleep', '#4b5563'], ['terminated', 'Stopped', '#6b7280'],
     ['interrupt-escalating', 'Stopping', '#ef4444'], ['degraded', 'Problem', '#f97316'],
   ])('renders %s truthfully', (status, label, color) => {
-    const groups = buildProjectGroups([{ ...live[0], status }], [], []);
+    const groups = buildProjectGroups([{ ...live[0], status }], [], [], noPins);
     expect(groups[0].sessions[0]).toMatchObject({ statusLabel: label, color });
   });
 });
@@ -327,7 +331,7 @@ describe('projects the desktop rail keeps out', () => {
   it('lists a live session in a worktree under its repository, not as a project of its own', () => {
     const groups = buildProjectGroups([
       { ...live[0], id: 'queue-worker', workingDirectory: queueFolder, projectName: '2026-10-20-oct2-phased-tokens-a4de58' },
-    ], [pastSession('repo-past', repo)], []);
+    ], [pastSession('repo-past', repo)], [], noPins);
 
     expect(groups.map((group) => [group.project.key, group.project.name])).toEqual([[repo, 'aio']]);
     expect(groups[0].sessions.map((row) => row.id)).toEqual(['queue-worker', 'repo-past']);
@@ -337,7 +341,7 @@ describe('projects the desktop rail keeps out', () => {
   it('names a repository known only from its worktree sessions after the repository', () => {
     const groups = buildProjectGroups([
       { ...live[0], workingDirectory: queueFolder, projectName: '2026-10-20-oct2-phased-tokens-a4de58' },
-    ], [], []);
+    ], [], [], noPins);
 
     expect(groups[0].project).toEqual(expect.objectContaining({ key: repo, path: repo, name: 'aio' }));
   });
@@ -347,21 +351,45 @@ describe('projects the desktop rail keeps out', () => {
       pastSession('helper', 'C:\\Users\\someone\\Documents\\Work', { hiddenFromProjects: true }),
       pastSession('finished-queue-run', queueFolder, { hiddenFromProjects: true }),
       pastSession('kept', repo),
-    ], []);
+    ], [], noPins);
 
     expect(groups.map((group) => group.project.key)).toEqual([repo]);
     expect(groups[0].sessions.map((row) => row.id)).toEqual(['kept']);
   });
 
-  it('skips an unpinned worktree recent folder but keeps a pinned one', () => {
-    const pinnedLoop = `${repo}/.worktrees/loop-1`;
-    const projects = mergeProjects([], [], [
-      { path: queueFolder, displayName: 'queue item', lastAccessed: 3, isPinned: false },
-      { path: pinnedLoop, displayName: 'loop-1', lastAccessed: 2, isPinned: true },
-      { path: repo, displayName: 'aio', lastAccessed: 1, isPinned: false },
-    ]);
+  it('lists a project whose only sessions came from Claude Code transcripts only when it is pinned', () => {
+    const imported = (id: string, workingDirectory: string) => pastSession(id, workingDirectory, { importedFromClaudeCode: true });
+    const groups = buildProjectGroups([], [
+      imported('terminal-only', '/tmp/scratch-test'),
+      imported('mixed-imported', repo),
+      pastSession('mixed-harness', repo),
+      imported('host-pinned', '/work/host-pinned'),
+      imported('phone-pinned', '/work/phone-pinned'),
+    ], [
+      { path: '/work/host-pinned', displayName: 'host-pinned', lastAccessed: 1, isPinned: true },
+    ], new Set(['/work/phone-pinned']));
 
-    expect(projects.map((project) => project.key)).toEqual([pinnedLoop, repo]);
+    expect(groups.map((group) => [group.project.key, group.sessions.length]).sort()).toEqual([
+      [repo, 2],
+      ['/work/host-pinned', 1],
+      ['/work/phone-pinned', 1],
+    ]);
+  });
+
+  it('lists a recent folder with no sessions only when it is pinned on the host or on this phone', () => {
+    const pinnedLoop = `${repo}/.worktrees/loop-1`;
+    const phonePinned = '/work/phone-pinned';
+    const projects = mergeProjects([], [], [
+      { path: queueFolder, displayName: 'queue item', lastAccessed: 4, isPinned: false },
+      { path: pinnedLoop, displayName: 'loop-1', lastAccessed: 3, isPinned: true },
+      { path: phonePinned, displayName: 'phone-pinned', lastAccessed: 2, isPinned: false },
+      { path: '/tmp/old-test/repo', displayName: 'repo', lastAccessed: 1, isPinned: false },
+    ], new Set([phonePinned]));
+
+    expect(projects.map((project) => [project.key, project.name])).toEqual([
+      [pinnedLoop, 'loop-1'],
+      [phonePinned, 'phone-pinned'],
+    ]);
   });
 });
 

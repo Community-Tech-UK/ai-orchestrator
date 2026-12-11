@@ -311,4 +311,26 @@ describe('setup', () => {
     expect(existsSync(join(home, '.local', 'bin', 'aio-ios'))).toBe(false);
     expect(readFileSync(join(home, '.local', 'bin', 'maestro'), 'utf8')).toBe('#!/bin/sh\necho mine\n');
   });
+
+  it('adds a marked block to ~/.profile once, keeps the rest of the file, and removes only its own block', () => {
+    const home = temp();
+    const profile = join(home, '.profile');
+    writeFileSync(profile, 'export KEEP=1');
+    install({ home });
+    install({ home });
+    const text = readFileSync(profile, 'utf8');
+    expect(text.match(/>>> aio-ios redirect >>>/g)).toHaveLength(1);
+    expect(text.startsWith('export KEEP=1\n')).toBe(true);
+    expect(text).toContain('export PATH="$HOME/.local/bin:$PATH"');
+    remove({ home });
+    expect(readFileSync(profile, 'utf8')).toBe('export KEEP=1\n');
+  });
+
+  it('creates ~/.profile when there is none and deletes it again when the block was all it held', () => {
+    const home = temp();
+    install({ home });
+    expect(existsSync(join(home, '.profile'))).toBe(true);
+    remove({ home });
+    expect(existsSync(join(home, '.profile'))).toBe(false);
+  });
 });

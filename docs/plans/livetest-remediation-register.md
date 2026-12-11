@@ -421,7 +421,7 @@ sections below. The historical reproduction remains unchanged.
 | LT-1204 | P3 | **FIXED 2026-11-10, spec-tested; renderer log re-check pending.** The CLI update pill's delta event carries `waitingSessionCount`, which its strict schema rejected, so the renderer dropped the event at every startup ("Unrecognized key"). The field is now in `CliUpdatePillStateEventSchema`. | [Detail](#lt-1022) | [Phase 0 live checks](2026-10-10-oct-phase0-confirmed-fixes_livetest.md#evidence-run--2026-11-10-plan-queue-ea521c) |
 | LT-1172 | P2 | **FIXED 2026-11-16, spec-tested; live re-check passed.** "Compact now" on a session that takes the restart-with-summary path (Antigravity, Gemini, Copilot) stored the placeholder `[LLM unavailable - unable to process query. Please configure an LLM provider…]` as the summary and logged `summaryGenerated: true`, whenever no helper model was reachable and no API-key provider was configured (the normal state for a profile that signs in through CLIs). A sentinel or empty frontier reply now falls back to the deterministic basic summary. | [Detail](#lt-1172) | [Phase 0 live checks](2026-10-10-oct-phase0-confirmed-fixes_livetest.md#evidence-run--2026-11-16-plan-queue-ea521c-resumed-round-4) |
 | LT-1173 | P2 | **FIXED 2026-11-16, spec-tested; live re-check passed.** Every priced turn's `cost:usage-recorded` event was blocked before the renderer: `CostEntryEventSchema` is strict and did not list `origin`, which the cost tracker now stores and publishes with each entry. 100 blocked events in one 2-hour dev-app run; 0 after adding the field. Same class as LT-822 (`byModel`). | [Detail](#lt-1173) | [Phase 0 live checks](2026-10-10-oct-phase0-confirmed-fixes_livetest.md#evidence-run--2026-11-16-plan-queue-ea521c-resumed-round-4) |
-| LT-1036 | P2 | **OBSERVED 2026-11-11; OPEN (not fixed).** The chat's expanded "Tool calls" card never shows a command's output. For a real Codex command the result card prints the metadata JSON (`id`, `name`, `input`, `status`, `exitCode`, `is_error`) and drops the output text, so `Progress check complete` and `Recovery check complete` never appear in the card even though the result message holds them. Found while running the Codex exec progress live checks; numbered 1036 because 1018 to 1035 were already claimed elsewhere on 11 November. | [LT-1036 detail](#lt-1036) | [Codex exec progress evidence](2026-10-15-codex-exec-progress_livetest.md#evidence-run--2026-11-11) |
+| LT-1036 | P2 | **FIXED 2026-12-07 in the queue worktree; pending independent verification** (observed 2026-11-11). The chat's expanded "Tool calls" card never shows a command's output. For a real Codex command the result card prints the metadata JSON (`id`, `name`, `input`, `status`, `exitCode`, `is_error`) and drops the output text, so `Progress check complete` and `Recovery check complete` never appear in the card even though the result message holds them. Found while running the Codex exec progress live checks; numbered 1036 because 1018 to 1035 were already claimed elsewhere on 11 November. | [LT-1036 detail](#lt-1036) | [Codex exec progress evidence](2026-10-15-codex-exec-progress_livetest.md#evidence-run--2026-11-11) |
 | LT-1152 | P2 | **SOURCE FIX VERIFIED IN DEV APP 2026-11-11; rebuilt-app check pending.** The Steer explanation on a queued message was created as an SVG element with no layout box, so it never showed. The panel is now attached without the trigger's view container; visible at 1400 and 700 px. | [LT-1152 detail](#lt-1152) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1153 | P2 | **SOURCE FIX VERIFIED IN DEV APP 2026-11-11; rebuilt-app check pending.** The working-session hint now says Enter queues for after the current turn and Steer redirects now (only while Steer is offered), and wraps instead of being cut off; readable at 1400 and 700 px. | [LT-1153 detail](#lt-1153) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1020 | P3 | **SOURCE FIX VERIFIED IN DEV APP 2026-11-11; rebuilt-app check pending.** Tab in the message box was swallowed by a default shortcut that had no handler; the shortcut is removed and Tab now moves to the next control. | [LT-1020 detail](#lt-1020) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
@@ -446,6 +446,7 @@ sections below. The historical reproduction remains unchanged.
 | LT-1177 | P2 | **PATCHED IN SOURCE + LIVE RECHECKED 2026-11-16 (OpenCode 2.3.0); independent review pending.** Cancelling a native OpenCode 2 compaction left its "Compacting the session…" row streaming for good. The app rejected the cancelled prompt on the spot and began its restart fallback, so OpenCode's own "cancelled" update, which arrives about 235 ms later, reached an adapter that was already being replaced and was lost. The pending row is now finished the moment the client cancels. [Detail](#lt-1177) | [Oct2 later live checks, 16 Nov 2026 run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-11-16-opencode-2-live-run) | same |
 | LT-1178 | P2 | **REPRODUCED LIVE 2026-11-16 (OpenCode 2.3.0); NOT REPAIRED.** Cancelling a native OpenCode 2 compaction is treated as a failed native attempt, so the app runs its restart-with-summary fallback anyway: it replaces the provider thread and sends a "Context Compaction Continuity Package" into the conversation, although the person asked for the compaction to stop. [Detail](#lt-1178) | [Oct2 later live checks, 16 Nov 2026 run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-11-16-opencode-2-live-run) | same |
 | LT-1184 | P2 | **SOURCE FIX VERIFIED 2026-11-12; rebuilt-app check pending.** Only text the meaning search returns is added, and the keyword fallback is off for context building; the probe was repeated on the dev app and the dashboard message got no block. Original report: on the rebuilt app a message of everyday words got an unrelated earlier answer added as `[Retrieved Context]`: `make this dashboard look modern without touching how it works` was sent a sourdough recipe, although its best meaning score against anything in the session was 0.52 against a floor of 0.70. Two word searches had no floor: the keyword fallback inside `semantic_search`, and the word search added beside it. | [LT-1184 detail](#lt-1184) | [Installed check 7](2026-11-06-search-and-memory-repair_plan_livetest.md#7-memory-thresholds-suit-real-use) |
+| LT-1301 | P2 | **REPRODUCED ON THE INSTALLED APP 2026-12-11; SOURCE FIX WRITTEN, REBUILT-APP CHECK PENDING.** The session-store lookup in the unified memory controller (`fetchRlmContext`) added a stored summary to a message that shared no subject word with it. In real use a Binsout message about posting one-offs got an `[Orchestrator Memory Context]` block holding an old `Please summarize the following content...` tool result. That lookup scores each stored section by word matches plus recency and has no minimum, so the most recent summary wins even at zero matches. It is a third path the `context-search` and `reflection-search` floors never see (after the two in LT-1184). Now only sections that share a whole word of four or more letters with the message can be added. | [LT-1301 detail](#lt-1301) | [Installed check 7](2026-11-06-search-and-memory-repair_plan_livetest.md#7-memory-thresholds-suit-real-use) |
 | LT-1100 | P2 | **FIXED AND VERIFIED LIVE 2026-11-14 (Claude half).** Reproduced live 2026-11-10 at base `e429665064` (recorded then as LT-1018, which main also used for a different defect, so renumbered 2026-11-14): `read_session` by exact title with Cross-session messaging off answered bare `not-found`. The repair (plan history, "Step 1 verifier round 1 repair", commit `bd0db3b24`) is in the branch head. On 14 Nov a rebuilt dev app showed the off reply naming the switch and the audit row `not-allowed`, one row per call. The Codex reader half did not run (Codex is not installed on the test Mac). | [LT-1100 detail](#lt-1100) | [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-11-14-dev-app-on-the-test-mac) |
 | LT-1101 | P2 | **FIXED AND VERIFIED LIVE 2026-11-14.** Reproduced live 2026-11-10 (recorded then as LT-1019, which main also used for a different defect, so renumbered 2026-11-14): on a real silent Claude turn the line under the conversation read "Working" for about 8 s and then "Agent active"; "Working quietly" never appeared. Fixed in the branch head on 13 Nov (`selectedInstanceActivity` returns nothing for the bland `active` state; the ten-second clock counts real events only). On 14 Nov a silent Opus turn showed "Working quietly" with the running time from about 10 s for over seven minutes, with the hover text. | [LT-1101 detail](#lt-1101) | [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-11-14-dev-app-on-the-test-mac) |
 | LT-1102 | P2 | **FIXED AND VERIFIED LIVE 2026-11-14.** Reproduced live 2026-11-10 and again 2026-11-14 at head (recorded on 10 Nov as LT-1020, which main also used for a different defect, so renumbered): with "show Claude's task list" on, the installed Claude CLI plans with `TaskCreate`/`TaskUpdate`, not `TodoWrite`, and Harness's parser only knew `TodoWrite` and `update_plan`, so the task panel stayed empty. `todo-tool-parser.ts` now builds the list from `TaskCreate`/`TaskUpdate` calls (task number = place in the list). A rebuilt dev app showed "Tasks 3 of 3 done" and a three-item list for the same prompt. | [LT-1102 detail](#lt-1102) | [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-11-14-dev-app-on-the-test-mac) |
@@ -466,10 +467,11 @@ sections below. The historical reproduction remains unchanged.
 | LT-1187 | P2 | **OPEN — observed 2026-11-11 in one real session; NOT reproduced on 2026-11-14: a different MiMo session compacted normally after a reopen on 2026-11-13.** A MiMo Plan Queue worker compacted twice at about 120k tokens, then, after Harness reopened the same OpenCode session (`resume: true`, same session id), never compacted again while its context grew from 94k to 722k tokens over 3.5 hours (501 calls, 2.89B credits). The 140k input limit this plan sets is applied at every spawn, so the cause after a reopen is not yet known. | [LT-1187 detail](#lt-1187) | [Plan Queue MiMo spend: live checks](2026-10-28-plan-queue-mimo-spend_plan_livetest.md) |
 | LT-1188 | P3 | **FIXED ON MAIN, VERIFIED LIVE 2026-11-21** (capability repair `capability-d7663a38…`; a job held by the limit now shows "Waiting for a free work folder (2 in use)", starts when a folder frees, and the note clears; test Mac copy of the worktree merged with main). Originally reproduced 2026-11-18 on a live-test copy (test Mac). A Plan Queue job held back because the "Worktrees in use at once" limit is full stays `queued` with no note at all. The "Waiting for a free work folder (N in use)" wording the MiMo-spend plan and its live check expect is never shown for it: the queue's own limit in the pump holds the job before any folder is requested, and the only code that writes that wording is the capacity-error path, which queue folders no longer reach. Nothing parks and the job starts when a folder is freed, so the behaviour is right and only the reason is missing. | [LT-1188 detail](#lt-1188) | [Plan Queue MiMo spend: live checks](2026-10-28-plan-queue-mimo-spend_plan_livetest.md) |
 | LT-1119 | P3 | **SOURCE FIX VERIFIED 2026-11-12; REBUILT COPY CHECKED 2026-11-14 (no failed or slow read occurred, so the back-off itself is covered by specs only).** Observed in the real Harness log 2026-11-11: the leftover-program sweeper's process-table read took a median 1.2 s (up to 8.3 s) on the busy Mac, against the livetest's "well under 500 ms"; 16 reads failed and 4,012 identical `spawn EPERM` warnings were logged. The sweeper had no back-off; it now waits up to 6 ticks after a slow or failed read and logs a repeating failure once. Cause of the slow reads and failures unconfirmed (host load was 50 to 350 on 18 cores). | [Detail](#lt-1119) | [Evidence run](2026-10-24-agent-leftover-processes_livetest.md) |
-| LT-1118 | P3 | **REPRODUCED LIVE 2026-11-14; NOT REPAIRED.** A Harness copy started by `dev-app.js` on the test Mac runs with its working folder set to `/`, so `resolveAioMcpCliPath` (which looks under `process.cwd()` in a development run) never finds `dist/aio-mcp-cli-sea/aio-mcp`. Sessions in that copy get no `AI_ORCHESTRATOR_INSTANCE_ID` marker, no `AIO_MCP`, no orchestrator tools (`list_host_processes` is not available) and no codemem tools, so a live check that relies on the marker or on those tools cannot run there. | [LT-1118 detail](#lt-1118) | [Evidence run](2026-10-24-agent-leftover-processes_livetest.md) |
+| LT-1118 | P3 | **REPRODUCED LIVE 2026-11-14; NOT REPAIRED.** A Harness copy started by `dev-app.js` on the test Mac runs with its working folder set to `/`, so `resolveAioMcpCliPath` (which looks under `process.cwd()` in a development run) never finds `dist/aio-mcp-cli-sea/aio-mcp`. Sessions in that copy get no `AI_ORCHESTRATOR_INSTANCE_ID` marker, no `AIO_MCP`, no orchestrator tools (`list_host_processes` is not available) and no codemem tools, so a live check that relies on the marker or on those tools cannot run there. The Phase C queue worktree moves an unpackaged app's working folder to `app.getAppPath()` (`src/main/index.ts`, with a spec in `initialization-failure.spec.ts`); the Phase C live check first called this defect "LT-1092", a number the register had already given to the Escape defect. | [LT-1118 detail](#lt-1118) | [Evidence run](2026-10-24-agent-leftover-processes_livetest.md) |
 
 | LT-1092 | P2 | **FIXED + REGRESSION-TESTED + LIVE RE-CHECKED 2026-11-11 (working tree); landing pending.** Pressing Escape inside the Storage clean-up dialog or the work-folder removal dialog also closed Settings (a real key press sent the page back to the dashboard). Both dialogs now keep Escape for themselves. | [LT-1092 detail](#lt-1092) | [Oct-2 housekeeping check 1](2026-10-20-oct2-housekeeping_livetest.md#evidence-run--2026-11-11-plan-queue-worker) |
 | LT-1093 | P2 | **FIXED + REGRESSION-TESTED + LIVE RE-CHECKED 2026-11-11 (working tree); landing pending.** Inside Electron, `lstat` reports a `.asar` file as a folder, so the work-folder size scan failed with ENOTDIR and the archive fingerprint disagreed with the plain-Node one. A Harness-made retired folder holding `node_modules/electron` could never be inspected, archived or removed. | [LT-1093 detail](#lt-1093) | [Oct-2 housekeeping check 2](2026-10-20-oct2-housekeeping_livetest.md#evidence-run--2026-11-11-plan-queue-worker) |
+| LT-1226 | P2 | **FIXED + REGRESSION-TESTED + LIVE RE-CHECKED 2026-11-11 (queue worktree); landing pending.** When a scheduled job hit its time limit, Harness stopped the provider CLI but not the shell command the agent was running: the `zsh` and its `sleep 240` were re-parented to pid 1 and ran on for about 4 minutes. `killProcessGroup` now also signals the CLI's descendants (listed with `pgrep -P` before the group is signalled). | [LT-1226 detail](#lt-1226) | [Phase C live check, section 2](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#section-2-scheduled-job-controls) |
 | LT-1094 | P2 | **FIXED + REGRESSION-TESTED + LIVE RE-CHECKED 2026-11-11 (working tree); landing pending.** Every CLI update pill refresh was dropped before the renderer because the strict event schema did not list `waitingSessionCount`, so the "sessions waiting" number could never arrive by push. | [LT-1094 detail](#lt-1094) | [Oct-2 housekeeping check 3](2026-10-20-oct2-housekeeping_livetest.md#evidence-run--2026-11-11-plan-queue-worker) |
 | LT-1095 | P3 | **FIXED + REGRESSION-TESTED + LIVE RE-CHECKED 2026-11-11 (working tree); landing pending.** The Doctor tab showed the leftover-work-folders card twice (one copy inside the storage card with no working folder), with two competing loads and two dialogs. | [LT-1095 detail](#lt-1095) | [Oct-2 housekeeping check 2](2026-10-20-oct2-housekeeping_livetest.md#evidence-run--2026-11-11-plan-queue-worker) |
 | LT-1096 | P3 | **OPEN — reproduced live 2026-11-11.** When the profile folder sits behind a symlink (macOS `/tmp`), the storage card reports "Total: 0 B" and 0 B for every store with no explanation, while the conversation history row still shows its real size. | [LT-1096 detail](#lt-1096) | [Oct-2 housekeeping check 1](2026-10-20-oct2-housekeeping_livetest.md#evidence-run--2026-11-11-plan-queue-worker) |
@@ -800,7 +802,8 @@ A resume always carries the overlay (the same text the session started with). Fi
 
 | ID | Priority | Status / observed defect | Evidence | Acceptance owner |
 | --- | --- | --- | --- | --- |
-| LT-1200 | P1 | **REPRODUCED LIVE 2026-11-21 in the installed app; NOT FIXED (needs a decision on what a hardened, non-YOLO Codex session may write).** Every shell command in a hardened Codex session that is not in YOLO mode fails at once with `sandbox-exec: sandbox_apply: Operation not permitted` (exit 71), because Codex wraps each command in its own macOS sandbox inside Harness's. | [Codex exec progress live test, 21 November](2026-10-15-codex-exec-progress_livetest.md#evidence-run--2026-11-21-hardened-launch-from-a-root-session); [detail](#lt-1200) | Codex exec progress live test |
+| LT-1200 | P1 | **FIXED 2026-12-07 in the queue worktree; pending independent verification** (reproduced live 2026-11-21 in the installed app). Every shell command in a hardened Codex session that is not in YOLO mode fails at once with `sandbox-exec: sandbox_apply: Operation not permitted` (exit 71), because Codex wraps each command in its own macOS sandbox inside Harness's. | [Codex exec progress live test, 21 November](2026-10-15-codex-exec-progress_livetest.md#evidence-run--2026-11-21-hardened-launch-from-a-root-session); [detail](#lt-1200) | Codex exec progress live test |
+| LT-1209 | P3 | **REPRODUCED LIVE 2026-12-07; FIX WRITTEN 2026-12-08 (`scripts/remote-ios/setup.js` writes a `~/.profile` block), tested in a temporary home; not yet applied to this Mac's real home or re-run in a live Codex session.** The iPhone redirect (`~/.local/bin/xcodebuild`, `xcrun`, `maestro`) is skipped when an agent runs its command through a login `sh` (`sh -lc`): macOS's `/etc/profile` (`path_helper`) puts `/usr/bin` ahead of `~/.local/bin`, and `~/.zprofile` is not read by `sh`. A Codex session did this (`rtk proxy sh -lc '...'`) and `command -v xcodebuild` answered `/usr/bin/xcodebuild`, so a real build would have started on this Mac. | [iPhone builds on the test Mac live test, 7 December](2026-11-12-iphone-builds-on-test-mac_plan_livetest.md#evidence-run--2026-12-07); [detail](#lt-1209) | iPhone builds on the test Mac live test |
 
 ## LT-1152
 
@@ -993,9 +996,17 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1223 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026; independent review pending.** A quiet first turn in a same-session loop never got the "not done" nudge when a verify command was set: the loop's own starting-checks note was already waiting in the pending list, and the nudge treated any waiting item as someone steering. The nudge now ignores that one note. [Detail](#lt-1223) | [Oct2 later live checks, 7 Dec 2026 run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-quiet-loop-nudge) | same |
 | LT-1224 | P2 | **FIXED IN THE QUEUE-03CEA6 WORKTREE 8 December 2026 (same change as the parked queue-0f39ba branch), live re-run recorded in the existing-blockers livetest; independent verification pending.** Reproduced 2026-12-07 (hardened Codex session on a test-Mac dev copy, real Codex). In a hardened Codex session (exec mode, which Codex runs with approvals set to never) Browser Gateway's `browser.tool_execute` is refused before it runs ("MCP tool call requires approval, but approval policy is never"), because it is not marked read-only. In the default deferred tool mode `tool_execute` is the only route to `browser.health` and `browser.preflight_target`, so neither can be called; in eager mode `browser.health` works but `browser.preflight_target` is refused the same way. Only the read-only direct tools (`tool_search`, `list_targets`) work. A non-hardened session reaches a permission prompt instead. | [LT-1224 detail](#lt-1224) | [Browser Gateway hardened startup livetest, 2026-12-07 evidence](2026-10-18-browser-gateway-hardened-startup_livetest.md#evidence-run--2026-12-07-hardened-codex-on-a-test-mac-dev-copy-with-a-test-owned-browser-relay) |
 | LT-1225 | P3 | **PATCHED IN SOURCE 7 December 2026; independent review pending, live recheck needs a Plan Queue round.** The Plan Queue's per-round activity record never counted tool calls from Claude or Codex workers, so every round of theirs read "0 tools" and a round that ended with a short summary after heavy tool use would be counted as a status-only turn. [Detail](#lt-1225) | [Oct2 later live checks, 7 Dec 2026 repeat run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-repeat-short-tool-free-round) | same |
+| LT-1231 | P3 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 (not yet landed; dev copy on the PC). Reproduced 2026-12-07 on the test-Mac dev app.** A run refused at start because no chosen checker can differ from the worker shows the reason in the page's error banner as plain text, with no link to the Plan Queue checker setting; this refusal's text does not even say where the setting is. Plan Step 3.4 asks for "the reason and a link to the setting". [Detail](#lt-1231) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
+| LT-1234 | P3 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 on the Windows desktop (not yet landed). Reproduced 2026-12-07 (dev copy on the Windows PC's desktop, seeded Plan Queue page).** On Windows every Plan Queue document name shows as its whole path (`C:\Users\<name>\…\docs\plans\live1_plan.md`) instead of the file name: the run line ("working on …", "next …"), the document list, the Set aside cards and the resume preview. `planQueueDocumentBasename` splits only on `/`. This also puts the Windows user name on screen, which the Details fold is careful to strip. [Detail](#lt-1234) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
+| LT-1235 | P2 | **OPEN — reproduced 2026-12-07 (Harness copy on the Windows PC's desktop with a disposable Windows worker).** On a Harness that runs on Windows, every session on a remote worker is marked "Runtime lost" within one 15-second check of going busy, while the worker's CLI carries on. The remote adapter reports process id -1 and the stale-runtime check probes it with `process.kill(-1, 0)`, which on Mac and Linux happens to succeed (it addresses every process) and on Windows throws. [Detail](#lt-1235) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md) |
+| LT-1237 | P2 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 on a disposable Windows worker running this branch's bundle (not yet landed; the installed worker needs the normal update). Reproduced 2026-12-07 (PC Linux-space copy with a disposable Windows worker, build `fdfdd98dc`).** A scheduled job placed on a remote worker has no `automation_result` tool, so it can never report a structured result (a quiet `no_change` is impossible; only reply text counts). The controller passes a remote session no tool servers at all: `getMcpConfig` returns `[]` for a remote location, and the worker agent has no route to Harness's tools. [Detail](#lt-1237) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
+| LT-1238 | P2 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 (not yet landed; dev copy on the PC). Reproduced 2026-12-07 (PC Linux-space copy with a disposable Windows worker).** The Automations form cannot save a job that runs on a remote worker in a folder that exists only on that worker: its pre-save check resolves the folder on the controller (`path.resolve`, so `C:\Users\…` became `/home/checks/…/repo/C:\Users\…`) and blocks with "The selected working directory does not exist or is not a directory." The chosen worker is ignored. The same job saved through the automation IPC/tool path runs on the worker without trouble. [Detail](#lt-1238) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
 | LT-1232 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026 (Phase F queue branch); independent review pending.** On the Plan Mode page, picking a session the main process does not know shows the raw error "Instance <id> not found" in the red banner, so the old word "instance" reaches the screen. Seen with a stand-in session; a real session that closes while the page is open could show the same text. | [LT-1232 detail](#lt-1232) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
+| LT-1253 | P2 | **PATCHED IN SOURCE + CHECKED ON A PC DEV COPY 7 December 2026; independent review and the installed-app recheck after a rebuild pending.** The installed app's code index holds files git ignores again: 6,464 of 18,704 indexed paths in `ai-orchestrator` and 11,810 of 17,884 in `communitytech/work-finding`. Cause: when the git listing of ignored files failed, the index pass silently carried on with only the top-level `.gitignore`; which git error triggered it was never recorded. Now the pass changes nothing, tries again later, and the error reaches `app.log`. | [LT-1253 detail](#lt-1253) | [Installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md); related [LT-729](#lt-729) |
+| LT-1261 | P2 | **FIXED IN SOURCE (10 December 2026), live rechecked on a dev copy; not yet landed.** With "Start sessions and scheduled jobs on other computers when they can" on, a session or scheduled job that names no AI tool, while the default AI tool is "auto" (James's real setting), never moves to another computer, and says "only Claude and Codex sessions can start on another computer by themselves" although it then runs as Claude. | [Detail](#lt-1261) | [Agent sessions on other computers live check, 7 Dec 2026](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer) | same |
+| LT-1262 | P3 | **FIXED IN SOURCE (10 December 2026), live rechecked on a dev copy; not yet landed.** On the new-session screen, picking "This Mac" is forgotten (the session goes to another computer) when the screen opened with another computer already pre-selected: the screen's reset runs inside an effect that also reads the draft's computer. | [Detail](#lt-1262) | [Agent sessions on other computers live check, 7 Dec 2026](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer) | same |
 | LT-1246 | P3 | **OPEN — reproduced 7 December 2026.** Settings → Keyboard lists Zoom In (Ctrl+=), Zoom Out (Ctrl+-) and Reset Zoom (Ctrl+0), described as changing the font size, but nothing handles them: on Windows pressing them changes neither the page zoom nor the font size (Windows has no app menu, so there is no other zoom route either), and on the Mac the shortcut handler cancels Cmd+= before the View menu's own Zoom In can see it. | [LT-1246 detail](#lt-1246) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1255 | P2 | **FIXED 7 December 2026; live rechecked; not yet landed.** A background helper was treated as finished when the main conversation's turn ended: its spend was booked part-way through (about 14% of helper tokens in the installed app, 1 to 7 December) and a later restart or account switch did not list it to be carried on. [Detail](#lt-1255) | [LT-1255 detail](#lt-1255) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
 | LT-1256 | P2 | **FIXED 7 December 2026; covered by test and live rechecked; not yet landed.** A resumed helper's spend was summed from its whole transcript, so earlier runs were counted again (about 129 million tokens recounted, 1 to 7 December). [Detail](#lt-1256) | [LT-1256 detail](#lt-1256) | [Usage burn followups live checks, 7 Dec 2026](2026-11-12-usage-burn-followups_livetest.md#evidence-run--2026-12-07) |
@@ -1006,6 +1017,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1268 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 8 December 2026.** When a Codex session could not start because the live-test tool-server overlay was refused, the session's error Details said only "Failed to prepare isolated CODEX_HOME; refusing to start Codex without state isolation"; the cause (the overlay rule) appeared only in a warning in `app.log`. Any other reason the session home could not be prepared was hidden the same way. | [LT-1268 detail](#lt-1268) | Capability repair live check |
 | LT-1267 | P2 | **REPRODUCED LIVE 8 December 2026; NOT REPAIRED.** Submitting a saved-login form with `expectUrlChange` returns `outcome: "failed"` (`browser_effect_observation_unverified`) although the click was sent and the sign-in worked; the expected result is `succeeded` / `browser_click_sent_page_protected`. Seen on windows-pc and ct-test-mac, extension 0.2.64. | [LT-1267 detail](#lt-1267) | Separate repair |
 | LT-1252 | P3 | **FIXED in the computers-remote-first queue branch (not yet on main), verified live on a Windows PC dev copy 7 December 2026.** On Settings, Other computers, changing a control from the keyboard usually dropped keyboard focus to the page body (12 of 16 changes on a test-Mac dev copy). The change itself saved correctly. With the fix, focus stayed on the control for 20 of 20 changes (10 of 20 on the same build with the fix switched off). A project's Check button is fixed too, covered by a component test only. | [LT-1252 detail](#lt-1252) | [Computers page live checks](2026-11-07-computers-remote-first_livetest.md) |
+| LT-1269 | P2 | **REPRODUCED LIVE 9 December 2026; REPAIRED the same day in the Plan Queue provider-account worktree (code and live re-check on a dev copy; awaiting landing).** A Claude account whose model-specific weekly allowance (Fable) is spent, but whose all-models weekly allowance still has 33% left, is treated by the Plan Queue as having "no usage left" for every Claude model: a checker set to Claude Sonnet and one set to Claude Haiku both waited ("claude (haiku) has no usage left until 11 Dec, 22:00") although an ordinary Claude session on the same account had answered a turn earlier that hour. Cause: `quotaEvidenceFromSnapshot` took the highest percentage across every window whose id or label contains "weekly", including `claude.weekly-fable`. [Detail](#lt-1269). | [Plan Queue provider and account control live checks](2026-10-13-plan-queue-provider-account-control_livetest.md#evidence-run--2026-12-09-plan-queue-worker-resume) |
 | LT-1270 | P3 | **FOUND IN DATA 9 December 2026; NOT REPAIRED.** The Cursor reviewer reached its 120-second review deadline 230 times and finished 31 times in the app log's window (3 to 9 December), so an automatic review that picks Cursor almost never gets Cursor's answer. Whether Cursor is slow or hung is not known. [Detail](#lt-1270) | [Close-the-trials Step 8 finding](2026-12-06-dec-02-close-the-trials_history.md) | Separate repair |
 | LT-1272 | P3 | **FIXED in the provider-hardening queue branch (not yet on main), 10 December 2026; covered by unit and adapter tests, the four-hour live case was not re-run.** Reproduced live 9 December 2026 (test Mac). Before the fix, when a delegated OpenCode task hit the four-hour absolute ceiling while its child is still working, the user was told "The delegated task stopped showing any activity before its time ran out." The child's last activity was 33 seconds before the cut-off, so the notice said the opposite of what happened. Now the ceiling gets its own ending (`delegated_time_limit`) and notice. [Detail](#lt-1272) | [Provider hardening check 2](2026-10-02-provider-hardening_livetest.md) | Done in this branch |
 | LT-1274 | P3 | **REPRODUCED LIVE 9 December 2026; NOT REPAIRED.** When a Claude model or thinking change cannot switch the running session in place (for example a change to the `workflow` thinking level), Harness restarts the session from a summary and sends that summary to the model as a real turn. The summary names the person's last message as the "Current objective", so the model answers it, and the transcript shows an assistant reply nobody asked for. [Detail](#lt-1274) | [Session-restore live checks, 9 December 2026 run](2026-10-11-session-restore-instruction-discovery_plan_livetest.md) | Separate repair |
@@ -13433,6 +13445,18 @@ Close all is not leaking a session or loop process. Whether Close all should als
 
 **Fix (12 November 2026):** `SemanticSearchParams.keywordFallback` (default true) lets a caller turn the fallback off; `buildRlmContext` sets it false and only adds sections the meaning search returned, using the word search to reorder them. The unused `lexical` source is removed. `instance-context-rlm-retrieval.spec.ts` (2 tests) and a `context-search.spec.ts` case fail on the old code and pass. Dev-app probe on the real model: the related question still got the note, the dashboard message got nothing. Cost: a stored text that shares only an exact identifier with the message, and is not close in meaning, is no longer added; the `local-tfidf` fallback model still matches on shared words at its 0.5 floor.
 
+## LT-1301 — Session-store memory lookup adds the newest summary even when nothing matches
+
+**Observed:** 10 December 2026 at 23:20 (CET), installed Harness built 10 December 23:03 and started 23:06, which already holds the LT-1184 fix. In a real Binsout session the message `Fix the posting thing so we can do one offs, i.e. fix/improve the db` was sent with an `[Orchestrator Memory Context]` block (`Source: Harness memory retrieval`) whose long-term memory was `Please summarize the following content to approximately 216 tokens: ## Tool result at 2026-12-10T16:04:44.539Z`. That text is a stored tool-result summary and has nothing to do with the message. The block was followed by the user's text in the session transcript. The two `[Retrieved Context]` blocks added in the same period (00:11 and 00:16 on 11 December, another session) were both about the message, so the meaning search behaved.
+
+**Root cause:** `fetchRlmContext` in `src/main/memory/unified-controller.ts` scores every section of the session's store with `matches * 0.7 + recency * 0.3`, where `matches` counts query words found anywhere inside the section text (substring, every whitespace-separated word, no length limit), then keeps the best by `selectDiverseCandidates`, which has no minimum score. With zero matches the recency term alone still ranks a summary first, and a short word such as `so` or `we` is found inside almost any text, so `matches` is rarely zero anyway. Neither the `context-search` nor the `reflection-search` floor is on this path, so changing them cannot fix it.
+
+**Required behaviour:** a stored section is added as memory only when it shares a subject word with the message.
+
+**Acceptance:** `unified-controller.spec.ts` (3 new tests in "session store sections") adds nothing from a store whose sections share no word with the message, still adds a section sharing a whole word of four or more letters, and does not count `posting` found inside `reposting`; all three fail on the old code. After a rebuild and restart, a real session message with no connection to the store's summaries gets no `[Orchestrator Memory Context]` block.
+
+**Fix (11 December 2026):** `fetchRlmContext` now takes whole words of four or more letters from the message, requires at least one to appear as a whole word in the section, and skips the section otherwise (recency and depth only order what matched). `fetchShortTerm` is not changed: it reads the recent-input buffer, where recency is the point, and the app asks for `long_term` and `skills` only. Cost: a section that mentions a message's subject only through a three-letter word or inside a longer word is no longer added.
+
 ## LT-1145
 
 ### LT-1145 — a keyboard-opened session menu cannot be used from the keyboard
@@ -17318,7 +17342,7 @@ After a fan-out finishes the lead's header still states how many helpers it star
 
 ### LT-1200 — Every shell command fails in a hardened, non-YOLO Codex session
 
-**Status: reproduced live 21 November 2026 in the installed app; not fixed.**
+**Status: fixed 7 December 2026 in the queue worktree; pending independent verification.** A hardened Codex session now starts with `--sandbox danger-full-access` (`createCodexAdapter` in `adapter-factory.ts` checks `isInstanceHardened`), so Codex applies no sandbox of its own inside the jail. A non-YOLO session stays read-only because `configureHardenedAdapter` (`hardened-adapter-config.ts`) leaves the working directory out of the jail's writable roots for Codex without YOLO. Specs: `adapter-factory-hardened-remote.spec.ts` ("hardened Codex sandbox (LT-1200)"). Live on the test Mac, rebuilt worktree: both Codex exec progress checks ran their commands, and `touch` in the working directory failed with `Operation not permitted` ([evidence](2026-10-15-codex-exec-progress_livetest.md#evidence-run--2026-12-07-fixes-for-lt-1200-and-lt-1036-rerun)). Known limits: network stays open in the jail (Phase A, the sbpl base policy), so the old `read-only` no-network promise is not kept for commands; a working directory that sits under the system temp folder stays writable through that folder's own grant.
 
 ### Observed behaviour
 
@@ -17350,11 +17374,49 @@ sessions pass `danger-full-access`, so Codex applies no sandbox of its own and i
   `touch` in the working directory from that session is refused.
 
 
+## LT-1209
+
+### LT-1209 — the iPhone redirect is bypassed when an agent runs commands through a login `sh`
+
+**Status: reproduced live 7 December 2026 in a dev app on this Mac. Fix written 8 December 2026: `scripts/remote-ios/setup.js` adds a marked `export PATH="$HOME/.local/bin:$PATH"` block to `~/.profile` (tests: `remote-ios.spec.ts`, `remote-ios.darwin.spec.ts`). Open until `setup.js` is run from the root checkout and the live Codex acceptance below passes.**
+
+### Observed behaviour
+
+7 December 2026, about 04:45Z: five dev-app sessions in `~/work/heyfocus` were asked to print
+`command -v xcodebuild xcrun` and then, only if both were under `~/.local/bin`, run the build. The
+first Codex session ran `/bin/zsh -lc "rtk proxy sh -lc '...'"` and printed `/usr/bin/xcodebuild`,
+`/usr/bin/xcrun` and a PATH with `/usr/bin` ahead of `~/.local/bin` (`shell=/bin/sh`). Three later
+Codex sessions ran plain `/bin/zsh -lc` and got `~/.local/bin` first, so it depends on how the agent
+wraps its command. (In that first run the dev app also lacked the `aio-mcp` build, so the session
+marker was unset; that is a test-setup gap and is not what this defect is about.)
+
+Reproduced without any agent: `env -i HOME=$HOME PATH="$HOME/.local/bin:/usr/bin:/bin" /bin/sh -lc 'command -v xcodebuild'`
+prints `/usr/bin/xcodebuild`, while the same with `/bin/zsh -lc` prints `~/.local/bin/xcodebuild`.
+
+### Root cause
+
+A login `sh` on macOS reads `/etc/profile`, which runs `path_helper`; it moves the system folders
+to the front of PATH. `~/.zprofile` and `~/.zshrc` (where `~/.local/bin` is put first) are not read
+by `sh`, and there is no `~/.profile`. `buildCliPath` (`src/main/cli/cli-environment.ts`) does put
+`~/.local/bin` ahead of `/usr/bin` in the environment Harness hands the tool; the reordering
+happens afterwards, inside the tool's own shell.
+
+### Required behaviour and acceptance
+
+- A session's `xcodebuild`, `xcrun simctl` and `maestro` reach the redirect whether the agent's
+  shell is zsh, bash or a login `sh`. One option is for `scripts/remote-ios/setup.js` to also make
+  `~/.local/bin` first in `~/.profile` (read by a login `sh`); another is for Harness to set `ENV`
+  or equivalent for the tool. Choose by testing against Codex's `sh -lc` wrapping.
+- Acceptance: in a Codex session, `sh -lc 'command -v xcodebuild xcrun'` prints the two
+  `~/.local/bin` paths, and `sh -lc 'xcodebuild -project ios/App/App.xcodeproj -scheme App build'`
+  in `~/work/heyfocus` exits 64 with the aio-ios line.
+
+
 ## LT-1036
 
 ### LT-1036 — the tool card shows metadata JSON instead of the command's output
 
-**Status: observed 11 November 2026; open, no fix in the Codex exec progress live-test task.**
+**Status: fixed 7 December 2026 in the queue worktree; pending independent verification.** `ToolGroupComponent.formatContent` returns a `tool_result`'s text as the card body when it has any; the status and exit code show as a plain outcome line ("Failed · exit code 2") above it. Calls, and results with no text, still show their metadata. Specs: `tool-group.component.spec.ts` (two new). Live on the test Mac: the Codex session's result cards read `Progress check complete`, `Exited with status 2`, `Recovery check complete` and the `touch` refusal, each with its outcome line ([screenshot and DOM read-back](2026-10-15-codex-exec-progress_livetest.md#evidence-run--2026-12-07-fixes-for-lt-1200-and-lt-1036-rerun)). Other providers' result cards use the same component and now show their text first; not checked live.
 
 ### Observed behaviour
 
@@ -17554,6 +17616,92 @@ On the first build, across two runs with nine Codex sessions that were busy in a
 ### Required behaviour and acceptance
 
 Waiting for a session to stop means waiting until it can take input. The three stop waits now use `mode: 'input-ready'`. If a turn really does ignore the budget, the fallback now uses Harness's own force-stop (a second interrupt, leaving the session `cancelled`, which Resume reopens in place), leaves an idle session alone, and refuses to call Pause safe when the session survives it. Acceptance: `global-pause-runtime.spec.ts` "waits for the interrupted session to be ready for input...", "force-stops a turn that ignored the interrupt budget...", "refuses to call Pause safe when a turn survives the force-stop" and "leaves a session alone that is already waiting for input..." (the first three fail against the old code). Live, on the rebuilt copy: Pause with notes on four busy sessions gave four agent notes in 14.7 s, and Resume of a ten-session batch reported "Resumed 10 pieces of work." with no failures.
+
+<a id="lt-1253"></a>
+
+## LT-1253
+
+### LT-1253 — The live code index fills up with git-ignored files again after LT-729
+
+The index row above owns the status. Implementation notes and check evidence are in the installed-checks document below.
+
+Source: [installed checks, evidence run 7 December 2026](2026-11-07-search-repair-livetest-defects_plan_livetest.md).
+
+### Observed behaviour
+
+Measured read-only on the real `codemem.sqlite` with the LT-729 check's own command (distinct indexed paths piped through `git check-ignore --stdin`), 21:07 UTC, about 11 hours after the installed app was rebuilt (`app.asar` written 10:12) and after each workspace's status row was last updated (10:19):
+
+| Workspace | Distinct indexed paths | Ignored |
+| --- | --- | --- |
+| `ai-orchestrator` | 18,704 | 6,464 (all under `apps/mobile`: 5,952 `ios/build-device`, about 400 `ios/App/Pods`, 49 `ios/App/App/public`, 49 `www`) |
+| `communitytech/work-finding` | 17,884 | 11,810 (`documents/plans` by its own `.gitignore`, `.superpowers/sdd`, `apps/desk`, `apps/radar`, `.claude-attachments`) |
+| `communitytech` | 685 | 1 (matched by the global excludes file, `.ao/`) |
+| `12steps` | 2,427 | 0 |
+| `easy-tech/mytrademail` | 1,619 | 0 |
+
+On 14 November the same command gave 0 for `ai-orchestrator` (12,229 paths) and `work-finding` (5,089). The ignored `ai-orchestrator` chunks have `updated_at` 16:18:47 to 16:19:15 UTC today (`build-device`) and 16:19:15 to 16:19:16 (`www`), 6 hours after the status row's last update. No file under `build-device` was written after 15:00 today (13,485 files, none newer), so this was a full index pass over unchanged files, not a reaction to a file change. The `work-finding` `documents/plans` chunks run from 23 October to 14:35 today.
+
+Today, `loadCodeIndexIgnoreRules` run from source on the same working tree answers `true` for all 6,464 `ai-orchestrator` paths and for 11,801 of the 11,810 `work-finding` ones (the other 9 are retained-copy file names under `followup-jobs/` that git no longer lists). `git ls-files --others --ignored --exclude-standard --directory` lists `apps/mobile/ios/build-device/` and the other folders, and runs in 0.1 s here. The app log has nothing from the index worker, so the cause was not read from a log.
+
+### Root cause
+
+`loadCodeIndexIgnoreRules` treated a failed git listing like a folder outside git and fell back to the top-level `.gitignore`. That pass then added every folder only a nested `.gitignore` excludes. The one warning it logged was written in the index worker, whose log lines never reach `app.log`.
+
+Evidence that the fallback is what ran, read-only on 7 December: walking each real working tree with the defaults plus the top-level `.gitignore` only reproduces the ignored files in the index. In `ai-orchestrator` that walk yields 6,471 git-ignored files, which include all 6,464 in the index. In `work-finding` it yields 11,810, matching the index's 11,810 apart from 9 each way (retained copies that have since come and gone). The installed `app.asar` carries the same rule loader as `main`. The only writers of index rows are the cold index, reconcile and file-change paths, which all load these rules.
+
+Not established: why git did not answer. The `work-finding` rows arrived in the first reconcile after the 10:12 rebuild (10:19 to 10:33 UTC), the `ai-orchestrator` rows at 16:18 to 16:19 UTC. The same command answers in about 0.1 s now. The next failure records git's error in `app.log`.
+
+### Required behaviour and acceptance
+
+In a git workspace the index never holds a file git ignores, including after a slow or failed git listing: a failed listing is surfaced and the index pass does not run on the weaker rules (no silent fallback), and the next reconcile removes anything that got in. Acceptance: a regression test where the git listing fails or times out shows no nested-ignored file is indexed and a warning reaches `app.log`; after a rebuild, the LT-729 check's command gives 0 (or close to it) for `ai-orchestrator` and `work-finding` and stays there for a day of normal use, including an Xcode build under `apps/mobile/ios`.
+
+<a id="lt-1261"></a>
+
+## LT-1261
+
+### LT-1261 — "Other computers" placement ignores sessions and jobs that leave the AI tool on "auto"
+
+**Status: fixed in source on 10 December 2026; live rechecked on a test-Mac dev copy with a disposable PC worker; not yet landed.** Found 7 December 2026.
+
+Fix: `default-computer-placement.ts` asks `peekDefaultCliType()` (`src/main/cli/peek-auto-cli-type.ts`, the non-explicit part of `resolveCliType` read from the last detection: the saved default tool when it is installed on this Mac, else the first installed tool in the automatic order) when the session names no tool, applies the Claude/Codex rule to that, names the tool in the reason when it is something else, and returns the tool with a computer it chose; `instance-lifecycle.ts` then runs the session as that tool. Round 2 correction (10 December 2026): the first version only asked about the tool when the saved default was `auto`, so a saved default of Codex that isn't installed here kept the session on this Mac even though `resolveCliType` would fall back to Claude and a Claude computer could take it; it now settles the same way `resolveCliType` does. Specs: `default-computer-placement.spec.ts` (four new), `peek-auto-cli-type.spec.ts` (new), `instance-lifecycle-computer-choice.spec.ts` (one new). Live recheck: [10 December 2026 section of the livetest](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--10-december-2026-fixes-for-lt-1261-and-lt-1262-test-mac-dev-copy-with-a-disposable-pc-worker).
+
+Source: [agent-sessions livetest](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer), checks 1 and 5.
+
+### Observed behaviour
+
+On a test-Mac dev copy with a disposable computer connected (signed in to Claude, with the folder and room), setting `preferOtherComputers` on and `defaultCli` at its default `auto`: (a) a scheduled job with `provider: 'auto'` and (b) a session started from the new-session screen without picking a provider both stayed on this Mac. Each transcript carried "Running on this Mac: only Claude and Codex sessions can start on another computer by themselves." and then ran as Claude ("Signed out of Claude" from the copy's own Claude). The same job and session with Claude named explicitly went to the other computer. James's real app has `defaultCli` set to `auto` (read from its settings file on 7 December), so with the switch on his ordinary sessions would never move and would give a reason that is wrong, because they are Claude sessions.
+
+### Root cause
+
+`resolveNewSessionPlacement` (`src/main/instance/lifecycle/default-computer-placement.ts`) takes `requested` as `config.provider` unless it is missing or `auto`, then `settingsDefaultCli`, and refuses anything that is not `claude` or `codex`. `auto` from both sources reaches the refusal. The tool `auto` really runs is only decided later, when the instance is created, so placement decides on a value that is not yet the real one. The welcome screen sends no provider for an untouched picker (`welcome-coordinator.service.ts`, `prepareWelcomeLaunch`), and the job path passes `resolveAutomationSpawnTarget(...).provider`, which is also `auto` here.
+
+### Required behaviour and acceptance
+
+Placement uses the tool `auto` would resolve to on this Mac (the same resolution the spawn uses), then applies the Claude/Codex rule. A session that would be Claude with `auto` placed on a computer that is signed in, has the folder and has room, goes there. When `auto` would resolve to something else, the reason names that tool instead of saying only Claude and Codex can move. Acceptance: a spec with `defaultCli: 'auto'` and no provider that places on a computer; the live check 5 repeated with the picker untouched.
+
+<a id="lt-1262"></a>
+
+## LT-1262
+
+### LT-1262 — Picking "This Mac" on the new-session screen is forgotten when another computer was pre-selected
+
+**Status: fixed in source on 10 December 2026; live rechecked on a test-Mac dev copy with a disposable PC worker; not yet landed.** Found 7 December 2026.
+
+Fix: `WelcomeCoordinatorService.resetState` reads the draft's computer inside `untracked`, so the instance view's effect no longer re-runs (and erases the pick) when the computer changes. Spec: `welcome-coordinator.service.spec.ts` ("keeps a This Mac pick when the screen opened with another computer already chosen"; fails without the fix, passes with it). Live recheck: [10 December 2026 section of the livetest](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--10-december-2026-fixes-for-lt-1261-and-lt-1262-test-mac-dev-copy-with-a-disposable-pc-worker).
+
+Source: [agent-sessions livetest](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer), check 5.
+
+### Observed behaviour
+
+With the setting on, a new-session screen opened from a project whose session ran on the other computer showed that computer selected. Choosing "This Mac" in the computer menu showed "this Mac" in the menu, but the session sent next went to the other computer ("Resolved execution location … defaultComputer"; its `forceNodeId` was empty). Reading the screen's state over the debugging port: after the pick, `choseThisMac` was `false` although the selected computer was empty. A patched `resetState` logged one call straight after each change of computer. From a screen with no computer pre-selected, the same pick kept `choseThisMac` true and the session stayed here.
+
+### Root cause
+
+`InstanceDetailComponent.instanceChangeSync` (`instance-detail.component.ts`, the effect that calls `welcomeCoordinator.resetState()`) reads `newSessionDraft.nodeId()` through `resetState`, so Angular tracks it as a dependency of the effect. Changing the draft's computer (other computer to This Mac) re-runs the effect, and `resetState` sets `choseThisMac` back to false, which erases the pick the user has just made. When the draft's computer does not change (null to null) the effect does not re-run, which is why the plain flow works.
+
+### Required behaviour and acceptance
+
+A "This Mac" pick survives until the session is sent or the visible session changes. Fix: make the reset's read of the draft's computer untracked (or run the reset only for the two selectors the effect is meant to watch). Acceptance: a component spec that pre-selects a computer, picks This Mac, and expects the created session's config to carry no `preferOtherComputer`; the live check 5 repeated from a project's new-session button.
 
 <a id="lt-1255"></a>
 
@@ -17755,6 +17903,31 @@ Source reading, borne out by the re-check: every control in `computers-list.comp
 
 After a change from the keyboard, focus stays on the control that was changed (for a reorder, on the same row's button that was pressed). Either leave controls enabled during a save and ignore a second change until it finishes, or put focus back on the control by id when the save ends. Acceptance: a component test that changes each kind of control and asserts the focused element is that control, and a keyboard re-check in the dev app: Tab to Move down, press Enter, press Enter again without Tabbing, and the row moves twice.
 
+<a id="lt-1269"></a>
+
+## LT-1269
+
+### LT-1269 — One spent model-specific weekly allowance blocks every model of the account in the Plan Queue
+
+**Status: reproduced live on 9 December 2026; repaired on 9 December 2026 in the `queue/2026-10-13-plan-queue-provider-acb01b` worktree, live-checked on a dev copy, not yet landed. The intended behaviour is stated in the code: `plan-queue-route-usage.ts` says a model-specific window "never stops a whole provider", so the account-level evidence was the odd one out.**
+
+Source: [Plan Queue provider and account control live checks](2026-10-13-plan-queue-provider-account-control_livetest.md#evidence-run--2026-12-09-plan-queue-worker-resume), check 2.2.
+
+### Observed behaviour
+
+Test-Mac dev copy, one signed-in Claude account (plan max). `quotaGetProvider('claude')` returned `claude.weekly` (all models) 67 of 100, `claude.weekly-fable` 100 of 100, and extra-usage credits available. Two Plan Queue runs with saved checkers "Claude / Sonnet" and "Claude / Haiku" both waited with "Waiting for usage: claude (<model>) has no usage left until 11 Dec, 22:00" and never started a checker. Earlier the same hour an ordinary Claude session on the same account had answered a turn.
+
+### Root cause
+
+`quotaEvidenceFromSnapshot` (`src/main/providers/account-pool/account-quota-evidence.ts`) sets `weeklyPct` to the highest percentage over every window that `knownWindowDurationMs` recognises as weekly, and that test matches `claude.weekly-fable` (also `claude.weekly-sonnet` and `claude.weekly-opus`). A spent model-specific bucket therefore marks the whole account plan-exhausted, and `usageVetoFor` then reports `exhausted` or `credits-only` for every model.
+
+### Required behaviour and acceptance
+
+A spent model-specific weekly allowance vetoes only routes on that model. A Claude route on another model keeps working while the all-models allowance has room, and a route on the spent model still waits. Verify with a snapshot like the one above: a Haiku or Sonnet checker starts, a Fable checker waits.
+
+### Repair (9 December 2026)
+
+`quotaEvidenceFromSnapshot(snapshot, model?)` now counts a Claude `claude.weekly-<model>` window only for a route whose model name contains that model word; the all-models `claude.weekly` window always counts, and a caller with no model (the account-level failover callers) sees only the all-models window. The routing service passes the request's model to its quota reader, and the Plan Queue's route-usage check passes the spawn model for the pre-pools sign-in path. Unit tests: `account-quota-evidence.spec.ts` (Haiku/Sonnet not stopped by a spent Fable allowance, Fable stopped, no model, all-models spent stops everything) and `provider-account-routing-service.spec.ts` (model reaches the reader). Live: same account and usage figures as the reproduction (all models 67, Fable 100); a run with saved checker "Claude / Haiku" started a Claude checker (`account_route_resolved` provider `claude`, origin `verification`), which returned PASS, and the item landed in round 1. A Fable-checker "still waits" case was not run live (unit test only).
 
 <a id="lt-1270"></a>
 
@@ -17939,6 +18112,162 @@ The default worker config has `workingDirectories: []` (`src/worker-agent/worker
 ### Required behaviour and acceptance
 
 A computer set up with `install-agent` and `pair` should be able to start a session without editing `worker-node.json`: give `install-agent` a way to name the work folder (or default to a sensible one) and make the refusal say that no working folders are set and how to add one. Acceptance: on a fresh home, install, pair, then `run_on_node` with no `workingDirectory` starts a session; a spec covers the empty-list message.
+
+## LT-1226
+
+### LT-1226 — a scheduled job's time limit leaves the command the agent was running alive
+
+**Status: fixed in the queue worktree 11 November 2026 (first filed as LT-1029, renumbered LT-1093 on 14 November, which collided with the `.asar` defect above; the durable number is LT-1226); landing pending.**
+
+### Observed behaviour
+
+Isolated dev app on the test Mac, a one-off job with a one-minute limit whose agent ran `sleep 240` through the Bash tool. Run `fc71ee3c` failed at 60.003 s with "Stopped after 1 minutes", partial output kept, no retry. The CLI process was gone, but the `zsh` (parent 1) and `sleep 240` it had started were still present 66 s and 90 s after the stop and ended only when `sleep` expired about 4 minutes in.
+
+### Root cause
+
+A provider CLI runs its shell commands in a process group of their own, so the signal sent to the CLI's group never reaches them, and once the CLI exits they are re-parented to pid 1.
+
+### Required behaviour and acceptance
+
+A stop (time limit, explicit Stop, quit) ends the CLI's descendants as well. `killProcessGroup` (`src/main/cli/adapters/base-cli-process-utils.ts`) lists descendants with `pgrep -P` (works inside Harness's sandbox, where `ps` does not) before signalling, signals each one for SIGTERM and SIGKILL, and remembers the SIGTERM list for the SIGKILL that follows. Acceptance: `base-cli-process-utils.spec.ts` ("descendants outside the process group") and `base-cli-process-utils.tree.spec.ts` (real processes, no mocks); live on a rebuilt dev app, the fixture's `zsh` and `sleep 240` were gone at the first sample after the stop. Not yet checked on an installed app or a remote Windows worker (deferred in the Phase C live check).
+
+
+## LT-1231
+
+### LT-1231 — a Plan Queue run refused for want of a second model gives no way to the setting
+
+**Status: see the index row (fixed in the queue-72621b worktree and checked live 7 December 2026, not yet landed; fix notes in [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238)).**
+
+Source: [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-3-test-mac-copy-with-codex-and-cursor), section 7.
+
+### Observed behaviour
+
+In a live-test copy on the test Mac (Codex and Cursor signed in), the saved Plan Queue routing was set to workers `codex`, checkers `codex`. Choosing a parent session on the Plan Queue
+page and pressing **Start run** refused the run, and no job started. The page showed, in its `role="alert"` banner (`div.pq-error`), only: "None of the chosen checkers can check this run:
+they all use codex, the workers' provider, without a model from a different maker. Add a checker on another provider, or give one a model from a different maker (on OpenCode, also name the
+workers' model)." The banner holds no link or button, and the text does not name the screen where checkers are chosen. The live-test fixture start with the same routing returned the same text.
+
+### Root cause
+
+Two places. `assertCheckersCanDiffer` (`src/main/plan-queue/plan-queue-routing.ts`) runs before the start preflight and throws its own message without the pointer that
+`plan-queue-run-preflight.ts` adds to its refusal ("Choose an allowed checker in Settings → Plan Queue, then try again."). And the page renders every start error as plain text
+(`plan-queue-page.component.html`, `@if (store.lastError(); as err) { <div class="pq-error" role="alert">{{ err }}</div> }`), so neither message can carry a link.
+
+### Required behaviour and acceptance
+
+A run refused at start for a checker or routing reason says what is wrong and offers one control that opens the Plan Queue setting where workers and checkers are chosen (the Setup tab's
+routing section). Acceptance: with routing workers `codex` / checkers `codex`, Start run is refused, no job starts, the banner shows the reason and a working link or button to that
+setting; the preflight's own refusal (no other installed provider) shows the same control; a renderer spec covers the banner with and without the control.
+
+## LT-1234
+
+### LT-1234 — on Windows the Plan Queue page shows each document's whole path instead of its file name
+
+**Status: see the index row (fixed in the queue-72621b worktree and checked live 7 December 2026, not yet landed; fix notes in [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238)).**
+
+Source: [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-3-test-mac-copy-with-codex-and-cursor), section 6 on the Windows PC.
+
+### Observed behaviour
+
+A live-test copy started with `dev-app.js start --windows` (`navigator.platform` Win32) had its Plan Queue store seeded with runs whose documents live under `C:\Users\fixture\work\repo\docs\plans\`.
+The run line read `Running · working on C:\Users\fixture\work\repo\docs\plans\live1_plan.md`, every row of the document list and every Set aside card was headed by the full path, and
+the resume preview listed full paths. On the test Mac the same page shows `live1_plan.md`. The Details fold on the same cards correctly showed `…/bar.ts` for both `C:\Users\…` and
+`/Users/…` text, so the page already treats the user's folder as something not to show.
+
+### Root cause
+
+`planQueueDocumentBasename` (`src/renderer/app/features/plan-queue/components/plan-queue-item-list.component.ts`) is `documentPath.split('/')`, so a path with backslashes comes back whole.
+It is used by the run controls, the item list, the parked list and the question list.
+
+### Required behaviour and acceptance
+
+The document name is the last part of the path whichever separator it uses. Acceptance: a spec feeds `C:\Users\x\repo\docs\plans\a_plan.md`, `/Users/x/repo/docs/plans/a_plan.md`
+and a ticket reference, and gets `a_plan.md`, `a_plan.md` and the reference unchanged; on a `--windows` copy with the same seeded store no `C:\Users\` text appears in the run
+line, document list, Set aside cards or resume preview.
+
+## LT-1235
+
+### LT-1235 — a Harness on Windows declares every remote-worker session dead as soon as it goes busy
+
+**Status: open; reproduced 7 December 2026.**
+
+Source: [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-3-test-mac-copy-with-codex-and-cursor), section 4 attempt on the Windows PC.
+Log slice: `2026-10-20-oct2-phaseC-queue-that-finishes_evidence/livetest-20261207-r3-queue-72621b/lt1235-windows-controller-runtime-lost-slice.jsonl`.
+
+### Observed behaviour
+
+A copy started with `dev-app.js start --windows` had its remote-nodes server on (port 4991) and a disposable Windows worker joined with `dev-app.js worker-start` (worker build `fdfdd98dc`).
+A Claude session on that worker answered a no-tool prompt normally. A second session, asked to run a two-minute shell command, went busy at 14:38:57 UTC; at 14:39:03 the copy logged
+`StaleRuntimeReconciler: Stale runtime detected — CLI process is gone {pid: -1, status: busy}` and set it to `error` with "Runtime lost — the CLI process exited unexpectedly". The worker's
+CLI was still running: its status updates kept arriving every 5 seconds and were rejected ("Illegal lifecycle transition blocked … from error to processing", 9 times) until the session was
+terminated by hand.
+
+### Root cause
+
+`RemoteCliAdapter.getPid()` returns `-1` ("no local PID for remote instances", `src/main/cli/adapters/remote-cli-adapter.ts`) and the adapter has no `getAdapterCapabilities`, so
+`shouldProbeAdapterProcess` (`src/main/instance/stale-runtime-reconciler.ts`) falls back to the legacy probe and `isProcessAlive(-1)` calls `process.kill(-1, 0)`. On POSIX a negative pid
+addresses every process the user may signal, so the zero-signal probe succeeds and the bug is hidden on a Mac or Linux controller; on Windows it throws, so the session is marked lost.
+
+### Required behaviour and acceptance
+
+The stale-runtime check probes only a real local process id: never a remote session's placeholder, never a value below 1. A remote session's liveness comes from its worker, not from a
+local process probe. Acceptance: a spec covers a remote adapter (pid -1) and a pid of 0 or less on every platform and asserts no probe and no `markRuntimeLost`; on a `--windows` copy with a
+disposable Windows worker, a worker session runs a two-minute shell command to the end without "Runtime lost".
+
+## LT-1237
+
+### LT-1237 — a scheduled job on a remote worker has no `automation_result` tool
+
+**Status: see the index row (fixed in the queue-72621b worktree and checked live 7 December 2026, not yet landed; fix notes in [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238)).** Same symptom as LT-1118, different cause: LT-1118 was a local copy that could not find its `aio-mcp` helper; this is every worker-hosted session.
+
+Source: [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-3-test-mac-copy-with-codex-and-cursor), deferred check 10 on the Windows worker.
+
+### Observed behaviour
+
+A copy started with `dev-app.js start --pc` (remote-nodes server on port 4991) and a disposable Windows worker (`dev-app.js worker-start`, worker build `fdfdd98dc`). A fixture job,
+destination `newInstance`, `forceNodeId` the worker, Claude Sonnet, asked to call `automation_result` once with `{"outcome":"no_change","notify":false}` and end without reply text. Run
+`bedc3eda` ended `succeeded` in 8.1 s with `result: null`, `outcome: null`, and its reply said the tool was not in its tool list or among the deferred tools after two ToolSearch lookups.
+The controller's log for the session shows `Chat helper servers resolved … ["lsp","imap","codemem","browser-gateway","orchestrator"]`, then the spawn was dispatched to the worker; the
+worker's logs mention no tool server.
+
+### Root cause
+
+`SpawnConfigBuilder.getMcpConfig` (`src/main/instance/lifecycle/spawn-config-builder.ts`) returns `[]` for an `executionLocation` of type `remote`, because its configs are local file paths.
+The worker agent (`src/worker-agent/`) has no orchestrator-tools forwarder, so nothing replaces them on the worker. Every Harness tool, `automation_result` included, is missing from
+worker-hosted sessions, and the scheduled-job rules that expect a structured result cannot be met there.
+
+### Required behaviour and acceptance
+
+A scheduled job on a remote worker can call `automation_result`, and its result reaches the controller's run with the same caller attribution as a local job; or, if that is not to be
+supported, the job form and runner say so plainly before such a job is saved, instead of a run that quietly cannot report. Acceptance: on a `--pc` copy with a disposable Windows worker,
+the same fixture job ends `succeeded` with `outcome: no_change` and no notification, and a job finishing with neither result nor reply fails, as on a local session.
+
+## LT-1238
+
+### LT-1238 — the Automations form refuses a job for a remote worker because it looks for the folder on the controller
+
+**Status: see the index row (fixed in the queue-72621b worktree and checked live 7 December 2026, not yet landed; fix notes in [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238)).**
+
+Source: [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-3-test-mac-copy-with-codex-and-cursor), section 9 on the Windows PC.
+
+### Observed behaviour
+
+In a copy started with `dev-app.js start --pc` and a disposable Windows worker joined, the Automations page's new-job form was filled for the weekly campaign: cron `0 9 * * 1`,
+`Europe/London`, worker node selected, working folder `C:\Users\<user>\AppData\Local\Temp\aio-lt-winworker-9769\work\campaign-fixture` (a git repository on the worker). Save ran the
+pre-save check and the form stayed open with `okToSave: false` and the blocker "The selected working directory does not exist or is not a directory."; the report's `workingDirectory`
+was `/home/checks/remote-checks/devapps/apps/9769/repo/C:\Users\…\campaign-fixture` and its git check said "not a git repository". Nothing was saved. Jobs created through
+`automationCreate` with the same worker and folder ran on the worker normally (runs `51a8a00d`, `bedc3eda`).
+
+### Root cause
+
+`TaskPreflightService.getAutomationPreflight` (`src/main/security/task-preflight-service.ts`) does `path.resolve(request.workingDirectory)` and `directoryExists` on the controller, and
+the branch, filesystem and instruction checks behind it are local too. The request carries no worker, so a job for another computer is judged against this one's disk.
+
+### Required behaviour and acceptance
+
+When a job names a worker, the pre-save check judges the folder on that worker (ask the worker, or skip the local folder checks and say they were not run), and never resolves a foreign
+absolute path against the controller's working folder. Acceptance: on a `--pc` copy with a disposable Windows worker, the form saves a job whose folder exists only on the worker, and a
+folder that exists nowhere is still refused with a reason that names the worker; a spec covers both, plus a Windows path on a POSIX controller.
 
 ## LT-1296
 
