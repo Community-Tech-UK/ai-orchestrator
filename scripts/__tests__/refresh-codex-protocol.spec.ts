@@ -30,6 +30,14 @@ describe('Codex protocol build lifecycle', () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
+  it('keeps the committed snapshot without probing Codex when the build asks for it', () => {
+    const run = vi.fn();
+    const warn = vi.fn();
+    expect(refreshCodexProtocol({ run, warn, env: { AIO_CODEX_PROTOCOL_SNAPSHOT: 'committed' } })).toBe('committed');
+    expect(run).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('committed Codex protocol snapshot'));
+  });
+
   it('fails the build when a detected CLI bump cannot regenerate its snapshot', () => {
     const run = vi.fn()
       .mockReturnValueOnce({ status: 0, stdout: 'codex-cli 0.164.0\n' })

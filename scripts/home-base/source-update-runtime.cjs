@@ -36,11 +36,11 @@ function record(config, label, code) {
   fs.appendFileSync(file, `${new Date().toISOString()} ${label} ${code}\n`, { mode: 0o600 });
   fs.chmodSync(file, 0o600);
 }
-async function checked(config, runner, file, args, label, timeoutMs = 60_000) {
+async function checked(config, runner, file, args, label, timeoutMs = 60_000, env = {}) {
   let result;
   try { result = await runner(file, args, { cwd: config.repositoryPath, timeoutMs, env: {
     ...process.env, PATH: `${path.dirname(config.nodePath)}:${process.env.PATH ?? '/usr/bin:/bin'}`,
-    GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
+    GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', ...env,
   } }); }
   catch { record(config, label, -1); throw new Error(`${label} failed or timed out`); }
   record(config, label, result.code);

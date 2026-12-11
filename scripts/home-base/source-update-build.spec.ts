@@ -10,6 +10,7 @@ interface Dependencies { run: Run; verifyApp?: (app: string, commit: string) => 
 const updater = () => require('./source-update-build.cjs') as {
   probe: (config: SourceUpdateConfig, request: { installedCommit: string }, deps?: Dependencies) => Promise<{ available: boolean; commit?: string }>;
   build: (config: SourceUpdateConfig, request: { commit: string }, deps?: Dependencies) => Promise<{ commit: string; appPath: string }>;
+  packageApp: (config: SourceUpdateConfig, commit: string, run: Run) => Promise<string>;
   packageArguments: (output: string) => string[];
   verifyApp: (config: SourceUpdateConfig, app: string, commit: string, run?: Run) => Promise<void>;
 };
@@ -124,5 +125,13 @@ describe('source update Git planning and building', () => {
     expect(args).toContain('--config.mac.sign=scripts/sign-local-macos.js');
     expect(args).toContain('--config.afterPack=scripts/localbuild-after-pack.js');
     expect(args).toContain('--publish=never');
+  });
+  it('builds with the committed Codex protocol snapshot so packaging cannot dirty the clone', async () => {
+    const f = fixture();
+    const environments: (NodeJS.ProcessEnv | undefined)[] = [];
+    const run: Run = async (_file, _args, options) => { environments.push(options?.env); return { code: 0, stdout: '', stderr: '' }; };
+    await updater().packageApp(f.config, f.target, run);
+    expect(environments).toHaveLength(4);
+    for (const env of environments) expect(env?.['AIO_CODEX_PROTOCOL_SNAPSHOT']).toBe('committed');
   });
 });
