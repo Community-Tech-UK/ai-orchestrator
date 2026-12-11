@@ -1030,6 +1030,9 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1304 | P1 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested and live checked on a test-Mac copy with a disposable Windows worker (with LT-1302); not yet landed.** A Plan Queue job held because its computer went away never carried on here after ten minutes: the scheduler started the held job every 5 seconds, each start found the computer away and held it again, and every hold restarted the 15-second away check, so the check never ran. Original report: reproduced live 10 December 2026. 244 queued to preparing to queued flips in 20 minutes on one held job, still held 12 minutes after the computer went away. [Detail](#lt-1304) |  [LT-1304 detail](#lt-1304) | [Plan Queue jobs on other computers, 11 December 2026 run](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc) |
 | LT-1307 | P2 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested; live re-run recorded in the livetest document; not yet landed.** A worker on another computer that writes a report file the queue cannot use (a field of the wrong type, such as `as_built` as a list) is reminded to call `plan_queue_report_ready`, a tool that computer does not have, with no mention of the report file or of what was wrong, so it never corrects the file and the job is parked after two reminders ("the worker ended its turn without reporting its work ready"). Reproduced live 11 December 2026 on a Codex worker on the Windows PC. [Detail](#lt-1307) |  [LT-1307 detail](#lt-1307) | [Plan Queue jobs on other computers, 11 December 2026 round 2](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-round-2-queue-worker-test-mac-copy-with-the-new---remote-checks-worker) |
 | LT-1308 | P3 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** One failed action on the Browser page's Unattended tab (for example the "Enrol an existing login" refusal) shows the same error banner four times, in three panels that have nothing to do with it (credential authorizations, campaigns, escalations) plus the form itself. | [LT-1308 detail](#lt-1308) |
+| LT-1311 | P3 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** A loop that parked at a usage limit before its first round ended (`Rounds finished: 0`) shows the step strip `Work: done`, although no work step ran. Its reason also reads `paid overage credits are being consumed — parking (allowOverage is off)`, which names an internal setting. | [LT-1311 detail](#lt-1311) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) check 18 |
+| LT-1312 | P2 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** When finish checks fail and a loop pauses for sign-off, the pause text says `Accept re-runs the full check. If it fails again, use Resume (3 more finish rounds) or Stop.` The loop panel offers no Accept button, only Resume, Resume anyway, Hint, Inspect and Stop, and labels the pause BLOCKED. Accept exists only as the `loopAcceptCompletion` call. | [LT-1312 detail](#lt-1312) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) check 13 |
+| LT-1313 | P2 | **OPEN; REPRODUCED LIVE 11 December 2026 (two restarts); NOT REPAIRED.** After a normal quit and restart, a paused loop's session reopens as plain chat with no sign-off banner, Resume or Stop, even after the session is restored by sending it a message. The run is saved as `paused` and `loopResume` still continues it from its checkpoint, so only the window has lost the controls. | [LT-1313 detail](#lt-1313) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) checks 15 and 19 |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -18422,3 +18425,57 @@ With the vault unlocked, submitting the form with "move into folder" off is refu
 ### Required behaviour and acceptance
 
 A failure is shown once, next to the control that caused it. Acceptance: a component spec renders the three panels together with a failed enrol and counts one banner containing the message; live, the same form refusal on a test-computer copy leaves exactly one `.error-banner`.
+
+## LT-1311
+
+### LT-1311: a run that never started a round shows "Work: done" and names an internal setting
+
+**Status: open, reproduced live 11 December 2026 (two runs), not repaired. Priority P3.** Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11), check 18 (`c18-provider-limit.png`).
+
+### Observed behaviour
+
+Claude was at its weekly allowance with paid overage switched off. A `/goal` in a clean folder (`npm run verify` adopted) ended at once as `provider-limit` with 0 rounds, 0 tokens and $0.00. The end card reads "Loop ended: provider limit", then `paid overage credits are being consumed — parking (allowOverage is off)`. Its step strip shows Work `done`, Verify `not reached`, Independent review `not used`, Terminal decision `not reached`. A second line under the strip repeats the raw status: `provider-limit. Nothing. The run has finished.` The header chip at the same moment read 86% and "Weekly (all models): 15% left".
+
+### Root cause
+
+`buildSteps` in `src/renderer/app/features/loop/loop-causal-timeline.ts` marks Work `done` for every terminal run (`terminal ? 'done' : 'active'`), whatever the round count. The reason string is written in `src/main/orchestration/loop-quota-throttle.ts` (two places) and reaches the card unchanged, with the setting name `allowOverage` in it.
+
+### Required behaviour and acceptance
+
+A run with no finished rounds does not show Work as done (use "not reached" or "did not start"), and the reason is a plain sentence, for example "Your Claude plan is used up and paid overage is off, so Harness stopped before starting." Acceptance: repeat the start with no overage allowed; the card says no work ran, shows no setting name, and does not repeat the raw status word.
+
+## LT-1312
+
+### LT-1312: the finish sign-off pause tells you to press Accept, but the panel has no Accept button
+
+**Status: open, reproduced live 11 December 2026, not repaired. Priority P2.** Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11), check 13 (`c13-failgoal-signoff.png`, `c13-failgoal-buttons.json`).
+
+### Observed behaviour
+
+A Codex `/goal` in a folder whose check always fails (`node` script outside the repository that exits 1) did one work round and three finish rounds, then paused with: `Finish checks need your sign-off. Accept re-runs the full check. If it fails again, use Resume (3 more finish rounds) or Stop.` The panel is headed "The loop is blocked and needs you" with the label BLOCKED. Visible buttons: Resume with answers, Inspect, Inject hint, Resume anyway, Stop, Resume, Hint. No Accept button. Resume gave exactly three more rounds (round count 4 to 7) and paused again with the same text and the same buttons. Calling `loopAcceptCompletion` directly re-ran the check, returned `ok:false`, left the run paused and set the note `operator-accept verify failed`.
+
+### Root cause
+
+The text comes from `decideFinishOutcome` in `src/main/orchestration/loop-finish-phase.ts`. The "Accept as complete" button in `loop-control.component.html` is only shown when `pauseKind()` is `awaiting-review`, which `loopPauseReason` in `loop-formatters.util.ts` returns only when `lastCompletionOutcome` is `unverifiable`. A finish-check failure sets neither, so the pause is classed as blocked.
+
+### Required behaviour and acceptance
+
+Either the finish sign-off pause shows an Accept (re-check) button beside Resume and Stop, or the text stops naming a button that does not exist. Acceptance: reproduce the pause with a failing check; the panel offers the action the text names, pressing it re-runs the full check, and the pause label reads as a sign-off, not BLOCKED.
+
+## LT-1313
+
+### LT-1313: a paused loop has no controls after the app restarts
+
+**Status: open, reproduced live 11 December 2026 (two restarts), not repaired. Priority P2.** Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11), checks 15 and 19 (`c15-after-restart-session.json`, `c15-after-restore-no-loop-panel.png`).
+
+### Observed behaviour
+
+A Codex loop paused for sign-off after 7 rounds, with a saved convergence note and 7 saved rounds. After a normal quit and restart on the same data folder, the run was still listed as `paused` with the same 7 rounds and the same totals ($0.47, 1,146,373 tokens), and the saved note was unchanged. Its session reopened as a "History preview"; the loop panel, sign-off banner and Resume and Stop buttons were gone. `loopGetState` answered `source: store, state: null`. Sending the session a message restored it and Codex answered, but the loop panel still did not return. Calling `loopResume` on the run id continued it from its checkpoint (`source: live`, 7 rounds, convergence count 6 kept, finish budget restarted at 3). Repeated with a run paused by `loopPause`: same result.
+
+### Root cause
+
+Start-up only logs `Loop store: 1 loop checkpoint(s) available for manual resume` (`src/main/app/late-runtime-initialization-steps.ts`). Nothing puts a paused run back in the coordinator, and `LOOP_GET_STATE` (`loop-handlers.ts`) returns `state: null` for a run that is not live, so the renderer has nothing to draw. The "manual resume" has no screen.
+
+### Required behaviour and acceptance
+
+A run saved as paused shows its panel with Resume and Stop after a restart, with the same label it had before. Acceptance: pause a loop, quit normally, restart, open its session; the panel and label are the same as before the quit, and Resume continues the run.
