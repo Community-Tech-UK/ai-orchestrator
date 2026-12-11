@@ -18,7 +18,7 @@ import { preflightResumedRun, preflightRunRouting } from './plan-queue-run-prefl
 import { createPlanQueueRun } from './plan-queue-run-create';
 import { createLinearRun, type LinearStartInput, type LinearStartSources } from './plan-queue-linear-run-create';
 import { createSpareTimeRun, type SpareTimeRunInput, type SpareTimeRunSources } from './plan-queue-spare-time-run';
-import { rememberJamesAnswer } from './plan-queue-triage-memory';
+import { answeredOption, rememberJamesAnswer } from './plan-queue-triage-memory';
 import { recheckReadiness } from './plan-queue-recheck-readiness';
 import { getTicketRetention } from './plan-queue-ticket-retention';
 import { answerTicketAsk, CONTROLS_THAT_START_WORK, refuseJamesOnlyAnswer, refuseWhileTicketAskOpen, type TicketAnswerInput } from './plan-queue-ticket-answer';
@@ -30,6 +30,7 @@ import * as os from 'os';
 import {
   type PlanQueueAccountRules,
   type PlanQueueAlert,
+  type PlanQueueAnswerChoice,
   type PlanQueueHealth,
   type PlanQueueControlPayload,
   type PlanQueueFolderChecklist,
@@ -493,8 +494,8 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     return typeof this.deps?.instances.getInstance(instanceId)?.metadata?.['planQueueRole'] === 'string';
   }
   /** @param callerInstanceId set for MCP callers, who must be the run's parent session. */
-  answer(itemId: string, optionId: string, callerInstanceId?: string): Promise<void> {
-    return this.whileAnswering(itemId, () => this.answerOnce(itemId, optionId, callerInstanceId));
+  answer(itemId: string, choice: PlanQueueAnswerChoice, callerInstanceId?: string): Promise<void> {
+    return this.whileAnswering(itemId, () => this.answerOnce(itemId, choice, callerInstanceId));
   }
   /** James's answer to a question about a changed Linear ticket. Only the Plan Queue page's handler calls this (`plan-queue-ticket-answer.ts`). */
   answerTicketAsk(input: TicketAnswerInput): Promise<void> {
@@ -505,17 +506,16 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     this.answering.add(itemId);
     return answer().finally(() => { this.answering.delete(itemId); });
   }
-  private async answerOnce(itemId: string, optionId: string, callerInstanceId?: string): Promise<void> {
+  private async answerOnce(itemId: string, choice: PlanQueueAnswerChoice, callerInstanceId?: string): Promise<void> {
     const item = this.getItem(itemId);
     // Before the parent test: no session may answer a question only James can, the run's parent included.
     refuseJamesOnlyAnswer(item, callerInstanceId);
     const run = this.require(this.parents).follow(this.getRun(item.runId));
     this.resolveRunParent(run);
     assertPlanQueueParent(run, callerInstanceId);
-    const option = item.question?.options.find((candidate) => candidate.id === optionId);
-    if (!item.question || !option) throw new Error(`Item ${itemId} has no open question with option "${optionId}"`);
+    const { question, option } = answeredOption(item, choice);
     if (item.state === 'needs-answer') {
-      if (optionId === 'resume-set-aside') {
+      if (option.id === 'resume-set-aside') {
         const previous = this.store.findLatestParkedItem(item.sourceRef, run.parentInstanceId);
         if (!previous) throw new Error('The earlier attempt is no longer set aside. Refresh this run before continuing.');
         this.authorizeControl(this.getRun(previous.runId), 'resume-item', callerInstanceId);
@@ -530,9 +530,9 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         this.transition(this.getItem(item.id), 'skipped', { question: null, detail: 'Resumed the earlier set-aside job.' });
         this.requestPump(); return;
       }
-      rememberJamesAnswer(this.history, item, run.workspaceCwd, item.question.question, option, this.requireDeps().now());
-      const answer = `${item.question.question} → ${option.label}`;
-      if (optionId === 'skip') {
+      rememberJamesAnswer(this.history, item, run.workspaceCwd, question.question, option, this.requireDeps().now());
+      const answer = `${question.question} → ${option.label}`;
+      if (option.id === 'skip') {
         this.transition(item, 'skipped', { workerSession: undefined, question: null, answer, detail: 'James chose to leave this document for now.' });
       } else {
         this.transition(item, 'queued', { question: null, answer });
@@ -541,7 +541,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       return;
     }
     if (item.state === 'working' || item.state === 'fixing') {
-      await this.requireFlow().answerWorker(item.id, optionId);
+      await this.requireFlow().answerWorker(item.id, choice);
       return;
     }
     throw new Error(`Item ${itemId} is ${item.state}; there is nothing to answer`);

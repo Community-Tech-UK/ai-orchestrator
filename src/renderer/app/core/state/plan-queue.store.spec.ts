@@ -360,7 +360,7 @@ describe('PlanQueueStore', () => {
     expect(store.lastErrorNeedsCheckerSetting()).toBe(true);
 
     ipc.answer.mockResolvedValue({ success: false, error: { message: 'unknown item' } });
-    await store.answer('item-1', 'opt-1');
+    await store.answer('item-1', { optionId: 'opt-1' });
     expect(store.lastError()).toBe('unknown item');
     expect(store.lastErrorNeedsCheckerSetting()).toBe(false);
   });
@@ -369,9 +369,9 @@ describe('PlanQueueStore', () => {
     ipc.answer.mockResolvedValue({ success: false, error: { message: 'unknown item' } });
     const store = TestBed.inject(PlanQueueStore);
 
-    await store.answer('item-1', 'a');
+    await store.answer('item-1', { optionId: 'a' });
 
-    expect(ipc.answer).toHaveBeenCalledWith('item-1', 'a');
+    expect(ipc.answer).toHaveBeenCalledWith('item-1', { optionId: 'a' });
     expect(store.lastError()).toBe('unknown item');
   });
 

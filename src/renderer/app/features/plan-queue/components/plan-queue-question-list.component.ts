@@ -1,5 +1,6 @@
 import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import type { PlanQueueAnswerChoice } from '@contracts/schemas/plan-queue';
 import type { PlanQueueQuestionGroup } from '../../../core/state/plan-queue.store';
 import { planQueueDocumentBasename } from './plan-queue-item-list.component';
 import { PlanQueueQuestionCardComponent } from './plan-queue-question-card.component';
@@ -36,7 +37,7 @@ export class PlanQueueQuestionListComponent {
     return this.groups().map(group => ({ ...group, key: `${group.runId}:${document}` }));
   });
 
-  answer = output<{ itemId: string; optionId: string }>();
+  answer = output<{ itemId: string; choice: PlanQueueAnswerChoice }>();
 
   protected readonly documentBasename = planQueueDocumentBasename;
   protected readonly kindLabel = planQueueKindLabel;
@@ -55,7 +56,7 @@ export class PlanQueueQuestionListComponent {
     return open;
   }
 
-  onAnswer(itemId: string, optionId: string): void {
-    this.answer.emit({ itemId, optionId });
+  onAnswer(itemId: string, choice: PlanQueueAnswerChoice): void {
+    this.answer.emit({ itemId, choice });
   }
 }

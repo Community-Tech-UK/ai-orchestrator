@@ -27,7 +27,7 @@ import { remindUnattendedWorker } from './plan-queue-routine-clarification';
  */
 
 import { splitFindings } from './plan-queue-finding-triage';
-import type { PlanQueueParkReason, PlanQueueVerdict } from '@contracts/schemas/plan-queue';
+import type { PlanQueueAnswerChoice, PlanQueueParkReason, PlanQueueVerdict } from '@contracts/schemas/plan-queue';
 import type { InstanceProvider } from '../../shared/types/instance.types';
 import { AUTOMATION_FAILURE_STATUSES } from '../../shared/types/instance-status-policy';
 import { getLogger } from '../logging/logger';
@@ -538,16 +538,16 @@ export class PlanQueueItemFlow {
   }
 
   /** James answered a worker's question from the panel or the parent session. */
-  answerWorker(itemId: string, optionId: string): Promise<void> {
+  answerWorker(itemId: string, choice: PlanQueueAnswerChoice): Promise<void> {
     return this.withItemLock(itemId, async () => {
       const item = this.host.getItem(itemId);
       if (!item.question || (item.state !== 'working' && item.state !== 'fixing')) return;
-      if (optionId === 'park') {
+      if ('optionId' in choice && choice.optionId === 'park') {
         await this.parkUnlocked(item, 'cancelled', 'Parked at James\'s request while the worker waited for input.');
         return;
       }
       const cleared = this.host.save({ ...item, question: null });
-      await this.runWorkerTurn(cleared, 'James says: carry on using your best judgement.');
+      await this.runWorkerTurn(cleared, 'ownAnswer' in choice ? `James says: ${choice.ownAnswer}` : 'James says: carry on using your best judgement.');
     });
   }
 

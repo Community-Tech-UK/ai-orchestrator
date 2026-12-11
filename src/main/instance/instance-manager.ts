@@ -2325,6 +2325,9 @@ export class InstanceManager extends EventEmitter {
     const child = await this.createInstance({
       workingDirectory: command.workingDirectory || parent.workingDirectory,
       displayName: command.name || `Child of ${parent.displayName}`,
+      // A name the parent chose is kept, as engine-named sessions are; the
+      // auto-titler would otherwise replace it from the child prompt's heading.
+      ...(command.name ? { isRenamed: true } : {}),
       parentId: parentId,
       initialPrompt: childPrompt,
       yoloMode: command.yoloMode === true, ...(command.hardened === true ? { hardened: true } : {}),

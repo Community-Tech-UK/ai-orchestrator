@@ -10,6 +10,7 @@ export const RESUME_PLAN_QUEUE_COPY = {
   'planQueue.start': { label: 'Start run', meaning: 'Starts working through the selected documents.' },
   'planQueue.submit': { label: 'Submit answer', meaning: 'Sends this answer so the document can continue.' },
   'planQueue.chooseAnswer': { label: 'Submit answer', meaning: 'Pick an answer first.' },
+  'planQueue.typeAnswer': { label: 'Submit answer', meaning: 'Type your answer first.' },
   'planQueue.moveRunNoTarget': { label: 'Move to another session', meaning: 'Open another session to move this run to.' },
   'planQueue.moveRunChoose': { label: 'Move', meaning: 'Choose a session first.' },
   'planQueue.pauseAll': { label: 'Pause all', meaning: 'Stops sessions in all running plan and live-test queues now and saves their work. Resume all carries on from the saved branches.' },

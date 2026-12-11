@@ -407,6 +407,35 @@ export const LiveTestPageZoomPayloadSchema = z.discriminatedUnion('action', [
 
 export type LiveTestPageZoomPayload = z.infer<typeof LiveTestPageZoomPayloadSchema>;
 
+// ============ Live-test native UI ============
+
+/**
+ * Live-test app only (see live-test-native-ui-handlers.ts): what an agent cannot reach over CDP on the test Mac. `path` is
+ * menu labels from the top level down. `ipcAuthToken` is added by the preload bridge.
+ */
+export const LiveTestNativeUiPayloadSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('list'), ipcAuthToken: z.string().optional() }).strict(),
+  z.object({
+    action: z.literal('menu-click'),
+    menu: z.enum(['app', 'dock']),
+    path: z.array(z.string().min(1).max(200)).min(1).max(6),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('dialog-answer'),
+    dialogId: z.string().min(1).max(100),
+    button: z.number().int().min(0).max(20),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('window'),
+    operation: z.enum(['minimize', 'restore', 'hide', 'show', 'close']),
+    ipcAuthToken: z.string().optional(),
+  }).strict(),
+]);
+
+export type LiveTestNativeUiPayload = z.infer<typeof LiveTestNativeUiPayloadSchema>;
+
 /**
  * Live-test app only (see browser-live-test-chrome-control.ts): close one fixture tab inside a disposable worker's
  * own test browser, or stop that browser's extension service worker. `ipcAuthToken` is added by the preload bridge.

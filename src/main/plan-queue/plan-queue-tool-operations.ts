@@ -186,7 +186,7 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
           ...Object.fromEntries(health.lines.map(line => [line.label, line.value])) } };
     },
     async answer(callerInstanceId, itemId, optionId) {
-      await coordinator().answer(itemId, optionId, callerInstanceId);
+      await coordinator().answer(itemId, { optionId }, callerInstanceId);
       return { recorded: true };
     },
     async control(callerInstanceId, args) {

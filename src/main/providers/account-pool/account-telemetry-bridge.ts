@@ -45,10 +45,15 @@ const CLAUDE_WINDOW_BY_TYPE: Record<string, { id: string; label: string }> = {
   seven_day_sonnet: { id: 'claude.weekly-sonnet', label: 'Weekly (Sonnet)' },
 };
 
-/** A quota window from one Claude `rate_limit_info`, or null when it carries no usable numbers. */
+/**
+ * A quota window from one Claude `rate_limit_info`, or null when it carries no
+ * usable numbers or its type names no window listed above. An unlisted weekly
+ * type such as `seven_day_overage_included` is not the all-models window: one
+ * came, refused, while that window stood at 58% and only the account's Fable
+ * allowance was spent. The usage probe reports those windows instead.
+ */
 export function claudeTelemetryWindow(info: CliRateLimitInfo): ProviderQuotaWindow | null {
-  const type = info.rateLimitType ?? '';
-  const mapping = CLAUDE_WINDOW_BY_TYPE[type] ?? (type.startsWith('seven_day') ? CLAUDE_WINDOW_BY_TYPE['seven_day'] : null);
+  const mapping = CLAUDE_WINDOW_BY_TYPE[info.rateLimitType ?? ''];
   if (!mapping) return null;
   let used: number | null = null;
   if (typeof info.utilization === 'number' && Number.isFinite(info.utilization)) {

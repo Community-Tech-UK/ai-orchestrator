@@ -850,7 +850,7 @@ describe('reopened worker startup outcome races', () => {
 it('includes a failed send instruction exactly once in the replacement prompt', async () => {
   store.upsertItem({ ...store.getItem(item.id)!, question: { question: 'Continue?', options: [{ id: 'continue', label: 'Continue' }] } });
   instances.sendInput.mockRejectedValueOnce(new Error('session gone'));
-  await coordinator.answer(item.id, 'continue');
+  await coordinator.answer(item.id, { optionId: 'continue' });
   await coordinator._whenSettledForTesting();
   expect(instances.created).toHaveLength(1);
   expect(instances.created[0].initialPrompt?.match(/James says: carry on using your best judgement\./g)).toHaveLength(1);

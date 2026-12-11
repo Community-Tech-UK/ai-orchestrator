@@ -1501,6 +1501,28 @@ describe('InstanceManager', () => {
       );
     });
 
+    it('keeps the name a parent gives a child, and auto-titles an unnamed child', async () => {
+      const parent = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR, displayName: 'Parent' });
+      await parent.readyPromise;
+      const routingDecision: RoutingDecision = { model: 'claude-sonnet', complexity: 'moderate', tier: 'balanced', confidence: 0.9, reason: 'test routing' };
+      const internals = manager as unknown as {
+        createChildInstance: (parentId: string, command: SpawnChildCommand, routing: RoutingDecision) => Promise<Instance>;
+      };
+      // Behave like the real titler: a renamed session is left alone, any other gets the prompt's first line.
+      mockAutoTitleMaybeGenerate.mockImplementation(async (id: string, _message: string, apply: (id: string, title: string, source: 'instant') => void, isRenamed?: boolean) => {
+        if (!isRenamed) apply(id, '## Child Instance', 'instant');
+      });
+
+      const named = await internals.createChildInstance(parent.id, { action: 'spawn_child', task: 'Write a list', name: 'Length helper 1' }, routingDecision);
+      const unnamed = await internals.createChildInstance(parent.id, { action: 'spawn_child', task: 'Write a list' }, routingDecision);
+      await Promise.all([named.readyPromise, unnamed.readyPromise]);
+
+      await vi.waitFor(() => expect(unnamed.displayName).toBe('## Child Instance'));
+      expect(named.displayName).toBe('Length helper 1');
+      expect(named.isRenamed).toBe(true);
+      expect(unnamed.isRenamed).toBeFalsy();
+    });
+
     describe('hardened children (spawn_child hardened:true)', () => {
       const routingDecision: RoutingDecision = { model: 'claude-sonnet', complexity: 'moderate', tier: 'balanced', confidence: 0.9, reason: 'test routing' };
       const spawnChild = (parentId: string, command: Partial<SpawnChildCommand>): Promise<Instance> =>

@@ -548,6 +548,62 @@ describe('browser extension native host', () => {
     });
   });
 
+  it('reads the runtime file again after Harness restarts on a new socket (LT-1314)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aio-native-host-'));
+    tempDirs.push(dir);
+    const socketName = (name: string) => (process.platform === 'win32'
+      ? `\\\\.\\pipe\\aio-native-host-test-${process.pid}-${name}`
+      : path.join(dir, `${name}.sock`));
+    const oldSocket = socketName('old');
+    const newSocket = socketName('new');
+    const configPath = path.join(dir, 'runtime.json');
+    fs.writeFileSync(configPath, JSON.stringify({ socketPath: oldSocket, extensionToken: 'old-token', updatedAt: 1 }));
+    const requests: { method: string; params: { extensionToken: string } }[] = [];
+    const server = net.createServer((socket) => {
+      socket.once('data', (chunk) => {
+        requests.push(JSON.parse(chunk.toString('utf-8').split('\n')[0]!));
+        socket.end(`${JSON.stringify({ jsonrpc: '2.0', id: 1, result: null })}\n`);
+      });
+    });
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const replies: Record<string, unknown>[] = [];
+    output.on('data', (chunk: Buffer) => replies.push(parseNativeMessageFrame(chunk) as Record<string, unknown>));
+    try {
+      const loop = runNativeMessageLoop({
+        runtimeConfig: { socketPath: oldSocket, extensionToken: 'old-token', updatedAt: 1 },
+        configPath,
+        input,
+        output,
+      });
+      // The old Harness is gone: nothing listens on the socket this process started with.
+      input.write(createNativeMessageFrame({ type: 'poll_command', timeoutMs: 0 }));
+      await vi.waitFor(() => expect(replies).toHaveLength(1));
+      // The restarted Harness listens on a new socket and rewrites the runtime file.
+      await new Promise<void>((resolve) => server.listen(newSocket, () => resolve()));
+      fs.writeFileSync(configPath, JSON.stringify({ socketPath: newSocket, extensionToken: 'new-token', updatedAt: 2 }));
+      input.write(createNativeMessageFrame({ type: 'poll_command', timeoutMs: 0 }));
+      await vi.waitFor(() => expect(replies).toHaveLength(2));
+      input.write(createNativeMessageFrame({ type: 'poll_command', timeoutMs: 0 }));
+      await vi.waitFor(() => expect(replies).toHaveLength(3));
+      input.end();
+      await loop;
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+
+    // The first failure finds the file unchanged. The next one, after the rewrite, reads the new file, so the
+    // poll after that gets through, and so does the disconnect sent when Chrome closes the port.
+    expect(replies[0]).toMatchObject({ ok: false, ackType: 'poll_command' });
+    expect(replies[1]).toMatchObject({ ok: false, ackType: 'poll_command' });
+    expect(replies[2]).toMatchObject({ type: 'browser_command', command: null });
+    expect(requests.map((request) => [request.method, request.params.extensionToken])).toEqual([
+      ['browser.extension_poll_command', 'new-token'],
+      ['browser.extension_disconnected', 'new-token'],
+    ]);
+    expect(fs.readFileSync(path.join(dir, 'native-host-error.log'), 'utf-8')).toContain('runtime config reloaded');
+  });
+
   it('reports channel disconnects best-effort and swallows transport failures', async () => {
     const send = vi.fn().mockResolvedValue({ ok: true });
     await sendBrowserExtensionDisconnected({

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlanQueueItemDto } from '@contracts/schemas/plan-queue';
+import type { PlanQueueAnswerChoice, PlanQueueItemDto } from '@contracts/schemas/plan-queue';
 import type { PlanQueueQuestionGroup } from '../../../core/state/plan-queue.store';
 import { PlanQueueIpcService } from '../../../core/services/ipc/plan-queue-ipc.service';
 import { PLAN_QUEUE_QUESTIONS_OPEN_LIMIT, PlanQueueQuestionListComponent } from './plan-queue-question-list.component';
@@ -112,7 +112,7 @@ describe('PlanQueueQuestionListComponent', () => {
     fixture.componentRef.setInput('groups', [group({ items: [makeItem({ id: 'first' }), makeItem({ id: 'second' })] })]);
     fixture.detectChanges();
 
-    const emitted: { itemId: string; optionId: string }[] = [];
+    const emitted: { itemId: string; choice: PlanQueueAnswerChoice }[] = [];
     fixture.componentInstance.answer.subscribe((event) => emitted.push(event));
     const cards = fixture.nativeElement.querySelectorAll('.pq-question-card') as NodeListOf<HTMLElement>;
     const secondCardRadios = cards[1].querySelectorAll('input[type="radio"]') as NodeListOf<HTMLInputElement>;
@@ -120,7 +120,7 @@ describe('PlanQueueQuestionListComponent', () => {
     fixture.detectChanges();
     (cards[1].querySelector('.pq-question-submit') as HTMLButtonElement).click();
 
-    expect(emitted).toEqual([{ itemId: 'second', optionId: 'b' }]);
+    expect(emitted).toEqual([{ itemId: 'second', choice: { optionId: 'b' } }]);
   });
 
   it('shows a handful of questions open, and folds a backlog per run so the runs stay reachable', () => {

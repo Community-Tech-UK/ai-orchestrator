@@ -107,7 +107,7 @@ export function setAsideAgentBrief(folder: string, jobs: number, harnessSource: 
   const harnessNote = harnessSource
     ? 'A Harness fix takes effect only once James rebuilds and restarts Harness, so say so in your report.'
     : 'Harness could not find its own source folder, so report a Harness bug with its cause instead of fixing it.';
-  return `You are sorting out the Set aside list on the Harness Plan Queue page for the project folder ${folder}. James pressed Sort out, which asks you to act on your own recommendations and leave him only the decisions too big to make for him.
+  return `You are sorting out the Set aside list on the Harness Plan Queue page for the project folder ${folder}. James pressed Go with your recommendations (or Sort out for this one project), which asks you to act on your own recommendations and leave him only the decisions too big to make for him.
 
 Set aside jobs stopped before they reached the base branch. There are ${jobs} here. Some hold nothing. Others hold finished code that never landed, and that branch may be the only copy. Your goal is to get every job merged, restarted or cleared without losing any work.
 

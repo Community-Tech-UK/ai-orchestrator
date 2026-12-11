@@ -82,26 +82,48 @@ describe('PlanQueueParkedListComponent', () => {
     expect(started).toEqual(['/work/big']);
   });
 
-  it('sorts out every project at once, skipping any whose agent is already working', () => {
+  it('goes with the agent\'s recommendations for every project from one button, skipping any already working', () => {
     const element = threeProjects();
     const all: string[][] = [];
     fixture.componentInstance.sortOutAll.subscribe((folders) => all.push(folders));
-    const button = () => element.querySelector<HTMLButtonElement>('.pq-sort-out-all');
-    expect(button()?.textContent?.trim()).toBe('Sort out all 3 projects');
-    button()!.click();
+    const button = () => element.querySelector<HTMLButtonElement>('.pq-sort-out-all')!;
+    const progress = () => element.querySelector('.pq-sort-out-progress')?.textContent?.trim() || null;
+    expect(button().textContent?.trim()).toBe('Go with your recommendations');
+    expect(button().closest('details')).toBeNull();
+    expect(progress()).toBeNull();
+    button().click();
     expect(all).toEqual([['/work/big', '/work/middle', '/work/small']]);
 
     fixture.componentRef.setInput('agents', new Map([['/work/big', { state: 'working', instanceId: 'agent-big' }]]));
     fixture.detectChanges();
-    expect(button()?.textContent?.trim()).toBe('Sort out the other 2 projects');
-    button()!.click();
+    expect(progress()).toBe('Working on 1 of 3 projects');
+    button().click();
     expect(all[1]).toEqual(['/work/middle', '/work/small']);
 
     fixture.componentRef.setInput('agents', new Map([
       ['/work/big', { state: 'working', instanceId: 'agent-big' }], ['/work/middle', { state: 'starting', instanceId: null }],
+      ['/work/small', { state: 'working', instanceId: 'agent-small' }],
     ]));
     fixture.detectChanges();
-    expect(button()).toBeNull();
+    expect(progress()).toBe('Working on 3 of 3 projects');
+    expect(button().getAttribute('aria-disabled')).toBe('true');
+    button().click();
+    expect(all).toHaveLength(2);
+
+    fixture.componentRef.setInput('agents', new Map([
+      ['/work/big', { state: 'finished', instanceId: 'agent-big' }], ['/work/small', { state: 'finished', instanceId: 'agent-small' }],
+    ]));
+    fixture.detectChanges();
+    expect(progress()).toBe('Finished 2 of 3 projects. Each report is under Each project.');
+    expect(button().hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('keeps the per-project controls folded under the one button', () => {
+    const element = threeProjects();
+    const each = element.querySelector<HTMLDetailsElement>('.pq-sort-out-each')!;
+    expect(each.open).toBe(false);
+    expect(each.querySelector('summary')?.textContent?.trim()).toBe('Each project');
+    expect(each.querySelectorAll('.pq-sort-out-project')).toHaveLength(3);
   });
 
   it('shows how each agent is getting on, and opens its session only when asked', () => {

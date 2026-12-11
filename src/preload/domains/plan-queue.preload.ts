@@ -2,6 +2,7 @@ import { IpcRenderer, IpcRendererEvent } from 'electron';
 import { IPC_CHANNELS } from '../generated/channels';
 import type { IpcResponse } from './types';
 import type {
+  PlanQueueAnswerPayload,
   PlanQueueControlPayload,
   PlanQueueKind,
   PlanQueueLinearConfirmPayload,
@@ -60,7 +61,7 @@ export function createPlanQueueDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_C
 
     planQueueLiveTestFixtureList: (): Promise<IpcResponse> => ipcRenderer.invoke(ch.PLAN_QUEUE_LIVETEST_FIXTURE_LIST, {}),
 
-    planQueueAnswer: (payload: { itemId: string; optionId: string }): Promise<IpcResponse> =>
+    planQueueAnswer: (payload: PlanQueueAnswerPayload): Promise<IpcResponse> =>
       ipcRenderer.invoke(ch.PLAN_QUEUE_ANSWER, payload),
 
     planQueueControl: (payload: PlanQueueControlPayload): Promise<IpcResponse> =>

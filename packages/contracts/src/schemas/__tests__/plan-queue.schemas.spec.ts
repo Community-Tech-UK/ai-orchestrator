@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PlanQueueAlertSchema, PlanQueueQuestionSchema, PlanQueueReportTriageArgsSchema, PlanQueueControlPayloadSchema, PlanQueueControlArgsSchema,
+  PlanQueueAlertSchema, PlanQueueAnswerPayloadSchema, PlanQueueQuestionSchema, PlanQueueReportTriageArgsSchema, PlanQueueControlPayloadSchema, PlanQueueControlArgsSchema,
   PlanQueueItemDtoSchema, PlanQueueRoutingSchema, PlanQueueStartArgsSchema,
   PlanQueueReportVerdictArgsSchema, PlanQueueParkReasonSchema,
   PlanQueueFolderChecklistsSchema, normalizeChecklistFolder, isAbsoluteChecklistFolder,
@@ -117,6 +117,22 @@ describe('Plan Queue checkout alerts', () => {
 
   it.each(['reason', 'suggestedAction'])('rejects oversized %s instead of exposing raw diagnostics', (field) => {
     expect(PlanQueueAlertSchema.safeParse({ kind: 'invalid-worktree', [field]: 'x'.repeat(1001) }).success).toBe(false);
+  });
+});
+
+describe('Plan Queue answers', () => {
+  it('takes an option, or James\'s own words trimmed', () => {
+    expect(PlanQueueAnswerPayloadSchema.parse({ itemId: 'i', optionId: 'a' })).toEqual({ itemId: 'i', optionId: 'a' });
+    expect(PlanQueueAnswerPayloadSchema.parse({ itemId: 'i', ownAnswer: '  Retire them  ' })).toEqual({ itemId: 'i', ownAnswer: 'Retire them' });
+  });
+
+  it.each([
+    { itemId: 'i', ownAnswer: '   ' },
+    { itemId: 'i', ownAnswer: 'x'.repeat(2001) },
+    { itemId: 'i', optionId: 'a', ownAnswer: 'Both at once' },
+    { itemId: 'i' },
+  ])('rejects a blank, overlong, doubled or missing answer %#', (payload) => {
+    expect(PlanQueueAnswerPayloadSchema.safeParse(payload).success).toBe(false);
   });
 });
 

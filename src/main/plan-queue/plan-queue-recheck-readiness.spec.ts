@@ -90,7 +90,7 @@ describe('readiness investigation without answering', () => {
 
   it('does not erase an answer being applied, even before its promise settles', async () => {
     const { parent } = waiting();
-    const answering = coordinator.answer('item', 'started', parent.id);
+    const answering = coordinator.answer('item', { optionId: 'started' }, parent.id);
     await expect(recheck(parent.id)).rejects.toThrow(/applying an answer/);
     await answering;
     expect(store.getItem('item')).toMatchObject({ state: 'queued', answer: expect.stringContaining('I started it') });
@@ -99,7 +99,7 @@ describe('readiness investigation without answering', () => {
   it('rejects a stale answer after recheck without remembering it', async () => {
     const { parent } = waiting();
     await recheck(parent.id);
-    await expect(coordinator.answer('item', 'started', parent.id)).rejects.toThrow(/no open question/);
+    await expect(coordinator.answer('item', { optionId: 'started' }, parent.id)).rejects.toThrow(/no open question/);
     expect(store.getItem('item')?.answer).toBeNull();
   });
 

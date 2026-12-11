@@ -83,7 +83,8 @@ export function registerPlanQueueHandlers(deps: { windowManager: WindowManager }
 
   handle(IPC_CHANNELS.PLAN_QUEUE_ANSWER, 'PLAN_QUEUE_ANSWER_FAILED', async (payload) => {
     const validated = validateIpcPayload(PlanQueueAnswerPayloadSchema, payload, 'PLAN_QUEUE_ANSWER');
-    await coordinator.answer(validated.itemId, validated.optionId);
+    const { itemId, ...choice } = validated;
+    await coordinator.answer(itemId, choice);
     return null;
   });
 

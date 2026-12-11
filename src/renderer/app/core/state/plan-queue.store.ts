@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import type {
   PlanQueueAlert,
+  PlanQueueAnswerChoice,
   PlanQueueHealth,
   PlanQueueControlPayload,
   PlanQueueItemDto,
@@ -216,8 +217,8 @@ export class PlanQueueStore {
     return null;
   }
 
-  async answer(itemId: string, optionId: string): Promise<void> {
-    const res = await this.ipc.answer(itemId, optionId);
+  async answer(itemId: string, choice: PlanQueueAnswerChoice): Promise<void> {
+    const res = await this.ipc.answer(itemId, choice);
     if (!res.success) this.setError(res.error?.message ?? 'Failed to submit answer');
   }
 

@@ -46,9 +46,9 @@ describe('resuming the earlier set-aside attempt', () => {
   it('accepts only one answer while the older session is stopping', async () => {
     const f = setup();
     try {
-      const resume = f.coordinator.answer('question', 'resume-set-aside');
+      const resume = f.coordinator.answer('question', { optionId: 'resume-set-aside' });
       await f.stopping;
-      const other = f.coordinator.answer('question', 'fresh').then(() => null, error => error);
+      const other = f.coordinator.answer('question', { optionId: 'fresh' }).then(() => null, error => error);
       await new Promise(resolve => setImmediate(resolve));
       f.release(); await resume;
       expect(await other).toBeInstanceOf(Error);
@@ -63,7 +63,7 @@ describe('resuming the earlier set-aside attempt', () => {
       const previous = f.store.getItem('previous')!;
       f.store.upsertRun({ ...f.store.getRun('original')!, id: 'merged-run' });
       f.store.upsertItem({ ...previous, id: 'merged-attempt', runId: 'merged-run', state: 'landed', createdAt: previous.createdAt + 1 });
-      await expect(f.coordinator.answer('question', 'resume-set-aside')).rejects.toThrow('already merged');
+      await expect(f.coordinator.answer('question', { optionId: 'resume-set-aside' })).rejects.toThrow('already merged');
       expect(f.store.getItem('previous')).toMatchObject({ state: 'parked', branchName: 'queue/saved' });
       expect(f.store.getItem('question')).toMatchObject({ state: 'needs-answer' });
     } finally { f.release(); f.coordinator.shutdown(); await f.coordinator._whenSettledForTesting(); f.db.close(); }
@@ -72,7 +72,7 @@ describe('resuming the earlier set-aside attempt', () => {
   it('does not reopen the old run after the requesting run was cancelled', async () => {
     const f = setup();
     try {
-      const resume = f.coordinator.answer('question', 'resume-set-aside');
+      const resume = f.coordinator.answer('question', { optionId: 'resume-set-aside' });
       await f.stopping;
       await f.coordinator.control({ action: 'cancel', runId: 'new' });
       f.release(); await resume;

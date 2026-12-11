@@ -652,7 +652,7 @@ describe('PlanQueueCoordinator — a worker respawn proves its work folder first
     mkdirSync(item.worktreePath!, { recursive: true });
     const workersBefore = fake.created.filter((i) => i.role === 'worker').length;
 
-    await coordinator.answer(item.id, 'continue');
+    await coordinator.answer(item.id, { optionId: 'continue' });
     await coordinator._whenSettledForTesting();
 
     expect(fake.created.filter((i) => i.role === 'worker')).toHaveLength(workersBefore);

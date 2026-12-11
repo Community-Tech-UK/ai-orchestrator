@@ -490,10 +490,11 @@ export const PlanQueueListPayloadSchema = z.object({
   limit: z.number().int().min(1).max(200).optional(),
 });
 
-export const PlanQueueAnswerPayloadSchema = z.object({
-  itemId: IdSchema,
-  optionId: z.string().min(1).max(50),
-});
+/** James picks one of the question's options, or, when none fits, answers in his own words. */
+export const PlanQueueAnswerPayloadSchema = z.union([
+  z.object({ itemId: IdSchema, optionId: z.string().min(1).max(50) }).strict(),
+  z.object({ itemId: IdSchema, ownAnswer: z.string().trim().min(1).max(2000) }).strict(),
+]);
 
 export const PlanQueueControlPayloadSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('pause-all') }),
@@ -633,6 +634,9 @@ export type PlanQueueFinding = z.infer<typeof PlanQueueFindingSchema>;
 export type PlanQueueVerdict = z.infer<typeof PlanQueueVerdictSchema>;
 export type PlanQueueWorkerReport = z.infer<typeof PlanQueueWorkerReportSchema>;
 export type PlanQueueQuestion = z.infer<typeof PlanQueueQuestionSchema>;
+export type PlanQueueAnswerPayload = z.infer<typeof PlanQueueAnswerPayloadSchema>;
+/** What James answered: an option, or his own words. */
+export type PlanQueueAnswerChoice = { optionId: string } | { ownAnswer: string };
 export type PlanQueueDecision = z.infer<typeof PlanQueueDecisionSchema>;
 export type PlanQueueTriageRecord = z.infer<typeof PlanQueueTriageRecordSchema>;
 export type PlanQueueRunConfig = z.infer<typeof PlanQueueRunConfigSchema>;

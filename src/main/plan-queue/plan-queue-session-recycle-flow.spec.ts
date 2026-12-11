@@ -19,7 +19,10 @@ afterEach(() => db?.close());
 const unused = (): never => { throw new Error('Unexpected queue port during same-owner continuation'); };
 
 describe('queue continuation after Copilot compaction', () => {
-  it('restarts the provider before the next turn, reanchors the task, and keeps job, branch and owner', async () => {
+  it.each([
+    [{ optionId: 'continue' }, 'James says: carry on using your best judgement.'],
+    [{ ownAnswer: 'Stop once the tests pass' }, 'James says: Stop once the tests pass'],
+  ] as const)('restarts the provider before the next turn, reanchors the task, keeps job, branch and owner, and sends James\'s reply (%o)', async (choice, reply) => {
     const source = Object.assign(new EventEmitter(), { getInstance: () => worker });
     const worker: PlanQueueInstanceRecord = { id: 'owner', provider: 'copilot', status: 'idle',
       providerSessionId: 'old-provider-session', historyThreadId: 'history', workingDirectory: '/synthetic/item-worktree',
@@ -64,12 +67,12 @@ describe('queue continuation after Copilot compaction', () => {
       },
       registerRole: () => undefined,
     };
-    await new PlanQueueItemFlow(host).answerWorker('job', 'continue');
+    await new PlanQueueItemFlow(host).answerWorker('job', choice);
     expect(operations).toEqual(['restart:owner', 'send:owner']);
     expect(outcomes).toEqual([]);
     expect(tracker.isTracked('owner')).toBe(true);
     expect(sent).toContain('example_plan.md');
-    expect(sent).toContain('James says: carry on using your best judgement.');
+    expect(sent).toContain(reply);
     expect(item).toMatchObject({ id: 'job', state: 'working', branchName: 'queue/example', workerInstanceId: 'owner', pendingInstruction: null,
       workerSession: { providerSessionId: 'fresh-provider-session' } });
     expect(worker.outputBuffer).toEqual([{ type: 'assistant', content: 'Earlier work' }]);

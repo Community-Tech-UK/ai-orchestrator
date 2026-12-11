@@ -19,6 +19,20 @@
   cursor: pointer;
 }
 
+.pq-question-own-label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.pq-question-own-text {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  font: inherit;
+  resize: vertical;
+}
+
 .pq-question-submit {
   margin-top: 4px;
 }

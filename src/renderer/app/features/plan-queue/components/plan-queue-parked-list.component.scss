@@ -41,7 +41,8 @@
 
   summary {
     cursor: pointer;
-    font-weight: 600;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
   }
 
   p {
@@ -50,6 +51,24 @@
     color: var(--text-secondary);
     font-size: var(--text-sm);
   }
+}
+
+.pq-sort-out-go {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pq-sort-out-all {
+  font-weight: 600;
+}
+
+button[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
+
+.pq-sort-out-progress {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
 }
 
 .pq-sort-out-projects {
