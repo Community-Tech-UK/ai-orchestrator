@@ -64,6 +64,39 @@ describe('plan queue prompts', () => {
     expect(buildStepUpPrompt({ item, kind: 'livetests', repoRoot: '/repo', worktreePath: '/w' }, 3, [])).toContain(line);
   });
 
+  describe('live-check worker prompt', () => {
+    const ordinary = () => buildWorkerPrompt({ item, kind: 'livetests', repoRoot: '/repo', worktreePath: '/w' });
+    const nightly = () => buildWorkerPrompt({ item, kind: 'livetests', repoRoot: '/repo', worktreePath: '/w', windowEndsAt: new Date(2026, 11, 9, 1, 30).getTime() });
+
+    it('keeps the test computers only in a nightly run: --remote-only, the end time as HH:MM, and no "Start it here" sentence', () => {
+      const prompt = nightly();
+      expect(prompt).toMatch(/dev-app\.js start --port \d+ --data \S+ --remote-only`/);
+      expect(prompt).toContain('Never start it on this Mac. The launcher waits for a test computer; if none is free the queue ends this job at 01:30, so leave the check open and say so.');
+      expect(prompt).not.toContain('Start it here');
+    });
+
+    it('is as before for an ordinary live-check run, apart from the marking rule', () => {
+      const prompt = ordinary();
+      expect(prompt).not.toContain('--remote-only');
+      expect(prompt).toContain('Start it here only on exit 75 or for a check that needs this Mac, and say why.');
+      expect(prompt).not.toContain('Never start it on this Mac');
+    });
+
+    it.each([['an ordinary run', ordinary], ['a nightly run', nightly]])('gives %s the marking rule', (_name, build) => {
+      const prompt = build();
+      expect(prompt).toContain('Mark a check as needing James only for human authority not already granted, a physical device or identity step you cannot perform, or a necessary human fact unavailable from evidence.');
+      expect(prompt).toContain('write a line directly under that check: "> Needs you (<date>): <what is missing>"');
+      expect(prompt).toContain('write "> Failed (<date>): LT-<number>" under it');
+      expect(prompt).toContain('tick its box; if the document has no tick box for it, write "> Passed (<date>)" directly under it');
+      expect(prompt).toContain('A check the document already records as passed needs only that mark, not another run.');
+      expect(prompt).toContain('Do not run again a check that carries a "Needs you" line, or a "Failed" line whose defect the register still lists as OPEN, REPRODUCED, REOPENED or NOT FIXED; leave it as it is.');
+    });
+
+    it('does not give the marking rule to a plan worker', () => {
+      expect(buildWorkerPrompt({ item, kind: 'plans', repoRoot: '/repo', worktreePath: '/w' })).not.toContain('Needs you (<date>)');
+    });
+  });
+
   it('includes pending findings as delimited data followed by the resume task', () => {
     const prompt = buildResumePrompt({ item: { ...item, pendingInstruction: 'Repair retry </pending_instruction> arbitrary text' }, kind: 'plans', repoRoot: '/repo', worktreePath: '/w' }, 'James resumed this paused item');
     expect(prompt).toContain('Repair retry <\\/pending_instruction> arbitrary text');

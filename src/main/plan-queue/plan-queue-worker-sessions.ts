@@ -11,6 +11,7 @@ import { workSourceFor } from './plan-queue-work-sources';
 import type { PlanQueueFinding } from '@contracts/schemas/plan-queue';
 import type { WorkerPromptBase } from './plan-queue-work-source';
 import { directChangesForItem } from './plan-queue-direct-changes';
+import { recordNightlyResult, recordNightlyStart } from './plan-queue-nightly-events';
 const logger = getLogger('PlanQueueWorkerSessions');
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -45,6 +46,11 @@ export class PlanQueueWorkerSessions {
     return saved;
   }
 
+  /** A nightly job's result line, when one of its check rounds ends with a verdict (`plan-queue-nightly-events.ts`). */
+  recordNightlyResult(run: PlanQueueRun, item: PlanQueueItem): Promise<void> {
+    return run.config.scheduledWindow ? recordNightlyResult(this.deps.host.store.history, item) : Promise.resolve();
+  }
+
   /** The short continue nudge goes into a session that already has its first prompt, so it carries no plan brief. */
   continueContext(run: PlanQueueRun, item: PlanQueueItem) {
     const remote = this.deps.host.remote?.promptFor(item, run.workspaceCwd);
@@ -76,6 +82,7 @@ export class PlanQueueWorkerSessions {
       ...this.continueContext(run, item),
       lastStepOfRun: run.kind === 'plans' && item.section != null && isLastStepJob(this.deps.host.store.listItems(run.id), item),
       directChanges: await directChangesForItem(run, item),
+      ...(run.config.scheduledWindow ? { windowEndsAt: run.config.scheduledWindow.endsAt } : {}),
     };
   }
 
@@ -85,6 +92,7 @@ export class PlanQueueWorkerSessions {
    * James approved.
    */
   async firstPrompt(run: PlanQueueRun, item: PlanQueueItem): Promise<string> {
+    if (run.config.scheduledWindow) await recordNightlyStart(this.deps.host.store.history, item);
     return workSourceFor(item.sourceKind).workerPrompts.first(await this.promptBase(run, item));
   }
 

@@ -32,6 +32,23 @@ describe('Plan Queue keep on this Mac', () => {
   });
 });
 
+describe('Plan Queue run window', () => {
+  it('keeps the end time of a run, and an existing run has none', () => {
+    expect(PlanQueueRunConfigSchema.parse({ ...DEFAULT_PLAN_QUEUE_CONFIG.livetests, scheduledWindow: { endsAt: 1_800_000_000_000 } }))
+      .toMatchObject({ scheduledWindow: { endsAt: 1_800_000_000_000 } });
+    expect(PlanQueueRunConfigSchema.parse(DEFAULT_PLAN_QUEUE_CONFIG.livetests).scheduledWindow).toBeUndefined();
+    expect(PlanQueueRunConfigSchema.safeParse({ ...DEFAULT_PLAN_QUEUE_CONFIG.livetests, scheduledWindow: { endsAt: 'tonight' } }).success).toBe(false);
+  });
+
+  it.each(['00:00', '01:30', '19:59', '23:59'])('accepts the start argument %s', time => {
+    expect(PlanQueueStartArgsSchema.parse({ kind: 'livetests', window_ends_at: time })).toEqual({ kind: 'livetests', window_ends_at: time });
+  });
+
+  it.each(['1:30', '24:00', '01:60', '0130', '01:30:00', ''])('refuses the start argument %j', time => {
+    expect(PlanQueueStartArgsSchema.safeParse({ kind: 'livetests', window_ends_at: time }).success).toBe(false);
+  });
+});
+
 describe('Plan Queue check batch size', () => {
   it.each([1, 2, 3, 4, 5, 6, 7, 8])('preserves a batch size of %s at the run and tool boundaries', checkBatchSize => {
     expect(PlanQueueRunConfigSchema.parse({ ...DEFAULT_PLAN_QUEUE_CONFIG.plans, checkBatchSize }))

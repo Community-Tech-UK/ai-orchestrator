@@ -123,7 +123,9 @@ const BUDGET = {
   // no longer repeats the autonomy rules in its own bullet; ceilings round up to 100 (see the 14 Nov note above).
   // 9 Dec 2026 (upkeep plan 13, Step 2): the register-archive line added 209 characters to the livetest worker and so to the
   // livetest step-up that contains it. Measured: livetest worker 7,661, livetest step-up 9,823; rounded up to 100.
-  queueLivetestWorker: { chars: 6400, render: () => buildWorkerPrompt({ ...queue, kind: 'livetests' }) },
+  // 11 Dec 2026 (queue keeps going, Step 15): the nightly-run marking rule (Needs you / Failed / Passed lines, and which checks
+  // a night leaves alone) replaced a one-line rule. Measured: livetest worker 6,933, livetest step-up 9,095; rounded up to 100.
+  queueLivetestWorker: { chars: 7000, render: () => buildWorkerPrompt({ ...queue, kind: 'livetests' }) },
   queueFix: { chars: 1400, render: () => buildFixPrompt(1, 3, [{ severity: 'high', confidence: 90, summary: 'The fixture retry is missing.', file: 'fixture.ts:1', evidence: 'Pinned evidence.' }]) },
   // 26 Nov: the conflict prompt gained Phase B Step 8(i) (prefer the base branch; regenerate generated files with the repository's own generators). Measured: conflict 1,020, continue + conflict 1,189, resume + conflicts 8,837; ceilings round up to 100.
   queueConflict: { chars: 1100, render: () => buildConflictPrompt('main', ['fixture.ts']) },
@@ -147,7 +149,7 @@ const BUDGET = {
   queueStepUp: { chars: 9000, render: () => buildStepUpPrompt(closeOut, 3, findings) },
   queueStepUpOrdinary: { chars: 8300, render: () => buildStepUpPrompt(queue, 3, findings) },
   // 9 Dec 2026 (upkeep plan 13, Step 2): same register-archive line; measure given above the livetest worker entry.
-  queueLivetestStepUp: { chars: 8600, render: () => buildStepUpPrompt({ ...queue, kind: 'livetests' }, 3, findings) },
+  queueLivetestStepUp: { chars: 9100, render: () => buildStepUpPrompt({ ...queue, kind: 'livetests' }, 3, findings) },
   queueWorkerReminder: { chars: 2500, render: () => buildWorkerReminderPrompt(item.id, 1, 2, WORKER_WAIT_RULE) },
   queueWorkerRetry: { chars: 100, render: () => QUEUE_WORKER_RETRY_PROMPT },
   queueVerifierReminder: { chars: 1300, render: () => buildVerifierReminderPrompt(item.id, 1, 2) },
