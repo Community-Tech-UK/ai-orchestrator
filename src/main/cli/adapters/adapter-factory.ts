@@ -32,7 +32,7 @@ import { getWorkerNodeRegistry } from '../../remote-node/worker-node-registry';
 import { remoteClaudeSpawnPolicyFor } from './remote-claude-spawn-policy';
 import { assertRemoteQueuePushGuardSupported } from './remote-queue-push-guard';
 import { getLogger } from '../../logging/logger';
-import { configureHardenedAdapter } from './hardened-adapter-config';
+import { codexSandboxMode, configureHardenedAdapter } from './hardened-adapter-config';
 import { createLiveTestQuestionAdapter } from './live-test-question-adapter';
 import { assertLiveTestCodexStandInPlacement, liveTestCodexStandInSpawn } from './live-test-codex-stand-in';
 import { hardenedModeUnsupportedMessage, isHardenedModeSupported } from '../../../shared/hardened-mode-support';
@@ -340,7 +340,7 @@ export function createCodexAdapter(options: UnifiedSpawnOptions): CodexCliAdapte
     model: options.model,
     systemPrompt: options.systemPrompt,
     approvalMode: options.yoloMode ? 'full-auto' : 'suggest',
-    sandboxMode: options.yoloMode ? 'danger-full-access' : 'read-only',
+    sandboxMode: codexSandboxMode(options),
     timeout: options.timeout,
     outputSchema: options.outputSchema,
     reasoningEffort: toCodexReasoningEffort(options.reasoningEffort),

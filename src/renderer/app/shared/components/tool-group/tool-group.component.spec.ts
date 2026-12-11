@@ -151,6 +151,37 @@ describe('ToolGroupComponent', () => {
     expect(header().getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('shows a result\'s output as the card body, with status and exit code as plain words (LT-1036)', async () => {
+    await render([
+      toolUse({ name: 'Bash', id: 'c1', input: { command: 'node -e "process.exitCode = 2"' } }),
+      toolResult({ name: 'Bash', id: 'c1', status: 'failed', exitCode: 2, is_error: false }, 'Exited with status 2'),
+      toolResult({ name: 'Bash', id: 'c2', status: 'completed', exitCode: 0, is_error: false }, 'Recovery check complete\n'),
+    ]);
+    header().click();
+    fixture.detectChanges();
+
+    const bodies = Array.from(host.querySelectorAll('.tool-item-tool_result .tool-item-content')).map((el) => el.textContent ?? '');
+    expect(bodies[0]).toBe('Exited with status 2');
+    expect(bodies[1]).toBe('Recovery check complete\n');
+    for (const body of bodies) expect(body).not.toContain('"exitCode"');
+    const outcomes = Array.from(host.querySelectorAll('.tool-item-outcome')).map((el) => el.textContent?.trim());
+    expect(outcomes).toEqual(['Failed · exit code 2', 'Completed · exit code 0']);
+  });
+
+  it('still shows the call details, and the metadata of a result with no text', async () => {
+    await render([
+      toolUse({ name: 'Bash', id: 'c1', input: { command: 'true' } }),
+      toolResult({ name: 'Bash', id: 'c1', status: 'completed', exitCode: 0 }),
+    ]);
+    header().click();
+    fixture.detectChanges();
+
+    const bodies = Array.from(host.querySelectorAll('.tool-item-content')).map((el) => el.textContent ?? '');
+    expect(bodies[0]).toContain('"command": "true"');
+    expect(bodies[1]).toContain('"exitCode": 0');
+    expect(host.querySelector('.tool-item-outcome')).toBeNull();
+  });
+
   it('adds no native title attribute', async () => {
     await render([toolUse({ name: 'Bash', id: 'b1' }), toolResult({ name: 'Bash', id: 'b1', status: 'failed' })]);
     expect(host.querySelector('[title]')).toBeNull();
