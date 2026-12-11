@@ -380,6 +380,9 @@ describe('browser extension assets', () => {
     // LT-1207: probe_field_origin, a secret-free field-origin probe that answers on a protected tab, so a fill reaches
     // the clean-up of idle locked tabs.
     '0.2.64': 'c9d99bc185c1',
+    // LT-1296: a protected site whose written values this worker never knew (locked before a reload or update) is
+    // released by the inventory alarm once no open tab carries it, instead of staying locked for good.
+    '0.2.65': 'f09abe0eefc0',
   };
 
   it('ships each background bundle under its own manifest version', () => {

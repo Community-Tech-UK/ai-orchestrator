@@ -106,8 +106,11 @@ describe('automatic release of secret protection after sign-in', () => {
       expect(h.storage['browserGatewaySecretAutoReleasedOrigins']).toEqual([PROTECTED_ORIGIN]);
 
       h.tabs.set(43, { id: 43, windowId: 7, url: PROTECTED_ORIGIN + '/login', title: 'Sign in' });
-      await expect(h.assertSecretObservationAllowed({ id: 'evaluate-1', command: 'evaluate', target: { tabId: 43 } }))
+      await expect(h.assertSecretObservationAllowed({ id: 'snapshot-1', command: 'snapshot', target: { tabId: 43 } }))
         .resolves.toBeUndefined();
+      // A read of page memory still cannot be checked for values this worker never knew, so it stays refused.
+      await expect(h.assertSecretObservationAllowed({ id: 'evaluate-1', command: 'evaluate', target: { tabId: 43 } }))
+        .rejects.toThrow(BLOCKED);
     });
 
     it('keeps the site locked while a tab still shows it, whatever that tab shows', async () => {
