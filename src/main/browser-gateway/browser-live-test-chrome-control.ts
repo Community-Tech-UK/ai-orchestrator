@@ -7,12 +7,18 @@
  * reload clears `chrome.storage.session`. These two actions act on the browser, through the worker's private
  * DevTools pipe (see worker-test-browser.ts), and leave the gateway's rows to the extension's own reports.
  *
- * Bounds (checked here and again by the worker, which is the authority):
+ * A third action, `stand-in-fill`, types one fixed non-secret string into a field of a loopback fixture tab through the
+ * same origin-bound secure write a login password uses, so the origin becomes protected exactly as after a real fill
+ * without a vault item or a standing credential authorisation (a live-test copy has neither). The value is a constant
+ * here: the caller cannot choose it.
+ *
+ * Bounds (checked here and, for the browser actions, again by the worker, which is the authority):
  *  - only a live-test copy of Harness (the caller registers this only then);
  *  - only a connected remote worker node whose own test browser is running (a test browser exists only on a
  *    disposable worker home, never on stable Chrome or a person's profile);
  *  - closing: only a shared tab on that node with a loopback http(s) address (a fixture server), never a real site;
- *  - nothing else: no navigation, no input, no other page, no other extension.
+ *  - filling: the same tab bounds, plus the page's LIVE origin (re-read just before typing) must still be loopback;
+ *  - nothing else: no navigation, no other input, no other page, no other extension.
  */
 
 import type { TestBrowserControlParams, TestBrowserControlResult } from '../remote-node/test-browser-control-rpc';
@@ -27,6 +33,8 @@ export type ChromeControlRefusal =
   | 'node_not_connected'
   | 'browser_not_test_owned'
   | 'tab_not_loopback_fixture'
+  | 'fill_unavailable'
+  | 'fill_failed'
   | 'worker_refused'
   | 'worker_rpc_failed';
 
@@ -41,12 +49,27 @@ export interface ChromeControlDeps {
   getTab: (profileId: string, targetId: string) => { nodeId?: string; url: string } | undefined;
   getNode: (nodeId: string) => WorkerNodeInfo | undefined;
   sendRpc: (nodeId: string, method: string, params: unknown, timeoutMs: number) => Promise<unknown>;
+  /**
+   * Type `value` into `selector` of the shared tab as a protected (password) write. It re-reads the live origin and
+   * calls `assertOrigin` with it before typing; the gateway service owns the secure write.
+   */
+  fillStandIn: (
+    profileId: string,
+    targetId: string,
+    selector: string,
+    value: string,
+    assertOrigin: (origin: string) => void,
+  ) => Promise<void>;
 }
 
 /** What the control reports. Never carries a URL, page text or a secret. */
 export type ChromeControlOutcome =
   | { action: 'close-tab'; nodeId: string; closed: true }
-  | { action: 'stop-service-worker'; nodeId: string; stopped: true; runningStatus: string };
+  | { action: 'stop-service-worker'; nodeId: string; stopped: true; runningStatus: string }
+  | { action: 'stand-in-fill'; nodeId: string; filled: true };
+
+/** The fixed stand-in written by `stand-in-fill`. Not a secret: it is in the source. */
+export const LIVE_TEST_STAND_IN_VALUE = 'stand-in-not-a-secret-live-test-fixture';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const WORKER_REFUSAL = /test_browser_control_refused:([a-z_]+)/;
@@ -78,6 +101,26 @@ export class BrowserLiveTestChromeControl {
     const result = await this.call(node.id, { action: 'stop_service_worker' });
     if (result.action !== 'stop_service_worker') throw new ChromeControlRefused('worker_rpc_failed', 'unexpected_result');
     return { action: 'stop-service-worker', nodeId: node.id, stopped: true, runningStatus: result.runningStatus };
+  }
+
+  async standInFill(request: { profileId: string; targetId: string; selector: string }): Promise<ChromeControlOutcome> {
+    const tab = this.deps.getTab(request.profileId, request.targetId);
+    if (!tab) throw new ChromeControlRefused('target_not_found');
+    if (!tab.nodeId) throw new ChromeControlRefused('target_not_on_remote_node');
+    const node = this.testOwnedNode(tab.nodeId);
+    if (!isLoopbackFixture(tab.url)) throw new ChromeControlRefused('tab_not_loopback_fixture');
+    try {
+      await this.deps.fillStandIn(request.profileId, request.targetId, request.selector, LIVE_TEST_STAND_IN_VALUE, (origin) => {
+        if (!isLoopbackFixture(origin)) throw new ChromeControlRefused('tab_not_loopback_fixture', 'live_origin');
+      });
+    } catch (error) {
+      if (error instanceof ChromeControlRefused) throw error;
+      // Only the extension's fixed snake_case codes pass through; any other text is dropped.
+      const message = error instanceof Error ? error.message : '';
+      if (message === 'shared_tab_secure_credential_fill_unavailable') throw new ChromeControlRefused('fill_unavailable');
+      throw new ChromeControlRefused('fill_failed', /^[a-z][a-z0-9_]{0,80}$/.test(message) ? message : undefined);
+    }
+    return { action: 'stand-in-fill', nodeId: node.id, filled: true };
   }
 
   private testOwnedNode(nodeId: string): WorkerNodeInfo {

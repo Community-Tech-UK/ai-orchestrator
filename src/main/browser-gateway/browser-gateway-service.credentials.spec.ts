@@ -2183,4 +2183,59 @@ describe('BrowserGatewayService credentials', () => {
     // for managed-profile-only).
     expect(result.reason).not.toBe('execute_fill_plan_managed_profile_only');
   });
+
+  describe('fillStandInForLiveTest (live-test copies: a fixed stand-in typed as a password write)', () => {
+    const typeCommands = (store: ReturnType<typeof portalExtensionCommandStore>) =>
+      store.sendCommand.mock.calls.filter(([req]) => req.command === 'type');
+
+    it('re-reads the live origin, lets the caller check it, then types as a password write with no vault or authorization', async () => {
+      const extensionCommandStore = portalExtensionCommandStore();
+      const { service } = makeService({
+        extensionCommandStore,
+        extensionContactState: extensionContactState('0.2.18'),
+        existingTab: sharedPortalTab(),
+      });
+      const assertOrigin = vi.fn();
+
+      await service.fillStandInForLiveTest('existing-tab:7:42', 'existing-tab:7:42:target', '#pass', 'stand-in-value', assertOrigin);
+
+      expect(assertOrigin).toHaveBeenCalledWith('https://portal.example.gov.uk');
+      expect(typeCommands(extensionCommandStore)).toHaveLength(1);
+      expect(extensionCommandStore.sendCommand).toHaveBeenCalledWith(expect.objectContaining({
+        command: 'type',
+        payload: expect.objectContaining({
+          selector: '#pass',
+          value: 'stand-in-value',
+          credentialOrigin: 'https://portal.example.gov.uk',
+          credentialProtection: 'password',
+        }),
+      }));
+    });
+
+    it('types nothing when the caller refuses the live origin', async () => {
+      const extensionCommandStore = portalExtensionCommandStore();
+      const { service } = makeService({
+        extensionCommandStore,
+        extensionContactState: extensionContactState('0.2.18'),
+        existingTab: sharedPortalTab(),
+      });
+
+      await expect(service.fillStandInForLiveTest(
+        'existing-tab:7:42', 'existing-tab:7:42:target', '#pass', 'stand-in-value',
+        () => { throw new Error('not_loopback'); },
+      )).rejects.toThrow('not_loopback');
+      expect(typeCommands(extensionCommandStore)).toHaveLength(0);
+    });
+
+    it('refuses a tab the extension store does not hold, and an extension too old for the secure write', async () => {
+      const extensionCommandStore = portalExtensionCommandStore();
+      const missing = makeService({ extensionCommandStore, extensionContactState: extensionContactState('0.2.18') });
+      await expect(missing.service.fillStandInForLiveTest('existing-tab:7:42', 'existing-tab:7:42:target', '#pass', 'v', vi.fn()))
+        .rejects.toThrow('shared_tab_secure_credential_fill_unavailable');
+      const old = makeService({ extensionCommandStore, extensionContactState: extensionContactState(undefined), existingTab: sharedPortalTab() });
+      await expect(old.service.fillStandInForLiveTest('existing-tab:7:42', 'existing-tab:7:42:target', '#pass', 'v', vi.fn()))
+        .rejects.toThrow('shared_tab_secure_credential_fill_unavailable');
+      expect(typeCommands(extensionCommandStore)).toHaveLength(0);
+    });
+  });
 });

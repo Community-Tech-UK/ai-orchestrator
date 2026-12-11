@@ -6502,16 +6502,16 @@
       "lines": 2809
     },
     {
+      "path": "src/main/browser-gateway/browser-gateway-service.ts",
+      "lines": 2751
+    },
+    {
       "path": "docs/superpowers/plans/2026-04-21-cursor-cli-provider_completed.md",
       "lines": 2737
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-03-20-cross-model-review_completed.md",
       "lines": 2734
-    },
-    {
-      "path": "src/main/browser-gateway/browser-gateway-service.ts",
-      "lines": 2728
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-28-wave5-orchestration-hud-verification-verdicts-plan_completed.md",
@@ -6590,12 +6590,12 @@
       "lines": 2245
     },
     {
-      "path": "docs/plans/2026-10-10-oct-housekeeping_plan_completed.md",
-      "lines": 2191
+      "path": "src/main/browser-gateway/browser-gateway-service.credentials.spec.ts",
+      "lines": 2242
     },
     {
-      "path": "src/main/browser-gateway/browser-gateway-service.credentials.spec.ts",
-      "lines": 2187
+      "path": "docs/plans/2026-10-10-oct-housekeeping_plan_completed.md",
+      "lines": 2191
     },
     {
       "path": "src/main/cli/adapters/claude-cli-adapter.ts",
@@ -7694,6 +7694,10 @@
       "lines": 881
     },
     {
+      "path": "packages/contracts/src/schemas/instance.schemas.ts",
+      "lines": 879
+    },
+    {
       "path": "src/main/instance/__tests__/instance-manager.normalized-event.spec.ts",
       "lines": 879
     },
@@ -7708,10 +7712,6 @@
     {
       "path": "docs/plans/2026-10-10-oct-phase4c-tooltips-finish_plan_completed.md",
       "lines": 874
-    },
-    {
-      "path": "packages/contracts/src/schemas/instance.schemas.ts",
-      "lines": 872
     },
     {
       "path": "docs/_archive/plans/2026-06-26-loop-engine-overhaul-spec_completed.md",

@@ -1934,6 +1934,29 @@ export class BrowserGatewayService {
   }
 
   /**
+   * Live-test copies only (reached solely from BrowserLiveTestChromeControl, whose handler exists only there): type a
+   * fixed non-secret stand-in into a shared tab's field as a password write, so the origin becomes protected as after
+   * a real fill. `assertOrigin` sees the live origin before anything is typed.
+   */
+  async fillStandInForLiveTest(
+    profileId: string,
+    targetId: string,
+    selector: string,
+    value: string,
+    assertOrigin: (origin: string) => void,
+  ): Promise<void> {
+    const tab = this.extensionTabStore.getTab(profileId, targetId);
+    if (!tab || !supportsSecureBrowserExtensionCredentialFill(
+      this.extensionContactState, credentialScopeForProfile(profileId), tab.extensionInstanceId,
+    )) {
+      throw new Error('shared_tab_secure_credential_fill_unavailable');
+    }
+    const origin = await this.refreshTargetOrigin(profileId, targetId);
+    assertOrigin(origin);
+    await this.driverTypeForTarget(profileId, targetId, selector, value, origin, 'password');
+  }
+
+  /**
    * Resolve the LIVE page origin of a fill target. For a shared existing tab a
    * fresh snapshot is taken so a credential fill can never authorize against a
    * stale origin the tab has since navigated away from (fail-closed on any

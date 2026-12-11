@@ -72,7 +72,7 @@ const ALLOWLIST: Record<string, number> = {
   // be added: the schema is `.strict()`, so its absence rejected every
   // `instance:compact-status` completed event outright. Splitting this barrel is
   // the real fix and is worth doing on its own, not as a rider.
-  'packages/contracts/src/schemas/instance.schemas.ts': 825,
+  'packages/contracts/src/schemas/instance.schemas.ts': 878,
   // Raised 703 -> 825 for the cross-session messaging feature: send/result/
   // list-messageable/toggle-consent schemas and types (2026-09-16).
   // Allowlisted for the loop-engine/Pi-Task-18 fields (ledger-stall bounds,
@@ -126,7 +126,7 @@ const ALLOWLIST: Record<string, number> = {
   // Raised 2655 -> 2727 for resolveFieldFrameOriginForTarget (LT-1207, 2026-12-06):
   // the secret-free field-origin probe, next to readControlForTarget it replaces on a
   // current extension. The parsing lives in browser-credential-fill-targeting.ts.
-  'src/main/browser-gateway/browser-gateway-service.ts': 2727,
+  'src/main/browser-gateway/browser-gateway-service.ts': 2750,
   // Thin pressKey/viewport delegates; page-level impl in browser-input-control-driver.ts.
   'src/main/browser-gateway/puppeteer-browser-driver.ts': 717,
   // Self-allowlisted: the registry below grows one line per documented ceiling.
