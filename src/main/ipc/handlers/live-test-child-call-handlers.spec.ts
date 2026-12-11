@@ -23,7 +23,7 @@ vi.mock('../../plan-queue/plan-queue-livetest-child', () => ({ getLivetestChildS
 
 import { registerLiveTestChildCallHandlers } from './live-test-child-call-handlers';
 
-const CHANNELS = [IPC_CHANNELS.LIVE_TEST_CHILD_CALLER_CREATE, IPC_CHANNELS.LIVE_TEST_CHILD_CALL, IPC_CHANNELS.LIVE_TEST_CHILD_CALLER_REMOVE];
+const CHANNELS = [IPC_CHANNELS.LIVE_TEST_CHILD_CALLER_CREATE, IPC_CHANNELS.LIVE_TEST_CHILD_CALL, IPC_CHANNELS.LIVE_TEST_CHILD_CALLER_REMOVE, IPC_CHANNELS.LIVE_TEST_CHILD_ORPHAN];
 const instanceManager = { getInstance: () => undefined, getAllInstances: () => [], createInstance: vi.fn(), terminateInstance: vi.fn() } as unknown as InstanceManager;
 const invoke = (channel: string, payload: unknown) => handlers.get(channel)!(null, payload);
 let dataPath: string;
@@ -45,7 +45,7 @@ describe('live-test child call handlers', () => {
     expect(handlers.size).toBe(0);
   });
 
-  it('register the three channels in a live-test copy', () => {
+  it('register the four channels in a live-test copy', () => {
     registerLiveTestChildCallHandlers({ instanceManager });
     expect([...handlers.keys()].sort()).toEqual([...CHANNELS].sort());
   });
@@ -81,5 +81,25 @@ describe('live-test child call handlers', () => {
       .toMatchObject({ success: false, error: { code: 'LIVE_TEST_CHILD_CALLER_CREATE_FAILED', message: expect.stringContaining('made no test queue run') } });
     expect(await invoke(IPC_CHANNELS.LIVE_TEST_CHILD_CALL, { callerInstanceId: 'c', tool: 'spawn_child' }))
       .toMatchObject({ success: false, error: { code: 'VALIDATION_FAILED' } });
+  });
+
+  it('make, read and clear a restart orphan through the orphan channel, and refuse a bad action or an untrusted sender', async () => {
+    registerLiveTestChildCallHandlers({ instanceManager });
+    expect(await invoke(IPC_CHANNELS.LIVE_TEST_CHILD_ORPHAN, { action: 'status' }))
+      .toMatchObject({ success: true, data: { action: 'status', records: 0, children: [] } });
+    expect(await invoke(IPC_CHANNELS.LIVE_TEST_CHILD_ORPHAN, { action: 'clear' })).toMatchObject({ success: true, data: { cleared: 0 } });
+    expect(await invoke(IPC_CHANNELS.LIVE_TEST_CHILD_ORPHAN, { action: 'wipe' })).toMatchObject({ success: false, error: { code: 'VALIDATION_FAILED' } });
+    expect(await invoke(IPC_CHANNELS.LIVE_TEST_CHILD_ORPHAN, { action: 'status', callerInstanceId: 'x' })).toMatchObject({ success: false, error: { code: 'VALIDATION_FAILED' } });
+    liveTest.dataPath = null;
+    expect(await invoke(IPC_CHANNELS.LIVE_TEST_CHILD_ORPHAN, { action: 'make' }))
+      .toMatchObject({ success: false, error: { code: 'LIVE_TEST_CHILD_ORPHAN_FAILED', message: expect.stringContaining('live-test copy') } });
+    expect(instanceManager.createInstance).not.toHaveBeenCalled();
+  });
+
+  it('refuse the orphan channel for an untrusted sender before doing anything', async () => {
+    const refusal = { success: false, error: { code: 'UNTRUSTED_SENDER', message: 'no', timestamp: 1 } };
+    registerLiveTestChildCallHandlers({ instanceManager, ensureTrustedSender: () => refusal });
+    expect(await invoke(IPC_CHANNELS.LIVE_TEST_CHILD_ORPHAN, { action: 'make' })).toBe(refusal);
+    expect(instanceManager.createInstance).not.toHaveBeenCalled();
   });
 });

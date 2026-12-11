@@ -34,5 +34,12 @@ export function createLiveTestQuestionDomain(
     /** End a caller made above, with the children it started. */
     planQueueLiveTestChildCallerRemove: (payload: { callerInstanceId: string }): Promise<IpcResponse> =>
       ipc.invoke(ch.LIVE_TEST_CHILD_CALLER_REMOVE, withAuth(payload)),
+    /**
+     * A stand-in live-test child whose owner is gone, to watch the next child `start` end it. `make` creates one and
+     * records its identity, `restore` makes it again after the copy was stopped and started with the same data folder
+     * (the restart itself ends it), `status` reads them, `clear` removes them and what they made.
+     */
+    planQueueLiveTestChildOrphan: (payload: { action: 'make' | 'restore' | 'status' | 'clear' }): Promise<IpcResponse> =>
+      ipc.invoke(ch.LIVE_TEST_CHILD_ORPHAN, withAuth(payload)),
   };
 }

@@ -65,6 +65,9 @@ describe('plan queue machine session call-site guard', () => {
       // The live-test-copy stand-in caller tags itself with a role chosen at call time (worker, verifier or triage), so the
       // guard cannot read a literal; the module validates the role and the run it came from.
       { file: 'plan-queue-livetest-child-call.ts', role: 'MISSING', hasRun: true },
+      // A live-test copy's stand-in for a child a restart left behind: machine work with no queue role or run mark, for the
+      // same reason as the live-test child below, and tagged `spendPurpose: 'plan-queue'` the same way.
+      { file: 'plan-queue-livetest-child-orphan.ts', role: 'MISSING', hasRun: false },
       // A live-test child is machine work but has no queue role or run mark: a run mark would let the parent tracker nest
       // it under the run (adoptOrphans), and the child-completion handler would then end it after every turn. It is
       // tagged `spendPurpose: 'plan-queue'`, which machineSessionReasonOf reads.

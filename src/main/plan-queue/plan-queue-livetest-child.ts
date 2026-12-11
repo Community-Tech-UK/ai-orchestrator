@@ -173,13 +173,14 @@ export class LivetestChildService {
       const ownerInstance = this.host.instances.getInstance(owner);
       return !ownerInstance || ENDED.has(ownerInstance.status);
     });
-    await this.terminateAll(orphans);
+    await this.terminateAll(orphans, 'owner gone or ended');
   }
 
-  private async terminateAll(children: readonly PlanQueueInstanceRecord[]): Promise<void> {
+  private async terminateAll(children: readonly PlanQueueInstanceRecord[], reason = 'owner removed'): Promise<void> {
     for (const child of children) {
       try {
         await this.host.instances.terminateInstance(child.id, true);
+        logger.info('Live-test child ended', { childId: child.id, ownerId: child.metadata?.[LIVETEST_CHILD_OWNER_KEY], reason });
       } catch (error) {
         logger.warn('Could not remove a live-test child', { childId: child.id, error: error instanceof Error ? error.message : String(error) });
       }

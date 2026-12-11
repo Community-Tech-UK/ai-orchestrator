@@ -37,7 +37,8 @@ const logger = getLogger('PlanQueueLivetestChildCall');
 export const CHILD_CALLER_LIMIT = 4;
 /** The mark on a stand-in caller, naming the test queue run (fixture) it belongs to. */
 export const CHILD_CALLER_MARK = 'livetestChildCallerFixtureId';
-const CALLER_FOLDER = 'child-callers';
+/** The folder in the copy's profile that holds every stand-in folder this control and the orphan control make. */
+export const CALLER_FOLDER = 'child-callers';
 const ENDED: ReadonlySet<InstanceStatus> = new Set<InstanceStatus>(['terminated', 'failed', 'error', 'cancelled', 'superseded']);
 const TOOLS = ['start', 'read', 'message', 'remove'] as const;
 
@@ -176,16 +177,21 @@ export class LivetestChildCallers {
     return { callerInstanceId, removed: true };
   }
 
-  /** Deletes the folder only when it is a plain folder directly inside the caller folder. */
+  /** Deletes the folder only when it is a plain folder inside the caller folder. */
   private discardFolder(folder: string): void {
     const base = this.base();
     releaseLiveTestQuestionFolder(folder);
-    let stat;
-    try { stat = lstatSync(folder); } catch { return; }
-    const inside = realpathSync(folder).startsWith(`${realpathSync(base)}${sep}`);
-    if (stat.isSymbolicLink() || !stat.isDirectory() || !inside) {
-      throw new Error(`The caller folder ${folder} is not a plain folder inside the caller folder, so it was left alone.`);
-    }
-    rmSync(folder, { recursive: true, force: true });
+    removePlainFolderInside(base, folder);
   }
+}
+
+/** Deletes `folder` only when it is a plain (not linked) folder inside `base`; anything else is left alone and reported. */
+export function removePlainFolderInside(base: string, folder: string): void {
+  let stat;
+  try { stat = lstatSync(folder); } catch { return; }
+  const inside = realpathSync(folder).startsWith(`${realpathSync(base)}${sep}`);
+  if (stat.isSymbolicLink() || !stat.isDirectory() || !inside) {
+    throw new Error(`The folder ${folder} is not a plain folder inside the caller folder, so it was left alone.`);
+  }
+  rmSync(folder, { recursive: true, force: true });
 }
