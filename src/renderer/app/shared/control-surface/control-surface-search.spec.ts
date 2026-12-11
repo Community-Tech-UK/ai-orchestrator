@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { listControlNavGroups } from './control-surface.registry';
+import { listControlNavItems } from './control-surface.registry';
 import { searchControlNav } from './control-surface-search';
 
-const groups = listControlNavGroups(false);
-const results = (query: string) => searchControlNav(query, groups) ?? [];
+const pages = listControlNavItems(false);
+const results = (query: string) => searchControlNav(query, pages) ?? [];
 
 describe('searchControlNav', () => {
   it('is not searching for a blank query', () => {
-    expect(searchControlNav('   ', groups)).toBeNull();
+    expect(searchControlNav('   ', pages)).toBeNull();
   });
 
   it('ranks a page whose name starts with the query first', () => {
@@ -15,12 +15,17 @@ describe('searchControlNav', () => {
     expect(results('plan')[0].results.map(result => result.label)).toContain('Plan Queue');
   });
 
+  it('finds a page by the name of its menu group', () => {
+    // Snapshots sits under the Storage hub; nothing in its own name or subtitle says "storage".
+    expect(results('storage').find(group => group.id === 'pages')!.results.map(result => result.label)).toContain('Snapshots');
+  });
+
   it('finds pages by their description', () => {
     expect(results('checkpoints')[0].results.map(result => result.label)).toContain('Snapshots');
   });
 
   it('describes the Plan Queue in the words its page uses, not the internal document name', () => {
-    const planQueue = groups.flatMap(group => group.items).find(item => item.id === 'plan-queue')!;
+    const planQueue = pages.find(item => item.id === 'plan-queue')!;
     expect(planQueue.subtitle).not.toMatch(/livetest/i);
     expect(results('live checks')[0].results.map(result => result.label)).toContain('Plan Queue');
   });

@@ -44,6 +44,7 @@ import { DecimalPipe } from '@angular/common';
 import { CompactModelPickerComponent } from '../models/compact-model-picker.component';
 import { ProviderAccountChipComponent } from '../../shared/components/provider-account-chip.component';
 import { SessionSkillsBadgeComponent } from './session-skills-badge.component';
+import { AskAsideMenuComponent } from './ask-aside-menu.component';
 import { InstanceStore } from '../../core/state/instance.store';
 import { copilotAccountBadgeFor } from './instance-header-presentation';
 import { InstanceIpcService } from '../../core/services/ipc';
@@ -77,7 +78,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * 8;
   selector: 'app-composer-toolbar',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CompactModelPickerComponent, ProviderAccountChipComponent, SessionSkillsBadgeComponent, RuntimeChangeConfirmComponent, DecimalPipe, ContextDetailsPopoverComponent, AioTooltipDirective],
+  imports: [CompactModelPickerComponent, ProviderAccountChipComponent, SessionSkillsBadgeComponent, AskAsideMenuComponent, RuntimeChangeConfirmComponent, DecimalPipe, ContextDetailsPopoverComponent, AioTooltipDirective],
   providers: [RuntimeChangePreviewController],
   template: `
     <div class="composer-toolbar-row">
@@ -160,9 +161,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * 8;
       }
       <app-session-skills-badge [instanceId]="instanceId()" />
 
-      @if (provider() === 'claude' && (instanceStatus() === 'idle' || instanceStatus() === 'busy' || instanceStatus() === 'waiting_for_input')) {
-        <button type="button" class="quick-ask-trigger" [appTooltip]="copy('quickAsk.button')" (click)="quickAskRequested.emit()">Quick ask</button>
-      }
+      <app-ask-aside-menu [quickAskAvailable]="quickAskAvailable()" (quickAskRequested)="quickAskRequested.emit()" />
 
       <!-- A change that would re-read a large conversation at full price waits here for a yes (T17). -->
       @if (preview.pendingConfirmation(); as held) {
@@ -248,8 +247,6 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * 8;
       white-space: nowrap;
     }
 
-    .quick-ask-trigger { border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 13px; background: transparent; color: inherit; padding: 5px 10px; font: inherit; cursor: pointer; }
-
     .pending-model-chip__x {
       opacity: 0.8;
     }
@@ -293,6 +290,9 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * 8;
 })
 export class ComposerToolbarComponent {
   readonly quickAskRequested = output<void>();
+  /** A quick ask is allowed while a turn runs, so it is offered for a Claude session that is idle, busy or waiting. */
+  protected readonly quickAskAvailable = computed(() => this.provider() === 'claude'
+    && ['idle', 'busy', 'waiting_for_input'].includes(this.instanceStatus() ?? ''));
   protected readonly copy = copyFor;
   readonly contextOpen = signal(false);
   readonly contextDetails = viewChild(ContextDetailsPopoverComponent);

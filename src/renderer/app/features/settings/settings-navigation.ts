@@ -1,5 +1,4 @@
 import type { InlineHelpVariant } from '../../shared/help/inline-help.component';
-import { listSettingsExternalLinks } from '../../shared/control-surface/control-surface-nav';
 import { OTHER_COMPUTERS_TITLE } from '../../../../shared/display-names';
 
 export type SettingsTab =
@@ -323,8 +322,6 @@ export const NAV_ITEMS: SettingsNavItem[] = [
     keywords: 'parser codemem buffer experimental',
   },
 ];
-
-export const SETTINGS_EXTERNAL_LINKS = listSettingsExternalLinks();
 
 const SETTINGS_TAB_IDS = new Set<SettingsTab>(NAV_ITEMS.map((item) => item.id));
 

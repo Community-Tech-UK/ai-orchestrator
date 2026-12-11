@@ -14,7 +14,7 @@ import { filter, startWith } from 'rxjs';
 
 import {
   getControlSurface,
-  listControlNavGroups,
+  listControlNavItems,
   tryGetControlSurface,
 } from './control-surface.registry';
 import type { ControlSurfaceId, ControlSurfaceItem } from './control-surface.types';
@@ -50,16 +50,14 @@ export class ControlSurfaceShellComponent {
   private readonly settings = inject(SettingsStore);
   private readonly pageVisits = inject(PageVisitsService);
   /** The pages in the menu and its search; pages moved under More are left out of both until they are opened again. */
-  protected readonly navGroups = computed(() => {
+  protected readonly navPages = computed(() => {
     const moved = new Set(this.pageVisits.moved());
-    return listControlNavGroups(this.settings.settings().observationMemoryEnabled)
-      .map(group => ({ ...group, items: group.items.filter(item => !moved.has(item.id)) }))
-      .filter(group => group.items.length > 0);
+    return listControlNavItems(this.settings.settings().observationMemoryEnabled).filter(item => !moved.has(item.id));
   });
   private readonly navSearchInput = viewChild<ElementRef<HTMLInputElement>>('navSearchInput');
   protected readonly navQuery = signal('');
   /** Null while the search box is empty, which shows the normal page list. */
-  protected readonly navResults = computed(() => searchControlNav(this.navQuery(), this.navGroups()));
+  protected readonly navResults = computed(() => searchControlNav(this.navQuery(), this.navPages()));
   /** Whether the menu shows the hubs rather than search results. */
   private readonly showingHubs = computed(() => this.navResults() === null);
   protected readonly toolsNavLabel = `${TOOLS_MENU_NAME} navigation`;

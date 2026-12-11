@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { NAV_ITEMS, SETTINGS_EXTERNAL_LINKS, resolveSettingsLayout } from './settings-navigation';
+import { CONTROL_SURFACES } from '../../shared/control-surface/control-surface.registry';
+import { NAV_ITEMS, resolveSettingsLayout } from './settings-navigation';
 import { buildSettingsNav } from './settings-nav-model';
 
 describe('settings navigation', () => {
@@ -42,8 +43,8 @@ describe('settings navigation', () => {
     expect(models?.recommended).not.toBe(true);
   });
 
-  it('derives tool-like settings links from the Control Surface registry', () => {
-    expect(SETTINGS_EXTERNAL_LINKS.map((item) => item.id).sort()).toEqual([
+  it('reads the tool-like settings links from the Control Surface registry flag', () => {
+    expect(CONTROL_SURFACES.filter((item) => item.showInSettingsNav).map((item) => item.id).sort()).toEqual([
       'archive',
       'hooks',
       'mcp',
