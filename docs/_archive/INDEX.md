@@ -473,3 +473,18 @@ Applied retirement batches are listed below.
 | docs/plans/2026-10-27-mimo-stale-session-warning_plan_history_f02fd96c7953e9df06d6cd730e6b04ab04c5ae3e04661ead6e4c32cc6c9bcff1_completed.md | 2026-11-10 | Snapshot of 2026-10-27-mimo-stale-session-warning_history.md |
 | docs/plans/2026-11-10-queue-hook-probe_plan_completed.md | 2026-11-10 | Queue hook probe |
 | docs/plans/2026-11-10-queue-hook-probe_plan_history_f483ca35bd78b4d3a31d72f021d8b667c370a34188bde744cb71399ee29807e8_completed.md | 2026-11-10 | Snapshot of 2026-11-10-queue-hook-probe_history.md |
+
+## Batch 2026-12-11
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-10-14-mimo-reasoning-cap-cutoff_livetest_completed.md | 2026-11-11 | MiMo reasoning-cap cut-off: installed-app live checks |
+| docs/plans/2026-10-14-mimo-reasoning-cap-cutoff_livetest_history_170d535f524ac445ac968315a7905178607ea6e98c2fdad40b804fb4243dc4a3_completed.md | 2026-11-11 |  |
+| docs/plans/2026-10-27-plan-queue-startup-remediation_plan_completed.md | 2026-11-10 | Plan Queue startup: bounded RLM startup-lock recovery |
+| docs/plans/2026-10-27-plan-queue-startup-remediation_plan_history_46a2c30446646883996161592920adc6e0436c00f50079605f1722407fd96f8a_completed.md | 2026-11-10 | Snapshot of 2026-10-27-plan-queue-startup-remediation_history.md |
+| docs/plans/2026-10-27-rlm-first-start-migration_plan_completed.md | 2026-11-11 | First-start RLM migration failure follow-up |
+| docs/plans/2026-10-27-rlm-first-start-migration_plan_history_c3c017fb19a4950b26f6ed57a5d5ed4aa245c988efa37159ebbb9036b6804969_completed.md | 2026-11-11 | Snapshot of 2026-10-27-rlm-first-start-migration_history.md |
+| docs/plans/2026-10-27-session-sidechat-remediation_plan_completed.md | 2026-11-11 | Session sidechat live-test remediation |
+| docs/plans/2026-10-27-session-sidechat-remediation_plan_history_ef9bdfd640671c2013eeed0199a63feb3ce814671adb6ac448bc0a844db777d0_completed.md | 2026-11-11 | Snapshot of 2026-10-27-session-sidechat-remediation_history.md |
+| docs/plans/2026-11-07-computers-remote-first_plan_completed.md | 2026-11-11 | Plan: use the other computers first, and this Mac last |
+| docs/plans/2026-11-07-computers-remote-first_plan_history_51dacc4ee5c942049cf8bc66ea632c4ee0962260c73aea75b1436a24b0db4328_completed.md | 2026-11-11 | Snapshot of 2026-11-07-computers-remote-first_history.md |
