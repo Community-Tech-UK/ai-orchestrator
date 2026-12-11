@@ -108,6 +108,8 @@ function runCli(args, options = {}) {
   // Parent stdout may disappear after commit. Never turn that normal close into
   // a crash halfway through the recoverable bundle replacement.
   process.stdout.on('error', error => { if (error.code !== 'EPIPE') process.exitCode = 1; });
+  // The old app also closes the stderr pipe; a late warning must not crash the handoff.
+  process.stderr.on('error', error => { if (error.code !== 'EPIPE') process.exitCode = 1; });
   for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => {
     stopChildren('SIGTERM');
     setTimeout(() => { stopChildren('SIGKILL'); process.exit(1); }, 2000);
