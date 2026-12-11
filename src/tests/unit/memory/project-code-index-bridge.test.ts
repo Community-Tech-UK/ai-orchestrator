@@ -161,7 +161,8 @@ describe('ProjectCodeIndexBridge', () => {
     const status = await createBridge(rootPath, source).refreshProject(rootPath);
     expect(status.status).toBe('ready');
     expect(source.ensureWorkspace).toHaveBeenCalled();
-  });
+    // Writing and walking 5,001 files is real disk work; the 5 s default is too tight when the full suite loads the machine.
+  }, 60_000);
 
   it('preserves prior rows on timeout, symbol-limit, and sync failures', async () => {
     const rootPath = await createProject({ 'src/main.ts': 'export function ok() {}' });
@@ -276,11 +277,11 @@ describe('ProjectCodeIndexBridge', () => {
   async function createProject(files: Record<string, string> = {}): Promise<string> {
     const dir = await mkdtemp(join(tmpdir(), 'aio-code-index-'));
     tempDirs.push(dir);
-    for (const [relativePath, content] of Object.entries(files)) {
+    await Promise.all(Object.entries(files).map(async ([relativePath, content]) => {
       const absolutePath = join(dir, relativePath);
       await mkdir(dirname(absolutePath), { recursive: true });
       await writeFile(absolutePath, content);
-    }
+    }));
     return dir;
   }
 
