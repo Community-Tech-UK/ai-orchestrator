@@ -195,42 +195,7 @@ describe('ProjectGroupComputationService filtering', () => {
     expect(service.countSessionsInTree(source, context.childrenByParent, context.instanceMap)).toBe(0);
   });
 
-  it('treats live non-hibernated statuses as active and archived statuses as inactive', () => {
-    const activeStatuses: Instance['status'][] = [
-      'initializing',
-      'ready',
-      'idle',
-      'busy',
-      'processing',
-      'thinking_deeply',
-      'waiting_for_input',
-      'waiting_for_permission',
-      'interrupting',
-      'cancelling',
-      'interrupt-escalating',
-      'respawning',
-      'hibernating',
-      'waking',
-      'degraded',
-    ];
-    const inactiveStatuses: Instance['status'][] = [
-      'cancelled',
-      'superseded',
-      'hibernated',
-      'error',
-      'failed',
-      'terminated',
-    ];
-
-    for (const status of activeStatuses) {
-      expect(service.isActiveStatus(status), status).toBe(true);
-    }
-    for (const status of inactiveStatuses) {
-      expect(service.isActiveStatus(status), status).toBe(false);
-    }
-  });
-
-  it('includes idle sessions and excludes hibernated sessions under the active state filter', () => {
+  it('keeps the attention tab filters and matches nothing for a value no tab sets', () => {
     const baseContext = {
       filter: '',
       location: 'all' as const,
@@ -241,35 +206,29 @@ describe('ProjectGroupComputationService filtering', () => {
       childrenByParent: new Map<string, string[]>(),
       activityCutoff: null,
     };
-
     const busy = makeInstance({ id: 'busy-1', status: 'busy' });
-    const busyItems = service.buildVisibleItems(
-      busy,
-      { ...baseContext, status: 'active', instanceMap: new Map([[busy.id, busy]]) }
-    );
-    expect(busyItems?.instance.id).toBe('busy-1');
-
     const idle = makeInstance({ id: 'idle-1', status: 'idle' });
-    const idleItems = service.buildVisibleItems(
-      idle,
-      { ...baseContext, status: 'active', instanceMap: new Map([[idle.id, idle]]) }
-    );
-    expect(idleItems?.instance.id).toBe('idle-1');
+    const visible = (instance: Instance, status: string) => service.buildVisibleItems(
+      instance, { ...baseContext, status, instanceMap: new Map([[instance.id, instance]]) }) !== null;
 
-    const hibernated = makeInstance({ id: 'hibernated-1', status: 'hibernated' });
-    const hibernatedItems = service.buildVisibleItems(
-      hibernated,
-      { ...baseContext, status: 'active', instanceMap: new Map([[hibernated.id, hibernated]]) }
-    );
-    expect(hibernatedItems).toBeNull();
+    expect(visible(busy, 'all')).toBe(true);
+    expect(visible(busy, 'attn:working')).toBe(true);
+    expect(visible(idle, 'attn:working')).toBe(false);
+    expect(visible(idle, 'attn:idle')).toBe(true);
+    expect(visible(busy, 'attn:idle')).toBe(false);
+    expect(visible(busy, 'attn:needs-you')).toBe(false);
+    for (const unknown of ['active', 'busy', 'error']) {
+      expect(visible(busy, unknown), unknown).toBe(false);
+      expect(visible(idle, unknown), unknown).toBe(false);
+    }
   });
 
-  it('keeps an idle parent visible when a child is active under the active filter', () => {
+  it('keeps an idle parent visible when a child is working under the Working filter', () => {
     const parent = makeInstance({ id: 'parent-1', status: 'idle' });
     const child = makeInstance({ id: 'child-1', status: 'busy', parentId: 'parent-1', createdAt: 2 });
     const context = {
       filter: '',
-      status: 'active',
+      status: 'attn:working',
       location: 'all' as const,
       projectMatches: false,
       collapsed: new Set<string>(),

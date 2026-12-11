@@ -35,34 +35,6 @@ export class ProjectGroupComputationService {
   private newSessionDraft = inject(NewSessionDraftService);
   private readonly needsYou = inject(NeedsYouStore);
 
-  /**
-   * Statuses that count as "Active" in the State filter: live/current sessions
-   * that are not archived into hibernation or a terminal/error state. This is
-   * broader than the exact-match "Busy" option and intentionally includes idle
-   * sessions.
-   */
-  private static readonly ACTIVE_STATUSES: ReadonlySet<Instance['status']> = new Set([
-    'initializing',
-    'ready',
-    'idle',
-    'busy',
-    'processing',
-    'thinking_deeply',
-    'waiting_for_input',
-    'waiting_for_permission',
-    'interrupting',
-    'cancelling',
-    'interrupt-escalating',
-    'respawning',
-    'hibernating',
-    'waking',
-    'degraded',
-  ]);
-
-  isActiveStatus(status: Instance['status']): boolean {
-    return ProjectGroupComputationService.ACTIVE_STATUSES.has(status);
-  }
-
   buildChildrenMap(instances: Instance[]): Map<string, string[]> {
     const childrenByParent = new Map<string, string[]>();
     for (const instance of instances) {
@@ -119,10 +91,7 @@ export class ProjectGroupComputationService {
       context.status === 'all' ||
       (context.status === 'attn:needs-you' && this.needsYou.sessionIds().has(instance.id)) ||
       (context.status === 'attn:working' && level === 'working') ||
-      (context.status === 'attn:idle' && (level === 'idle' || level === 'waiting')) ||
-      (context.status === 'active'
-        ? this.isActiveStatus(instance.status)
-        : instance.status === context.status);
+      (context.status === 'attn:idle' && (level === 'idle' || level === 'waiting'));
     const locationMatches =
       context.location === 'all' ||
       (context.location === 'remote' && instance.executionLocation?.type === 'remote') ||

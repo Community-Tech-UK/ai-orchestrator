@@ -43,7 +43,7 @@ describe('preflightResumedRun', () => {
 
   it('refuses when no checker can be chosen any more, with the code that makes the page offer the checker setting', async () => {
     const refusal = preflightResumedRun(run(), vi.fn(async () => ({ ok: false, reason: 'no allowed checker' }) as never));
-    await expect(refusal).rejects.toThrow(/no allowed checker\. Choose checkers on the Plan Queue page, under Setup → Providers and accounts/);
+    await expect(refusal).rejects.toThrow(/no allowed checker\. Choose reviewers on the Plan Queue page, under Setup → Providers and accounts/);
     await expect(refusal).rejects.toMatchObject({ ipcCode: PLAN_QUEUE_CHECKER_REFUSED });
   });
 });

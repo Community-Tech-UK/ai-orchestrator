@@ -436,14 +436,14 @@ describe('PlanQueuePageComponent', () => {
     expect(fixture.nativeElement.querySelector('.pq-error .pq-error-action')).toBeNull();
   });
 
-  it('offers Choose checkers on a run refused for want of a checker, which opens the providers and accounts editor (LT-1231)', async () => {
+  it('offers Choose reviewers on a run refused for want of a checker, which opens the providers and accounts editor (LT-1231)', async () => {
     store.lastError.set('None of the chosen checkers can check this run: they all use codex.');
     store.lastErrorNeedsCheckerSetting.set(true);
     fixture.detectChanges();
     await fixture.whenStable();
 
     const action = fixture.nativeElement.querySelector('.pq-error[role="alert"] button.pq-error-action') as HTMLButtonElement;
-    expect(action.textContent?.trim()).toBe('Choose checkers');
+    expect(action.textContent?.trim()).toBe('Choose reviewers');
     action.click();
     fixture.detectChanges();
     await fixture.whenStable();

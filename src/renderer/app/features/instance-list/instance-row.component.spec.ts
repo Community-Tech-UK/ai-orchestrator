@@ -24,6 +24,7 @@ import { RemoteNodeStore } from '../../core/state/remote-node.store';
 import { ToolLoopAlertStore } from '../../core/state/tool-loop-alert.store';
 import { SideChatStore } from '../../core/state/side-chat.store';
 import { MobilePeopleStore } from '../../core/state/mobile-people.store';
+import { NeedsYouStore } from '../workboard/needs-you.store';
 import { PendingRequestStore } from '../../core/state/pending-request.store';
 import { SessionTodoPeekService } from './session-todo-peek.service';
 import type { SideChatAttention } from '../../../../shared/types/side-chat.types';
@@ -55,10 +56,11 @@ function makeInstance(overrides: Partial<Instance> = {}): Instance {
   standalone: true,
   imports: [InstanceRowComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<app-instance-row [instance]="instance()" [isLooping]="false" [hasChildren]="hasChildren()" [descendantNeedsYou]="descendantNeedsYou()" [needsYouReason]="needsYouReason()" />`,
+  template: `<app-instance-row [instance]="instance()" [isLooping]="isLooping()" [hasChildren]="hasChildren()" [descendantNeedsYou]="descendantNeedsYou()" [needsYouReason]="needsYouReason()" />`,
 })
 class HostComponent {
   readonly instance = signal<Instance>(makeInstance());
+  readonly isLooping = signal(false);
   readonly hasChildren = signal(false);
   readonly descendantNeedsYou = signal(0);
   readonly needsYouReason = signal<string | null>(null);
@@ -67,6 +69,11 @@ class HostComponent {
 function openTooltips(): HTMLElement[] {
   return Array.from(document.querySelectorAll('[role="tooltip"]'));
 }
+
+// The row asks the Needs-you store which sessions want a person; tests set ids here.
+const needsYouIds = signal(new Set<string>());
+const needsYouProvider = { provide: NeedsYouStore, useValue: { sessionIds: needsYouIds } };
+beforeEach(() => needsYouIds.set(new Set()));
 
 let nodes: Record<string, { name: string; status: string; connected?: boolean }> = {};
 const liveActivities = signal(new Map<string, string>());
@@ -83,7 +90,7 @@ describe('InstanceRowComponent — tooltip disclosure', () => {
     helperInstances.set([]);
     await TestBed.configureTestingModule({
       imports: [HostComponent],
-      providers: [{ provide: InstanceStore, useValue: { liveActivities, instances: helperInstances } },
+      providers: [needsYouProvider, { provide: InstanceStore, useValue: { liveActivities, instances: helperInstances } },
         { provide: PendingRequestStore, useValue: { forInstance: () => [{ text: 'May I use Bash?' }] } },
         { provide: SessionTodoPeekService, useValue: { peek: () => Promise.resolve('Step 2 of 5: Implement') } },
         { provide: RemoteNodeStore, useValue: { nodeById: (id: string) => nodes[id] ?? null } }],
@@ -495,6 +502,7 @@ describe('InstanceRowComponent — tool-loop badge (N2)', () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
+        needsYouProvider,
         instanceProvider,
         { provide: RemoteNodeStore, useValue: { nodeById: () => null } },
         {
@@ -558,6 +566,7 @@ describe('InstanceRowComponent — waiting on background work', () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
+        needsYouProvider,
         instanceProvider,
         { provide: RemoteNodeStore, useValue: { nodeById: () => null } },
         { provide: ToolLoopAlertStore, useValue: { hasCriticalAlert: () => false } },
@@ -634,6 +643,7 @@ describe('InstanceRowComponent — sidechat badge', () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
+        needsYouProvider,
         instanceProvider,
         { provide: RemoteNodeStore, useValue: { nodeById: () => null } },
         { provide: ToolLoopAlertStore, useValue: { hasCriticalAlert: () => false } },
@@ -717,6 +727,7 @@ describe('InstanceRowComponent — phone-app member label', () => {
     await TestBed.configureTestingModule({
       imports: [HostComponent],
       providers: [
+        needsYouProvider,
         instanceProvider,
         { provide: RemoteNodeStore, useValue: { nodeById: () => null } },
         { provide: MobilePeopleStore, useValue: { ensureLoaded, nameOf: (id: string) => (id === 'member-1' ? 'Second person' : undefined) } },
@@ -754,5 +765,144 @@ describe('InstanceRowComponent — phone-app member label', () => {
     fixture.detectChanges();
     expect(chip()).toBeNull();
     expect(ensureLoaded).not.toHaveBeenCalled();
+  });
+});
+
+/** One state per row: the words Finished and Failed replace the unread dot, until the session is opened. */
+describe('InstanceRowComponent — one state per row', () => {
+  let fixture: ComponentFixture<HostComponent>;
+  let toolLoopAlerts: Set<string>;
+
+  beforeEach(async () => {
+    toolLoopAlerts = new Set<string>();
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [HostComponent],
+      providers: [
+        needsYouProvider,
+        instanceProvider,
+        { provide: RemoteNodeStore, useValue: { nodeById: () => null } },
+        { provide: ToolLoopAlertStore, useValue: { hasCriticalAlert: (id: string) => toolLoopAlerts.has(id) } },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(HostComponent);
+    fixture.detectChanges();
+  });
+
+  afterEach(() => fixture.destroy());
+
+  function show(overrides: Partial<Instance>): void {
+    fixture.componentInstance.instance.set(makeInstance(overrides));
+    fixture.detectChanges();
+  }
+  const word = () => fixture.nativeElement.querySelector('.row-state') as HTMLElement | null;
+  const dot = () => fixture.nativeElement.querySelector('.attention-overlay-dot');
+  const badge = () => fixture.nativeElement.querySelector('.provider-badge') as HTMLElement;
+  /**
+   * Every state mark the row can carry: the word, the attention dot, the
+   * hibernated dot and a ring on the badge (busy, loop or background work).
+   * The badge counts once however many ring classes it has.
+   */
+  const marks = () => fixture.nativeElement.querySelectorAll(
+    '.row-state, .attention-overlay-dot, .hibernated-overlay-dot, .provider-busy, .provider-looping, .provider-background-waiting',
+  ).length;
+
+  it('says Finished for an unread completion and drops it once the session has been opened', () => {
+    show({ status: 'idle', hasUnreadCompletion: true });
+    expect(word()?.textContent?.trim()).toBe('Finished');
+    expect(word()?.classList).not.toContain('failed');
+    expect(fixture.nativeElement.querySelector('.unread-dot')).toBeNull();
+    expect(marks()).toBe(1);
+
+    show({ status: 'idle', hasUnreadCompletion: false });
+    expect(word()).toBeNull();
+    expect(marks()).toBe(0);
+  });
+
+  it('says Failed for an unread error and drops it once the session has been opened', () => {
+    show({ status: 'error', hasUnreadCompletion: true });
+    expect(word()?.textContent?.trim()).toBe('Failed');
+    expect(word()?.classList).toContain('failed');
+    expect(marks()).toBe(1);
+
+    show({ status: 'error', hasUnreadCompletion: false });
+    expect(word()).toBeNull();
+  });
+
+  it('shows only the attention dot for a session that needs you, even when it is unread', () => {
+    show({ status: 'waiting_for_input', hasUnreadCompletion: true });
+    expect(word()).toBeNull();
+    expect(dot()).not.toBeNull();
+    expect(marks()).toBe(1);
+  });
+
+  it('shows the attention dot for a session the Needs you list holds, whatever its status', () => {
+    needsYouIds.set(new Set(['inst-1']));
+    show({ status: 'idle', hasUnreadCompletion: true });
+    expect(word()).toBeNull();
+    expect(dot()).not.toBeNull();
+  });
+
+  it('shows only the spinner for a working session that is unread', () => {
+    show({ status: 'busy', hasUnreadCompletion: true });
+    expect(badge().classList).toContain('provider-busy');
+    expect(word()).toBeNull();
+    expect(dot()).toBeNull();
+    expect(marks()).toBe(1);
+  });
+
+  it('shows only the attention dot, not the spinner, for a busy session with a tool-loop alert', () => {
+    toolLoopAlerts.add('inst-1');
+    show({ status: 'busy' });
+    expect(dot()).not.toBeNull();
+    expect(badge().classList).not.toContain('provider-busy');
+    expect(marks()).toBe(1);
+  });
+
+  it('shows only the attention dot, not the loop ring, for a looping session that needs you', () => {
+    fixture.componentInstance.isLooping.set(true);
+    show({ status: 'waiting_for_permission' });
+    expect(dot()).not.toBeNull();
+    expect(badge().classList).not.toContain('provider-looping');
+    expect(marks()).toBe(1);
+  });
+
+  it('shows only the loop ring for a loop between iterations, even when it is unread', () => {
+    fixture.componentInstance.isLooping.set(true);
+    show({ status: 'idle', hasUnreadCompletion: true });
+    expect(badge().classList).toContain('provider-looping');
+    expect(word()).toBeNull();
+    expect(marks()).toBe(1);
+  });
+
+  it('shows only the background-work ring for an unread session that still owns background work', () => {
+    show({ status: 'idle', hasUnreadCompletion: true, backgroundWork: { count: 1, since: Date.now() } });
+    expect(badge().classList).toContain('provider-background-waiting');
+    expect(word()).toBeNull();
+    expect(marks()).toBe(1);
+  });
+
+  it('shows only the attention dot when the Needs you list holds a session with background work', () => {
+    needsYouIds.set(new Set(['inst-1']));
+    show({ status: 'idle', backgroundWork: { count: 1, since: Date.now() } });
+    expect(dot()).not.toBeNull();
+    expect(badge().classList).not.toContain('provider-background-waiting');
+    expect(marks()).toBe(1);
+  });
+
+  it('shows nothing for a ready session', () => {
+    show({ status: 'idle' });
+    expect(marks()).toBe(0);
+  });
+
+  it('shows one mark for a hibernated session: the hibernated dot, or Finished once it is unread', () => {
+    show({ status: 'hibernated', hasUnreadCompletion: false });
+    expect(fixture.nativeElement.querySelector('.hibernated-overlay-dot')).not.toBeNull();
+    expect(marks()).toBe(1);
+
+    show({ status: 'hibernated', hasUnreadCompletion: true });
+    expect(word()?.textContent?.trim()).toBe('Finished');
+    expect(fixture.nativeElement.querySelector('.hibernated-overlay-dot')).toBeNull();
+    expect(marks()).toBe(1);
   });
 });

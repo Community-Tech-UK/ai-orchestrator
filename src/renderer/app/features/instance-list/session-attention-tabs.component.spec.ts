@@ -16,16 +16,12 @@ describe('SessionAttentionTabsComponent', () => {
     ] });
     const fixture = TestBed.createComponent(SessionAttentionTabsComponent); fixture.detectChanges();
     const buttons = [...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[];
-    expect(buttons.map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Needs you 1', 'Working 1', 'Idle 1', 'All 3']);
+    expect(buttons.map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Needs you 1', 'Working 1', 'Ready 1', 'All 3']);
     const changed = vi.fn((value) => saveStatusFilter(value)); fixture.componentInstance.changed.subscribe(changed);
     buttons[0].click(); expect(loadStatusFilter()).toBe('attn:needs-you');
     buttons[1].click(); expect(loadStatusFilter()).toBe('attn:working');
     buttons[2].click(); expect(loadStatusFilter()).toBe('attn:idle');
     buttons[3].click(); expect(loadStatusFilter()).toBe('all');
     instances.set([]); fixture.detectChanges(); expect(buttons.some((b) => b.textContent?.includes('0'))).toBe(false);
-  });
-  it('migrates stored Active to All and preserves raw state filters', () => {
-    saveStatusFilter('active'); expect(loadStatusFilter()).toBe('all');
-    saveStatusFilter('waiting_for_permission'); expect(loadStatusFilter()).toBe('waiting_for_permission');
   });
 });

@@ -9,7 +9,6 @@
       "src/renderer/app/features/channels/components/channel-messages/channel-messages.component.ts": 1,
       "src/renderer/app/features/channels/components/channel-settings/channel-settings.component.ts": 1,
       "src/renderer/app/features/chats/chat-detail.component.ts": 1,
-      "src/renderer/app/features/instance-list/instance-list.component.ts": 2,
       "src/renderer/app/features/instance-list/instance-row.component.ts": 2,
       "src/renderer/app/features/instance-list/status-indicator.component.ts": 2,
       "src/renderer/app/features/local-ai-guard/local-ai-effectiveness-panel.component.ts": 1,

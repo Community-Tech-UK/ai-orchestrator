@@ -23,6 +23,7 @@ import { InstanceRowComponent } from '../../renderer/app/features/instance-list/
 import { RemoteNodeStore } from '../../renderer/app/core/state/remote-node.store';
 import { ToolLoopAlertStore } from '../../renderer/app/core/state/tool-loop-alert.store';
 import { SideChatStore } from '../../renderer/app/core/state/side-chat.store';
+import { NeedsYouStore } from '../../renderer/app/features/workboard/needs-you.store';
 import type { Instance } from '../../renderer/app/core/state/instance/instance.types';
 import { projectWorkboard } from '../../renderer/app/features/workboard/workboard-projection';
 
@@ -56,6 +57,7 @@ it('keeps a real top-level Claude question out of permission counts through forw
     { provide: Router, useValue: {} }, { provide: RemoteNodeStore, useValue: { nodeById: () => null } },
     { provide: ToolLoopAlertStore, useValue: { hasCriticalAlert: () => false } },
     { provide: SideChatStore, useValue: { attentionFor: () => null } },
+    { provide: NeedsYouStore, useValue: { sessionIds: () => new Set<string>() } },
   ] });
   const store = TestBed.inject(InstanceStore);
   const state = TestBed.inject(InstanceStateService);

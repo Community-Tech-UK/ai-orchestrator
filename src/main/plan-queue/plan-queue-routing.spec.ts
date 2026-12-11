@@ -204,11 +204,11 @@ describe('resolveRunRouting — checkers that could never check the work', () =>
   it('refuses a same-provider checker on a single-maker provider when the workers\' model is not named', () => {
     expect(() => resolveRouting({}, { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'codex', model: 'gpt-5.5' }] }, deps()))
       .toThrow('they all use codex');
-    // LT-1231: the refusal says where checkers are chosen and carries the code the page turns into a Choose checkers button.
+    // LT-1231: the refusal says where checkers are chosen and carries the code the page turns into a Choose reviewers button.
     expect(() => resolveRouting({}, { workers: [{ provider: 'codex' }], verifiers: [{ provider: 'codex' }] }, deps()))
       .toThrow(expect.objectContaining({
         ipcCode: PLAN_QUEUE_CHECKER_REFUSED,
-        message: expect.stringContaining('Choose checkers on the Plan Queue page, under Setup → Providers and accounts'),
+        message: expect.stringContaining('Choose reviewers on the Plan Queue page, under Setup → Providers and accounts'),
       }));
     expect(() => resolveRouting({}, { workers: [{ provider: 'claude' }], verifiers: [{ provider: 'claude', model: 'claude-sonnet-5' }] }, deps()))
       .toThrow('they all use claude');

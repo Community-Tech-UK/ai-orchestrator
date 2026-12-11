@@ -6799,7 +6799,7 @@
     },
     {
       "path": "src/renderer/app/features/instance-list/instance-list.component.ts",
-      "lines": 1489
+      "lines": 1485
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-01-claude-code-audit-phase2.COMPLETED.md",
@@ -7588,6 +7588,10 @@
     {
       "path": "src/main/ipc/learning-ipc-handler.spec.ts",
       "lines": 911
+    },
+    {
+      "path": "src/renderer/app/features/instance-list/instance-row.component.spec.ts",
+      "lines": 909
     },
     {
       "path": "src/renderer/app/features/verification/dashboard/verification-dashboard.component.spec.ts",
