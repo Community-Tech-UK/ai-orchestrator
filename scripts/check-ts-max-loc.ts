@@ -90,7 +90,7 @@ const ALLOWLIST: Record<string, number> = {
   // target/reload payloads (2026-10-17).
   'packages/contracts/src/types/browser.types.ts': 731,
   // Main process — automations
-  'src/main/automations/automation-store.ts': 884,
+  'src/main/automations/automation-store.ts': 898,
   // Added 2026-07-16 at 753 (Fable WS5 spawn-loop dispatch branch + recovery
   // seams + breaker auto-disable notification; the loop logic itself lives in
   // automation-loop-run.ts). Re-tighten after the next runner split.

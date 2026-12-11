@@ -231,6 +231,7 @@ describe('asking for another computer', () => {
       const local = await create(false);
       const outcome = await runner.fire(local.id, { trigger: 'scheduled', scheduledAt: 1000 });
       expect(outcome.status).toBe('queued');
+      expect(outcome.run?.outputSummary).toBe(waiting);
       expect(createInstance).not.toHaveBeenCalled();
     });
 
@@ -241,8 +242,13 @@ describe('asking for another computer', () => {
       store.decideAndInsertRun(local, 'scheduled', 1000, 1000, { admissionHeld: true });
       await runner.promotePendingIfAny();
       expect(createInstance).not.toHaveBeenCalled();
+      expect(store.listPendingRuns()[0]?.outputSummary).toBe(waiting);
+      preference.waitReason = 'Waiting for the test Mac: the test Mac already has 1 job (its limit)';
+      await runner.promotePendingIfAny();
+      expect(store.listPendingRuns()[0]?.outputSummary).toBe(preference.waitReason);
       preference.waitReason = null;
       await runner.promotePendingIfAny();
+      expect(store.listActiveRuns()[0]?.outputSummary).toBeNull();
       expect(createInstance).toHaveBeenCalledWith(expect.objectContaining({ preferOtherComputer: true, computerRule: { onlyNodeIds: ['mac-id'] } }));
     });
 

@@ -7502,6 +7502,10 @@
       "lines": 943
     },
     {
+      "path": "src/main/automations/automation-store.ts",
+      "lines": 942
+    },
+    {
       "path": "src/main/cli/adapters/codex-cli-adapter.provider-turns.spec.ts",
       "lines": 942
     },
@@ -7562,10 +7566,6 @@
       "lines": 930
     },
     {
-      "path": "src/main/automations/automation-store.ts",
-      "lines": 928
-    },
-    {
       "path": "src/preload/domains/orchestration.preload.ts",
       "lines": 922
     },
@@ -7600,6 +7600,10 @@
     {
       "path": "src/main/orchestration/loop-coordinator-terminal-intents.spec.ts",
       "lines": 906
+    },
+    {
+      "path": "src/main/automations/automation-runner.ts",
+      "lines": 905
     },
     {
       "path": "src/main/instance/lifecycle/runtime-reconciler.ts",
@@ -7667,10 +7671,6 @@
     },
     {
       "path": "scripts/run-tests-quiet.js",
-      "lines": 886
-    },
-    {
-      "path": "src/main/automations/automation-runner.ts",
       "lines": 886
     },
     {
