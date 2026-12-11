@@ -29,7 +29,7 @@ describe('Linear result schemas', () => {
     expect(LinearWhoAmISchema.safeParse({ user: { id: 'u', name: long, email: 'e' }, workspace: { id: 'w', name: 'W' } }).success).toBe(false);
     expect(LinearStatusListSchema.safeParse([{ id: 's', name: long, type: 'started' }]).success).toBe(false);
     expect(LinearTeamsPageSchema.safeParse({ teams: [{ id: 't', key: 'K', name: long }], hasNextPage: false }).success).toBe(false);
-    expect(LinearProjectsPageSchema.safeParse({ projects: [{ id: 'p', name: long, teams: [] }], hasNextPage: false }).success).toBe(false);
+    expect(LinearProjectsPageSchema.safeParse({ projects: [{ id: 'P-p', uuid: 'p', name: long, teams: [] }], hasNextPage: false }).success).toBe(false);
     expect(LinearUsersPageSchema.safeParse({ users: [{ id: 'u', name: long }], hasNextPage: false }).success).toBe(false);
   });
 
@@ -50,10 +50,10 @@ describe('Linear result schemas', () => {
     expect(LinearStatusListSchema.parse([{ id: 's1', type: 'started', name: 'In Progress' }])).toHaveLength(1);
     expect(LinearStatusListSchema.safeParse({ statuses: [] }).success).toBe(false);
     expect(LinearProjectsPageSchema.parse({
-      projects: [{ id: 'P-1', name: 'Project', teams: [{ id: 't', key: 'K', name: 'T' }] }],
+      projects: [{ id: 'P-1', uuid: 'p1', name: 'Project', teams: [{ id: 't', key: 'K', name: 'T' }] }],
       hasNextPage: true,
       cursor: 'next',
     }).projects[0].teams[0].key).toBe('K');
-    expect(LinearProjectsPageSchema.safeParse({ projects: [{ id: 'P-1', name: 'Project' }], hasNextPage: false }).success).toBe(false);
+    expect(LinearProjectsPageSchema.safeParse({ projects: [{ id: 'P-1', uuid: 'p1', name: 'Project' }], hasNextPage: false }).success).toBe(false);
   });
 });

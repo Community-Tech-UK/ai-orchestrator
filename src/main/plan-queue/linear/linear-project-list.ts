@@ -11,11 +11,14 @@ import { LinearProjectsPageSchema, type LinearProject } from './linear-result-sc
 /** Linear's most results per page for this tool. */
 const PAGE_SIZE = 50;
 
+/** The tool returns only the fields named here (`LinearProjectSchema`). */
+const PROJECT_FIELDS = ['uuid', 'name', 'teams'] as const;
+
 export async function listLinearProjectChoices(dependencies?: LinearCallDependencies): Promise<PlanQueueLinearProjectChoices> {
   const projects = await readAllLinearPages<LinearProject>(async (cursor) => {
     const page = await callLinearTool(
       'list_projects',
-      { fields: ['teams'], limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+      { fields: [...PROJECT_FIELDS], limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) },
       LinearProjectsPageSchema,
       dependencies,
     );
@@ -30,7 +33,7 @@ function groupByTeam(projects: readonly LinearProject[]): PlanQueueLinearTeamPro
   for (const project of projects) {
     for (const team of project.teams) {
       const entry = teams.get(team.id) ?? { teamId: team.id, teamKey: team.key, teamName: team.name, projects: [] };
-      if (!entry.projects.some((listed) => listed.id === project.id)) entry.projects.push({ id: project.id, name: project.name });
+      if (!entry.projects.some((listed) => listed.id === project.uuid)) entry.projects.push({ id: project.uuid, name: project.name });
       teams.set(team.id, entry);
     }
   }
