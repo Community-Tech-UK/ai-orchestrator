@@ -23,6 +23,7 @@ import { recheckReadiness } from './plan-queue-recheck-readiness';
 import { getTicketRetention } from './plan-queue-ticket-retention';
 import { answerTicketAsk, CONTROLS_THAT_START_WORK, refuseJamesOnlyAnswer, refuseWhileTicketAskOpen, type TicketAnswerInput } from './plan-queue-ticket-answer';
 import { PlanQueueCapabilityService } from './plan-queue-capability-service';
+import { parkWaitingForRepair } from './plan-queue-repair-wait';
 import { capabilityAccountRulesFor, capabilityProviderExclusions, enableCapabilityRepairs, noteCapabilityControl, noteResumedCapabilityItem, retryCapabilityOrigin } from './plan-queue-capability-control';
 import { EventEmitter } from 'events';
 import * as os from 'os';
@@ -647,6 +648,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         break;
       case 'discard-item':
         await flow.discard(item.id, actor);
+        noteCapabilityControl(this, run.id, payload.action);
         break;
       case 'restore-discarded':
         await flow.restoreDiscarded(item.id);
@@ -731,9 +733,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     const role = this.roles.get(instanceId);
     if (!role) return;
     try {
-      if (role.role !== 'triage' && outcome.kind === 'turn-complete' && this.capabilities.waitingForRepair(role.itemId)) {
-        await this.requireFlow().park(role.itemId, 'needs-setup', 'Waiting for its linked capability repair. The original acceptance check remains open.'); this.requestPump(); return;
-      }
+      if (role.role !== 'triage' && outcome.kind === 'turn-complete' && this.capabilities.waitingForRepair(role.itemId)) { await parkWaitingForRepair(this.requireFlow(), this.capabilities, role, instanceId, outcome); this.requestPump(); return; }
       if (role.role === 'worker') await this.requireFlow().onWorkerOutcome(instanceId, outcome);
       else if (role.role === 'verifier') await this.requireFlow().onVerifierOutcome(instanceId, outcome);
       else this.triage?.onOutcome(instanceId, role.runId, outcome);

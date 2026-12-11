@@ -216,8 +216,10 @@ describe('waiting status on the original job', () => {
     await service.reconcile();
     const [first, second] = [technical, human].map(({ repairId }) => store.capabilities.get(repairId)!)
       .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    // The technical repair's line says which control is missing; the human one's own text already names what it needs.
+    const line = (repair: CapabilityRepair) => repair.id === technical.repairId ? `Needs: ${gap.requiredAction}. ${repair.detail}` : repair.detail;
     expect(coordinator.getItem('origin').detail).toBe(['Original check still open.',
-      `${first!.detail} Repair plan: ${first!.planPath}`, `${second!.detail} Repair plan: ${second!.planPath}`].join('\n'));
+      `${line(first!)} Repair plan: ${first!.planPath}`, `${line(second!)} Repair plan: ${second!.planPath}`].join('\n'));
     const save = vi.spyOn(coordinator, 'save');
     await service.reconcile(); await service.reconcile();
     expect(save.mock.calls.filter(([item]) => item.id === 'origin')).toEqual([]);

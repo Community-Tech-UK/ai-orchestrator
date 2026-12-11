@@ -22,13 +22,19 @@ export function capabilityAccountRulesFor(host: PlanQueueFlowHost, instanceId: s
 export function noteCapabilityControl(host: PlanQueueFlowHost, runId: string, action: string): void {
   const id = host.getRun(runId).config.capabilityRepairId;
   const repair = id && host.store.capabilities.get(id);
+  if (repair && action === 'discard-item') {
+    // A discarded repair job no longer waits for what it reported; the owner can still restore it.
+    if (repair.furtherPrerequisite) host.store.capabilities.save({ ...repair, furtherPrerequisite: undefined });
+    return;
+  }
   if (!repair || !['pause', 'resume', 'resume-item', 'retry-landing', 'land-anyway', 'cancel'].includes(action)) return;
   // Sending a set-aside repair to merge makes it active again, so a clash its worker fixes is not re-parked as waiting.
   // A cancelled or finished repair stays as it is.
   if ((action === 'retry-landing' || action === 'land-anyway') && repair.state !== 'waiting') return;
   const resumed = action !== 'pause' && action !== 'cancel';
   host.store.capabilities.save({ ...repair, autoPaused: false, operatorPaused: action === 'pause',
-    state: action === 'cancel' ? 'cancelled' : resumed ? 'running' : repair.state, heldForOwner: resumed ? false : repair.heldForOwner });
+    state: action === 'cancel' ? 'cancelled' : resumed ? 'running' : repair.state, heldForOwner: resumed ? false : repair.heldForOwner,
+    furtherPrerequisite: resumed ? undefined : repair.furtherPrerequisite });
 }
 
 /** Resuming an original job is its owner's release for a landed repair held after a failed rerun or an error. */

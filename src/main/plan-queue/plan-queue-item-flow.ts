@@ -606,17 +606,17 @@ export class PlanQueueItemFlow {
     this.pendingVerdicts.set(item.id, { verifierId, verdict: { ...verdict, findings: verdict.findings.map(finding => ({ ...finding, kind: findingKind(finding) })) } });
   }
 
-  onVerifierOutcome(instanceId: string, outcome: PlanQueueTurnOutcome): Promise<void> {
+  onVerifierOutcome(instanceId: string, outcome: PlanQueueTurnOutcome, waitingFor?: string): Promise<void> {
     const role = this.host.roleOf(instanceId);
     if (role?.role !== 'verifier') return Promise.resolve();
-    return this.withItemLock(role.itemId, () => this.finishVerification(role.itemId, instanceId, outcome));
+    return this.withItemLock(role.itemId, () => this.finishVerification(role.itemId, instanceId, outcome, waitingFor));
   }
 
-  private async finishVerification(itemId: string, instanceId: string, outcome: PlanQueueTurnOutcome): Promise<void> {
+  private async finishVerification(itemId: string, instanceId: string, outcome: PlanQueueTurnOutcome, waitingFor?: string): Promise<void> {
     let item = this.host.getItem(itemId);
     if (item.state !== 'verifying' || item.verifierInstanceId !== instanceId) return;
     const hasVerdict = this.pendingVerdicts.get(itemId)?.verifierId === instanceId;
-    if (await this.reminders.remind(item, instanceId, outcome, hasVerdict, this.snapshots.get(itemId))) return;
+    if (!waitingFor && await this.reminders.remind(item, instanceId, outcome, hasVerdict, this.snapshots.get(itemId))) return;
     // Keep ownership, verdict and snapshot until the checker can no longer write.
     // A rejected lock tail is settled, so a later hold must still find its ID.
     await this.stopInstance(instanceId);
@@ -660,6 +660,11 @@ export class PlanQueueItemFlow {
       return;
     }
     if (outcome.kind === 'stopped-by-harness') { await this.parkUnlocked(item, 'stopped-by-harness', outcome.notice); return; }
+    if (waitingFor && outcome.kind === 'turn-complete') {
+      // The review is kept like any other round; no fix round, landing or hand-over runs while the job waits for its repair.
+      const stored = verdict && !treeChanged ? (await this.verification.record(item, verdict)).verdict : null;
+      await this.parkUnlocked(stored ? { ...item, round: item.round + 1, verdict: stored } : item, 'needs-setup', waitingFor); return;
+    }
     if (outcome.kind !== 'turn-complete' || !verdict || treeChanged) {
       const reason = treeChanged
         ? 'the verifier changed the worktree, so its verdict was discarded and its changes reverted'

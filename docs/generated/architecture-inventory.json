@@ -7491,20 +7491,20 @@
       "lines": 953
     },
     {
+      "path": "src/main/plan-queue/plan-queue-item-flow.ts",
+      "lines": 949
+    },
+    {
       "path": "src/renderer/app/features/tasks/tasks-page.component.ts",
       "lines": 947
     },
     {
-      "path": "src/main/plan-queue/plan-queue-item-flow.ts",
-      "lines": 944
+      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
+      "lines": 945
     },
     {
       "path": "src/worker-agent/provider-runtime-diagnostics.spec.ts",
       "lines": 944
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
-      "lines": 943
     },
     {
       "path": "src/main/automations/automation-store.ts",

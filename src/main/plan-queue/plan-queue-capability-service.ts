@@ -70,7 +70,8 @@ export class PlanQueueCapabilityService {
     const ownId = run.config.capabilityRepairId ?? this.host.store.capabilities.forRepairItem(item.id)?.id;
     if (ownId) {
       const own = this.host.store.capabilities.get(ownId)!;
-      this.host.store.capabilities.save({ ...own, state: 'waiting', detail: `This repair found a further prerequisite: ${args.gap.requiredAction}. No nested repair was started.` });
+      this.host.store.capabilities.save({ ...own, state: 'waiting', furtherPrerequisite: args.gap.requiredAction,
+        detail: `This repair found a further prerequisite: ${args.gap.requiredAction}. No nested repair was started.` });
       return { repairId: own.id, state: 'waiting', message: 'Record the prerequisite and stop. The owner must resolve it; repairs never spawn repairs.' };
     }
     const repair = this.host.store.capabilities.attach({ repository, sourceRunId: run.id, itemId: item.id, gap,
@@ -110,6 +111,28 @@ export class PlanQueueCapabilityService {
     const repairs = this.host.store.capabilities.forOrigin(itemId);
     return repairs.some(repair => technical(repair.gap) && this.host.store.capabilities.origins(repair.id)
       .some(origin => origin.itemId === itemId && origin.state === 'waiting'));
+  }
+
+  /**
+   * What a job that ends its turn while it waits for a repair is parked with, so its owner can act on it: the
+   * prerequisite a repair's own job reported, or the missing control each of an original job's repairs is for. Null
+   * when no reported gap names it.
+   */
+  waitingDetail(itemId: string): string | null {
+    const own = this.host.store.capabilities.forRepairItem(itemId);
+    if (own?.state === 'waiting' && own.furtherPrerequisite) {
+      return `This repair needs something else first: ${own.furtherPrerequisite}. No second repair was started; resume this job once that is in place.`;
+    }
+    const repairs = this.waitingRepairs(itemId);
+    return repairs.some(repair => technical(repair.gap)) ? this.waitingStatus(itemId, repairs) : null;
+  }
+
+  /** The repairs an original job still waits for, oldest first (the order `list()` returns). */
+  private waitingRepairs(itemId: string): CapabilityRepair[] {
+    const store = this.host.store.capabilities;
+    return store.forOrigin(itemId).filter(repair => repair.state !== 'cancelled' && repair.state !== 'resolved'
+      && store.origins(repair.id).some(origin => origin.itemId === itemId && origin.state === 'waiting'))
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   }
 
   /**
@@ -246,10 +269,21 @@ export class PlanQueueCapabilityService {
   private publishWaitingStatus(itemId: string, repairs: readonly CapabilityRepair[]): void {
     const original = this.host.getItem(itemId);
     if (original.state !== 'parked' || original.parkReason !== 'needs-setup') return;
-    const detail = repairs.length === 1 ? `${this.repairStatus(repairs[0]!)} Original check still open. Repair plan: ${repairs[0]!.planPath}`
-      : ['Original check still open.', ...repairs.map(repair => `${this.repairStatus(repair)} Repair plan: ${repair.planPath}`)].join('\n');
+    const detail = this.waitingStatus(itemId, repairs);
     // Compare what the store would keep: it carries recovery receipts over from the saved detail.
     if (preserveRecoveryReceipts(original.detail, detail) !== original.detail) this.host.save({ ...original, detail });
+  }
+
+  private waitingStatus(itemId: string, repairs: readonly CapabilityRepair[]): string {
+    return repairs.length === 1 ? `${this.repairLine(itemId, repairs[0]!)} Original check still open. Repair plan: ${repairs[0]!.planPath}`
+      : ['Original check still open.', ...repairs.map(repair => `${this.repairLine(itemId, repair)} Repair plan: ${repair.planPath}`)].join('\n');
+  }
+
+  /** The repair's state, led by the control this job's check reported missing unless the state already says it. */
+  private repairLine(itemId: string, repair: CapabilityRepair): string {
+    const status = this.repairStatus(repair);
+    const missing = this.host.store.capabilities.origins(repair.id).find(origin => origin.itemId === itemId && origin.state === 'waiting')?.gap.requiredAction;
+    return missing && !status.includes(missing) ? `Needs: ${missing}. ${status}` : status;
   }
 
   private repairStatus(repair: CapabilityRepair): string {
@@ -303,7 +337,7 @@ export class PlanQueueCapabilityService {
     const run = this.host.getRun(repair.repairRunId), item = this.host.getItem(repair.repairItemId!);
     const landedByOwner = landedInOwnerRun(repair, item.state);
     if ((run.status === 'cancelled' && !landedByOwner) || item.discardedAt || item.state === 'skipped') {
-      store.save({ ...repair, state: 'cancelled', detail: 'The owner cancelled the repair; repeated observations do not restart it.' }); return;
+      store.save({ ...repair, state: 'cancelled', furtherPrerequisite: undefined, detail: 'The owner cancelled the repair; repeated observations do not restart it.' }); return;
     }
     if (!runnable.length && run.status === 'running' && !repair.ownerRun) {
       await this.hooks.controlRun(run.id, 'pause'); const latest = store.get(repair.id)!;
@@ -317,6 +351,8 @@ export class PlanQueueCapabilityService {
     const current = store.get(repair.id)!;
     if (current.state === 'cancelled' || current.state === 'resolved') return;
     if (item.state === 'parked') {
+      // What the job itself reported it still needs stays until its owner resumes or discards it.
+      if (current.state === 'waiting' && current.furtherPrerequisite) return;
       store.save({ ...current, state: 'waiting', detail: 'The repair is set aside. Its owner may resume the existing job; another job is not created.' }); return;
     }
     // A failed rerun or an error after landing waits for its owner.
