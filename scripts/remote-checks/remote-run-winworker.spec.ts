@@ -30,7 +30,12 @@ while [ $# -gt 0 ]; do [ "$1" = -Action ] && action="$2"; [ "$1" = -Bundle ] && 
   printf 'seconds=%s\\n' "$AIO_WORKER_CLAUDE_STAND_IN_SECONDS"
   printf 'wslenv=%s\\n' "$WSLENV"
   printf 'token-present=%s\\n' "$([ -n "$AIO_WORKER_TOKEN" ] && echo yes || echo no)"
+  printf 'checks-key=%s\\n' "$AIO_WORKER_CHECKS_KEY"
+  printf 'checks-hostkey=%s\\n' "$AIO_WORKER_CHECKS_HOSTKEY"
+  printf 'checks-user=%s\\n' "$AIO_WORKER_CHECKS_USER"
+  printf 'checks-port=%s\\n' "$AIO_WORKER_CHECKS_PORT"
 } >> "$FAKE_LOG"
+if [ "$action" = start ] && [ -n "$FAKE_START_RESULT" ]; then echo "AIO_WINWORKER_RESULT $FAKE_START_RESULT"; exit 0; fi
 case "$action" in
   start) echo 'AIO_WINWORKER_RESULT {"status":"ready","joined":false,"nodeId":"${NODE_ID}","name":"lt-disposable-windows-worker","claudeStandIn":'"$([ -n "$AIO_WORKER_CLAUDE_STAND_IN" ] && echo true || echo false)"'}' ;;
   hold) echo 'AIO_WINWORKER_RESULT {"status":"held","processGone":true,"nodeId":"${NODE_ID}"}' ;;
@@ -39,7 +44,9 @@ case "$action" in
 esac
 `;
 
-function machine(withWindows = true) {
+const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlaceholderHostKeyForTestsOnly000000000000';
+
+function machine(withWindows = true, withSshd = true) {
   const root = mkdtempSync(join(tmpdir(), 'winworker-spec-'));
   dirs.push(root);
   const base = join(root, 'machine');
@@ -55,11 +62,19 @@ function machine(withWindows = true) {
   }
   const log = join(root, 'powershell.log');
   writeFileSync(log, '');
-  const run = (args: string[], input = '') => spawnSync('bash', [join(base, 'remote-run.sh'), ...args], {
+  // The Linux space's own ssh set-up, and its authorized_keys, stood in for by folders here.
+  const sshd = join(root, 'sshd');
+  mkdirSync(join(sshd, 'sshd_config.d'), { recursive: true });
+  if (withSshd) {
+    writeFileSync(join(sshd, 'ssh_host_ed25519_key.pub'), `${HOST_KEY} root@host\n`);
+    writeFileSync(join(sshd, 'sshd_config.d', '10-harness-checks.conf'), 'Port 2222\nPasswordAuthentication no\n');
+  }
+  const authorized = join(root, 'authorized_keys');
+  const run = (args: string[], input = '', extraEnv: Record<string, string> = {}) => spawnSync('bash', [join(base, 'remote-run.sh'), ...args], {
     encoding: 'utf8', input, timeout: 60_000,
-    env: { ...process.env, AIO_WINDOWS_MOUNT: mount, FAKE_LOG: log, AIO_WINWORKER_START_SECONDS: '30', WSLENV: '' },
+    env: { ...process.env, AIO_WINDOWS_MOUNT: mount, FAKE_LOG: log, AIO_WINWORKER_START_SECONDS: '30', WSLENV: '', AIO_SSHD_DIR: sshd, AIO_WINWORKER_AUTHORIZED_KEYS: authorized, ...extraEnv },
   });
-  return { run, root, calls: () => readFileSync(log, 'utf8') };
+  return { run, root, base, authorized, calls: () => readFileSync(log, 'utf8') };
 }
 
 const resultOf = (stdout: string) => JSON.parse(stdout.split('\n').filter(line => line.startsWith('AIO_REMOTE_RESULT ')).pop()!.slice('AIO_REMOTE_RESULT '.length));
@@ -137,6 +152,110 @@ describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
   });
 });
 
+const lastOf = (text: string, name: string) => text.split('\n').filter(line => line.startsWith(`${name}=`)).pop()?.slice(name.length + 1) ?? '';
+const keyLines = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '').split('\n').filter(line => line.includes('aio-lt-winworker-'));
+const OTHER_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherPlaceholderKeyForTests00000000000000 someone@else';
+
+describe('remote-run.sh devapp-worker-start --remote-checks (linux-space)', () => {
+  const start = (m: ReturnType<typeof machine>, port = '4500', extraEnv: Record<string, string> = {}) =>
+    m.run(['devapp-worker-start', port, '49791', '-', '100.64.0.7', '-', 'linux-space'], 'placeholder-token\n', extraEnv);
+
+  it('makes a key for this worker, authorizes only its public half, and gives Windows the private half through the environment', () => {
+    const m = machine();
+    // An authorized_keys that already holds another key, with no newline at the end, keeps it intact.
+    writeFileSync(m.authorized, OTHER_KEY);
+    const ran = start(m);
+    expect(ran.status).toBe(0);
+    expect(resultOf(ran.stdout)).toMatchObject({ status: 'ready', joined: false, nodeId: NODE_ID });
+    const lines = readFileSync(m.authorized, 'utf8').split('\n').filter(Boolean);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(OTHER_KEY);
+    expect(lines[1]).toMatch(/^restrict,from="127\.0\.0\.1,172\.16\.0\.0\/12" ssh-ed25519 [A-Za-z0-9+/=]+ aio-lt-winworker-4500-[0-9a-f]{12}$/);
+    // What Windows got: the private key (that matches the authorized public half), the host key to pin, the user and sshd's port.
+    const privateKey = Buffer.from(lastOf(m.calls(), 'checks-key'), 'base64').toString();
+    expect(privateKey).toContain('BEGIN OPENSSH PRIVATE KEY');
+    const keyFile = join(m.root, 'received-key');
+    writeFileSync(keyFile, privateKey, { mode: 0o600 });
+    const derived = spawnSync('ssh-keygen', ['-y', '-f', keyFile], { encoding: 'utf8' }).stdout.trim().split(' ');
+    expect(lines[1]).toContain(`${derived[0]} ${derived[1]} `);
+    expect(lastOf(m.calls(), 'checks-hostkey')).toBe(HOST_KEY);
+    expect(lastOf(m.calls(), 'checks-user')).toMatch(/^[a-z_][a-z0-9_-]*$/);
+    expect(lastOf(m.calls(), 'checks-port')).toBe('2222');
+    expect(m.calls()).toMatch(/wslenv=AIO_WORKER_CHECKS_KEY:AIO_WORKER_CHECKS_HOSTKEY:AIO_WORKER_CHECKS_USER:AIO_WORKER_CHECKS_PORT:AIO_WORKER_TOKEN:/);
+    // The private half is never printed, and no copy of the pair stays on this computer.
+    expect(ran.stdout + ran.stderr).not.toContain(lastOf(m.calls(), 'checks-key'));
+    expect(ran.stdout + ran.stderr).not.toContain('placeholder-token');
+    expect(readdirSync(join(m.base, 'devapps')).filter(name => name.startsWith('winkey.'))).toEqual([]);
+  });
+
+  it('removes that port\'s key, and only that port\'s, when the worker is stopped (and for a port that merely starts with the same digits)', () => {
+    const m = machine();
+    writeFileSync(m.authorized, `${OTHER_KEY}\n`);
+    expect(start(m, '4500').status).toBe(0);
+    expect(start(m, '45000').status).toBe(0);
+    expect(keyLines(m.authorized)).toHaveLength(2);
+    const stopped = m.run(['devapp-worker-stop', '4500']);
+    expect(resultOf(stopped.stdout)).toMatchObject({ status: 'stopped', processGone: true, folderGone: true });
+    const left = keyLines(m.authorized);
+    expect(left).toHaveLength(1);
+    expect(left[0]).toContain('aio-lt-winworker-45000-');
+    expect(readFileSync(m.authorized, 'utf8')).toContain(OTHER_KEY);
+    // A stop with nothing to remove is harmless, and a second stop of the other port clears the rest.
+    expect(m.run(['devapp-worker-stop', '4500']).status).toBe(0);
+    expect(m.run(['devapp-worker-stop', '45000']).status).toBe(0);
+    expect(keyLines(m.authorized)).toEqual([]);
+    expect(readFileSync(m.authorized, 'utf8')).toBe(`${OTHER_KEY}\n`);
+  });
+
+  it('gives the key back when the Windows side fails, and when it only joined a worker that already holds its own', () => {
+    for (const result of ['{"status":"failed","reason":"Windows cannot reach ssh on the Linux space","processGone":true,"folderGone":true,"nodeId":null}',
+      '{"status":"ready","joined":true,"nodeId":"11111111-2222-4333-8444-555555555555","name":"w","remoteChecks":true}']) {
+      const m = machine();
+      const ran = start(m, '4500', { FAKE_START_RESULT: result });
+      expect(ran.status).toBe(0);
+      expect(keyLines(m.authorized), result).toEqual([]);
+    }
+    // A worker that joined keeps the key of its first start.
+    const m = machine();
+    expect(start(m).status).toBe(0);
+    const first = keyLines(m.authorized);
+    start(m, '4500', { FAKE_START_RESULT: '{"status":"ready","joined":true,"nodeId":"11111111-2222-4333-8444-555555555555","name":"w","remoteChecks":true}' });
+    expect(keyLines(m.authorized)).toEqual(first);
+  });
+
+  it('refuses, naming why and authorizing nothing, when this Linux space is not set up as a test machine', () => {
+    const noSshd = machine(true, false);
+    const ran = start(noSshd);
+    expect(resultOf(ran.stdout)).toMatchObject({ status: 'failed', reason: expect.stringMatching(/host key/) });
+    expect(keyLines(noSshd.authorized)).toEqual([]);
+    expect(noSshd.calls()).not.toContain('action=start');
+    const noPort = machine();
+    writeFileSync(join(noPort.root, 'sshd', 'sshd_config.d', '10-harness-checks.conf'), 'PasswordAuthentication no\n');
+    expect(resultOf(start(noPort).stdout)).toMatchObject({ status: 'failed', reason: expect.stringMatching(/ssh port/) });
+    expect(keyLines(noPort.authorized)).toEqual([]);
+  });
+
+  it('refuses any option but linux-space before anything happens, and without it makes no key and passes no remote-checks settings', () => {
+    const m = machine();
+    const bad = m.run(['devapp-worker-start', '4500', '49791', '-', '100.64.0.7', '-', 'anywhere'], 'placeholder-token\n');
+    expect(bad.status).toBe(4);
+    expect(bad.stderr).toContain('linux-space');
+    expect(m.calls()).toBe('');
+    const plain = m.run(['devapp-worker-start', '4500', '49791', '-', '100.64.0.7'], 'placeholder-token\n');
+    expect(plain.status).toBe(0);
+    expect(existsSync(m.authorized)).toBe(false);
+    expect(lastOf(m.calls(), 'checks-key')).toBe('');
+    expect(m.calls()).not.toContain('AIO_WORKER_CHECKS');
+  });
+
+  it('is not turned on by an AIO_WORKER_CHECKS left in the environment', () => {
+    const m = machine();
+    const ran = m.run(['devapp-worker-start', '4500', '49791', '-', '100.64.0.7'], 'placeholder-token\n', { AIO_WORKER_CHECKS: 'linux-space' });
+    expect(ran.status).toBe(0);
+    expect(existsSync(m.authorized)).toBe(false);
+  });
+});
+
 describe('remote-run.sh devapp-worker-hold and devapp-worker-resume', () => {
   it('asks the Windows side to hold and to resume, for that port only, and passes its answer on', () => {
     const { run, calls } = machine();
@@ -172,6 +291,25 @@ describe('the Windows worker script text', () => {
 
   it('holds no single quote, which would end the string it is sent in', () => {
     expect(script).not.toContain("'");
+  });
+
+  it('writes the remote-checks config in the worker\'s own folder, proves the key, and points only the worker at it', () => {
+    // Everything it reads from the Linux side is checked again here, before it reaches a file.
+    expect(script).toContain('$checksKey -notmatch "^[A-Za-z0-9+/=]{1,4000}$"');
+    expect(script).toContain('$checksHostKey -notmatch "^ssh-ed25519 [A-Za-z0-9+/=]{1,200}$"');
+    expect(script).toContain('$checksUser -notmatch "^[a-z_][a-z0-9_-]{0,31}$"');
+    // Every file is under the worker's folder, which the stop removes; the PC user's real profile is never written.
+    expect(script).toContain('$checksDir = "$root\\remote-checks"');
+    expect(script).not.toMatch(/USERPROFILE|\.ai-orchestrator|\$HOME/);
+    expect(script).toContain('$env:AIO_REMOTE_CHECKS_DIR = "$root\\remote-checks"');
+    // The key is for its owner alone and is proved before the worker starts.
+    expect(script).toContain('icacls.exe $keyFile /inheritance:r /grant:r');
+    expect(script).toContain('echo aio-remote-checks-ok');
+    expect(script).toContain('StrictHostKeyChecking yes');
+    // A running worker is only joined when it has (or lacks) a config as this start wants.
+    expect(script).toContain('$haveChecks -eq $wantChecks');
+    // The label a run prints (the originating check expects "the Windows PC's Linux space").
+    expect(script).toContain('label = ("the Windows PC" + [char]39 + "s Linux space")');
   });
 
   it('has a hold and a resume that keep the folder, and a start that installs the stand-in in the worker\'s own command folder only', () => {
