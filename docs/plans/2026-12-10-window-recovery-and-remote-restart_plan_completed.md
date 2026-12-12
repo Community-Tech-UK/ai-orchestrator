@@ -67,4 +67,4 @@ Recommendation: **2**, adding 4 later only if James wants to restart from away. 
 
 ## Live test
 
-Deferred to `2026-12-10-window-recovery-and-remote-restart_plan_livetest.md` (written; nine checks, including four for the command line, not yet run).
+Deferred to `2026-12-10-window-recovery-and-remote-restart_plan_livetest_completed.md` (written; nine checks, including four for the command line, not yet run).
