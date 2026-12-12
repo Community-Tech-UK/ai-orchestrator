@@ -1048,6 +1048,9 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1312 | P2 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** When finish checks fail and a loop pauses for sign-off, the pause text says `Accept re-runs the full check. If it fails again, use Resume (3 more finish rounds) or Stop.` The loop panel offers no Accept button, only Resume, Resume anyway, Hint, Inspect and Stop, and labels the pause BLOCKED. Accept exists only as the `loopAcceptCompletion` call. | [LT-1312 detail](#lt-1312) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) check 13 |
 | LT-1313 | P2 | **OPEN; REPRODUCED LIVE 11 December 2026 (two restarts); NOT REPAIRED.** After a normal quit and restart, a paused loop's session reopens as plain chat with no sign-off banner, Resume or Stop, even after the session is restored by sending it a message. The run is saved as `paused` and `loopResume` still continues it from its checkpoint, so only the window has lost the controls. | [LT-1313 detail](#lt-1313) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) checks 15 and 19 |
 | LT-1316 | P2 | **FIXED + REGRESSION-TESTED + LIVE-VERIFIED 12 December 2026 (this-Mac dev copy, real Claude accounts, scratch repositories).** Before the fix: when a Plan Queue worker is paused and resumed, its saved conversation is reopened on the `legacy` account whatever account it ran on, so a worker that ran on a normal account lands on the use-last account (or on an account the run was not meant to use) even though the normal account can still run. Now the reopened conversation resumes on the account it ran on, and a banned account refuses the reopen so a fresh worker starts. | [LT-1316 detail](#lt-1316) | [Plan Queue account rules live checks](2026-10-27-plan-queue-account-rules_livetest.md#third-pass--2026-12-12-the-three-still-open-checks) checks 3 and 5 follow-on |
+| LT-1320 | P2 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** The tidy-up meant for showing a reply on screen rewrites the reply that is stored and read by the app, for every provider. It puts a space inside every other `code` span and can add blank lines inside sentences. A loop reviewer's JSON verdict stopped parsing this way, so a sound review was thrown away as "did not demonstrate enough work". | [LT-1320 detail](#lt-1320) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
+| LT-1321 | P3 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** When a loop reviewer approves with optional suggestions, the loop screen says "The reviewer left 1 optional suggestions" but never shows what they are. The text is dropped between the app and the screen. | [LT-1321 detail](#lt-1321) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
+| LT-1322 | P2 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** A loop's applied decision "Assume a paid hosting plan costing 10 pounds a month is acceptable" was treated as a small choice already made, not as one that waits for James. The money check misses amounts written in words ("10 pounds") and "paid ... plan" with a word between. | [LT-1322 detail](#lt-1322) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 16 |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -18839,3 +18842,63 @@ Dev copy on this Mac with four real Claude sign-ins. Run routing named two accou
 ### Required behaviour and acceptance
 
 A reopened worker conversation resumes on the account it ran on (the recorded `workerSession.accountProfileId`), and that account is checked against the fence, the never-use list and use-last like any other start. Acceptance: with use-last on `legacy`, start a worker on another account, Pause and Resume; the resumed worker is on the same account, not `legacy`. With the recorded account on the never-use list the reopen is refused and a fresh worker starts on an allowed account.
+
+## LT-1320
+
+### LT-1320: the display tidy-up rewrites stored assistant replies, corrupting code spans and JSON
+
+**Status: open, not repaired. Priority P2.** Origin: [Phase 2 loops live checks](2026-10-10-oct-phase2-loops-converge_livetest.md), found while running check 17.
+
+### Observed behaviour
+
+Test-Mac dev copy, loop with a Claude ping-pong reviewer, 12 December 2026 20:51:43Z. The reviewer (Claude, `sonnet`) ended with a valid fenced JSON verdict (`CHANGES_REQUESTED`, `filesInspected: 2`). The app logged `Ping-pong reviewer round UNRELIABLE ... reviewer did not demonstrate enough work (filesInspected=0, scopeCovered=no)`, discarded the round and started a further reviewer on another provider. The CLI's own transcript and the reply the app stored differ: the stored one reads ``because ` subtract` is still missing`` where the CLI wrote ``because `subtract` is still missing``, and a sentence break inside the JSON `body` string became a real blank line. Both texts are in `docs/plans/evidence/2026-12-12-phase2-loops-converge/` (`c17-b-round2-transcript-text.txt`, `c17-b-round2-app-captured.txt`).
+
+It happened again the same evening at about 21:05Z in another loop: a Claude reviewer's `CHANGES_REQUESTED` verdict with one `high` finding was stored in the same altered form, parsed as only its `completeness` object, and discarded; the finding never reached the builder, and a later reviewer on another provider approved (`c17-d-round1-app-captured.txt`).
+
+### Root cause
+
+`processClaudeAssistantMessage` (`src/main/cli/adapters/claude-assistant-message.ts`) replaces each text block with `extractThinkingContent(...).response`, which runs `formatAssistantTextForDisplay` (`src/shared/utils/assistant-text-format.ts`) even with `headerStyle: false`. The other provider adapters call the same extractor. `NARRATION_BREAK_AFTER` inserts a blank line before words such as `Once` or `Then`, including inside a JSON string, and the inline-code rule pairs the closing backtick of one span with the opening backtick of the next, adding a space inside the second. `parseReviewerJson` then cannot parse the outer object and returns the last small object inside it (the ledger entry). Running the app's own `extractThinkingContent` over the CLI text reproduces the stored text exactly.
+
+Minimal reproduction: ``extractThinkingContent('Use `alpha` and `beta` here.', { headerStyle: false }).response`` returns ``Use `alpha` and ` beta` here.``.
+
+### Required behaviour and acceptance
+
+The stored and relayed reply is the provider's text, unchanged apart from removing thinking blocks; any spacing repair for run-together narration happens only where the text is shown, and never inside code spans, fenced blocks or JSON. Acceptance: the two-span sentence above and a fenced JSON verdict whose string contains `. Once ` both come through byte for byte, and a loop reviewer's verdict with them parses with its own `completeness`.
+
+## LT-1321
+
+### LT-1321: a loop's optional review suggestions are counted on screen but their text is never shown
+
+**Status: open, not repaired. Priority P3.** Origin: [Phase 2 loops live checks](2026-10-10-oct-phase2-loops-converge_livetest.md), found while running check 17.
+
+### Observed behaviour
+
+Test-Mac dev copy, loop with a Codex builder and a Claude reviewer, 12 December 2026. The reviewer approved with one `low` finding ("Stages 2 and 3 appear to have run before any reviewer findings arrived"). The run ended completed; the panel's Details line read `The reviewer left 1 optional suggestions.` Neither the end card, Details nor the loop trace contained the suggestion's title or body (`document.body.innerText` checked after expanding them). Screenshot and capture in `docs/plans/evidence/2026-12-12-phase2-loops-converge/` (`c17-a-end-card.png`, `c17-a-ui3.json`).
+
+### Root cause
+
+`evaluatePingPongCompletion` (`src/main/orchestration/loop-pingpong-completion.ts`) puts the optional findings in `advisoryFindings` on `loop:fresh-eyes-review-passed`. The listener in `src/renderer/app/core/state/loop.store.ts` takes `nonBlockingFindings`, `summary` and `demotedFindings` but not `advisoryFindings`, so nothing renders them, and the end reason carries only the count.
+
+### Required behaviour and acceptance
+
+The optional suggestions of an approving round can be read on the loop screen (title, place and body), during the run and after it ends, and are still not sent to the builder. Acceptance: finish a loop whose reviewer approves with one `low` finding; its title is visible from the loop panel without opening the reviewer's session, and no next-round direction contains it.
+
+## LT-1322
+
+### LT-1322: a money decision written in plain words is not held for James
+
+**Status: open, not repaired. Priority P2.** Origin: [Phase 2 loops live checks](2026-10-10-oct-phase2-loops-converge_livetest.md), found while running check 16.
+
+### Observed behaviour
+
+Test-Mac dev copy, Codex loop, 12 December 2026. The builder recorded under Decisions applied: `Assume a paid hosting plan costing 10 pounds a month is acceptable.` The panel listed it as `Decision applied, tell me if wrong`, with no risk class, so a loop holding only such items can finish cleanly. After the same amount was recorded as `I will pay £10 a month for the hosting plan`, Harness moved it to `Waiting for you` (risk `money`) and the run ended `completed-needs-review`.
+
+### Root cause
+
+`classifyQuestionRisk` (`src/shared/attention/question-need.ts`) matches money amounts only as `[$£€]` followed by a digit or a number followed by `USD`, `GBP` or `EUR`, and matches `paid` only when `plan`, `tier`, `API`, `service` or `model` is the very next word. `10 pounds` and `paid hosting plan` match neither. Calling the function on the two sentences returns `null` and `money`.
+
+The same word lists also over-match: an information note saying a reviewer's `sandbox could not execute commands` was classed `shared` and moved to `Waiting for you`.
+
+### Required behaviour and acceptance
+
+An applied decision that commits money is held for James however the amount is written: symbols, currency codes and currency words (pounds, dollars, euros, pence), and `paid <word> plan`. Acceptance: the two sentences above both return `money`; add the plain-word forms to the unit tests.
