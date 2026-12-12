@@ -550,6 +550,7 @@ sections below. The historical reproduction remains unchanged.
 | LT-1115 | P3 | **SOURCE FIX VERIFIED 2026-11-12 by unit test; live recheck needs the rebuilt app.** Refusing a mail draft on a read-only Microsoft account said "Calendar mutation is not permitted…" and quoted the internal account key. Message is now neutral and key-free. | [LT-1115 detail](#lt-1115) | [Plugins and connectors livetest](2026-10-26-plugins-cleanup-and-global-connectors_livetest.md) |
 | LT-1116 | P3 | **OPEN, reproduced 2026-11-12 (not part of the connectors plan).** The app-shell Remote Terminal drawer keeps keyboard-focusable controls at the bottom edge of the window (input at 887-913 px in a 900 px window), so Tab lands on a control that is partly or wholly off screen. | [LT-1116 detail](#lt-1116) | [Plugins and connectors livetest](2026-10-26-plugins-cleanup-and-global-connectors_livetest.md) |
 | LT-1117 | P2 | **SOURCE FIX VERIFIED 2026-11-12 in the dev app; shipped build pending.** At 200 percent zoom, Tab into a tall text box on the MCP page (the connector form's Headers box) scrolled only its first line into view: 38 of 80 px showed. Fixed with `scroll-padding-bottom` on the page; every stop in both Tab directions is now fully visible. | [LT-1117 detail](#lt-1117) | [Plugins and connectors livetest](2026-10-26-plugins-cleanup-and-global-connectors_livetest.md) |
+| LT-1317 | P3 | **OPEN, reproduced 2026-12-12 (not part of the connectors plan).** At 200 percent zoom the app shell's side menu becomes a horizontal strip that does not scroll to a focused link, so Tab and Shift+Tab stop on links 40 to 59 percent visible. | [LT-1317 detail](#lt-1317) | [Plugins and connectors livetest](2026-10-26-plugins-cleanup-and-global-connectors_livetest.md) |
 | LT-1123 | P3 | **OPEN, reproduced 2026-11-14 (also in the 2026-11-13 run).** The MiMo livetest asks for the account to show in both the session header and the composer. The header has no account chip by design (a spec asserts the one-row header has none), so that clause cannot pass as written. The original campaign filed this as "LT-1088", an id the register already uses for the RTK hook defect. | [LT-1123 detail](#lt-1123) | [MiMo account-state live checks](2026-10-27-mimo-account-state-remediation_livetest.md) |
 | LT-1122 | P3 | **OPEN, reproduced 2026-11-14; user-visible effect not confirmed.** An explicit account switch on a hibernated MiMo session is queued, but the switch call does not return until the session is woken (it did so at 73 s in the receipt). Whether the composer's account control stays busy or looks stuck for that time was not checked. | [LT-1122 detail](#lt-1122) | [MiMo account-state live checks](2026-10-27-mimo-account-state-remediation_livetest.md) |
 | LT-1124 | P2 | **NOT REPRODUCED ON CURRENT SOURCE; source already guarded; rebuilt-app recheck pending.** In a dev app built before the branch picked up the main-branch guard, the idle monitor tried to respawn a hibernated MiMo session twice (`Illegal lifecycle transition blocked: hibernated to initializing`), raising `restartCount` from 1 to 3 and then logging `Recovery attempts exhausted`. The branch source now skips hibernating and hibernated sessions at three points, with a passing spec. | [LT-1124 detail](#lt-1124) | [MiMo account-state live checks](2026-10-27-mimo-account-state-remediation_livetest.md) |
@@ -13013,6 +13014,31 @@ Not investigated. The drawer is in the app shell, outside the plugins and connec
 
 Either the drawer is fully visible when focused or its controls are not focusable while it is closed. Acceptance: Tab
 from the last page control never lands on a control outside the window.
+
+## LT-1317
+
+### LT-1317 — at 200 percent zoom Tab lands on a side-menu link that is partly outside the window
+
+**Status: open.**
+
+### Observed behaviour
+
+Dev app from the connectors branch, 200 percent zoom emulated (700 x 450 CSS pixels), Plugins page, 12 December 2026,
+Tab and Shift+Tab as real key events over CDP. The app shell's left menu turns into a horizontal strip 66 px tall and
+700 px wide (scrollable width 1492 px). Tab reaches "Agents & models" at 622-753 px, so 59 percent is visible; in the
+reverse direction "Automations" showed 41 percent and "Collapse navigation" 40 percent. Still the same after 1.4 s, so
+not a scroll still in progress. The strip's scroll position stayed at 0 after the focus, and calling `focus()` on the
+link from script did not scroll it either. Every Plugins and connector control was fully visible in the same run.
+
+### Root cause
+
+Not investigated. The strip belongs to the app shell (`control-surface-shell.component.scss`, `.control-nav`), outside
+the plugins and connectors work.
+
+### Required behaviour and acceptance
+
+A link that takes keyboard focus is fully inside the window, by scrolling the strip. Acceptance: at 200 percent zoom,
+Tab and Shift+Tab through the shell menu never stop on a link less than fully visible.
 
 ## LT-1117
 
