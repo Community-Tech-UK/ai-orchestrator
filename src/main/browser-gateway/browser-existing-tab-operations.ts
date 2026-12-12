@@ -499,8 +499,7 @@ export class BrowserExistingTabOperations {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      // A cached copy would hide the pop-up now holding the page.
-      if (!useCachedFallback || message.startsWith('browser_dialog_open')) {
+      if (!useCachedFallback || cachedCopyMustNotAnswer(message)) {
         return this.deps.result({
           context: request,
           profileId: attachment.profileId,
@@ -599,8 +598,8 @@ export class BrowserExistingTabOperations {
         data: value,
       });
     } catch (error) {
-      if (!attachment.screenshotBase64) {
-        const message = error instanceof Error ? error.message : String(error);
+      const message = error instanceof Error ? error.message : String(error);
+      if (!attachment.screenshotBase64 || cachedCopyMustNotAnswer(message)) {
         return this.deps.result({
           context: request,
           profileId: attachment.profileId,
@@ -613,7 +612,9 @@ export class BrowserExistingTabOperations {
           reason: message === 'browser_extension_screenshot_result_invalid'
             ? 'existing_tab_screenshot_unavailable'
             : message,
-          summary: `Existing-tab live screenshot failed and no cached screenshot is available: ${message}`,
+          summary: attachment.screenshotBase64
+            ? `Existing-tab live screenshot failed: ${message}`
+            : `Existing-tab live screenshot failed and no cached screenshot is available: ${message}`,
           origin: originDecision.origin,
           url: attachment.url,
           data: null,
@@ -681,6 +682,16 @@ function refreshTabAttachOptions(
       ? { extensionInstanceId: attachment.extensionInstanceId }
       : {}),
   };
+}
+
+/**
+ * A refusal the cached copy must not answer in place of the live tab: a pop-up
+ * now holding the page, or a tab another session holds. The tab list sends
+ * every tab's page text to every connected Harness, so answering from the
+ * cache would hand one session a tab another session holds.
+ */
+function cachedCopyMustNotAnswer(message: string): boolean {
+  return message.startsWith('browser_dialog_open') || message.startsWith('browser_tab_held_by_another_session');
 }
 
 function extensionCommandCallerTimeoutMs(executionTimeoutMs: number): number {
