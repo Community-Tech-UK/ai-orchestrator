@@ -158,6 +158,8 @@ export interface InstanceStateUpdatePayload {
    * outlives the turn that started it. null clears; undefined preserves.
    */
   backgroundWork?: InstanceBackgroundWork | null;
+  /** When Claude's own pending wake-up is due (epoch ms). null clears; undefined preserves. */
+  wakeupDueAt?: number | null;
   /** Live native helpers, including foreground agents. null clears; undefined preserves. */
   nativeHelpers?: NativeHelperSummary | null;
   /** Claude/Codex account-pool profile the session runs on; undefined preserves. */

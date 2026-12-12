@@ -186,9 +186,9 @@ describe('InstanceTerminationCoordinator — deliberate terminate vs unexpected 
     deps.emitSystemOutput = vi.fn();
     const coordinator = new InstanceTerminationCoordinator(deps);
     await coordinator.terminateInstance(instance.id, true);
-    expect(instance.outputBuffer.filter(message => message.content.includes('wake-up pending'))).toHaveLength(1);
+    expect(instance.outputBuffer.filter(message => message.content.includes('wake-up will not happen'))).toHaveLength(1);
     expect(deps.emitSystemOutput).toHaveBeenCalledOnce();
-    expect(archiveInstance.mock.calls[0][0].outputBuffer.some((message: { content: string }) => message.content.includes('wake-up pending'))).toBe(true);
+    expect(archiveInstance.mock.calls[0][0].outputBuffer.some((message: { content: string }) => message.content.includes('wake-up will not happen'))).toBe(true);
     coordinator.warnLostWakeup(instance.id, instance);
     expect(deps.emitSystemOutput).toHaveBeenCalledOnce();
   });

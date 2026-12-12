@@ -280,17 +280,23 @@
   min-width: 0;
 }
 
-/* Finished / Failed: the unread mark as a word, shown until the session is opened. */
+/* Finished: a solid blue dot, shown until the session is opened (James, 12 Dec 2026). */
+.unread-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #60A5FA;
+  flex-shrink: 0;
+  animation: unread-fade-in 200ms ease-out;
+}
+
+/* Failed: the unread mark as a word, shown until the session is opened. */
 .row-state {
   flex-shrink: 0;
   font-size: 11px;
   font-weight: 600;
-  color: #60A5FA;
-  animation: unread-fade-in 200ms ease-out;
-}
-
-.row-state.failed {
   color: var(--warning-color, #f59e0b);
+  animation: unread-fade-in 200ms ease-out;
 }
 
 /* Clock badge marking automation-born sessions, mirroring Codex's

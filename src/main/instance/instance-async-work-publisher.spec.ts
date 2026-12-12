@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { InstanceAsyncWorkRegistry } from './instance-async-work-registry';
-import { bindInstanceAsyncWorkPublisher } from './instance-async-work-publisher';
+import { bindInstanceAsyncWorkPublisher, bindSelfWakeupPublisher } from './instance-async-work-publisher';
+import { SelfWakeupTracker } from './self-wakeup-tracker';
 
 describe('bindInstanceAsyncWorkPublisher', () => {
   it('publishes background work as it starts and clears', () => {
@@ -33,4 +34,20 @@ describe('bindInstanceAsyncWorkPublisher', () => {
     unbind();
   });
 
+  it('publishes Claude\'s pending wake-up and its clear', () => {
+    const tracker = new SelfWakeupTracker({ load: () => ({}), save: () => undefined });
+    const queueInstanceUpdate = vi.fn();
+    const unbind = bindSelfWakeupPublisher(tracker, { queueInstanceUpdate });
+    const now = Date.now();
+    tracker.observe('i1', { kind: 'requested', toolUseId: 't1', requestedAt: now, delaySeconds: 60, dueAt: now + 60_000, reason: '' });
+    tracker.observe('i1', { kind: 'stopped', toolUseId: 't2', requestedAt: now });
+    unbind();
+    tracker.observe('i1', { kind: 'requested', toolUseId: 't3', requestedAt: now, delaySeconds: 60, dueAt: now + 60_000, reason: '' });
+    tracker.dispose();
+
+    expect(queueInstanceUpdate.mock.calls).toEqual([
+      ['i1', { wakeupDueAt: now + 60_000 }],
+      ['i1', { wakeupDueAt: null }],
+    ]);
+  });
 });

@@ -5,9 +5,13 @@ import {
   type InstanceAsyncWorkChangedEvent,
   type InstanceAsyncWorkRegistry,
 } from './instance-async-work-registry';
+import { getSelfWakeupTracker, type SelfWakeupTracker } from './self-wakeup-tracker';
 
 export interface InstanceAsyncWorkPublisherHost {
-  queueInstanceUpdate(instanceId: string, update: { backgroundWork: InstanceBackgroundWork | null }): void;
+  queueInstanceUpdate(
+    instanceId: string,
+    update: { backgroundWork?: InstanceBackgroundWork | null; wakeupDueAt?: number | null },
+  ): void;
 }
 
 /**
@@ -26,11 +30,21 @@ export function bindInstanceAsyncWorkPublisher(
   return () => registry.off('work:changed', onChanged);
 }
 
+/** The same for Claude's own wake-up timer: a session waiting on one has not finished either. */
+export function bindSelfWakeupPublisher(tracker: SelfWakeupTracker, host: InstanceAsyncWorkPublisherHost): () => void {
+  return tracker.onChange((instanceId, dueAt) => host.queueInstanceUpdate(instanceId, { wakeupDueAt: dueAt }));
+}
+
 let unbind: (() => void) | null = null;
 
 export function initializeInstanceAsyncWorkPublisher(host: InstanceAsyncWorkPublisherHost): void {
   unbind?.();
-  unbind = bindInstanceAsyncWorkPublisher(getInstanceAsyncWorkRegistry(), host);
+  const unbindWork = bindInstanceAsyncWorkPublisher(getInstanceAsyncWorkRegistry(), host);
+  const unbindWakeups = bindSelfWakeupPublisher(getSelfWakeupTracker(), host);
+  unbind = () => {
+    unbindWork();
+    unbindWakeups();
+  };
   registerCleanup(() => {
     unbind?.();
     unbind = null;

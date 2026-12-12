@@ -129,7 +129,7 @@ export const PARK_REASON_HELP: Record<PlanQueueParkReason, PlanQueueParkReasonHe
   'needs-setup': {
     label: 'Something is missing on this computer',
     meaning: 'The reviewer could not pass the work because something it needs is not set up here. It is not a code problem, so no new worker round was started.',
-    next: 'The details name what is missing. Set it up, then Resume. Merge without checks adds the work as it is.',
+    next: 'The details name what is missing. Go with your recommendations has an agent build it and check the work again. You can also set it up yourself, then Resume. Merge without checks adds the work as it is.',
     actions: ['see-findings', 'resume', 'merge-without-checks', 'discard'],
   },
   'needs-james': {

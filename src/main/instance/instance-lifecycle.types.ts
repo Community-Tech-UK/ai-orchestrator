@@ -79,6 +79,7 @@ export interface LifecycleDependencies {
       provider?: Instance['provider'];
       desiredRuntime?: Instance['desiredRuntime'] | null;
       backgroundWork?: Instance['backgroundWork'] | null;
+      wakeupDueAt?: number | null;
     },
   ) => void;
   serializeForIpc: (instance: Instance) => Record<string, unknown>;

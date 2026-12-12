@@ -40,7 +40,7 @@ describe('hibernation pending wakeup warning', () => {
 
     await manager.hibernateInstance(instance.id);
     expect(instance.status).toBe('hibernated');
-    expect(saved).toEqual(['This session ended while Claude had a wake-up pending; it will not happen.']);
+    expect(saved).toEqual(['Claude stopped running before its wake-up was due, so the wake-up will not happen.']);
     expect(output).toHaveBeenCalledOnce();
     expect(mocks.startTracking.mock.invocationCallOrder[0]).toBeLessThan(adapter.removeAllListeners.mock.invocationCallOrder[0]);
     coordinator.warnLostWakeup(instance.id, instance);

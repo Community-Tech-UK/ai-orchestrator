@@ -485,6 +485,8 @@ export interface Instance extends AutomationAuthorityScope {
   waitReason?: InstanceWaitReason;
   /** Live provider-owned background work; see {@link InstanceBackgroundWork}. */
   backgroundWork?: InstanceBackgroundWork;
+  /** When Claude's own pending wake-up is due (epoch ms); an idle session with this set is still waiting. */
+  wakeupDueAt?: number;
   /** Transient native helper activity for the currently attached adapter. */
   nativeHelpers?: NativeHelperSummary;
   /** Replacement instance id when this instance has been superseded by edit/fork. */

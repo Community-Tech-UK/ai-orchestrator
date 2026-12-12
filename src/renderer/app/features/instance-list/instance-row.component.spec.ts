@@ -622,6 +622,41 @@ describe('InstanceRowComponent — waiting on background work', () => {
     expect(badge().classList).not.toContain('provider-background-waiting');
   });
 
+  it('marks an idle session waiting on its own wake-up, and says when it wakes', () => {
+    const dueAt = new Date(2026, 11, 12, 0, 49).getTime();
+    fixture.componentInstance.instance.set(makeInstance({ status: 'idle', hasUnreadCompletion: true, wakeupDueAt: dueAt }));
+    fixture.detectChanges();
+
+    const time = new Date(dueAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    expect(badge().classList).toContain('provider-background-waiting');
+    expect(fixture.nativeElement.querySelector('.unread-dot')).toBeNull();
+    expect(indicatorLabel()).toBe(`Claude · Waiting to wake up at ${time}`);
+    const rowLabel = (fixture.nativeElement.querySelector('.instance-row') as HTMLElement).getAttribute('aria-label');
+    expect(rowLabel).toContain(`waiting to wake up at ${time}`);
+  });
+
+  it('names background tasks and the wake-up together', () => {
+    const dueAt = new Date(2026, 11, 12, 0, 49).getTime();
+    fixture.componentInstance.instance.set(makeInstance({
+      status: 'ready',
+      backgroundWork: { count: 1, since: Date.now() },
+      wakeupDueAt: dueAt,
+    }));
+    fixture.detectChanges();
+
+    const time = new Date(dueAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    expect(indicatorLabel()).toContain('Waiting on 1 background task');
+    expect(indicatorLabel()).toContain(`wakes up at ${time}`);
+  });
+
+  it('lets the busy spinner win while the woken turn runs', () => {
+    fixture.componentInstance.instance.set(makeInstance({ status: 'busy', wakeupDueAt: Date.now() }));
+    fixture.detectChanges();
+
+    expect(badge().classList).toContain('provider-busy');
+    expect(badge().classList).not.toContain('provider-background-waiting');
+  });
+
   it('shows nothing extra for an idle session with no background work', () => {
     fixture.componentInstance.instance.set(makeInstance({ status: 'idle' }));
     fixture.detectChanges();
@@ -768,7 +803,7 @@ describe('InstanceRowComponent — phone-app member label', () => {
   });
 });
 
-/** One state per row: the words Finished and Failed replace the unread dot, until the session is opened. */
+/** One state per row: a blue dot for Finished and the word Failed, until the session is opened. */
 describe('InstanceRowComponent — one state per row', () => {
   let fixture: ComponentFixture<HostComponent>;
   let toolLoopAlerts: Set<string>;
@@ -796,33 +831,36 @@ describe('InstanceRowComponent — one state per row', () => {
     fixture.detectChanges();
   }
   const word = () => fixture.nativeElement.querySelector('.row-state') as HTMLElement | null;
+  const finishedDot = () => fixture.nativeElement.querySelector('.unread-dot') as HTMLElement | null;
   const dot = () => fixture.nativeElement.querySelector('.attention-overlay-dot');
   const badge = () => fixture.nativeElement.querySelector('.provider-badge') as HTMLElement;
   /**
-   * Every state mark the row can carry: the word, the attention dot, the
-   * hibernated dot and a ring on the badge (busy, loop or background work).
-   * The badge counts once however many ring classes it has.
+   * Every state mark the row can carry: the Finished dot, the Failed word, the
+   * attention dot, the hibernated dot and a ring on the badge (busy, loop or
+   * background work). The badge counts once however many ring classes it has.
    */
   const marks = () => fixture.nativeElement.querySelectorAll(
-    '.row-state, .attention-overlay-dot, .hibernated-overlay-dot, .provider-busy, .provider-looping, .provider-background-waiting',
+    '.unread-dot, .row-state, .attention-overlay-dot, .hibernated-overlay-dot, .provider-busy, .provider-looping, .provider-background-waiting',
   ).length;
 
-  it('says Finished for an unread completion and drops it once the session has been opened', () => {
+  it('shows a blue dot named Finished for an unread completion and drops it once the session has been opened', () => {
     show({ status: 'idle', hasUnreadCompletion: true });
-    expect(word()?.textContent?.trim()).toBe('Finished');
-    expect(word()?.classList).not.toContain('failed');
-    expect(fixture.nativeElement.querySelector('.unread-dot')).toBeNull();
+    expect(finishedDot()?.getAttribute('aria-label')).toBe('Finished, not opened yet');
+    expect(finishedDot()?.textContent).toBe('');
+    // The row is one button, so its own name is what a screen reader announces.
+    expect(fixture.nativeElement.querySelector('.instance-row').getAttribute('aria-label')).toContain('finished, not opened yet');
+    expect(word()).toBeNull();
     expect(marks()).toBe(1);
 
     show({ status: 'idle', hasUnreadCompletion: false });
-    expect(word()).toBeNull();
+    expect(finishedDot()).toBeNull();
     expect(marks()).toBe(0);
   });
 
   it('says Failed for an unread error and drops it once the session has been opened', () => {
     show({ status: 'error', hasUnreadCompletion: true });
     expect(word()?.textContent?.trim()).toBe('Failed');
-    expect(word()?.classList).toContain('failed');
+    expect(finishedDot()).toBeNull();
     expect(marks()).toBe(1);
 
     show({ status: 'error', hasUnreadCompletion: false });
@@ -831,7 +869,7 @@ describe('InstanceRowComponent — one state per row', () => {
 
   it('shows only the attention dot for a session that needs you, even when it is unread', () => {
     show({ status: 'waiting_for_input', hasUnreadCompletion: true });
-    expect(word()).toBeNull();
+    expect(finishedDot()).toBeNull();
     expect(dot()).not.toBeNull();
     expect(marks()).toBe(1);
   });
@@ -839,14 +877,14 @@ describe('InstanceRowComponent — one state per row', () => {
   it('shows the attention dot for a session the Needs you list holds, whatever its status', () => {
     needsYouIds.set(new Set(['inst-1']));
     show({ status: 'idle', hasUnreadCompletion: true });
-    expect(word()).toBeNull();
+    expect(finishedDot()).toBeNull();
     expect(dot()).not.toBeNull();
   });
 
   it('shows only the spinner for a working session that is unread', () => {
     show({ status: 'busy', hasUnreadCompletion: true });
     expect(badge().classList).toContain('provider-busy');
-    expect(word()).toBeNull();
+    expect(finishedDot()).toBeNull();
     expect(dot()).toBeNull();
     expect(marks()).toBe(1);
   });
@@ -871,14 +909,21 @@ describe('InstanceRowComponent — one state per row', () => {
     fixture.componentInstance.isLooping.set(true);
     show({ status: 'idle', hasUnreadCompletion: true });
     expect(badge().classList).toContain('provider-looping');
-    expect(word()).toBeNull();
+    expect(finishedDot()).toBeNull();
     expect(marks()).toBe(1);
   });
 
   it('shows only the background-work ring for an unread session that still owns background work', () => {
     show({ status: 'idle', hasUnreadCompletion: true, backgroundWork: { count: 1, since: Date.now() } });
     expect(badge().classList).toContain('provider-background-waiting');
-    expect(word()).toBeNull();
+    expect(finishedDot()).toBeNull();
+    expect(marks()).toBe(1);
+  });
+
+  it('shows only the waiting ring, not the Finished dot, for an unread session with a wake-up set', () => {
+    show({ status: 'idle', hasUnreadCompletion: true, wakeupDueAt: Date.now() + 60_000 });
+    expect(badge().classList).toContain('provider-background-waiting');
+    expect(finishedDot()).toBeNull();
     expect(marks()).toBe(1);
   });
 
@@ -895,13 +940,13 @@ describe('InstanceRowComponent — one state per row', () => {
     expect(marks()).toBe(0);
   });
 
-  it('shows one mark for a hibernated session: the hibernated dot, or Finished once it is unread', () => {
+  it('shows one mark for a hibernated session: the hibernated dot, or the Finished dot once it is unread', () => {
     show({ status: 'hibernated', hasUnreadCompletion: false });
     expect(fixture.nativeElement.querySelector('.hibernated-overlay-dot')).not.toBeNull();
     expect(marks()).toBe(1);
 
     show({ status: 'hibernated', hasUnreadCompletion: true });
-    expect(word()?.textContent?.trim()).toBe('Finished');
+    expect(finishedDot()).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.hibernated-overlay-dot')).toBeNull();
     expect(marks()).toBe(1);
   });

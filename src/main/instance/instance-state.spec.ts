@@ -263,6 +263,33 @@ describe('InstanceStateManager', () => {
     vi.useRealTimers();
   });
 
+  it('writes wakeupDueAt onto the live instance, the broadcast and the IPC snapshot, where null clears and undefined preserves', () => {
+    vi.useFakeTimers();
+    const state = new InstanceStateManager();
+    state.setInstance(makeInstance());
+    const batches: Array<{ updates: Array<{ wakeupDueAt?: number | null }> }> = [];
+    state.on('batch-update', (batch) => batches.push(batch));
+    const noPositional = [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined] as const;
+
+    state.queueUpdate('instance-1', 'idle', ...noPositional, { wakeupDueAt: 9_000 });
+    expect(state.getInstance('instance-1')?.wakeupDueAt).toBe(9_000);
+    expect(state.serializeForIpc({ ...state.getInstance('instance-1')!, communicationTokens: new Map() }))
+      .toMatchObject({ wakeupDueAt: 9_000 });
+
+    // A later status-only update in the same batch window keeps it.
+    state.queueUpdate('instance-1', 'idle');
+    vi.advanceTimersByTime(1_000);
+    expect(batches.at(-1)?.updates[0]?.wakeupDueAt).toBe(9_000);
+
+    state.queueUpdate('instance-1', 'idle', ...noPositional, { wakeupDueAt: null });
+    expect(state.getInstance('instance-1')?.wakeupDueAt).toBeUndefined();
+    vi.advanceTimersByTime(1_000);
+    expect(batches.at(-1)?.updates[0]?.wakeupDueAt).toBeNull();
+
+    state.destroy();
+    vi.useRealTimers();
+  });
+
   it('carries the live automationRevealed stamp on every broadcast once set', () => {
     vi.useFakeTimers();
     const state = new InstanceStateManager();

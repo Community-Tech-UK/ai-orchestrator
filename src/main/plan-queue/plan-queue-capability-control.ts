@@ -61,10 +61,39 @@ export async function enableCapabilityRepairs(host: PlanQueueFlowHost, runId: st
   if (run.config.capabilityRepairId) throw new Error('A repair run cannot authorise another repair.');
   if (run.status === 'cancelled') throw new Error('A cancelled source run cannot authorise capability repairs.');
   if (target !== root) throw new Error('Automatic capability repairs are restricted to this run’s repository. Cross-project repairs require an owner handoff.');
-  host.store.upsertRun({ ...run, config: { ...run.config, capabilityRepairRepository: target } });
-  for (const item of host.store.listItems(runId)) for (const repair of host.store.capabilities.forOrigin(item.id)) {
-    if ((!repair.repairRunId || !host.store.getRun(repair.repairRunId)) && repair.state === 'waiting' && repair.sourceRunId === runId) {
-      host.store.capabilities.save({ ...repair, state: 'planned', detail: 'The owner authorised this repository; the existing repair plan will be attempted again.' });
+  recordRepairAuthorisation(host, run, target, 'The owner authorised this repository; the existing repair plan will be attempted again.');
+}
+
+/**
+ * Sort out on the Set aside tab is James's go-ahead to build whatever the folder's set-aside jobs are missing (12 Dec
+ * 2026: "write the test stuff or cli stuff or whatever it needs to actually finish the task"). So each run those jobs
+ * belong to may repair its own repository, a cancelled run included: resuming one of its jobs reopens it, and the check
+ * that reports the gap again then starts a fresh repair (a cancelled repair a set-aside job waited on is marked so it
+ * may). A run whose folder is not its repository's root is left as it is, as the owner's authorisation would refuse
+ * it; a repair run never authorises another repair.
+ */
+export async function authoriseSetAsideRepairs(host: PlanQueueFlowHost, runIds: Iterable<string>): Promise<void> {
+  for (const runId of new Set(runIds)) {
+    const run = host.getRun(runId);
+    if (run.config.capabilityRepairId) continue;
+    const root = await fs.realpath(run.workspaceCwd);
+    if (await fs.realpath(await repositoryRoot(run.workspaceCwd)) !== root) continue;
+    recordRepairAuthorisation(host, run, root, 'Sort out authorised this repository; the existing repair plan will be attempted again.');
+    for (const item of host.store.listItems(runId)) {
+      if (item.state !== 'parked' || item.discardedAt) continue;
+      for (const repair of host.store.capabilities.forOrigin(item.id)) {
+        if (repair.state === 'cancelled' && !repair.reopenOnReport) host.store.capabilities.save({ ...repair, reopenOnReport: true });
+      }
+    }
+  }
+  host.requestPump();
+}
+
+function recordRepairAuthorisation(host: PlanQueueFlowHost, run: PlanQueueRun, repository: string, detail: string): void {
+  host.store.upsertRun({ ...run, config: { ...run.config, capabilityRepairRepository: repository } });
+  for (const item of host.store.listItems(run.id)) for (const repair of host.store.capabilities.forOrigin(item.id)) {
+    if ((!repair.repairRunId || !host.store.getRun(repair.repairRunId)) && repair.state === 'waiting' && repair.sourceRunId === run.id) {
+      host.store.capabilities.save({ ...repair, state: 'planned', detail });
     }
   }
 }
@@ -90,7 +119,9 @@ export async function retryCapabilityOrigin(host: PlanQueueFlowHost, itemId: str
   const admitted = (): boolean => {
     const item = host.getItem(itemId), run = host.getRun(item.runId);
     if (run.status === 'paused' || run.status === 'cancelled' || item.discardedAt || item.state === 'skipped') return false;
-    return host.store.capabilities.forOrigin(itemId).filter(repair => repair.gap.classification === 'capability' || repair.gap.classification === 'setup')
+    // A repair whose check for this job was withdrawn, such as one cancelled with its run, no longer holds the job back.
+    return host.store.capabilities.forOrigin(itemId).filter(repair => (repair.gap.classification === 'capability' || repair.gap.classification === 'setup')
+      && host.store.capabilities.origins(repair.id).some(origin => origin.itemId === itemId && origin.state !== 'withdrawn'))
       .every(repair => (repair.state === 'verifying-origin' || repair.state === 'resolved')
         && (!repair.repairRunId || landedInOwnerRun(repair, host.getItem(repair.repairItemId!).state)
           || !['paused', 'cancelled'].includes(host.getRun(repair.repairRunId).status)));

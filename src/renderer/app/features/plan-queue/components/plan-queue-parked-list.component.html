@@ -20,7 +20,7 @@
           (click)="goWithRecommendations()">Go with your recommendations</button>
         <span class="pq-sort-out-progress" role="status">@if (busyAgentCount(); as busy) {Working on {{ busy }} of {{ pluralise(agentFolders().length, 'project') }}} @else if (finishedAgentCount(); as finished) {Finished {{ finished }} of {{ pluralise(agentFolders().length, 'project') }}. Each report is under Each project.}</span>
       </div>
-      <p>An agent works through each project's list and does what it recommends. It merges finished work, restarts jobs a worker can fix, discards jobs whose work already merged, and fixes problems that stopped jobs, including bugs in Harness. It can merge without the final checks when a failure isn't the job's fault, and it commits its fixes to the project or to Harness's source on this computer, but never pushes. It leaves you only big decisions, such as work that would otherwise be lost. Retries and restarts use provider usage.</p>
+      <p>An agent works through each project's list and does what it recommends. It merges finished work, restarts jobs a worker can fix, discards jobs whose work already merged, and fixes problems that stopped jobs, including bugs in Harness. When a job is missing a test tool, command or setup, it has it built so the job can finish. It can merge without the final checks when a failure isn't the job's fault, and it commits its fixes to the project or to Harness's source on this computer, but never pushes. It leaves you only big decisions, such as work that would otherwise be lost. Retries and restarts use provider usage.</p>
       <details class="pq-sort-out-each">
         <summary>Each project</summary>
         <ul class="pq-sort-out-projects">

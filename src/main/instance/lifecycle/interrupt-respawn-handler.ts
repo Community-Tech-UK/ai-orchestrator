@@ -67,6 +67,7 @@ import { getSessionContinuityManagerIfInitialized } from '../../session/session-
 import { getLastStopSnapshotIfInitialized } from '../../session/last-stop-snapshot';
 import { globalPauseHoldsAutomaticInput } from '../../global-pause/global-pause-service';
 import { removeTurnStart } from '../turn-start-registry';
+import { appendLostSelfWakeupNotice } from '../self-wakeup-tracker';
 import {
   type QueueUpdate,
   INTERRUPT_FORCE_ABORT_MS,
@@ -788,6 +789,12 @@ export class InterruptRespawnHandler {
     return release;
   }
 
+  /** Claude's wake-up timer dies with a process killed here, and its exit never reaches the exit handler. */
+  private reportLostWakeup(instance: Instance): void {
+    const notice = appendLostSelfWakeupNotice(instance);
+    if (notice) this.deps.emitOutput(instance.id, notice);
+  }
+
   /**
    * Respawn an instance after interrupt to continue the session.
    */
@@ -951,6 +958,7 @@ export class InterruptRespawnHandler {
           instanceId,
           pid: previousAdapter.getPid?.() ?? null,
         });
+        this.reportLostWakeup(instance);
         previousAdapter.removeAllListeners();
         await previousAdapter.terminate(true).catch(() => undefined);
       }
@@ -1212,6 +1220,7 @@ export class InterruptRespawnHandler {
           instanceId,
           pid: previousAdapter.getPid?.() ?? null,
         });
+        this.reportLostWakeup(instance);
         previousAdapter.removeAllListeners();
         await previousAdapter.terminate(true).catch(() => undefined);
       }

@@ -8,6 +8,7 @@ import { PLAN_QUEUE_TOOL_NAMES } from '../mcp/plan-queue-tools';
 import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
 import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { inspectSetAsideWork, PlanQueueSetAsideAgents, setAsideAgentBrief, type PlanQueueSetAsideDeps } from './plan-queue-set-aside';
+import type { CapabilityRepair } from './plan-queue-capability-store';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import { useGitRepoTemplate } from '../workspace/git/git-repo-template.test-helpers';
 
@@ -126,6 +127,8 @@ describe('PlanQueueSetAsideAgents', () => {
   let quietly: ReturnType<typeof vi.fn>;
   let getRun: ReturnType<typeof vi.fn>;
   let defaultProvider: ReturnType<typeof vi.fn>;
+  let authoriseRepairs: ReturnType<typeof vi.fn>;
+  let repairs: Map<string, Partial<CapabilityRepair>[]>;
   let agents: PlanQueueSetAsideAgents;
 
   beforeEach(() => {
@@ -138,10 +141,13 @@ describe('PlanQueueSetAsideAgents', () => {
     quietly = vi.fn((work: () => Promise<unknown>) => work());
     getRun = vi.fn(run);
     defaultProvider = vi.fn(() => 'codex');
+    authoriseRepairs = vi.fn(async () => undefined);
+    repairs = new Map();
     agents = new PlanQueueSetAsideAgents({
       store: {
         listParkedInFolder: () => jobs.map((job) => ({ item: job, landedLater: false })),
         documentInPlay: () => inPlay,
+        capabilities: { forOrigin: (id: string) => repairs.get(id) ?? [] },
       },
       instances: {
         getInstance: (id: string) => sessions.get(id),
@@ -159,6 +165,7 @@ describe('PlanQueueSetAsideAgents', () => {
       quietly,
       now: () => clock,
       defaultProvider,
+      authoriseRepairs,
     } as unknown as PlanQueueSetAsideDeps);
   });
 
@@ -235,6 +242,32 @@ describe('PlanQueueSetAsideAgents', () => {
       findings: ['small'], holding: 'new-code', mergesCleanly: true, changedFiles: 1, sampleFiles: ['src/new.ts'],
     });
     expect(review.jobs[1]).toMatchObject({ itemId: 'earlier', attempt: 'earlier', holding: 'nothing' });
+  });
+
+  it('shows the newest repair a job waits on, so the agent knows whether to wait, start it or recheck', async () => {
+    jobs = [item({ id: 'waits', parkReason: 'needs-setup' }), item({ id: 'plain' })];
+    repairs.set('waits', [
+      { state: 'cancelled', planPath: '/repo/docs/plans/old_plan.md', repository: '/repo', detail: 'old', updatedAt: 1 },
+      { state: 'waiting', planPath: '/other/docs/plans/capability-x_plan.md', repository: '/other', detail: 'The repair belongs to /other.', updatedAt: 2 },
+    ]);
+    const review = await agents.review(AGENT, 0);
+    expect(review.jobs[0].repair).toEqual({ state: 'waiting', plan: '/other/docs/plans/capability-x_plan.md', repository: '/other', detail: 'The repair belongs to /other.' });
+    expect(review.jobs[1].repair).toBeNull();
+  });
+
+  it('lets the folder\'s runs build what their jobs are missing before the agent starts, on every press', async () => {
+    jobs = [item({ id: 'a', runId: 'run-a' }), item({ id: 'b', runId: 'run-b' })];
+    sessions.get(AGENT)!.status = 'idle';
+    const create = (agents as unknown as { deps: PlanQueueSetAsideDeps }).deps.instances.createInstance as ReturnType<typeof vi.fn>;
+    create.mockImplementationOnce(async (config: { metadata?: Record<string, unknown> }) => {
+      expect(authoriseRepairs).toHaveBeenCalledWith(['run-a', 'run-b']);
+      sessions.set('agent-new', { status: 'busy', metadata: config.metadata });
+      return { id: 'agent-new' };
+    });
+    await agents.start(repo);
+    expect(create).toHaveBeenCalledTimes(1);
+    await agents.start(repo);
+    expect(authoriseRepairs).toHaveBeenCalledTimes(2);
   });
 
   it('pages through long lists', async () => {
@@ -409,6 +442,17 @@ describe('setAsideAgentBrief', () => {
     expect(brief).not.toContain('Only when James asks you to');
     expect(brief).not.toContain('do not start another Harness session');
     expect(brief).not.toContain('Make no other Plan Queue calls');
+  });
+
+  it('has the agent get missing test controls and tools built instead of leaving them for James', () => {
+    const brief = setAsideAgentBrief('/repo', 2, undefined);
+    expect(brief).toContain('A missing test control, fixture, command-line tool, script or setup is never on its own a reason to leave a job for James');
+    expect(brief).toContain('reason needs-setup');
+    expect(brief).toContain('start a Plan Queue run for its plan in that repository\'s folder');
+    expect(brief).toContain('cancelled, or no repair: use resume-item');
+    for (const state of ['investigating', 'planned', 'running', 'waiting', 'verifying-origin', 'resolved', 'cancelled']) {
+      expect(brief).toContain(state);
+    }
   });
 
   it('tells the agent to leave the last empty job waiting for an unfinished repair, so it does not discard it by hand', () => {

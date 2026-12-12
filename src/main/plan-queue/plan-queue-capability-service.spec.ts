@@ -10,7 +10,7 @@ import { newPlanQueueItem } from './plan-queue-state';
 import { PlanQueueCapabilityService, type CapabilityHooks } from './plan-queue-capability-service';
 import type { PlanQueueRun } from './plan-queue.types';
 import type { CapabilityRepair } from './plan-queue-capability-store';
-import { enableCapabilityRepairs, releaseHeldCapabilityRepairs, retryCapabilityOrigin } from './plan-queue-capability-control';
+import { authoriseSetAsideRepairs, enableCapabilityRepairs, releaseHeldCapabilityRepairs, retryCapabilityOrigin } from './plan-queue-capability-control';
 import { capabilityCheckerRules } from './plan-queue-capability-prompts';
 import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
 
@@ -114,6 +114,57 @@ describe('capability reporting and authority', () => {
     const authorize = vi.fn();
     await enableCapabilityRepairs(coordinator, 'source', repo, authorize);
     await service.reconcile(); expect(launch).toHaveBeenCalledTimes(1); expect(authorize).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets Sort out on the Set aside tab authorise the waiting repair, like its owner would', async () => {
+    const { service, gap, launch } = fixture('triage');
+    store.upsertRun({ ...coordinator.getRun('source'), config: DEFAULT_PLAN_QUEUE_CONFIG.livetests });
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    await service.reconcile(); expect(launch).not.toHaveBeenCalled();
+    await authoriseSetAsideRepairs(coordinator, ['source', 'source']);
+    expect(coordinator.getRun('source').config.capabilityRepairRepository).toBe(realpathSync(repo));
+    expect(store.capabilities.get(repairId)?.state).toBe('planned');
+    await service.reconcile(); expect(launch).toHaveBeenCalledTimes(1);
+  });
+
+  it('after Sort out, the gap reported again from a cancelled run starts a fresh repair that reruns the check; without it the cancelled one stays', async () => {
+    const { service, gap, hooks } = fixture();
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    store.upsertItem({ ...coordinator.getItem('origin'), state: 'parked', parkReason: 'needs-setup', workerInstanceId: null });
+    store.upsertRun({ ...coordinator.getRun('source'), status: 'cancelled', config: DEFAULT_PLAN_QUEUE_CONFIG.livetests });
+    await service.reconcile();
+    expect(store.capabilities.get(repairId)?.state).toBe('cancelled');
+    const reportAgain = async () => {
+      store.upsertRun({ ...coordinator.getRun('source'), status: 'running' });
+      store.upsertItem({ ...coordinator.getItem('origin'), state: 'working', workerInstanceId: 'caller' });
+      return (await service.reportGap('caller', { item_id: 'origin', gap })).repairId;
+    };
+    expect(await reportAgain()).toBe(repairId);
+
+    store.upsertItem({ ...coordinator.getItem('origin'), state: 'parked', parkReason: 'needs-setup', workerInstanceId: null });
+    store.upsertRun({ ...coordinator.getRun('source'), status: 'cancelled' });
+    await authoriseSetAsideRepairs(coordinator, ['source']);
+    expect(coordinator.getRun('source').config.capabilityRepairRepository).toBe(realpathSync(repo));
+    expect(store.capabilities.get(repairId)).toMatchObject({ state: 'cancelled', reopenOnReport: true });
+    const fresh = await reportAgain();
+    expect(fresh).not.toBe(repairId);
+    expect(store.capabilities.get(fresh)).toMatchObject({ state: 'planned', generation: 2 });
+
+    // The cancelled repair's withdrawn check does not hold the job back once the fresh repair merges.
+    store.upsertItem({ ...coordinator.getItem('origin'), state: 'parked', parkReason: 'needs-setup', workerInstanceId: null });
+    landedRepair(store.capabilities.get(fresh)!);
+    await service.reconcile();
+    expect(store.capabilities.get(fresh)?.state).toBe('verifying-origin');
+    expect(hooks.retryOrigin).toHaveBeenCalledWith('origin');
+  });
+
+  it('never lets Sort out authorise a repair run', async () => {
+    const { service, gap } = fixture();
+    const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap });
+    const config = { ...DEFAULT_PLAN_QUEUE_CONFIG.livetests, capabilityRepairId: repairId };
+    store.upsertRun({ ...coordinator.getRun('source'), config });
+    await authoriseSetAsideRepairs(coordinator, ['source']);
+    expect(coordinator.getRun('source').config).toEqual(config);
   });
 
   it('refuses stale assignment after plan generation and does not overwrite cancellation', async () => {

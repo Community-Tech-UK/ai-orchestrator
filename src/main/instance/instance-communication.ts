@@ -1542,6 +1542,11 @@ export class InstanceCommunicationManager extends EventEmitter {
       );
 
       const instance = this.deps.getInstance(instanceId);
+      // A woken turn starts from rest. Busy also repeats on every frame of a running turn, including the one that
+      // set the wake-up, so only the step from idle counts. Local and remote adapters both report it here.
+      if (normalizedStatus === 'busy' && (instance?.status === 'idle' || instance?.status === 'ready')) {
+        getSelfWakeupTracker().noteTurnStarted(instanceId);
+      }
       // Mirror of the adapter-error handler's recovery guard: an advisory
       // `error` status must not flip a recovering instance terminal (plan 2026-09-26).
       if (instance && normalizedStatus === 'error' && isRecoveringStatus(instance.status)) {
@@ -2080,6 +2085,11 @@ export class InstanceCommunicationManager extends EventEmitter {
     });
 
     const handleExit = (code: number | null, signal: string | null): void => {
+      // Claude's wake-up timer dies with this process whatever the reason, including the restart, model-swap and
+      // agent-mode paths whose exits are dropped below as stale or expected.
+      const exitedInstance = this.deps.getInstance(instanceId);
+      const wakeupNotice = exitedInstance ? appendLostSelfWakeupNotice(exitedInstance) : null;
+      if (wakeupNotice) this.emit('output', { instanceId, message: wakeupNotice });
       if (isStaleAdapterEvent('exit')) {
         return;
       }
@@ -2121,8 +2131,6 @@ export class InstanceCommunicationManager extends EventEmitter {
       // that exit as a crash would both mark a healthy session failed and throw
       // an IllegalTransitionError out of this synchronous listener.
       if (instance.status === 'hibernating' || instance.status === 'hibernated') {
-        const wakeupNotice = appendLostSelfWakeupNotice(instance);
-        if (wakeupNotice) this.emit('output', { instanceId, message: wakeupNotice });
         logger.info('Adapter exit during hibernation — expected, not a crash', {
           instanceId,
           status: instance.status,

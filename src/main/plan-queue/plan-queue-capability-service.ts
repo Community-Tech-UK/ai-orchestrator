@@ -363,7 +363,9 @@ export class PlanQueueCapabilityService {
       store.save({ ...current, state: 'verifying-origin', detail: 'The repair landed. Rechecking the original acceptance criteria.' });
     }
     for (const itemId of new Set(runnable.filter(origin => origin.state === 'waiting').map(origin => origin.itemId))) {
-      const linked = store.forOrigin(itemId).filter(other => technical(other.gap));
+      // Not a repair whose check for this job was withdrawn, such as one cancelled with its run before Sort out rebuilt it.
+      const linked = store.forOrigin(itemId).filter(other => technical(other.gap)
+        && store.origins(other.id).some(origin => origin.itemId === itemId && origin.state !== 'withdrawn'));
       if (linked.some(other => other.state !== 'verifying-origin' && other.state !== 'resolved')) continue;
       // All checks share one durable handoff. A restart may replay it before or after
       // the item/run saves; the control path recognises an already resumed item.

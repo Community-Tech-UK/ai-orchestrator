@@ -105,8 +105,10 @@
 
       <div class="instance-info">
         <div class="instance-name-row">
-          @if (rowState() === 'finished' || rowState() === 'failed') {
-            <span class="row-state" [class.failed]="rowState() === 'failed'">{{ rowState() === 'failed' ? 'Failed' : 'Finished' }}</span>
+          @if (rowState() === 'finished') {
+            <span class="unread-dot" role="img" appTooltip="Finished, not opened yet" aria-label="Finished, not opened yet"></span>
+          } @else if (rowState() === 'failed') {
+            <span class="row-state">Failed</span>
           }
           @if (isAutomation()) {
             <span class="automation-clock" role="img" appTooltip="Started by a scheduled automation" aria-label="Automation session">

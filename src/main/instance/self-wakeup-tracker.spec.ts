@@ -30,7 +30,7 @@ describe('self wakeup tracker', () => {
   });
   it('termination reports a pending wakeup only once', () => {
     const tracker = getSelfWakeupTracker(); tracker.observe('session', request(Date.now()));
-    expect(tracker.endSession('session')?.content).toBe('This session ended while Claude had a wake-up pending; it will not happen.');
+    expect(tracker.endSession('session')?.content).toBe('Claude stopped running before its wake-up was due, so the wake-up will not happen.');
     expect(tracker.endSession('session')).toBeNull();
   });
   it('never keeps or logs a prompt carried by an oversized transport object', () => {
@@ -41,6 +41,61 @@ describe('self wakeup tracker', () => {
   });
 });
 
+
+describe('pending wake-up changes', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-10T12:00:00Z')); SelfWakeupTracker._resetForTesting(); });
+  afterEach(() => { SelfWakeupTracker._resetForTesting(); vi.useRealTimers(); });
+
+  function watch(tracker: SelfWakeupTracker): Array<[string, number | null]> {
+    const changes: Array<[string, number | null]> = [];
+    tracker.onChange((sessionId, dueAt) => changes.push([sessionId, dueAt]));
+    return changes;
+  }
+
+  it('announces a wake-up when it is set and when it is stopped', () => {
+    const tracker = getSelfWakeupTracker(); const changes = watch(tracker); const event = request(Date.now());
+    tracker.observe('session', event);
+    tracker.observe('session', { kind: 'stopped', toolUseId: 'stop', requestedAt: Date.now() });
+    tracker.observe('session', { kind: 'stopped', toolUseId: 'stop-again', requestedAt: Date.now() });
+    expect(changes).toEqual([['session', event.dueAt], ['session', null]]);
+  });
+
+  it('clears the wake-up when a turn starts once it is due, not before', () => {
+    const tracker = getSelfWakeupTracker(); const changes = watch(tracker); const event = request(Date.now());
+    tracker.observe('session', event);
+    tracker.noteTurnStarted('session', event.dueAt - 60_001);
+    expect(tracker.hasPending('session')).toBe(true);
+    tracker.noteTurnStarted('session', event.dueAt - 60_000);
+    expect(tracker.hasPending('session')).toBe(false);
+    expect(changes).toEqual([['session', event.dueAt], ['session', null]]);
+  });
+
+  it('keeps a 60 second wake-up set in the first frame of the turn that is just starting', () => {
+    const tracker = getSelfWakeupTracker(); const now = Date.now();
+    tracker.observe('session', { ...request(now), delaySeconds: 60, dueAt: now + 60_000 });
+    tracker.noteTurnStarted('session', now);
+    expect(tracker.hasPending('session')).toBe(true);
+    tracker.noteTurnStarted('session', now + 59_000);
+    expect(tracker.hasPending('session')).toBe(false);
+  });
+
+  it('announces the clear when a wake-up expires or its session ends', () => {
+    const tracker = getSelfWakeupTracker(); const changes = watch(tracker);
+    tracker.observe('expiring', request(Date.now(), 'first'));
+    tracker.observe('ending', request(Date.now(), 'second'));
+    tracker.endSession('ending');
+    // The once-a-minute sweep, with nobody asking, is what clears the expired one.
+    vi.advanceTimersByTime(720_000);
+    expect(changes.filter(([, dueAt]) => dueAt === null)).toEqual([['ending', null], ['expiring', null]]);
+  });
+
+  it('stops announcing once the listener is removed', () => {
+    const tracker = getSelfWakeupTracker(); const listener = vi.fn();
+    const off = tracker.onChange(listener); off();
+    tracker.observe('session', request(Date.now()));
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
 
 describe('refused wakeup outcome', () => {
   afterEach(() => SelfWakeupTracker._resetForTesting());

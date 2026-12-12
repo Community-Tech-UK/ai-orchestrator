@@ -119,7 +119,7 @@ export class InstanceRowComponent {
   /** The one state this row shows; Finished and Failed last until the session is opened. */
   readonly rowState = computed(() => sessionRowState({
     needsYou: this.needsAttention() || this.needsYouStore.sessionIds().has(this.instance().id),
-    working: this.isRunning() || this.ownsBackgroundWork(),
+    working: this.isRunning() || this.waitsInBackground(),
     status: this.instance().status,
     unread: this.hasUnreadCompletion(),
   }));
@@ -251,10 +251,10 @@ export class InstanceRowComponent {
   private readonly isRunning = computed(() =>
     this.isLooping() || this.statusPresentation().inProgress
   );
-  /** Idle between turns while the provider still owns a background shell or agent. */
-  private readonly ownsBackgroundWork = computed(() => {
-    const { status, backgroundWork } = this.instance();
-    return (backgroundWork?.count ?? 0) > 0 && (status === 'idle' || status === 'ready');
+  /** Idle between turns while the provider still owns a background shell or agent, or Claude has a wake-up set. */
+  private readonly waitsInBackground = computed(() => {
+    const { status, backgroundWork, wakeupDueAt } = this.instance();
+    return ((backgroundWork?.count ?? 0) > 0 || wakeupDueAt !== undefined) && (status === 'idle' || status === 'ready');
   });
   /** Every ring on the badge is the Working state, so none shows beside the Needs-you dot. */
   readonly showActivitySpinner = computed(() => this.rowState() === 'working' && this.isRunning());
@@ -262,18 +262,26 @@ export class InstanceRowComponent {
   readonly isHibernated = computed(() => this.instance().status === 'hibernated');
   /**
    * Idle between turns, but the provider still owns a background shell or
-   * agent. Not finished, not busy, and not waiting on the user, so it gets its
-   * own indicator rather than borrowing the spinner or the amber dot.
+   * agent, or Claude has set itself a wake-up. Not finished, not busy, and not
+   * waiting on the user, so it gets its own indicator rather than borrowing the
+   * spinner or the amber dot.
    */
   readonly isWaitingOnBackgroundWork = computed(() =>
-    this.rowState() === 'working' && !this.isRunning() && this.ownsBackgroundWork()
+    this.rowState() === 'working' && !this.isRunning() && this.waitsInBackground()
   );
   private readonly backgroundWorkLabel = computed(() => {
-    const work = this.instance().backgroundWork;
-    if (!work) return '';
-    const tasks = work.count === 1 ? '1 background task' : `${work.count} background tasks`;
-    const since = new Date(work.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return `Waiting on ${tasks} (since ${since})`;
+    const { backgroundWork: work, wakeupDueAt } = this.instance();
+    const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const hasTasks = (work?.count ?? 0) > 0;
+    const parts: string[] = [];
+    if (work && hasTasks) {
+      const tasks = work.count === 1 ? '1 background task' : `${work.count} background tasks`;
+      parts.push(`Waiting on ${tasks} (since ${time(work.since)})`);
+    }
+    if (wakeupDueAt !== undefined) {
+      parts.push(`${hasTasks ? 'wakes up' : 'Waiting to wake up'} at ${time(wakeupDueAt)}`);
+    }
+    return parts.join(' · ');
   });
   readonly isRemote = computed(() =>
     this.instance().executionLocation?.type === 'remote',
@@ -364,6 +372,8 @@ export class InstanceRowComponent {
    *  - `yoloMode`, previously a 14%-opacity inset border and nothing else —
    *    and it means tool calls run without asking, which is exactly the kind of
    *    thing a user should not have to infer from a border tint.
+   * The row is one button, so the marks inside it (the Finished dot, the
+   * waiting ring) are only heard through this name.
    */
   readonly activityLine = computed(() => ['busy', 'processing', 'thinking_deeply'].includes(this.instance().status)
     ? this.instances.liveActivities().get(this.instance().id) ?? null : null);
@@ -373,6 +383,11 @@ export class InstanceRowComponent {
     if (this.statusPresentation().label === 'Problem') states.push('problem');
     if (this.instance().yoloMode) states.push('auto-approve mode');
     if (this.needsYouReason()) states.push(`needs you: ${this.needsYouReason()}`);
+    if (this.rowState() === 'finished') states.push('finished, not opened yet');
+    if (this.isWaitingOnBackgroundWork()) {
+      const waiting = this.backgroundWorkLabel();
+      states.push(waiting.charAt(0).toLowerCase() + waiting.slice(1));
+    }
     if (this.activityLine()) states.push(this.activityLine()!);
     const suffix = states.length > 0 ? ` — ${states.join(', ')}` : '';
     return `Select session ${this.resolvedDisplayTitle()}${suffix}`;
