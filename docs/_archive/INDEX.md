@@ -488,3 +488,11 @@ Applied retirement batches are listed below.
 | docs/plans/2026-10-27-session-sidechat-remediation_plan_history_ef9bdfd640671c2013eeed0199a63feb3ce814671adb6ac448bc0a844db777d0_completed.md | 2026-11-11 | Snapshot of 2026-10-27-session-sidechat-remediation_history.md |
 | docs/plans/2026-11-07-computers-remote-first_plan_completed.md | 2026-11-11 | Plan: use the other computers first, and this Mac last |
 | docs/plans/2026-11-07-computers-remote-first_plan_history_51dacc4ee5c942049cf8bc66ea632c4ee0962260c73aea75b1436a24b0db4328_completed.md | 2026-11-11 | Snapshot of 2026-11-07-computers-remote-first_history.md |
+
+## Batch 2026-12-12
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-10-14-browser-gateway-input-controls_plan_completed.md | 2026-10-24 | Browser Gateway keyboard, viewport and zoom controls — implementation plan |
+| docs/plans/2026-10-19-remote-worker-claude-policy-and-codex-exit_plan_completed.md | 2026-10-24 | Remote worker: Claude policy guard and Codex one-shot exit loop |
+| docs/plans/2026-11-09-test-suite-pruning_plan_completed.md | 2026-11-12 | Test suite pruning (2026-11-09) |
