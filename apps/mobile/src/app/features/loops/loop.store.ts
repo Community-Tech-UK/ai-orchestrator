@@ -1,4 +1,4 @@
-import { Injectable, effect, inject, signal } from '@angular/core';
+import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { GatewayClient } from '../../core/gateway-client.service';
 import { HostStore } from '../../core/host-store';
 import type { MobileLoopDetailDto, MobileLoopRunDto } from '../../core/models';
@@ -8,6 +8,7 @@ export class LoopStore {
   private readonly gateway = inject(GatewayClient);
   private readonly hosts = inject(HostStore);
   private generation = 0;
+  private detailGeneration = 0;
   readonly runs = signal<MobileLoopRunDto[]>([]);
   readonly detail = signal<MobileLoopDetailDto | null>(null);
   readonly status = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
@@ -19,7 +20,8 @@ export class LoopStore {
       this.hosts.activeHost();
       this.gateway.online();
       this.gateway.loopEvent?.();
-      void this.refresh();
+      // refresh() reads runs() and writes it after the fetch; tracked, that read would refetch forever (LT-1297).
+      untracked(() => void this.refresh());
     });
   }
 
@@ -45,14 +47,18 @@ export class LoopStore {
   }
 
   async open(id: string): Promise<void> {
-    const generation = this.generation;
+    // Its own counter: a list refresh (every loop event) must not discard the detail being loaded.
+    const generation = ++this.detailGeneration;
+    const hostId = this.hosts.activeHost()?.id;
+    const current = () => generation === this.detailGeneration && hostId === this.hosts.activeHost()?.id;
     this.detail.set(null);
+    this.error.set(null);
     try {
       const detail = await this.gateway.loop(id);
-      if (generation !== this.generation) return;
+      if (!current()) return;
       this.detail.set(detail);
     } catch (error) {
-      if (generation !== this.generation) return;
+      if (!current()) return;
       this.error.set(error instanceof Error ? error.message : 'Loop could not be loaded');
     }
   }
@@ -62,9 +68,10 @@ export class LoopStore {
     this.error.set(null);
     try {
       const outcome = await this.gateway.controlLoop(id, action);
-      if (!outcome.ok) this.error.set(outcome.error);
       await this.refresh();
       if (this.detail()?.run.id === id) await this.open(id);
+      // After the reload, which clears old errors, so a refusal's reason stays on screen.
+      if (!outcome.ok) this.error.set(outcome.error);
       return outcome.ok;
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'Loop control failed');

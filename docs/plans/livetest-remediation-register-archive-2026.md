@@ -7055,3 +7055,29 @@ Each listed helper keeps the display name it had when it finished. Acceptance: a
 ### Fix (11 December 2026)
 
 `ChildCompletionBatcher.hold()` records the helper's name with its held result, and `finishAllCompletedChildren` takes those names (`takeNames`) before falling back to a live session's display name and then the id. Specs: the name tests in `child-completion-batcher.spec.ts` and `instance-child-completion-handler.spec.ts`. The "## Child Instance" auto-naming observation is not addressed.
+
+<a id="lt-1315-archived-detail"></a>
+
+## LT-1315
+
+### LT-1315 — a helper started with a name loses it to the automatic title
+
+**Status: confirmed fixed live 12 December 2026 on a test-Mac dev copy built from `35df9acc1` (working tree with the fix): a Claude `sonnet` parent started three Claude `haiku` helpers named "Length helper 1" to "Length helper 3"; the parent's Claude session shows those names in every `spawn_child` reply, its notes read "Child Spawned: Length helper 1" and so on, the session list and the all-helpers message use the same names, and "## Child Instance" no longer appears. Spec, `npm run checks` and the full suite pass; independent review PASS. Reproduced live on 10 and 11 December 2026. Priority P3 (the parent and James see a heading or a made-up title instead of the name the parent chose).**
+
+Origin: the Phase A all-helpers runs (`2026-10-20-oct2-phaseA-safety-and-truth_livetest.md`, 10 December check 4.5 and the 11 December LT-1293/LT-1294 re-run); first noted as an observation under LT-1294.
+
+### Observed behaviour
+
+On 11 December the parent sent seven `spawn_child` commands with `"name": "Length helper 1"` to `"Length helper 7"`. Every `spawn_child` reply said `"name": "## Child Instance"`, the parent's "Child Spawned" notes showed "## Child Instance", and the helpers later carried AI titles such as "Helper 2 length test filler summary" and "Length helper 7 filler summary". None kept the name it was given.
+
+### Root cause
+
+`InstanceManager.createChildInstance` (`src/main/instance/instance-manager.ts`) creates the child with `displayName: command.name` but leaves `isRenamed` unset. Creating an instance with an initial prompt calls `triggerAutoTitle` (`instance-lifecycle.ts`), and `AutoTitleService.maybeGenerateTitle` replaces any name not marked `isRenamed`: first with the prompt's first line (the generated child prompt starts "## Child Instance"), then with an AI title. Engine-named sessions (Plan Queue checkers and triage, automations, plan hand-off) already pass `isRenamed: true`.
+
+### Required behaviour and acceptance
+
+A child given a name by its parent keeps it in the spawn reply, the parent's notes, the session list and the all-helpers message; a child started without a name is still auto-titled. Acceptance: a spec where a named child keeps its name through the auto-titler and an unnamed one is titled; a live run on a dev copy where named helpers keep their names.
+
+### Fix (12 December 2026)
+
+`createChildInstance` passes `isRenamed: true` when the spawn command carries a name. Spec: "keeps the name a parent gives a child, and auto-titles an unnamed child" in `src/main/instance/__tests__/instance-manager.change-model.spec.ts` (fails without the change, passes with it).

@@ -8,6 +8,7 @@ import { emitPluginHook } from '../plugins/hook-emitter';
 import { getLogger } from '../logging/logger';
 import { ownedByEngine } from '../work-admission/engine-ownership';
 import { capChildSummaries } from './child-completion-summary';
+import { childSpendTokens, formatChildSpend } from './child-result-usage';
 import { recordSessionPolicy } from '../core/system/session-policy-log';
 import { errorMessageText } from '../util/error-utils';
 
@@ -293,6 +294,8 @@ export class InstanceChildCompletionHandler {
     }
 
     let resultContent = `**Child completed:** ${child.displayName} (\`${childId}\`)`;
+    // Part 6a: the finishing note carries what the helper spent (recorded ledger first, then the adapter's counter).
+    resultContent += `\n\n**Tokens used:** ${formatChildSpend(childSpendTokens(child))}`;
     if (childSummaryData) {
       resultContent += `\n\n**Result:** ${childSummaryData.success ? 'Success' : 'Failed'}`;
       resultContent += `\n\n${childSummaryData.summary}`;

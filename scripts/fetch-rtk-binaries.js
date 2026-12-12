@@ -22,7 +22,8 @@
  *  --current-platform  fetch only this machine's platform-arch target; with no
  *            pinned binary for it, warn and exit 0 (worker runs without RTK)
  *  --strict  exit 1 when any selected target fails; retry each download once
- *  --soft    warn on any failure and always exit 0 (cmd.exe-safe, no `||`)
+ *  --soft    print one warning line for any failure and always exit 0
+ *            (cmd.exe-safe, no `||`)
  *
  * Every download attempt is bounded by a hard transfer deadline (connect,
  * headers and body share one clock) so a stalled transfer can never hang
@@ -450,20 +451,23 @@ async function main(argv = process.argv.slice(2), platform = process.platform) {
       const result = await ensureTarget(target, manifest, { retry: strict, deadlineMs: deadlineMsFor(mode) });
       results.push(result);
     } catch (err) {
-      console.error(`[rtk] ${target.key}: ${err.message}`);
       // In default mode one failed platform does not fail the run: CI for that
       // platform fails at package time. --strict turns any failure into a
-      // failed build; --soft only warns.
+      // failed build; --soft only warns, once, below.
+      if (!soft) console.error(`[rtk] ${target.key}: ${err.message}`);
       results.push({ key: target.key, error: err.message });
     }
   }
 
   const errors = results.filter((r) => r.error);
   if (errors.length > 0) {
-    const summary = `[rtk] ${errors.length} target(s) failed; ${results.length - errors.length} succeeded`;
-    if (soft) console.warn(summary);
-    else console.error(summary);
-    if (errors.length === results.length) console.error('[rtk] All targets failed to fetch');
+    if (soft) {
+      const detail = errors.map((r) => `${r.key}: ${r.error}`).join('; ');
+      console.warn(`[rtk] Could not fetch the bundled RTK (${detail}); starting without it`);
+    } else {
+      console.error(`[rtk] ${errors.length} target(s) failed; ${results.length - errors.length} succeeded`);
+      if (errors.length === results.length) console.error('[rtk] All targets failed to fetch');
+    }
   }
   process.exitCode = decideExit(results, mode);
 }
@@ -471,7 +475,7 @@ async function main(argv = process.argv.slice(2), platform = process.platform) {
 if (require.main === module) {
   main().catch((err) => {
     if (process.argv.includes('--soft')) {
-      console.warn('[rtk] fatal:', err);
+      console.warn(`[rtk] Could not fetch the bundled RTK (${err instanceof Error ? err.message : String(err)}); starting without it`);
       process.exitCode = 0;
       return;
     }

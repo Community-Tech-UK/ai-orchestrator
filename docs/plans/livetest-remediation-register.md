@@ -428,6 +428,7 @@ sections below. The historical reproduction remains unchanged.
 | LT-1021 | P3 | **SOURCE FIX VERIFIED IN DEV APP 2026-11-11; rebuilt-app check pending.** Visible prose on Hooks, Settings and the Summarize-children skill now says session; technical paths and a stored browser profile name stay. | [LT-1021 detail](#lt-1021) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1022 | P3 | **CLOSED 2026-11-19 BY DECISION: the dialog stays, the live check was reworded.** The verification dashboard's Delete session × opens the shared confirm dialog (Cancel / Delete session) instead of the inline "Confirm delete / Never mind" pair; it asks first, names the consequence and leaves the row alone on Cancel, which is what the check is for. Seen again on a native Windows copy. | [LT-1022 detail](#lt-1022) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
 | LT-1190 | P3 | **SOURCE FIX VERIFIED IN DEV APP 2026-11-19; MERGED ONTO MAIN'S ESCAPE HANDLING 2026-11-21; rebuilt-app check pending.** On Settings, pressing Escape to dismiss a tooltip's reason (found on the Accounts page's protected Enabled checkbox) also closed the Settings page. Main's tooltip now stops that Escape from bubbling while a hint is open, which keeps Settings open; with no hint open Escape still leaves. | [LT-1190 detail](#lt-1190) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
+| LT-1275 | P2 | **FIXED ON THE BASE BRANCH (the LT-1139 fix sends the resumed session one line after the restart); live-verified 2026-12-10 on a test Mac copy of the merged tree, Allow and Deny.** Reproduced live 2026-12-09. After a permission card is answered in a non-Auto-approve Claude session (LT-1139 fixed, so the session no longer ends in `error`), the session goes `respawning` then `idle` but the approved call has not run: the resumed Claude process is alive and idle and only carries out the approved call when the next message arrives. | [Detail](#lt-1275) | [October follow-ups live check](2026-10-11-oct-followups_livetest.md#evidence-run--2026-12-09-queue-item-c959ff-resumed-after-claude-was-signed-in-on-the-test-mac) |
 | LT-1140 | P2 | **OPEN, reproduced 2026-11-10.** A non-YOLO Claude session running on a worker cannot have its tool approvals answered. The card appears, but Allow once fails with "No deferred tool use pending" and the session stays at waiting_for_permission. Reproduced on a plain remote parent as well, so it is not sidechat-specific; it blocks any sidechat that asks for approval on a worker. [Detail](#lt-1140). | [Session sidechats live test, LT-SC-7](2026-10-02-session-sidechats_livetest.md#evidence-run--2026-11-10-queue-resume-on-queue2026-10-02-session-sidechats-220367) | [LT-SC-7](2026-10-02-session-sidechats_livetest.md#lt-sc-7--remote-workspace-routing) |
 | LT-1141 | P3 | **FIXED in the session-sidechats queue branch, verified live on windows-pc 2026-11-21 (round 2); lands with that branch.** Originally reproduced 2026-11-10: in the 5 to 30 seconds after a worker disconnects, a sidechat send returns varying wording ("recovering from interrupt", "Node not connected", "inconsistent state (no adapter). Please restart the instance") instead of the forced-worker-unavailable message. None runs locally and the settled state returns the expected message. [Detail](#lt-1141). | [Session sidechats live test, LT-SC-7](2026-10-02-session-sidechats_livetest.md#evidence-run--2026-11-10-queue-resume-on-queue2026-10-02-session-sidechats-220367) | [LT-SC-7](2026-10-02-session-sidechats_livetest.md#lt-sc-7--remote-workspace-routing) |
 | LT-1159 | P2 | **SOURCE FIX + REGRESSION 2026-11-13; rebuilt-app Windows re-check pending.** `browser.check_session` auto re-login on the Connected Places Catapult buyer portal never fills the form: after navigating to the login URL it reads the page's elements about 30 ms later, gets zero, and reports `unknown / markers_not_matched_on_signed_in_page` with 1 attempt and no fill, on a page that is plainly logged out (3 of 3 live tries on `windows-pc`; the Publica portal's identical form filled on its first try). The login step now waits for the recipe's password input before reading the form. | [LT-1159 detail](#lt-1159) | [Multi-portal Windows live checks](2026-10-27-browser-login-multi-portal-remediation_livetest.md#evidence-run--2026-11-13-plan-queue-livetest-worker) |
@@ -1022,12 +1023,21 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1270 | P3 | **FOUND IN DATA 9 December 2026; NOT REPAIRED.** The Cursor reviewer reached its 120-second review deadline 230 times and finished 31 times in the app log's window (3 to 9 December), so an automatic review that picks Cursor almost never gets Cursor's answer. Whether Cursor is slow or hung is not known. [Detail](#lt-1270) | [Close-the-trials Step 8 finding](2026-12-06-dec-02-close-the-trials_history.md) | Separate repair |
 | LT-1272 | P3 | **FIXED in the provider-hardening queue branch (not yet on main), 10 December 2026; covered by unit and adapter tests, the four-hour live case was not re-run.** Reproduced live 9 December 2026 (test Mac). Before the fix, when a delegated OpenCode task hit the four-hour absolute ceiling while its child is still working, the user was told "The delegated task stopped showing any activity before its time ran out." The child's last activity was 33 seconds before the cut-off, so the notice said the opposite of what happened. Now the ceiling gets its own ending (`delegated_time_limit`) and notice. [Detail](#lt-1272) | [Provider hardening check 2](2026-10-02-provider-hardening_livetest.md) | Done in this branch |
 | LT-1274 | P3 | **REPRODUCED LIVE 9 December 2026; NOT REPAIRED.** When a Claude model or thinking change cannot switch the running session in place (for example a change to the `workflow` thinking level), Harness restarts the session from a summary and sends that summary to the model as a real turn. The summary names the person's last message as the "Current objective", so the model answers it, and the transcript shows an assistant reply nobody asked for. [Detail](#lt-1274) | [Session-restore live checks, 9 December 2026 run](2026-10-11-session-restore-instruction-discovery_plan_livetest.md) | Separate repair |
+| LT-1276 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** When a helper session finished on its own, the parent's finishing note gave no token figure, so check 23.1 had nothing to compare with the cost ledger (the figure only appeared when the parent terminated the child). [Detail](#lt-1276) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Same branch |
+| LT-1279 | P2 | **REPRODUCED LIVE 10 December 2026; NOT REPAIRED.** A loop that runs in its own worktree commits Harness's own `.mise.local.toml` (the per-worktree renderer-port file) into the loop's branch, and an automatic or hand merge carries it into the user's `main`. [Detail](#lt-1279) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Separate repair |
+| LT-1280 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** A Claude one-shot (magic prompt) left a `~/.claude/session-env/<id>/` entry behind: a user plugin's SessionStart hook ran for it. Magic prompts now run as a plain completion (no tools, none of the user's settings, plugins or hooks, no saved session); the live re-run left no new session-env entry or transcript while an ordinary chat in the same copy still got its plugin entry. [Detail](#lt-1280) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | This queue branch |
+| LT-1281 | P2 | **REPRODUCED LIVE 10 December 2026; NOT REPAIRED.** A repository job (Repo Health Audit) runs its session with Auto-approve off, so its first read-only `git status` raises a permission card in a session nobody is shown. The job sits at "Running … 95%" on the Work page, is not listed under Needs you, and the approvals reminder deliberately leaves repository-job sessions out, so nothing tells anyone it is stuck. [Detail](#lt-1281) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Separate repair |
+| LT-1283 | P2 | **REPRODUCED LIVE 10 December 2026; NOT REPAIRED.** An ordinary session whose reply ends by asking the person for direction ("Tell me what you'd like changed or implemented, and I'll inspect the codebase and get started.") is treated as having announced a next step and stalled: Harness sends "Continue now … Execute that action now" and the model starts working on its own without being asked. [Detail](#lt-1283) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Separate repair |
+| LT-1284 | P3 | **FIXED in this queue branch (not yet on main), verified on the Windows PC 10 December 2026.** When the RTK download failed, `fetch-rtk-binaries.js --soft` (the first step of `npm run dev` and `npm start`) printed three warning lines for one failed target. It now prints one line naming what failed and that start-up carries on without the bundled RTK, and still exits 0. [Detail](#lt-1284) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | This queue branch |
 | LT-1293 | P2 | **CONFIRMED FIXED LIVE 11 December 2026 (test-Mac dev copy, real Claude helpers): after 7 helpers reported about 2,000 characters each, the parent's Claude session got no `child_result` or `child_completed` message, only one all-helpers message of 7,324 characters, and replied once. Fixed in source 11 December 2026; reproduced live 10 December 2026.** When helpers call `report_result`, each result goes to the parent at once as a `child_result` message (about 4,700 characters each, the summary written twice), waking the parent once per helper, so a parent of 7 helpers took in about 33,000 characters before the capped all-helpers message. Details: [LT-1293](#lt-1293--per-helper-results-bypass-the-all-helpers-cap-and-are-sent-twice). |
 | LT-1294 | P3 | **CONFIRMED FIXED LIVE 11 December 2026 (same run as LT-1293): the all-helpers message names each listed helper by its display name ("Helper 1 length test"), not its id. Fixed in source 11 December 2026; reproduced live 10 December 2026.** In the all-helpers message every held helper's `name` is its id (`"name": "cvzy52xcw"`), because the helper is closed when its result is held and the name is then looked up from the closed session. Details: [LT-1294](#lt-1294--the-all-helpers-message-names-held-helpers-by-id). |
 | LT-1315 | P3 | **CONFIRMED FIXED LIVE 12 December 2026 (test-Mac dev copy, real Claude helpers): three helpers started as "Length helper 1" to "Length helper 3" kept those names in the spawn replies, the session list, the completion notes and the all-helpers message. Fixed in source 12 December 2026; reproduced live 10 and 11 December 2026.** A helper started with `spawn_child` and a `name` does not keep it: the spawn reply and the parent's screen show "## Child Instance", then an AI-chosen title. Details: [LT-1315](#lt-1315--a-helper-started-with-a-name-loses-it-to-the-automatic-title). |
 | LT-1290 | P2 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (needs the rebuilt worker there).** `install-agent` and `pair` now leave the older shared Chrome link alone when another install owns it, set the relay up under the worker's own link name, say so in one line and print the extension folder line (`--force` still takes the older link over). Original report: reproduced live 10 December 2026. `aio-worker install-agent` (and `pair`) on a Mac that also has a Harness app leaves the browser extension relay off: it refuses to touch the Chrome native-host manifest the Harness app owns and says to run `install-browser-extension --force`, which would take that manifest from the app. The only other way to a working relay is a hand edit of `legacyNameRegistration`. [Detail](#lt-1290) | [LT-1290 detail](#lt-1290) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1291 | P1 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run needs a rebuilt and restarted Harness (it is the coordinator side).** When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026. When the Tailscale command-line tool refuses to run for Harness (it now answers "only available to users in the admin group" on the main Mac), Harness cannot read its own MagicDNS name, so `remote-nodes pair` hands out bare Tailscale and LAN addresses. The coordinator's TLS certificate is for the MagicDNS name only, so a freshly paired worker rejects every address and reports `unreachable` "No answer from ..." although the server answered. [Detail](#lt-1291) | [LT-1291 detail](#lt-1291) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1292 | P3 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending.** `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026. A computer set up with `install-agent` and `pair` has no allowed working folders, so `run_on_node` fails with `Working directory "/" is not in allowed working directories:` and an empty list. A new computer cannot take a session until `workingDirectories` is hand edited. [Detail](#lt-1292) | [LT-1292 detail](#lt-1292) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
+| LT-1295 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** A Claude session whose main turn had ended was set back to busy by its background helper's own messages and stayed busy until the helper finished, although the main turn was over (no later result set it idle). This is what earlier runs of check 27.2 took for "the turn stays busy until the helper ends". [Detail](#lt-1295) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | This queue branch |
+| LT-1297 | P1 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** In the phone app, the Loops and Plan queue lists asked the desktop for their list again every time the previous answer arrived, without end (about 400 requests a second), and a loop's page stayed on "Loading loop…" for good, so the phone could not stop, pause or resume a loop. [Detail](#lt-1297) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | This queue branch |
+| LT-1298 | P3 | **OPEN, reproduced 10 December 2026.** In the phone app, finished loops and Plan Queue runs still show enabled Pause, Resume and Cancel or Stop buttons, and a running one shows Pause and Resume together, so Cancel on a completed run still asks "Cancel the whole run?". [Detail](#lt-1298) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Not started |
 | LT-1302 | P1 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested and live checked on a test-Mac copy with a disposable Windows worker (with LT-1304); not yet landed.** When the computer running a Plan Queue job on another computer drops mid-turn, the job was never held as away: stopping the lost worker session threw, so the job stayed "working" with no worker until Harness restarted. Original report: reproduced live 10 December 2026 (worker cut off mid-turn). About 90 seconds after the cut the in-flight call is aborted, the session settles to idle and the queue sees a finished turn with no report; the reminder cannot be sent, then the queue's stop of the session on the lost computer fails (`Node not connected`) and the step that marks the job away never runs. [Detail](#lt-1302) |  [LT-1302 detail](#lt-1302) | [Plan Queue jobs on other computers, 11 December 2026 run](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc) |
 | LT-1304 | P1 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested and live checked on a test-Mac copy with a disposable Windows worker (with LT-1302); not yet landed.** A Plan Queue job held because its computer went away never carried on here after ten minutes: the scheduler started the held job every 5 seconds, each start found the computer away and held it again, and every hold restarted the 15-second away check, so the check never ran. Original report: reproduced live 10 December 2026. 244 queued to preparing to queued flips in 20 minutes on one held job, still held 12 minutes after the computer went away. [Detail](#lt-1304) |  [LT-1304 detail](#lt-1304) | [Plan Queue jobs on other computers, 11 December 2026 run](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc) |
 | LT-1307 | P2 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested; live re-run recorded in the livetest document; not yet landed.** A worker on another computer that writes a report file the queue cannot use (a field of the wrong type, such as `as_built` as a list) is reminded to call `plan_queue_report_ready`, a tool that computer does not have, with no mention of the report file or of what was wrong, so it never corrects the file and the job is parked after two reminders ("the worker ended its turn without reporting its work ready"). Reproduced live 11 December 2026 on a Codex worker on the Windows PC. [Detail](#lt-1307) |  [LT-1307 detail](#lt-1307) | [Plan Queue jobs on other computers, 11 December 2026 round 2](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-round-2-queue-worker-test-mac-copy-with-the-new---remote-checks-worker) |
@@ -14684,6 +14694,20 @@ Control in the same copy: a session whose pending call was `Bash` (`sleep 170; e
 `Resumed after deferred permission successfully` each time, 0.5 to 1.7 s after the click. A session that called `mcp__orchestrator__list_settings` showed no card at all (that
 tool is allowed without asking), so it could not serve as a second control for an MCP tool.
 
+### Reproduced again, 9 December 2026 (Bash cards, allow and deny)
+
+Dev app `dev-app.js start --port 9535 --data /tmp/aio-lt-queue-8ec959ff --mac --needs claude` on the test Mac (Claude signed in on 8 December), tree `b925bdb889ee`, the
+copy's host load averaging 8 to 11. Four fresh non-Auto-approve Claude sessions, each holding a `Bash` permission card (`mkdir … && echo …`, `cat <missing file>`,
+`git status …`, `echo waiting-check`). Allow this once (real click, twice) and Don't allow (once by click, once through `respondToInputRequired` with `decisionAction: 'deny'`):
+every one logged `Resuming after deferred permission` then, 5.4 to 6.1 s later, `Native resume attempted but unconfirmed within probe window; treating as inconclusive`
+and `Failed to resume after deferred permission` / `Native resume did not stabilize after deferred permission`, and the session went to `error`. The approved command did not
+run (no output file). The same "unconfirmed within probe window" line also appears for ordinary restarts, mode switches and a hibernate/wake in the same copy, but those paths
+keep the session; only the deferred-permission path turns it into `error`. So the 14 November "Bash resumes in under a second" control no longer holds on this host; the resume
+takes longer than the probe window whatever the tool, with five Harness helper servers (lsp, imap, codemem, browser-gateway, orchestrator) starting with each resumed process.
+A refusal still takes the session out of the waiting state (the "sessions are waiting" notice was resolved at the next watcher tick after the failed deny), but the
+session itself is lost. Evidence: `docs/plans/2026-10-11-oct-followups_livetest.md`, run of 9 December 2026, checks 1.1 and 9.2. The fix direction in the acceptance below still applies
+(treat an alive-but-unconfirmed resume as success on this path, or wait for the echo).
+
 ### Root cause
 
 Not isolated. What the code and log establish: the error is thrown at `src/main/instance/lifecycle/deferred-permission-handler.ts:339` (and `:274` on the resident-request
@@ -14711,6 +14735,28 @@ cards. The old process exits 143 (expected, `terminate(true)`), the replacement 
 the replacement process is alive and healthy at the 5 s mark (one sample attempt did not land inside the window), and whether this is a regression since
 14 November or the test Mac's installed Claude CLI. The required behaviour and acceptance above are unchanged; the capability-repair `account_trial` live check 0
 cannot pass until this is repaired.
+
+<a id="lt-1275"></a>
+
+## LT-1275
+
+### LT-1275 — the approved call does not run after a permission card is answered until the next message
+
+**Status: fixed on the base branch, live-verified 10 December 2026 on a test Mac copy of the merged tree. Found by check 1.1 of the October follow-ups live check on 9 December 2026 (one session). The base branch's LT-1139 fix (`deferred-permission-handler.ts`) sends the resumed session one adapter-level line after the idle transition, which is what makes the resumed Claude replay the held call; this document's own earlier verdict-conditional nudge was dropped in favour of it when the branches were merged. Re-check: fresh ask-first Claude session (Auto-approve off) asked to run `echo LT1275-allowed > /private/tmp/aio-lt-outside/ok.txt` with Bash; one real click on "Allow this once" at 00:32:05Z; the file existed with the expected text at the first poll 10 s later, with no follow-up message; `Resumed after deferred permission successfully` about 1 s after the click; the session then asked for a second card of its own (`cat` of that file) and "Don't allow" on it ended the session `idle` with the model's reply "done", `Resumed after deferred permission successfully` with `approved:false`. No "did not stabilize" line and `yoloMode` stayed false throughout. The Plan Queue loop path (`hasPendingResidentRequest`) is not covered by this re-check.**
+
+### Observed behaviour
+
+Dev copy built from the queue worktree on the test Mac (`dev-app.js start --port 9535 --data /tmp/aio-lt-queue-8ec959ff --mac --needs claude`). Fresh Claude session `c206wn32f` (`yoloMode: false`, Claude CLI 2.1.339) asked to run `echo LT1139-allowed > /private/tmp/aio-lt-outside/ok.txt` with Bash; the "Allow this once" card appeared at 21:08:44Z and was clicked (real mouse click) at 21:13:39Z. `app.log`: `Resuming after deferred permission`, `Native resume attempted but unconfirmed within probe window; treating as inconclusive` 10.7 s later, then the new `Resumed process is alive but its session echo is late` and `Resumed after deferred permission successfully`. The session went `respawning` (11 s) then `idle`, not `error` (LT-1139 fixed).
+
+But the command had not run: for more than two minutes `/private/tmp/aio-lt-outside/ok.txt` did not exist, the session transcript showed "You allowed once: Bash", "5 s · ran 1 command" and no reply, and the resumed `claude` process (pid alive) stayed idle. The Claude transcript file ends with the CLI's own `Continue from where you left off.` queue entry and no `tool_result`. Sending the session a follow-up message ("Did the command run?") at 21:15:56Z made the session `busy` for about 1 s; it replied "done" and then answered the question, and `ok.txt` then existed with the expected content. So the approved call runs, but only after the next input.
+
+### Root cause
+
+Not isolated. The decision file (`toolu_013…json`, `allow`) was written before the resume and stayed on disk (the hook only reads it, so that proves nothing about whether the hook ran). The handler returns `idle` after the resume without sending the resumed process any input; the resumed stream-json process appears to replay the held call only when it is next given input. Whether this has always been so, or began with Claude CLI 2.1.339, is not established; before the LT-1139 fix the same path failed first, so it could not be observed.
+
+### Required behaviour and acceptance
+
+After the person answers the card, the resumed session carries out the approved call (or reports the refusal) without needing another message from the person. Acceptance: in a copy, a non-Auto-approve Claude session asked to run a Bash command outside the project shows the card; **Allow this once** leaves the session `busy` then `idle` with the command's output file present and the transcript showing its result, with no further input; the same for a denied call (the model is told it was refused and replies). Add a regression test for the chosen mechanism.
 
 <a id="lt-1121"></a>
 
@@ -18079,6 +18125,198 @@ output font size, as their descriptions say) or they are removed from the list a
 Windows desktop copy, Ctrl+= changes what its row says it changes and Ctrl+0 resets it; on the Mac, Cmd+= and the View menu
 agree; a unit test covers the handler or the removal.
 
+<a id="lt-1276"></a>
+
+## LT-1276
+
+### LT-1276 — a helper's finishing note gives no token figure when the helper ends on its own
+
+**Status: fixed in this queue branch (not yet on main); verified live 10 December 2026 on a test-Mac dev copy of the branch. Found by check 23.1 of the October follow-ups live check on 9 December 2026.**
+
+### Observed behaviour
+
+9 December, test-Mac dev copy: a parent Claude session started a Claude helper with `spawn_child`. The part 6a spend figure ("Tokens used: … tokens" from the cost ledger) was only built by the announcement for a child the parent terminated through `terminate_child`. A helper that finished its task on its own produced the separate "Child completed" message, which carried no token figure at all, so there was nothing to compare with the ledger.
+
+### Root cause
+
+`instance-child-completion-handler.ts` built the finishing note without the spend line; only `child-announcer.ts` (the terminate path) formatted one.
+
+### Fix
+
+`child-result-usage.ts` gains `formatChildSpend` (a measured figure, or "not measured"; context occupancy is never shown as spend). The completion handler appends `**Tokens used:** …` from `childSpendTokens(child)` (the cost ledger first, then the adapter's spend counter), and `child-announcer.ts` uses the same formatter. Three spec cases in `instance-child-completion-handler.spec.ts` ("finishing note spend (part 6a, LT-1276)") cover the ledger figure, the counter fallback and "not measured".
+
+### Live verification (10 December 2026)
+
+Dev copy of the branch on the test Mac. A Claude helper that finished on its own: its finishing note read "Tokens used: 174 tokens"; the cost ledger row for that child was 2 input + 172 output = 174 (its context occupancy, about 42,000, was not used). A Codex helper: note 12,945 tokens; ledger 12,802 input + 143 output = 12,945. `npm run audit:claude-cost` against the copy's data listed `child:build [claude/opus[1m]]`, 1 call, 2 input, 172 output tokens.
+
+### Required behaviour and acceptance
+
+Every finishing note for a helper, however it ended, states the helper's recorded spend or says "not measured". Acceptance: met by the live check above; closes when the branch lands.
+
+<a id="lt-1279"></a>
+
+## LT-1279
+
+### LT-1279 — a loop's harvest commits Harness's `.mise.local.toml` into the user's branch and `main`
+
+**Status: reproduced on a dev copy on 10 December 2026; not repaired.**
+
+### Observed behaviour
+
+Test-Mac dev copy, four disposable repositories with an isolated-worktree loop or campaign step each (`/private/tmp/aio-lt-c959-l17`, `-l173`, `-c14`, `/private/tmp/aio-lt-c959ff-l17b`). In every one, the loop's "Harvest: Harness captured session output" commit added `.mise.local.toml` beside the real work (for example `c1dcfbf`: `.mise.local.toml | 5 +++++`, `NOTES2.txt | 1 +`). Its content is Harness's own: `# Auto-generated by Harness worktree isolation (P7) … [env] AIO_RENDERER_PORT = "4567"`. Where the loop landed (automatic fast-forward in `-l17`, campaign auto-integration in `-c14`) or was merged by hand (`-l17b`, check 17.3), `main` gained the file. A loop started later in the same repository then saw `.mise.local.toml` as untracked-at-start in its own worktree (`repoBaseline.untrackedAtStart`).
+
+### Root cause
+
+From source, matched by the commits above. `WorktreeManager` writes `.mise.local.toml` into each loop worktree (`worktree-manager.ts:180`, `worktree-port.ts:81`), and `harvestWorktree` stages everything with `git add -A` before its safety commit (`worktree-manager.ts:379`). Nothing excludes the files Harness provisioned. The Plan Queue keeps a record of the paths it provisions and leaves them out of the work it lands (`readProvisionedPaths`, `plan-queue-worktree.ts:445`); the loop worktree path has no equivalent.
+
+### Required behaviour and acceptance
+
+Files Harness writes into a loop worktree for its own use never reach the loop's commit, its branch or the user's `main`. Acceptance: on a copy, run an isolated loop that writes one file in a fresh repository and let it land; `git show --stat` of the harvest commit and of `main` lists only the loop's file, and a hand merge of a held branch likewise brings only the work.
+
+<a id="lt-1280"></a>
+
+## LT-1280
+
+### LT-1280 — a Claude one-shot leaves a session-env entry behind
+
+**Status: reproduced on a dev copy on 10 December 2026 (check 28.1); fixed in this queue branch and verified live the same day.**
+
+### Observed behaviour
+
+Test-Mac dev copy, `magicPromptRun` (`commit-message`, provider claude, model haiku) in the disposable project `/private/tmp/aio-lt-c959ff-proj`, started 07:29:55.611Z; it answered in 2.5 s with valid JSON. `~/.claude/projects` gained a folder for that project holding only an empty `memory` directory (no transcript: that part passes). But `~/.claude/session-env` gained one new entry, created at 07:29:55, holding `sessionstart-hook-0.sh` (299 bytes). Read with values redacted, it exports `CODEX_COMPANION_SESSION_ID`, `CODEX_COMPANION_TRANSCRIPT_PATH` and `CLAUDE_PLUGIN_DATA`: it is written by an installed Claude plugin's `SessionStart` hook. On 9 December the same check left the session-env list unchanged (141 entries before and after); the plugin may have been installed since. No existing provider file was deleted.
+
+### Root cause
+
+The magic prompt did not use the plain-completion mode: it asked only for `noSessionPersistence`, so the CLI loaded the user's settings, and with them the enabled plugins and their `SessionStart` hooks. (The first version of this entry assumed it already passed `--setting-sources ''`; it did not.) The fix runs a Claude magic prompt with `plainCompletion` (`magic-prompt-service.ts`), which passes `--tools ''`, `--strict-mcp-config`, `--setting-sources ''`, `--disable-slash-commands` and `--no-session-persistence`. A magic prompt only turns the supplied text into JSON, so it needs no tools.
+
+Live re-check (test-Mac copy, 16:47:43Z): `commit-message` magic prompt answered with valid JSON in 2.7 s; `~/.claude/session-env` (291 entries) and `~/.claude/projects` (230 entries) listed by name before and after showed no new entry, and the disposable project's folder kept its 16:19:55 time. Control: an ordinary chat started in the same copy at 17:00:30 got its own session-env entry with a `sessionstart-hook-1.sh`, so the plugin hook was still installed and running for chats.
+
+### Required behaviour and acceptance
+
+A one-shot runs no user hooks and leaves no session-env entry or transcript. Acceptance: on a computer where a Claude plugin with a `SessionStart` hook is installed, list `~/.claude/session-env` and `~/.claude/projects` names and times, run one magic prompt, and see no new entry in either (apart from an empty project `memory` folder if the CLI always creates one), with the answer still correct.
+
+<a id="lt-1281"></a>
+
+## LT-1281
+
+### LT-1281 — a repository job stuck on a permission card nobody is shown
+
+**Status: reproduced on a dev copy on 10 December 2026 (found while timing check 13.1); not repaired.**
+
+### Observed behaviour
+
+Test-Mac dev copy. A disposable Repo Health Audit job ("LT13 finish", `/private/tmp/aio-lt-c959ff-proj`, no worktree) was still `running` nine minutes after it was submitted. Its session (`ioazfbhi7`, Claude) was `waiting_for_permission` on its first command, the read-only `git status --short --branch && git log --stat --oneline -5 && ls -la && git ls-files`. The Work page showed the job as "Running · Waiting for Repo Health Audit: LT13 finish to finish · 95%", not under Needs you; the card was only visible by opening that hidden session directly. At 07:42:30Z, with the job's session already waiting since 07:39:41Z, the approvals reminder said "1 session is blocked on 1 approval" and counted only an ordinary session waiting at the same time, because repository-job sessions are left out of it on purpose (check 9.2). Once its cards were approved in that session (it asked for its commands one at a time), the job completed on its own.
+
+### Root cause
+
+From source: `repo-job-service.ts:607` launches the job session with `yoloMode: false`, so every shell command goes through the approval card. The job's session is not one the person is looking at, and neither the Work page nor the approvals reminder raises it.
+
+### Required behaviour and acceptance
+
+A repository job either runs its read-only commands without asking, or a question it raises reaches the person (Needs you, a notice, or the job's own row saying it is waiting for them). Acceptance: on a copy, start a Repo Health Audit in a disposable repository; it either completes with no card, or within a minute the Work page lists it under Needs you with a way to answer.
+
+<a id="lt-1283"></a>
+
+## LT-1283
+
+### LT-1283 — a request for direction is taken as an announced step and the model is told to carry on
+
+**Status: reproduced on a Windows desktop dev copy on 10 December 2026 (seen during check 12.1) and reproduced offline against the detector; not repaired.**
+
+### Observed behaviour
+
+Windows desktop dev copy, scratch Codex session `xzjq6itt8` (Auto-approve off) in an empty repository. After a switch to Plan and back to Build, the model replied: "Build mode is ready. Tell me what you’d like changed or implemented, and I’ll inspect the codebase and get started." Harness then sent: "Continue now. You ended the last turn by announcing the next action instead of executing it. Execute that action now; do not narrate another plan and stop again. Announced intent: "I’ll inspect the codebase and get started."" The model ran a PowerShell listing of the repository and reported on it, work nobody had asked for. Running `detectTrailingAnnounceThenHalt` from `announce-then-halt-detector.ts` on that exact reply returns a match (`excerpt: "I’ll inspect the codebase and get started."`).
+
+### Root cause
+
+From source: `USER_DEPENDENT_ACTION_RE` treats a promise as waiting on the person only after a conditional word (`if`, `when`, `once`, …) or a word such as `pending`/`awaiting` followed by "you". An imperative request for direction ("Tell me what you'd like …, and I'll …") has neither, so the closing promise is read as an announced next step.
+
+### Required behaviour and acceptance
+
+A reply that ends by asking the person what to do is a question to the person, not a stalled step, and gets no "Continue now" nudge. Acceptance: a detector test with this reply (and "Let me know what you want and I'll …") returns no match; on a copy, a session that ends this way stays idle with no system nudge.
+
+<a id="lt-1284"></a>
+
+## LT-1284
+
+### LT-1284 — a failed RTK download at dev start prints three warnings instead of one
+
+**Status: reproduced on the Windows PC on 10 December 2026 (check 21.2); fixed in this queue branch and verified on the PC the same day.**
+
+Fix: in `--soft` mode the per-target error and the two summary lines are replaced by one line, "[rtk] Could not fetch the bundled RTK (<target>: <reason>); starting without it", also used for a thrown error. Unit tests cover the all-failed and some-failed cases and the command-line thrown-error case. On the PC (Windows Node v24.22.1, `win32 x64`, 17:2xZ) with `FETCH_RTK_DEADLINE_MS=1` and no bundled RTK present: exit 0, standard error exactly one line ("[rtk] Could not fetch the bundled RTK (win32-x64: download timed out after 1ms: …); starting without it"), standard output only the "downloading" line. With the network: exit 0, downloaded and extracted, nothing on standard error.
+
+### Observed behaviour
+
+In a Windows desktop dev copy's checkout, with the PC's own Node (`C:\nvm4w\nodejs\node.exe`, v24.22.1): `node scripts\fetch-rtk-binaries.js --platform=host --soft` with the network working downloaded and extracted `win32-x64` and exited 0. With `resources/rtk/win32-x64` removed and `FETCH_RTK_DEADLINE_MS=1` (to make the download fail; the PC's network was not cut), it exited 0 and printed to standard error: "[rtk] win32-x64: download timed out after 1ms: …", "[rtk] 1 target(s) failed; 0 succeeded" and "[rtk] All targets failed to fetch".
+
+### Root cause
+
+`--soft` reports each failed target and then two summary lines. The October follow-ups plan asks for "a one-line warning for any failure (including the all-failed case and a thrown error)".
+
+### Required behaviour and acceptance
+
+One warning line for a failed soft fetch, naming what failed and that start-up carries on without the bundled RTK. Acceptance: the same command with a forced failure prints exactly one line and exits 0; a unit test covers the all-failed case.
+
+<a id="lt-1295"></a>
+
+## LT-1295
+
+### LT-1295 — a background helper's messages set an ended Claude turn back to busy
+
+**Status: reproduced on a test-Mac dev copy on 10 December 2026 (check 27.2); fixed in this queue branch and verified live the same day.**
+
+### Observed behaviour
+
+Scratch Auto-approve Claude session on the test-Mac copy, asked to start one Agent helper with `run_in_background: true` and end its turn. The main turn ended ("STARTED", session `idle` at 16:53:49Z) with the helper still counted (`nativeHelpers.running: 1`), then one second later the session went back to `busy` and stayed there for the helper's whole 61 seconds, although the main thread wrote nothing in that time. A direct Claude CLI 2.1.337 probe (stream-json, same request) showed the CLI itself ends the main turn: `result` 3 s after the start while the background agent ran another 96 s, then a self-started turn with `origin.kind: task-notification`.
+
+### Root cause
+
+`processClaudeAssistantMessage` (`claude-assistant-message.ts`) emitted `status: busy` for every assistant frame, including a helper's frames (`parent_tool_use_id` set). After the main `result` set the session idle, the background helper's first frame set it busy again and nothing set it idle until the self-started turn's `result`. (Earlier runs also tried this from a queue worker environment that sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, where the CLI runs the helper in the foreground; Harness's own chat sessions do not set it.)
+
+### Required behaviour and acceptance
+
+Only main-thread frames mark the session busy; a helper's frames still appear as output. Acceptance: with the same request, the session is `idle` after the main turn while the helper chip reads "1 helper agent running", and the chip disappears when the helper ends. Covered by `claude-assistant-message-helper-frames.spec.ts` ("leaves an ended main turn idle while a background helper keeps working") and checked live at 17:00:47Z (see check 27.2 in the October follow-ups live check).
+
+<a id="lt-1297"></a>
+
+## LT-1297
+
+### LT-1297 — the phone app's loop and Plan Queue lists refetch without end, and a loop's page never loads
+
+**Status: reproduced on a test-Mac dev copy on 10 December 2026 (check 3.1); fixed in this queue branch and verified live the same day.**
+
+### Observed behaviour
+
+The phone app (`apps/mobile`, served with `ng serve` on the test Mac, opened in a separate headless Chrome at phone size and paired with the copy's phone gateway through its own paste-code screen) was opened on a running scratch loop's page. In 6 seconds it sent 2,445 `GET /api/loops` requests and one `GET /api/loops/<id>`, and the page stayed on "Loading loop…", so Stop, Pause and Resume never appeared.
+
+### Root cause
+
+`LoopStore` and `PlanQueueStore` call `refresh()` from an `effect()` whose job is to refetch when the host, the connection or a push event changes. `refresh()` reads `runs()` before its first `await`, so the effect also tracked `runs`; when the fetch finished, `runs.set(...)` re-ran the effect, which fetched again, for ever. `LoopStore.open()` also dropped its answer whenever the list's counter had moved, which every one of those refreshes did, so the loop's detail was always discarded.
+
+### Required behaviour and acceptance
+
+One list fetch per host, connection or push-event change, and a loop's page that loads while list refreshes happen. Fixed by running `refresh()` untracked in both stores and giving `open()` its own counter plus a host check. Acceptance: `apps/mobile/src/app/features/loops/loop.store.spec.ts` (one fetch per trigger for both stores; an open survives a concurrent loop event), failing on the old code and passing on the fix; live, the Loops list made one request and the loop's page loaded with Pause, Resume and Stop (check 3.1 in the October follow-ups live check).
+
+<a id="lt-1298"></a>
+
+## LT-1298
+
+### LT-1298 — the phone app shows run controls whatever the run's state
+
+**Status: reproduced on a test-Mac dev copy on 10 December 2026 (checks 3.1 and 3.2); not started.**
+
+### Observed behaviour
+
+On the phone app's Plan queue page, a cancelled run and a completed (landed) run each showed enabled Pause, Resume and Cancel buttons beside the running run's own. On a running loop's page Pause and Resume were both enabled at once, and Stop is offered for a loop whatever its state.
+
+### Root cause
+
+`plan-queue.component.ts` and `loop-detail.component.ts` render the three controls for every run and disable them only while a request is in flight (`queue.pending()` / `busy()`); neither looks at the run's status.
+
+### Required behaviour and acceptance
+
+Show only the controls that apply: Pause and Cancel (or Stop) for a running run, Resume and Cancel (or Stop) for a paused one, none for a finished one. Acceptance: component tests for each state, and on a dev copy a finished run shows no controls while a running one shows Pause and Cancel only.
+
 ## LT-1272
 
 ### LT-1272 — The four-hour delegation ceiling reports "stopped showing any activity" for a child that was still working
@@ -18155,27 +18393,27 @@ When the ceiling ends a delegation whose child was still active, the notice shou
 
 ## LT-1315
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1315-archived-detail).
+
 ### LT-1315 — a helper started with a name loses it to the automatic title
 
-**Status: confirmed fixed live 12 December 2026 on a test-Mac dev copy built from `35df9acc1` (working tree with the fix): a Claude `sonnet` parent started three Claude `haiku` helpers named "Length helper 1" to "Length helper 3"; the parent's Claude session shows those names in every `spawn_child` reply, its notes read "Child Spawned: Length helper 1" and so on, the session list and the all-helpers message use the same names, and "## Child Instance" no longer appears. Spec, `npm run checks` and the full suite pass; independent review PASS. Reproduced live on 10 and 11 December 2026. Priority P3 (the parent and James see a heading or a made-up title instead of the name the parent chose).**
-
-Origin: the Phase A all-helpers runs (`2026-10-20-oct2-phaseA-safety-and-truth_livetest.md`, 10 December check 4.5 and the 11 December LT-1293/LT-1294 re-run); first noted as an observation under LT-1294.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1315-archived-detail).
 
 ### Observed behaviour
 
-On 11 December the parent sent seven `spawn_child` commands with `"name": "Length helper 1"` to `"Length helper 7"`. Every `spawn_child` reply said `"name": "## Child Instance"`, the parent's "Child Spawned" notes showed "## Child Instance", and the helpers later carried AI titles such as "Helper 2 length test filler summary" and "Length helper 7 filler summary". None kept the name it was given.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1315-archived-detail).
 
 ### Root cause
 
-`InstanceManager.createChildInstance` (`src/main/instance/instance-manager.ts`) creates the child with `displayName: command.name` but leaves `isRenamed` unset. Creating an instance with an initial prompt calls `triggerAutoTitle` (`instance-lifecycle.ts`), and `AutoTitleService.maybeGenerateTitle` replaces any name not marked `isRenamed`: first with the prompt's first line (the generated child prompt starts "## Child Instance"), then with an AI title. Engine-named sessions (Plan Queue checkers and triage, automations, plan hand-off) already pass `isRenamed: true`.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1315-archived-detail).
 
 ### Required behaviour and acceptance
 
-A child given a name by its parent keeps it in the spawn reply, the parent's notes, the session list and the all-helpers message; a child started without a name is still auto-titled. Acceptance: a spec where a named child keeps its name through the auto-titler and an unnamed one is titled; a live run on a dev copy where named helpers keep their names.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1315-archived-detail).
 
 ### Fix (12 December 2026)
 
-`createChildInstance` passes `isRenamed: true` when the spawn command carries a name. Spec: "keeps the name a parent gives a child, and auto-titles an unnamed child" in `src/main/instance/__tests__/instance-manager.change-model.spec.ts` (fails without the change, passes with it).
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1315-archived-detail).
 
 
 

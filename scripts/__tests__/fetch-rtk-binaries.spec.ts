@@ -43,6 +43,7 @@ async function provision(options: {
     requestDestroys: 0, responseDestroys: 0, streamDestroys: 0,
   };
   const messages: string[] = [];
+  const warnings: string[] = [];
   const fakeProcess: { argv: string[]; env: Record<string, string>; platform: string; exitCode: number } = {
     argv: [], env: {}, platform: 'darwin', exitCode: 0,
   };
@@ -105,12 +106,15 @@ async function provision(options: {
   const context = vm.createContext({ require: fakeRequire, module: { exports: {} }, __dirname: path.dirname(script),
     process: fakeProcess, Buffer, setTimeout, clearTimeout,
     console: Object.fromEntries(['log', 'warn', 'error'].map(key =>
-      [key, (...parts: unknown[]) => messages.push(parts.join(' '))])),
+      [key, (...parts: unknown[]) => {
+        messages.push(parts.join(' '));
+        if (key !== 'log') warnings.push(parts.join(' '));
+      }])),
   });
   new vm.Script(`${readFileSync(script, 'utf8')}\nglobalThis.provisionMain = main;`).runInContext(context);
   const argv = options.mode === 'default' ? ['--platform=host'] : ['--platform=host', options.mode ?? '--strict'];
   await context['provisionMain'](argv, 'darwin');
-  return { ...effects, exit: fakeProcess.exitCode, messages: messages.join('\n'), files };
+  return { ...effects, exit: fakeProcess.exitCode, messages: messages.join('\n'), warnings, files };
 }
 
 describe('production provisioning verification', () => {
@@ -273,6 +277,22 @@ describe('bounded transfer deadlines', () => {
     expect(result.messages).toMatch(/timed out/i);
   });
 
+  it('--soft prints exactly one warning line when every target fails', async () => {
+    const result = await provision({ mode: '--soft', networkFailures: Infinity });
+    expect(result.exit).toBe(0);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatch(/^\[rtk\] Could not fetch the bundled RTK \(darwin-arm64: .*; darwin-x64: .*\); starting without it$/);
+    expect(result.warnings[0]).not.toContain('\n');
+  });
+
+  it('--soft prints exactly one warning line when only some targets fail', async () => {
+    const result = await provision({ mode: '--soft', networkFailures: 1 });
+    expect(result.exit).toBe(0);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('darwin-arm64:');
+    expect(result.warnings[0]).not.toContain('darwin-x64:');
+  });
+
   it('--strict reaches its bounded retry and then fails when the retry stalls too', async () => {
     const result = await provision({ stall: 'body', mode: '--strict', deadlineMs: 25 });
     expect(result.exit).toBe(1);
@@ -349,6 +369,7 @@ describe('command-line behaviour', () => {
     const soft = spawnSync(process.execPath, [script, '--soft', '--platform=bogus'], { encoding: 'utf8' });
     expect(soft.status).toBe(0);
     expect(soft.stderr + soft.stdout).toContain('Unknown --platform');
+    expect(soft.stderr.trimEnd().split('\n')).toHaveLength(1);
     const strict = spawnSync(process.execPath, [script, '--platform=bogus'], { encoding: 'utf8' });
     expect(strict.status).toBe(1);
   });

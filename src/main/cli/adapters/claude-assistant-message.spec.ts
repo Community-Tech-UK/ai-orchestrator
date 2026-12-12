@@ -134,12 +134,12 @@ function host() {
 }
 const helperMessage = { type: 'assistant', timestamp: 1 } as CliStreamMessage;
 describe('main conversation context usage', () => {
-  it('does not let helper usage overwrite the ring, but keeps output and busy status', () => {
+  it('does not let helper usage overwrite the ring or the session status, but keeps output', () => {
     const h = host();
     processClaudeAssistantMessage(h, helperMessage, { type: 'assistant', parent_tool_use_id: 'helper', message: { content: [{ type: 'text', text: 'helper output' }], usage: { input_tokens: 180_000 } } });
     expect(h.emit.mock.calls.filter(([event]) => event === 'context')).toEqual([]);
     expect(h.lastObservedContextUsage.used).toBe(1000); expect(h.hasPerCallUsageThisTurn).toBe(false);
-    expect(h.emit).toHaveBeenCalledWith('status', 'busy'); expect(h.emit).toHaveBeenCalledWith('output', expect.objectContaining({ content: 'helper output' }));
+    expect(h.emit).not.toHaveBeenCalledWith('status', 'busy'); expect(h.emit).toHaveBeenCalledWith('output', expect.objectContaining({ content: 'helper output' }));
   });
   it('keeps main-thread usage authoritative and result cost cannot overwrite it', () => {
     const h = host();
