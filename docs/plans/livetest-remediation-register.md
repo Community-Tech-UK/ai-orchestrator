@@ -1047,6 +1047,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1311 | P3 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** A loop that parked at a usage limit before its first round ended (`Rounds finished: 0`) shows the step strip `Work: done`, although no work step ran. Its reason also reads `paid overage credits are being consumed — parking (allowOverage is off)`, which names an internal setting. | [LT-1311 detail](#lt-1311) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) check 18 |
 | LT-1312 | P2 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** When finish checks fail and a loop pauses for sign-off, the pause text says `Accept re-runs the full check. If it fails again, use Resume (3 more finish rounds) or Stop.` The loop panel offers no Accept button, only Resume, Resume anyway, Hint, Inspect and Stop, and labels the pause BLOCKED. Accept exists only as the `loopAcceptCompletion` call. | [LT-1312 detail](#lt-1312) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) check 13 |
 | LT-1313 | P2 | **OPEN; REPRODUCED LIVE 11 December 2026 (two restarts); NOT REPAIRED.** After a normal quit and restart, a paused loop's session reopens as plain chat with no sign-off banner, Resume or Stop, even after the session is restored by sending it a message. The run is saved as `paused` and `loopResume` still continues it from its checkpoint, so only the window has lost the controls. | [LT-1313 detail](#lt-1313) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) checks 15 and 19 |
+| LT-1316 | P2 | **FIXED + REGRESSION-TESTED + LIVE-VERIFIED 12 December 2026 (this-Mac dev copy, real Claude accounts, scratch repositories).** Before the fix: when a Plan Queue worker is paused and resumed, its saved conversation is reopened on the `legacy` account whatever account it ran on, so a worker that ran on a normal account lands on the use-last account (or on an account the run was not meant to use) even though the normal account can still run. Now the reopened conversation resumes on the account it ran on, and a banned account refuses the reopen so a fresh worker starts. | [LT-1316 detail](#lt-1316) | [Plan Queue account rules live checks](2026-10-27-plan-queue-account-rules_livetest.md#third-pass--2026-12-12-the-three-still-open-checks) checks 3 and 5 follow-on |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -18815,3 +18816,25 @@ Start-up only logs `Loop store: 1 loop checkpoint(s) available for manual resume
 ### Required behaviour and acceptance
 
 A run saved as paused shows its panel with Resume and Stop after a restart, with the same label it had before. Acceptance: pause a loop, quit normally, restart, open its session; the panel and label are the same as before the quit, and Resume continues the run.
+
+## LT-1316
+
+### LT-1316: a resumed queue worker reopens its conversation on the legacy account, ignoring use-last and the run's account list
+
+**Status: fixed and live verified 12 December 2026. Priority P2.** Origin: [Plan Queue account rules live checks](2026-10-27-plan-queue-account-rules_livetest.md#third-pass--2026-12-12-the-three-still-open-checks), found while running the replay-pool check.
+
+### Observed behaviour
+
+Dev copy on this Mac with four real Claude sign-ins. Run routing named two accounts for workers (ClaudeAdapt-IT and the existing sign-in, `legacy`); use-last held `legacy`; nothing on the never-use list. The first worker started on ClaudeAdapt-IT (`account_route_resolved` `claudeadapt-it-85e7`, `routingSource: default`). Pause, then Resume, with no rule change: the queue reopened the worker's saved conversation (`Creating instance … resume: true`, same `sessionId`) and the log reads `account_route_resolved` `profileId: legacy`, `routingSource: persisted`; `listInstances` showed the new worker on `legacy`. ClaudeAdapt-IT was signed in, under its limits and not on any list, so the use-last account was used while another account could run. The copy's Claude pool was set to replay for these runs (the cause below does not read the pool mode, but I did not repeat the run with the shared-store mode). An earlier run with a never-use rule on IT gave the same move to `legacy`, which was allowed there.
+
+### Root cause
+
+`src/main/plan-queue/plan-queue-spawn.ts` (`routeQueueSpawn`/the `continuableWorkerSession` branch) calls `createInstance({ …route, sessionId, resume: true, allowedAccountProfileIds: [session.accountProfileId] })` and never passes the recorded account as `accountProfileId`, so the new instance has no stamp. `persistedAccountProfileId` (`src/main/instance/lifecycle/account-route-preflight.ts`) then returns `legacy` for any unstamped resume. In `ProviderAccountRoutingService.preview` (`provider-account-routing-service.ts`) a persisted profile is admitted before `restrictTo` or `useLast` are read; only `avoid` is checked against it. So the `[IT]` fence and use-last are skipped for a resumed worker, and the only rule that bites is never-use on `legacy` itself.
+
+### Fix and verification (12 December 2026)
+
+`spawnQueueInstance` (`src/main/plan-queue/plan-queue-spawn.ts`) now passes the recorded `workerSession.accountProfileId` as `accountProfileId` on the resume `createInstance` call (pooled providers only; a Copilot seat still rides on `copilotAccountProfileId`). The resume preflight then stamps that account as the persisted one, so the never-use list and the replay pool's refusal see it. Regression test: `plan-queue-spawn.spec.ts` "reopens the conversation on the account it ran on" and "does not name a pool account for a resumed worker with no recorded account". Full quiet suite (57609 tests) and `npm run checks` pass. Live proof: [check 10, fourth pass](2026-10-27-plan-queue-account-rules_livetest.md#fourth-pass--2026-12-12-check-10-after-the-lt-1316-fix).
+
+### Required behaviour and acceptance
+
+A reopened worker conversation resumes on the account it ran on (the recorded `workerSession.accountProfileId`), and that account is checked against the fence, the never-use list and use-last like any other start. Acceptance: with use-last on `legacy`, start a worker on another account, Pause and Resume; the resumed worker is on the same account, not `legacy`. With the recorded account on the never-use list the reopen is refused and a fresh worker starts on an allowed account.

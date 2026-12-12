@@ -1,6 +1,7 @@
 /** Run-status fences before and after asynchronous instance creation. */
 import type { PlanQueueAccountRules, PlanQueueRouteChoice } from '@contracts/schemas/plan-queue';
 import type { InstanceCreateConfig } from '../../shared/types/instance.types';
+import { isPooledProvider } from '../../shared/types/provider-account.types';
 import type { PlanQueueInstancePort } from './plan-queue-host';
 import { PlanQueueSpawnRoutingChanged } from './plan-queue-checker-routing';
 import { PlanQueueSpawnRunPaused } from './plan-queue-run-hold';
@@ -153,6 +154,9 @@ export async function spawnQueueInstance(
     instance = await host.instances.createInstance(session ? {
       ...route, sessionId: session.providerSessionId, resume: true,
       ...(session.accountProfileId ? { allowedAccountProfileIds: [session.accountProfileId] } : {}),
+      // The reopened conversation keeps the account it ran on, so account routing checks that account (never-use, use-last)
+      // instead of treating the unstamped resume as the legacy account. A Copilot seat rides on `copilotAccountProfileId`.
+      ...(session.accountProfileId && isPooledProvider(route.provider) ? { accountProfileId: session.accountProfileId } : {}),
       ...(typeof config.metadata?.['planQueueContinuePrompt'] === 'string'
         ? { initialPrompt: config.metadata['planQueueContinuePrompt'] } : {}),
     } : route);

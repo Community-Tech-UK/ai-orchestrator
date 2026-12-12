@@ -365,6 +365,19 @@ describe('worker conversation continuity', () => {
     expect(result.queueResumed).toBe(true);
     expect(instances.createInstance).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'conversation', resume: true, initialPrompt: 'short continue', allowedAccountProfileIds: ['account'] }));
   });
+  it('reopens the conversation on the account it ran on, so account routing checks that account (LT-1316)', async () => {
+    run.config.routing = { workers: [{ provider: 'claude', model: 'model', accountProfileIds: ['account', 'other'] }], verifiers: [] };
+    await spawnQueueInstance({ ...config, metadata: { ...config.metadata, planQueueItemId: 'item' } }, { ...host(Promise.resolve()), getItem: item });
+    expect(instances.createInstance).toHaveBeenCalledWith(expect.objectContaining({ resume: true, accountProfileId: 'account' }));
+  });
+  it('does not name a pool account for a resumed worker with no recorded account', async () => {
+    run.config.routing = { workers: [{ provider: 'claude', model: 'model' }], verifiers: [] };
+    await spawnQueueInstance({ ...config, metadata: { ...config.metadata, planQueueItemId: 'item' } },
+      { ...host(Promise.resolve()), getItem: () => newPlanQueueItem('item', 'run', '/repo/plan.md', 1, { workerSession: { ...session, accountProfileId: null } }) });
+    const resumed = vi.mocked(instances.createInstance).mock.calls[0]?.[0];
+    expect(resumed).toEqual(expect.objectContaining({ resume: true }));
+    expect(resumed).not.toHaveProperty('accountProfileId');
+  });
   it('clears a rejected conversation and retries exactly once with the full prompt', async () => {
     run.config.routing = { workers: [{ provider: 'claude', model: 'model', accountProfileIds: ['account'] }], verifiers: [] };
     vi.mocked(instances.createInstance).mockRejectedValueOnce(new Error('conversation missing'));
