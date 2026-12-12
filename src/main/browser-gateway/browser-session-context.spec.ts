@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { BrowserGatewayRpcServer } from './browser-gateway-rpc-server';
 import { BrowserExtensionCommandStore } from './browser-extension-command-store';
 import { currentBrowserSessionOwner, withBrowserSession } from './browser-session-context';
@@ -6,25 +9,53 @@ import * as unattendedServices from './browser-unattended-services';
 import { InMemoryLoginRecipeStore, LoginFingerprintStore } from './browser-login-recipe-store';
 import { BrowserEscalationService } from './browser-escalation-store';
 
+const userData = mkdtempSync(join(tmpdir(), 'aio-session-owner-'));
+const otherUserData = mkdtempSync(join(tmpdir(), 'aio-session-owner-other-'));
+afterAll(() => {
+  rmSync(userData, { recursive: true, force: true });
+  rmSync(otherUserData, { recursive: true, force: true });
+});
+
 describe('authenticated browser session command ownership', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('preserves tab ownership when the Harness process starts again', async () => {
-    const before = withBrowserSession('/tmp', 'SESSION_A_PLACEHOLDER', currentBrowserSessionOwner);
+  it('preserves tab ownership when the Harness process starts again or the computer is renamed', async () => {
+    const before = withBrowserSession(userData, 'SESSION_A_PLACEHOLDER', currentBrowserSessionOwner);
+    vi.resetModules();
+    // A Mac that changes network can change its name; that must not change who owns a tab.
+    vi.doMock('node:os', async (original) => ({ ...await original<typeof import('node:os')>(), hostname: () => 'RENAMED_HOST_PLACEHOLDER' }));
+    try {
+      const fresh = await import('./browser-session-context');
+      expect(fresh.withBrowserSession(userData, 'SESSION_A_PLACEHOLDER', fresh.currentBrowserSessionOwner)).toBe(before);
+      expect(fresh.withBrowserSession(otherUserData, 'SESSION_A_PLACEHOLDER', fresh.currentBrowserSessionOwner)).not.toBe(before);
+    } finally {
+      vi.doUnmock('node:os');
+    }
+  });
+
+  it('keeps one private id per Harness data folder and replaces a damaged one', async () => {
+    const file = join(userData, 'browser-gateway', 'session-owner-id');
+    withBrowserSession(userData, 'SESSION_A_PLACEHOLDER', currentBrowserSessionOwner);
+    expect(readFileSync(file, 'utf8')).toMatch(/^[0-9a-f-]{36}$/);
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+    const before = withBrowserSession(otherUserData, 'SESSION_A_PLACEHOLDER', currentBrowserSessionOwner);
+    writeFileSync(join(otherUserData, 'browser-gateway', 'session-owner-id'), '');
     vi.resetModules();
     const fresh = await import('./browser-session-context');
-    expect(fresh.withBrowserSession('/tmp', 'SESSION_A_PLACEHOLDER', fresh.currentBrowserSessionOwner)).toBe(before);
-    expect(fresh.withBrowserSession('/tmp/other-harness', 'SESSION_A_PLACEHOLDER', fresh.currentBrowserSessionOwner)).not.toBe(before);
+    const after = fresh.withBrowserSession(otherUserData, 'SESSION_A_PLACEHOLDER', fresh.currentBrowserSessionOwner);
+    expect(after).not.toBe(before);
+    expect(readFileSync(join(otherUserData, 'browser-gateway', 'session-owner-id'), 'utf8')).toMatch(/^[0-9a-f-]{36}$/);
   });
+
   it('keeps async sessions apart and never exposes a caller outside its scope', async () => {
     const owners = await Promise.all(['SESSION_A_PLACEHOLDER', 'SESSION_B_PLACEHOLDER'].map(instanceId =>
-      withBrowserSession('/tmp', instanceId, async () => {
+      withBrowserSession(userData, instanceId, async () => {
         await Promise.resolve();
         return currentBrowserSessionOwner();
       })));
     expect(owners[0]).toBeTruthy();
     expect(owners[0]).not.toEqual(owners[1]);
-    expect(withBrowserSession('/tmp', 'SESSION_A_PLACEHOLDER', currentBrowserSessionOwner)).toBe(owners[0]);
+    expect(withBrowserSession(userData, 'SESSION_A_PLACEHOLDER', currentBrowserSessionOwner)).toBe(owners[0]);
     expect(currentBrowserSessionOwner()).toBeUndefined();
   });
 
@@ -34,7 +65,7 @@ describe('authenticated browser session command ownership', () => {
       command: 'snapshot', target: { tabId: 7 },
     }));
     const server = new BrowserGatewayRpcServer({
-      service: { snapshot }, extensionCommandStore: store, userDataPath: '/tmp',
+      service: { snapshot }, extensionCommandStore: store, userDataPath: userData,
       isKnownLocalInstance: () => true, registerCleanup: vi.fn(),
       routeBrowserRequest: (_method, payload) => payload,
     });
@@ -43,7 +74,7 @@ describe('authenticated browser session command ownership', () => {
     });
     const pending = request({ profileId: 'PROFILE_PLACEHOLDER', targetId: 'TARGET_PLACEHOLDER' });
     const command = await store.pollCommand({ timeoutMs: 0, allowSessionClaims: true });
-    expect(command?.sessionOwner).toBe(withBrowserSession('/tmp', 'SESSION_A_PLACEHOLDER', currentBrowserSessionOwner));
+    expect(command?.sessionOwner).toBe(withBrowserSession(userData, 'SESSION_A_PLACEHOLDER', currentBrowserSessionOwner));
     store.resolveCommand({ commandId: command!.id, ok: true, result: { done: true } });
     await pending;
     const forged = request({
@@ -71,7 +102,7 @@ describe('authenticated browser session command ownership', () => {
       });
       const server = new BrowserGatewayRpcServer({
         service: { snapshot, queryElements: vi.fn(), navigate: vi.fn(), fillCredential: vi.fn(), click: vi.fn(), waitFor: vi.fn() },
-        extensionCommandStore: store, userDataPath: '/tmp',
+        extensionCommandStore: store, userDataPath: userData,
         isKnownLocalInstance: () => true, registerCleanup: vi.fn(),
         routeBrowserRequest: (_method, payload) => payload,
       });
@@ -98,7 +129,7 @@ describe('authenticated browser session command ownership', () => {
           result: { decision: 'denied', outcome: 'not_run', auditId: 'AUDIT_PLACEHOLDER' },
         });
         await completed;
-        expect(command?.sessionOwner).toBe(withBrowserSession('/tmp', instanceId, currentBrowserSessionOwner));
+        expect(command?.sessionOwner).toBe(withBrowserSession(userData, instanceId, currentBrowserSessionOwner));
         owners.push(command?.sessionOwner);
       }
       expect(owners[0]).not.toBe(owners[1]);

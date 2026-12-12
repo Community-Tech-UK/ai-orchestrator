@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   snapshot: vi.fn(), promptOrigin: vi.fn(), getTab: vi.fn(), getProfile: vi.fn(), listTargets: vi.fn(),
@@ -27,6 +30,8 @@ import { currentBrowserSessionOwner, setBrowserSessionUserDataPathProvider, with
 
 const profileId = 'existing-tab:n.node-1:1:2';
 const targetId = `${profileId}:target`;
+const userData = mkdtempSync(join(tmpdir(), 'aio-credential-runtime-'));
+afterAll(() => rmSync(userData, { recursive: true, force: true }));
 const attachment = { profileId, targetId, nodeId: 'node-1', nodeName: 'windows-pc', origin: 'https://test.example', url: 'https://test.example/login' };
 const target = { id: targetId, profileId, nodeId: 'node-1', status: 'selected' };
 
@@ -94,7 +99,7 @@ describe('credential request live runtime checks', () => {
   });
 
   it('checks the tab as the requesting session, so a tab that session holds is not refused', async () => {
-    setBrowserSessionUserDataPathProvider(() => '/test-only/user-data');
+    setBrowserSessionUserDataPathProvider(() => userData);
     try {
       let owner: string | undefined;
       mocks.snapshot.mockImplementation(async () => {
@@ -104,7 +109,7 @@ describe('credential request live runtime checks', () => {
       // An operator approval arrives from the window with no session owner in scope.
       expect(currentBrowserSessionOwner()).toBeUndefined();
       await createCredentialAccessDependencies().readTarget(profileId, targetId, { instanceId: 'requesting-session' });
-      expect(owner).toBe(withBrowserSession('/test-only/user-data', 'requesting-session', currentBrowserSessionOwner));
+      expect(owner).toBe(withBrowserSession(userData, 'requesting-session', currentBrowserSessionOwner));
     } finally {
       setBrowserSessionUserDataPathProvider(undefined);
     }
@@ -125,7 +130,7 @@ describe('credential request live runtime checks', () => {
     const inspectionUnavailable = { decision: 'allowed', outcome: 'failed', reason: 'browser_secret_inspection_unavailable: command not run.', data: null };
 
     it('uses the waiting prompt\'s origin, asked as the requesting session', async () => {
-      setBrowserSessionUserDataPathProvider(() => '/test-only/user-data');
+      setBrowserSessionUserDataPathProvider(() => userData);
       try {
         let owner: string | undefined;
         mocks.snapshot.mockResolvedValue(inspectionUnavailable);
@@ -139,7 +144,7 @@ describe('credential request live runtime checks', () => {
         expect(await createCredentialAccessDependencies().readTarget(profileId, targetId, { instanceId: 'requesting-session' }))
           .toEqual({ origin: 'https://test.example', scope: 'node-1', computerName: 'windows-pc', computerId: 'node-1' });
         expect(mocks.promptOrigin).toHaveBeenCalledWith(profileId, targetId);
-        expect(owner).toBe(withBrowserSession('/test-only/user-data', 'requesting-session', currentBrowserSessionOwner));
+        expect(owner).toBe(withBrowserSession(userData, 'requesting-session', currentBrowserSessionOwner));
       } finally {
         setBrowserSessionUserDataPathProvider(undefined);
       }
