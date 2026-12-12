@@ -118,6 +118,15 @@ node "$DEV_APP" stop --port 9444                                 # always, befor
   evidence.
 - Files the copy writes (its data folder, `app.log`, databases) are on that computer: read them with `shell`, which
   runs in the copy's checkout. Screenshots and anything else you take over CDP arrive here as usual.
+- Anything `shell` starts ends when that `shell` command returns, `nohup` and `&` included: to wait on a command that
+  takes a minute (a 60-second question, say), keep the `shell` command running until it finishes.
+- Over SSH a Mac accepts no key presses, clicks or screen capture. For menus, the Dock menu, native message boxes
+  (Allow, Don't allow, OK) and minimising, hiding or closing the window, use `electronAPI.liveTestNativeUi` over CDP, or
+  `scripts/remote-checks/native-ui.js` through `shell` when the page is stopped (see the capability repair runbook).
+  A copy ends when Harness quits. For a check that quits Harness and opens it again, run `dev-app.js reopen --port <p>`
+  first (Mac copies): the next quit is followed by a fresh opening with the same data, ready when `start` would be.
+- Test the installed-app behaviour with a signed package: `start --packaged --signing-password-stdin`, the password
+  piped from its vault item.
 
 #### On this Mac (when `start` exits 75, or a check needs this Mac)
 
