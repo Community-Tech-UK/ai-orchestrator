@@ -222,6 +222,7 @@ describe('InstanceListStore', () => {
       browserToolsMode: 'off',
       desiredRuntime: { provider: 'codex' },
       fastMode: true,
+      watcherMuted: true,
       launchMode: 'orchestrated',
       currentModel: 'opus',
       reasoningEffort: 'high',

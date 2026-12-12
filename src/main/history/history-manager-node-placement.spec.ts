@@ -136,6 +136,21 @@ describe('HistoryManager durable node placement', () => {
     expect(reloaded?.entry.planQueueSetAsideFolder).toBe('/work/project');
   });
 
+  it('records that the session watcher is switched off, and drops it again once the user switches it back on', async () => {
+    const history = await manager();
+    const muted = record(false);
+    muted.watcherMuted = true;
+    await history.archiveInstance(muted);
+    expect(history.getEntries()[0].watcherMuted).toBe(true);
+
+    // A copy restored from that entry whose user then switched the watcher back on archives as on.
+    const switchedBackOn = record(false);
+    switchedBackOn.historyThreadId = muted.historyThreadId;
+    switchedBackOn.outputBuffer.push({ id: 'placeholder-new-reply', type: 'assistant', timestamp: 200, content: 'Placeholder reply' });
+    await history.archiveInstance(switchedBackOn);
+    expect(history.getEntries().find((entry) => entry.originalInstanceId === switchedBackOn.id)?.watcherMuted).toBeUndefined();
+  });
+
   it('refuses malformed placement before writing an archive that would silently lose its constraint', async () => {
     const history = await manager();
     const instance = record(false);

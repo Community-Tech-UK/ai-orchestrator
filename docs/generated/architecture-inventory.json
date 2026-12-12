@@ -6720,7 +6720,7 @@
     },
     {
       "path": "src/main/history/history-manager.ts",
-      "lines": 1786
+      "lines": 1788
     },
     {
       "path": "src/main/browser-gateway/browser-gateway-rpc-server.spec.ts",
@@ -7172,7 +7172,7 @@
     },
     {
       "path": "src/renderer/app/core/state/instance/instance-list.store.spec.ts",
-      "lines": 1173
+      "lines": 1174
     },
     {
       "path": "src/renderer/app/features/instance-list/instance-list.component.scss",
@@ -7527,12 +7527,12 @@
       "lines": 945
     },
     {
-      "path": "src/worker-agent/provider-runtime-diagnostics.spec.ts",
+      "path": "src/shared/types/instance.types.ts",
       "lines": 944
     },
     {
-      "path": "src/shared/types/instance.types.ts",
-      "lines": 943
+      "path": "src/worker-agent/provider-runtime-diagnostics.spec.ts",
+      "lines": 944
     },
     {
       "path": "src/main/automations/automation-store.ts",
@@ -7787,12 +7787,12 @@
       "lines": 857
     },
     {
-      "path": "src/renderer/app/features/mcp/mcp-page.component.scss",
-      "lines": 855
+      "path": "src/renderer/app/core/state/instance/instance-list.store.ts",
+      "lines": 856
     },
     {
-      "path": "src/renderer/app/core/state/instance/instance-list.store.ts",
-      "lines": 854
+      "path": "src/renderer/app/features/mcp/mcp-page.component.scss",
+      "lines": 855
     },
     {
       "path": "src/main/cli/adapters/adapter-factory.ts",

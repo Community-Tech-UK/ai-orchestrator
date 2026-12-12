@@ -791,6 +791,8 @@ export class InstanceListStore {
         ? (d['contextEvidence'] as unknown as Instance['contextEvidence'])
         : undefined,
       fastMode: typeof d['fastMode'] === 'boolean' ? d['fastMode'] : undefined,
+      // Without this, a muted session that comes back (restart, wake, History) shows "Keep this session going without me" ticked.
+      watcherMuted: d['watcherMuted'] === true ? true : undefined,
       executionLocation: this.isRecord(d['executionLocation'])
         ? (d['executionLocation'] as unknown as Instance['executionLocation'])
         : undefined,

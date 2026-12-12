@@ -76,6 +76,7 @@ export function buildArchiveInstanceFromRecovery(
     historyThreadId,
     sessionId,
     copilotAccountProfileId: state.copilotAccountProfileId,
+    watcherMuted: state.watcherMuted,
     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
   });
   // Keep the original runtime id: History records it as the source, and the

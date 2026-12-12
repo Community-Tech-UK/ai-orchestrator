@@ -854,6 +854,7 @@ export function createInstance(config: InstanceCreateConfig): Instance {
 
   return {
     id: crypto.randomUUID(),
+    ...(config.watcherMuted ? { watcherMuted: true } : {}),
     displayName: config.displayName || (config.workingDirectory && config.workingDirectory.split(/[/\\]/).filter(Boolean).pop()) || `Instance ${now}`,
     createdAt: now,
     historyThreadId,

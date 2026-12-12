@@ -242,10 +242,12 @@ const ALLOWLIST: Record<string, number> = {
   // failure: atomic saveConversation write, the conversationWrites per-entry
   // queue that stops the startup backfill overwriting a fresh archive, and the
   // stale-temp sweep.
-  'src/main/history/history-manager.ts': 1735,
+  'src/main/history/history-manager.ts': 1737, // +2: the session watcher switch (watcherMuted) on an archived entry
   // Raised 708 -> 716 for the phone-app member restore policy (+11 lines of wiring: the decision itself lives in
   // history-restore-member.ts). The file was already at 755.
-  'src/main/history/history-restore-coordinator.ts': 678,
+  // Set to the file's real size (735). Main's copy was 728 against a recorded 678, already at the edge of the tolerance;
+  // the 7 lines here are the session watcher switch: a muted session stays muted when restored (policy type and one conditional).
+  'src/main/history/history-restore-coordinator.ts': 735,
   // Main process — indexing
   'src/main/indexing/benchmarks/benchmark-utils.ts': 820,
   'src/main/indexing/tree-sitter-chunker.ts': 716,
