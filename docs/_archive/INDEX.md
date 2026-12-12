@@ -496,3 +496,14 @@ Applied retirement batches are listed below.
 | docs/plans/2026-10-14-browser-gateway-input-controls_plan_completed.md | 2026-10-24 | Browser Gateway keyboard, viewport and zoom controls — implementation plan |
 | docs/plans/2026-10-19-remote-worker-claude-policy-and-codex-exit_plan_completed.md | 2026-10-24 | Remote worker: Claude policy guard and Codex one-shot exit loop |
 | docs/plans/2026-11-09-test-suite-pruning_plan_completed.md | 2026-11-12 | Test suite pruning (2026-11-09) |
+
+## Batch 2026-12-12
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-10-27-plan-queue-account-rules_plan_completed.md | 2026-11-07 | Plan Queue: "never use" and "use last" account rules |
+| docs/plans/2026-10-27-session-sidechat-remediation_livetest_completed.md | 2026-11-12 | Session sidechat remediation: remaining Windows check |
+| docs/plans/2026-10-27-session-sidechat-remediation_livetest_history_31f91d7e8c8a43db75522442d6d4889152d5d289e87a98195aa7620b39702d56_completed.md | 2026-11-12 | Snapshot of 2026-10-27-session-sidechat-remediation_history.md |
+| docs/plans/2026-11-02-worktree-cleanup-gaps_plan_livetest_completed.md | 2026-11-12 | Live tests — worktree clean-up gaps |
+| docs/plans/2026-11-05-one-time-code-field-stop_livetest_completed.md | 2026-11-12 | Live tests — emailed code fill and the code-box two-factor stop (2026-11-05) |
+| docs/plans/2026-11-05-set-aside-merge_livetest_completed.md | 2026-11-12 | Set aside merge: live checks for hand-merged fixes that had no plan of their own |
