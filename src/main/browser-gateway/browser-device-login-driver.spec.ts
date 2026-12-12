@@ -1,10 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserDeviceLoginMetadata } from '@contracts/types/browser';
 import { BrowserExtensionContactState } from './browser-extension-contact-state';
 import { BrowserOneTimeCodeFillLedger } from './browser-one-time-code-submit';
 import type { BrowserExtensionSendCommandRequest } from './browser-extension-command-delivery';
 import { createBrowserDeviceLoginDriver } from './browser-device-login-driver';
 import { currentBrowserSessionOwner, withBrowserSession } from './browser-session-context';
+
+const userData = mkdtempSync(join(tmpdir(), 'aio-device-login-driver-'));
+afterAll(() => rmSync(userData, { recursive: true, force: true }));
 
 const metadata: BrowserDeviceLoginMetadata = {
   operationHandle: 'test-operation', ownerSessionId: 'test-owner', ownerGeneration: 'test-owner-generation',
@@ -51,15 +57,15 @@ function setup(options: { provider?: 'codex' | 'copilot'; version?: string } = {
 
 describe('private Codex browser driver', () => {
   it('keeps the original session owner for commands and cleanup called outside its context', async () => {
-    const s = withBrowserSession('/tmp/aio-device-test', 'test-owner', setup);
-    const owner = withBrowserSession('/tmp/aio-device-test', 'test-owner', currentBrowserSessionOwner);
+    const s = withBrowserSession(userData, 'test-owner', setup);
+    const owner = withBrowserSession(userData, 'test-owner', currentBrowserSessionOwner);
     const observed: (string | undefined)[] = [];
     const send = s.deps.commands.sendCommand.getMockImplementation()!;
     s.deps.commands.sendCommand.mockImplementation(request => {
       observed.push(currentBrowserSessionOwner());
       return send(request);
     });
-    await withBrowserSession('/tmp/aio-device-test', 'other-owner', s.ready);
+    await withBrowserSession(userData, 'other-owner', s.ready);
     await s.driver.cancel();
     expect(observed).toEqual([owner, owner, owner]);
     expect(owner).toBeTruthy();

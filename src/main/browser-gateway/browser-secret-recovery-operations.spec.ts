@@ -1,4 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserApprovalRequest, BrowserGatewayResult, BrowserSecretRecoveryOutcome } from '@contracts/types/browser';
 import { BrowserApprovalRequestSchema } from '@contracts/schemas/browser';
 import { defaultDriverFactory } from '../db/better-sqlite3-driver';
@@ -16,7 +19,8 @@ const SESSION = 'session-test-only';
 const PROFILE = 'existing-tab:local:7:42';
 const TARGET = 'target-test-only-42';
 const OTHER_ORIGIN = 'https://test-only-other-protected.example';
-const USER_DATA = '/tmp/test-only-harness-user-data';
+const USER_DATA = mkdtempSync(join(tmpdir(), 'aio-recovery-operations-'));
+afterAll(() => rmSync(USER_DATA, { recursive: true, force: true }));
 
 function result<T>(params: BrowserGatewayResultInput<T>): BrowserGatewayResult<T> {
   return {
