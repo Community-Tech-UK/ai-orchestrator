@@ -7081,3 +7081,25 @@ A child given a name by its parent keeps it in the spawn reply, the parent's not
 ### Fix (12 December 2026)
 
 `createChildInstance` passes `isRenamed: true` when the spawn command carries a name. Spec: "keeps the name a parent gives a child, and auto-titles an unnamed child" in `src/main/instance/__tests__/instance-manager.change-model.spec.ts` (fails without the change, passes with it).
+
+<a id="lt-1159-archived-detail"></a>
+
+## LT-1159
+
+### LT-1159 — auto re-login reads the login form before it has rendered
+
+**Status: fixed and regression-tested 13 November 2026; live-verified on the rebuilt app 10 December 2026 (Catapult and Publica logged-out re-logins each filled and signed in, one attempt, audit shows the wait for the form before the read). Priority P2.** Found by the 13 November 2026 Windows run of the multi-portal remediation live checks ([evidence](2026-10-27-browser-login-multi-portal-remediation_livetest.md#evidence-run--2026-11-13-plan-queue-livetest-worker)).
+
+### Observed behaviour
+
+On `windows-pc`, with a signed-in-then-logged-out Connected Places Catapult tab (`https://supplier.in-tend.co.uk/cpcatapult/home`, recipe `5c7cd728-…`, `portalPath: /cpcatapult`), `check_session` returned `state: unknown, reason: markers_not_matched_on_signed_in_page, attempts: 1, reloggedIn: false`. Three tries in a row gave the same answer, including once starting from a different Catapult page. The tab stayed on the logged-out login form, and the audit trail shows `navigate` to the login URL, a snapshot, then `query_elements` returning **0 selector candidates** about 30 ms later, then nothing: no `fill_credential` and no submit. The same page read through `query_elements` by hand a moment later lists the password inputs. The Publica buyer's identical form (same selectors) filled and signed in on its first attempt in the same run.
+
+Reproduced again on 16 November 2026 on the restarted installed app (which does not contain the fix), and not only on Catapult: a fresh Catapult tab and a fresh Publica tab (`/publicagroup/home`, recipe `16a7b479-…`) each returned the same `unknown / markers_not_matched_on_signed_in_page, attempts: 1`. The Publica audit shows a form read of 61 elements before the navigate and 0 after it, then no fill. Publica passed the same way on 13 November, so the race is intermittent and not specific to one portal.
+
+### Root cause
+
+`attemptRelogin` (`src/main/browser-gateway/browser-session-relogin.ts`) calls `deps.navigate(loginUrl)`, which resolves before the portal has drawn its form, then reads the elements straight away. An empty read means "no password field", which the code treats as a signed-in page whose markers do not match, so it stops with that misleading reason and never fills. It is a timing race, not a recipe-selection fault: the right recipe and account were already chosen.
+
+### Required behaviour and acceptance
+
+After navigating to the login URL, wait for the recipe's password input (bounded by the existing settle window) before reading the form. If it never appears, behave as before (report unknown, no fill). Acceptance: `browser-session-relogin.spec.ts` case "waits for the login form to render after navigation before filling it" (failed before the fix, passes after) and "still reports unknown without filling when no login form ever appears after navigation". On the rebuilt app, log the Catapult test tab out and run `check_session`: expect `logged_in`, `reloggedIn: true`, `attempts: 1`, and real signed-in page text.
