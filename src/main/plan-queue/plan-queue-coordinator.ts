@@ -213,7 +213,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     this.setAside = new PlanQueueSetAsideAgents({
       store: deps.store, instances: deps.instances, getRun: (id) => this.getRun(id), getItem: (id) => this.getItem(id), now: deps.now ?? Date.now, quietly: (work) => this.quietly(work),
       discard: (id, actor) => this.requireFlow().discard(id, actor), harnessSource: deps.harnessSource, lastCheckOfUnfinishedRepair: (id) => this.capabilities.lastCheckOfUnfinishedRepair(id),
-      defaultProvider: () => (this.requireDeps().routing ?? defaultPlanQueueRoutingDeps()).defaultProvider(), authoriseRepairs: (runIds) => authoriseSetAsideRepairs(this, runIds),
+      defaultProvider: () => (this.requireDeps().routing ?? defaultPlanQueueRoutingDeps()).defaultProvider(), authoriseRepairs: (runIds, agentId) => authoriseSetAsideRepairs(this, runIds, (runId) => this.control({ action: 'adopt', runId }, agentId)),
     });
     this.parentMessenger = new PlanQueueParentMessenger({
       instances: this.instances, isQueueInstance: (id) => this.isQueueInstance(id),
@@ -525,7 +525,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
           await this.requireFlow().park(previous.id, 'cancelled', 'The request to resume this work was cancelled. Resume it from Set aside when ready.');
           return;
         }
-        noteResumedCapabilityItem(this, previous.runId, previous.id);
+        noteResumedCapabilityItem(this, previous.runId, previous.id, false);
         this.reopen(this.getRun(previous.runId));
         this.transition(this.getItem(item.id), 'skipped', { question: null, detail: 'Resumed the earlier set-aside job.' });
         this.requestPump(); return;
@@ -565,7 +565,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       await this.runControl.control(payload, callerInstanceId, {
         getRun: (id) => this.require(this.parents).follow(this.getRun(id)),
         hasParkedWork: (run) => this.store.listItems(run.id).some(item => item.state === 'parked'),
-        authorize: (run, action, caller) => { const actor = source === 'spare-time' ? authorizeSpareTimeStop(run, action) : this.authorizeControl(run, action, caller); if (source === 'operator' && action !== 'resume') noteCapabilityControl(this, run.id, action); return actor; },
+        authorize: (run, action, caller) => { const actor = source === 'spare-time' ? authorizeSpareTimeStop(run, action) : this.authorizeControl(run, action, caller); if (source === 'operator' && action !== 'resume') noteCapabilityControl(this, run.id, action, null); return actor; },
         upsertRun: (run) => { this.saveRun(run); },
         preflightRun: run => preflightRunRouting(run, input => this.selectVerifier(input)),
         preflightResume: run => preflightResumedRun(run, input => this.selectVerifier(input)),
@@ -603,7 +603,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         onParentChanged: (adopted) => this.require(this.parentMessenger).onParentChanged(adopted),
         }); },
       });
-      if (source === 'operator' && payload.action === 'resume') noteCapabilityControl(this, payload.runId, payload.action);
+      if (source === 'operator' && payload.action === 'resume') noteCapabilityControl(this, payload.runId, payload.action, null);
       return;
     }
     const item = this.getItem(payload.itemId);
@@ -636,7 +636,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         break;
       case 'resume-item':
         await flow.resume(item.id);
-        noteResumedCapabilityItem(this, run.id, item.id);
+        noteResumedCapabilityItem(this, run.id, item.id, setAsideCaller);
         this.reopen(this.getRun(run.id));
         break;
       case 'land-anyway':
@@ -644,18 +644,18 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         // gate), which only the scheduler of an open run picks up.
         this.reopen(run);
         await flow.landAnyway(item.id, landAnyway!);
-        noteCapabilityControl(this, run.id, payload.action);
+        noteCapabilityControl(this, run.id, payload.action, item.id);
         break;
       case 'discard-item':
         await flow.discard(item.id, actor);
-        noteCapabilityControl(this, run.id, payload.action);
+        noteCapabilityControl(this, run.id, payload.action, item.id);
         break;
       case 'restore-discarded':
         await flow.restoreDiscarded(item.id);
         break;
       case 'retry-landing':
         await flow.retryLanding(item.id);
-        noteCapabilityControl(this, run.id, payload.action);
+        noteCapabilityControl(this, run.id, payload.action, item.id);
         this.reopen(run);
         break;
     }

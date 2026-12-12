@@ -9,7 +9,7 @@ import { SET_ASIDE_FOLDER_METADATA, SET_ASIDE_TICKET_FREE_METADATA } from '../..
 import { isLinearRunSession, mayHoldLinearTicketText } from '../../shared/utils/linear-run-session';
 import { linearWorkSource } from './plan-queue-linear-source';
 import { inspectSetAsideWork, PlanQueueSetAsideAgents, setAsideAgentBrief, type PlanQueueSetAsideDeps } from './plan-queue-set-aside';
-import type { CapabilityRepair } from './plan-queue-capability-store';
+import type { CapabilityOrigin, CapabilityRepair } from './plan-queue-capability-store';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import { useGitRepoTemplate } from '../workspace/git/git-repo-template.test-helpers';
 
@@ -129,7 +129,7 @@ describe('PlanQueueSetAsideAgents', () => {
   let getRun: ReturnType<typeof vi.fn>;
   let defaultProvider: ReturnType<typeof vi.fn>;
   let authoriseRepairs: ReturnType<typeof vi.fn>;
-  let repairs: Map<string, Partial<CapabilityRepair>[]>;
+  let repairs: Map<string, (Partial<CapabilityRepair> & { origin: CapabilityOrigin['state'] })[]>;
   let agents: PlanQueueSetAsideAgents;
 
   beforeEach(() => {
@@ -148,7 +148,11 @@ describe('PlanQueueSetAsideAgents', () => {
       store: {
         listParkedInFolder: () => jobs.map((job) => ({ item: job, landedLater: false })),
         documentInPlay: () => inPlay,
-        capabilities: { forOrigin: (id: string) => repairs.get(id) ?? [] },
+        capabilities: {
+          forOrigin: (id: string) => (repairs.get(id) ?? []).map(({ origin: _origin, ...repair }) => repair),
+          origins: (repairId: string) => [...repairs].flatMap(([itemId, list]) => list
+            .filter((repair) => repair.id === repairId).map((repair) => ({ itemId, state: repair.origin }))),
+        },
       },
       instances: {
         getInstance: (id: string) => sessions.get(id),
@@ -245,30 +249,41 @@ describe('PlanQueueSetAsideAgents', () => {
     expect(review.jobs[1]).toMatchObject({ itemId: 'earlier', attempt: 'earlier', holding: 'nothing' });
   });
 
-  it('shows the newest repair a job waits on, so the agent knows whether to wait, start it or recheck', async () => {
-    jobs = [item({ id: 'waits', parkReason: 'needs-setup' }), item({ id: 'plain' })];
+  it('shows the newest repair a job still waits on, where it is built and its own job, so the agent knows whether to wait, start it or recheck', async () => {
+    jobs = [item({ id: 'waits', parkReason: 'needs-setup' }), item({ id: 'was-cancelled', parkReason: 'needs-setup' }), item({ id: 'plain' })];
+    const gap = { repairRepository: undefined } as unknown as CapabilityRepair['gap'];
     repairs.set('waits', [
-      { state: 'cancelled', planPath: '/repo/docs/plans/old_plan.md', repository: '/repo', detail: 'old', updatedAt: 1 },
-      { state: 'waiting', planPath: '/other/docs/plans/capability-x_plan.md', repository: '/other', detail: 'The repair belongs to /other.', updatedAt: 2 },
+      // Sort out's mark saves a cancelled repair again, so it can be the most recently saved; it is not shown.
+      { id: 'old', state: 'cancelled', planPath: '/repo/docs/plans/old_plan.md', repository: '/repo', gap, repairItemId: null, detail: 'old', createdAt: 3, updatedAt: 9, origin: 'withdrawn' },
+      { id: 'live', state: 'waiting', planPath: '/repo/docs/plans/capability-x_plan.md', repository: '/repo', gap: { ...gap, repairRepository: '/other' }, repairItemId: null,
+        detail: 'The repair belongs to /other.', createdAt: 2, updatedAt: 2, origin: 'waiting' },
+    ]);
+    repairs.set('was-cancelled', [
+      { id: 'first', state: 'cancelled', planPath: '/repo/docs/plans/first_plan.md', repository: '/repo', gap, repairItemId: 'first-job', detail: 'first', createdAt: 1, updatedAt: 1, origin: 'withdrawn' },
+      { id: 'second', state: 'cancelled', planPath: '/repo/docs/plans/second_plan.md', repository: '/repo', gap, repairItemId: 'second-job', detail: 'second', createdAt: 2, updatedAt: 2, origin: 'withdrawn' },
     ]);
     const review = await agents.review(AGENT, 0);
-    expect(review.jobs[0].repair).toEqual({ state: 'waiting', plan: '/other/docs/plans/capability-x_plan.md', repository: '/other', detail: 'The repair belongs to /other.' });
-    expect(review.jobs[1].repair).toBeNull();
+    expect(review.jobs[0].repair).toEqual({ state: 'waiting', plan: '/repo/docs/plans/capability-x_plan.md', repository: '/other', jobWaits: true, job: null,
+      detail: 'The repair belongs to /other.' });
+    expect(review.jobs[1].repair).toMatchObject({ state: 'cancelled', repository: '/repo', jobWaits: false, job: 'second-job', detail: 'second' });
+    expect(review.jobs[2].repair).toBeNull();
   });
 
-  it('lets the folder\'s runs build what their jobs are missing before the agent starts, on every press', async () => {
+  it('lets the folder\'s runs build what their jobs are missing once the agent has started, on every press', async () => {
     jobs = [item({ id: 'a', runId: 'run-a' }), item({ id: 'b', runId: 'run-b' })];
     sessions.get(AGENT)!.status = 'idle';
     const create = (agents as unknown as { deps: PlanQueueSetAsideDeps }).deps.instances.createInstance as ReturnType<typeof vi.fn>;
     create.mockImplementationOnce(async (config: { metadata?: Record<string, unknown> }) => {
-      expect(authoriseRepairs).toHaveBeenCalledWith(['run-a', 'run-b']);
+      expect(authoriseRepairs).not.toHaveBeenCalled();
       sessions.set('agent-new', { status: 'busy', metadata: config.metadata });
       return { id: 'agent-new' };
     });
     await agents.start(repo);
+    expect(authoriseRepairs).toHaveBeenCalledWith(['run-a', 'run-b'], 'agent-new');
     expect(create).toHaveBeenCalledTimes(1);
     await agents.start(repo);
     expect(authoriseRepairs).toHaveBeenCalledTimes(2);
+    expect(authoriseRepairs).toHaveBeenLastCalledWith(['run-a', 'run-b'], 'agent-new');
   });
 
   it('pages through long lists', async () => {
@@ -534,8 +549,19 @@ describe('setAsideAgentBrief', () => {
     const brief = setAsideAgentBrief('/repo', 2, undefined);
     expect(brief).toContain('A missing test control, fixture, command-line tool, script or setup is never on its own a reason to leave a job for James');
     expect(brief).toContain('reason needs-setup');
-    expect(brief).toContain('start a Plan Queue run for its plan in that repository\'s folder');
-    expect(brief).toContain('cancelled, or no repair: use resume-item');
+    expect(brief).toContain('copy its plan file into that repository\'s docs/plans folder under the same file name');
+    expect(brief).toContain('Once that run has merged, use resume-item on this job');
+    expect(brief).toContain('A human boundary, such as a sign-in, an account or a decision: list it for James.');
+    expect(brief).toContain('jobWaits false: use resume-item');
+    expect(brief).toContain('you now own any of these runs whose starting session had gone');
+    expect(brief).toContain('The set-aside job of a cancelled repair');
+    expect(brief).toContain('do not resume it, as that would bring the cancelled repair back beside the fresh one');
+    expect(brief).toContain('other than setting up James\'s test computers through Harness\'s tools');
+    expect(brief).toContain('cancelled, or no repair, for a job that is not a repair\'s own: use resume-item');
+    // A repair's own job blocked on a further missing control is built through a run of its own, not resumed in a loop.
+    expect(brief).toContain('A repair\'s own job whose detail says the repair needs something else first');
+    expect(brief).toContain('write a plan that builds it in the docs/plans folder of this job\'s project and start a run for it there');
+    expect(brief).toContain('The owning session must authorise repairs: the go-ahead is recorded as you start, so check again');
     for (const state of ['investigating', 'planned', 'running', 'waiting', 'verifying-origin', 'resolved', 'cancelled']) {
       expect(brief).toContain(state);
     }

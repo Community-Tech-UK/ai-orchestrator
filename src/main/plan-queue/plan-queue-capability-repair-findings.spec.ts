@@ -81,7 +81,7 @@ describe('a repair job whose checker reports a further prerequisite and then FAI
 
   it('clears the prerequisite when its owner resumes the repair job, so the next pass reads the job again', async () => {
     const { run, repair, itemId } = await runRepairJobThatNeedsMore();
-    noteResumedCapabilityItem(coordinator, run.id, itemId);
+    noteResumedCapabilityItem(coordinator, run.id, itemId, false);
     const resumed = store.capabilities.get(repair.id)!;
     expect(resumed.state).toBe('running');
     expect(resumed.furtherPrerequisite).toBeUndefined();

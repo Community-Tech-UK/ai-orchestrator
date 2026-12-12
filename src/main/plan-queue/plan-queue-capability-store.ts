@@ -103,7 +103,8 @@ export class PlanQueueCapabilityStore {
     const identityKey = digest(JSON.stringify([input.repository, input.gap.capabilityKey, input.gap.platform, input.gap.provider, input.gap.repairRepository ?? input.repository]));
     return this.db.transaction(() => {
       // A cancelled request stays cancelled; a repeated tool report is not an explicit resume. Sort out is one: it marks
-      // the cancelled repair, and the gap reported again starts a fresh repair.
+      // the cancelled repair, and the gap reported again starts a fresh repair. A job reporting again to a repair still
+      // under way waits on it again, though its check was withdrawn when its run was cancelled.
       const latest = read(this.db.prepare(`SELECT record_json FROM plan_queue_capability_repairs
         WHERE identity_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`).get<{ record_json: string }>(identityKey));
       const open = latest && latest.state !== 'resolved' && !(latest.state === 'cancelled' && latest.reopenOnReport) ? latest : undefined;
@@ -127,9 +128,10 @@ export class PlanQueueCapabilityStore {
       this.db.prepare(`INSERT INTO plan_queue_capability_origins
         (repair_id, item_id, check_key, check_name, state, evidence_json, created_at, updated_at)
         VALUES (?, ?, ?, ?, 'waiting', ?, ?, ?)
-        ON CONFLICT(repair_id, item_id, check_key) DO UPDATE SET evidence_json = excluded.evidence_json, updated_at = excluded.updated_at`)
+        ON CONFLICT(repair_id, item_id, check_key) DO UPDATE SET evidence_json = excluded.evidence_json, updated_at = excluded.updated_at,
+          state = CASE WHEN plan_queue_capability_origins.state = 'withdrawn' AND ? = 1 THEN 'waiting' ELSE plan_queue_capability_origins.state END`)
         .run(repair.id, input.itemId, digest(input.gap.check.trim().toLowerCase()), input.gap.check,
-          JSON.stringify({ gap: input.gap, reportedBy: input.reportedBy }), this.now(), this.now());
+          JSON.stringify({ gap: input.gap, reportedBy: input.reportedBy }), this.now(), this.now(), open && open.state !== 'cancelled' ? 1 : 0);
       return repair;
     })();
   }

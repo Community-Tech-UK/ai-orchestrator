@@ -7039,6 +7039,10 @@
       "lines": 1268
     },
     {
+      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
+      "lines": 1265
+    },
+    {
       "path": "docs/_archive/2026-06-01-remote-workspace-browser-bridge-design.md",
       "lines": 1263
     },
@@ -7417,10 +7421,6 @@
     {
       "path": "src/main/orchestration/orchestration-handler.spec.ts",
       "lines": 998
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
-      "lines": 996
     },
     {
       "path": "src/main/orchestration/loop-completion-detector.spec.ts",

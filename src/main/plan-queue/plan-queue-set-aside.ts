@@ -124,7 +124,7 @@ What you may do:
 
 Leave a job for James only when the next step would:
 - lose work with no way back;
-- push, deploy or change anything outside this computer, or need a password or account;
+- push, deploy or change anything outside this computer other than setting up James's test computers through Harness's tools, or need a password or account;
 - choose between two attempts that each hold real work the other lacks, where keeping one loses the other. Merging an older attempt's extra work on top of a newer merged one keeps both, so it is not such a choice;
 - need a person or a live check before the work may be merged, such as using the running app. Live checks that can follow a merge stay in the job's document, which stays open, so they do not stop the merge;
 - change someone else's uncommitted work.
@@ -151,12 +151,21 @@ Steps:
    - checker PASS with any other reason: use resume-item. A worker finishes it from its branch and it is checked again.
    - Checks failed and the document is open: read the findings. Use resume-item if a worker can fix them. List for James the findings that need a person or a live check.
    - Stopped by an error, a timeout or a Harness step, such as a worker error, a checker with no verdict or a working copy that could not be set up: find the cause in the detail and the logs. Fix it if it is an outside fault you may fix, then use resume-item.
-   - reason needs-setup: the job's check needs something missing, such as a test control, fixture, command-line tool, script or setup. Pressing the button let this folder's runs build what they lack, so a repair that was waiting for that go-ahead starts by itself. The job's repair field gives the repair's state, plan and repository. Act on its state:
+   - reason needs-setup: the job's check needs something missing, such as a test control, fixture, command-line tool, script or setup. Pressing the button let this folder's runs build what they lack, so a repair that was waiting for that go-ahead starts by itself. A repair starts only under a live owner, so you now own any of these runs whose starting session had gone; answer their questions. A repair's own run is not taken over for you: if its starting session has gone, take it over with plan_queue_control's adopt action. The job's repair field gives the repair's state, its plan, the repository it is built in, its own job (job) and whether this job still waits on it (jobWaits).
+     - A repair's own job whose detail says the repair needs something else first: the repair found a further missing control and started no second repair. Unless that is a human boundary, which goes to James, write a plan that builds it in the docs/plans folder of this job's project and start a run for it there. Once that run has merged, use resume-item on this job so the repair carries on.
+     - jobWaits false: use resume-item; a job in a cancelled run is reopened. Its check runs again and, if the control is still missing, reports the gap again, which links the job to the open repair or starts a fresh one. Otherwise act on the repair's state:
      - investigating, planned or running: the repair is under way and reruns the check itself when it merges. Leave the job.
      - verifying-origin or resolved: the repair has merged. If this job is still set aside, use resume-item so its check runs again.
-     - waiting: read its detail. When it says the repair belongs to another repository, start a Plan Queue run for its plan in that repository's folder. When the merged repair did not satisfy the check, read the new evidence, write a corrective plan in that repository's docs/plans folder and start a run for it. When the repair's own job is set aside, deal with that job first.
-     - cancelled, or no repair: use resume-item; a job in a cancelled run is reopened. Its check reports the gap again and a fresh repair starts.
-     - Setup you can do yourself through Harness tools on a computer you can reach, such as installing the test browser extension on a browser computer: do it, then use resume-item.
+     - waiting: read its detail.
+       - The repair belongs to another repository: copy its plan file into that repository's docs/plans folder under the same file name, then start a Plan Queue run for that file in that repository's folder. Only a file of that exact name is linked back to the repair, which then reruns this job's check when it merges.
+       - The merged repair did not satisfy the check: read the new evidence, write a corrective plan in that repository's docs/plans folder and start a run for it. Once that run has merged, use resume-item on this job; that is what releases the held repair and reruns the check.
+       - The repair found a further prerequisite, or its own job is set aside: deal with that job first.
+       - The owning session must authorise repairs: the go-ahead is recorded as you start, so check again before listing it.
+       - A human boundary, such as a sign-in, an account or a decision: list it for James.
+       - Anything else: list it for James with the detail.
+     - cancelled, or no repair, for a job that is not a repair's own: use resume-item; a job in a cancelled run is reopened. Its check reports the gap again and a fresh repair starts.
+     Whatever the state, setup that Harness's own tools can do on one of James's test computers, such as installing the test browser extension with install_test_browser_extension, counts as testing: do it, then use resume-item.
+   - The set-aside job of a cancelled repair, whatever its reason (usually cancelled; another job's repair field names it as job, with state cancelled): do not resume it, as that would bring the cancelled repair back beside the fresh one. If its checker passed, merge it with retry-landing or land-anyway, since it holds the control it built; otherwise discard it, and the fresh repair builds the control again.
    - Branches often share code. Compare them with git and send first the one others build on.
 5. Apart from the commit rule above, merges and restarted jobs carry on in the queue without you, so you do not need to wait for them. Before you finish, call plan_queue_set_aside again and deal with any job that has come back. Resume the same job at most twice; if it comes back again, list it for James with what keeps failing. Stop when every job has been acted on or listed for James.
 
@@ -172,7 +181,7 @@ export interface PlanQueueSetAsideDeps {
   store: {
     listParkedInFolder(folder: string): { item: PlanQueueItem; landedLater: boolean }[];
     documentInPlay(item: Pick<PlanQueueItem, 'sourceRef' | 'id' | 'section'>): boolean;
-    capabilities: Pick<PlanQueueCapabilityStore, 'forOrigin'>;
+    capabilities: Pick<PlanQueueCapabilityStore, 'forOrigin' | 'origins'>;
   };
   instances: Pick<PlanQueueInstancePort, 'createInstance' | 'getInstance' | 'getAllInstances'>;
   getRun(runId: string): PlanQueueRun;
@@ -182,8 +191,8 @@ export interface PlanQueueSetAsideDeps {
   lastCheckOfUnfinishedRepair(itemId: string): boolean;
   /** The `defaultCli` setting when it names a provider; null for 'auto'. */
   defaultProvider(): string | null;
-  /** Lets these runs build what their set-aside jobs are missing (`authoriseSetAsideRepairs`). */
-  authoriseRepairs(runIds: string[]): Promise<void>;
+  /** Lets these runs build what their set-aside jobs are missing, the agent adopting any whose owner has gone (`authoriseSetAsideRepairs`). */
+  authoriseRepairs(runIds: string[], agentId: string): Promise<void>;
   /** Harness's own source folder, if Harness can find it; the agent may fix Harness bugs there. */
   harnessSource?: () => Promise<string | undefined>;
   /** Runs bulk changes with one page update per run instead of one per save. */
@@ -233,11 +242,15 @@ export class PlanQueueSetAsideAgents {
     const jobs = this.jobs(folder);
     if (jobs.length === 0) throw new Error('Nothing is set aside in that folder');
     // Pressing the button is James's go-ahead to build missing test controls, tools and setups, so it is given on
-    // every press, a press that finds the agent already working included.
-    await this.deps.authoriseRepairs(jobs.map(({ item }) => item.runId));
+    // every press, a press that finds the agent already working included. It follows the agent's start, as the agent
+    // adopts any run whose owner has gone: a repair starts only under a live owner.
+    const runIds = jobs.map(({ item }) => item.runId);
     // Every live session, not only those started since launch: a restart revives the agent with its folder marker.
     const working = this.deps.instances.getAllInstances().find(({ id }) => this.folderOf(id) === folder && this.isWorking(id));
-    if (working) return working.id;
+    if (working) {
+      await this.deps.authoriseRepairs(runIds, working.id);
+      return working.id;
+    }
     const harnessSource = await this.deps.harnessSource?.();
     // The agent works through whatever is set aside in the folder, Linear tickets included, and a ticket can be set
     // aside after it starts. So its folder marker makes it a Linear run session (`isLinearRunSession`), and it runs on
@@ -254,6 +267,7 @@ export class PlanQueueSetAsideAgents {
     });
     this.kept(id);
     logger.info('Started the Set aside agent', { folder, jobs: jobs.length, instanceId: id });
+    await this.deps.authoriseRepairs(runIds, id);
     return id;
   }
 
@@ -277,7 +291,7 @@ export class PlanQueueSetAsideAgents {
       nextOffset: end < jobs.length ? end : null,
       jobs: await Promise.all(page.map(async ({ item, landedLater }) => {
         const work = await inspectSetAsideWork(item, this.deps.getRun(item.runId));
-        const repair = this.deps.store.capabilities.forOrigin(item.id).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        const repair = this.repairOf(item.id);
         return {
           itemId: item.id,
           runId: item.runId,
@@ -294,7 +308,10 @@ export class PlanQueueSetAsideAgents {
           changedFiles: work.files.length,
           sampleFiles: work.files.slice(0, SAMPLE_FILES),
           setAsideAt: new Date(item.updatedAt).toISOString(),
-          repair: repair ? { state: repair.state, plan: repair.planPath, repository: repair.repository, detail: repair.detail.slice(0, DETAIL_CHARS) } : null,
+          repair: repair ? {
+            state: repair.state, plan: repair.planPath, repository: repair.gap.repairRepository ?? repair.repository,
+            jobWaits: this.waitsOn(item.id, repair.id), job: repair.repairItemId, detail: repair.detail.slice(0, DETAIL_CHARS),
+          } : null,
         };
       })),
     };
@@ -352,6 +369,16 @@ export class PlanQueueSetAsideAgents {
   private isWorking(instanceId: string): boolean {
     const status = this.deps.instances.getInstance(instanceId)?.status;
     return status !== undefined && status !== 'idle' && status !== 'ready' && !AUTOMATION_FAILURE_STATUSES.has(status);
+  }
+
+  /** The newest repair the job still waits on, else the newest it ever waited on (one cancelled with its run, say). */
+  private repairOf(itemId: string) {
+    const linked = this.deps.store.capabilities.forOrigin(itemId).sort((a, b) => b.createdAt - a.createdAt);
+    return linked.find(repair => this.waitsOn(itemId, repair.id)) ?? linked[0];
+  }
+
+  private waitsOn(itemId: string, repairId: string): boolean {
+    return this.deps.store.capabilities.origins(repairId).some(origin => origin.itemId === itemId && origin.state !== 'withdrawn' && origin.state !== 'passed');
   }
 
   private jobs(folder: string) {
