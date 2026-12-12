@@ -9,7 +9,7 @@
  * gets it from its parent (`instance-create-builder.ts`, `plan-queue-livetest-child.ts`), and session continuity and
  * History carry it, because a revived or reopened session gets new metadata.
  */
-import { setAsideFolderOf } from './plan-queue-set-aside-agent';
+import { isSetAsideTicketFree, setAsideFolderOf } from './plan-queue-set-aside-agent';
 
 export const LINEAR_RUN_SESSION_METADATA = 'linearRunSession';
 
@@ -19,6 +19,17 @@ export const LINEAR_RUN_SESSION_METADATA = 'linearRunSession';
  */
 export function isLinearRunSession(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
   return metadata?.[LINEAR_RUN_SESSION_METADATA] === true || setAsideFolderOf(metadata) !== undefined;
+}
+
+/**
+ * Whether the session may hold text from a Linear ticket, which could ask it to act in Linear as James. Every Linear run
+ * session may, except a Set aside agent that was started with no ticket job in its folder and has not been handed one
+ * since (`isSetAsideTicketFree`). That agent still gets no Linear tools (`isLinearRunSession`); only the rule against
+ * starting sessions on other computers asks this. An explicit `linearRunSession` mark always wins.
+ */
+export function mayHoldLinearTicketText(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
+  if (metadata?.[LINEAR_RUN_SESSION_METADATA] === true) return true;
+  return setAsideFolderOf(metadata) !== undefined && !isSetAsideTicketFree(metadata);
 }
 
 /**

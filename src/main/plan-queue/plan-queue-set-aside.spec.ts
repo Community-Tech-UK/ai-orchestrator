@@ -5,8 +5,9 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ORCHESTRATOR_TOOL_DESCRIBE_NAME } from '../mcp/orchestrator-mcp-deferral';
 import { PLAN_QUEUE_TOOL_NAMES } from '../mcp/plan-queue-tools';
-import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
-import { isLinearRunSession } from '../../shared/utils/linear-run-session';
+import { SET_ASIDE_FOLDER_METADATA, SET_ASIDE_TICKET_FREE_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
+import { isLinearRunSession, mayHoldLinearTicketText } from '../../shared/utils/linear-run-session';
+import { linearWorkSource } from './plan-queue-linear-source';
 import { inspectSetAsideWork, PlanQueueSetAsideAgents, setAsideAgentBrief, type PlanQueueSetAsideDeps } from './plan-queue-set-aside';
 import type { CapabilityRepair } from './plan-queue-capability-store';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -379,7 +380,7 @@ describe('PlanQueueSetAsideAgents', () => {
     sessions.get(AGENT)!.status = 'idle';
     jobs = [item({ id: 'a' })];
     const first = await agents.start(repo);
-    expect(sessions.get(first)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo });
+    expect(sessions.get(first)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo, [SET_ASIDE_TICKET_FREE_METADATA]: true });
     expect(isLinearRunSession(sessions.get(first)!.metadata)).toBe(true);
     const create = vi.mocked((agents as unknown as { deps: PlanQueueSetAsideDeps }).deps.instances.createInstance);
     expect(create.mock.calls[0][0].provider).toBe('codex');
@@ -393,6 +394,91 @@ describe('PlanQueueSetAsideAgents', () => {
     defaultProvider.mockReturnValue(null);
     await agents.start(repo);
     expect(create.mock.calls[2][0].provider).toBe('claude');
+  });
+
+  describe('ticket-free record', () => {
+    const ticketFree = (id: string) => mayHoldLinearTicketText(sessions.get(id)!.metadata) === false;
+
+    it('records a new agent as ticket-free when no job in its folder comes from a Linear ticket, and it still counts as a Linear run session', async () => {
+      sessions.get(AGENT)!.status = 'idle';
+      jobs = [item({ id: 'a' }), item({ id: 'b', sourceKind: 'markdown' })];
+      const id = await agents.start(repo);
+      expect(sessions.get(id)!.metadata).toMatchObject({ [SET_ASIDE_TICKET_FREE_METADATA]: true });
+      expect(ticketFree(id)).toBe(true);
+      expect(isLinearRunSession(sessions.get(id)!.metadata)).toBe(true);
+    });
+
+    it.each([
+      ['an item from a Linear ticket', { sourceKind: 'linear' as const }, undefined],
+      ['an item in a run of tickets', {}, 'tickets'],
+    ])('does not record it when the folder has %s', async (_name, overrides, runKind) => {
+      sessions.get(AGENT)!.status = 'idle';
+      getRun.mockImplementation(() => ({ ...run(), ...(runKind ? { kind: runKind } : {}) }));
+      jobs = [item({ id: 'plain' }), item({ id: 'ticket', ...overrides })];
+      const id = await agents.start(repo);
+      expect(sessions.get(id)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo });
+      expect(ticketFree(id)).toBe(false);
+    });
+
+    it('stops being ticket-free before review returns a ticket job, and never becomes ticket-free again', async () => {
+      sessions.get(AGENT)!.status = 'idle';
+      jobs = [item({ id: 'plan' })];
+      const id = await agents.start(repo);
+      expect(ticketFree(id)).toBe(true);
+
+      // A page of plan jobs leaves the record alone.
+      await agents.review(id, 0);
+      expect(ticketFree(id)).toBe(true);
+
+      jobs = [item({ id: 'plan' }), item({ id: 'ticket', sourceKind: 'linear' })];
+      // The mark must already be gone when the ticket job's details are built, which is what the agent receives.
+      const freeWhenDetailsBuilt: boolean[] = [];
+      const view = vi.spyOn(linearWorkSource, 'setAsideView').mockImplementation(async () => {
+        freeWhenDetailsBuilt.push(ticketFree(id));
+        return { document: 'ticket', documentState: 'open' };
+      });
+      await agents.review(id, 0);
+      view.mockRestore();
+      expect(freeWhenDetailsBuilt).toEqual([false]);
+      expect(ticketFree(id)).toBe(false);
+      expect(sessions.get(id)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo });
+
+      jobs = [item({ id: 'plan' })];
+      await agents.review(id, 0);
+      expect(ticketFree(id)).toBe(false);
+    });
+
+    it('stops it before review hands over a ticket job that is only on a later page', async () => {
+      sessions.get(AGENT)!.status = 'idle';
+      jobs = [item({ id: 'seed' })];
+      const id = await agents.start(repo);
+      jobs = Array.from({ length: 41 }, (_, index) => item({ id: `job-${index}`, ...(index === 40 ? { sourceKind: 'linear' as const } : {}) }));
+      await agents.review(id, 0);
+      expect(ticketFree(id)).toBe(true);
+      await agents.review(id, 40);
+      expect(ticketFree(id)).toBe(false);
+    });
+
+    it('stops it when a failed clear would name a ticket job, and not for a plan job', async () => {
+      sessions.get(AGENT)!.status = 'idle';
+      jobs = [item({ id: 'plan' })];
+      const id = await agents.start(repo);
+      discard.mockRejectedValue(new Error('boom'));
+      await agents.clear(id);
+      expect(ticketFree(id)).toBe(true);
+
+      jobs = [item({ id: 'ticket', sourceKind: 'linear' })];
+      expect(await agents.clear(id)).toMatchObject({ cleared: 0, failed: [expect.stringContaining('boom')] });
+      expect(ticketFree(id)).toBe(false);
+    });
+
+    it('does nothing for a session that is not a Set aside agent, or an agent with no record', () => {
+      expect(() => agents.clearTicketFreeMark('other')).not.toThrow();
+      expect(sessions.get('other')!.metadata).toBeUndefined();
+      agents.clearTicketFreeMark(AGENT);
+      expect(sessions.get(AGENT)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo });
+      expect(mayHoldLinearTicketText(sessions.get(AGENT)!.metadata)).toBe(true);
+    });
   });
 
   it('will not start with nothing set aside', async () => {

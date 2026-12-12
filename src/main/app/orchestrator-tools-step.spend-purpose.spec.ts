@@ -114,6 +114,7 @@ import {
   _resetCrossSessionMessagingServiceForTesting,
   getCrossSessionMessagingService,
 } from '../instance/cross-session-messaging';
+import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 import { createOrchestratorToolsStep } from './orchestrator-tools-step';
 
 describe('run_on_node session config (Step 6, A0-S; Linear run refusal)', () => {
@@ -167,6 +168,39 @@ describe('run_on_node session config (Step 6, A0-S; Linear run refusal)', () => 
 
     await expect(captured.spawnRemoteInstance!({ node: 'windows-pc', prompt: 'run the checks' }, { callerInstanceId: 'caller' }))
       .rejects.toThrow('run_on_node blocked: This session works on a Linear ticket, so it can only run on this Mac');
+    expect(createInstance).not.toHaveBeenCalled();
+  });
+
+  const callRunOnNode = async (callerMetadata: Record<string, unknown>) => {
+    const createInstance = vi.fn(async (config: Record<string, unknown>) => ({ id: 'child', status: 'initializing', ...config }));
+    const instanceManager = {
+      getAllInstances: vi.fn(() => []),
+      getInstance: vi.fn((id: string) => (id === 'caller' ? { id, metadata: callerMetadata } : undefined)),
+      createInstance,
+    };
+    await createOrchestratorToolsStep(instanceManager as never, { sendToRenderer: vi.fn() } as never).fn();
+    const result = captured.spawnRemoteInstance!({ node: 'windows-pc', prompt: 'list a folder' }, { callerInstanceId: 'caller' });
+    return { result, createInstance };
+  };
+
+  it('lets a ticket-free Set aside agent start a session on another computer, which is no Linear run session', async () => {
+    const { result, createInstance } = await callRunOnNode({ planQueueSetAsideFolder: '/repo', planQueueSetAsideTicketFree: true });
+    await result;
+
+    expect(createInstance).toHaveBeenCalledTimes(1);
+    const config = createInstance.mock.calls[0]![0] as { forceNodeId?: string; parentId?: string; metadata: Record<string, unknown> };
+    expect(config.forceNodeId).toBeDefined();
+    // No parent link, so the child takes no Linear mark from its caller (`instance-create-builder.ts`).
+    expect(config.parentId).toBeUndefined();
+    expect(isLinearRunSession(config.metadata)).toBe(false);
+  });
+
+  it.each([
+    ['a Set aside agent that has no ticket-free record', { planQueueSetAsideFolder: '/repo' }],
+    ['a Set aside agent whose ticket-free record was removed', { planQueueSetAsideFolder: '/repo', linearRunSession: true }],
+  ])('still refuses %s', async (_name, metadata) => {
+    const { result, createInstance } = await callRunOnNode(metadata);
+    await expect(result).rejects.toThrow('run_on_node blocked: This session works on a Linear ticket, so it can only run on this Mac');
     expect(createInstance).not.toHaveBeenCalled();
   });
 });

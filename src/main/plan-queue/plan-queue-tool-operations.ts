@@ -53,6 +53,16 @@ function itemSummary(item: PlanQueueItemDto) {
   };
 }
 
+/**
+ * A run of Linear tickets lists their titles and details, so a Set aside agent that is about to be handed one stops
+ * being ticket-free first (`PlanQueueSetAsideAgents.clearTicketFreeMark`; no-op for any other caller).
+ */
+function clearTicketFreeMarkForTickets(coordinator: PlanQueueCoordinator, callerInstanceId: string, runs: readonly Pick<PlanQueueRunDto, 'kind' | 'items'>[]): void {
+  if (runs.some((run) => run.kind === 'tickets' || run.items.some((item) => item.sourceKind === 'linear'))) {
+    coordinator.setAsideAgents.clearTicketFreeMark(callerInstanceId);
+  }
+}
+
 function runSummary(run: PlanQueueRunDto) {
   const accountRules = accountRulesLine();
   return {
@@ -169,11 +179,12 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
           + (leftOut?.length ? ` ${describeLeftOut(leftOut)}` : ''),
       };
     },
-    status(_callerInstanceId, runId, evidence) {
+    status(callerInstanceId, runId, evidence) {
       if (evidence && !runId) throw new Error('evidence needs run_id');
       if (runId) {
         const run = coordinator().getRunDto(runId);
         if (!run) throw new Error(`Plan queue run not found: ${runId}`);
+        clearTicketFreeMarkForTickets(coordinator(), callerInstanceId, [run]);
         const capabilities = coordinator().capabilities.summaries(runId);
         if (!evidence) return { ...runSummary(run), capabilityRepairs: capabilities };
         const events = coordinator().listRunEvents(runId, PLAN_QUEUE_EVIDENCE_EVENT_LIMIT + 1);
@@ -181,7 +192,9 @@ export function createPlanQueueToolOperations(coordinator: () => PlanQueueCoordi
       }
       // Nine short lines for the whole queue, in the same words as the Plan Queue page; not repeated per run.
       const health = describeQueueHealth(coordinator().getQueueHealth());
-      return { runs: coordinator().listRunDtos(10).map(runSummary), alerts: coordinator().getAlerts(),
+      const runs = coordinator().listRunDtos(10);
+      clearTicketFreeMarkForTickets(coordinator(), callerInstanceId, runs);
+      return { runs: runs.map(runSummary), alerts: coordinator().getAlerts(),
         queueHealth: { heading: health.heading, ...(health.notice ? { notice: health.notice } : {}),
           ...Object.fromEntries(health.lines.map(line => [line.label, line.value])) } };
     },

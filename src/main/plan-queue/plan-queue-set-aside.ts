@@ -17,7 +17,7 @@ import { promisify } from 'util';
 import type { PlanQueueControlPayload } from '@contracts/schemas/plan-queue';
 import { AUTOMATION_FAILURE_STATUSES } from '../../shared/types/instance-status-policy';
 import { planQueueIsDiscarded } from '../../shared/utils/plan-queue-discarded';
-import { SET_ASIDE_FOLDER_METADATA, setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
+import { SET_ASIDE_FOLDER_METADATA, SET_ASIDE_TICKET_FREE_METADATA, setAsideFolderOf } from '../../shared/utils/plan-queue-set-aside-agent';
 import { canRunLinearTickets } from '../../shared/utils/linear-run-session';
 import { getLogger } from '../logging/logger';
 import { ORCHESTRATOR_TOOL_DESCRIBE_NAME, ORCHESTRATOR_TOOL_SEARCH_NAME } from '../mcp/orchestrator-mcp-deferral';
@@ -212,6 +212,23 @@ export class PlanQueueSetAsideAgents {
     return started;
   }
 
+  /**
+   * Stops the agent counting as ticket-free, for good. Called before a Linear ticket's text can reach it: it must come
+   * first, or the agent could read the ticket and then start a session on another computer (`mayHoldLinearTicketText`).
+   * No-op for any other session, and for an agent that is not ticket-free.
+   */
+  clearTicketFreeMark(callerInstanceId: string): void {
+    const instance = this.deps.instances.getInstance(callerInstanceId);
+    if (!instance?.metadata || this.folderOf(callerInstanceId) === undefined) return;
+    const { [SET_ASIDE_TICKET_FREE_METADATA]: _removed, ...rest } = instance.metadata;
+    instance.metadata = rest;
+  }
+
+  /** A job comes from a Linear ticket when its item or its run says so; an older item may carry only one signal. */
+  private fromTicket(item: Pick<PlanQueueItem, 'sourceKind' | 'runId'>): boolean {
+    return item.sourceKind === 'linear' || this.deps.getRun(item.runId).kind === 'tickets';
+  }
+
   private async startOnce(folder: string): Promise<string> {
     const jobs = this.jobs(folder);
     if (jobs.length === 0) throw new Error('Nothing is set aside in that folder');
@@ -224,14 +241,16 @@ export class PlanQueueSetAsideAgents {
     const harnessSource = await this.deps.harnessSource?.();
     // The agent works through whatever is set aside in the folder, Linear tickets included, and a ticket can be set
     // aside after it starts. So its folder marker makes it a Linear run session (`isLinearRunSession`), and it runs on
-    // a provider Linear's tools can be taken away from.
+    // a provider Linear's tools can be taken away from. With no ticket job in the folder it has seen no ticket text yet,
+    // so it is recorded as ticket-free and may start sessions on other computers until `clearTicketFreeMark`.
+    const ticketFree = !jobs.some(({ item }) => this.fromTicket(item));
     const preferred = this.deps.defaultProvider();
     const { id } = await this.deps.instances.createInstance({
       workingDirectory: folder,
       displayName: `Sort out set-aside work: ${path.basename(folder)}`,
       initialPrompt: setAsideAgentBrief(folder, jobs.length, harnessSource),
       provider: preferred && canRunLinearTickets(preferred) ? preferred : 'claude',
-      metadata: { [SET_ASIDE_FOLDER_METADATA]: folder },
+      metadata: { [SET_ASIDE_FOLDER_METADATA]: folder, ...(ticketFree ? { [SET_ASIDE_TICKET_FREE_METADATA]: true } : {}) },
     });
     this.kept(id);
     logger.info('Started the Set aside agent', { folder, jobs: jobs.length, instanceId: id });
@@ -250,6 +269,7 @@ export class PlanQueueSetAsideAgents {
       seen.add(key);
     }
     const page = jobs.slice(offset, offset + PAGE_SIZE);
+    if (page.some(({ item }) => this.fromTicket(item))) this.clearTicketFreeMark(callerInstanceId);
     const end = offset + page.length;
     return {
       folder,
@@ -307,6 +327,8 @@ export class PlanQueueSetAsideAgents {
           cleared += 1;
         } catch (error) {
           kept.add(item.id);
+          // The failure names the job, which for a ticket includes its title.
+          if (this.fromTicket(item)) this.clearTicketFreeMark(callerInstanceId);
           failed.push(`${workSourceFor(item.sourceKind).fullName(item)}: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
