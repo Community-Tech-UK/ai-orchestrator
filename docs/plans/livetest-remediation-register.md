@@ -1019,6 +1019,8 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1268 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 8 December 2026.** When a Codex session could not start because the live-test tool-server overlay was refused, the session's error Details said only "Failed to prepare isolated CODEX_HOME; refusing to start Codex without state isolation"; the cause (the overlay rule) appeared only in a warning in `app.log`. Any other reason the session home could not be prepared was hidden the same way. | [LT-1268 detail](#lt-1268) | Capability repair live check |
 | LT-1267 | P2 | **REPRODUCED LIVE 8 December 2026; NOT REPAIRED.** Submitting a saved-login form with `expectUrlChange` returns `outcome: "failed"` (`browser_effect_observation_unverified`) although the click was sent and the sign-in worked; the expected result is `succeeded` / `browser_click_sent_page_protected`. Seen on windows-pc and ct-test-mac, extension 0.2.64. | [LT-1267 detail](#lt-1267) | Separate repair |
 | LT-1252 | P3 | **FIXED in the computers-remote-first queue branch (not yet on main), verified live on a Windows PC dev copy 7 December 2026.** On Settings, Other computers, changing a control from the keyboard usually dropped keyboard focus to the page body (12 of 16 changes on a test-Mac dev copy). The change itself saved correctly. With the fix, focus stayed on the control for 20 of 20 changes (10 of 20 on the same build with the fix switched off). A project's Check button is fixed too, covered by a component test only. | [LT-1252 detail](#lt-1252) | [Computers page live checks](2026-11-07-computers-remote-first_livetest.md) |
+| LT-1265 | P3 | **REPAIRED 8 December 2026 and re-checked live.** Turning "Keep this session going without me" off for one session is lost when the session is restored from History after a quit and reopen: the restored session is ticked again and the watcher covers it. | [LT-1265 detail](#lt-1265) | Separate repair |
+| LT-1266 | P3 | **REPRODUCED LIVE 8 December 2026; NOT REPAIRED.** The "Asked you: ..." line for a session the watcher flagged shows the agent's words with raw markdown marks, for example `Asked you: **Shall I commit it?** ** If yes, I'll commit only the...`. | [LT-1266 detail](#lt-1266) | Separate repair |
 | LT-1269 | P2 | **REPRODUCED LIVE 9 December 2026; REPAIRED the same day in the Plan Queue provider-account worktree (code and live re-check on a dev copy; awaiting landing).** A Claude account whose model-specific weekly allowance (Fable) is spent, but whose all-models weekly allowance still has 33% left, is treated by the Plan Queue as having "no usage left" for every Claude model: a checker set to Claude Sonnet and one set to Claude Haiku both waited ("claude (haiku) has no usage left until 11 Dec, 22:00") although an ordinary Claude session on the same account had answered a turn earlier that hour. Cause: `quotaEvidenceFromSnapshot` took the highest percentage across every window whose id or label contains "weekly", including `claude.weekly-fable`. [Detail](#lt-1269). | [Plan Queue provider and account control live checks](2026-10-13-plan-queue-provider-account-control_livetest.md#evidence-run--2026-12-09-plan-queue-worker-resume) |
 | LT-1270 | P3 | **FOUND IN DATA 9 December 2026; NOT REPAIRED.** The Cursor reviewer reached its 120-second review deadline 230 times and finished 31 times in the app log's window (3 to 9 December), so an automatic review that picks Cursor almost never gets Cursor's answer. Whether Cursor is slow or hung is not known. [Detail](#lt-1270) | [Close-the-trials Step 8 finding](2026-12-06-dec-02-close-the-trials_history.md) | Separate repair |
 | LT-1272 | P3 | **FIXED in the provider-hardening queue branch (not yet on main), 10 December 2026; covered by unit and adapter tests, the four-hour live case was not re-run.** Reproduced live 9 December 2026 (test Mac). Before the fix, when a delegated OpenCode task hit the four-hour absolute ceiling while its child is still working, the user was told "The delegated task stopped showing any activity before its time ran out." The child's last activity was 33 seconds before the cut-off, so the notice said the opposite of what happened. Now the ceiling gets its own ending (`delegated_time_limit`) and notice. [Detail](#lt-1272) | [Provider hardening check 2](2026-10-02-provider-hardening_livetest.md) | Done in this branch |
@@ -18025,6 +18027,54 @@ A spent model-specific weekly allowance vetoes only routes on that model. A Clau
 ### Repair (9 December 2026)
 
 `quotaEvidenceFromSnapshot(snapshot, model?)` now counts a Claude `claude.weekly-<model>` window only for a route whose model name contains that model word; the all-models `claude.weekly` window always counts, and a caller with no model (the account-level failover callers) sees only the all-models window. The routing service passes the request's model to its quota reader, and the Plan Queue's route-usage check passes the spawn model for the pre-pools sign-in path. Unit tests: `account-quota-evidence.spec.ts` (Haiku/Sonnet not stopped by a spent Fable allowance, Fable stopped, no model, all-models spent stops everything) and `provider-account-routing-service.spec.ts` (model reaches the reader). Live: same account and usage figures as the reproduction (all models 67, Fable 100); a run with saved checker "Claude / Haiku" started a Claude checker (`account_route_resolved` provider `claude`, origin `verification`), which returned PASS, and the item landed in round 1. A Fable-checker "still waits" case was not run live (unit test only).
+
+<a id="lt-1265"></a>
+
+## LT-1265
+
+### LT-1265 — A session switched off for the session watcher comes back switched on after a quit and reopen
+
+**Status: repaired on 8 December 2026 and re-checked live (see Repair below).**
+
+Source: [Session watcher live checks](2026-11-14-session-watcher_livetest.md), check 9 (evidence run 8 December 2026).
+
+### Observed behaviour
+
+Dev copy on a fresh profile, `keepSessionsGoing` at `own-suggestions`. In a session's right-click menu, "Keep this session going without me" was unticked (`aria-checked: false`; the session then stopped at its first question and was not flagged). The saved session state on disk (`session-continuity/states/<id>.json`) holds `watcherMuted: true`. After quitting the app (`Browser.close` over the debugging port) and starting it again on the same data folder, no session is live and `listRecoveryCandidates()` returns an empty list. Restoring the session from History (right-click, "Restore session") created a new session (new id) whose `watcherMuted` is unset; its menu shows the item ticked, so the watcher judges and may reply to it.
+
+### Root cause
+
+Source reading, not yet proven by a fix. `watcherMuted` is written to the continuity state (`session-continuity-instance-state.ts:32`, `session-watcher-handlers.ts:93`) and read back only by the continuity revival paths (`continuity-revival.ts:345` and `:454`). The History restore path, `HistoryRestoreCoordinator`, creates the new instance with `instanceManager.createInstance` at `history-restore-coordinator.ts:454` and `:620` and passes no `watcherMuted`; a conversation-history entry does not carry it. After a clean quit the continuity recovery list is empty, so History restore is the normal way back into a session, and it drops the setting.
+
+### Required behaviour and acceptance
+
+A session the user switched off stays switched off whichever way it is reopened. Either record `watcherMuted` on the history entry when it is set, or have the restore look it up in the continuity state by history thread id. Acceptance: a component or integration test that restores a muted session from history and asserts the new instance has `watcherMuted: true`, and a live re-check: untick the item, quit and reopen, restore from History, and see the item unticked.
+
+### Repair (8 December 2026)
+
+Two causes. (1) `HistoryEntry.watcherMuted` is written on archive (`history-manager.ts`, and the crash-recovery archive in `archive-recoverable-sessions.ts` through `createInstance`), and `HistoryRestoreCoordinator` passes it to the new session on native resume, replay and fork. (2) The renderer's `deserializeInstance` (`instance-list.store.ts`) dropped `watcherMuted`, so a muted session that came back showed the menu item ticked even though main held it muted. Unit tests: restore (three routes), archive, crash-recovery archive, mapper completeness. Live re-check: [check 9 re-check](2026-11-14-session-watcher_livetest.md): untick, quit and reopen, restore from History, menu item unticked.
+
+<a id="lt-1266"></a>
+
+## LT-1266
+
+### LT-1266 — A flagged session's "Asked you" line shows raw markdown marks
+
+**Status: reproduced live on 8 December 2026; not repaired.**
+
+Source: [Session watcher live checks](2026-11-14-session-watcher_livetest.md), check 2 (evidence run 8 December 2026).
+
+### Observed behaviour
+
+Dev copy, level `own-suggestions`. The agent ended a turn with "**Shall I commit it?** If yes, I'll commit only the README with this message:" followed by a code block. The watcher flagged the session correctly, but the sidebar row read `Asked you: **Shall I commit it?** ** If yes, I'll commit only the...` and the Workboard card read `Asked you: **Shall I commit it?** If yes, I'll commit only the README with this message:`, with the asterisks showing. A reply with no markdown ("Shall I go ahead? (yes / no)") reads cleanly. A second flagged reply showed `**Phase 1:** create `a.txt` containing the text ...` with the bold and code marks showing.
+
+### Root cause
+
+Not traced. The flag's `question` is the agent's own words copied word for word from the reply (by design, so the judge cannot rewrite it), and the two places that show it print the text as it is. Nothing strips markdown on the way in or renders it on the way out.
+
+### Required behaviour and acceptance
+
+The line shows the agent's words without markdown marks, still word for word apart from the marks. Strip bold, italic and inline-code marks (and drop code blocks) from the text shown in the row, the Needs you card and the notices, not from the text the code checks. Acceptance: a unit test of the shown text for a reply with `**bold**`, `` `code` `` and a fenced block, and a live re-check of check 2.
 
 <a id="lt-1270"></a>
 
