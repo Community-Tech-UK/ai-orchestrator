@@ -1,0 +1,8 @@
+2026-12-12T02:17:38.490000Z ct-test-mac Node re-registered within disconnect grace — treating as continuous session
+2026-12-12T02:17:38.497000Z ct-test-mac Worker process restarted
+2026-12-12T02:22:40.339000Z windows-pc Node re-registered within disconnect grace — treating as continuous session
+2026-12-12T02:22:40.341000Z windows-pc Worker process restarted
+2026-12-12T17:21:36.343000Z windows-pc Node re-registered within disconnect grace — treating as continuous session
+2026-12-12T17:21:36.346000Z windows-pc Worker process restarted
+2026-12-12T17:21:47.939000Z ct-test-mac Node re-registered within disconnect grace — treating as continuous session
+2026-12-12T17:21:47.941000Z ct-test-mac Worker process restarted

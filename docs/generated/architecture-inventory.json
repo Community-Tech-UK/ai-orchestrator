@@ -7915,6 +7915,10 @@
       "lines": 817
     },
     {
+      "path": "docs/plans/2026-10-14-worker-auto-update_livetest_completed.md",
+      "lines": 816
+    },
+    {
       "path": "src/main/remote-node/remote-node-file-transfer-mcp-service.ts",
       "lines": 816
     },

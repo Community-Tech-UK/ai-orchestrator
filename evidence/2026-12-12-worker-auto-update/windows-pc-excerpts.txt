@@ -1,0 +1,63 @@
+=== read on windows-pc at 2026-12-12 20:33 UTC (read-only script)
+=== git
+head 0f2098a530d81408267c4bc8a7745574ddcc706b
+upstream 0f2098a530d81408267c4bc8a7745574ddcc706b
+stamp 0f2098a530d81408267c4bc8a7745574ddcc706b
+manifest 0.2.65
+=== reflog
+0f2098a53 HEAD@{2026-12-12 17:21:04 +0000}: merge 0f2098a530d81408267c4bc8a7745574ddcc706b: Fast-forward
+ab65e526b HEAD@{2026-12-12 02:22:23 +0000}: merge ab65e526b188b82a6027ba734e081113102d2241: Fast-forward
+46732a442 HEAD@{2026-12-12 01:52:31 +0000}: merge 46732a442d2f3007aba9e134603ebcca54f85abc: Fast-forward
+e2cf53870 HEAD@{2026-12-11 17:34:48 +0000}: merge e2cf53870fb7536fcf8bd47cbeafb9f11136e191: Fast-forward
+d720c199a HEAD@{2026-12-11 09:17:16 +0000}: merge d720c199aaaeebe7d56a593f46e25a1d158f4ba5: Fast-forward
+a3ea893f2 HEAD@{2026-12-11 06:40:40 +0000}: merge a3ea893f2a6d9c7de26ac44aaefa4c62d825e36d: Fast-forward
+026248511 HEAD@{2026-12-11 01:35:24 +0000}: merge 026248511f7a405a747374edc6451da4060db7f1: Fast-forward
+64441463c HEAD@{2026-12-11 01:16:28 +0000}: merge 64441463c3ad2b534ebf6d87db554cad65314268: Fast-forward
+=== failed marker
+C:\Users\shutu\Documents\Work\orchestrat0r\ai-orchestrator\dist\worker-agent\.auto-update-failed exists=False
+=== launcher
+lines 25 written 2026-12-12T04:20:40.4556726Z
+gitpull matches 0
+=== tasks
+AI Orchestrator Worker cf69a5d1 | state Ready | enabled True | last 2026-12-12T20:31:43.0000000Z | next 2026-12-12T20:36:41.0000000Z
+=== supervisor + worker lines since 11 December 17:00 UTC
+2026-12-11T17:34:57.061Z [LOG] [Supervisor] Worker child exited to load an update â€” restarting {"ranMs":29858845,"restarts":14}
+2026-12-11T17:34:57.607Z [LOG] [Supervisor] Worker child started {"pid":79616,"restarts":14}
+2026-12-12T01:52:39.771Z [LOG] [Supervisor] Worker child exited to load an update â€” restarting {"ranMs":29862197,"restarts":15}
+2026-12-12T01:52:40.288Z [LOG] [Supervisor] Worker child started {"pid":65184,"restarts":15}
+2026-12-12T02:22:28.727Z [LOG] [Supervisor] Worker child exited to load an update â€” restarting {"ranMs":1788448,"restarts":16}
+2026-12-12T02:22:29.235Z [LOG] [Supervisor] Worker child started {"pid":65480,"restarts":16}
+2026-12-12T17:21:17.457Z [LOG] [Supervisor] Worker child exited to load an update â€” restarting {"ranMs":53928228,"restarts":17}
+2026-12-12T17:21:17.972Z [LOG] [Supervisor] Worker child started {"pid":61176,"restarts":17}
+25567: 2026-12-11T17:34:48.330Z [LOG] [WorkerSelfUpdate] Updating worker { from: 'd720c199', to: 'e2cf5387' }
+25569: 2026-12-11T17:34:57.018Z [LOG] [WorkerSelfUpdate] New bundle in place { commit: 'e2cf5387' }
+25570: 2026-12-11T17:34:57.019Z [LOG] [WorkerSelfUpdate] Restarting onto the new bundle { commit: 'e2cf5387' }
+25572: 2026-12-11T17:34:57.023Z [INFO] [WorkerExtensionRelay] Relay stopped { }
+25577: 2026-12-11T17:34:57.769Z [INFO] [WorkerExtensionRelay] Relay started { }
+25584: 2026-12-11T17:35:09.444Z [LOG] [WorkerSelfUpdate] Automatic updates are on { buildCommit: 'e2cf5387' }
+25593: 2026-12-11T17:35:12.025Z [INFO] [WorkerExtensionRelay] Browser extension first contact { lastExtensionContactAt: 1797010512025 }
+520: 2026-12-12T01:52:31.106Z [LOG] [WorkerSelfUpdate] Updating worker { from: 'e2cf5387', to: '46732a44' }
+522: 2026-12-12T01:52:38.951Z [LOG] [WorkerSelfUpdate] New bundle in place { commit: '46732a44' }
+523: 2026-12-12T01:52:38.952Z [LOG] [WorkerSelfUpdate] Restarting onto the new bundle { commit: '46732a44' }
+527: 2026-12-12T01:52:39.728Z [INFO] [WorkerExtensionRelay] Relay stopped { }
+533: 2026-12-12T01:52:40.439Z [INFO] [WorkerExtensionRelay] Relay started { }
+541: 2026-12-12T01:52:51.170Z [LOG] [WorkerSelfUpdate] Automatic updates are on { buildCommit: '46732a44' }
+549: 2026-12-12T01:53:04.221Z [INFO] [WorkerExtensionRelay] Browser extension first contact { lastExtensionContactAt: 1797040384221 }
+637: 2026-12-12T02:22:23.363Z [LOG] [WorkerSelfUpdate] Updating worker { from: '46732a44', to: 'ab65e526' }
+638: 2026-12-12T02:22:24.824Z [LOG] [WorkerSelfUpdate] New bundle in place { commit: 'ab65e526' }
+639: 2026-12-12T02:22:24.825Z [LOG] [WorkerSelfUpdate] Restarting onto the new bundle { commit: 'ab65e526' }
+641: 2026-12-12T02:22:28.699Z [INFO] [WorkerExtensionRelay] Relay stopped { }
+646: 2026-12-12T02:22:29.388Z [INFO] [WorkerExtensionRelay] Relay started { }
+653: 2026-12-12T02:22:40.338Z [LOG] [WorkerSelfUpdate] Automatic updates are on { buildCommit: 'ab65e526' }
+662: 2026-12-12T02:22:54.374Z [INFO] [WorkerExtensionRelay] Browser extension first contact { lastExtensionContactAt: 1797042174373 }
+7827: 2026-12-12T17:21:04.064Z [LOG] [WorkerSelfUpdate] Updating worker { from: 'ab65e526', to: '0f2098a5' }
+7828: 2026-12-12T17:21:13.401Z [LOG] [WorkerSelfUpdate] New bundle in place { commit: '0f2098a5' }
+7829: 2026-12-12T17:21:13.401Z [LOG] [WorkerSelfUpdate] Restarting onto the new bundle { commit: '0f2098a5' }
+7831: 2026-12-12T17:21:17.411Z [INFO] [WorkerExtensionRelay] Relay stopped { }
+7836: 2026-12-12T17:21:18.169Z [INFO] [WorkerExtensionRelay] Relay started { }
+7850: 2026-12-12T17:21:36.309Z [LOG] [WorkerSelfUpdate] Automatic updates are on { buildCommit: '0f2098a5' }
+7852: 2026-12-12T17:21:38.672Z [INFO] [WorkerExtensionRelay] Browser extension first contact { lastExtensionContactAt: 1797096098672 }
+=== Harness native hosts and oldest Chrome process
+pid 71140 ppid 84264 created 2026-12-12T17:21:58.9433600Z | worker bundle "native-host" chrome-extension://jbkobgefdoglecnehdhfpgjamiginjfo/ --parent-window=0
+pid 24100 ppid 17944 created 2026-12-12T17:21:58.9801080Z | worker bundle "native-host" chrome-extension://jbkobgefdoglecnehdhfpgjamiginjfo/ --parent-window=0
+oldest chrome.exe created 2026-12-11T21:34:55.7791250Z

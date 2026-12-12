@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-14-worker-auto-update_livetest.md",
+      "sha256": "133944b864e083ea3f794d0480dd33869b6a6b15ecb908fe0c0edf75de59339a",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-14-worker-auto-update_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-14-worker-auto-update_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-14-worker-auto-update_livetest_completed.md",
+      "sha256": "61727a216a082630636b0f868750c972d2c5785a5081ce46392d58962f731f4e"
+    }
+  ]
+}
