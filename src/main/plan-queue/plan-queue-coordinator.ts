@@ -47,7 +47,7 @@ import { applyLiveAccountRules, liveQueueSessionsHost, type PlanQueueAccountRule
 import { getWorkAdmission } from '../work-admission/work-admission';
 import { queueAdmission } from '../work-admission/queue-admission';
 import { pumpPlanQueue } from './plan-queue-pump';
-import { endRunsPastTheirWindow } from './plan-queue-run-window';
+import { configForReopen, endRunsPastTheirWindow } from './plan-queue-run-window';
 import { assertPlanQueueParent, authorizePlanQueueControl, authorizeSpareTimeStop } from './plan-queue-control-authority';
 import { authorizeLandAnyway } from './plan-queue-land-anyway-authority';
 import { getInputTurnRegistry, type InputTurnRegistry } from '../instance/input-turn-registry';
@@ -775,10 +775,10 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     this.parentMessenger?.clear(run.id);
     logger.info('Plan queue run ended', { runId: run.id, status });
   }
-  /** A resumed item re-opens a finished run so the scheduler picks it up. */
+  /** A resumed item re-opens a finished run so the scheduler picks it up (a passed end time is dropped: configForReopen). */
   private reopen(run: PlanQueueRun): void {
     if (run.status === 'completed' || run.status === 'cancelled') {
-      const reopened = this.saveRun({ ...run, status: 'running', endedAt: null, holdReason: null });
+      const reopened = this.saveRun({ ...run, config: configForReopen(run, this.requireDeps().now()), status: 'running', endedAt: null, holdReason: null });
       if (reopened.config.relaxSettings) this.applyRelaxation(reopened);
     }
   }

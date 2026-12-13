@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -197,5 +197,32 @@ describe('a nightly live-check run: the end time', () => {
     expect(store.getItem('setup')?.discardedAt ?? null).toBeNull();
     // A run with no end time is untouched.
     expect(store.getRun(ordinary.run.id)?.status).not.toBe('cancelled');
+  });
+
+  it('a job resumed after the end time runs: the reopened run drops its end time instead of being cancelled again', async () => {
+    write('docs/plans/cut_livetest.md', '# C\n\n- [ ] one\n');
+    vi.spyOn(coordinator, 'requestPump').mockImplementation(() => undefined);
+    const endsAt = clock + HOURS;
+    const { run } = await startNightly('docs/plans/cut_livetest.md', endsAt);
+    git(['checkout', '-q', '-b', 'queue/cut']);
+    write('cut.txt', 'a change\n');
+    git(['add', '-A']);
+    git(['commit', '-q', '-m', 'a change']);
+    git(['checkout', '-q', 'main']);
+    store.upsertItem(newPlanQueueItem('cut', run.id, FILE('resumed'), 2, { state: 'working', branchName: 'queue/cut' }));
+    vi.mocked(coordinator.requestPump).mockRestore();
+    clock = endsAt + HOURS;
+    coordinator.requestPump();
+    await coordinator._whenSettledForTesting();
+    expect(store.getRun(run.id)?.status).toBe('cancelled');
+    expect(store.getItem('cut')).toMatchObject({ state: 'parked', parkReason: 'cancelled' });
+
+    await coordinator.control({ action: 'resume-item', itemId: 'cut' });
+    coordinator.requestPump();
+    await coordinator._whenSettledForTesting();
+
+    expect(store.getRun(run.id)?.status).toBe('running');
+    expect(store.getRun(run.id)?.config.scheduledWindow).toBeUndefined();
+    expect(store.getItem('cut')?.parkReason ?? null).not.toBe('cancelled');
   });
 });
