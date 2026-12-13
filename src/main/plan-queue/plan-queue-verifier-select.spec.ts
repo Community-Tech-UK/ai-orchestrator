@@ -280,6 +280,12 @@ describe('selectPlanQueueVerifier — James\'s checker choices', () => {
       expect(result).toEqual({ ok: false, reason: 'none of the reviewers chosen for this run can check it: codex is on the "never auto-pick" list; copilot is on the "never auto-pick" list' });
     });
 
+    it('names the reasons, grouped, when automatic choice finds nothing left', async () => {
+      const reason = 'cannot work under the session that owns this run';
+      const result = await select({ choices: undefined, excludedProviders: ['codex', 'copilot'], excludedBecause: { codex: reason, copilot: reason } });
+      expect(result).toEqual({ ok: false, reason: expect.stringContaining(`; codex, copilot ${reason}`) });
+    });
+
     it('still picks a checker that is not left out', async () => {
       const result = await select({ excludedProviders: ['codex'], excludedBecause: { codex: 'has no usage left, so this job\'s review moved off it' } });
       expect(result).toMatchObject({ ok: true, choice: { provider: 'copilot' } });

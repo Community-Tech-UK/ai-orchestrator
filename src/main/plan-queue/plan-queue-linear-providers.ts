@@ -21,8 +21,9 @@ import { getSettingsManager } from '../core/config/settings-manager';
 import { getPlanQueueLinearTicketStore } from './plan-queue-linear-ticket-store-singleton';
 import { canonicalProvider } from '../../shared/utils/plan-queue-provider-id';
 import { planQueueProviderChoices, PlanQueueRoutingError, type PlanQueueParentRoute } from './plan-queue-routing';
+import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
-import { canRunLinearTickets, LINEAR_RUN_PROVIDERS, linearRunProviderRefusal } from '../../shared/utils/linear-run-session';
+import { canRunLinearTickets, isLinearRunSession, LINEAR_RUN_PROVIDERS, linearRunProviderRefusal } from '../../shared/utils/linear-run-session';
 
 /** A Linear team with a ticket in the run. The key is the prefix of the ticket's short address (`COM` in `COM-12`). */
 export interface LinearRunTeam {
@@ -130,6 +131,19 @@ function defaultDeps(): LinearProviderDeps {
 /** Every provider the app knows that cannot work on a Linear ticket (`canRunLinearTickets`). */
 export function providersWithoutLinearRun(): string[] {
   return planQueueProviderChoices().map((choice) => choice.id).filter((id) => !canRunLinearTickets(canonicalProvider(id)));
+}
+
+/** Said of a provider left out by `providersRefusedUnderOwner`, in a "no reviewer" message that names it. */
+export const LINEAR_OWNER_LEFT_OUT_REASON = 'cannot work under the session that owns this run, which works on a Linear ticket';
+
+/**
+ * The providers no session of this run may start on because the session that owns it is a Linear run session, such as a
+ * Set aside agent that took the run over without starting it (so its config is not marked). The start refuses them for
+ * every role (`plan-queue-spawn.ts`), so a checker or triage retry chosen for the run leaves them out.
+ */
+export function providersRefusedUnderOwner(host: Pick<PlanQueueFlowHost, 'instances' | 'liveParentId'>, run: PlanQueueRun): string[] {
+  const ownerId = host.liveParentId(run);
+  return isLinearRunSession(ownerId ? host.instances.getInstance(ownerId)?.metadata : undefined) ? providersWithoutLinearRun() : [];
 }
 
 function noProviderForLinearRunSession(): string {

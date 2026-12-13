@@ -103,6 +103,15 @@ function defaultAntigravityQuota(): ProviderQuotaSnapshot | null {
   return getProviderQuotaService().getSnapshot('antigravity');
 }
 
+/** The installed providers left out for a stated reason (`excludedBecause`), grouped by reason, for a "no reviewer" message. */
+function leftOutBecause(input: VerifierSelectInput, installed: readonly string[], worker: string): string {
+  const byReason = new Map<string, string[]>();
+  for (const [provider, reason] of Object.entries(input.excludedBecause ?? {})) {
+    if (provider !== worker && installed.includes(provider)) byReason.set(reason, [...(byReason.get(reason) ?? []), provider]);
+  }
+  return [...byReason].map(([reason, providers]) => `; ${providers.join(', ')} ${reason}`).join('');
+}
+
 async function installedProviders(): Promise<string[]> {
   const clis = await detectAvailableClis();
   return clis.filter((cli) => cli.installed).map((cli) => cli.name);
@@ -157,6 +166,7 @@ export async function selectPlanQueueVerifier(
       ok: false,
       reason: `no installed provider other than ${worker} is available for verification`
         + (installed.length ? ` (installed: ${installed.join(', ')})` : '')
+        + leftOutBecause(input, installed, worker)
         + (ruled.passedOver.length ? `; passed over because no account can start there: ${ruled.passedOver.map(({ provider, reason }) => `${provider} (${reason})`).join('; ')}` : ''),
     };
   }

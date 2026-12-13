@@ -1,7 +1,6 @@
 /** Checker selection can yield; repeat it if James edits routing meanwhile. */
 import type { PlanQueueFlowHost } from './plan-queue-host';
-import { isLinearRunSession } from '../../shared/utils/linear-run-session';
-import { excludedProvidersForRun, providersWithoutLinearRun } from './plan-queue-linear-providers';
+import { excludedProvidersForRun, LINEAR_OWNER_LEFT_OUT_REASON, providersRefusedUnderOwner } from './plan-queue-linear-providers';
 import { CHECKER_HELD_OUT_REASON, CHECKER_LEFT_OUT_REASON, noteCheckersHeld, type TrialClaim } from './plan-queue-checker-health';
 import { PlanQueueSpawnRunPaused } from './plan-queue-run-hold';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -26,12 +25,12 @@ export function verifierSelectInput(host: Pick<PlanQueueFlowHost, 'instances' | 
     : item.workerProvider ? { provider: item.workerProvider, model: item.workerModel ?? null }
       : { provider: run.workerProvider ?? 'claude', model: run.workerModel };
   const moved = [...new Set([...(item.usageMove?.avoidCheckers ?? []), ...avoid])];
-  // A Linear run's automatic choice leaves out every provider its teams do not all allow. A run a Linear run session
-  // owns, such as a Set aside agent that resumed one of its jobs, starts checkers only on providers that can work on a
-  // ticket (`plan-queue-spawn.ts`), so the choice leaves the others out too instead of picking one the start refuses.
-  const ownerId = host.liveParentId(run);
-  const linearOwner = isLinearRunSession(ownerId ? host.instances.getInstance(ownerId)?.metadata : undefined);
-  const excludedProviders = [...new Set([...(excludedProvidersForRun(run) ?? []), ...(linearOwner ? providersWithoutLinearRun() : []), ...moved])];
+  // A Linear run's automatic choice leaves out every provider its teams do not all allow, and a run a Linear run session
+  // owns leaves out every provider the checker's start would refuse under that owner.
+  const underOwner = providersRefusedUnderOwner(host, run);
+  const excludedProviders = [...new Set([...(excludedProvidersForRun(run) ?? []), ...underOwner, ...moved])];
+  const because = { ...Object.fromEntries(underOwner.map(provider => [provider, LINEAR_OWNER_LEFT_OUT_REASON])),
+    ...Object.fromEntries(moved.map(provider => [provider, REVIEW_MOVED_OFF_REASON])) };
   return {
     workerProvider: ranOn.provider,
     workerModel: ranOn.model,
@@ -39,7 +38,7 @@ export function verifierSelectInput(host: Pick<PlanQueueFlowHost, 'instances' | 
     choices: run.config.routing?.verifiers,
     choicesOverrideLicence: run.config.routing?.checkersChosenBy === 'saved',
     ...(excludedProviders.length > 0 ? { excludedProviders } : {}),
-    ...(moved.length > 0 ? { excludedBecause: Object.fromEntries(moved.map(provider => [provider, REVIEW_MOVED_OFF_REASON])) } : {}),
+    ...(Object.keys(because).length > 0 ? { excludedBecause: because } : {}),
     ...(run.config.capabilityRepairAccountRules ? { accountRules: run.config.capabilityRepairAccountRules } : {}),
   };
 }

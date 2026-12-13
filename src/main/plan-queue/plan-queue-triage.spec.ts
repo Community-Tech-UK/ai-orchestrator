@@ -8,7 +8,7 @@ import type { InstanceCreateConfig } from '../../shared/types/instance.types';
 import type { PlanQueueInstancePort } from './plan-queue-host';
 import { PlanQueueSpawnOutOfUsage, spawnQueueInstance, USAGE_RECHECK_MS } from './plan-queue-spawn';
 import { PlanQueueSpawnRoutingChanged } from './plan-queue-checker-routing';
-import { PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
+import { PlanQueueProviderNotAllowed, providersWithoutLinearRun } from './plan-queue-linear-providers';
 import { PlanQueueSpawnRunPaused } from './plan-queue-run-hold';
 import { PlanQueueTriage } from './plan-queue-triage';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -27,16 +27,18 @@ let retire: ReturnType<typeof vi.fn>;
 let breaker: { note: ReturnType<typeof vi.fn>; succeeded: ReturnType<typeof vi.fn> };
 /** What the created triage session reports; null = the provider it was asked for. */
 let live: { provider?: string; currentModel?: string } | null;
+/** The session that owns the run (`liveParentId` names it 'parent'). */
+let owner: { metadata?: Record<string, unknown> } | undefined;
 
 beforeEach(() => {
   run = { ...initialRun, config: { ...initialRun.config } };
   items = Array.from({ length: 9 }, (_, index) => newPlanQueueItem(`item-${index}`, run.id, `/repo/${index}_plan.md`, index));
-  now = 0; userClosed = false; retire = vi.fn(); live = null;
+  now = 0; userClosed = false; retire = vi.fn(); live = null; owner = undefined;
   breaker = { note: vi.fn(), succeeded: vi.fn() };
   create = vi.fn().mockResolvedValue({ id: 'triage-1' });
   select = vi.fn().mockResolvedValue({ ok: true, choice: { provider: 'claude' } });
   const host = {
-    instances: { createInstance: create, getInstance: () => live ?? ({ provider: create.mock.calls.at(-1)?.[0].provider ?? 'codex' }) },
+    instances: { createInstance: create, getInstance: (id: string) => (id === 'parent' ? owner : live ?? ({ provider: create.mock.calls.at(-1)?.[0].provider ?? 'codex' })) },
     tracker: { track: vi.fn(), isShuttingDown: () => false },
     getItem: (id: string) => items.find((item) => item.id === id)!,
     getRun: () => run,
@@ -151,6 +153,15 @@ describe('readiness batches and retries', () => {
     create.mockResolvedValueOnce({ id: 'triage-2' });
     await start();
     expect(select).toHaveBeenCalledWith(expect.objectContaining({ accountRules: run.config.capabilityRepairAccountRules, excludedProviders: ['copilot'] }));
+  });
+
+  it('leaves out the providers a Linear run session owner rules out when selecting a retry checker', async () => {
+    owner = { metadata: { linearRunSession: true } };
+    await start();
+    triage.onOutcome('triage-1', run.id, { kind: 'failed', reason: 'retry needed' });
+    create.mockResolvedValueOnce({ id: 'triage-2' });
+    await start();
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({ excludedProviders: providersWithoutLinearRun() }));
   });
 
   it('gives a rechecked question fresh attempts and ignores the old batch outcome', async () => {

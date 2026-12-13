@@ -9,7 +9,7 @@ import { getLogger } from '../logging/logger';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueTurnOutcome } from './plan-queue-instance-tracker';
 import { buildTriagePrompt } from './plan-queue-prompts';
-import { excludedProvidersForRun, PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
+import { excludedProvidersForRun, PlanQueueProviderNotAllowed, providersRefusedUnderOwner } from './plan-queue-linear-providers';
 import { readPlanHeader } from './plan-queue-plan-extract';
 import type { PlanQueueRunBreaker } from './plan-queue-run-breaker';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -134,13 +134,14 @@ export class PlanQueueTriage {
         run = this.host.getRun(run.id);
         if (this.triageByRun.get(run.id) !== session || this.host.tracker.isShuttingDown() || run.status !== 'running') return;
         const routingKey = JSON.stringify(run.config.routing);
-        const excludedProviders = excludedProvidersForRun(run);
+        // The triage session starts under the run's owner, so a Linear run session owner rules out the same providers.
+        const excludedProviders = [...new Set([...(excludedProvidersForRun(run) ?? []), ...providersRefusedUnderOwner(this.host, run)])];
         try {
           const selected = await this.host.selectVerifier({ workerProvider: attempt.provider,
             workerModel: attempt.model, workingDirectory: run.workspaceCwd,
             choices: run.config.routing?.verifiers,
             choicesOverrideLicence: run.config.routing?.checkersChosenBy === 'saved',
-            ...(excludedProviders ? { excludedProviders } : {}),
+            ...(excludedProviders.length > 0 ? { excludedProviders } : {}),
             ...(run.config.capabilityRepairAccountRules ? { accountRules: run.config.capabilityRepairAccountRules } : {}) });
           choice = selected.ok ? selected.choice : undefined;
         } catch (error) {
