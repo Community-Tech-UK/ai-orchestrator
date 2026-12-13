@@ -53,6 +53,7 @@ import {
   parseBrowserRpcParams,
   validateBrowserRpcPayload,
 } from './browser-rpc-server-support';
+import { redactLoopbackCallbacks } from './browser-redaction';
 import {
   getBrowserToolRevealStore,
   type BrowserToolRevealStore,
@@ -556,7 +557,8 @@ export class BrowserGatewayRpcServer {
         const command = result as BrowserExtensionQueuedCommand;
         if (!this.extensionCommandStore.validateCommandHandoff?.('local', command.id)) result = null;
       }
-      socket.end(`${JSON.stringify({ jsonrpc: '2.0', id: request.id, result })}\n`);
+      const body = JSON.stringify({ jsonrpc: '2.0', id: request.id, result });
+      socket.end(`${EXTENSION_RPC_METHODS.has(request.method) ? body : redactLoopbackCallbacks(body)}\n`);
     } catch (error) {
       this.writeError(
         socket,
@@ -565,9 +567,7 @@ export class BrowserGatewayRpcServer {
           ? 'device_login_request_refused'
           : error instanceof SyntaxError
           ? 'Invalid Browser Gateway RPC request JSON'
-          : error instanceof Error
-            ? error.message
-            : String(error),
+          : redactLoopbackCallbacks(error instanceof Error ? error.message : String(error)),
       );
     }
   }

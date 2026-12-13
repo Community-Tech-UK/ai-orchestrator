@@ -22,7 +22,7 @@
  * itself is never copied into the commit, a Linear comment or the event record.
  */
 
-import type { PersonTurnCheck, PersonTurnRefusal } from '../instance/input-turn-registry';
+import { describePersonTurnRefusal, type PersonTurnCheck } from '../instance/input-turn-registry';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 
 export interface LandAnywayPort {
@@ -47,19 +47,6 @@ export interface LandAnywayApproval {
 }
 
 const PAGE_HINT = 'James can use Land anyway on the Plan Queue page.';
-
-const TURN_REFUSALS: Record<PersonTurnRefusal, string> = {
-  'provider-cannot-report':
-    `This session's provider can't report when a turn starts, so Harness can't tell that you are answering James's message. ${PAGE_HINT}`,
-  'no-input':
-    `Harness has no message from James in this session since it started (it doesn't remember across a restart). Ask James to send one now, or ${PAGE_HINT.toLowerCase()}`,
-  'latest-input-not-person':
-    `The last thing this session received wasn't a message James typed or spoke: it was a Harness notice, an automation, another agent, or a steering message. Ask James to send it as a normal message, or ${PAGE_HINT.toLowerCase()}`,
-  'turn-not-started':
-    `Harness hasn't seen a turn start from James's latest message. Ask James to send it again, or ${PAGE_HINT.toLowerCase()}`,
-  'another-turn-started':
-    `Another turn has started since James's message (for example after background work finished), so this reply can't rely on it. Ask James to send a new message, or ${PAGE_HINT.toLowerCase()}`,
-};
 
 /** Local time as HH:MM, for the note ("after James's message at 14:02"). */
 export function clockTime(epochMs: number): string {
@@ -87,7 +74,7 @@ export function authorizeLandAnyway(
   }
 
   const turn = port.checkPersonTurn(callerInstanceId);
-  if (!turn.ok) throw new Error(TURN_REFUSALS[turn.reason]);
+  if (!turn.ok) throw new Error(describePersonTurnRefusal(turn.reason, PAGE_HINT));
   const parkedAt = port.lastParkedAt(item.id);
   if (parkedAt === null) {
     throw new Error(`The queue has no record of when this item parked, so Harness can't tell whether James's message came after it. ${PAGE_HINT}`);

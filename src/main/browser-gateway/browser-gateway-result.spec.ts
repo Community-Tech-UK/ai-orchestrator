@@ -61,4 +61,23 @@ describe('BrowserGatewayResultRecorder', () => {
 
     expect(record.mock.calls[0][0]).not.toHaveProperty('reason');
   });
+
+  it('keeps a connector sign-in callback query out of the audit row and the result', () => {
+    const record = vi.fn().mockReturnValue({ id: 'persisted-id' });
+    const recorder = new BrowserGatewayResultRecorder({ record });
+    const callback = 'http://127.0.0.1:53117/callback?code=PLACEHOLDER_CODE&state=PLACEHOLDER_STATE';
+
+    const result = recorder.record(baseParams({
+      action: 'close_tab',
+      toolName: 'browser.close_tab',
+      url: callback,
+      summary: `Closed tab ${callback}`,
+    }));
+
+    const row = JSON.stringify(record.mock.calls[0][0]);
+    expect(row).not.toContain('PLACEHOLDER_CODE');
+    expect(row).not.toContain('PLACEHOLDER_STATE');
+    expect(record.mock.calls[0][0].url).toBe('http://127.0.0.1:53117/callback?[REDACTED]');
+    expect(JSON.stringify(result)).not.toContain('PLACEHOLDER_CODE');
+  });
 });

@@ -4,6 +4,7 @@ import type { SqliteDriver } from '../db/sqlite-driver';
 import { OrchestratorMcpRepository } from './orchestrator-mcp-repository';
 import { McpSecretStorage } from './secret-storage';
 import { ConnectorAuthService } from './connector-auth-service';
+import { ConnectorSignInError } from './connector-sign-in-errors';
 
 const dbs: SqliteDriver[] = [];
 function setup(
@@ -49,7 +50,48 @@ function setup(
   };
 }
 afterEach(() => dbs.splice(0).forEach((db) => db.close()));
+
+/** A provider that lets sign-in start and then never sends the browser back. */
+const startOnlyFetch: typeof fetch = async (input, init) => {
+  const url = String(input);
+  if (url.includes('oauth-protected-resource')) {
+    return Response.json({ resource: 'https://example.test/mcp', authorization_servers: ['https://auth.example.test'] });
+  }
+  if (url.includes('.well-known')) {
+    return Response.json({
+      issuer: 'https://auth.example.test',
+      authorization_endpoint: 'https://auth.example.test/authorize',
+      token_endpoint: 'https://auth.example.test/token',
+      registration_endpoint: 'https://auth.example.test/register',
+      response_types_supported: ['code'],
+      code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: ['none'],
+    });
+  }
+  if (url.endsWith('/register')) return Response.json({ ...JSON.parse(String(init?.body)), client_id: 'PLACEHOLDER_CLIENT' });
+  throw new Error('Unexpected fake authorization request');
+};
 describe('connector credentials', () => {
+  it.each([
+    ['timed-out', (_controller: AbortController) => ({ timeoutMs: 50 })],
+    ['cancelled', (controller: AbortController) => ({ signal: controller.signal })],
+  ] as const)('ends a sign-in nobody finishes as %s and frees the connector', async (outcome, options) => {
+    const { repo, record, service } = setup({ fetch: startOnlyFetch });
+    repo.upsert({ ...record, authType: 'oauth' });
+    const controller = new AbortController();
+    const signIn = service.signIn(record.id, {
+      ...options(controller),
+      openBrowser: async () => {
+        if (outcome === 'cancelled') setTimeout(() => controller.abort(), 10);
+      },
+    });
+    expect(service.isSigningIn(record.id)).toBe(true);
+    const error = await signIn.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConnectorSignInError);
+    expect((error as ConnectorSignInError).outcome).toBe(outcome);
+    expect(service.isSigningIn(record.id)).toBe(false);
+  });
+
   it('encrypts bearer credentials and returns only a safe status', async () => {
     const { db, record, service } = setup();
     service.setBearerToken(record.id, 'PLACEHOLDER_BEARER');
@@ -59,17 +101,17 @@ describe('connector credentials', () => {
     );
     expect(service.status(record.id)).toEqual({ state: 'signed-in' });
     service.signOut(record.id);
-    await expect(service.getAccessToken(record.id)).rejects.toThrow('Sign in to example again');
+    await expect(service.getAccessToken(record.id)).rejects.toThrow('The example connector is signed out');
   });
   it('reports a rejected static bearer as expired and sends only one sign-in notice', async () => {
     const notices: string[] = [];
     const { record, service } = setup({ onSignInRequired: (name) => notices.push(name) });
     service.setBearerToken(record.id, 'PLACEHOLDER_BEARER');
     await expect(service.getAccessToken(record.id, true)).rejects.toThrow(
-      'Sign in to example again',
+      'The example connector is signed out',
     );
     await expect(service.getAccessToken(record.id, true)).rejects.toThrow(
-      'Sign in to example again',
+      'The example connector is signed out',
     );
     expect(service.status(record.id)).toEqual({ state: 'expired' });
     expect(notices).toEqual(['example']);
@@ -138,12 +180,12 @@ describe('connector credentials', () => {
     const { record, repo, service } = setup();
     service.setBearerToken(record.id, 'PLACEHOLDER_BEARER');
     repo.upsert({ ...record, url: 'https://other.test/mcp' });
-    await expect(service.getAccessToken(record.id)).rejects.toThrow('Sign in to example again');
+    await expect(service.getAccessToken(record.id)).rejects.toThrow('The example connector is signed out');
   });
   it('does not start interactive sign-in when no refresh token is available', async () => {
     const { record, repo, service } = setup();
     repo.upsert({ ...record, authType: 'oauth' });
-    await expect(service.getAccessToken(record.id)).rejects.toThrow('Sign in to example again');
+    await expect(service.getAccessToken(record.id)).rejects.toThrow('The example connector is signed out');
   });
 });
 

@@ -15,6 +15,7 @@ import {
   type BrowserPageChallengeProbe,
   type BrowserProbeInputTargets,
 } from './browser-page-challenge-probe';
+import { getBrowserSignInTabs } from './browser-sign-in-tabs';
 
 /**
  * Lets the click that submits a one-time code through, when Harness itself put
@@ -231,6 +232,9 @@ export async function classifyGuardedActionWithCodeFill(input: {
   codeFill: OneTimeCodeFillHolder;
 }): Promise<BrowserActionClassification> {
   const { toolName, actionHint, elementContext, elementContextSource, scope } = input;
+  // A connector sign-in needs James for every action, so the page and the code ledger cannot loosen that.
+  const signInTab = getBrowserSignInTabs().classify({ ...scope, instanceId: input.request.instanceId });
+  if (signInTab) return signInTab;
   const checked = classifyOneTimeCodeSubmit({
     ledger: input.ledger, request: input.request, action: input.action, toolName, scope, result: input.result,
     classification: await classifyGuardedBrowserAction({

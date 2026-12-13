@@ -1,5 +1,6 @@
 import type {
   BrowserActionClass,
+  BrowserApprovalRequest,
   BrowserPermissionGrant,
   BrowserProvider,
 } from '@contracts/types/browser';
@@ -11,6 +12,7 @@ import type {
 } from './browser-gateway-action-guard.types';
 import type { BrowserGatewayContext } from './browser-gateway-service-types';
 import type { BrowserGrantStore } from './browser-grant-store';
+import { CONNECTOR_SIGN_IN_REASON } from './browser-sign-in-tabs';
 import {
   actionClassRequiresAutonomy,
   findMatchingBrowserGrant,
@@ -36,7 +38,6 @@ export interface BrowserExactApprovalInput {
   selector: string;
   hardStop: boolean;
   reason?: string;
-  grant?: BrowserPermissionGrant;
 }
 
 type BrowserExactApprovalRedemption =
@@ -87,8 +88,12 @@ export class BrowserExactApprovalRedeemer {
 
   private redeem(input: BrowserExactApprovalInput): BrowserExactApprovalRedemption | null {
     if (!input.requestId || !isRedeemableHardStop(input)) return null;
-    const grant = input.grant ?? this.findGrant(input);
-    if (!grant || !approvalMatches(this.approvals, input, grant)) return null;
+    const approval = this.approvals.getRequest(input.requestId, input.instanceId);
+    if (!approval?.grantId || !approvalMatches(approval, input)) return null;
+    // The approval's own grant, still valid for this action. Not the first grant that matches: a session's standing
+    // credential grant or a newer one-use grant would otherwise hide it, and every retry would ask James again.
+    const grant = this.findGrant(input, approval.grantId);
+    if (!grant) return null;
     if (this.reservations.has(input.requestId)) {
       return { status: 'in_progress', requestId: input.requestId };
     }
@@ -100,14 +105,14 @@ export class BrowserExactApprovalRedeemer {
     if (requestId) this.reservations.delete(requestId);
   }
 
-  private findGrant(input: BrowserExactApprovalInput): BrowserPermissionGrant | undefined {
+  private findGrant(input: BrowserExactApprovalInput, grantId: string): BrowserPermissionGrant | undefined {
     return findMatchingBrowserGrant({
       grants: this.grants.listGrants({
         instanceId: input.instanceId,
         profileId: input.profileId,
         nodeId: input.nodeId,
         authorizationOrigin: input.origin,
-      }),
+      }).filter((grant) => grant.id === grantId),
       instanceId: input.instanceId,
       provider: input.provider,
       nodeId: input.nodeId,
@@ -121,14 +126,9 @@ export class BrowserExactApprovalRedeemer {
   }
 }
 
-function approvalMatches(
-  store: ExactApprovalStore,
-  input: BrowserExactApprovalInput,
-  grant: BrowserPermissionGrant,
-): boolean {
-  const approval = store.getRequest(input.requestId!, input.instanceId);
+function approvalMatches(approval: BrowserApprovalRequest, input: BrowserExactApprovalInput): boolean {
   return Boolean(
-    approval && approval.status === 'approved' && approval.grantId === grant.id &&
+    approval.status === 'approved' &&
     approval.instanceId === input.instanceId && approval.provider === input.provider &&
     approval.profileId === input.profileId && approval.targetId === input.targetId &&
     approval.toolName === input.toolName && approval.action === input.action &&
@@ -140,6 +140,7 @@ function approvalMatches(
 function isRedeemableHardStop(input: BrowserExactApprovalInput): boolean {
   return input.hardStop && (
     input.actionClass === 'unknown' ||
-    (input.actionClass === 'credential' && input.reason === CREDENTIAL_CHALLENGE_REASON)
+    (input.actionClass === 'credential' &&
+      (input.reason === CREDENTIAL_CHALLENGE_REASON || input.reason === CONNECTOR_SIGN_IN_REASON))
   );
 }

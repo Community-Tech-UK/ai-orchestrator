@@ -333,7 +333,7 @@ export class BrowserTargetDiscoveryOperations {
     const inChosenProfile = (tab: BrowserExistingTabAttachment) =>
       matchesBrowserComputerTarget(tab, computerTarget.target)
       && tabMatchesChromeProfileChoice(profileChoice, tab);
-    let existing = findExistingTabCandidate(initialTabs.filter(inChosenProfile), url, titleHint);
+    let existing = request.newTab ? null : findExistingTabCandidate(initialTabs.filter(inChosenProfile), url, titleHint);
     if (existing) {
       const staleResult = this.remoteStaleResult(request, existing);
       if (staleResult) {

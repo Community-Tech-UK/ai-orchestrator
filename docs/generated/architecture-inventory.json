@@ -6954,6 +6954,10 @@
       "lines": 1328
     },
     {
+      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
+      "lines": 1328
+    },
+    {
       "path": "src/main/workspace/git/vcs-manager.ts",
       "lines": 1326
     },
@@ -6996,10 +7000,6 @@
     {
       "path": "src/main/storage/scratch-sweep.ts",
       "lines": 1285
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
-      "lines": 1283
     },
     {
       "path": "src/main/browser-gateway/browser-form-fill-operations.spec.ts",
@@ -7498,6 +7498,10 @@
       "lines": 963
     },
     {
+      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
+      "lines": 963
+    },
+    {
       "path": "src/renderer/app/features/automations/automations-page.component.spec.ts",
       "lines": 959
     },
@@ -7524,10 +7528,6 @@
     {
       "path": "src/renderer/app/features/tasks/tasks-page.component.ts",
       "lines": 947
-    },
-    {
-      "path": "src/main/mcp/orchestrator-tools-rpc-server.ts",
-      "lines": 945
     },
     {
       "path": "src/shared/types/instance.types.ts",
@@ -7955,6 +7955,10 @@
     },
     {
       "path": "src/main/core/config/claude-md-loader.ts",
+      "lines": 804
+    },
+    {
+      "path": "src/main/mcp/orchestrator-tools.ts",
       "lines": 804
     },
     {

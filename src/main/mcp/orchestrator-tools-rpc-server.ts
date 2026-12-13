@@ -10,6 +10,7 @@ import { parseOrchestratorToolsRpcParams, type OrchestratorToolsRpcParams } from
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import { dispatchConnectorRpc } from './connector-rpc';
+import type { ConnectorCallGuard } from './connector-agent-tools';
 import { automationInvocations } from '../automations/automation-invocation-context';
 import { app } from 'electron';
 import { registerCleanup as registerGlobalCleanup } from '../util/cleanup-registry';
@@ -404,14 +405,11 @@ export class OrchestratorToolsRpcServer {
     this.enforceRateLimit(params.instanceId);
     this.enforcePayloadSize(params.payload);
     if (request.method.startsWith('connectors.')) {
-      const generation=this.getInstanceGeneration(params.instanceId);
-      return dispatchConnectorRpc(request.method,params.instanceId,params.payload,undefined,{
-        signal:abortSignal,
-        beforeMutation: () => this.beforeExternalMutation?.(params.instanceId),
-        assertActive:()=>{
-          if(!this.isKnownLocalInstance(params.instanceId))throw new Error('unknown orchestrator-tools instance');
-          if(this.getInstanceGeneration(params.instanceId)!==generation)throw new Error('Session changed while the connector request was waiting.');
-        },
+      const guard = this.connectorCallGuard(params.instanceId);
+      return dispatchConnectorRpc(request.method, params.instanceId, params.payload, undefined, {
+        signal: abortSignal,
+        beforeMutation: guard.beforeCall,
+        assertActive: guard.assertActive,
       });
     }
     if (isToolRevealRpcMethod(request.method)) return dispatchToolRevealRpc(this.toolReveals, request.method, params.instanceId, params.payload);
@@ -523,6 +521,12 @@ export class OrchestratorToolsRpcServer {
       case 'orchestrator_tools.probe_test_browser_unshared_tab':
       case 'orchestrator_tools.stop_leftover_processes':
       case 'orchestrator_tools.account_trial':
+      case 'orchestrator_tools.connector_status':
+      case 'orchestrator_tools.connector_sign_in':
+      case 'orchestrator_tools.connector_sign_in_status':
+      case 'orchestrator_tools.connector_sign_in_cancel':
+      case 'orchestrator_tools.connector_add':
+      case 'orchestrator_tools.connector_call':
         return this.dispatchSameNameTool(request.method, params, abortSignal);
       case 'orchestrator_tools.send_session_message': {
         const validated = SendSessionMessageArgsSchema.parse(params.payload);
@@ -814,6 +818,7 @@ export class OrchestratorToolsRpcServer {
         resolveEvidenceConversation: () => this.resolveContextEvidence(instanceId)?.conversationId ?? null,
         prepareEvidenceSource: this.prepareEvidenceSource,
         sessionMessagingService: this.sessionMessagingService,
+        connectorCallGuard: this.connectorCallGuard(instanceId),
       }));
     }
     this.ensureRuntimeReady();
@@ -855,7 +860,20 @@ export class OrchestratorToolsRpcServer {
       resolveEvidenceConversation: () => this.resolveContextEvidence(instanceId)?.conversationId ?? null,
       prepareEvidenceSource: this.prepareEvidenceSource,
       sessionMessagingService: this.sessionMessagingService,
+      connectorCallGuard: this.connectorCallGuard(instanceId),
     }));
+  }
+
+  /** The checks for a connector request: from the session's own connector process, or connector_call. */
+  private connectorCallGuard(instanceId: string): ConnectorCallGuard {
+    const generation = this.getInstanceGeneration(instanceId);
+    return {
+      assertActive: () => {
+        if (!this.isKnownLocalInstance(instanceId)) throw new Error('unknown orchestrator-tools instance');
+        if (this.getInstanceGeneration(instanceId) !== generation) throw new Error('Session changed while the connector request was waiting.');
+      },
+      beforeCall: () => this.beforeExternalMutation?.(instanceId),
+    };
   }
 
   /**

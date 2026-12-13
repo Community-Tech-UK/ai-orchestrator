@@ -49,6 +49,26 @@ export type PersonTurnCheck =
   | { ok: true; messageId: string; typedAt: number }
   | { ok: false; reason: PersonTurnRefusal };
 
+/**
+ * Why a call that needs James's own message was refused, for the agent to pass on. `elsewhere` is the sentence naming
+ * what James can do instead (for example "James can use Land anyway on the Plan Queue page.").
+ */
+export function describePersonTurnRefusal(reason: PersonTurnRefusal, elsewhere: string): string {
+  const orElsewhere = `or ${elsewhere}`;
+  switch (reason) {
+    case 'provider-cannot-report':
+      return `This session's provider can't report when a turn starts, so Harness can't tell that you are answering James's message. ${elsewhere}`;
+    case 'no-input':
+      return `Harness has no message from James in this session since it started (it doesn't remember across a restart). Ask James to send one now, ${orElsewhere}`;
+    case 'latest-input-not-person':
+      return `The last thing this session received wasn't a message James typed or spoke: it was a Harness notice, an automation, another agent, or a steering message. Ask James to send it as a normal message, ${orElsewhere}`;
+    case 'turn-not-started':
+      return `Harness hasn't seen a turn start from James's latest message. Ask James to send it again, ${orElsewhere}`;
+    case 'another-turn-started':
+      return `Another turn has started since James's message (for example after background work finished), so this reply can't rely on it. Ask James to send a new message, ${orElsewhere}`;
+  }
+}
+
 interface LatestInput {
   messageId: string;
   /** Set when the person typed or spoke it, with the time they did. */

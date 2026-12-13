@@ -88,7 +88,10 @@ const BUDGET = {
   // Harness extension) in its description, +about 190 bytes, which takes the deferred connected list (it holds
   // list_remote_nodes) from about 10,210 to 10,401 bytes; next 1 KiB ceiling is 10,752. Full list: 99,738 measured before,
   // still under its ceiling.
-  orchestratorFull: { bytes: 100352, render: all, measure: measureOrchestratorToolSchemaBytes },
+  // 13 Dec 2026 (agent connector sign-in): six connector tools (status, sign in, its status and cancel, add, call) add
+  // 3,513 bytes; the full list measures 103,829 bytes; next 1 KiB ceiling is 104,448. They are not core tools, so the
+  // deferred and stable lists did not move.
+  orchestratorFull: { bytes: 104448, render: all, measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredConnected: { bytes: 10752, render: () => deferred(true), measure: measureOrchestratorToolSchemaBytes },
   orchestratorDeferredOffline: { bytes: 4096, render: () => deferred(false), measure: measureOrchestratorToolSchemaBytes },
   orchestratorStableConnected: { bytes: 11264, render: () => stable(true), measure: measureOrchestratorToolSchemaBytes },

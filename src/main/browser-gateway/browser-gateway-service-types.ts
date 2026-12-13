@@ -104,6 +104,11 @@ export interface BrowserGatewayFindOrOpenRequest extends BrowserGatewayContext {
   nodeId?: string;
   computer?: string;
   chromeProfile?: string;
+  /**
+   * Always open a new tab at `url`, never reuse one. Only Harness's own callers set it (a connector sign-in page must
+   * load at its exact address); the agent tool's schema does not accept it.
+   */
+  newTab?: boolean;
 }
 
 export interface BrowserGatewayCloseTabRequest extends BrowserGatewayContext {

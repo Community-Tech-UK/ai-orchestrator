@@ -39,6 +39,7 @@ import { createNodeConnectionToolDefinitions, type NodeConnectionToolContext } f
 import { createNodeInputToolDefinitions, type NodeInputToolContext } from './orchestrator-node-input-tools';
 import { createHostProcessToolDefinitions, type HostProcessToolContext } from './orchestrator-host-process-tools';
 import { createAccountTrialToolDefinitions, type AccountTrialToolContext } from './orchestrator-account-trial-tools';
+import { createConnectorToolDefinitions, type ConnectorCallGuard, type ConnectorToolOperations } from './connector-agent-tools';
 import {
   createSessionMessagingToolDefinitions,
   type SessionMessagingToolService,
@@ -414,6 +415,9 @@ export interface OrchestratorToolRuntimeContext
   resolveEvidenceConversation?: () => string | null;
   sessionMessagingService?: SessionMessagingToolService | null;
   sessionTranscriptReader?: Pick<SessionTranscriptReader, 'read'>;
+  /** Tests inject these; otherwise the Harness connector service is loaded on first use. */
+  connectorTools?: ConnectorToolOperations | null;
+  connectorCallGuard?: ConnectorCallGuard | null;
 }
 
 export function createOrchestratorToolDefinitions(
@@ -770,6 +774,12 @@ export function createOrchestratorToolDefinitions(
     ...createNodeInputToolDefinitions(context),
     ...createHostProcessToolDefinitions(context),
     ...createAccountTrialToolDefinitions(context),
+    ...createConnectorToolDefinitions({
+      instanceId: context.instanceId,
+      abortSignal: context.abortSignal,
+      callGuard: context.connectorCallGuard,
+      getOperations: async () => context.connectorTools ?? (await import('./connector-agent-service')).getConnectorAgentService(),
+    }),
     ...createSessionMessagingToolDefinitions({
       instanceId: context.instanceId,
       enabled: context.settingsManager?.get('interSessionMessaging').enabled === true,

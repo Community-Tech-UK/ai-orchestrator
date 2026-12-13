@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { _setToolOutputDirForTesting } from '../util/tool-output-truncation';
-import { boundBrowserText, redactBrowserText, redactBrowserUrl, redactHeaders } from './browser-redaction';
+import { boundBrowserText, redactBrowserText, redactBrowserUrl, redactHeaders, redactLoopbackCallbacks } from './browser-redaction';
 
 describe('browser-redaction', () => {
   it('redacts sensitive browser headers and leaves safe headers intact', () => {
@@ -99,5 +99,24 @@ describe('boundBrowserText (WS11.1 page-text spillover cap)', () => {
       _setToolOutputDirForTesting(null);
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('redactLoopbackCallbacks', () => {
+  it('hides the query of a connector sign-in callback, including inside serialised JSON, and nothing else', () => {
+    const body = JSON.stringify({
+      url: 'http://127.0.0.1:51234/callback?code=PLACEHOLDER_CODE&state=PLACEHOLDER_STATE',
+      other: 'http://localhost:3000/callback#code=PLACEHOLDER_FRAGMENT',
+      page: 'https://example.test/callback?code=kept',
+      local: 'http://127.0.0.1:51234/other?code=kept',
+    });
+    const redacted = redactLoopbackCallbacks(body);
+    expect(redacted).not.toContain('PLACEHOLDER');
+    expect(JSON.parse(redacted)).toEqual({
+      url: 'http://127.0.0.1:51234/callback?[REDACTED]',
+      other: 'http://localhost:3000/callback?[REDACTED]',
+      page: 'https://example.test/callback?code=kept',
+      local: 'http://127.0.0.1:51234/other?code=kept',
+    });
   });
 });

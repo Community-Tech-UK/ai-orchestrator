@@ -28,6 +28,7 @@ import { isOriginAllowed } from './browser-origin-policy';
 import { redactElementContext } from './browser-redaction';
 import { existingTabGrantNodeId } from './browser-grant-scope';
 import { BrowserExactApprovalRedeemer } from './browser-exact-approval-redemption';
+import { getBrowserSignInTabs } from './browser-sign-in-tabs';
 import { createOrReusePendingBrowserApproval } from './browser-pending-approval-match';
 import { statedReason } from './browser-approval-reason';
 import { providerFromContext } from './browser-provider';
@@ -170,12 +171,16 @@ export class BrowserGatewayActionGuard {
       );
     } catch (inspectError) {
       const message = inspectError instanceof Error ? inspectError.message : String(inspectError);
+      // During a connector sign-in on this website the approval is a credential one, which nothing auto-approves.
+      const held = getBrowserSignInTabs().classify({ profileId: profile.id, targetId: target.id, origin: originDecision.origin, instanceId: request.instanceId });
+      const actionClass = held?.actionClass ?? 'unknown';
+      const reason = held?.reason ?? 'element_context_unavailable';
       const exact = this.exactApprovalRedeemer.prepare({
         context: request, requestId: request.requestId,
         instanceId: request.instanceId ?? 'unknown', provider: providerFromContext(request.provider),
-        profileId: profile.id, targetId: target.id, toolName, action, actionClass: 'unknown',
+        profileId: profile.id, targetId: target.id, toolName, action, actionClass,
         origin: originDecision.origin, liveOrigin: target.origin ?? originDecision.origin,
-        url: currentUrl, selector, hardStop: true, reason: 'element_context_unavailable',
+        url: currentUrl, selector, hardStop: true, reason,
       });
       if (exact) return exact;
       const { approval, reused } = createOrReusePendingBrowserApproval(this.approvalStore, {
@@ -185,7 +190,7 @@ export class BrowserGatewayActionGuard {
         targetId: target.id,
         toolName,
         action,
-        actionClass: 'unknown',
+        actionClass,
         origin: originDecision.origin,
         url: currentUrl,
         selector,
@@ -193,21 +198,14 @@ export class BrowserGatewayActionGuard {
         proposedGrant: {
           mode: 'per_action',
           allowedOrigins: [originDecision.matchedOrigin],
-          allowedActionClasses: ['unknown'],
+          allowedActionClasses: [actionClass],
           allowExternalNavigation: false,
           autonomous: false,
         },
         expiresAt: Date.now() + 30 * 60 * 1000,
       });
       const autoGrant = this.autoApproveApproval(approval);
-      if (autoGrant) {
-        return {
-          grant: autoGrant,
-          actionClass: 'unknown',
-          origin: originDecision.origin,
-          url: currentUrl,
-        };
-      }
+      if (autoGrant) return { grant: autoGrant, actionClass, origin: originDecision.origin, url: currentUrl };
       return {
         result: this.result({
           context: request,
@@ -215,11 +213,11 @@ export class BrowserGatewayActionGuard {
           targetId: target.id,
           action,
           toolName,
-          actionClass: 'unknown',
+          actionClass,
           decision: 'requires_user',
           outcome: 'not_run',
           requestId: approval.requestId,
-          reason: reused ? 'approval_already_pending' : 'element_context_unavailable',
+          reason: reused ? 'approval_already_pending' : reason,
           summary: `${toolName} requires user approval because element context could not be inspected: ${message}`,
           origin: originDecision.origin,
           url: currentUrl,
@@ -268,7 +266,6 @@ export class BrowserGatewayActionGuard {
       selector,
       hardStop: classification.hardStop,
       reason: classification.reason,
-      grant: match.grant,
     });
     if (exact) return exact;
 
@@ -578,7 +575,6 @@ export class BrowserGatewayActionGuard {
       selector,
       hardStop: classification.hardStop,
       reason: classification.reason,
-      grant: match.grant,
       nodeId,
     });
     if (exact) return exact;

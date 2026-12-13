@@ -29,6 +29,7 @@ import { WATCHER_JUDGE_SYSTEM_PROMPT } from '../session-watcher/watcher-judge-pr
 import { buildWaitingCheckInPrompt } from '../instance/instance-waiting-check-in';
 import { loopPromptSurface } from '../orchestration/loop-child-invoker';
 import { queuePromptSurface } from '../plan-queue/plan-queue-prompt-surface';
+import { CONNECTOR_TOOL_DESCRIPTIONS } from '../mcp/connector-agent-tools';
 
 const item: PlanQueueItem = {
   id: 'item-budget', runId: 'run-budget', sourceRef: '/workspace/docs/fixture_plan.md',
@@ -222,6 +223,8 @@ const BUDGET = {
   // A picture-only opener sends the opening and the assistant reply at 1,000 characters each, so the escaped
   // worst case stays inside the `titleRequest` ceiling above.
   titleRequestWithReply: { chars: 12300, render: () => buildTitleUserPrompt(`${'<'.repeat(1000)}...`, ['fixture.ts'], `${'<'.repeat(1000)}...`) },
+  // Connector tools (13 Dec 2026): the six descriptions a session gets when it finds them, measured at 1,487 characters.
+  connectorToolDescriptions: { chars: 1500, render: () => CONNECTOR_TOOL_DESCRIPTIONS.join('\n') },
 };
 
 describe('prompt character budgets', () => {

@@ -36,7 +36,7 @@ export function redactHeaders(headers: Record<string, string>): Record<string, s
 }
 
 export function redactBrowserText(value: string): string {
-  let redacted = value;
+  let redacted = redactLoopbackCallbacks(value);
   // One `\s*` after the colon, folded into the optional scheme group. The old
   // `\s*(?:scheme)?\s*token` split a single whitespace run across two adjacent
   // `\s*`, so a header followed by N spaces and no token retried the second
@@ -71,6 +71,19 @@ export function redactBrowserText(value: string): string {
     (_match, key: string) => `${key}: ${REDACTED}`,
   );
   return redacted;
+}
+
+/**
+ * A connector sign-in sends the browser back to Harness's callback on this Mac, `http://127.0.0.1:<port>/callback?code=…`.
+ * On a browser computer that address fails to load, and Harness reads the code from the tab's address
+ * (connector-browser-sign-in.ts). Its query never goes back to a session: this hides it in everything the gateway
+ * returns, including text already serialised as JSON, and from every audit row, because redactBrowserText applies it.
+ */
+export function redactLoopbackCallbacks(text: string): string {
+  return text.replace(
+    /(https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d{1,5}\/callback)[?#][^\s"'<>\\]*/gi,
+    `$1?${REDACTED}`,
+  );
 }
 
 export function redactBrowserUrl(value: string): string {

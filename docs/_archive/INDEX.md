@@ -514,3 +514,9 @@ Applied retirement batches are listed below.
 |---|---|---|
 | docs/plans/2026-10-28-plan-queue-detached-landing-recovery_livetest_completed.md | 2026-11-13 | Plan Queue detached-landing recovery: running-app checks |
 | docs/plans/2026-11-12-mac-still-pinned-followup_plan_completed.md | 2026-11-13 | Follow-up to "keep this Mac as a backup" (after commit 66c566c2a) |
+
+## Batch 2026-12-13
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-10-27-plan-queue-verifier-reliability_plan_completed.md | 2026-10-27 | Plan Queue verifiers that finish their review |

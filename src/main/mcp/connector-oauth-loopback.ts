@@ -1,4 +1,5 @@
 import * as http from 'node:http';
+import { ConnectorSignInError } from './connector-sign-in-errors';
 
 export interface ConnectorOAuthLoopback {
   redirectUrl: string;
@@ -64,7 +65,7 @@ export async function listenConnectorOAuth(
   const timer = setTimeout(() => {
     if (!settled) {
       settled = true;
-      fail(new Error('Connector sign-in timed out. Try again.'));
+      fail(new ConnectorSignInError('Connector sign-in timed out. Try again.', 'timed-out'));
     }
     close();
   }, timeoutMs);
@@ -75,7 +76,7 @@ export async function listenConnectorOAuth(
     server.closeAllConnections();
     if (!settled) {
       settled = true;
-      fail(new Error('Connector sign-in cancelled.'));
+      fail(new ConnectorSignInError('Connector sign-in cancelled.', 'cancelled'));
     }
   }
   return { redirectUrl: `http://127.0.0.1:${address.port}/callback`, result, close };

@@ -20,15 +20,36 @@ export async function listConnectorTools(
     return graph.listTools(record.accountId!, record.mailEnabled);
   }
   if (!record.url) throw new Error('Use the tool server Test action for local programs.');
-  const client = await connectRemoteConnector(async (forceRefresh) => ({
-    url: record.url!,
-    headers: record.headers,
-    transport: record.transport,
-    accessToken: await auth.getAccessToken(record.id, forceRefresh),
-  }));
+  const client = await connectRecord(record, auth);
   try {
     return (await client.listTools()).tools;
   } finally {
     await client.close();
   }
+}
+
+/** One tool call on a remote connector, from Harness rather than through the session's own connector process. */
+export async function callConnectorTool(
+  record: OrchestratorMcpServer,
+  auth: Pick<ConnectorAuthService, 'getAccessToken'>,
+  tool: string,
+  args: Record<string, unknown>,
+  signal?: AbortSignal,
+) {
+  if (!record.url) throw new Error('This connector is a local program, not a remote one.');
+  const client = await connectRecord(record, auth);
+  try {
+    return await client.callTool({ name: tool, arguments: args }, undefined, signal ? { signal } : undefined);
+  } finally {
+    await client.close();
+  }
+}
+
+function connectRecord(record: OrchestratorMcpServer, auth: Pick<ConnectorAuthService, 'getAccessToken'>) {
+  return connectRemoteConnector(async (forceRefresh) => ({
+    url: record.url!,
+    headers: record.headers,
+    transport: record.transport,
+    accessToken: await auth.getAccessToken(record.id, forceRefresh),
+  }));
 }

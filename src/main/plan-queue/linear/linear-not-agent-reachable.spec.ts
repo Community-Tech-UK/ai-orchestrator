@@ -87,11 +87,13 @@ describe('the Linear call is not reachable by agents', () => {
 
   it('registers no tool, command or RPC method named for it', () => {
     // Two connector builders name Linear only to leave its connectors out of a session working on a Linear ticket
-    // (2026-12-05). They import no Linear call and register nothing. The `plan-queue start-tickets` command exists on
+    // (2026-12-05), and the agent connector service only to refuse adding one there (2026-12-13). They import no
+    // Linear call; the service's tools add and sign in connectors and never call Linear themselves. The `plan-queue start-tickets` command exists on
     // purpose (2026-12-07); it names no Linear call or folder, and the start test below pins its one route.
     const takesLinearAway = [
       join('src', 'main', 'mcp', 'orchestrator-injection-reader.ts'),
       join('src', 'main', 'mcp', 'workspace-mcp-connector-materialize.ts'),
+      join('src', 'main', 'mcp', 'connector-agent-service.ts'),
     ];
     const agentRoutes = sourceFiles(join(ROOT, 'src/main/mcp'))
       .map((path) => relative(ROOT, path))

@@ -15,6 +15,7 @@ import type { OrchestratorMcpServer } from '../../shared/types/mcp-orchestrator.
 import type { OrchestratorMcpRepository } from './orchestrator-mcp-repository';
 import { getMcpSecretStorage, type EncryptedSecret, type McpSecretStorage } from './secret-storage';
 import { listenConnectorOAuth } from './connector-oauth-loopback';
+import { ConnectorSignInError, connectorSignInRequiredMessage } from './connector-sign-in-errors';
 
 interface CredentialState {
   binding: string;
@@ -31,7 +32,17 @@ interface ConnectorAuthDependencies {
   repo: OrchestratorMcpRepository;
   openBrowser(url: string): Promise<void>;
   fetch?: typeof fetch;
-  onSignInRequired?(name: string): void;
+  onSignInRequired?(name: string, id: string): void;
+  /** The connector is signed in again, by James or an agent. */
+  onSignedIn?(id: string): void;
+}
+export interface ConnectorSignInOptions {
+  /** Opens the provider's sign-in page instead of this Mac's browser. Throw a ConnectorSignInError to end the sign-in. */
+  openBrowser?(authorizationUrl: string, redirectUrl: string): Promise<void>;
+  /** Aborting cancels the sign-in and frees the waiting callback. */
+  signal?: AbortSignal;
+  /** How long to wait for the provider to send the browser back (default 3 minutes). */
+  timeoutMs?: number;
 }
 export class ConnectorAuthService {
   private readonly refreshing = new Map<string, Promise<string | undefined>>();
@@ -62,25 +73,43 @@ export class ConnectorAuthService {
     this.bump(id);
     this.write(id, { binding: this.binding(record), bearer: token });
     this.notices.delete(id);
+    this.deps.onSignedIn?.(record.id);
   }
   signOut(id: string): void {
     this.bump(id);
     this.deps.db.prepare('DELETE FROM connector_auth WHERE connector_id = ?').run(id);
     this.notices.delete(id);
   }
-  async signIn(id: string): Promise<void> {
+  isSigningIn(id: string): boolean {
+    return this.signingIn.has(id);
+  }
+  /**
+   * Browser sign-in for an OAuth connector. One at a time per connector. Only the loopback callback on this Mac completes
+   * it, whichever browser the page opened in; a wrong or replayed `state` never ends the wait (connector-oauth-loopback).
+   */
+  async signIn(id: string, options: ConnectorSignInOptions = {}): Promise<void> {
     if (this.signingIn.has(id))
       throw new Error('Sign-in is already in progress for this connector.');
     const record = this.requireRecord(id);
     if (record.authType !== 'oauth' || !record.url)
       throw new Error('Choose browser sign-in for this remote connector first.');
+    const cancelled = () => new ConnectorSignInError('Connector sign-in cancelled.', 'cancelled');
+    if (options.signal?.aborted) throw cancelled();
     this.signingIn.add(id);
     const version = this.bump(id);
     const stateValue = randomBytes(32).toString('base64url');
-    const loopback = await listenConnectorOAuth(stateValue).catch((error) => {
+    const loopback = await listenConnectorOAuth(stateValue, options.timeoutMs).catch((error) => {
       this.signingIn.delete(id);
       throw error;
     });
+    const onAbort = () => loopback.close();
+    options.signal?.addEventListener('abort', onAbort, { once: true });
+    const fetchFn: typeof fetch = (input, init) =>
+      this.fetchWithTimeout(input, {
+        ...init,
+        signal: options.signal && init?.signal ? AbortSignal.any([init.signal, options.signal]) : (init?.signal ?? options.signal),
+      });
+    const openBrowser = options.openBrowser ?? ((url: string) => this.deps.openBrowser(url));
     const state: CredentialState = {
       binding: this.binding(record),
       redirectUrl: loopback.redirectUrl,
@@ -122,17 +151,17 @@ export class ConnectorAuthService {
         verifier = value;
       },
       codeVerifier: () => verifier,
-      redirectToAuthorization: (url) => this.deps.openBrowser(url.toString()),
+      redirectToAuthorization: async (url) => {
+        if (options.signal?.aborted) throw cancelled();
+        await openBrowser(url.toString(), loopback.redirectUrl);
+      },
     };
     try {
-      const started = await auth(provider, {
-        serverUrl: record.url,
-        fetchFn: this.fetchWithTimeout,
-      });
+      const started = await auth(provider, { serverUrl: record.url, fetchFn });
       if (started === 'REDIRECT') {
         const params = await loopback.result;
         if (params.has('error'))
-          throw new Error('Connector sign-in was declined. Try signing in again.');
+          throw new ConnectorSignInError('Connector sign-in was declined. Try signing in again.', 'declined');
         const issuer = params.get('iss');
         if (
           issuer &&
@@ -142,20 +171,25 @@ export class ConnectorAuthService {
         await auth(provider, {
           serverUrl: record.url,
           authorizationCode: params.get('code')!,
-          fetchFn: this.fetchWithTimeout,
+          fetchFn,
         });
       }
       this.assertCurrent(record, version);
       if (!state.tokens) throw new Error('Connector sign-in did not return an access token.');
       this.notices.delete(id);
-    } catch {
-      throw new Error(
+    } catch (error) {
+      if (options.signal?.aborted) throw cancelled();
+      if (error instanceof ConnectorSignInError) throw error;
+      throw new ConnectorSignInError(
         `Could not sign in to ${record.name}. Check the connector address and try again.`,
+        'failed',
       );
     } finally {
+      options.signal?.removeEventListener('abort', onAbort);
       loopback.close();
       this.signingIn.delete(id);
     }
+    this.deps.onSignedIn?.(record.id);
   }
   async getAccessToken(id: string, forceRefresh = false): Promise<string | undefined> {
     const record = this.requireRecord(id);
@@ -220,8 +254,8 @@ export class ConnectorAuthService {
     try {
       return { tools: (await listConnectorTools(record, this)).length };
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith(`Sign in to ${record.name} again`))
-        throw error;
+      if (error instanceof Error && error.message === connectorSignInRequiredMessage(record.name))
+        throw new Error(`Sign in to ${record.name} again.`, { cause: error });
       throw new Error(
         `Could not connect to ${record.name}. Check the address and sign-in, then try again.`,
       );
@@ -235,9 +269,9 @@ export class ConnectorAuthService {
   private signInRequired(record: OrchestratorMcpServer): Error {
     if (!this.notices.has(record.id)) {
       this.notices.add(record.id);
-      this.deps.onSignInRequired?.(record.name);
+      this.deps.onSignInRequired?.(record.name, record.id);
     }
-    return new Error(`Sign in to ${record.name} again in Settings → Connectors`);
+    return new Error(connectorSignInRequiredMessage(record.name));
   }
   private binding(record: OrchestratorMcpServer): string {
     return JSON.stringify([record.url, record.authType, record.clientMetadataUrl]);
@@ -278,6 +312,9 @@ export class ConnectorAuthService {
       throw new Error('Connector changed while signing in. Try again.');
   }
 }
+function connectorSignInNoticeKey(id: string): string {
+  return `connector-sign-in:${id}`;
+}
 let instance: ConnectorAuthService | null = null;
 export function getConnectorAuthService(): ConnectorAuthService {
   if (!instance) {
@@ -295,14 +332,16 @@ export function getConnectorAuthService(): ConnectorAuthService {
       secrets: getMcpSecretStorage(),
       repo: getOrchestratorMcpRepository(),
       openBrowser: (url) => shell.openExternal(url),
-      onSignInRequired: (name) => {
+      onSignInRequired: (name, id) => {
         getNotificationService().notify({
           kind: 'connector-sign-in',
           title: 'Connector needs sign-in',
           body: `Sign in to ${name} again in Settings → Connectors`,
           fingerprintFields: { name },
+          resolveKey: connectorSignInNoticeKey(id),
         });
       },
+      onSignedIn: (id) => getNotificationService().resolve(connectorSignInNoticeKey(id)),
     });
   }
   return instance;
