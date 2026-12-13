@@ -29,6 +29,20 @@ describe('GlobalPauseStore', () => {
     expect(store.createBatch('collecting', null, 40).id).not.toBe(batch.id);
   });
 
+  it('keeps the auto-approve mode a session was paused in, on, off or not recorded (LT-1331)', () => {
+    const batch = store.createBatch('collecting', null, 10);
+    const on = store.addEntry(batch.id, { kind: 'session', targetId: 'on', displayName: 'On', wasBusy: true, yoloMode: true }, 11);
+    const off = store.addEntry(batch.id, { kind: 'session', targetId: 'off', displayName: 'Off', wasBusy: true, yoloMode: false }, 11);
+    const unknown = store.addEntry(batch.id, { kind: 'session', targetId: 'unknown', displayName: 'Unknown', wasBusy: true }, 11);
+    expect(on.yoloMode).toBe(true);
+    expect(off.yoloMode).toBe(false);
+    expect(unknown).not.toHaveProperty('yoloMode');
+    // Pausing again records the mode the session has now; a seed with no mode keeps the recorded one.
+    expect(store.refreshSnapshot(batch.id, { kind: 'session', targetId: 'on', displayName: 'On', wasBusy: true, yoloMode: false }, 12).yoloMode).toBe(false);
+    expect(store.refreshSnapshot(batch.id, { kind: 'session', targetId: 'off', displayName: 'Off', wasBusy: true }, 12).yoloMode).toBe(false);
+    expect(store.refreshSnapshot(batch.id, { kind: 'session', targetId: 'unknown', displayName: 'Unknown', wasBusy: true }, 12)).not.toHaveProperty('yoloMode');
+  });
+
   it('keeps one entry per target and deletes its note when it becomes void', () => {
     const batch = store.createBatch('collecting', null, 10);
     const entry = store.addEntry(batch.id, { kind: 'session', targetId: 's', displayName: 'Chat', wasBusy: true }, 11);

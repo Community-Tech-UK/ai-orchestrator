@@ -35,7 +35,7 @@ const logger = getLogger('HistoryRestoreCoordinator');
 const DEFAULT_POLL_INTERVAL_MS = 200;
 
 /** What a restored session carries beyond its transcript: a phone member's fence, the Sort out and Linear marks, and the watcher switch. */
-type RestoredSessionPolicy = Partial<MemberSessionPolicy> & Pick<InstanceCreateConfig, 'watcherMuted'>;
+type RestoredSessionPolicy = Partial<MemberSessionPolicy> & Pick<InstanceCreateConfig, 'watcherMuted' | 'yoloMode'>;
 
 export interface HistoryRestoreForkIds {
   sessionId: string;
@@ -48,6 +48,8 @@ export interface HistoryRestoreCoordinatorOptions {
   forceFallback?: boolean;
   /** Account to continue on. A different account replays instead of native-resuming. */
   accountProfileId?: string;
+  /** Permission mode to reopen with. Left out, the session gets the default for a new session. */
+  yoloMode?: boolean;
 }
 
 export interface HistoryRestoreCoordinatorResult {
@@ -307,9 +309,13 @@ export class HistoryRestoreCoordinator {
       ? { ...memberPolicy, metadata: { ...memberPolicy?.metadata, ...restoredMarks } }
       : memberPolicy;
     // Switched off for the session watcher stays off, a fork too: it holds the same conversation.
-    const sessionPolicy: RestoredSessionPolicy | undefined = data.entry.watcherMuted === true
+    const watcherPolicy: RestoredSessionPolicy | undefined = data.entry.watcherMuted === true
       ? { ...markedPolicy, watcherMuted: true }
       : markedPolicy;
+    // Restart pause reopens a session in the permission mode it was paused in; History itself does not record one.
+    const sessionPolicy: RestoredSessionPolicy | undefined = opts.yoloMode === undefined
+      ? watcherPolicy
+      : { ...watcherPolicy, yoloMode: opts.yoloMode };
 
     if (!remoteNodeAvailable && restoreAdditionalDirectories?.length) {
       throw new HistoryRestoreError('ADDITIONAL_DIRECTORIES_NODE_UNAVAILABLE', 'This session has additional folders on an unavailable worker. Restore it when that worker is available.');

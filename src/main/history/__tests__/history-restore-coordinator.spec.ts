@@ -142,6 +142,20 @@ describe('HistoryRestoreCoordinator', () => {
     expect(configs.at(-1)?.['accountProfileId']).toBe('codexsuas-1');
   });
 
+  it.each([true, false])('reopens in the permission mode it is asked for, on both rungs (yoloMode=%s) (LT-1331)', async (yoloMode) => {
+    await coordinator.restore(manager, 'entry-1', { yoloMode });
+    await coordinator.restore(manager, 'entry-1', { yoloMode, forceFallback: true });
+    // The first restore tries a native resume and falls through to replay, so there are at least two creations.
+    const modes = createInstance.mock.calls.map((call) => (call[0] as Record<string, unknown>)['yoloMode']);
+    expect(modes.length).toBeGreaterThanOrEqual(2);
+    expect(modes.every((mode) => mode === yoloMode)).toBe(true);
+  });
+
+  it('leaves the permission mode to the default when none is asked for', async () => {
+    await coordinator.restore(manager, 'entry-1', {});
+    expect(createInstance.mock.calls[0][0]).not.toHaveProperty('yoloMode');
+  });
+
   it('forces replay fallback without attempting native resume', async () => {
     const result = await coordinator.restore(manager, 'entry-1', { forceFallback: true });
 

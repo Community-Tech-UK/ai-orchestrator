@@ -196,6 +196,9 @@ export class InstanceMessagingStore {
     if (this.terminalRestartRequests.has(instanceId)) {
       return;
     }
+    // Restart pause recorded this session for revival, so its terminal status is only the quit shutting it down.
+    // Cancelling here would delete the durable rows that Resume re-points to the revived session.
+    if (this.globalPause.holdsAutomaticInput(instanceId)) return;
 
     const queue = this.stateService.messageQueue().get(instanceId);
     if (!queue || queue.length === 0) return;

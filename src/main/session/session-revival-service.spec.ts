@@ -194,6 +194,37 @@ describe('SessionRevivalService', () => {
     });
   });
 
+  describe('restart pause Resume (LT-1331, LT-1334)', () => {
+    const remoteEntry = { id: 'entry-1', historyThreadId: 'thread-1', executionLocation: { type: 'remote', nodeId: 'worker-1' } };
+    const resumeRequest = { historyEntryId: 'entry-1', reviveIfArchived: true, reason: 'global-pause-resume' } as const;
+    const withReachability = (reachable: boolean) => new SessionRevivalService(
+      { getInstance, getAllInstances, restartInstance } as unknown as InstanceManager,
+      { historyRestore: { restore }, history: { getEntries }, isRemoteNodeReachable: () => reachable },
+    );
+    beforeEach(() => { getInstance.mockReturnValue(undefined); getEntries.mockReturnValue([remoteEntry]); });
+
+    it('refuses to reopen a session on this computer when its own computer is not connected', async () => {
+      await expect(withReachability(false).revive(resumeRequest)).resolves.toMatchObject({
+        status: 'failed', failureCode: 'resume_failed', error: expect.stringContaining('another computer'),
+      });
+      expect(restore).not.toHaveBeenCalled();
+    });
+    it('reopens a session whose own computer is connected', async () => {
+      restore.mockResolvedValue({ instanceId: 'revived-1', restoredMessages: [], restoreMode: 'native-resume' });
+      await expect(withReachability(true).revive(resumeRequest)).resolves.toMatchObject({ status: 'revived', instanceId: 'revived-1' });
+    });
+    it('leaves a History reopen alone when the computer is away', async () => {
+      restore.mockResolvedValue({ instanceId: 'revived-1', restoredMessages: [], restoreMode: 'replay-fallback' });
+      await expect(withReachability(false).revive({ ...resumeRequest, reason: 'history-restore' })).resolves.toMatchObject({ status: 'revived' });
+    });
+    it.each([true, false])('passes the recorded auto-approve mode (%s) to the restore', async yoloMode => {
+      getEntries.mockReturnValue([{ id: 'entry-1', historyThreadId: 'thread-1' }]);
+      restore.mockResolvedValue({ instanceId: 'revived-1', restoredMessages: [], restoreMode: 'native-resume' });
+      await service.revive({ ...resumeRequest, yoloMode });
+      expect(restore).toHaveBeenCalledWith(expect.anything(), 'entry-1', { workingDirectory: undefined, yoloMode });
+    });
+  });
+
   describe('a conversation that is still open', () => {
     const wakeup = {
       instanceId: 'closed-original',

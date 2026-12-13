@@ -6408,7 +6408,7 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 18960
+      "lines": 19108
     },
     {
       "path": "resources/browser-extension/background.js",
@@ -6420,7 +6420,7 @@
     },
     {
       "path": "docs/plans/livetest-remediation-register-archive-2026.md",
-      "lines": 7106
+      "lines": 7128
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-21-mcp-multi-provider-management_completed.md",
@@ -6472,7 +6472,7 @@
     },
     {
       "path": "src/main/instance/instance-lifecycle.ts",
-      "lines": 3606
+      "lines": 3611
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-06-08-50-hour-loop-resilience_completed.md",
@@ -7567,16 +7567,16 @@
       "lines": 935
     },
     {
+      "path": "src/main/instance/__tests__/instance-lifecycle-system-prompt-contract.spec.ts",
+      "lines": 935
+    },
+    {
       "path": "src/main/mcp/orchestrator-settings-tools.spec.ts",
       "lines": 935
     },
     {
       "path": "src/main/automations/automation-store.spec.ts",
       "lines": 934
-    },
-    {
-      "path": "src/main/instance/__tests__/instance-lifecycle-system-prompt-contract.spec.ts",
-      "lines": 931
     },
     {
       "path": "src/renderer/app/core/services/new-session-draft.service.ts",
@@ -7755,6 +7755,10 @@
       "lines": 864
     },
     {
+      "path": "src/renderer/app/core/state/instance/instance-messaging.store.ts",
+      "lines": 863
+    },
+    {
       "path": "docs/superpowers/plans/_archive/2026-07-13-codex-context-pressure-guard-superseded.md",
       "lines": 862
     },
@@ -7768,10 +7772,6 @@
     },
     {
       "path": "src/main/orchestration/loop-stage-machine.spec.ts",
-      "lines": 860
-    },
-    {
-      "path": "src/renderer/app/core/state/instance/instance-messaging.store.ts",
       "lines": 860
     },
     {
@@ -7907,6 +7907,10 @@
       "lines": 822
     },
     {
+      "path": "src/main/history/__tests__/history-restore-coordinator.spec.ts",
+      "lines": 822
+    },
+    {
       "path": "docs/plans/2026-02-22-token-memory-optimization-design_completed.md",
       "lines": 819
     },
@@ -7945,10 +7949,6 @@
     {
       "path": "docs/_archive/superpowers/specs/2026-07-08-desktop-computer-use-gateway-design_completed.md",
       "lines": 809
-    },
-    {
-      "path": "src/main/history/__tests__/history-restore-coordinator.spec.ts",
-      "lines": 808
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-05-02-conversation-ledger-codex-native-adapter_completed.md",

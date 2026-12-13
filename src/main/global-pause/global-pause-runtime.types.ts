@@ -8,6 +8,8 @@ export interface PauseSessionSnapshot {
   originalInstanceId?: string;
   historyThreadId?: string;
   providerSessionId?: string;
+  /** Auto-approve at the time of the pause, so Resume reopens the session in the same permission mode. */
+  yoloMode?: boolean;
   busy: boolean;
   waitingForInitialization?: boolean;
   lastRequest: string;

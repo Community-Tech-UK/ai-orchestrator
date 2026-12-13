@@ -338,6 +338,17 @@ describe('the Windows worker script text', () => {
     expect(script).toMatch(/standInSeconds -notmatch "\^\[1-9\]\[0-9\]\{0,3\}\$"/);
   });
 
+  it('finds the installed worker under either task name Harness gives it, never an update task', () => {
+    // scripts/windows/worker-home.ps1: the default home keeps the plain name, any other home adds 8 hex digits.
+    const pattern = /\$_\.TaskName -cmatch "([^"]+)"/.exec(script)![1]!;
+    const names = new RegExp(pattern);
+    expect(names.test('AI Orchestrator Worker')).toBe(true);
+    expect(names.test('AI Orchestrator Worker cf69a5d1')).toBe(true);
+    expect(names.test('AI Orchestrator Worker Update')).toBe(false);
+    expect(names.test('AI Orchestrator Worker cf69a5d1 Update')).toBe(false);
+    expect(names.test('AI Orchestrator Remote Worker')).toBe(false);
+  });
+
   const REAL_POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
   // Only where there is a real Windows side (the PC's Linux space): a syntax-only parse, which runs nothing.
   it.skipIf(!existsSync(REAL_POWERSHELL))('parses with the real PowerShell parser, with no errors', () => {

@@ -1839,6 +1839,11 @@ export class InstanceLifecycleManager extends EventEmitter {
           const executionLocation = preflight.executionLocation;
           spawnOptions = preflight.spawnOptions;
           instance.executionLocation = executionLocation;
+          // `instance:created` fired before placement, so the recovery copy still says local. Without this a session
+          // on another computer reopens on this one after a restart (LT-1334).
+          getSessionContinuityManagerIfInitialized()?.updateState(instance.id, { executionLocation })
+            .catch((error: unknown) => logger.warn('Could not record where a session runs', {
+              instanceId: instance.id, error: error instanceof Error ? error.message : String(error) }));
           adapter = await this.createRuntimeAdapter(resolvedCliType, spawnOptions, executionLocation);
 
           // Set up adapter events

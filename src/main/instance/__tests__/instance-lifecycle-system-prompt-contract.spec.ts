@@ -240,16 +240,20 @@ vi.mock('../../session/session-mutex', () => ({
   }),
 }));
 
-vi.mock('../../session/session-continuity', () => ({
-  getSessionContinuityManager: () => ({
+vi.mock('../../session/session-continuity', () => {
+  const continuityManager = () => ({
     startTracking: vi.fn(),
     stopTracking: vi.fn(),
-    updateState: vi.fn(),
+    updateState: vi.fn().mockResolvedValue(undefined),
     resumeSession: vi.fn(),
     markNativeResumeFailed: vi.fn(),
     writeThroughIdentityLocked: vi.fn(),
-  }),
-}));
+  });
+  return {
+    getSessionContinuityManager: continuityManager,
+    getSessionContinuityManagerIfInitialized: continuityManager,
+  };
+});
 
 vi.mock('../../session/checkpoint-manager', () => ({
   getCheckpointManager: () => ({}),

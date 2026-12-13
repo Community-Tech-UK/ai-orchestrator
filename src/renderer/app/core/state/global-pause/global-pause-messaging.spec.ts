@@ -16,6 +16,7 @@ describe('restart pause message delivery', () => {
   const unreadable = signal(false);
   const sendInput = vi.fn(async () => ({ success: true }));
   const promote = vi.fn(async () => true);
+  const notifyCancelled = vi.fn();
   const pickUp = vi.fn(async () => { held.set(false); return true; });
   const wakeInstance = vi.fn(async (): Promise<{ success: boolean; error?: { message: string } }> => ({ success: true }));
   let messages: InstanceMessagingStore;
@@ -25,7 +26,7 @@ describe('restart pause message delivery', () => {
     TestBed.configureTestingModule({ providers: [
       { provide: IpcFacadeService, useValue: { sendInput, wakeInstance, listInstances: vi.fn(async () => ({ success: true, data: [] })) } },
       { provide: InstanceListStore, useValue: {} },
-      { provide: QueuePersistenceService, useValue: { notifyPromoting: promote, notifyEnqueued: vi.fn(), notifyCancelled: vi.fn(), getAdmissionId: vi.fn(), finishSend: vi.fn() } },
+      { provide: QueuePersistenceService, useValue: { notifyPromoting: promote, notifyEnqueued: vi.fn(), notifyCancelled, getAdmissionId: vi.fn(), finishSend: vi.fn() } },
       { provide: GlobalPauseStore, useValue: { state: computed(() => ({ entries: [], heldInstanceIds: held() && !unreadable() ? ['chat'] : [] })),
         holdsAutomaticInput: () => held(), pickUp, error: () => null } },
     ] });
@@ -103,6 +104,16 @@ describe('restart pause message delivery', () => {
   it('does not report a hold when nothing is queued', () => {
     state.messageQueue.set(new Map());
     expect(messages.restartHold.isHeld('chat')).toBe(false);
+  });
+  it('keeps queued messages when quit shuts a held session down, then drops them once it is released', () => {
+    state.updateInstance('chat', { status: 'terminated' });
+    messages.clearQueueWithNotification('chat');
+    expect(state.messageQueue().get('chat')?.length).toBe(1);
+    expect(notifyCancelled).not.toHaveBeenCalled();
+    held.set(false);
+    messages.clearQueueWithNotification('chat');
+    expect(state.messageQueue().has('chat')).toBe(false);
+    expect(notifyCancelled).toHaveBeenCalledOnce();
   });
   it('keeps a message if pause begins during durable promotion', async () => {
     held.set(false);

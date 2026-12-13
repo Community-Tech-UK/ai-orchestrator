@@ -143,7 +143,9 @@ const WORKER_ENTRY = resolve(SPEC_DIR, '../context-worker-main.ts');
 // It is the sole addition, imports only a type (erased), and no Electron value-importer appears. Same margin.
 // 2026-12-10: 170 after rlm-automation-model-moves.ts (migration 089, through rlm-schema) joined the graph.
 // It is the sole addition, imports only a type (erased), and no Electron value-importer appears. Same margin.
-const CLOSURE_SIZE_CEILING = 170;
+// 2026-12-13: 171 after rlm-global-pause-yolo.ts (migration 090, through rlm-schema) joined the graph.
+// It is the sole addition, imports only a type (erased), and no Electron value-importer appears. Same margin.
+const CLOSURE_SIZE_CEILING = 171;
 
 function resolveImport(spec: string, fromFile: string): string | null {
   if (!spec.startsWith('.')) return null; // bare module (electron, node:*, npm)
