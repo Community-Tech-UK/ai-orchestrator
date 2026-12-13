@@ -373,13 +373,15 @@ export class InstanceStateManager extends EventEmitter {
      * positional tail: `provider` announces a cross-provider swap;
      * `desiredRuntime` broadcasts a queued (or cleared, via null)
      * while-busy runtime change; `backgroundWork` broadcasts live
-     * provider-owned background work (null clears it). Omitted fields
+     * provider-owned background work (null clears it); `wakeupDueAt`
+     * broadcasts Claude's pending wake-up (null clears it). Omitted fields
      * preserve pending values.
      */
     extras?: {
       provider?: Instance['provider'];
       desiredRuntime?: Instance['desiredRuntime'] | null;
       backgroundWork?: Instance['backgroundWork'] | null;
+      wakeupDueAt?: number | null;
     },
   ): void {
     const updateStore = this.pendingInstances.has(instanceId)
@@ -423,6 +425,9 @@ export class InstanceStateManager extends EventEmitter {
     if (extras?.backgroundWork !== undefined && runtimeInstance) {
       runtimeInstance.backgroundWork = extras.backgroundWork ?? undefined;
     }
+    if (extras?.wakeupDueAt !== undefined && runtimeInstance) {
+      runtimeInstance.wakeupDueAt = extras.wakeupDueAt ?? undefined;
+    }
     updateStore.set(instanceId, {
       instanceId,
       status,
@@ -465,6 +470,11 @@ export class InstanceStateManager extends EventEmitter {
         extras?.backgroundWork !== undefined
           ? extras.backgroundWork
           : existing?.backgroundWork,
+      // wakeupDueAt: null clears it; undefined preserves existing.
+      wakeupDueAt:
+        extras?.wakeupDueAt !== undefined
+          ? extras.wakeupDueAt
+          : existing?.wakeupDueAt,
       // Account pools: always the live stamp, so a failover or a spawn-time
       // stamp reaches the renderer on the next status update.
       accountProfileId: runtimeInstance?.accountProfileId ?? existing?.accountProfileId,

@@ -309,6 +309,38 @@ describe('BrowserExtensionCommandStore', () => {
     await thirdRejected;
   });
 
+  it('calls onReceived once, only when the extension acknowledges the command', async () => {
+    const store = new BrowserExtensionCommandStore();
+    const queueKey = 'node:node-1';
+    const onReceived = vi.fn();
+    const pending = store.sendCommand({ queueKey, command: 'press_key', timeoutMs: 5_000, onReceived });
+    const command = await store.pollCommand(queueKey, { timeoutMs: 1 });
+    expect(onReceived).not.toHaveBeenCalled();
+
+    store.markReceived(queueKey, command!.id);
+    store.markReceived(queueKey, command!.id);
+    expect(onReceived).toHaveBeenCalledTimes(1);
+
+    store.resolveCommand({ queueKey, commandId: command!.id, ok: true, result: { applied: true } });
+    await expect(pending).resolves.toEqual({ applied: true });
+  });
+
+  it('ignores a receipt from another queue and never lets a throwing onReceived break the command', async () => {
+    const store = new BrowserExtensionCommandStore();
+    const queueKey = 'node:node-1';
+    const onReceived = vi.fn(() => { throw new Error('hook failed'); });
+    const pending = store.sendCommand({ queueKey, command: 'press_key', timeoutMs: 5_000, onReceived });
+    const command = await store.pollCommand(queueKey, { timeoutMs: 1 });
+
+    store.markReceived('node:node-2', command!.id);
+    expect(onReceived).not.toHaveBeenCalled();
+
+    expect(() => store.markReceived(queueKey, command!.id)).not.toThrow();
+    expect(onReceived).toHaveBeenCalledTimes(1);
+    store.resolveCommand({ queueKey, commandId: command!.id, ok: true, result: { applied: true } });
+    await expect(pending).resolves.toEqual({ applied: true });
+  });
+
   it('LT-371: requeues a poll result that provably never left the coordinator', async () => {
     vi.useFakeTimers();
     const store = new BrowserExtensionCommandStore();

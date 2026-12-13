@@ -13,6 +13,12 @@ import { TestBrowserCdp, type TestBrowserCdpConnection } from './worker-test-bro
 import { runTestBrowserControl } from './worker-test-browser-control';
 import { WorkerTestSharedTab, type WorkerTestSharedTabOptions } from './worker-test-browser-shared-tab';
 import {
+  TestBrowserProbeRefusal,
+  type TestBrowserProbeParams,
+  type TestBrowserProbeResult,
+} from '../main/remote-node/test-browser-probe-rpc';
+import { probeUnsharedTab } from './worker-test-browser-probe';
+import {
   isDefaultWorkerHome,
   workerTestBrowserNativeMessagingDir,
   workerTestBrowserProfileDir,
@@ -109,6 +115,7 @@ export class WorkerTestBrowser {
   private summary: WorkerNodeTestBrowserSummary | undefined;
   private sharedTab: WorkerTestSharedTab | undefined;
   private stopping = false;
+  private probing = false;
   private readonly platform: NodeJS.Platform;
   private readonly spawnProcess: typeof spawn;
   private readonly commandLineOf: (pid: number) => string | undefined;
@@ -184,7 +191,7 @@ export class WorkerTestBrowser {
         '--use-mock-keychain',
         '--password-store=basic',
         // A private DevTools pipe (fds 3 and 4), never a port: only this worker can drive the browser. The control
-        // action and the shared-tab step both use it.
+        // action, the unshared-tab probe and the shared-tab step all use it.
         '--remote-debugging-pipe',
         'about:blank',
       ], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
@@ -207,6 +214,27 @@ export class WorkerTestBrowser {
       this.logger.warn('[WorkerTestBrowser] Could not start the test-owned browser', { error: error instanceof Error ? error.message : String(error) });
       this.summary = { state: 'failed', reason: `test_browser_start_failed:${code}` };
       await this.stop();
+    }
+  }
+
+  /**
+   * Opens `params.url` in a NEW tab of this browser, which no Browser Gateway session shares, and reports what Chrome
+   * and the extension recorded about it. One probe at a time; the tab is always closed.
+   */
+  async probeUnsharedTab(params: TestBrowserProbeParams): Promise<TestBrowserProbeResult> {
+    if (!this.child || this.summary?.state !== 'running') {
+      throw new TestBrowserProbeRefusal('test_browser_not_running', 'This worker has no running test-owned browser');
+    }
+    const cdp = this.cdp;
+    if (!cdp || cdp.isClosed) {
+      throw new TestBrowserProbeRefusal('test_browser_devtools_unavailable', 'The test-owned browser has no open DevTools pipe');
+    }
+    if (this.probing) throw new TestBrowserProbeRefusal('test_browser_probe_busy', 'A probe is already running on this worker');
+    this.probing = true;
+    try {
+      return await probeUnsharedTab(params, { cdp, sleep: this.sleep, now: this.now });
+    } finally {
+      this.probing = false;
     }
   }
 

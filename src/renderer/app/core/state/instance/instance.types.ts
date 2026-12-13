@@ -215,6 +215,8 @@ export interface Instance {
   waitReason?: InstanceWaitReason;
   /** Live provider-owned background work; an idle session with this set is still waiting. */
   backgroundWork?: InstanceBackgroundWork;
+  /** When Claude's own pending wake-up is due; an idle session with this set is still waiting. */
+  wakeupDueAt?: number;
   nativeHelpers?: import('../../../../../shared/types/instance.types').NativeHelperSummary;
   /**
    * True when the instance's adapter self-manages context auto-compaction

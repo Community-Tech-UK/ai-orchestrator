@@ -45,7 +45,14 @@ export class OperatorArtifactExporter {
     this.instance = null;
   }
 
-  async export(req: OperatorArtifactExportRequest = {}): Promise<OperatorArtifactExportResult> {
+  /**
+   * `extras.windowRecovery` is main-process only: what window recovery did after a renderer crash or a blank
+   * window, written into the automatic crash artefact.
+   */
+  async export(
+    req: OperatorArtifactExportRequest = {},
+    extras: { windowRecovery?: unknown } = {},
+  ): Promise<OperatorArtifactExportResult> {
     const doctorReport = await getDoctorService().getReport({
       workingDirectory: req.workingDirectory,
       force: req.force,
@@ -117,6 +124,15 @@ export class OperatorArtifactExporter {
       source: 'TokenCounter estimate-vs-actual drift telemetry (per model family)',
       redacted: true,
     });
+
+    if (extras.windowRecovery !== undefined) {
+      entries.push({
+        name: 'window-recovery.json',
+        content: stringify(extras.windowRecovery),
+        source: 'WindowRecoveryController episode report',
+        redacted: true,
+      });
+    }
 
     if (req.sessionId) {
       entries.push({

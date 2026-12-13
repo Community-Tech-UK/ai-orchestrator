@@ -90,9 +90,18 @@ export class PlanQueueParkedListComponent {
     return [...jobs].map(([folder, count]) => ({ folder, name: projectName(folder) || folder, count, agent: agents.get(folder) ?? null }))
       .sort((a, b) => b.count - a.count || a.folder.localeCompare(b.folder));
   });
-  /** Folders whose agent is not already starting or working, so Sort out everything never starts a second one. */
+  /** Folders whose agent is not already starting or working, so Go with your recommendations never starts a second one. */
   protected readonly idleAgentFolders = computed(() => this.agentFolders()
     .filter(entry => entry.agent?.state !== 'starting' && entry.agent?.state !== 'working').map(entry => entry.folder));
+  /** How many projects have an agent starting or working, for the line beside the button. */
+  protected readonly busyAgentCount = computed(() => this.agentFolders().length - this.idleAgentFolders().length);
+  /** How many projects' agents have finished, shown once none is still working so the end of a run is visible. */
+  protected readonly finishedAgentCount = computed(() => this.agentFolders().filter(entry => entry.agent?.state === 'finished').length);
+  /** Starts an agent for every project that has none running; the button explains itself when there is none left. */
+  protected goWithRecommendations(): void {
+    const folders = this.idleAgentFolders();
+    if (folders.length) this.sortOutAll.emit(folders);
+  }
   protected openAgentLabel(agent: PlanQueueSetAsideAgentView | null): string {
     return agent?.state === 'working' ? 'Watch it work' : agent?.state === 'finished' ? 'Read its report' : 'Open its session';
   }

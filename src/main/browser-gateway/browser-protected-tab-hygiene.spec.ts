@@ -1,11 +1,16 @@
-import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserGatewayResult } from '@contracts/types/browser';
 import { AGENT_TAB_IDLE_MS, BrowserAgentTabLedger } from './browser-agent-tab-ledger';
 import type { BrowserExistingTabAttachment } from './browser-extension-tab-store';
 import { BrowserGatewayResultRecorder } from './browser-gateway-result';
 import { BrowserProtectedTabHygiene, describeLockHolders } from './browser-protected-tab-hygiene';
 import { currentBrowserSessionOwner, setBrowserSessionUserDataPathProvider, withBrowserSession } from './browser-session-context';
+
+const userData = mkdtempSync(join(tmpdir(), 'aio-tab-hygiene-'));
+afterAll(() => rmSync(userData, { recursive: true, force: true }));
 
 vi.mock('../logging/logger', () => ({
   getLogger: () => ({ debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }),
@@ -207,7 +212,7 @@ describe('BrowserProtectedTabHygiene.closeIdleLockHolders', () => {
   });
 
   it('closes as the session the tab is held for, so the extension accepts the command', async () => {
-    setBrowserSessionUserDataPathProvider(() => '/tmp/test-only-user-data');
+    setBrowserSessionUserDataPathProvider(() => userData);
     const stale = tab(2);
     const h = harness([filling, stale]);
     h.ledger.recordOpened(stale.targetId, 'session-old');
@@ -215,7 +220,7 @@ describe('BrowserProtectedTabHygiene.closeIdleLockHolders', () => {
 
     await h.hygiene.closeIdleLockHolders(filling.profileId, filling.targetId);
 
-    expect(h.owners).toEqual([withBrowserSession('/tmp/test-only-user-data', 'session-old', () => currentBrowserSessionOwner())]);
+    expect(h.owners).toEqual([withBrowserSession(userData, 'session-old', () => currentBrowserSessionOwner())]);
   });
 
   it('carries on to the next tab when one will not close', async () => {

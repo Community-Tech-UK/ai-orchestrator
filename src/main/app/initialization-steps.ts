@@ -59,6 +59,10 @@ import { createLateRuntimeInitializationSteps } from './late-runtime-initializat
 import type { StatelessExecProviderPredicate } from './stateless-exec-provider';
 import { startLeftoverProcessSweeper } from '../process/leftover-process-sweeper-wiring';
 import { initializeGlobalPauseRuntime } from '../global-pause/global-pause-bootstrap';
+import { installOwnerPauseControls } from '../global-pause/owner-pause-controls';
+import { startOwnerControl } from '../global-pause/owner-control-runtime';
+import { getSafeRestartService } from '../global-pause/safe-restart-runtime';
+import { getGlobalPauseService } from '../global-pause/global-pause-service';
 
 const logger = getLogger('AppInitialization');
 
@@ -229,6 +233,29 @@ export function createInitializationSteps(
 
   return [
     { name: 'Work controls', critical: true, fn: () => { initializeGlobalPauseRuntime(instanceManager); } },
+    {
+      // Before the window exists, so the app menu is built with them and they work when the window is dead.
+      name: 'Pause controls in the Harness and Dock menus',
+      fn: () => {
+        installOwnerPauseControls({
+          pause: getGlobalPauseService(),
+          restart: getSafeRestartService(),
+          reloadWindow: (reason) => windowManager.reloadMainWindow(reason),
+          setAppMenuItems: (items) => windowManager.setOwnerMenuItems(items),
+          parentWindow: () => windowManager.windowForDialog(),
+        });
+      },
+    },
+    {
+      // James's own command line (`aio-mcp pause ...` outside a session), for when the window is dead or he is away.
+      name: 'Pause controls on the command line',
+      fn: async () => {
+        await startOwnerControl({
+          reloadWindow: (reason) => windowManager.reloadMainWindow(reason),
+          parentWindow: () => windowManager.windowForDialog(),
+        });
+      },
+    },
     {
       name: 'Conversation ledger',
       fn: () => {

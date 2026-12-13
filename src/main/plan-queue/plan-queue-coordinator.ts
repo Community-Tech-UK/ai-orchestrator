@@ -18,17 +18,19 @@ import { preflightResumedRun, preflightRunRouting } from './plan-queue-run-prefl
 import { createPlanQueueRun } from './plan-queue-run-create';
 import { createLinearRun, type LinearStartInput, type LinearStartSources } from './plan-queue-linear-run-create';
 import { createSpareTimeRun, type SpareTimeRunInput, type SpareTimeRunSources } from './plan-queue-spare-time-run';
-import { rememberJamesAnswer } from './plan-queue-triage-memory';
+import { answeredOption, rememberJamesAnswer } from './plan-queue-triage-memory';
 import { recheckReadiness } from './plan-queue-recheck-readiness';
 import { getTicketRetention } from './plan-queue-ticket-retention';
 import { answerTicketAsk, CONTROLS_THAT_START_WORK, refuseJamesOnlyAnswer, refuseWhileTicketAskOpen, type TicketAnswerInput } from './plan-queue-ticket-answer';
 import { PlanQueueCapabilityService } from './plan-queue-capability-service';
-import { capabilityAccountRulesFor, capabilityProviderExclusions, enableCapabilityRepairs, noteCapabilityControl, noteResumedCapabilityItem, retryCapabilityOrigin } from './plan-queue-capability-control';
+import { parkWaitingForRepair } from './plan-queue-repair-wait';
+import { authoriseSetAsideRepairs, capabilityAccountRulesFor, capabilityProviderExclusions, enableCapabilityRepairs, noteCapabilityControl, noteResumedCapabilityItem, retryCapabilityOrigin } from './plan-queue-capability-control';
 import { EventEmitter } from 'events';
 import * as os from 'os';
 import {
   type PlanQueueAccountRules,
   type PlanQueueAlert,
+  type PlanQueueAnswerChoice,
   type PlanQueueHealth,
   type PlanQueueControlPayload,
   type PlanQueueFolderChecklist,
@@ -211,7 +213,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     this.setAside = new PlanQueueSetAsideAgents({
       store: deps.store, instances: deps.instances, getRun: (id) => this.getRun(id), getItem: (id) => this.getItem(id), now: deps.now ?? Date.now, quietly: (work) => this.quietly(work),
       discard: (id, actor) => this.requireFlow().discard(id, actor), harnessSource: deps.harnessSource, lastCheckOfUnfinishedRepair: (id) => this.capabilities.lastCheckOfUnfinishedRepair(id),
-      defaultProvider: () => (this.requireDeps().routing ?? defaultPlanQueueRoutingDeps()).defaultProvider(),
+      defaultProvider: () => (this.requireDeps().routing ?? defaultPlanQueueRoutingDeps()).defaultProvider(), authoriseRepairs: (runIds, agentId) => authoriseSetAsideRepairs(this, runIds, (runId) => this.control({ action: 'adopt', runId }, agentId)),
     });
     this.parentMessenger = new PlanQueueParentMessenger({
       instances: this.instances, isQueueInstance: (id) => this.isQueueInstance(id),
@@ -492,8 +494,8 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     return typeof this.deps?.instances.getInstance(instanceId)?.metadata?.['planQueueRole'] === 'string';
   }
   /** @param callerInstanceId set for MCP callers, who must be the run's parent session. */
-  answer(itemId: string, optionId: string, callerInstanceId?: string): Promise<void> {
-    return this.whileAnswering(itemId, () => this.answerOnce(itemId, optionId, callerInstanceId));
+  answer(itemId: string, choice: PlanQueueAnswerChoice, callerInstanceId?: string): Promise<void> {
+    return this.whileAnswering(itemId, () => this.answerOnce(itemId, choice, callerInstanceId));
   }
   /** James's answer to a question about a changed Linear ticket. Only the Plan Queue page's handler calls this (`plan-queue-ticket-answer.ts`). */
   answerTicketAsk(input: TicketAnswerInput): Promise<void> {
@@ -504,17 +506,16 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     this.answering.add(itemId);
     return answer().finally(() => { this.answering.delete(itemId); });
   }
-  private async answerOnce(itemId: string, optionId: string, callerInstanceId?: string): Promise<void> {
+  private async answerOnce(itemId: string, choice: PlanQueueAnswerChoice, callerInstanceId?: string): Promise<void> {
     const item = this.getItem(itemId);
     // Before the parent test: no session may answer a question only James can, the run's parent included.
     refuseJamesOnlyAnswer(item, callerInstanceId);
     const run = this.require(this.parents).follow(this.getRun(item.runId));
     this.resolveRunParent(run);
     assertPlanQueueParent(run, callerInstanceId);
-    const option = item.question?.options.find((candidate) => candidate.id === optionId);
-    if (!item.question || !option) throw new Error(`Item ${itemId} has no open question with option "${optionId}"`);
+    const { question, option } = answeredOption(item, choice);
     if (item.state === 'needs-answer') {
-      if (optionId === 'resume-set-aside') {
+      if (option.id === 'resume-set-aside') {
         const previous = this.store.findLatestParkedItem(item.sourceRef, run.parentInstanceId);
         if (!previous) throw new Error('The earlier attempt is no longer set aside. Refresh this run before continuing.');
         this.authorizeControl(this.getRun(previous.runId), 'resume-item', callerInstanceId);
@@ -524,14 +525,14 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
           await this.requireFlow().park(previous.id, 'cancelled', 'The request to resume this work was cancelled. Resume it from Set aside when ready.');
           return;
         }
-        noteResumedCapabilityItem(this, previous.runId, previous.id);
+        noteResumedCapabilityItem(this, previous.runId, previous.id, false);
         this.reopen(this.getRun(previous.runId));
         this.transition(this.getItem(item.id), 'skipped', { question: null, detail: 'Resumed the earlier set-aside job.' });
         this.requestPump(); return;
       }
-      rememberJamesAnswer(this.history, item, run.workspaceCwd, item.question.question, option, this.requireDeps().now());
-      const answer = `${item.question.question} → ${option.label}`;
-      if (optionId === 'skip') {
+      rememberJamesAnswer(this.history, item, run.workspaceCwd, question.question, option, this.requireDeps().now());
+      const answer = `${question.question} → ${option.label}`;
+      if (option.id === 'skip') {
         this.transition(item, 'skipped', { workerSession: undefined, question: null, answer, detail: 'James chose to leave this document for now.' });
       } else {
         this.transition(item, 'queued', { question: null, answer });
@@ -540,7 +541,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       return;
     }
     if (item.state === 'working' || item.state === 'fixing') {
-      await this.requireFlow().answerWorker(item.id, optionId);
+      await this.requireFlow().answerWorker(item.id, choice);
       return;
     }
     throw new Error(`Item ${itemId} is ${item.state}; there is nothing to answer`);
@@ -564,7 +565,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
       await this.runControl.control(payload, callerInstanceId, {
         getRun: (id) => this.require(this.parents).follow(this.getRun(id)),
         hasParkedWork: (run) => this.store.listItems(run.id).some(item => item.state === 'parked'),
-        authorize: (run, action, caller) => { const actor = source === 'spare-time' ? authorizeSpareTimeStop(run, action) : this.authorizeControl(run, action, caller); if (source === 'operator' && action !== 'resume') noteCapabilityControl(this, run.id, action); return actor; },
+        authorize: (run, action, caller) => { const actor = source === 'spare-time' ? authorizeSpareTimeStop(run, action) : this.authorizeControl(run, action, caller); if (source === 'operator' && action !== 'resume') noteCapabilityControl(this, run.id, action, null); return actor; },
         upsertRun: (run) => { this.saveRun(run); },
         preflightRun: run => preflightRunRouting(run, input => this.selectVerifier(input)),
         preflightResume: run => preflightResumedRun(run, input => this.selectVerifier(input)),
@@ -602,7 +603,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         onParentChanged: (adopted) => this.require(this.parentMessenger).onParentChanged(adopted),
         }); },
       });
-      if (source === 'operator' && payload.action === 'resume') noteCapabilityControl(this, payload.runId, payload.action);
+      if (source === 'operator' && payload.action === 'resume') noteCapabilityControl(this, payload.runId, payload.action, null);
       return;
     }
     const item = this.getItem(payload.itemId);
@@ -635,7 +636,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         break;
       case 'resume-item':
         await flow.resume(item.id);
-        noteResumedCapabilityItem(this, run.id, item.id);
+        noteResumedCapabilityItem(this, run.id, item.id, setAsideCaller);
         this.reopen(this.getRun(run.id));
         break;
       case 'land-anyway':
@@ -643,17 +644,18 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         // gate), which only the scheduler of an open run picks up.
         this.reopen(run);
         await flow.landAnyway(item.id, landAnyway!);
-        noteCapabilityControl(this, run.id, payload.action);
+        noteCapabilityControl(this, run.id, payload.action, item.id);
         break;
       case 'discard-item':
         await flow.discard(item.id, actor);
+        noteCapabilityControl(this, run.id, payload.action, item.id);
         break;
       case 'restore-discarded':
         await flow.restoreDiscarded(item.id);
         break;
       case 'retry-landing':
         await flow.retryLanding(item.id);
-        noteCapabilityControl(this, run.id, payload.action);
+        noteCapabilityControl(this, run.id, payload.action, item.id);
         this.reopen(run);
         break;
     }
@@ -731,9 +733,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
     const role = this.roles.get(instanceId);
     if (!role) return;
     try {
-      if (role.role !== 'triage' && outcome.kind === 'turn-complete' && this.capabilities.waitingForRepair(role.itemId)) {
-        await this.requireFlow().park(role.itemId, 'needs-setup', 'Waiting for its linked capability repair. The original acceptance check remains open.'); this.requestPump(); return;
-      }
+      if (role.role !== 'triage' && outcome.kind === 'turn-complete' && this.capabilities.waitingForRepair(role.itemId)) { await parkWaitingForRepair(this.requireFlow(), this.capabilities, role, instanceId, outcome); this.requestPump(); return; }
       if (role.role === 'worker') await this.requireFlow().onWorkerOutcome(instanceId, outcome);
       else if (role.role === 'verifier') await this.requireFlow().onVerifierOutcome(instanceId, outcome);
       else this.triage?.onOutcome(instanceId, role.runId, outcome);

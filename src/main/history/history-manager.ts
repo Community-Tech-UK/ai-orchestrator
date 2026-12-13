@@ -294,6 +294,8 @@ export class HistoryManager {
         mobileProfileId: memberProfileIdOf(instance.metadata) ?? previousEntries.find((e) => e.mobileProfileId)?.mobileProfileId,
         planQueueSetAsideFolder: setAsideFolderOf(instance.metadata) ?? previousEntries.find((e) => e.planQueueSetAsideFolder)?.planQueueSetAsideFolder,
         ...(isLinearRunSession(instance.metadata) || previousEntries.some((e) => e.linearRunSession) ? { linearRunSession: true } : {}),
+        // The live instance is the truth, not a previous entry: a restored session the user switched back on must archive as on.
+        ...(instance.watcherMuted ? { watcherMuted: true } : {}),
         snippets,
         // Net line-change summary for the completed session, shown as the
         // +add/-del badge on the history rail. Falls back to a previous entry's

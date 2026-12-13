@@ -34,3 +34,8 @@ export function childSpendTokens(child: ChildSpendLookup): number | undefined {
   const spend = typeof child === 'string' ? undefined : child?.contextUsage?.cumulativeTokens;
   return typeof spend === 'number' && Number.isFinite(spend) ? spend : undefined;
 }
+
+/** Part 6a wording: a measured spend, or "not measured" (occupancy is never shown as spend). */
+export function formatChildSpend(tokens: number | undefined): string {
+  return tokens === undefined ? 'not measured' : `${tokens} tokens`;
+}

@@ -155,8 +155,9 @@ describe('no session and no phone request can answer', { timeout: 60_000 }, () =
   it('refuses the answer route when no session calls it (the phone), and changes nothing', async () => {
     await holdAfterFirstRound();
     const before = { row: table().get(itemOf().id), item: itemOf() };
-    for (const optionId of ['use-now', 'keep-approved', 'stop']) {
-      await expect(coordinator.answer(itemOf().id, optionId)).rejects.toThrow('Answer this one on the Plan Queue page.');
+    // An answer in James's own words is refused too: the ordinary route never answers a ticket question.
+    for (const choice of [{ optionId: 'use-now' }, { optionId: 'keep-approved' }, { optionId: 'stop' }, { ownAnswer: 'Use it now' }]) {
+      await expect(coordinator.answer(itemOf().id, choice)).rejects.toThrow('Answer this one on the Plan Queue page.');
     }
     expect(table().get(itemOf().id)).toEqual(before.row);
     expect(itemOf()).toEqual(before.item);

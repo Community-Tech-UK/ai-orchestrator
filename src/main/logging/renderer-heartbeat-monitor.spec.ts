@@ -190,4 +190,21 @@ describe('RendererHeartbeatMonitor', () => {
       expect(monitor.isStalled(7)).toBe(true);
     });
   });
+  describe('hasBeatSince (window recovery boot check)', () => {
+    it('is false for an untracked renderer and true only for beats at or after the given time', () => {
+      expect(monitor.hasBeatSince(7, 0)).toBe(false);
+      beatAt(0);
+      const firstBeat = Date.now();
+      expect(monitor.hasBeatSince(7, firstBeat)).toBe(true);
+      vi.advanceTimersByTime(1_000);
+      expect(monitor.hasBeatSince(7, Date.now())).toBe(false);
+    });
+
+    it('forgets the old renderer so its beats never count for the next load', () => {
+      beatAt(0);
+      const loadStarted = Date.now();
+      monitor.forget(7);
+      expect(monitor.hasBeatSince(7, loadStarted)).toBe(false);
+    });
+  });
 });

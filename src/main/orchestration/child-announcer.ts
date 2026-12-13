@@ -20,13 +20,15 @@ import type {
 } from '../../shared/types/child-announce.types';
 import { DEFAULT_ANNOUNCE_CONFIG } from '../../shared/types/child-announce.types';
 
+import { formatChildSpend } from '../instance/child-result-usage';
+
 export { childSpendTokens } from '../instance/child-result-usage';
 
 const logger = getLogger('ChildAnnouncer');
 
 /** Part 6a: occupancy is never announced as spend; say "not measured". */
 function tokensLabel(announcement: Pick<ChildAnnouncement, 'tokensUsed'>): string {
-  return announcement.tokensUsed === undefined ? 'not measured' : `${announcement.tokensUsed} tokens`;
+  return formatChildSpend(announcement.tokensUsed);
 }
 
 /** Internal per-parent batch state */

@@ -24,8 +24,12 @@ export interface CapabilityRepair {
   /** After landing, an original check's rerun failed or rechecking it threw. Resuming the original job releases it. */
   heldForOwner?: boolean;
   operatorPaused?: boolean;
+  /** What the repair's own job reported it still needs. Kept until its owner resumes or discards that job. */
+  furtherPrerequisite?: string;
   /** The repository's owner queued this repair's plan in their own run; the repair record follows that run but never controls it. */
   ownerRun?: boolean;
+  /** Cancelled, and Sort out has since asked for it to be built: the next report of the same gap starts a fresh repair. */
+  reopenOnReport?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -98,21 +102,25 @@ export class PlanQueueCapabilityStore {
   attach(input: AttachInput): CapabilityRepair {
     const identityKey = digest(JSON.stringify([input.repository, input.gap.capabilityKey, input.gap.platform, input.gap.provider, input.gap.repairRepository ?? input.repository]));
     return this.db.transaction(() => {
-      // A cancelled request stays cancelled; a repeated tool report is not an explicit resume.
-      let repair = read(this.db.prepare(`SELECT record_json FROM plan_queue_capability_repairs
+      // A cancelled request stays cancelled; a repeated tool report is not an explicit resume. Sort out is one: it marks
+      // the cancelled repair, and the gap reported again starts a fresh repair. A job reporting again to a repair still
+      // under way waits on it again, though its check was withdrawn when its run was cancelled.
+      const latest = read(this.db.prepare(`SELECT record_json FROM plan_queue_capability_repairs
         WHERE identity_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`).get<{ record_json: string }>(identityKey));
-      if (repair && repair.state !== 'resolved' && authority(repair.config, repair.accountRules) !== authority(input.config, input.accountRules)) {
+      const open = latest && latest.state !== 'resolved' && !(latest.state === 'cancelled' && latest.reopenOnReport) ? latest : undefined;
+      if (open && authority(open.config, open.accountRules) !== authority(input.config, input.accountRules)) {
         throw new Error('This capability already has a repair with different account or computer restrictions. Its owner must arrange the handoff; this run was not attached.');
       }
-      if (repair && repair.state !== 'resolved' && repair.gap.classification !== input.gap.classification) throw new Error('The existing repair has a different boundary classification. Its owner must resolve that evidence conflict.');
+      if (open && open.gap.classification !== input.gap.classification) throw new Error('The existing repair has a different boundary classification. Its owner must resolve that evidence conflict.');
       const count = this.db.prepare('SELECT COUNT(*) AS count FROM plan_queue_capability_origins WHERE item_id = ?').get<{ count: number }>(input.itemId)!.count;
-      const existing = repair && repair.state !== 'resolved' && this.origins(repair.id).some(origin => origin.itemId === input.itemId && origin.checkKey === digest(input.gap.check.trim().toLowerCase()));
+      const existing = open && this.origins(open.id).some(origin => origin.itemId === input.itemId && origin.checkKey === digest(input.gap.check.trim().toLowerCase()));
       if (count >= 32 && !existing) throw new Error('This item has reached its capability report limit (32).');
-      if (!repair || repair.state === 'resolved') {
+      let repair = open;
+      if (!repair) {
         const id = randomUUID();
         repair = { id, identityKey, repository: input.repository, sourceRunId: input.sourceRunId,
           state: 'investigating', planPath: path.join(input.repository, input.planDirectory, `capability-${id}_plan.md`),
-          repairRunId: null, repairItemId: null, generation: (repair?.generation ?? 0) + 1,
+          repairRunId: null, repairItemId: null, generation: (latest?.generation ?? 0) + 1,
           gap: structuredClone(input.gap), config: structuredClone(input.config), accountRules: structuredClone(input.accountRules),
           detail: 'Investigating the missing test control.', createdAt: this.now(), updatedAt: this.now() };
         this.save(repair);
@@ -120,9 +128,10 @@ export class PlanQueueCapabilityStore {
       this.db.prepare(`INSERT INTO plan_queue_capability_origins
         (repair_id, item_id, check_key, check_name, state, evidence_json, created_at, updated_at)
         VALUES (?, ?, ?, ?, 'waiting', ?, ?, ?)
-        ON CONFLICT(repair_id, item_id, check_key) DO UPDATE SET evidence_json = excluded.evidence_json, updated_at = excluded.updated_at`)
+        ON CONFLICT(repair_id, item_id, check_key) DO UPDATE SET evidence_json = excluded.evidence_json, updated_at = excluded.updated_at,
+          state = CASE WHEN plan_queue_capability_origins.state = 'withdrawn' AND ? = 1 THEN 'waiting' ELSE plan_queue_capability_origins.state END`)
         .run(repair.id, input.itemId, digest(input.gap.check.trim().toLowerCase()), input.gap.check,
-          JSON.stringify({ gap: input.gap, reportedBy: input.reportedBy }), this.now(), this.now());
+          JSON.stringify({ gap: input.gap, reportedBy: input.reportedBy }), this.now(), this.now(), open && open.state !== 'cancelled' ? 1 : 0);
       return repair;
     })();
   }

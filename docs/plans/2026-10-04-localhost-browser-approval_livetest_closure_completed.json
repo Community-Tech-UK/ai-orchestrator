@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-04-localhost-browser-approval_livetest.md",
+      "sha256": "7c6cdba4fcb3cebb75145876b318769da960acbedd273cd415dfd8df799760d2",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-04-localhost-browser-approval_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-04-localhost-browser-approval_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-04-localhost-browser-approval_livetest_completed.md",
+      "sha256": "7c6cdba4fcb3cebb75145876b318769da960acbedd273cd415dfd8df799760d2"
+    }
+  ]
+}

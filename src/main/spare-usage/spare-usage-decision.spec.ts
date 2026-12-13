@@ -59,28 +59,55 @@ describe('readSpareUsageWindows', () => {
     const reset = NOW + 10 * HOUR;
     const result = readSpareUsageWindows(
       snapshot('claude', [window('claude.5h', 12), window('claude.weekly', 40, reset), window('claude.credits', 99)]),
+      'opus',
     );
     expect(result).toEqual({ weeklyUsedPercent: 40, weeklyResetsAt: reset, fiveHourUsedPercent: 12 });
   });
 
   it('reads a Codex reading by its own ids', () => {
     const reset = NOW + 5 * HOUR;
-    const result = readSpareUsageWindows(snapshot('codex', [window('codex.5h', 3), window('codex.weekly', 55, reset)]));
+    const result = readSpareUsageWindows(snapshot('codex', [window('codex.5h', 3), window('codex.weekly', 55, reset)]), undefined);
     expect(result).toEqual({ weeklyUsedPercent: 55, weeklyResetsAt: reset, fiveHourUsedPercent: 3 });
   });
 
-  it('weekly 40 used and a model-specific weekly window 95 used gives 5 left', () => {
+  it('weekly 40 used and the run model\'s own weekly window 95 used gives 5 left', () => {
     const reading = readSpareUsageWindows(
       snapshot('claude', [window('claude.weekly', 40, NOW + 6 * HOUR), window('claude.weekly-opus', 95, NOW + 6 * HOUR)]),
+      'opus',
     );
     expect(reading?.weeklyUsedPercent).toBe(95);
     const decision = decideSpareUsage(input({ windows: reading }), NOW);
     expect(decision.usageLeftPercent).toBe(5);
   });
 
+  it('does not count another model\'s weekly window: a spent Fable allowance leaves an Opus run its week', () => {
+    const reading = readSpareUsageWindows(
+      snapshot('claude', [window('claude.weekly', 80, NOW + 13 * HOUR), window('claude.weekly-fable', 100, NOW + 13 * HOUR)]),
+      'claude-opus-5-5',
+    );
+    expect(reading?.weeklyUsedPercent).toBe(80);
+  });
+
+  it('counts a model\'s weekly window when the run works on that model', () => {
+    const reading = readSpareUsageWindows(
+      snapshot('claude', [window('claude.weekly', 80, NOW + 13 * HOUR), window('claude.weekly-fable', 100, NOW + 13 * HOUR)]),
+      'claude-fable-5-2',
+    );
+    expect(reading?.weeklyUsedPercent).toBe(100);
+  });
+
+  it('with no model known, judges by the all-models window alone', () => {
+    const reading = readSpareUsageWindows(
+      snapshot('claude', [window('claude.weekly', 30, NOW + 13 * HOUR), window('claude.weekly-sonnet', 90, NOW + 13 * HOUR)]),
+      undefined,
+    );
+    expect(reading?.weeklyUsedPercent).toBe(30);
+  });
+
   it('takes the reset time from the main weekly window, not a model-specific one', () => {
     const reading = readSpareUsageWindows(
-      snapshot('claude', [window('claude.weekly-sonnet', 10, NOW + 1 * HOUR), window('claude.weekly', 20, NOW + 9 * HOUR)]),
+      snapshot('claude', [window('claude.weekly-sonnet', 90, NOW + 1 * HOUR), window('claude.weekly', 20, NOW + 9 * HOUR)]),
+      'sonnet',
     );
     expect(reading?.weeklyResetsAt).toBe(NOW + 9 * HOUR);
   });
@@ -88,45 +115,46 @@ describe('readSpareUsageWindows', () => {
   it('does not count the other provider\'s weekly ids or the credits window', () => {
     const reading = readSpareUsageWindows(
       snapshot('claude', [window('claude.weekly', 10, NOW + HOUR), window('codex.weekly', 99), window('claude.credits', 100)]),
+      'opus',
     );
     expect(reading?.weeklyUsedPercent).toBe(10);
   });
 
   it('gives a null 5-hour figure when the reading has no 5-hour window', () => {
-    const reading = readSpareUsageWindows(snapshot('claude', [window('claude.weekly', 10, NOW + HOUR)]));
+    const reading = readSpareUsageWindows(snapshot('claude', [window('claude.weekly', 10, NOW + HOUR)]), 'opus');
     expect(reading?.fiveHourUsedPercent).toBeNull();
   });
 
   it('computes percent used from used and limit', () => {
     const weekly: ProviderQuotaWindow = { ...window('claude.weekly', 0, NOW + HOUR), used: 30, limit: 200 };
-    expect(readSpareUsageWindows(snapshot('claude', [weekly]))?.weeklyUsedPercent).toBe(15);
+    expect(readSpareUsageWindows(snapshot('claude', [weekly]), 'opus')?.weeklyUsedPercent).toBe(15);
   });
 
   it('is not moved across a line by floating-point noise', () => {
     // 7 / 100 * 100 is 7.000000000000001 in floating point.
     const weekly: ProviderQuotaWindow = { ...window('claude.weekly', 0, NOW + HOUR), used: 7, limit: 100 };
-    expect(readSpareUsageWindows(snapshot('claude', [weekly]))?.weeklyUsedPercent).toBe(7);
+    expect(readSpareUsageWindows(snapshot('claude', [weekly]), 'opus')?.weeklyUsedPercent).toBe(7);
   });
 
   it('returns null when the reading is not ok', () => {
-    expect(readSpareUsageWindows(snapshot('claude', [window('claude.weekly', 10, NOW + HOUR)], { ok: false }))).toBeNull();
+    expect(readSpareUsageWindows(snapshot('claude', [window('claude.weekly', 10, NOW + HOUR)], { ok: false }), 'opus')).toBeNull();
   });
 
   it('returns null for no reading at all', () => {
-    expect(readSpareUsageWindows(null)).toBeNull();
+    expect(readSpareUsageWindows(null, 'opus')).toBeNull();
   });
 
   it('returns null when there is no main weekly window', () => {
-    expect(readSpareUsageWindows(snapshot('claude', [window('claude.5h', 10), window('claude.weekly-opus', 10, NOW + HOUR)]))).toBeNull();
+    expect(readSpareUsageWindows(snapshot('claude', [window('claude.5h', 10), window('claude.weekly-opus', 10, NOW + HOUR)]), 'opus')).toBeNull();
   });
 
   it('returns null when the main weekly window has no reset time', () => {
-    expect(readSpareUsageWindows(snapshot('claude', [window('claude.weekly', 10, null)]))).toBeNull();
+    expect(readSpareUsageWindows(snapshot('claude', [window('claude.weekly', 10, null)]), 'opus')).toBeNull();
   });
 
   it('returns null when the main weekly window has no limit to read a percent from', () => {
     const weekly: ProviderQuotaWindow = { ...window('claude.weekly', 0, NOW + HOUR), limit: 0 };
-    expect(readSpareUsageWindows(snapshot('claude', [weekly]))).toBeNull();
+    expect(readSpareUsageWindows(snapshot('claude', [weekly]), 'opus')).toBeNull();
   });
 });
 
@@ -151,9 +179,10 @@ describe('accountHasUsageToFallBackOn', () => {
     expect(accountHasUsageToFallBackOn(windowsAt(40, 10, null), fresh, NOW)).toBe(true);
   });
 
-  it('judges the fullest weekly window, as "usage left" does', () => {
+  it('judges the fullest weekly window that counts for the run\'s model, as "usage left" does', () => {
     const reading = readSpareUsageWindows(
       snapshot('claude', [window('claude.weekly', 10, NOW + 40 * HOUR), window('claude.weekly-opus', 90, NOW + 40 * HOUR)]),
+      'opus',
     );
     expect(accountHasUsageToFallBackOn(reading, fresh, NOW)).toBe(false);
   });
@@ -439,6 +468,7 @@ describe('decideSpareUsage: the stop decision', () => {
   it('stops for a model-specific weekly window at 98', () => {
     const reading = readSpareUsageWindows(
       snapshot('claude', [window('claude.weekly', 40, NOW + 6 * HOUR), window('claude.weekly-opus', 98, NOW + 6 * HOUR)]),
+      'opus',
     );
     expect(decideSpareUsage(input({ windows: reading }), NOW).stop).toBe('week');
   });

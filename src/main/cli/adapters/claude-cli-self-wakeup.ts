@@ -6,14 +6,20 @@ export type ClaudeSelfWakeupEvent =
   | { kind: 'refused'; toolUseId: string; requestedAt: number }
   | { kind: 'stopped'; toolUseId: string; requestedAt: number };
 
+const MIN_WAKEUP_DELAY_SECONDS = 60;
+const MAX_WAKEUP_DELAY_SECONDS = 3600;
+
 export function parseClaudeSelfWakeup(toolName: string, toolUseId: string, input: unknown, now: number): Exclude<ClaudeSelfWakeupEvent, { kind: 'refused' }> | null {
   if (!Number.isSafeInteger(now)) return null;
   if (toolName !== 'ScheduleWakeup' || !input || typeof input !== 'object') return null;
   const fields = input as Record<string, unknown>;
-  if (fields['noop'] === true || fields['is_error'] === true) return null;
+  // `noop` only tells Claude's own loop that nothing changed this round; the wake-up is still set (seen live, 12 Dec 2026).
+  if (fields['is_error'] === true) return null;
   if (fields['stop'] === true) return { kind: 'stopped', toolUseId, requestedAt: now };
-  const delaySeconds = fields['delaySeconds'];
-  if (typeof delaySeconds !== 'number' || !Number.isFinite(delaySeconds) || delaySeconds <= 0) return null;
+  const requestedDelay = fields['delaySeconds'];
+  if (typeof requestedDelay !== 'number' || !Number.isFinite(requestedDelay) || requestedDelay <= 0) return null;
+  // Claude's runtime clamps the delay the same way, so the due time matches when it really wakes.
+  const delaySeconds = Math.min(MAX_WAKEUP_DELAY_SECONDS, Math.max(MIN_WAKEUP_DELAY_SECONDS, requestedDelay));
   const dueAt = now + delaySeconds * 1000;
   if (!Number.isSafeInteger(dueAt) || dueAt > 8.64e15) return null;
   return { kind: 'requested', toolUseId, requestedAt: now, delaySeconds, dueAt,
@@ -41,8 +47,9 @@ export function emitClaudeSelfWakeup(host: { emit(event: string, ...args: unknow
   seen.add(key);
   if (seen.size > 1000) seen.delete(seen.values().next().value!);
   emittedRequests.set(host, seen);
+  const minutes = event.kind === 'requested' ? Math.round(event.delaySeconds / 60 * 10) / 10 : 0;
   const content = event.kind === 'stopped' ? 'Claude cancelled its wake-up request' :
-    `Claude asked to be woken at ${new Date(event.dueAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (in ${Math.round(event.delaySeconds / 60 * 10) / 10} minutes)`;
+    `Claude asked to be woken at ${new Date(event.dueAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'})`;
   host.emit('output', { id: generateId(), timestamp: now, type: 'system', content, metadata: { selfWakeup: event } });
   host.emit('self_wakeup', event);
 }

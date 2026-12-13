@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, constants, existsSync, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import * as path from 'node:path';
-import type { PlanQueueQuestion } from '@contracts/schemas/plan-queue';
+import type { PlanQueueAnswerChoice, PlanQueueQuestion } from '@contracts/schemas/plan-queue';
 import type {
   PlanQueueHistoryStore,
   PlanQueueTriageAnswer,
@@ -179,6 +179,30 @@ export function rememberTriageRecord(
     source: 'triage',
     decidedAt,
   });
+}
+
+/** The option id recorded for an answer James typed in his own words; its label is his text. */
+const OWN_ANSWER_OPTION_ID = 'own-answer';
+
+/**
+ * The open question and the option James answered it with. An answer in his own words is recorded, sent to the worker and
+ * replayed on later runs exactly like a chosen option whose label is his text.
+ */
+export function answeredOption(
+  item: Pick<PlanQueueItem, 'id' | 'question'>,
+  choice: PlanQueueAnswerChoice,
+): { question: PlanQueueQuestion; option: { id: string; label: string } } {
+  const option = 'ownAnswer' in choice
+    ? { id: OWN_ANSWER_OPTION_ID, label: choice.ownAnswer }
+    : item.question?.options.find((candidate) => candidate.id === choice.optionId);
+  if (!item.question || !option) {
+    throw new Error(`Item ${item.id} has no open question with option "${'optionId' in choice ? choice.optionId : OWN_ANSWER_OPTION_ID}"`);
+  }
+  // Typed words cannot resume a set-aside job, so they would silently start afresh: that question takes a choice only.
+  if ('ownAnswer' in choice && item.question.options.some((candidate) => candidate.id === 'resume-set-aside')) {
+    throw new Error('Pick one of the choices for a set-aside job.');
+  }
+  return { question: item.question, option };
 }
 
 /** Remember James's answer, keyed by document content plus the question. */

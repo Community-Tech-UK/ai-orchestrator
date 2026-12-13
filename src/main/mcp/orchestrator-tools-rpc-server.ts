@@ -52,6 +52,7 @@ import { isPlanQueueRpcMethod, PLAN_QUEUE_TOOL_NAMES, type PlanQueueToolOperatio
 import { dispatchPlanQueueCliRpc, isPlanQueueCliRpcMethod } from './orchestrator-tools-rpc-plan-queue';
 import {
   InstallTestBrowserExtensionArgsSchema,
+  type ProbeTestBrowserUnsharedTabFn,
   IssueRemoteNodePairingArgsSchema,
   ResetNodeConnectionArgsSchema,
   RestoreTestBrowserExtensionArgsSchema,
@@ -242,6 +243,7 @@ export class OrchestratorToolsRpcServer {
   private readonly issueRemoteNodePairing: IssueRemoteNodePairingFn | null;
   private readonly installTestBrowserExtension: InstallTestBrowserExtensionFn | null;
   private readonly restoreTestBrowserExtension: RestoreTestBrowserExtensionFn | null;
+  private readonly probeTestBrowserUnsharedTab: ProbeTestBrowserUnsharedTabFn | null;
   private readonly hostProcessTools: Omit<HostProcessToolContext, 'instanceId'>;
   private readonly accountTrial: AccountTrialOperations | null;
   private readonly settingsManager: SettingsManagerForTools | null;
@@ -315,6 +317,7 @@ export class OrchestratorToolsRpcServer {
     this.issueRemoteNodePairing = options.issueRemoteNodePairing ?? null;
     this.installTestBrowserExtension = options.installTestBrowserExtension ?? null;
     this.restoreTestBrowserExtension = options.restoreTestBrowserExtension ?? null;
+    this.probeTestBrowserUnsharedTab = options.probeTestBrowserUnsharedTab ?? null;
     this.hostProcessTools = { listHostProcesses: options.listHostProcesses ?? null, stopLeftoverProcesses: options.stopLeftoverProcesses ?? null };
     this.accountTrial = options.accountTrial ?? null;
     this.settingsManager = options.settingsManager ?? null;
@@ -517,6 +520,7 @@ export class OrchestratorToolsRpcServer {
       case 'orchestrator_tools.restore_test_browser_extension':
         return this.dispatchValidatedTool('restore_test_browser_extension', RestoreTestBrowserExtensionArgsSchema, params, abortSignal);
       case 'orchestrator_tools.list_host_processes':
+      case 'orchestrator_tools.probe_test_browser_unshared_tab':
       case 'orchestrator_tools.stop_leftover_processes':
       case 'orchestrator_tools.account_trial':
         return this.dispatchSameNameTool(request.method, params, abortSignal);
@@ -791,6 +795,7 @@ export class OrchestratorToolsRpcServer {
         issueRemoteNodePairing: this.issueRemoteNodePairing,
         installTestBrowserExtension: this.installTestBrowserExtension,
         restoreTestBrowserExtension: this.restoreTestBrowserExtension,
+        probeTestBrowserUnsharedTab: this.probeTestBrowserUnsharedTab,
         ...this.hostProcessTools,
         accountTrial: this.accountTrial,
         settingsManager: this.settingsManager,
@@ -831,6 +836,7 @@ export class OrchestratorToolsRpcServer {
       issueRemoteNodePairing: this.issueRemoteNodePairing,
       installTestBrowserExtension: this.installTestBrowserExtension,
       restoreTestBrowserExtension: this.restoreTestBrowserExtension,
+      probeTestBrowserUnsharedTab: this.probeTestBrowserUnsharedTab,
       ...this.hostProcessTools,
       accountTrial: this.accountTrial,
       settingsManager: this.settingsManager,

@@ -10,7 +10,7 @@ export async function dispatchPauseCliRpc(method: string, payload: Record<string
   if (method === PAUSE_CLI_METHODS.restart) {
     // Lazy: the restart service reaches the Electron app, which the RPC server's module graph must not.
     const { getSafeRestartService } = await import('../global-pause/safe-restart-runtime');
-    return PauseCliRestartSchema.parse(getSafeRestartService().request(instanceId));
+    return PauseCliRestartSchema.parse(getSafeRestartService().request({ kind: 'session', instanceId }));
   }
   const { getGlobalPauseService } = await import('../global-pause/global-pause-service');
   const service = getGlobalPauseService();

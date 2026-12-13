@@ -11,7 +11,7 @@ describe('pause restart RPC', () => {
   it('hands the restart to the safe restart service as the calling session', async () => {
     state.request.mockReturnValue({ accepted: true, message: 'Restart started.' });
     await expect(dispatchPauseCliRpc('orchestrator_tools.pause.restart', {}, 'session-7')).resolves.toEqual({ accepted: true, message: 'Restart started.' });
-    expect(state.request).toHaveBeenCalledWith('session-7');
+    expect(state.request).toHaveBeenCalledWith({ kind: 'session', instanceId: 'session-7' });
   });
 
   it('passes a refusal back to the caller', async () => {

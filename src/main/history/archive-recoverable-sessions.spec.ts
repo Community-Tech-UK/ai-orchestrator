@@ -505,6 +505,19 @@ describe('archiveRecoverableSessionsToHistory', () => {
     expect(byInstance.get('own')?.linearRunSession).toBeUndefined();
   });
 
+  it('files a crash-recovered session the user switched off for the watcher with that switch, so reopening it keeps it off', async () => {
+    const { history, run } = await setup([
+      continuityState('muted', { watcherMuted: true }),
+      continuityState('own'),
+    ]);
+
+    await run();
+
+    const byInstance = new Map(history.getEntries().map((item) => [item.originalInstanceId, item]));
+    expect(byInstance.get('muted')?.watcherMuted).toBe(true);
+    expect(byInstance.get('own')?.watcherMuted).toBeUndefined();
+  });
+
   it('files crash-recovered automation runs with the labels a clean shutdown would give them', async () => {
     const { history, run } = await setup([
       continuityState('quiet', { automation: { automationId: 'auto-1', hidden: true, runSucceeded: true } }),

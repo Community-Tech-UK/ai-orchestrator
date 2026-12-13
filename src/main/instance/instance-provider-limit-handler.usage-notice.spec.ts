@@ -141,7 +141,7 @@ describe('the limit handler\'s own note (no adapter event in progress)', () => {
     expect(handler.isParked('i1')).toBe(true);
     expect(notices.map(notice => notice.content)).toEqual([
       expect.stringContaining('No action needed: Harness is moving this conversation to another account.'),
-      'No other account in this pool is available, so this session is parked and will resume when the limit lifts.',
+      'No other account can take over automatically, so this session is parked and will resume when the limit lifts.',
     ]);
     expect(notices[1].metadata).toMatchObject({ providerLimitParked: true, accountFailover: true });
   });

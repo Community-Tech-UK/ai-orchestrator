@@ -1147,6 +1147,67 @@ devapp_windows_job() {
   echo '[dev app] Harness has exited'
 }
 
+# Opens Harness for the copy, from inside devapp-job (it uses the job's locals: mode, bundle, work, data, port,
+# renderer_port, executable).
+devapp_open_app() {
+  # Opened through the app launcher, not started from this shell: a program started over SSH can't read the login
+  # keychain, where the AI tools keep their sign-ins. The app gets the logged-in session's environment plus these two.
+  # Without the heap flag Harness would start itself again under another process id (src/main/main-process-bootstrap.ts).
+  if [ "$mode" = packaged ]; then
+  open -n -g -a "$bundle" \
+    --stdout "$DEVAPP_DIR/app.out" --stderr "$DEVAPP_DIR/app.err" \
+    --env AIO_LIVETEST=1 --env "AIO_LIVETEST_USER_DATA_PATH=$data" --env "AIO_LIVETEST_OWNER_FILE=$DEVAPP_DIR/livetest-owner.json" \
+    --args --js-flags=--max-old-space-size=8192 "--remote-debugging-port=$port" ||
+    devapp_fail 'the Mac would not open the packaged test copy'
+  else
+  if [ "$MAC" = 1 ]; then
+  open -n -g -a "$work/node_modules/electron/dist/Electron.app" \
+    --stdout "$DEVAPP_DIR/app.out" --stderr "$DEVAPP_DIR/app.err" \
+    --env "AIO_DEV_USER_DATA_PATH=$data" --env "PORT=$renderer_port" \
+    --env AIO_LIVETEST=1 --env "AIO_LIVETEST_USER_DATA_PATH=$data" --env "AIO_LIVETEST_OWNER_FILE=$DEVAPP_DIR/livetest-owner.json" \
+    --args --js-flags=--max-old-space-size=8192 "$work" "--remote-debugging-port=$port" ||
+    devapp_fail 'the Mac would not open Harness'
+  else
+    # Linux has no keychain to reach, so Harness starts from this job, on a screen of its own in the job's group. The
+    # screen is started apart from Harness rather than through xvfb-run, which would close it if Harness started itself
+    # again (LT-731). A copy's packages have no setuid sandbox helper, so Chromium's sandbox is off, as in CI.
+    # -fbdir puts the copy's folder on the screen's command line, so a clean-up after the job was killed outright finds it.
+    # Only Linux's abstract socket: WSL mounts /tmp/.X11-unix for its own display, and nobody else can make sockets in it.
+    Xvfb -displayfd 4 -screen 0 1920x1200x24 -nolisten tcp -nolisten unix -fbdir "$DEVAPP_DIR/" 4> "$DEVAPP_DIR/display" > "$DEVAPP_DIR/xvfb.log" 2>&1 &
+    waited=0
+    until [ -s "$DEVAPP_DIR/display" ]; do
+      [ "$waited" -lt 30 ] || devapp_fail 'the screen for Harness did not start'
+      sleep 1
+      waited=$((waited + 1))
+    done
+    DISPLAY=":$(tr -dc 0-9 < "$DEVAPP_DIR/display")" AIO_DEV_USER_DATA_PATH="$data" PORT="$renderer_port" AIO_LIVETEST=1 \
+      AIO_LIVETEST_USER_DATA_PATH="$data" AIO_LIVETEST_OWNER_FILE="$DEVAPP_DIR/livetest-owner.json" \
+      "$executable" --js-flags=--max-old-space-size=8192 "$work" "--remote-debugging-port=$port" --no-sandbox \
+      < /dev/null > "$DEVAPP_DIR/app.out" 2> "$DEVAPP_DIR/app.err" &
+  fi
+  fi
+}
+
+# Waits, inside devapp-job, until the opened Harness is ready and its runtime receipt names one of the copy's processes.
+devapp_wait_ready() {
+  waited=0
+  # Ready once Harness's window exists, which its debugging port lists as a page; the port itself answers sooner.
+  until { curl -fsS "http://127.0.0.1:$port/json/list" 2> /dev/null | grep -q '"type": *"page"'; } &&
+    node scripts/remote-checks/live-test-copy.js ready "$DEVAPP_DIR" > /dev/null; do
+    if [ "$waited" -ge 60 ] && [ -z "$(devapp_app_pids "$DEVAPP_DIR")" ]; then
+      tail -n 40 "$DEVAPP_DIR/app.err"
+      devapp_fail 'Harness stopped while starting'
+    fi
+    [ "$waited" -lt "$DEVAPP_READY_SECONDS" ] || { tail -n 40 "$DEVAPP_DIR/app.err"; devapp_fail 'Harness did not open its debugging port'; }
+    sleep 1
+    waited=$((waited + 1))
+  done
+  [ -n "$(devapp_app_pids "$DEVAPP_DIR")" ] || devapp_fail 'Harness stopped while starting'
+  local runtime_pid
+  runtime_pid="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pid))' "$DEVAPP_DIR/runtime.json")"
+  devapp_app_pids "$DEVAPP_DIR" | grep -qx "$runtime_pid" || devapp_fail 'the runtime receipt does not name this owned process'
+}
+
 # devapp-job <port>: the copy itself, leading its own process group.
 cmd_devapp_job() {
   local port="$1" data commit work stamp install started code renderer_port mode bundle executable waited=0
@@ -1248,61 +1309,24 @@ cmd_devapp_job() {
     devapp_fail 'something else already answers on that debugging port here'
   fi
   echo "[dev app] starting Harness with its data in $data"
-  # Opened through the app launcher, not started from this shell: a program started over SSH can't read the login
-  # keychain, where the AI tools keep their sign-ins. The app gets the logged-in session's environment plus these two.
-  # Without the heap flag Harness would start itself again under another process id (src/main/main-process-bootstrap.ts).
-  if [ "$mode" = packaged ]; then
-  open -n -g -a "$bundle" \
-    --stdout "$DEVAPP_DIR/app.out" --stderr "$DEVAPP_DIR/app.err" \
-    --env AIO_LIVETEST=1 --env "AIO_LIVETEST_USER_DATA_PATH=$data" --env "AIO_LIVETEST_OWNER_FILE=$DEVAPP_DIR/livetest-owner.json" \
-    --args --js-flags=--max-old-space-size=8192 "--remote-debugging-port=$port" ||
-    devapp_fail 'the Mac would not open the packaged test copy'
-  else
-  if [ "$MAC" = 1 ]; then
-  open -n -g -a "$work/node_modules/electron/dist/Electron.app" \
-    --stdout "$DEVAPP_DIR/app.out" --stderr "$DEVAPP_DIR/app.err" \
-    --env "AIO_DEV_USER_DATA_PATH=$data" --env "PORT=$renderer_port" \
-    --env AIO_LIVETEST=1 --env "AIO_LIVETEST_USER_DATA_PATH=$data" --env "AIO_LIVETEST_OWNER_FILE=$DEVAPP_DIR/livetest-owner.json" \
-    --args --js-flags=--max-old-space-size=8192 "$work" "--remote-debugging-port=$port" ||
-    devapp_fail 'the Mac would not open Harness'
-  else
-    # Linux has no keychain to reach, so Harness starts from this job, on a screen of its own in the job's group. The
-    # screen is started apart from Harness rather than through xvfb-run, which would close it if Harness started itself
-    # again (LT-731). A copy's packages have no setuid sandbox helper, so Chromium's sandbox is off, as in CI.
-    # -fbdir puts the copy's folder on the screen's command line, so a clean-up after the job was killed outright finds it.
-    # Only Linux's abstract socket: WSL mounts /tmp/.X11-unix for its own display, and nobody else can make sockets in it.
-    Xvfb -displayfd 4 -screen 0 1920x1200x24 -nolisten tcp -nolisten unix -fbdir "$DEVAPP_DIR/" 4> "$DEVAPP_DIR/display" > "$DEVAPP_DIR/xvfb.log" 2>&1 &
-    waited=0
-    until [ -s "$DEVAPP_DIR/display" ]; do
-      [ "$waited" -lt 30 ] || devapp_fail 'the screen for Harness did not start'
-      sleep 1
-      waited=$((waited + 1))
-    done
-    DISPLAY=":$(tr -dc 0-9 < "$DEVAPP_DIR/display")" AIO_DEV_USER_DATA_PATH="$data" PORT="$renderer_port" AIO_LIVETEST=1 \
-      AIO_LIVETEST_USER_DATA_PATH="$data" AIO_LIVETEST_OWNER_FILE="$DEVAPP_DIR/livetest-owner.json" \
-      "$executable" --js-flags=--max-old-space-size=8192 "$work" "--remote-debugging-port=$port" --no-sandbox \
-      < /dev/null > "$DEVAPP_DIR/app.out" 2> "$DEVAPP_DIR/app.err" &
-  fi
-  fi
-  waited=0
-  # Ready once Harness's window exists, which its debugging port lists as a page; the port itself answers sooner.
-  until { curl -fsS "http://127.0.0.1:$port/json/list" 2> /dev/null | grep -q '"type": *"page"'; } &&
-    node scripts/remote-checks/live-test-copy.js ready "$DEVAPP_DIR" > /dev/null; do
-    if [ "$waited" -ge 60 ] && [ -z "$(devapp_app_pids "$DEVAPP_DIR")" ]; then
-      tail -n 40 "$DEVAPP_DIR/app.err"
-      devapp_fail 'Harness stopped while starting'
-    fi
-    [ "$waited" -lt "$DEVAPP_READY_SECONDS" ] || { tail -n 40 "$DEVAPP_DIR/app.err"; devapp_fail 'Harness did not open its debugging port'; }
-    sleep 1
-    waited=$((waited + 1))
-  done
-  [ -n "$(devapp_app_pids "$DEVAPP_DIR")" ] || devapp_fail 'Harness stopped while starting'
-  local runtime_pid
-  runtime_pid="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pid))' "$DEVAPP_DIR/runtime.json")"
-  devapp_app_pids "$DEVAPP_DIR" | grep -qx "$runtime_pid" || devapp_fail 'the runtime receipt does not name this owned process'
+  devapp_open_app
+  devapp_wait_ready
   echo ready > "$DEVAPP_DIR/state"
   echo "[dev app] ready on port $port"
-  while [ -n "$(devapp_app_pids "$DEVAPP_DIR")" ]; do sleep 5; done
+  # `reopen` (a Mac copy) asks for one more opening the next time Harness quits, for a check that quits and reopens
+  # it; without it the copy ends when Harness does. The old runtime receipt goes first, so ready means the new one.
+  while :; do
+    while [ -n "$(devapp_app_pids "$DEVAPP_DIR")" ]; do sleep 5; done
+    [ "$MAC" = 1 ] && [ -f "$DEVAPP_DIR/reopen" ] || break
+    # Harness may be starting itself again (a permission repair, a safe restart): only a quit that stays a quit reopens.
+    sleep 3
+    [ -z "$(devapp_app_pids "$DEVAPP_DIR")" ] || continue
+    rm -f "$DEVAPP_DIR/reopen" "$DEVAPP_DIR/runtime.json"
+    echo '[dev app] Harness has quit; opening it again as asked'
+    devapp_open_app
+    devapp_wait_ready
+    echo "[dev app] ready again on port $port"
+  done
   echo '[dev app] Harness has exited'
 }
 
@@ -1443,6 +1467,25 @@ cmd_devapp_extend() {
   devapp_unlock
   echo "[dev app] the copy on port $port stops by itself at $(devapp_ends_at "$dir") unless stopped sooner"
   devapp_result extended ''
+}
+
+# devapp-reopen <port>: the live Mac copy on that port opens Harness again, once, the next time Harness quits (see the
+# end of devapp-job), instead of ending with it. The reasons are fixed phrases.
+cmd_devapp_reopen() {
+  local port="${1:-}" dir
+  devapp_port_ok "$port" || exit 4
+  dir="$(devapp_dir "$port")"
+  if ! devapp_alive "$dir" || [ "$(devapp_state "$dir")" != ready ]; then
+    devapp_result none 'no live copy is on that port'
+    return 0
+  fi
+  if [ "$MAC" != 1 ]; then
+    devapp_result refused 'only a copy on a Mac can be opened again'
+    return 0
+  fi
+  : > "$dir/reopen" || { devapp_result failed 'the request could not be saved'; return 0; }
+  echo "[dev app] the copy on port $port opens Harness again the next time it quits"
+  devapp_result armed ''
 }
 
 cmd_devapp_stop() {
@@ -2284,6 +2327,7 @@ case "$command_name" in
   devapp-stop) cmd_devapp_stop "$@" ;;
   devapp-sr) cmd_devapp_sr "$@" ;;
   devapp-extend) cmd_devapp_extend "$@" ;;
+  devapp-reopen) cmd_devapp_reopen "$@" ;;
   devapp-status) cmd_devapp_status ;;
   devapp-load) cmd_devapp_load "$@" ;;
   devapp-worker-start) cmd_devapp_worker_start "$@" ;;

@@ -31,6 +31,26 @@ describe('test extension install through the parent dispatcher', () => {
     expect(restore).toHaveBeenCalledWith({ node: 'pc', instanceId: 'caller' });
   });
 
+  it('passes the unshared-tab probe through, and refuses an unknown session or bad arguments first', async () => {
+    const probe = vi.fn(async () => result);
+    const server = new OrchestratorToolsRpcServer({
+      userDataPath: '/tmp',
+      operatorDbPath: '/tmp/unused-test-extension-install.db',
+      isKnownLocalInstance: (id) => id === 'caller',
+      registerCleanup: () => undefined,
+      toolFactory: createOrchestratorToolDefinitions,
+      probeTestBrowserUnsharedTab: probe as never,
+    });
+    const request = (payload: Record<string, unknown>, instanceId = 'caller') =>
+      server.handleRequest({ jsonrpc: '2.0', id: 1, method: 'orchestrator_tools.probe_test_browser_unshared_tab', params: { instanceId, payload } });
+    await request({ node: 'pc', url: 'https://dev.example.test/' });
+    expect(probe).toHaveBeenCalledWith({ node: 'pc', url: 'https://dev.example.test/' });
+    await expect(request({ node: 'pc', url: 'https://dev.example.test/' }, 'stranger')).rejects.toThrow('unknown orchestrator-tools instance');
+    await expect(request({ node: 'pc' })).rejects.toThrow();
+    await expect(request({ node: 'pc', url: 'https://dev.example.test/', script: 'alert(1)' })).rejects.toThrow();
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses an unknown session before either tool runs', async () => {
     const { install, restore, request } = build();
     await expect(request('orchestrator_tools.install_test_browser_extension', { node: 'pc', sourceDir: 'x' }, 'stranger'))

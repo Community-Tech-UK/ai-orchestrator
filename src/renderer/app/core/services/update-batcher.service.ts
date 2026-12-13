@@ -67,6 +67,8 @@ export interface StateUpdate {
   waitReason?: InstanceWaitReason | null;
   /** Live provider-owned background work. null means "clear"; undefined preserves. */
   backgroundWork?: InstanceBackgroundWork | null;
+  /** When Claude's own pending wake-up is due. null means "clear"; undefined preserves. */
+  wakeupDueAt?: number | null;
   nativeHelpers?: import('../../../../shared/types/instance.types').NativeHelperSummary | null;
   /**
    * True when the instance's adapter self-manages context auto-compaction
@@ -156,6 +158,7 @@ export class UpdateBatcherService {
         ? update.desiredRuntime
         : existing?.desiredRuntime,
       backgroundWork: update.backgroundWork !== undefined ? update.backgroundWork : existing?.backgroundWork,
+      wakeupDueAt: update.wakeupDueAt !== undefined ? update.wakeupDueAt : existing?.wakeupDueAt,
       nativeHelpers: update.nativeHelpers !== undefined ? update.nativeHelpers : existing?.nativeHelpers,
       computerUseMode: update.computerUseMode !== undefined
         ? update.computerUseMode

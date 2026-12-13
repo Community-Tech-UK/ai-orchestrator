@@ -8,6 +8,24 @@ export const NODE_EXEC_MAX_ARGV_BYTES = 32 * 1024;
 export const NODE_EXEC_MAX_OUTPUT_BYTES = 96 * 1024;
 export const NODE_EXEC_SCRIPT_SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
+const PERMISSION_NAMES = z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9.]{0,63}$/)).max(64);
+
+export const WorkerNodeExtensionInstallRecordSchema = z.object({
+  checkedAt: z.number().int().nonnegative(),
+  error: z.enum(['chrome_user_data_not_found', 'chrome_user_data_unreadable', 'unrecognised_chrome_format']).optional(),
+  profiles: z.array(z.object({
+    profile: z.string().regex(/^(Default|Profile \d{1,4})$/),
+    extensionId: z.string().regex(/^[a-p]{32}$/),
+    location: z.enum(['unpacked', 'command_line', 'other']),
+    enabled: z.boolean(),
+    disableReasons: z.array(z.number().int().nonnegative()).max(32),
+    reapprovalRequired: z.boolean(),
+    developerMode: z.boolean().optional(),
+    activePermissions: PERMISSION_NAMES,
+    grantedPermissions: PERMISSION_NAMES,
+  }).strict()).max(20),
+}).strict();
+
 export const WorkerNodeExtensionRelaySummarySchema = z.object({
   enabled: z.boolean(),
   running: z.boolean(),
@@ -29,6 +47,8 @@ export const WorkerNodeExtensionRelaySummarySchema = z.object({
       reason: z.string().max(200).optional(),
     }).optional(),
   }).optional(),
+  // A malformed record reads as absent rather than failing the heartbeat.
+  installRecord: WorkerNodeExtensionInstallRecordSchema.optional().catch(undefined),
 });
 
 export const NodeExecParamsSchema = z.object({

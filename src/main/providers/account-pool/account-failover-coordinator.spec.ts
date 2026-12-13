@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountBindingStatus, ProviderAccountPoolPolicy, ProviderAccountProfile } from '../../../shared/types/provider-account.types';
-import { defaultProviderAccountPools } from '../../../shared/types/provider-account.types';
+import { BINDING_CHECK_TIMEOUT, defaultProviderAccountPools } from '../../../shared/types/provider-account.types';
 import type { DesiredRuntime, Instance } from '../../../shared/types/instance.types';
 
 vi.mock('../../logging/logger', () => ({
@@ -169,6 +169,82 @@ describe('AccountFailoverCoordinator', () => {
     expect(h.coordinator.plan(params('i1'))).toEqual({ kind: 'none', reason: 'no-candidate' });
     expect(await h.coordinator.perform(params('i1'))).toMatchObject({ outcome: 'not-switched', reason: 'no-candidate' });
     expect(h.applied).toHaveLength(0);
+  });
+
+  it('explains a refusal and names the manual-only accounts the user could still pick', () => {
+    const manual = { ...profile('mine', 3), automationPolicy: 'manual-only' as const };
+    const spentManual = { ...profile('mine-spent', 4), automationPolicy: 'manual-only' as const };
+    const h = harness({}, [profile('legacy', 0), profile('max-b', 1), manual, spentManual]);
+    addInstance(h, 'i1', 'legacy');
+    h.parked = ['legacy', 'max-b', 'mine-spent'];
+    h.bindingStates = { mine: 'authenticated', 'mine-spent': 'authenticated' };
+
+    expect(h.coordinator.plan(params('i1'))).toEqual({ kind: 'none', reason: 'no-candidate' });
+    const { considered, byHand } = h.coordinator.explainNoCandidate(params('i1'));
+    expect(byHand.map((entry) => entry.id)).toEqual(['mine']);
+    expect(considered).toEqual(expect.arrayContaining([
+      { profileId: 'max-b', vetoReason: 'parked' },
+      { profileId: 'mine', vetoReason: 'automation-disallowed' },
+    ]));
+  });
+
+  it('never offers the exhausted account itself, or a signed-out one, as a manual choice', () => {
+    const manual = { ...profile('legacy', 0), automationPolicy: 'manual-only' as const };
+    const signedOut = { ...profile('mine', 3), automationPolicy: 'manual-only' as const };
+    const h = harness({}, [manual, profile('max-b', 1), signedOut]);
+    addInstance(h, 'i1', 'legacy');
+    h.parked = ['max-b'];
+    h.bindingStates = { mine: 'unauthenticated' };
+
+    expect(h.coordinator.explainNoCandidate(params('i1')).byHand).toEqual([]);
+  });
+
+  it('does not name a manual-only account whose sign-in has never been checked', () => {
+    const manual = { ...profile('mine', 3), automationPolicy: 'manual-only' as const };
+    const h = harness({}, [profile('legacy', 0), profile('max-b', 1), manual]);
+    addInstance(h, 'i1', 'legacy');
+    h.parked = ['max-b'];
+    expect(h.coordinator.explainNoCandidate(params('i1')).byHand).toEqual([]);
+    h.bindingStates = { mine: 'authenticated' };
+    expect(h.coordinator.explainNoCandidate(params('i1')).byHand.map((entry) => entry.id)).toEqual(['mine']);
+  });
+
+  it('does not name a manual-only account whose last sign-in check ran out of time', () => {
+    const manual = { ...profile('mine', 3), automationPolicy: 'manual-only' as const };
+    const h = harness({}, [profile('legacy', 0), profile('max-b', 1), manual]);
+    addInstance(h, 'i1', 'legacy');
+    h.parked = ['max-b'];
+    h.bindingAnswer = (id) => (id === 'mine' ? { errorCode: BINDING_CHECK_TIMEOUT } : {});
+    expect(h.coordinator.explainNoCandidate(params('i1')).byHand).toEqual([]);
+  });
+
+  it('names a manual-only account for a session on another computer, whose worker checks the sign-in itself', () => {
+    const manual = { ...profile('mine', 3), automationPolicy: 'manual-only' as const };
+    const h = harness({}, [profile('legacy', 0), profile('max-b', 1), manual]);
+    addInstance(h, 'i1', 'legacy');
+    h.instances.get('i1')!.executionLocation = { type: 'remote', nodeId: 'pc' } as Instance['executionLocation'];
+    h.parked = ['max-b'];
+    expect(h.coordinator.explainNoCandidate(params('i1')).byHand.map((entry) => entry.id)).toEqual(['mine']);
+  });
+
+  it('names the manual-only accounts in a refused switch, from the sign-in checks it just ran', async () => {
+    const manual = { ...profile('mine', 3), automationPolicy: 'manual-only' as const };
+    const h = harness({}, [profile('legacy', 0), profile('max-b', 1), manual]);
+    addInstance(h, 'i1', 'legacy');
+    // plan() sees max-b with usage left; the fresh usage check made before switching finds it spent.
+    h.onRefresh = async (id) => { if (id === 'max-b') h.quota['max-b'] = { usable: false, observedAt: h.clock.now }; };
+    expect(h.coordinator.plan(params('i1'))).toEqual({ kind: 'switch' });
+    expect(await h.coordinator.perform(params('i1'))).toMatchObject({ outcome: 'not-switched', reason: 'no-candidate', byHand: ['Label mine'] });
+    expect(h.applied).toHaveLength(0);
+  });
+
+  it('names the manual-only accounts when it refuses before checking sign-ins', async () => {
+    const manual = { ...profile('mine', 3), automationPolicy: 'manual-only' as const };
+    const h = harness({}, [profile('legacy', 0), profile('max-b', 1), manual]);
+    addInstance(h, 'i1', 'legacy');
+    h.parked = ['max-b'];
+    h.bindingStates = { mine: 'authenticated' };
+    expect(await h.coordinator.perform(params('i1'))).toMatchObject({ outcome: 'not-switched', reason: 'no-candidate', byHand: ['Label mine'] });
   });
 
   it('observes a rejected replay without blocking the provider lock or retrying uncertain work', async () => {

@@ -3,7 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { copyFor } from '../../shared/tooltip/tooltip-copy';
-import { DEFAULT_PLAN_QUEUE_ROUTING } from '@contracts/schemas/plan-queue';
+import { DEFAULT_PLAN_QUEUE_ROUTING, type PlanQueueAnswerChoice } from '@contracts/schemas/plan-queue';
 import { CopilotAccountIpcService } from '../../core/services/ipc/copilot-account-ipc.service';
 import { ProviderAccountIpcService } from '../../core/services/ipc/provider-account-ipc.service';
 import { InstanceStore } from '../../core/state/instance.store';
@@ -228,8 +228,8 @@ export class PlanQueuePageComponent implements OnInit {
     void this.store.control({ action: 'cancel', runId });
   }
 
-  onAnswer(event: { itemId: string; optionId: string }): void {
-    void this.store.answer(event.itemId, event.optionId);
+  onAnswer(event: { itemId: string; choice: PlanQueueAnswerChoice }): void {
+    void this.store.answer(event.itemId, event.choice);
   }
 
   onSkipItem(itemId: string): void {

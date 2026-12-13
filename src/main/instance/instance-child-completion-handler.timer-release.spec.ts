@@ -65,6 +65,7 @@ describe('held results released by the maximum-hold timer (real OrchestrationHan
       terminateInstance: async (id) => { instances.delete(id); orchestration.unregisterInstance(id); },
       getOrchestrationHandler: () => orchestration,
       storage: {
+        whenReported: async () => undefined,
         hasResult: () => true,
         storeFromOutputBuffer: async () => undefined,
         getChildSummary: async (childId) => ({

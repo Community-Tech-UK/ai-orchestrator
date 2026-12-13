@@ -13,6 +13,7 @@ vi.mock('./account-quota-evidence', async (importOriginal) => ({
 }));
 
 import { ProviderAccountStore } from './provider-account-store';
+import type { AccountQuotaEvidence } from './provider-account-selector';
 import { ProviderAccountRoutingService, type AccountRouteRequest } from './provider-account-routing-service';
 import { ProviderAccountBindingService } from './provider-account-binding-service';
 
@@ -30,6 +31,8 @@ const checkBinding = vi.fn(async (entry: ProviderAccountProfile) => ({
 let profiles: ProviderAccountProfile[];
 let parked: string[];
 
+let quota: Record<string, AccountQuotaEvidence>;
+
 function serviceWith(policy: Partial<ProviderAccountPoolPolicy> = {}): ProviderAccountRoutingService {
   const pools = defaultProviderAccountPools();
   pools.claude = { ...pools.claude, ...policy };
@@ -38,7 +41,7 @@ function serviceWith(policy: Partial<ProviderAccountPoolPolicy> = {}): ProviderA
     store,
     bindingService: { checkBinding, invalidate: vi.fn() } as unknown as ProviderAccountBindingService,
     getParkedProfileIds: () => parked,
-    getQuotaEvidence: () => null,
+    getQuotaEvidence: (_provider, profileId) => quota[profileId] ?? null,
   });
 }
 
@@ -49,6 +52,7 @@ const request = (overrides: Partial<AccountRouteRequest> = {}): AccountRouteRequ
 beforeEach(() => {
   profiles = [profile('max-a', 0), profile('max-b', 1), profile('max-c', 2)];
   parked = [];
+  quota = {};
   checkBinding.mockClear();
 });
 
@@ -122,6 +126,22 @@ describe('ProviderAccountRoutingService: use-last', () => {
 
   it('uses the use-last account only when every other account is parked', async () => {
     parked = ['max-b', 'max-c'];
+    const outcome = await serviceWith().resolveRouteForSpawn(request({ useLast: ['max-a'] }));
+    expect(outcome).toMatchObject({ ok: true, route: { profileId: 'max-a' } });
+  });
+
+  it('does not move onto the use-last account because the other accounts are close to their limit', async () => {
+    // Every other account is over the pre-emptive threshold (90%) but still has usage left; the
+    // use-last account has plenty. Being close to a limit does not count: the others still win.
+    quota = { 'max-b': { usable: true, fiveHourPct: 95 }, 'max-c': { usable: true, fiveHourPct: 97 }, 'max-a': { usable: true, fiveHourPct: 5 } };
+    // Without the rule the threshold does steer onto max-a, so the setup is not vacuous.
+    expect(await serviceWith().resolveRouteForSpawn(request())).toMatchObject({ ok: true, route: { profileId: 'max-a' } });
+    const outcome = await serviceWith().resolveRouteForSpawn(request({ useLast: ['max-a'] }));
+    expect(outcome).toMatchObject({ ok: true, route: { profileId: 'max-b' } });
+  });
+
+  it('uses the use-last account once every other account is out of usage, not before', async () => {
+    quota = { 'max-b': { usable: false, fiveHourPct: 100 }, 'max-c': { usable: false, fiveHourPct: 100 }, 'max-a': { usable: true, fiveHourPct: 5 } };
     const outcome = await serviceWith().resolveRouteForSpawn(request({ useLast: ['max-a'] }));
     expect(outcome).toMatchObject({ ok: true, route: { profileId: 'max-a' } });
   });

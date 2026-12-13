@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-12-set-aside-agent-pc-access_plan.md",
+      "sha256": "b9fb687d2466df3edd176b7a3f8c09031fb4ca1445e36acef0293b102bdb2197",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-12-set-aside-agent-pc-access_history.md",
+      "sha256": "c8b1dda51410a2655b3707f78f028b83206cf23232355891784d05011304fc4f",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-12-set-aside-agent-pc-access_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-12-set-aside-agent-pc-access_plan_completed.md",
+      "sha256": "38c7e2770c42551c5476e41dd6917e967ba70a979a863194fd8a258281334e1f"
+    },
+    {
+      "relativePath": "2026-12-12-set-aside-agent-pc-access_plan_history_cb355fe0862c2aae5d546fb2f38d3eee92df6a464f7946af4a839f76794f19a5_completed.md",
+      "sha256": "8f574dc8d3dfde4d5522b3ca5e374558edf67b15efdf2c20add7ad49778293cf"
+    }
+  ]
+}

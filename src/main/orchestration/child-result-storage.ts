@@ -62,6 +62,7 @@ export class ChildResultStorage {
   private results: Map<string, ChildResult> = new Map();
   private childToResult: Map<string, string> = new Map(); // childId -> resultId
   private parentToResults: Map<string, string[]> = new Map(); // parentId -> resultIds
+  private readonly reporting = new Map<string, Promise<void>>(); // childId -> report being stored
   private initialized = false;
   private llmService: LLMService;
 
@@ -100,9 +101,30 @@ export class ChildResultStorage {
   }
 
   /**
-   * Store a structured result from a child
+   * Store a structured result from a child. The store is registered before its
+   * first await, so a completion that starts meanwhile can wait for it (LT-1293).
    */
-  async storeResult(
+  storeResult(
+    childId: string,
+    parentId: string,
+    taskDescription: string,
+    command: ReportResultCommand,
+    outputBuffer: OutputMessage[],
+    startTime: number
+  ): Promise<ChildResult> {
+    const storing = this.writeResult(childId, parentId, taskDescription, command, outputBuffer, startTime);
+    const settled = storing.then(() => undefined, () => undefined);
+    this.reporting.set(childId, settled);
+    void settled.then(() => { if (this.reporting.get(childId) === settled) this.reporting.delete(childId); });
+    return storing;
+  }
+
+  /** Settles once any report this child has started storing is stored or has failed. */
+  whenReported(childId: string): Promise<void> {
+    return this.reporting.get(childId) ?? Promise.resolve();
+  }
+
+  private async writeResult(
     childId: string,
     parentId: string,
     taskDescription: string,

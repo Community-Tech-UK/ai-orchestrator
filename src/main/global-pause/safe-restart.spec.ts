@@ -17,6 +17,8 @@ vi.mock('../logging/logger', () => ({
 }));
 
 const REQUESTER = 'agent-session';
+const AGENT = { kind: 'session', instanceId: REQUESTER } as const;
+const OWNER = { kind: 'owner', via: 'menu' } as const;
 const requesterSnapshot: PauseSessionSnapshot = { id: REQUESTER, displayName: 'Setup', busy: true, lastRequest: 'Restart Harness', lastReply: 'Asking for a restart', helperReplies: [] };
 
 function memoryStore(): SafeRestartStore & { record: SafeRestartRecord | null } {
@@ -72,7 +74,7 @@ describe('SafeRestartService with the real pause service', () => {
 
   it('refuses at once, touching nothing, when the power is off', () => {
     enabled = false;
-    expect(() => newRestart().request(REQUESTER)).toThrow('Safe restart is off');
+    expect(() => newRestart().request(AGENT)).toThrow('Safe restart is off');
     expect(store.record).toBeNull();
     expect(pause.getState().phase).toBe('none');
     expect(relaunch).not.toHaveBeenCalled();
@@ -80,19 +82,19 @@ describe('SafeRestartService with the real pause service', () => {
 
   it('refuses while a pause is already in progress or waiting for James', async () => {
     pause.hold('Held by James');
-    expect(() => newRestart().request(REQUESTER)).toThrow('already paused (holding)');
+    expect(() => newRestart().request(AGENT)).toThrow('already paused (holding)');
     pause.release();
     await pause.pauseForRestart({ withNotes: false });
-    expect(() => newRestart().request(REQUESTER)).toThrow('already paused (ready)');
+    expect(() => newRestart().request(AGENT)).toThrow('already paused (ready)');
     expect(relaunch).not.toHaveBeenCalled();
   });
 
   it('pauses with the window path, records who asked, then restarts once everything is saved', async () => {
     const pausing = vi.spyOn(pause, 'pauseForRestart');
     const restart = newRestart();
-    expect(restart.request(REQUESTER)).toMatchObject({ accepted: true });
+    expect(restart.request(AGENT)).toMatchObject({ accepted: true });
     expect(store.record).toEqual({ requesterId: REQUESTER, requestedAt: 1_000 });
-    expect(() => restart.request(REQUESTER)).toThrow('already under way');
+    expect(() => restart.request(AGENT)).toThrow('already under way');
     await vi.waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
     expect(pausing).toHaveBeenCalledWith({ withNotes: true });
     expect(pause.getState().phase).toBe('ready');
@@ -100,7 +102,7 @@ describe('SafeRestartService with the real pause service', () => {
   });
 
   it('after the restart resumes everything and tells the session that asked', async () => {
-    newRestart().request(REQUESTER);
+    newRestart().request(AGENT);
     await vi.waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
     pause.shutdown();
 
@@ -153,7 +155,7 @@ describe('SafeRestartService with the real pause service', () => {
   it('puts the work back, wakes the session and allows a new request when a session will not stop at all', async () => {
     runtime.interruptSession = () => new Promise<boolean>(() => undefined);
     const restart = newRestart({ stopTimeoutMs: 40, graceMs: 40 });
-    restart.request(REQUESTER);
+    restart.request(AGENT);
     await vi.waitFor(() => expect(resumeCalls).toHaveLength(1), { timeout: 3_000 });
     expect(relaunch).not.toHaveBeenCalled();
     expect(resumeCalls[0].addendum).toContain('did not stop in time');
@@ -161,7 +163,7 @@ describe('SafeRestartService with the real pause service', () => {
     expect(store.record).toBeNull();
     // The hung stop never finishing must not leave anything paused, nor block the next request.
     runtime.interruptSession = async () => true;
-    expect(() => restart.request(REQUESTER)).not.toThrow();
+    expect(() => restart.request(AGENT)).not.toThrow();
     await vi.waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
   });
 
@@ -171,13 +173,69 @@ describe('SafeRestartService with the real pause service', () => {
       if (failOnce) { failOnce = false; throw new GlobalPauseUnsafeError('A session could not be stopped. Check it before restarting.'); }
       return true;
     };
-    newRestart().request(REQUESTER);
+    newRestart().request(AGENT);
     await vi.waitFor(() => expect(resumeCalls).toHaveLength(1));
     expect(relaunch).not.toHaveBeenCalled();
     expect(store.record).toBeNull();
     expect(resumeCalls[0].addendum).toContain('did not');
     expect(resumeCalls[0].addendum).toContain('A session could not be stopped');
     await vi.waitFor(() => expect(pause.getState().phase).toBe('none'));
+  });
+  describe('when James asks (owner requester)', () => {
+    it('does not need the agent switch and records the owner, not a session', async () => {
+      enabled = false;
+      const pausing = vi.spyOn(pause, 'pauseForRestart');
+      expect(newRestart().request(OWNER).message).toContain('Every session and queue run is being paused');
+      expect(store.record).toEqual({ requesterId: 'owner:menu', requestedAt: 1_000 });
+      await vi.waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
+      expect(pausing).toHaveBeenCalledWith({ withNotes: true });
+    });
+
+    it('after the restart resumes everything without trying to wake a session called owner:menu', async () => {
+      const addNote = vi.spyOn(pause, 'addResumeNote');
+      newRestart().request(OWNER);
+      await vi.waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
+      pause.shutdown();
+
+      now += 90_000;
+      pause = newPause();
+      const addNoteAfter = vi.spyOn(pause, 'addResumeNote');
+      pause.bootstrap();
+      await newRestart().completeAfterRestart();
+
+      expect(addNote).not.toHaveBeenCalled();
+      expect(addNoteAfter).not.toHaveBeenCalled();
+      expect(resumeCalls).toHaveLength(1);
+      expect(resumeCalls[0].addendum).toBeUndefined();
+      expect(pause.getState().phase).toBe('none');
+    });
+
+    it('restarts straight away when the work is already paused and ready', async () => {
+      await pause.pauseForRestart({ withNotes: false });
+      const pausing = vi.spyOn(pause, 'pauseForRestart');
+      expect(newRestart().request(OWNER).message).toContain('already paused');
+      expect(relaunch).toHaveBeenCalledTimes(1);
+      expect(pausing).not.toHaveBeenCalled();
+      expect(store.record).toEqual({ requesterId: 'owner:menu', requestedAt: 1_000 });
+    });
+
+    it('still refuses while new work is only being held', () => {
+      pause.hold('Held by James');
+      expect(() => newRestart().request(OWNER)).toThrow('already paused (holding)');
+      expect(relaunch).not.toHaveBeenCalled();
+    });
+
+    it('tells James, and leaves no session note behind, when a session will not stop', async () => {
+      runtime.interruptSession = () => new Promise<boolean>(() => undefined);
+      const addNote = vi.spyOn(pause, 'addResumeNote');
+      const onRefused = vi.fn();
+      newRestart({ stopTimeoutMs: 40, graceMs: 40 }).request(OWNER, onRefused);
+      await vi.waitFor(() => expect(pause.getState().phase).toBe('none'), { timeout: 3_000 });
+      expect(onRefused).toHaveBeenCalledWith('A session did not stop in time.');
+      expect(relaunch).not.toHaveBeenCalled();
+      expect(addNote).not.toHaveBeenCalled();
+      expect(store.record).toBeNull();
+    });
   });
 });
 
@@ -201,7 +259,7 @@ describe('SafeRestartService time limits', () => {
     const store = memoryStore();
     const relaunch = vi.fn();
     const restart = new SafeRestartService({ pause: pause as never, isEnabled: () => true, store, relaunch, stopTimeoutMs: 1_000, graceMs: 500 });
-    restart.request(REQUESTER);
+    restart.request(AGENT);
 
     await vi.advanceTimersByTimeAsync(1_000);
     expect(pause.skipNotes).toHaveBeenCalledTimes(1);
@@ -214,7 +272,7 @@ describe('SafeRestartService time limits', () => {
     expect(pause.resume).toHaveBeenCalledTimes(1);
     expect(store.record).toBeNull();
     // The refused request is finished, so a new one is allowed.
-    expect(() => restart.request(REQUESTER)).not.toThrow();
+    expect(() => restart.request(AGENT)).not.toThrow();
   });
 });
 

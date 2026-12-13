@@ -41,6 +41,8 @@ import { LoopStore } from './loop.store';
             <li>{{ questionKindLabel(item.kind) }} · {{ questionStatusLabel(item.status) }} · {{ item.text }}</li>
           }
         </ul>
+      } @else if (loops.error(); as message) {
+        <p role="alert">{{ message }}</p>
       } @else {
         <p role="status">Loading loop…</p>
       }

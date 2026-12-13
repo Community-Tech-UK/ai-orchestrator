@@ -952,6 +952,56 @@ describe('WorkerRpcDispatcher browser.extension.testInstall', () => {
   });
 });
 
+describe('WorkerRpcDispatcher browser.testBrowser.unsharedTabProbe', () => {
+  const result = { origin: 'https://dev.example.test', navigation: { status: 401 }, extension: { reached: false }, tabClosed: true };
+
+  function makeWithProbe(probeUnsharedTab: ReturnType<typeof vi.fn> | undefined) {
+    const sendResult = vi.fn();
+    const sendError = vi.fn();
+    const dispatcher = new WorkerRpcDispatcher({
+      config: { workingDirectories: [process.cwd()] },
+      ...(probeUnsharedTab ? { testBrowser: { probeUnsharedTab } } : {}),
+      sendResult,
+      sendError,
+    } as never);
+    return { dispatcher, sendResult, sendError };
+  }
+
+  it('needs service scope, validates the URL and delegates to the test-owned browser', async () => {
+    const probe = vi.fn(async () => result);
+    const { dispatcher, sendResult, sendError } = makeWithProbe(probe);
+    const params = { url: 'https://dev.example.test/wp-login.php' };
+
+    await dispatcher.handleRpcRequest(request('browser.testBrowser.unsharedTabProbe', params));
+    expect(probe).not.toHaveBeenCalled();
+    expect(sendError).toHaveBeenLastCalledWith(73, RPC_ERROR_CODES.UNAUTHORIZED, expect.stringContaining('scope=service'));
+
+    sendError.mockClear();
+    await dispatcher.handleRpcRequest(request('browser.testBrowser.unsharedTabProbe', { url: 'file:///etc/passwd' }, 'service'));
+    await dispatcher.handleRpcRequest(request('browser.testBrowser.unsharedTabProbe', { url: 'https://u:p@dev.example.test/' }, 'service'));
+    expect(probe).not.toHaveBeenCalled();
+    expect(sendError).toHaveBeenCalledTimes(2);
+
+    sendError.mockClear();
+    await dispatcher.handleRpcRequest(request('browser.testBrowser.unsharedTabProbe', params, 'service'));
+    expect(probe).toHaveBeenCalledWith(params);
+    expect(sendResult).toHaveBeenLastCalledWith(73, result);
+    expect(sendError).not.toHaveBeenCalled();
+  });
+
+  it('reports a refusal from the test-owned browser as an RPC error', async () => {
+    const { dispatcher, sendError } = makeWithProbe(vi.fn(async () => { throw new Error('test_browser_not_running'); }));
+    await dispatcher.handleRpcRequest(request('browser.testBrowser.unsharedTabProbe', { url: 'https://dev.example.test/' }, 'service'));
+    expect(sendError).toHaveBeenLastCalledWith(73, expect.any(Number), expect.stringContaining('test_browser_not_running'));
+  });
+
+  it('says so when the worker has no test-owned browser object', async () => {
+    const { dispatcher, sendError } = makeWithProbe(undefined);
+    await dispatcher.handleRpcRequest(request('browser.testBrowser.unsharedTabProbe', { url: 'https://dev.example.test/' }, 'service'));
+    expect(sendError).toHaveBeenLastCalledWith(73, expect.any(Number), expect.stringContaining('unavailable'));
+  });
+});
+
 describe('WorkerRpcDispatcher browser.testBrowser.control', () => {
   function makeWithTestBrowser(control: ReturnType<typeof vi.fn>, withTestBrowser = true) {
     const sendResult = vi.fn();

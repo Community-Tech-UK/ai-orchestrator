@@ -18,6 +18,7 @@
  *                                                                    # AIO_DEV_USER_DATA_PATH
  *   node .../dev-app.js stop --port <debugging port>
  *   node .../dev-app.js extend --port <debugging port> --hours <1-168>   # keep that one copy longer, 7 days at most
+ *   node .../dev-app.js reopen --port <debugging port>   # a Mac copy opens Harness again the next time it quits
  *   node .../dev-app.js status
  *   node .../dev-app.js start --pc ...                 # a copy on the PC, for a check of Windows paths
  *   node .../dev-app.js worker-start --port <p> --coordinator-port <n> [--codex-login-identity <email>] < token    # a disposable Windows worker for it
@@ -150,6 +151,9 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       Keeps that copy running until that many hours from now, for a check that must outlast a real sign-in expiry. It
       never shortens a copy's time, touches only the copy on that port, and is refused when it would run longer than
       7 days after it started. The copy still stops by itself at the new time; stop it when the check ends.
+  reopen --port <debugging port>
+      For a check that quits Harness and opens it again (a Mac copy only): the next time Harness quits, the copy opens
+      it again, the same way and with the same data, and waits until it is ready, instead of ending. Once per ask.
   worker-start --port <debugging port> --coordinator-port <port> [--codex-login-identity <email>] [--claude-stand-in [--stand-in-seconds <1-${MAX_STAND_IN_SECONDS}>]] [--remote-checks]
       Starts a disposable Windows worker on the PC and joins it to the copy's coordinator on <coordinator port> (not
       4878, the installed Harness's). For a copy on the PC that is by Windows's loopback or, when that cannot reach it, by
@@ -214,7 +218,7 @@ class UsageError extends Error {}
 function parse(argv) {
   const [action, ...rest] = argv;
   if (!action || ['help', '--help', '-h'].includes(action)) return { action: 'help' };
-  if (!['start', 'stop', 'extend', 'shell', 'status', 'seed', 'worker-start', 'worker-stop', 'worker-hold', 'worker-resume', 'sr-start', 'sr-focus', 'sr-log', 'sr-stop'].includes(action)) throw new UsageError(`there is no dev-app ${action}`);
+  if (!['start', 'stop', 'extend', 'reopen', 'shell', 'status', 'seed', 'worker-start', 'worker-stop', 'worker-hold', 'worker-resume', 'sr-start', 'sr-focus', 'sr-log', 'sr-stop'].includes(action)) throw new UsageError(`there is no dev-app ${action}`);
   const options = {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
     checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null, codexLoginIdentity: null,
@@ -1008,6 +1012,27 @@ async function extend({ options, env, write }) {
   return 0;
 }
 
+/** Asks the live Mac copy on `port` to open Harness again the next time it quits (remote-run.sh devapp-reopen). */
+async function reopen({ options, env, write }) {
+  const place = await machineFor(env, options.port);
+  if (!place.machine) {
+    write(`dev-app: ${place.reason}.\n`);
+    return 1;
+  }
+  const { sent } = await sendScript(place.machine, `devapp-reopen ${options.port}`);
+  if (sent.code !== 0 || sent.timedOut) {
+    write(`dev-app: ${place.machine.label} could not be reached, so nothing was asked.\n`);
+    return 1;
+  }
+  const result = resultOf(sent.stdout);
+  write(sent.stdout.split('\n').filter(line => !line.startsWith(RESULT_PREFIX)).join('\n'));
+  if (result?.status !== 'armed') {
+    write(`dev-app: the copy on port ${options.port} will not open Harness again: ${result?.reason ?? 'no answer from the far script'}.\n`);
+    return 1;
+  }
+  return 0;
+}
+
 async function shell({ options, env, write }) {
   const place = await machineFor(env, options.port);
   if (!place.machine) {
@@ -1587,6 +1612,7 @@ async function main(argv, {
     if (action === 'status') return await status({ env, write });
     if (action === 'stop') return await stop({ options, env, write });
     if (action === 'extend') return await extend({ options, env, write });
+    if (action === 'reopen') return await reopen({ options, env, write });
     if (action === 'shell') return await shell({ options, env, write });
     if (action === 'worker-start') return await workerStart({ options, env, write, secretInput, buildBundle });
     if (action === 'worker-stop') return await workerStop({ options, env, write });

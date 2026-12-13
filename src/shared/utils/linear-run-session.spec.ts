@@ -4,6 +4,7 @@ import {
   isLinearRunSession,
   linearRunProviderRefusal,
   linearRunSessionMark,
+  mayHoldLinearTicketText,
 } from './linear-run-session';
 
 describe('isLinearRunSession', () => {
@@ -19,6 +20,33 @@ describe('isLinearRunSession', () => {
   it('is true for every Set aside agent, by its folder marker alone', () => {
     expect(isLinearRunSession({ planQueueSetAsideFolder: '/repo' })).toBe(true);
     expect(isLinearRunSession({ planQueueSetAsideFolder: '' })).toBe(false);
+  });
+});
+
+describe('mayHoldLinearTicketText', () => {
+  it('is true for a session marked as working on a ticket, and false for an ordinary session', () => {
+    expect(mayHoldLinearTicketText({ linearRunSession: true })).toBe(true);
+    expect(mayHoldLinearTicketText({})).toBe(false);
+    expect(mayHoldLinearTicketText(undefined)).toBe(false);
+  });
+
+  it('is true for a Set aside agent with no ticket-free record, such as one saved before the record existed', () => {
+    expect(mayHoldLinearTicketText({ planQueueSetAsideFolder: '/repo' })).toBe(true);
+    expect(mayHoldLinearTicketText({ planQueueSetAsideFolder: '/repo', planQueueSetAsideTicketFree: false })).toBe(true);
+  });
+
+  it('is false for a Set aside agent recorded as ticket-free, which is still a Linear run session', () => {
+    const agent = { planQueueSetAsideFolder: '/repo', planQueueSetAsideTicketFree: true };
+    expect(mayHoldLinearTicketText(agent)).toBe(false);
+    expect(isLinearRunSession(agent)).toBe(true);
+  });
+
+  it('is true when a session carries both the ticket-free record and the explicit ticket mark', () => {
+    expect(mayHoldLinearTicketText({ planQueueSetAsideFolder: '/repo', planQueueSetAsideTicketFree: true, linearRunSession: true })).toBe(true);
+  });
+
+  it('ignores a ticket-free record on a session that is no Set aside agent', () => {
+    expect(mayHoldLinearTicketText({ planQueueSetAsideTicketFree: true })).toBe(false);
   });
 });
 

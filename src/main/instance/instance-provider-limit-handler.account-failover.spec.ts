@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
+const log = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }));
 vi.mock('../logging/logger', () => ({
-  getLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
+  getLogger: () => log,
 }));
 
 import Database from 'better-sqlite3';
@@ -11,9 +12,14 @@ import { InstanceProviderLimitHandler, ASSUMED_ACCOUNT_LIMIT_MS } from './instan
 import { snapshotShowsLimitLifted } from './provider-limit-lift';
 import { ClaudeUsageEndpointProbe } from '../core/system/provider-quota/claude-usage-endpoint-probe';
 import type { ProviderQuotaSnapshot } from '../../shared/types/provider-quota.types';
-import type { AccountFailoverOutcome, AccountFailoverParams, AccountFailoverPlan } from '../providers/account-pool/account-failover-coordinator';
+import type { AccountFailoverCoordinator, AccountFailoverOutcome, AccountFailoverParams, AccountFailoverPlan } from '../providers/account-pool/account-failover-coordinator';
 
-function setup(plan: AccountFailoverPlan, outcome: AccountFailoverOutcome, parkEnabled = true) {
+function setup(
+  plan: AccountFailoverPlan,
+  outcome: AccountFailoverOutcome,
+  parkEnabled = true,
+  explainNoCandidate?: AccountFailoverCoordinator['explainNoCandidate'],
+) {
   const db = new Database(':memory:') as unknown as SqliteDriver;
   createProviderLimitLedgerSchema(db);
   const ledger = new ProviderLimitLedger(db);
@@ -43,6 +49,7 @@ function setup(plan: AccountFailoverPlan, outcome: AccountFailoverOutcome, parkE
       offer: (_params, to) => offered.push(to),
       shouldSwitchPreemptively: () => false,
       release: (id) => released.push(id),
+      ...(explainNoCandidate ? { explainNoCandidate } : {}),
     },
     emitSystemMessage: (_id, content) => messages.push(content),
   });
@@ -185,6 +192,46 @@ describe('InstanceProviderLimitHandler account failover', () => {
     expect(other.handler.maybeParkKnown(base)).toBe('skipped');
     h.db.close();
     other.db.close();
+  });
+
+  it('logs why it is not switching, and names the manual-only account in the hold note, before sending', () => {
+    const explain = vi.fn(() => ({
+      considered: [{ profileId: 'mine', vetoReason: 'automation-disallowed' as const }, { profileId: 'max-b', vetoReason: 'parked' as const }],
+      byHand: [{ id: 'mine', label: 'Mine' }] as never,
+    }));
+    const h = setup({ kind: 'none', reason: 'no-candidate' }, { outcome: 'not-switched', reason: 'no-candidate', considered: [] }, true, explain);
+    h.ledger.record({ provider: 'claude', model: null, accountProfileId: 'max-a', detectedAt: Date.now(), resumeAt: Date.now() + 60_000, source: 'usage-overage', instanceId: 'other' });
+    log.info.mockClear();
+
+    expect(h.handler.maybeParkKnown(base)).toBe('parked');
+    expect(explain).toHaveBeenCalledWith(expect.objectContaining({ instanceId: 'i1', exhaustedProfileId: 'max-a' }));
+    expect(log.info).toHaveBeenCalledWith('Not switching account; holding the session on its own account', {
+      instanceId: 'i1', provider: 'claude', fromProfileId: 'max-a', reason: 'no-candidate',
+      considered: ['mine:automation-disallowed', 'max-b:parked'], byHand: ['mine'],
+    });
+    expect(h.messages).toHaveLength(1);
+    expect(h.messages[0]).toContain('switch this session to Mine with the account button next to the model');
+    h.db.close();
+  });
+
+  it('logs a refusal that is not about candidates without naming accounts', () => {
+    const h = setup({ kind: 'none', reason: 'cooldown' }, { outcome: 'not-switched', reason: 'cooldown', considered: [] });
+    log.info.mockClear();
+    expect(h.handler.maybePark({ ...base, resetAtHint: Date.now() + 60_000 })).toBe('parked');
+    expect(log.info).toHaveBeenCalledWith('Not switching account; holding the session on its own account', {
+      instanceId: 'i1', provider: 'claude', fromProfileId: 'max-a', reason: 'cooldown',
+    });
+    h.db.close();
+  });
+
+  it('neither explains nor logs a refusal when the failed turn is not held (automatic resume off)', () => {
+    const explain = vi.fn(() => ({ considered: [], byHand: [] }));
+    const h = setup({ kind: 'none', reason: 'no-candidate' }, { outcome: 'not-switched', reason: 'no-candidate', considered: [] }, false, explain);
+    log.info.mockClear();
+    expect(h.handler.maybePark({ ...base, resetAtHint: Date.now() + 60_000 })).toBe('skipped');
+    expect(explain).not.toHaveBeenCalled();
+    expect(log.info).not.toHaveBeenCalledWith('Not switching account; holding the session on its own account', expect.anything());
+    h.db.close();
   });
 
   it('drops the coordinator switch state when the instance is released', () => {

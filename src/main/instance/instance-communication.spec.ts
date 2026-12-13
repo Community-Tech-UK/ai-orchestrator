@@ -1,6 +1,7 @@
 import type { InstanceInputContextDeliveredEvent } from '../../shared/types/input-context-delivery.types';
 import { EventEmitter } from 'events';
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
+import { OutputPublicationOrder } from './instance-communication-output-order';
 import type { CliAdapter } from '../cli/adapters/adapter-factory';
 import type { Instance, OutputMessage } from '../../shared/types/instance.types';
 import type { SessionDiffTracker } from './session-diff-tracker';
@@ -1960,6 +1961,79 @@ describe('InstanceCommunicationManager', () => {
     (adapter as unknown as EventEmitter).emit('status', 'idle');
 
     expect(onChildExit).toHaveBeenCalledWith(instance.id, instance, 0);
+  });
+
+  it('waits for output still queued when a child turn ends before notifying the parent (LT-1293)', async () => {
+    let publishHeld!: () => void;
+    const held = new Promise<void>((resolve) => { publishHeld = resolve; });
+    const pending = vi.spyOn(OutputPublicationOrder.prototype, 'pending').mockReturnValue(held);
+    onTestFinished(() => pending.mockRestore());
+    const adapter = new FakeAdapter('codex-cli') as unknown as CliAdapter;
+    const onChildExit = vi.fn();
+    adapters.set(instance.id, adapter);
+    instance.parentId = 'parent-1';
+    instance.status = 'busy';
+
+    manager = new InstanceCommunicationManager({
+      getInstance: (id) => (id === instance.id ? instance : undefined),
+      getAdapter: (id) => adapters.get(id),
+      setAdapter: (id, currentAdapter) => {
+        adapters.set(id, currentAdapter);
+      },
+      deleteAdapter: (id) => adapters.delete(id),
+      queueUpdate,
+      processOrchestrationOutput: vi.fn(),
+      onInterruptedExit: vi.fn().mockResolvedValue(undefined),
+      onChildExit,
+      ingestToRLM: vi.fn(),
+      ingestToUnifiedMemory: vi.fn(),
+    });
+
+    manager.setupAdapterEvents(instance.id, adapter);
+    (adapter as unknown as EventEmitter).emit('status', 'idle');
+    await Promise.resolve();
+    expect(onChildExit).not.toHaveBeenCalled();
+
+    publishHeld();
+    await held;
+    await Promise.resolve();
+    expect(onChildExit).toHaveBeenCalledWith(instance.id, instance, 0);
+  });
+
+  it('waits for output still queued when a child process exits before notifying the parent (LT-1293)', async () => {
+    let publishHeld!: () => void;
+    const held = new Promise<void>((resolve) => { publishHeld = resolve; });
+    const pending = vi.spyOn(OutputPublicationOrder.prototype, 'pending').mockReturnValue(held);
+    onTestFinished(() => pending.mockRestore());
+    const adapter = new FakeAdapter('claude-cli') as unknown as CliAdapter;
+    const onChildExit = vi.fn();
+    adapters.set(instance.id, adapter);
+    instance.parentId = 'parent-1';
+
+    manager = new InstanceCommunicationManager({
+      getInstance: (id) => (id === instance.id ? instance : undefined),
+      getAdapter: (id) => adapters.get(id),
+      setAdapter: (id, currentAdapter) => {
+        adapters.set(id, currentAdapter);
+      },
+      deleteAdapter: (id) => adapters.delete(id),
+      queueUpdate,
+      processOrchestrationOutput: vi.fn(),
+      onInterruptedExit: vi.fn().mockResolvedValue(undefined),
+      onChildExit,
+      ingestToRLM: vi.fn(),
+      ingestToUnifiedMemory: vi.fn(),
+    });
+
+    manager.setupAdapterEvents(instance.id, adapter);
+    (adapter as unknown as EventEmitter).emit('exit', 1, null);
+    await Promise.resolve();
+    expect(onChildExit).not.toHaveBeenCalled();
+
+    publishHeld();
+    await held;
+    await Promise.resolve();
+    expect(onChildExit).toHaveBeenCalledWith(instance.id, instance, 1);
   });
 
   it('does not notify child completion for the initial adapter idle status', () => {

@@ -139,6 +139,38 @@ describe('Plan Queue tool operation adoption routing', () => {
     expect(moved.queueHealth['notice']).toContain("the PC can't be reached");
   });
 
+  it('stops a Set aside agent being ticket-free before status returns a run of Linear tickets, and for no other run or caller', () => {
+    const coordinator = new PlanQueueCoordinator();
+    const clearTicketFreeMark = vi.fn();
+    vi.spyOn(coordinator, 'setAsideAgents', 'get').mockReturnValue({ clearTicketFreeMark } as never);
+    const run = (kind: 'plans' | 'tickets') => ({ id: kind, parentInstanceId: 'caller', kind, workspaceCwd: '/repo', status: 'running' as const, config: DEFAULT_PLAN_QUEUE_CONFIG.plans,
+      workerProvider: 'claude', relaxedSettings: [], startedAt: 1, endedAt: null, items: [] });
+    const getRunDto = vi.spyOn(coordinator, 'getRunDto');
+    vi.spyOn(coordinator, 'listRunDtos').mockReturnValue([run('plans')]);
+    vi.spyOn(coordinator, 'getAlerts').mockReturnValue([]);
+    const NOTHING = { count: 0, of: 0, share: null };
+    vi.spyOn(coordinator, 'getQueueHealth').mockReturnValue({
+      windowDays: 14, since: 0, attemptsLanded: NOTHING, documentsLanded: NOTHING, passesNotLanded: NOTHING, firstCheckPassed: NOTHING,
+      freeSlotToStart: { count: 0, medianMs: null }, checkTime: { count: 0, medianMs: null },
+      landingTime: { count: 0, medianMs: null, syncMs: null, mergeCheckMs: null, commitCheckMs: null, publishMs: null },
+      waiting: { waitingMs: 0, workingMs: 0, share: null }, setAsideRounds: { items: 0, rounds: 0 }, repeatFailingTests: [], lateFindings: { critical: 0, high: 0, medium: 0, low: 0 },
+    });
+    const operations = createPlanQueueToolOperations(() => coordinator);
+
+    getRunDto.mockReturnValue(run('plans'));
+    operations.status('agent', 'plans');
+    expect(clearTicketFreeMark).not.toHaveBeenCalled();
+
+    getRunDto.mockReturnValue(run('tickets'));
+    operations.status('agent', 'tickets');
+    expect(clearTicketFreeMark).toHaveBeenCalledWith('agent');
+
+    clearTicketFreeMark.mockClear();
+    vi.mocked(coordinator.listRunDtos).mockReturnValue([run('plans'), run('tickets')]);
+    operations.status('agent');
+    expect(clearTicketFreeMark).toHaveBeenCalledWith('agent');
+  });
+
   it('leaves the session-list stage out of plan_queue_status, which is already very large', () => {
     const coordinator = new PlanQueueCoordinator();
     const item = { id: 'item', runId: 'run', sourceRef: '/repo/a_plan.md', state: 'verifying' as const, round: 0, erroredRounds: 0,

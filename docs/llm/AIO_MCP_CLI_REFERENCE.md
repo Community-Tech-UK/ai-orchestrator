@@ -766,7 +766,28 @@ $AIO_MCP settings set maxConcurrentWorktrees 30 --json
 
 Hold lets running work finish and keeps new unattended work waiting. It survives a restart and never expires automatically.
 Release only releases Hold; it cannot resume a restart pause. Resume and Discard are actions for James in the Work
-panel. Status reports the phase, time and reason; it does not expose session notes.
+panel. Status reports the phase, time and reason; it does not expose session notes. On a Mac, James can also choose
+"Pause for restart…", "Restart Harness safely…", "Resume paused work…" and "Reload window" from the Harness menu or the
+Dock icon's menu. They run in the main process, so they work while the window is blank; the pause, restart and resume
+items ask him to confirm first and use the same pause and restart as the Work panel and `pause restart`. They do not depend on
+`agentSafeRestartEnabled`, which only governs agents.
+
+Outside a Harness session (a plain terminal or SSH, as the user who runs Harness), `aio-mcp pause` talks to Harness
+through an owner-only socket in the data folder instead of the session RPC:
+
+```bash
+aio-mcp pause status|pause-for-restart|restart|resume|reload-window [--data <folder>] [--json]
+```
+
+Inside a session the command is unchanged (status, hold, release, restart). The socket's file permissions cannot tell
+James from an agent running as the same user, so outside a session status, pause-for-restart and reload-window run
+freely, while restart and resume go ahead only when `agentSafeRestartEnabled` is on or James clicks Allow in a dialog on
+the Mac within 60 seconds. The dialog is attached to the Harness window (opened if need be), so Harness keeps working
+while it waits; only one such question is shown at a time, and a second request meanwhile is refused. Replies carry the
+phase, time, reason and a message, never notes or session identities. Not available on Windows. Outside a session the
+command is not on the path: the installed app has it at
+`/Applications/Harness.app/Contents/Resources/aio-mcp-cli/aio-mcp`, and a development build at
+`dist/aio-mcp-cli-sea/aio-mcp`.
 
 `pause restart` restarts Harness when that is safe, using the same pause as the Work panel's "Pause for restart": every
 session and queue run is stopped and saved, and Harness restarts once nothing is mid-turn. It returns at once; the

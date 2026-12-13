@@ -157,6 +157,9 @@ export class MagicPromptService {
     const model = resolveModelForTier('fast', cliType);
     // Copilot account routing: magic prompts pick a provider on the user's
     // behalf, so they carry the `internal` automatic origin.
+    // A Claude magic prompt is a plain completion: it only turns the supplied text into JSON, so it needs no
+    // tools, and it must leave nothing behind. That mode loads none of the user's settings, plugins or hooks
+    // (a plugin's SessionStart hook otherwise writes a session-env entry) and saves no transcript.
     const adapter = this.deps.createAdapter(
       cliType,
       await attachProviderRoutes(
@@ -168,7 +171,7 @@ export class MagicPromptService {
           yoloMode: false,
           timeout: MAGIC_PROMPT_TIMEOUT,
           maxBudgetUsd: cliType === 'claude' ? 0.25 : undefined,
-          noSessionPersistence: cliType === 'claude' ? true : undefined,
+          plainCompletion: cliType === 'claude' ? true : undefined,
         },
         'internal',
       ),

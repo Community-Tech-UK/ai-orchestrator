@@ -1,0 +1,32 @@
+2026-12-12T21:14:31.848Z [LOG] [Supervisor] Worker supervisor started {"maxRapidRestarts":5,"stableRuntimeMs":60000,"pid":679083}
+2026-12-12T21:14:31.851Z [LOG] [Supervisor] Worker child started {"pid":679234,"restarts":0}
+2026-12-12T21:14:32.114Z [LOG] [WorkerSelfUpdate] Automatic updates are on { repoRoot: '/tmp/aio-lt-queue-68049ecb-wau/checkout', buildCommit: 'f4d746f3' }
+2026-12-12T21:27:32.174Z [LOG] [WorkerSelfUpdate] Updating worker { from: 'f4d746f3', to: '7a38a6fe' }
+2026-12-12T21:27:32.894Z [LOG] [WorkerSelfUpdate] New bundle in place { commit: '7a38a6fe' }
+2026-12-12T21:27:32.894Z [LOG] [WorkerSelfUpdate] Restarting onto the new bundle { commit: '7a38a6fe' }
+2026-12-12T21:27:32.901Z [LOG] [Supervisor] Worker child exited to load an update — restarting {"ranMs":781052,"restarts":1}
+2026-12-12T21:27:33.403Z [LOG] [Supervisor] Worker child started {"pid":715889,"restarts":1}
+2026-12-12T21:27:33.613Z [LOG] [WorkerSelfUpdate] Automatic updates are on { repoRoot: '/tmp/aio-lt-queue-68049ecb-wau/checkout', buildCommit: '7a38a6fe' }
+2026-12-12T21:35:03.639Z [LOG] [WorkerSelfUpdate] Updating worker { from: '7a38a6fe', to: '52d18b74' }
+2026-12-12T21:35:04.064Z [WARN] [WorkerSelfUpdate] Update failed; the running worker is unchanged { target: '52d18b74', reason: 'build failed (exit 1): ✘ [ERROR] Unexpected ";"' }
+2026-12-12T21:40:33.655Z [LOG] [WorkerSelfUpdate] Updating worker { from: '7a38a6fe', to: 'fb8e14a4' }
+2026-12-12T21:40:34.287Z [LOG] [WorkerSelfUpdate] New bundle in place { commit: 'fb8e14a4' }
+2026-12-12T21:40:34.288Z [LOG] [WorkerSelfUpdate] Restarting onto the new bundle { commit: 'fb8e14a4' }
+2026-12-12T21:40:34.296Z [LOG] [Supervisor] Worker child exited to load an update — restarting {"ranMs":780894,"restarts":2}
+2026-12-12T21:40:34.798Z [LOG] [Supervisor] Worker child started {"pid":941069,"restarts":2}
+2026-12-12T21:40:35.024Z [LOG] [WorkerSelfUpdate] Automatic updates are on { repoRoot: '/tmp/aio-lt-queue-68049ecb-wau/checkout', buildCommit: 'fb8e14a4' }
+--- coordinator (test copy app.log)
+{"timestamp":1797110072133,"level":"info","subsystem":"RpcEventRouter","message":"Node registered via RPC","data":{"node":"lt-disposable-updater","nodeId":"41539940-64cc-45d9-ae92-ccf557140246","platform":"linux","address":"127.0.0.1"}}
+{"timestamp":1797110853621,"level":"info","subsystem":"WorkerNodeConnection","message":"Node re-registered within disconnect grace — treating as continuous session","data":{"node":"lt-disposable-updater","nodeId":"41539940-64cc-45d9-ae92-ccf557140246"}}
+{"timestamp":1797110853623,"level":"info","subsystem":"WorkerNodeRegistry","message":"Worker process restarted","data":{"node":"lt-disposable-updater","nodeId":"41539940-64cc-45d9-ae92-ccf557140246"}}
+{"timestamp":1797110853623,"level":"info","subsystem":"RpcEventRouter","message":"Node registered via RPC","data":{"node":"lt-disposable-updater","nodeId":"41539940-64cc-45d9-ae92-ccf557140246","platform":"linux","address":"127.0.0.1"}}
+{"timestamp":1797111635029,"level":"info","subsystem":"WorkerNodeConnection","message":"Node re-registered within disconnect grace — treating as continuous session","data":{"node":"lt-disposable-updater","nodeId":"41539940-64cc-45d9-ae92-ccf557140246"}}
+{"timestamp":1797111635032,"level":"info","subsystem":"WorkerNodeRegistry","message":"Worker process restarted","data":{"node":"lt-disposable-updater","nodeId":"41539940-64cc-45d9-ae92-ccf557140246"}}
+{"timestamp":1797111635032,"level":"info","subsystem":"RpcEventRouter","message":"Node registered via RPC","data":{"node":"lt-disposable-updater","nodeId":"41539940-64cc-45d9-ae92-ccf557140246","platform":"linux","address":"127.0.0.1"}}
+--- throwaway upstream history
+fb8e14a48 2026-12-12T21:36:04Z Revert "lt fixture: broken build"
+52d18b74e 2026-12-12T21:28:22Z lt fixture: broken build
+7a38a6fe4 2026-12-12T21:14:52Z lt fixture: ordinary change
+f4d746f31 2026-12-12T23:08:46+02:00 remote checks snapshot
+
+Linux x86_64

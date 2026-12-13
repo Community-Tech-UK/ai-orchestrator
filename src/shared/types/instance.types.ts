@@ -485,6 +485,8 @@ export interface Instance extends AutomationAuthorityScope {
   waitReason?: InstanceWaitReason;
   /** Live provider-owned background work; see {@link InstanceBackgroundWork}. */
   backgroundWork?: InstanceBackgroundWork;
+  /** When Claude's own pending wake-up is due (epoch ms); an idle session with this set is still waiting. */
+  wakeupDueAt?: number;
   /** Transient native helper activity for the currently attached adapter. */
   nativeHelpers?: NativeHelperSummary;
   /** Replacement instance id when this instance has been superseded by edit/fork. */
@@ -852,6 +854,7 @@ export function createInstance(config: InstanceCreateConfig): Instance {
 
   return {
     id: crypto.randomUUID(),
+    ...(config.watcherMuted ? { watcherMuted: true } : {}),
     displayName: config.displayName || (config.workingDirectory && config.workingDirectory.split(/[/\\]/).filter(Boolean).pop()) || `Instance ${now}`,
     createdAt: now,
     historyThreadId,

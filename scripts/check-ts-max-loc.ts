@@ -242,10 +242,12 @@ const ALLOWLIST: Record<string, number> = {
   // failure: atomic saveConversation write, the conversationWrites per-entry
   // queue that stops the startup backfill overwriting a fresh archive, and the
   // stale-temp sweep.
-  'src/main/history/history-manager.ts': 1735,
+  'src/main/history/history-manager.ts': 1737, // +2: the session watcher switch (watcherMuted) on an archived entry
   // Raised 708 -> 716 for the phone-app member restore policy (+11 lines of wiring: the decision itself lives in
   // history-restore-member.ts). The file was already at 755.
-  'src/main/history/history-restore-coordinator.ts': 678,
+  // Set to the file's real size (735). Main's copy was 728 against a recorded 678, already at the edge of the tolerance;
+  // the 7 lines here are the session watcher switch: a muted session stays muted when restored (policy type and one conditional).
+  'src/main/history/history-restore-coordinator.ts': 735,
   // Main process — indexing
   'src/main/indexing/benchmarks/benchmark-utils.ts': 820,
   'src/main/indexing/tree-sitter-chunker.ts': 716,
@@ -356,9 +358,10 @@ const ALLOWLIST: Record<string, number> = {
   // Raised 821 -> 875: earlier creep up to the slack edge plus the mint-time
   // canMintInstanceCapability option for crash-recovery spawns (2026-10-18).
   // Raised 875 -> 877: routing for `aio-mcp about` and `cost-history` (2026-12-09).
-  // Raised 877 -> 940: send_node_input option, dispatch case and context wiring (2026-12-09);
-  // the file was already at the edge of its slack.
-  'src/main/mcp/orchestrator-tools-rpc-server.ts': 940,
+  // Raised 877 -> 946 (2026-12-10): send_node_input option, dispatch case and context wiring, plus wiring for
+  // probe_test_browser_unshared_tab (option, field, two pass-throughs and one same-name dispatch case; the logic is in
+  // remote-node/test-browser-probe-service.ts). The file was already at the edge of its slack.
+  'src/main/mcp/orchestrator-tools-rpc-server.ts': 946,
   // Crossed 700 registering send_session_message / list_messageable_sessions
   // in the stdio forwarder's settings-gated tool list (2026-09-16).
   'src/main/mcp/orchestrator-tools-mcp-forwarder.ts': 707,
@@ -669,7 +672,7 @@ const ALLOWLIST: Record<string, number> = {
   // lock (+6 lines). The file was exactly 700 at HEAD; most of the growth to 706 is
   // other uncommitted Plan Queue work in the same working tree (retirements, active-work
   // checks, landing chain). Re-tighten once that work is committed and the file is split.
-  'src/main/plan-queue/plan-queue-item-flow.ts': 893, // +3 on top of main: critical and high findings only go back to the worker (oct-followups 4c); 706 -> 768: landing-wait wiring (step 4.2); +8: park a Harness stop without retrying it (Oct-2 Phase D Step 1); 776 -> 890: jobs on other computers wire in at start, spawn, turn end, hold, park, landing and discard (Plan Queue jobs on other computers, stage 3)
+  'src/main/plan-queue/plan-queue-item-flow.ts': 898, // 893 -> 898: a checker's review is stored before a job waiting for its capability repair is set aside (LT-1285); +3 on top of main: critical and high findings only go back to the worker (oct-followups 4c); 706 -> 768: landing-wait wiring (step 4.2); +8: park a Harness stop without retrying it (Oct-2 Phase D Step 1); 776 -> 890: jobs on other computers wire in at start, spawn, turn end, hold, park, landing and discard (Plan Queue jobs on other computers, stage 3)
 };
 
 function countLines(filePath: string): number {

@@ -9,10 +9,18 @@ describe('Claude self-wakeup parser', () => {
     expect(parseClaudeSelfWakeup('ScheduleWakeup', 'stub-tool', { delaySeconds: 90, reason: 'x'.repeat(150), prompt: 'PRIVATE_PROMPT_PLACEHOLDER' }, 1000))
       .toEqual({ kind: 'requested', toolUseId: 'stub-tool', requestedAt: 1000, delaySeconds: 90, dueAt: 91_000, reason: 'x'.repeat(120) });
   });
-  it('recognises stop and ignores refused/noop or unknown tools', () => {
+  it('recognises stop and ignores refused or unknown tools', () => {
     expect(parseClaudeSelfWakeup('ScheduleWakeup', 'stub', { stop: true }, 1)?.kind).toBe('stopped');
-    expect(parseClaudeSelfWakeup('ScheduleWakeup', 'stub', { noop: true, delaySeconds: 90 }, 1)).toBeNull();
+    expect(parseClaudeSelfWakeup('ScheduleWakeup', 'stub', { is_error: true, delaySeconds: 90 }, 1)).toBeNull();
     expect(parseClaudeSelfWakeup('Other', 'stub', { delaySeconds: 90 }, 1)).toBeNull();
+  });
+  it('counts a request marked noop, which only means nothing changed this round; Claude still wakes', () => {
+    expect(parseClaudeSelfWakeup('ScheduleWakeup', 'stub', { noop: true, delaySeconds: 60, reason: 'live check' }, 1000))
+      .toMatchObject({ kind: 'requested', delaySeconds: 60, dueAt: 61_000 });
+  });
+  it.each([[30, 60], [7200, 3600]])('clamps a %d second delay to %d seconds, as Claude does', (requested, applied) => {
+    expect(parseClaudeSelfWakeup('ScheduleWakeup', 'stub', { delaySeconds: requested }, 1000))
+      .toMatchObject({ delaySeconds: applied, dueAt: 1000 + applied * 1000 });
   });
   it.each([{}, { delaySeconds: -1 }, { delaySeconds: Number.NaN }, { delaySeconds: '90' }])('ignores invalid requests %j', input => {
     expect(parseClaudeSelfWakeup('ScheduleWakeup', 'stub', input, 1)).toBeNull();
@@ -29,8 +37,17 @@ describe('Claude adapter wakeup ingress', () => {
     feed(shape === 'assistant' ? { type: 'assistant', message: { content: [{ ...tool, type: 'tool_use' }] } } : { type: 'tool_use', tool });
     expect(event).toHaveBeenCalledOnce();
     expect(output).toHaveBeenCalledWith(expect.objectContaining({ type: 'system', content: expect.stringContaining('Claude asked to be woken at') }));
+    expect(output).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringMatching(/\(in 1\.5 minutes\)$/) }));
     expect(JSON.stringify(output.mock.calls)).not.toContain('PRIVATE_PROMPT_PLACEHOLDER');
     expect(JSON.stringify(event.mock.calls)).not.toContain('PRIVATE_PROMPT_PLACEHOLDER');
+  });
+  it('says "1 minute" for a one-minute wake-up', () => {
+    const adapter = new ClaudeCliAdapter();
+    const output = vi.fn();
+    adapter.on('output', output);
+    const tool = { id: 'stub-minute', name: 'ScheduleWakeup', input: { delaySeconds: 60, noop: true } };
+    (adapter as unknown as { processCliMessage(message: unknown): void }).processCliMessage({ type: 'tool_use', tool });
+    expect(output).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringMatching(/\(in 1 minute\)$/) }));
   });
 });
 

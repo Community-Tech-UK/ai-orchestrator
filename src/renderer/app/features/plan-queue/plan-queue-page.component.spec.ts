@@ -308,7 +308,7 @@ describe('PlanQueuePageComponent', () => {
     expect(radio.checked).toBe(true);
     expect(document.activeElement).toBe(radio);
     (cards[12].querySelector('.pq-question-submit') as HTMLButtonElement).click();
-    expect(store.answer).toHaveBeenCalledWith('second-run', 'b');
+    expect(store.answer).toHaveBeenCalledWith('second-run', { optionId: 'b' });
   });
 
   it('follows a new document on the mounted page, returns to Now and can show all questions again', async () => {
@@ -598,7 +598,7 @@ describe('PlanQueuePageComponent', () => {
     fixture.detectChanges();
     (fixture.nativeElement.querySelector('.pq-question-submit') as HTMLButtonElement).click();
 
-    expect(store.answer).toHaveBeenCalledWith('item-1', radio.value);
+    expect(store.answer).toHaveBeenCalledWith('item-1', { optionId: radio.value });
   });
 
   it('shows parked work and forwards a discard confirmation to store.control', async () => {
@@ -658,7 +658,7 @@ describe('PlanQueuePageComponent', () => {
     ]);
   });
 
-  it('starts every project\'s agent from Sort out all', async () => {
+  it('starts every project\'s agent from Go with your recommendations', async () => {
     fixture.componentInstance.onSortOutAll(['/a', '/b']);
     await fixture.whenStable();
     expect(store.startSetAsideAgent.mock.calls).toEqual([['/a'], ['/b']]);

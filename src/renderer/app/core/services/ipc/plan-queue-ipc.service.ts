@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import type {
   PlanQueueAlert,
+  PlanQueueAnswerChoice,
   PlanQueueHealth,
   PlanQueueControlPayload,
   PlanQueueKind,
@@ -87,9 +88,9 @@ export class PlanQueueIpcService {
     return (await this.api.planQueueStart(payload)) as IpcResponse<{ run: PlanQueueRunDto; excluded: string[] }>;
   }
 
-  async answer(itemId: string, optionId: string): Promise<IpcResponse<null>> {
+  async answer(itemId: string, choice: PlanQueueAnswerChoice): Promise<IpcResponse<null>> {
     if (!this.api) return notInElectron();
-    return (await this.api.planQueueAnswer({ itemId, optionId })) as IpcResponse<null>;
+    return (await this.api.planQueueAnswer({ itemId, ...choice })) as IpcResponse<null>;
   }
 
   async control(payload: PlanQueueControlPayload): Promise<IpcResponse<null>> {

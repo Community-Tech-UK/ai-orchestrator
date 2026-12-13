@@ -27,6 +27,7 @@ import type { BrowserGatewayContext } from './browser-gateway-service-types';
 import type { BrowserMutationEffectVerifier } from './browser-mutation-effect-verifier';
 import type { PuppeteerBrowserDriver } from './puppeteer-browser-driver';
 import { classifyPressKeyAction } from './browser-action-classifier';
+import type { PressInterruptionClaim } from './browser-live-test-press-interruption';
 import {
   normalizePressKeyResult,
   normalizeSetViewportResult,
@@ -45,7 +46,12 @@ export interface BrowserInputControlDeps {
     payload?: Record<string, unknown>,
     timeoutMs?: number,
     onJournaled?: (seq: number) => void,
+    beforeDispatch?: () => void,
+    onQueued?: (commandId: string) => void,
+    onReceived?: () => void,
   ) => Promise<unknown>;
+  /** Live-test copy only: the plan, if any, that cuts this tab's relay while the press runs. */
+  claimPressInterruption?: (profileId: string, targetId: string) => PressInterruptionClaim | undefined;
   recordFinalMutationFailure: (
     attachment: BrowserExistingTabAttachment,
     seq: number | undefined,
@@ -211,6 +217,7 @@ async function pressKey(
   }
   rememberPressKeyOutcome(dedupeKey, { state: 'started' });
 
+  let interruption: PressInterruptionClaim | undefined;
   try {
     const existingTab = deps.getExistingTab(request.profileId, request.targetId);
     const effectExpectation = deps.effectVerifier.expectationFor(request);
@@ -223,11 +230,25 @@ async function pressKey(
     let journalSeq: number | undefined;
     let data: BrowserPressKeyResult;
     if (existingTab) {
-      const raw = await deps.sendCommand(existingTab, 'press_key', {
+      interruption = deps.claimPressInterruption?.(request.profileId, request.targetId);
+      const sent = deps.sendCommand(existingTab, 'press_key', {
         key: request.key,
         ...(request.modifiers?.length ? { modifiers: request.modifiers } : {}),
         ...(request.idempotencyKey ? { idempotencyKey: request.idempotencyKey } : {}),
-      }, undefined, (seq) => { journalSeq = seq; });
+      }, undefined, (seq) => { journalSeq = seq; }, undefined, undefined, interruption?.onReceived);
+      let raw: unknown;
+      if (interruption) {
+        // A late result from the extension is discarded once the live-test relay drop has fired.
+        sent.catch(() => undefined);
+        raw = await Promise.race([
+          sent,
+          interruption.relayDropped.then((): never => {
+            throw new Error('press_key result lost: live-test relay drop');
+          }),
+        ]);
+      } else {
+        raw = await sent;
+      }
       data = normalizePressKeyResult(raw);
     } else {
       data = await deps.driver.pressKey(
@@ -237,6 +258,7 @@ async function pressKey(
         request.modifiers ?? [],
       );
     }
+    interruption?.settled(data.applied === true ? 'applied' : 'not_applied');
     // A suppression reported by the EXECUTING side (extension memory hit after
     // a coordinator restart) carries the same guarantee as the coordinator
     // dedupe branch: no press happened, and an unfinished/failed original must
@@ -314,6 +336,7 @@ async function pressKey(
     // The key is burned even on failure: the press may have partially
     // dispatched, so a same-key retry must not re-fire it.
     rememberPressKeyOutcome(dedupeKey, { state: 'failed' });
+    interruption?.settled('failed');
     return deps.actionGuard.mutationFailed(
       request, 'press_key', 'browser.press_key', prepared, error,
     ) as BrowserGatewayResult<BrowserPressKeyResult | null>;

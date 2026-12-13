@@ -27,6 +27,7 @@ import { RPC_ERROR_CODES } from '../../remote-node/worker-node-rpc';
 import { IdleMonitor } from './idle-monitor';
 import { InstanceStateMachine } from '../instance-state-machine';
 import type { ActivityStateDetector } from '../../providers/activity-state-detector';
+import { getSelfWakeupTracker, SelfWakeupTracker } from '../self-wakeup-tracker';
 
 describe('RuntimeReconciler remote model changes', () => {
   beforeEach(() => { registry.removeAllListeners(); worker.capability = 1; _resetAdapterLoansForTesting(); });
@@ -71,6 +72,27 @@ describe('RuntimeReconciler remote model changes', () => {
       expect(h.sendRpc.mock.calls[2][2].message).toContain('REPLAY HISTORY');
       expect(h.instance.currentModel).toBe('opus'); expect(h.old.isRunning()).toBe(false);
     } finally { h.cleanup(); }
+  });
+  it('reports Claude\'s wake-up as lost, because the worker replaces the process without an exit reaching here', async () => {
+    const h = await harness();
+    const now = Date.now();
+    getSelfWakeupTracker().observe(h.instance.id, { kind: 'requested', toolUseId: 'remote-wake', requestedAt: now, delaySeconds: 600, dueAt: now + 600_000, reason: '' });
+    try {
+      await h.reconciler.applyRuntimeChange(h.instance.id, { provider: 'claude', model: 'opus', reasoningEffort: 'high' });
+      expect(getSelfWakeupTracker().hasPending(h.instance.id)).toBe(false);
+      expect(h.deps.emitSystemNotice).toHaveBeenCalledWith(h.instance, 'Claude stopped running before its wake-up was due, so the wake-up will not happen.');
+    } finally { h.cleanup(); SelfWakeupTracker._resetForTesting(); }
+  });
+  it('keeps Claude\'s wake-up when the worker refuses before replacing the process', async () => {
+    const h = await harness(); h.sendRpc.mockRejectedValueOnce(new Error(`RPC error ${RPC_ERROR_CODES.MODEL_CHANGE_REJECTED}: A turn is still running.`));
+    const now = Date.now();
+    getSelfWakeupTracker().observe(h.instance.id, { kind: 'requested', toolUseId: 'kept-wake', requestedAt: now, delaySeconds: 600, dueAt: now + 600_000, reason: '' });
+    try {
+      await expect(h.reconciler.applyRuntimeChange(h.instance.id, { provider: 'claude', model: 'opus' })).rejects.toThrow(/still running/);
+      expect(h.current()).toBe(h.old);
+      expect(getSelfWakeupTracker().hasPending(h.instance.id)).toBe(true);
+      expect(h.deps.emitSystemNotice).not.toHaveBeenCalledWith(h.instance, expect.stringContaining('wake-up will not happen'));
+    } finally { h.cleanup(); SelfWakeupTracker._resetForTesting(); }
   });
   it('retains native session continuity for a resumable non-Claude provider', async () => {
     const h = await harness('codex');

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-27-plan-queue-account-rules_livetest.md",
+      "sha256": "39caa6976797eee589d377ffe39080579a7c558b9f6db1692644afc98685ca3a",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-27-plan-queue-account-rules_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-27-plan-queue-account-rules_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-27-plan-queue-account-rules_livetest_completed.md",
+      "sha256": "39caa6976797eee589d377ffe39080579a7c558b9f6db1692644afc98685ca3a"
+    }
+  ]
+}

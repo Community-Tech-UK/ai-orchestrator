@@ -6,6 +6,16 @@ import type { RuntimeDiff, RuntimeReconcilerDeps } from './runtime-reconciler.ty
 import { hasRemoteRpcErrorCode } from '../../cli/adapters/remote-model-change-rpc';
 import { RPC_ERROR_CODES } from '../../remote-node/worker-node-rpc';
 import { isAdapterStopping } from '../../providers/adapter-stop-state';
+import { getSelfWakeupTracker } from '../self-wakeup-tracker';
+
+/**
+ * Once the worker has replaced the process, Claude's wake-up timer has gone with it, and no exit reaches this side to
+ * say so. A refusal before teardown keeps the old process, and its timer, running.
+ */
+function reportLostWakeup(deps: RuntimeReconcilerDeps, instance: Instance): void {
+  const lostWakeup = getSelfWakeupTracker().endSession(instance.id);
+  if (lostWakeup) deps.emitSystemNotice(instance, lostWakeup.content);
+}
 
 export function prepareRemoteModelChange(
   deps: RuntimeReconcilerDeps,
@@ -32,9 +42,11 @@ export function prepareRemoteModelChange(
       try {
         const pid = await oldAdapter.changeModel(adapter);
         mayRetry = true;
+        reportLostWakeup(deps, instance);
         return pid;
       } catch (error) {
         mayRetry = hasRemoteRpcErrorCode(error, RPC_ERROR_CODES.MODEL_CHANGE_FAILED_AFTER_TEARDOWN);
+        if (mayRetry) reportLostWakeup(deps, instance);
         throw error;
       }
     },

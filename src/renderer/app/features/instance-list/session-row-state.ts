@@ -7,9 +7,10 @@ export type SessionRowState = 'needs-you' | 'working' | 'failed' | 'finished' | 
  * `hasUnreadCompletion` flag: set when a turn ends while the session is not
  * open, cleared when it is opened, so `finished` and `failed` last only until
  * the session has been looked at. This renames no session status; it names the
- * unread mark that used to be a dot. `working` covers every reason the row
- * draws a ring on its badge (a turn, a loop, background work), so a ring never
- * shows beside the Needs-you dot or a Finished word.
+ * unread mark (a blue dot for Finished, the word Failed). `working` covers
+ * every reason the row draws a ring on its badge (a turn, a loop, background
+ * work, a pending wake-up), so a ring never shows beside the Needs-you dot or
+ * the Finished dot.
  */
 export function sessionRowState(input: {
   needsYou: boolean;

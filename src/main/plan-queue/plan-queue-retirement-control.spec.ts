@@ -238,7 +238,7 @@ it('Pause does not lose the old worker when sendInput fails before replacement',
     instances.live.delete(id);
   });
   vi.spyOn(coordinator, 'requestPump').mockImplementation(() => undefined);
-  const answering = coordinator.answer(item.id, 'continue').catch(error => error);
+  const answering = coordinator.answer(item.id, { optionId: 'continue' }).catch(error => error);
   await vi.waitFor(() => expect(instances.terminateInstance).toHaveBeenCalledWith('worker', true), waitBudget);
   const pausing = control('pause');
   const rejected = expect(pausing).rejects.toThrow('old worker stop failed');

@@ -103,6 +103,7 @@ vi.mock('../../runtime/operation-deadline', async (importOriginal) => {
 import { InterruptRespawnHandler } from './interrupt-respawn-handler';
 import { INTERRUPT_RESTARTED_NOTICE, INTERRUPT_SETTLED_NOTICE } from '../../../shared/copy/interrupt-copy';
 import { RuntimeReconciler } from './runtime-reconciler';
+import { getSelfWakeupTracker, SelfWakeupTracker } from '../self-wakeup-tracker';
 import type { RuntimeReconcilerDeps } from './runtime-reconciler.types';
 
 // ── Fake helpers ──────────────────────────────────────────────────────────────
@@ -808,12 +809,21 @@ describe('InterruptRespawnHandler recovery replay', () => {
       transitions: [],
     };
     const handler = new InterruptRespawnHandler(makeDeps(state));
+    const now = Date.now();
+    getSelfWakeupTracker().observe('inst-1', { kind: 'requested', toolUseId: 'live-wake', requestedAt: now, delaySeconds: 600, dueAt: now + 600_000, reason: '' });
 
-    await handler.respawnAfterUnexpectedExit('inst-1');
+    try {
+      await handler.respawnAfterUnexpectedExit('inst-1');
+    } finally {
+      SelfWakeupTracker._resetForTesting();
+    }
 
     expect(previousAdapter.removeAllListeners).toHaveBeenCalled();
     expect(previousAdapter.terminate).toHaveBeenCalledWith(true);
     expect(release).toHaveBeenCalledOnce();
+    // The killed process took Claude's wake-up timer with it, and its exit no longer reaches the exit handler.
+    expect(instance.outputBuffer.map((message) => message.content))
+      .toContain('Claude stopped running before its wake-up was due, so the wake-up will not happen.');
   });
 
   it.each([
@@ -854,8 +864,16 @@ describe('InterruptRespawnHandler recovery replay', () => {
       transitions: [],
     };
     const handler = new InterruptRespawnHandler(makeDeps(state));
+    const now = Date.now();
+    getSelfWakeupTracker().observe('inst-1', { kind: 'requested', toolUseId: 'live-wake', requestedAt: now, delaySeconds: 600, dueAt: now + 600_000, reason: '' });
 
-    await handler.respawnAfterInterrupt('inst-1');
+    try {
+      await handler.respawnAfterInterrupt('inst-1');
+      // Only the live-process teardown loses the wake-up here; an exited CLI already went through the exit handler.
+      expect(getSelfWakeupTracker().hasPending('inst-1')).toBe(!torn);
+    } finally {
+      SelfWakeupTracker._resetForTesting();
+    }
 
     expect(calls).toEqual(torn ? ['removeAllListeners', 'terminate', 'spawn'] : ['spawn']);
     if (torn) expect(previousAdapter.terminate).toHaveBeenCalledWith(true);

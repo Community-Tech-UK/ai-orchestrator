@@ -20,6 +20,27 @@ describe('accountFailoverNote', () => {
     expect(accountFailoverNote({ ...notSwitched, reason: 'busy' }, true)?.content).not.toMatch(/No other account/);
   });
 
+  it('names the accounts the user can still pick when none can take over automatically', () => {
+    const noneLeft = { outcome: 'not-switched' as const, reason: 'no-candidate' as const, considered: [], byHand: ['ClaudeSUAS'] };
+    expect(accountFailoverNote(noneLeft, true)?.content).toBe('No other account can take over automatically, so this session is parked '
+      + 'and will resume when the limit lifts. To carry on now, switch this session to ClaudeSUAS with the account button next to the model; '
+      + 'Harness uses ClaudeSUAS only when you pick it.');
+    expect(accountFailoverNote(noneLeft, false)?.content).toMatch(/only when you pick it\. Then send your message again\.$/);
+    expect(accountFailoverNote({ ...noneLeft, byHand: [] }, false)?.content)
+      .toBe('Usage limit reached, and no other account can take over automatically right now.');
+  });
+
+  it('points to the account button next to the model, never the session header', () => {
+    for (const note of [
+      accountFailoverNote({ outcome: 'offered', toProfileId: 'max-b' }, true),
+      accountFailoverNote({ outcome: 'offered', toProfileId: 'max-b' }, false),
+      accountFailoverNote({ outcome: 'not-switched', reason: 'sign-in-unchecked', considered: [] }, true),
+    ]) {
+      expect(note?.content).toContain('account button next to the model');
+      expect(note?.content).not.toContain('session header');
+    }
+  });
+
   it('blames a busy computer, not a lack of accounts, when sign-in checks ran out of time', () => {
     const unchecked = { outcome: 'not-switched' as const, reason: 'sign-in-unchecked' as const, considered: [] };
     const parked = accountFailoverNote(unchecked, true);
@@ -27,7 +48,7 @@ describe('accountFailoverNote', () => {
     expect(parked?.content).toMatch(/parked and will resume when the limit lifts/);
     expect(parked?.content).not.toMatch(/No other account/);
     expect(parked?.metadata).toEqual({ providerLimitParked: true, accountFailover: true, accountFailoverOutcome: 'sign-in-unchecked' });
-    expect(accountFailoverNote(unchecked, false)?.content).toMatch(/Switch accounts from the session header in a moment/);
+    expect(accountFailoverNote(unchecked, false)?.content).toMatch(/Switch accounts with the account button next to the model in a moment/);
   });
 
   it('never leaves an offer that arrived mid-switch without a note', () => {

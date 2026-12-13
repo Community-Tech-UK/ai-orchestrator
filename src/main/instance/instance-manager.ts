@@ -1436,6 +1436,7 @@ export class InstanceManager extends EventEmitter {
     update: {
       waitReason?: import('../../shared/types/instance.types').InstanceWaitReason | null;
       backgroundWork?: import('../../shared/types/instance.types').InstanceBackgroundWork | null;
+      wakeupDueAt?: number | null;
     },
   ): void {
     const instance = this.state.getInstance(instanceId);
@@ -1443,7 +1444,9 @@ export class InstanceManager extends EventEmitter {
     this.state.queueUpdate(
       instanceId, instance.status, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
       update.waitReason,
-      update.backgroundWork !== undefined ? { backgroundWork: update.backgroundWork } : undefined,
+      update.backgroundWork !== undefined || update.wakeupDueAt !== undefined
+        ? { backgroundWork: update.backgroundWork, wakeupDueAt: update.wakeupDueAt }
+        : undefined,
     );
   }
 
@@ -2325,6 +2328,9 @@ export class InstanceManager extends EventEmitter {
     const child = await this.createInstance({
       workingDirectory: command.workingDirectory || parent.workingDirectory,
       displayName: command.name || `Child of ${parent.displayName}`,
+      // A name the parent chose is kept, as engine-named sessions are; the
+      // auto-titler would otherwise replace it from the child prompt's heading.
+      ...(command.name ? { isRenamed: true } : {}),
       parentId: parentId,
       initialPrompt: childPrompt,
       yoloMode: command.yoloMode === true, ...(command.hardened === true ? { hardened: true } : {}),

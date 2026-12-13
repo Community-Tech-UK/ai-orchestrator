@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-03-aux-llm-lmstudio-dual-gpu_livetest.md",
+      "sha256": "01c8e20bb1ea128be651df2ab65c3efa5df3a4019dbba01d8966ae276a76641a",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-03-aux-llm-lmstudio-dual-gpu_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-03-aux-llm-lmstudio-dual-gpu_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-03-aux-llm-lmstudio-dual-gpu_livetest_completed.md",
+      "sha256": "92bd51f57fb95f23bbd45210f04dbbee87b30242047d6c44c3a61845c0270c3b"
+    }
+  ]
+}

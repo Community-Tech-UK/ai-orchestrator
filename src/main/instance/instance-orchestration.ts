@@ -645,7 +645,7 @@ export class InstanceOrchestrationManager {
           );
 
 	          const summary = await storage.getChildSummary(childId);
-	          callback(summary);
+	          callback(ownedByEngine(child, false) ? summary : null); // Other helpers' results go with their completion (LT-1293).
 	          emitPluginHook('orchestration.child.result.reported', {
 	            parentId: child.parentId,
 	            childId,

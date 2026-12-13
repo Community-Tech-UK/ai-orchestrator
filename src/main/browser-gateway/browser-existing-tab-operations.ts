@@ -4,9 +4,8 @@ import type { BrowserExtensionCommandName,
   BrowserExtensionCommandStore } from './browser-extension-command-store';
 import { BROWSER_EXTENSION_CHANNEL_RECOVERY_WAIT_MS,
   browserExtensionQueueKeyForNode } from './browser-extension-command-store';
-import type { BrowserExtensionTabAttachOptions,
-  BrowserExtensionTabStore } from './browser-extension-tab-store';
-import { extensionCommandTargetForAttachment } from './browser-extension-tab-store';
+import type { BrowserExtensionTabStore } from './browser-extension-tab-store';
+import { extensionCommandTargetForAttachment, refreshTabAttachOptions } from './browser-extension-tab-store';
 import type { BrowserGrantStore } from './browser-grant-store';
 import type { BrowserApprovalStore } from './browser-approval-store';
 import type { BrowserGatewayResultInput } from './browser-gateway-result';
@@ -247,10 +246,11 @@ export class BrowserExistingTabOperations {
     onJournaled?: (seq: number) => void,
     beforeDispatch?: () => void,
     onQueued?: (commandId: string) => void,
+    onReceived?: () => void,
   ): Promise<unknown> {
     const sentinel = this.deps.persistenceSentinel;
     if (!sentinel || !isAppStateMutatingCommand(command)) {
-      return this.dispatchCommand(attachment, command, payload, timeoutMs, beforeDispatch, onQueued);
+      return this.dispatchCommand(attachment, command, payload, timeoutMs, beforeDispatch, onQueued, onReceived);
     }
     // Channel first: an unreachable node fails fast with the channel error —
     // scanning a dead channel would only add a slow, misleading timeout.
@@ -271,7 +271,7 @@ export class BrowserExistingTabOperations {
       attachment,
       command,
       payload,
-      () => this.dispatchCommand(attachment, command, payload, timeoutMs, beforeDispatch, onQueued),
+      () => this.dispatchCommand(attachment, command, payload, timeoutMs, beforeDispatch, onQueued, onReceived),
     );
   }
 
@@ -309,6 +309,7 @@ export class BrowserExistingTabOperations {
     timeoutMs = 30_000,
     beforeDispatch?: () => void,
     onQueued?: (commandId: string) => void,
+    onReceived?: () => void,
   ): Promise<unknown> {
     try {
       this.ensureChannelReachable(attachment);
@@ -334,6 +335,7 @@ export class BrowserExistingTabOperations {
       executionTimeoutMs: timeoutMs,
       undeliveredWaitMs,
       ...(onQueued ? { onQueued } : {}),
+      ...(onReceived ? { onReceived } : {}),
       ...(beforeDispatch ? { beforeDelivery: beforeDispatch } : {}),
       describeChannelState: () => ({
         active: attachment.nodeId
@@ -496,8 +498,7 @@ export class BrowserExistingTabOperations {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      // A cached copy would hide the pop-up now holding the page.
-      if (!useCachedFallback || message.startsWith('browser_dialog_open')) {
+      if (!useCachedFallback || cachedCopyMustNotAnswer(message)) {
         return this.deps.result({
           context: request,
           profileId: attachment.profileId,
@@ -596,8 +597,8 @@ export class BrowserExistingTabOperations {
         data: value,
       });
     } catch (error) {
-      if (!attachment.screenshotBase64) {
-        const message = error instanceof Error ? error.message : String(error);
+      const message = error instanceof Error ? error.message : String(error);
+      if (!attachment.screenshotBase64 || cachedCopyMustNotAnswer(message)) {
         return this.deps.result({
           context: request,
           profileId: attachment.profileId,
@@ -610,7 +611,9 @@ export class BrowserExistingTabOperations {
           reason: message === 'browser_extension_screenshot_result_invalid'
             ? 'existing_tab_screenshot_unavailable'
             : message,
-          summary: `Existing-tab live screenshot failed and no cached screenshot is available: ${message}`,
+          summary: attachment.screenshotBase64
+            ? `Existing-tab live screenshot failed: ${message}`
+            : `Existing-tab live screenshot failed and no cached screenshot is available: ${message}`,
           origin: originDecision.origin,
           url: attachment.url,
           data: null,
@@ -664,20 +667,14 @@ export class BrowserExistingTabOperations {
   }
 }
 
-/** Re-attach under the same node and Chrome profile as the tab being refreshed. */
-function refreshTabAttachOptions(
-  attachment: BrowserExistingTabAttachment,
-): BrowserExtensionTabAttachOptions | undefined {
-  if (!attachment.nodeId && !attachment.nodeName && !attachment.extensionInstanceId) {
-    return undefined;
-  }
-  return {
-    ...(attachment.nodeId ? { nodeId: attachment.nodeId } : {}),
-    ...(attachment.nodeName ? { nodeName: attachment.nodeName } : {}),
-    ...(attachment.extensionInstanceId
-      ? { extensionInstanceId: attachment.extensionInstanceId }
-      : {}),
-  };
+/**
+ * A refusal the cached copy must not answer in place of the live tab: a pop-up
+ * now holding the page, or a tab another session holds. The tab list sends
+ * every tab's page text to every connected Harness, so answering from the
+ * cache would hand one session a tab another session holds.
+ */
+function cachedCopyMustNotAnswer(message: string): boolean {
+  return message.startsWith('browser_dialog_open') || message.startsWith('browser_tab_held_by_another_session');
 }
 
 function extensionCommandCallerTimeoutMs(executionTimeoutMs: number): number {

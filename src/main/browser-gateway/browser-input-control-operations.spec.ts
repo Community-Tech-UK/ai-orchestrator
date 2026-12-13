@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeGrant, makeService } from './browser-gateway-service.test-helpers';
+import type { WorkerNodeInfo } from '../../shared/types/worker-node.types';
+import { BrowserLiveTestPressInterruption } from './browser-live-test-press-interruption';
 import {
   WINDOW_VIEWPORT_UNSUPPORTED_MANAGED_REASON,
   ZOOM_UNSUPPORTED_MANAGED_REASON,
@@ -802,5 +804,120 @@ describe('browser input control operations', () => {
       });
       expect(audits.at(-1)?.summary).toContain('Could not restore');
     });
+  });
+});
+
+describe('browser.press_key interrupted by a live-test relay drop', () => {
+  const pressRequest = (idempotencyKey: string, targetId = fixtureTab.targetId) => ({
+    instanceId: 'instance-1',
+    provider: 'copilot' as const,
+    profileId: fixtureTab.profileId,
+    targetId,
+    key: 'Tab' as const,
+    idempotencyKey,
+  });
+
+  function armedService(sendCommand: (request: { onReceived?: () => void }) => Promise<unknown>) {
+    const dropRelay = vi.fn(() => true);
+    const control = new BrowserLiveTestPressInterruption({
+      getTab: () => ({ nodeId: 'node-1', url: 'http://127.0.0.1:4567/fixture' }),
+      getNode: () => ({
+        id: 'node-1', name: 'disposable',
+        capabilities: { extensionRelay: { enabled: true, testBrowser: { state: 'running' } } },
+      } as unknown as WorkerNodeInfo),
+      dropRelay,
+    });
+    const { service } = makeService({
+      existingTab: fixtureTab,
+      extensionCommandStore: { sendCommand },
+      grants: [inputGrant()],
+    });
+    service.setLiveTestPressInterruption(control);
+    return { service, control, dropRelay };
+  }
+
+  it('fails without applied:true when the relay drops mid-press, and suppresses a same-key retry', async () => {
+    const sendCommand = vi.fn(async (request: { onReceived?: () => void }) => {
+      // The extension acknowledges, starts pressing, and the worker connection is cut.
+      request.onReceived?.();
+      throw new Error('Remote browser extension node disconnected: node-1');
+    });
+    const { service, control, dropRelay } = armedService(sendCommand);
+    control.arm({ profileId: fixtureTab.profileId, targetId: fixtureTab.targetId });
+
+    const first = await service.pressKey(pressRequest('lt-inflight-retry'));
+
+    expect(first.outcome).toBe('failed');
+    expect(first.data?.applied).not.toBe(true);
+    expect(dropRelay).toHaveBeenCalledTimes(1);
+    expect(control.status()).toMatchObject({ state: 'finished', relayDropped: true, pressOutcome: 'failed' });
+
+    const retry = await service.pressKey(pressRequest('lt-inflight-retry'));
+
+    expect(sendCommand).toHaveBeenCalledTimes(1);
+    expect(retry).toMatchObject({ outcome: 'failed', reason: 'press_key_prior_attempt_outcome_unknown' });
+    expect(retry.data).toMatchObject({ applied: false, deduplicated: true });
+  });
+
+  it('fails the press even when the extension result still arrives after the relay was cut', async () => {
+    // Closing the socket does not reject a pending command: the worker reconnects inside its
+    // grace window and the extension's late result (applied:true) is still delivered.
+    let deliverLateResult: (value: unknown) => void = () => undefined;
+    const sendCommand = vi.fn((request: { onReceived?: () => void }) => new Promise<unknown>((resolve) => {
+      deliverLateResult = resolve;
+      request.onReceived?.();
+    }));
+    const { service, control, dropRelay } = armedService(sendCommand);
+    control.arm({ profileId: fixtureTab.profileId, targetId: fixtureTab.targetId });
+
+    const pending = service.pressKey(pressRequest('lt-inflight-late-result'));
+    await vi.waitFor(() => expect(dropRelay).toHaveBeenCalledTimes(1));
+    deliverLateResult({ applied: true, key: 'Tab', modifiers: [] });
+    const first = await pending;
+
+    expect(first.outcome).toBe('failed');
+    expect(first.data?.applied).not.toBe(true);
+    expect(control.status()).toMatchObject({ state: 'finished', relayDropped: true, pressOutcome: 'failed' });
+
+    const retry = await service.pressKey(pressRequest('lt-inflight-late-result'));
+    expect(sendCommand).toHaveBeenCalledTimes(1);
+    expect(retry).toMatchObject({ outcome: 'failed', reason: 'press_key_prior_attempt_outcome_unknown' });
+    expect(retry.data).toMatchObject({ applied: false, deduplicated: true });
+  });
+
+  it('presses normally, without a hook, when nothing is armed', async () => {
+    const sendCommand = vi.fn(async (_request: { onReceived?: () => void }) => ({ applied: true, key: 'Tab', modifiers: [] }));
+    const { service, dropRelay } = armedService(sendCommand);
+
+    const result = await service.pressKey(pressRequest('lt-inflight-unarmed'));
+
+    expect(result).toMatchObject({ outcome: 'succeeded' });
+    expect(sendCommand.mock.calls[0][0].onReceived).toBeUndefined();
+    expect(dropRelay).not.toHaveBeenCalled();
+  });
+
+  it('leaves the plan armed when the press is for a different tab', async () => {
+    const other = { ...fixtureTab, targetId: 'existing-tab:7:99:target', tabId: 99 };
+    const sendCommand = vi.fn(async (_request: { onReceived?: () => void }) => ({ applied: true, key: 'Tab', modifiers: [] }));
+    const { service, control, dropRelay } = armedService(sendCommand);
+    control.arm({ profileId: fixtureTab.profileId, targetId: other.targetId });
+
+    await service.pressKey(pressRequest('lt-inflight-other'));
+
+    expect(dropRelay).not.toHaveBeenCalled();
+    expect(control.status()?.state).toBe('armed');
+  });
+
+  it('a gateway with no live-test control never hands the extension a hook', async () => {
+    const sendCommand = vi.fn(async (_request: { onReceived?: () => void }) => ({ applied: true, key: 'Tab', modifiers: [] }));
+    const { service } = makeService({
+      existingTab: fixtureTab,
+      extensionCommandStore: { sendCommand },
+      grants: [inputGrant()],
+    });
+
+    await service.pressKey(pressRequest('lt-inflight-normal-app'));
+
+    expect(sendCommand.mock.calls[0][0].onReceived).toBeUndefined();
   });
 });

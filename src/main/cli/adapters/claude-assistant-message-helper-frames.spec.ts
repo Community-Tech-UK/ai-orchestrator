@@ -35,11 +35,23 @@ describe('helper frames and the main thread context', () => {
     expect(contexts).toEqual([210_010]);
   });
 
-  it('still shows the helper as activity', () => {
+  it('shows the helper output without marking the session busy', () => {
     const host = makeHost();
     run(host, frame(12_000, 'toolu_helper'));
-    expect(host.emitted.map(([event]) => event)).toContain('status');
+    expect(host.emitted.map(([event]) => event)).not.toContain('status');
     expect(host.emitted.map(([event]) => event)).toContain('output');
     expect(host.hasPerCallUsageThisTurn).toBe(false);
+  });
+
+  it('leaves an ended main turn idle while a background helper keeps working', () => {
+    const host = makeHost();
+    run(host, frame(20_000));
+    expect(host.emitted.filter(([event]) => event === 'status')).toEqual([['status', 'busy']]);
+    host.emitted.length = 0;
+    // The main turn's result has set the session idle; the background helper's frames arrive afterwards.
+    run(host, frame(12_000, 'toolu_background_helper'));
+    run(host, frame(13_000, 'toolu_background_helper'));
+    expect(host.emitted.filter(([event]) => event === 'status')).toEqual([]);
+    expect(host.emitted.filter(([event]) => event === 'output')).toHaveLength(2);
   });
 });

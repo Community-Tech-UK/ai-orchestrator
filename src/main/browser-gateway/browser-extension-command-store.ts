@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { getLogger } from '../logging/logger';
 import {
   formatDeliveredCommandTimeout, isOriginBoundCredentialCommand, isBrowserExtensionCommandId,
-  isDeviceLoginCommand, hasSynchronousAuthority,
+  isDeviceLoginCommand, hasSynchronousAuthority, runReceivedHook,
   type CommandPoller, type PendingCommand, type BrowserExtensionSendCommandRequest,
   type BrowserExtensionCommandQueueKey, type BrowserExtensionQueuedCommand,
   type BrowserExtensionQueueSnapshot, type BrowserExtensionPollRequest, type BrowserExtensionCommandResult,
@@ -138,7 +138,7 @@ export class BrowserExtensionCommandStore {
         describeChannelState: request.describeChannelState,
         beforeDelivery: request.beforeDelivery,
         authorizeDeviceCommand: request.authorizeDeviceCommand,
-        onDelivered: request.onDelivered,
+        onDelivered: request.onDelivered, onReceived: request.onReceived,
       });
       logger.info('Browser command queued', {
         queueKey, commandId: command.id, command: command.command,
@@ -625,6 +625,7 @@ export class BrowserExtensionCommandStore {
     }
     clearTimeout(pending.timeout);
     this.armExecutionTimeout(pending, commandId);
+    runReceivedHook(pending.onReceived);
   }
 
   private armExecutionTimeout(pending: PendingCommand, commandId: string): void {

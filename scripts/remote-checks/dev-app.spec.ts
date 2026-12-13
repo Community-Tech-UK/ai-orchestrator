@@ -168,6 +168,10 @@ case "$cmd" in
   *' devapp-extend '*)
     if [ -f "$FAKE_DIR/extend-result" ]; then cat "$FAKE_DIR/extend-result"
     else set -- ${'$'}{cmd#* devapp-extend }; echo "[dev app] the copy on port $1 stops by itself at 23:59 unless stopped sooner"; echo 'AIO_REMOTE_RESULT {"status":"extended","reason":""}'; fi ;;
+  # The far script's answer to a reopen comes from reopen-result (an armed reopen when there is none).
+  *' devapp-reopen '*)
+    if [ -f "$FAKE_DIR/reopen-result" ]; then cat "$FAKE_DIR/reopen-result"
+    else set -- ${'$'}{cmd#* devapp-reopen }; echo "[dev app] the copy on port $1 opens Harness again the next time it quits"; echo 'AIO_REMOTE_RESULT {"status":"armed","reason":""}'; fi ;;
   *' devapp-stop '*) [ "$scenario" = failed-cleanup ] && exit 255; rm -f "$FAKE_DIR/copy-$host"; echo "stopped the Harness copy on port ${'$'}{cmd##* }" ;;
   *) exec bash -c "$cmd" ;;
 esac
@@ -332,6 +336,11 @@ describe('dev-app arguments', () => {
     expect(() => parse(['extend', '--hours', '3'])).toThrow(/1024 to 65535/);
     expect(() => parse(['stop', '--port', '9444', '--hours', '3'])).toThrow(/doesn't take --hours/);
     expect(() => parse(['start', '--port', '9444', '--data', '/tmp/aio-lt-a', '--hours', '3'])).toThrow(/doesn't take --hours/);
+  });
+  it('takes only a port for reopen', () => {
+    expect(parse(['reopen', '--port', '9444'])).toMatchObject({ action: 'reopen', options: { port: 9444 } });
+    expect(() => parse(['reopen'])).toThrow(/1024 to 65535/);
+    expect(() => parse(['reopen', '--port', '9444', '--hours', '3'])).toThrow(/doesn't take --hours/);
   });
 
   it('takes a port and a data folder of its own under /tmp/aio-lt-', () => {
@@ -1098,6 +1107,23 @@ describe('dev-app extend', () => {
     const { code, output } = await run(setup, ['extend', '--port', String(port), '--hours', '9']);
     expect(code).toBe(1);
     expect(output).toContain('was not extended: no answer from the far script');
+  }, LIMIT);
+});
+
+describe('dev-app reopen', () => {
+  it('asks the computer that has the copy, and fails with its reason when refused', async () => {
+    const setup = setUp({}, { pc: true });
+    writeFileSync(join(setup.fake, 'copy-far'), '{"tree":"x","data":"/tmp/aio-lt-spec","mode":"packaged"}');
+    const port = await freePort();
+    const armed = await run(setup, ['reopen', '--port', String(port)]);
+    expect(armed.code).toBe(0);
+    expect(armed.sshLog).toMatch(new RegExp(`^far: .* devapp-reopen ${port}$`, 'm'));
+    expect(armed.output).toContain(`the copy on port ${port} opens Harness again the next time it quits`);
+    expect(armed.output).not.toContain('AIO_REMOTE_RESULT');
+    writeFileSync(join(setup.fake, 'reopen-result'), 'AIO_REMOTE_RESULT {"status":"refused","reason":"only a copy on a Mac can be opened again"}\n');
+    const refused = await run(setup, ['reopen', '--port', String(port)]);
+    expect(refused.code).toBe(1);
+    expect(refused.output).toContain('will not open Harness again: only a copy on a Mac can be opened again');
   }, LIMIT);
 });
 
@@ -2546,6 +2572,34 @@ esac
       } finally {
         far.endAll();
       }
+    }, LIMIT);
+  });
+
+  describe('devapp-reopen', () => {
+    const run = (far: ReturnType<typeof farWithCopies>, args: string[]) => spawnSync('bash', [join(far.base, 'remote-run.sh'), ...args], { encoding: 'utf8' });
+
+    it('marks only a live copy on that port, and only on a Mac', () => {
+      const far = farWithCopies();
+      try {
+        const dir = far.copy(9444, '/tmp/aio-lt-mine');
+        const job = far.standIns[far.standIns.length - 1];
+        for (let tries = 0; tries < 100; tries += 1) {
+          if ((spawnSync('ps', ['-ww', '-p', String(job.pid), '-o', 'command='], { encoding: 'utf8' }).stdout ?? '').includes('devapp-job')) break;
+          spawnSync('sleep', ['0.1']);
+        }
+        const asked = run(far, ['devapp-reopen', '9444']);
+        expect(asked.status).toBe(0);
+        if (process.platform === 'darwin') {
+          expect(asked.stdout).toContain('AIO_REMOTE_RESULT {"status":"armed","reason":""}');
+          expect(existsSync(join(dir, 'reopen'))).toBe(true);
+        } else {
+          expect(asked.stdout).toContain('"status":"refused"');
+          expect(existsSync(join(dir, 'reopen'))).toBe(false);
+        }
+        const none = run(far, ['devapp-reopen', '9445']);
+        expect(none.stdout).toContain('AIO_REMOTE_RESULT {"status":"none","reason":"no live copy is on that port"}');
+        expect(existsSync(join(far.base, 'devapps/apps/9445/reopen'))).toBe(false);
+      } finally { far.endAll(); }
     }, LIMIT);
   });
 

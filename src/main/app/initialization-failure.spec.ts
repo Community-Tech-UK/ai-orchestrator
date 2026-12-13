@@ -7,12 +7,15 @@ import { describe, expect, it, vi } from 'vitest';
 
 // Execute the real entrypoint while isolating Electron and unrelated services.
 // No native window, worker, provider or real user-data directory is opened.
-async function start(failure: unknown, critical = true) {
+async function start(failure: unknown, critical = true, smokeDirectory: string | null = null, pageFailure?: Error) {
   const events = new Map<string, (...args: unknown[]) => unknown>();
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const showErrorBox = vi.fn();
   const quit = vi.fn();
-  const createMainWindow = vi.fn().mockResolvedValue(undefined);
+  // A real start opens the window through openMainWindow (page-load failures go to window recovery); the
+  // self-quitting smoke run uses createMainWindow, so a page that does not load fails it.
+  const openMainWindow = vi.fn().mockResolvedValue(undefined);
+  const createMainWindow = pageFailure ? vi.fn().mockRejectedValue(pageFailure) : vi.fn().mockResolvedValue(undefined);
   const markDesktopUpdatesReady = vi.fn().mockResolvedValue(undefined);
   const step = vi.fn(() => { if (failure) throw failure; });
   const chdir = vi.fn();
@@ -35,10 +38,10 @@ async function start(failure: unknown, critical = true) {
   };
   const modules: Record<string, unknown> = {
     electron: { app, BrowserWindow: { getAllWindows: () => [] }, dialog: { showErrorBox } },
-    fs: { mkdirSync: vi.fn(), appendFileSync: vi.fn() },
+    fs: { mkdirSync: vi.fn(), appendFileSync: vi.fn(), writeFileSync: vi.fn() },
     path: createRequire(import.meta.url)('node:path'),
     './register-aliases': {},
-    './window-manager': { WindowManager: class { createMainWindow = createMainWindow; } },
+    './window-manager': { WindowManager: class { createMainWindow = createMainWindow; openMainWindow = openMainWindow; } },
     './instance/instance-manager': { InstanceManager: class {} },
     './instance/context-worker-client': { getContextWorkerClient: () => ({ signalAppReady: vi.fn() }) },
     './memory/output-storage': {
@@ -62,7 +65,7 @@ async function start(failure: unknown, critical = true) {
         await create(); ready();
       },
     },
-    './app/startup-smoke-markers': { getStartupSmokeDirectory: () => null },
+    './app/startup-smoke-markers': { getStartupSmokeDirectory: () => smokeDirectory },
     './app/build-skew-watcher': { startBuildSkewWatcher: vi.fn() },
     './updates/source-update-runtime': { markDesktopUpdatesReady },
   };
@@ -82,7 +85,7 @@ async function start(failure: unknown, critical = true) {
   let rejected: unknown;
   await startup!.catch((error: unknown) => { rejected = error; });
   await Promise.resolve();
-  return { events, logger, showErrorBox, quit, createMainWindow, markDesktopUpdatesReady, step, rejected, chdir };
+  return { events, logger, showErrorBox, quit, openMainWindow, createMainWindow, markDesktopUpdatesReady, step, rejected, chdir };
 }
 
 describe('application initialization failure', () => {
@@ -95,16 +98,17 @@ describe('application initialization failure', () => {
     expect(result.logger.error).toHaveBeenCalledWith('Harness startup failed', failure);
     expect(result.quit).toHaveBeenCalledOnce();
     expect(result.showErrorBox.mock.invocationCallOrder[0]).toBeLessThan(result.quit.mock.invocationCallOrder[0]!);
-    expect(result.createMainWindow).not.toHaveBeenCalled();
+    expect(result.openMainWindow).not.toHaveBeenCalled();
     expect(result.markDesktopUpdatesReady).not.toHaveBeenCalled();
     expect(result.rejected).toBeUndefined();
   });
 
   it('continues after a noncritical failure without displaying a fatal error', async () => {
     const result = await start(new Error('optional service failed'), false);
-    expect(result.createMainWindow).toHaveBeenCalledOnce();
+    expect(result.openMainWindow).toHaveBeenCalledOnce();
+    expect(result.createMainWindow).not.toHaveBeenCalled();
     expect(result.markDesktopUpdatesReady).toHaveBeenCalledOnce();
-    expect(result.createMainWindow.mock.invocationCallOrder[0]).toBeLessThan(result.markDesktopUpdatesReady.mock.invocationCallOrder[0]!);
+    expect(result.openMainWindow.mock.invocationCallOrder[0]).toBeLessThan(result.markDesktopUpdatesReady.mock.invocationCallOrder[0]!);
     expect(result.showErrorBox).not.toHaveBeenCalled();
     expect(result.quit).not.toHaveBeenCalled();
     expect(result.rejected).toBeUndefined();
@@ -115,11 +119,24 @@ describe('application initialization failure', () => {
     expect(result.chdir).toHaveBeenCalledExactlyOnceWith('/unused-startup-fixture');
   });
 
-  it('handles window recreation failure through the same visible failure path', async () => {
+  it('keeps Harness running when the window cannot be reopened from the Dock', async () => {
     const result = await start(undefined);
-    result.createMainWindow.mockRejectedValueOnce(new Error('window load failed'));
+    const failure = new Error('window could not be made');
+    result.openMainWindow.mockRejectedValueOnce(failure);
     await result.events.get('activate')!();
+    expect(result.logger.error).toHaveBeenCalledWith('Could not reopen the window from the Dock', failure);
+    expect(result.showErrorBox).not.toHaveBeenCalled();
+    expect(result.quit).not.toHaveBeenCalled();
+  });
+
+  it('fails the self-quitting smoke run when the page does not load', async () => {
+    const failure = new Error('ERR_FILE_NOT_FOUND');
+    const result = await start(undefined, true, '/unused-smoke-folder', failure);
+    expect(result.createMainWindow).toHaveBeenCalledOnce();
+    expect(result.openMainWindow).not.toHaveBeenCalled();
+    expect(result.logger.error).toHaveBeenCalledWith('Harness startup failed', failure);
     expect(result.showErrorBox).toHaveBeenCalledOnce();
     expect(result.quit).toHaveBeenCalledOnce();
+    expect(result.markDesktopUpdatesReady).not.toHaveBeenCalled();
   });
 });

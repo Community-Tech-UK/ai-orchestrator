@@ -106,8 +106,13 @@ describe('InstanceManager child-completion lifetime wiring', () => {
     const sizesAtTermination: number[] = [];
     f.owner.terminateAll.mockImplementation(() => { sizesAtTermination.push(f.parents.size); });
     const noop = (): undefined => undefined;
+    // Start-up must finish cleanly: a failure there is logged and shows the could-not-start error box.
+    const appReady = vi.fn();
+    const logError = vi.fn();
+    const showErrorBox = vi.fn();
     const app = Object.assign(new EventEmitter(), {
       isPackaged: false, setPath: noop, getPath: () => '/inert', getAppPath: () => '/inert', setName: noop,
+      getVersion: () => '0.0.0-fixture',
       setAppUserModelId: noop, commandLine: { appendSwitch: noop },
       requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), quit: noop, exit: noop,
     });
@@ -117,13 +122,13 @@ describe('InstanceManager child-completion lifetime wiring', () => {
     // Execute the real entry point and real shutdown composition. Only external
     // app/process/filesystem and unrelated services are inert; no window opens.
     const modules: Record<string, unknown> = {
-      './register-aliases': {}, electron: { app, BrowserWindow: { getAllWindows: () => [] } },
+      './register-aliases': {}, electron: { app, BrowserWindow: { getAllWindows: () => [] }, dialog: { showErrorBox } },
       fs: { mkdirSync: noop, appendFileSync: noop, writeFileSync: noop },
       path: { join: (...parts: string[]) => parts.join('/') },
-      './window-manager': { WindowManager: class { createMainWindow = async () => undefined; } },
+      './window-manager': { WindowManager: class { createMainWindow = async () => undefined; openMainWindow = async () => undefined; } },
       './instance/instance-manager': { InstanceManager: function () { return f.owner; } },
       './instance/context-worker-client': {
-        getContextWorkerClient: () => ({ signalAppReady: noop, beginShutdown: noop, shutdown: async () => undefined }),
+        getContextWorkerClient: () => ({ signalAppReady: appReady, beginShutdown: noop, shutdown: async () => undefined }),
       },
       './memory/output-storage': {
         getOutputStorageManager: () => ({ configure: noop }), wireOutputStorage: noop,
@@ -131,7 +136,7 @@ describe('InstanceManager child-completion lifetime wiring', () => {
       './core/config/settings-manager': {
         getSettingsManager: () => ({ get: () => 500, on: noop }),
       },
-      './logging/logger': { getLogger: () => ({ info: noop, warn: noop, error: noop }) },
+      './logging/logger': { getLogger: () => ({ info: noop, warn: noop, error: logError }) },
       './app/initialization-steps': {
         createInitializationSteps: () => [],
         createWindowAndStartEvidenceMaintenance: async (create: () => Promise<void>, ready: () => void) => {
@@ -161,6 +166,9 @@ describe('InstanceManager child-completion lifetime wiring', () => {
       exports: {}, process: inertProcess, __dirname: '/inert', setImmediate,
     });
     await vi.waitFor(() => expect(shutdown).toBeDefined());
+    await vi.waitFor(() => expect(appReady).toHaveBeenCalledOnce());
+    expect(logError).not.toHaveBeenCalled();
+    expect(showErrorBox).not.toHaveBeenCalled();
     if (mode === 'sync') shutdown!.cleanupSync();
     else await shutdown!.cleanup();
     expect(sizesAtTermination).toEqual([0]);

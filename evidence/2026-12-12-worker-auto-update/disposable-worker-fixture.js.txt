@@ -1,0 +1,185 @@
+'use strict';
+// Disposable self-updating worker for the worker auto-update live checks. Runs on the live-test copy's own computer
+// (through `dev-app.js shell`), from the copy's checkout. The "upstream" is a throwaway local repository under BASE:
+// nothing leaves this computer.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { execFileSync, spawn } = require('child_process');
+
+const BASE = '/tmp/aio-lt-queue-68049ecb-wau';
+const PORT = 9767;
+const COORDINATOR_PORT = 4988;
+const NODE_NAME = 'lt-disposable-updater';
+const COPY_ROOT = process.cwd();
+const p = (...parts) => path.join(BASE, ...parts);
+const upstream = p('upstream');
+const checkout = p('checkout');
+const config = p('cfg', 'worker-node.json');
+const stateFile = p('state.json');
+
+const git = (repo, ...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=lt-fixture', '-c', 'user.email=lt-fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8' }).trim();
+const readState = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+const writeState = (state) => fs.writeFileSync(stateFile, JSON.stringify(state));
+const readText = (file) => { try { return fs.readFileSync(file, 'utf8').trim(); } catch { return null; } };
+const evaluate = (expression, limit = 30000) => require(path.join(COPY_ROOT, 'scripts/remote-checks/dev-app.js')).cdpEvaluate(PORT, expression, limit);
+const now = () => new Date().toISOString();
+
+async function nodeRow() {
+  const { nodeId } = readState();
+  return evaluate(`(async () => {
+    const listed = await window.electronAPI.remoteNodeList();
+    const row = listed && Array.isArray(listed.data) ? listed.data.find((n) => n.id === ${JSON.stringify(nodeId)}) : null;
+    if (!row) return null;
+    const agent = row.workerAgent || (row.capabilities && row.capabilities.workerAgent) || {};
+    return { status: row.status, connectedAt: row.connectedAt, activeInstances: row.activeInstances, buildCommit: agent.buildCommit, startedAt: agent.startedAt, autoUpdate: agent.autoUpdate };
+  })()`);
+}
+
+function workerProcesses() {
+  return execFileSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8' }).split('\n')
+    .filter((line) => line.includes(config) && line.includes('worker-agent')).map((line) => line.trim().replace(/\s+/g, ' '));
+}
+
+async function setup() {
+  if (fs.existsSync(BASE)) throw new Error(`${BASE} already exists`);
+  for (const dir of ['cfg', 'home', 'work', 'bin']) fs.mkdirSync(p(dir), { recursive: true, mode: 0o700 });
+  execFileSync('git', ['clone', '--quiet', '--no-hardlinks', COPY_ROOT, upstream], { stdio: 'inherit' });
+  git(upstream, 'checkout', '--quiet', '-B', 'main');
+  execFileSync('git', ['clone', '--quiet', '--no-hardlinks', '--branch', 'main', upstream, checkout], { stdio: 'inherit' });
+  fs.symlinkSync(fs.realpathSync(path.join(COPY_ROOT, 'node_modules')), path.join(checkout, 'node_modules'));
+  const rtk = path.join(COPY_ROOT, 'resources', 'rtk');
+  if (fs.existsSync(rtk)) fs.cpSync(rtk, path.join(checkout, 'resources', 'rtk'), { recursive: true });
+  execFileSync(process.execPath, [path.join(checkout, 'node_modules/tsx/dist/cli.mjs'), 'build-worker-agent.ts'], { cwd: checkout, stdio: 'ignore' });
+  const head = git(checkout, 'rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(checkout, 'dist/worker-agent/.source-commit'), `${head}\n`);
+  fs.copyFileSync(path.join(COPY_ROOT, 'scripts/remote-checks/claude-limit-stand-in.js'), p('bin', 'claude'));
+  fs.chmodSync(p('bin', 'claude'), 0o700);
+  fs.writeFileSync(p('bin', 'claude-stand-in.json'), JSON.stringify({ mode: 'work', workSeconds: 600 }));
+  const nodeId = crypto.randomUUID();
+  fs.writeFileSync(config, JSON.stringify({
+    nodeId, name: NODE_NAME, coordinatorUrl: `ws://127.0.0.1:${COORDINATOR_PORT}`, namespace: 'default', maxConcurrentInstances: 2,
+    workingDirectories: [p('work')], reconnectIntervalMs: 5000, heartbeatIntervalMs: 10000, fileTransfer: { enabled: false },
+    extensionRelay: { enabled: false }, browserAutomation: { enabled: false },
+  }, null, 2), { mode: 0o600 });
+  writeState({ nodeId, baseline: head });
+  const saved = await evaluate(`(async () => {
+    const api = window.electronAPI; const failed = [];
+    for (const [k, v] of Object.entries({ remoteNodesServerPort: ${COORDINATOR_PORT}, remoteNodesServerHost: '127.0.0.1', remoteNodesEnabled: true })) {
+      const r = await api.setSetting(k, v); if (!r || !r.success) failed.push(k);
+    }
+    return failed;
+  })()`);
+  if (saved.length) throw new Error(`settings refused: ${saved}`);
+  await new Promise((r) => setTimeout(r, 5000));
+  const token = await evaluate(`(async () => {
+    const r = await window.electronAPI.remoteNodeIssuePairing({ label: ${JSON.stringify(NODE_NAME)}, ttlMs: 120000 });
+    return r && r.success && r.data ? r.data.token : null;
+  })()`);
+  if (!token) throw new Error('no pairing token');
+  const out = fs.openSync(p('supervisor.out'), 'a', 0o600);
+  const child = spawn(process.execPath, [path.join(checkout, 'dist/worker-agent/index.js'), '--config', config, '--supervise'], {
+    cwd: checkout, detached: true, stdio: ['ignore', out, out],
+    env: { HOME: p('home'), PATH: `${p('bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`, TMPDIR: process.env.TMPDIR || '/tmp', AIO_WORKER_TOKEN: token },
+  });
+  child.unref();
+  writeState({ nodeId, baseline: head, supervisorPid: child.pid, setupAt: now() });
+  const sampler = spawn(process.execPath, [__filename, 'sample'], { cwd: COPY_ROOT, detached: true, stdio: ['ignore', fs.openSync(p('sampler.err'), 'a'), fs.openSync(p('sampler.err'), 'a')], env: process.env });
+  sampler.unref();
+  writeState({ nodeId, baseline: head, supervisorPid: child.pid, samplerPid: sampler.pid, setupAt: now() });
+  let row = null;
+  for (let i = 0; i < 60 && !(row && row.status === 'connected'); i += 1) { await new Promise((r) => setTimeout(r, 1000)); row = await nodeRow(); }
+  console.log(JSON.stringify({ at: now(), action: 'setup', baseline: head, nodeId, row, processes: workerProcesses() }));
+}
+
+// Writes a line only when the coordinator's view of the worker (or the checkout) changes.
+async function sample() {
+  let last = '';
+  const until = Date.now() + 75 * 60_000;
+  while (Date.now() < until && fs.existsSync(stateFile)) {
+    try {
+      const row = await nodeRow();
+      const view = {
+        node: row && { status: row.status, activeInstances: row.activeInstances, buildCommit: row.buildCommit && row.buildCommit.slice(0, 8), state: row.autoUpdate && row.autoUpdate.state, reason: row.autoUpdate && row.autoUpdate.reason, target: row.autoUpdate && row.autoUpdate.targetCommit && row.autoUpdate.targetCommit.slice(0, 8) },
+        head: git(checkout, 'rev-parse', '--short=8', 'HEAD'),
+        failedMarker: readText(path.join(checkout, 'dist/worker-agent/.auto-update-failed')),
+      };
+      const text = JSON.stringify(view);
+      if (text !== last) { fs.appendFileSync(p('samples.jsonl'), `${JSON.stringify({ at: now(), ...view })}\n`); last = text; }
+    } catch (error) {
+      fs.appendFileSync(p('sampler.err'), `${now()} ${error.message}\n`);
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
+async function task() {
+  const { nodeId } = readState();
+  const made = await evaluate(`(async () => {
+    const r = await window.electronAPI.createInstance({ workingDirectory: ${JSON.stringify(p('work'))}, provider: 'claude', forceNodeId: ${JSON.stringify(nodeId)}, displayName: 'lt-long-task' });
+    if (!r || !r.success) return { error: JSON.stringify(r).slice(0, 400) };
+    const id = r.data.id || r.data.instanceId;
+    await new Promise((done) => setTimeout(done, 8000));
+    window.electronAPI.sendInput({ instanceId: id, message: 'long stand-in task' });
+    return { id };
+  })()`, 90000);
+  if (made.error) throw new Error(made.error);
+  writeState({ ...readState(), instanceId: made.id });
+  await new Promise((r) => setTimeout(r, 12000));
+  console.log(JSON.stringify({ at: now(), action: 'task', instanceId: made.id, row: await nodeRow() }));
+}
+
+async function end() {
+  const { instanceId } = readState();
+  const ended = await evaluate(`(async () => { const r = await window.electronAPI.terminateInstance({ instanceId: ${JSON.stringify(instanceId)} }); return Boolean(r && r.success); })()`, 60000);
+  console.log(JSON.stringify({ at: now(), action: 'end', instanceId, ended, row: await nodeRow() }));
+}
+
+function commit(kind) {
+  const file = path.join(upstream, 'src/worker-agent/worker-config.ts');
+  if (kind === 'ordinary') { fs.appendFileSync(file, '\n// lt fixture: ordinary change\n'); git(upstream, 'commit', '--quiet', '-am', 'lt fixture: ordinary change'); }
+  else if (kind === 'broken') { fs.appendFileSync(file, '\nexport const ltCheck5Broken = ;\n'); git(upstream, 'commit', '--quiet', '-am', 'lt fixture: broken build'); }
+  else if (kind === 'fix') git(upstream, 'revert', '--no-edit', 'HEAD');
+  else throw new Error('kind is ordinary, broken or fix');
+  console.log(JSON.stringify({ at: now(), action: `commit-${kind}`, upstreamHead: git(upstream, 'rev-parse', 'HEAD') }));
+}
+
+async function status() {
+  const samples = readText(p('samples.jsonl'));
+  console.log(JSON.stringify({ at: now(), row: await nodeRow(), head: git(checkout, 'rev-parse', 'HEAD'), upstreamHead: git(upstream, 'rev-parse', 'HEAD'), stamp: readText(path.join(checkout, 'dist/worker-agent/.source-commit')), failedMarker: readText(path.join(checkout, 'dist/worker-agent/.auto-update-failed')), processes: workerProcesses() }));
+  console.log(samples);
+}
+
+function logs() {
+  const found = execFileSync('find', [BASE, '-name', 'worker-*.log*', '-not', '-path', '*/node_modules/*'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+  for (const file of [...found, p('supervisor.out')]) {
+    const lines = fs.readFileSync(file, 'utf8').split('\n').filter((l) => /WorkerSelfUpdate|Supervisor|shutting down|Registration accepted|Update failed|Restarting|reconnect/i.test(l));
+    console.log(`--- ${file} (${lines.length})`);
+    console.log(lines.map((l) => l.slice(0, 320)).slice(-60).join('\n'));
+  }
+  console.log('--- sampler.err');
+  console.log((readText(p('sampler.err')) || '').split('\n').slice(-8).join('\n'));
+  const appLog = path.join(process.env.AIO_DEV_USER_DATA_PATH, 'logs', 'app.log');
+  const { nodeId } = readState();
+  console.log('--- coordinator app.log');
+  console.log((readText(appLog) || '').split('\n').filter((l) => l.includes(nodeId) && /re-registered|disconnect|Worker process restarted|deregistered|Node registered via RPC/i.test(l)).map((l) => l.slice(0, 260)).join('\n'));
+}
+
+async function stop() {
+  const state = fs.existsSync(stateFile) ? readState() : {};
+  const owned = () => execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n')
+    .filter((l) => l.includes(BASE) && !l.includes('fixture.js stop')).map((l) => Number(l.trim().split(/\s+/)[0])).filter((n) => n && n !== process.pid && n !== process.ppid);
+  if (state.instanceId) await evaluate(`window.electronAPI.terminateInstance({ instanceId: ${JSON.stringify(state.instanceId)} }).then(() => true, () => false)`, 60000).catch(() => false);
+  for (const pid of [state.samplerPid, state.supervisorPid]) { if (pid && owned().includes(pid)) process.kill(pid, 'SIGTERM'); }
+  await new Promise((r) => setTimeout(r, 6000));
+  for (const pid of owned()) { const cmd = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }); if (cmd.includes('worker-agent') || cmd.includes('fixture.js sample')) process.kill(pid, 'SIGTERM'); }
+  await new Promise((r) => setTimeout(r, 3000));
+  const revoked = state.nodeId ? await evaluate(`window.electronAPI.remoteNodeRevokeNode(${JSON.stringify(state.nodeId)}).then((r) => Boolean(r && r.success), () => false)`, 60000).catch(() => false) : false;
+  const left = owned().map((pid) => { try { return execFileSync('ps', ['-o', 'pid=,command=', '-p', String(pid)], { encoding: 'utf8' }).trim().slice(0, 200); } catch { return ''; } }).filter((l) => l && (l.includes('worker-agent') || l.includes('fixture.js sample')));
+  if (!left.length) fs.rmSync(BASE, { recursive: true, force: true });
+  console.log(JSON.stringify({ at: now(), action: 'stop', revoked, leftRunning: left, baseRemoved: !fs.existsSync(BASE) }));
+}
+
+const [action, arg] = process.argv.slice(2);
+const actions = { setup, sample, task, end, status, logs, stop, commit: () => commit(arg) };
+Promise.resolve().then(() => actions[action]()).catch((error) => { console.error(`fixture ${action}: ${error.message}`); process.exit(1); });

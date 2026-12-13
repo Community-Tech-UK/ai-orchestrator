@@ -84,6 +84,8 @@ export const INSTANCE_CHANNELS = {
   LIVE_TEST_BROWSER_CHROME_CONTROL: 'instance:live-test-browser-chrome-control',
   /** Live-test app only: start, read or remove a disposable Codex session on a loopback stand-in provider. */
   LIVE_TEST_CODEX_STAND_IN: 'instance:live-test-codex-stand-in',
+  /** Live-test app only: list and click the app and Dock menus, answer open message boxes, change the main window's state. */
+  LIVE_TEST_NATIVE_UI: 'instance:live-test-native-ui',
 
   // Queue persistence (Pause on VPN feature)
   INSTANCE_QUEUE_SAVE: 'instance:queue-save',

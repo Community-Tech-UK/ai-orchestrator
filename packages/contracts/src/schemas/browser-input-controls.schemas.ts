@@ -257,3 +257,24 @@ export const BrowserSetZoomResultSchema = z
   })
   .strict();
 export type BrowserSetZoomResult = z.infer<typeof BrowserSetZoomResultSchema>;
+
+/**
+ * Live-test copy only (see browser-live-test-press-interruption.ts): arm, read or cancel
+ * the one-shot plan that cuts a test-owned worker relay while the next press on a tab
+ * is in flight. `ipcAuthToken` is added by the preload bridge.
+ */
+const liveTestPressInterruptionBase = { ipcAuthToken: z.string().optional() };
+export const LiveTestBrowserPressInterruptionPayloadSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('arm'),
+    profileId: idSchema,
+    targetId: idSchema,
+    /** Milliseconds to wait after the extension acknowledges the press (default 0). */
+    delayMs: z.number().int().min(0).max(2000).optional(),
+    ...liveTestPressInterruptionBase,
+  }).strict(),
+  z.object({ action: z.literal('status'), ...liveTestPressInterruptionBase }).strict(),
+  z.object({ action: z.literal('disarm'), ...liveTestPressInterruptionBase }).strict(),
+]);
+export type LiveTestBrowserPressInterruptionPayload =
+  z.infer<typeof LiveTestBrowserPressInterruptionPayloadSchema>;

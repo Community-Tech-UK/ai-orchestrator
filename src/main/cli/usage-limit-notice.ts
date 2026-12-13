@@ -19,7 +19,17 @@ export type UsageAllowance = 'weekly' | 'daily' | 'session';
 /** What Harness did about the limit, reported by whoever did it. */
 export type UsageLimitHandling =
   | { kind: 'switching'; metadata: Record<string, unknown> }
-  | { kind: 'parked'; autoResume: boolean; heldMessage: boolean; metadata: Record<string, unknown> };
+  | {
+      kind: 'parked';
+      autoResume: boolean;
+      heldMessage: boolean;
+      metadata: Record<string, unknown>;
+      /**
+       * Set when the account pool looked for another account and none can take over by itself. `byHand`
+       * names the accounts the user can still switch to (ones Harness uses only when chosen).
+       */
+      noOtherAccount?: { byHand: readonly string[] };
+    };
 
 export interface UsageLimitNoticeInput {
   /** Provider id; the presenter shows an unknown id as plain "AI". */
@@ -79,6 +89,30 @@ function parkedSentence(handling: Extract<UsageLimitHandling, { kind: 'parked' }
     : 'This session is on hold until the allowance resets.';
 }
 
+/** An account name as written, without control characters, kept to a sensible length. */
+function plainAccountName(label: string): string {
+  return label.replace(/\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_ACCOUNT_NAME_CHARS).trim();
+}
+
+/**
+ * "To carry on now, switch this session to <accounts> …" for accounts Harness uses only when the user picks
+ * them, or null when none were named. Shared with the account-switch notes so both say it the same way.
+ */
+export function switchByHandSentence(byHand: readonly string[]): string | null {
+  const names = byHand.map(plainAccountName).filter(Boolean);
+  if (names.length === 0) return null;
+  const choice = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+  const usedWhen = names.length === 1 ? `${names[0]} only when you pick it` : 'those accounts only when you pick one';
+  return `To carry on now, switch this session to ${choice} with the account button next to the model; Harness uses ${usedWhen}.`;
+}
+
+/** The advice when no other account can take over automatically: wait, or pick a manual-only account. */
+function noOtherAccountAdvice(provider: string, byHand: readonly string[]): string {
+  const nobodyElse = `No other ${accountFamilyName(provider)} account can take over automatically`;
+  const byHandSentence = switchByHandSentence(byHand);
+  return byHandSentence ? `What to do: ${nobodyElse}. ${byHandSentence}` : `What to do: ${nobodyElse}, so wait for the allowance to reset.`;
+}
+
 function quotaPresentation(input: UsageLimitNoticeInput, now: number, resetAt: number | undefined): PresentedError {
   // The label sits inside "Your <label> <account family> account", so it is cleaned of that family's name.
   const account = cleanAccountLabel(input.account, accountFamilyName(input.provider));
@@ -112,7 +146,9 @@ export function buildUsageLimitNotice(input: UsageLimitNoticeInput): UsageLimitN
   const presentation: PresentedError = input.handling?.kind === 'switching'
     ? { category: stated.category, headline: stated.headline, rawDetail: stated.rawDetail,
       whatToDo: 'No action needed: Harness is moving this conversation to another account.' }
-    : stated;
+    : input.handling?.noOtherAccount
+      ? { ...stated, whatToDo: noOtherAccountAdvice(input.provider, input.handling.noOtherAccount.byHand) }
+      : stated;
   const outcome = input.handling?.kind === 'parked' ? parkedSentence(input.handling) : '';
   return {
     content: [presentation.headline, presentation.whatToDo, outcome].filter(Boolean).join(' '),

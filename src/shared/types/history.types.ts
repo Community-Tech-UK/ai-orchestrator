@@ -200,6 +200,12 @@ export interface ConversationHistoryEntry {
    */
   linearRunSession?: boolean;
 
+  /**
+   * The user switched "Keep sessions going without me" off for this conversation. Reopening or forking it from
+   * History keeps it off. Absent when the watcher may act on it.
+   */
+  watcherMuted?: boolean;
+
   /** Precomputed transcript snippets for advanced search. Capped at 5 per entry. */
   snippets?: HistorySnippet[];
 

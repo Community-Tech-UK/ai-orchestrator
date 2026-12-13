@@ -127,4 +127,6 @@ export interface CompletedChildSummary {
   summary: string;
   success: boolean;
   conclusions: string[];
+  /** Findings the helper stored with its report; present only when there are some (LT-1293). */
+  artifactCount?: number;
 }

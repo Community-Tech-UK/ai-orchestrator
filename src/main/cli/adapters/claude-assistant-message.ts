@@ -163,5 +163,7 @@ export function processClaudeAssistantMessage(
     });
   }
 
-  if (!host.livePermissions?.hasPending()) host.emit('status', 'busy' as InstanceStatus);
+  // Only the main thread marks the session busy. A background helper keeps writing frames after the main turn
+  // has ended, and no later result would set the session idle again (check 27.2, 10 December 2026).
+  if (!fromHelper && !host.livePermissions?.hasPending()) host.emit('status', 'busy' as InstanceStatus);
 }

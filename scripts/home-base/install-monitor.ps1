@@ -64,19 +64,22 @@ check(process.argv[1]);
 '@
     & $NodePath -e $checkLinks -- $directory
     if ($LASTEXITCODE -ne 0) { throw 'The monitor folder cannot contain linked or special files.' }
+  } else {
+    # Only a new folder gets its permissions set. A standard account can set them once; setting them again on the
+    # now-protected folder fails without SeSecurityPrivilege, and Assert-PrivateTree above already proved them.
+    New-Item -ItemType Directory -Path $directory | Out-Null
+    $inheritance = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $propagation = [System.Security.AccessControl.PropagationFlags]::None
+    $allow = [System.Security.AccessControl.AccessControlType]::Allow
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetOwner($identity.User)
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($principal in @($identity.User, [System.Security.Principal.SecurityIdentifier]::new($systemSid))) {
+      $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($principal, 'FullControl', $inheritance, $propagation, $allow)
+      $acl.AddAccessRule($rule)
+    }
+    Set-Acl -LiteralPath $directory -AclObject $acl
   }
-  New-Item -ItemType Directory -Path $directory -Force | Out-Null
-  $inheritance = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
-  $propagation = [System.Security.AccessControl.PropagationFlags]::None
-  $allow = [System.Security.AccessControl.AccessControlType]::Allow
-  $acl = New-Object System.Security.AccessControl.DirectorySecurity
-  $acl.SetOwner($identity.User)
-  $acl.SetAccessRuleProtection($true, $false)
-  foreach ($principal in @($identity.User, [System.Security.Principal.SecurityIdentifier]::new($systemSid))) {
-    $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($principal, 'FullControl', $inheritance, $propagation, $allow)
-    $acl.AddAccessRule($rule)
-  }
-  Set-Acl -LiteralPath $directory -AclObject $acl
   foreach ($name in @('monitor.js', 'monitor-core.js', 'monitor-mail.js')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $directory $name) -Force
   }

@@ -47,15 +47,17 @@ export interface ReadingOptions {
   ok?: boolean;
   /** A model-specific weekly window's percent used. */
   modelWeekly?: number;
+  /** Whose model-specific weekly window it is: `<provider>.weekly-<name>`. */
+  modelWeeklyName?: string;
 }
 
 /** A usage reading for one account (`accountId` null: the original sign-in's, which carries no account id). */
 export function reading(provider: 'claude' | 'codex', accountId: string | null, options: ReadingOptions = {}): ProviderQuotaSnapshot {
-  const { used = 10, hoursToReset = 20, fiveHour = 5, takenAt = T0, source = 'admin-api', ok = true, modelWeekly } = options;
+  const { used = 10, hoursToReset = 20, fiveHour = 5, takenAt = T0, source = 'admin-api', ok = true, modelWeekly, modelWeeklyName = 'opus' } = options;
   const resetsAt = T0 + hoursToReset * HOUR;
   const windows = [windowOf(`${provider}.weekly`, used, resetsAt)];
   if (fiveHour !== null) windows.push(windowOf(`${provider}.5h`, fiveHour, T0 + 3 * HOUR));
-  if (modelWeekly !== undefined) windows.push(windowOf(`${provider}.weekly-opus`, modelWeekly, resetsAt));
+  if (modelWeekly !== undefined) windows.push(windowOf(`${provider}.weekly-${modelWeeklyName}`, modelWeekly, resetsAt));
   return { provider, takenAt, source, ok, windows, ...(accountId ? { accountProfileId: accountId } : {}) };
 }
 
@@ -105,6 +107,8 @@ export class Harness {
   // accounts and settings
   profiles: ProviderAccountProfile[] = [profile('claude', 'legacy')];
   paidCredits = false;
+  /** The model a new session of each provider starts on (James's saved default). */
+  workerModels: Record<string, string | undefined> = { claude: 'opus' };
   rules: PlanQueueAccountRules = { never: [], last: [] };
   teams: PlanQueueLinearTeam[] = [team()];
 
@@ -395,6 +399,7 @@ export class Harness {
       accounts: () => this.profiles,
       settings: {
         paidCreditsAllowed: () => this.paidCredits,
+        workerModel: (provider) => this.workerModels[provider],
         accountRules: () => this.rules,
         teams: () => this.teams,
         providerAllowed: (entry, provider) => entry?.providers.includes(provider as never) === true,

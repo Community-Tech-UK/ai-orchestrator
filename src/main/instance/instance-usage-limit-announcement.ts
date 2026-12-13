@@ -6,6 +6,9 @@ import { reportUsageLimitHandling } from '../cli/usage-limit-dispatch';
 import { buildUsageLimitNotice, type UsageLimitHandling } from '../cli/usage-limit-notice';
 import { USAGE_LIMIT_WINDOW_KEY, findAnnouncedUsageLimit, type UsageLimitWindow } from '../cli/usage-limit-window';
 
+/** Marks a follow-up that adds advice to a window already announced. */
+const USAGE_LIMIT_ADVICE_KEY = 'usageLimitAdvice';
+
 export type SystemNoteSink = (instanceId: string, content: string, metadata: Record<string, unknown>) => void;
 
 export interface UsageLimitAnnouncement {
@@ -50,6 +53,26 @@ export function announceUsageLimit(emit: SystemNoteSink | undefined, announcemen
     rawDetail: announcement.reason,
     handling: announcement.handling,
   });
-  if (announcement.transcript && findAnnouncedUsageLimit(announcement.transcript, notice.metadata[USAGE_LIMIT_WINDOW_KEY] as UsageLimitWindow)) return;
-  emit(announcement.instanceId, notice.content, notice.metadata);
+  const window = notice.metadata[USAGE_LIMIT_WINDOW_KEY] as UsageLimitWindow;
+  const announced = announcement.transcript ? findAnnouncedUsageLimit(announcement.transcript, window) : undefined;
+  if (!announced) {
+    emit(announcement.instanceId, notice.content, notice.metadata);
+    return;
+  }
+  // The window's note is there, but it could not know what this park found: that no other account can take
+  // over (Claude announces a refusal before the turn fails when paid overage is allowed). Add that advice once.
+  const advice = notice.presentation.whatToDo;
+  if (announcement.handling.kind !== 'parked' || !announcement.handling.noOtherAccount || adviceOf(announced) === advice) return;
+  // Everything after the headline the window's note already gave: the advice, then what happens to the session.
+  const content = notice.content.slice(notice.presentation.headline.length).trim().replace(/^What to do: /, '');
+  // Tagged with the window it follows up, never a fresh one: a fresh tag could stand for a later refusal.
+  emit(announcement.instanceId, content, {
+    ...announcement.handling.metadata, [USAGE_LIMIT_WINDOW_KEY]: announced.metadata?.[USAGE_LIMIT_WINDOW_KEY], [USAGE_LIMIT_ADVICE_KEY]: advice,
+  });
+}
+
+/** The advice a window's note (or its follow-up) already gave. */
+function adviceOf(message: OutputMessage): unknown {
+  const metadata = message.metadata ?? {};
+  return metadata[USAGE_LIMIT_ADVICE_KEY] ?? (metadata['errorPresentation'] as { whatToDo?: unknown } | undefined)?.whatToDo;
 }

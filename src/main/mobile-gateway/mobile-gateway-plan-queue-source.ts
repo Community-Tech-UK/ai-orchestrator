@@ -47,7 +47,7 @@ export function createLivePlanQueueSource(): GatewayPlanQueueSource {
   return {
     list,
     async answer(itemId, optionId) {
-      await coordinator.answer(itemId, optionId);
+      await coordinator.answer(itemId, { optionId });
     },
     async control(runId, action) {
       await coordinator.control({ action, runId });

@@ -56,7 +56,7 @@ it('forwards the real queue continuation restart to its manager and retains dura
   coordinator.registerRole(worker.id, { role: 'worker', runId: run.id, itemId: item.id });
   coordinator.tracker.beginTurn(worker.id);
   try {
-    await coordinator.answer(item.id, 'continue');
+    await coordinator.answer(item.id, { optionId: 'continue' });
     expect(operations).toEqual(['restart:owner', 'send:owner']);
     expect(new PlanQueueStore(db).getItem(item.id)).toMatchObject({ id: 'job', runId: 'run', state: 'working',
       branchName: 'queue/example', worktreePath: '/synthetic/project/item', workerInstanceId: 'owner',

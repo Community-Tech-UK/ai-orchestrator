@@ -13,8 +13,30 @@
         {{ option.label }}
       </label>
     }
+    @if (offersOwnAnswer()) {
+      <label class="pq-question-option">
+        <input
+          type="radio"
+          [name]="groupName"
+          [checked]="writingOwnAnswer()"
+          (change)="selectOwnAnswer()"
+        />
+        Write my own answer
+      </label>
+    }
   </div>
-  <button type="button" class="pq-question-submit" [appTooltip]="copy('planQueue.submit')" [appTooltipDisabledReason]="selectedOptionId() ? null : copy('planQueue.chooseAnswer')" (click)="onSubmit()">
+  @if (writingOwnAnswer()) {
+    <label class="pq-question-own-label" [for]="ownAnswerId">Your answer</label>
+    <textarea
+      class="pq-question-own-text"
+      rows="3"
+      maxlength="2000"
+      [id]="ownAnswerId"
+      [value]="ownAnswerText()"
+      (input)="setOwnAnswer($any($event.target).value)"
+    ></textarea>
+  }
+  <button type="button" class="pq-question-submit" [appTooltip]="copy('planQueue.submit')" [appTooltipDisabledReason]="submitBlockedReason()" (click)="onSubmit()">
     Submit answer
   </button>
 </fieldset>

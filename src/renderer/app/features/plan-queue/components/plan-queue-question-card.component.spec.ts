@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlanQueueQuestion } from '@contracts/schemas/plan-queue';
+import type { PlanQueueAnswerChoice, PlanQueueQuestion } from '@contracts/schemas/plan-queue';
 import { PlanQueueQuestionCardComponent } from './plan-queue-question-card.component';
 
 const specDirectory = dirname(fileURLToPath(import.meta.url));
@@ -48,7 +48,7 @@ describe('PlanQueueQuestionCardComponent', () => {
 
   it('keeps Submit focusable with an explanation and rejects activation until an answer is picked', () => {
     const button = submitButton();
-    const emitted: string[] = []; fixture.componentInstance.submitAnswer.subscribe(value => emitted.push(value));
+    const emitted: PlanQueueAnswerChoice[] = []; fixture.componentInstance.submitAnswer.subscribe(value => emitted.push(value));
     expect(button.disabled).toBe(false);
     expect(button.getAttribute('aria-disabled')).toBe('true');
     button.click(); expect(emitted).toEqual([]);
@@ -62,13 +62,14 @@ describe('PlanQueueQuestionCardComponent', () => {
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
   });
 
-  it('renders the question text and one radio per option', () => {
+  it('renders the question text, one radio per option and a last radio for an answer in his own words', () => {
     expect(fixture.nativeElement.textContent).toContain(question.question);
-    expect(radios()).toHaveLength(2);
+    expect(radios()).toHaveLength(3);
+    expect(radios()[2].parentElement?.textContent?.trim()).toBe('Write my own answer');
   });
 
   it('disables the submit button until an option is selected', () => {
-    const emitted: string[] = [];
+    const emitted: PlanQueueAnswerChoice[] = [];
     fixture.componentInstance.submitAnswer.subscribe(value => emitted.push(value));
     expect(submitButton().disabled).toBe(false);
     expect(submitButton().getAttribute('aria-disabled')).toBe('true');
@@ -83,22 +84,84 @@ describe('PlanQueueQuestionCardComponent', () => {
     expect(submitButton().disabled).toBe(false);
     expect(submitButton().hasAttribute('aria-disabled')).toBe(false);
     submitButton().click();
-    expect(emitted).toEqual(['a']);
+    expect(emitted).toEqual([{ optionId: 'a' }]);
   });
 
   it('never lets James type an option id — only radio inputs are rendered', () => {
     expect(fixture.nativeElement.querySelectorAll('input[type="text"]')).toHaveLength(0);
+    expect(fixture.nativeElement.querySelector('textarea')).toBeNull();
+  });
+
+  it('sends James\'s own words, trimmed, when he picks Write my own answer and types one', () => {
+    const emitted: PlanQueueAnswerChoice[] = [];
+    fixture.componentInstance.submitAnswer.subscribe(value => emitted.push(value));
+    radios()[2].dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    const box = fixture.nativeElement.querySelector('textarea') as HTMLTextAreaElement;
+    expect(box).not.toBeNull();
+    expect((fixture.nativeElement.querySelector(`label[for="${box.id}"]`) as HTMLLabelElement).textContent?.trim()).toBe('Your answer');
+    submitButton().click();
+    expect(emitted).toEqual([]);
+    expect(submitButton().getAttribute('aria-disabled')).toBe('true');
+
+    box.value = '  MiMo is retired: delete those checks  ';
+    box.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(submitButton().hasAttribute('aria-disabled')).toBe(false);
+    submitButton().click();
+    expect(emitted).toEqual([{ ownAnswer: 'MiMo is retired: delete those checks' }]);
+  });
+
+  it('keeps blank words from being sent and hides the box again when an option is picked', () => {
+    const emitted: PlanQueueAnswerChoice[] = [];
+    fixture.componentInstance.submitAnswer.subscribe(value => emitted.push(value));
+    radios()[2].dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const box = fixture.nativeElement.querySelector('textarea') as HTMLTextAreaElement;
+    box.value = '   ';
+    box.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    submitButton().click();
+    expect(emitted).toEqual([]);
+
+    radios()[1].dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('textarea')).toBeNull();
+    submitButton().click();
+    expect(emitted).toEqual([{ optionId: 'b' }]);
+  });
+
+  it('offers no typed answer on the set-aside question, which only a choice can settle', () => {
+    fixture.componentRef.setInput('question', { question: 'An earlier attempt is set aside. What should happen to it?', options: [
+      { id: 'resume-set-aside', label: 'Resume the set-aside job' }, { id: 'fresh', label: 'Start a fresh attempt' },
+    ] });
+    fixture.detectChanges();
+    expect(radios()).toHaveLength(2);
+    expect(fixture.nativeElement.textContent).not.toContain('Write my own answer');
+  });
+
+  it('treats an option whose id happens to be own-answer as an ordinary option', () => {
+    fixture.componentRef.setInput('question', { ...question, options: [{ id: 'own-answer', label: 'Clashing id' }, question.options[1]] });
+    fixture.detectChanges();
+    const emitted: PlanQueueAnswerChoice[] = [];
+    fixture.componentInstance.submitAnswer.subscribe(value => emitted.push(value));
+    radios()[0].dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('textarea')).toBeNull();
+    submitButton().click();
+    expect(emitted).toEqual([{ optionId: 'own-answer' }]);
   });
 
   it('emits the selected option id on submit', () => {
-    const emitted: string[] = [];
-    fixture.componentInstance.submitAnswer.subscribe((id: string) => emitted.push(id));
+    const emitted: PlanQueueAnswerChoice[] = [];
+    fixture.componentInstance.submitAnswer.subscribe(value => emitted.push(value));
 
     radios()[1].dispatchEvent(new Event('change'));
     fixture.detectChanges();
     submitButton().click();
 
-    expect(emitted).toEqual(['b']);
+    expect(emitted).toEqual([{ optionId: 'b' }]);
   });
 
   it('gives each rendered card its own radio group name', () => {

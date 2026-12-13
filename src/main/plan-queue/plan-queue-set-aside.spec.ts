@@ -5,9 +5,11 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ORCHESTRATOR_TOOL_DESCRIBE_NAME } from '../mcp/orchestrator-mcp-deferral';
 import { PLAN_QUEUE_TOOL_NAMES } from '../mcp/plan-queue-tools';
-import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
-import { isLinearRunSession } from '../../shared/utils/linear-run-session';
+import { SET_ASIDE_FOLDER_METADATA, SET_ASIDE_TICKET_FREE_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
+import { isLinearRunSession, mayHoldLinearTicketText } from '../../shared/utils/linear-run-session';
+import { linearWorkSource } from './plan-queue-linear-source';
 import { inspectSetAsideWork, PlanQueueSetAsideAgents, setAsideAgentBrief, type PlanQueueSetAsideDeps } from './plan-queue-set-aside';
+import type { CapabilityOrigin, CapabilityRepair } from './plan-queue-capability-store';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import { useGitRepoTemplate } from '../workspace/git/git-repo-template.test-helpers';
 
@@ -126,6 +128,8 @@ describe('PlanQueueSetAsideAgents', () => {
   let quietly: ReturnType<typeof vi.fn>;
   let getRun: ReturnType<typeof vi.fn>;
   let defaultProvider: ReturnType<typeof vi.fn>;
+  let authoriseRepairs: ReturnType<typeof vi.fn>;
+  let repairs: Map<string, (Partial<CapabilityRepair> & { origin: CapabilityOrigin['state'] })[]>;
   let agents: PlanQueueSetAsideAgents;
 
   beforeEach(() => {
@@ -138,10 +142,17 @@ describe('PlanQueueSetAsideAgents', () => {
     quietly = vi.fn((work: () => Promise<unknown>) => work());
     getRun = vi.fn(run);
     defaultProvider = vi.fn(() => 'codex');
+    authoriseRepairs = vi.fn(async () => undefined);
+    repairs = new Map();
     agents = new PlanQueueSetAsideAgents({
       store: {
         listParkedInFolder: () => jobs.map((job) => ({ item: job, landedLater: false })),
         documentInPlay: () => inPlay,
+        capabilities: {
+          forOrigin: (id: string) => (repairs.get(id) ?? []).map(({ origin: _origin, ...repair }) => repair),
+          origins: (repairId: string) => [...repairs].flatMap(([itemId, list]) => list
+            .filter((repair) => repair.id === repairId).map((repair) => ({ itemId, state: repair.origin }))),
+        },
       },
       instances: {
         getInstance: (id: string) => sessions.get(id),
@@ -159,6 +170,7 @@ describe('PlanQueueSetAsideAgents', () => {
       quietly,
       now: () => clock,
       defaultProvider,
+      authoriseRepairs,
     } as unknown as PlanQueueSetAsideDeps);
   });
 
@@ -235,6 +247,43 @@ describe('PlanQueueSetAsideAgents', () => {
       findings: ['small'], holding: 'new-code', mergesCleanly: true, changedFiles: 1, sampleFiles: ['src/new.ts'],
     });
     expect(review.jobs[1]).toMatchObject({ itemId: 'earlier', attempt: 'earlier', holding: 'nothing' });
+  });
+
+  it('shows the newest repair a job still waits on, where it is built and its own job, so the agent knows whether to wait, start it or recheck', async () => {
+    jobs = [item({ id: 'waits', parkReason: 'needs-setup' }), item({ id: 'was-cancelled', parkReason: 'needs-setup' }), item({ id: 'plain' })];
+    const gap = { repairRepository: undefined } as unknown as CapabilityRepair['gap'];
+    repairs.set('waits', [
+      // Sort out's mark saves a cancelled repair again, so it can be the most recently saved; it is not shown.
+      { id: 'old', state: 'cancelled', planPath: '/repo/docs/plans/old_plan.md', repository: '/repo', gap, repairItemId: null, detail: 'old', createdAt: 3, updatedAt: 9, origin: 'withdrawn' },
+      { id: 'live', state: 'waiting', planPath: '/repo/docs/plans/capability-x_plan.md', repository: '/repo', gap: { ...gap, repairRepository: '/other' }, repairItemId: null,
+        detail: 'The repair belongs to /other.', createdAt: 2, updatedAt: 2, origin: 'waiting' },
+    ]);
+    repairs.set('was-cancelled', [
+      { id: 'first', state: 'cancelled', planPath: '/repo/docs/plans/first_plan.md', repository: '/repo', gap, repairItemId: 'first-job', detail: 'first', createdAt: 1, updatedAt: 1, origin: 'withdrawn' },
+      { id: 'second', state: 'cancelled', planPath: '/repo/docs/plans/second_plan.md', repository: '/repo', gap, repairItemId: 'second-job', detail: 'second', createdAt: 2, updatedAt: 2, origin: 'withdrawn' },
+    ]);
+    const review = await agents.review(AGENT, 0);
+    expect(review.jobs[0].repair).toEqual({ state: 'waiting', plan: '/repo/docs/plans/capability-x_plan.md', repository: '/other', jobWaits: true, job: null,
+      detail: 'The repair belongs to /other.' });
+    expect(review.jobs[1].repair).toMatchObject({ state: 'cancelled', repository: '/repo', jobWaits: false, job: 'second-job', detail: 'second' });
+    expect(review.jobs[2].repair).toBeNull();
+  });
+
+  it('lets the folder\'s runs build what their jobs are missing once the agent has started, on every press', async () => {
+    jobs = [item({ id: 'a', runId: 'run-a' }), item({ id: 'b', runId: 'run-b' })];
+    sessions.get(AGENT)!.status = 'idle';
+    const create = (agents as unknown as { deps: PlanQueueSetAsideDeps }).deps.instances.createInstance as ReturnType<typeof vi.fn>;
+    create.mockImplementationOnce(async (config: { metadata?: Record<string, unknown> }) => {
+      expect(authoriseRepairs).not.toHaveBeenCalled();
+      sessions.set('agent-new', { status: 'busy', metadata: config.metadata });
+      return { id: 'agent-new' };
+    });
+    await agents.start(repo);
+    expect(authoriseRepairs).toHaveBeenCalledWith(['run-a', 'run-b'], 'agent-new');
+    expect(create).toHaveBeenCalledTimes(1);
+    await agents.start(repo);
+    expect(authoriseRepairs).toHaveBeenCalledTimes(2);
+    expect(authoriseRepairs).toHaveBeenLastCalledWith(['run-a', 'run-b'], 'agent-new');
   });
 
   it('pages through long lists', async () => {
@@ -346,7 +395,7 @@ describe('PlanQueueSetAsideAgents', () => {
     sessions.get(AGENT)!.status = 'idle';
     jobs = [item({ id: 'a' })];
     const first = await agents.start(repo);
-    expect(sessions.get(first)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo });
+    expect(sessions.get(first)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo, [SET_ASIDE_TICKET_FREE_METADATA]: true });
     expect(isLinearRunSession(sessions.get(first)!.metadata)).toBe(true);
     const create = vi.mocked((agents as unknown as { deps: PlanQueueSetAsideDeps }).deps.instances.createInstance);
     expect(create.mock.calls[0][0].provider).toBe('codex');
@@ -360,6 +409,91 @@ describe('PlanQueueSetAsideAgents', () => {
     defaultProvider.mockReturnValue(null);
     await agents.start(repo);
     expect(create.mock.calls[2][0].provider).toBe('claude');
+  });
+
+  describe('ticket-free record', () => {
+    const ticketFree = (id: string) => mayHoldLinearTicketText(sessions.get(id)!.metadata) === false;
+
+    it('records a new agent as ticket-free when no job in its folder comes from a Linear ticket, and it still counts as a Linear run session', async () => {
+      sessions.get(AGENT)!.status = 'idle';
+      jobs = [item({ id: 'a' }), item({ id: 'b', sourceKind: 'markdown' })];
+      const id = await agents.start(repo);
+      expect(sessions.get(id)!.metadata).toMatchObject({ [SET_ASIDE_TICKET_FREE_METADATA]: true });
+      expect(ticketFree(id)).toBe(true);
+      expect(isLinearRunSession(sessions.get(id)!.metadata)).toBe(true);
+    });
+
+    it.each([
+      ['an item from a Linear ticket', { sourceKind: 'linear' as const }, undefined],
+      ['an item in a run of tickets', {}, 'tickets'],
+    ])('does not record it when the folder has %s', async (_name, overrides, runKind) => {
+      sessions.get(AGENT)!.status = 'idle';
+      getRun.mockImplementation(() => ({ ...run(), ...(runKind ? { kind: runKind } : {}) }));
+      jobs = [item({ id: 'plain' }), item({ id: 'ticket', ...overrides })];
+      const id = await agents.start(repo);
+      expect(sessions.get(id)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo });
+      expect(ticketFree(id)).toBe(false);
+    });
+
+    it('stops being ticket-free before review returns a ticket job, and never becomes ticket-free again', async () => {
+      sessions.get(AGENT)!.status = 'idle';
+      jobs = [item({ id: 'plan' })];
+      const id = await agents.start(repo);
+      expect(ticketFree(id)).toBe(true);
+
+      // A page of plan jobs leaves the record alone.
+      await agents.review(id, 0);
+      expect(ticketFree(id)).toBe(true);
+
+      jobs = [item({ id: 'plan' }), item({ id: 'ticket', sourceKind: 'linear' })];
+      // The mark must already be gone when the ticket job's details are built, which is what the agent receives.
+      const freeWhenDetailsBuilt: boolean[] = [];
+      const view = vi.spyOn(linearWorkSource, 'setAsideView').mockImplementation(async () => {
+        freeWhenDetailsBuilt.push(ticketFree(id));
+        return { document: 'ticket', documentState: 'open' };
+      });
+      await agents.review(id, 0);
+      view.mockRestore();
+      expect(freeWhenDetailsBuilt).toEqual([false]);
+      expect(ticketFree(id)).toBe(false);
+      expect(sessions.get(id)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo });
+
+      jobs = [item({ id: 'plan' })];
+      await agents.review(id, 0);
+      expect(ticketFree(id)).toBe(false);
+    });
+
+    it('stops it before review hands over a ticket job that is only on a later page', async () => {
+      sessions.get(AGENT)!.status = 'idle';
+      jobs = [item({ id: 'seed' })];
+      const id = await agents.start(repo);
+      jobs = Array.from({ length: 41 }, (_, index) => item({ id: `job-${index}`, ...(index === 40 ? { sourceKind: 'linear' as const } : {}) }));
+      await agents.review(id, 0);
+      expect(ticketFree(id)).toBe(true);
+      await agents.review(id, 40);
+      expect(ticketFree(id)).toBe(false);
+    });
+
+    it('stops it when a failed clear would name a ticket job, and not for a plan job', async () => {
+      sessions.get(AGENT)!.status = 'idle';
+      jobs = [item({ id: 'plan' })];
+      const id = await agents.start(repo);
+      discard.mockRejectedValue(new Error('boom'));
+      await agents.clear(id);
+      expect(ticketFree(id)).toBe(true);
+
+      jobs = [item({ id: 'ticket', sourceKind: 'linear' })];
+      expect(await agents.clear(id)).toMatchObject({ cleared: 0, failed: [expect.stringContaining('boom')] });
+      expect(ticketFree(id)).toBe(false);
+    });
+
+    it('does nothing for a session that is not a Set aside agent, or an agent with no record', () => {
+      expect(() => agents.clearTicketFreeMark('other')).not.toThrow();
+      expect(sessions.get('other')!.metadata).toBeUndefined();
+      agents.clearTicketFreeMark(AGENT);
+      expect(sessions.get(AGENT)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo });
+      expect(mayHoldLinearTicketText(sessions.get(AGENT)!.metadata)).toBe(true);
+    });
   });
 
   it('will not start with nothing set aside', async () => {
@@ -409,6 +543,28 @@ describe('setAsideAgentBrief', () => {
     expect(brief).not.toContain('Only when James asks you to');
     expect(brief).not.toContain('do not start another Harness session');
     expect(brief).not.toContain('Make no other Plan Queue calls');
+  });
+
+  it('has the agent get missing test controls and tools built instead of leaving them for James', () => {
+    const brief = setAsideAgentBrief('/repo', 2, undefined);
+    expect(brief).toContain('A missing test control, fixture, command-line tool, script or setup is never on its own a reason to leave a job for James');
+    expect(brief).toContain('reason needs-setup');
+    expect(brief).toContain('copy its plan file into that repository\'s docs/plans folder under the same file name');
+    expect(brief).toContain('Once that run has merged, use resume-item on this job');
+    expect(brief).toContain('A human boundary, such as a sign-in, an account or a decision: list it for James.');
+    expect(brief).toContain('jobWaits false: use resume-item');
+    expect(brief).toContain('you now own any of these runs whose starting session had gone');
+    expect(brief).toContain('The set-aside job of a cancelled repair');
+    expect(brief).toContain('do not resume it, as that would bring the cancelled repair back beside the fresh one');
+    expect(brief).toContain('other than setting up James\'s test computers through Harness\'s tools');
+    expect(brief).toContain('cancelled, or no repair, for a job that is not a repair\'s own: use resume-item');
+    // A repair's own job blocked on a further missing control is built through a run of its own, not resumed in a loop.
+    expect(brief).toContain('A repair\'s own job whose detail says the repair needs something else first');
+    expect(brief).toContain('write a plan that builds it in the docs/plans folder of this job\'s project and start a run for it there');
+    expect(brief).toContain('The owning session must authorise repairs: the go-ahead is recorded as you start, so check again');
+    for (const state of ['investigating', 'planned', 'running', 'waiting', 'verifying-origin', 'resolved', 'cancelled']) {
+      expect(brief).toContain(state);
+    }
   });
 
   it('tells the agent to leave the last empty job waiting for an unfinished repair, so it does not discard it by hand', () => {

@@ -159,6 +159,22 @@ describe('HistoryRestoreCoordinator for the Sort out agent', () => {
     });
   });
 
+  it('keeps a conversation switched off for the session watcher switched off on a native resume, a replay and a fork', async () => {
+    loadConversation.mockResolvedValue(conversation({ planQueueSetAsideFolder: undefined, watcherMuted: true }));
+
+    await coordinator.restore(manager, 'entry-1');
+    await coordinator.restore(manager, 'entry-1', { forceFallback: true });
+    await coordinator.restore(manager, 'entry-1', { forkAs: { sessionId: 'fork-session', historyThreadId: 'fork-thread' } });
+
+    expect(configs()).toHaveLength(3);
+    for (const config of configs()) expect(config).toMatchObject({ watcherMuted: true });
+
+    createInstance.mockClear();
+    loadConversation.mockResolvedValue(conversation());
+    await coordinator.restore(manager, 'entry-1');
+    expect(configs()[0]).not.toHaveProperty('watcherMuted');
+  });
+
   it('gives an ordinary conversation no Plan Queue tools', async () => {
     loadConversation.mockResolvedValue(conversation({ planQueueSetAsideFolder: undefined }));
 

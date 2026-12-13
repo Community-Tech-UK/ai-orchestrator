@@ -391,6 +391,7 @@ export function runNativeMessageLoop(options: {
     let buffer = Buffer.alloc(0);
     let pending = Promise.resolve();
     let loggedTransportFailure = false;
+    let runtimeConfig = options.runtimeConfig;
     // Chrome starts one host process per extension port, so every frame on
     // this stdin comes from one Chrome profile. Remembered so the disconnect
     // signal, which has no frame of its own, can still name that profile.
@@ -424,16 +425,26 @@ export function runNativeMessageLoop(options: {
             const response = await handleBrowserExtensionNativeMessage({
               message,
               extensionOrigin: options.extensionOrigin,
-              runtimeConfig: options.runtimeConfig,
+              runtimeConfig,
             });
             options.output.write(createNativeMessageFrame(response));
           } catch (error) {
-            if (!loggedTransportFailure && options.configPath && isNativeHostTransportStartupError(error)) {
-              loggedTransportFailure = true;
-              appendNativeHostErrorLog({
-                configPath: options.configPath,
-                message: `socket connect failed: ${error instanceof Error ? error.message : String(error)}`,
-              });
+            if (options.configPath && isNativeHostTransportStartupError(error)) {
+              if (!loggedTransportFailure) {
+                loggedTransportFailure = true;
+                appendNativeHostErrorLog({
+                  configPath: options.configPath,
+                  message: `socket connect failed: ${error instanceof Error ? error.message : String(error)}`,
+                });
+              }
+              // Harness opens a new socket on every start and rewrites the runtime file. Chrome keeps this
+              // process alive across that, so read the file again or the link stays dead until Chrome restarts.
+              const reloaded = readChangedRuntimeConfig(options.configPath, runtimeConfig);
+              if (reloaded) {
+                runtimeConfig = reloaded;
+                loggedTransportFailure = false;
+                appendNativeHostErrorLog({ configPath: options.configPath, message: 'runtime config reloaded' });
+              }
             }
             options.output.write(createNativeMessageFrame({
               ok: false,
@@ -453,7 +464,7 @@ export function runNativeMessageLoop(options: {
           // and error messages can report a real disconnect instead of
           // inferring one from silence. Best-effort by design.
           sendBrowserExtensionDisconnected({
-            runtimeConfig: options.runtimeConfig,
+            runtimeConfig,
             extensionOrigin: options.extensionOrigin,
             reason: 'native_host_stdin_eof',
             ...(extensionInstanceId ? { extensionInstanceId } : {}),
@@ -615,6 +626,23 @@ function sendExtensionRpcDetailed(input: ExtensionRpcSendInput): Promise<Extensi
       reject(error);
     });
   });
+}
+
+/** The runtime file's config when its socket or token differs from `current`; null when unchanged or unreadable. */
+function readChangedRuntimeConfig(
+  configPath: string,
+  current: BrowserExtensionNativeRuntimeConfig,
+): BrowserExtensionNativeRuntimeConfig | null {
+  let next: Partial<BrowserExtensionNativeRuntimeConfig>;
+  try {
+    next = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as Partial<BrowserExtensionNativeRuntimeConfig>;
+  } catch {
+    // Harness may be part way through rewriting it; the next failed request reads it again.
+    return null;
+  }
+  if (typeof next.socketPath !== 'string' || typeof next.extensionToken !== 'string') return null;
+  if (next.socketPath === current.socketPath && next.extensionToken === current.extensionToken) return null;
+  return next as BrowserExtensionNativeRuntimeConfig;
 }
 
 function isNativeHostTransportStartupError(error: unknown): boolean {

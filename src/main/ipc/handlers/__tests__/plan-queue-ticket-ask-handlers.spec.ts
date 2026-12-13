@@ -81,3 +81,20 @@ describe('the ticket question channels', () => {
     expect(state.readTicketAsk).not.toHaveBeenCalled();
   });
 });
+
+describe('the ordinary answer channel', () => {
+  it('passes a chosen option, or James\'s own words trimmed, to the coordinator', async () => {
+    state.coordinator.answer.mockResolvedValue(undefined);
+    const domain = api();
+    await expect(domain.planQueueAnswer({ itemId: 'item-1', optionId: 'a' })).resolves.toEqual({ success: true, data: null });
+    await expect(domain.planQueueAnswer({ itemId: 'item-2', ownAnswer: '  MiMo is retired  ' })).resolves.toEqual({ success: true, data: null });
+    expect(state.coordinator.answer.mock.calls).toEqual([['item-1', { optionId: 'a' }], ['item-2', { ownAnswer: 'MiMo is retired' }]]);
+  });
+
+  it('refuses blank words, or an option and words together, before reaching the coordinator', async () => {
+    const domain = api();
+    await expect(domain.planQueueAnswer({ itemId: 'item-1', ownAnswer: '   ' })).resolves.toMatchObject({ success: false });
+    await expect(domain.planQueueAnswer({ itemId: 'item-1', optionId: 'a', ownAnswer: 'Both' } as never)).resolves.toMatchObject({ success: false });
+    expect(state.coordinator.answer).not.toHaveBeenCalled();
+  });
+});

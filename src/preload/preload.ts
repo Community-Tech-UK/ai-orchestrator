@@ -23,9 +23,11 @@ import { createPromptHistoryDomain } from './domains/prompt-history.preload';
 import { createPauseDomain } from './domains/pause.preload';
 import { createGlobalPauseDomain } from './domains/global-pause.preload';
 import { createLiveTestQuestionDomain } from './domains/live-test-question.preload';
+import { createLiveTestBrowserDomain } from './domains/live-test-browser.preload';
 import { createLiveTestPageZoomDomain } from './domains/live-test-page-zoom.preload';
 import { createLiveTestBrowserChromeControlDomain } from './domains/live-test-browser-chrome-control.preload';
 import { createLiveTestCodexStandInDomain } from './domains/live-test-codex-stand-in.preload';
+import { createLiveTestNativeUiDomain } from './domains/live-test-native-ui.preload';
 import { createSessionWatcherDomain } from './domains/session-watcher.preload';
 import { createSpareTimeDomain } from './domains/spare-time.preload';
 import { createDiagnosticsDomain } from './domains/diagnostics.preload';
@@ -84,9 +86,11 @@ const withAuth = (
 const electronAPI = {
   ...createInstanceDomain(ipcRenderer, IPC_CHANNELS, withAuth),
   ...createLiveTestQuestionDomain(ipcRenderer, IPC_CHANNELS, withAuth),
+  ...createLiveTestBrowserDomain(ipcRenderer, IPC_CHANNELS, withAuth),
   ...createLiveTestPageZoomDomain(ipcRenderer, IPC_CHANNELS, withAuth),
   ...createLiveTestBrowserChromeControlDomain(ipcRenderer, IPC_CHANNELS, withAuth),
   ...createLiveTestCodexStandInDomain(ipcRenderer, IPC_CHANNELS, withAuth),
+  ...createLiveTestNativeUiDomain(ipcRenderer, IPC_CHANNELS, withAuth),
   ...createQuickAskDomain(ipcRenderer, IPC_CHANNELS),
   ...createFileDomain(ipcRenderer, IPC_CHANNELS),
   ...createSessionDomain(ipcRenderer, IPC_CHANNELS),

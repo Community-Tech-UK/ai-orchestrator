@@ -4,6 +4,7 @@ import { InstanceChildCompletionHandler } from './instance-child-completion-hand
 import { CHILD_BATCH_MAX_HOLD_MS } from '../orchestration/child-completion-batcher';
 import type { Instance, OutputMessage } from '../../shared/types/instance.types';
 import { recordSessionPolicy } from '../core/system/session-policy-log';
+import { getCostTracker } from '../core/system/cost-tracker';
 
 vi.mock('../core/system/session-policy-log', () => ({ recordSessionPolicy: vi.fn() }));
 
@@ -46,6 +47,7 @@ function instance(overrides: Partial<Instance> = {}): Instance {
 
 describe('InstanceChildCompletionHandler', () => {
   const storage = {
+    whenReported: vi.fn().mockResolvedValue(undefined),
     hasResult: vi.fn(),
     storeFromOutputBuffer: vi.fn(),
     getChildSummary: vi.fn(),
@@ -344,6 +346,77 @@ describe('InstanceChildCompletionHandler', () => {
     expect(written.content).toContain('Result a');
     expect(written.content).toContain('- Finding one');
     expect(publishOutput).toHaveBeenCalledExactlyOnceWith('parent-1', written);
+  });
+
+  describe('finishing note spend (part 6a, LT-1276)', () => {
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    async function noteFor(child: Instance): Promise<string> {
+      const handler = createHandler();
+      await handler.handleChildExit(child.id, child, 0);
+      const [, written] = addToOutputBuffer.mock.calls[0];
+      return written.content as string;
+    }
+
+    it('shows the recorded ledger spend, not the adapter counter or occupancy', async () => {
+      vi.spyOn(getCostTracker(), 'getSpendTokens').mockReturnValue(40_000);
+      const note = await noteFor(instance({ contextUsage: { used: 180_000, total: 200_000, percentage: 90, cumulativeTokens: 999_000 } }));
+      expect(note).toContain('**Tokens used:** 40000 tokens');
+    });
+
+    it('falls back to the adapter spend counter when the ledger holds no record', async () => {
+      vi.spyOn(getCostTracker(), 'getSpendTokens').mockReturnValue(undefined);
+      const note = await noteFor(instance({ contextUsage: { used: 180_000, total: 200_000, percentage: 90, cumulativeTokens: 12_345 } }));
+      expect(note).toContain('**Tokens used:** 12345 tokens');
+    });
+
+    it('says "not measured" with neither source, never the context occupancy', async () => {
+      vi.spyOn(getCostTracker(), 'getSpendTokens').mockReturnValue(undefined);
+      const note = await noteFor(instance({ contextUsage: { used: 180_000, total: 200_000, percentage: 90 } }));
+      expect(note).toContain('**Tokens used:** not measured');
+      expect(note).not.toContain('180000');
+    });
+  });
+
+  it('names a held child by the display name it had, although it was closed while it waited (LT-1294)', async () => {
+    const handler = createHandler();
+    handler.noteSpawn('parent-1', 'a', 0);
+    handler.noteSpawn('parent-1', 'b', 1_000);
+    storage.getChildSummary.mockImplementation(async (id: string) => ({
+      resultId: id, summary: `Result ${id}`, success: true, conclusions: [], artifactCount: 0,
+    }));
+    orchestration.notifyChildTerminated
+      .mockReturnValueOnce({ remainingChildren: 1 })
+      .mockReturnValueOnce({ remainingChildren: 0 });
+    orchestration.getCompletedChildIds.mockReturnValue(['a', 'b']);
+
+    await handler.handleChildExit('a', instance({ id: 'a', displayName: 'Helper A' }), 0);
+    expect(terminateInstance).toHaveBeenCalledWith('a', false);
+    // The parent settles here, which drops held results but must keep the held name.
+    await handler.handleChildExit('b', instance({ id: 'b', displayName: 'Helper B' }), 0);
+
+    const [, summaries] = orchestration.notifyAllChildrenCompleted.mock.calls[0];
+    expect(summaries).toMatchObject([{ childId: 'a', name: 'Helper A' }, { childId: 'b' }]);
+  });
+
+  it('carries a held child\'s stored-findings count into the all-helpers message (LT-1293)', async () => {
+    const handler = createHandler();
+    handler.noteSpawn('parent-1', 'a', 0);
+    handler.noteSpawn('parent-1', 'b', 1_000);
+    storage.getChildSummary.mockImplementation(async (id: string) => ({
+      resultId: id, summary: `Result ${id}`, success: true, conclusions: [], artifactCount: id === 'a' ? 5 : 0,
+    }));
+    orchestration.notifyChildTerminated
+      .mockReturnValueOnce({ remainingChildren: 1 })
+      .mockReturnValueOnce({ remainingChildren: 0 });
+    orchestration.getCompletedChildIds.mockReturnValue(['a', 'b']);
+
+    await handler.handleChildExit('a', instance({ id: 'a' }), 0);
+    await handler.handleChildExit('b', instance({ id: 'b' }), 0);
+
+    const [, summaries] = orchestration.notifyAllChildrenCompleted.mock.calls[0];
+    expect(summaries[0]).toMatchObject({ childId: 'a', artifactCount: 5 });
+    expect(summaries[1]).not.toHaveProperty('artifactCount');
   });
 
   it('children spawned 5 minutes apart are not held', async () => {

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-19-remote-worker-claude-policy-and-codex-exit_livetest.md",
+      "sha256": "0d01d5111bf99824cdafeca6005d425f516412faf617cf00a48379d8201d97e9",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-19-remote-worker-claude-policy-and-codex-exit_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-19-remote-worker-claude-policy-and-codex-exit_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-19-remote-worker-claude-policy-and-codex-exit_livetest_completed.md",
+      "sha256": "0d01d5111bf99824cdafeca6005d425f516412faf617cf00a48379d8201d97e9"
+    }
+  ]
+}

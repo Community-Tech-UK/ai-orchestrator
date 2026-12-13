@@ -39,6 +39,8 @@ export const BROWSER_CHANNELS = {
   BROWSER_GET_AUDIT_LOG: 'browser:get-audit-log',
   BROWSER_GET_HEALTH: 'browser:get-health',
   BROWSER_CHANGED: 'browser:changed',
+  // Live-test copy only: handler is registered only when Harness runs as a live-test copy.
+  BROWSER_LIVE_TEST_PRESS_INTERRUPTION: 'browser:live-test-press-interruption',
 
   // Unattended-automation trigger surfaces. Still NOT exposed as MCP tools.
   //

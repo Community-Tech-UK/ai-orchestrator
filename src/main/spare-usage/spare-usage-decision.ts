@@ -24,10 +24,11 @@ import {
   SPARE_USAGE_WINDOW_HOURS,
   WEEK_STOP_PERCENT,
 } from './spare-usage-constants';
+import { weeklyWindowAppliesTo } from '../providers/account-pool/weekly-window-model';
 
 /** What the decision reads from one account's usage reading. */
 export interface SpareUsageWindows {
-  /** Highest percent used of the account's weekly windows (all-models and model-specific). */
+  /** Highest percent used of the weekly windows that count for the run's model: all-models, plus that model's own. */
   weeklyUsedPercent: number;
   /** Reset time of the main weekly window, epoch ms. */
   weeklyResetsAt: number;
@@ -107,11 +108,13 @@ function usedPercent(window: ProviderQuotaWindow): number | null {
 }
 
 /**
- * Reduces a usage reading to the three figures the decision needs.
+ * Reduces a usage reading to the three figures the decision needs, for a run whose worker starts on `model`.
+ * A model-specific weekly window counts only when it is that model's own (`weeklyWindowAppliesTo`): a spent Fable
+ * allowance does not hold back a run that works on Opus.
  * Returns null when the reading is not `ok`, has no `<provider>.weekly`
  * window with a limit, or that window has no reset time.
  */
-export function readSpareUsageWindows(snapshot: ProviderQuotaSnapshot | null): SpareUsageWindows | null {
+export function readSpareUsageWindows(snapshot: ProviderQuotaSnapshot | null, model: string | null | undefined): SpareUsageWindows | null {
   if (!snapshot?.ok) return null;
   const weeklyId = `${snapshot.provider}.weekly`;
   const modelWeeklyPrefix = `${weeklyId}-`;
@@ -132,6 +135,7 @@ export function readSpareUsageWindows(snapshot: ProviderQuotaSnapshot | null): S
       }
       highestWeekly = Math.max(highestWeekly ?? 0, percent);
     } else if (window.id.startsWith(modelWeeklyPrefix)) {
+      if (!weeklyWindowAppliesTo(window, model)) continue;
       highestWeekly = Math.max(highestWeekly ?? 0, percent);
     } else if (window.id === fiveHourId && fiveHour === null) {
       fiveHour = percent;

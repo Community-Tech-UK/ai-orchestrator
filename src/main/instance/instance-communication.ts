@@ -472,18 +472,21 @@ export class InstanceCommunicationManager extends EventEmitter {
     );
   }
 
-  private notifyChildTurnCompleted(instanceId: string, instance: Instance): void {
+  /** `heldOutput` settles once output queued before the child finished (a report_result among it) is handled (LT-1293). */
+  private notifyChildFinished(instanceId: string, instance: Instance, exitCode: number | null, heldOutput: Promise<void> | undefined): void {
     try {
-      const result = this.deps.onChildExit?.(instanceId, instance, 0);
+      const result = heldOutput
+        ? heldOutput.then(() => this.deps.onChildExit?.(instanceId, instance, exitCode))
+        : this.deps.onChildExit?.(instanceId, instance, exitCode);
       Promise.resolve(result).catch((error: unknown) => {
-        logger.error('Failed to notify parent about completed child turn', undefined, {
+        logger.error('Failed to notify parent about a finished child', undefined, {
           ...errorDiagnostic(error),
           instanceId,
           parentId: instance.parentId,
         });
       });
     } catch (error) {
-      logger.error('Failed to notify parent about completed child turn', undefined, {
+      logger.error('Failed to notify parent about a finished child', undefined, {
         ...errorDiagnostic(error),
         instanceId,
         parentId: instance.parentId,
@@ -1539,6 +1542,11 @@ export class InstanceCommunicationManager extends EventEmitter {
       );
 
       const instance = this.deps.getInstance(instanceId);
+      // A woken turn starts from rest. Busy also repeats on every frame of a running turn, including the one that
+      // set the wake-up, so only the step from idle counts. Local and remote adapters both report it here.
+      if (normalizedStatus === 'busy' && (instance?.status === 'idle' || instance?.status === 'ready')) {
+        getSelfWakeupTracker().noteTurnStarted(instanceId);
+      }
       // Mirror of the adapter-error handler's recovery guard: an advisory
       // `error` status must not flip a recovering instance terminal (plan 2026-09-26).
       if (instance && normalizedStatus === 'error' && isRecoveringStatus(instance.status)) {
@@ -1639,13 +1647,13 @@ export class InstanceCommunicationManager extends EventEmitter {
               instance.diffStats = diffStats;
               this.deps.queueUpdate(instanceId, normalizedStatus, instance.contextUsage, diffStats);
               if (notifyChildTurnCompleted) {
-                this.notifyChildTurnCompleted(instanceId, instance);
+                this.notifyChildFinished(instanceId, instance, 0, outputOrder.pending());
               }
             } catch (err) {
               logger.debug('computeDiff failed', { instanceId, ...errorDiagnostic(err) });
               this.deps.queueUpdate(instanceId, normalizedStatus, instance.contextUsage);
               if (notifyChildTurnCompleted) {
-                this.notifyChildTurnCompleted(instanceId, instance);
+                this.notifyChildFinished(instanceId, instance, 0, outputOrder.pending());
               }
             }
             return;
@@ -1654,7 +1662,7 @@ export class InstanceCommunicationManager extends EventEmitter {
 
         this.deps.queueUpdate(instanceId, normalizedStatus, instance.contextUsage);
         if (notifyChildTurnCompleted) {
-          this.notifyChildTurnCompleted(instanceId, instance);
+          this.notifyChildFinished(instanceId, instance, 0, outputOrder.pending());
         }
       }
     };
@@ -2077,6 +2085,11 @@ export class InstanceCommunicationManager extends EventEmitter {
     });
 
     const handleExit = (code: number | null, signal: string | null): void => {
+      // Claude's wake-up timer dies with this process whatever the reason, including the restart, model-swap and
+      // agent-mode paths whose exits are dropped below as stale or expected.
+      const exitedInstance = this.deps.getInstance(instanceId);
+      const wakeupNotice = exitedInstance ? appendLostSelfWakeupNotice(exitedInstance) : null;
+      if (wakeupNotice) this.emit('output', { instanceId, message: wakeupNotice });
       if (isStaleAdapterEvent('exit')) {
         return;
       }
@@ -2118,8 +2131,6 @@ export class InstanceCommunicationManager extends EventEmitter {
       // that exit as a crash would both mark a healthy session failed and throw
       // an IllegalTransitionError out of this synchronous listener.
       if (instance.status === 'hibernating' || instance.status === 'hibernated') {
-        const wakeupNotice = appendLostSelfWakeupNotice(instance);
-        if (wakeupNotice) this.emit('output', { instanceId, message: wakeupNotice });
         logger.info('Adapter exit during hibernation — expected, not a crash', {
           instanceId,
           status: instance.status,
@@ -2303,7 +2314,7 @@ export class InstanceCommunicationManager extends EventEmitter {
 
         // Notify parent when a child instance exits
         if (instance.parentId && this.deps.onChildExit) {
-          this.deps.onChildExit(instanceId, instance, code);
+          this.notifyChildFinished(instanceId, instance, code, outputOrder.pending());
         }
 
         // NOTE: History archiving is handled exclusively by terminateInstance()

@@ -3,7 +3,7 @@ import {
   inferConversationHistoryProvider,
   type HistoryRestoreMode,
 } from '../../shared/types/history.types';
-import type { Instance, OutputMessage } from '../../shared/types/instance.types';
+import type { Instance, InstanceCreateConfig, OutputMessage } from '../../shared/types/instance.types';
 import type { MemberSessionPolicy } from '../mobile-gateway/mobile-gateway-member-session';
 import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
 import { linearRunSessionMark } from '../../shared/utils/linear-run-session';
@@ -33,6 +33,9 @@ import { waitForResumeState } from './history-restore-resume-wait';
 
 const logger = getLogger('HistoryRestoreCoordinator');
 const DEFAULT_POLL_INTERVAL_MS = 200;
+
+/** What a restored session carries beyond its transcript: a phone member's fence, the Sort out and Linear marks, and the watcher switch. */
+type RestoredSessionPolicy = Partial<MemberSessionPolicy> & Pick<InstanceCreateConfig, 'watcherMuted'>;
 
 export interface HistoryRestoreForkIds {
   sessionId: string;
@@ -300,9 +303,13 @@ export class HistoryRestoreCoordinator {
       ...(setAsideFolder ? { [SET_ASIDE_FOLDER_METADATA]: setAsideFolder } : {}),
       ...linearRunSessionMark(data.entry.linearRunSession === true),
     };
-    const sessionPolicy: Partial<MemberSessionPolicy> | undefined = Object.keys(restoredMarks).length > 0
+    const markedPolicy: Partial<MemberSessionPolicy> | undefined = Object.keys(restoredMarks).length > 0
       ? { ...memberPolicy, metadata: { ...memberPolicy?.metadata, ...restoredMarks } }
       : memberPolicy;
+    // Switched off for the session watcher stays off, a fork too: it holds the same conversation.
+    const sessionPolicy: RestoredSessionPolicy | undefined = data.entry.watcherMuted === true
+      ? { ...markedPolicy, watcherMuted: true }
+      : markedPolicy;
 
     if (!remoteNodeAvailable && restoreAdditionalDirectories?.length) {
       throw new HistoryRestoreError('ADDITIONAL_DIRECTORIES_NODE_UNAVAILABLE', 'This session has additional folders on an unavailable worker. Restore it when that worker is available.');
@@ -442,7 +449,7 @@ export class HistoryRestoreCoordinator {
     restoreAccountProfileId?: string;
     restoreNodeId?: string;
     /** A phone member's fence and stamp, and the Sort out marker: what the session carries beyond its transcript. */
-    sessionPolicy?: Partial<MemberSessionPolicy>;
+    sessionPolicy?: RestoredSessionPolicy;
   }): Promise<NativeResumeAttempt> {
     let resumeInstanceId: string | undefined;
     const postSpawnTimeoutMs = this.postSpawnTimeoutMs ?? (params.restoreNodeId ? 15_000 : 5_000);
@@ -609,7 +616,7 @@ export class HistoryRestoreCoordinator {
     storedMessages: OutputMessage[];
     explicitAccountProfileId?: string;
     /** A phone member's fence and stamp, and the Sort out marker: what the session carries beyond its transcript. */
-    sessionPolicy?: Partial<MemberSessionPolicy>;
+    sessionPolicy?: RestoredSessionPolicy;
   }): Promise<HistoryRestoreCoordinatorResult> {
     const { selected: displayMessages, hidden: hiddenMessages, truncatedCount } =
       selectMessagesForRestore(params.restoreTranscriptMessages, 100);

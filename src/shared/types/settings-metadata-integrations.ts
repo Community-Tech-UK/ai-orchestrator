@@ -247,7 +247,7 @@ export const INTEGRATION_SETTINGS_METADATA: SettingMetadata[] = [
   {
     key: 'agentSafeRestartEnabled',
     label: 'Let agents restart Harness when it is safe',
-    description: 'An agent can ask Harness to pause every session and queue run, wait until nothing is mid-turn, restart, and then resume everything with a note to the asking session. If something will not stop, Harness does not restart and resumes the work. Each request is logged. Off by default; an agent can switch it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
+    description: 'An agent can ask Harness to pause every session and queue run, wait until nothing is mid-turn, restart, and then resume everything with a note to the asking session. If something will not stop, Harness does not restart and resumes the work. Each request is logged. While it is on, anything on this Mac, agents included, can also restart Harness or resume paused work from the command line without asking you to click Allow. Off by default; an agent can switch it only through the Harness repair command-line tool when you ask it to, and each change is logged.',
     type: 'boolean',
     category: 'advanced',
     keywords: ['restart', 'pause', 'agent', 'relaunch'],

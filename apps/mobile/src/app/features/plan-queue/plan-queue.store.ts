@@ -1,4 +1,4 @@
-import { Injectable, effect, inject, signal } from '@angular/core';
+import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { GatewayClient } from '../../core/gateway-client.service';
 import { HostStore } from '../../core/host-store';
 import type { MobilePlanQueueDirectChangeChoice, MobilePlanQueueItemDto, MobilePlanQueueRunDto } from '../../core/models';
@@ -19,7 +19,8 @@ export class PlanQueueStore {
       this.hosts.activeHost();
       this.gateway.online();
       this.gateway.planQueueEvent?.();
-      void this.refresh();
+      // refresh() reads runs() and writes it after the fetch; tracked, that read would refetch forever (LT-1297).
+      untracked(() => void this.refresh());
     });
   }
 

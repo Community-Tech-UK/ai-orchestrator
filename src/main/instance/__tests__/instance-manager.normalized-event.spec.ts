@@ -241,6 +241,7 @@ vi.mock('../../orchestration/task-manager', () => ({
 
 vi.mock('../../orchestration/child-result-storage', () => ({
   getChildResultStorage: vi.fn(() => ({
+    whenReported: vi.fn().mockResolvedValue(undefined),
     hasResult: vi.fn().mockReturnValue(false),
     storeFromOutputBuffer: vi.fn().mockResolvedValue(undefined),
     getChildSummary: vi.fn().mockResolvedValue(null),

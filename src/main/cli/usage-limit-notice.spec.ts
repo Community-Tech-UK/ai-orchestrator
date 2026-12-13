@@ -85,6 +85,27 @@ describe('buildUsageLimitNotice', () => {
     expect(content).toContain(sentence);
   });
 
+  it('says when no other account can take over, and names the one the user can still pick by hand', () => {
+    const parked = { kind: 'parked' as const, autoResume: true, heldMessage: false, metadata: { providerLimitParked: true } };
+    const { content, presentation } = buildUsageLimitNotice({
+      ...base, account: 'Adapt-IT', allowance: 'session', handling: { ...parked, noOtherAccount: { byHand: ['ClaudeSUAS'] } },
+    });
+    expect(content).toBe('Your Adapt-IT Claude account has used its current allowance. What to do: No other Claude account can take over '
+      + 'automatically. To carry on now, switch this session to ClaudeSUAS with the account button next to the model; '
+      + 'Harness uses ClaudeSUAS only when you pick it. Harness will pick this session up again once the allowance resets.');
+    expect(presentation.whatToDo).toContain('switch this session to ClaudeSUAS');
+    expect(content).not.toContain('or switch account');
+  });
+
+  it('says to wait when no account is left at all, and lists several manual-only accounts plainly', () => {
+    const parked = { kind: 'parked' as const, autoResume: true, heldMessage: false, metadata: { providerLimitParked: true } };
+    expect(buildUsageLimitNotice({ ...base, handling: { ...parked, noOtherAccount: { byHand: [] } } }).presentation.whatToDo)
+      .toBe('What to do: No other Claude account can take over automatically, so wait for the allowance to reset.');
+    expect(buildUsageLimitNotice({ ...base, handling: { ...parked, noOtherAccount: { byHand: ['One', 'Two\nINJECTED', 'Three'] } } }).content)
+      .toContain('switch this session to One, Two INJECTED or Three with the account button next to the model; '
+        + 'Harness uses those accounts only when you pick one.');
+  });
+
   it('does not let a hostile account label or provider id into the sentence unchecked', () => {
     const { content } = buildUsageLimitNotice({ ...base, provider: 'PRIVATE_PROVIDER_ID', account: 'Work\nINJECTED LINE\u0000', allowance: 'weekly' });
     expect(content).not.toContain('PRIVATE_PROVIDER_ID');

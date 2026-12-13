@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   handleGetChildSummary,
+  handleReportResult,
   handleReportTaskComplete,
   type OrchestrationChildOpsHost,
 } from './orchestration-handler-child-ops';
@@ -62,6 +63,23 @@ describe('orchestration-handler-child-ops', () => {
       summary: 'done',
     });
     expect(ops.injectResponse).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing to the parent when a reported result goes with the helper\'s completion (LT-1293)', () => {
+    const ops = host({ emit: vi.fn((_event, _childId, _command, callback: (response: null) => void) => { callback(null); return true; }) });
+    handleReportResult(ops, 'child-1', { action: 'report_result', summary: 'Long result', success: true });
+    expect(ops.emit).toHaveBeenCalledWith('report-result', 'child-1', expect.anything(), expect.any(Function));
+    expect(ops.injectResponse).not.toHaveBeenCalled();
+  });
+
+  it('forwards a result handed back for the parent once, without repeating the summary (LT-1293)', () => {
+    const response = { childId: 'child-1', summary: 'Long result', success: true };
+    const ops = host({ emit: vi.fn((_event, _childId, _command, callback: (r: typeof response) => void) => { callback(response); return true; }) });
+    handleReportResult(ops, 'child-1', { action: 'report_result', summary: 'Long result', success: true });
+    expect(ops.injectResponse).toHaveBeenCalledWith('parent-1', 'child_result', true, {
+      ...response,
+      message: 'Child child-1 reported its result.',
+    });
   });
 
   it('rejects get_child_summary for a child the parent does not own', () => {

@@ -850,6 +850,25 @@ describe('orchestrator MCP tools', () => {
     await expect(unwired.find((t) => t.name === 'restore_test_browser_extension')!.handler({ node: 'a' })).rejects.toThrow('not wired');
   });
 
+  it('probe_test_browser_unshared_tab validates args and is refused when not wired', async () => {
+    const db = createDb();
+    const calls: unknown[] = [];
+    const result = { nodeId: 'n1', nodeName: 'disposable', origin: 'https://dev.example.test', navigation: {}, extension: { reached: false as const }, tabClosed: true };
+    const tools = createOrchestratorToolDefinitions({
+      db,
+      instanceId: 'session-1',
+      probeTestBrowserUnsharedTab: async (args) => { calls.push(args); return result; },
+    });
+    const probe = tools.find((t) => t.name === 'probe_test_browser_unshared_tab')!;
+    await expect(probe.handler({ node: ' disposable ', url: 'https://dev.example.test/', waitMs: 2000 })).resolves.toEqual(result);
+    expect(calls).toEqual([{ node: 'disposable', url: 'https://dev.example.test/', waitMs: 2000 }]);
+    await expect(probe.handler({ node: 'x' })).rejects.toThrow();
+    await expect(probe.handler({ node: 'x', url: 'https://a.test/', waitMs: 5 })).rejects.toThrow();
+    await expect(probe.handler({ node: 'x', url: 'https://a.test/', expression: '1' })).rejects.toThrow();
+    const unwired = createOrchestratorToolDefinitions({ db, instanceId: 'session-1' });
+    await expect(unwired.find((t) => t.name === 'probe_test_browser_unshared_tab')!.handler({ node: 'a', url: 'https://a.test/' })).rejects.toThrow('not wired');
+  });
+
   it('issue_remote_node_pairing validates args and issues for the calling session', async () => {
     const db = createDb();
     const calls: unknown[] = [];

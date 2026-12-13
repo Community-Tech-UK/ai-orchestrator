@@ -209,6 +209,47 @@ describe('spare usage service: readings', () => {
     expect(h.started).toEqual([]);
     expect(h.service.accountStatuses()[0].decision).toMatchObject({ usageLeftPercent: 5, reason: 'kept-back' });
   });
+
+  it('does not count a spent allowance of a model the run does not work on', async () => {
+    h.approve(1);
+    await h.open();
+    h.roomyClaude({ used: 40, modelWeekly: 100, modelWeeklyName: 'fable' });
+    await h.service.pass();
+    expect(h.started).toHaveLength(1);
+    expect(h.service.accountStatuses()[0].decision.usageLeftPercent).toBe(60);
+  });
+
+  it('counts that allowance when James\'s default model for the provider is that model', async () => {
+    h.workerModels = { claude: 'claude-fable-5-2' };
+    h.approve(1);
+    await h.open();
+    h.roomyClaude({ used: 40, modelWeekly: 100, modelWeeklyName: 'fable' });
+    await h.service.pass();
+    expect(h.started).toEqual([]);
+    expect(h.service.accountStatuses()[0].decision).toMatchObject({ usageLeftPercent: 0, reason: 'week-full' });
+  });
+
+  it('counts another account with only another model\'s allowance spent as usage to fall back on', async () => {
+    // 25 left at 20 hours: kept back at 2 points an hour alone (40), free at 1 with another account (20).
+    h.profiles = [profile('claude', 'legacy'), profile('claude', 'acct-b', { useSpareUsage: false })];
+    h.approve(1);
+    await h.open();
+    h.setReading(reading('claude', 'acct-b', { used: 30, modelWeekly: 100, modelWeeklyName: 'fable', takenAt: h.now - MIN }));
+    h.roomyClaude({ used: 75, hoursToReset: 20 });
+    await h.service.pass();
+    expect(h.started).toHaveLength(1);
+  });
+
+  it('does not fall back on another account whose allowance for the run\'s model is spent', async () => {
+    h.profiles = [profile('claude', 'legacy'), profile('claude', 'acct-b', { useSpareUsage: false })];
+    h.approve(1);
+    await h.open();
+    h.setReading(reading('claude', 'acct-b', { used: 30, modelWeekly: 100, modelWeeklyName: 'opus', takenAt: h.now - MIN }));
+    h.roomyClaude({ used: 75, hoursToReset: 20 });
+    await h.service.pass();
+    expect(h.started).toEqual([]);
+    expect(h.service.accountStatuses()[0].decision.reason).toBe('kept-back');
+  });
 });
 
 

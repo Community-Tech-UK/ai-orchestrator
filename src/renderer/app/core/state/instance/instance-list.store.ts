@@ -758,6 +758,7 @@ export class InstanceListStore {
       backgroundWork: this.isRecord(d['backgroundWork'])
         ? (d['backgroundWork'] as unknown as Instance['backgroundWork'])
         : undefined,
+      wakeupDueAt: typeof d['wakeupDueAt'] === 'number' ? d['wakeupDueAt'] : undefined,
       nativeHelpers: this.isRecord(d['nativeHelpers'])
         ? (d['nativeHelpers'] as unknown as Instance['nativeHelpers']) : undefined,
       desiredRuntime: this.isRecord(d['desiredRuntime'])
@@ -790,6 +791,8 @@ export class InstanceListStore {
         ? (d['contextEvidence'] as unknown as Instance['contextEvidence'])
         : undefined,
       fastMode: typeof d['fastMode'] === 'boolean' ? d['fastMode'] : undefined,
+      // Without this, a muted session that comes back (restart, wake, History) shows "Keep this session going without me" ticked.
+      watcherMuted: d['watcherMuted'] === true ? true : undefined,
       executionLocation: this.isRecord(d['executionLocation'])
         ? (d['executionLocation'] as unknown as Instance['executionLocation'])
         : undefined,

@@ -111,6 +111,8 @@ export const COORDINATOR_TO_NODE = {
   BROWSER_EXTENSION_RECOVER: 'browser.extension.recover',
   // Leased install of a branch's extension build into the folder Chrome loads, for tests.
   BROWSER_EXTENSION_TEST_INSTALL: 'browser.extension.testInstall',
+  // Open a URL in a new, unshared tab of a disposable worker's test-owned browser and report what the extension recorded.
+  BROWSER_TEST_BROWSER_PROBE: 'browser.testBrowser.unsharedTabProbe',
   // Close a page or stop the extension's service worker in a disposable worker's own test browser (live-test probes).
   BROWSER_TEST_BROWSER_CONTROL: 'browser.testBrowser.control',
   AUXILIARY_MODEL_LIST: 'auxiliaryModel.list',

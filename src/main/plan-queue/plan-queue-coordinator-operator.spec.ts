@@ -572,7 +572,7 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
     fake.live.set('worker-other-run', { ...rescuer, id: 'worker-other-run', metadata: { planQueueRole: 'worker' } });
     await expect(coordinator.control({ action: 'cancel', runId: run.id }, 'worker-other-run')).rejects.toThrow(/Only the session that started/);
     await expect(coordinator.control({ action: 'pause', runId: run.id }, rescuer.id)).rejects.toThrow(/Use action "adopt" to take over/);
-    await expect(coordinator.answer(run.items[0].id, 'proceed', rescuer.id)).rejects.toThrow(/Only the session that started/);
+    await expect(coordinator.answer(run.items[0].id, { optionId: 'proceed' }, rescuer.id)).rejects.toThrow(/Only the session that started/);
     expect(coordinator.getRunDto(run.id)!.status).toBe('running');
 
     await coordinator.control({ action: 'cancel', runId: run.id }, rescuer.id);
@@ -628,7 +628,7 @@ describe('PlanQueueCoordinator — operator actions', { timeout: 30_000 }, () =>
     expect(item.question?.options.map((o) => o.id)).toEqual(['continue', 'park']);
     expect(fake.inputs.some((m) => m.instanceId === parent.id && m.message.includes(`item_id "${item.id}"`))).toBe(true);
 
-    await coordinator.answer(item.id, 'continue');
+    await coordinator.answer(item.id, { optionId: 'continue' });
     await waitForRun(run.id);
     expect(coordinator.getRunDto(run.id)!.items[0]).toMatchObject({ state: 'landed', question: null });
   });

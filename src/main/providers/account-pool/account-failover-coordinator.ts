@@ -28,7 +28,6 @@
 import type {
   AccountBindingState,
   AccountHandoffKind,
-  AccountInvocationOrigin,
   PooledProvider,
   ProviderAccountProfile,
 } from '../../../shared/types/provider-account.types';
@@ -37,11 +36,8 @@ import type { DesiredRuntime, Instance } from '../../../shared/types/instance.ty
 import { isModelSwitchAllowedStatus } from '../../../shared/types/instance-status-policy';
 import { getLogger } from '../../logging/logger';
 import { emitProviderAccountEvent } from './provider-account-events';
-import {
-  selectAccount,
-  type AccountQuotaEvidence,
-  type ConsideredAccount,
-} from './provider-account-selector';
+import type { AccountQuotaEvidence, ConsideredAccount, SelectAccountResult } from './provider-account-selector';
+import { pickableByHand, readQuotaEvidence, selectFailoverAccount, type FailoverSelectionOptions } from './account-failover-selection';
 import type { ProviderAccountStore } from './provider-account-store';
 import type { ProviderAccountBindingService } from './provider-account-binding-service';
 import { recheckTimedOutSignIns } from './provider-account-timed-out-recheck';
@@ -114,6 +110,8 @@ export type AccountFailoverOutcome =
        */
       reason: 'no-pool' | 'mode-off' | 'cap-reached' | 'cooldown' | 'no-candidate' | 'sign-in-unchecked' | 'busy' | 'apply-failed' | 'cancelled';
       considered: ConsideredAccount[];
+      /** With `no-candidate`: names of accounts the user can still switch to by hand (manual-only, signed in, usage left). */
+      byHand?: string[];
     };
 
 export interface AccountFailoverDeps {
@@ -224,6 +222,24 @@ export class AccountFailoverCoordinator {
   }
 
   /**
+   * Why {@link plan} found no account, and the accounts the user could still
+   * choose by hand: ones held back only by their manual-only setting. As cheap
+   * as plan() (cached bindings and usage), so it can explain a park as it happens.
+   */
+  explainNoCandidate(params: AccountFailoverParams): { considered: ConsideredAccount[]; byHand: ProviderAccountProfile[] } {
+    const profiles = this.deps.store().listProfiles(params.provider);
+    const { considered } = this.select(params, profiles, { useCachedBindings: true });
+    return { considered, byHand: pickableByHand(this.deps, params, profiles, considered) };
+  }
+
+  /** A refusal from {@link plan}; a `no-candidate` one names the accounts the user could still pick. */
+  private refused(params: AccountFailoverParams, reason: Extract<AccountFailoverPlan, { kind: 'none' }>['reason']): AccountFailoverOutcome {
+    if (reason !== 'no-candidate') return { outcome: 'not-switched', reason, considered: [] };
+    const { considered, byHand } = this.explainNoCandidate(params);
+    return { outcome: 'not-switched', reason, considered, byHand: byHand.map((profile) => profile.label) };
+  }
+
+  /**
    * Full failover: lock, re-select with verified bindings, apply the handoff,
    * re-send the turn. Callers handle unexpected binding or usage errors.
    */
@@ -259,7 +275,7 @@ export class AccountFailoverCoordinator {
     const plan = this.plan(params);
     if (plan.kind === 'none') {
       if (plan.reason === 'no-candidate') this.emitExhausted(params);
-      return { outcome: 'not-switched', reason: plan.reason, considered: [] };
+      return this.refused(params, plan.reason);
     }
     if (plan.kind === 'offer') {
       this.offer(params, plan.toProfileId);
@@ -291,7 +307,7 @@ export class AccountFailoverCoordinator {
       kind: 'account-failover-offer',
       instanceId: params.instanceId,
       title: params.trigger === 'signed-out' ? `${from?.label ?? label} is signed out` : `${from?.label ?? label} hit its usage limit`,
-      body: `${to?.label ?? 'Another account'} is available. Switch this session's account from the session header to continue now.`,
+      body: `${to?.label ?? 'Another account'} is available. Switch this session to it with the account button next to the model to continue now.`,
     });
   }
 
@@ -306,7 +322,7 @@ export class AccountFailoverCoordinator {
     if (moved) return moved;
     // Re-plan under the lock: the target may be parked now, or the pool policy changed.
     const replan = this.plan(params);
-    if (replan.kind === 'none') return { outcome: 'not-switched', reason: replan.reason, considered: [] };
+    if (replan.kind === 'none') return this.refused(params, replan.reason);
     if (replan.kind === 'offer') {
       this.offer(params, replan.toProfileId);
       return { outcome: 'offered', toProfileId: replan.toProfileId };
@@ -351,7 +367,8 @@ export class AccountFailoverCoordinator {
         return { outcome: 'not-switched', reason: 'sign-in-unchecked', considered: selection.considered };
       }
       this.emitExhausted(params);
-      return { outcome: 'not-switched', reason: 'no-candidate', considered: selection.considered };
+      const byHand = pickableByHand(this.deps, params, profiles, selection.considered, { bindingStates, cachedQuota });
+      return { outcome: 'not-switched', reason: 'no-candidate', considered: selection.considered, byHand: byHand.map((profile) => profile.label) };
     }
     const toProfileId = selection.profileId;
 
@@ -445,7 +462,7 @@ export class AccountFailoverCoordinator {
     bindingStates: ReadonlyMap<string, AccountBindingState>,
     remote: boolean,
   ): Promise<Map<string, AccountQuotaEvidence>> {
-    const cachedQuota = this.readQuota(params.provider, profiles);
+    const cachedQuota = readQuotaEvidence(this.deps, params.provider, profiles);
     const refresh = this.deps.refreshQuotaEvidence;
     if (!refresh) return cachedQuota;
     const candidates = profiles.filter((profile) => profile.enabled
@@ -465,19 +482,6 @@ export class AccountFailoverCoordinator {
       if (timer) clearTimeout(timer);
     }
     return cachedQuota;
-  }
-
-  private readQuota(provider: PooledProvider, profiles: ProviderAccountProfile[]): Map<string, AccountQuotaEvidence> {
-    const quotaByProfile = new Map<string, AccountQuotaEvidence>();
-    for (const profile of profiles) {
-      try {
-        const evidence = this.deps.getQuotaEvidence(provider, profile.id);
-        if (evidence) quotaByProfile.set(profile.id, evidence);
-      } catch {
-        // Quota evidence is advisory.
-      }
-    }
-    return quotaByProfile;
   }
 
   private isMovedOff(params: AccountFailoverParams): boolean {
@@ -516,84 +520,8 @@ export class AccountFailoverCoordinator {
     });
   }
 
-  private select(
-    params: AccountFailoverParams,
-    profiles: ProviderAccountProfile[],
-    options: {
-      useCachedBindings?: boolean;
-      bindingStates?: Map<string, AccountBindingState>;
-      /** Evidence to fall back on for a profile whose stored snapshot no longer yields any (a failed re-check). */
-      cachedQuota?: ReadonlyMap<string, AccountQuotaEvidence>;
-    },
-  ): ReturnType<typeof selectAccount> {
-    const bindingStates = options.bindingStates ?? new Map<string, AccountBindingState>();
-    const remote = this.isRemoteExecution(params.instanceId);
-    if (options.useCachedBindings && !remote) {
-      for (const profile of profiles) {
-        // Unknown (not yet checked, or a check that ran out of time) counts as signed in here; perform() verifies.
-        const cached = this.deps.bindings().getCached(params.provider, profile.id);
-        bindingStates.set(profile.id, !cached || cached.errorCode === BINDING_CHECK_TIMEOUT ? 'authenticated' : cached.state);
-      }
-    }
-    let parked: string[] = [];
-    try {
-      parked = this.deps.getParkedProfileIds(params.provider, params.model);
-    } catch {
-      parked = [];
-    }
-    let parkedSince: ReadonlyMap<string, number> | undefined;
-    try {
-      parkedSince = this.deps.getParkedSince?.(params.provider, params.model);
-    } catch {
-      parkedSince = undefined;
-    }
-    const quotaByProfile = this.readQuota(params.provider, profiles);
-    for (const [profileId, evidence] of options.cachedQuota ?? []) {
-      if (!quotaByProfile.has(profileId)) quotaByProfile.set(profileId, evidence);
-    }
-    const lastUsedAt = new Map<string, number>();
-    for (const [key, at] of this.lastUsedAt) {
-      if (key.startsWith(`${params.provider}:`)) lastUsedAt.set(key.slice(params.provider.length + 1), at);
-    }
-    const origin: AccountInvocationOrigin = 'failover';
-    let thresholdPct: number | null = null;
-    if (params.handoffKind === 'preemptive') {
-      try {
-        thresholdPct = preemptiveThreshold(this.deps.store().getPoolPolicy(params.provider));
-      } catch {
-        thresholdPct = null;
-      }
-    }
-    // A session fenced to certain accounts (Plan Queue) never moves outside them,
-    // and never onto an account on its never-use list. Read live, so a rule
-    // added mid-run applies to the next switch.
-    const instance = this.deps.getInstance(params.instanceId);
-    const fence = instance?.allowedAccountProfileIds;
-    const outsideFence = fence?.length ? profiles.filter((profile) => !fence.includes(profile.id)).map((profile) => profile.id) : [];
-    const avoided = instance?.accountPreferences?.avoid ?? [];
-    const lastIds = new Set(instance?.accountPreferences?.last ?? []);
-    const input = {
-      origin,
-      exclude: [params.exhaustedProfileId, ...outsideFence, ...avoided],
-      parkedProfileIds: parked,
-      parkedSince,
-      allowCredits: params.allowCredits ?? true,
-      bindings: bindingStates,
-      ignoreBindings: remote,
-      quotaByProfile,
-      lastUsedAt,
-      // A pre-emptive move only makes sense onto an account that is itself under the threshold.
-      thresholdPct,
-    };
-    const preferred = profiles.filter((profile) => !lastIds.has(profile.id));
-    const selection = selectAccount({ ...input, profiles: preferred });
-    if (selection.profileId !== null || params.handoffKind === 'preemptive') return selection;
-    // Use-last accounts only when nothing else can take the turn; a pre-emptive
-    // move never lands on one (it is a move away from a limit, not a last resort).
-    const lastTier = profiles.filter((profile) => lastIds.has(profile.id));
-    if (lastTier.length === 0) return selection;
-    const last = selectAccount({ ...input, profiles: lastTier, thresholdPct: null });
-    return { ...last, considered: [...selection.considered, ...last.considered] };
+  private select(params: AccountFailoverParams, profiles: ProviderAccountProfile[], options: FailoverSelectionOptions): SelectAccountResult {
+    return selectFailoverAccount(this.deps, params, profiles, this.lastUsedAt, options);
   }
 
   private async waitForSwitchableInstance(instanceId: string, signal: AbortSignal, waitMs: number): Promise<boolean> {

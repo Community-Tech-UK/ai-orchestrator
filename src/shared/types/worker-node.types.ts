@@ -130,6 +130,31 @@ export interface WorkerNodeTestSharedTabSummary {
   reason?: string;
 }
 
+/** One Chrome profile's install record for this worker's unpacked Harness extension (read-only, allow-listed fields). */
+export interface WorkerNodeExtensionProfileRecord {
+  /** Profile folder name only (`Default`, `Profile 2`), never the profile's display name or account. */
+  profile: string;
+  extensionId: string;
+  location: 'unpacked' | 'command_line' | 'other';
+  /** False when Chrome records any disable reason (or the legacy state 0). */
+  enabled: boolean;
+  disableReasons: number[];
+  /** Chrome disabled the extension for a permissions increase (reason 2): the re-approval banner. */
+  reapprovalRequired: boolean;
+  /** Chrome's Developer mode toggle for this profile, when recorded. */
+  developerMode?: boolean;
+  activePermissions: string[];
+  grantedPermissions: string[];
+}
+
+export interface WorkerNodeExtensionInstallRecord {
+  checkedAt: number;
+  /** Set when Chrome's files could not be read or understood; a readable profile may still be listed. */
+  error?: 'chrome_user_data_not_found' | 'chrome_user_data_unreadable' | 'unrecognised_chrome_format';
+  /** Empty with no error means Chrome was read and this extension is in none of its profiles. */
+  profiles: WorkerNodeExtensionProfileRecord[];
+}
+
 /**
  * Non-secret state for the worker-local Chrome extension relay. The relay lets
  * a Chrome extension on the worker machine share existing tabs with the
@@ -156,6 +181,8 @@ export interface WorkerNodeExtensionRelaySummary {
   extensionFolder?: string;
   /** Present only when this worker was configured with a test-owned browser. */
   testBrowser?: WorkerNodeTestBrowserSummary;
+  /** What Chrome's own profile files say about the unpacked extension, read without a person at the screen. */
+  installRecord?: WorkerNodeExtensionInstallRecord;
 }
 
 export interface AndroidDeviceInfo {

@@ -77,7 +77,7 @@ describe('PlanQueueCoordinator parent thread recovery and adoption', { timeout: 
     } });
     fake.live.delete(parent.id);
     const restored = fake.addParent(); restored.historyThreadId = 'history-parent';
-    await coordinator.answer(item.id, 'continue', restored.id);
+    await coordinator.answer(item.id, { optionId: 'continue' }, restored.id);
     await waitForState(0, run.id, 'working');
     await vi.waitFor(() => expect(fake.created.some((instance) => instance.role === 'worker')).toBe(true), { timeout: 15_000, interval: 25 });
     expect(store.getRun(run.id)?.parentInstanceId).toBe(restored.id);
@@ -95,7 +95,7 @@ describe('PlanQueueCoordinator parent thread recovery and adoption', { timeout: 
       const restored = fake.addParent(); restored.historyThreadId = 'history-parent';
       if (entry === 'notification') coordinator.notifyParent(coordinator.getRun(run.id), 'Unrelated progress update');
       else if (entry === 'control') await coordinator.control({ action: 'pause', runId: run.id }, restored.id);
-      else if (entry === 'answer') await expect(coordinator.answer(item.id, 'invalid-option', restored.id)).rejects.toThrow(/no open question/);
+      else if (entry === 'answer') await expect(coordinator.answer(item.id, { optionId: 'invalid-option' }, restored.id)).rejects.toThrow(/no open question/);
       else if (entry === 'worker-nesting') expect(new PlanQueueItemFlow(coordinator).liveParentId(coordinator.getRun(run.id))).toBe(restored.id);
       coordinator.requestPump();
       await coordinator._whenSettledForTesting();
@@ -385,6 +385,28 @@ describe('PlanQueueCoordinator — autonomous readiness and current documents', 
     expect(final.answer).toContain(question.question);
     expect(fake.created.find((i) => i.role === 'worker')!.config.initialPrompt).toContain(question.question);
     expect(fake.inputs.filter((i) => i.instanceId === parent.id).some((i) => i.message.includes('needs James to decide'))).toBe(false);
+  });
+
+  it('starts the work with James\'s own words when no option fits', async () => {
+    planDoc('2026-01-01-alpha');
+    const parent = fake.addParent();
+    fake.scripts.triage = (instance) => {
+      const runId = instance.config.metadata!['planQueueRunId'] as string;
+      coordinator.reportTriage(instance.id, { run_id: runId, records: [{
+        sourceRef: coordinator.getRunDto(runId)!.items[0].sourceRef,
+        disposition: 'needs-answer', question: { ...question, decision: { kind: 'human-input', reason: 'Only James knows.' } },
+      }] });
+    };
+    const { run } = await coordinator.startRun({ parentInstanceId: parent.id, kind: 'plans' });
+    await waitForState(0, run.id, 'needs-answer');
+    const item = coordinator.getRunDto(run.id)!.items[0];
+
+    await coordinator.answer(item.id, { ownAnswer: 'Neither: the service was retired, so drop that part' });
+    await waitForRun(run.id);
+    const final = coordinator.getRunDto(run.id)!.items[0];
+    expect(final.state).toBe('landed');
+    expect(final.answer).toBe(`${question.question} → Neither: the service was retired, so drop that part`);
+    expect(fake.created.find((i) => i.role === 'worker')!.config.initialPrompt).toContain(final.answer!);
   });
 
   it.each(['human-authority', 'human-input', undefined] as const)('keeps %s questions pending', async (kind) => {
@@ -932,8 +954,8 @@ describe('PlanQueueCoordinator — whole run against a temp repo', { timeout: 30
     expect(item.state).toBe('needs-answer');
     expect(fake.inputs.find((m) => m.instanceId === parent.id)?.message).toContain(`item_id "${item.id}"`);
 
-    await expect(coordinator.answer(item.id, 'proceed', 'someone-else')).rejects.toThrow(/Only the session that started/);
-    await coordinator.answer(item.id, 'proceed', parent.id);
+    await expect(coordinator.answer(item.id, { optionId: 'proceed' }, 'someone-else')).rejects.toThrow(/Only the session that started/);
+    await coordinator.answer(item.id, { optionId: 'proceed' }, parent.id);
     await waitForRun(run.id);
     expect(coordinator.getRunDto(run.id)!.items[0].state).toBe('landed');
   });

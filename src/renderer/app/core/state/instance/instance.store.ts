@@ -395,9 +395,9 @@ export class InstanceStore implements OnDestroy {
           historyThreadId: update.historyThreadId ?? inst.historyThreadId,
           // null clears waitReason; undefined preserves existing.
           waitReason: update.waitReason !== undefined ? (update.waitReason ?? undefined) : inst.waitReason,
-          // null clears backgroundWork; undefined preserves existing.
-          backgroundWork:
-            update.backgroundWork !== undefined ? (update.backgroundWork ?? undefined) : inst.backgroundWork,
+          // null clears backgroundWork and wakeupDueAt; undefined preserves existing.
+          backgroundWork: update.backgroundWork !== undefined ? (update.backgroundWork ?? undefined) : inst.backgroundWork,
+          wakeupDueAt: update.wakeupDueAt !== undefined ? (update.wakeupDueAt ?? undefined) : inst.wakeupDueAt,
           nativeHelpers: update.nativeHelpers !== undefined ? (update.nativeHelpers ?? undefined) : inst.nativeHelpers,
           selfManagesAutoCompaction:
             update.selfManagesAutoCompaction ?? inst.selfManagesAutoCompaction,
@@ -520,9 +520,9 @@ export class InstanceStore implements OnDestroy {
             historyThreadId: update.historyThreadId ?? instance.historyThreadId,
             // null clears waitReason; undefined preserves existing.
             waitReason: update.waitReason !== undefined ? (update.waitReason ?? undefined) : instance.waitReason,
-            // null clears backgroundWork; undefined preserves existing.
-            backgroundWork:
-              update.backgroundWork !== undefined ? (update.backgroundWork ?? undefined) : instance.backgroundWork,
+            // null clears backgroundWork and wakeupDueAt; undefined preserves existing.
+            backgroundWork: update.backgroundWork !== undefined ? (update.backgroundWork ?? undefined) : instance.backgroundWork,
+            wakeupDueAt: update.wakeupDueAt !== undefined ? (update.wakeupDueAt ?? undefined) : instance.wakeupDueAt,
             nativeHelpers: update.nativeHelpers !== undefined ? (update.nativeHelpers ?? undefined) : instance.nativeHelpers,
             selfManagesAutoCompaction:
               update.selfManagesAutoCompaction ?? instance.selfManagesAutoCompaction,

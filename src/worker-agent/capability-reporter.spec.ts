@@ -21,6 +21,8 @@ vi.mock('./worker-sign-ins', () => ({ getCachedWorkerSignIns: probes.signIns }))
 vi.mock('./ios/ios-readiness', () => ({ getCachedIosAutomation: probes.ios }));
 vi.mock('./host-readiness', () => ({ getCachedHostReadiness: probes.host }));
 vi.mock('./opencode-worker-capability', () => ({ readWorkerOpenCodeMajor: accounts.openCodeMajor }));
+const installRecord = vi.hoisted(() => ({ read: vi.fn() }));
+vi.mock('./extension-install-record', () => ({ getCachedExtensionInstallRecord: installRecord.read }));
 vi.mock('./browser-extension-folder', () => ({ workerBrowserExtensionFolder: () => '/repo/resources/browser-extension' }));
 
 // Mock dependencies that are not available in the test environment.
@@ -284,6 +286,20 @@ describe('capability-reporter', () => {
     const caps = await reportCapabilities(['/workspace'], 4, undefined, undefined, { enabled: true, running: true });
 
     expect(caps.extensionRelay?.extensionFolder).toBe('/repo/resources/browser-extension');
+  });
+
+  it('attaches Chrome\'s install record for the unpacked extension when the relay is enabled', async () => {
+    const record = { checkedAt: 1_700_000_000_000, profiles: [] };
+    installRecord.read.mockResolvedValue(record);
+
+    const caps = await reportCapabilities(['/workspace'], 4, undefined, undefined, { enabled: true, running: true });
+    expect(installRecord.read).toHaveBeenCalledWith('/repo/resources/browser-extension');
+    expect(caps.extensionRelay?.installRecord).toEqual(record);
+
+    installRecord.read.mockClear();
+    const off = await reportCapabilities(['/workspace'], 4, undefined, undefined, { enabled: false, running: false });
+    expect(installRecord.read).not.toHaveBeenCalled();
+    expect(off.extensionRelay?.installRecord).toBeUndefined();
   });
 
   it('includes non-secret file transfer capability summaries', async () => {

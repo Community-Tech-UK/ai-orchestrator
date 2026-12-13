@@ -6998,3 +6998,108 @@ live check recorded a limit by writing a row to the profile's own limit table, w
 ### Fix (14 November 2026)
 
 `planQueueRouteUsage` (`plan-queue-route-usage.ts`) now applies the pool's usage veto to the pre-pools sign-in too: a pooled provider on its `legacy` route whose usage figures show the plan spent, or running only on purchased credits, has no usage for queue work (`signInSpent`, using the shared `usageVetoFor` in `provider-account-selector.ts`, with windows already past their reset cleared first). Unit case: "has no usage for the pre-pools sign-in whose plan is spent and runs only on credits" in `plan-queue-route-usage.spec.ts`. Live recheck still needs Claude's real week spent with no recorded limit, plus Codex installed; Claude's week was 3% on 14 November.
+
+<a id="lt-1293-archived-detail"></a>
+
+## LT-1293
+
+### LT-1293 — per-helper results bypass the all-helpers cap and are sent twice
+
+**Status: confirmed fixed live 11 December 2026 on a test-Mac dev copy built from `82b52ef9d` (holds `e2cf53870`): 7 Claude `haiku` helpers each reported about 2,000 characters; the parent's Claude session got no `child_result` or `child_completed` message, one all-helpers message of 7,324 characters (3 listed, "4 more results are stored and not listed here") and one reply; all 7 results stored with their real summaries. Evidence in the Phase A live-check file, section "LT-1293 and LT-1294 re-run — 11 December 2026". Fixed in source 11 December 2026. Reproduced live on 10 December 2026. Priority P2 (the all-helpers cap from the October Phase A plan limits one message, but the parent still takes in every helper's full result one by one).**
+
+Origin: Phase A live check 4.5 (`2026-10-20-oct2-phaseA-safety-and-truth_livetest.md`, "All-helpers message cap — 10 December 2026"), run on a test-Mac development copy with a Claude `sonnet` parent and 7 Claude `haiku` helpers, each returning about 2,000 characters.
+
+### Observed behaviour
+
+The parent received 0 `child_completed` messages (held as intended) and one all-helpers message of 7,029 characters listing 3 results with "4 more results are stored and not listed here". Before that it received 7 `child_result` messages, one per helper, each about 4,650 to 4,850 characters, and replied to each. Each carries the helper's full summary twice: in `summary` and again in `message: "Child <id> reported result: <summary>"`. Total per-helper text about 33,000 characters. The parent model itself remarked that Harness sent seven separate result messages instead of one combined notice. Evidence: `_scratch/phaseA-allhelpers/parent-transcript.jsonl` (not kept long-term).
+
+### Root cause
+
+`handleReportResult` (`src/main/orchestration/orchestration-handler-child-ops.ts`, about line 172) injects `child_result` into the parent as soon as a helper calls `report_result`, with `message` set to "Child <id> reported result: " followed by the summary, beside the summary itself. It does not go through the completion batcher in `instance-child-completion-handler.ts`, which holds `child_completed` until the group finishes, so the per-helper result is neither held nor counted against the all-helpers cap.
+
+### Required behaviour and acceptance
+
+A helper's reported result is stored and reaches the parent once, through the same held, capped path as its completion: a group of helpers that all finish produces one all-helpers message within the cap and no per-helper result turns, and the summary text is not duplicated within a message. Acceptance: an orchestration spec where 7 helpers each call `report_result` with about 2,000 characters and then exit ends with no `child_result` injection to the parent and one all-helpers message of at most about 8,000 characters; and the 4.5 live run repeated shows the parent woken once.
+
+### Fix (11 December 2026)
+
+- The `report-result` listener in `src/main/instance/instance-orchestration.ts` still stores the result, but now hands a summary back for an immediate `child_result` only when the helper belongs to an engine (loop, Plan Queue, ping-pong, automation, repo job, campaign). That message must stay: the completion handler skips engine sessions (`handleChildExit` returns early for them), so it is the only way such a parent hears the result. An ordinary helper's result reaches the parent only with its completion (`child_completed` or the capped all-helpers message), so it follows the completion batcher's existing rules: helpers started together are held and their results go out together in one capped all-helpers message. Those rules (for failures, helpers not started together, groups finishing while other helpers run, and the 10-minute hold limit) are unchanged by this fix.
+- When an engine helper's `child_result` is still sent, `message` reads "Child <id> reported its result." and no longer repeats the summary.
+- So that a report in the helper's final output is not beaten by the "Ended without a report" fallback (within the limits below), the completion path waits for it: `ChildResultStorage.whenReported(childId)` is awaited before `hasResult`, and `notifyChildFinished` in `instance-communication.ts` waits for output still held for ordering (at turn end and at process exit) before calling `onChildExit`, so a `report_result` in the final output is parsed first.
+- Stored findings stay reachable: `child_completed` and the all-helpers entries carry `artifactCount`, and `child_completed` adds a `getArtifacts` command; the all-helpers message says how to fetch stored findings when any listed helper has them.
+- Accepted limits: the output wait is bounded by the 1-second output hold limit (`OUTPUT_ORDER_HOLD_LIMIT_MS`). If the message carrying a `report_result` is itself held longer than that (for example while that same message waits on a slow session save), the completion goes ahead with the "Ended without a report" fallback marked as failed (which can release held siblings early) and closes the helper; the late message is then normally not parsed, so the report is lost. A report sent after the helper's turn has ended is lost the same way once the helper is closed. Before this change such a report, if it was parsed at all, also reached the parent as an immediate `child_result`. A helper that reports and then stops in an error state without its turn ending or its process exiting no longer sends anything until it is closed; before, the parent got its `child_result` at once.
+- Specs: `instance-child-completion-report-race.integration.spec.ts` (the acceptance case: 7 helpers each reporting about 2,000 characters through the real command, listener, storage and completion handler give no `child_result`, no per-helper `child_completed` and one all-helpers message within 8,000 characters; plus the report-still-storing race), `orchestration-handler-child-ops.spec.ts` (nothing sent for a stored-only result; the engine message does not repeat the summary), `instance-orchestration.report-result.spec.ts`, the held-output tests in `instance-communication.spec.ts`, and the `getArtifacts`/findings tests in `orchestration-handler.spec.ts` and `child-completion-summary.spec.ts`.
+
+<a id="lt-1294-archived-detail"></a>
+
+## LT-1294
+
+### LT-1294 — the all-helpers message names held helpers by id
+
+**Status: confirmed fixed live 11 December 2026 in the same run as LT-1293: the three listed helpers carry their display names ("Helper 1 length test", "Helper 6 length test filler summary", "Helper 3 length test task"), not ids. Fixed in source 11 December 2026. Reproduced live on 10 December 2026. Priority P3 (the parent and James see ids instead of the helpers' names).**
+
+Origin: the same run as LT-1293.
+
+### Observed behaviour
+
+In the all-helpers message each listed result has `"name"` equal to its `childId` (`cvzy52xcw`, `cxl6plruc`, `cdg2oh2s3`) although the helpers had display names (for example "Helper 1 length test"). Separately, three helpers were auto-named "## Child Instance" from the helper prompt's heading rather than the names the parent asked for; that naming may be its own issue and is recorded here only as an observation.
+
+### Root cause
+
+In `InstanceChildCompletionHandler.handleChildExit` (`src/main/instance/instance-child-completion-handler.ts`, about lines 224 to 231) a held helper's `resultData` (which includes `name: child.displayName`) goes to `batcher.hold`, then `terminateChild` closes the helper. `finishAllCompletedChildren` (about line 368) later builds each entry's name from `this.deps.getInstance(cId)?.displayName || s?.childId || cId`; the closed helper is gone and the stored summary has no name, so it falls back to the id.
+
+### Required behaviour and acceptance
+
+Each listed helper keeps the display name it had when it finished. Acceptance: a completion-handler spec where held helpers are closed before the group finishes lists them by their display names; the 4.5 live run repeated shows names, not ids.
+
+### Fix (11 December 2026)
+
+`ChildCompletionBatcher.hold()` records the helper's name with its held result, and `finishAllCompletedChildren` takes those names (`takeNames`) before falling back to a live session's display name and then the id. Specs: the name tests in `child-completion-batcher.spec.ts` and `instance-child-completion-handler.spec.ts`. The "## Child Instance" auto-naming observation is not addressed.
+
+<a id="lt-1315-archived-detail"></a>
+
+## LT-1315
+
+### LT-1315 — a helper started with a name loses it to the automatic title
+
+**Status: confirmed fixed live 12 December 2026 on a test-Mac dev copy built from `35df9acc1` (working tree with the fix): a Claude `sonnet` parent started three Claude `haiku` helpers named "Length helper 1" to "Length helper 3"; the parent's Claude session shows those names in every `spawn_child` reply, its notes read "Child Spawned: Length helper 1" and so on, the session list and the all-helpers message use the same names, and "## Child Instance" no longer appears. Spec, `npm run checks` and the full suite pass; independent review PASS. Reproduced live on 10 and 11 December 2026. Priority P3 (the parent and James see a heading or a made-up title instead of the name the parent chose).**
+
+Origin: the Phase A all-helpers runs (`2026-10-20-oct2-phaseA-safety-and-truth_livetest.md`, 10 December check 4.5 and the 11 December LT-1293/LT-1294 re-run); first noted as an observation under LT-1294.
+
+### Observed behaviour
+
+On 11 December the parent sent seven `spawn_child` commands with `"name": "Length helper 1"` to `"Length helper 7"`. Every `spawn_child` reply said `"name": "## Child Instance"`, the parent's "Child Spawned" notes showed "## Child Instance", and the helpers later carried AI titles such as "Helper 2 length test filler summary" and "Length helper 7 filler summary". None kept the name it was given.
+
+### Root cause
+
+`InstanceManager.createChildInstance` (`src/main/instance/instance-manager.ts`) creates the child with `displayName: command.name` but leaves `isRenamed` unset. Creating an instance with an initial prompt calls `triggerAutoTitle` (`instance-lifecycle.ts`), and `AutoTitleService.maybeGenerateTitle` replaces any name not marked `isRenamed`: first with the prompt's first line (the generated child prompt starts "## Child Instance"), then with an AI title. Engine-named sessions (Plan Queue checkers and triage, automations, plan hand-off) already pass `isRenamed: true`.
+
+### Required behaviour and acceptance
+
+A child given a name by its parent keeps it in the spawn reply, the parent's notes, the session list and the all-helpers message; a child started without a name is still auto-titled. Acceptance: a spec where a named child keeps its name through the auto-titler and an unnamed one is titled; a live run on a dev copy where named helpers keep their names.
+
+### Fix (12 December 2026)
+
+`createChildInstance` passes `isRenamed: true` when the spawn command carries a name. Spec: "keeps the name a parent gives a child, and auto-titles an unnamed child" in `src/main/instance/__tests__/instance-manager.change-model.spec.ts` (fails without the change, passes with it).
+
+<a id="lt-1159-archived-detail"></a>
+
+## LT-1159
+
+### LT-1159 — auto re-login reads the login form before it has rendered
+
+**Status: fixed and regression-tested 13 November 2026; live-verified on the rebuilt app 10 December 2026 (Catapult and Publica logged-out re-logins each filled and signed in, one attempt, audit shows the wait for the form before the read). Priority P2.** Found by the 13 November 2026 Windows run of the multi-portal remediation live checks ([evidence](2026-10-27-browser-login-multi-portal-remediation_livetest.md#evidence-run--2026-11-13-plan-queue-livetest-worker)).
+
+### Observed behaviour
+
+On `windows-pc`, with a signed-in-then-logged-out Connected Places Catapult tab (`https://supplier.in-tend.co.uk/cpcatapult/home`, recipe `5c7cd728-…`, `portalPath: /cpcatapult`), `check_session` returned `state: unknown, reason: markers_not_matched_on_signed_in_page, attempts: 1, reloggedIn: false`. Three tries in a row gave the same answer, including once starting from a different Catapult page. The tab stayed on the logged-out login form, and the audit trail shows `navigate` to the login URL, a snapshot, then `query_elements` returning **0 selector candidates** about 30 ms later, then nothing: no `fill_credential` and no submit. The same page read through `query_elements` by hand a moment later lists the password inputs. The Publica buyer's identical form (same selectors) filled and signed in on its first attempt in the same run.
+
+Reproduced again on 16 November 2026 on the restarted installed app (which does not contain the fix), and not only on Catapult: a fresh Catapult tab and a fresh Publica tab (`/publicagroup/home`, recipe `16a7b479-…`) each returned the same `unknown / markers_not_matched_on_signed_in_page, attempts: 1`. The Publica audit shows a form read of 61 elements before the navigate and 0 after it, then no fill. Publica passed the same way on 13 November, so the race is intermittent and not specific to one portal.
+
+### Root cause
+
+`attemptRelogin` (`src/main/browser-gateway/browser-session-relogin.ts`) calls `deps.navigate(loginUrl)`, which resolves before the portal has drawn its form, then reads the elements straight away. An empty read means "no password field", which the code treats as a signed-in page whose markers do not match, so it stops with that misleading reason and never fills. It is a timing race, not a recipe-selection fault: the right recipe and account were already chosen.
+
+### Required behaviour and acceptance
+
+After navigating to the login URL, wait for the recipe's password input (bounded by the existing settle window) before reading the form. If it never appears, behave as before (report unknown, no fill). Acceptance: `browser-session-relogin.spec.ts` case "waits for the login form to render after navigation before filling it" (failed before the fix, passes after) and "still reports unknown without filling when no login form ever appears after navigation". On the rebuilt app, log the Catapult test tab out and run `check_session`: expect `logged_in`, `reloggedIn: true`, `attempts: 1`, and real signed-in page text.

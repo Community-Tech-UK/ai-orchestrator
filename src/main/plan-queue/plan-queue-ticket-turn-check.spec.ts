@@ -67,7 +67,7 @@ async function turnAfterCopilotRefresh(changeDuringRefresh: boolean) {
   coordinator.registerRole(worker.id, { role: 'worker', runId: run.id, itemId: item.id });
   coordinator.tracker.beginTurn(worker.id);
   try {
-    await coordinator.answer(item.id, 'continue');
+    await coordinator.answer(item.id, { optionId: 'continue' });
     return { events: [...ticket.events], saved: new PlanQueueStore(db).getItem(item.id), parked: store.history.listEvents(item.id).filter(event => event.toState === 'parked') };
   } finally { coordinator.shutdown(); await coordinator._whenSettledForTesting(); db.close(); }
 }

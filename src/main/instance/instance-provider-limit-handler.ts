@@ -16,6 +16,7 @@ import { isPooledProvider } from '../../shared/types/provider-account.types';
 import { clearLimitLiftedSinceRecorded, snapshotShowsLimitLifted } from './provider-limit-lift';
 import { instanceProviderLimitScope } from './instance-provider-limit-scope';
 import { announceUsageLimit } from './instance-usage-limit-announcement';
+import { explainNoAccountSwitch, type NoSwitchDecision } from './instance-provider-limit-no-switch';
 import { deriveProviderLimitResumeFromSnapshot, resolveUsageLimitStop, type UsageLimitStopParams } from './instance-usage-limit-stop';
 import {
   buildProviderLimitContinuationTurn,
@@ -86,7 +87,7 @@ export interface InstanceProviderLimitHandlerDeps {
    * the exhausted profile and before `park()`: a switch leaves no park state.
    */
   accountFailover?: Pick<AccountFailoverCoordinator, 'plan' | 'perform' | 'offer' | 'shouldSwitchPreemptively' | 'release'>
-    & Partial<Pick<AccountFailoverCoordinator, 'observeInput'>>;
+    & Partial<Pick<AccountFailoverCoordinator, 'observeInput' | 'explainNoCandidate'>>;
   /** Transcript note when an attempted account switch could not happen. */
   emitSystemMessage?: (instanceId: string, content: string, metadata: Record<string, unknown>) => void;
   /** Working directory for the instance (needed by the durable automation). */
@@ -287,7 +288,7 @@ export class InstanceProviderLimitHandler {
       return 'skipped';
     }
 
-    return this.park(effectiveParams, providerId, parkAt, holdOptions);
+    return this.park(effectiveParams, providerId, parkAt, { ...holdOptions, noSwitch: { failoverParams, plan: failoverPlan } });
   }
 
   /** Stop paid overage first, then honour the pool policy using included usage only. */
@@ -320,7 +321,7 @@ export class InstanceProviderLimitHandler {
         ...(holdOptions.assumedReset ? {} : { resetAt: stop.resumeAt }), handling: { kind: 'switching', metadata: { accountFailover: true } } });
       return 'switching-account';
     }
-    const parked = this.park(stop.params, stop.providerId, stop.resumeAt, holdOptions);
+    const parked = this.park(stop.params, stop.providerId, stop.resumeAt, { ...holdOptions, noSwitch: { failoverParams: continuation, plan } });
     if (continuation && plan?.kind === 'offer') deps.accountFailover?.offer(continuation, plan.toProfileId);
     return parked;
   }
@@ -380,7 +381,7 @@ export class InstanceProviderLimitHandler {
     // turn even when the auto-resume feature is off (the hold is not the spend;
     // the unattended re-send is). Without it a restart mid-window dropped the
     // in-memory park and dispatched straight through a still-refused window.
-    const parked = this.park({ ...effectiveParams, quotaBlind }, providerId, knownLimit.resumeAt, holdOptions);
+    const parked = this.park({ ...effectiveParams, quotaBlind }, providerId, knownLimit.resumeAt, { ...holdOptions, noSwitch: { failoverParams, plan } });
     if (failoverParams && plan?.kind === 'offer') deps.accountFailover?.offer(failoverParams, plan.toProfileId);
     return parked;
   }
@@ -554,7 +555,7 @@ export class InstanceProviderLimitHandler {
     params: MaybeParkKnownParams,
     providerId: ProviderId,
     resumeAt: number,
-    opts?: { forceHold?: boolean; assumedReset?: boolean; quiet?: boolean },
+    opts?: { forceHold?: boolean; assumedReset?: boolean; quiet?: boolean; noSwitch?: NoSwitchDecision },
   ): ProviderLimitTurnOutcome {
     const deps = this.deps;
     if (!deps) return 'skipped';
@@ -660,7 +661,7 @@ export class InstanceProviderLimitHandler {
         announceUsageLimit(opts?.forceHold ? deps.emitSystemMessage : undefined, {
           instanceId: params.instanceId, provider: providerId, accountProfileId: params.accountProfileId, reason: params.reason,
           ...(opts?.assumedReset ? {} : { resetAt: resumeAt }),
-          handling: { kind: 'parked', autoResume: autoResuming, heldMessage: Boolean(params.resumePrompt), metadata: { providerLimitParked: true } },
+          handling: { kind: 'parked', autoResume: autoResuming, heldMessage: Boolean(params.resumePrompt), metadata: { providerLimitParked: true }, noOtherAccount: explainNoAccountSwitch(deps.accountFailover, opts?.noSwitch).noOtherAccount },
         });
       } catch {
         // best-effort — the hold must never depend on a transcript write

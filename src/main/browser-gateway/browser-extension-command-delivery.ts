@@ -92,6 +92,8 @@ export interface BrowserExtensionSendCommandRequest {
   authorizeDeviceCommand?: () => boolean;
   /** Main-process audit correlation; called once, before the command can be polled. */
   onQueued?: (commandId: string) => void;
+  /** Main-process only; called once, when the extension first acknowledges it has received the command. */
+  onReceived?: () => void;
   /** Names the install (Chrome profile) each poll that takes the command came from;
    * after a requeue the last call wins. Lets `open_tab` learn the new tab's profile. */
   onDelivered?: (delivery: BrowserExtensionCommandDelivery) => void;
@@ -160,6 +162,7 @@ export interface PendingCommand {
   authorizeDeviceCommand?: () => boolean;
   confidentialTransport?: () => boolean;
   onDelivered?: (delivery: BrowserExtensionCommandDelivery) => void;
+  onReceived?: () => void;
 }
 
 /** Which extension install (Chrome profile) a poll handed a command to. */
@@ -210,6 +213,11 @@ export function isDeviceLoginCommand(command: BrowserExtensionCommandName): bool
   return command === 'codex_device_context' || command === 'codex_device_attest'
     || command === 'codex_device_fill' || command === 'codex_device_submit'
     || command === 'codex_device_cancel';
+}
+
+/** A main-process test hook must never be able to disturb command bookkeeping. */
+export function runReceivedHook(hook: (() => void) | undefined): void {
+  try { hook?.(); } catch { /* the hook is observational only */ }
 }
 
 /** An asynchronous or throwing check cannot authorize a synchronous socket write. */

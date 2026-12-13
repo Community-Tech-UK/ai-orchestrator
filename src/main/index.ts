@@ -214,7 +214,8 @@ class HarnessApp {
     // Create main window (this loads the renderer which may call IPC)
     const startupSmokeDirectory = getStartupSmokeDirectory({ isPackaged: app.isPackaged, env: process.env });
     await createWindowAndStartEvidenceMaintenance(
-      () => this.windowManager.createMainWindow(),
+      // The self-quitting smoke run must fail when the page does not load; a real start hands that to window recovery.
+      () => startupSmokeDirectory ? this.windowManager.createMainWindow() : this.windowManager.openMainWindow(),
       () => {
         this.contextWorkerClient.signalAppReady();
         logger.info('Harness initialized');
@@ -376,7 +377,8 @@ app.whenReady().then(async () => {
       try {
         await orchestratorApp?.initialize();
       } catch (error) {
-        handleStartupFailure(error);
+        // Harness is already running with its sessions: a window that cannot be reopened must not quit it.
+        logger.error('Could not reopen the window from the Dock', error instanceof Error ? error : new Error(String(error)));
       }
     }
   });

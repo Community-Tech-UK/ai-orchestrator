@@ -23,6 +23,28 @@ describe('account telemetry bridge', () => {
     expect(claudeTelemetryWindow({ rateLimitType: 'five_hour', status: 'allowed' })).toBeNull();
   });
 
+  it('leaves the bars alone for a weekly type it cannot place, so the account-wide figure is not faked to 100%', () => {
+    // Seen 11 Dec 2026: an account whose Fable allowance was spent got this while its weekly (all models) stood at 58%.
+    const refused = { rateLimitType: 'seven_day_overage_included', status: 'rejected', overageStatus: 'rejected' };
+    expect(claudeTelemetryWindow(refused)).toBeNull();
+
+    const adapter = new EventEmitter();
+    attachAccountTelemetryBridge(adapter, { provider: 'claude', profileId: 'max-b', source: 'default', executionNodeId: 'local' }, service);
+    service.ingestFromAdapter('claude', {
+      provider: 'claude', ok: true,
+      windows: [
+        { kind: 'rolling-window', id: 'claude.weekly', label: 'Weekly', unit: 'messages', used: 58, limit: 100, remaining: 42, resetsAt: null },
+        { kind: 'rolling-window', id: 'claude.weekly-fable', label: 'Weekly (Fable)', unit: 'messages', used: 100, limit: 100, remaining: 0, resetsAt: null },
+      ],
+      usageAccess: { ordinaryUsageAllowed: null, creditsAvailable: null },
+    }, 'admin-api', 'max-b');
+    adapter.emit('rate-limit-telemetry', refused);
+
+    const snapshot = service.getSnapshot('claude', 'max-b');
+    expect(snapshot?.windows.map((window) => [window.id, window.used])).toEqual([['claude.weekly', 58], ['claude.weekly-fable', 100]]);
+    expect(snapshot?.usageAccess).toMatchObject({ ordinaryUsageAllowed: null });
+  });
+
   it('merges Claude telemetry into the profile snapshot without touching the legacy one', () => {
     const adapter = new EventEmitter();
     attachAccountTelemetryBridge(adapter, { provider: 'claude', profileId: 'max-b', source: 'default', executionNodeId: 'local' }, service);
