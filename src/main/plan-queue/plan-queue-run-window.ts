@@ -36,6 +36,17 @@ export function windowHasEnded(run: Pick<PlanQueueRun, 'config'>, now: number): 
   return endsAt !== undefined && now >= endsAt;
 }
 
+/**
+ * The settings a finished run reopens with (a resumed job, a retried or forced merge). A run whose end time has passed
+ * loses it: the next pump would otherwise cancel the run again at once, and the resume or merge would never happen.
+ */
+export function configForReopen(run: Pick<PlanQueueRun, 'config'>, now: number): PlanQueueRun['config'] {
+  if (!windowHasEnded(run, now)) return run.config;
+  const config = { ...run.config };
+  delete config.scheduledWindow;
+  return config;
+}
+
 /** The ports the end-time step uses; the coordinator supplies them. */
 export interface WindowEndHost {
   listActiveRuns(): PlanQueueRun[];

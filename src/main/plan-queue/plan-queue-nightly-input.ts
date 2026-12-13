@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import type { PlanQueueStore } from './plan-queue-store';
-import { NIGHTLY_FILE_RESULT } from './plan-queue-nightly-events';
+import { NIGHTLY_FILE_RESULT, NIGHTLY_FILE_START } from './plan-queue-nightly-events';
 import { leaveOutOfNightly, type NightlySelection } from './plan-queue-nightly-selection';
 
 /** Where the remediation register is, in the root checkout. */
@@ -34,7 +34,9 @@ export async function selectNightlyFiles<T extends { ref: string }>(
       const job = latestJob(ref);
       if (!job) return null;
       return {
-        hadWindow: store.getRun(job.runId)?.config.scheduledWindow !== undefined,
+        // A run resumed after its end time no longer has one (configForReopen); its job's start row still shows it was nightly.
+        hadWindow: store.getRun(job.runId)?.config.scheduledWindow !== undefined
+          || store.history.listEvents(job.id, EVENTS_READ).some(event => event.reason === NIGHTLY_FILE_START),
         parkReason: job.state === 'parked' ? job.parkReason : null,
         parkedAt: job.state === 'parked' ? store.history.lastParkedAt(job.id) : null,
       };

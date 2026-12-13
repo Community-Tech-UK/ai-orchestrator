@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { createSqliteWasmDatabase, initSqliteWasm } from '../db/sqlite-wasm-driv
 import { runLoopMigrations } from '../orchestration/loop-schema';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import { PlanQueueCoordinator } from './plan-queue-coordinator';
+import { NIGHTLY_FILE_START } from './plan-queue-nightly-events';
 import { NOTHING_NEW_RESULT } from './plan-queue-nightly-selection';
 import * as queueGit from './plan-queue-git';
 import type { PlanQueueInstanceRecord } from './plan-queue-host';
@@ -197,5 +198,51 @@ describe('a nightly live-check run: the end time', () => {
     expect(store.getItem('setup')?.discardedAt ?? null).toBeNull();
     // A run with no end time is untouched.
     expect(store.getRun(ordinary.run.id)?.status).not.toBe('cancelled');
+  });
+
+  it('a job resumed after the end time runs: the reopened run drops its end time instead of being cancelled again', async () => {
+    write('docs/plans/cut_livetest.md', '# C\n\n- [ ] one\n');
+    vi.spyOn(coordinator, 'requestPump').mockImplementation(() => undefined);
+    const endsAt = clock + HOURS;
+    const { run } = await startNightly('docs/plans/cut_livetest.md', endsAt);
+    git(['checkout', '-q', '-b', 'queue/cut']);
+    write('cut.txt', 'a change\n');
+    git(['add', '-A']);
+    git(['commit', '-q', '-m', 'a change']);
+    git(['checkout', '-q', 'main']);
+    store.upsertItem(newPlanQueueItem('cut', run.id, FILE('resumed'), 2, { state: 'working', branchName: 'queue/cut' }));
+    vi.mocked(coordinator.requestPump).mockRestore();
+    clock = endsAt + HOURS;
+    coordinator.requestPump();
+    await coordinator._whenSettledForTesting();
+    expect(store.getRun(run.id)?.status).toBe('cancelled');
+    expect(store.getItem('cut')).toMatchObject({ state: 'parked', parkReason: 'cancelled' });
+
+    await coordinator.control({ action: 'resume-item', itemId: 'cut' });
+    coordinator.requestPump();
+    await coordinator._whenSettledForTesting();
+
+    expect(store.getRun(run.id)?.status).toBe('running');
+    expect(store.getRun(run.id)?.config.scheduledWindow).toBeUndefined();
+    expect(store.getItem('cut')?.state).not.toBe('parked');
+  });
+
+  it('still counts a job from a run resumed after its end time as nightly when choosing files', async () => {
+    vi.spyOn(coordinator, 'requestPump').mockImplementation(() => undefined);
+    const file = write('docs/plans/earlier_livetest.md', '# E\n\nNo tick boxes here.\n');
+    // The run lost its end time when the job was resumed; the job's worker had started while the run still had one.
+    const run: PlanQueueRun = { id: 'earlier', parentInstanceId: 'parent', parentHistoryThreadId: null, kind: 'livetests', workspaceCwd: root, status: 'completed',
+      config: { ...DEFAULT_PLAN_QUEUE_CONFIG.livetests, baseBranch: 'main' }, relaxation: null,
+      workerProvider: 'claude', workerModel: null, startedAt: clock - 4 * DAY, endedAt: clock - 3 * DAY };
+    store.upsertRun(run);
+    store.upsertItem(newPlanQueueItem('earlier-job', run.id, file, clock - 4 * DAY, { state: 'parked', parkReason: 'needs-setup' }));
+    db.exec(`DELETE FROM plan_queue_item_events WHERE item_id = 'earlier-job'`);
+    store.history.recordEvent({ itemId: 'earlier-job', runId: run.id, at: clock - 4 * DAY, fromState: 'working', toState: 'working', reason: NIGHTLY_FILE_START, detailHead: '{}', round: 0, tokens: 0 });
+    store.history.recordEvent({ itemId: 'earlier-job', runId: run.id, at: clock - 3 * DAY, fromState: 'working', toState: 'parked', reason: null, detailHead: null, round: 0, tokens: 0 });
+
+    const result = await startNightly('docs/plans/earlier_livetest.md');
+
+    expect(store.listItems(result.run.id)).toEqual([]);
+    expect(result.leftOut).toHaveLength(1);
   });
 });
