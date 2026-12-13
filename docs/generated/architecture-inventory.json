@@ -6555,12 +6555,12 @@
       "lines": 2608
     },
     {
-      "path": "src/main/cli/adapters/acp-cli-adapter.ts",
-      "lines": 2560
+      "path": "src/main/app/orchestrator-tools-step.spec.ts",
+      "lines": 2570
     },
     {
-      "path": "src/main/app/orchestrator-tools-step.spec.ts",
-      "lines": 2548
+      "path": "src/main/cli/adapters/acp-cli-adapter.ts",
+      "lines": 2560
     },
     {
       "path": "scripts/__tests__/codex-helper-trial-report.spec.ts",

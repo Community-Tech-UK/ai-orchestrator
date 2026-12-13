@@ -98,6 +98,8 @@ export interface RemoteNodeToolInfo {
   status: 'connecting' | 'connected' | 'degraded' | 'disconnected'; connected?: boolean;
   platform: string; arch: string; address?: string;
   supportedClis: string[];
+  /** OpenCode generation the worker reported. Absent means an older worker or one that has not reported it. */
+  openCodeMajor?: 1 | 2;
   workerAgent?: WorkerAgentBuildSummary;
   hasBrowserRuntime: boolean;
   hasBrowserMcp: boolean;

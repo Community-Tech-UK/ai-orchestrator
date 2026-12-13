@@ -260,6 +260,7 @@ export function createOrchestratorToolsStep(
                 arch: node.arch ?? capabilities.arch ?? '',
                 ...(node.address ? { address: node.address } : {}),
                 supportedClis: [...(node.supportedClis ?? capabilities.supportedClis ?? [])],
+                ...(capabilities.openCodeMajor ? { openCodeMajor: capabilities.openCodeMajor } : {}),
                 ...(workerAgent ? { workerAgent } : {}),
                 hasBrowserRuntime: node.hasBrowserRuntime ?? capabilities.hasBrowserRuntime,
                 hasBrowserMcp: node.hasBrowserMcp ?? capabilities.hasBrowserMcp,
@@ -267,9 +268,7 @@ export function createOrchestratorToolsStep(
                 ...(node.browserAutomation ?? capabilities.browserAutomation
                   ? { browserAutomation: node.browserAutomation ?? capabilities.browserAutomation }
                   : {}),
-                ...(hasExtensionRelay !== undefined
-                  ? { hasExtensionRelay }
-                  : {}),
+                ...(hasExtensionRelay !== undefined ? { hasExtensionRelay } : {}),
                 ...(extensionRelay ? { extensionRelay } : {}),
                 hasAndroidMcp: node.hasAndroidMcp ?? capabilities.hasAndroidMcp,
                 ...(node.androidAutomation ?? capabilities.androidAutomation
