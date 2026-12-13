@@ -6,6 +6,7 @@ import type {
   HierarchicalRailItem,
   ProjectGroup,
 } from './instance-list.types';
+import { isHiddenAutomationInstance, isProjectRailHiddenInstance } from './history-rail-filtering';
 
 export function flattenLiveItems(items: readonly HierarchicalInstance[]): HierarchicalInstance[] {
   return items.flatMap((item) => [
@@ -84,4 +85,20 @@ export function getOrderedRootIds(
       return left.createdAt - right.createdAt;
     })
     .map((instance) => instance.id);
+}
+
+/**
+ * The projects with an open session, counting the sessions the list's text, status,
+ * location and time filters hide: each one puts its project back in the list, and
+ * so does its history once it ends.
+ */
+export function getProjectKeysWithOpenSessions(
+  instances: readonly Instance[],
+  showHiddenAutomations: boolean,
+  projectKeyOf: (workingDirectory: string) => string,
+): Set<string> {
+  return new Set(instances
+    .filter((instance) => !instance.parentId && !isProjectRailHiddenInstance(instance)
+      && !isHiddenAutomationInstance(instance, showHiddenAutomations))
+    .map((root) => projectKeyOf(root.workingDirectory)));
 }

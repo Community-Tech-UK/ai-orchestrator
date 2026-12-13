@@ -39,11 +39,7 @@ import { filterSessionMcpServers } from './acp-session-mcp-servers';
 import { getLogger } from '../../logging/logger';
 import { safeDiagnosticNumber } from '../turn-ending-diagnostic-fields';
 import { generateId } from '../../../shared/utils/id-generator';
-import {
-  buildAcpContextUsageEvent,
-  estimateAcpCliUsage,
-  toAcpCliUsage,
-} from './acp-usage-estimator';
+import { buildAcpContextUsageEvent, estimateAcpCliUsage, toAcpCliUsage, type AcpContextUsageEvent } from './acp-usage-estimator';
 import type { FileAttachment, OutputMessage } from '../../../shared/types/instance.types';
 import type {
   AcpAgentCapabilities,
@@ -135,6 +131,7 @@ import type { AcpStartupGate } from './acp-startup-gate';
 import { tagAcpProviderLimit } from './acp-provider-limit';
 import { normalizeAcpAvailableCommands, renderAcpPlan } from './acp-session-update-normalizers';
 import { OpenCodeAcpUpdates } from './opencode-acp-updates';
+import { OpenCodeBackgroundWork } from './opencode-background-work';
 import { acpElicitationQuestions, isQuestionToolPermission } from './acp-elicitation-questions';
 import type { AcpPendingRequest } from './acp-pending-request.types';
 import { forkAcpSession } from './acp-session-fork';
@@ -397,6 +394,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
   private readonly promptUsageLedger = new AcpCumulativePromptUsageLedger();
   /** True once the agent reported measured occupancy via `usage_update`. */
   private measuredOccupancy = false;
+  private lastMeasured: AcpContextUsageEvent | null = null;
   private spawnCleanup: (() => void) | null = null;
   private readonly delegatedLiveness: AcpDelegatedTaskLiveness;
   private outputBlockedNoticed = false;
@@ -406,6 +404,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
   private nativeForkInProgress = false;
   private readonly nativeCompaction = new AcpNativeCompactionOperation<AcpPendingPromptTurn>();
   private readonly openCodeUpdates = new OpenCodeAcpUpdates(() => this.nativeCompaction.fail(this.currentPrompt));
+  private readonly backgroundWork = new OpenCodeBackgroundWork({ onBusy: () => this.emit('status', 'busy'), onSettled: () => this.emit('status', 'idle') });
   private availableCommands: { name: string; description?: string }[] = [];
   private openingReplay: AcpSessionReplay | null = null;
   private promptLifecycleEpoch = 0;
@@ -752,6 +751,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
 
     // A native command must lead the prompt text, so queued context and first-turn blocks wait.
     const bareCommand = classifyAcpBareCommand(message, this.openCodeV2 ? this.availableCommands : undefined, this.acpConfig.nativeCompaction);
+    const isCompactionCommand = message.content === this.acpConfig.nativeCompaction?.command && !message.attachments?.length;
     const queuedContext = bareCommand ? [] : this.nextPromptContext.slice();
     const previousPromptFlags = { system: this.systemPromptSent, rtk: this.rtkAwarenessSent };
     const preparedPrompt = bareCommand ? bareAcpCommandPrompt(message.content) : this.toPromptBlocks(message);
@@ -771,6 +771,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
     const turn: AcpPendingPromptTurn = createAcpAssistantTurn(responseId);
     turn.writePhase = writePhase;
     this.currentPrompt = turn;
+    if (this.openCodeV2) this.backgroundWork.promptStarted();
     this.nativeCompaction.bindTurn(turn, message.content, this.acpConfig.nativeCompaction?.command);
     const promptProcess = this.process;
     let preparing = true;
@@ -811,6 +812,8 @@ export class AcpCliAdapter extends BaseCliAdapter {
         leaseMs: turn.leaseMs ?? this.acpConfig.promptTimeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS, usageIsAggregate: this.openCodeV2,
       });
       logger.info('ACP turn completed', logFields);
+      // LT-1047: a native compaction turn carries no answer text, so it must not read as an empty reply.
+      if (isCompactionCommand) response.metadata = { ...response.metadata, compactionTurn: true };
 
       this.resolveRetryNotice(turn);
       this.emitFinalAssistantFlushes(turn);
@@ -819,10 +822,11 @@ export class AcpCliAdapter extends BaseCliAdapter {
         logger.warn(truncated.logMessage, truncated.logFields);
         this.emit('output', truncated.notice);
       }
-      this.emit('status', 'idle');
+      if (!this.openCodeV2 || !this.backgroundWork.promptEnded()) this.emit('status', 'idle');
       this.completeResponse(response);
       return response;
     } catch (error) {
+      this.backgroundWork.cancel();
       if (this.currentPrompt !== turn && preparing) {
         assertAdapterInputCurrent(admission);
         throw error;
@@ -917,6 +921,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
 
   override async terminate(graceful = true): Promise<void> {
     this.promptLifecycleEpoch++;
+    this.backgroundWork.cancel();
     // Retire preparation before cleanup yields; no prompt RPC exists to cancel yet.
     if (!this.currentPromptRequestId) this.currentPrompt = null;
     if (this.sessionId && this.currentPromptRequestId) {
@@ -1028,6 +1033,11 @@ export class AcpCliAdapter extends BaseCliAdapter {
 
   override interrupt(): InterruptResult {
     this.clearStreamIdleWatchdog();
+    if (this.sessionId && !this.currentPromptRequestId && this.backgroundWork.isHolding()) {
+      // Stop while only background sub-agents hold the session busy; idle follows the completion, once the caller marked it interrupting.
+      this.backgroundWork.cancel();
+      return createAcpInterruptResult('background-work', () => this.sendNotification('session/cancel', { sessionId: this.sessionId }).finally(() => { this.emit('status', 'idle'); }));
+    }
     if (!this.sessionId || !this.currentPromptRequestId) {
       return { status: 'no-active-turn', reason: 'No ACP prompt is in flight' };
     }
@@ -1106,6 +1116,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
       this.availableCommands = [];
       this.currentPromptRequestId = null;
       this.currentPrompt = null;
+      this.backgroundWork.cancel();
       this.delegatedLiveness.clear();
       this.recentAssistantTurn = null;
       this.rejectPendingRequests(new Error(`ACP agent exited (${code ?? 'null'}${signal ? `/${signal}` : ''}).`));
@@ -1503,8 +1514,10 @@ export class AcpCliAdapter extends BaseCliAdapter {
       const child = this.openCodeUpdates.child(rawUpdate, sessionId);
       if (child !== undefined) {
         if (child && this.currentPrompt) this.delegatedLiveness.observeNativeChild(child);
+        if (child) this.backgroundWork.observeChild(child.sessionId, rawUpdate);
         return;
       }
+      this.backgroundWork.observeParent(rawUpdate, this.currentPrompt !== null || this.currentPromptRequestId !== null);
       const retry = sessionUpdate === 'session_info_update' ? undefined : this.openCodeUpdates.retry(rawUpdate);
       if (retry) this.handleRetryState(retry);
       else if (retry === null && this.currentPrompt?.retryNoticeId) this.markRetryAttempting(this.currentPrompt);
@@ -1636,7 +1649,7 @@ export class AcpCliAdapter extends BaseCliAdapter {
     const event = buildAcpMeasuredContextEvent(update, this.cumulativeTokens);
     if (!event) return;
     this.measuredOccupancy = true;
-    this.emit('context', event);
+    this.emit('context', this.lastMeasured = event);
   }
   private resolveRetryNotice(turn: AcpPendingPromptTurn, recovered = true): void {
     if (turn.retryNoticeId) this.emit('output', buildRetryRecoveredMessage(turn.retryNoticeId, recovered));
@@ -2314,7 +2327,9 @@ export class AcpCliAdapter extends BaseCliAdapter {
     this.cumulativeTokens = cumulativeTokensAfter;
     // Measured occupancy (usage_update) already drives the meter; the turn
     // aggregate would overwrite it with a summed, overstated figure.
+    // LT-1048: usage_update lands before the prompt result, so a measured meter re-reports once the turn total is known.
     if (!this.measuredOccupancy) this.emit('context', event);
+    else if (this.lastMeasured) this.emit('context', { ...this.lastMeasured, cumulativeTokens: this.cumulativeTokens });
     return true;
   }
 

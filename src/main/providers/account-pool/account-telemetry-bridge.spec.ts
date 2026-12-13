@@ -82,10 +82,12 @@ describe('account telemetry bridge', () => {
     expect(rejected).toMatchObject({ ordinaryUsageAllowed: false, creditsAvailable: null });
     expect(rejected?.observedAt).toBeGreaterThanOrEqual(probedAt);
 
-    // A rejected model-scoped window only makes the account-wide verdict unknown.
+    // A rejected model-scoped window only makes the account-wide verdict unknown, still dated at the probe.
     probe();
+    const reprobedAt = service.getSnapshot('claude', 'max-b')!.takenAt;
     adapter.emit('rate-limit-telemetry', { rateLimitType: 'seven_day_opus', status: 'rejected' });
-    expect(service.getSnapshot('claude', 'max-b')?.usageAccess).toBeUndefined();
+    expect(service.getSnapshot('claude', 'max-b')?.usageAccess)
+      .toEqual({ ordinaryUsageAllowed: null, creditsAvailable: null, observedAt: reprobedAt });
   });
 
   it('keeps credits and a not-allowed verdict when a model-scoped Claude window fills', () => {

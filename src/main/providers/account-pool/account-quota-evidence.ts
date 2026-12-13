@@ -5,11 +5,12 @@
  * purchased credits).
  */
 
-import type { ProviderQuotaSnapshot } from '../../../shared/types/provider-quota.types';
+import type { ProviderQuotaSnapshot, ProviderUsageAccess } from '../../../shared/types/provider-quota.types';
 import type { PooledProvider } from '../../../shared/types/provider-account.types';
 import { getProviderQuotaService, knownWindowDurationMs } from '../../core/system/provider-quota-service';
 import type { AccountQuotaEvidence } from './provider-account-selector';
 import { weeklyWindowAppliesTo } from './weekly-window-model';
+import { claudeUsageAccess } from '../../core/system/provider-quota/claude-usage-endpoint-probe';
 
 const FIVE_HOUR_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -50,7 +51,7 @@ export function quotaEvidenceFromSnapshot(snapshot: ProviderQuotaSnapshot | null
   if ((allowancePct ?? 100) >= 100 && compensationPct !== null) {
     allowancePct = compensationPct;
   }
-  const access = snapshot.usageAccess;
+  const access = usageAccessForModel(snapshot, model);
   const planExhausted = (fiveHourPct ?? 0) >= 100 || (weeklyPct ?? 0) >= 100 || (allowancePct ?? 0) >= 100;
   let usable: boolean | null = null;
   let creditsOnly = false;
@@ -70,6 +71,21 @@ export function quotaEvidenceFromSnapshot(snapshot: ProviderQuotaSnapshot | null
   if ((allowancePct ?? 0) >= 100 && usable === null) usable = false;
   if (fiveHourPct === null && weeklyPct === null && weeklyResetsAt === null && allowancePct === null && usable === null) return null;
   return { fiveHourPct, weeklyPct, weeklyResetsAt, ...(allowancePct === null ? {} : { allowancePct }), usable, creditsOnly, observedAt: access?.observedAt ?? snapshot.takenAt };
+}
+
+/**
+ * The snapshot's usage verdict for a session on `model`. A complete Claude usage reply leaves the account verdict
+ * unknown while any one model's own allowance is spent, and an unknown verdict can never lift a recorded limit: an
+ * account whose Fable allowance ran out stayed "out" for Opus all week. For a named model the verdict is worked out
+ * again from the same windows, counting only the ones that apply to that model. It keeps the unknown verdict's own
+ * time, which live updates carry forward, because the merged windows are only as new as that reply (a partial reply
+ * leaves no verdict, and gets none here).
+ */
+export function usageAccessForModel(snapshot: ProviderQuotaSnapshot, model?: string | null): ProviderUsageAccess | undefined {
+  const access = snapshot.usageAccess;
+  if (snapshot.provider !== 'claude' || !model || access?.ordinaryUsageAllowed !== null) return access;
+  if (claudeUsageAccess(snapshot.windows, model)?.ordinaryUsageAllowed !== true) return access;
+  return { ...access, ordinaryUsageAllowed: true, observedAt: access.observedAt ?? snapshot.takenAt };
 }
 
 export function readAccountQuotaEvidence(provider: PooledProvider, profileId: string, model?: string | null): AccountQuotaEvidence | null {

@@ -12,6 +12,8 @@ export const GlobalPauseEntrySchema = z.object({
   historyThreadId: z.string().nullable(),
   providerSessionId: z.string().nullable(),
   wasBusy: z.boolean(),
+  /** Auto-approve when the session was paused; absent for a pause recorded before this was kept. */
+  yoloMode: z.boolean().optional(),
   noteText: z.string().nullable(),
   noteKind: z.enum(['agent', 'basic', 'none']),
   state: z.enum(['pending', 'note-requested', 'ready', 'resumed', 'failed', 'void']),

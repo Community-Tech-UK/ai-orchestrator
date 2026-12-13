@@ -111,6 +111,15 @@ describe('fork placement through actual lifecycle, central policy and provider g
     } finally { harness.manager.destroy(); }
   });
 
+  it('records where a session on another computer runs in its recovery copy, which is made before placement (LT-1334)', async () => {
+    const harness = makeHarness();
+    try {
+      const original = await source(harness, { forceNodeId: nodeId });
+      expect(original.executionLocation).toEqual({ type: 'remote', nodeId });
+      expect(mocks.continuityUpdateState).toHaveBeenCalledWith(original.id, { executionLocation: { type: 'remote', nodeId } });
+    } finally { harness.manager.destroy(); }
+  });
+
   it('binds a native clone to major2 even when its source had no placement constraint', async () => {
     const harness = makeHarness();
     try {

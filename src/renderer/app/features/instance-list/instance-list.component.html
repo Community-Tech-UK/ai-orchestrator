@@ -272,6 +272,7 @@
                           type="button"
                           class="project-menu-item project-menu-item--danger"
                           role="menuitem"
+                          [appTooltipDisabledReason]="projectRemovalBlockedReason(group)"
                           (click)="removeProject(group, $event)"
                         >
                           Remove project

@@ -7103,3 +7103,25 @@ Reproduced again on 16 November 2026 on the restarted installed app (which does 
 ### Required behaviour and acceptance
 
 After navigating to the login URL, wait for the recipe's password input (bounded by the existing settle window) before reading the form. If it never appears, behave as before (report unknown, no fill). Acceptance: `browser-session-relogin.spec.ts` case "waits for the login form to render after navigation before filling it" (failed before the fix, passes after) and "still reports unknown without filling when no login form ever appears after navigation". On the rebuilt app, log the Catapult test tab out and run `check_session`: expect `logged_in`, `reloggedIn: true`, `attempts: 1`, and real signed-in page text.
+
+<a id="lt-1239-archived-detail"></a>
+
+## LT-1239
+
+### LT-1239 — "Skip the rest" during Pause for restart force-stops the note sessions and the pause fails after 31 seconds
+
+**Status: fixed and live verified 13 December 2026.** Reproduced 7 December 2026 on a test-Mac dev copy (three busy Codex sessions). The same defect was fixed as [LT-1242](#lt-1242). On 13 December the real Skip the rest button, with three busy sessions (Claude and Codex), pressed 1.4 seconds after Pause for restart, reached Safe to restart about 0.1 seconds later with every session idle and basic notes; the unit case is in `global-pause-runtime.spec.ts`.
+
+Source: [Pause for restart and workload live checks](2026-10-24-pause-everything-and-workload_livetest.md), section 2 step 1.
+
+### Observed behaviour
+
+Three busy disposable Codex sessions (each running `sleep 300`) plus two idle ones. `globalPauseRestart({withNotes:true})` started; 1.5 s later `globalPauseSkipNotes()` was called. The pause stayed in phase `collecting` (stage `writing-notes`) with all three entries `note-requested` and only basic notes. The three sessions went to status `cancelled`. Thirty-one seconds after the Skip the Restart call failed with `GLOBAL_PAUSE_FAILED`, "The note turn has not stopped. Check the session before restarting." A second `globalPauseRestart({withNotes:false})` then reached `ready` and kept the basic notes, so recovery needs a second press. The log shows, for each session, "Interrupt requested" (origin `pause`, status `busy`) followed 6 ms later by "Interrupt requested" (status `interrupting`) and "Escalating interrupt on second request". The same flow without Skip (one busy session) finished the agent note in about 10 seconds with no problem.
+
+### Root cause
+
+`collectNote` in `src/main/global-pause/global-pause-runtime.ts` interrupts the session from the abort listener (the Skip aborts the collector) and then, still inside the same call, interrupts it again in the clean-up block (`!collected && holdsAutomaticInput`). `InterruptRespawnHandler.interrupt` treats an interrupt on a session already `interrupting` as an escalation: it terminates the adapter and leaves the session `cancelled`. The wait that follows (`waitForInstanceSettled`, 31 s) then never sees a settle and throws `GlobalPauseUnsafeError`.
+
+### Required behaviour and acceptance
+
+Skip stops each note turn with one ordinary interrupt, waits for it to settle, and the pause reaches `ready` with basic notes and the sessions idle (not `cancelled`), without a second press. Acceptance: a unit case in `global-pause-runtime.spec.ts` where a skipped note leads to exactly one `interruptInstance` call per session; live recheck of the three-session Skip scenario above ending `ready` within a few seconds, all sessions `idle`.

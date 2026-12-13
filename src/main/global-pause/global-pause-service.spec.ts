@@ -308,4 +308,44 @@ describe('GlobalPauseService', () => {
     service.bootstrap();
     expect(service.getState().entries[0]).toMatchObject({ noteText: 'Agent note', noteKind: 'agent' });
   });
+  it('keeps the batch open when Harness quits part way through Resume, and resumes only the rest afterwards (LT-1332)', async () => {
+    const second: PauseSessionSnapshot = { ...session, id: 'second', displayName: 'Second' };
+    const third: PauseSessionSnapshot = { ...session, id: 'third', displayName: 'Third' };
+    runtime.sessions = () => [session, second, third];
+    runtime.level = () => 1;
+    await service.pauseForRestart({ withNotes: false });
+    const attempted: string[] = [];
+    runtime.resumeSession = async (entry) => {
+      attempted.push(entry.targetId);
+      if (attempted.length === 1) return entry.targetId;
+      // The second session's continuation reaches the provider, then the quit cuts its turn short.
+      service.markContinuationDelivered(entry.id);
+      service.beginShutdown();
+      throw new Error('write EPIPE');
+    };
+    await service.resume();
+    expect(attempted).toHaveLength(2);
+    expect(service.getState()).toMatchObject({ phase: 'resuming', summary: null });
+    const states = Object.fromEntries(service.getState().entries.map((entry) => [entry.targetId, entry.state]));
+    expect(Object.fromEntries(attempted.map((id) => [id, states[id]]))).toEqual({ [attempted[0]]: 'resumed', [attempted[1]]: 'resumed' });
+    const untouched = ['chat', 'second', 'third'].find((id) => !attempted.includes(id))!;
+    expect(states[untouched]).toBe('ready');
+
+    // Next launch: the same database, a new service.
+    service.shutdown();
+    const relaunched = new GlobalPauseService({ store, runtime: { ...runtime, resumeSession: vi.fn(async (entry) => entry.targetId) }, setAdmissionPhase: vi.fn(), now: () => now });
+    relaunched.bootstrap();
+    expect(relaunched.getState()).toMatchObject({ phase: 'resuming', resumeInterrupted: true });
+    await relaunched.resume();
+    expect(relaunched.getState()).toMatchObject({ phase: 'none', summary: 'Resumed 1 pieces of work.' });
+    expect(relaunched.getState().entries).toEqual([]);
+    relaunched.shutdown();
+  });
+  it('does not call a session failed when the quit, not the session, broke its resume', async () => {
+    await service.pauseForRestart({ withNotes: false });
+    runtime.resumeSession = async () => { service.beginShutdown(); throw new Error('Adapter not spawned - call spawn() first'); };
+    await service.resume();
+    expect(service.getState()).toMatchObject({ phase: 'resuming' });
+    expect(service.getState().entries[0]).toMatchObject({ state: 'ready', voidReason: null });
+  });
 });

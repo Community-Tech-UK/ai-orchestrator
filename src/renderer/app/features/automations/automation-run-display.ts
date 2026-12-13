@@ -1,6 +1,6 @@
 import type { AutomationRun, AutomationSchedule } from '../../../../shared/types/automation.types';
 import { estimateDailyRuns } from '../../../../shared/automations/automation-cadence';
-import { automationRunStatusLabel, presentAutomationFailure } from '../../../../shared/copy/automation-failure-copy';
+import { automationRunLabel, isProviderLimitRunError, presentAutomationFailure } from '../../../../shared/copy/automation-failure-copy';
 import { renderUserMessage } from '../../../../shared/copy/user-message';
 import { isQuietRun } from './automation-run-presentation';
 
@@ -18,7 +18,7 @@ const LATE_START_MS = 60 * 60 * 1000;
 
 function statusLabel(run: AutomationRun): string {
   if (run.status === 'succeeded' && run.startedAt !== null && run.startedAt - run.scheduledAt > LATE_START_MS) return 'Ran late';
-  return automationRunStatusLabel(run.status);
+  return automationRunLabel(run);
 }
 
 const PARTIAL_RUN_TEXT = 'The run reached its token limit and was stopped. Its last reply is kept.';
@@ -33,6 +33,8 @@ export function describeRun(run: AutomationRun): AutomationRunDisplay {
   if (run.outcome === 'partial') return { label: 'Stopped at its limit', text: PARTIAL_RUN_TEXT, detail, quiet: false };
   // The agent itself reported nothing needed action (automation_result), independent of any pre-check.
   if (isQuietRun(run)) return { label: 'Nothing needed action', text, detail, quiet: true };
+  // Stopped at a usage limit no other account took over: nothing for a person to act on, so it is not shown as a failure.
+  if (run.status === 'failed' && isProviderLimitRunError(run.error)) return { label: statusLabel(run), text, detail, quiet: true };
   switch (run.outcome) {
     case 'no-change':
       // Only a manual or webhook run can have a no-change result and not be skipped: it ran the job anyway.

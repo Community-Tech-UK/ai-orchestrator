@@ -100,7 +100,7 @@ const ALLOWLIST: Record<string, number> = {
   // silently downgrades).
   // Re-tightened 837 -> 749: terminal-run bookkeeping extracted to
   // automation-runner-terminal.ts.
-  'src/main/automations/automation-runner.ts': 860, // raised 749 -> 823 (2026-11-06): Phase 1 token levers merged on top of main's own growth; 823 -> 835: admission waits for the test Mac when "Use this Mac" is off (mac-still-pinned part B); 835 -> 860: a job whose computer fills up after admission goes back to waiting
+  'src/main/automations/automation-runner.ts': 871, // raised 749 -> 823 (2026-11-06): Phase 1 token levers merged on top of main's own growth; 823 -> 835: admission waits for the test Mac when "Use this Mac" is off (mac-still-pinned part B); 835 -> 860: a job whose computer fills up after admission goes back to waiting; 860 -> 871 (2026-12-13): a turn that ends on a usage limit waits for the account move before its run ends
   // Main process — browser gateway
   // Raised 2284 -> 2400 for the execute_fill_plan + fill_credential service
   // methods (delegators to browser-form-fill-operations) + the credential
@@ -314,7 +314,7 @@ const ALLOWLIST: Record<string, number> = {
   // Raised 715 -> 935 for the session usage-overage stop (maybeParkOnUsageLimit,
   // the hold-vs-auto-resume park split, and the hold/release announcements;
   // 2026-09-26). Raised 935 -> 975 for endParkAfterRuntimeMove (2026-11-06).
-  'src/main/instance/instance-provider-limit-handler.ts': 975,
+  'src/main/instance/instance-provider-limit-handler.ts': 983, // 975 -> 983 (2026-12-13): a scheduled job waits for an account move to finish before a usage limit ends its run
   'src/main/instance/lifecycle/interrupt-respawn-handler.ts': 1421,
   // Was 697 of 700. LT-018 added occupancy resets to the two fresh-session
   // fallback branches (`applyRuntimeChange`'s resume failure and
@@ -659,6 +659,7 @@ const ALLOWLIST: Record<string, number> = {
   // Raised 990 -> 1060 for the Worker Mode connection report and the
   // registration-answer watchdog (2026-10-21 worker start button plan); the
   // file was already 45 lines past 990. Re-tighten at the next worker split.
+  'src/worker-agent/local-instance-manager.ts': 704, // raised 700 -> 704 (2026-12-13): wiring for a worker session with no Linear tools; the logic is in worker-linear-run.ts
   'src/worker-agent/worker-agent.ts': 1134, // raised 1082 -> 1134 (2026-12-02): wiring for WorkerProviderKey (hold Copilot and Cursor keys); the logic is in worker-provider-key.ts. Earlier: raised 1072 -> 1082 (2026-12-01): wiring for WorkerClaudeToken (mint and hold Claude one-year tokens); the logic is in worker-claude-token.ts. Earlier: raised 1066 -> 1072 (2026-12-01): wiring for the disposable worker's test-owned browser; the logic is in worker-test-browser.ts
   // Added 2026-10-27: Plan Queue never-use check and the Copilot preview for queue
   // seats (699 -> 739). Re-tighten with a split of the routing service.

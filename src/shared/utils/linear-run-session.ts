@@ -62,6 +62,9 @@ export function linearRunSessionMark(marked: boolean): Record<string, true> {
  * refusing every prompt once it reports a server that reaches Linear (`grok-linear-run.ts`), both proved on 7 December
  * 2026; Copilot, on a personal account only, by switching each Linear server off for the run and checking Copilot's own
  * server list agrees (`copilot-linear-run.ts`), proved on 8 December 2026. No other provider may work on a Linear ticket.
+ *
+ * Only these can run on this computer. On a worker computer only Claude can, and only one that advertises
+ * `claudeLinearRun`, because its own Claude files decide the denials (`remote-linear-run.ts`).
  */
 export const LINEAR_RUN_PROVIDERS = ['claude', 'codex', 'opencode', 'grok', 'copilot'] as const;
 
@@ -76,6 +79,6 @@ export function linearRunProviderRefusal(providerLabels: readonly string[]): str
   return `${names} can't be used for Linear tickets: Harness can't take Linear's tools away from ${providerLabels.length > 1 ? 'their' : 'its'} sessions.`;
 }
 
-/** The refusal for a Linear run session placed on another computer, where Harness can't take Linear's tools away. */
+/** The refusal for a Linear run session placed on another computer, where Harness can't take Linear's tools away (any provider but Claude, and `run_on_node`). */
 export const LINEAR_RUN_REMOTE_REFUSAL =
   'This session works on a Linear ticket, so it can only run on this Mac, where Harness can take Linear\'s tools away from it.';

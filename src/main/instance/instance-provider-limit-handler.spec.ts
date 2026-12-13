@@ -657,6 +657,22 @@ describe('InstanceProviderLimitHandler early-resume quota probe', () => {
     expect(h.handler.isParked('i1')).toBe(false);
   });
 
+  it('resumes a parked Opus session while only Fable is spent, but keeps a Fable one parked (LT-1327)', async () => {
+    const pct = (id: string, used: number) => ({ kind: 'rolling-window' as const, id, label: id, unit: 'percent' as const, used, limit: 100, remaining: 100 - used, resetsAt: Date.now() + FAR_FUTURE });
+    const probe = vi.fn(async (): Promise<ProviderQuotaSnapshot> => ({
+      provider: 'claude', takenAt: Date.now(), source: 'admin-api', ok: true,
+      windows: [pct('claude.5h', 10), pct('claude.weekly', 60), pct('claude.weekly-fable', 100)],
+      usageAccess: { ordinaryUsageAllowed: null, creditsAvailable: null },
+    }));
+    for (const [model, resumes] of [['opus', true], ['claude-fable-5-2', false]] as const) {
+      const h = makeHarness({ probeQuotaSnapshot: probe });
+      h.handler.maybePark({ instanceId: 'i1', provider: CLAUDE, model, resetAtHint: Date.now() + FAR_FUTURE, reason: 'limit', resumePrompt: 'resend me' });
+      await vi.advanceTimersByTimeAsync(EARLY_RESUME_PROBE_MS + 5);
+      expect(h.handler.isParked('i1')).toBe(!resumes);
+      h.handler.release('i1');
+    }
+  });
+
   it('treats a failed or error probe as still limited', async () => {
     const probe = vi.fn(async () => null);
     const h = parkWithProbe(probe);

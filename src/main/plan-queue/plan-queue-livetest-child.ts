@@ -1,6 +1,6 @@
 /**
- * A disposable hardened session that a Plan Queue live-test worker (or its checker) can start, read, message and remove
- * within one turn.
+ * A disposable session that a Plan Queue live-test worker (or its checker) can start, read, message and remove within
+ * one turn: hardened on this Mac, or, when it names a worker computer, an ordinary Claude session there.
  *
  * A queue worker is a parented session, so the orchestration role policy gives it no `spawn_child`, `message_child` or
  * `terminate_child`, and a command block is answered on a later turn anyway. A live check that needs a jailed (hardened)
@@ -10,8 +10,12 @@
  * Bounds:
  * - Only a queue worker or checker may ask, and only in a `livetests` run or a capability repair that is still running
  *   (starting or messaging), so an ordinary plan worker, triage, a parent or a user session cannot.
- * - The child is always hardened, never yolo, and `hardenedChildRefusal` decides whether the request can be honoured
- *   (remote computer, non-Mac, `auto` or an untested provider are refused with a plain reason).
+ * - The child is never yolo. Without `node` it is always hardened, and `hardenedChildRefusal` decides whether the request
+ *   can be honoured (remote computer, non-Mac, `auto` or an untested provider are refused with a plain reason).
+ * - With `node` (a connected worker computer) the session runs there, unjailed (the jail is macOS only), so it is
+ *   Claude only, has no shell, file-writing, web or subagent tools, and is always a Linear run session: the worker
+ *   takes Linear's tools away from it with its own Claude files (`remote-linear-run.ts`). A worker that does not
+ *   advertise that, a caller that is itself on another computer, and any other provider are refused.
  * - It is unattended work, so it routes as automation like the queue's own sessions (James's "never auto-pick" lists and
  *   account rules apply) and a provider on the global list, or on a repair's own list, is refused.
  * - The child is created without a parent. A parented child is ended by the generic child-completion handler after each
@@ -36,6 +40,7 @@ import { hardenedChildRefusal } from '../orchestration/hardened-child-gate';
 import { approvableToolsIn, LIVETEST_CHILD_APPROVED_TOOLS_KEY, type LivetestChildApprovableTool } from '../mcp/livetest-child-tool-approval';
 import type { PlanQueueInstancePort, PlanQueueInstanceRecord } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
+import type { AgentToolPermissions } from '../../shared/types/agent.types';
 
 const logger = getLogger('PlanQueueLivetestChild');
 
@@ -47,15 +52,30 @@ export const LIVETEST_CHILD_MAX_LINES = 200;
 const LINE_CHARS = 4_000;
 const ENDED: ReadonlySet<InstanceStatus> = new Set<InstanceStatus>(['terminated', 'failed', 'error', 'cancelled', 'superseded']);
 
+/** A connected worker computer a child may run on, as the host resolves a name or id the caller gave. */
+export interface LivetestChildWorker {
+  id: string;
+  name: string;
+  /** The worker takes Linear's tools away from a Claude session it starts (`claudeLinearRun`). */
+  removesLinearTools: boolean;
+  /** The first working folder this computer allows a session in. */
+  workingDirectory?: string;
+}
+
 export interface LivetestChildHost {
   instances: Pick<PlanQueueInstancePort, 'createInstance' | 'sendInput' | 'terminateInstance' | 'getInstance' | 'getAllInstances'>;
   getRun(runId: string): Pick<PlanQueueRun, 'kind' | 'status' | 'config'> | null | undefined;
   /** James's "never auto-pick these providers" list. */
   isProviderExcluded(provider: string): boolean;
+  /** A connected worker computer by name or id, or the plain reason there is none. */
+  resolveWorker(requested: string): LivetestChildWorker | { error: string };
 }
 
-export interface LivetestChildStartArgs { provider: string; task: string; name?: string; model?: string; approve_tools?: readonly LivetestChildApprovableTool[] }
-export interface LivetestChildStarted { childId: string; provider: string; hardened: true; status: InstanceStatus; workingDirectory: string }
+/** A worker-computer child can reply and read, nothing more: no shell, no file writes, no web, no subagents. */
+const WORKER_CHILD_TOOL_PERMISSIONS: AgentToolPermissions = { read: 'allow', write: 'deny', bash: 'deny', web: 'deny', task: 'deny' };
+
+export interface LivetestChildStartArgs { provider: string; task: string; name?: string; model?: string; node?: string; approve_tools?: readonly LivetestChildApprovableTool[] }
+export interface LivetestChildStarted { childId: string; provider: string; hardened: boolean; status: InstanceStatus; workingDirectory: string; node?: { id: string; name: string } }
 
 const NOT_YOURS = 'No live-test child with that id was started by this session (it may already be removed).';
 
@@ -81,25 +101,24 @@ export class LivetestChildService {
     await this.reapOrphans();
     // An unknown name is refused below: only providers tested in the jail pass `hardenedChildRefusal`.
     const provider = args.provider as CanonicalCliType;
-    const refusal = hardenedChildRefusal({ hardened: true, provider }, { provider: caller.provider, executionLocation: caller.executionLocation });
-    if (refusal) throw new Error(`Cannot start a hardened test child: ${refusal}`);
-    // The child of a session working on a Linear ticket is one too, so it must run where Linear's tools can be taken away.
-    if (isLinearRunSession(caller.metadata) && !canRunLinearTickets(provider)) {
-      throw new Error(`Cannot start a hardened test child: ${linearRunProviderRefusal([providerToolName(provider)])}`);
+    const worker = args.node === undefined ? undefined : this.requireWorker(caller, provider, args);
+    if (!worker) {
+      const refusal = hardenedChildRefusal({ hardened: true, provider }, { provider: caller.provider, executionLocation: caller.executionLocation });
+      if (refusal) throw new Error(`Cannot start a hardened test child: ${refusal}`);
+      // The child of a session working on a Linear ticket is one too, so it must run where Linear's tools can be taken away.
+      if (isLinearRunSession(caller.metadata) && !canRunLinearTickets(provider)) {
+        throw new Error(`Cannot start a hardened test child: ${linearRunProviderRefusal([providerToolName(provider)])}`);
+      }
     }
+    const what = worker ? 'a test child' : 'a hardened test child';
     if (this.host.isProviderExcluded(provider) || run?.config.capabilityRepairExcludedProviders?.includes(provider)) {
-      throw new Error(`Cannot start a hardened test child: ${provider} is on the "never auto-pick these providers" list for this work.`);
+      throw new Error(`Cannot start ${what}: ${provider} is on the "never auto-pick these providers" list for this work.`);
     }
-    if (!caller.workingDirectory) throw new Error('Cannot start a hardened test child: this session has no working folder to give it.');
     if (this.liveChildrenOf(callerId).length >= LIVETEST_CHILD_LIMIT) {
-      throw new Error(`Cannot start a hardened test child: this session already has ${LIVETEST_CHILD_LIMIT}. Remove one first.`);
+      throw new Error(`Cannot start ${what}: this session already has ${LIVETEST_CHILD_LIMIT}. Remove one first.`);
     }
     const approvedTools = approvableToolsIn(args.approve_tools);
-    const workingDirectory = isLiveTestQuestionFolder(caller.workingDirectory)
-      // A stand-in caller's folder is claimed as an OpenCode-only question folder, where any other provider is refused;
-      // the child gets its own plain folder inside it, which ends with the caller's folder.
-      ? mkdtempSync(join(caller.workingDirectory, 'child-'))
-      : caller.workingDirectory;
+    const workingDirectory = worker ? worker.workingDirectory : this.localChildFolder(caller);
     let child;
     try {
       child = await this.host.instances.createInstance({
@@ -108,25 +127,51 @@ export class LivetestChildService {
         initialPrompt: args.task,
         provider,
         ...(args.model ? { modelOverride: args.model } : {}),
-        hardened: true,
+        hardened: !worker,
         yoloMode: false,
         accountRouteOrigin: 'automation',
         failoverProviders: [],
+        ...(worker ? { forceNodeId: worker.id, toolPermissionsOverride: WORKER_CHILD_TOOL_PERMISSIONS } : {}),
         metadata: {
           [LIVETEST_CHILD_OWNER_KEY]: callerId, spendPurpose: 'plan-queue',
           ...(approvedTools.length > 0 ? { [LIVETEST_CHILD_APPROVED_TOOLS_KEY]: approvedTools } : {}),
-          ...linearRunSessionMark(isLinearRunSession(caller.metadata)),
+          // A child on another computer always has Linear's tools taken away, whatever its owner is.
+          ...linearRunSessionMark(Boolean(worker) || isLinearRunSession(caller.metadata)),
         },
       });
     } catch (error) {
-      if (workingDirectory !== caller.workingDirectory) rmSync(workingDirectory, { recursive: true, force: true });
+      if (!worker && workingDirectory !== caller.workingDirectory) rmSync(workingDirectory, { recursive: true, force: true });
       throw error;
     }
-    logger.info('Live-test hardened child started', { ownerId: callerId, childId: child.id, provider, approvedTools });
+    logger.info('Live-test child started', { ownerId: callerId, childId: child.id, provider, approvedTools, nodeId: worker?.id });
     return {
-      childId: child.id, provider, hardened: true,
+      childId: child.id, provider, hardened: !worker,
       status: this.host.instances.getInstance(child.id)?.status ?? 'initializing', workingDirectory,
+      ...(worker ? { node: { id: worker.id, name: worker.name } } : {}),
     };
+  }
+
+  /** The folder a child on this Mac works in: its owner's, or a plain one inside it for a stand-in owner. */
+  private localChildFolder(caller: PlanQueueInstanceRecord): string {
+    const folder = caller.workingDirectory;
+    if (!folder) throw new Error('Cannot start a hardened test child: this session has no working folder to give it.');
+    // A stand-in caller's folder is claimed as an OpenCode-only question folder, where any other provider is refused;
+    // the child gets its own plain folder inside it, which ends with the caller's folder.
+    return isLiveTestQuestionFolder(folder) ? mkdtempSync(join(folder, 'child-')) : folder;
+  }
+
+  /** The worker computer a child may run on, or the plain reason it may not. Nothing is created here. */
+  private requireWorker(caller: PlanQueueInstanceRecord, provider: CanonicalCliType, args: LivetestChildStartArgs): LivetestChildWorker & { workingDirectory: string } {
+    const refuse = (reason: string): never => { throw new Error(`Cannot start a test child on another computer: ${reason}`); };
+    if (provider !== 'claude') refuse('only a Claude session can run there, because only Claude can have Linear\'s tools taken away on a worker computer.');
+    if (caller.executionLocation?.type === 'remote') refuse('this session is itself on another computer.');
+    if (approvableToolsIn(args.approve_tools).length > 0) refuse('a child on another computer cannot be given Harness tools to call.');
+    const worker = this.host.resolveWorker(args.node ?? '');
+    if ('error' in worker) return refuse(worker.error);
+    if (!worker.removesLinearTools) refuse(`${worker.name} needs its worker updated before it can start a session with Linear's tools taken away.`);
+    const { workingDirectory } = worker;
+    if (!workingDirectory) return refuse(`${worker.name} has no working folder set for a session.`);
+    return { ...worker, workingDirectory };
   }
 
   read(callerId: string, childId: string, lastN = LIVETEST_CHILD_DEFAULT_LINES) {

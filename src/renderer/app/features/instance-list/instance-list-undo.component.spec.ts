@@ -34,7 +34,7 @@ const template = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '
 await resolveComponentResources(() => Promise.resolve(''));
 const entry = { id: 'history-1', displayName: 'Example session', sessionId: 'session-1', provider: 'claude', workingDirectory: '/example',
   endedAt: 1, isAutomation: true } as ConversationHistoryEntry;
-const group: ProjectGroup = { key: 'project', path: '/example', title: 'Example', subtitle: '/example', createdAt: 1,
+const group: ProjectGroup = { key: '/example', path: '/example', title: 'Example', subtitle: '/example', createdAt: 1,
   sessionCount: 1, busyCount: 0, hasSelectedInstance: false, isExpanded: true, isPinned: false, hasDraft: true,
   draftUpdatedAt: null, projectStateLabel: 'History', projectStateTone: 'history', lastActivity: 1, liveItems: [],
   historyItems: [{ kind: 'history', entry, hasChildren: true, childrenCount: 1, isExpanded: false, children: [] }] };
@@ -111,6 +111,28 @@ describe('Session list actions', () => {
       expect(toast).toMatchObject({ text: 'Archived "Example session"', durationMs: 5000, action: { label: 'Undo' } });
       await toast.action!.run();
       expect(unarchiveEntry).toHaveBeenCalledExactlyOnceWith('history-1');
+    } finally { fixture.destroy(); }
+  });
+
+  it('greys out Remove project while a session is open in it, and clicking it removes nothing', async () => {
+    const instance = { id: 'live-1', provider: 'claude', status: 'idle', workingDirectory: '/example',
+      childrenIds: [], executionLocation: { type: 'local' } } as unknown as Instance;
+    // The filters hide the session, so the project shows with history only.
+    TestBed.overrideProvider(InstanceStore, { useValue: { selectedInstanceId: signal(null), selectedInstance: signal(null),
+      instances: signal([instance]), rootInstances: signal([instance]), setSelectedInstance: vi.fn() } });
+    const fixture = TestBed.createComponent(InstanceListComponent);
+    try {
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      host.querySelector<HTMLButtonElement>('[aria-label="Project options"]')!.click();
+      await fixture.whenStable(); fixture.detectChanges();
+      const remove = [...host.querySelectorAll<HTMLButtonElement>('.project-menu-item')]
+        .find((button) => button.textContent?.trim() === 'Remove project')!;
+      expect(remove.getAttribute('aria-disabled')).toBe('true');
+      remove.click();
+      await fixture.whenStable(); fixture.detectChanges();
+      expect(host.querySelector('.project-menu')).not.toBeNull();
+      expect(archiveEntry).not.toHaveBeenCalled();
     } finally { fixture.destroy(); }
   });
 

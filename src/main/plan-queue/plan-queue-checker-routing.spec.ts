@@ -6,7 +6,7 @@ import { PlanQueueCheckerHealth } from './plan-queue-checker-health';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import { REVIEW_MOVED_OFF_REASON, selectCurrentQueueVerifier } from './plan-queue-checker-routing';
 import type { PlanQueueFlowHost } from './plan-queue-host';
-import { providersWithoutLinearRun } from './plan-queue-linear-providers';
+import { LINEAR_OWNER_LEFT_OUT_REASON, providersWithoutLinearRun } from './plan-queue-linear-providers';
 import { canRunLinearTickets } from '../../shared/utils/linear-run-session';
 import { newPlanQueueItem } from './plan-queue-state';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -76,6 +76,7 @@ describe('selectCurrentQueueVerifier', () => {
     expect(excluded).toEqual(providersWithoutLinearRun());
     expect(excluded.length).toBeGreaterThan(0);
     expect(excluded.filter(canRunLinearTickets)).toEqual([]);
+    expect(selectVerifier.mock.lastCall![0].excludedBecause).toEqual(Object.fromEntries(excluded.map(provider => [provider, LINEAR_OWNER_LEFT_OUT_REASON])));
 
     flowHost.liveParentId = () => undefined;
     await selectCurrentQueueVerifier(flowHost, item);

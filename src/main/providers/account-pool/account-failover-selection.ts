@@ -37,11 +37,12 @@ export function readQuotaEvidence(
   deps: Pick<FailoverSelectionDeps, 'getQuotaEvidence'>,
   provider: PooledProvider,
   profiles: readonly ProviderAccountProfile[],
+  model: string | null,
 ): Map<string, AccountQuotaEvidence> {
   const quotaByProfile = new Map<string, AccountQuotaEvidence>();
   for (const profile of profiles) {
     try {
-      const evidence = deps.getQuotaEvidence(provider, profile.id);
+      const evidence = deps.getQuotaEvidence(provider, profile.id, model);
       if (evidence) quotaByProfile.set(profile.id, evidence);
     } catch {
       // Quota evidence is advisory.
@@ -82,7 +83,7 @@ export function selectFailoverAccount(
   } catch {
     parkedSince = undefined;
   }
-  const quotaByProfile = readQuotaEvidence(deps, params.provider, profiles);
+  const quotaByProfile = readQuotaEvidence(deps, params.provider, profiles, params.model);
   for (const [profileId, evidence] of options.cachedQuota ?? []) {
     if (!quotaByProfile.has(profileId)) quotaByProfile.set(profileId, evidence);
   }

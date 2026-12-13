@@ -11,6 +11,8 @@ import { LoopAccountFailover } from './loop-account-failover';
 import { rememberAdapterAccountRoute } from './adapter-account-routes';
 import { ProviderAccountStore } from './provider-account-store';
 import type { AccountQuotaEvidence } from './provider-account-selector';
+import { quotaEvidenceFromSnapshot } from './account-quota-evidence';
+import type { ProviderQuotaSnapshot } from '../../../shared/types/provider-quota.types';
 
 function profile(id: string, priority: number, provider: PooledProvider = 'codex'): ProviderAccountProfile {
   return {
@@ -24,6 +26,8 @@ function setup(
   policy: Partial<ReturnType<typeof defaultProviderAccountPools>['codex']> = {},
   quota: Record<string, AccountQuotaEvidence> = {},
   provider: PooledProvider = 'codex',
+  /** Usage read per model, as in production, for the profiles listed. */
+  snapshots: Record<string, ProviderQuotaSnapshot> = {},
 ) {
   const pools = defaultProviderAccountPools();
   pools[provider] = { ...pools[provider], failoverMode: 'automatic', acknowledgedOwnershipAt: 1, switchCooldownMs: 0, ...policy };
@@ -36,7 +40,7 @@ function setup(
     cachedBindingState: () => undefined,
     getParkedProfileIds: () => [],
     getParkedSince: () => new Map<string, number>(),
-    getQuotaEvidence: (_provider, id) => quota[id] ?? null,
+    getQuotaEvidence: (_provider, id, model) => (snapshots[id] ? quotaEvidenceFromSnapshot(snapshots[id], model) : quota[id] ?? null),
     notify,
     now: () => clock.now,
   });
@@ -78,6 +82,18 @@ describe('LoopAccountFailover', () => {
   it('does not move onto an account whose weekly usage is spent', () => {
     const h = setup({}, { 'pro-b': { weeklyPct: 100 } });
     expect(h.failover.trySwitch({ loopRunId: 'loop-1', provider: 'codex', model: null, iteration: 1, reason: 'x' })).toBe(false);
+  });
+
+  it('judges the other account by the loop\'s model: a spent Fable allowance stops only Fable (LT-1327)', () => {
+    const pct = (id: string, used: number) => ({ kind: 'rolling-window' as const, id, label: id, unit: 'percent' as const, used, limit: 100, remaining: 100 - used, resetsAt: null });
+    const fableSpent: ProviderQuotaSnapshot = {
+      provider: 'claude', takenAt: 5_000, source: 'admin-api', ok: true,
+      windows: [pct('claude.5h', 10), pct('claude.weekly', 60), pct('claude.weekly-fable', 100)],
+      usageAccess: { ordinaryUsageAllowed: null, creditsAvailable: null },
+    };
+    const params = { loopRunId: 'loop-1', provider: 'claude', iteration: 1, reason: 'limit' };
+    expect(setup({}, {}, 'claude', { 'pro-b': fableSpent }).failover.trySwitch({ ...params, model: 'opus' })).toBe(true);
+    expect(setup({}, {}, 'claude', { 'pro-b': fableSpent }).failover.trySwitch({ ...params, model: 'claude-fable-5-2' })).toBe(false);
   });
 
   it('ignores loops it has no account record for and clears on teardown', () => {

@@ -1756,7 +1756,12 @@ if ((OwnProcesses).Count -gt 0 -and (Test-Path -LiteralPath $config)) {
 }
 $null = Stop-Fixture
 
-$task = Get-ScheduledTask -TaskName "AI Orchestrator Worker" -ErrorAction SilentlyContinue
+# Harness names the task after the home of the worker (scripts\windows\worker-home.ps1): plain for the default home, with
+# an 8 digit suffix for any other. The update tasks have a longer name. An enabled task is preferred to a disabled one.
+$task = Get-ScheduledTask -TaskName "AI Orchestrator Worker*" -ErrorAction SilentlyContinue |
+  Where-Object { $_.TaskName -cmatch "^AI Orchestrator Worker( [0-9a-f]{8})?$" } |
+  Where-Object { $from = ($_.Actions | Select-Object -First 1).WorkingDirectory; $from -and (Test-Path -LiteralPath "$from\dist\worker-agent\index.js") } |
+  Sort-Object { $_.State -eq "Disabled" } | Select-Object -First 1
 $installed = if ($task) { ($task.Actions | Select-Object -First 1).WorkingDirectory } else { $null }
 if (-not $installed -or -not (Test-Path -LiteralPath "$installed\dist\worker-agent\index.js")) { Fail "the installed Windows worker was not found" }
 # What the bundle loads from node_modules (build-worker-agent.ts), and what those need. Outside Harness the electron

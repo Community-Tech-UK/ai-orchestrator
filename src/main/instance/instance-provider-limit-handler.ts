@@ -188,7 +188,7 @@ export class InstanceProviderLimitHandler {
   private deps: InstanceProviderLimitHandlerDeps | null = null;
   private readonly parked = new Map<string, ParkEntry>();
   private readonly lastResumeAt = new Map<string, number>();
-  private readonly switching = new Map<string, { token: symbol; exhaustedProfileId: string; resumePrompt: string | null }>();
+  private readonly switching = new Map<string, { token: symbol; exhaustedProfileId: string; resumePrompt: string | null; settled: Promise<boolean> }>();
   /** Instances whose next send must not attempt another pre-emptive switch. */
   private readonly skipPreemptiveOnce = new Set<string>();
 
@@ -499,7 +499,6 @@ export class InstanceProviderLimitHandler {
     const coordinator = this.deps?.accountFailover;
     if (!coordinator || this.isSwitchingAccount(params.instanceId, failoverParams.exhaustedProfileId)) return;
     const token = Symbol();
-    this.switching.set(params.instanceId, { token, exhaustedProfileId: failoverParams.exhaustedProfileId, resumePrompt: failoverParams.resumePrompt });
     // The failover note that follows explains this hold, so the park itself stays quiet.
     const parkAfterFailure = (): boolean => resumeAt !== null && !this.parked.has(params.instanceId)
       && this.park(params, providerId, resumeAt, { ...opts, quiet: true }) === 'parked';
@@ -508,10 +507,12 @@ export class InstanceProviderLimitHandler {
         && Boolean(this.deps?.getWorkspaceCwd(params.instanceId));
       this.emitFailoverNote(params.instanceId, accountFailoverNote(outcome, autoResuming));
     };
-    void Promise.resolve().then(() => this.switching.get(params.instanceId)?.token === token
+    // Recorded below, before the first step reads it in a later microtask. Resolves true only when a turn is running on
+    // the new account: this one re-sent there, or (already moved) one the earlier move sent.
+    const settled = Promise.resolve().then(() => this.switching.get(params.instanceId)?.token === token
       ? coordinator.perform(failoverParams) : null)
       .then((outcome) => {
-        if (!outcome || this.switching.get(params.instanceId)?.token !== token) return;
+        if (!outcome || this.switching.get(params.instanceId)?.token !== token) return false;
         logger.info('Account failover finished', {
           instanceId: params.instanceId,
           provider: providerId,
@@ -523,9 +524,11 @@ export class InstanceProviderLimitHandler {
         });
         const waits = outcome.outcome === 'not-switched' || outcome.outcome === 'offered';
         noteAfterFailure(outcome, waits && parkAfterFailure());
+        return failoverParams.resumePrompt !== null
+          && (outcome.outcome === 'switched' || (outcome.outcome === 'already-moved' && !outcome.turnNotSent));
       })
       .catch((error: unknown) => {
-        if (this.switching.get(params.instanceId)?.token !== token) return;
+        if (this.switching.get(params.instanceId)?.token !== token) return false;
         logger.warn('Account failover failed unexpectedly', {
           instanceId: params.instanceId,
           error: error instanceof Error ? error.message : String(error),
@@ -533,10 +536,12 @@ export class InstanceProviderLimitHandler {
         noteAfterFailure({
           outcome: 'not-switched', reason: 'apply-failed', considered: [],
         }, parkAfterFailure());
+        return false;
       })
       .finally(() => {
         if (this.switching.get(params.instanceId)?.token === token) this.switching.delete(params.instanceId);
       });
+    this.switching.set(params.instanceId, { token, exhaustedProfileId: failoverParams.exhaustedProfileId, resumePrompt: failoverParams.resumePrompt, settled });
   }
 
   /** The coordinator re-sends on the new account before perform() resolves. */
@@ -896,6 +901,9 @@ export class InstanceProviderLimitHandler {
     return this.parked.has(instanceId);
   }
 
+  /** True once the session moved account with its turn sent there (the send is not awaited), else false; null with no move under way. */
+  accountMoveSettled(instanceId: string): Promise<boolean> | null { return this.switching.get(instanceId)?.settled ?? null; }
+
   /** Parked with a scheduled resume, not a hold that only releases at the reset. */
   willAutoResume(instanceId: string): boolean {
     const entry = this.parked.get(instanceId);
@@ -963,7 +971,7 @@ export class InstanceProviderLimitHandler {
       void probe(providerId, accountProfileId)
         .then((snapshot) => {
           // An interactive session may continue on purchased credits: the user bought them to keep going.
-          if (disposed || !this.parked.has(instanceId) || !snapshotShowsLimitLifted(snapshot, { acceptCredits: params.allowCredits !== false })) return;
+          if (disposed || !this.parked.has(instanceId) || !snapshotShowsLimitLifted(snapshot, { acceptCredits: params.allowCredits !== false, model: params.model })) return;
           logger.info('Provider limit lifted early per fresh quota probe; resuming parked session now', {
             instanceId,
             provider: providerId,

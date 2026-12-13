@@ -266,6 +266,8 @@ describe('AutomationRunner quiet replies (8c)', () => {
 
   it('a provider-limit final message never goes quiet', async () => {
     await runToIdle("You've hit your session limit · resets 6:30pm (Europe/London)");
+    // The run ends once the session's limit handling has had its say.
+    await new Promise<void>(resolve => setImmediate(resolve));
 
     expect(store.terminalizeRun).toHaveBeenCalledWith(
       'run-1', 'failed', expect.stringMatching(/^provider_limit:/), expect.anything(), expect.anything(),

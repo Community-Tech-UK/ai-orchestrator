@@ -36,7 +36,7 @@ export interface LoopAccountFailoverDeps {
   cachedBindingState?: (provider: PooledProvider, profileId: string) => string | undefined;
   getParkedProfileIds?: (provider: PooledProvider, model: string | null) => string[];
   getParkedSince?: (provider: PooledProvider, model: string | null) => ReadonlyMap<string, number>;
-  getQuotaEvidence?: (provider: PooledProvider, profileId: string) => AccountQuotaEvidence | null;
+  getQuotaEvidence?: (provider: PooledProvider, profileId: string, model?: string | null) => AccountQuotaEvidence | null;
   notify?: (input: { kind: string; title: string; body: string }) => void;
   now?: () => number;
 }
@@ -153,7 +153,7 @@ export class LoopAccountFailover {
     const bindings = new Map(profiles.map((profile) => [profile.id, (bindingState(params.provider as PooledProvider, profile.id) ?? 'authenticated') as 'authenticated']));
     const quotaByProfile = new Map<string, AccountQuotaEvidence>();
     for (const profile of profiles) {
-      const evidence = (this.deps.getQuotaEvidence ?? readAccountQuotaEvidence)(params.provider, profile.id);
+      const evidence = (this.deps.getQuotaEvidence ?? readAccountQuotaEvidence)(params.provider, profile.id, params.model);
       if (evidence) quotaByProfile.set(profile.id, evidence);
     }
     const parked = (this.deps.getParkedProfileIds

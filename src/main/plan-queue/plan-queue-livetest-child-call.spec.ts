@@ -53,6 +53,7 @@ function build(): LivetestChildCallers {
       terminateInstance: vi.fn(async (id: string) => { terminated.push(id); const found = instances.get(id); if (found) found.status = 'terminated'; }),
     },
     isProviderExcluded: () => false,
+    resolveWorker: () => ({ error: 'No worker computers in this test.' }),
     getRun: (id: string) => runs.get(id) ?? null,
   };
   const children = new LivetestChildService(host);

@@ -35,6 +35,7 @@ import { hasRemoteRpcErrorCode, isRemoteModelChangeRejected, sendRemoteSpawnRpc 
 import { sampleRemoteStallProcessFacts } from './remote-stall-process-facts';
 import type { StallProcessFacts } from '../../instance/stall-process-facts';
 import { assertRemoteQueuePushGuardSupported } from './remote-queue-push-guard';
+import { assertRemoteLinearRunSupported } from './remote-linear-run';
 import { assertRemoteCodexWorkerSupported } from './remote-codex-helper-policy';
 import { remoteCliCapabilities } from './remote-cli-capabilities';
 import { asShownWorkerGeminiRetirement, isGeminiRetiredLine } from './gemini-client-retired';
@@ -259,6 +260,7 @@ export class RemoteCliAdapter extends EventEmitter {
     }
     const claudeSpawnPolicy = remoteClaudeSpawnPolicyFor(this.requestedCliType, this.spawnOptions, this.registry.getNode?.(this.targetNodeId)?.capabilities);
     assertRemoteQueuePushGuardSupported(this.spawnOptions, this.registry.getNode?.(this.targetNodeId)?.capabilities);
+    assertRemoteLinearRunSupported(this.requestedCliType, this.spawnOptions, this.registry.getNode?.(this.targetNodeId)?.capabilities);
     const interactionId = randomUUID();
     const spawnParams = remoteCliSpawnParams(this.requestedCliType, this.spawnOptions, interactionId, claudeSpawnPolicy,
       this.registry.getNode?.(this.targetNodeId)?.capabilities);

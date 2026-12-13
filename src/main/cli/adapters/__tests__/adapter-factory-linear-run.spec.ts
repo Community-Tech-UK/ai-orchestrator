@@ -96,9 +96,17 @@ describe('adapter factory - a session working on a Linear ticket', () => {
     } as never)).toThrow(/can't be used for Linear tickets/);
   });
 
-  it('keeps the session off other computers, where Harness does not build its configuration', () => {
+  it('keeps every provider but Claude off other computers, where Harness does not build the configuration', () => {
+    setInstanceLinearRun('ticket', true);
+    expect(() => createCliAdapter('codex', { instanceId: 'ticket', workingDirectory: '/tmp' }, { type: 'remote', nodeId: 'worker' }))
+      .toThrow('This session works on a Linear ticket, so it can only run on this Mac');
+  });
+
+  it('lets Claude run on another computer only when that worker takes Linear\'s tools away itself', () => {
+    // No such worker is registered here, so the worker is out of date as far as this app can tell (the worker-side
+    // behaviour is in adapter-factory-remote-linear-run.spec.ts).
     setInstanceLinearRun('ticket', true);
     expect(() => createCliAdapter('claude', { instanceId: 'ticket', workingDirectory: '/tmp' }, { type: 'remote', nodeId: 'worker' }))
-      .toThrow('This session works on a Linear ticket, so it can only run on this Mac');
+      .toThrow("can't take Linear's tools away from a Claude session on it");
   });
 });

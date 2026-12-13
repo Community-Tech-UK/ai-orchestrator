@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AutomationRun } from '../../../../shared/types/automation.types';
-import { automationRunStatusLabel } from '../../../../shared/copy/automation-failure-copy';
+import { automationRunLabel } from '../../../../shared/copy/automation-failure-copy';
 import { describeCheckStatsLine, describeRun } from './automation-run-display';
 
 function run(patch: Partial<AutomationRun>): AutomationRun {
@@ -30,7 +30,7 @@ describe('describeRun for a run whose check found nothing changed', () => {
   it('a manual run that ran anyway is labelled by its status and says what the check found', () => {
     const display = describeRun(run({ status: 'succeeded', outcome: 'no-change' }));
     expect(display).toMatchObject({
-      label: automationRunStatusLabel('succeeded'),
+      label: automationRunLabel({ status: 'succeeded', error: null }),
       text: 'Checked first: nothing had changed. Started on request, so it ran anyway.',
       quiet: false,
     });
@@ -47,6 +47,19 @@ describe('describeRun for a run whose check found nothing changed', () => {
   it('changed and first-check runs keep today\'s display', () => {
     expect(describeRun(run({ outcome: 'changed' })).text).toBeNull();
     expect(describeRun(run({ outcome: 'first-check' })).text).toBeNull();
+  });
+});
+
+describe('a run stopped at a usage limit no other account took over', () => {
+  it('is named for the limit, says nothing is needed, and is not shown as a failure', () => {
+    const error = "provider_limit: You've hit your 5-hour limit · resets 11pm (Europe/Athens)";
+    expect(describeRun(run({ status: 'failed', error }))).toEqual({
+      label: 'Stopped at the usage limit',
+      text: 'The AI account reached its usage limit and no other account took over, so this run stopped. '
+        + 'A repeating job runs again at its next scheduled time.',
+      detail: error,
+      quiet: true,
+    });
   });
 });
 

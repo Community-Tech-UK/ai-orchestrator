@@ -31,6 +31,14 @@ const CLOSED = new Set<InstanceStatus>(['terminated', 'superseded', 'failed']);
 function stillStarting(instance: Instance): boolean {
   return hasPendingInitialPrompt(instance) || instance.status === 'initializing' || Boolean(instance.readyPromise && ['idle', 'ready'].includes(instance.status));
 }
+/**
+ * A new session nobody has written to. History never holds it (an empty transcript is not archived), so after a restart
+ * there is nothing for Resume to reopen, and recording it only produced a "could not resume" line (LT-1335).
+ */
+function isUnusedSession(instance: Instance): boolean {
+  return ['idle', 'ready'].includes(instance.status) && !stillStarting(instance) && !isAdapterOnLoan(instance.id) && !instance.retainedPrompts?.length
+    && instance.outputBuffer.every((message) => message.type === 'system');
+}
 function lastText(instance: Instance, type: 'user' | 'assistant'): string {
   return [...instance.outputBuffer].reverse().find((message) => message.type === type)?.content ?? '';
 }
@@ -59,12 +67,16 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
   const revival = new SessionRevivalService(manager);
   const sessions = (): PauseSessionSnapshot[] => {
     const instances = manager.getAllInstances();
-    return instances.filter((instance) => !helperParent(instance) && !ownedByEngine(instance, false) && !CLOSED.has(instance.status)).map((instance) => ({
+    const hasLiveHelpers = (instance: Instance): boolean => instances.some((child) => isHelperOf(child, instance.id, instances)
+      && !ownedByEngine(child) && !CLOSED.has(child.status));
+    return instances.filter((instance) => !helperParent(instance) && !ownedByEngine(instance, false) && !CLOSED.has(instance.status)
+      && !(isUnusedSession(instance) && !hasLiveHelpers(instance))).map((instance) => ({
       ...(stillStarting(instance) ? { waitingForInitialization: true } : {}),
       id: instance.id, displayName: instance.displayName, workspace: instance.workingDirectory, provider: instance.provider,
       historyThreadId: instance.historyThreadId, providerSessionId: instance.providerSessionId ?? instance.sessionId,
+      yoloMode: instance.yoloMode,
       busy: (BUSY.has(instance.status) && !stillStarting(instance)) || (stillStarting(instance) && hasInitialTask(instance)) || isAdapterOnLoan(instance.id)
-        || instances.some((child) => isHelperOf(child, instance.id, instances) && !ownedByEngine(child) && !CLOSED.has(child.status)) || ['hibernated', 'degraded', 'cancelled', 'error'].includes(instance.status) || instance.waitReason?.kind === 'quota-park',
+        || hasLiveHelpers(instance) || ['hibernated', 'degraded', 'cancelled', 'error'].includes(instance.status) || instance.waitReason?.kind === 'quota-park',
       lastRequest: lastText(instance, 'user') || (stillStarting(instance) ? getPromptHistoryService().getForInstance(instance.id).entries[0]?.text ?? '' : ''), lastReply: lastText(instance, 'assistant'),
       helperReplies: instances.filter((child) => isHelperOf(child, instance.id, instances) && !ownedByEngine(child))
         .map((child) => `${child.displayName}: ${lastText(child, 'assistant').slice(0, 1500)}`),
@@ -285,9 +297,10 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
     resumeSession: async (entry) => {
       const restored = await revival.revive({ instanceId: entry.targetId,
         historyEntryId: entry.historyThreadId ?? undefined, providerSessionId: entry.providerSessionId ?? undefined,
-        workingDirectory: entry.workspace ?? undefined, reviveIfArchived: true, reason: 'global-pause-resume' });
+        workingDirectory: entry.workspace ?? undefined, ...(entry.yoloMode === undefined ? {} : { yoloMode: entry.yoloMode }),
+        reviveIfArchived: true, reason: 'global-pause-resume' });
       if (!restored.instanceId || restored.status === 'failed') {
-        throw new Error('This session could not be reopened. Reopen it from History by hand.');
+        throw new Error(restored.error ?? 'This session could not be reopened. Reopen it from History by hand.');
       }
       const pause = GlobalPauseService.peek();
       const stillRecorded = (): boolean => !pause || pause.getState().entries.some((current) => current.id === entry.id
@@ -313,7 +326,10 @@ export function createGlobalPauseRuntime(manager: InstanceManager): GlobalPauseR
           const threadContext = threadRuns.map(run => globalPauseAutomationResumePrompt(run.configSnapshot?.action.prompt, run.configSnapshot?.action.attachments?.map(attachment => attachment.name))).join('\n\n');
           await manager.sendInput(restored.instanceId,
             threadContext ? `${continuation}\n\n${threadContext}` : continuation, undefined,
-            { internalSource: 'global-pause-resume', signal: controller.signal });
+            { internalSource: 'global-pause-resume', signal: controller.signal, beforeProviderDispatch: () => {
+              // Detach first: marking the entry resumed is a state change that would read as James taking over.
+              pause?.off('state-changed', pickedUp); pause?.markContinuationDelivered(entry.id);
+            } });
         } finally { pause?.off('state-changed', pickedUp); }
       }
       return restored.instanceId;

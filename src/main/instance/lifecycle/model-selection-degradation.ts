@@ -149,6 +149,7 @@ export function findEquivalentModel(
 
 export function createModelSelectionDegradationNotice(
   degradation: ModelSelectionDegradation,
+  savedSettingsUpdated: boolean,
 ): OutputMessage {
   const fallbackLabel = degradation.fallbackModel
     ? `"${degradation.fallbackModel}"`
@@ -156,6 +157,9 @@ export function createModelSelectionDegradationNotice(
   const using = degradation.fallbackKind === 'equivalent'
     ? `Using ${fallbackLabel}, the closest match it still offers.`
     : `Using ${fallbackLabel} instead.`;
+  // Only the session whose start rewrote the saved settings says so. Sessions
+  // that started alongside it read the old value first and changed nothing.
+  const saved = savedSettingsUpdated ? ' Your saved settings now use it too.' : '';
 
   return {
     id: generateId(),
@@ -163,7 +167,7 @@ export function createModelSelectionDegradationNotice(
     type: 'system',
     content:
       `Model "${degradation.requestedModel}" is no longer available for ${degradation.provider}. `
-      + `${using} The saved selection was left unchanged.`,
+      + `${using}${saved}`,
     metadata: {
       kind: 'model-selection-degraded',
       provider: degradation.provider,
@@ -171,6 +175,7 @@ export function createModelSelectionDegradationNotice(
       fallbackModel: degradation.fallbackModel,
       fallbackKind: degradation.fallbackKind,
       reason: degradation.reason,
+      savedSettingsUpdated,
     },
   };
 }

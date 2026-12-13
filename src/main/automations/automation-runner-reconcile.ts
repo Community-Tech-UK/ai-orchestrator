@@ -5,6 +5,9 @@ import { FAILURE_STATUSES, WAIT_STATUSES } from './automation-runner-snapshots';
 import type { RunTracking } from './automation-runner-helpers';
 import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
 import { ACCOUNT_RULES_REFUSED_PREFIX } from '../../shared/copy/automation-failure-copy';
+import { getInstanceProviderLimitHandler } from '../instance/instance-provider-limit-handler';
+import { isProviderNotice } from '../cli/provider-notice';
+import type { ProviderErrorEvent } from '@contracts/types/provider-runtime-events';
 
 /** Stored run error for a job whose automation_result call failed and that recorded no result. */
 export const RESULT_REPORT_FAILED = 'Automation could not report its result';
@@ -26,6 +29,48 @@ export function completedAutomationTurnError(tracking: RunTracking, result: Auto
   return classifyFinalOutputProviderLimit(tracking.lastAssistantOutput)
     ?? (!result && resultReportFailed(instance) ? RESULT_REPORT_FAILED : null)
     ?? (!result && !tracking.seenAssistantOutput ? 'No result or assistant text was returned' : null);
+}
+
+/**
+ * Whether an errored turn may be one the session's usage-limit handling takes charge of. That handling decides for
+ * itself (detectErrorProviderLimit); this only picks the errors worth waiting on, so other errors end the run at once.
+ */
+export function mayBeUsageLimitError(event: ProviderErrorEvent): boolean {
+  return event.rateLimit !== undefined || event.quota !== undefined || event.turnEnding?.reason === 'quota'
+    || isProviderNotice(event.message);
+}
+
+/**
+ * A turn that ended on a usage limit (its last reply, or its error) goes to the session's limit handling straight after
+ * the event that ends it, in the same task. That handling may move the session to another account and send the turn
+ * again there, so the run ends only once it has had its say: a move that sent the turn on leaves the run to that turn's
+ * completion, a park is left to the runner's held-on-limit handling, a move that went nowhere ends the run as a
+ * usage-limit stop, and a limit nothing took charge of ends it through `untouched`. That is decided directly, not by
+ * judging the turn again: a move rebuilds the session's process, which makes the old completion stale, and a stale
+ * completion is ignored. A sent-on turn whose send fails ends the run through the runner's account-resend-failed
+ * listener. While it waits, the run takes no completion as its end (an errored turn may complete after its error).
+ * When the run carries on (sent on, or parked and later resumed), its next turn is judged on what it says itself, so
+ * the notice is forgotten: a turn that ends with only a reported result must not be read as the limit again.
+ */
+export function settleTurnEndedOnLimit(instanceId: string, tracking: RunTracking, stillTracked: () => boolean,
+  limitStop: () => void, untouched: () => void): void {
+  const limits = getInstanceProviderLimitHandler();
+  tracking.limitHandlingPending = true;
+  const carryOn = () => {
+    tracking.limitHandlingPending = false;
+    tracking.lastAssistantOutput = undefined;
+    tracking.seenAssistantOutput = false;
+  };
+  const settle = (end: () => void) => {
+    if (!stillTracked()) return;
+    if (limits.isParked(instanceId)) carryOn();
+    else end();
+  };
+  setImmediate(() => {
+    const move = stillTracked() ? limits.accountMoveSettled(instanceId) : null;
+    if (!move) return settle(untouched);
+    move.then((moved) => (moved ? carryOn() : settle(limitStop))).catch(() => settle(limitStop));
+  });
 }
 
 /**

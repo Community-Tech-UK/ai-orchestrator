@@ -18,6 +18,7 @@ import { wireWorkerInteraction } from './worker-instance-interaction';
 import { InstanceSendRawParamsSchema, remoteContextDetails } from '../main/remote-node/instance-interaction-schemas';
 import { resolveNativeOpenCodeCommandInput } from '../main/commands/provider-native-commands';
 import { observeWorkerInstanceTelemetry } from './worker-instance-telemetry';
+import { beginWorkerLinearRun, endWorkerLinearRun } from './worker-linear-run';
 import type { RemoteClaudeSpawnPolicy } from '../main/remote-node/claude-spawn-policy-schema';
 import { resolveWorkerRtkSpawn } from './worker-rtk-spawn';
 import { endsOnlyTheTurn, isSettledStatus, onExecTurnInterrupted } from './worker-exec-turn';
@@ -344,6 +345,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
       // only include the CLI adapters that are used.
       const { createCliAdapter } = await import('../main/cli/adapters/adapter-factory');
       this.assertSpawnNotShuttingDown(params.instanceId);
+      beginWorkerLinearRun(params); // Before the adapter: it denies Linear's servers from this node's own Claude files.
       // Node-local Copilot binding. The controller cannot read this machine's
       // Copilot state, so the account it resolved is only a REQUEST until this
       // worker confirms the profile is signed in here as the expected
@@ -438,6 +440,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
             this.instances.delete(params.instanceId);
             this.relayedResumeProof.delete(params.instanceId);
             this.releaseInstanceLeases(params.instanceId);
+            endWorkerLinearRun(params); // The provider ended the session itself, so nothing else will clear its mark.
             if (!this.modelChanges.isChanging(params.instanceId)) {
               this.emit('instance:exit', params.instanceId, { code: event.code, signal: event.signal });
             }
@@ -545,6 +548,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
       } else {
         runtimeObserverCleanup();
         this.releaseInstanceLeases(params.instanceId);
+        endWorkerLinearRun(params);
       }
       throw error;
     } finally {
@@ -609,6 +613,7 @@ export class LocalInstanceManager extends EventEmitter implements QueueJobFolder
     this.instances.delete(instanceId);
     this.relayedResumeProof.delete(instanceId);
     this.releaseInstanceLeases(instanceId);
+    endWorkerLinearRun(inst.spawnParams);
   }
 
   /**

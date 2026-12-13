@@ -5,6 +5,8 @@ import { ScratchDirectoryService } from '../../core/services/scratch-directory.s
 import type { Instance } from '../../core/state/instance.store';
 import type { ConversationHistoryEntry } from '../../../../shared/types/history.types';
 import { ProjectRailBuilderService, type ProjectRailBuildInput } from './project-rail-builder.service';
+import { ProjectRailPathService } from './project-rail-path.service';
+import { getProjectKeysWithOpenSessions } from './project-rail-tree.utils';
 import { NeedsYouStore } from '../workboard/needs-you.store';
 
 function makeHistoryEntry(
@@ -326,6 +328,33 @@ describe('ProjectRailBuilderService', () => {
 
       expect(groups[0]?.liveItems.map((item) => item.instance.id)).toEqual(['normal-live']);
       expect(groups[0]?.historyItems.map((item) => item.entry.id)).toEqual(['normal-archived']);
+    });
+  });
+
+  describe('projects with open sessions', () => {
+    const keysOf = (instances: Instance[], showHiddenAutomations = false) => {
+      const paths = TestBed.inject(ProjectRailPathService);
+      return getProjectKeysWithOpenSessions(instances, showHiddenAutomations,
+        (directory) => paths.getProjectKey(paths.getSessionProjectPath(directory)));
+    };
+
+    it('keys a session the way the list groups it, counting sessions the filters hide', () => {
+      const session = makeInstance('old-idle', { workingDirectory: '/Users/james/work/project/.worktrees/fix-a', lastActivity: 1 });
+      const child = makeInstance('child', { parentId: 'old-idle', workingDirectory: '/Users/james/work/elsewhere' });
+      const [group] = service.buildProjectGroups(buildInput({ instances: [session, child] }));
+
+      expect(keysOf([session, child])).toEqual(new Set([group!.key]));
+      expect(service.buildProjectGroups(buildInput({ instances: [session], historyTimeWindow: 'day' }))).toEqual([]);
+    });
+
+    it('leaves out sessions the list never shows', () => {
+      const automation = makeInstance('automation', { metadata: { automationHidden: true } });
+      expect(keysOf([
+        makeInstance('worker', { metadata: { hideFromProjectRail: true } }),
+        makeInstance('edited', { cancelledForEdit: true, supersededBy: 'replacement' }),
+        automation,
+      ]).size).toBe(0);
+      expect(keysOf([automation], true).size).toBe(1);
     });
   });
 

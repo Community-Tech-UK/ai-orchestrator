@@ -16,6 +16,8 @@ export interface SessionRevivalRequest {
   workingDirectory?: string;
   /** Continue the revived session on this account instead of the one it was archived with. */
   accountProfileId?: string;
+  /** Reopen with auto-approve on or off. Left out, the session gets the default for a new session. */
+  yoloMode?: boolean;
   reviveIfArchived: boolean;
   reason: 'thread-wakeup' | 'history-restore' | 'global-pause-resume' | 'source-update';
 }
@@ -44,16 +46,19 @@ const RESTART_STATUSES = new Set<InstanceStatus>(['error', 'cancelled']);
 export class SessionRevivalService {
   private readonly historyRestore: HistoryRestoreDep;
   private readonly history: () => HistoryLookupDep;
+  private readonly isRemoteNodeReachable: (nodeId: string) => boolean;
 
   constructor(
     private readonly instanceManager: InstanceManager,
     deps: {
       historyRestore?: HistoryRestoreDep;
       history?: HistoryLookupDep | (() => HistoryLookupDep);
+      isRemoteNodeReachable?: (nodeId: string) => boolean;
     } = {},
   ) {
+    this.isRemoteNodeReachable = deps.isRemoteNodeReachable ?? isRemoteNodeReachable;
     this.historyRestore = deps.historyRestore ?? new HistoryRestoreCoordinator({
-      isRemoteNodeReachable,
+      isRemoteNodeReachable: this.isRemoteNodeReachable,
     });
     if (!deps.history) {
       this.history = getHistoryManager;
@@ -104,6 +109,17 @@ export class SessionRevivalService {
       };
     }
 
+    // History restore reopens a session whose computer is away here on this computer. Resume would then send its
+    // continuation into the wrong folder, so it refuses instead (LT-1334).
+    const remoteNodeId = entry?.executionLocation?.type === 'remote' ? entry.executionLocation.nodeId : undefined;
+    if (request.reason === 'global-pause-resume' && remoteNodeId && !this.isRemoteNodeReachable(remoteNodeId)) {
+      return {
+        status: 'failed',
+        failureCode: 'resume_failed',
+        error: 'This session was running on another computer that is not connected right now. Reconnect it, then reopen the session from History.',
+      };
+    }
+
     const historyEntryId = entry?.id ?? this.normalizeIdentifier(request.historyEntryId);
     if (!historyEntryId) {
       return {
@@ -119,6 +135,7 @@ export class SessionRevivalService {
         {
           workingDirectory: request.workingDirectory,
           ...(request.accountProfileId ? { accountProfileId: request.accountProfileId } : {}),
+          ...(request.yoloMode === undefined ? {} : { yoloMode: request.yoloMode }),
         },
       );
       return this.toRevived(restored);

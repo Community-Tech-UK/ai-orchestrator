@@ -22,6 +22,8 @@ export class GlobalPauseService extends EventEmitter {
   private resumeInterrupted = false;
   private operation: Promise<void> | null = null;
   private skip = false;
+  /** Set when Harness starts quitting, before it takes the sessions down: a Resume in progress then stands still. */
+  private shuttingDown = false;
   /** Changes when a collection that will not finish is abandoned, so its late results are ignored. */
   private generation = 0;
   private collectionStage: GlobalPauseState['collectionStage'];
@@ -117,6 +119,20 @@ export class GlobalPauseService extends EventEmitter {
    * Whatever the hung collection finishes later is ignored.
    */
   abandonCollection(): void { this.generation++; this.operation = null; this.skipNotes(); }
+  /**
+   * Harness is quitting. The adapters are about to fail every send, and that is the quit, not the sessions. A Resume in
+   * progress stops here, leaves every entry it has not finished as it was, and keeps the batch open, so the next launch
+   * offers "Resume the rest" (LT-1332).
+   */
+  beginShutdown(): void { this.shuttingDown = true; }
+  /**
+   * The continuation has reached the provider. From here the entry counts as resumed even though its turn is still
+   * running, so a quit part way through that turn does not send it a second continuation on "Resume the rest".
+   */
+  markContinuationDelivered(entryId: string): void {
+    if (this.entries().find((entry) => entry.id === entryId)?.state === 'void') return;
+    this.deps.store.setEntry(entryId, { state: 'resumed', noteText: null }, this.now()); this.publish();
+  }
   skipNotes(): void { this.skip = true; for (const controller of this.collectors.values()) controller.abort(); }
 
   private async collect(withNotes: boolean): Promise<void> {
@@ -177,7 +193,7 @@ export class GlobalPauseService extends EventEmitter {
     if (!this.batch) return;
     const entry = this.deps.store.refreshSnapshot(this.batch.id, { kind: 'session', targetId: session.id, displayName: session.displayName,
       workspace: session.workspace, provider: session.provider, originalInstanceId: session.originalInstanceId ?? session.id,
-      historyThreadId: session.historyThreadId, providerSessionId: session.providerSessionId, wasBusy: session.busy }, this.now(), true);
+      historyThreadId: session.historyThreadId, providerSessionId: session.providerSessionId, wasBusy: session.busy, yoloMode: session.yoloMode }, this.now(), true);
     // A held session is idle after its note finishes; preserve that unfinished task.
     // Picked-up sessions and newly busy turns instead get a fresh pending snapshot.
     if (entry.wasBusy && !entry.noteText && entry.state === 'pending') {
@@ -228,7 +244,7 @@ export class GlobalPauseService extends EventEmitter {
     const pending = this.entries().filter((entry) => entry.state !== 'void' && entry.state !== 'resumed' && entry.state !== 'failed');
     let resumed = 0, failed = 0, cursor = 0;
     const resumeEntry = async (entry: GlobalPauseEntry): Promise<void> => {
-      if (this.entries().find((candidate) => candidate.id === entry.id)?.state === 'void') return;
+      if (this.shuttingDown || this.entries().find((candidate) => candidate.id === entry.id)?.state === 'void') return;
       try {
         if (entry.kind === 'session') await this.deps.runtime.resumeSession(entry);
         else await this.deps.runtime.resumeEngine(entry);
@@ -236,6 +252,7 @@ export class GlobalPauseService extends EventEmitter {
           this.deps.store.setEntry(entry.id, { state: 'resumed', noteText: null }, this.now()); resumed++;
         }
       } catch (error) {
+        if (this.shuttingDown) return;
         if (this.entries().find((candidate) => candidate.id === entry.id)?.state !== 'void') {
           this.deps.store.setEntry(entry.id, { state: 'failed', voidReason: error instanceof Error ? error.message : String(error) }, this.now()); failed++;
         }
@@ -244,12 +261,13 @@ export class GlobalPauseService extends EventEmitter {
     };
     const sessions = pending.filter((entry) => entry.kind === 'session');
     await Promise.all(Array.from({ length: Math.max(1, Math.min(5, this.deps.runtime.level())) }, async () => {
-      while (cursor < sessions.length) await resumeEntry(sessions[cursor++]);
+      while (cursor < sessions.length && !this.shuttingDown) await resumeEntry(sessions[cursor++]);
     }));
     // Loops must be running again before their campaigns advance.
     for (const kind of ['queue-run', 'loop', 'campaign', 'automation-run', 'repo-job']) {
       for (const entry of pending.filter((candidate) => candidate.kind === kind)) await resumeEntry(entry);
     }
+    if (this.shuttingDown) { this.publish(); return; }
     this.finish('resumed', `Resumed ${resumed} pieces of work${failed ? `; ${failed} could not resume. Reopen those sessions from History by hand.` : '.'}`);
   }
 

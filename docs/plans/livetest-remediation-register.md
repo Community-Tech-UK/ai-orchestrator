@@ -97,13 +97,14 @@ The coordinator retains the active follow-up plan and per-check evidence until i
 | LT-791 | P2 | **FIXED ON MAIN; installed discovery and two-session behaviour verified live 2026-11-07 and 2026-11-11; independent verification pending.** Searching orchestrator tools for `process` omitted both host-process tools because the ranker matches whole words and the descriptions lacked singular `process`. Both descriptions now contain it; full-catalogue regressions cover the deferred and stable surfaces. | [LT-791 detail](#lt-791--process-search-does-not-discover-the-host-process-tools) |
 | LT-1043 | P2 | **FIX MERGED 2026-11-14 from the parked OpenCode 2 branch, without a passing check; live recheck pending.** Stale OpenCode 2 retry notices ("Provider is trying the request again.") survive an ended turn. Reproduced live 2026-10-27 on OpenCode 2.0.30. | [LT-1043 detail](#lt-1043) | [OpenCode 2 checks 2.2](2026-10-16-opencode-2-support_livetest.md) |
 | LT-1044 | P2 | **FIXED IN THIS WORKTREE 2026-11-11; independent review pending.** The Doctor's provider list omitted OpenCode, hiding its install offer. Reproduced live 2026-10-27 and again 2026-11-11 on this base; the regression test failed before the one-line fix and the real Doctor panel shows the offer after it. | [LT-1044 detail](#lt-1044) | [OpenCode 2 check 4.3](2026-10-16-opencode-2-support_livetest.md) |
-| LT-1045 | P2 | **FIX MERGED 2026-11-14 from the parked OpenCode 2 branch, without a passing check; live recheck pending.** A complete OpenCode checkpoint has `resumeCursor: null`, so recovery cannot use native `session/resume`. | [LT-1045 detail](#lt-1045) | [OpenCode 2 check 3.1](2026-10-16-opencode-2-support_livetest.md) |
-| LT-1046 | P1 | **FIX MERGED 2026-11-14 from the parked OpenCode 2 branch, without a passing check; live recheck pending.** A typed answer to an OpenCode 2 question is parsed as a refusal of the question tool's permission gate. Reproduced live 2026-11-08 and 2026-11-09 on OpenCode 2.0.30. | [LT-1046 detail](#lt-1046) | [OpenCode 2 check 2.5](2026-10-16-opencode-2-support_livetest.md) |
-| LT-1047 | P2 | **OPEN; reproduced live 2026-11-08.** A successful native OpenCode 2 compaction shows "The model sent no reply". | [LT-1047 detail](#lt-1047) | [OpenCode 2 check 2.3](2026-10-16-opencode-2-support_livetest.md) |
-| LT-1048 | P2 | **OPEN; reproduced live 2026-11-08 and 2026-11-09 (also on main).** The renderer drops every `cost:usage-recorded` event that carries `origin`. | [LT-1048 detail](#lt-1048) | [OpenCode 2 check 2.1](2026-10-16-opencode-2-support_livetest.md) |
+| LT-1045 | P2 | **FIXED AND VERIFIED LIVE 2026-12-07 (OpenCode 2.4.5, queue round 9).** A complete OpenCode checkpoint has `resumeCursor: null`, so recovery cannot use native `session/resume`. | [LT-1045 detail](#lt-1045) | [OpenCode 2 check 3.1](2026-10-16-opencode-2-support_livetest.md) |
+| LT-1046 | P1 | **FIXED AND VERIFIED LIVE 2026-12-07 (OpenCode 2.4.5, queue round 9).** A typed answer to an OpenCode 2 question is parsed as a refusal of the question tool's permission gate. Reproduced live 2026-11-08 and 2026-11-09 on OpenCode 2.0.30. | [LT-1046 detail](#lt-1046) | [OpenCode 2 check 2.5](2026-10-16-opencode-2-support_livetest.md) |
+| LT-1047 | P2 | **FIXED AND VERIFIED LIVE 2026-12-13 (OpenCode 2.4.5, queue round 13).** Reproduced live 2026-11-08 and again 2026-12-07 on OpenCode 2.4.5. A successful native OpenCode 2 compaction shows "The model sent no reply". | [LT-1047 detail](#lt-1047) | [OpenCode 2 check 2.3](2026-10-16-opencode-2-support_livetest.md) |
+| LT-1048 | P2 | **FIXED AND VERIFIED LIVE 2026-12-13 (OpenCode 2.4.5, queue round 13).** Reproduced live 2026-11-08 and 2026-11-09 (also on main); a 2026-12-07 recheck on 2.4.5 again showed `totalTokensUsed` 0 after completed turns (cause found and fixed in round 13: a stale running total). The renderer drops every `cost:usage-recorded` event that carries `origin`. | [LT-1048 detail](#lt-1048) | [OpenCode 2 check 2.1](2026-10-16-opencode-2-support_livetest.md) |
 | LT-1049 | P3 | **OPEN; reproduced at dev-app startup 2026-11-08 and 2026-11-09 (also on main).** The renderer drops `cli-update-pill:delta` events that carry `waitingSessionCount`. | [LT-1049 detail](#lt-1049) | [OpenCode 2 round 4](2026-10-16-opencode-2-support_livetest.md) |
 | LT-1050 | P2 | **OPEN, cause not isolated; observed 2026-11-08 and 2026-11-07.** An OpenCode launch probe classed all three candidates unusable ("No usable OpenCode install"). | [LT-1050 detail](#lt-1050) | [OpenCode 2 round 4](2026-10-16-opencode-2-support_livetest.md) |
 | LT-1051 | P2 | **OPEN; observed once 2026-11-09 on OpenCode 1.19.5.** Native compaction reported failure and the restart fallback summarised no messages. | [LT-1051 detail](#lt-1051) | [OpenCode 2 check 2.3](2026-10-16-opencode-2-support_livetest.md) |
+| LT-1221 | P2 | **FIXED AND VERIFIED LIVE 2026-12-13 (OpenCode 2.4.5, queue round 13).** Reproduced live 2026-12-07 on OpenCode 2.4.5. After a turn that launches background sub-agents, Harness shows the session idle while the sub-agents are still working and while more answer text keeps arriving. | [LT-1221 detail](#lt-1221) | [OpenCode 2 check 2.2](2026-10-16-opencode-2-support_livetest.md) |
 
 ### Current status corrections — 2026-10-14
 
@@ -996,6 +997,8 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1208 | P3 | **OPEN — reproduced 2026-10-27 (recorded as "LT-711" in the autosave-banner livetest; that campaign-local number belongs to an unrelated Cursor report, so this defect was refiled under a new number on 2026-12-07).** An isolated dev app (`AIO_DEV_USER_DATA_PATH` set to a throwaway folder) still rewrites shared Codex state at startup: `reconcilePrivateCodexRolloutPaths` (late-runtime step "Codex rollout-path reconcile") opens `$HOME/.ai-orchestrator/codex/state_5.sqlite` and rewrote rollout paths on the real profile, so an isolated test cannot claim zero shared-state writes. | [LT-1208 detail](#lt-1208) | [Autosave banner livetest, 2026-10-27 test conditions](2026-10-13-autosave-banner-false-alarms_livetest.md#test-conditions-failures-and-cleanup) |
 | LT-1210 | P3 | **FIXED 7 December 2026, pending independent verification** (the cards show the bare figure; the unit is in the label; footnotes pluralise; checked live at 800 and 1400px). Originally observed 2026-12-07 on the Costs page with real data (dev app, this Mac).** The two cost cards ("Total cost" and "Avg cost / session") print "≈$0.48 at API prices" in the 28px mono figure font, so each wraps onto three lines inside a 187px card at 1400px and at 800px. The footnote read "1 calls ran free" (no singular form). | [LT-1210 detail](#lt-1210) | [Phase 0 live checks](2026-10-10-oct-phase0-confirmed-fixes_livetest.md), LT-P0-11 |
 | LT-1223 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026; independent review pending.** A quiet first turn in a same-session loop never got the "not done" nudge when a verify command was set: the loop's own starting-checks note was already waiting in the pending list, and the nudge treated any waiting item as someone steering. The nudge now ignores that one note. [Detail](#lt-1223) | [Oct2 later live checks, 7 Dec 2026 run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-quiet-loop-nudge) | same |
+| LT-1239 | P2 | **FIXED + LIVE VERIFIED 13 December 2026** by the LT-1242 change (one stop request per note). Pressing "Skip the rest" while Pause for restart was writing notes force-stopped the sessions still writing one, and the pause failed after 31 seconds. See [LT-1239](#lt-1239). |
+| LT-1240 | P1 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** The renderer no longer cancels the saved rows of a session a pause is holding (`clearQueueWithNotification` returns early while `holdsAutomaticInput`). Live: both rows stayed `queued` through quit and relaunch, Resume re-pointed them and each was delivered once after the continuation. Original defect: Messages a person had queued behind a busy session are discarded when Harness is quit from Pause for restart (Safe to restart → Quit Harness), so after relaunch and Resume they never arrive. Their saved rows are marked `cancelled` within half a second of the quit starting. The pause spec says queued messages arrive after the continuation turn, once each. See [LT-1240](#lt-1240). |
 | LT-1224 | P2 | **FIXED IN THE QUEUE-03CEA6 WORKTREE 8 December 2026 (same change as the parked queue-0f39ba branch), live re-run recorded in the existing-blockers livetest; independent verification pending.** Reproduced 2026-12-07 (hardened Codex session on a test-Mac dev copy, real Codex). In a hardened Codex session (exec mode, which Codex runs with approvals set to never) Browser Gateway's `browser.tool_execute` is refused before it runs ("MCP tool call requires approval, but approval policy is never"), because it is not marked read-only. In the default deferred tool mode `tool_execute` is the only route to `browser.health` and `browser.preflight_target`, so neither can be called; in eager mode `browser.health` works but `browser.preflight_target` is refused the same way. Only the read-only direct tools (`tool_search`, `list_targets`) work. A non-hardened session reaches a permission prompt instead. | [LT-1224 detail](#lt-1224) | [Browser Gateway hardened startup livetest, 2026-12-07 evidence](2026-10-18-browser-gateway-hardened-startup_livetest.md#evidence-run--2026-12-07-hardened-codex-on-a-test-mac-dev-copy-with-a-test-owned-browser-relay) |
 | LT-1225 | P3 | **PATCHED IN SOURCE 7 December 2026; independent review pending, live recheck needs a Plan Queue round.** The Plan Queue's per-round activity record never counted tool calls from Claude or Codex workers, so every round of theirs read "0 tools" and a round that ended with a short summary after heavy tool use would be counted as a status-only turn. [Detail](#lt-1225) | [Oct2 later live checks, 7 Dec 2026 repeat run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-repeat-short-tool-free-round) | same |
 | LT-1231 | P3 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 (not yet landed; dev copy on the PC). Reproduced 2026-12-07 on the test-Mac dev app.** A run refused at start because no chosen checker can differ from the worker shows the reason in the page's error banner as plain text, with no link to the Plan Queue checker setting; this refusal's text does not even say where the setting is. Plan Step 3.4 asks for "the reason and a link to the setting". [Detail](#lt-1231) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
@@ -1055,6 +1058,11 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1320 | P2 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** The tidy-up meant for showing a reply on screen rewrites the reply that is stored and read by the app, for every provider. It puts a space inside every other `code` span and can add blank lines inside sentences. A loop reviewer's JSON verdict stopped parsing this way, so a sound review was thrown away as "did not demonstrate enough work". | [LT-1320 detail](#lt-1320) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
 | LT-1321 | P3 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** When a loop reviewer approves with optional suggestions, the loop screen says "The reviewer left 1 optional suggestions" but never shows what they are. The text is dropped between the app and the screen. | [LT-1321 detail](#lt-1321) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
 | LT-1322 | P2 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** A loop's applied decision "Assume a paid hosting plan costing 10 pounds a month is acceptable" was treated as a small choice already made, not as one that waits for James. The money check misses amounts written in words ("10 pounds") and "paid ... plan" with a word between. | [LT-1322 detail](#lt-1322) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 16 |
+| LT-1331 | P1 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** Each pause entry records auto-approve (column `yolo_mode`, migration 090) and Resume passes it to the restore. Live: revived Claude and Codex sessions stayed on auto-approve and never stopped for permission. Original defect: After Pause for restart, Quit and relaunch, Resume reopens every recorded session with auto-approve (YOLO) off, so work that was running unattended stops: the revived Claude session waited on a permission prompt and the revived Codex session was read-only and could not write its file. See [LT-1331](#lt-1331). |
+| LT-1332 | P1 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** An ordinary quit now stops Resume cleanly (graceful-shutdown phase `global-pause-stop-resume`): unstarted entries stay `ready`, the batch stays `resuming`, and a delivered continuation is marked before the turn is awaited. Live: after the quit one entry `resumed`, two `ready`, none `failed`, no second continuation, "Resume the rest" finished. Original defect: Quitting Harness part way through Resume (an ordinary quit) marks every session still to be resumed as failed and closes the pause as resumed, so after relaunch there is no "Resume the rest" and nothing left to resume. See [LT-1332](#lt-1332). |
+| LT-1334 | P1 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** The recovery copy now records the real location as soon as it is placed, and a Resume of a remote entry whose computer is not connected fails with a plain reason. Live: the remote session reopened on the same worker; with the worker away the entry failed with that reason and local work carried on. Original defect: A session running on another computer is saved as running on this one, so after Harness restarts, Resume (or History) reopens it on this computer, where it fails on the other computer's folder path. See [LT-1334](#lt-1334). |
+| LT-1335 | P3 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** A session with nothing in it (idle, no messages, not starting, no helpers) is left out of the pause. Live: the empty session was not recorded and not counted as a failure. Original defect: Resume after a restart reports a session that had never been sent anything as "Could not resume" and tells James to reopen it from History, where it does not exist. See [LT-1335](#lt-1335). |
+| LT-1338 | P2 | **OPEN; REPRODUCED LIVE 13 December 2026 (test Mac dev copy); NOT REPAIRED.** With automatic codebase indexing switched on, indexing a folder for the first time fails at once with "Unable to hydrate RLM store …: content-ineligible" (two fresh folders out of two). The setting is off by default. See [LT-1338](#lt-1338). |
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 
@@ -14553,7 +14561,7 @@ One target line added in `doctor-service.ts`, with a regression in `src/main/dia
 
 ### LT-1045 — OpenCode complete checkpoints lack a native recovery cursor
 
-**Status: open on this base; reproduced 11 November 2026. A fix exists on the parked branch (`acp-session-replay.ts`, `acp-runtime-snapshot.spec.ts`) and is not landed here. Priority P2.** Earlier numbers in the livetest document: LT-726 and LT-735.
+**Status: fixed and verified live on 7 December 2026 (OpenCode 2.4.5). The fix (`acp-session-replay.ts`, `acp-runtime-snapshot.spec.ts`) is on main. A real turn's checkpoint carried the native cursor; recovering the complete checkpoint sent `session/resume` and an incomplete one sent `session/load`, each restoring one user and one assistant message. Priority P2.** Earlier numbers in the livetest document: LT-726 and LT-735.
 
 ### Observed behaviour
 
@@ -14571,7 +14579,7 @@ After a successful native session open and startup configuration, the adapter sn
 
 ### LT-1046 — typed answers to an OpenCode 2 question are declined
 
-**Status: open on this base. A fix exists on the parked branch (`isQuestionToolPermission` in `acp-elicitation-questions.ts`, used in `acp-cli-adapter.ts`; live recheck passed 2026-11-09) and is not landed here. Priority P1.** Found by OpenCode 2 check 2.5 on 8 November 2026. Earlier numbers in the livetest document: LT-1007 and LT-1018.
+**Status: fixed and verified live on 7 December 2026 (OpenCode 2.4.5). The fix (`isQuestionToolPermission` in `acp-elicitation-questions.ts`, used in `acp-cli-adapter.ts`) is on main. Clicked, typed-in-composer and typed-in-card answers resumed the turn, and Skip cancelled the form, with Auto-approve both off and on. Priority P1.** Found by OpenCode 2 check 2.5 on 8 November 2026. Earlier numbers in the livetest document: LT-1007 and LT-1018.
 
 ### Observed behaviour
 
@@ -14589,7 +14597,7 @@ The permission gate for the question tool is granted so the question form is the
 
 ### LT-1047 — a successful OpenCode 2 compaction reports "The model sent no reply"
 
-**Status: open. Priority P2.** Found by check 2.3 on 8 November 2026 (earlier number in the livetest document: LT-1009).
+**Status: fixed in the worktree 13 December 2026 (queue item opencode-2-support); regression-tested; verified live on OpenCode 2.4.5 on the test Mac. Priority P2.** Found by check 2.3 on 8 November 2026 (earlier number in the livetest document: LT-1009). Re-observed 7 December on 2.4.5.
 
 ### Observed behaviour
 
@@ -14603,11 +14611,15 @@ The permission gate for the question tool is granted so the question form is the
 
 A compaction turn with no reply text is not an empty reply; the log names the provider. A native compaction on OpenCode 2 ends with the marker and no notice, and a turn that really produces no reply still shows it.
 
+### Fix and evidence (13 December 2026)
+
+The observation already exempts a completion flagged `compactionTurn` (added for Claude's `/compact`, LT-1085), but the ACP adapter never set the flag. `acp-cli-adapter.ts` now sets `compactionTurn: true` on the response of a turn whose prompt is the configured native compaction command. The "Codex compaction completed" log label named in the original report is not in the code on this base (searched), so nothing was changed for it. Test: `acp-native-compaction.integration.spec.ts` (the compaction turn's `complete` event carries the flag, an ordinary turn does not); `adapter-empty-result.spec.ts` already covers the exemption. Live: dev copy on the test Mac, OpenCode 2.4.5, free route; `compactInstance` returned `method: native`, the transcript got "Compaction completed." and "— Context compacted —" and no "The model sent no reply" row, and a follow-up question was answered with the remembered word.
+
 ## LT-1048
 
 ### LT-1048 — the renderer drops cost-usage events that carry an origin
 
-**Status: open. Priority P2.** Found by check 2.1 on 8 November 2026 (earlier number in the livetest document: LT-1010). Also present on main.
+**Status: fixed (renderer schema on main earlier; token total fixed in the worktree 13 December 2026, queue item opencode-2-support); regression-tested; verified live on OpenCode 2.4.5 on the test Mac. Priority P2.** Found by check 2.1 on 8 November 2026 (earlier number in the livetest document: LT-1010). Also present on main.
 
 ### Observed behaviour
 
@@ -14620,6 +14632,10 @@ After an OpenCode 2 turn on a free model the dev log showed "Blocked invalid ren
 ### Required behaviour and acceptance
 
 The renderer accepts every cost entry main can send (schema carries `origin` or main strips it); a test passes a main-built entry through the validator; no blocked-event warning after an OpenCode turn.
+
+### Fix and evidence (13 December 2026)
+
+Two separate causes. (1) The dropped event: `CostEntryEventSchema` now carries `origin`, with a compile-time guard that its keys match `CostEntry` (`cost-tracker.ts`) and tests in `cost-tracker.spec.ts` that pass a main-built entry through the schema. Already on this base; the dev copy's `app.log` held 0 "Blocked invalid renderer event payload" lines after several OpenCode turns. (2) The zero counter: the instance total comes from the last `context` event's `cumulativeTokens`, and OpenCode's measured `usage_update` arrives before the prompt result, so it carried the previous total (0 after the first turn, and always one turn behind). `acp-cli-adapter.ts` now re-reports the last measured reading with the updated total once the turn's usage is known (occupancy is unchanged; the summed aggregate is still never shown as occupancy). Test: `acp-cli-adapter.thought-usage.spec.ts` (two events, the second with the summed total). Live: the first turn on the free route left `totalTokensUsed: 26431` and `cumulativeTokens: 26431` (was 0); a later pair of turns including a sub-agent task showed 53944.
 
 ## LT-1049
 
@@ -14675,6 +14691,34 @@ Not isolated. The native strategy returned a false result (`src/main/context/com
 
 A completed native compaction is not reported failed; a fallback samples the transcript and reports the count, and a zero-message summary is not presented as complete. Repeat check 2.3 with a session of at least 20 real turns.
 
+
+<a id="lt-1221"></a>
+
+## LT-1221
+
+### LT-1221 — Harness shows an OpenCode 2 session idle while its background sub-agents are still working
+
+**Status: fixed in the worktree 13 December 2026 (queue item opencode-2-support); regression-tested; verified live on OpenCode 2.4.5 on the test Mac (free model, Auto-approve on). Priority P2.** Reproduced live on 7 December 2026. Found by check 2.2 in round 9 of the OpenCode 2 live checks.
+
+### Observed behaviour
+
+A prompt asked the model to launch two sub-agents, one of which sleeps for 40 seconds. OpenCode 2.4.5 starts sub-agents in the background: the tool result says "The subagent is working in the background ... You will receive a background-result message when it goes idle". Sampled once a second, the session was busy for 13 seconds, then showed idle at 14 seconds with the sub-agents still running. At 56 seconds, with the status still idle, the assistant text had grown ("Sub-agent two returned beta ... Both sub-agents finished ...") and the final summary arrived. Idle therefore appeared while the work was unfinished, and the answer kept arriving while the Stop button and busy state were absent. The same shape appeared in two other runs. The parent's total token count stayed 0 (see LT-1048).
+
+### Root cause
+
+Not traced. The prompt turn ends with `end_turn` as soon as the model finishes its launch message; the later background results reach the adapter as session updates with no prompt in flight. `acp-delegated-task-liveness.ts` tracks child progress and a `nativeBackground` flag, but only while a prompt is open. I did not read the adapter's handling of updates that arrive after the prompt returned.
+
+### Required behaviour and acceptance
+
+While a background sub-agent started by the session is working, and while its result is being turned into more answer text, the session shows busy (with Stop available) and returns to idle only after the last text. Acceptance: a live rerun of the 40-second sub-agent prompt shows no idle state between the launch message and the final summary; a regression test replays launch, `end_turn`, late child updates and late text. Child text and usage still must not be double counted in the parent.
+
+### Root cause and fix (13 December 2026)
+
+Captured over a plain ACP session against OpenCode 2.4.5 (two background sub-agents): the launch is a parent `tool_call_update` whose `rawOutput.metadata` is `{ status: "running", sessionID }`; the prompt then returns `end_turn` while the children still work; after that no child-session update reaches the client, and each finished child starts an unprompted parent turn (a new message id, no stop reason, no usage update) whose text arrives with no prompt in flight. The adapter emitted `idle` at `end_turn` and nothing held the session busy afterwards.
+
+`opencode-background-work.ts` (new) now keeps the session busy. It records launches; counts a child as still waiting only if it had an open tool call or no activity yet when the prompt returned (a child that finished inside the turn had its result folded into that turn; a second capture showed no late turn follows); treats each late parent turn as the answer of one waiting child; and returns to idle once nothing waits and the last late update has been quiet for 5 seconds. `acp-cli-adapter.ts` skips the `idle` at `end_turn` while it holds, and releases the hold on Stop (which also sends `session/cancel`), on a failed turn, on exit and on termination. A hold that is still waiting releases after the 60-minute provider-work lease (`DEFAULT_ACTIVE_TOOL_TIMEOUT_MS`). Known limit: results OpenCode merges into one late turn cannot be told apart, so such a hold lasts until Stop or the lease. Child text and usage still never reach the parent (child updates are dropped before any handler).
+
+Tests: `opencode-background-work.spec.ts` (tracker, fake clock) and `acp-cli-adapter.opencode-background.spec.ts` (replays launch, `end_turn`, a silent child, late answers; plus the no-background, child-finished-in-turn and Stop cases; the two hold cases fail with the hold bypassed). Live (dev copy, test Mac, 40-second child): busy from 13 s to 59 s with the answer growing from 183 to 307 characters, idle at 64 s, after the final summary; before the fix idle came at 14 s. Stop during a 60-second background child: busy at 31 s, `interruptInstance` returned `interrupted: true`, idle 1 s later.
 
 <a id="lt-1139"></a>
 
@@ -17681,6 +17725,52 @@ the same set the separate event uses, so an ACP call reported both ways counts o
 (failed with `toolCalls: 0` before the change; 29 tests pass in the two plan-queue activity specs after it). Live recheck, still to do: after the rebuilt app is installed, "Queue round activity" lines for
 Claude worker rounds show `toolCalls` above 0.
 
+
+<a id="lt-1239"></a>
+
+## LT-1239
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1239-archived-detail).
+
+### LT-1239 — "Skip the rest" during Pause for restart force-stops the note sessions and the pause fails after 31 seconds
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1239-archived-detail).
+
+### Observed behaviour
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1239-archived-detail).
+
+### Root cause
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1239-archived-detail).
+
+### Required behaviour and acceptance
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1239-archived-detail).
+
+
+<a id="lt-1240"></a>
+
+## LT-1240
+
+### LT-1240 — Quit from Pause for restart throws away the messages queued behind busy sessions
+
+**Status: fixed in the queue-edfd22 worktree 13 December 2026; live re-checked; independent verification pending.** Reproduced 7 and 13 December 2026 (one busy Claude and one busy Codex session, real Quit Harness button: both queued rows `cancelled` at quit and never sent). Fix: The renderer no longer cancels the saved rows of a session a pause is holding (`clearQueueWithNotification` returns early while `holdsAutomaticInput`). Live: both rows stayed `queued` through quit and relaunch, Resume re-pointed them and each was delivered once after the continuation.
+
+Source: [Pause for restart and workload live checks](2026-10-24-pause-everything-and-workload_livetest.md), section 1 step 5 ("Queued user messages must arrive after the continuation turn, once each").
+
+### Observed behaviour
+
+Two busy Codex sessions (`sleep 90`), each given one more message through the renderer's own send path (`InstanceMessagingStore.sendInput`, typed by a person), so each message queued and a durable row existed (`sessionQueueList` showed both as `queued`). `globalPauseRestart({withNotes:true})` reached `ready` in 6 seconds with agent notes and both rows still `queued`, and nothing was delivered while paused. Then `globalPauseQuit()` and a relaunch of the same data folder: the pause state stayed `ready` with the five held entries and both agent notes, and no session was running (correct). But `sessionQueueList` was empty, and `prompt_admissions` showed both rows `cancelled` with `updated_at` 1796656590679 and 1796656590681, about 390 ms after "Shutdown trigger observed" (…590291) and about 320 ms after the `terminate-instances` shutdown phase began. Resume ("Resumed 5 pieces of work") continued all five sessions, but neither queued message was ever sent (no `QUEUED-1` or `QUEUED-2` user turn in either session).
+
+### Root cause (from the code)
+
+During quit the sessions are terminated; the renderer sees the terminal status (or the removed instance) and `InstanceMessagingStore.drainAllReadyQueues` / `clearQueueWithNotification` empty the local queue and call `queuePersistence.notifyCancelled`, which cancels the durable rows (`instance-messaging.store.ts` lines 113 and 135). That is right for a session that is really dead, wrong for a session the pause has recorded for revival. Which of the two branches fired was not traced.
+
+### Required behaviour and acceptance
+
+While a pause holds a session (a recorded entry that is not void, failed or resumed), neither the quit-time termination nor the renderer's terminal-state clean-up may cancel that session's queued rows. After relaunch, `sessionQueueList` still shows them, Resume re-points them to the revived session (`reassignQueue` already does that) and each is sent once after the continuation turn. Acceptance: a renderer spec for `drainAllReadyQueues`/`clearQueueWithNotification` with a held session; live recheck of the scenario above showing `QUEUED-1` and `QUEUED-2` delivered exactly once, after the continuation.
+
 <a id="lt-1242"></a>
 
 ## LT-1242
@@ -19021,3 +19111,99 @@ Dev copy on the test Mac, window 800 x 600 CSS pixels (the `minWidth`/`minHeight
 ### Required behaviour and acceptance
 
 Every control of the banner is visible and clickable at 800 x 600, for a request that shows the confirmation box and the duration list. Check on a rebuilt copy at 800, 1024 and 1280 wide.
+
+<a id="lt-1331"></a>
+
+## LT-1331: Resume after a restart reopens sessions with auto-approve switched off
+
+**Status: fixed in the queue-edfd22 worktree 13 December 2026; live re-checked; independent verification pending.** Fix: Each pause entry records auto-approve (column `yolo_mode`, migration 090) and Resume passes it to the restore. Live: revived Claude and Codex sessions stayed on auto-approve and never stopped for permission. Origin: [Pause for restart and workload live checks](2026-10-24-pause-everything-and-workload_livetest.md), section 1 step 5.
+
+### Observed behaviour
+
+Dev copy on the test Mac. A Claude and a Codex session were created with `yoloMode: true` (a third session created the same way listed `yoloMode: true`, with the copy's `defaultYoloMode` false). Both were busy when **Pause for restart** was pressed; each wrote its note and the pause reached Safe to restart. After **Quit Harness**, relaunch and **Resume**, every revived session listed `yoloMode: false`. Each busy session got its one continuation, then: Claude stopped at `waiting_for_permission` on a `Bash` call (`pgrep ...; ls -1 <its folder>`), and Codex answered "Blocked: the resumed session is read-only, so creating `progress2.txt` was denied."
+
+### Root cause (from the code)
+
+A History entry does not record auto-approve (`src/shared/types/history.types.ts` keeps `hardened` and `browserToolsMode` for this purpose, but nothing for YOLO), and `history-restore-coordinator.ts` calls `createInstance` without `yoloMode`, so `instance-create-builder.ts` falls back to the `defaultYoloMode` setting. After a relaunch there is no live instance, so Resume goes through that path (`global-pause-runtime.ts` `resumeSession` to `SessionRevivalService.revive`). Restoring from History by hand takes the same path; whether that should keep auto-approve is a separate choice.
+
+### Required behaviour and acceptance
+
+A session that Pause for restart recorded comes back under the same permission mode it had when paused (on or off), so its continuation can carry on as before. Record the mode with the pause entry, or with the History entry, and pass it through the revival. Acceptance: a unit case where an entry recorded with auto-approve on is revived with `yoloMode: true` and one recorded off is revived with `yoloMode: false` whatever the default setting says; live recheck of the scenario above showing both sessions finishing their remaining task with no prompt.
+
+<a id="lt-1332"></a>
+
+## LT-1332: Quitting part way through Resume throws the rest of the pause away
+
+**Status: fixed in the queue-edfd22 worktree 13 December 2026; live re-checked; independent verification pending.** Fix: An ordinary quit now stops Resume cleanly (graceful-shutdown phase `global-pause-stop-resume`): unstarted entries stay `ready`, the batch stays `resuming`, and a delivered continuation is marked before the turn is awaited. Live: after the quit one entry `resumed`, two `ready`, none `failed`, no second continuation, "Resume the rest" finished. Origin: [Pause for restart and workload live checks](2026-10-24-pause-everything-and-workload_livetest.md), section 2 step 3.
+
+### Observed behaviour
+
+Dev copy on the test Mac, workload Lightest (one resume at a time), three recorded busy sessions (two Codex, one Claude) at `ready`. **Resume** was pressed; while the first session's continuation turn was running, the app was quit normally (before-quit logged at 01:30:17Z, 23 seconds after the press). In the same second all three entries were written as `failed` ("Codex app-server runtime closed", "write EPIPE", "Adapter not spawned - call spawn() first") and the batch as `resumed`. After relaunch on the same data the state was phase `none` with no entries: no "Resume was interrupted", no "Resume the rest", and nothing on screen about the sessions that did not resume. A `kill -9` part way through Resume keeps phase `resuming` (7 and 13 December), so only the orderly quit loses the batch.
+
+In the 13 December hard-kill run (main process killed with one entry `resumed`, a second session's continuation turn running and a third not started) "Resume the rest" worked: the `resumed` session got no second continuation (one `prompt_admissions` row), but the session whose turn was running was sent the continuation again after relaunch (rows at 01:58:35Z and 02:05:18Z).
+
+### Root cause (from the code)
+
+`resume()` in `global-pause-service.ts` catches every error from `resumeSession` or `resumeEngine` and marks that entry `failed`, then carries on to the next and calls `finish('resumed', ...)`. During quit the adapters are being shut down, so each remaining send fails and is treated as a permanent failure. Nothing tells the running resume that Harness is quitting.
+
+### Required behaviour and acceptance
+
+A quit during Resume leaves the batch open: entries not yet resumed stay as they were, and the next launch shows "Resume was interrupted · Resume the rest". Entries already resumed get no second continuation. Note that an entry is only marked `resumed` after its whole continuation turn returns (Codex `sendInput` waits for the turn), so record delivery before waiting for the turn, or the entry whose turn was running would be sent the continuation twice. Acceptance: a unit case in `global-pause-service.spec.ts` where shutdown starts while one resume is in flight (the batch stays `resuming`, later entries untouched); live recheck of the scenario above ending with "Resume the rest" and exactly one continuation per session.
+
+<a id="lt-1334"></a>
+
+## LT-1334: A remote session is saved as local, so it reopens on the wrong computer after a restart
+
+**Status: fixed in the queue-edfd22 worktree 13 December 2026; live re-checked; independent verification pending.** Fix: The recovery copy now records the real location as soon as it is placed, and a Resume of a remote entry whose computer is not connected fails with a plain reason. Live: the remote session reopened on the same worker; with the worker away the entry failed with that reason and local work carried on. Origin: [Pause for restart and workload live checks](2026-10-24-pause-everything-and-workload_livetest.md), section 3.
+
+### Observed behaviour
+
+Dev copy on the test Mac joined to a disposable Windows worker (`dev-app.js worker-start --claude-stand-in`; the provider was a scripted stand-in, the placement and restart paths are the real ones). A Claude session was created on the worker with `forceNodeId`; it listed `executionLocation: remote`. Pause for restart reached Safe to restart, Harness was quit and reopened, the worker reconnected, and **Resume** was pressed. The session was reopened with `executionLocation: local` and failed with "Working directory does not exist: C:\\...\\aio-lt-winworker-9644\\work (cannot spawn claude)"; the summary read "Resumed 1 pieces of work; 1 could not resume". The restore log shows `forceNodeId: null` for it. Its History entry, written by the startup autosave archive, has `executionLocation: {type: "local"}`, and the session-continuity state saved before the quit also says `{type: "local"}` with the Windows working directory.
+
+### Root cause (from the code)
+
+`instance-lifecycle.ts` emits `instance:created` while the instance is still `initializing` with the placeholder `executionLocation: {type: "local"}` from `instance-create-builder.ts`. `instance-event-forwarding.ts` starts continuity tracking on that event, copying the placeholder. The real location is assigned later in the background initialisation (`instance.executionLocation = executionLocation`) and no `updateState` carries it to the recovery copy. `archive-recoverable-sessions.ts` then writes History from that copy on the next launch. This applies to any remote session still open at a restart, paused or not.
+
+### Required behaviour and acceptance
+
+The recovery copy records where the session really runs, so History and Resume reopen it on the same computer (or report that computer as unreachable). Acceptance: a unit case where the location is assigned after `instance:created` and the saved state and archived History entry both say remote with that node id; live recheck of the scenario above ending with the session back on the worker.
+
+<a id="lt-1335"></a>
+
+## LT-1335: Resume reports an unused new session as "could not resume"
+
+**Status: fixed in the queue-edfd22 worktree 13 December 2026; live re-checked; independent verification pending.** Fix: A session with nothing in it (idle, no messages, not starting, no helpers) is left out of the pause. Live: the empty session was not recorded and not counted as a failure. Origin: [Pause for restart and workload live checks](2026-10-24-pause-everything-and-workload_livetest.md), section 3.
+
+### Observed behaviour
+
+A new local Codex session with no messages was open when **Pause for restart** was pressed; it was recorded as "Ready to reopen". After quit, relaunch and **Resume** its entry read "Could not resume: This session could not be reopened. Reopen it from History by hand.", and the summary counted it as a failure. It had never been archived, so History has no such session.
+
+### Root cause (from the code)
+
+`global-pause-service.ts` records every open session. A session with no messages is not written to History (`buildArchiveInstanceFromRecovery` in `archive-recoverable-sessions.ts` returns null for an empty transcript), so `SessionRevivalService.revive` has nothing to restore after a relaunch.
+
+### Required behaviour and acceptance
+
+A session with nothing to carry on is either reopened as a new empty session or left out of the pause without being reported as a failure. Acceptance: a unit case for an entry with no conversation that ends neither `failed` nor counted in the "could not resume" total; live recheck of the above.
+
+<a id="lt-1338"></a>
+
+## LT-1338: Automatic codebase indexing fails for a new folder
+
+### LT-1338 — first-time automatic indexing ends "content-ineligible"
+
+**Status: open. Reproduced 13 December 2026 on a test-Mac dev copy. Not fixed. Cause below is read from the code, not yet proved with a trace.**
+
+Source: [Pause for restart and workload live checks](2026-10-24-pause-everything-and-workload_livetest.md), section 4 (found while checking that background indexing waits at Lightest).
+
+### Observed behaviour
+
+With `codebaseAutoIndexEnabled` on, the copy restarted, and two new small folders added as recent folders (three and five TypeScript files), each auto-index started and failed about 0.2 s later: `Codebase auto-index failed … Unable to hydrate RLM store ctx-…: content-ineligible`. `codebaseAutoStatusGet` returned `state: failed`, `reason: error`. The first folder had been queued at Lightest and started when the slider returned to Balanced; the second was added at Balanced, so the workload setting is not the cause.
+
+### Root cause (from the code)
+
+The indexing lane calls `RLMContextManager.reloadFromPersistence()` at the start of each job (`codebase-indexing-lane-main.ts`). The loader marks every `codebase-auto` store metadata-only (`shouldLoadMetadataOnly` in `context-persistence-loader.ts`), so the store the coordinator has just created is loaded as not eligible for content. The first `addSection` then calls `requireContent`, which throws (`context-residency-controller.ts`).
+
+### Required behaviour and acceptance
+
+Startup still loads no `codebase-auto` section content, but the indexing job can write to the store it is indexing. Acceptance: an integration case that creates a `codebase-auto` store, reloads from persistence as the lane does, and indexes a small folder into it; live, a new folder reaches `complete` with its chunks searchable.

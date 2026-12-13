@@ -6,7 +6,7 @@ import type { RepoJobStatus } from '../types/repo-job.types';
 import {
   ALL_INSTANCE_STATUSES,
   ATTENTION_LEVEL_ORDER,
-  attentionLevelForAutomationRunStatus,
+  attentionLevelForAutomationRun,
   attentionLevelForInstanceStatus,
   attentionLevelForLoopStatus,
   attentionLevelForRepoJobStatus,
@@ -95,7 +95,12 @@ describe('attention-level', () => {
     ['cancelled', 'idle'],
   ];
   it.each(automationCases)('automation run status %s -> %s', (status, expected) => {
-    expect(attentionLevelForAutomationRunStatus(status)).toBe(expected);
+    expect(attentionLevelForAutomationRun({ status, error: status === 'failed' ? 'Stopped after 20 minutes' : null })).toBe(expected);
+  });
+
+  it('does not ask for a person when a usage limit stopped an automation run', () => {
+    expect(attentionLevelForAutomationRun({ status: 'failed', error: "provider_limit: You've hit your 5-hour limit · resets 11pm (Europe/Athens)" }))
+      .toBe('idle');
   });
 
   // Every RepoJobStatus → AttentionLevel.

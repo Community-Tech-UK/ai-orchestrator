@@ -30,6 +30,7 @@ import { AUTOMATION_NOTES_MIGRATION } from './rlm-automation-notes';
 import { AUTOMATION_FAILURE_GRACE_MIGRATION } from './rlm-automation-failure-grace';
 import { AUTOMATION_ONE_OFF_FIXES_MIGRATION } from './rlm-automation-one-off-fixes';
 import { AUTOMATION_MODEL_MOVES_MIGRATION } from './rlm-automation-model-moves';
+import { GLOBAL_PAUSE_ENTRY_YOLO_MIGRATION } from './rlm-global-pause-yolo';
 
 /** Keep the persisted 083 migration name stable; 082 remains reserved. */
 export const AUTOMATION_RUN_POLICY_MIGRATION: Migration = {
@@ -96,6 +97,7 @@ export const MIGRATIONS: Migration[] = [
   AUTOMATION_FAILURE_GRACE_MIGRATION,
   AUTOMATION_ONE_OFF_FIXES_MIGRATION,
   AUTOMATION_MODEL_MOVES_MIGRATION,
+  GLOBAL_PAUSE_ENTRY_YOLO_MIGRATION,
 ];
 
 // Earlier Queue checkpoints persisted the credit migration under other numbers while

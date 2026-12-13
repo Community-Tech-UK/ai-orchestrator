@@ -242,6 +242,17 @@ describe('capability-reporter', () => {
     expect(parse('1')).toBeUndefined();
   });
 
+  it('advertises Linear-free Claude sessions through the actual heartbeat validator, and reads a malformed value as absent', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Synthetic unavailable endpoint')));
+    const capabilities = await reportCapabilities(['/workspace']);
+    const parse = (value: unknown) => NodeHeartbeatParamsSchema.parse({ nodeId: 'worker-placeholder', capabilities: { ...capabilities, claudeLinearRun: value }, activeInstances: 0 }).capabilities.claudeLinearRun;
+    expect(capabilities.claudeLinearRun).toBe(1);
+    expect(parse(1)).toBe(1);
+    expect(parse(undefined)).toBeUndefined();
+    expect(parse('1')).toBeUndefined();
+    expect(parse(2)).toBeUndefined();
+  });
+
   it('advertises Plan Queue jobs through the actual heartbeat validator, and reads a malformed value as absent', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Synthetic unavailable endpoint')));
     const capabilities = await reportCapabilities(['/workspace']);

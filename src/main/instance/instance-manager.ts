@@ -515,9 +515,12 @@ export class InstanceManager extends EventEmitter {
           return this.sendInput(id, resend.message, undefined,
             resend.options.internalSource ? resend.options : { ...resend.options, isRetry: true });
         },
-        reportResendFailure: (id) => this.emitSystemMessage(id,
-          'The account switched, but the interrupted message could not be confirmed. Check the conversation before sending it again.',
-          { accountFailover: true, accountFailoverOutcome: 'resend-failed' }),
+        reportResendFailure: (id) => {
+          this.emitObserversSafely('instance:account-resend-failed', id);
+          this.emitSystemMessage(id,
+            'The account switched, but the interrupted message could not be confirmed. Check the conversation before sending it again.',
+            { accountFailover: true, accountFailoverOutcome: 'resend-failed' });
+        },
       }),
       emitSystemMessage: (id, content, metadata) => this.emitSystemMessage(id, content, metadata),
       // WS7 Phase B offered switch: notify when a long park has fallbacks available.
@@ -810,6 +813,7 @@ export class InstanceManager extends EventEmitter {
     this.lifecycle.on('yolo-toggled', (payload) => this.emit('instance:yolo-toggled', payload));
     this.lifecycle.on('fast-toggled', (payload) => this.emit('instance:fast-toggled', payload));
     this.lifecycle.on('model-changed', (payload) => this.emit('instance:model-changed', payload));
+    this.lifecycle.on('saved-setting-changed', (change) => this.emit('instance:saved-setting-changed', change));
     this.lifecycle.on('state-update', (payload) => {
       this.emit('instance:event', this.lifecycleEvents.recordStateUpdate(payload));
       this.emit('instance:state-update', payload);

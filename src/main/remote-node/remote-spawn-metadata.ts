@@ -21,6 +21,8 @@ export const RemoteSpawnMetadataSchema = z.object({
   codexUsageProtocol: z.literal(1).optional(),
   /** Plan Queue session: the node builds the push guard. Only sent to workers advertising `queuePushGuard: 1`. */
   queuePushGuard: z.literal(true).optional(),
+  /** Claude only: the session gets none of Linear's tools; the node builds the deny rules from its own Claude files. Only sent to workers advertising `claudeLinearRun: 1`. */
+  linearRun: z.literal(true).optional(),
 });
 export type RemoteSpawnMetadata = z.infer<typeof RemoteSpawnMetadataSchema>;
 
@@ -30,6 +32,7 @@ export function remoteSpawnMetadata(options: UnifiedSpawnOptions, codex: boolean
     codexHelperLevel: options.codexHelperLevel,
     ...(codex ? { queueRole: options.queueRole, codexOmitSkillCatalog: options.codexOmitSkillCatalog } : {}),
     ...(options.queuePushGuard ? { queuePushGuard: true } : {}),
+    ...(options.linearRun ? { linearRun: true } : {}),
     ...(codex ? { codexUsageProtocol: 1 } : {}),
   });
   // Never include the raw grouping key, even in validation diagnostics.

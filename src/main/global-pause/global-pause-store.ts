@@ -9,12 +9,12 @@ export interface PauseBatch {
   reason: string | null;
 }
 type EntrySeed = Pick<GlobalPauseEntry, 'kind' | 'targetId' | 'displayName' | 'wasBusy'>
-  & Partial<Pick<GlobalPauseEntry, 'workspace' | 'provider' | 'originalInstanceId' | 'historyThreadId' | 'providerSessionId'>>;
+  & Partial<Pick<GlobalPauseEntry, 'workspace' | 'provider' | 'originalInstanceId' | 'historyThreadId' | 'providerSessionId' | 'yoloMode'>>;
 type EntryPatch = Partial<Pick<GlobalPauseEntry, 'state' | 'noteText' | 'noteKind' | 'voidReason' | 'targetId'>>;
 
 const ENTRY_COLUMNS = `id, kind, target_id AS targetId, display_name AS displayName, workspace, provider,
   original_instance_id AS originalInstanceId, history_thread_id AS historyThreadId,
-  provider_session_id AS providerSessionId, was_busy AS wasBusy, note_text AS noteText,
+  provider_session_id AS providerSessionId, was_busy AS wasBusy, yolo_mode AS yoloMode, note_text AS noteText,
   note_kind AS noteKind, state, void_reason AS voidReason, created_at AS createdAt, updated_at AS updatedAt`;
 
 /** One durable pause owns its entries; note copies are erased on every terminal path. */
@@ -48,15 +48,17 @@ export class GlobalPauseStore {
 
   entries(batchId: string): GlobalPauseEntry[] {
     return this.db.prepareCached(`SELECT ${ENTRY_COLUMNS} FROM global_pause_entries WHERE batch_id=? ORDER BY created_at,id`)
-      .all<GlobalPauseEntry>(batchId).map((entry) => ({ ...entry, wasBusy: Boolean(entry.wasBusy) }));
+      .all<GlobalPauseEntry>(batchId).map(({ yoloMode, ...entry }) => ({ ...entry, wasBusy: Boolean(entry.wasBusy),
+        ...(yoloMode === null || yoloMode === undefined ? {} : { yoloMode: Boolean(yoloMode) }) }));
   }
 
   addEntry(batchId: string, seed: EntrySeed, now = Date.now()): GlobalPauseEntry {
     this.db.prepareCached(`INSERT INTO global_pause_entries
-      (id,batch_id,kind,target_id,display_name,workspace,provider,original_instance_id,history_thread_id,provider_session_id,was_busy,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(batch_id,kind,target_id) DO NOTHING`)
+      (id,batch_id,kind,target_id,display_name,workspace,provider,original_instance_id,history_thread_id,provider_session_id,was_busy,yolo_mode,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(batch_id,kind,target_id) DO NOTHING`)
       .run(randomUUID(), batchId, seed.kind, seed.targetId, seed.displayName, seed.workspace ?? null, seed.provider ?? null,
-        seed.originalInstanceId ?? null, seed.historyThreadId ?? null, seed.providerSessionId ?? null, seed.wasBusy ? 1 : 0, now, now);
+        seed.originalInstanceId ?? null, seed.historyThreadId ?? null, seed.providerSessionId ?? null, seed.wasBusy ? 1 : 0,
+        seed.yoloMode === undefined ? null : seed.yoloMode ? 1 : 0, now, now);
     const entry = this.entries(batchId).find((candidate) => candidate.kind === seed.kind && candidate.targetId === seed.targetId);
     if (!entry) throw new Error('Pause entry could not be saved');
     return entry;
@@ -75,10 +77,11 @@ export class GlobalPauseStore {
       for (const duplicate of matches.slice(1)) this.db.prepareCached('DELETE FROM global_pause_entries WHERE id=?').run(duplicate.id);
       const keepNote = preserveReadyIdle && !seed.wasBusy && entry.state === 'ready';
       this.db.prepareCached(`UPDATE global_pause_entries SET target_id=?,display_name=?,workspace=?,provider=?,
-        original_instance_id=?,history_thread_id=?,provider_session_id=?,was_busy=?,state=?,note_text=?,note_kind=?,void_reason=?,updated_at=? WHERE id=?`)
+        original_instance_id=?,history_thread_id=?,provider_session_id=?,was_busy=?,yolo_mode=?,state=?,note_text=?,note_kind=?,void_reason=?,updated_at=? WHERE id=?`)
         .run(seed.targetId, seed.displayName, seed.workspace ?? entry.workspace, seed.provider ?? entry.provider,
           entry.originalInstanceId ?? seed.originalInstanceId ?? null, seed.historyThreadId ?? entry.historyThreadId,
           seed.providerSessionId ?? entry.providerSessionId, (keepNote ? entry.wasBusy : seed.wasBusy) ? 1 : 0,
+          (seed.yoloMode ?? entry.yoloMode) === undefined ? null : (seed.yoloMode ?? entry.yoloMode) ? 1 : 0,
           keepNote ? 'ready' : 'pending', keepNote ? entry.noteText : null, keepNote ? entry.noteKind : 'none',
           keepNote ? entry.voidReason : null, now, entry.id);
       const refreshed = this.entries(batchId).find((candidate) => candidate.id === entry.id);

@@ -54,12 +54,12 @@ vi.mock('../orchestration/loop-store', () => ({
 
 const instanceLimitHandlerMocks = vi.hoisted(() => ({
   resumeFromAutomation: vi.fn(),
+  isParked: vi.fn((_instanceId: string) => false),
+  accountMoveSettled: vi.fn((_instanceId: string): Promise<boolean> | null => null),
 }));
 
 vi.mock('../instance/instance-provider-limit-handler', () => ({
-  getInstanceProviderLimitHandler: vi.fn(() => ({
-    resumeFromAutomation: instanceLimitHandlerMocks.resumeFromAutomation,
-  })),
+  getInstanceProviderLimitHandler: vi.fn(() => instanceLimitHandlerMocks),
 }));
 
 function makeAutomation(overrides: Partial<Automation> = {}): Automation {
@@ -923,6 +923,194 @@ describe('AutomationRunner thread wakeups', () => {
       expect(instance.metadata['automationRunSucceeded']).toBeUndefined();
       expect(instance.metadata['automationRevealed']).toBe(true);
       expect(manager.queueInstanceUpdate).toHaveBeenCalledWith('i-limit', {});
+    });
+
+    describe('a turn that ended on a usage-limit notice', () => {
+      const NOTICE = "You've hit your 5-hour limit · resets 11pm (Europe/Athens)";
+      const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+
+      async function endTurnOnLimit(instanceId: string) {
+        const instance = await fireHiddenRun(instanceId);
+        Object.assign(instance, { outputBuffer: [{ type: 'assistant', content: NOTICE, timestamp: 1 }], requestCount: 1, adapterGeneration: 1 });
+        vi.mocked(store.terminalizeRun).mockClear();
+        manager.emit('provider:normalized-event', { instanceId, event: { kind: 'output', messageType: 'assistant', content: NOTICE } });
+        manager.emit('provider:normalized-event', { instanceId, adapterGeneration: 1, event: { kind: 'complete', requestCountAtCompletion: 1 } });
+        return instance;
+      }
+
+      beforeEach(() => {
+        instanceLimitHandlerMocks.isParked.mockReturnValue(false);
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(null);
+      });
+
+      it('lets the session move to another account and finish the run there instead of failing it', async () => {
+        let finishMove!: (moved: boolean) => void;
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(new Promise<boolean>(resolve => { finishMove = resolve; }));
+        const instance = await endTurnOnLimit('i-move');
+        await flush();
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+
+        // A move made in place (no restart) leaves the old completion looking current; the move's own answer decides.
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(null);
+        finishMove(true);
+        await flush();
+        await flush();
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+
+        // The turn sent again on the new account completes.
+        Object.assign(instance, { requestCount: 2 });
+        manager.emit('provider:normalized-event', { instanceId: 'i-move', event: { kind: 'output', messageType: 'assistant', content: 'Triage done.' } });
+        manager.emit('provider:normalized-event', { instanceId: 'i-move', adapterGeneration: 1, event: { kind: 'complete', requestCountAtCompletion: 2 } });
+        expect(store.terminalizeRun).toHaveBeenLastCalledWith(expect.any(String), 'succeeded', undefined, expect.anything(), expect.anything());
+      });
+
+      it('judges the sent-on turn on its own: one that only reports a result is not read as the limit again', async () => {
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(Promise.resolve(true));
+        const instance = await endTurnOnLimit('i-result-only');
+        await flush();
+        await flush();
+        Object.assign(instance, { requestCount: 2 });
+        vi.mocked(store.getRunFacts).mockReturnValueOnce({ result: { outcome: 'done', notify: false } } as never);
+        manager.emit('provider:normalized-event', { instanceId: 'i-result-only', adapterGeneration: 1, event: { kind: 'complete', requestCountAtCompletion: 2 } });
+        await flush();
+        expect(store.terminalizeRun).toHaveBeenLastCalledWith(expect.any(String), 'succeeded', undefined, undefined, expect.anything());
+      });
+
+      it('ends the run as a usage-limit stop when the move sent no turn on, even after it rebuilt the session', async () => {
+        let finishMove!: (moved: boolean) => void;
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(new Promise<boolean>(resolve => { finishMove = resolve; }));
+        const instance = await endTurnOnLimit('i-no-move');
+        await flush();
+        // The move swapped the session's process, so the completion that ended on the notice is no longer current.
+        Object.assign(instance, { adapterGeneration: 2 });
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(null);
+        finishMove(false);
+        await flush();
+        await flush();
+        expect(store.terminalizeRun).toHaveBeenLastCalledWith(
+          expect.any(String), 'failed', expect.stringMatching(/^provider_limit: /), expect.anything(), expect.anything(),
+        );
+      });
+
+      it('leaves the run to the park when a move that went nowhere parked the session', async () => {
+        let finishMove!: (moved: boolean) => void;
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(new Promise<boolean>(resolve => { finishMove = resolve; }));
+        await endTurnOnLimit('i-move-parked');
+        await flush();
+        instanceLimitHandlerMocks.isParked.mockReturnValue(true);
+        finishMove(false);
+        await flush();
+        await flush();
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+      });
+
+      it('leaves a parked session\'s run to the park', async () => {
+        instanceLimitHandlerMocks.isParked.mockReturnValue(true);
+        await endTurnOnLimit('i-parked');
+        await flush();
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+      });
+
+      it('waits for the account move after a turn that errored on a usage limit, as after a notice', async () => {
+        await fireHiddenRun('i-error-move');
+        let finishMove!: (moved: boolean) => void;
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(new Promise<boolean>(resolve => { finishMove = resolve; }));
+        vi.mocked(store.terminalizeRun).mockClear();
+        manager.emit('provider:normalized-event', { instanceId: 'i-error-move', event: { kind: 'error', message: NOTICE, recoverable: false } });
+        await flush();
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+        finishMove(true);
+        await flush();
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+      });
+
+      it('does not take the errored turn\'s own completion as the run\'s end while the move is under way', async () => {
+        const instance = await fireHiddenRun('i-error-then-complete');
+        Object.assign(instance, { outputBuffer: [], requestCount: 1, adapterGeneration: 1 });
+        let finishMove!: (moved: boolean) => void;
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(new Promise<boolean>(resolve => { finishMove = resolve; }));
+        vi.mocked(store.terminalizeRun).mockClear();
+        manager.emit('provider:normalized-event', { instanceId: 'i-error-then-complete', event: { kind: 'error', message: NOTICE, recoverable: false } });
+        manager.emit('provider:normalized-event', { instanceId: 'i-error-then-complete', adapterGeneration: 1, event: { kind: 'complete', requestCountAtCompletion: 1 } });
+        await flush();
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(null);
+        finishMove(false);
+        await flush();
+        expect(store.terminalizeRun).toHaveBeenLastCalledWith(
+          expect.any(String), 'failed', `provider_limit: ${NOTICE}`, expect.anything(), expect.anything(),
+        );
+      });
+
+      it('judges a parked run\'s resumed turn on its own, not on the notice that parked it', async () => {
+        instanceLimitHandlerMocks.isParked.mockReturnValue(true);
+        const instance = await endTurnOnLimit('i-parked-resumed');
+        await flush();
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+        instanceLimitHandlerMocks.isParked.mockReturnValue(false);
+        Object.assign(instance, { requestCount: 2 });
+        vi.mocked(store.getRunFacts).mockReturnValueOnce({ result: { outcome: 'done', notify: false } } as never);
+        manager.emit('provider:normalized-event', { instanceId: 'i-parked-resumed', adapterGeneration: 1, event: { kind: 'complete', requestCountAtCompletion: 2 } });
+        await flush();
+        expect(store.terminalizeRun).toHaveBeenLastCalledWith(expect.any(String), 'succeeded', undefined, undefined, expect.anything());
+      });
+
+      it('ends the run with the error itself when a usage-limit-like error was left alone', async () => {
+        await fireHiddenRun('i-error-alone');
+        vi.mocked(store.terminalizeRun).mockClear();
+        manager.emit('provider:normalized-event', { instanceId: 'i-error-alone', event: { kind: 'error', message: NOTICE, recoverable: false } });
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+        await flush();
+        expect(store.terminalizeRun).toHaveBeenLastCalledWith(expect.any(String), 'failed', NOTICE, expect.anything(), expect.anything());
+      });
+
+      it('keeps the error itself when the session enters an error status straight after a limit-like error', async () => {
+        await fireHiddenRun('i-error-status');
+        vi.mocked(store.terminalizeRun).mockClear();
+        manager.emit('provider:normalized-event', { instanceId: 'i-error-status', event: { kind: 'error', message: NOTICE, recoverable: false } });
+        manager.emit('instance:event', { instanceId: 'i-error-status', event: { kind: 'status_changed', previousStatus: 'busy', status: 'error' } });
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+        await flush();
+        expect(store.terminalizeRun).toHaveBeenLastCalledWith(expect.any(String), 'failed', NOTICE, expect.anything(), expect.anything());
+      });
+
+      it('ends the run at once on an error that is not about a usage limit', async () => {
+        await fireHiddenRun('i-error-other');
+        vi.mocked(store.terminalizeRun).mockClear();
+        manager.emit('provider:normalized-event', { instanceId: 'i-error-other', event: { kind: 'error', message: 'connection reset', recoverable: false } });
+        expect(store.terminalizeRun).toHaveBeenLastCalledWith(expect.any(String), 'failed', 'connection reset', expect.anything(), expect.anything());
+      });
+
+      it('ends the run when the session moved account but could not send its turn on there', async () => {
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(Promise.resolve(true));
+        await endTurnOnLimit('i-resend-failed');
+        await flush();
+        await flush();
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+        manager.emit('instance:account-resend-failed', 'i-resend-failed');
+        expect(store.terminalizeRun).toHaveBeenLastCalledWith(
+          expect.any(String), 'failed', 'The job moved to another AI account but could not continue there', undefined, expect.anything(),
+        );
+      });
+
+      it('ends the run as a usage-limit stop if waiting for the move itself goes wrong', async () => {
+        instanceLimitHandlerMocks.accountMoveSettled.mockReturnValue(Promise.reject(new Error('note write failed')));
+        await endTurnOnLimit('i-move-broke');
+        await flush();
+        await flush();
+        expect(store.terminalizeRun).toHaveBeenLastCalledWith(
+          expect.any(String), 'failed', expect.stringMatching(/^provider_limit: /), expect.anything(), expect.anything(),
+        );
+      });
+
+      it('ends the run as a usage-limit stop when nothing took charge of the limit', async () => {
+        await endTurnOnLimit('i-limit-only');
+        expect(store.terminalizeRun).not.toHaveBeenCalled();
+        await flush();
+        expect(store.terminalizeRun).toHaveBeenLastCalledWith(
+          expect.any(String), 'failed', expect.stringMatching(/^provider_limit: /), expect.anything(), expect.anything(),
+        );
+      });
     });
 
     it.each([

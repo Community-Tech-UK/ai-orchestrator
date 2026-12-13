@@ -18,7 +18,7 @@ function instance(id: string, overrides: Partial<Instance> = {}): Instance {
     outputBuffer: [], ...overrides } as Instance;
 }
 function fixture(instances = [instance('chat')]) {
-  const sendInput = vi.fn(async (_id: string, _message: string, _attachments?: unknown, _options?: { signal?: AbortSignal }): Promise<void> => undefined);
+  const sendInput = vi.fn(async (_id: string, _message: string, _attachments?: unknown, _options?: { signal?: AbortSignal; beforeProviderDispatch?: () => void }): Promise<void> => undefined);
   const interruptInstance = vi.fn(() => true);
   const waitForInstanceSettled = vi.fn(async () => instances[0]);
   const manager = { getAllInstances: () => instances, getInstance: (id: string) => instances.find((session) => session.id === id),
@@ -41,6 +41,21 @@ describe('global pause runtime', () => {
       expect(runtime.sessions().map((session) => session.id)).toEqual(['chat']);
       expect(runtime.sessions()[0].busy).toBe(true);
     } finally { endAdapterLoan(loan); }
+  });
+  it('leaves out a new session nobody has written to, but keeps one with a conversation or a notice-only buffer that is busy (LT-1335)', () => {
+    const { runtime } = fixture([instance('empty', { status: 'idle' }), instance('notice-only', { status: 'ready', outputBuffer: [{ type: 'system', content: 'Started' } as OutputMessage] }),
+      instance('used', { status: 'idle', outputBuffer: [{ type: 'user', content: 'Hello' } as OutputMessage] }),
+      instance('sleeping', { status: 'hibernated' }), instance('starting', { status: 'busy' })]);
+    expect(runtime.sessions().map((session) => session.id)).toEqual(['used', 'sleeping', 'starting']);
+  });
+  it('records the permission mode of a session and reopens it in that mode (LT-1331)', async () => {
+    const { runtime } = fixture([instance('chat', { yoloMode: true } as Partial<Instance>)]);
+    expect(runtime.sessions()[0].yoloMode).toBe(true);
+    deps.revive.mockResolvedValue({ status: 'revived', instanceId: 'revived' });
+    await runtime.resumeSession({ ...entry(), wasBusy: false, yoloMode: false });
+    expect(deps.revive).toHaveBeenCalledWith(expect.objectContaining({ yoloMode: false }));
+    await runtime.resumeSession({ ...entry(), wasBusy: false });
+    expect(deps.revive.mock.calls[1][0]).not.toHaveProperty('yoloMode');
   });
   it('requests every queue run to pause before waiting for their shared landing queue', async () => {
     const { runtime } = fixture();
@@ -299,6 +314,25 @@ describe('global pause runtime', () => {
     expect(manager.sendInput).not.toHaveBeenCalled();
     expect(bindSessionIdentity).not.toHaveBeenCalled();
     expect(deps.reassignQueue).not.toHaveBeenCalled();
+  });
+  it('marks the continuation delivered as it reaches the provider, without that reading as James taking over (LT-1332)', async () => {
+    deps.revive.mockResolvedValue({ status: 'live', instanceId: 'chat' });
+    const saved = entry();
+    const state = { entries: [saved] };
+    const pause = Object.assign(new EventEmitter(), { getState: () => state, bindSessionIdentity: vi.fn(), resumeNoteFor: () => undefined,
+      markContinuationDelivered: vi.fn(() => { saved.state = 'resumed'; pause.emit('state-changed'); }) });
+    vi.spyOn(GlobalPauseService, 'peek').mockReturnValue(pause as unknown as GlobalPauseService);
+    const { runtime, manager } = fixture();
+    let abortedAfterDispatch: boolean | undefined;
+    manager.sendInput.mockImplementation(async (_id, _message, _attachments, options) => {
+      expect(pause.markContinuationDelivered).not.toHaveBeenCalled();
+      options?.beforeProviderDispatch?.();
+      abortedAfterDispatch = options?.signal?.aborted;
+    });
+    await runtime.resumeSession(saved);
+    expect(pause.markContinuationDelivered).toHaveBeenCalledExactlyOnceWith(saved.id);
+    expect(abortedAfterDispatch).toBe(false);
+    expect(pause.listenerCount('state-changed')).toBe(0);
   });
   it('aborts a resume delivery that is still waiting when James picks up', async () => {
     deps.revive.mockResolvedValue({ status: 'live', instanceId: 'chat' });

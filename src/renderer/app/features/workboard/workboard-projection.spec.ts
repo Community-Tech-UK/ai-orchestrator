@@ -15,7 +15,7 @@ import {
 import { NO_WORKSPACE_KEY, toWorkspaceId } from '../../../../shared/utils/workspace-key';
 import {
   WORKBOARD_RETENTION_WINDOW_MS,
-  automationRunStatusToLane,
+  automationRunToLane,
   basename,
   buildWorkboardLanes,
   deriveWorkspaceOptions,
@@ -226,7 +226,7 @@ describe('source-status → lane policy (exhaustive)', () => {
 
   it('maps every AutomationRunStatus to its lane', () => {
     for (const [status, lane] of Object.entries(AUTOMATION_LANES) as [AutomationRunStatus, WorkboardLane][]) {
-      expect(automationRunStatusToLane(status)).toBe(lane);
+      expect(automationRunToLane({ status, error: status === 'failed' ? 'Stopped after 20 minutes' : null })).toBe(lane);
     }
   });
 
@@ -334,6 +334,26 @@ describe('correlation', () => {
     expect(items[0].automationRunId).toBe('run-1');
     expect(items[0].loopRunId).toBe('loop-1');
     expect(items[0].instanceId).toBe('inst-1');
+  });
+
+  it('files a run a usage limit stopped under Done in plain words, not under Needs you', () => {
+    const [item] = projectWorkboard(input({
+      automationRuns: [automationRun({ id: 'run-1', status: 'failed', finishedAt: NOW - 1000,
+        error: "provider_limit: You've hit your 5-hour limit · resets 11pm (Europe/Athens)" })],
+    }));
+    expect(item.lane).toBe('done');
+    expect(item.attentionLevel).toBe('idle');
+    expect(item.statusLabel).toBe('Stopped at the usage limit');
+    expect(item.errorText).toBe('The AI account reached its usage limit and no other account took over, so this run stopped. '
+      + 'A repeating job runs again at its next scheduled time.');
+  });
+
+  it('keeps any other failed run under Needs you with its own error', () => {
+    const [item] = projectWorkboard(input({
+      automationRuns: [automationRun({ id: 'run-1', status: 'failed', finishedAt: NOW - 1000, error: 'Stopped after 20 minutes' })],
+    }));
+    expect(item.lane).toBe('needs-you');
+    expect(item.errorText).toBe('Stopped after 20 minutes');
   });
 
   it('collapses a standalone loop and its chat/instance into one loop item', () => {

@@ -71,22 +71,40 @@ describe('InstanceStore output and provider notices', () => {
     expect(store.liveActivities().get('session-a')).toBe('Reading files');
   });
 
-  it.each(['model-selection-degraded', 'pending-model-change-failed'])(
-    'folds %s by session and offers a working Show session action', kind => {
-      const emit = (instanceId: string, text: string) => output.next({ instanceId,
-        message: { id: text, timestamp: Date.now(), type: 'system', content: text, metadata: { kind } } });
-      emit('session-a', 'Requested model unavailable; using the provider default.');
-      emit('session-a', 'The queued model change failed.');
-      emit('session-b', 'The queued model change failed.');
-      const toasts = TestBed.inject(ToastService).toasts();
-      expect(toasts).toHaveLength(2);
-      expect(toasts[0]).toMatchObject({ key: 'model-change:session-a', type: 'error', repeatCount: 2,
-        text: 'The queued model change failed.', action: { label: 'Show session' } });
-      toasts[0].action!.run();
-      expect(select).toHaveBeenCalledWith('session-a');
-      expect(navigate).toHaveBeenCalledWith(['/']);
-    },
-  );
+  it('folds a failed queued model change by session and offers a working Show session action', () => {
+    const emit = (instanceId: string, text: string) => output.next({ instanceId,
+      message: { id: text, timestamp: Date.now(), type: 'system', content: text, metadata: { kind: 'pending-model-change-failed' } } });
+    emit('session-a', 'The queued model change failed.');
+    emit('session-a', 'The queued model change failed again.');
+    emit('session-b', 'The queued model change failed.');
+    const toasts = TestBed.inject(ToastService).toasts();
+    expect(toasts).toHaveLength(2);
+    expect(toasts[0]).toMatchObject({ key: 'model-change:session-a', type: 'error', repeatCount: 2,
+      text: 'The queued model change failed again.', action: { label: 'Show session' } });
+    toasts[0].action!.run();
+    expect(select).toHaveBeenCalledWith('session-a');
+    expect(navigate).toHaveBeenCalledWith(['/']);
+  });
+
+  it('folds an unavailable model into one toast across every session that hit it', () => {
+    const emit = (instanceId: string, requestedModel: string, savedSettingsUpdated: boolean) => output.next({ instanceId,
+      message: { id: `${instanceId}-${requestedModel}`, timestamp: Date.now(), type: 'system',
+        content: savedSettingsUpdated ? `${instanceId} saved settings` : `${instanceId} fell back`,
+        metadata: { kind: 'model-selection-degraded', fallbackKind: 'default', provider: 'antigravity',
+          requestedModel, savedSettingsUpdated } } });
+    emit('session-a', 'Gemini 3.8 Flash (Medium)', true);
+    // Sessions that started alongside read the old value and changed nothing; they only add to the count.
+    emit('session-b', 'Gemini 3.8 Flash (Medium)', false);
+    emit('session-c', 'Gemini 3.8 Flash (Medium)', false);
+    emit('session-d', 'Gemini 3.8 Flash (High)', false);
+    const toasts = TestBed.inject(ToastService).toasts();
+    expect(toasts).toHaveLength(2);
+    expect(toasts[0]).toMatchObject({ key: 'model-unavailable:antigravity:Gemini 3.8 Flash (Medium)',
+      type: 'warning', repeatCount: 3, text: 'session-a saved settings', action: { label: 'Show session' } });
+    expect(toasts[1]).toMatchObject({ key: 'model-unavailable:antigravity:Gemini 3.8 Flash (High)', type: 'error' });
+    toasts[0].action!.run();
+    expect(select).toHaveBeenCalledWith('session-c');
+  });
 
   it('does not raise an error toast when a retired model was replaced by its equivalent', () => {
     output.next({ instanceId: 'session-a', message: { id: 'equivalent', timestamp: Date.now(), type: 'system',

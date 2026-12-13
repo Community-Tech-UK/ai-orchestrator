@@ -7,6 +7,7 @@ import { getRLMDatabase } from '../persistence/rlm-database';
 import { getWorkAdmission } from '../work-admission/work-admission';
 import { isRunningHelperAgent } from '../work-admission/helper-admission';
 import { registerCleanup } from '../util/cleanup-registry';
+import { getGracefulShutdownManager, ShutdownPriority } from '../process/graceful-shutdown';
 import { getAutomationEvents } from '../automations/automation-events';
 import { getLoopCoordinator } from '../orchestration/loop-coordinator';
 import { getCampaignCoordinator } from '../orchestration/campaign-coordinator';
@@ -54,6 +55,9 @@ export function initializeGlobalPauseRuntime(manager: InstanceManager): GlobalPa
       catch { service.voidTarget(entry.targetId, 'queue-run-removed'); }
     }
   }));
+  // Before the sessions are taken down, so a Resume that is still running reads the quit as a quit (LT-1332).
+  getGracefulShutdownManager().register({ name: 'global-pause-stop-resume', priority: ShutdownPriority.SESSION_SYNC, budgetMs: 500,
+    handler: () => service.beginShutdown() });
   registerCleanup(() => { watcher.close(); service.shutdown(); service.off('state-changed', refire); unregisterCounter(); unregisterLoopCounter(); for (const cleanup of listeners) cleanup(); admission.off('admission-changed', refresh); admission.dispose(); });
   return service;
 }

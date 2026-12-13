@@ -11,6 +11,8 @@ vi.mock('./provider-account-events', () => ({ emitProviderAccountEvent: (event: 
 
 import { AccountFailoverCoordinator, currentAccountProfileId, FRESH_QUOTA_TIMEOUT_MS, SETTLE_WAIT_MS, type AccountFailoverParams } from './account-failover-coordinator';
 import type { AccountQuotaEvidence } from './provider-account-selector';
+import { quotaEvidenceFromSnapshot } from './account-quota-evidence';
+import type { ProviderQuotaSnapshot } from '../../../shared/types/provider-quota.types';
 import { ProviderAccountStore } from './provider-account-store';
 import type { ProviderAccountBindingService } from './provider-account-binding-service';
 
@@ -32,6 +34,8 @@ interface Harness {
   bindingStates: Record<string, AccountBindingStatus['state']>;
   clock: { now: number };
   quota: Record<string, AccountQuotaEvidence>;
+  /** When set for a profile, its evidence is read from this snapshot for the session's model, as in production. */
+  snapshots: Record<string, ProviderQuotaSnapshot>;
   parkedSince: Map<string, number>;
   refreshed: string[];
   /** Runs when the coordinator asks for fresh usage; may update `quota`. */
@@ -56,6 +60,7 @@ function harness(overrides: Partial<ProviderAccountPoolPolicy> = {}, profiles = 
     bindingStates: {},
     clock: { now: 10_000 },
     quota: {},
+    snapshots: {},
     parkedSince: new Map<string, number>(),
     refreshed: [],
     onRefresh: async () => undefined,
@@ -79,7 +84,9 @@ function harness(overrides: Partial<ProviderAccountPoolPolicy> = {}, profiles = 
     bindings: () => bindings,
     getParkedProfileIds: () => state.parked,
     getParkedSince: () => state.parkedSince,
-    getQuotaEvidence: (_provider, id) => state.quota[id] ?? null,
+    getQuotaEvidence: (_provider, id, model) => (state.snapshots[id]
+      ? quotaEvidenceFromSnapshot(state.snapshots[id], model)
+      : state.quota[id] ?? null),
     refreshQuotaEvidence: async (_provider, id) => {
       state.refreshed.push(id);
       await state.onRefresh(id);
@@ -137,6 +144,26 @@ describe('AccountFailoverCoordinator', () => {
     expect(h.resent).toEqual([{ id: 'i1', prompt: 'keep going' }]);
     expect(h.notified).toEqual([expect.objectContaining({ kind: 'account-switched' })]);
     expect(events.map((event) => event.event)).toContain('account_failover_performed');
+  });
+
+  it('picks an account whose only spent allowance is Fable for an Opus session, never for a Fable one (LT-1327)', async () => {
+    const pct = (id: string, used: number) => ({ kind: 'rolling-window' as const, id, label: id, unit: 'percent' as const, used, limit: 100, remaining: 100 - used, resetsAt: null });
+    const cases = [['opus', 'max-b'], ['claude-fable-5-2', 'max-c']] as const;
+    // Also when the fresh re-check fails and the usage held before it is used instead.
+    for (const [[model, target], recheckFails] of cases.flatMap((c) => [[c, false], [c, true]] as const)) {
+      const h = harness();
+      if (recheckFails) h.onRefresh = async (id) => { delete h.snapshots[id]; };
+      addInstance(h, 'i1');
+      // max-b holds a stale stop from before its latest usage reply, which shows only Fable spent.
+      h.parked = ['legacy', 'max-b'];
+      h.parkedSince = new Map([['max-b', 1_000]]);
+      h.snapshots['max-b'] = {
+        provider: 'claude', takenAt: 5_000, source: 'admin-api', ok: true,
+        windows: [pct('claude.5h', 10), pct('claude.weekly', 60), pct('claude.weekly-fable', 100)],
+        usageAccess: { ordinaryUsageAllowed: null, creditsAvailable: null },
+      };
+      expect(await h.coordinator.perform(params('i1', { model }))).toMatchObject({ outcome: 'switched', toProfileId: target });
+    }
   });
 
   it('describes a sign-out as a sign-out, not a usage limit, in the handoff and its notices', async () => {
