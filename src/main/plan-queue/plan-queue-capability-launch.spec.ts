@@ -38,12 +38,36 @@ describe('coordinator-owned capability run launch', () => {
       config: { capabilityRepairId: repair.id, capabilityRepairAccountRules: repair.accountRules, relaxSettings: false,
         routing: repair.config.routing, verifierGates: ['npm run plan-checks', 'npm run source-check'], postMergeGate: ['npm run plan-post', 'npx tsc --noEmit', 'npm run typecheck:spec'] } });
     expect(run.config.capabilityRepairRepository).toBeUndefined();
+    expect(run.config.linearRunSession).toBeUndefined();
     expect(store.listItems(run.id)).toHaveLength(1);
     expect(store.listItems(run.id)[0]).toMatchObject({ sourceRef: repair.planPath, state: 'queued' });
     expect(preflightResumedRun).toHaveBeenCalledWith(expect.objectContaining({ config: expect.objectContaining({ baseBranch: repair.config.baseBranch }) }), expect.any(Function));
     await launchCapabilityRun(coordinator, store.capabilities.get(repair.id)!, () => true);
     expect(store.listActiveRuns()).toHaveLength(2);
     expect(store.listItems(run.id)).toHaveLength(1);
+  });
+
+  it.each([
+    ['for a job from a run of Linear tickets', 'tickets' as const, {}],
+    ['for a job from a run a Linear run session started', 'plans' as const, { linearRunSession: true as const }],
+  ])('runs a repair %s as a Linear run session\'s run, so its sessions get no Linear tools', async (_name, kind, extra) => {
+    const source = coordinator.getRun('source');
+    store.upsertRun({ ...source, id: 'ticket-run', kind, config: { ...source.config, ...extra } });
+    store.upsertItem(newPlanQueueItem('ticket-origin', 'ticket-run', writeDoc('docs/plans/ticket_plan.md', '# Ticket\n'), 1, { state: 'parked' }));
+    const ticketRepair = store.capabilities.attach({ repository: repo, sourceRunId: 'ticket-run', itemId: 'ticket-origin', config: repair.config, gap: { ...repair.gap, capabilityKey: 'ticket-test' },
+      accountRules: repair.accountRules, planDirectory: 'docs/plans', reportedBy: { instanceId: 'worker', role: 'worker', round: 0, at: Date.now() } });
+    await launchCapabilityRun(coordinator, ticketRepair, () => true);
+    expect(coordinator.getRun(store.capabilities.get(ticketRepair.id)!.repairRunId!).config.linearRunSession).toBe(true);
+  });
+
+  it('runs a repair shared with a job from a run of Linear tickets as a Linear run session\'s run, whichever job reported it first', async () => {
+    store.upsertRun({ ...coordinator.getRun('source'), id: 'ticket-run', kind: 'tickets' });
+    store.upsertItem(newPlanQueueItem('ticket-origin', 'ticket-run', coordinator.getItem('origin').sourceRef, 1, { state: 'parked' }));
+    const shared = store.capabilities.attach({ repository: repo, sourceRunId: 'ticket-run', itemId: 'ticket-origin', config: repair.config, gap: repair.gap,
+      accountRules: repair.accountRules, planDirectory: 'docs/plans', reportedBy: { instanceId: 'ticket-worker', role: 'worker', round: 0, at: Date.now() } });
+    expect(shared.id).toBe(repair.id);
+    await launchCapabilityRun(coordinator, store.capabilities.get(repair.id)!, () => true);
+    expect(coordinator.getRun(store.capabilities.get(repair.id)!.repairRunId!).config.linearRunSession).toBe(true);
   });
 
   it('keeps a stable launch intent when preflight fails and reuses it on retry', async () => {
