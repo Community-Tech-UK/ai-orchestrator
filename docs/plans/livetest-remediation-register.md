@@ -1041,8 +1041,11 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1291 | P1 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run needs a rebuilt and restarted Harness (it is the coordinator side).** When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026. When the Tailscale command-line tool refuses to run for Harness (it now answers "only available to users in the admin group" on the main Mac), Harness cannot read its own MagicDNS name, so `remote-nodes pair` hands out bare Tailscale and LAN addresses. The coordinator's TLS certificate is for the MagicDNS name only, so a freshly paired worker rejects every address and reports `unreachable` "No answer from ..." although the server answered. [Detail](#lt-1291) | [LT-1291 detail](#lt-1291) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1292 | P3 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending.** `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026. A computer set up with `install-agent` and `pair` has no allowed working folders, so `run_on_node` fails with `Working directory "/" is not in allowed working directories:` and an empty list. A new computer cannot take a session until `workingDirectories` is hand edited. [Detail](#lt-1292) | [LT-1292 detail](#lt-1292) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1295 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** A Claude session whose main turn had ended was set back to busy by its background helper's own messages and stayed busy until the helper finished, although the main turn was over (no later result set it idle). This is what earlier runs of check 27.2 took for "the turn stays busy until the helper ends". [Detail](#lt-1295) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | This queue branch |
+| LT-1296 | P2 | **FIXED IN SOURCE 11 December 2026 (ships as extension 0.2.66; `main`'s 0.2.65 does not contain it), unit-tested; NOT YET LIVE VERIFIED on `windows-pc`.** The inventory alarm now releases a locked site whose written values this worker never knew once no open tab carries it (`releaseUnheldSecretSites`, `resources/browser-extension/background.js`); live check is checks 1, 3, 6 and 7 of the agent portal sign-in live test, which need the 0.2.65 extension on `windows-pc`. Original report: **REPRODUCED LIVE 8 and 10 December 2026.** A site's secret protection never lifts once the extension has lost its record of the typed values, even with no tab open on the site. On `windows-pc` MultiQuote, every new tab is born locked, `request_credential_access` is refused (`target_secret_protected`), and no agent can sign in until James approves `recover_secret_observation`. Unattended evening runs cannot sign in there. [Detail](#lt-1296) | [Agent portal sign-in live checks, 10 December 2026 run](2026-12-05-agent-portal-sign-in_livetest.md#evidence--10-december-2026-run-3) | Separate repair |
 | LT-1297 | P1 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** In the phone app, the Loops and Plan queue lists asked the desktop for their list again every time the previous answer arrived, without end (about 400 requests a second), and a loop's page stayed on "Loading loop…" for good, so the phone could not stop, pause or resume a loop. [Detail](#lt-1297) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | This queue branch |
 | LT-1298 | P3 | **OPEN, reproduced 10 December 2026.** In the phone app, finished loops and Plan Queue runs still show enabled Pause, Resume and Cancel or Stop buttons, and a running one shows Pause and Resume together, so Cancel on a completed run still asks "Cancel the whole run?". [Detail](#lt-1298) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Not started |
+| LT-1305 | P3 | **FIXED AND VERIFIED LIVE 11 December 2026 (test Mac copy, this branch's build then numbered 0.2.65, now 0.2.66).** `find_or_open` of a fixture page followed at once by `stand-in-fill` returned `filled: true`; the fill now goes out as the session that holds the tab (`fillStandInForLiveTest`). Original report: **REPRODUCED LIVE 11 December 2026.** The live-test `stand-in-fill` control is refused (`fill_failed:browser_tab_held_by_another_session`) for 30 minutes after any session command on the fixture tab, including the `find_or_open` that the control's own live-test document says to open the tab with. [Detail](#lt-1305) | [Agent portal sign-in live checks, 11 December 2026 run](2026-12-05-agent-portal-sign-in_livetest.md#evidence--11-december-2026-run-4) | Separate repair |
+| LT-1306 | P3 | **FIXED AND VERIFIED LIVE 11 December 2026 (test Mac copy, this branch's build then numbered 0.2.65, now 0.2.66).** Fill then `close-tab` of a fixture page at `/signin.html` returned `closed: true` (`closeTestBrowserPage` falls back to the one page on a bare origin). Original report: **REPRODUCED LIVE 11 December 2026.** The live-test `close-tab` control cannot close a tab after `stand-in-fill`: the store keeps only the page's origin for a protected tab, the worker matches pages by exact address, so a fixture page at `/signin.html` answers `worker_refused:test_browser_page_not_found`. Only a fixture served at `/` can be closed. [Detail](#lt-1306) | [Agent portal sign-in live checks, 11 December 2026 run](2026-12-05-agent-portal-sign-in_livetest.md#evidence--11-december-2026-run-4) | Separate repair |
 | LT-1302 | P1 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested and live checked on a test-Mac copy with a disposable Windows worker (with LT-1304); not yet landed.** When the computer running a Plan Queue job on another computer drops mid-turn, the job was never held as away: stopping the lost worker session threw, so the job stayed "working" with no worker until Harness restarted. Original report: reproduced live 10 December 2026 (worker cut off mid-turn). About 90 seconds after the cut the in-flight call is aborted, the session settles to idle and the queue sees a finished turn with no report; the reminder cannot be sent, then the queue's stop of the session on the lost computer fails (`Node not connected`) and the step that marks the job away never runs. [Detail](#lt-1302) |  [LT-1302 detail](#lt-1302) | [Plan Queue jobs on other computers, 11 December 2026 run](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc) |
 | LT-1304 | P1 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested and live checked on a test-Mac copy with a disposable Windows worker (with LT-1302); not yet landed.** A Plan Queue job held because its computer went away never carried on here after ten minutes: the scheduler started the held job every 5 seconds, each start found the computer away and held it again, and every hold restarted the 15-second away check, so the check never ran. Original report: reproduced live 10 December 2026. 244 queued to preparing to queued flips in 20 minutes on one held job, still held 12 minutes after the computer went away. [Detail](#lt-1304) |  [LT-1304 detail](#lt-1304) | [Plan Queue jobs on other computers, 11 December 2026 run](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc) |
 | LT-1307 | P2 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested; live re-run recorded in the livetest document; not yet landed.** A worker on another computer that writes a report file the queue cannot use (a field of the wrong type, such as `as_built` as a list) is reminded to call `plan_queue_report_ready`, a tool that computer does not have, with no mention of the report file or of what was wrong, so it never corrects the file and the job is parked after two reminders ("the worker ended its turn without reporting its work ready"). Reproduced live 11 December 2026 on a Codex worker on the Windows PC. [Detail](#lt-1307) |  [LT-1307 detail](#lt-1307) | [Plan Queue jobs on other computers, 11 December 2026 round 2](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-round-2-queue-worker-test-mac-copy-with-the-new---remote-checks-worker) |
@@ -18838,6 +18841,105 @@ On a test-Mac copy with a disposable Windows worker, a Plan Queue job (worker Co
 ### Required behaviour and acceptance
 
 A job on another computer is reminded about its report file: the reminder names the file and says what was wrong with the last one (not valid JSON, or the fields and why), and does not mention the tool. The first prompt says `as_built` and each deferred-check field are text. Acceptance: the specs in `plan-queue-worker-report.spec.ts`, `plan-queue-remote-turns.spec.ts` and `plan-queue-prompts-direct-changes.spec.ts`; and live, a Windows worker whose first report has a wrong-typed field is reminded with the reason, rewrites the file and the job carries on to checking.
+
+
+## LT-1296
+
+### LT-1296 — a locked site stays locked after every tab on it is closed
+
+**Status: FIXED IN SOURCE 11 December 2026 (ships as extension 0.2.66; `main`'s 0.2.65 does not contain it), unit-tested in `browser-secret-auto-release.spec.ts`; NOT YET LIVE VERIFIED on `windows-pc` (the new extension is not there yet). Reproduced live 8 and 10 December 2026 (windows-pc, extension 0.2.64).**
+
+Origin: [agent portal sign-in checks 1, 3, 6 and 7](2026-12-05-agent-portal-sign-in_livetest.md), 10 December 2026 evidence run.
+
+### Observed behaviour
+
+`windows-pc`, extension 0.2.64, worker build `c355faf7`. MultiQuote has been locked since the 6 December
+evening fills. On 10 December at 21:09 `browser.find_or_open` of the sign-in page opened a tab that was
+`secret_tainted` at once ("Secret-filled tab"); `browser.snapshot` on it was refused and
+`browser.request_credential_access` was refused (`target_secret_protected`), so no `vaultItemRef` and no fill. A
+second protected MultiQuote tab (`...:771609296`) was already open, left by an unattended run that hit the same
+lock (it opened after the 8 December run and is not from this session). Both tabs were closed with
+`browser.close_tab`; after 60 seconds a fresh `find_or_open` again gave a tab born `secret_tainted`, and a snapshot
+gave the standard refusal. Nothing but `recover_secret_observation` (an approval from James in Harness) clears it.
+Sell2Wales was signed in by an unattended run in the same window (two closed Sell2Wales response tabs), so the lock is
+per site and the unattended runs that need MultiQuote are the ones stuck.
+
+### Root cause
+
+Read from source; the loss of the value record is inferred, not read live (nothing can read the extension's state
+without breaking the protection). The taint (`secretTaintedOrigins`) is persisted in `chrome.storage.local`. The
+written-value checks that let a site release live in memory and `chrome.storage.session`
+(`resources/browser-extension/background.js`, `secretValueChecks`), which a reload, update or Chrome restart
+clears. `autoReleaseSecretProtectionLocked` returns false when `!secretValuesKnown(origin)`, and it runs only from
+`releaseSecretProtectionIfClear`, before an observation command on a tab. So a site locked before the 7 December
+reload to 0.2.64 has no record, can never pass the check, and every later tab on the origin inherits the origin
+taint. Closing tabs changes nothing, because release is only ever tried when a tab is read.
+
+### Required behaviour and acceptance
+
+A site whose values this worker does not know must not stay locked for good when nothing can still be holding them.
+The written values lived only in the page that was filled, so once no tab that carried the lock remains open (and no
+other tab has a protected frame from the site), the origin can be released, either when the worker starts or when a
+tab opened after that is first read. Acceptance: a unit test with taint present, no value record and no open tab on
+the origin releases the origin; one with a still-open locked tab does not. Live on `windows-pc`: with a site locked
+before an extension reload, close every tab on it, open a fresh tab, and `request_credential_access` then
+`fill_credential` work with no `recover_secret_observation` request.
+
+## LT-1305
+
+### LT-1305 — `stand-in-fill` is refused while a session holds the tab
+
+**Status: FIXED AND VERIFIED LIVE 11 December 2026 (test Mac copy, disposable worker, Chrome for Testing 159, this branch's build then numbered 0.2.65, now 0.2.66): `find_or_open` then `stand-in-fill` straight away returned `filled: true`. Reproduced live 11 December 2026 on extension 0.2.64.**
+
+Origin: [agent portal sign-in check 4](2026-12-05-agent-portal-sign-in_livetest.md), 11 December 2026 evidence run.
+
+### Observed behaviour
+
+A fixture tab opened with `browser.find_or_open` (the opening step in the control's own live-test document) was refused by
+`liveTestBrowserChromeControl({action: 'stand-in-fill', ...})` with `chrome_control_refused:fill_failed:browser_tab_held_by_another_session`,
+on every attempt for the next 30 minutes (tested every 5 seconds for 2 minutes, then again after 30 minutes). The same
+control succeeded (`filled: true`) on the first attempt made after the 30 minutes had passed since the last session command on the
+tab, three times (127.0.0.1:8777 at 05:32, localhost:8777 at 06:12, 127.0.0.1:8778 at 06:47).
+
+### Root cause
+
+From source, matching the observation: the extension keeps a per-tab session claim with a 30 minute lease
+(`resources/browser-extension/browser-session-claims.js`, `authorize`: a held tab refuses a command whose `sessionOwner` differs,
+and an undefined owner differs). The control calls `fillStandInForLiveTest` → `driverTypeForTarget`, which sends the `type`
+command with no session owner, so any claim made by the session that opened or read the tab blocks it until it expires.
+
+### Required behaviour and acceptance
+
+The control must work on a tab a session has opened or read, in the same minute: either send the command as the tab's current
+owner or say plainly in the control's document that the tab must be opened by a route that makes no claim. Acceptance: on a
+disposable worker, `find_or_open` of a fixture page followed at once by `stand-in-fill` returns `filled: true`; a spec covers
+the claimed-tab case.
+
+## LT-1306
+
+### LT-1306 — `close-tab` cannot close a protected fixture tab whose page is not at the origin root
+
+**Status: FIXED AND VERIFIED LIVE 11 December 2026 (test Mac copy, disposable worker, this branch's build then numbered 0.2.65, now 0.2.66): fill then `close-tab` of a fixture page at `/signin.html` returned `closed: true`. Reproduced live 11 December 2026.**
+
+Origin: [agent portal sign-in check 4](2026-12-05-agent-portal-sign-in_livetest.md), 11 December 2026 evidence run.
+
+### Observed behaviour
+
+After `stand-in-fill` on `http://localhost:8777/signin.html`, `liveTestBrowserChromeControl({action: 'close-tab', ...})` for that tab
+answered `chrome_control_refused:worker_refused:test_browser_page_not_found` while the page was open (a `type` probe on the same tab
+reached the page). With the fixture served at `http://127.0.0.1:8778/` the same sequence closed the tab (`closed: true`).
+The tab's row in `list_targets` also shows the address cut to the origin (`http://localhost:8777/`).
+
+### Root cause
+
+From source: a protected tab's stored address is its origin only, and the worker closes "the one page with this exact address"
+(`closeTestBrowserPage`, `src/worker-agent/worker-test-browser-control.ts`, `sameAddress`), so the full page address never matches.
+
+### Required behaviour and acceptance
+
+Closing a protected fixture tab must work wherever its page lives. Either match on origin plus the tab's own Chrome tab id, or
+document that fixture pages must be at `/` and refuse earlier with a clear reason. Acceptance: fill then close of a fixture page at
+`/signin.html` closes the tab; a spec covers a protected tab with a masked address.
 
 ## LT-1308
 

@@ -7,13 +7,14 @@ import { BrowserExtensionContactState } from './browser-extension-contact-state'
 
 describe('session ownership on mixed extension versions', () => {
   for (const channel of ['local', 'remote'] as const) {
-    for (const extensionVersion of ['0.2.52', '0.2.54']) {
-      it(`${channel}: ${extensionVersion} ${extensionVersion === '0.2.54' ? 'enforces' : 'cannot bypass'} a cached target's owner`, async () => {
+    for (const extensionVersion of ['0.2.52', '0.2.54', '0.2.67']) {
+      it(`${channel}: ${extensionVersion} ${extensionVersion === '0.2.52' ? 'cannot bypass' : 'enforces'} a cached target's owner`, async () => {
         const store = new BrowserExtensionCommandStore();
         const contactState = new BrowserExtensionContactState();
         const queueKey = channel === 'local' ? 'local' : 'node:TEST_NODE_PLACEHOLDER';
+        const onReceived = vi.fn();
         const pending = withBrowserSession('/tmp', 'SESSION_PLACEHOLDER', () => store.sendCommand({
-          queueKey, command: 'snapshot', target: { tabId: 7 },
+          queueKey, command: 'snapshot', target: { tabId: 7 }, onReceived,
         }));
         const refused = extensionVersion === '0.2.52'
           ? expect(pending).rejects.toThrow('browser_extension_session_claims_unavailable') : undefined;
@@ -44,6 +45,9 @@ describe('session ownership on mixed extension versions', () => {
           expect(command).toBeNull();
         } else {
           expect(command).toMatchObject({ command: 'snapshot', sessionOwner: expect.any(String) });
+          // Only an extension that checks the tab's holder before acknowledging lets the receipt vouch for it.
+          store.markReceived(queueKey, (command as { id: string }).id);
+          expect(onReceived).toHaveBeenCalledWith({ holdChecked: extensionVersion === '0.2.67' });
           store.resolveCommand({ queueKey, commandId: (command as { id: string }).id, ok: true, result: { done: true } });
           await pending;
         }

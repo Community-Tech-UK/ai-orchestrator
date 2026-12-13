@@ -100,6 +100,22 @@ export interface BrowserExtensionTabAttachOptions {
   extensionInstanceId?: string;
 }
 
+/** Re-attach under the same node and Chrome profile as the tab being refreshed. */
+export function refreshTabAttachOptions(
+  attachment: BrowserExistingTabAttachment,
+): BrowserExtensionTabAttachOptions | undefined {
+  if (!attachment.nodeId && !attachment.nodeName && !attachment.extensionInstanceId) {
+    return undefined;
+  }
+  return {
+    ...(attachment.nodeId ? { nodeId: attachment.nodeId } : {}),
+    ...(attachment.nodeName ? { nodeName: attachment.nodeName } : {}),
+    ...(attachment.extensionInstanceId
+      ? { extensionInstanceId: attachment.extensionInstanceId }
+      : {}),
+  };
+}
+
 export class BrowserExtensionTabStore {
   private static instance: BrowserExtensionTabStore | null = null;
   private readonly targetRegistry: BrowserTargetRegistry;

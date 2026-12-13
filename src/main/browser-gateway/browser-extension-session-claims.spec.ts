@@ -15,6 +15,7 @@ function harness() {
     storage, now: () => now, leaseMs: 30_000,
   }) as {
     authorize: (command: Record<string, unknown>) => Promise<void>;
+    heldByAnotherSession: (command: Record<string, unknown>) => Promise<boolean>;
     rememberOpened: (command: Record<string, unknown>, result: unknown) => Promise<void>;
     forget: (tabId: number) => Promise<void>;
   };
@@ -50,6 +51,19 @@ describe('shared Chrome session tab claims', () => {
     await expect(claims.authorize(command('SESSION_B_PLACEHOLDER', 8))).rejects.toThrow(/browser_tab_held/);
     await claims.forget(8);
     await expect(claims.authorize(command('SESSION_B_PLACEHOLDER', 8))).resolves.toBeUndefined();
+  });
+
+  it('answers who holds a tab before the command is queued, without claiming it', async () => {
+    const fixture = harness();
+    const claims = fixture.make();
+    await expect(claims.heldByAnotherSession(command('SESSION_B_PLACEHOLDER'))).resolves.toBe(false);
+    await expect(claims.authorize(command('SESSION_A_PLACEHOLDER'))).resolves.toBeUndefined();
+    await expect(claims.heldByAnotherSession(command('SESSION_A_PLACEHOLDER'))).resolves.toBe(false);
+    await expect(claims.heldByAnotherSession(command('SESSION_B_PLACEHOLDER'))).resolves.toBe(true);
+    await expect(claims.heldByAnotherSession(command(undefined))).resolves.toBe(true);
+    await expect(claims.heldByAnotherSession({ command: 'open_tab' })).resolves.toBe(false);
+    fixture.later(30_001);
+    await expect(claims.heldByAnotherSession(command('SESSION_B_PLACEHOLDER'))).resolves.toBe(false);
   });
 
   it('does not let a rejected claim poison later work on another tab', async () => {
