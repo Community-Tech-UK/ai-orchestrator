@@ -389,10 +389,15 @@ describe('browser extension assets', () => {
     // A viewport set or read on a page that refuses script injection (an error page, about:blank) reads the
     // size through the debugger session instead of failing a correct emulation as a 0x0 mismatch.
     '0.2.65': '7247faaa3727',
-    // 0.2.66 is taken by the unmerged agent portal sign-in branch.
-    // LT-1318: a tab another session holds is refused before the receipt, so a receipt from this version tells
-    // Harness no other session held the tab, and only then may a slow read answer from the cached copy.
+    // LT-1296: a protected site whose written values this worker never knew (locked before a reload or update) is
+    // released by the inventory alarm once no open tab carries it, instead of staying locked for good.
+    '0.2.66': 'f4e9cb0648f5',
+    // LT-1318 alone (never published on its own): a tab another session holds is refused before the receipt, so a
+    // receipt from this version tells Harness no other session held the tab, and only then may a slow read answer
+    // from the cached copy.
     '0.2.67': 'c0c610ed587d',
+    // 0.2.66 and 0.2.67 together, as merged into main.
+    '0.2.68': 'c7ebfc490114',
   };
 
   it('ships each background bundle under its own manifest version', () => {

@@ -47,6 +47,32 @@ describe('closeTestBrowserPage', () => {
     expect(calls.map((call) => call.method)).toEqual(['Target.getTargets']);
   });
 
+  it('closes the one page on a bare origin when the tab is protected and its full address is hidden', async () => {
+    const { cdp, calls } = fakeCdp((call) => call.method === 'Target.getTargets'
+      ? { targetInfos: [page('t1', 'about:blank'), page('t2', 'http://localhost:9/signin.html'), page('t3', 'http://127.0.0.1:9/other.html')] }
+      : { success: true });
+    await expect(closeTestBrowserPage(cdp, 'http://localhost:9/')).resolves.toEqual({ action: 'close_tab', closed: true });
+    expect(calls.at(-1)).toMatchObject({ method: 'Target.closeTarget', params: { targetId: 't2' } });
+  });
+
+  it('prefers the exact page over the origin fallback, and refuses several pages on a bare origin', async () => {
+    const exact = fakeCdp((call) => call.method === 'Target.getTargets'
+      ? { targetInfos: [page('t1', 'http://localhost:9/'), page('t2', 'http://localhost:9/b.html')] }
+      : { success: true });
+    await closeTestBrowserPage(exact.cdp, 'http://localhost:9/');
+    expect(exact.calls.at(-1)).toMatchObject({ params: { targetId: 't1' } });
+
+    const several = fakeCdp(() => ({ targetInfos: [page('t1', 'http://localhost:9/a.html'), page('t2', 'http://localhost:9/b.html')] }));
+    await expect(closeTestBrowserPage(several.cdp, 'http://localhost:9/')).rejects.toMatchObject({ code: 'test_browser_page_ambiguous' });
+    expect(several.calls.map((call) => call.method)).toEqual(['Target.getTargets']);
+  });
+
+  it('does not fall back to the origin for an address that has a path', async () => {
+    const { cdp, calls } = fakeCdp(() => ({ targetInfos: [page('t1', 'http://localhost:9/b.html')] }));
+    await expect(closeTestBrowserPage(cdp, 'http://localhost:9/a.html')).rejects.toMatchObject({ code: 'test_browser_page_not_found' });
+    expect(calls.map((call) => call.method)).toEqual(['Target.getTargets']);
+  });
+
   it('refuses an address that is not a URL', async () => {
     const { cdp } = fakeCdp(() => ({ targetInfos: [page('t1', 'http://127.0.0.1:9/a')] }));
     await expect(closeTestBrowserPage(cdp, 'not a url')).rejects.toMatchObject({ code: 'test_browser_page_not_found' });

@@ -18,6 +18,8 @@ import { WorkerNodeRegistry } from '../remote-node/worker-node-registry';
 import type { FillControlReadback } from './browser-fill-plan-executor';
 import type { BrowserNetworkRequestEntry } from './puppeteer-browser-driver';
 import { BrowserExtensionContactState } from './browser-extension-contact-state';
+import type { BrowserAgentTabLedger } from './browser-agent-tab-ledger';
+import { currentBrowserSessionOwner, setBrowserSessionUserDataPathProvider } from './browser-session-context';
 
 /**
  * `makeService()`'s default driver mocks (browser-gateway-service.test-helpers.ts)
@@ -2210,6 +2212,56 @@ describe('BrowserGatewayService credentials', () => {
           credentialProtection: 'password',
         }),
       }));
+    });
+
+    it('sends every command as the session that holds the tab, so a held fixture tab is not refused (LT-1305)', async () => {
+      setBrowserSessionUserDataPathProvider(() => '/tmp/aio-lt-1305-user-data');
+      try {
+        const owners: Array<{ command: string; owner: string | undefined }> = [];
+        const extensionCommandStore = portalExtensionCommandStore();
+        const base = extensionCommandStore.sendCommand.getMockImplementation()!;
+        extensionCommandStore.sendCommand.mockImplementation(async (req) => {
+          owners.push({ command: req.command, owner: currentBrowserSessionOwner() });
+          return base(req);
+        });
+        const { service } = makeService({
+          extensionCommandStore,
+          extensionContactState: extensionContactState('0.2.18'),
+          existingTab: sharedPortalTab(),
+        });
+        (service as unknown as { agentTabs: BrowserAgentTabLedger }).agentTabs
+          .recordOpened('existing-tab:7:42:target', 'instance-holder');
+
+        await service.fillStandInForLiveTest('existing-tab:7:42', 'existing-tab:7:42:target', '#pass', 'stand-in-value', vi.fn());
+
+        expect(owners.map((entry) => entry.command)).toEqual(['snapshot', 'type']);
+        expect(owners[0]!.owner).toMatch(/^[0-9a-f]{64}$/);
+        expect(new Set(owners.map((entry) => entry.owner)).size).toBe(1);
+      } finally {
+        setBrowserSessionUserDataPathProvider(undefined);
+      }
+    });
+
+    it('sends as no session when no session is known to hold the tab', async () => {
+      setBrowserSessionUserDataPathProvider(() => '/tmp/aio-lt-1305-user-data');
+      try {
+        const owners: Array<string | undefined> = [];
+        const extensionCommandStore = portalExtensionCommandStore();
+        const base = extensionCommandStore.sendCommand.getMockImplementation()!;
+        extensionCommandStore.sendCommand.mockImplementation(async (req) => {
+          owners.push(currentBrowserSessionOwner());
+          return base(req);
+        });
+        const { service } = makeService({
+          extensionCommandStore,
+          extensionContactState: extensionContactState('0.2.18'),
+          existingTab: sharedPortalTab(),
+        });
+        await service.fillStandInForLiveTest('existing-tab:7:42', 'existing-tab:7:42:target', '#pass', 'stand-in-value', vi.fn());
+        expect(owners).toEqual([undefined, undefined]);
+      } finally {
+        setBrowserSessionUserDataPathProvider(undefined);
+      }
     });
 
     it('types nothing when the caller refuses the live origin', async () => {

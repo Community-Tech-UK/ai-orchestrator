@@ -5,9 +5,8 @@ import type { BrowserExtensionCommandName,
 import type { BrowserExtensionCommandReceipt } from './browser-extension-command-delivery';
 import { BROWSER_EXTENSION_CHANNEL_RECOVERY_WAIT_MS,
   browserExtensionQueueKeyForNode } from './browser-extension-command-store';
-import type { BrowserExtensionTabAttachOptions,
-  BrowserExtensionTabStore } from './browser-extension-tab-store';
-import { extensionCommandTargetForAttachment } from './browser-extension-tab-store';
+import type { BrowserExtensionTabStore } from './browser-extension-tab-store';
+import { extensionCommandTargetForAttachment, refreshTabAttachOptions } from './browser-extension-tab-store';
 import type { BrowserGrantStore } from './browser-grant-store';
 import type { BrowserApprovalStore } from './browser-approval-store';
 import type { BrowserGatewayResultInput } from './browser-gateway-result';
@@ -698,22 +697,6 @@ export class BrowserExistingTabOperations {
       ? this.deps.extensionTabStore.attachTab(input, options)
       : this.deps.extensionTabStore.attachTab(input);
   }
-}
-
-/** Re-attach under the same node and Chrome profile as the tab being refreshed. */
-function refreshTabAttachOptions(
-  attachment: BrowserExistingTabAttachment,
-): BrowserExtensionTabAttachOptions | undefined {
-  if (!attachment.nodeId && !attachment.nodeName && !attachment.extensionInstanceId) {
-    return undefined;
-  }
-  return {
-    ...(attachment.nodeId ? { nodeId: attachment.nodeId } : {}),
-    ...(attachment.nodeName ? { nodeName: attachment.nodeName } : {}),
-    ...(attachment.extensionInstanceId
-      ? { extensionInstanceId: attachment.extensionInstanceId }
-      : {}),
-  };
 }
 
 function extensionCommandCallerTimeoutMs(executionTimeoutMs: number): number {

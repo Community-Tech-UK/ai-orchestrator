@@ -196,6 +196,7 @@ import { stageBrowserUploadOnNode } from './browser-remote-upload-staging';
 import { BrowserTargetDiscoveryOperations } from './browser-target-discovery-operations';
 import { BrowserCloseTabOperations } from './browser-close-tab-operations';
 import { BrowserAgentTabLedger } from './browser-agent-tab-ledger';
+import { withBrowserSessionOfInstance } from './browser-session-context';
 import type { BrowserLiveTestPressInterruption } from './browser-live-test-press-interruption';
 import { BrowserProtectedTabHygiene } from './browser-protected-tab-hygiene';
 import type { BrowserTargetPreflightResult } from './browser-target-preflight';
@@ -1966,9 +1967,15 @@ export class BrowserGatewayService {
     )) {
       throw new Error('shared_tab_secure_credential_fill_unavailable');
     }
-    const origin = await this.refreshTargetOrigin(profileId, targetId);
-    assertOrigin(origin);
-    await this.driverTypeForTarget(profileId, targetId, selector, value, origin, 'password');
+    // The extension refuses a command with no session owner on a tab a session holds (30 minute lease), and a session
+    // that opened or read the fixture tab holds it. Send as that session, the way the session's own commands go (LT-1305).
+    const holder = this.agentTabs.get(targetId)?.lastUsedBy;
+    const fill = async (): Promise<void> => {
+      const origin = await this.refreshTargetOrigin(profileId, targetId);
+      assertOrigin(origin);
+      await this.driverTypeForTarget(profileId, targetId, selector, value, origin, 'password');
+    };
+    await (holder ? withBrowserSessionOfInstance(holder, fill) : fill());
   }
 
   /**
