@@ -269,6 +269,7 @@ describe('the next child start', () => {
         }),
       },
       isProviderExcluded: () => false,
+      resolveWorker: () => ({ error: 'No worker computers in this test.' }),
       getRun: id => runs.get(id) ?? null,
     });
   });

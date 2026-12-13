@@ -31,6 +31,7 @@ import { getWorkerNodeConnectionServer } from '../../remote-node/worker-node-con
 import { getWorkerNodeRegistry } from '../../remote-node/worker-node-registry';
 import { remoteClaudeSpawnPolicyFor } from './remote-claude-spawn-policy';
 import { assertRemoteQueuePushGuardSupported } from './remote-queue-push-guard';
+import { assertRemoteLinearRunSupported } from './remote-linear-run';
 import { getLogger } from '../../logging/logger';
 import { codexSandboxMode, configureHardenedAdapter } from './hardened-adapter-config';
 import { createLiveTestQuestionAdapter } from './live-test-question-adapter';
@@ -42,7 +43,7 @@ import { isInstanceSignalFenceDisabled } from '../../instance/lifecycle/signal-f
 import { BaseCliAdapter } from './base-cli-adapter';
 import { isInstanceContainedExecution } from '../../instance/lifecycle/contained-execution-scoping';
 import { isInstanceLinearRun } from '../../instance/lifecycle/linear-run-session-scoping';
-import { canRunLinearTickets, LINEAR_RUN_REMOTE_REFUSAL, linearRunProviderRefusal } from '../../../shared/utils/linear-run-session';
+import { canRunLinearTickets, linearRunProviderRefusal } from '../../../shared/utils/linear-run-session';
 import { claudeLinearDenyRules } from './claude-linear-denials';
 import { assertNoProjectLinearServers, CODEX_APPS_OFF_OVERRIDE } from './codex/codex-linear-servers';
 import { getPermissionRegistry } from '../../orchestration/permission-registry';
@@ -725,8 +726,10 @@ export function createCliAdapter(
   }
 
   // A session working on a Linear ticket gets no Linear tools. Only `LINEAR_RUN_PROVIDERS` can be stripped of them, and
-  // only here, where Harness builds their configuration; a worker builds its own, so such a session stays on this Mac.
-  if (isInstanceLinearRun(effectiveOptions.instanceId)) assertLinearRunPlacement(cliType, runtimeTarget, executionLocation);
+  // only where Harness builds their configuration. A worker builds its own, which only Claude on a worker that
+  // advertises `claudeLinearRun` does (`remote-linear-run.ts`), so any other such session stays on this Mac.
+  const linearRun = isInstanceLinearRun(effectiveOptions.instanceId);
+  if (linearRun) assertLinearRunPlacement(cliType, runtimeTarget);
 
   if (runtimeTarget?.kind === 'local-model') {
     if (executionLocation?.type === 'remote') {
@@ -763,8 +766,11 @@ export function createCliAdapter(
     // them. A worker that does not advertise that would silently drop them, so
     // refuse a policy-bearing session there before any transport exists.
     const capabilities = getWorkerNodeRegistry().getNode(executionLocation.nodeId)?.capabilities;
-    remoteClaudeSpawnPolicyFor(cliType, effectiveOptions, capabilities);
-    assertRemoteQueuePushGuardSupported(effectiveOptions, capabilities);
+    // The flag rides every spawn of this adapter (start, respawn, model change), so the node never builds it without.
+    const remoteOptions = linearRun ? { ...effectiveOptions, linearRun: true } : effectiveOptions;
+    remoteClaudeSpawnPolicyFor(cliType, remoteOptions, capabilities);
+    assertRemoteQueuePushGuardSupported(remoteOptions, capabilities);
+    assertRemoteLinearRunSupported(cliType, remoteOptions, capabilities);
     if (cliType === 'copilot') {
       requireCopilotAccountRoute(effectiveOptions, 'remote');
     }
@@ -772,7 +778,7 @@ export function createCliAdapter(
       requireAccountRoute(effectiveOptions, cliType, 'remote');
     }
     const connection = getWorkerNodeConnectionServer();
-    return new RemoteCliAdapter(connection, executionLocation.nodeId, cliType, effectiveOptions);
+    return new RemoteCliAdapter(connection, executionLocation.nodeId, cliType, remoteOptions);
   }
 
   const hardenedModeRequested = isInstanceHardened(effectiveOptions.instanceId);
@@ -829,16 +835,9 @@ export function createCliAdapter(
   return adapter;
 }
 
-function assertLinearRunPlacement(
-  cliType: CliType,
-  runtimeTarget: UnifiedSpawnOptions['modelRuntimeTarget'],
-  executionLocation: ExecutionLocation | undefined,
-): void {
+function assertLinearRunPlacement(cliType: CliType, runtimeTarget: UnifiedSpawnOptions['modelRuntimeTarget']): void {
   if (runtimeTarget?.kind === 'local-model' || !canRunLinearTickets(cliType)) {
     throw new Error(linearRunProviderRefusal([getCliDisplayName(cliType)]));
-  }
-  if (executionLocation?.type === 'remote') {
-    throw new Error(LINEAR_RUN_REMOTE_REFUSAL);
   }
 }
 

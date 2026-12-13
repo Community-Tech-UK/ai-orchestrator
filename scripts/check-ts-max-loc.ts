@@ -659,6 +659,7 @@ const ALLOWLIST: Record<string, number> = {
   // Raised 990 -> 1060 for the Worker Mode connection report and the
   // registration-answer watchdog (2026-10-21 worker start button plan); the
   // file was already 45 lines past 990. Re-tighten at the next worker split.
+  'src/worker-agent/local-instance-manager.ts': 704, // raised 700 -> 704 (2026-12-13): wiring for a worker session with no Linear tools; the logic is in worker-linear-run.ts
   'src/worker-agent/worker-agent.ts': 1134, // raised 1082 -> 1134 (2026-12-02): wiring for WorkerProviderKey (hold Copilot and Cursor keys); the logic is in worker-provider-key.ts. Earlier: raised 1072 -> 1082 (2026-12-01): wiring for WorkerClaudeToken (mint and hold Claude one-year tokens); the logic is in worker-claude-token.ts. Earlier: raised 1066 -> 1072 (2026-12-01): wiring for the disposable worker's test-owned browser; the logic is in worker-test-browser.ts
   // Added 2026-10-27: Plan Queue never-use check and the Copilot preview for queue
   // seats (699 -> 739). Re-tighten with a split of the routing service.

@@ -161,6 +161,7 @@ const WorkerNodeCapabilitiesSchema = z.object({
   codexThreadCredits: z.literal(1).optional().catch(undefined), // Malformed reads as absent: Codex is refused.
   codexExecSkillsPolicy: z.literal(1).optional().catch(undefined), // Malformed reads as absent: non-chat Codex is refused.
   queuePushGuard: z.literal(1).optional().catch(undefined), // Malformed reads as absent: queue sessions are refused.
+  claudeLinearRun: z.literal(1).optional().catch(undefined), // Malformed reads as absent: a Linear-free remote Claude session is refused.
   queueJobs: z.literal(1).optional().catch(undefined), // Malformed reads as absent: no job is sent there.
   hasBrowserRuntime: z.boolean(),
   hasBrowserMcp: z.boolean(),

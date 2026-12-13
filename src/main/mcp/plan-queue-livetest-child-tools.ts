@@ -7,6 +7,7 @@ export const LivetestChildStartArgsSchema = z.object({
   task: z.string().trim().min(1).max(20_000),
   name: z.string().trim().min(1).max(80).optional(),
   model: z.string().trim().min(1).max(100).optional(),
+  node: z.string().trim().min(1).max(200).optional(),
   approve_tools: z.array(z.enum(LIVETEST_CHILD_APPROVABLE_TOOLS)).min(1).max(LIVETEST_CHILD_APPROVABLE_TOOLS.length).optional(),
 }).strict();
 export const LivetestChildReadArgsSchema = z.object({
@@ -26,7 +27,7 @@ export type LivetestChildRemoveArgs = z.infer<typeof LivetestChildRemoveArgsSche
 
 export const LIVETEST_CHILD_TOOL_SPECS = {
   plan_queue_livetest_child_start: {
-    description: 'Live-test worker or checker only (livetests run or running capability repair): start a disposable hardened (macOS Seatbelt) session in your folder; returns its id at once. Name a provider tested in the jail. Never auto-approved except approve_tools (install_test_browser_extension, restore_test_browser_extension only): the child may then call just those, so a second session can try them. Yours alone, max 2, removed when you end. Refused with a plain reason off-Mac, on a worker computer or for an untested provider.',
+    description: 'Live-test worker or checker only (livetests run or running capability repair): start a disposable hardened (macOS Seatbelt) session in your folder; returns its id at once. Name a provider tested in the jail. Never auto-approved except approve_tools (install_test_browser_extension, restore_test_browser_extension only): the child may then call just those, so a second session can try them. With node (a connected worker computer by name or id) and provider claude: an unjailed Claude session there with no shell, write, web or subagent tools and no ticket-tracker tools (worker must be up to date; no approve_tools). Yours alone, max 2, removed when you end. Refused with a plain reason off-Mac without node, or for an untested provider.',
     inputSchema: z.toJSONSchema(LivetestChildStartArgsSchema),
   },
   plan_queue_livetest_child_read: {

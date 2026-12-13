@@ -423,7 +423,7 @@ describe('Plan Queue tool operations: live-test children', () => {
       getInstance: (id: string) => (id === 'child' && child ? { id, status: 'idle' as const, outputBuffer: [], metadata: { [LIVETEST_CHILD_OWNER_KEY]: 'worker' } } : undefined),
       getAllInstances: () => [], createInstance: vi.fn(), sendInput: vi.fn(), terminateInstance: vi.fn(),
     },
-    getRun: () => null, isProviderExcluded: () => false,
+    getRun: () => null, isProviderExcluded: () => false, resolveWorker: () => ({ error: 'No worker computers in this test.' }),
   });
 
   it('treats a live-test child as queue-spawned (no queue controls), but never an ordinary session', () => {

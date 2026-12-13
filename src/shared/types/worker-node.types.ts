@@ -373,6 +373,8 @@ export interface WorkerNodeCapabilities {
   codexExecSkillsPolicy?: 1;
   /** 1 = `instance.spawn` honours `queuePushGuard` (builds the Plan Queue push guard on this node). Absent on older workers, which would drop it, so queue sessions are refused there. */
   queuePushGuard?: 1;
+  /** 1 = `instance.spawn` honours `linearRun` for Claude (takes Linear's tools away from the session using this node's own Claude configuration). Absent on older workers, which would drop it, so a session that must have no Linear tools is refused there. */
+  claudeLinearRun?: 1;
   /** 1 = answers the `queue.*` calls (holds a Plan Queue job's code and returns its changes). Absent on older workers, which Harness never sends a job to. */
   queueJobs?: 1;
   /**

@@ -64,6 +64,8 @@ export interface UnifiedSpawnOptions {
   plainCompletion?: boolean;
   /** A Plan Queue session on a worker node: the node builds the push guard for its own copy of the repository. */
   queuePushGuard?: boolean;
+  /** A Linear run session on a worker node (Claude only): the node removes Linear's tools from it, as this computer does for a local one. */
+  linearRun?: boolean;
   /** Run without persisting provider session/thread state (provider-specific). */
   ephemeral?: boolean;
   sessionId?: string;

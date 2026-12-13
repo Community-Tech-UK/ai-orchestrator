@@ -27,7 +27,8 @@ import * as path from 'node:path';
 import { getQueueJobComputers } from '../computers/queue-job-computers';
 import { readUseThisMac } from '../computers/test-machine-file';
 import { getWorkerNodeConnectionServer } from '../remote-node/worker-node-connection';
-import { getWorkerNodeRegistry } from '../remote-node/worker-node-registry';
+import { getWorkerNodeRegistry, resolveWorkerNodeTarget } from '../remote-node/worker-node-registry';
+import { REMOTE_LINEAR_RUN_PROTOCOL } from '../cli/adapters/remote-linear-run';
 import { getPlanQueueDataDir } from './plan-queue-data-dir';
 import { RemoteQueueJobs } from './remote/queue-job-remote';
 
@@ -132,7 +133,21 @@ export async function initializePlanQueue(instanceManager: InstanceManager): Pro
   });
   // Disposable hardened test sessions for live-test workers use the raw instance manager (the queue's own port forces
   // queue routing) and are removed with their owner, whether it is removed or only terminated.
-  const livetestChildren = initializeLivetestChildService({ instances: instanceManager, getRun: (id) => store.getRun(id), isProviderExcluded: isProviderExcludedFromAutomation });
+  const livetestChildren = initializeLivetestChildService({
+    instances: instanceManager, getRun: (id) => store.getRun(id), isProviderExcluded: isProviderExcludedFromAutomation,
+    resolveWorker: (requested) => {
+      const registry = getWorkerNodeRegistry();
+      const connected = registry.getAllNodes().filter((node) => node.status === 'connected' || node.status === 'degraded');
+      const resolved = resolveWorkerNodeTarget(requested, connected);
+      if ('error' in resolved) return resolved;
+      const node = connected.find((candidate) => candidate.id === resolved.nodeId);
+      if (!node) return { error: `Worker node not found: ${requested}` };
+      return {
+        id: node.id, name: node.name, workingDirectory: node.capabilities?.workingDirectories?.[0],
+        removesLinearTools: node.capabilities?.claudeLinearRun === REMOTE_LINEAR_RUN_PROTOCOL,
+      };
+    },
+  });
   const removeChildrenOf = (instanceId: string): void => { void livetestChildren.removeOwnedBy(instanceId); };
   instanceManager.on('instance:removed', removeChildrenOf);
   instanceManager.on('instance:event', ({ instanceId, event }) => { if (event.kind === 'status_changed' && event.status === 'terminated') removeChildrenOf(instanceId); });

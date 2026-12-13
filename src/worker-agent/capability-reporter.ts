@@ -195,6 +195,7 @@ export async function reportCapabilities(
     codexThreadCredits: 1, // This worker forwards `session_thread_credits` telemetry (see worker-instance-telemetry).
     codexExecSkillsPolicy: 1, // This worker's command-mode Codex applies the skills policy (see codexExecPolicyArgs).
     queuePushGuard: 1, // This worker builds the Plan Queue push guard itself (see SpawnParams).
+    claudeLinearRun: 1, // This worker takes Linear's tools away from a Claude session that asks (see SpawnParams.linearRun).
     queueJobs: 1, // This worker answers the `queue.*` calls (src/worker-agent/queue-jobs/).
     hasBrowserRuntime,
     // True only when browser automation is explicitly enabled in worker config

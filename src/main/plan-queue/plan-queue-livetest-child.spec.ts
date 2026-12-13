@@ -7,6 +7,7 @@ import { LIVETEST_CHILD_LIMIT, LIVETEST_CHILD_OWNER_KEY, LivetestChildService } 
 import { approvedToolsOf, LIVETEST_CHILD_APPROVED_TOOLS_KEY } from '../mcp/livetest-child-tool-approval';
 import type { PlanQueueInstanceRecord } from './plan-queue-host';
 import type { PlanQueueRun } from './plan-queue.types';
+import type { LivetestChildWorker } from './plan-queue-livetest-child';
 
 const OWNER = 'worker-1';
 type RunLike = Pick<PlanQueueRun, 'kind' | 'status' | 'config'>;
@@ -15,7 +16,12 @@ function record(id: string, over: Partial<PlanQueueInstanceRecord> = {}): PlanQu
   return { id, status: 'idle', outputBuffer: [], ...over };
 }
 
-function setup(options: { owner?: Partial<PlanQueueInstanceRecord>; run?: RunLike | null; platform?: NodeJS.Platform } = {}) {
+const PC: LivetestChildWorker = { id: 'node-pc', name: 'windows-pc', removesLinearTools: true, workingDirectory: 'C:\\aio-work' };
+
+function setup(options: {
+  owner?: Partial<PlanQueueInstanceRecord>; run?: RunLike | null; platform?: NodeJS.Platform;
+  workers?: Record<string, LivetestChildWorker>;
+} = {}) {
   const instances = new Map<string, PlanQueueInstanceRecord>();
   instances.set(OWNER, record(OWNER, {
     provider: 'claude', workingDirectory: '/work/tree', executionLocation: { type: 'local' },
@@ -35,6 +41,7 @@ function setup(options: { owner?: Partial<PlanQueueInstanceRecord>; run?: RunLik
       terminateInstance: vi.fn(async (id: string) => { const child = instances.get(id); if (child) child.status = 'terminated'; }),
     },
     isProviderExcluded: vi.fn((provider: string) => provider === 'excluded-cli'),
+    resolveWorker: vi.fn((requested: string) => (options.workers ?? { 'windows-pc': PC })[requested] ?? { error: `No connected worker node matching "${requested}".` }),
     getRun: vi.fn((): RunLike | null => (options.run === undefined
       ? { kind: 'livetests', status: 'running', config: DEFAULT_PLAN_QUEUE_CONFIG.livetests }
       : options.run)),
@@ -321,6 +328,103 @@ describe('LivetestChildService', () => {
       const { service, instances } = setup();
       instances.set('stale', record('stale', { metadata: { [LIVETEST_CHILD_OWNER_KEY]: 'worker-from-before-restart' } }));
       expect(() => service.read(OWNER, 'stale')).toThrow('No live-test child with that id');
+    });
+  });
+
+  describe('on a worker computer (node)', () => {
+    const LINEAR_OWNER = { metadata: { planQueueRole: 'worker', planQueueRunId: 'run-1', linearRunSession: true } };
+    const REMOTE = { ...START, provider: 'claude', node: 'windows-pc' };
+
+    it('starts an unjailed, never-yolo Claude child there, with no shell, write, web or subagent tools and no Linear tools, owned by the caller', async () => {
+      const { service, host } = setup({ owner: LINEAR_OWNER });
+      const result = await service.start(OWNER, REMOTE);
+      expect(result).toEqual({
+        childId: 'child-1', provider: 'claude', hardened: false, status: 'initializing', workingDirectory: 'C:\\aio-work',
+        node: { id: 'node-pc', name: 'windows-pc' },
+      });
+      const config = host.instances.createInstance.mock.calls[0]![0] as Record<string, unknown>;
+      expect(config).toMatchObject({
+        workingDirectory: 'C:\\aio-work', provider: 'claude', forceNodeId: 'node-pc', hardened: false, yoloMode: false,
+        accountRouteOrigin: 'automation', failoverProviders: [],
+        toolPermissionsOverride: { read: 'allow', write: 'deny', bash: 'deny', web: 'deny', task: 'deny' },
+        metadata: { [LIVETEST_CHILD_OWNER_KEY]: OWNER, linearRunSession: true },
+      });
+      expect(config).not.toHaveProperty('parentId');
+    });
+
+    it('marks the child as a Linear run session even when its owner is not one', async () => {
+      const { service, host } = setup();
+      await service.start(OWNER, REMOTE);
+      expect(host.instances.createInstance.mock.calls[0]![0].metadata).toMatchObject({ linearRunSession: true });
+    });
+
+    it('does not reach for this Mac\'s folder, platform or jail', async () => {
+      platform.mockReturnValue('linux');
+      const { service, host } = setup({ owner: { workingDirectory: undefined } });
+      await expect(service.start(OWNER, REMOTE)).resolves.toMatchObject({ hardened: false });
+      expect(host.instances.createInstance.mock.calls[0]![0]).toMatchObject({ hardened: false, workingDirectory: 'C:\\aio-work' });
+    });
+
+    it.each([
+      ['another provider', { ...REMOTE, provider: 'codex' }, /only a Claude session can run there/],
+      ['a caller that is itself on another computer', REMOTE, /itself on another computer/],
+      ['a tool approval', { ...REMOTE, approve_tools: ['install_test_browser_extension' as const] }, /cannot be given Harness tools/],
+      ['an unknown or disconnected computer', { ...REMOTE, node: 'ghost' }, /No connected worker node matching "ghost"/],
+    ])('refuses %s and creates nothing', async (name, args, message) => {
+      const { service, host } = setup(name.startsWith('a caller') ? { owner: { executionLocation: { type: 'remote', nodeId: 'node-pc' } } } : {});
+      await expect(service.start(OWNER, args)).rejects.toThrow(message);
+      expect(host.instances.createInstance).not.toHaveBeenCalled();
+    });
+
+    it('refuses a worker that cannot take Linear\'s tools away, and one with no working folder', async () => {
+      const old = setup({ workers: { 'windows-pc': { ...PC, removesLinearTools: false } } });
+      await expect(old.service.start(OWNER, REMOTE)).rejects.toThrow('windows-pc needs its worker updated');
+      expect(old.host.instances.createInstance).not.toHaveBeenCalled();
+      const bare = setup({ workers: { 'windows-pc': { ...PC, workingDirectory: undefined } } });
+      await expect(bare.service.start(OWNER, REMOTE)).rejects.toThrow('windows-pc has no working folder');
+      expect(bare.host.instances.createInstance).not.toHaveBeenCalled();
+    });
+
+    it('keeps the caller rules: only a live worker or checker, never a listed provider, never more than two', async () => {
+      const ordinary = setup({ owner: { metadata: {} } });
+      await expect(ordinary.service.start(OWNER, REMOTE)).rejects.toThrow('Only a Plan Queue live-test worker or checker');
+      const excluded = setup();
+      excluded.host.isProviderExcluded.mockReturnValue(true);
+      await expect(excluded.service.start(OWNER, REMOTE)).rejects.toThrow('never auto-pick');
+      const full = setup();
+      for (let i = 0; i < LIVETEST_CHILD_LIMIT; i += 1) await full.service.start(OWNER, REMOTE);
+      await expect(full.service.start(OWNER, REMOTE)).rejects.toThrow('already has 2');
+      expect(full.host.instances.createInstance).toHaveBeenCalledTimes(LIVETEST_CHILD_LIMIT);
+    });
+
+    it('counts it with the hardened ones, and read, message and remove stay with the owner', async () => {
+      const { service, instances, host } = setup();
+      await service.start(OWNER, START);
+      await service.start(OWNER, REMOTE);
+      await expect(service.start(OWNER, REMOTE)).rejects.toThrow('already has 2');
+      instances.set('other', record('other', { metadata: { planQueueRole: 'worker', planQueueRunId: 'run-1' } }));
+      expect(() => service.read('other', 'child-2')).toThrow('No live-test child with that id');
+      expect(() => service.message('other', 'child-2', 'hi')).toThrow('No live-test child with that id');
+      await expect(service.remove('other', 'child-2')).rejects.toThrow('No live-test child with that id');
+      await service.remove(OWNER, 'child-2');
+      expect(host.instances.terminateInstance).toHaveBeenCalledWith('child-2', true);
+    });
+
+    it('is removed with its owner, and reaped when its owner is gone', async () => {
+      const { service, instances, host } = setup();
+      await service.start(OWNER, REMOTE);
+      await service.removeOwnedBy(OWNER);
+      expect(host.instances.terminateInstance).toHaveBeenCalledWith('child-1', true);
+      instances.set('stale', record('stale', { metadata: { [LIVETEST_CHILD_OWNER_KEY]: 'gone', linearRunSession: true }, executionLocation: { type: 'remote', nodeId: 'node-pc' } }));
+      await service.start(OWNER, REMOTE);
+      expect(host.instances.terminateInstance).toHaveBeenCalledWith('stale', true);
+    });
+
+    it('does not leave a folder or a child behind when the start is refused by the app', async () => {
+      const { service, host, instances } = setup();
+      host.instances.createInstance.mockRejectedValueOnce(new Error('This worker is out of date'));
+      await expect(service.start(OWNER, REMOTE)).rejects.toThrow('This worker is out of date');
+      expect([...instances.values()].filter((i) => i.metadata?.[LIVETEST_CHILD_OWNER_KEY])).toEqual([]);
     });
   });
 
