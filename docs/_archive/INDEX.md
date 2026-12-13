@@ -507,3 +507,10 @@ Applied retirement batches are listed below.
 | docs/plans/2026-11-02-worktree-cleanup-gaps_plan_livetest_completed.md | 2026-11-12 | Live tests — worktree clean-up gaps |
 | docs/plans/2026-11-05-one-time-code-field-stop_livetest_completed.md | 2026-11-12 | Live tests — emailed code fill and the code-box two-factor stop (2026-11-05) |
 | docs/plans/2026-11-05-set-aside-merge_livetest_completed.md | 2026-11-12 | Set aside merge: live checks for hand-merged fixes that had no plan of their own |
+
+## Batch 2026-12-13
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-10-28-plan-queue-detached-landing-recovery_livetest_completed.md | 2026-11-13 | Plan Queue detached-landing recovery: running-app checks |
+| docs/plans/2026-11-12-mac-still-pinned-followup_plan_completed.md | 2026-11-13 | Follow-up to "keep this Mac as a backup" (after commit 66c566c2a) |

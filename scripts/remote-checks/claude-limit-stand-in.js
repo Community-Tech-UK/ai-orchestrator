@@ -18,8 +18,9 @@
  *
  * With a `claude-stand-in.json` of `{"mode":"work","workSeconds":N}` beside this script it is the `claude` of a
  * disposable queue worker instead (dev-app.js worker-start --claude-stand-in puts both in that worker's own command
- * folder): each user message is answered, after N seconds (default 30) of pretending to work, with a plain success
- * result, so a job occupies its computer for a known time. Nothing is changed in any folder. The settings are a file,
+ * folder): each user message is answered, after N seconds (default 30) of pretending to work, with a line of text and a
+ * success result, so a job occupies its computer for a known time. Add `"emptyReply":true` to end each turn with no
+ * text at all, as a provider's empty reply does. Nothing is changed in any folder. The settings are a file,
  * not variables set by the launcher, because Harness on Windows runs a `.cmd` launcher's script directly and never
  * runs the launcher's other lines.
  */
@@ -87,8 +88,12 @@ lines.on('line', line => {
   if (works) {
     working += 1;
     setTimeout(() => {
+      const reply = 'Stand-in worked and changed nothing.';
+      if (settings.emptyReply !== true) {
+        send({ type: 'assistant', session_id: sessionId, message: { role: 'assistant', model: 'live-test-stand-in', content: [{ type: 'text', text: reply }] } });
+      }
       send({
-        type: 'result', subtype: 'success', is_error: false, session_id: sessionId, result: 'Stand-in worked and changed nothing.',
+        type: 'result', subtype: 'success', is_error: false, session_id: sessionId, result: settings.emptyReply === true ? '' : reply,
         duration_ms: workMs, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 },
       });
       log('worked', { workMs });

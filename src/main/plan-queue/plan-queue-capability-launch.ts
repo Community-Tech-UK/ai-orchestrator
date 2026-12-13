@@ -12,6 +12,20 @@ import { repositoryRoot } from './plan-queue-git';
 import { defaultRunConfigFor, THIS_REPOSITORY_ROOT_COMMIT } from './plan-queue-default-gates';
 import { readSavedFolderChecklists, resolveRunGates, savedChecklistFor } from './plan-queue-folder-checklists';
 
+/**
+ * A repair for a job from a Linear ticket, or from a run a Linear run session started, holds words from that job, so it
+ * runs as a Linear run session's run does (`linearRunSession`): its sessions get no Linear tools and use only the
+ * providers that can run without them. A repair shared with such a job counts too.
+ */
+function repairsLinearWork(host: PlanQueueFlowHost, repair: CapabilityRepair, source: PlanQueueRun): boolean {
+  const runs = [source, ...host.store.capabilities.origins(repair.id).flatMap((origin) => {
+    const item = host.store.getItem(origin.itemId);
+    const run = item && host.store.getRun(item.runId);
+    return run ? [run] : [];
+  })];
+  return runs.some((run) => run.kind === 'tickets' || run.config.linearRunSession === true);
+}
+
 /** Internal derived run: fixed original policy, normal scheduling and landing, never fresh parent defaults. */
 export async function launchCapabilityRun(host: PlanQueueFlowHost, repair: CapabilityRepair, sourcesSettled: () => boolean): Promise<void> {
   const source = host.getRun(repair.sourceRunId);
@@ -29,7 +43,7 @@ export async function launchCapabilityRun(host: PlanQueueFlowHost, repair: Capab
     ...source, id: repair.repairRunId!, parentInstanceId: parent, kind: 'plans', status: 'running',
     workspaceCwd: repair.repository, startedAt: Date.now(), endedAt: null, holdReason: null, relaxation: null,
     config: { ...repair.config, capabilityRepairId: repair.id, capabilityRepairRepository: undefined,
-      capabilityRepairAccountRules: repair.accountRules, relaxSettings: false,
+      capabilityRepairAccountRules: repair.accountRules, relaxSettings: false, ...(repairsLinearWork(host, repair, source) ? { linearRunSession: true as const } : {}),
       verifierGates: [...new Set([...gates.verifierGates, ...repair.config.verifierGates])],
       postMergeGate: [...new Set([...gates.postMergeGate, ...repair.config.postMergeGate])],
       glob: path.relative(repair.repository, repair.planPath).split(path.sep).join('/') },
