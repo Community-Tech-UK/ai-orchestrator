@@ -48,7 +48,7 @@ function choose(setup: Setup = {}) {
     return found ? { ok: true, choice: { provider: found } } : { ok: false, reason: 'no reviewer' };
   });
   const input: UsageMoveInput = {
-    host: { instances: { getInstance: () => undefined } as never, selectVerifier },
+    host: { instances: { getInstance: () => undefined } as never, selectVerifier, liveParentId: () => undefined },
     run: setup.run ?? makeRun(), item: setup.item ?? makeItem(), exhausted: setup.exhausted ?? 'claude',
     startedByLinearSession: setup.startedByLinearSession ?? false, usage,
     isExcluded: provider => (setup.excluded ?? []).includes(provider), installed: async () => setup.installed ?? ALL,

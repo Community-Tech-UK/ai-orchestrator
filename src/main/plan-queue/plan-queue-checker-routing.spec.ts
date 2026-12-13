@@ -6,6 +6,8 @@ import { PlanQueueCheckerHealth } from './plan-queue-checker-health';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import { REVIEW_MOVED_OFF_REASON, selectCurrentQueueVerifier } from './plan-queue-checker-routing';
 import type { PlanQueueFlowHost } from './plan-queue-host';
+import { providersWithoutLinearRun } from './plan-queue-linear-providers';
+import { canRunLinearTickets } from '../../shared/utils/linear-run-session';
 import { newPlanQueueItem } from './plan-queue-state';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 
@@ -31,6 +33,7 @@ function host(live: { provider?: string; currentModel?: string } | undefined, ch
     getRun: () => run,
     getItem: () => item,
     instances: { getInstance: () => live },
+    liveParentId: () => undefined,
     selectVerifier,
     store: { checkerHealth },
     history: { recordEvent: vi.fn() },
@@ -61,6 +64,22 @@ describe('selectCurrentQueueVerifier', () => {
     }));
     await selectCurrentQueueVerifier(flowHost, item);
     expect(selectVerifier).toHaveBeenLastCalledWith(expect.not.objectContaining({ excludedBecause: expect.anything() }));
+  });
+
+  it('leaves out providers that cannot work on a Linear ticket when a Linear run session owns the run, as its start would refuse them', async () => {
+    const { flowHost, selectVerifier } = host(undefined);
+    const owner = { metadata: { linearRunSession: true } };
+    flowHost.instances.getInstance = (id: string) => (id === 'set-aside-agent' ? owner : undefined) as never;
+    flowHost.liveParentId = () => 'set-aside-agent';
+    await selectCurrentQueueVerifier(flowHost, item);
+    const excluded = selectVerifier.mock.lastCall![0].excludedProviders as string[];
+    expect(excluded).toEqual(providersWithoutLinearRun());
+    expect(excluded.length).toBeGreaterThan(0);
+    expect(excluded.filter(canRunLinearTickets)).toEqual([]);
+
+    flowHost.liveParentId = () => undefined;
+    await selectCurrentQueueVerifier(flowHost, item);
+    expect(selectVerifier.mock.lastCall![0].excludedProviders).toBeUndefined();
   });
 
   it('judges the live worker session when it is still there', async () => {
