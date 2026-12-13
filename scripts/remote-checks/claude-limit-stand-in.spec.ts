@@ -83,9 +83,17 @@ describe('the Claude stand-in', () => {
     // No variable is set: on Windows Harness runs the script directly, past any line of the launcher that sets one.
     const result = run(['-p'], USER_MESSAGE, installedWith('{"mode":"work","workSeconds":0.3}'));
     const lines = result.stdout.trim().split('\n').map(line => JSON.parse(line));
-    expect(lines.map(line => line.type)).toEqual(['system', 'result']);
-    expect(lines[1]).toMatchObject({ subtype: 'success', is_error: false });
+    // A real turn says something. Harness counts a turn as finished only once it has seen a reply.
+    expect(lines.map(line => line.type)).toEqual(['system', 'assistant', 'result']);
+    expect(lines[1].message).toMatchObject({ role: 'assistant', content: [{ type: 'text', text: 'Stand-in worked and changed nothing.' }] });
+    expect(lines[2]).toMatchObject({ subtype: 'success', is_error: false });
     expect(Date.now() - started).toBeGreaterThanOrEqual(300);
+  });
+
+  it('ends a worker turn without any reply when the settings ask for an empty one', () => {
+    const result = run(['-p'], USER_MESSAGE, installedWith('{"mode":"work","workSeconds":0,"emptyReply":true}'));
+    const lines = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+    expect(lines.map(line => line.type)).toEqual(['system', 'result']);
   });
 
   it('fails loudly on a broken settings file instead of quietly reporting the limit', () => {
