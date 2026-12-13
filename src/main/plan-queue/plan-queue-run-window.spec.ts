@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
-import { endRunsPastTheirWindow, nextLocalClockTime, windowHasEnded, WINDOW_END_ACTOR, type WindowEndHost } from './plan-queue-run-window';
+import { configForReopen, endRunsPastTheirWindow, nextLocalClockTime, windowHasEnded, WINDOW_END_ACTOR, type WindowEndHost } from './plan-queue-run-window';
 import { inspectSetAsideWork, type SetAsideHolding } from './plan-queue-set-aside';
 import { newPlanQueueItem } from './plan-queue-state';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -66,6 +66,23 @@ describe('windowHasEnded', () => {
 
   it('is false for a run with no window', () => {
     expect(windowHasEnded(run(), Number.MAX_SAFE_INTEGER)).toBe(false);
+  });
+});
+
+describe('configForReopen', () => {
+  const run = (endsAt?: number): Pick<PlanQueueRun, 'config'> => ({ config: { ...DEFAULT_PLAN_QUEUE_CONFIG.livetests, ...(endsAt === undefined ? {} : { scheduledWindow: { endsAt } }) } });
+
+  it('drops an end time that has passed and keeps every other setting', () => {
+    const ended = run(1000);
+    const reopened = configForReopen(ended, 1000);
+    expect(reopened.scheduledWindow).toBeUndefined();
+    expect(reopened).toEqual(run().config);
+    expect(ended.config.scheduledWindow).toEqual({ endsAt: 1000 });
+  });
+
+  it('keeps an end time still to come, and a run with none is unchanged', () => {
+    expect(configForReopen(run(1000), 999).scheduledWindow).toEqual({ endsAt: 1000 });
+    expect(configForReopen(run(), 5000)).toEqual(run().config);
   });
 });
 
