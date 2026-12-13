@@ -1,6 +1,7 @@
 /** Checker selection can yield; repeat it if James edits routing meanwhile. */
 import type { PlanQueueFlowHost } from './plan-queue-host';
-import { excludedProvidersForRun } from './plan-queue-linear-providers';
+import { isLinearRunSession } from '../../shared/utils/linear-run-session';
+import { excludedProvidersForRun, providersWithoutLinearRun } from './plan-queue-linear-providers';
 import { CHECKER_HELD_OUT_REASON, CHECKER_LEFT_OUT_REASON, noteCheckersHeld, type TrialClaim } from './plan-queue-checker-health';
 import { PlanQueueSpawnRunPaused } from './plan-queue-run-hold';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -17,7 +18,7 @@ export const REVIEW_MOVED_OFF_REASON = 'had no usage left or no account that cou
  * What a reviewer is chosen against: the provider and model the work ran on, the folder, the run's checker choices and
  * the providers left out, which include the ones this job's review moved off (`usageMove.avoidCheckers`) plus `avoid`.
  */
-export function verifierSelectInput(host: Pick<PlanQueueFlowHost, 'instances'>, run: PlanQueueRun, item: PlanQueueItem, avoid: readonly string[] = []): VerifierSelectInput {
+export function verifierSelectInput(host: Pick<PlanQueueFlowHost, 'instances' | 'liveParentId'>, run: PlanQueueRun, item: PlanQueueItem, avoid: readonly string[] = []): VerifierSelectInput {
   const worker = item.workerInstanceId ? host.instances.getInstance(item.workerInstanceId) : undefined;
   // Provider and model always come from one source: the live worker session, else (after a
   // restart or pause) what the item's worker ran on, else the run's worker.
@@ -25,8 +26,12 @@ export function verifierSelectInput(host: Pick<PlanQueueFlowHost, 'instances'>, 
     : item.workerProvider ? { provider: item.workerProvider, model: item.workerModel ?? null }
       : { provider: run.workerProvider ?? 'claude', model: run.workerModel };
   const moved = [...new Set([...(item.usageMove?.avoidCheckers ?? []), ...avoid])];
-  // A Linear run's automatic choice leaves out every provider its teams do not all allow.
-  const excludedProviders = [...new Set([...(excludedProvidersForRun(run) ?? []), ...moved])];
+  // A Linear run's automatic choice leaves out every provider its teams do not all allow. A run a Linear run session
+  // owns, such as a Set aside agent that resumed one of its jobs, starts checkers only on providers that can work on a
+  // ticket (`plan-queue-spawn.ts`), so the choice leaves the others out too instead of picking one the start refuses.
+  const ownerId = host.liveParentId(run);
+  const linearOwner = isLinearRunSession(ownerId ? host.instances.getInstance(ownerId)?.metadata : undefined);
+  const excludedProviders = [...new Set([...(excludedProvidersForRun(run) ?? []), ...(linearOwner ? providersWithoutLinearRun() : []), ...moved])];
   return {
     workerProvider: ranOn.provider,
     workerModel: ranOn.model,

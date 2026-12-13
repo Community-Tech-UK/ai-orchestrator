@@ -32,7 +32,7 @@ const logger = getLogger('PlanQueueUsageMove');
 const FIRST_CHOICES = ['claude', 'codex', 'copilot'];
 
 export interface UsageMoveInput {
-  host: Pick<PlanQueueFlowHost, 'instances' | 'selectVerifier'>;
+  host: Pick<PlanQueueFlowHost, 'instances' | 'selectVerifier' | 'liveParentId'>;
   run: PlanQueueRun;
   item: PlanQueueItem;
   /** The provider that ran out of usage (`PlanQueueSpawnOutOfUsage.provider`). */
