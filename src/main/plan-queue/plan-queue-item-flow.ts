@@ -1,4 +1,4 @@
-import { spawnQueueChecker } from './plan-queue-checker-spawn';
+import { failingStart, spawnQueueChecker } from './plan-queue-checker-spawn';
 import { requireOwnWorkFolder } from './plan-queue-spawn-guard';
 import { PlanQueueVerification } from './plan-queue-verification';
 import { PlanQueueGateRunner } from './plan-queue-gate-receipts';
@@ -8,6 +8,7 @@ import { recycleQueueCopilotSession } from './plan-queue-session-recycle';
 import { recordQueueRestart } from './plan-queue-restart-progress';
 import { PARK_ON_REPEATED_FINDING, repeatedFindingIds } from './plan-queue-progress';
 import { selectCurrentQueueVerifier } from './plan-queue-checker-routing';
+import { workerModelRoutedTo } from './plan-queue-routing';
 import { holdItem, isHoldNote, parkAfterVerifierRestoreFailure, PlanQueueSpawnRunPaused, resumeReason, restoreVerifierTree, usageWaitNote } from './plan-queue-run-hold';
 import { PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
@@ -307,12 +308,8 @@ export class PlanQueueItemFlow {
     }, reason, copyBack); this.verification.forgetCheck(item.id);
   }
 
-  private async spawnWorker(
-    item: PlanQueueItem,
-    prompt: string,
-    nextState: 'working' | 'fixing' | null,
-    continuePrompt?: string,
-  ): Promise<void> {
+  private async spawnWorker(item: PlanQueueItem, prompt: string, nextState: 'working' | 'fixing' | null,
+    continuePrompt?: string): Promise<void> {
     const run = this.host.getRun(item.runId);
     if (run.status === 'paused') { await this.holdUnlocked(item); return; }
     try {
@@ -335,8 +332,8 @@ export class PlanQueueItemFlow {
       });
       this.host.registerRole(instance.id, { role: 'worker', runId: run.id, itemId: item.id });
       if (far) this.host.remote!.noteSession(item, instance.id);
-      const started = this.host.instances.getInstance(instance.id);
-      recordSessionStart(this.host, item.id, 'worker', instance.id, started?.provider ?? run.workerProvider, started?.currentModel ?? run.workerModel);
+      const started = this.host.instances.getInstance(instance.id), startedProvider = started?.provider ?? run.workerProvider;
+      recordSessionStart(this.host, item.id, 'worker', instance.id, startedProvider, started?.currentModel ?? workerModelRoutedTo(run, item, startedProvider));
       holdFromReclaim(instance.id, RECLAIM_HOLD_OWNER);
       const relaxed = relaxedSettingsFor(run);
       if (relaxed.length) {
@@ -595,7 +592,7 @@ export class PlanQueueItemFlow {
       hold: current => this.holdUnlocked(current), select: (current, base) => this.selectAndSpawnVerifier(current, base),
       stop: id => this.stopInstance(id), forgetCheck: id => this.verification.forgetCheck(id), erroredRound: (current, reason) => this.erroredRound(current, reason),
       park: (current, reason, detail) => this.parkUnlocked(current, reason, detail), ticketHeld: this.holdTicket,
-      onVerifierOutcome: (id, outcome) => this.onVerifierOutcome(id, outcome),
+      onVerifierOutcome: (id, outcome) => this.onVerifierOutcome(id, outcome), lock: (id, action) => this.withItemLock(id, action),
     }, item, run, baseBranch, choice);
   }
 
@@ -609,6 +606,9 @@ export class PlanQueueItemFlow {
   onVerifierOutcome(instanceId: string, outcome: PlanQueueTurnOutcome, waitingFor?: string): Promise<void> {
     const role = this.host.roleOf(instanceId);
     if (role?.role !== 'verifier') return Promise.resolve();
+    // A checker that fails to start is reported by its start (`failingStart`), which knows an account reason (LT-1277).
+    const starting = outcome.kind === 'failed' ? failingStart(this.host.instances.getInstance(instanceId)) : undefined;
+    if (starting) return starting.then(() => this.onVerifierOutcome(instanceId, outcome, waitingFor), () => undefined);
     return this.withItemLock(role.itemId, () => this.finishVerification(role.itemId, instanceId, outcome, waitingFor));
   }
 

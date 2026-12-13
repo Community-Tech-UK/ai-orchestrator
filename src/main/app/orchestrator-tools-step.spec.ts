@@ -1282,6 +1282,28 @@ describe('createOrchestratorToolsStep settings node-config integration', () => {
     expect(result?.nodes[1]).not.toHaveProperty('hostHealth');
   });
 
+  it('reports each worker\'s OpenCode major in list_remote_nodes, and omits it when unreported', async () => {
+    const entry = (id: string, openCodeMajor?: 1 | 2) => {
+      const base = makeNode({ supportedClis: ['opencode'] });
+      return {
+        ...base,
+        id,
+        name: id,
+        capabilities: { ...base.capabilities, ...(openCodeMajor ? { openCodeMajor } : {}) },
+      };
+    };
+    captured.roster.list.mockReturnValue([entry('v2-node', 2), entry('v1-node', 1), entry('old-node')]);
+    await startStep();
+
+    const result = await captured.initializeOptions?.listRemoteNodes?.() as
+      { nodes: Record<string, unknown>[] } | undefined;
+
+    expect(result?.nodes[0]).toMatchObject({ id: 'v2-node', openCodeMajor: 2 });
+    expect(result?.nodes[1]).toMatchObject({ id: 'v1-node', openCodeMajor: 1 });
+    expect(result?.nodes[2]).toMatchObject({ id: 'old-node' });
+    expect(result?.nodes[2]).not.toHaveProperty('openCodeMajor');
+  });
+
   it('does not infer platform from fallback capabilities in list_remote_nodes', async () => {
     captured.roster.list.mockReturnValue([
       {

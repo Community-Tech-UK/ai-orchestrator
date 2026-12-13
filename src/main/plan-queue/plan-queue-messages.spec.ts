@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
-import { buildRunSummaryMessage, runToDto } from './plan-queue-messages';
+import { buildRunSummaryMessage, itemToDto, runToDto } from './plan-queue-messages';
+import { usageHoldOf, usageWaitNote } from './plan-queue-run-hold';
 import { newPlanQueueItem } from './plan-queue-state';
 import type { PlanQueueRun } from './plan-queue.types';
 
@@ -48,5 +49,28 @@ describe('queue item stages in the DTO', () => {
     const dto = runToDto(run, [checking, working], undefined, new Map([[checking.id, { name: 'checks' as const, startedAt: 500 }]]), new Map());
     expect(dto.items[0].stage).toEqual({ name: 'checks', startedAt: 500 });
     expect(dto.items[1]).not.toHaveProperty('stage');
+  });
+});
+
+describe('what a held job is held for (LT-1278)', () => {
+  const held = (detail: string | null) => itemToDto(newPlanQueueItem('job', 'run', '/repo/a_plan.md', 1, { state: 'queued', heldAt: 5, detail }), undefined);
+  const at = new Date(2026, 11, 11, 3, 56).getTime();
+
+  it('says a job held for usage or an account is waiting, with the next try read back from its note', () => {
+    expect(usageHoldOf(usageWaitNote('claude has no usage left until 11 Dec, 21:59', false, at))).toEqual({ kind: 'usage', nextTry: '03:56' });
+    expect(usageHoldOf(usageWaitNote('No Codex account is signed in.', true, at))).toEqual({ kind: 'account', nextTry: '03:56' });
+    expect(held(usageWaitNote('claude has no usage left', false, at)).heldFor).toEqual({ kind: 'usage', nextTry: '03:56' });
+    expect(held(usageWaitNote('No Codex account is signed in.', true, at)).heldFor).toEqual({ kind: 'account', nextTry: '03:56' });
+  });
+
+  it('sends nothing for a pause by hand or any other hold', () => {
+    expect(held('Paused')).not.toHaveProperty('heldFor');
+    expect(held(null)).not.toHaveProperty('heldFor');
+    expect(usageHoldOf('Paused')).toBeNull();
+  });
+
+  it('sends nothing for a job that is not held, even if its note still reads as a wait', () => {
+    const waiting = itemToDto(newPlanQueueItem('job', 'run', '/repo/a_plan.md', 1, { state: 'working', detail: usageWaitNote('x', false, at) }), undefined);
+    expect(waiting).not.toHaveProperty('heldFor');
   });
 });

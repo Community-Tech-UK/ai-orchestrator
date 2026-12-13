@@ -15,6 +15,7 @@ import type { BrowserSnapshot } from './puppeteer-browser-driver';
 import { isOriginAllowed } from './browser-origin-policy';
 import { isMutatingBrowserCommand } from './browser-mutation-safety';
 import {
+  cachedCopyMustNotAnswer,
   cdpTimeoutStep,
   isDeliveredCommandTimeout,
   isMissingExtensionTabError,
@@ -665,16 +666,6 @@ export class BrowserExistingTabOperations {
       ? this.deps.extensionTabStore.attachTab(input, options)
       : this.deps.extensionTabStore.attachTab(input);
   }
-}
-
-/**
- * A refusal the cached copy must not answer in place of the live tab: a pop-up
- * now holding the page, or a tab another session holds. The tab list sends
- * every tab's page text to every connected Harness, so answering from the
- * cache would hand one session a tab another session holds.
- */
-function cachedCopyMustNotAnswer(message: string): boolean {
-  return message.startsWith('browser_dialog_open') || message.startsWith('browser_tab_held_by_another_session');
 }
 
 function extensionCommandCallerTimeoutMs(executionTimeoutMs: number): number {

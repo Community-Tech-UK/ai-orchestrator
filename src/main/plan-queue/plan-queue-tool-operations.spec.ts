@@ -143,7 +143,7 @@ describe('Plan Queue tool operation adoption routing', () => {
     const coordinator = new PlanQueueCoordinator();
     const clearTicketFreeMark = vi.fn();
     vi.spyOn(coordinator, 'setAsideAgents', 'get').mockReturnValue({ clearTicketFreeMark } as never);
-    const run = (kind: 'plans' | 'tickets') => ({ id: kind, parentInstanceId: 'caller', kind, workspaceCwd: '/repo', status: 'running' as const, config: DEFAULT_PLAN_QUEUE_CONFIG.plans,
+    const run = (kind: 'plans' | 'tickets', config = DEFAULT_PLAN_QUEUE_CONFIG.plans) => ({ id: kind, parentInstanceId: 'caller', kind, workspaceCwd: '/repo', status: 'running' as const, config,
       workerProvider: 'claude', relaxedSettings: [], startedAt: 1, endedAt: null, items: [] });
     const getRunDto = vi.spyOn(coordinator, 'getRunDto');
     vi.spyOn(coordinator, 'listRunDtos').mockReturnValue([run('plans')]);
@@ -163,6 +163,12 @@ describe('Plan Queue tool operation adoption routing', () => {
 
     getRunDto.mockReturnValue(run('tickets'));
     operations.status('agent', 'tickets');
+    expect(clearTicketFreeMark).toHaveBeenCalledWith('agent');
+
+    // A repair run made from a run of tickets is a run of plans that keeps the ticket run's Linear setting.
+    clearTicketFreeMark.mockClear();
+    getRunDto.mockReturnValue(run('plans', { ...DEFAULT_PLAN_QUEUE_CONFIG.plans, linear: { projects: [], previewLoadedAt: 1, tickets: [] } }));
+    operations.status('agent', 'plans');
     expect(clearTicketFreeMark).toHaveBeenCalledWith('agent');
 
     clearTicketFreeMark.mockClear();

@@ -374,6 +374,8 @@ export const PlanQueueItemDtoSchema = z.object({
   /** When Undo stops being possible; null when no work was kept. */
   discardRefExpiresAt: z.number().int().nullable().optional(),
   heldAt: z.number().int().nullable().optional(),
+  /** Present on a held job waiting for its provider's usage or for an account that can start it, not paused by James. `nextTry` is a 24-hour clock time. */
+  heldFor: z.object({ kind: z.enum(['usage', 'account']), nextTry: z.string().max(20).nullable() }).optional(),
   pendingInstruction: z.string().nullable().optional(),
   /** When the document was handed to the run's step-up worker; null = never. */
   steppedUpAt: z.number().int().nullable().optional(),

@@ -177,6 +177,16 @@ Finish with a plain-English report for James. Use no ids, hashes or branch names
 5. What you did not get to.`;
 }
 
+interface TicketWorkRun { kind: PlanQueueRun['kind']; config: { linear?: unknown } }
+
+/**
+ * Whether a run's details may include a Linear ticket's text: a run of tickets, a run holding a ticket job, or a
+ * repair run made from a run of tickets, which copies its `linear` setting (`plan-queue-capability-launch.ts`).
+ */
+export function runMayCarryTicketText(run: TicketWorkRun, items: readonly Pick<PlanQueueItem, 'sourceKind'>[]): boolean {
+  return run.kind === 'tickets' || run.config.linear !== undefined || items.some((item) => item.sourceKind === 'linear');
+}
+
 export interface PlanQueueSetAsideDeps {
   store: {
     listParkedInFolder(folder: string): { item: PlanQueueItem; landedLater: boolean }[];
@@ -233,9 +243,21 @@ export class PlanQueueSetAsideAgents {
     instance.metadata = rest;
   }
 
-  /** A job comes from a Linear ticket when its item or its run says so; an older item may carry only one signal. */
+  /**
+   * A run that now belongs to `run.parentInstanceId`: when the run may carry ticket text, its owner stops being
+   * ticket-free before anything from the run reaches it. Covers every ownership change, the runs Sort out adopts
+   * for a repair (`authoriseSetAsideRepairs`) included. No-op for any other owner.
+   */
+  ownerChanged(run: TicketWorkRun & Pick<PlanQueueRun, 'parentInstanceId'>, items: readonly Pick<PlanQueueItem, 'sourceKind'>[]): void {
+    if (runMayCarryTicketText(run, items)) this.clearTicketFreeMark(run.parentInstanceId);
+  }
+
+  /**
+   * A job's details may hold a Linear ticket's text when its item or its run says so (an older item may carry only one
+   * signal), and when its run is a repair made from a run of tickets.
+   */
   private fromTicket(item: Pick<PlanQueueItem, 'sourceKind' | 'runId'>): boolean {
-    return item.sourceKind === 'linear' || this.deps.getRun(item.runId).kind === 'tickets';
+    return runMayCarryTicketText(this.deps.getRun(item.runId), [item]);
   }
 
   private async startOnce(folder: string): Promise<string> {

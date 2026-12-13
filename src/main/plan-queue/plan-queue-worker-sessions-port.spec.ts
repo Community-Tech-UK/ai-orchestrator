@@ -134,3 +134,39 @@ describe('PlanQueueWorkerSessions nightly result line', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+describe('PlanQueueWorkerSessions.watch', () => {
+  function watching(shuttingDown: boolean, resumed = false) {
+    const item = newPlanQueueItem('item-aaaa1111', 'run', '/repo/docs/a_plan.md', 1, { state: 'working', workerInstanceId: 'worker' });
+    const transition = vi.fn();
+    const host = {
+      getItem: () => item, save: vi.fn(), transition,
+      tracker: { track: vi.fn(), isShuttingDown: () => shuttingDown },
+    } as unknown as PlanQueueFlowHost;
+    const deps = { host, lock: vi.fn(async () => undefined), stop: vi.fn(), spawn: vi.fn(), failed: vi.fn(async () => undefined) };
+    const sessions = new PlanQueueWorkerSessions(deps);
+    const instance = { id: 'worker', queueResumed: resumed, readyPromise: Promise.reject(new Error('Codex app-server runtime closed')) };
+    sessions.watch(instance as never, item, 'prompt');
+    return { deps, transition, settled: () => new Promise<void>(resolve => setImmediate(resolve)) };
+  }
+
+  it('leaves the job working when the app is shutting down and the worker\'s start-up then fails (LT-1286)', async () => {
+    const { deps, transition, settled } = watching(true);
+    await settled();
+    expect(deps.failed).not.toHaveBeenCalled();
+    expect(transition).not.toHaveBeenCalled();
+  });
+
+  it('does not start a fresh worker for a resumed one whose start-up fails during shutdown either', async () => {
+    const { deps, settled } = watching(true, true);
+    await settled();
+    expect(deps.lock).not.toHaveBeenCalled();
+    expect(deps.spawn).not.toHaveBeenCalled();
+  });
+
+  it('still reports a worker that fails to start when the app is not shutting down', async () => {
+    const { deps, settled } = watching(false);
+    await settled();
+    expect(deps.failed).toHaveBeenCalledWith('worker', 'worker failed to start: Codex app-server runtime closed');
+  });
+});

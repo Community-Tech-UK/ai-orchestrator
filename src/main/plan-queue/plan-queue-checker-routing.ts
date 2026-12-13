@@ -11,7 +11,7 @@ export class PlanQueueSpawnRoutingChanged extends Error {
 }
 
 /** Said of a reviewer this job's review moved off, in a "no reviewer" message that names it. */
-export const REVIEW_MOVED_OFF_REASON = 'has no usage left, so this job\'s review moved off it';
+export const REVIEW_MOVED_OFF_REASON = 'had no usage left or no account that could start, so this job\'s review moved off it';
 
 /**
  * What a reviewer is chosen against: the provider and model the work ran on, the folder, the run's checker choices and

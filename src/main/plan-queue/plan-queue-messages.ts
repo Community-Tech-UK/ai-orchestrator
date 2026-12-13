@@ -20,8 +20,15 @@ import { workSourceFor, workSourceForRun } from './plan-queue-work-sources';
 import { planQueueChecksLabel } from '../../shared/utils/plan-queue-item-display';
 import { isNotReachedItem } from '../../shared/utils/plan-queue-item-outcome';
 import { relaxedSettingsFor } from './plan-queue-relaxation';
+import { usageHoldOf } from './plan-queue-run-hold';
 import { roundsKey, stepLabelFor } from './plan-queue-sections';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
+
+/** A held job waiting for usage or an account says so, with its next try; a pause by James sends nothing. */
+function heldForOf(item: PlanQueueItem): Pick<PlanQueueItemDto, 'heldFor'> {
+  const held = usageHoldOf(item.detail);
+  return held ? { heldFor: held } : {};
+}
 
 /** `stage` is sent only while it applies, so the many finished items cost nothing extra. */
 export function itemToDto(item: PlanQueueItem, stage: PlanQueueItemStage | undefined, totalRounds = 0, step?: PlanQueueItemDto['step']): PlanQueueItemDto {
@@ -38,6 +45,7 @@ export function itemToDto(item: PlanQueueItem, stage: PlanQueueItemStage | undef
     sourceKind: item.sourceKind ?? 'markdown',
     ...(rowTitle ? { title: rowTitle } : {}),
     heldAt: item.heldAt ?? null,
+    ...(item.heldAt != null ? heldForOf(item) : {}),
     pendingInstruction: item.pendingInstruction ?? null,
     steppedUpAt: item.steppedUpAt ?? null,
     state: item.state,

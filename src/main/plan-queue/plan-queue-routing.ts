@@ -424,6 +424,26 @@ export function queueWorkerChoices(
   return allowed.length > 0 ? allowed : choices.slice(0, 1);
 }
 
+/**
+ * The model a worker was routed to, for its start record, when the session has none of its own yet (a Codex session names
+ * its model only after its first turn). In the order `queueWorkerChoices` routes: the run's step-up choice for a stepped-up
+ * job, else the model the job's saved move names, else the model the run's ranked workers name for that provider, else the run's worker model when the run's worker provider is this one; null when none is known.
+ * Only a choice for the provider the session is on counts: after a usage move the run's worker model belongs to the
+ * provider the job left.
+ */
+export function workerModelRoutedTo(
+  run: Pick<PlanQueueRun, 'workerProvider' | 'workerModel' | 'config'>,
+  item: Pick<PlanQueueItem, 'usageMove' | 'steppedUpAt'>,
+  provider: string | null | undefined,
+): string | null {
+  const on = provider ? canonicalProvider(provider) : null;
+  if (!on) return null;
+  const named = [item.steppedUpAt ? run.config.routing?.stepUp : undefined, item.usageMove?.worker, ...(run.config.routing?.workers ?? [])]
+    .find((choice) => choice && canonicalProvider(choice.provider) === on);
+  if (named) return named.model ?? null;
+  return run.workerProvider && canonicalProvider(run.workerProvider) === on ? run.workerModel ?? null : null;
+}
+
 /** Which ranked worker choice a new session takes: the first with usage left (see `pickRouteChoice`). */
 export async function chooseQueueWorker(
   choices: readonly PlanQueueRouteChoice[],

@@ -921,6 +921,24 @@ describe('createInstance spawn transaction rollback', () => {
     expect(harness.deps.queueUpdate).toHaveBeenCalledWith(instance.id, 'error', instance.contextUsage);
   });
 
+  it('enters error with the start-failed notice last and the start still unsettled, so the Plan Queue can tell a failed start (LT-1277)', async () => {
+    // `failingStart` (plan-queue-checker-spawn.ts) relies on this order: the error status is reported at once, while the
+    // notice is the newest output and readyPromise is still set; the start rejects only after that.
+    const harness = makeHarness();
+    mocks.createAdapter.mockImplementation(() => { throw new Error('Copilot account "work" is not signed in.'); });
+    const seen: { last: unknown; starting: boolean }[] = [];
+    harness.manager.on('state-update', (update: { instanceId: string; status: string }) => {
+      if (update.status !== 'error') return;
+      const failing = harness.instances.get(update.instanceId);
+      seen.push({ last: failing?.outputBuffer.at(-1)?.metadata?.['source'], starting: failing?.readyPromise !== undefined });
+    });
+
+    const instance = await createAndAwaitFailure(harness, { workingDirectory: '/tmp/project', provider: 'codex', initialPrompt: 'review it' });
+
+    expect(seen).toEqual([{ last: 'session-start-failed', starting: true }]);
+    expect(instance.readyPromise).toBeUndefined();
+  });
+
   it('says a provider concurrency timeout in the limiter\'s own plain sentence when a session could not start', async () => {
     const harness = makeHarness();
     mocks.createAdapter.mockImplementation(() => {

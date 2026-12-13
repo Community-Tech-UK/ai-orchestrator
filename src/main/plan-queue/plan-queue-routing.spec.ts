@@ -11,6 +11,7 @@ import {
   resolveRunRouting,
   routeChoiceFromArgs,
   routeQueueSpawn,
+  workerModelRoutedTo,
   type PlanQueueRoutingDeps,
 } from './plan-queue-routing';
 import type { PlanQueueRun } from './plan-queue.types';
@@ -447,6 +448,35 @@ describe('ranked worker choices', () => {
     expect(await chooseQueueWorker([{ provider: 'claude' }], usage, 'run-1')).toEqual({ provider: 'claude' });
     expect(await chooseQueueWorker([], usage, 'run-1')).toBeNull();
     expect(checks).toBe(0);
+  });
+});
+
+describe('workerModelRoutedTo (a worker\'s start record, LT-1289)', () => {
+  const run = (workers: { provider: string; model?: string }[] | null, workerProvider: string | null = 'claude', workerModel: string | null = 'claude-fable-5-1') =>
+    ({ workerProvider, workerModel, config: workers ? { routing: { workers, verifiers: [] } } : {} }) as unknown as PlanQueueRun;
+
+  it('never names the model of the provider a moved job left', () => {
+    expect(workerModelRoutedTo(run([{ provider: 'claude', model: 'claude-fable-5-1' }]), { usageMove: { worker: { provider: 'codex' } } }, 'codex')).toBeNull();
+  });
+
+  it('takes the move\'s model, else the run\'s model for that provider', () => {
+    expect(workerModelRoutedTo(run([{ provider: 'claude', model: 'claude-fable-5-1' }]), { usageMove: { worker: { provider: 'codex', model: 'gpt-6-astra' } } }, 'codex')).toBe('gpt-6-astra');
+    const ranked = run([{ provider: 'claude', model: 'claude-fable-5-1' }, { provider: 'codex', model: 'gpt-6.1-sol' }]);
+    expect(workerModelRoutedTo(ranked, {}, 'codex')).toBe('gpt-6.1-sol');
+    expect(workerModelRoutedTo(ranked, {}, 'claude')).toBe('claude-fable-5-1');
+  });
+
+  it('takes the step-up choice\'s model for a stepped-up job, as its spawn does', () => {
+    const steppedUp = { ...run([{ provider: 'codex', model: 'gpt-6.1-sol' }]), config: { routing: { workers: [{ provider: 'codex', model: 'gpt-6.1-sol' }], verifiers: [], stepUp: { provider: 'codex', model: 'gpt-6-astra' } } } } as unknown as PlanQueueRun;
+    expect(workerModelRoutedTo(steppedUp, { steppedUpAt: 1, usageMove: { worker: { provider: 'codex', model: 'gpt-5.6-sol' } } }, 'codex')).toBe('gpt-6-astra');
+    expect(workerModelRoutedTo(steppedUp, { steppedUpAt: null }, 'codex')).toBe('gpt-6.1-sol');
+  });
+
+  it('falls back to the run\'s worker model only for the run\'s own worker provider', () => {
+    expect(workerModelRoutedTo(run(null), {}, 'claude')).toBe('claude-fable-5-1');
+    expect(workerModelRoutedTo(run(null), {}, 'codex')).toBeNull();
+    expect(workerModelRoutedTo(run(null, null, null), {}, 'claude')).toBeNull();
+    expect(workerModelRoutedTo(run(null), {}, undefined)).toBeNull();
   });
 });
 

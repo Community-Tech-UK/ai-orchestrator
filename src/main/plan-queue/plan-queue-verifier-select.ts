@@ -156,7 +156,8 @@ export async function selectPlanQueueVerifier(
     return {
       ok: false,
       reason: `no installed provider other than ${worker} is available for verification`
-        + (installed.length ? ` (installed: ${installed.join(', ')})` : ''),
+        + (installed.length ? ` (installed: ${installed.join(', ')})` : '')
+        + (ruled.passedOver.length ? `; passed over because no account can start there: ${ruled.passedOver.map(({ provider, reason }) => `${provider} (${reason})`).join('; ')}` : ''),
     };
   }
   logger.info('Plan queue verifier selected', {
@@ -179,18 +180,21 @@ export async function selectPlanQueueVerifier(
  * Automatic checkers under James's account rules and usage. A checker whose
  * every account is on the never-use list is dropped, and so is a Copilot
  * checker on a never-use seat (`seatOnNeverList` is that seat's label when that was the
- * reason). A checker with no usage left, or left only with use-last accounts,
- * moves behind the others: it runs only when nothing else can.
+ * reason). A checker whose account cannot start a session at all (signed out,
+ * removed, not allowed) is passed over, with the reason logged and returned. A
+ * checker with no usage left, or left only with use-last accounts, moves behind
+ * the others: it runs only when nothing else can.
  */
 async function applyAccountRules(
   candidates: readonly CheckerCandidate[],
   input: VerifierSelectInput,
   accounts: NonNullable<VerifierSelectDeps['accountRules']>,
   usage: PlanQueueRouteUsageCheck,
-): Promise<{ candidates: CheckerCandidate[]; seatOnNeverList: string | null }> {
+): Promise<{ candidates: CheckerCandidate[]; seatOnNeverList: string | null; passedOver: { provider: string; reason: string }[] }> {
   const rules = mergePlanQueueAccountRules(accounts.readAccountRules(), input.accountRules);
   const kept: CheckerCandidate[] = [];
   const lastOnly: CheckerCandidate[] = [];
+  const passedOver: { provider: string; reason: string }[] = [];
   let seatOnNeverList: string | null = null;
   for (const candidate of candidates) {
     const choice = {
@@ -218,9 +222,14 @@ async function applyAccountRules(
       continue;
     }
     const preferred = await usage(choice, 'verification', { allowLast: false, ...(input.workingDirectory ? { workingDirectory: input.workingDirectory } : {}) });
+    if (preferred.blocked) {
+      logger.info('Plan queue checker passed over: no account can start a session there', { provider: candidate.provider, reason: preferred.blocked });
+      passedOver.push({ provider: candidate.provider, reason: preferred.blocked });
+      continue;
+    }
     (preferred.usable ? kept : lastOnly).push(candidate);
   }
-  return { candidates: [...kept, ...lastOnly], seatOnNeverList };
+  return { candidates: [...kept, ...lastOnly], seatOnNeverList, passedOver };
 }
 
 /**

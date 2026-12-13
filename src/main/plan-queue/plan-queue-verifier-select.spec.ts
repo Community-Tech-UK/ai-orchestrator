@@ -309,7 +309,7 @@ describe('selectPlanQueueVerifier: account rules', () => {
 
   it.each([false, true])('keeps inherited use-last ranking for named=%s checkers', async named => {
     const usageDeps: PlanQueueRouteUsageDeps = {
-      previewAccountRoute: vi.fn(), accountRules: () => ({ never: [], last: [] }), copilotProfileFor: () => 'work',
+      previewAccountRoute: vi.fn(), accountRules: () => ({ never: [], last: [] }), copilotProfileFor: () => 'work', copilotAccountProblem: async () => null,
       ledger: { getActive: () => null, getParkedSince: () => new Map() }, spawnModel: async () => null,
       quotaEvidence: () => null, providerQuota: () => null, now: () => 1,
     };
@@ -319,6 +319,27 @@ describe('selectPlanQueueVerifier: account rules', () => {
       accountRules: { never: [], last: [{ provider: 'copilot', accountId: 'work' }] },
     }, { ...common, routeUsage, listInstalledProviders: async () => ['claude', 'copilot', 'cursor'], accountRules: accounts([], [], 'work') });
     expect(result.ok && result.choice.provider).toBe('cursor');
+  });
+
+  it('passes over an automatic checker whose account is signed out and takes the next one, saying why (LT-1277)', async () => {
+    const signedOut = 'Copilot account "Existing Copilot account" is not signed in on this device.';
+    const routeUsage: PlanQueueRouteUsageCheck = async (choice) => choice.provider === 'copilot'
+      ? { usable: false, resumeAt: null, blocked: signedOut }
+      : { usable: true, resumeAt: null };
+    const result = await selectPlanQueueVerifier({ ...base, workerProvider: 'codex' },
+      { ...common, routeUsage, listInstalledProviders: async () => ['codex', 'copilot', 'claude'], accountRules: accounts([]) });
+    expect(result).toEqual({ ok: true, choice: { provider: 'claude' } });
+    // With nothing else installed, the reason is in the refusal instead of a bare "none available".
+    const alone = await selectPlanQueueVerifier({ ...base, workerProvider: 'codex' },
+      { ...common, routeUsage, listInstalledProviders: async () => ['codex', 'copilot'], accountRules: accounts([]) });
+    expect(alone).toEqual({ ok: false, reason: expect.stringContaining(`copilot (${signedOut})`) });
+  });
+
+  it('still keeps a checker with no usage left behind the others rather than dropping it', async () => {
+    const routeUsage: PlanQueueRouteUsageCheck = async (choice) => (choice.provider === 'copilot' ? { usable: false, resumeAt: 500 } : { usable: true, resumeAt: null });
+    const result = await selectPlanQueueVerifier({ ...base, workerProvider: 'codex' },
+      { ...common, routeUsage, listInstalledProviders: async () => ['codex', 'copilot'], accountRules: accounts([]) });
+    expect(result).toEqual({ ok: true, choice: { provider: 'copilot' } });
   });
 
   it('skips a saved checker whose only account is on the never-use list', async () => {

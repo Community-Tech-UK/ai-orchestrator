@@ -223,7 +223,7 @@ export class PlanQueueCoordinator extends EventEmitter implements PlanQueueFlowH
         this.announceRun(runId);
       },
       listItems: (id) => this.store.listItems(id),
-      postNote: deps.postNote, questionsToParent: deps.questionsToParent,
+      postNote: deps.postNote, questionsToParent: deps.questionsToParent, ownerChanged: (run, items) => this.setAside?.ownerChanged(run, items),
     });
     if (deps.remote) this.remoteTurns = new PlanQueueRemoteTurns(this, deps.remote, async (caller, report) => {
       for (const gap of report.capability_gaps ?? []) await this.capabilities.reportGap(caller, { item_id: report.item_id, gap });

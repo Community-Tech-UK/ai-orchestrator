@@ -390,6 +390,17 @@ describe('PlanQueueItemListComponent', () => {
     expect(Array.from(fixture.nativeElement.querySelectorAll('.pq-item-state') as NodeListOf<HTMLElement>).map(el => el.textContent?.trim())).toEqual(['Paused', 'Paused']);
   });
 
+  it('labels a job held for usage or an account as waiting, with its next try, and keeps Paused for a pause by hand (LT-1278)', () => {
+    fixture.componentRef.setInput('items', [
+      makeItem({ id: 'usage', state: 'queued', heldAt: 123, heldFor: { kind: 'usage', nextTry: '03:56' } }),
+      makeItem({ id: 'account', state: 'queued', heldAt: 123, heldFor: { kind: 'account', nextTry: null } }),
+      makeItem({ id: 'paused', state: 'queued', heldAt: 123 }),
+    ]);
+    fixture.detectChanges();
+    expect(Array.from(fixture.nativeElement.querySelectorAll('.pq-item-state') as NodeListOf<HTMLElement>).map(el => el.textContent?.trim()))
+      .toEqual(['Waiting for usage · next try 03:56', 'Waiting for an account', 'Paused']);
+  });
+
   it('hides Skip for queued work that is held or already owns a branch or worktree', () => {
     fixture.componentRef.setInput('items', [
       makeItem({ id: 'held', state: 'queued', heldAt: 123 }),

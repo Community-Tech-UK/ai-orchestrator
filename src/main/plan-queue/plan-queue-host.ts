@@ -20,7 +20,7 @@ import type { PlanQueueRoutingDeps } from './plan-queue-routing';
 export interface PlanQueueInstanceRecord {
   id: string;
   status: InstanceStatus;
-  outputBuffer: readonly { type: string; content: string }[];
+  outputBuffer: readonly { type: string; content: string; metadata?: Record<string, unknown> }[];
   provider?: string;
   currentModel?: string;
   providerSessionId?: string;
@@ -39,6 +39,8 @@ export interface PlanQueueInstanceRecord {
   /** App-owned conversation identity; survives a restart that changes the id. */
   historyThreadId?: string;
   createdAt?: number;
+  /** Set while the session is starting, which can include its first turn; settles when that start succeeds or fails. */
+  readyPromise?: Promise<unknown>;
 }
 
 /** The slice of InstanceManager that keeps a run's sessions nested under its parent. */

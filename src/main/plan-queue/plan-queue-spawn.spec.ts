@@ -96,7 +96,7 @@ it('keeps an inherited use-last account behind a later usable provider at actual
   run.config.capabilityRepairAccountRules = { never: [], last: [{ provider: 'copilot', accountId: 'last-seat' }] };
   run.config.routing = { workers: [{ provider: 'copilot', copilotProfileId: 'last-seat' }, { provider: 'cursor' }], verifiers: [] };
   const deps: PlanQueueRouteUsageDeps = {
-    previewAccountRoute: vi.fn(), accountRules: () => ({ never: [], last: [] }), copilotProfileFor: () => null,
+    previewAccountRoute: vi.fn(), accountRules: () => ({ never: [], last: [] }), copilotProfileFor: () => null, copilotAccountProblem: async () => null,
     ledger: { getActive: () => null, getParkedSince: () => new Map() }, spawnModel: async () => null,
     quotaEvidence: () => null, providerQuota: () => null, now: () => 1,
   };

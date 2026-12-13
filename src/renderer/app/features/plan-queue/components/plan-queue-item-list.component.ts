@@ -1,6 +1,6 @@
 import { planQueueDisplayParkReason } from '../plan-queue-park-reason-help';
 import { isNotReachedItem, PLAN_QUEUE_NOT_REACHED_LABEL } from '../../../../../shared/utils/plan-queue-item-outcome';
-import { foldDetail, planQueueCheckGroupLabel, planQueueWaitsForTicketAnswer, pluralise, stripAbsolutePaths } from '../../../../../shared/utils/plan-queue-item-display';
+import { foldDetail, planQueueCheckGroupLabel, planQueueHeldLabel, planQueueWaitsForTicketAnswer, pluralise, stripAbsolutePaths } from '../../../../../shared/utils/plan-queue-item-display';
 import { copyFor } from '../../../shared/tooltip/tooltip-copy';
 import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
 import { queueItemSpendLabel } from './plan-queue-spend-label';
@@ -106,6 +106,7 @@ export class PlanQueueItemListComponent {
   protected readonly spendLabel = queueItemSpendLabel;
   protected readonly documentBasename = planQueueDocumentBasename;
   protected readonly stateLabel = planQueueStateLabel;
+  protected readonly heldLabel = planQueueHeldLabel;
   protected readonly stepLabel = planQueueStepLabel;
   protected readonly isNotReached = isNotReachedItem;
   protected readonly notReachedLabel = PLAN_QUEUE_NOT_REACHED_LABEL;
