@@ -7,7 +7,9 @@ import { ensureCapabilityPlan } from './plan-queue-capability-plan';
 import { preflightResumedRun } from './plan-queue-run-preflight';
 import { assertRoutingInstalled, defaultPlanQueueRoutingDeps } from './plan-queue-routing';
 import { newPlanQueueItem } from './plan-queue-state';
+import type { PlanQueueRunConfig } from '@contracts/schemas/plan-queue';
 import type { PlanQueueRun } from './plan-queue.types';
+import { getLinearProviderPolicy } from './plan-queue-linear-providers';
 import { repositoryRoot } from './plan-queue-git';
 import { defaultRunConfigFor, THIS_REPOSITORY_ROOT_COMMIT } from './plan-queue-default-gates';
 import { readSavedFolderChecklists, resolveRunGates, savedChecklistFor } from './plan-queue-folder-checklists';
@@ -15,15 +17,23 @@ import { readSavedFolderChecklists, resolveRunGates, savedChecklistFor } from '.
 /**
  * A repair for a job from a Linear ticket, or from a run a Linear run session started, holds words from that job, so it
  * runs as a Linear run session's run does (`linearRunSession`): its sessions get no Linear tools and use only the
- * providers that can run without them. A repair shared with such a job counts too.
+ * providers that can run without them. A repair for a ticket job also records that job's Linear teams
+ * (`capabilityRepairLinearTeams`), so its sessions use only the providers every team allows, read live as a ticket run's
+ * are. A repair shared with such a job counts too.
  */
-function repairsLinearWork(host: PlanQueueFlowHost, repair: CapabilityRepair, source: PlanQueueRun): boolean {
+function linearWorkOf(host: PlanQueueFlowHost, repair: CapabilityRepair, source: PlanQueueRun): Pick<PlanQueueRunConfig, 'linearRunSession' | 'capabilityRepairLinearTeams'> {
   const runs = [source, ...host.store.capabilities.origins(repair.id).flatMap((origin) => {
     const item = host.store.getItem(origin.itemId);
     const run = item && host.store.getRun(item.runId);
     return run ? [run] : [];
   })];
-  return runs.some((run) => run.kind === 'tickets' || run.config.linearRunSession === true);
+  if (!runs.some((run) => run.kind === 'tickets' || run.config.linearRunSession === true)) return {};
+  const ticketRuns = runs.filter((run) => run.kind === 'tickets');
+  if (ticketRuns.length === 0) return { linearRunSession: true };
+  const policy = getLinearProviderPolicy();
+  const teams = new Map(ticketRuns.flatMap((run) => policy.teamsOf(run.id)).map((team) => [team.teamId, team]));
+  if (teams.size === 0) throw new Error('The Linear tickets this repair is for are no longer recorded, so Harness cannot tell which providers may see it. The repair was not started.');
+  return { linearRunSession: true, capabilityRepairLinearTeams: [...teams.values()] };
 }
 
 /** Internal derived run: fixed original policy, normal scheduling and landing, never fresh parent defaults. */
@@ -43,7 +53,7 @@ export async function launchCapabilityRun(host: PlanQueueFlowHost, repair: Capab
     ...source, id: repair.repairRunId!, parentInstanceId: parent, kind: 'plans', status: 'running',
     workspaceCwd: repair.repository, startedAt: Date.now(), endedAt: null, holdReason: null, relaxation: null,
     config: { ...repair.config, capabilityRepairId: repair.id, capabilityRepairRepository: undefined,
-      capabilityRepairAccountRules: repair.accountRules, relaxSettings: false, ...(repairsLinearWork(host, repair, source) ? { linearRunSession: true as const } : {}),
+      capabilityRepairAccountRules: repair.accountRules, relaxSettings: false, ...linearWorkOf(host, repair, source),
       verifierGates: [...new Set([...gates.verifierGates, ...repair.config.verifierGates])],
       postMergeGate: [...new Set([...gates.postMergeGate, ...repair.config.postMergeGate])],
       glob: path.relative(repair.repository, repair.planPath).split(path.sep).join('/') },

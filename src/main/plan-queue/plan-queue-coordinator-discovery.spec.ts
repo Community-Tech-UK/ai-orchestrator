@@ -84,7 +84,8 @@ describe('coordinator document selection', () => {
     expect(run.config.capabilityRepairExcludedProviders).toBeUndefined();
   });
   it.each([{ capabilityRepairId: 'forged' }, { capabilityRepairAccountRules: { never: [], last: [] } },
-    { startingProviderExclusions: [] }, { capabilityRepairExcludedProviders: [] }, { linearRunSession: true as const }])('refuses caller-supplied repair identity or frozen policy: %j', async config => {
+    { startingProviderExclusions: [] }, { capabilityRepairExcludedProviders: [] }, { linearRunSession: true as const },
+    { capabilityRepairLinearTeams: [{ teamId: 'team', teamKey: 'COM' }] }])('refuses caller-supplied repair identity or frozen policy: %j', async config => {
     await expect(coordinator.startRun({ parentInstanceId: 'parent', kind: 'livetests', config })).rejects.toThrow(/coordinator/);
     expect(store.listRunSnapshots(20)).toEqual([]);
   });

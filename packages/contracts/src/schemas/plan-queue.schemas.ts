@@ -269,6 +269,11 @@ export const PlanQueueRunConfigSchema = z.object({
    * and run only on Claude or Codex. Never accepted from an agent's start arguments.
    */
   linearRunSession: z.literal(true).optional(),
+  /**
+   * Coordinator-owned: the Linear teams of the ticket runs a capability repair is for. Its sessions use only the providers
+   * every one of these teams allows, read live, as a ticket run's do. Never accepted from an agent's start arguments.
+   */
+  capabilityRepairLinearTeams: z.array(z.object({ teamId: z.string().min(1).max(200), teamKey: z.string().min(1).max(100) }).strict()).min(1).max(200).optional(),
   glob: z.string().max(1000).optional(),
   workerSlots: z.number().int().min(1).max(8),
   verificationSlots: z.number().int().min(1).max(8),

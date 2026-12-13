@@ -12,6 +12,7 @@ import { redactValue } from '../diagnostics/redaction';
 import { repositoryRoot } from './plan-queue-git';
 import { preserveRecoveryReceipts } from './plan-queue-store';
 import { hasHarnessRuntimeLauncher } from './plan-queue-capability-prompts';
+import { isLinearRunSession } from '../../shared/utils/linear-run-session';
 
 export interface CapabilityHooks {
   currentTriage(runId: string, instanceId: string, sourceRef: string): boolean;
@@ -73,6 +74,14 @@ export class PlanQueueCapabilityService {
       this.host.store.capabilities.save({ ...own, state: 'waiting', furtherPrerequisite: args.gap.requiredAction,
         detail: `This repair found a further prerequisite: ${args.gap.requiredAction}. No nested repair was started.` });
       return { repairId: own.id, state: 'waiting', message: 'Record the prerequisite and stop. The owner must resolve it; repairs never spawn repairs.' };
+    }
+    // Another project's owner takes a handed-off repair into an ordinary run whose sessions keep Linear's tools, so a job
+    // from a Linear ticket, from a run a Linear run session started or owns, or reported by a Linear run session, never
+    // hands one over.
+    const linearWork = run.kind === 'tickets' || run.config.linearRunSession === true
+      || [caller, run.parentInstanceId].some((id) => isLinearRunSession(this.host.instances.getInstance(id)?.metadata));
+    if (linearWork && gap.repairRepository && gap.repairRepository !== repository) {
+      throw new Error('Work that may hold Linear ticket text cannot hand a repair to another project, because that project\'s sessions keep Linear\'s tools. Report it again without repairRepository: it is then repaired in this project, or, classified human-authority or human-input, left for James.');
     }
     const repair = this.host.store.capabilities.attach({ repository, sourceRunId: run.id, itemId: item.id, gap,
       config: { ...run.config, capabilityRepairExcludedProviders: [...new Set([...(run.config.startingProviderExclusions ?? []), ...this.hooks.excludedProviders()])] },

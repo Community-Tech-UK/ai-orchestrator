@@ -405,6 +405,51 @@ describe('capability reporting and authority', () => {
     }
   });
 
+  it.each([
+    ['a run of Linear tickets', 'tickets' as const, {}],
+    ['a run a Linear run session started', 'plans' as const, { linearRunSession: true as const }],
+  ])('refuses a job from %s handing a repair to another repository, and keeps one for its own', async (_name, kind, extra) => {
+    const { service, gap } = fixture();
+    store.upsertRun({ ...coordinator.getRun('source'), id: 'linear-source', kind, config: { ...DEFAULT_PLAN_QUEUE_CONFIG[kind], ...extra } });
+    store.upsertItem(newPlanQueueItem('linear-origin', 'linear-source', writeDoc('docs/plans/linear_plan.md', '# Ticket work\n'), Date.now() - 1000,
+      { state: 'working', workerInstanceId: 'linear-caller' }));
+    coordinator.registerRole('linear-caller', { role: 'worker', runId: 'linear-source', itemId: 'linear-origin' });
+    const other = realpathSync(mkdtempSync(join(tmpdir(), 'aio-other-repo-')));
+    try {
+      git(['init', '-q', other]);
+      await expect(service.reportGap('linear-caller', { item_id: 'linear-origin', gap: { ...gap, repairRepository: other } }))
+        .rejects.toThrow(/cannot hand a repair to another project/);
+      await expect(service.reportGap('linear-caller', { item_id: 'linear-origin', gap: { ...gap, classification: 'human-authority', repairRepository: other } }))
+        .rejects.toThrow(/cannot hand a repair to another project/);
+      expect(store.capabilities.forOrigin('linear-origin')).toEqual([]);
+      const { repairId } = await service.reportGap('linear-caller', { item_id: 'linear-origin', gap: { ...gap, repairRepository: repo } });
+      expect(store.capabilities.get(repairId)!.gap.repairRepository).toBe(realpathSync(repo));
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a hand-off to another repository from a job whose owner, or whose reporting session, works on a Linear ticket', async () => {
+    const { service, gap, parent } = fixture();
+    const other = realpathSync(mkdtempSync(join(tmpdir(), 'aio-other-repo-')));
+    try {
+      git(['init', '-q', other]);
+      parent.metadata = { linearRunSession: true };
+      await expect(service.reportGap('caller', { item_id: 'origin', gap: { ...gap, repairRepository: other } })).rejects.toThrow(/cannot hand a repair to another project/);
+      parent.metadata = {};
+      const reporter = fake.addParent();
+      fake.live.delete(reporter.id);
+      fake.live.set('caller', { ...reporter, id: 'caller', metadata: { linearRunSession: true } });
+      await expect(service.reportGap('caller', { item_id: 'origin', gap: { ...gap, repairRepository: other } })).rejects.toThrow(/cannot hand a repair to another project/);
+      expect(store.capabilities.forOrigin('origin')).toEqual([]);
+      fake.live.delete('caller');
+      const { repairId } = await service.reportGap('caller', { item_id: 'origin', gap: { ...gap, repairRepository: other } });
+      expect(store.capabilities.get(repairId)!.gap.repairRepository).toBe(other);
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
   it('leaves a run whose folder is not a repository root without repair authority', async () => {
     fixture();
     const outside = mkdtempSync(join(tmpdir(), 'aio-not-a-repo-'));

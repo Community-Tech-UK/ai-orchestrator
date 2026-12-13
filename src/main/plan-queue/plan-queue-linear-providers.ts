@@ -173,16 +173,26 @@ export function assertLinearRunSessionRouting(routing: PlanQueueRouting, startin
 }
 
 /**
+ * The Linear teams whose ticket text this run's sessions may hold: a Linear run's teams, from the ticket table, or the
+ * teams a capability repair recorded from the ticket runs it repairs (`capabilityRepairLinearTeams`). Null for any other
+ * run. Every place that holds a Linear run to its teams' providers reads the teams here.
+ */
+export function linearTeamsOfRun(run: PlanQueueRun): LinearRunTeam[] | null {
+  if (run.kind === 'tickets') return getLinearProviderPolicy().teamsOf(run.id);
+  return run.config.capabilityRepairLinearTeams ? [...run.config.capabilityRepairLinearTeams] : null;
+}
+
+/**
  * The providers automatic checker choice leaves out for this run: a capability repair's frozen exclusions, for a
- * Linear run every provider its teams do not all allow, and for a run a Linear run session started every provider
- * outside `LINEAR_RUN_PROVIDERS`. Undefined when the run leaves none out.
+ * Linear run or a repair of one every provider its teams do not all allow, and for a run a Linear run session started
+ * every provider outside `LINEAR_RUN_PROVIDERS`. Undefined when the run leaves none out.
  */
 export function excludedProvidersForRun(run: PlanQueueRun): string[] | undefined {
   const frozen = run.config.capabilityRepairExcludedProviders;
-  if (run.kind !== 'tickets' && run.config.linearRunSession) return [...new Set([...(frozen ?? []), ...providersWithoutLinearRun()])];
-  if (run.kind !== 'tickets') return frozen ? [...frozen] : undefined;
-  const policy = getLinearProviderPolicy();
-  return [...new Set([...(frozen ?? []), ...policy.checkerExclusions(policy.teamsOf(run.id))])];
+  const teams = linearTeamsOfRun(run);
+  if (teams) return [...new Set([...(frozen ?? []), ...getLinearProviderPolicy().checkerExclusions(teams)])];
+  if (run.config.linearRunSession) return [...new Set([...(frozen ?? []), ...providersWithoutLinearRun()])];
+  return frozen ? [...frozen] : undefined;
 }
 
 let current: LinearProviderPolicy | null = null;

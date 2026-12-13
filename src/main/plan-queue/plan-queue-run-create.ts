@@ -123,7 +123,7 @@ export async function createPlanQueueRun(input: StartRunInput, host: RunCreateHo
   if (input.kind === 'tickets' || input.config?.linear !== undefined) throw new Error(LINEAR_RUN_NOT_HERE_MESSAGE);
   if (input.config?.capabilityRepairId !== undefined || input.config?.capabilityRepairAccountRules !== undefined
     || input.config?.startingProviderExclusions !== undefined || input.config?.capabilityRepairExcludedProviders !== undefined
-    || input.config?.linearRunSession !== undefined) {
+    || input.config?.linearRunSession !== undefined || input.config?.capabilityRepairLinearTeams !== undefined) {
     throw new Error('Repair identity and inherited account restrictions are assigned only by the coordinator.');
   }
   const startingProviderExclusions = currentProviderExclusions(host);

@@ -234,6 +234,15 @@ describe('automatic checker choice', () => {
     expect(providersWithoutLinearRun()).toEqual(planQueueProviderChoices().map((choice) => choice.id).filter((id) => !canRunLinearTickets(id)));
   });
 
+  it('holds a repair of a Linear run to the teams it recorded, not just to the providers that can work on a ticket', () => {
+    runTeams = [];
+    const repairRun = { ...ticketsRun({ linearRunSession: true, capabilityRepairLinearTeams: [COM], capabilityRepairExcludedProviders: ['grok'] }), kind: 'plans' as const };
+    const excluded = excludedProvidersForRun(repairRun)!;
+    expect(excluded).toEqual(expect.arrayContaining(['grok', 'opencode', 'copilot', ...providersWithoutLinearRun()]));
+    expect(excluded).not.toContain('claude');
+    expect(excluded).not.toContain('codex');
+  });
+
   it('holds a run a Linear run session started to named choices from the allowed list', () => {
     expect(() => assertLinearRunSessionRouting({ workers: [{ provider: 'codex' }], verifiers: [{ provider: 'claude' }] }, {})).not.toThrow();
     expect(() => assertLinearRunSessionRouting({ workers: [], verifiers: [] }, { provider: 'claude' })).not.toThrow();
@@ -436,6 +445,25 @@ describe('when any session is created', () => {
     const plain = vi.mocked(instances.createInstance).mock.calls.at(-1)![0].metadata;
     expect(plain).not.toHaveProperty('linearRunSession');
     expect(plain).not.toHaveProperty('planQueueRunKind');
+  });
+
+  it('a repair of a Linear run starts sessions only on providers every team it recorded allows, read live', async () => {
+    runTeams = [];
+    saved = [{ teamId: COM.teamId, providers: ['claude', 'codex'] }, { teamId: ORC.teamId, providers: ['codex'] }];
+    run = { ...run, kind: 'plans', config: { ...run.config, linearRunSession: true, capabilityRepairLinearTeams: [COM, ORC], capabilityRepairExcludedProviders: [],
+      routing: { workers: [{ provider: 'opencode' }], verifiers: [] } } };
+    await expect(spawnQueueInstance(config('worker'), spawnHost())).rejects.toThrow(refusal('opencode', 'COM'));
+    run.config.routing = { workers: [{ provider: 'claude' }], verifiers: [] };
+    await expect(spawnQueueInstance(config('worker'), spawnHost())).rejects.toThrow(refusal('claude', 'ORC'));
+    await expect(spawnQueueInstance(config('verifier', 'claude'), spawnHost())).rejects.toThrow(refusal('claude', 'ORC'));
+    expect(instances.createInstance).not.toHaveBeenCalled();
+    run.config.routing = { workers: [{ provider: 'codex' }], verifiers: [] };
+    await spawnQueueInstance(config('worker'), spawnHost());
+    expect(instances.createInstance).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(instances.createInstance).mock.calls[0]![0].metadata).toMatchObject({ linearRunSession: true });
+    saved = [{ teamId: COM.teamId, providers: ['claude', 'codex'] }, { teamId: ORC.teamId, providers: [] }];
+    await expect(spawnQueueInstance(config('worker'), spawnHost())).rejects.toThrow(refusal('codex', 'ORC'));
+    expect(instances.createInstance).toHaveBeenCalledTimes(1);
   });
 
   it('a failure to read the run\'s teams stops the session with the reason instead of starting it', async () => {
