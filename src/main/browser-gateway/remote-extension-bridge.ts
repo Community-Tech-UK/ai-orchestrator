@@ -34,6 +34,7 @@ import {
   isSecureBrowserExtensionRuntimeEvidence,
   supportsSecureBrowserExtensionCredentialFill,
   supportsBrowserExtensionCodexDeviceHandoff,
+  supportsBrowserExtensionHoldCheckedReceipt,
   supportsBrowserExtensionSessionClaims,
 } from './browser-extension-credential-compatibility';
 import {
@@ -224,6 +225,7 @@ export class RemoteBrowserExtensionBridge {
         allowBrowserCommands,
         allowSecureCredentialCommands: allowBrowserCommands,
         ...(supportsBrowserExtensionSessionClaims(params) ? { allowSessionClaims: true } : {}),
+        ...(supportsBrowserExtensionHoldCheckedReceipt(params) ? { receiptConfirmsTabHold: true } : {}),
         ...(confidentialTransport ? { confidentialTransport } : {}),
         ...(extensionInstanceId && params.extensionStartedAt !== undefined
           && supportsBrowserExtensionCodexDeviceHandoff(this.contactState, nodeId, extensionInstanceId, String(params.extensionStartedAt))

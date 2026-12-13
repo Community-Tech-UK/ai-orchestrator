@@ -12,6 +12,7 @@ import {
   getBrowserReliabilityEvents,
 } from './browser-reliability-events';
 import { makeGrant, makeService } from './browser-gateway-service.test-helpers';
+import type { BrowserExtensionSendCommandRequest } from './browser-extension-command-delivery';
 
 describe('BrowserGatewayService existing Chrome tabs', () => {
   afterEach(() => {
@@ -1656,8 +1657,11 @@ describe('BrowserGatewayService existing Chrome tabs', () => {
   });
 
   it('never answers a requireLive snapshot from the cached copy', async () => {
-    const sendCommand = vi.fn(async () => {
-      throw new Error('browser_extension_command_timeout');
+    // The extension confirms no other session holds the tab, then the page stalls.
+    const sendCommand = vi.fn(async (command: BrowserExtensionSendCommandRequest) => {
+      if (command.executionTimeoutMs === 30_000) throw new Error('browser_extension_command_timeout');
+      command.onReceived?.({ holdChecked: true });
+      return new Promise<never>(() => undefined);
     });
     const existingTab = {
       profileId: 'existing-tab:n.node-1:7:42',
@@ -1691,7 +1695,7 @@ describe('BrowserGatewayService existing Chrome tabs', () => {
     // Ordinary reads keep the fast cached fallback.
     const cached = await service.snapshot(request);
     expect(cached).toMatchObject({ outcome: 'succeeded', data: { text: 'cached pre-login text' } });
-    expect(sendCommand).toHaveBeenLastCalledWith(expect.objectContaining({ executionTimeoutMs: 1_000 }));
+    expect(sendCommand).toHaveBeenLastCalledWith(expect.objectContaining({ executionTimeoutMs: 4_000 }));
 
     const live = await service.snapshot({ ...request, requireLive: true });
     expect(live).toMatchObject({

@@ -24,16 +24,6 @@ export function isMissingExtensionTabError(message: string): boolean {
   return !message.startsWith('browser_dialog_open') && /\bno tab with id\b/i.test(message);
 }
 
-/**
- * A refusal the cached copy must not answer in place of the live tab: a pop-up
- * now holding the page, or a tab another session holds. The tab list sends
- * every tab's page text to every connected Harness, so answering from the
- * cache would hand one session a tab another session holds.
- */
-export function cachedCopyMustNotAnswer(message: string): boolean {
-  return message.startsWith('browser_dialog_open') || message.startsWith('browser_tab_held_by_another_session');
-}
-
 /** The CDP hop the extension reported as stalled, when it named one. */
 export function cdpTimeoutStep(message: string): string | undefined {
   return /browser_extension_cdp_timeout:([^\s)]+)/.exec(message)?.[1];

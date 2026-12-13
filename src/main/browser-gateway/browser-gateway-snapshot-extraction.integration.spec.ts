@@ -14,6 +14,7 @@ import { BrowserGatewayService } from './browser-gateway-service';
 import { stopBrowserCampaignRuntime } from './browser-campaign-runtime';
 import { makeProfile, makeService } from './browser-gateway-service.test-helpers';
 import { WorkerNodeRegistry } from '../remote-node/worker-node-registry';
+import type { BrowserExtensionSendCommandRequest } from './browser-extension-command-delivery';
 import { _setToolOutputDirForTesting } from '../util/tool-output-truncation';
 
 const marker = '\n\n[Output truncated.';
@@ -43,8 +44,12 @@ describe('snapshot extraction before the agent preview cap', () => {
     return makeService({
       existingTab: { ...request, tabId: 42, windowId: 7, title: 'Pricing', url: 'http://localhost:4567',
         origin: 'http://localhost:4567', allowedOrigins: makeProfile().allowedOrigins, text: path === 'cached' ? page : 'old page' },
-      extensionCommandStore: { sendCommand: vi.fn(async () => {
-        if (path === 'cached') throw new Error('browser_extension_command_timeout');
+      extensionCommandStore: { sendCommand: vi.fn(async (command: BrowserExtensionSendCommandRequest) => {
+        if (path === 'cached') {
+          // Receipt confirms no other session holds the tab, then the page stalls: the cached copy answers.
+          command.onReceived?.({ holdChecked: true });
+          return new Promise<never>(() => undefined);
+        }
         return { tabId: 42, windowId: 7, title: 'Pricing', url: 'http://localhost:4567', text: page };
       }) },
     }).service;

@@ -93,7 +93,7 @@ export interface BrowserExtensionSendCommandRequest {
   /** Main-process audit correlation; called once, before the command can be polled. */
   onQueued?: (commandId: string) => void;
   /** Main-process only; called once, when the extension first acknowledges it has received the command. */
-  onReceived?: () => void;
+  onReceived?: (receipt: BrowserExtensionCommandReceipt) => void;
   /** Names the install (Chrome profile) each poll that takes the command came from;
    * after a requeue the last call wins. Lets `open_tab` learn the new tab's profile. */
   onDelivered?: (delivery: BrowserExtensionCommandDelivery) => void;
@@ -125,6 +125,8 @@ export interface BrowserExtensionPollRequest {
   allowSecureCredentialCommands?: boolean;
   /** True only when this exact authenticated poll proves session-claim support. */
   allowSessionClaims?: boolean;
+  /** This exact poll's runtime refuses a tab another session holds before acknowledging receipt. */
+  receiptConfirmsTabHold?: boolean;
   /** Exact poll runtime supports the private document-bound device flow. */
   allowDeviceLoginCommands?: boolean;
   /** Trusted closure bound to the actual incoming poll socket, never peer metadata. */
@@ -161,8 +163,16 @@ export interface PendingCommand {
   beforeDelivery?: () => void;
   authorizeDeviceCommand?: () => boolean;
   confidentialTransport?: () => boolean;
+  /** Set from the poll that took the command: its receipt means no other session held the tab. */
+  receiptConfirmsTabHold?: boolean;
   onDelivered?: (delivery: BrowserExtensionCommandDelivery) => void;
-  onReceived?: () => void;
+  onReceived?: (receipt: BrowserExtensionCommandReceipt) => void;
+}
+
+/** What the extension's acknowledgement of a command proves. */
+export interface BrowserExtensionCommandReceipt {
+  /** No other session held the target tab when the command arrived. */
+  holdChecked: boolean;
 }
 
 /** Which extension install (Chrome profile) a poll handed a command to. */
@@ -178,6 +188,7 @@ export interface CommandPoller {
   denyBrowserCommandsReason?: string;
   allowSecureCredentialCommands: boolean;
   allowSessionClaims: boolean;
+  receiptConfirmsTabHold: boolean;
   allowDeviceLoginCommands: boolean;
   confidentialTransport?: () => boolean;
   resolve: (command: BrowserExtensionQueuedCommand | null) => void;
@@ -216,8 +227,11 @@ export function isDeviceLoginCommand(command: BrowserExtensionCommandName): bool
 }
 
 /** A main-process test hook must never be able to disturb command bookkeeping. */
-export function runReceivedHook(hook: (() => void) | undefined): void {
-  try { hook?.(); } catch { /* the hook is observational only */ }
+export function runReceivedHook(
+  hook: ((receipt: BrowserExtensionCommandReceipt) => void) | undefined,
+  receipt: BrowserExtensionCommandReceipt,
+): void {
+  try { hook?.(receipt); } catch { /* the hook only observes */ }
 }
 
 /** An asynchronous or throwing check cannot authorize a synchronous socket write. */

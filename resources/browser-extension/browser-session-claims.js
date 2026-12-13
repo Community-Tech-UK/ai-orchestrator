@@ -45,8 +45,19 @@ function createBrowserSessionClaims({ storage, now = Date.now, leaseMs = 30 * 60
     });
   }
 
+  // Read-only form of authorize's check, made before the command is queued.
+  async function heldByAnotherSession(command) {
+    const tabId = command?.target?.tabId;
+    if (!Number.isSafeInteger(tabId) || tabId < 0) return false;
+    return serial(async () => {
+      const held = (await read())[String(tabId)];
+      return Boolean(held && held.owner !== command.sessionOwner);
+    });
+  }
+
   return {
     authorize,
+    heldByAnotherSession,
     rememberOpened: async (command, result) => {
       if (command.command === 'open_tab' && command.sessionOwner && Number.isSafeInteger(result?.tabId)) {
         await authorize({ target: { tabId: result.tabId }, sessionOwner: command.sessionOwner });

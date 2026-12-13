@@ -1501,6 +1501,21 @@ async function handleNativeMessage(message, bridge) {
     return;
   }
   const command = message.command;
+  // A tab another session holds is refused before the receipt, so a receipt
+  // also tells the gateway that no other session held the tab when it arrived:
+  // only then may a slow read be answered from the gateway's cached copy, which
+  // every Harness holds for every tab. authorize() checks again when it runs.
+  // Counted from arrival, so a reload decided while the holder is checked waits for it.
+  queuedBrowserCommandCount += 1;
+  let refused = true;
+  try {
+    refused = await refusedBeforeReceipt(command, bridge);
+  } finally {
+    if (refused) queuedBrowserCommandCount -= 1;
+  }
+  if (refused) {
+    return;
+  }
   if (typeof command.command === 'string' && command.command.startsWith('codex_device_')) {
     codexDeviceCommandPorts.set(command, { bridge, port: bridge.nativePort });
   }
@@ -1530,7 +1545,6 @@ async function handleNativeMessage(message, bridge) {
   // if it throws, the chain is left rejected again and the wedge returns. A
   // duplicate command_result is harmless — the coordinator's resolveCommand
   // no-ops once the command is no longer pending.
-  queuedBrowserCommandCount += 1;
   commandChain = commandChain
     .then(() => {
       // Read by selfHealIfWedged; cleared in the finally below.
@@ -3067,6 +3081,23 @@ async function executeCodexDeviceCommand(command, deadlineAt) {
     if (command.command === 'codex_device_fill' && command.payload) delete command.payload.code;
     codexDeviceCommandPorts.delete(command);
   }
+}
+
+// runSessionScopedBrowserCommand's refusal of a held tab (or an unreadable
+// claim store), made before the command is acknowledged or queued.
+async function refusedBeforeReceipt(command, bridge) {
+  let error;
+  try {
+    if (!(await browserSessionClaims.heldByAnotherSession(command))) return false;
+    error = 'browser_tab_held_by_another_session';
+  } catch {
+    error = 'browser_session_claims_unavailable';
+  }
+  postNativeMessage(bridge, { type: 'command_result', commandId: command.id, ok: false, error });
+  clearPollInFlight(bridge);
+  scheduleNextPoll(bridge, 0);
+  persistBridgeStatus();
+  return true;
 }
 
 // This runs before any taint/page inspection. A refused claim reads nothing
