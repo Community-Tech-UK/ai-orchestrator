@@ -57,6 +57,37 @@ export function pluralise(count: number, singular: string, plural = `${singular}
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
+const HELD_FOR_LABEL = { usage: 'Waiting for usage', account: 'Waiting for an account' } as const;
+
+/**
+ * What a held job is called. "Paused" is only for a job James paused; one held because its provider has no usage, or
+ * because no account can start it, says so, with the time of its next try when it is known.
+ */
+export function planQueueHeldLabel(item: Pick<PlanQueueItemDto, 'heldFor'>): string {
+  const held = item.heldFor;
+  if (!held) return 'Paused';
+  return held.nextTry ? `${HELD_FOR_LABEL[held.kind]} · next try ${held.nextTry}` : HELD_FOR_LABEL[held.kind];
+}
+
+/**
+ * The held jobs of a run counted by why they are held, for its summary: "2 Paused", "1 Waiting for usage (next try 03:56)".
+ * A next try is named only when every job waiting for that reason shares it.
+ */
+export function planQueueHeldCounts(items: readonly Pick<PlanQueueItemDto, 'heldAt' | 'heldFor'>[]): string[] {
+  const held = items.filter(item => item.heldAt != null);
+  const parts: string[] = [];
+  const paused = held.filter(item => !item.heldFor).length;
+  if (paused) parts.push(`${paused} Paused`);
+  for (const kind of ['usage', 'account'] as const) {
+    const waiting = held.filter(item => item.heldFor?.kind === kind);
+    if (!waiting.length) continue;
+    const tries = new Set(waiting.map(item => item.heldFor?.nextTry ?? null));
+    const [only] = tries;
+    parts.push(`${waiting.length} ${HELD_FOR_LABEL[kind]}${tries.size === 1 && only ? ` (next try ${only})` : ''}`);
+  }
+  return parts;
+}
+
 const KIND_LABELS: Record<PlanQueueKind, string> = {
   plans: 'Plans',
   livetests: 'Live checks',

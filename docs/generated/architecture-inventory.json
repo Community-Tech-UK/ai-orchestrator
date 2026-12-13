@@ -6604,7 +6604,7 @@
     },
     {
       "path": "src/main/instance/__tests__/instance-lifecycle-spawn-rollback.spec.ts",
-      "lines": 2245
+      "lines": 2263
     },
     {
       "path": "src/main/browser-gateway/browser-gateway-service.credentials.spec.ts",

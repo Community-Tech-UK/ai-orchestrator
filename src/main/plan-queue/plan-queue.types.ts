@@ -18,11 +18,11 @@ import type {
   PlanQueueWorkerReport,
 } from '@contracts/schemas/plan-queue';
 
-/** Where a job goes after two hours of waiting for usage (`plan-queue-usage-move.ts`). */
+/** Where a job goes after two hours of waiting for usage (`plan-queue-usage-move.ts`), and which reviewers its check avoids. */
 export interface PlanQueueUsageMove {
   /** The worker route the job starts on from then on, in place of the run's ranked workers. */
   worker?: PlanQueueRouteChoice;
-  /** Checker providers this job's review stays off: they had no usage for two hours. */
+  /** Checker providers this job's review stays off: they had no usage for two hours, or their account could not start a session. */
   avoidCheckers?: string[];
 }
 

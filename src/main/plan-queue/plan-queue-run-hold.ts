@@ -30,6 +30,16 @@ export function usageWaitNote(reason: string, noAccount: boolean, nextTryAt: num
   return `${USAGE_WAIT_PREFIX}${reason}. ${next}`;
 }
 
+/**
+ * Why a held job is held when it is not James's pause: its provider has no usage, or no account can start it, with the time
+ * of its next try as the note gives it (24-hour clock). Read back from the note `usageWaitNote` writes, in this one place,
+ * so the page need not read note text. Null for any other hold.
+ */
+export function usageHoldOf(detail: string | null | undefined): { kind: 'usage' | 'account'; nextTry: string | null } | null {
+  const kind = detail?.startsWith(USAGE_WAIT_PREFIX) ? 'usage' : detail?.startsWith(ACCOUNT_WAIT_PREFIX) ? 'account' : null;
+  return kind ? { kind, nextTry: /Next try at (\d{2}:\d{2})\.$/.exec(detail ?? '')?.[1] ?? null } : null;
+}
+
 /** The note on a job that waited two hours and is starting on another provider: a hold note, so the queue starts it at once. */
 export function usageMoveNote(from: string, to: string): string {
   return `${USAGE_MOVE_PREFIX}${from} had no usage for two hours, so this is starting on ${to}.`;

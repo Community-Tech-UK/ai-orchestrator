@@ -164,6 +164,9 @@ export class PlanQueueWorkerSessions {
       this.startupFailures.delete(instance.id);
       if (failure) void this.deps.failed(instance.id, failure);
     }, (error: unknown) => {
+      // The quit closed the runtime under a worker that was still on its first turn. That is not a failed worker: the job
+      // stays as it is for restart recovery, as the tracker and the checker path leave it (LT-701, LT-1286).
+      if (this.deps.host.tracker.isShuttingDown()) return;
       if (!instance.queueResumed) {
         void this.deps.failed(instance.id, `worker failed to start: ${errorMessage(error)}`);
         return;

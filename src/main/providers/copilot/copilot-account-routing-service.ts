@@ -458,11 +458,18 @@ export class CopilotAccountRoutingService {
   }
 
   async resolveRouteForSpawn(request: CopilotRouteRequest): Promise<CopilotRouteOutcome> {
-    const nodeId = request.executionNodeId ?? LOCAL_COPILOT_NODE_ID;
-    const decided = await this.decideRoute(request, nodeId);
-    const outcome = refuseAvoidedCopilotRoute(decided, request.avoidProfileIds);
-    this.report(outcome, request, nodeId);
+    const outcome = await this.checkRouteForSpawn(request);
+    this.report(outcome, request, request.executionNodeId ?? LOCAL_COPILOT_NODE_ID);
     return outcome;
+  }
+
+  /**
+   * The answer `resolveRouteForSpawn` would give, sign-in admission included, without reporting a route: no session is
+   * starting. Used to check a Plan Queue choice before its session exists.
+   */
+  async checkRouteForSpawn(request: CopilotRouteRequest): Promise<CopilotRouteOutcome> {
+    const nodeId = request.executionNodeId ?? LOCAL_COPILOT_NODE_ID;
+    return refuseAvoidedCopilotRoute(await this.decideRoute(request, nodeId), request.avoidProfileIds);
   }
 
   /**

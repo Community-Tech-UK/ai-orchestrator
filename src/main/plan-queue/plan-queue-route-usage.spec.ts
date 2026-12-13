@@ -41,6 +41,8 @@ let limits: (Omit<ProviderLimitEvent, 'id' | 'detectedAt' | 'source' | 'instance
 /** The model the spawn's own resolver would start a session on, per provider (absent = the choice's own model). */
 let spawnModels: Record<string, string>;
 let accountQuota: Record<string, AccountQuotaEvidence>;
+/** Why no Copilot account can start a session, or null when one can. */
+let copilotProblem: string | null;
 let providerQuota: Record<string, ProviderQuotaSnapshot>;
 const getActive = vi.fn((query: { provider: string; model: string | null; accountProfileId?: string | null; includeAccountWideFallback?: boolean }) => {
   const profileId = query.accountProfileId ?? null;
@@ -67,6 +69,7 @@ function deps(): PlanQueueRouteUsageDeps {
     previewAccountRoute: (request) => routing.preview(request),
     accountRules: () => ({ never: [], last: [] }),
     copilotProfileFor: () => null,
+    copilotAccountProblem: async () => copilotProblem,
     ledger: { getActive, getParkedSince } as unknown as PlanQueueRouteUsageDeps['ledger'],
     spawnModel: async (choice) => choice.model ?? spawnModels[choice.provider] ?? null,
     quotaEvidence: (provider, accountProfileId) => accountQuota[`${provider}:${accountProfileId ?? 'legacy'}`] ?? null,
@@ -82,6 +85,7 @@ beforeEach(() => {
   limits = [];
   spawnModels = {};
   accountQuota = {};
+  copilotProblem = null;
   providerQuota = {};
   getActive.mockClear();
 });
@@ -164,6 +168,17 @@ describe('planQueueRouteUsage — account pools', () => {
     expect(await planQueueRouteUsage({ provider: 'claude' }, 'automation', { allowLast: true }, deps())).toEqual({ usable: true, resumeAt: null });
   });
 
+  it('stops only the model whose own weekly window is spent, not all of Claude (LT-1282)', async () => {
+    profiles = [profile('legacy', 'claude', 0)];
+    // The figures the app read on 10 December 2026: "Weekly (all models)" 68%, "Weekly (Fable)" 100%.
+    providerQuota = { claude: snapshot('claude', [window('claude.weekly', 68, 9000), window('claude.weekly-fable', 100, 12_000)]) };
+    // Another Claude model starts at once.
+    expect(await planQueueRouteUsage({ provider: 'claude', model: 'opus[1m]' }, 'automation', { allowLast: true }, deps())).toEqual({ usable: true, resumeAt: null });
+    expect(await planQueueRouteUsage({ provider: 'claude', model: 'claude-sonnet-5-5' }, 'automation', { allowLast: true }, deps())).toEqual({ usable: true, resumeAt: null });
+    // A job on the spent model still waits.
+    expect(await planQueueRouteUsage({ provider: 'claude', model: 'claude-fable-5-1' }, 'automation', { allowLast: true }, deps())).toMatchObject({ usable: false });
+  });
+
   it('checks an OpenCode choice against its MiMo accounts only for a MiMo model', async () => {
     profiles = [profile('mimo-a', 'opencode', 0, { region: 'ams' })];
     quota = { 'mimo-a': { allowancePct: 100 } };
@@ -209,6 +224,14 @@ describe('planQueueRouteUsage — providers without an account pool', () => {
     expect(await planQueueRouteUsage({ provider: 'copilot', model: 'gpt-6-astra' }, 'automation', { allowLast: true }, deps())).toEqual({ usable: false, resumeAt: 900 });
     // Any other Copilot limit is lifted by newer evidence like other providers'.
     expect(await planQueueRouteUsage({ provider: 'copilot', model: 'gpt-6-astra' }, 'automation', { allowLast: true }, deps())).toEqual({ usable: true, resumeAt: null });
+  });
+
+  it('has no account to start on, with the reason, while the Copilot account is signed out (LT-1277)', async () => {
+    copilotProblem = 'Copilot account "work" is not signed in on this device.';
+    expect(await planQueueRouteUsage({ provider: 'copilot', model: 'gpt-6-astra' }, 'verification', { allowLast: true }, deps()))
+      .toEqual({ usable: false, resumeAt: null, blocked: copilotProblem });
+    copilotProblem = null;
+    expect(await planQueueRouteUsage({ provider: 'copilot', model: 'gpt-6-astra' }, 'verification', { allowLast: true }, deps())).toEqual({ usable: true, resumeAt: null });
   });
 
   it('has no usage when the provider\'s figures show its whole plan spent, until that plan resets', async () => {

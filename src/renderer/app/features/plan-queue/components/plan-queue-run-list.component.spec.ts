@@ -278,6 +278,21 @@ describe('planQueueStateCounts', () => {
     ])).toBe('2 Paused, 1 Queued');
   });
 
+  it('counts documents waiting for usage or an account apart from paused ones (LT-1278)', () => {
+    const usage = { kind: 'usage' as const, nextTry: '03:56' };
+    expect(planQueueStateCounts([
+      makeItem({ state: 'queued', heldAt: 123, heldFor: usage }),
+      makeItem({ state: 'queued', heldAt: 123 }),
+    ])).toBe('1 Paused, 1 Waiting for usage (next try 03:56)');
+    expect(planQueueStateCounts([makeItem({ state: 'queued', heldAt: 123, heldFor: usage })])).toBe('1 Waiting for usage (next try 03:56)');
+    // Different next tries, or none known: the count alone.
+    expect(planQueueStateCounts([
+      makeItem({ state: 'queued', heldAt: 123, heldFor: usage }),
+      makeItem({ state: 'awaiting-slot', heldAt: 123, heldFor: { kind: 'usage', nextTry: '04:10' } }),
+    ])).toBe('2 Waiting for usage');
+    expect(planQueueStateCounts([makeItem({ state: 'queued', heldAt: 123, heldFor: { kind: 'account', nextTry: null } })])).toBe('1 Waiting for an account');
+  });
+
   it('is empty for a run with no documents', () => {
     expect(planQueueStateCounts([])).toBe('');
   });

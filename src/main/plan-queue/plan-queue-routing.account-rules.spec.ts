@@ -163,6 +163,7 @@ describe('planQueueRouteUsage with account rules', () => {
       providerQuota: () => null,
       accountRules: () => r,
       copilotProfileFor: () => null,
+      copilotAccountProblem: async () => null,
       now: () => 1,
     };
     return { base, previewAccountRoute };

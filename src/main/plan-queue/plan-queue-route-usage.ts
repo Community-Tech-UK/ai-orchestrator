@@ -80,6 +80,11 @@ export interface PlanQueueRouteUsageDeps {
   accountRules: () => PlanQueueAccountRules;
   /** The Copilot profile a session in this folder would get (rules applied), or null when none would. */
   copilotProfileFor: (workingDirectory: string, origin: AccountInvocationOrigin) => string | null;
+  /**
+   * Why no Copilot account can start a session for this choice (signed out, identity changed, not allowed), in James's
+   * words, or null when one can. The same admission the spawn makes, from the sign-in state Harness already holds.
+   */
+  copilotAccountProblem: (request: { workingDirectory?: string; explicitProfileId?: string; origin: AccountInvocationOrigin }) => Promise<string | null>;
   now: () => number;
 }
 
@@ -95,6 +100,13 @@ export async function planQueueRouteUsage(
     const seat = choice.copilotProfileId ?? (options.workingDirectory ? deps.copilotProfileFor(options.workingDirectory, origin) : null);
     const tier = seat ? accountRuleTier(rules, 'copilot', seat) : null;
     if (tier === 'never') return { usable: false, resumeAt: null, blocked: 'The Copilot account this session would use is on your never-use list (Plan Queue page).' };
+    // Copilot has no account pool, so the pool preview below never reports a signed-out account for it.
+    const problem = await deps.copilotAccountProblem({
+      ...(options.workingDirectory ? { workingDirectory: options.workingDirectory } : {}),
+      ...(choice.copilotProfileId ? { explicitProfileId: choice.copilotProfileId } : {}),
+      origin,
+    });
+    if (problem) return { usable: false, resumeAt: null, blocked: problem };
     if (tier === 'last' && !options.allowLast) return { usable: false, resumeAt: null };
   }
   const model = await deps.spawnModel(choice);
@@ -190,6 +202,10 @@ export function defaultPlanQueueRouteUsage(): PlanQueueRouteUsageCheck {
     ledger: getProviderLimitLedgerPort(),
     accountRules: () => getSettingsManager().getAll().planQueueAccountRules ?? DEFAULT_PLAN_QUEUE_ACCOUNT_RULES,
     copilotProfileFor: (workingDirectory, seatOrigin) => getCopilotAccountRoutingService().previewProfileFor(workingDirectory, seatOrigin),
+    copilotAccountProblem: async (request) => {
+      const outcome = await getCopilotAccountRoutingService().checkRouteForSpawn(request);
+      return outcome.ok ? null : outcome.detail;
+    },
     spawnModel: async (target) => {
       // Queue sessions spawn locally with no agent, so these are all the inputs the spawn's own resolver sees.
       const settings = getSettingsManager().getAll();

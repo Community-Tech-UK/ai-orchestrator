@@ -9,7 +9,7 @@
           @if (item.step; as step) {
             <span class="pq-item-step">{{ stepLabel(step) }}</span>
           }
-          <span class="pq-item-state" [attr.data-state]="item.state">{{ item.heldAt !== null && item.heldAt !== undefined ? 'Paused' : isNotReached(item) ? notReachedLabel : stateLabel(item.state) }}</span>
+          <span class="pq-item-state" [attr.data-state]="item.state">{{ item.heldAt !== null && item.heldAt !== undefined ? heldLabel(item) : isNotReached(item) ? notReachedLabel : stateLabel(item.state) }}</span>
           <span class="pq-item-round">Round {{ item.round }} of {{ maxRounds() }}@if (item.totalRounds) { · {{ item.totalRounds }} in total }@if (item.spend) { · {{ spendLabel(item.spend) }} }</span>
           @if (item.erroredRounds > 0) {
             <span class="pq-item-errored-rounds">{{ pluralise(item.erroredRounds, 'round ended with an error', 'rounds ended with an error') }}</span>

@@ -4,16 +4,19 @@ import { InvalidQueueCheckoutError } from './plan-queue-orphan-checkout';
 import type { PlanQueueParkReason } from '@contracts/schemas/plan-queue';
 import type { InstanceProvider } from '../../shared/types/instance.types';
 import { getLogger } from '../logging/logger';
+import { providerName } from '../../shared/display-names';
 import { snapshotTree, type TreeSnapshot } from './plan-queue-git';
 import { PlanQueueSpawnRoutingChanged } from './plan-queue-checker-routing';
 import { noteCheckerStarted, noteCheckerStartFailed } from './plan-queue-checker-health';
 import { assertNoProjectLinearServers } from '../cli/adapters/codex/codex-linear-servers';
+import { isAccountRoutingError } from '../instance/lifecycle/account-routing-error';
+import { isCopilotRoutingError } from '../instance/lifecycle/copilot-route-preflight';
 import { parkAfterVerifierRestoreFailure, PlanQueueSpawnRunPaused, restoreVerifierTree } from './plan-queue-run-hold';
 import { PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
 import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
 import { PlanQueueSpawnStoppedByUser } from './plan-queue-user-close';
-import type { PlanQueueFlowHost } from './plan-queue-host';
+import type { PlanQueueFlowHost, PlanQueueInstanceRecord } from './plan-queue-host';
 import type { PlanQueueUsageWaits } from './plan-queue-usage-wait';
 import type { PlanQueueTurnOutcome } from './plan-queue-instance-tracker';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
@@ -38,12 +41,58 @@ interface CheckerSpawnDeps {
   /** Hold the job: its Linear ticket changed or cannot be read, so no checker is started. */
   ticketHeld(item: PlanQueueItem, held: PlanQueueTicketHeld): Promise<void>;
   onVerifierOutcome(id: string, outcome: PlanQueueTurnOutcome): Promise<void>;
+  /** Runs `action` under the item's lock, as the flow's own transitions do. */
+  lock(itemId: string, action: () => Promise<void>): Promise<void>;
 }
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 
-/** Failures that say nothing about the reviewer's provider: the run, the folder, the ticket, the usage left, James or a routing edit. */
+/**
+ * The start of a checker that has just failed to start, while it is still settling: Harness adds a "could not start" notice and
+ * marks the session `error` before the start rejects, and `spawnQueueChecker` reports the start itself, knowing an account
+ * reason (LT-1277). Any other failure, including one in a first turn the start still covers, is reported at once.
+ */
+export function failingStart(session: PlanQueueInstanceRecord | undefined): Promise<unknown> | undefined {
+  const last = session?.outputBuffer.at(-1);
+  return last?.type === 'error' && last.metadata?.['source'] === 'session-start-failed' ? session?.readyPromise : undefined;
+}
+
+/**
+ * A reviewer could not start because its account cannot (signed out, removed, not allowed). That says nothing about the
+ * work or the reviewer's reliability, so no round is counted: the review stays off that provider
+ * (`usageMove.avoidCheckers`, read by `verifierSelectInput`) and the next reviewer is chosen. `instanceId` is the session
+ * that failed to start; without it the failure came before any session existed, inside the lock the check already holds.
+ */
+export function moveOffReviewer(deps: Pick<CheckerSpawnDeps, 'host' | 'snapshots' | 'stop' | 'forgetCheck' | 'lock'>, itemId: string,
+  provider: string, reason: string, instanceId?: string): Promise<void> {
+  const move = async (): Promise<void> => {
+    let item = deps.host.getItem(itemId);
+    if (item.state !== 'verifying' || item.verifierInstanceId !== (instanceId ?? null)) return;
+    if (instanceId) await deps.stop(instanceId);
+    item = deps.host.getItem(itemId);
+    logger.info('Plan queue reviewer passed over: its account cannot start a session', { itemId, provider, reason });
+    deps.snapshots.delete(itemId);
+    deps.forgetCheck(itemId);
+    deps.host.transition(item, 'awaiting-slot', {
+      verifierInstanceId: null,
+      usageMove: { ...item.usageMove, avoidCheckers: [...new Set([...(item.usageMove?.avoidCheckers ?? []), provider])] },
+      detail: `The ${providerName(provider)} reviewer's account cannot start a session (${reason.replace(/\.$/, '')}). Another reviewer will check it.`,
+    });
+    deps.host.requestPump();
+  };
+  return instanceId ? deps.lock(itemId, move) : move();
+}
+
+/**
+ * The reviewer's account cannot start a session (signed out, removed, not allowed): the provider itself is fine. Every
+ * account at its limit is a usage wait, as `planQueueRouteUsage` treats it, so it is not one of these.
+ */
+function accountCannotStart(error: unknown): boolean {
+  return isCopilotRoutingError(error) || (isAccountRoutingError(error) && error.code !== 'all-profiles-parked');
+}
+
+/** Failures that say nothing about the reviewer's provider: the run, the folder, the ticket, the usage left, the account, James or a routing edit. */
 function notTheProvidersFault(error: unknown): boolean {
-  return error instanceof PlanQueueSpawnRunPaused || error instanceof InvalidQueueCheckoutError || error instanceof PlanQueueSpawnRoutingChanged
+  return isCopilotRoutingError(error) || isAccountRoutingError(error) || error instanceof PlanQueueSpawnRunPaused || error instanceof InvalidQueueCheckoutError || error instanceof PlanQueueSpawnRoutingChanged
     || error instanceof PlanQueueSpawnOutOfUsage || error instanceof PlanQueueTicketHeld || error instanceof PlanQueueProviderNotAllowed
     || error instanceof PlanQueueSpawnStoppedByUser;
 }
@@ -96,7 +145,11 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
       // An absent readyPromise means the session is already up, as it does for the worker sessions.
       void Promise.resolve(instance.readyPromise).then(() => noteCheckerStarted(deps.host, run, item.id, choice.provider), (error: unknown) => {
         if (failedStartCounts(deps.host, choice.provider, worktreePath, error)) noteCheckerStartFailed(deps.host, run, item.id, choice.provider);
-        void deps.onVerifierOutcome(instance.id, { kind: 'failed', reason: `verifier failed to start: ${errorMessage(error)}` })
+        // A signed-out or removed account is not an unreliable reviewer: the job's review moves to the next one.
+        const handled = !deps.host.tracker.isShuttingDown() && accountCannotStart(error)
+          ? moveOffReviewer(deps, item.id, choice.provider, errorMessage(error), instance.id)
+          : deps.onVerifierOutcome(instance.id, { kind: 'failed', reason: `verifier failed to start: ${errorMessage(error)}` });
+        void handled
           .catch((failure: unknown) => logger.warn('Plan queue: handling checker startup failure failed', { instanceId: instance.id, error: errorMessage(failure) }));
       });
     } catch (error) {
@@ -146,6 +199,10 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
           deps.forgetCheck(item.id);
           return;
         }
+      }
+      if (accountCannotStart(error)) {
+        await moveOffReviewer(deps, item.id, choice.provider, errorMessage(error));
+        return;
       }
       deps.snapshots.delete(item.id);
       if (error instanceof PlanQueueSpawnStoppedByUser) {

@@ -9,6 +9,8 @@ import { InvalidQueueCheckoutError } from './plan-queue-orphan-checkout';
 import { PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
 import { PlanQueueSpawnRunPaused } from './plan-queue-run-hold';
 import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
+import { AccountRoutingError } from '../instance/lifecycle/account-routing-error';
+import { CopilotRoutingError } from '../instance/lifecycle/copilot-route-preflight';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
 import { PlanQueueSpawnStoppedByUser } from './plan-queue-user-close';
 import { newPlanQueueItem } from './plan-queue-state';
@@ -49,7 +51,7 @@ function setup(createInstance: (config: unknown) => Promise<unknown>, prompt: ()
   const deps = {
     host: host as never, snapshots: new Map(), checkedBase: () => 'main-tip', usageWaits: { holdOrMove: vi.fn() } as never, prompt,
     hold: vi.fn(async () => undefined), select: vi.fn(async () => undefined), stop: vi.fn(async () => undefined), forgetCheck: vi.fn(), erroredRound: vi.fn(async () => undefined),
-    park: vi.fn(async () => undefined), ticketHeld: vi.fn(async () => undefined), onVerifierOutcome: vi.fn(async () => undefined),
+    park: vi.fn(async () => undefined), ticketHeld: vi.fn(async () => undefined), onVerifierOutcome: vi.fn(async () => undefined), lock: vi.fn(async (_id: string, action: () => Promise<void>) => action()),
   };
   const start = (provider: string) => spawnQueueChecker(deps, store.getItem('item')!, run, 'main', { provider });
   const failures = () => db.prepare('SELECT failed_starts AS n FROM plan_queue_checker_health').all<{ n: number }>().map(row => row.n);
@@ -122,6 +124,42 @@ describe('a reviewer that fails to start (the checker spawn)', () => {
     const { start, failures } = setup(async () => { throw makeError(); });
     await start('antigravity');
     expect(failures()).toEqual([]);
+  });
+
+  describe('a reviewer whose account cannot start a session (LT-1277)', () => {
+    const signedOut = () => new CopilotRoutingError({ ok: false, code: 'profile-unauthenticated', detail: 'Copilot account "work" is not signed in on this device.', profileId: 'work' });
+
+    it('moves the review to the next reviewer when the session fails to start for an account reason, and counts nothing against the provider', async () => {
+      const { start, failures, deps, host } = setup(async () => ({ id: 'v1', readyPromise: Promise.reject(signedOut()) }));
+      await start('copilot');
+      await flush();
+      expect(deps.lock).toHaveBeenCalledWith('item', expect.any(Function));
+      expect(deps.stop).toHaveBeenCalledWith('v1');
+      expect(host.transition).toHaveBeenCalledWith(expect.anything(), 'awaiting-slot', expect.objectContaining({ verifierInstanceId: null,
+        usageMove: expect.objectContaining({ avoidCheckers: ['copilot'] }), detail: expect.stringContaining('(Copilot account "work" is not signed in on this device). Another') }));
+      expect(host.requestPump).toHaveBeenCalled();
+      expect(deps.onVerifierOutcome).not.toHaveBeenCalled();
+      expect(failures()).toEqual([]);
+    });
+
+    it('does the same when the session is refused outright, for a Claude or Codex account too', async () => {
+      const { start, failures, deps, host } = setup(async () => { throw new AccountRoutingError({ ok: false, code: 'profile-unauthenticated', detail: 'No enabled Codex account is signed in.' }); });
+      await start('codex');
+      // No session exists, so the check's own lock already covers the move.
+      expect(deps.lock).not.toHaveBeenCalled();
+      expect(host.transition).toHaveBeenCalledWith(expect.anything(), 'awaiting-slot', expect.objectContaining({
+        usageMove: expect.objectContaining({ avoidCheckers: ['codex'] }) }));
+      expect(deps.erroredRound).not.toHaveBeenCalled();
+      expect(failures()).toEqual([]);
+    });
+
+    it('leaves an ordinary start failure as an errored round', async () => {
+      const { start, deps, host } = setup(async () => ({ id: 'v1', readyPromise: Promise.reject(new Error('stalled')) }));
+      await start('copilot');
+      await flush();
+      expect(host.transition).not.toHaveBeenCalled();
+      expect(deps.onVerifierOutcome).toHaveBeenCalled();
+    });
   });
 
   it('does not count an error thrown while the prompt is built', async () => {
