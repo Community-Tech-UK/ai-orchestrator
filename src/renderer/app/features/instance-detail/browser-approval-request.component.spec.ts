@@ -460,6 +460,22 @@ describe('BrowserApprovalRequestComponent', () => {
       }
     });
 
+    it('names the sender and website for an emailed-code request', async () => {
+      await show(login({
+        origin: 'https://tap.tcsapps.com',
+        itemTitle: 'Example emailed-code login',
+        purposes: ['email_code', 'login'],
+        senderDomains: ['britishcouncil.org'],
+      }));
+      const facts = new Map(Array.from(element.querySelectorAll('.browser-approval-facts dt'))
+        .map((term) => [term.textContent?.trim() ?? '', term.nextElementSibling?.textContent?.trim() ?? '']));
+      expect(facts.get('Access')).toContain(
+        'read sign-in codes emailed from britishcouncil.org and sign in with this saved login',
+      );
+      expect(facts.get('Website')).toContain('tap.tcsapps.com');
+      expect(facts.get('Computer')).toContain('windows-pc');
+    });
+
     it('shows a new-login request on the same card, labelled for creating logins', async () => {
       await show(login({ vaultItemRef: undefined, itemTitle: undefined, purposes: ['register'], moveIntoFolder: false, vaultFolder: 'AIO-Agent' }));
       expect(element.querySelector('.browser-approval-kicker')?.textContent?.trim()).toBe('New login');

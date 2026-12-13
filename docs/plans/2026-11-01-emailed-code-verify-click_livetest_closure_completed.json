@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-11-01-emailed-code-verify-click_livetest.md",
+      "sha256": "5865e3b0709c5366f6af460fe70f7d6f6f083c08ae3d61db0e3f2df2151c41d2",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-11-01-emailed-code-verify-click_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-11-01-emailed-code-verify-click_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-11-01-emailed-code-verify-click_livetest_completed.md",
+      "sha256": "226075790b506dcf60c37c6b05a2410097687446b6fc82657310209d6deb7f44"
+    }
+  ]
+}
