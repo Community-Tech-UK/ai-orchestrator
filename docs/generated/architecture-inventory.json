@@ -6408,7 +6408,7 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 18923
+      "lines": 18960
     },
     {
       "path": "resources/browser-extension/background.js",
@@ -6555,12 +6555,12 @@
       "lines": 2608
     },
     {
-      "path": "src/main/app/orchestrator-tools-step.spec.ts",
-      "lines": 2570
+      "path": "src/main/cli/adapters/acp-cli-adapter.ts",
+      "lines": 2575
     },
     {
-      "path": "src/main/cli/adapters/acp-cli-adapter.ts",
-      "lines": 2560
+      "path": "src/main/app/orchestrator-tools-step.spec.ts",
+      "lines": 2570
     },
     {
       "path": "scripts/__tests__/codex-helper-trial-report.spec.ts",

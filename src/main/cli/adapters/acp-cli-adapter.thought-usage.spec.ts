@@ -127,13 +127,15 @@ describe('AcpCliAdapter agent_thought_chunk', () => {
 });
 
 describe('AcpCliAdapter usage_update', () => {
-  it('drives the context meter from measured occupancy and reports it once per turn', async () => {
+  it('drives the context meter from measured occupancy and re-reports it with the turn total (LT-1048)', async () => {
     const proc = createInitializedAgentHarness();
     answerTurnLikeOpenCode(proc);
     const { adapter, contexts } = await runTurn(proc);
 
-    // One measured event; the prompt-result aggregate (7927 summed) is not emitted over it.
-    expect(contexts).toEqual([{ used: 7813, total: 200000, percentage: expect.closeTo(3.9065, 3), cumulativeTokens: 0 }]);
+    // The measured reading arrives before the prompt result, so it first carries the previous total (0).
+    // The prompt-result aggregate (7927 summed) is never reported as occupancy; it only updates the total.
+    const occupancy = { used: 7813, total: 200000, percentage: expect.closeTo(3.9065, 3) };
+    expect(contexts).toEqual([{ ...occupancy, cumulativeTokens: 0 }, { ...occupancy, cumulativeTokens: 7927 }]);
     expect(adapter.getContextCapabilities().occupancyReporting).toBe('current');
     proc.exit();
   });

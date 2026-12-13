@@ -97,13 +97,14 @@ The coordinator retains the active follow-up plan and per-check evidence until i
 | LT-791 | P2 | **FIXED ON MAIN; installed discovery and two-session behaviour verified live 2026-11-07 and 2026-11-11; independent verification pending.** Searching orchestrator tools for `process` omitted both host-process tools because the ranker matches whole words and the descriptions lacked singular `process`. Both descriptions now contain it; full-catalogue regressions cover the deferred and stable surfaces. | [LT-791 detail](#lt-791--process-search-does-not-discover-the-host-process-tools) |
 | LT-1043 | P2 | **FIX MERGED 2026-11-14 from the parked OpenCode 2 branch, without a passing check; live recheck pending.** Stale OpenCode 2 retry notices ("Provider is trying the request again.") survive an ended turn. Reproduced live 2026-10-27 on OpenCode 2.0.30. | [LT-1043 detail](#lt-1043) | [OpenCode 2 checks 2.2](2026-10-16-opencode-2-support_livetest.md) |
 | LT-1044 | P2 | **FIXED IN THIS WORKTREE 2026-11-11; independent review pending.** The Doctor's provider list omitted OpenCode, hiding its install offer. Reproduced live 2026-10-27 and again 2026-11-11 on this base; the regression test failed before the one-line fix and the real Doctor panel shows the offer after it. | [LT-1044 detail](#lt-1044) | [OpenCode 2 check 4.3](2026-10-16-opencode-2-support_livetest.md) |
-| LT-1045 | P2 | **FIX MERGED 2026-11-14 from the parked OpenCode 2 branch, without a passing check; live recheck pending.** A complete OpenCode checkpoint has `resumeCursor: null`, so recovery cannot use native `session/resume`. | [LT-1045 detail](#lt-1045) | [OpenCode 2 check 3.1](2026-10-16-opencode-2-support_livetest.md) |
-| LT-1046 | P1 | **FIX MERGED 2026-11-14 from the parked OpenCode 2 branch, without a passing check; live recheck pending.** A typed answer to an OpenCode 2 question is parsed as a refusal of the question tool's permission gate. Reproduced live 2026-11-08 and 2026-11-09 on OpenCode 2.0.30. | [LT-1046 detail](#lt-1046) | [OpenCode 2 check 2.5](2026-10-16-opencode-2-support_livetest.md) |
-| LT-1047 | P2 | **OPEN; reproduced live 2026-11-08.** A successful native OpenCode 2 compaction shows "The model sent no reply". | [LT-1047 detail](#lt-1047) | [OpenCode 2 check 2.3](2026-10-16-opencode-2-support_livetest.md) |
-| LT-1048 | P2 | **OPEN; reproduced live 2026-11-08 and 2026-11-09 (also on main).** The renderer drops every `cost:usage-recorded` event that carries `origin`. | [LT-1048 detail](#lt-1048) | [OpenCode 2 check 2.1](2026-10-16-opencode-2-support_livetest.md) |
+| LT-1045 | P2 | **FIXED AND VERIFIED LIVE 2026-12-07 (OpenCode 2.4.5, queue round 9).** A complete OpenCode checkpoint has `resumeCursor: null`, so recovery cannot use native `session/resume`. | [LT-1045 detail](#lt-1045) | [OpenCode 2 check 3.1](2026-10-16-opencode-2-support_livetest.md) |
+| LT-1046 | P1 | **FIXED AND VERIFIED LIVE 2026-12-07 (OpenCode 2.4.5, queue round 9).** A typed answer to an OpenCode 2 question is parsed as a refusal of the question tool's permission gate. Reproduced live 2026-11-08 and 2026-11-09 on OpenCode 2.0.30. | [LT-1046 detail](#lt-1046) | [OpenCode 2 check 2.5](2026-10-16-opencode-2-support_livetest.md) |
+| LT-1047 | P2 | **FIXED AND VERIFIED LIVE 2026-12-13 (OpenCode 2.4.5, queue round 13).** Reproduced live 2026-11-08 and again 2026-12-07 on OpenCode 2.4.5. A successful native OpenCode 2 compaction shows "The model sent no reply". | [LT-1047 detail](#lt-1047) | [OpenCode 2 check 2.3](2026-10-16-opencode-2-support_livetest.md) |
+| LT-1048 | P2 | **FIXED AND VERIFIED LIVE 2026-12-13 (OpenCode 2.4.5, queue round 13).** Reproduced live 2026-11-08 and 2026-11-09 (also on main); a 2026-12-07 recheck on 2.4.5 again showed `totalTokensUsed` 0 after completed turns (cause found and fixed in round 13: a stale running total). The renderer drops every `cost:usage-recorded` event that carries `origin`. | [LT-1048 detail](#lt-1048) | [OpenCode 2 check 2.1](2026-10-16-opencode-2-support_livetest.md) |
 | LT-1049 | P3 | **OPEN; reproduced at dev-app startup 2026-11-08 and 2026-11-09 (also on main).** The renderer drops `cli-update-pill:delta` events that carry `waitingSessionCount`. | [LT-1049 detail](#lt-1049) | [OpenCode 2 round 4](2026-10-16-opencode-2-support_livetest.md) |
 | LT-1050 | P2 | **OPEN, cause not isolated; observed 2026-11-08 and 2026-11-07.** An OpenCode launch probe classed all three candidates unusable ("No usable OpenCode install"). | [LT-1050 detail](#lt-1050) | [OpenCode 2 round 4](2026-10-16-opencode-2-support_livetest.md) |
 | LT-1051 | P2 | **OPEN; observed once 2026-11-09 on OpenCode 1.19.5.** Native compaction reported failure and the restart fallback summarised no messages. | [LT-1051 detail](#lt-1051) | [OpenCode 2 check 2.3](2026-10-16-opencode-2-support_livetest.md) |
+| LT-1221 | P2 | **FIXED AND VERIFIED LIVE 2026-12-13 (OpenCode 2.4.5, queue round 13).** Reproduced live 2026-12-07 on OpenCode 2.4.5. After a turn that launches background sub-agents, Harness shows the session idle while the sub-agents are still working and while more answer text keeps arriving. | [LT-1221 detail](#lt-1221) | [OpenCode 2 check 2.2](2026-10-16-opencode-2-support_livetest.md) |
 
 ### Current status corrections — 2026-10-14
 
@@ -14550,7 +14551,7 @@ One target line added in `doctor-service.ts`, with a regression in `src/main/dia
 
 ### LT-1045 — OpenCode complete checkpoints lack a native recovery cursor
 
-**Status: open on this base; reproduced 11 November 2026. A fix exists on the parked branch (`acp-session-replay.ts`, `acp-runtime-snapshot.spec.ts`) and is not landed here. Priority P2.** Earlier numbers in the livetest document: LT-726 and LT-735.
+**Status: fixed and verified live on 7 December 2026 (OpenCode 2.4.5). The fix (`acp-session-replay.ts`, `acp-runtime-snapshot.spec.ts`) is on main. A real turn's checkpoint carried the native cursor; recovering the complete checkpoint sent `session/resume` and an incomplete one sent `session/load`, each restoring one user and one assistant message. Priority P2.** Earlier numbers in the livetest document: LT-726 and LT-735.
 
 ### Observed behaviour
 
@@ -14568,7 +14569,7 @@ After a successful native session open and startup configuration, the adapter sn
 
 ### LT-1046 — typed answers to an OpenCode 2 question are declined
 
-**Status: open on this base. A fix exists on the parked branch (`isQuestionToolPermission` in `acp-elicitation-questions.ts`, used in `acp-cli-adapter.ts`; live recheck passed 2026-11-09) and is not landed here. Priority P1.** Found by OpenCode 2 check 2.5 on 8 November 2026. Earlier numbers in the livetest document: LT-1007 and LT-1018.
+**Status: fixed and verified live on 7 December 2026 (OpenCode 2.4.5). The fix (`isQuestionToolPermission` in `acp-elicitation-questions.ts`, used in `acp-cli-adapter.ts`) is on main. Clicked, typed-in-composer and typed-in-card answers resumed the turn, and Skip cancelled the form, with Auto-approve both off and on. Priority P1.** Found by OpenCode 2 check 2.5 on 8 November 2026. Earlier numbers in the livetest document: LT-1007 and LT-1018.
 
 ### Observed behaviour
 
@@ -14586,7 +14587,7 @@ The permission gate for the question tool is granted so the question form is the
 
 ### LT-1047 — a successful OpenCode 2 compaction reports "The model sent no reply"
 
-**Status: open. Priority P2.** Found by check 2.3 on 8 November 2026 (earlier number in the livetest document: LT-1009).
+**Status: fixed in the worktree 13 December 2026 (queue item opencode-2-support); regression-tested; verified live on OpenCode 2.4.5 on the test Mac. Priority P2.** Found by check 2.3 on 8 November 2026 (earlier number in the livetest document: LT-1009). Re-observed 7 December on 2.4.5.
 
 ### Observed behaviour
 
@@ -14600,11 +14601,15 @@ The permission gate for the question tool is granted so the question form is the
 
 A compaction turn with no reply text is not an empty reply; the log names the provider. A native compaction on OpenCode 2 ends with the marker and no notice, and a turn that really produces no reply still shows it.
 
+### Fix and evidence (13 December 2026)
+
+The observation already exempts a completion flagged `compactionTurn` (added for Claude's `/compact`, LT-1085), but the ACP adapter never set the flag. `acp-cli-adapter.ts` now sets `compactionTurn: true` on the response of a turn whose prompt is the configured native compaction command. The "Codex compaction completed" log label named in the original report is not in the code on this base (searched), so nothing was changed for it. Test: `acp-native-compaction.integration.spec.ts` (the compaction turn's `complete` event carries the flag, an ordinary turn does not); `adapter-empty-result.spec.ts` already covers the exemption. Live: dev copy on the test Mac, OpenCode 2.4.5, free route; `compactInstance` returned `method: native`, the transcript got "Compaction completed." and "— Context compacted —" and no "The model sent no reply" row, and a follow-up question was answered with the remembered word.
+
 ## LT-1048
 
 ### LT-1048 — the renderer drops cost-usage events that carry an origin
 
-**Status: open. Priority P2.** Found by check 2.1 on 8 November 2026 (earlier number in the livetest document: LT-1010). Also present on main.
+**Status: fixed (renderer schema on main earlier; token total fixed in the worktree 13 December 2026, queue item opencode-2-support); regression-tested; verified live on OpenCode 2.4.5 on the test Mac. Priority P2.** Found by check 2.1 on 8 November 2026 (earlier number in the livetest document: LT-1010). Also present on main.
 
 ### Observed behaviour
 
@@ -14617,6 +14622,10 @@ After an OpenCode 2 turn on a free model the dev log showed "Blocked invalid ren
 ### Required behaviour and acceptance
 
 The renderer accepts every cost entry main can send (schema carries `origin` or main strips it); a test passes a main-built entry through the validator; no blocked-event warning after an OpenCode turn.
+
+### Fix and evidence (13 December 2026)
+
+Two separate causes. (1) The dropped event: `CostEntryEventSchema` now carries `origin`, with a compile-time guard that its keys match `CostEntry` (`cost-tracker.ts`) and tests in `cost-tracker.spec.ts` that pass a main-built entry through the schema. Already on this base; the dev copy's `app.log` held 0 "Blocked invalid renderer event payload" lines after several OpenCode turns. (2) The zero counter: the instance total comes from the last `context` event's `cumulativeTokens`, and OpenCode's measured `usage_update` arrives before the prompt result, so it carried the previous total (0 after the first turn, and always one turn behind). `acp-cli-adapter.ts` now re-reports the last measured reading with the updated total once the turn's usage is known (occupancy is unchanged; the summed aggregate is still never shown as occupancy). Test: `acp-cli-adapter.thought-usage.spec.ts` (two events, the second with the summed total). Live: the first turn on the free route left `totalTokensUsed: 26431` and `cumulativeTokens: 26431` (was 0); a later pair of turns including a sub-agent task showed 53944.
 
 ## LT-1049
 
@@ -14672,6 +14681,34 @@ Not isolated. The native strategy returned a false result (`src/main/context/com
 
 A completed native compaction is not reported failed; a fallback samples the transcript and reports the count, and a zero-message summary is not presented as complete. Repeat check 2.3 with a session of at least 20 real turns.
 
+
+<a id="lt-1221"></a>
+
+## LT-1221
+
+### LT-1221 — Harness shows an OpenCode 2 session idle while its background sub-agents are still working
+
+**Status: fixed in the worktree 13 December 2026 (queue item opencode-2-support); regression-tested; verified live on OpenCode 2.4.5 on the test Mac (free model, Auto-approve on). Priority P2.** Reproduced live on 7 December 2026. Found by check 2.2 in round 9 of the OpenCode 2 live checks.
+
+### Observed behaviour
+
+A prompt asked the model to launch two sub-agents, one of which sleeps for 40 seconds. OpenCode 2.4.5 starts sub-agents in the background: the tool result says "The subagent is working in the background ... You will receive a background-result message when it goes idle". Sampled once a second, the session was busy for 13 seconds, then showed idle at 14 seconds with the sub-agents still running. At 56 seconds, with the status still idle, the assistant text had grown ("Sub-agent two returned beta ... Both sub-agents finished ...") and the final summary arrived. Idle therefore appeared while the work was unfinished, and the answer kept arriving while the Stop button and busy state were absent. The same shape appeared in two other runs. The parent's total token count stayed 0 (see LT-1048).
+
+### Root cause
+
+Not traced. The prompt turn ends with `end_turn` as soon as the model finishes its launch message; the later background results reach the adapter as session updates with no prompt in flight. `acp-delegated-task-liveness.ts` tracks child progress and a `nativeBackground` flag, but only while a prompt is open. I did not read the adapter's handling of updates that arrive after the prompt returned.
+
+### Required behaviour and acceptance
+
+While a background sub-agent started by the session is working, and while its result is being turned into more answer text, the session shows busy (with Stop available) and returns to idle only after the last text. Acceptance: a live rerun of the 40-second sub-agent prompt shows no idle state between the launch message and the final summary; a regression test replays launch, `end_turn`, late child updates and late text. Child text and usage still must not be double counted in the parent.
+
+### Root cause and fix (13 December 2026)
+
+Captured over a plain ACP session against OpenCode 2.4.5 (two background sub-agents): the launch is a parent `tool_call_update` whose `rawOutput.metadata` is `{ status: "running", sessionID }`; the prompt then returns `end_turn` while the children still work; after that no child-session update reaches the client, and each finished child starts an unprompted parent turn (a new message id, no stop reason, no usage update) whose text arrives with no prompt in flight. The adapter emitted `idle` at `end_turn` and nothing held the session busy afterwards.
+
+`opencode-background-work.ts` (new) now keeps the session busy. It records launches; counts a child as still waiting only if it had an open tool call or no activity yet when the prompt returned (a child that finished inside the turn had its result folded into that turn; a second capture showed no late turn follows); treats each late parent turn as the answer of one waiting child; and returns to idle once nothing waits and the last late update has been quiet for 5 seconds. `acp-cli-adapter.ts` skips the `idle` at `end_turn` while it holds, and releases the hold on Stop (which also sends `session/cancel`), on a failed turn, on exit and on termination. A hold that is still waiting releases after the 60-minute provider-work lease (`DEFAULT_ACTIVE_TOOL_TIMEOUT_MS`). Known limit: results OpenCode merges into one late turn cannot be told apart, so such a hold lasts until Stop or the lease. Child text and usage still never reach the parent (child updates are dropped before any handler).
+
+Tests: `opencode-background-work.spec.ts` (tracker, fake clock) and `acp-cli-adapter.opencode-background.spec.ts` (replays launch, `end_turn`, a silent child, late answers; plus the no-background, child-finished-in-turn and Stop cases; the two hold cases fail with the hold bypassed). Live (dev copy, test Mac, 40-second child): busy from 13 s to 59 s with the answer growing from 183 to 307 characters, idle at 64 s, after the final summary; before the fix idle came at 14 s. Stop during a 60-second background child: busy at 31 s, `interruptInstance` returned `interrupted: true`, idle 1 s later.
 
 <a id="lt-1139"></a>
 
