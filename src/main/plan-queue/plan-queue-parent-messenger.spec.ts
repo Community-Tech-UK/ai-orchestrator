@@ -44,6 +44,23 @@ describe('a question only James can answer', () => {
   });
 });
 
+describe('a change of owner', () => {
+  it('is reported with the run and its items before anything from the run is sent to the new owner', () => {
+    const h = harness(true);
+    const sentBefore: number[] = [];
+    const ownerChanged = vi.fn(() => { sentBefore.push(h.sendInput.mock.calls.length); });
+    const messenger = new PlanQueueParentMessenger({
+      instances: { getInstance: () => ({ id: 'parent', status: 'idle', outputBuffer: [] }), getAllInstances: () => [], sendInput: h.sendInput } as unknown as PlanQueueInstancePort,
+      listItems: () => [h.item], getRun: () => h.run, setParent: vi.fn(), isQueueInstance: () => false,
+      questionsToParent: () => true, ownerChanged,
+    });
+    messenger.onParentChanged(h.run);
+    expect(ownerChanged).toHaveBeenCalledWith(h.run, [h.item]);
+    expect(sentBefore).toEqual([0]);
+    expect(h.sendInput).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('queue parent messages', () => {
   it('labels the turn a run summary starts in the chat as queue reporting, and leaves the tag for the send to commit', () => {
     const h = harness();

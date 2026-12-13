@@ -28,6 +28,8 @@ export class PlanQueueParentMessenger {
     listItems: (runId: string) => PlanQueueItem[];
     postNote?: (parentId: string, text: string) => void;
     questionsToParent?: () => boolean;
+    /** Told of every new owner first, before anything from the run is sent to it (`PlanQueueSetAsideAgents.ownerChanged`). */
+    ownerChanged?: (run: PlanQueueRun, items: readonly PlanQueueItem[]) => void;
   }) {}
 
   clear(runId?: string): void {
@@ -41,8 +43,10 @@ export class PlanQueueParentMessenger {
   }
 
   onParentChanged(run: PlanQueueRun, notifying: readonly PlanQueueItem[] = []): void {
+    const items = this.deps.listItems(run.id);
+    this.deps.ownerChanged?.(run, items);
     if (this.stopped) return;
-    const questions = this.deps.listItems(run.id).filter(parentCanAnswer);
+    const questions = items.filter(parentCanAnswer);
     this.replays.set(run.id, { parentId: run.parentInstanceId,
       questions: new Map(questions.map((item) => [identity(item), { status: 'pending' as const }])) });
     this.replay(run, notifying);

@@ -12,7 +12,8 @@ import type { PlanQueueRun } from './plan-queue.types';
 import type { CapabilityRepair } from './plan-queue-capability-store';
 import { authoriseSetAsideRepairs, enableCapabilityRepairs, noteCapabilityControl, noteResumedCapabilityItem, releaseHeldCapabilityRepairs, retryCapabilityOrigin } from './plan-queue-capability-control';
 import { capabilityCheckerRules } from './plan-queue-capability-prompts';
-import { SET_ASIDE_FOLDER_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
+import { SET_ASIDE_FOLDER_METADATA, SET_ASIDE_TICKET_FREE_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
+import { mayHoldLinearTicketText } from '../../shared/utils/linear-run-session';
 
 /** Runs here keep a live owner, so Sort out adopts none; each test using it checks it was not called. */
 const noAdopt = vi.fn(async (_runId: string) => undefined);
@@ -196,6 +197,23 @@ describe('capability reporting and authority', () => {
     await authoriseSetAsideRepairs(coordinator, ['source'], runId => coordinator.control({ action: 'adopt', runId }, agent.id));
     expect(coordinator.liveParentId(coordinator.getRun('source'))).toBe(agent.id);
     expect(store.capabilities.get(repairId)?.state).toBe('planned');
+  });
+
+  it.each([
+    ['a run holding a Linear ticket job', 'linear' as const, false],
+    ['a run of plans only', 'markdown' as const, true],
+  ])('leaves a ticket-free Sort out agent that adopts %s able to use other computers only when the run holds no ticket', async (_name, sourceKind, stillFree) => {
+    const { service, gap } = fixture();
+    store.upsertRun({ ...coordinator.getRun('source'), config: DEFAULT_PLAN_QUEUE_CONFIG.livetests });
+    await service.reportGap('caller', { item_id: 'origin', gap });
+    store.upsertItem({ ...coordinator.getItem('origin'), state: 'parked', parkReason: 'needs-setup', workerInstanceId: null });
+    store.upsertItem(newPlanQueueItem('other', 'source', 'ORC-1', Date.now(), { sourceKind, state: 'parked', parkReason: 'land-blocked' }));
+    store.setRunParent('source', 'gone-session', null);
+    const agent = fake.addParent();
+    agent.metadata = { [SET_ASIDE_FOLDER_METADATA]: repo, [SET_ASIDE_TICKET_FREE_METADATA]: true };
+    await authoriseSetAsideRepairs(coordinator, ['source'], runId => coordinator.control({ action: 'adopt', runId }, agent.id));
+    expect(coordinator.liveParentId(coordinator.getRun('source'))).toBe(agent.id);
+    expect(mayHoldLinearTicketText(fake.getInstance(agent.id)!.metadata)).toBe(!stillFree);
   });
 
   it('also authorises the run that first reported a repair a set-aside job waits on', async () => {

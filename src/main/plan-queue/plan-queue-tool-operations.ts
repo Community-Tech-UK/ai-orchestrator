@@ -11,6 +11,7 @@ import type { PlanQueueCoordinator } from './plan-queue-coordinator';
 import { describeAccountRules, copilotLabel, poolLabel } from './plan-queue-account-rules';
 import { describeRouting, routeChoiceFromArgs } from './plan-queue-routing';
 import { recordWorkerReport } from './plan-queue-worker-report';
+import { runMayCarryTicketText } from './plan-queue-set-aside';
 import { readLinkedPlanQueueFolders, readSavedPlanQueueFolders, resolveListedWorkspace } from './plan-queue-saved-folders';
 import { getLivetestChildService, isLivetestChild } from './plan-queue-livetest-child';
 import { describeRunEvidence, PLAN_QUEUE_EVIDENCE_EVENT_LIMIT } from './plan-queue-run-evidence';
@@ -57,8 +58,8 @@ function itemSummary(item: PlanQueueItemDto) {
  * A run of Linear tickets lists their titles and details, so a Set aside agent that is about to be handed one stops
  * being ticket-free first (`PlanQueueSetAsideAgents.clearTicketFreeMark`; no-op for any other caller).
  */
-function clearTicketFreeMarkForTickets(coordinator: PlanQueueCoordinator, callerInstanceId: string, runs: readonly Pick<PlanQueueRunDto, 'kind' | 'items'>[]): void {
-  if (runs.some((run) => run.kind === 'tickets' || run.items.some((item) => item.sourceKind === 'linear'))) {
+function clearTicketFreeMarkForTickets(coordinator: PlanQueueCoordinator, callerInstanceId: string, runs: readonly Pick<PlanQueueRunDto, 'kind' | 'config' | 'items'>[]): void {
+  if (runs.some((run) => runMayCarryTicketText(run, run.items))) {
     coordinator.setAsideAgents.clearTicketFreeMark(callerInstanceId);
   }
 }

@@ -424,11 +424,12 @@ describe('PlanQueueSetAsideAgents', () => {
     });
 
     it.each([
-      ['an item from a Linear ticket', { sourceKind: 'linear' as const }, undefined],
-      ['an item in a run of tickets', {}, 'tickets'],
-    ])('does not record it when the folder has %s', async (_name, overrides, runKind) => {
+      ['an item from a Linear ticket', { sourceKind: 'linear' as const }, {}],
+      ['an item in a run of tickets', {}, { kind: 'tickets' }],
+      ['an item in a repair run made from a run of tickets', {}, { config: { baseBranch: 'main', linear: { projects: [], previewLoadedAt: 1, tickets: [] } } }],
+    ])('does not record it when the folder has %s', async (_name, overrides, runPatch) => {
       sessions.get(AGENT)!.status = 'idle';
-      getRun.mockImplementation(() => ({ ...run(), ...(runKind ? { kind: runKind } : {}) }));
+      getRun.mockImplementation(() => ({ ...run(), ...runPatch }));
       jobs = [item({ id: 'plain' }), item({ id: 'ticket', ...overrides })];
       const id = await agents.start(repo);
       expect(sessions.get(id)!.metadata).toEqual({ [SET_ASIDE_FOLDER_METADATA]: repo });
@@ -485,6 +486,22 @@ describe('PlanQueueSetAsideAgents', () => {
       jobs = [item({ id: 'ticket', sourceKind: 'linear' })];
       expect(await agents.clear(id)).toMatchObject({ cleared: 0, failed: [expect.stringContaining('boom')] });
       expect(ticketFree(id)).toBe(false);
+    });
+
+    const plain = [{ sourceKind: 'markdown' as const }];
+    it.each([
+      ['a run of tickets', 'tickets' as const, {}, [], false],
+      ['a run holding a Linear ticket job', 'plans' as const, {}, [{ sourceKind: 'linear' as const }], false],
+      ['a repair run made from a run of tickets', 'plans' as const, { linear: { projects: [], previewLoadedAt: 1, tickets: [] } }, plain, false],
+      ['a run of plans', 'plans' as const, {}, plain, true],
+    ])('stops being ticket-free when it becomes the owner of %s, and only then', async (_name, kind, config, items, stillFree) => {
+      sessions.get(AGENT)!.status = 'idle';
+      jobs = [item({ id: 'plan' })];
+      const id = await agents.start(repo);
+      agents.ownerChanged({ kind, config, parentInstanceId: id }, items);
+      expect(ticketFree(id)).toBe(stillFree);
+      agents.ownerChanged({ kind: 'tickets', config: {}, parentInstanceId: 'other' }, []);
+      expect(sessions.get('other')!.metadata).toBeUndefined();
     });
 
     it('does nothing for a session that is not a Set aside agent, or an agent with no record', () => {
