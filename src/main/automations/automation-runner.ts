@@ -3,8 +3,9 @@ import { AutomationEarlyEvents, authorizeCompletion, isReceiptCurrent } from './
 import { automationInvocations } from './automation-invocation-context';
 import { markAutomationDelivery } from './automation-delivery-audit';
 import { AutomationDispatchDeadline } from './automation-dispatch-deadline';
-import { completedAutomationTurnError, failedInstanceReason, reconcileAutomationInstance } from './automation-runner-reconcile';
+import { completedAutomationTurnError, failedInstanceReason, mayBeUsageLimitError, reconcileAutomationInstance, settleTurnEndedOnLimit } from './automation-runner-reconcile';
 import { providerLimitParkedRunError } from './automation-run-provider-limit';
+import { ACCOUNT_RESEND_FAILED, PROVIDER_LIMIT_ERROR_PREFIX, isProviderLimitRunError } from '../../shared/copy/automation-failure-copy';
 import { RESTART_INTERRUPTION } from './automation-restart-retry';
 import { AutomationRunLimits, TOKEN_CAP_STOP_REASON } from './automation-run-limits';
 import type { AutomationResult } from '@contracts/schemas/automation';
@@ -175,6 +176,7 @@ export class AutomationRunner {
       this.handleInstanceRemoved(instanceId);
     });
     instanceManager.on('instance:provider-limit-parked', (parked: ProviderLimitParkedEvent) => this.endRunHeldOnLimit(parked));
+    instanceManager.on('instance:account-resend-failed', (instanceId: string) => this.failTrackedInstance(instanceId, ACCOUNT_RESEND_FAILED));
     // A Claude held call ends the run only once a person is shown it: a saved rule or the reviewer may answer it first.
     instanceManager.on('instance:input-required', (ask: { instanceId: string; metadata?: Record<string, unknown> }) => {
       if (ask.metadata?.['type'] === 'deferred_permission') this.failTrackedInstance(ask.instanceId, 'Automation requires unattended permission approval', { retryable: false });
@@ -590,12 +592,16 @@ export class AutomationRunner {
         authorizeCompletion(tracking, this.instanceManager?.getInstance(envelope.instanceId), envelope);
         this.finishCompletedTurn(envelope.instanceId);
         break;
-      case 'error':
-        if (!envelope.event.recoverable) {
-          // A stop Harness chose on purpose (a round past its token ceiling) is not transient: a retry would spend the same tokens again.
-          this.failTrackedInstance(envelope.instanceId, envelope.event.message, harnessStopDetailsOf(envelope.event.details) ? { retryable: false } : undefined);
-        }
+      case 'error': {
+        const { instanceId } = envelope;
+        const event = envelope.event;
+        if (event.recoverable) break;
+        // A stop Harness chose on purpose (a round past its token ceiling) is not transient: a retry would spend the same tokens again.
+        const fail = () => this.failTrackedInstance(instanceId, event.message, harnessStopDetailsOf(event.details) ? { retryable: false } : undefined);
+        if (mayBeUsageLimitError(event)) this.settleOnLimit(instanceId, `${PROVIDER_LIMIT_ERROR_PREFIX} ${event.message}`, fail);
+        else fail();
         break;
+      }
       case 'exit':
         if (envelope.event.code === 0) this.finishCompletedTurn(envelope.instanceId);
         if (envelope.event.code !== 0) {
@@ -630,7 +636,8 @@ export class AutomationRunner {
       return;
     }
 
-    if (FAILURE_STATUSES.has(event.status)) {
+    // A session that errored on a usage limit enters a failure status in the same task; the limit handling ends the run.
+    if (FAILURE_STATUSES.has(event.status) && !tracking.limitHandlingPending) {
       const { reason, options } = failedInstanceReason(this.instanceManager?.getInstance(envelope.instanceId), event.status);
       this.failTrackedInstance(envelope.instanceId, reason, options);
       return;
@@ -819,11 +826,12 @@ export class AutomationRunner {
 
   private finishCompletedTurn(instanceId: string): void {
     const tracking = this.trackingByInstance.get(instanceId);
-    if (!tracking) return;
+    if (!tracking || tracking.limitHandlingPending) return;
     if (this.limits?.check(instanceId)) return;
     if (!isReceiptCurrent(tracking.completionReceipt, this.instanceManager?.getInstance(instanceId))) return;
     if (this.limits?.hasActiveDescendants(instanceId)) return;
     const error = completedAutomationTurnError(tracking, this.store.getRunFacts(tracking.runId).result, this.instanceManager?.getInstance(instanceId));
+    if (error && isProviderLimitRunError(error)) return this.settleOnLimit(instanceId, error);
     if (error) {
       this.failTrackedInstance(instanceId, error, { retryable: false });
       return;
@@ -831,12 +839,15 @@ export class AutomationRunner {
     this.completeTrackedInstance(instanceId, 'succeeded');
   }
 
-  private failTrackedInstance(
-    instanceId: string,
-    reason: string,
-    options?: { retryable?: boolean },
-  ): void {
+  private failTrackedInstance(instanceId: string, reason: string, options?: { retryable?: boolean }): void {
     this.completeTrackedInstance(instanceId, 'failed', reason, options);
+  }
+
+  /** A turn ended on a usage limit: the run waits for the session's limit handling (see settleTurnEndedOnLimit). */
+  private settleOnLimit(instanceId: string, limitError: string, untouched?: () => void): void {
+    const tracking = this.trackingByInstance.get(instanceId);
+    const limitStop = () => this.failTrackedInstance(instanceId, limitError, { retryable: false });
+    if (tracking) settleTurnEndedOnLimit(instanceId, tracking, () => this.trackingByInstance.get(instanceId) === tracking, limitStop, untouched ?? limitStop);
   }
 
   private isOneTimeRun(run: AutomationRun): boolean {

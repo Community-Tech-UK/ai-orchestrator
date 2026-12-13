@@ -58,6 +58,8 @@ import {
 } from './provider-compaction-lifecycle';
 import { ProviderCompactionUsageTracker } from './provider-compaction-usage';
 import { routeFinishedNotice } from '../session-watcher/watcher-notices';
+import { broadcastSettingsChanged } from '../ipc/handlers/settings-broadcast';
+import type { SavedModelSettingChange } from '../instance/lifecycle/saved-model-repair';
 
 const logger = getLogger('InstanceEventForwarding');
 
@@ -170,6 +172,12 @@ export function setupInstanceEventForwarding(options: InstanceEventForwardingOpt
   // renderer can sync the per-instance toggle and toast on unavailability.
   instanceManager.on('instance:fast-toggled', (payload) => {
     windowManager.sendToRenderer(IPC_CHANNELS.INSTANCE_FAST_TOGGLED, payload);
+  });
+
+  // A session start moved a saved model setting off a model its provider no longer offers. The Settings pages and
+  // model pickers keep their own copy and save the whole map back, so they must take the new value.
+  instanceManager.on('instance:saved-setting-changed', (change: SavedModelSettingChange) => {
+    broadcastSettingsChanged(windowManager, change);
   });
 
   // Bookkeeping is separate from normal output: no new input, observation or mobile turn.

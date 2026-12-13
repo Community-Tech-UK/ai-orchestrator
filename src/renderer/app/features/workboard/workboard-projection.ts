@@ -3,11 +3,9 @@ import { presentInstanceStatus } from '../../../../shared/attention/instance-sta
 import { loopStatusLabel } from '../loop/loop-formatters.util';
 import type { LoopStatus } from '../../../../shared/types/loop.types';
 import type { InstanceStatus } from '../../core/state/instance/instance.types';
-import type {
-  Automation,
-  AutomationRun,
-  AutomationRunStatus,
-} from '../../../../shared/types/automation.types';
+import type { Automation, AutomationRun } from '../../../../shared/types/automation.types';
+import { automationRunLabel, isProviderLimitRunError, presentAutomationFailure } from '../../../../shared/copy/automation-failure-copy';
+import { renderUserMessage } from '../../../../shared/copy/user-message';
 import type { RepoJobRecord, RepoJobStatus } from '../../../../shared/types/repo-job.types';
 import {
   automationRunStatusToPhase,
@@ -17,7 +15,7 @@ import {
 } from '../../../../shared/types/workflow-lifecycle.types';
 import { NO_WORKSPACE_KEY, toWorkspaceId } from '../../../../shared/utils/workspace-key';
 import {
-  attentionLevelForAutomationRunStatus,
+  attentionLevelForAutomationRun,
   attentionLevelForInstanceStatus,
   attentionLevelForLoopStatus,
   attentionLevelForRepoJobStatus,
@@ -85,9 +83,9 @@ export function loopStatusToLane(status: LoopStatus, endedAt: number | null): Wo
   return attentionLevelToLane(attentionLevelForLoopStatus(status, endedAt));
 }
 
-/** Automation-run status → lane (spec §4.2). */
-export function automationRunStatusToLane(status: AutomationRunStatus): WorkboardLane {
-  return attentionLevelToLane(attentionLevelForAutomationRunStatus(status));
+/** Automation run → lane (spec §4.2). */
+export function automationRunToLane(run: Pick<AutomationRun, 'status' | 'error'>): WorkboardLane {
+  return attentionLevelToLane(attentionLevelForAutomationRun(run));
 }
 
 /** Repository-job status → lane (spec §4.2). */
@@ -314,20 +312,22 @@ function automationRunToCandidate(run: AutomationRun, automation: Automation | u
   const phase = automationRunStatusToPhase(run.status);
   const workingDirectory =
     run.configSnapshot?.action.workingDirectory ?? automation?.action.workingDirectory ?? '';
+  const limitStopped = run.status === 'failed' && isProviderLimitRunError(run.error);
   return {
     relation: {
       kind: 'automation-run',
       id: run.id,
       rawStatus: run.status,
       phase,
-      lane: automationRunStatusToLane(run.status),
-      attentionLevel: attentionLevelForAutomationRunStatus(run.status),
+      lane: automationRunToLane(run),
+      attentionLevel: attentionLevelForAutomationRun(run),
       updatedAt: run.finishedAt ?? run.startedAt ?? run.updatedAt ?? run.createdAt,
       terminal: isTerminalPhase(phase),
     },
+    ...(limitStopped ? { statusLabel: automationRunLabel(run) } : {}),
     title: run.configSnapshot?.name ?? automation?.name ?? 'Automation run',
     workingDirectory,
-    errorText: run.error ?? undefined,
+    errorText: limitStopped && run.error ? renderUserMessage(presentAutomationFailure(run.error)) : run.error ?? undefined,
     outputSummary: run.outputSummary ?? undefined,
     backingInstanceId: run.instanceId ?? undefined,
   };

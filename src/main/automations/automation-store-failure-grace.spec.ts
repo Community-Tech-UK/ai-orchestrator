@@ -3,7 +3,7 @@ import { defaultDriverFactory } from '../db/better-sqlite3-driver';
 import { createMigrationsTable, createTables, runMigrations } from '../persistence/rlm/rlm-schema';
 import type { AutomationSchedule } from '../../shared/types/automation.types';
 import { AutomationStore } from './automation-store';
-import { PROVIDER_LIMIT_ERROR_PREFIX } from '../cli/final-output-provider-limit';
+import { PROVIDER_LIMIT_ERROR_PREFIX } from '../../shared/copy/automation-failure-copy';
 import { AUTOMATION_FAILURE_GRACE_MS as FAILURE_GRACE_MS } from '../../shared/automations/automation-failure-grace';
 
 const DAY = 24 * 60 * 60 * 1000;

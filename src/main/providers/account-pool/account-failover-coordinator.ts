@@ -120,7 +120,8 @@ export interface AccountFailoverDeps {
   getParkedProfileIds: (provider: PooledProvider, model: string | null) => string[];
   /** When each parked profile's newest limit was recorded; lets newer usage evidence lift a stale park. */
   getParkedSince?: (provider: PooledProvider, model: string | null) => ReadonlyMap<string, number>;
-  getQuotaEvidence: (provider: PooledProvider, profileId: string) => AccountQuotaEvidence | null;
+  /** A model's own weekly allowance counts only when `model` names that model (`weeklyWindowAppliesTo`). */
+  getQuotaEvidence: (provider: PooledProvider, profileId: string, model?: string | null) => AccountQuotaEvidence | null;
   /** Ask the provider for a profile's current usage, bypassing probe throttling. Failures are ignored. */
   refreshQuotaEvidence?: (provider: PooledProvider, profileId: string) => Promise<void>;
   getInstance: (instanceId: string) => Instance | undefined;
@@ -462,7 +463,7 @@ export class AccountFailoverCoordinator {
     bindingStates: ReadonlyMap<string, AccountBindingState>,
     remote: boolean,
   ): Promise<Map<string, AccountQuotaEvidence>> {
-    const cachedQuota = readQuotaEvidence(this.deps, params.provider, profiles);
+    const cachedQuota = readQuotaEvidence(this.deps, params.provider, profiles, params.model);
     const refresh = this.deps.refreshQuotaEvidence;
     if (!refresh) return cachedQuota;
     const candidates = profiles.filter((profile) => profile.enabled

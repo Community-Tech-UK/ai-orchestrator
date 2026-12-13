@@ -1,6 +1,7 @@
 import type { ConversationHistoryEntry } from '../../../../shared/types/history.types';
 import type { Instance } from '../../core/state/instance.store';
 import { isAutomationAttentionStatus } from '../../../../shared/types/instance-status-policy';
+import { isProjectRailHiddenSession } from '../../../../shared/utils/project-rail-hidden-session';
 
 export type HistoryVisibilityMode = 'relevant' | 'all';
 export type HistoryTimeWindow = 'all' | 'day' | '3-days' | 'week' | '2-weeks' | 'month';
@@ -27,6 +28,12 @@ export interface HistoryOnlyProjectVisibilityInput {
 
 export function isNativeImportedHistoryEntry(entry: ConversationHistoryEntry): boolean {
   return entry.importSource === 'native-claude';
+}
+
+/** Replaced edit sources and hidden worker calls never appear in the project rail. */
+export function isProjectRailHiddenInstance(instance: Pick<Instance, 'cancelledForEdit' | 'supersededBy' | 'metadata'>): boolean {
+  return (instance.cancelledForEdit === true && !!instance.supersededBy)
+    || isProjectRailHiddenSession(instance.metadata);
 }
 
 /**

@@ -9,7 +9,7 @@
 import type { ProviderLimitLedger } from '../core/system/provider-limit-ledger';
 import { LEGACY_ACCOUNT_PROFILE_ID } from '../../shared/types/provider-account.types';
 import type { ProviderId, ProviderQuotaSnapshot } from '../../shared/types/provider-quota.types';
-import { quotaEvidenceFromSnapshot } from '../providers/account-pool/account-quota-evidence';
+import { quotaEvidenceFromSnapshot, usageAccessForModel } from '../providers/account-pool/account-quota-evidence';
 import { evidenceLiftsPark } from '../providers/account-pool/provider-account-selector';
 
 /**
@@ -20,15 +20,17 @@ import { evidenceLiftsPark } from '../providers/account-pool/provider-account-se
  * resumes must not start spending). Without a verdict, every window needs
  * headroom (a reset credit zeroes the exhausted window; other windows may
  * still be pinned). An errored/absent snapshot or one with no windows proves
- * nothing and keeps the park. Used by the regular-session early-resume probe
- * and the provider-limit resume automation reconciler.
+ * nothing and keeps the park. With `model`, the verdict is that model's
+ * (`usageAccessForModel`): another model's spent allowance does not keep the
+ * park. Used by the regular-session early-resume probe and the provider-limit
+ * resume automation reconciler.
  */
 export function snapshotShowsLimitLifted(
   snapshot: ProviderQuotaSnapshot | null,
-  options: { acceptCredits?: boolean } = {},
+  options: { acceptCredits?: boolean; model?: string | null } = {},
 ): boolean {
   if (!snapshot || !snapshot.ok) return false;
-  const access = snapshot.usageAccess;
+  const access = usageAccessForModel(snapshot, options.model);
   if (options.acceptCredits && access?.creditsAvailable === true) return true;
   if (access?.ordinaryUsageAllowed === true) return true;
   if (access?.ordinaryUsageAllowed === false) return false;
@@ -56,7 +58,8 @@ export function clearLimitLiftedSinceRecorded(params: {
   if (!ledger.getParkedSince) return null;
   // Judge against every limit the clear below removes: for a null model that is all of the account's models.
   const since = ledger.getParkedSince({ provider, model, anyModel: model === null }).get(accountProfileId ?? LEGACY_ACCOUNT_PROFILE_ID);
-  const evidence = quotaEvidenceFromSnapshot(params.snapshot);
+  // Judged for the limited model: a spent allowance of another model (Fable) must not keep an Opus limit standing.
+  const evidence = quotaEvidenceFromSnapshot(params.snapshot, model);
   if (!evidenceLiftsPark(evidence, since, { allowCredits: params.allowCredits ?? true })) return null;
   return {
     cleared: ledger.clearActive({ provider, model, accountProfileId }),

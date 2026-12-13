@@ -16,6 +16,7 @@ import { UpdateBatcherService, StateUpdate } from '../../services/update-batcher
 import { ActivityDebouncerService } from '../../services/activity-debouncer.service';
 import { ToastService } from '../../services/toast.service';
 import { SessionNavigator } from '../../services/session-navigator.service';
+import { showModelNoticeToast } from './model-notice-toast';
 import { ProviderStateService, type ProviderType } from '../../services/provider-state.service';
 import { activityFromOutput } from '../../utils/tool-activity-map';
 
@@ -207,15 +208,7 @@ export class InstanceStore implements OnDestroy {
     this.addSubscription(
       this.eventBus.instanceOutput$.subscribe(({ instanceId, message }) => {
 
-        // Surface model-change problems as toasts — these system messages are
-        // easy to miss in the transcript, and a silently-degraded model is the
-        // main reason a swap can look like it "didn't work". A closest-equivalent replacement stays a transcript note.
-        const kind = message.type === 'system' ? message.metadata?.['kind'] : undefined;
-        if ((kind === 'model-selection-degraded' && message.metadata?.['fallbackKind'] !== 'equivalent')
-          || kind === 'pending-model-change-failed') {
-          this.toast.show(message.content, 'error', { key: `model-change:${instanceId}`,
-            action: { label: 'Show session', run: () => this.sessionNavigator.openSession(instanceId) } });
-        }
+        showModelNoticeToast(this.toast, instanceId, message, id => this.sessionNavigator.openSession(id));
 
         const activity = activityFromOutput(message); if (activity) this.activityDebouncer.setActivity(instanceId, activity.activity, activity.tool);
         // Count actual tool calls independently of thinking activity.

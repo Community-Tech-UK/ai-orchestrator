@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ACCOUNT_RULES_REFUSED_PREFIX, automationRunStatusLabel, presentAutomationFailure } from './automation-failure-copy';
+import { ACCOUNT_RESEND_FAILED, ACCOUNT_RULES_REFUSED_PREFIX, automationRunLabel, isProviderLimitRunError, presentAutomationFailure } from './automation-failure-copy';
 import { renderUserMessage } from './user-message';
 
 describe('automation failure copy', () => {
   it.each([
     'Instance entered error', 'Instance entered failed', 'Instance entered terminated', 'Instance entered cancelled', 'Instance entered superseded',
     'Automation requires unattended permission approval', 'Automation requires unattended user input', 'Automation instance was removed',
-    'App restarted before automation run completed',
+    'App restarted before automation run completed', ACCOUNT_RESEND_FAILED,
   ])('explains the stored error %s with an action and preserved detail', raw => {
     const copy = presentAutomationFailure(raw);
     expect(copy.next).toBeTruthy();
@@ -19,13 +19,24 @@ describe('automation failure copy', () => {
     expect(copy).toEqual({ text: sentence, detail: `${ACCOUNT_RULES_REFUSED_PREFIX}${sentence}` });
     expect(renderUserMessage(copy)).toBe(sentence);
   });
+  it('explains a usage-limit stop and when a repeating job runs again, keeping the provider notice in detail', () => {
+    const raw = "provider_limit: You've hit your 5-hour limit · resets 11pm (Europe/Athens)";
+    const copy = presentAutomationFailure(raw);
+    expect(copy.detail).toBe(raw);
+    expect(renderUserMessage(copy)).toBe('The AI account reached its usage limit and no other account took over, so this run stopped. '
+      + 'A repeating job runs again at its next scheduled time.');
+    expect(automationRunLabel({ status: 'failed', error: raw })).toBe('Stopped at the usage limit');
+    expect(isProviderLimitRunError(raw)).toBe(true);
+    expect(isProviderLimitRunError('Stopped after 20 minutes')).toBe(false);
+    expect(isProviderLimitRunError(null)).toBe(false);
+  });
   it('keeps unknown diagnostics only in detail', () => {
     const copy = presentAutomationFailure('Unknown provider diagnostic');
     expect(copy).toEqual({ text: 'Something went wrong.', detail: 'Unknown provider diagnostic' });
     expect(renderUserMessage(copy)).toBe('Something went wrong.');
   });
   it('uses plain words for every run status', () => {
-    expect(['pending', 'running', 'failed', 'succeeded', 'skipped', 'cancelled'].map(status => automationRunStatusLabel(status as Parameters<typeof automationRunStatusLabel>[0])))
+    expect(['pending', 'running', 'failed', 'succeeded', 'skipped', 'cancelled'].map(status => automationRunLabel({ status: status as Parameters<typeof automationRunLabel>[0]['status'], error: null })))
       .toEqual(['Waiting', 'Running', 'Failed', 'Ran', 'Skipped', 'Cancelled']);
   });
 });

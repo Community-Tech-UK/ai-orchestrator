@@ -104,6 +104,7 @@ import {
   buildInstanceRecord,
 } from './lifecycle/instance-create-builder';
 import { createModelSelectionDegradationNotice, type ModelSelectionDegradation } from './lifecycle/model-selection-degradation';
+import { repairSavedModelSettings } from './lifecycle/saved-model-repair';
 import { resolveSpawnReasoningEffort } from './lifecycle/reasoning-effort-resolution';
 import { ModelSelectionResolver } from './lifecycle/model-selection-resolver';
 import { InstanceSpawnPreflightChain } from './lifecycle/instance-spawn-preflight-chain';
@@ -1046,7 +1047,10 @@ export class InstanceLifecycleManager extends EventEmitter {
   }
 
   private emitModelSelectionDegradation(instance: Instance, degradation: ModelSelectionDegradation): void {
-    const notice = createModelSelectionDegradationNotice(degradation);
+    const changes = repairSavedModelSettings(degradation);
+    // Open windows hold their own copy of these settings and save the whole map back, so they must hear of the change.
+    for (const change of changes) this.emit('saved-setting-changed', change);
+    const notice = createModelSelectionDegradationNotice(degradation, changes.length > 0);
     this.deps.addToOutputBuffer(instance, notice);
     this.emit('output', { instanceId: instance.id, message: notice });
   }

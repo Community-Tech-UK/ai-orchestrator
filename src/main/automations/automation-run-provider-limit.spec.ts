@@ -217,6 +217,8 @@ describe('AutomationRunner final-output provider-limit detection', () => {
     // InstanceCommunication publishes this marker only after response usage settles.
     manager.emit('provider:normalized-event', { instanceId: 'instance-1', adapterGeneration: 1,
       event: { kind: 'complete', requestCountAtCompletion: 1 } });
+    // A limit notice ends the run only after the session's limit handling, which runs straight after completion.
+    await new Promise<void>(resolve => setImmediate(resolve));
 
     const runs = store.listRuns({ automationId });
     return { run: runs[0]!, automationId };

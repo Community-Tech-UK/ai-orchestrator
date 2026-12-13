@@ -8,7 +8,7 @@
 
 import { getLogger } from '../logging/logger';
 import { getNotificationService } from '../notifications/notification-service';
-import { presentAutomationFailure } from '../../shared/copy/automation-failure-copy';
+import { isProviderLimitRunError, presentAutomationFailure } from '../../shared/copy/automation-failure-copy';
 import { renderUserMessage } from '../../shared/copy/user-message';
 import type {
   Automation,
@@ -17,7 +17,6 @@ import type {
 } from '../../shared/types/automation.types';
 import { emitPluginHook } from '../plugins/hook-emitter';
 import { computeRetryDelayMs } from './automation-retry';
-import { isProviderLimitRunError } from './automation-run-provider-limit';
 import { classifyAutomationRunFailure } from './automation-run-failure-class';
 import { getAutomationCheckStore } from './automation-check-store';
 import { deliverRunSummaryToChannel } from './automation-runner-helpers';

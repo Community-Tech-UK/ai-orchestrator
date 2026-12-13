@@ -584,6 +584,15 @@
       color: var(--error-color);
     }
 
+    .project-menu-item[aria-disabled="true"] {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    .project-menu-item[aria-disabled="true"]:hover {
+      background: transparent;
+    }
+
     .project-menu-divider {
       height: 1px;
       margin: 4px 0;

@@ -50,10 +50,11 @@ function setup(fireOutcome: AutomationFireOutcome = { status: 'started', run: ru
   const listRuns = vi.fn(() => [run()]);
   const list = vi.fn(async (_options?: { limit?: number }) => [automation()]);
   const listLatestRuns = vi.fn((_ids: readonly string[]) => new Map([['daily-review', run()]]));
+  const getRun = vi.fn((_runId: string): AutomationRun | null => null);
   const fire = vi.fn(async () => fireOutcome);
   const sendFailedPush = vi.fn();
   const handlers = new MobileGatewayAutomationHandlers({
-    getStore: () => ({ list, listRuns, listLatestRuns }),
+    getStore: () => ({ list, listRuns, listLatestRuns, getRun }),
     getRunner: () => ({ fire }),
     getEvents: () => events,
     getModelDefaults: () => ({
@@ -62,7 +63,7 @@ function setup(fireOutcome: AutomationFireOutcome = { status: 'started', run: ru
     }),
     sendFailedPush,
   });
-  return { events, fire, handlers, list, listRuns, listLatestRuns, sendFailedPush };
+  return { events, fire, getRun, handlers, list, listRuns, listLatestRuns, sendFailedPush };
 }
 
 describe('MobileGatewayAutomationHandlers', () => {
@@ -175,5 +176,13 @@ describe('MobileGatewayAutomationHandlers', () => {
     handlers.detach();
     events.emit('automation:run-terminal', { ...failed, runId: 'later' });
     expect(sendFailedPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends no alert for a run that stopped at a usage limit', () => {
+    const { events, getRun, handlers, sendFailedPush } = setup();
+    handlers.attach();
+    getRun.mockImplementation(runId => run({ id: runId, status: 'failed', error: "provider_limit: You've hit your 5-hour limit" }));
+    events.emit('automation:run-terminal', { automationId: 'daily-review', runId: 'run-limit', status: 'failed' });
+    expect(sendFailedPush).not.toHaveBeenCalled();
   });
 });

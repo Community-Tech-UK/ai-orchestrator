@@ -282,6 +282,15 @@ describe('buildAutomationDecisions', () => {
     expect(decision!.resultingStatus).toBe('failed');
   });
 
+  it.each([
+    "provider_limit: You've hit your 5-hour limit · resets 11pm (Europe/Athens)",
+    'provider_limit: claude usage limit reached; it is expected to reset at 2026-12-13T15:00:00.000Z',
+  ])('names a usage-limit stop for the limit, not as a failure, in plain words (%s)', (error) => {
+    const [decision] = buildAutomationDecisions(automationRun({ attempt: 1, status: 'failed', error }));
+    expect(decision!.title).toBe('Stopped at the usage limit');
+    expect(decision!.detail).toBe('The AI account reached its usage limit and no other account took over, so this run stopped.');
+  });
+
   it('never fabricates a resumeAt — the scheduler does not persist one', () => {
     const [decision] = buildAutomationDecisions(automationRun({ attempt: 2 }));
     expect(decision!.resumeAt).toBeUndefined();

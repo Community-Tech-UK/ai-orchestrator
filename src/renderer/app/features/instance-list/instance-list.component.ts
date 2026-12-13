@@ -54,7 +54,7 @@ import { CrossSessionMessagingStore } from '../../core/state/instance/cross-sess
 import { UndoService } from '../../core/services/undo.service';
 import { archiveWithUndo, removeProjectWithUndo } from './instance-list-undo';
 import { ToastService } from '../../core/services/toast.service';
-import { getOrderedRootIds } from './project-rail-tree.utils';
+import { getOrderedRootIds, getProjectKeysWithOpenSessions } from './project-rail-tree.utils';
 import {
   getInstanceThreadId,
   type HierarchicalHistoryItem,
@@ -139,6 +139,10 @@ export class InstanceListComponent implements OnDestroy {
   historyTimeWindow = signal<HistoryTimeWindow>(loadHistoryTimeWindow());
   showEmptyProjects = signal<boolean>(loadShowEmptyProjects());
   showHiddenAutomations = signal<boolean>(loadShowHiddenAutomations());
+  /** Projects with an open session can't be removed: the session, then its history, puts them back. */
+  private readonly projectKeysWithOpenSessions = computed(() => getProjectKeysWithOpenSessions(
+    this.store.instances(), this.showHiddenAutomations(),
+    (directory) => this.projectRailPaths.getProjectKey(this.projectRailPaths.getSessionProjectPath(directory))));
   openProjectMenuKey = signal<string | null>(null);
   preferredEditorLabel = signal('Editor');
   lastVisitedHistoryThreadId = signal<string | null>(null);
@@ -919,10 +923,14 @@ export class InstanceListComponent implements OnDestroy {
     await this.fileIpc.openPath(group.path);
   }
 
+  projectRemovalBlockedReason(group: ProjectGroup): string | null {
+    return this.projectKeysWithOpenSessions().has(group.key) ? "Close this project's open sessions first." : null;
+  }
+
   async removeProject(group: ProjectGroup, event: Event): Promise<void> {
     event.preventDefault();
     event.stopPropagation();
-    if (!group.path) {
+    if (!group.path || this.projectRemovalBlockedReason(group)) {
       return;
     }
 

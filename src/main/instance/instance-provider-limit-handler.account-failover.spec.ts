@@ -16,7 +16,8 @@ import type { AccountFailoverCoordinator, AccountFailoverOutcome, AccountFailove
 
 function setup(
   plan: AccountFailoverPlan,
-  outcome: AccountFailoverOutcome,
+  /** An Error makes the move throw. */
+  outcome: AccountFailoverOutcome | Error,
   parkEnabled = true,
   explainNoCandidate?: AccountFailoverCoordinator['explainNoCandidate'],
 ) {
@@ -44,6 +45,7 @@ function setup(
       perform: async (params) => {
         performed.push(params);
         resolvePerform();
+        if (outcome instanceof Error) throw outcome;
         return outcome;
       },
       offer: (_params, to) => offered.push(to),
@@ -75,6 +77,54 @@ describe('InstanceProviderLimitHandler account failover', () => {
     expect(h.ledger.getActive({ provider: 'claude', model: null, accountProfileId: 'max-a' })).not.toBeNull();
     expect(h.ledger.getActive({ provider: 'claude', model: null, accountProfileId: 'max-b' })).toBeNull();
     expect(h.handler.isParked('i1')).toBe(false);
+    h.db.close();
+  });
+
+  it('tells a waiting scheduled job that the session moved, and forgets the move once it has', async () => {
+    const h = setup({ kind: 'switch' }, { outcome: 'switched', toProfileId: 'max-b', continuity: 'replay' });
+    expect(h.handler.accountMoveSettled('i1')).toBeNull();
+    h.handler.maybePark({ ...base, resetAtHint: Date.now() + 60_000 });
+    const move = h.handler.accountMoveSettled('i1');
+    expect(move).not.toBeNull();
+    await expect(move).resolves.toBe(true);
+    expect(h.handler.accountMoveSettled('i1')).toBeNull();
+    h.db.close();
+  });
+
+  it('parks the session before telling a waiting scheduled job that no move happened', async () => {
+    const h = setup({ kind: 'switch' }, { outcome: 'not-switched', reason: 'no-candidate', considered: [] });
+    h.handler.maybePark({ ...base, resetAtHint: Date.now() + 60_000 });
+    await expect(h.handler.accountMoveSettled('i1')).resolves.toBe(false);
+    expect(h.handler.isParked('i1')).toBe(true);
+    h.db.close();
+  });
+
+  it('counts a session an earlier move already took over as moved only when that move sent the turn', async () => {
+    const sent = setup({ kind: 'switch' }, { outcome: 'already-moved', toProfileId: 'max-b', turnNotSent: false });
+    sent.handler.maybePark({ ...base, resetAtHint: Date.now() + 60_000 });
+    await expect(sent.handler.accountMoveSettled('i1')).resolves.toBe(true);
+    sent.db.close();
+    const notSent = setup({ kind: 'switch' }, { outcome: 'already-moved', toProfileId: 'max-b', turnNotSent: true });
+    notSent.handler.maybePark({ ...base, resetAtHint: Date.now() + 60_000 });
+    await expect(notSent.handler.accountMoveSettled('i1')).resolves.toBe(false);
+    notSent.db.close();
+  });
+
+  it.each([
+    { outcome: 'switched', toProfileId: 'max-b', continuity: 'replay' },
+    { outcome: 'already-moved', toProfileId: 'max-b', turnNotSent: false },
+  ] as AccountFailoverOutcome[])('does not count a move with no turn to send on as moved ($outcome)', async (outcome) => {
+    const h = setup({ kind: 'switch' }, outcome);
+    h.handler.maybePark({ ...base, resumePrompt: null, resetAtHint: Date.now() + 60_000 });
+    await expect(h.handler.accountMoveSettled('i1')).resolves.toBe(false);
+    h.db.close();
+  });
+
+  it('still answers a waiting scheduled job when the move throws', async () => {
+    const h = setup({ kind: 'switch' }, new Error('reconciler failed'));
+    h.handler.maybePark({ ...base, resetAtHint: Date.now() + 60_000 });
+    await expect(h.handler.accountMoveSettled('i1')).resolves.toBe(false);
+    expect(h.handler.isParked('i1')).toBe(true);
     h.db.close();
   });
 

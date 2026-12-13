@@ -164,13 +164,13 @@ describe('createModelSelectionDegradationNotice', () => {
       fallbackModel: 'claude-opus-4-8',
       fallbackKind: 'default',
       reason: 'model-unavailable',
-    });
+    }, false);
 
     expect(notice.type).toBe('system');
     expect(notice.content).toContain('claude-retired-model');
     expect(notice.content).toContain('no longer available');
     expect(notice.content).toContain('claude-opus-4-8');
-    expect(notice.content).toContain('saved selection was left unchanged');
+    expect(notice.content).not.toContain('saved settings');
     expect(notice.metadata).toEqual({
       kind: 'model-selection-degraded',
       provider: 'claude',
@@ -178,7 +178,24 @@ describe('createModelSelectionDegradationNotice', () => {
       fallbackModel: 'claude-opus-4-8',
       fallbackKind: 'default',
       reason: 'model-unavailable',
+      savedSettingsUpdated: false,
     });
+  });
+
+  it('says when the saved settings were moved to the fallback', () => {
+    const notice = createModelSelectionDegradationNotice({
+      provider: 'antigravity',
+      requestedModel: 'Gemini 3.8 Flash (Medium)',
+      fallbackModel: 'Gemini 4 Neon (Medium)',
+      fallbackKind: 'default',
+      reason: 'model-unavailable',
+    }, true);
+
+    expect(notice.content).toBe(
+      'Model "Gemini 3.8 Flash (Medium)" is no longer available for antigravity. '
+      + 'Using "Gemini 4 Neon (Medium)" instead. Your saved settings now use it too.',
+    );
+    expect(notice.metadata?.['savedSettingsUpdated']).toBe(true);
   });
 
   it('says when the replacement is the closest equivalent', () => {
@@ -188,11 +205,11 @@ describe('createModelSelectionDegradationNotice', () => {
       fallbackModel: 'grok-4.7-xhigh',
       fallbackKind: 'equivalent',
       reason: 'model-unavailable',
-    });
+    }, false);
 
     expect(notice.content).toBe(
       'Model "grok-4.5-xhigh" is no longer available for cursor. '
-      + 'Using "grok-4.7-xhigh", the closest match it still offers. The saved selection was left unchanged.',
+      + 'Using "grok-4.7-xhigh", the closest match it still offers.',
     );
     expect(notice.metadata?.['fallbackKind']).toBe('equivalent');
   });

@@ -23,7 +23,8 @@
 
 import type { InstanceStatus } from '@contracts/types/instance-events';
 import type { LoopStatus } from '../types/loop.types';
-import type { AutomationRunStatus } from '../types/automation.types';
+import type { AutomationRun } from '../types/automation.types';
+import { isProviderLimitRunError } from '../copy/automation-failure-copy';
 import type { RepoJobStatus } from '../types/repo-job.types';
 
 /** Ordered urgency scale, most urgent first. */
@@ -171,15 +172,16 @@ export function attentionLevelForLoopStatus(
   }
 }
 
-/** Automation-run status → attention level. */
-export function attentionLevelForAutomationRunStatus(status: AutomationRunStatus): AttentionLevel {
-  switch (status) {
+/** Automation run → attention level. */
+export function attentionLevelForAutomationRun(run: Pick<AutomationRun, 'status' | 'error'>): AttentionLevel {
+  switch (run.status) {
     case 'running':
       return 'working';
     case 'pending':
       return 'waiting';
+    // Stopped by a usage limit no other account could take over: nothing a person can do, and the next run is the recovery.
     case 'failed':
-      return 'failed';
+      return isProviderLimitRunError(run.error) ? 'idle' : 'failed';
     // A loop-owned pause ended the run: the outcome waits on a human.
     case 'needs-attention':
       return 'review';
@@ -188,7 +190,7 @@ export function attentionLevelForAutomationRunStatus(status: AutomationRunStatus
     case 'cancelled':
       return 'idle';
     default:
-      return assertNever(status);
+      return assertNever(run.status);
   }
 }
 

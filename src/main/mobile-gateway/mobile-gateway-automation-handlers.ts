@@ -17,6 +17,7 @@ import type { AutomationFireOptions } from '../automations/automation-runner';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { sendJsonResponse } from './mobile-gateway-http-utils';
 import { withRunLimits } from '../automations/automation-run-policy';
+import { isProviderLimitRunError } from '../../shared/copy/automation-failure-copy';
 import { automationRunDeadline, isAutomationRunPaused } from '../automations/automation-run-clock';
 
 const MAX_AUTOMATION_ID_LENGTH = 100;
@@ -28,6 +29,7 @@ export const MAX_MOBILE_AUTOMATIONS = 100;
 export interface GatewayAutomationStore {
   list(options?: { limit?: number }): Promise<Automation[]>;
   listLatestRuns(automationIds: readonly string[]): ReadonlyMap<string, AutomationRun>;
+  getRun(runId: string): AutomationRun | null;
 }
 
 export interface GatewayAutomationRunner {
@@ -107,6 +109,8 @@ export class MobileGatewayAutomationHandlers {
   private readonly pushedFailureRunIds = new Set<string>();
   private readonly onTerminal = (event: AutomationEventMap['runTerminal']): void => {
     if (event.status !== 'failed' || this.pushedFailureRunIds.has(event.runId)) return;
+    // A run that stopped at a usage limit needs nobody; the Work page files it under Done.
+    if (isProviderLimitRunError(this.deps.getStore().getRun(event.runId)?.error)) return;
     this.pushedFailureRunIds.add(event.runId);
     if (this.pushedFailureRunIds.size > MAX_PUSH_DEDUPE_RUNS) {
       const oldest = this.pushedFailureRunIds.values().next().value as string | undefined;

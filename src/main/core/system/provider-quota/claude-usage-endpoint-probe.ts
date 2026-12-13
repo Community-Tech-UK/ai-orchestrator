@@ -47,6 +47,7 @@ import {
   quotaRemaining,
 } from '../../../../shared/util/provider-quota-format';
 import type { ProviderQuotaProbe } from '../provider-quota-service';
+import { weeklyWindowAppliesTo } from '../../../providers/account-pool/weekly-window-model';
 import {
   ClaudeCredentialsReader,
   type CredentialFailureReason,
@@ -210,17 +211,24 @@ export class ClaudeUsageEndpointProbe implements ProviderQuotaProbe {
 /**
  * Whether the plan's included usage can run a turn, from one `oauth/usage`
  * reply. Allowed only when the reply covers both account-wide windows and no
- * plan window, model-scoped ones included, is full. Not allowed when an
- * account-wide window is full. Otherwise (a partial reply, or only one
- * model's window full) null: the windows decide, per model. Extra-usage
- * credits are left unknown; the credits window is not a plan window.
+ * plan window that counts is full (without a model, every model's own window
+ * counts). Not allowed when an
+ * account-wide window is full. A partial reply gives no verdict (null). A
+ * complete reply where only one model's own window is full gives an unknown
+ * verdict: the account-wide answer depends on the model, and the bridge keeps
+ * this reply's time on it so a later per-model reading is dated correctly
+ * (`usageAccessForModel`). Given a model, only the windows that apply to it
+ * count (`weeklyWindowAppliesTo`), so a spent Fable allowance still leaves an
+ * Opus session's verdict "allowed". Extra-usage credits are left unknown; the
+ * credits window is not a plan window.
  */
-export function claudeUsageAccess(windows: readonly ProviderQuotaWindow[]): ProviderUsageAccess | null {
+export function claudeUsageAccess(windows: readonly ProviderQuotaWindow[], model?: string | null): ProviderUsageAccess | null {
   const planWindows = windows.filter((w) => w.id !== CREDITS_WINDOW_ID);
   const accountWide = planWindows.filter((w) => CLAUDE_ACCOUNT_WIDE_QUOTA_WINDOW_IDS.has(w.id));
   if (accountWide.some((w) => w.used >= w.limit)) return { ordinaryUsageAllowed: false, creditsAvailable: null };
   if (accountWide.length < CLAUDE_ACCOUNT_WIDE_QUOTA_WINDOW_IDS.size) return null;
-  if (planWindows.some((w) => w.used >= w.limit)) return null;
+  const counted = model ? planWindows.filter((w) => weeklyWindowAppliesTo(w, model)) : planWindows;
+  if (counted.some((w) => w.used >= w.limit)) return { ordinaryUsageAllowed: null, creditsAvailable: null };
   return { ordinaryUsageAllowed: true, creditsAvailable: null };
 }
 

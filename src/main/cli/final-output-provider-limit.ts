@@ -29,8 +29,7 @@
  */
 
 import { COPILOT_LIMIT_WHOLE_SOURCES } from './copilot-limit-messages';
-
-export const PROVIDER_LIMIT_ERROR_PREFIX = 'provider_limit:';
+import { PROVIDER_LIMIT_ERROR_PREFIX } from '../../shared/copy/automation-failure-copy';
 
 /** Real provider notices are one line; a final report longer than this is not a notice. */
 export const MAX_PROVIDER_NOTICE_LENGTH = 500;
@@ -138,10 +137,6 @@ function matchesWithTimezoneSuffix(notice: RegExp, text: string): boolean {
  */
 export function providerLimitParkedRunError(provider: string, resumeAt: number): string {
   return `${PROVIDER_LIMIT_ERROR_PREFIX} ${provider} usage limit reached; it is expected to reset at ${new Date(resumeAt).toISOString()}`;
-}
-
-export function isProviderLimitRunError(error: string | null | undefined): boolean {
-  return typeof error === 'string' && error.startsWith(PROVIDER_LIMIT_ERROR_PREFIX);
 }
 
 function sanitiseNotice(text: string): string {

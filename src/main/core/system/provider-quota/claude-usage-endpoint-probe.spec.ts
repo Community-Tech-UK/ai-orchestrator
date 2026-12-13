@@ -116,12 +116,24 @@ describe('ClaudeUsageEndpointProbe', () => {
         .toEqual({ ordinaryUsageAllowed: false, creditsAvailable: null });
     });
 
-    it('gives no verdict for a partial reply or when only a model-scoped window is full', () => {
+    it('gives no verdict for a partial reply, and an unknown one when only a model-scoped window is full', () => {
+      const unknown = { ordinaryUsageAllowed: null, creditsAvailable: null };
       expect(claudeUsageAccess(parseUsagePayload({ five_hour: { utilization: 2, resets_at: null } }))).toBeNull();
       expect(claudeUsageAccess(parseUsagePayload({ ...USAGE_BODY, seven_day_opus: { utilization: 100, resets_at: null } })))
-        .toBeNull();
+        .toEqual(unknown);
       const fableFull = USAGE_BODY.limits.map((limit) => (limit.kind === 'weekly_scoped' ? { ...limit, percent: 100 } : limit));
-      expect(claudeUsageAccess(parseUsagePayload({ ...USAGE_BODY, limits: fableFull }))).toBeNull();
+      expect(claudeUsageAccess(parseUsagePayload({ ...USAGE_BODY, limits: fableFull }))).toEqual(unknown);
+    });
+
+    it('judges a named model only by the windows that apply to it', () => {
+      const fableFull = parseUsagePayload({
+        ...USAGE_BODY,
+        limits: USAGE_BODY.limits.map((limit) => (limit.kind === 'weekly_scoped' ? { ...limit, percent: 100 } : limit)),
+      });
+      expect(claudeUsageAccess(fableFull, 'opus')).toEqual({ ordinaryUsageAllowed: true, creditsAvailable: null });
+      expect(claudeUsageAccess(fableFull, 'claude-fable-5-2')).toEqual({ ordinaryUsageAllowed: null, creditsAvailable: null });
+      const allSpent = parseUsagePayload({ ...USAGE_BODY, seven_day: { utilization: 100, resets_at: null } });
+      expect(claudeUsageAccess(allSpent, 'opus')).toEqual({ ordinaryUsageAllowed: false, creditsAvailable: null });
     });
 
     it('ignores the extra-usage credits window', () => {

@@ -115,3 +115,17 @@ describe('user-action notification forwarding', () => {
     expect(notifyUserActionRequest).toHaveBeenCalledWith(request, 'Fix login');
   });
 });
+
+describe('saved model setting forwarding', () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => _resetContextEngineForTesting());
+  it('tells open windows when a session start moved a saved model setting', () => {
+    const manager = buildManager();
+    setupInstanceEventForwarding({ instanceManager: manager,
+      windowManager: { sendToRenderer: mockSendToRenderer, notifyUserActionRequest: vi.fn() } as never,
+      isStatelessExecProvider: () => false, getNodeLatencyForInstance: () => undefined });
+    const change = { key: 'crossModelReviewModelByProvider', value: { antigravity: 'Gemini 4 Neon (Medium)' } };
+    manager.emit('instance:saved-setting-changed', change);
+    expect(mockSendToRenderer).toHaveBeenCalledWith('settings:changed', change);
+  });
+});

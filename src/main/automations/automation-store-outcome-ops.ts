@@ -7,7 +7,7 @@ import type {
 import { estimateDailyRuns } from '../../shared/automations/automation-cadence';
 import { AUTOMATION_FAILURE_GRACE_MS } from '../../shared/automations/automation-failure-grace';
 import type { AutomationRow } from './automation-store-records';
-import { isProviderLimitRunError } from './automation-run-provider-limit';
+import { isProviderLimitRunError } from '../../shared/copy/automation-failure-copy';
 import { classifyAutomationRunFailure } from './automation-run-failure-class';
 import { computeNextFireAt } from './automation-schedule';
 

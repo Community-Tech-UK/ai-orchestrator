@@ -571,6 +571,38 @@ describe('InstanceCommunicationManager', () => {
     });
   });
 
+  // A scheduled job's run waits one tick after the event that ends a turn before it judges a usage limit
+  // (settleTurnEndedOnLimit). That only works while the limit handling starts in the same task as the event.
+  it('starts usage-limit handling in the same task as the completion it follows', async () => {
+    const adapter = new FakeAdapter('claude-cli') as unknown as CliAdapter;
+    adapters.set(instance.id, adapter);
+    const onProviderLimitTurn = vi.fn().mockReturnValue('switching-account');
+    const handledBeforeNextTick: number[] = [];
+    manager = new InstanceCommunicationManager({
+      getInstance: (id) => (id === instance.id ? instance : undefined),
+      getAdapter: (id) => adapters.get(id),
+      setAdapter: (id, nextAdapter) => adapters.set(id, nextAdapter),
+      deleteAdapter: (id) => adapters.delete(id),
+      queueUpdate,
+      processOrchestrationOutput: vi.fn(),
+      onInterruptedExit: vi.fn().mockResolvedValue(undefined),
+      ingestToRLM: vi.fn(),
+      ingestToUnifiedMemory: vi.fn(),
+      onProviderLimitTurn,
+      emitProviderRuntimeEvent: (_id, event) => {
+        if (event.kind === 'complete') setImmediate(() => handledBeforeNextTick.push(onProviderLimitTurn.mock.calls.length));
+      },
+    });
+
+    manager.setupAdapterEvents(instance.id, adapter);
+    (adapter as unknown as EventEmitter).emit('complete', {
+      id: 'r1', content: "You've hit your 5-hour limit · resets 11pm (Europe/Athens)", role: 'assistant',
+    } satisfies CliResponse);
+    await vi.waitFor(() => expect(handledBeforeNextTick).toHaveLength(1));
+
+    expect(handledBeforeNextTick).toEqual([1]);
+  });
+
   it('does not treat an errored turn as a success that clears the provider-limit gate (LT-105)', () => {
     const adapter = new FakeAdapter('claude-cli') as unknown as CliAdapter;
     const clearProviderLimitAfterSuccessfulTurn = vi.fn();
@@ -3992,6 +4024,38 @@ describe('provider-limit park on thrown sendInput errors', () => {
         (m) => m.type === 'system' && m.metadata?.['providerLimitParked'] === true,
       ),
     ).toBe(true);
+  });
+
+  // The runner waits one tick after a turn's error before it judges a usage limit (settleTurnEndedOnLimit).
+  it('starts usage-limit handling in the same task as the adapter error event it follows', async () => {
+    const adapter = new FakeAdapter('claude-cli');
+    adapters.set(instance.id, adapter as unknown as CliAdapter);
+    instance.status = 'busy';
+    const onProviderLimitTurn = vi.fn().mockReturnValue('switching-account');
+    const handledBeforeNextTick: number[] = [];
+    const manager = new InstanceCommunicationManager({
+      getInstance: (id) => (id === instance.id ? instance : undefined),
+      getAdapter: (id) => adapters.get(id),
+      setAdapter: (id, adapter) => { adapters.set(id, adapter); },
+      deleteAdapter: (id) => adapters.delete(id),
+      transitionState: vi.fn((inst: Instance, status) => { inst.status = status; }),
+      queueUpdate,
+      processOrchestrationOutput: vi.fn(),
+      onInterruptedExit: vi.fn().mockResolvedValue(undefined),
+      ingestToRLM: vi.fn(),
+      ingestToUnifiedMemory: vi.fn(),
+      onToolStateChange,
+      onProviderLimitTurn,
+      emitProviderRuntimeEvent: (_id, event) => {
+        if (event.kind === 'error' && !event.recoverable) setImmediate(() => handledBeforeNextTick.push(onProviderLimitTurn.mock.calls.length));
+      },
+    });
+
+    manager.setupAdapterEvents(instance.id, adapter as unknown as CliAdapter);
+    (adapter as unknown as EventEmitter).emit('error', new Error("API Error: You've hit your 5-hour limit · resets 11pm (Europe/Athens)"));
+    await vi.waitFor(() => expect(handledBeforeNextTick).toHaveLength(1));
+
+    expect(handledBeforeNextTick).toEqual([1]);
   });
 
   it('routes a direct-to-adapter turn (the initial prompt) through the park funnel with that prompt', () => {

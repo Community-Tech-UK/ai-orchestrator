@@ -6432,7 +6432,7 @@
     },
     {
       "path": "src/main/instance/instance-communication.spec.ts",
-      "lines": 4784
+      "lines": 4848
     },
     {
       "path": "docs/plans/2026-07-19-livetest-failure-remediation_plan_completed.md",
@@ -6472,7 +6472,7 @@
     },
     {
       "path": "src/main/instance/instance-lifecycle.ts",
-      "lines": 3611
+      "lines": 3615
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-06-08-50-hour-loop-resilience_completed.md",
@@ -6563,16 +6563,16 @@
       "lines": 2570
     },
     {
+      "path": "src/main/instance/instance-manager.ts",
+      "lines": 2525
+    },
+    {
       "path": "scripts/__tests__/codex-helper-trial-report.spec.ts",
       "lines": 2524
     },
     {
       "path": "docs/superpowers/plans/2026-04-07-remote-folder-browsing_completed.md",
       "lines": 2522
-    },
-    {
-      "path": "src/main/instance/instance-manager.ts",
-      "lines": 2521
     },
     {
       "path": "src/main/mobile-gateway/mobile-gateway-server.spec.ts",
@@ -6767,6 +6767,10 @@
       "lines": 1616
     },
     {
+      "path": "src/main/automations/automation-runner.spec.ts",
+      "lines": 1606
+    },
+    {
       "path": "src/main/ipc/handlers/__tests__/instance-handlers.spec.ts",
       "lines": 1600
     },
@@ -6816,7 +6820,7 @@
     },
     {
       "path": "src/renderer/app/features/instance-list/instance-list.component.ts",
-      "lines": 1485
+      "lines": 1493
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-01-claude-code-audit-phase2.COMPLETED.md",
@@ -6873,10 +6877,6 @@
     {
       "path": "src/main/browser-gateway/browser-extension-command-store.spec.ts",
       "lines": 1423
-    },
-    {
-      "path": "src/main/automations/automation-runner.spec.ts",
-      "lines": 1418
     },
     {
       "path": "src/main/mcp/__tests__/orchestrator-tools.spec.ts",
@@ -7059,6 +7059,10 @@
       "lines": 1256
     },
     {
+      "path": "src/main/instance/instance-provider-limit-handler.spec.ts",
+      "lines": 1254
+    },
+    {
       "path": "src/worker-agent/worker-node-exec-policy.spec.ts",
       "lines": 1253
     },
@@ -7081,10 +7085,6 @@
     {
       "path": "docs/_archive/superpowers/plans/2026-03-21-discord-whatsapp-channels_completed.md",
       "lines": 1239
-    },
-    {
-      "path": "src/main/instance/instance-provider-limit-handler.spec.ts",
-      "lines": 1238
     },
     {
       "path": "docs/superpowers/plans/2026-03-14-session-recovery-features_completed.md",
@@ -7167,6 +7167,10 @@
       "lines": 1178
     },
     {
+      "path": "src/renderer/app/features/instance-list/instance-list.component.scss",
+      "lines": 1178
+    },
+    {
       "path": "docs/_archive/superpowers/plans/2026-04-02-streaming-tool-executor.COMPLETED.md",
       "lines": 1177
     },
@@ -7177,10 +7181,6 @@
     {
       "path": "src/renderer/app/core/state/instance/instance-list.store.spec.ts",
       "lines": 1174
-    },
-    {
-      "path": "src/renderer/app/features/instance-list/instance-list.component.scss",
-      "lines": 1169
     },
     {
       "path": "src/renderer/app/features/mcp/mcp-page.component.ts",
@@ -7351,6 +7351,10 @@
       "lines": 1034
     },
     {
+      "path": "src/main/instance/instance-provider-limit-handler.ts",
+      "lines": 1034
+    },
+    {
       "path": "src/main/cli/adapters/base-cli-adapter.ts",
       "lines": 1033
     },
@@ -7361,10 +7365,6 @@
     {
       "path": "src/main/repo-jobs/repo-job-service.ts",
       "lines": 1030
-    },
-    {
-      "path": "src/main/instance/instance-provider-limit-handler.ts",
-      "lines": 1026
     },
     {
       "path": "src/main/mcp/mcp-manager.ts",
@@ -7607,6 +7607,10 @@
       "lines": 917
     },
     {
+      "path": "src/main/automations/automation-runner.ts",
+      "lines": 916
+    },
+    {
       "path": "src/renderer/app/features/instance-detail/composer-toolbar.component.spec.ts",
       "lines": 915
     },
@@ -7633,10 +7637,6 @@
     {
       "path": "src/main/orchestration/loop-coordinator-terminal-intents.spec.ts",
       "lines": 906
-    },
-    {
-      "path": "src/main/automations/automation-runner.ts",
-      "lines": 905
     },
     {
       "path": "src/main/instance/lifecycle/runtime-reconciler.ts",
@@ -7703,10 +7703,6 @@
       "lines": 886
     },
     {
-      "path": "src/renderer/app/core/state/instance/instance.store.ts",
-      "lines": 885
-    },
-    {
       "path": "src/renderer/app/features/rlm/context-browser/context-query-panel.component.ts",
       "lines": 884
     },
@@ -7729,6 +7725,10 @@
     {
       "path": "src/renderer/app/features/verification/config/api-key-manager.component.ts",
       "lines": 879
+    },
+    {
+      "path": "src/renderer/app/core/state/instance/instance.store.ts",
+      "lines": 878
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-02-error-recovery-resilience.COMPLETED.md",

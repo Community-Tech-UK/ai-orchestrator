@@ -76,6 +76,26 @@ describe('quotaEvidenceFromSnapshot', () => {
       expect(quotaEvidenceFromSnapshot(claude(), null)).toMatchObject({ weeklyPct: 67 });
     });
 
+    it('says another model can run when only Fable\'s allowance is spent, so a recorded limit can lift', () => {
+      // ClaudeComTech, 13 Dec 2026: Fable spent, the account's week not; the probe's own verdict is unknown.
+      const unknown = snapshot({ provider: 'claude', windows, usageAccess: { ordinaryUsageAllowed: null, creditsAvailable: null } });
+      expect(quotaEvidenceFromSnapshot(unknown, 'opus')).toMatchObject({ usable: true, observedAt: 5_000 });
+      expect(quotaEvidenceFromSnapshot(unknown, 'claude-fable-5-2')).toMatchObject({ usable: null });
+      expect(quotaEvidenceFromSnapshot(unknown)).toMatchObject({ usable: null });
+      // Live updates re-stamp the snapshot but not the reply the windows came from.
+      const merged = snapshot({ provider: 'claude', windows, usageAccess: { ordinaryUsageAllowed: null, creditsAvailable: null, observedAt: 1_000 } });
+      expect(quotaEvidenceFromSnapshot(merged, 'opus')).toMatchObject({ usable: true, observedAt: 1_000 });
+      // No complete reply behind the windows: nothing to judge by.
+      expect(quotaEvidenceFromSnapshot(claude(), 'opus')).toMatchObject({ usable: null });
+    });
+
+    it('keeps the provider\'s own verdict, and gives none from a partial reply', () => {
+      const refused = snapshot({ provider: 'claude', windows, usageAccess: { ordinaryUsageAllowed: false, creditsAvailable: null } });
+      expect(quotaEvidenceFromSnapshot(refused, 'opus')).toMatchObject({ usable: false });
+      const partial = snapshot({ provider: 'claude', windows: [window('claude.weekly', 20), window('claude.weekly-fable', 100)] });
+      expect(quotaEvidenceFromSnapshot(partial, 'opus')).toMatchObject({ usable: null });
+    });
+
     it('still stops every model when the all-models window is spent', () => {
       const spent = snapshot({ provider: 'claude', windows: [window('claude.weekly', 100, 9_000)] });
       expect(quotaEvidenceFromSnapshot(spent, 'sonnet')).toMatchObject({ weeklyPct: 100 });

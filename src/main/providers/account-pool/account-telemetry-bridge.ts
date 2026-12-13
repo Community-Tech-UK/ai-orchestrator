@@ -78,7 +78,8 @@ export function claudeTelemetryWindow(info: CliRateLimitInfo): ProviderQuotaWind
  * The usage verdict after a live Claude event reports a window full. The
  * probe's older "allowed" must not outlive it: a full account-wide window
  * means the included usage is spent now; a full model-scoped one only makes
- * the account-wide verdict unknown. Credits are kept as they were.
+ * the account-wide verdict unknown, still dated when the probe read the other
+ * windows. Credits are kept as they were.
  */
 export function claudeAccessAfterFullWindow(
   window: Pick<ProviderQuotaWindow, 'id'>,
@@ -88,9 +89,7 @@ export function claudeAccessAfterFullWindow(
     return { ordinaryUsageAllowed: false, creditsAvailable: previous?.creditsAvailable ?? null, observedAt: Date.now() };
   }
   if (previous?.ordinaryUsageAllowed !== true) return previous;
-  return previous.creditsAvailable === null
-    ? undefined
-    : { ordinaryUsageAllowed: null, creditsAvailable: previous.creditsAvailable, observedAt: previous.observedAt };
+  return { ordinaryUsageAllowed: null, creditsAvailable: previous.creditsAvailable, observedAt: previous.observedAt };
 }
 
 export function mergeWindows(existing: ProviderQuotaSnapshot | null, windows: ProviderQuotaWindow[]): ProviderQuotaWindow[] {

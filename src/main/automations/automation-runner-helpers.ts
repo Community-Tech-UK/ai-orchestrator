@@ -19,6 +19,8 @@ export interface RunTracking {
   seenAssistantOutput: boolean;
   completionReceipt?: CompletionReceipt;
   lastAssistantOutput?: string;
+  /** Set while the run waits for the session's usage-limit handling; a completion then is not the run's end. */
+  limitHandlingPending?: boolean;
   outputChunks: {
     kind: string;
     content?: string;

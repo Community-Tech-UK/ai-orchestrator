@@ -15,6 +15,7 @@ import type { LoopTerminalIntent } from '../../shared/types/loop-state.types';
 import type { ProviderLimitEvent } from '../core/system/provider-limit-ledger';
 import type { CompactionRecord } from '../context/compaction-epoch';
 import type { AutomationRun } from '../../shared/types/automation.types';
+import { automationRunLabel, isProviderLimitRunError, presentAutomationFailure } from '../../shared/copy/automation-failure-copy';
 import type { AdmissionRecord, AdmissionState } from '../session/session-admission-store';
 import { accountFamilyName } from '../../shared/display-names';
 
@@ -178,16 +179,19 @@ export function buildAutomationDecisions(run: AutomationRun | null): Operational
   const isFailed = run.status === 'failed';
   if (!isRetry && !isFailed) return [];
 
+  const limitStopped = isFailed && isProviderLimitRunError(run.error);
   const title = isRetry
     ? `Retried automatically — attempt ${run.attempt} of ${run.maxAttempts}`
-    : `Automation failed${run.error ? ` — ${firstLine(run.error)}` : ''}`;
+    : limitStopped ? automationRunLabel(run) : `Automation failed${run.error ? ` — ${firstLine(run.error)}` : ''}`;
 
   return [{
     id: `am:${run.id}:${run.updatedAt}`,
     at: run.updatedAt,
     source: 'automation',
     title,
-    detail: isRetry && run.error ? firstLine(run.error) : undefined,
+    // A limit stop's stored error is internal wording (a prefix, a provider id, a raw timestamp); the plain copy says it.
+    detail: limitStopped && run.error ? presentAutomationFailure(run.error).text
+      : isRetry && run.error ? firstLine(run.error) : undefined,
     resultingStatus: run.status,
   }];
 }
