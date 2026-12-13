@@ -7104,6 +7104,30 @@ Reproduced again on 16 November 2026 on the restarted installed app (which does 
 
 After navigating to the login URL, wait for the recipe's password input (bounded by the existing settle window) before reading the form. If it never appears, behave as before (report unknown, no fill). Acceptance: `browser-session-relogin.spec.ts` case "waits for the login form to render after navigation before filling it" (failed before the fix, passes after) and "still reports unknown without filling when no login form ever appears after navigation". On the rebuilt app, log the Catapult test tab out and run `check_session`: expect `logged_in`, `reloggedIn: true`, `attempts: 1`, and real signed-in page text.
 
+<a id="lt-1036-archived-detail"></a>
+
+## LT-1036
+
+### LT-1036 — the tool card shows metadata JSON instead of the command's output
+
+**Status: fixed 7 December 2026, on main since 11 December (`df6d3b793`), verified live 12 December 2026.** A dev copy of the landed code showed each command's output and outcome line in the expanded cards, and the installed app was built with the same change ([12 December evidence](2026-10-15-codex-exec-progress_livetest.md#evidence-run--2026-12-12-installed-app)). `ToolGroupComponent.formatContent` returns a `tool_result`'s text as the card body when it has any; the status and exit code show as a plain outcome line ("Failed · exit code 2") above it. Calls, and results with no text, still show their metadata. Specs: `tool-group.component.spec.ts` (two new). Live on the test Mac: the Codex session's result cards read `Progress check complete`, `Exited with status 2`, `Recovery check complete` and the `touch` refusal, each with its outcome line ([screenshot and DOM read-back](2026-10-15-codex-exec-progress_livetest.md#evidence-run--2026-12-07-fixes-for-lt-1200-and-lt-1036-rerun)). Other providers' result cards use the same component and now show their text first; not checked live.
+
+### Observed behaviour
+
+Dev app from the Codex exec progress worktree (isolated profile, real Codex provider, exec mode). A Codex session ran `rtk proxy node -e 'setTimeout(() => console.log("Progress check complete"), 5000)'` and a second command printing `Recovery check complete`. The output buffer held the right `tool_result` messages (content `Progress check complete\n`, `Recovery check complete\n`, and `Exited with status 2` for the failing command). After expanding "Tool calls" in the rendered chat, the RESULT card showed only a JSON object of the message metadata:
+`{ "id": "item_4", "name": "Bash", "input": {...}, "status": "failed", "exitCode": 2, "is_error": false, "isCheck": false, "checkFailed": false }`.
+The command's printed output did not appear in the card, in the "ran N commands" summary row, or anywhere else on the page (only the prompt text and the command string matched a page-wide search).
+
+### Root cause
+
+`ToolGroupComponent.formatContent` (`src/renderer/app/shared/components/tool-group/tool-group.component.ts:250`) returns `JSON.stringify(message.metadata)` whenever the message has metadata, and only falls back to `message.content` when it has none. Codex results always carry metadata, so the content is never shown. The card is shared, so other providers' results with metadata are expected to behave the same way; that was not re-checked here.
+
+### Required behaviour and acceptance
+
+A result card shows the result's text (the command output or `Exited with status N`) as its main content, with status and exit code as readable labels rather than raw JSON. Acceptance: a component test with a `tool_result` that has both content and metadata asserts the content is rendered and the metadata JSON is not the card body; in the dev app, the Codex session above shows `Progress check complete` in its result card.
+
+Related observation, not filed as a defect: an ordinary non-zero exit (`process.exitCode = 2`) is `status: "failed"`, `exitCode: 2`, `is_error: false`, and the "Tool calls" header shows no "1 failed" badge. This follows the written rule in `tool-group.component.ts` (only an edit or write that errored, a command that could not run, or a failed check counts as failed), so it is a product decision, not a regression.
+
 <a id="lt-1239-archived-detail"></a>
 
 ## LT-1239
