@@ -257,23 +257,6 @@ function extractCodex(toolName: string, input: ToolInput, workingDirectory: stri
   }
 }
 
-function extractGemini(toolName: string, input: ToolInput, workingDirectory: string): string[] {
-  switch (toolName) {
-    case 'edit_file':
-    case 'write_file': {
-      const resolved = resolveWithinDir(input['path'], workingDirectory);
-      return resolved ? [resolved] : [];
-    }
-    case 'shell': {
-      const cmd = input['command'];
-      if (typeof cmd !== 'string') return [];
-      return extractFromCommand(cmd, workingDirectory);
-    }
-    default:
-      return [];
-  }
-}
-
 function extractCopilot(toolName: string, input: ToolInput, workingDirectory: string): string[] {
   switch (toolName) {
     case 'editFile':
@@ -325,7 +308,7 @@ function extractGeneric(input: ToolInput, workingDirectory: string): string[] {
  *
  * @param message          The output message to inspect.
  * @param workingDirectory Absolute path to the instance working directory.
- * @param provider         CLI provider hint ('claude' | 'codex' | 'gemini' | 'copilot' | ...).
+ * @param provider         CLI provider hint ('claude' | 'codex' | 'copilot' | ...).
  * @returns                Deduplicated list of absolute paths to track.
  */
 export function extractFilePaths(
@@ -355,8 +338,6 @@ export function extractFilePaths(
     paths = extractClaude(toolName, input, workingDirectory);
   } else if (lowerProvider === 'codex') {
     paths = extractCodex(toolName, input, workingDirectory);
-  } else if (lowerProvider === 'gemini') {
-    paths = extractGemini(toolName, input, workingDirectory);
   } else if (lowerProvider === 'copilot') {
     paths = extractCopilot(toolName, input, workingDirectory);
   } else {

@@ -16,7 +16,7 @@ vi.mock('../cli/adapters/adapter-factory', () => ({
 function makeInstance(overrides: Partial<Instance> = {}): Instance {
   return {
     id: 'inst-1',
-    provider: 'gemini',
+    provider: 'antigravity',
     ...overrides,
   } as unknown as Instance;
 }
@@ -74,7 +74,7 @@ describe('compactForOverflow', () => {
   });
 
   it('sends everyone else through the summary path carrying the resume turn', async () => {
-    const deps = makeDeps({ getAdapter: () => ({ getName: () => 'gemini-cli' }) });
+    const deps = makeDeps({ getAdapter: () => ({ getName: () => 'antigravity-cli' }) });
     const outcome = await compactForOverflow(deps, 'inst-1', resumeTurn);
     expect(deps.compactInstance).toHaveBeenCalledWith('inst-1', {
       trigger: 'overflow',
@@ -115,7 +115,7 @@ describe('compactForOverflow', () => {
     expect(deps.compactBuffers).toHaveBeenCalledOnce();
     expect(deps.emitSystemNotice).toHaveBeenCalledWith(
       expect.anything(),
-      "Trimmed Harness's copy of the history; Display(gemini)'s own session is unchanged.",
+      "Trimmed Harness's copy of the history; Display(antigravity)'s own session is unchanged.",
     );
   });
 

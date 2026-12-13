@@ -320,7 +320,7 @@ export const BUILT_IN_COMMANDS: Omit<CommandTemplate, 'id' | 'createdAt' | 'upda
     ],
     applicability: { requiresWorkingDirectory: true },
     disabledReason: 'Goal mode requires a working directory',
-    rankHints: { pinned: true, providerAffinity: ['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor'], weight: 10 },
+    rankHints: { pinned: true, providerAffinity: ['claude', 'codex', 'antigravity', 'copilot', 'cursor'], weight: 10 },
     builtIn: true,
   },
   {

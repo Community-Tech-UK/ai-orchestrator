@@ -68,7 +68,7 @@ describe('adapter factory — copilot', () => {
   }
 
   // Not every `CliAdapter` union member exposes `getConfig()` (e.g. RemoteCliAdapter),
-  // but every adapter constructed in this file (copilot/gemini/cursor) does.
+  // but every adapter constructed in this file (copilot/cursor) does.
   function configOf(adapter: ReturnType<typeof createCliAdapter>): CliAdapterConfig {
     return (adapter as unknown as { getConfig(): CliAdapterConfig }).getConfig();
   }
@@ -588,22 +588,6 @@ describe('adapter factory — copilot', () => {
 
     expect(mcpConfigToml).toContain('[mcp_servers."browser-gateway"]');
     expect(mcpConfigToml).toContain('AI_ORCHESTRATOR_BROWSER_PROVIDER = "codex"');
-  });
-
-  it('passes Browser Gateway MCP config to Gemini through a temporary system settings file', () => {
-    const adapter = createCliAdapter('gemini', {
-      workingDirectory: '/tmp',
-      instanceId: 'instance-browser',
-      browserGatewayMcp: browserGatewayMcp('gemini'),
-    });
-
-    const settingsPath = configOf(adapter).env?.['GEMINI_CLI_SYSTEM_SETTINGS_PATH'];
-    expect(settingsPath).toBeTruthy();
-    const settings = JSON.parse(readFileSync(settingsPath!, 'utf-8'));
-    expect(settings.mcpServers['browser-gateway'].env).toMatchObject({
-      AI_ORCHESTRATOR_BROWSER_GATEWAY_SOCKET: '/tmp/browser-gateway.sock',
-      AI_ORCHESTRATOR_BROWSER_PROVIDER: 'gemini',
-    });
   });
 
   it('passes Browser Gateway MCP servers to Cursor ACP with array env entries', () => {

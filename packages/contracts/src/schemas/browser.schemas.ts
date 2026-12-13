@@ -112,7 +112,6 @@ export type BrowserManualStepKind = z.infer<typeof BrowserManualStepKindSchema>;
 export const BrowserProviderSchema = z.enum([
   'claude',
   'codex',
-  'gemini',
   'antigravity',
   'copilot',
   'cursor',

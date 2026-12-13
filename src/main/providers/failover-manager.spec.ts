@@ -203,7 +203,7 @@ describe('FailoverManager.selectLoopFailoverTarget (WS7 Phase A)', () => {
     const manager = FailoverManager.getInstance();
     const result = manager.selectLoopFailoverTarget({
       from: 'claude',
-      candidates: ['codex', 'gemini'],
+      candidates: ['codex', 'antigravity'],
       reason: 'auth',
       correlationId: 'loop-1',
     });
@@ -216,15 +216,15 @@ describe('FailoverManager.selectLoopFailoverTarget (WS7 Phase A)', () => {
     const manager = FailoverManager.getInstance();
     const result = manager.selectLoopFailoverTarget({
       from: 'claude',
-      candidates: ['claude', 'codex', 'gemini'],
+      candidates: ['claude', 'codex', 'antigravity'],
       reason: 'billing',
       veto: (provider) => (provider === 'codex' ? 'provider_limit_parked' : null),
     });
-    expect(result.to).toBe('gemini');
+    expect(result.to).toBe('antigravity');
     expect(result.considered).toEqual([
       { provider: 'claude', vetoReason: 'is_current_provider' },
       { provider: 'codex', vetoReason: 'provider_limit_parked' },
-      { provider: 'gemini', vetoReason: null },
+      { provider: 'antigravity', vetoReason: null },
     ]);
   });
 
@@ -233,8 +233,8 @@ describe('FailoverManager.selectLoopFailoverTarget (WS7 Phase A)', () => {
     // First switch marks 'claude' (→ claude-cli) failed.
     manager.selectLoopFailoverTarget({ from: 'claude', candidates: ['codex'], reason: 'auth' });
     // A later switch from codex must not bounce straight back to claude.
-    const result = manager.selectLoopFailoverTarget({ from: 'codex', candidates: ['claude', 'gemini'], reason: 'auth' });
-    expect(result.to).toBe('gemini');
+    const result = manager.selectLoopFailoverTarget({ from: 'codex', candidates: ['claude', 'antigravity'], reason: 'auth' });
+    expect(result.to).toBe('antigravity');
     expect(result.considered[0]).toEqual({ provider: 'claude', vetoReason: 'cooldown_active' });
   });
 

@@ -225,12 +225,12 @@ describe('ProviderConcurrencyLimiter', () => {
     const limiter = ProviderConcurrencyLimiter.getInstance();
     const copilot = limiter.getStats('copilot');
     const claude = limiter.getStats('claude');
-    const gemini = limiter.getStats('gemini');
+    const antigravity = limiter.getStats('antigravity');
     const cursor = limiter.getStats('cursor');
 
     expect(copilot.limit).toBe(10);
     expect(claude.limit).toBe(6);
-    expect(gemini.limit).toBe(6);
+    expect(antigravity.limit).toBe(6);
     expect(cursor.limit).toBe(8);
   });
 

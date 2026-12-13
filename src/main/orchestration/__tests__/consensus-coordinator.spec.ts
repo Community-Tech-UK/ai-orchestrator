@@ -307,7 +307,7 @@ describe('ConsensusCoordinator', () => {
   });
 
   it('bounds raw all-strategy consensus output', async () => {
-    detectAllMock.mockResolvedValue({ available: [{ name: 'claude' }, { name: 'gemini' }] });
+    detectAllMock.mockResolvedValue({ available: [{ name: 'claude' }, { name: 'antigravity' }] });
     createAdapterMock.mockImplementation(() => {
       const adapter = new MockConsensusAdapter();
       adapter.sendInput = vi.fn(async () => {
@@ -324,7 +324,7 @@ describe('ConsensusCoordinator', () => {
 
     const coordinator = ConsensusCoordinator.getInstance();
     const result = await coordinator.query('Give long output', undefined, {
-      providers: [{ provider: 'claude' }, { provider: 'gemini' }],
+      providers: [{ provider: 'claude' }, { provider: 'antigravity' }],
       strategy: 'all',
       timeout: 1,
     });
@@ -350,13 +350,13 @@ describe('ConsensusCoordinator.synthesizeFromResponses', () => {
     const coordinator = ConsensusCoordinator.getInstance();
     const result = coordinator.synthesizeFromResponses([
       { provider: 'claude', content: 'Use option A because it is simpler.', success: true, durationMs: 100 },
-      { provider: 'gemini', content: 'Use option A because it is simpler and faster.', success: true, durationMs: 200 },
+      { provider: 'antigravity', content: 'Use option A because it is simpler and faster.', success: true, durationMs: 200 },
     ]);
 
     expect(createAdapterMock).not.toHaveBeenCalled();
     expect(result.successCount).toBe(2);
     expect(result.consensus).toContain('claude');
-    expect(result.consensus).toContain('gemini');
+    expect(result.consensus).toContain('antigravity');
   });
 
   it('keeps failed/absent responses visible via successCount/failureCount', () => {
@@ -364,7 +364,7 @@ describe('ConsensusCoordinator.synthesizeFromResponses', () => {
     const result = coordinator.synthesizeFromResponses([
       { provider: 'claude', content: 'Answer A', success: true, durationMs: 50 },
       { provider: 'codex', content: 'Answer B', success: true, durationMs: 60 },
-      { provider: 'gemini', content: '', success: false, error: 'timed out', durationMs: 10 },
+      { provider: 'antigravity', content: '', success: false, error: 'timed out', durationMs: 10 },
     ]);
 
     expect(result.successCount).toBe(2);

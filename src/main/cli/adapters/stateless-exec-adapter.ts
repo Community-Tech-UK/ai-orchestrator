@@ -23,7 +23,6 @@ const STATELESS_EXEC_ADAPTER_NAMES: readonly string[] = [
   'codex-cli',
   'copilot-cli',
   'cursor-cli',
-  'gemini-cli',
 ];
 
 /**

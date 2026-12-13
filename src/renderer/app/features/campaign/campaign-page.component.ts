@@ -15,7 +15,7 @@ import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive'
 import { AppIconButtonDirective } from '../../shared/tooltip/icon-button.directive';
 import { copyFor } from '../../shared/tooltip/tooltip-copy';
 
-type Provider = 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor';
+type Provider = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor';
 type Stage = 'PLAN' | 'REVIEW' | 'IMPLEMENT';
 type EditorMode = 'select' | 'add-node' | 'connect';
 type EdgeMode = 'any' | 'is' | 'in' | 'not';
@@ -52,7 +52,7 @@ const TERMINAL_STATUSES: LoopTerminalStatus[] = [
   'failed',
   'operator-halted',
 ];
-const PROVIDERS: Provider[] = ['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor'];
+const PROVIDERS: Provider[] = ['claude', 'codex', 'antigravity', 'copilot', 'cursor'];
 const STAGES: Stage[] = ['IMPLEMENT', 'PLAN', 'REVIEW'];
 const NODE_W = 156;
 const NODE_H = 76;

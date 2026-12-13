@@ -4,7 +4,7 @@ import { advisoryCharBudget, createBudgetedSystemPromptComposer } from './budget
 import { SYSTEM_PROMPT_BLOCK_SEPARATOR } from './prompt-injection-contract';
 
 describe('budgeted system prompt delivery', () => {
-  it.each(['codex', 'claude', 'gemini', 'copilot'])('reserves memory independently on %s and preserves governing blocks', (provider) => {
+  it.each(['codex', 'claude', 'antigravity', 'copilot'])('reserves memory independently on %s and preserves governing blocks', (provider) => {
     const composer = createBudgetedSystemPromptComposer(provider);
     const instructions = 'Governing rule\n'.repeat(2_000) + 'Final required review rule';
     composer.add('instructions', instructions);
@@ -77,7 +77,7 @@ it('keeps advisory excerpts under budget even with many long or delimiter-bearin
 
 describe('advisoryCharBudget', () => {
   it.each([
-    ['claude', 4_800], ['gemini', 4_800], [undefined, 4_800],
+    ['claude', 4_800], ['antigravity', 4_800], [undefined, 4_800],
     ['codex', 3_200], ['opencode', 3_200], ['copilot', 3_200], ['cursor', 3_200], ['grok', 3_200],
   ])('gives the repo map %s characters on %s', (provider, expected) => {
     expect(advisoryCharBudget('repo-map', provider)).toBe(expected);

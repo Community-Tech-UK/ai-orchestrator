@@ -770,7 +770,6 @@ export class FailoverManager extends EventEmitter {
 export function mapLoopProviderToProviderType(loopProvider: string): ProviderType | null {
   switch (loopProvider) {
     case 'claude': return 'claude-cli';
-    case 'gemini': return 'google';
     case 'copilot': return 'copilot';
     case 'cursor': return 'cursor';
     case 'grok': return 'grok';

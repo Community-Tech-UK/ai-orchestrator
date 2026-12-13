@@ -401,7 +401,7 @@ describe('PlanQueueSetAsideAgents', () => {
     expect(create.mock.calls[0][0].provider).toBe('codex');
 
     sessions.get(first)!.status = 'idle';
-    defaultProvider.mockReturnValue('gemini');
+    defaultProvider.mockReturnValue('antigravity');
     await agents.start(repo);
     expect(create.mock.calls[1][0].provider).toBe('claude');
 

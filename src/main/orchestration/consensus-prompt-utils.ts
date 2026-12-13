@@ -13,7 +13,6 @@ export function toCliType(provider: string): CliType {
   switch (provider) {
     case 'claude': return 'claude';
     case 'codex': return 'codex';
-    case 'gemini': return 'gemini';
     case 'copilot': return 'copilot';
     case 'cursor': return 'cursor';
     default: return provider as CliType;

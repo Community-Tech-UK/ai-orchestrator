@@ -432,7 +432,7 @@ vi.mock('../../../shared/utils/id-generator', () => ({
   generateToken: vi.fn(() => `token-${++idCounter}`),
   generateTimestampedId: vi.fn(() => `ts-${++idCounter}`),
   generateOrchestrationId: vi.fn((type: string) => `${type}-${++idCounter}`),
-  INSTANCE_ID_PREFIXES: { claude: 'c', gemini: 'g', codex: 'x', copilot: 'p', generic: 'i' },
+  INSTANCE_ID_PREFIXES: { claude: 'c', codex: 'x', copilot: 'p', generic: 'i' },
   ORCHESTRATION_ID_PREFIXES: { debate: 'd', consensus: 'n', verification: 'v', worktree: 'w' },
 }));
 
@@ -796,7 +796,7 @@ describe('InstanceManager tool-loop detector wiring (WS-A2)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// LT-062: non-ACP providers (Claude/Codex/Gemini/Antigravity/Ollama) surface
+// LT-062: non-ACP providers (Claude/Codex/Antigravity/Ollama) surface
 // tool activity as 'output' messages, not raw tool_use/tool_result events —
 // InstanceManager.publishOutput() funnels every OutputMessage through this
 // same emitProviderRuntimeEvent() call, as a 'output' kind. Prove the bridge

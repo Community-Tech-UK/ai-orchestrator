@@ -7,7 +7,7 @@
  * config assembly. The factory module composes these into concrete adapters.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { mkdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import type { CodexReasoningEffort } from './codex/app-server-types';
@@ -18,22 +18,17 @@ import { configureClaudeNativeSearchMcp } from './claude-native-search-mcp';
 import { getSafeEnvStrict } from '../../security/env-filter';
 import { getLogger } from '../../logging/logger';
 import {
-  buildBrowserGatewayGeminiSettingsJson,
   buildBrowserGatewayMcpConfigJson,
   type BrowserGatewayMcpConfigOptions,
 } from '../../browser-gateway/browser-mcp-config';
 import {
-  buildChromeDevtoolsGeminiSettingsJson,
   buildChromeDevtoolsMcpConfigJson,
 } from '../../browser-gateway/chrome-devtools-mcp-config';
 import {
-  buildMobileMcpGeminiSettingsJson,
   buildMobileMcpConfigJson,
 } from '../../browser-gateway/mobile-mcp-config';
 import {
-  buildComputerUseGeminiSettingsJson,
   COMPUTER_USE_MCP_SERVER_NAME,
-  type ComputerUseMcpConfigOptions,
 } from '../../desktop-gateway/desktop-mcp-config';
 import {
   BROWSER_GATEWAY_SYSTEM_PROMPT,
@@ -283,24 +278,14 @@ export function withBrowserGatewayProvider(
  * True when the spawn carries a Harness Computer Use bridge — either the
  * dedicated {@link UnifiedSpawnOptions.computerUseMcp} option or a `computer-use`
  * server already present in the inline `mcpConfig` (which the spawn-config
- * builder injects for all providers). Lets the system-prompt / Gemini-settings
- * helpers react without every spawn site populating the dedicated option.
+ * builder injects for all providers). Lets the system-prompt helpers react
+ * without every spawn site populating the dedicated option.
  */
 function hasComputerUseBridge(options: UnifiedSpawnOptions): boolean {
   if (options.computerUseMcp) {
     return true;
   }
   return hasInlineMcpServerConfig(options.mcpConfig ?? [], COMPUTER_USE_MCP_SERVER_NAME);
-}
-
-export function withComputerUseProvider(
-  options: ComputerUseMcpConfigOptions,
-  provider: string,
-): ComputerUseMcpConfigOptions {
-  return {
-    ...options,
-    provider: options.provider ?? provider,
-  };
 }
 
 export type AdapterGuidanceBlockKind =
@@ -425,84 +410,6 @@ export function mergeSpawnEnv(options: UnifiedSpawnOptions, base: Record<string,
     return getSafeEnvStrict(merged);
   }
   return merged;
-}
-
-function mergeGeminiMcpServers(json: string | null, into: Record<string, unknown>): void {
-  if (!json) {
-    return;
-  }
-  const parsed = JSON.parse(json) as { mcpServers?: Record<string, unknown> };
-  Object.assign(into, parsed.mcpServers ?? {});
-}
-
-/**
- * Merge the Harness Computer Use MCP server into a Gemini settings object.
- *
- * Gemini reads MCP servers from a settings.json file rather than inline JSON,
- * so the `computer-use` server the spawn-config builder pushes onto `mcpConfig`
- * (consumed directly by Claude/Codex/Copilot) would otherwise be dropped for
- * Gemini. The generic inline merge handles fallback entries; a dedicated
- * option takes precedence over those entries.
- */
-function mergeComputerUseGeminiSettings(
-  options: UnifiedSpawnOptions,
-  into: Record<string, unknown>,
-): void {
-  if (options.computerUseMcp) {
-    mergeGeminiMcpServers(
-      buildComputerUseGeminiSettingsJson(
-        withComputerUseProvider(options.computerUseMcp, 'gemini'),
-      ),
-      into,
-    );
-  }
-}
-
-export function writeGeminiBrowserGatewaySettings(
-  options: UnifiedSpawnOptions,
-): string | undefined {
-  const mcpServers: Record<string, unknown> = {};
-  for (const entry of options.mcpConfig ?? []) {
-    const trimmed = entry.trim();
-    mergeGeminiMcpServers(trimmed.startsWith('{') ? trimmed : readFileSync(trimmed, 'utf8'), mcpServers);
-  }
-  for (const [name, value] of Object.entries(mcpServers)) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-    const { type, transport, ...server } = value as Record<string, unknown>;
-    if ((type === 'http' || transport === 'http') && typeof server['url'] === 'string') {
-      server['httpUrl'] = server['url'];
-      delete server['url'];
-    }
-    mcpServers[name] = server;
-  }
-  if (options.browserGatewayMcp) {
-    mergeGeminiMcpServers(
-      buildBrowserGatewayGeminiSettingsJson(
-        withBrowserGatewayProvider(options.browserGatewayMcp, 'gemini'),
-      ),
-      mcpServers,
-    );
-  }
-  if (options.chromeDevtoolsMcp) {
-    mergeGeminiMcpServers(
-      buildChromeDevtoolsGeminiSettingsJson(options.chromeDevtoolsMcp),
-      mcpServers,
-    );
-  }
-  if (options.mobileMcp) {
-    mergeGeminiMcpServers(
-      buildMobileMcpGeminiSettingsJson(options.mobileMcp),
-      mcpServers,
-    );
-  }
-  mergeComputerUseGeminiSettings(options, mcpServers);
-  if (Object.keys(mcpServers).length === 0) {
-    return undefined;
-  }
-  const dir = mkdtempSync(join(tmpdir(), 'ai-orchestrator-gemini-browser-mcp-'));
-  const settingsPath = join(dir, 'settings.json');
-  writeFileSync(settingsPath, JSON.stringify({ mcpServers }), { encoding: 'utf-8', mode: 0o600 });
-  return settingsPath;
 }
 
 export function buildCopilotAdditionalMcpConfig(

@@ -54,34 +54,6 @@ describe('provider runtime context manifest', () => {
     });
   });
 
-  it('records adapter guidance when a spawn-worker proxy is created', () => {
-    seedManifest('inst-worker');
-    const service = new ProviderRuntimeService({
-      registry: new ProviderRuntimeRegistry(),
-      createAdapter: vi.fn(() => ({ getRuntimeCapabilities: () => undefined } as unknown as CliAdapter)),
-      settings: { get: vi.fn(() => true) as never },
-    });
-
-    const adapter = service.createAdapter({
-      cliType: 'gemini',
-      options: {
-        instanceId: 'inst-worker',
-        systemPrompt: 'Base instructions',
-        browserGatewayMcp: {
-          aioMcpCliPath: '/example/aio-mcp',
-          socketPath: '/example/browser.sock',
-          instanceId: 'inst-worker',
-          exists: () => true,
-        },
-      },
-    });
-
-    expect(adapter.getName()).toBe('gemini-cli');
-    expect(getLatestContextManifest('inst-worker')?.entries.find(
-      (entry) => entry.kind === 'adapter-browser-gateway',
-    )?.status).toBe('supplied');
-  });
-
   it('keeps duplicate guidance absent and does not add duplicate manifest entries', () => {
     seedManifest('inst-dedupe');
     const options = {

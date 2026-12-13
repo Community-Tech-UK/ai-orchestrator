@@ -5,7 +5,6 @@ import { ClaudeResidentTurnSettlement } from '../adapters/claude-resident-turn-s
 import { readLastClaudeCostState } from '../adapters/claude-transcript-registry';
 import { EventEmitter } from 'node:events';
 import type { ContextUsage, FileAttachment, InstanceStatus, OutputMessage } from '../../../shared/types/instance.types';
-import type { CliType } from '../cli-detection';
 import type { UnifiedSpawnOptions } from '../adapters/adapter-factory';
 import type {
   AdapterInputOptions,
@@ -33,18 +32,15 @@ import { waitForWorkerTurn } from './cli-worker-turn';
 import { formatClaudeWorkerInput } from './cli-adapter-worker-input';
 import { parseWorkerOutput } from './cli-adapter-worker-output';
 import { parseClaudeStreamError } from '../adapters/claude-stream-error';
-import { emitRetiredGeminiTurn, GeminiClientRetiredError, isGeminiClientRetiredText, reportGeminiSignInOutcome } from '../adapters/gemini-client-retired';
 import { resolveClaudeAccountSpawnEnv } from '../adapters/account-pool/account-adapter-guards';
 
 interface CliAdapterWorkerProxyOptions {
-  cliType: Extract<CliType, 'claude' | 'gemini'>;
   instanceId: string;
   options: UnifiedSpawnOptions;
   gateway?: CliSpawnGatewayPort;
 }
 
 export class CliAdapterWorkerProxy extends EventEmitter {
-  private readonly cliType: Extract<CliType, 'claude' | 'gemini'>;
   private readonly instanceId: string;
   private readonly options: UnifiedSpawnOptions;
   private readonly gateway: CliSpawnGatewayPort;
@@ -58,34 +54,24 @@ export class CliAdapterWorkerProxy extends EventEmitter {
   private outputBuffer = '';
   private readonly claudeCostLedger = new ClaudeSessionCostLedger();
   private readonly residentSettlement = new ClaudeResidentTurnSettlement(response => this.settleResponse(response));
-  private cumulativeTokensUsed = 0;
-  private cumulativeCostUsd = 0;
   private spawnMode: CliSpawnMode;
   private stdoutLineBuffer = '';
   private lastKnownContextWindow: number;
   private deferredToolUse: DeferredToolUse | null = null;
-  private geminiAdvisoryDelivered = false;
-  private geminiTurnFailed = false;
-  private geminiRetired: GeminiClientRetiredError | null = null;
   private readonly childEnv: Record<string, string>;
   private readonly childEnvRemove: string[];
 
   constructor(opts: CliAdapterWorkerProxyOptions) {
     super();
-    this.cliType = opts.cliType;
     this.instanceId = opts.instanceId;
     this.options = opts.options;
-    const accountEnv = opts.cliType === 'claude'
-      ? resolveClaudeAccountSpawnEnv(opts.options)
-      : { env: {}, envRemove: [] };
+    const accountEnv = resolveClaudeAccountSpawnEnv(opts.options);
     this.childEnv = { ...opts.options.env, ...accountEnv.env };
     this.childEnvRemove = [...accountEnv.envRemove];
     this.gateway = opts.gateway ?? getCliSpawnWorkerGateway();
-    this.sessionId = opts.options.sessionId ?? `${opts.cliType}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    this.spawnMode = opts.cliType === 'gemini' ? 'subprocess-exec' : 'subprocess-stream';
-    this.lastKnownContextWindow = opts.cliType === 'claude'
-      ? getProviderModelContextWindow('claude-cli', opts.options.model)
-      : 1000000;
+    this.sessionId = opts.options.sessionId ?? `claude-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    this.spawnMode = 'subprocess-stream';
+    this.lastKnownContextWindow = getProviderModelContextWindow('claude-cli', opts.options.model);
     this.gateway.registerInstance(this.instanceId, {
       spawned: (pid) => {
         this.workerFailed = false;
@@ -102,8 +88,7 @@ export class CliAdapterWorkerProxy extends EventEmitter {
           this.emitOutputFromLine(this.stdoutLineBuffer);
           this.stdoutLineBuffer = '';
         }
-        if (this.cliType === 'claude') this.emitClaudeError(error);
-        else if (this.listenerCount('error') > 0) this.emit('error', error);
+        this.emitClaudeError(error);
       },
       streamIdle: (timeoutMs) => {
         this.emit('stream:idle', {
@@ -118,31 +103,18 @@ export class CliAdapterWorkerProxy extends EventEmitter {
     });
   }
 
-  getName(): string { return this.cliType === 'claude' ? 'claude-cli' : 'gemini-cli'; }
+  getName(): string { return 'claude-cli'; }
   getCapabilities(): CliCapabilities {
-    if (this.cliType === 'claude') {
-      return {
-        streaming: true,
-        toolUse: true,
-        fileAccess: true,
-        shellExecution: true,
-        multiTurn: true,
-        vision: true,
-        codeExecution: true,
-        contextWindow: getProviderModelContextWindow('claude-cli', this.options.model),
-        outputFormats: ['ndjson', 'text', 'json'],
-      };
-    }
     return {
       streaming: true,
       toolUse: true,
       fileAccess: true,
       shellExecution: true,
       multiTurn: true,
-      vision: false,
+      vision: true,
       codeExecution: true,
-      contextWindow: 1000000,
-      outputFormats: ['text', 'json', 'markdown'],
+      contextWindow: getProviderModelContextWindow('claude-cli', this.options.model),
+      outputFormats: ['ndjson', 'text', 'json'],
     };
   }
 
@@ -186,18 +158,7 @@ export class CliAdapterWorkerProxy extends EventEmitter {
     if (this.spawned) {
       throw new Error('Adapter already spawned');
     }
-    if (this.cliType === 'gemini') {
-      const status = await this.checkStatus();
-      if (!status.available) {
-        throw new Error(`Gemini CLI not available: ${status.error ?? 'gemini command not found'}`);
-      }
-      this.spawned = true;
-      this.pid = Math.floor(Math.random() * 100000) + 10000;
-      this.emit('spawned', this.pid);
-      this.emit('status', 'idle' as InstanceStatus);
-      return this.pid;
-    }
-    const result = await this.spawnWorkerProcess(this.buildArgs({ role: 'user', content: '' }));
+    const result = await this.spawnWorkerProcess(this.buildArgs());
     this.spawned = true;
     this.emit('status', 'idle' as InstanceStatus);
     return result.pid;
@@ -211,38 +172,24 @@ export class CliAdapterWorkerProxy extends EventEmitter {
       throw new Error('Adapter not spawned - call spawn() first');
     }
     this.emit('status', 'busy' as InstanceStatus);
-    if (this.cliType === 'gemini') {
-      if (attachments && attachments.length > 0) {
-        throw new Error('Gemini adapter does not currently support attachments in orchestrator mode.');
-      }
-      this.outputBuffer = '';
-      await this.runTurn(this.buildArgs({ role: 'user', content: message }), undefined, { closeStdin: true });
-      return;
-    }
     const input = await this.formatClaudeInput(message, attachments);
     await this.lifecycle.write(() => { this.outputBuffer = ''; this.residentSettlement.markInput(); this.residentTurnActive = true; return this.gateway.writeStdin(this.instanceId, input); });
   }
 
   async sendMessage(message: CliMessage): Promise<CliResponse> {
-    const stdin = this.cliType === 'claude'
-      ? await this.formatClaudeInput(message.content, message.attachments as FileAttachment[] | undefined)
-      : undefined;
-    return this.runTurn(this.buildArgs(message), stdin, {
-      closeStdin: this.cliType === 'gemini',
-      closeStdinAfterWrite: this.cliType === 'claude',
-    });
+    const stdin = await this.formatClaudeInput(message.content, message.attachments as FileAttachment[] | undefined);
+    return this.runTurn(this.buildArgs(), stdin, { closeStdinAfterWrite: true });
   }
   private async runTurn(
     args: string[],
     stdin: string | undefined,
-    opts: { closeStdin?: boolean; closeStdinAfterWrite?: boolean } = {},
+    opts: { closeStdinAfterWrite?: boolean } = {},
   ): Promise<CliResponse> {
-    let inputStarted = this.cliType === 'gemini';
-    this.geminiTurnFailed = false; this.geminiRetired = null;
+    let inputStarted = false;
     this.outputBuffer = '';
     this.stdoutLineBuffer = '';
     return waitForWorkerTurn(this, this.getName(),
-      () => this.spawnWorkerProcess(args, opts)
+      () => this.spawnWorkerProcess(args)
         .then(() => stdin ? this.lifecycle.write(() => { inputStarted = true; return this.gateway.writeStdin(this.instanceId, stdin, { closeAfterWrite: opts.closeStdinAfterWrite }); }) : undefined),
       () => this.settleResponse(this.parseOutput(this.outputBuffer)), () => Boolean(this.outputBuffer.trim()),
       () => this.running, () => this.terminate(false), () => inputStarted);
@@ -270,7 +217,7 @@ export class CliAdapterWorkerProxy extends EventEmitter {
   }
 
   parseOutput(raw: string): CliResponse {
-    return parseWorkerOutput(raw, this.cliType, this.getName());
+    return parseWorkerOutput(raw, this.getName());
   }
 
   async terminate(graceful = true): Promise<void> {
@@ -323,12 +270,12 @@ export class CliAdapterWorkerProxy extends EventEmitter {
 
   getRuntimeCapabilities(): AdapterRuntimeCapabilities {
     return {
-      supportsResume: this.cliType === 'claude',
-      supportsForkSession: this.cliType === 'claude',
+      supportsResume: true,
+      supportsForkSession: true,
       supportsNativeCompaction: false,
-      supportsPermissionPrompts: this.cliType === 'claude',
-      supportsDeferPermission: this.cliType === 'claude' && Boolean(this.options.permissionHookPath && !this.options.yoloMode),
-      selfManagedAutoCompaction: this.cliType === 'claude',
+      supportsPermissionPrompts: true,
+      supportsDeferPermission: Boolean(this.options.permissionHookPath && !this.options.yoloMode),
+      selfManagedAutoCompaction: true,
     };
   }
 
@@ -337,7 +284,7 @@ export class CliAdapterWorkerProxy extends EventEmitter {
   }
 
   noteActivity(): void { this.emit('heartbeat'); }
-  private async spawnWorkerProcess(args: string[], opts: { closeStdin?: boolean } = {}): Promise<{ pid: number }> {
+  private async spawnWorkerProcess(args: string[]): Promise<{ pid: number }> {
     this.outputBuffer = '';
     return this.lifecycle.spawn(() => this.gateway.spawnInstance({
       instanceId: this.instanceId,
@@ -347,21 +294,16 @@ export class CliAdapterWorkerProxy extends EventEmitter {
       env: this.childEnv,
       ...(this.childEnvRemove.length > 0 ? { envRemove: this.childEnvRemove } : {}),
       streamIdleTimeoutMs: this.options.timeout,
-      closeStdin: opts.closeStdin,
     }));
   }
-  private command(): string { return this.cliType === 'claude' ? 'claude' : 'gemini'; }
-  private buildArgs(message: CliMessage): string[] {
-    const args = buildWorkerArgs(this.cliType, this.options, this.sessionId, message, {
-      geminiAdvisoryDelivered: this.geminiAdvisoryDelivered,
-    });
-    if (this.cliType === 'claude') {
-      const mode = args.includes('--fork-session') ? 'fork' : args.includes('--resume') ? 'resume' : 'fresh';
-      const seed = mode !== 'fresh' && this.sessionId ? readLastClaudeCostState(
-        this.options.workingDirectory ?? process.cwd(), this.sessionId, this.childEnv['CLAUDE_CONFIG_DIR']) : undefined;
-      this.claudeCostLedger.onSpawn(mode, seed?.totalCostUSD ?? this.claudeCostLedger.lastTotalUsd,
-        seed?.modelUsage ?? this.claudeCostLedger.lastModelUsage);
-    }
+  private command(): string { return 'claude'; }
+  private buildArgs(): string[] {
+    const args = buildWorkerArgs(this.options, this.sessionId);
+    const mode = args.includes('--fork-session') ? 'fork' : args.includes('--resume') ? 'resume' : 'fresh';
+    const seed = mode !== 'fresh' && this.sessionId ? readLastClaudeCostState(
+      this.options.workingDirectory ?? process.cwd(), this.sessionId, this.childEnv['CLAUDE_CONFIG_DIR']) : undefined;
+    this.claudeCostLedger.onSpawn(mode, seed?.totalCostUSD ?? this.claudeCostLedger.lastTotalUsd,
+      seed?.modelUsage ?? this.claudeCostLedger.lastModelUsage);
     return args;
   }
   private async formatClaudeInput(message: string, attachments?: FileAttachment[]): Promise<string> {
@@ -381,20 +323,9 @@ export class CliAdapterWorkerProxy extends EventEmitter {
     this.outputBuffer += `${line}\n`;
     try {
       const event = JSON.parse(line) as Record<string, unknown>;
-      if (this.cliType === 'claude') {
-        this.emitClaudeOutput(event);
-        return;
-      }
-      this.emitGeminiOutput(event, line);
+      this.emitClaudeOutput(event);
     } catch {
-      if (this.cliType === 'gemini' && line.trim() && !line.startsWith('{') && !line.includes('YOLO mode')) {
-        this.emit('output', {
-          id: generateId(),
-          timestamp: Date.now(),
-          type: 'assistant',
-          content: line,
-        } as OutputMessage);
-      }
+      // A line that is not JSON carries no Claude event.
     }
   }
 
@@ -579,36 +510,11 @@ export class CliAdapterWorkerProxy extends EventEmitter {
     });
   }
 
-  private emitGeminiOutput(event: Record<string, unknown>, raw: string): void {
-    if (event['type'] === 'error' || event['type'] === 'result' && event['status'] === 'error') this.geminiTurnFailed = true;
-    let content = '';
-    if (event['type'] === 'message' && event['role'] === 'assistant' && typeof event['content'] === 'string') {
-      content = event['content'];
-    } else if (event['type'] === 'text' && typeof event['text'] === 'string') {
-      content = event['text'];
-    }
-    if (content) {
-      this.emit('output', {
-        id: generateId(),
-        timestamp: Date.now(),
-        type: 'assistant',
-        content,
-        metadata: { raw },
-      } as OutputMessage);
-    }
-  }
-
   private handleStderr(chunk: string): void {
     const trimmed = chunk.trim();
     if (!trimmed) return;
     this.emit('stderr', trimmed);
-    if (this.cliType === 'gemini' && isGeminiClientRetiredText(trimmed)) { this.geminiTurnFailed = true; this.geminiRetired ??= new GeminiClientRetiredError(trimmed); return; }
     this.emit('output', { id: generateId(), timestamp: Date.now(), type: 'error', content: trimmed.slice(0, 2000) } as OutputMessage);
-    const looksLikeError = /error|fatal|failed|ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|Exception/i.test(trimmed);
-    if (this.cliType === 'gemini' && looksLikeError) {
-      this.geminiTurnFailed = true;
-      this.emit('error', new Error(trimmed));
-    }
   }
 
   private handleExit(code: number | null, signal: string | null): void {
@@ -619,33 +525,13 @@ export class CliAdapterWorkerProxy extends EventEmitter {
       this.emitOutputFromLine(this.stdoutLineBuffer);
       this.stdoutLineBuffer = '';
     }
-    if (this.cliType === 'gemini' && wasRunning && !this.workerFailed && !this.geminiTurnFailed && code === 0) { this.geminiAdvisoryDelivered = true; reportGeminiSignInOutcome('replied'); }
     const ownedTurn = this.residentTurnActive; this.residentTurnActive = false;
     if (this.residentSettlement.pending) {
       this.residentSettlement.settle();
       this.outputBuffer = '';
     }
-    if (this.geminiRetired) {
-      emitRetiredGeminiTurn(this, this.geminiRetired);
-    } else if (this.outputBuffer.trim() && (this.cliType !== 'claude' || !this.spawned || ownedTurn)) {
+    if (this.outputBuffer.trim() && (!this.spawned || ownedTurn)) {
       const response = this.parseOutput(this.outputBuffer);
-      if (this.cliType === 'gemini' && response.usage) {
-        const inputTokens = response.usage.inputTokens ?? 0;
-        const outputTokens = response.usage.outputTokens ?? 0;
-        const turnTokens = inputTokens + outputTokens || response.usage.totalTokens || 0;
-        this.cumulativeTokensUsed += turnTokens;
-        this.cumulativeCostUsd += computeTokenCost(this.options.model, { inputTokens, outputTokens });
-        const contextWindow = this.getCapabilities().contextWindow;
-        this.emit('context', {
-          used: Math.min(turnTokens, contextWindow),
-          total: contextWindow,
-          percentage: contextWindow > 0 ? Math.min((turnTokens / contextWindow) * 100, 100) : 0,
-          cumulativeTokens: this.cumulativeTokensUsed,
-          costEstimate: this.cumulativeCostUsd,
-          inputTokens,
-          outputTokens,
-        } as ContextUsage);
-      }
       this.emit('complete', this.settleResponse(response));
     } else if (!this.outputBuffer.trim() && wasRunning && !this.workerFailed && code !== 0 && this.listenerCount('error') > 0) {
       this.emit('error', new Error(`${this.getName()} exited with code ${code}`));
@@ -656,7 +542,7 @@ export class CliAdapterWorkerProxy extends EventEmitter {
   }
 
   private settleResponse(response: CliResponse): CliResponse {
-    if (this.cliType !== 'claude' || !response.usage) return response;
+    if (!response.usage) return response;
     const usage = response.usage;
     const cost = this.claudeCostLedger.settle(usage.providerSessionTotalUsd,
       computeTokenCost(this.options.model, usage), usage.providerModelUsage);

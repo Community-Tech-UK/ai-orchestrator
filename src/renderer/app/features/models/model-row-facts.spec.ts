@@ -13,7 +13,7 @@ describe('model row facts', () => {
       price: { text: '$3 in / $15 out per 1M tokens', note: 'API list price from models-dev. Your plan may be billed differently.' },
     });
     expect(buildModelRowFacts({ ...model, tier: 'fast', contextWindow: 1_000_000 }, 'codex').tierLabel).toBe('Fast');
-    expect(buildModelRowFacts({ ...model, tier: 'balanced', contextWindow: 1_000_000 }, 'gemini').contextLabel).toBe('1M context');
+    expect(buildModelRowFacts({ ...model, tier: 'balanced', contextWindow: 1_000_000 }, 'antigravity').contextLabel).toBe('1M context');
   });
 
   it('does not invent a free price when pricing is missing or plan-based', () => {
@@ -24,7 +24,7 @@ describe('model row facts', () => {
   });
 
   const priceOf = (inputPerMillion: number, outputPerMillion: number) =>
-    buildModelRowFacts({ ...model, pricing: { inputPerMillion, outputPerMillion } }, 'gemini').price.text;
+    buildModelRowFacts({ ...model, pricing: { inputPerMillion, outputPerMillion } }, 'antigravity').price.text;
 
   it('keeps sub-dime prices exact instead of rounding them to cents', () => {
     expect(priceOf(0.075, 0.3)).toBe('$0.075 in / $0.3 out per 1M tokens');
@@ -48,12 +48,11 @@ describe('model row facts', () => {
       expect(labelOf(CLAUDE_MODELS.SONNET_1M, 'claude')).toBe('1M context');
       expect(labelOf(CLAUDE_MODELS.HAIKU, 'claude')).toBe('200K context');
       expect(labelOf(OPENAI_MODELS.GPT55, 'codex')).toBe('200K context');
-      expect(labelOf('gemini-2.5-pro', 'gemini')).toBe('1M context');
       expect(labelOf(GROK_MODELS.GROK_47, 'grok')).toBe('500K context');
     });
 
-    it('sizes every default Claude, Codex, Gemini and Grok row', () => {
-      for (const provider of ['claude', 'codex', 'gemini', 'grok']) {
+    it('sizes every default Claude, Codex and Grok row', () => {
+      for (const provider of ['claude', 'codex', 'grok']) {
         for (const m of PROVIDER_MODEL_LIST[provider] ?? []) {
           expect(buildModelRowFacts(m, provider).contextLabel, `${provider}:${m.id}`).not.toBeNull();
         }

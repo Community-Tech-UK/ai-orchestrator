@@ -13,9 +13,9 @@
  * - claude / codex / grok: `getProviderModelContextWindow`, the table behind
  *   the context bar (`[1m]` and Opus/Sonnet 4.6+ are 1M, Haiku and older
  *   pinned ids are 200K, Codex is 200K, Grok is 500K).
- * - gemini: the generated static catalogue (`MODEL_CATALOG`, 1M). The shared
- *   table above has no Gemini branch and would answer a blanket 200K, which
- *   disagrees with the Gemini adapter's own 1M context bar.
+ * - gemini (the model family's rows, not a CLI): the generated static
+ *   catalogue (`MODEL_CATALOG`, 1M). The shared table above has no Gemini
+ *   branch and would answer a blanket 200K.
  * - every other provider: no value.
  *
  * A live window (models.dev, a CLI report, an override) always outranks this;

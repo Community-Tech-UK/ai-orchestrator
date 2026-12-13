@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CliAdapterWorkerProxy } from './cli-adapter-worker-proxy';
 import type { CliSpawnGatewayPort, SpawnInstanceRequest } from './cli-spawn-worker-gateway';
-import { createBudgetedSystemPromptComposer } from '../../context/budgeted-system-prompt';
 import { isProviderAuthenticationError } from '../adapters/provider-authentication-error';
-import { setGeminiSignInObserver, type GeminiSignInOutcome } from '../adapters/gemini-client-retired';
-import { isSurfacedToUserError } from '../adapters/surfaced-error';
 
 class FakeGateway implements CliSpawnGatewayPort {
   handler: Parameters<CliSpawnGatewayPort['registerInstance']>[1] | null = null;
@@ -60,7 +57,7 @@ class FakeGateway implements CliSpawnGatewayPort {
 describe('CliAdapterWorkerProxy', () => {
   it('books resident Claude totals once per completed turn and keeps parsing pure', async () => {
     const gateway = new FakeGateway();
-    const proxy = new CliAdapterWorkerProxy({cliType:'claude',instanceId:'cost-turns',gateway,
+    const proxy = new CliAdapterWorkerProxy({instanceId:'cost-turns',gateway,
       options:{workingDirectory:'/repo',model:'haiku'}});
     const complete = vi.fn();
     proxy.on('complete', complete);
@@ -79,7 +76,6 @@ describe('CliAdapterWorkerProxy', () => {
   it('spawns Claude through the gateway and formats stdin as stream-json input', async () => {
     const gateway = new FakeGateway();
     const proxy = new CliAdapterWorkerProxy({
-      cliType: 'claude',
       instanceId: 'inst-1',
       gateway,
       options: {
@@ -128,7 +124,6 @@ describe('CliAdapterWorkerProxy', () => {
   it('routes Claude synthetic authentication_failed output through the error channel', async () => {
     const gateway = new FakeGateway();
     const proxy = new CliAdapterWorkerProxy({
-      cliType: 'claude',
       instanceId: 'inst-claude-auth-failure',
       gateway,
       options: { workingDirectory: '/repo' },
@@ -162,13 +157,9 @@ describe('CliAdapterWorkerProxy', () => {
   it('translates worker stdout, stderr, idle, exit, interrupt, and terminate events', async () => {
     const gateway = new FakeGateway();
     const proxy = new CliAdapterWorkerProxy({
-      cliType: 'gemini',
       instanceId: 'inst-2',
       gateway,
-      options: {
-        workingDirectory: '/repo',
-        model: 'gemini-pro',
-      },
+      options: { workingDirectory: '/repo' },
     });
     const output = vi.fn();
     const error = vi.fn();
@@ -180,12 +171,13 @@ describe('CliAdapterWorkerProxy', () => {
     proxy.on('exit', exit);
 
     await proxy.spawn();
-    gateway.handler?.stdout?.('{"type":"message","role":"assistant","content":"hi"}\n');
+    gateway.handler?.stdout?.('{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}\n');
     gateway.handler?.stderr?.('fatal stderr');
     gateway.handler?.streamIdle?.(1234);
 
     expect(output).toHaveBeenCalledWith(expect.objectContaining({ type: 'assistant', content: 'hi' }));
-    expect(error).toHaveBeenCalledWith(expect.objectContaining({ message: 'fatal stderr' }));
+    expect(output).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', content: 'fatal stderr' }));
+    expect(error).not.toHaveBeenCalled();
     expect(idle).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 1234, pid: expect.any(Number) }));
 
     const turn = proxy.sendInput('interruptible');
@@ -196,7 +188,6 @@ describe('CliAdapterWorkerProxy', () => {
 
     const termGateway = new FakeGateway();
     const termProxy = new CliAdapterWorkerProxy({
-      cliType: 'claude',
       instanceId: 'inst-term',
       gateway: termGateway,
       options: { workingDirectory: '/repo' },
@@ -207,7 +198,6 @@ describe('CliAdapterWorkerProxy', () => {
 
     const exitGateway = new FakeGateway();
     const exitProxy = new CliAdapterWorkerProxy({
-      cliType: 'gemini',
       instanceId: 'inst-3',
       gateway: exitGateway,
       options: { workingDirectory: '/repo' },
@@ -219,127 +209,29 @@ describe('CliAdapterWorkerProxy', () => {
     expect(exitOnly).toHaveBeenCalledWith(0, null);
   });
 
-  it('keeps Gemini spawn as readiness-only and runs one worker process per sendInput', async () => {
+  it('does not report the proxy as spawned when the worker cannot start the CLI', async () => {
     const gateway = new FakeGateway();
+    gateway.failSpawnWith = new Error('spawn claude ENOENT');
     const proxy = new CliAdapterWorkerProxy({
-      cliType: 'gemini',
-      instanceId: 'inst-gemini',
-      gateway,
-      options: { workingDirectory: '/repo', model: 'gemini-pro' },
-    });
-    const complete = vi.fn();
-    proxy.on('complete', complete);
-
-    await expect(proxy.spawn()).resolves.toBeGreaterThan(0);
-    expect(gateway.spawnRequests).toHaveLength(1);
-    expect(gateway.spawnRequests[0]).toMatchObject({
-      instanceId: expect.stringContaining('inst-gemini:status:'),
-      args: ['--version'],
-    });
-
-    const send = proxy.sendInput('hello gemini');
-    expect(gateway.spawnRequests).toHaveLength(2);
-    expect(gateway.spawnRequests[1].args).toEqual(expect.arrayContaining(['hello gemini']));
-
-    gateway.handler?.stdout?.('{"type":"message","role":"assistant","content":"hi"}\n');
-    gateway.handler?.exited?.(0, null);
-
-    await send;
-    expect(complete).toHaveBeenCalledWith(expect.objectContaining({ content: 'hi' }));
-  });
-
-  it('ends a Gemini turn on Google\'s retirement message with one plain line, and reports retired then replied', async () => {
-    const outcomes: GeminiSignInOutcome[] = [];
-    setGeminiSignInObserver((outcome) => outcomes.push(outcome));
-    try {
-      const gateway = new FakeGateway();
-      const proxy = new CliAdapterWorkerProxy({ cliType: 'gemini', instanceId: 'inst-gemini-retired', gateway, options: { workingDirectory: '/repo' } });
-      const outputs: { type: string; content: string; metadata?: Record<string, unknown> }[] = [];
-      proxy.on('output', (message) => outputs.push(message));
-      proxy.on('error', () => undefined);
-      await proxy.spawn();
-
-      const failed = proxy.sendInput('hello gemini').then(() => undefined, (error: unknown) => error);
-      // Gemini prints its banner on stdout first; that must not turn the failed turn into a success.
-      gateway.handler?.stdout?.('YOLO mode is enabled. All tool calls will be automatically approved.\n');
-      gateway.handler?.stderr?.('An unexpected critical error occurred: This client is no longer supported for Gemini Code Assist for individuals.');
-      gateway.handler?.exited?.(1, null);
-
-      expect(isSurfacedToUserError(await failed)).toBe(true);
-      expect(outputs.filter((message) => message.type === 'error').map((message) => message.content)).toEqual([
-        "Google has retired Gemini for personal Google accounts, so it can't run here any more. What to do: Start a new session with Antigravity, Google's replacement.",
-      ]);
-
-      const replied = proxy.sendInput('again');
-      gateway.handler?.stdout?.('{"type":"message","role":"assistant","content":"hi"}\n');
-      gateway.handler?.exited?.(0, null);
-      await replied;
-      expect(outcomes).toEqual(['retired', 'replied']);
-    } finally {
-      setGeminiSignInObserver(undefined);
-    }
-  });
-
-  it('delivers Gemini worker system context, protects leading-dash prompts, and sends RTK guidance every turn', async () => {
-    const gateway = new FakeGateway();
-    const proxy = new CliAdapterWorkerProxy({
-      cliType: 'gemini',
-      instanceId: 'inst-gemini-bootstrap',
-      gateway,
-      options: {
-        workingDirectory: '/repo',
-        systemPrompt: 'Keep the Android device lease for this worker.',
-        rtk: { enabled: true, binaryPath: '/opt/aio/rtk' },
-      },
-    });
-
-    await proxy.spawn();
-
-    const first = proxy.sendInput('-inspect this request');
-    const firstArgs = gateway.spawnRequests.at(-1)?.args ?? [];
-    expect(firstArgs.at(-2)).toBe('--');
-    expect(firstArgs.at(-1)).toContain('[SYSTEM INSTRUCTIONS]');
-    expect(firstArgs.at(-1)).toContain('Keep the Android device lease for this worker.');
-    expect(firstArgs.at(-1)).toContain('RTK');
-    expect(firstArgs.at(-1)).toContain('-inspect this request');
-    gateway.handler?.exited?.(0, null);
-    await first;
-
-    const second = proxy.sendInput('continue');
-    const secondArgs = gateway.spawnRequests.at(-1)?.args ?? [];
-    expect(secondArgs.at(-2)).toBe('--');
-    expect(secondArgs.at(-1)).toContain('[SYSTEM INSTRUCTIONS]');
-    expect(secondArgs.at(-1)).toContain('Keep the Android device lease for this worker.');
-    expect(secondArgs.at(-1)).toContain('RTK');
-    gateway.handler?.exited?.(0, null);
-    await second;
-  });
-
-  it('checks Gemini CLI availability before reporting the proxy as spawned', async () => {
-    const gateway = new FakeGateway();
-    gateway.failSpawnWith = new Error('spawn gemini ENOENT');
-    const proxy = new CliAdapterWorkerProxy({
-      cliType: 'gemini',
-      instanceId: 'inst-gemini-missing',
+      instanceId: 'inst-cli-missing',
       gateway,
       options: { workingDirectory: '/repo' },
     });
 
-    await expect(proxy.spawn()).rejects.toThrow('Gemini CLI not available');
+    await expect(proxy.spawn()).rejects.toThrow('spawn claude ENOENT');
     expect(proxy.isRunning()).toBe(false);
   });
 
   it('rejects sendMessage when the worker spawn fails before a child is available', async () => {
     const gateway = new FakeGateway();
-    gateway.failSpawnWith = new Error('spawn gemini ENOENT');
+    gateway.failSpawnWith = new Error('spawn claude ENOENT');
     const proxy = new CliAdapterWorkerProxy({
-      cliType: 'gemini',
       instanceId: 'inst-missing',
       gateway,
       options: { workingDirectory: '/repo' },
     });
 
-    await expect(proxy.sendMessage({ role: 'user', content: 'hello' })).rejects.toThrow('spawn gemini ENOENT');
+    await expect(proxy.sendMessage({ role: 'user', content: 'hello' })).rejects.toThrow('spawn claude ENOENT');
   });
 
   it('resolves sendMessage when a fast worker process exits during spawnInstance', async () => {
@@ -347,10 +239,9 @@ describe('CliAdapterWorkerProxy', () => {
     gateway.autoExitOnSpawn = {
       code: 0,
       signal: null,
-      stdout: '{"type":"message","role":"assistant","content":"fast"}\n',
+      stdout: '{"type":"assistant","message":{"content":[{"type":"text","text":"fast"}]}}\n',
     };
     const proxy = new CliAdapterWorkerProxy({
-      cliType: 'gemini',
       instanceId: 'inst-fast',
       gateway,
       options: { workingDirectory: '/repo' },
@@ -364,7 +255,6 @@ describe('CliAdapterWorkerProxy', () => {
   it('closes Claude stdin after one-shot sendMessage writes stream-json input', async () => {
     const gateway = new FakeGateway();
     const proxy = new CliAdapterWorkerProxy({
-      cliType: 'claude',
       instanceId: 'inst-claude-one-shot',
       gateway,
       options: { workingDirectory: '/repo' },
@@ -386,7 +276,6 @@ describe('CliAdapterWorkerProxy', () => {
   it('forwards Claude system/result semantics for session, context, cost, and deferred permission', async () => {
     const gateway = new FakeGateway();
     const proxy = new CliAdapterWorkerProxy({
-      cliType: 'claude',
       instanceId: 'inst-claude-events',
       gateway,
       options: { workingDirectory: '/repo', model: 'opus[1m]' },
@@ -435,13 +324,11 @@ describe('CliAdapterWorkerProxy', () => {
 
   it('advertises Claude deferred-permission support only when the defer hook is active', () => {
     const activeProxy = new CliAdapterWorkerProxy({
-      cliType: 'claude',
       instanceId: 'inst-defer-active',
       gateway: new FakeGateway(),
       options: { permissionHookPath: '/tmp/defer-hook.mjs' },
     });
     const yoloProxy = new CliAdapterWorkerProxy({
-      cliType: 'claude',
       instanceId: 'inst-defer-yolo',
       gateway: new FakeGateway(),
       options: { permissionHookPath: '/tmp/defer-hook.mjs', yoloMode: true },
@@ -449,32 +336,6 @@ describe('CliAdapterWorkerProxy', () => {
 
     expect(activeProxy.getRuntimeCapabilities().supportsDeferPermission).toBe(true);
     expect(yoloProxy.getRuntimeCapabilities().supportsDeferPermission).toBe(false);
-  });
-  it('uses composer-owned Gemini variants only after a successful worker exit and keeps raw delimiters and RTK', async () => {
-    const gateway = new FakeGateway();
-    const literal = '<aio-first-turn-memory>Never publish without permission.</aio-first-turn-memory>';
-    const composer = createBudgetedSystemPromptComposer('gemini');
-    composer.add('instructions', literal);
-    composer.add('project-brief', 'First-turn project advice');
-    const result = composer.compose();
-    const proxy = new CliAdapterWorkerProxy({ cliType: 'gemini', instanceId: 'provenance-worker', gateway,
-      options: { systemPrompt: result.text, systemPromptAfterFirstTurn: result.textAfterFirstTurn,
-        rtk: { enabled: true, binaryPath: '/placeholder/rtk' }, yoloMode: false } });
-    for (const [code, expectedAdvice] of [[1, true], [0, true], [0, false]] as const) {
-      const work = proxy.sendMessage({ role: 'user', content: 'Request' });
-      const prompt = gateway.spawnRequests.at(-1)!.args.at(-1)!;
-      expect(prompt).toContain(literal);
-      expect(prompt.includes('First-turn project advice')).toBe(expectedAdvice);
-      expect(prompt).toContain('[RTK AWARENESS]');
-      expect(gateway.spawnRequests.at(-1)!.args).not.toContain('--yolo');
-      if (code === 0) gateway.handler?.stdout?.('{"type":"message","role":"assistant","content":"result"}\n');
-      const asserted = code === 1 ? expect(work).rejects.toThrow() : expect(work).resolves.toMatchObject({ content: 'result' });
-      gateway.handler?.exited?.(code, null);
-      await asserted;
-    }
-    const raw = new CliAdapterWorkerProxy({ cliType: 'gemini', instanceId: 'raw-worker', gateway, options: { systemPrompt: literal } });
-    gateway.autoExitOnSpawn = { code: 0, signal: null };
-    for (let index = 0; index < 2; index++) { await raw.sendMessage({ role: 'user', content: 'Request' }); expect(gateway.spawnRequests.at(-1)!.args.at(-1)).toContain(literal); }
   });
 
 });

@@ -14,7 +14,7 @@ export interface RuntimeChangePreviewRequest {
   model?: string;
   reasoningEffort?: ReasoningEffort | null;
   modelRuntimeTarget?: ModelRuntimeTarget;
-  provider?: 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
+  provider?: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
   /** The auto-approve setting a toggle would switch to. */
   yoloMode?: boolean;
   /** The Claude or Codex account a session would move to. */

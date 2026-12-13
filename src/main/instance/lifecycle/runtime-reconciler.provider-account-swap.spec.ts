@@ -155,7 +155,7 @@ describe('provider swaps scope account profiles to the destination', () => {
     expect(h.instance.accountProfileId).toBe('example-codex');
   });
 
-  it.each(['gemini', 'codex'] as const)('clears source account metadata for a %s destination without a pool', async provider => {
+  it.each(['antigravity', 'codex'] as const)('clears source account metadata for a %s destination without a pool', async provider => {
     const h = harness({}, []);
     await h.reconciler.applyRuntimeChange(h.instance.id, { provider });
     expect(h.instance.provider).toBe(provider);

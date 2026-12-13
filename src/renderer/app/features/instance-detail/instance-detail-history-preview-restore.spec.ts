@@ -181,6 +181,20 @@ describe('InstanceDetailComponent history preview restore send', () => {
     }
   });
 
+  it('gives a conversation from the removed Gemini CLI a note instead of a message box', () => {
+    expect(fixture.componentInstance.historyPreviewReadOnlyNotice()).toBeNull();
+
+    const conversation = createConversation();
+    historyStore.previewConversation.set({
+      ...conversation,
+      entry: { ...conversation.entry, id: 'history-gemini', provider: 'gemini' },
+    });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.historyPreviewReadOnlyNotice()).toContain('Start a new Antigravity session');
+    expect(instanceDetailTemplate).toContain('@if (historyPreviewReadOnlyNotice(); as notice) {');
+  });
+
   it.each(['queued model', 'session replacement', 'destroy'] as const)(
     'ignores a delayed auto-approve cost answer after %s', async change => {
       const makeNote = (text: string): RuntimeChangeCostNote => ({

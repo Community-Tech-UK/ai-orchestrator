@@ -1957,7 +1957,7 @@ describe('remote-run.sh dev-app commands', () => {
   });
 
   describe('devapp-providers', () => {
-    const TOOLS = ['claude', 'codex', 'copilot', 'gemini', 'agy', 'opencode', 'cursor-agent', 'grok'];
+    const TOOLS = ['claude', 'codex', 'copilot', 'agy', 'opencode', 'cursor-agent', 'grok'];
     const SYSTEM_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
     const stub = (dir: string, name: string) => {
       mkdirSync(dir, { recursive: true });
@@ -1999,7 +1999,7 @@ describe('remote-run.sh dev-app commands', () => {
     it('does not name a tool that is not there, or a file that is not executable', () => {
       const far = farWithHome('home');
       mkdirSync(join(far.home, '.local/bin'), { recursive: true });
-      writeFileSync(join(far.home, '.local/bin/gemini'), 'not executable\n');
+      writeFileSync(join(far.home, '.local/bin/agy'), 'not executable\n');
       expect(far.ask()).toEqual(far.alreadyThere);
     });
 

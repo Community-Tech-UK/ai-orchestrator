@@ -2,6 +2,12 @@ import type { SqliteDriver } from '../db/sqlite-driver';
 import type { ChatProvider, ChatRecord } from '../../shared/types/chat.types';
 import type { ModelRuntimeTarget } from '../../shared/types/local-model-runtime.types';
 import { REASONING_EFFORTS, type ReasoningEffort } from '../../shared/types/provider.types';
+import { getLogger } from '../logging/logger';
+import { isRetiredGeminiProviderId, migrateRetiredProviderChoice } from '../../shared/utils/retired-gemini-provider';
+
+const logger = getLogger('ChatStore');
+/** Chats already logged as moved, so a chat read many times logs once. */
+const loggedRetiredProviderChats = new Set<string>();
 
 interface ChatRow {
   id: string;
@@ -186,7 +192,7 @@ function rowToChatRecord(row: ChatRow): ChatRecord {
   return {
     id: row.id,
     name: row.name,
-    provider: isChatProvider(row.provider) ? row.provider : null,
+    provider: readChatProvider(row),
     model: row.model,
     reasoningEffort: isReasoningEffort(row.reasoning_effort) ? row.reasoning_effort : null,
     modelRuntimeTarget,
@@ -202,8 +208,24 @@ function rowToChatRecord(row: ChatRow): ChatRecord {
   };
 }
 
+/**
+ * A chat saved with the removed Gemini CLI is a saved provider choice for its next message, so it reads as
+ * Antigravity (the chat's earlier messages are untouched).
+ */
+function readChatProvider(row: ChatRow): ChatProvider | null {
+  if (isRetiredGeminiProviderId(row.provider)) {
+    if (!loggedRetiredProviderChats.has(row.id)) {
+      loggedRetiredProviderChats.add(row.id);
+      logger.info('Chat saved with the removed Gemini CLI now uses Antigravity', { chatId: row.id });
+    }
+    const migrated = migrateRetiredProviderChoice(row.provider);
+    return isChatProvider(migrated) ? migrated : null;
+  }
+  return isChatProvider(row.provider) ? row.provider : null;
+}
+
 function isChatProvider(value: string | null): value is ChatProvider {
-  return value === 'claude' || value === 'codex' || value === 'gemini'
+  return value === 'claude' || value === 'codex'
     || value === 'antigravity' || value === 'copilot' || value === 'grok'
     || value === 'opencode' || value === 'cursor' || value === 'local-model';
 }

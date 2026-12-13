@@ -403,7 +403,7 @@ describe('CliHealthSettingsTabComponent', () => {
     expect(component.severity(component.entries()[0]!)).toBe('warning');
   });
 
-  it('titles every card with the shared tool name, and marks only Gemini as legacy', async () => {
+  it('titles every card with the shared tool name', async () => {
     diagnoseAllClis.mockResolvedValue({
       success: true,
       data: { entries: [multiCopyEntry(['1.0.34'])] },
@@ -413,8 +413,7 @@ describe('CliHealthSettingsTabComponent', () => {
     expect(component.cliDisplayName('grok')).toBe('Grok Build');
     expect(component.cliDisplayName('cursor')).toBe('Cursor');
     expect(component.cliDisplayName('copilot')).toBe('GitHub Copilot');
-    expect(component.cliDisplayName('gemini')).toBe('Google Gemini (legacy)');
-    expect(component.cliDisplayName('antigravity')).not.toContain('legacy');
+    expect(component.cliDisplayName('antigravity')).toBe('Antigravity');
   });
 
   it('names two example tools in the empty state from the shared names', () => {

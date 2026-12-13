@@ -110,7 +110,6 @@ describe('GeneralSettingsTabComponent model defaults', () => {
     expect(picker.providers).toEqual([
       'claude',
       'codex',
-      'gemini',
       'antigravity',
       'copilot',
       'cursor',

@@ -32,6 +32,7 @@ import {
 import { SessionRecoveryProviderSchema } from '@contracts/schemas/session';
 import { getLogger } from '../logging/logger';
 import type { ResumeCursor } from './session-continuity';
+import { RETIRED_GEMINI_PROVIDER_ID } from '../../shared/utils/retired-gemini-provider';
 import {
   getCanonicalRecoveryKey,
   selectRecoverableSessions,
@@ -45,7 +46,8 @@ const SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const MAX_SESSIONS_IN_SNAPSHOT = 20;
 
 /** Providers that are inherently stateless and never need native resume. */
-const STATELESS_PROVIDERS = new Set(['gemini']);
+/** The removed Gemini CLI's saved sessions are never resumed. */
+const STATELESS_PROVIDERS = new Set<string>([RETIRED_GEMINI_PROVIDER_ID]);
 
 const NonNegativeIntegerSchema = z.number().int().nonnegative();
 const OptionalNonEmptyStringSchema = z.string().min(1);

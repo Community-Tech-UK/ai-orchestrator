@@ -1,3 +1,5 @@
+import { migrateRetiredProviderChoice } from './retired-gemini-provider';
+
 /**
  * Lowercase CLI id, with the same legacy aliasing as `mapSettingsToDetectionType`
  * (`openai` → codex, `gemini` → antigravity), so a choice is checked against the
@@ -6,5 +8,5 @@
  */
 export function canonicalProvider(provider: string): string {
   const id = provider.trim().toLowerCase();
-  return id === 'openai' ? 'codex' : id === 'gemini' ? 'antigravity' : id;
+  return id === 'openai' ? 'codex' : migrateRetiredProviderChoice(id);
 }

@@ -10,7 +10,7 @@ describe('Claude worker output parser', () => {
         total_cost_usd: 0.25, usage: { input_tokens: 100, output_tokens: 0,
           cache_read_input_tokens: 40, cache_creation_input_tokens: 0 } },
     ];
-    const response = parseWorkerOutput(frames.map(frame => JSON.stringify(frame)).join('\n'), 'claude', 'fixture');
+    const response = parseWorkerOutput(frames.map(frame => JSON.stringify(frame)).join('\n'), 'fixture');
     expect(response.usage).toMatchObject({ inputTokens: 100, outputTokens: 0,
       cacheReadTokens: 40, cacheWriteTokens: 0, providerSessionTotalUsd: 0.25 });
     expect(response.metadata).toMatchObject({ turnErrored: true });

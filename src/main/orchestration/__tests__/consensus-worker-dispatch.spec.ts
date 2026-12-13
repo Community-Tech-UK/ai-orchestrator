@@ -23,7 +23,6 @@ vi.mock('../../logging/logger', () => ({
 import { CliAdapterWorkerProxy } from '../../cli/spawn-worker/cli-adapter-worker-proxy';
 import { CliSpawnWorkerGateway } from '../../cli/spawn-worker/cli-spawn-worker-gateway';
 import { CliDetectionService } from '../../cli/cli-detection';
-import { isProviderDispatchNotStarted } from '../../cli/adapters/provider-dispatch-status';
 import { subscribeCostAttribution, type CostAttributionRecord } from '../../core/system/cost-attribution';
 import { ConsensusCoordinator } from '../consensus-coordinator';
 
@@ -39,23 +38,25 @@ class ProtocolWorker extends EventEmitter {
     this.requests.push(message);
     if (message.type === 'signal') return;
     queueMicrotask(() => {
-      if (message.type === 'spawn' && message.args.includes('--version')) {
-        this.emit('message', { type: 'rpc-response', id: message.id, result: { pid: 10101 } });
-      } else if (message.type === 'spawn' && this.mode === 'refused') {
+      if (message.type === 'spawn' && this.mode === 'refused') {
         this.emit('message', { type: 'rpc-response', id: message.id, error: 'Controlled prompt spawn refusal' });
       } else if (message.type === 'spawn') {
         this.emit('message', { type: 'spawned', instanceId: message.instanceId, pid: 10102 });
         this.emit('message', { type: 'rpc-response', id: message.id, result: { pid: 10102 } });
+      } else if (message.type === 'stdin-write') {
+        this.emit('message', { type: 'rpc-response', id: message.id, result: {} });
         queueMicrotask(() => {
           const frame = (value: unknown) => this.emit('message', {
             type: 'stdout-chunk', instanceId: message.instanceId, chunk: JSON.stringify(value) + '\n',
           });
-          frame({ type: 'message', role: 'assistant', content: 'Controlled Gemini answer' });
-          frame({ type: 'result', total_cost_usd: this.mode === 'paid' ? 0.25 : 0,
+          frame({ type: 'assistant', message: { content: [{ type: 'text', text: 'Controlled Claude answer' }] } });
+          frame({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: this.mode === 'paid' ? 0.25 : 0,
             usage: { input_tokens: 10, output_tokens: 5 } });
-          this.emit('message', { type: 'exited', instanceId: message.instanceId, code: 0, signal: null });
         });
-      } else this.emit('message', { type: 'rpc-response', id: message.id, result: {} });
+      } else {
+        if (message.type === 'terminate') this.emit('message', { type: 'exited', instanceId: message.instanceId, code: 0, signal: null });
+        this.emit('message', { type: 'rpc-response', id: message.id, result: {} });
+      }
     });
   }
 
@@ -71,31 +72,31 @@ describe('consensus worker dispatch accounting', () => {
   it.each(['refused', 'paid', 'zero'] as const)('preserves the model-call boundary for %s', async mode => {
     const worker = new ProtocolWorker(mode);
     const gateway = new CliSpawnWorkerGateway({ workerFactory: () => worker, rpcTimeoutMs: 100 });
-    const adapter = new CliAdapterWorkerProxy({ cliType: 'gemini', instanceId: 'consensus-worker-fixture',
-      options: { model: 'gemini-3-flash-preview', workingDirectory: '/tmp' }, gateway });
+    const adapter = new CliAdapterWorkerProxy({ instanceId: 'consensus-worker-fixture',
+      options: { model: 'haiku', workingDirectory: '/tmp' }, gateway });
     fixture.adapter = adapter;
     const send = vi.spyOn(adapter, 'sendInput');
     vi.spyOn(CliDetectionService.getInstance(), 'detectAll').mockResolvedValue({
-      available: [{ name: 'gemini' }], unavailable: [],
+      available: [{ name: 'claude' }], unavailable: [],
     } as unknown as Awaited<ReturnType<CliDetectionService['detectAll']>>);
     const rows: CostAttributionRecord[] = [];
     const stop = subscribeCostAttribution(row => rows.push(row));
     try {
       const result = await ConsensusCoordinator.getInstance().query('Compare scheduling options', undefined, {
-        providers: [{ provider: 'gemini', model: 'gemini-3-flash-preview' }], workingDirectory: '/tmp', timeout: 1,
+        providers: [{ provider: 'claude', model: 'haiku' }], workingDirectory: '/tmp', timeout: 1,
       });
-      expect(worker.requests.filter(request => request.type === 'spawn' && request.args.includes('--version'))).toHaveLength(1);
-      expect(worker.requests.filter(request => request.type === 'spawn' && !request.args.includes('--version'))).toHaveLength(1);
-      expect(send).toHaveBeenCalledOnce();
+      expect(worker.requests.filter(request => request.type === 'spawn')).toHaveLength(1);
       if (mode === 'refused') {
-        const failure = await send.mock.results[0].value.then(() => null, (error: unknown) => error);
-        expect(isProviderDispatchNotStarted(failure)).toBe(true);
+        // The process never started, so no prompt was sent and nothing is booked.
+        expect(send).not.toHaveBeenCalled();
+        expect(worker.requests.filter(request => request.type === 'stdin-write')).toHaveLength(0);
         expect(result.responses[0]?.success).toBe(false);
         expect(rows).toEqual([]);
       } else {
+        expect(send).toHaveBeenCalledOnce();
         expect(result.responses[0]?.success).toBe(true);
         expect(rows).toHaveLength(1);
-        expect(rows[0]).toMatchObject({ purpose: 'consensus', provider: 'gemini', outcome: 'success',
+        expect(rows[0]).toMatchObject({ purpose: 'consensus', provider: 'claude', outcome: 'success',
           costKnown: true, costSource: 'provider', usage: { cost: mode === 'paid' ? 0.25 : 0 } });
       }
       expect(adapter.isRunning()).toBe(false);

@@ -369,7 +369,7 @@ describe('ContextBarComponent', () => {
       expect(tick()).not.toBeNull();
     });
 
-    it.each(['claude', 'copilot', 'gemini', 'cursor', 'opencode'])('is not shown on a %s session', (provider) => {
+    it.each(['claude', 'copilot', 'antigravity', 'cursor', 'opencode'])('is not shown on a %s session', (provider) => {
       codexSession('inst-1', provider);
       setUsage(fixture.componentInstance, codexUsage());
       fixture.detectChanges();

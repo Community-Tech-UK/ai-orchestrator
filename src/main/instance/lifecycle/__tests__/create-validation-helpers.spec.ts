@@ -80,7 +80,6 @@ describe('requiresFreshConfiguredModelSpawn', () => {
   it('never blocks warm-start for providers whose model can be applied after prewarm', () => {
     expect(requiresFreshConfiguredModelSpawn('claude', 'opus')).toBe(false);
     expect(requiresFreshConfiguredModelSpawn('codex', 'gpt-5.5')).toBe(false);
-    expect(requiresFreshConfiguredModelSpawn('gemini', 'gemini-3.1-pro')).toBe(false);
   });
 });
 
@@ -221,16 +220,13 @@ describe('getKnownModelsForCli', () => {
 
   it('includes catalog-only ids for strict providers without spawning a CLI', async () => {
     replaceKnownModelCatalogSnapshot([
-      { provider: 'gemini', id: 'gemini-4-pro-preview' },
       { provider: 'antigravity', id: 'Gemini 4 Pro (High)' },
     ]);
 
-    const geminiModels = await getKnownModelsForCli('gemini');
     const antigravityModels = await getKnownModelsForCli('antigravity');
 
     expect(cursorListModels).not.toHaveBeenCalled();
     expect(copilotListModels).not.toHaveBeenCalled();
-    expect(geminiModels).toContain('gemini-4-pro-preview');
     expect(antigravityModels).toContain('Gemini 4 Pro (High)');
   });
 

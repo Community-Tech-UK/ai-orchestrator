@@ -46,7 +46,8 @@ export function mapProviderTypeToQuotaId(type: ProviderType): ProviderId | null 
       // a quota probe — caller can short-circuit by not invoking this hook.
       return 'codex';
     case 'google':
-      return 'gemini';
+      // The `google` provider type is Antigravity.
+      return 'antigravity';
     case 'copilot':
       return 'copilot';
     case 'cursor':

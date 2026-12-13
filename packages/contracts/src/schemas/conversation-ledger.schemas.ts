@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { RequiredModelIdSchema } from './common.schemas';
 
+/**
+ * Records of past work. `gemini` stays here so a conversation the removed Gemini CLI saved still loads and shows as
+ * Gemini; nothing can start a new one.
+ */
 export const ConversationProviderSchema = z.enum([
   'orchestrator',
   'codex',

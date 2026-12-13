@@ -37,7 +37,6 @@ describe('provider menu constants', () => {
     expect(PROVIDER_MENU_LABELS).toMatchObject({
       claude: 'Claude',
       codex: 'Codex',
-      gemini: 'Gemini',
       antigravity: 'Antigravity',
       copilot: 'Copilot',
       cursor: 'Cursor',

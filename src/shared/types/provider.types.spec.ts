@@ -175,7 +175,7 @@ describe('provider model lists', () => {
     expect(getDefaultReasoningEffort('codex')).toBe('high');
     expect(getDefaultReasoningEffort('codex', 'gpt-6-astra')).toBe('medium');
     expect(getDefaultReasoningEffort('codex', 'gpt-5.6-sol')).toBe('high');
-    expect(getDefaultReasoningEffort('gemini')).toBeNull();
+    expect(getDefaultReasoningEffort('antigravity')).toBeNull();
   });
 
   it('exposes current Copilot CLI models plus Astra in the fallback list', () => {
@@ -280,11 +280,11 @@ describe('model alias normalization', () => {
   it('fails safely when a runtime replacement registry contains malformed values', () => {
     const malformed = {
       claude: { numeric: 42 },
-      gemini: null,
+      antigravity: null,
     } as unknown as Readonly<Record<string, Readonly<Record<string, string>>>>;
 
     expect(resolveModelReplacementForProvider('claude', 'numeric', malformed)).toBe('numeric');
-    expect(resolveModelReplacementForProvider('gemini', 'unchanged', malformed)).toBe('unchanged');
+    expect(resolveModelReplacementForProvider('antigravity', 'unchanged', malformed)).toBe('unchanged');
   });
 
   it('fails safely when the runtime replacement registry itself is malformed', () => {
@@ -335,12 +335,10 @@ describe('catalog-backed model normalization', () => {
   it('accepts catalog-only model IDs for strict providers', () => {
     replaceKnownModelCatalogSnapshot([
       { provider: 'claude', id: 'claude-future-opus' },
-      { provider: 'gemini', id: 'gemini-4-pro-preview' },
       { provider: 'antigravity', id: 'Gemini 4 Pro (High)' },
     ]);
 
     expect(normalizeModelForProvider('claude', 'claude-future-opus')).toBe('claude-future-opus');
-    expect(normalizeModelForProvider('gemini', 'gemini-4-pro-preview')).toBe('gemini-4-pro-preview');
     expect(normalizeModelForProvider('antigravity', 'Gemini 4 Pro (High)')).toBe('Gemini 4 Pro (High)');
   });
 
@@ -349,8 +347,8 @@ describe('catalog-backed model normalization', () => {
       { provider: 'claude', id: 'claude-future-opus' },
     ]);
 
-    expect(normalizeModelForProvider('gemini', 'claude-future-opus')).toBe(
-      getPrimaryModelForProvider('gemini'),
+    expect(normalizeModelForProvider('claude', 'gemini-4-pro-preview')).toBe(
+      getPrimaryModelForProvider('claude'),
     );
     expect(normalizeModelForProvider('antigravity', 'gemini-4-pro-preview')).toBe(
       getPrimaryModelForProvider('antigravity'),
@@ -424,11 +422,11 @@ describe('catalog-backed model normalization', () => {
       { provider: 'claude', id: 'claude-live-opus' },
     ]);
     mergeKnownModelCatalogSnapshot([
-      { provider: 'gemini', id: 'gemini-custom-pro' },
+      { provider: 'grok', id: 'grok-custom-pro' },
     ]);
 
     expect(normalizeModelForProvider('claude', 'claude-live-opus')).toBe('claude-live-opus');
-    expect(normalizeModelForProvider('gemini', 'gemini-custom-pro')).toBe('gemini-custom-pro');
+    expect(normalizeModelForProvider('grok', 'grok-custom-pro')).toBe('grok-custom-pro');
   });
 });
 

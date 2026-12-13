@@ -138,7 +138,7 @@ type ManagementMode = 'create' | 'edit';
 type ManagementProviderField = 'injectInto';
 
 /** The providers that get their own tab, in tab order. */
-const PROVIDER_TAB_IDS: readonly SupportedProvider[] = ['claude', 'codex', 'gemini', 'copilot', 'grok', 'opencode'];
+const PROVIDER_TAB_IDS: readonly SupportedProvider[] = ['claude', 'codex', 'antigravity', 'copilot', 'grok', 'opencode'];
 
 // ─── Component ───────────────────────────────────────────────────────────────
 

@@ -105,7 +105,7 @@ describe('new session presentation', () => {
     expect(reasoningOptionsForProvider('codex').map((option) => option.id)).toEqual([
       'default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh',
     ]);
-    expect(reasoningOptionsForProvider('gemini')).toEqual([]);
+    expect(reasoningOptionsForProvider('antigravity')).toEqual([]);
   });
 
   it('keeps the existing successful-session route', () => {

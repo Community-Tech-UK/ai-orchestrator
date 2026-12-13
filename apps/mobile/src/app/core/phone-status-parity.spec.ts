@@ -288,7 +288,7 @@ describe('the widget and the app share one Codable shape, and the widget shows w
 });
 
 describe('the phone provider words follow the shared names', () => {
-  const SESSION_PROVIDERS = ['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode', 'ollama', 'auto'];
+  const SESSION_PROVIDERS = ['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode', 'ollama', 'auto'];
 
   it.each(SESSION_PROVIDERS)('names %s the way providerName does', (id) => {
     expect(providerDisplayName(id)).toBe(providerName(id));

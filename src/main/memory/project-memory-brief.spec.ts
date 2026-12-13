@@ -203,7 +203,7 @@ describe('ProjectMemoryBriefService', () => {
           entryId: 'history-recall',
           position: 4,
           excerpt: 'recall auth transcript excerpt',
-          provider: 'gemini',
+          provider: 'antigravity',
           model: 'flash',
           workingDirectory: '/repo',
         },
@@ -228,14 +228,14 @@ describe('ProjectMemoryBriefService', () => {
     const brief = await service.buildBrief({
       projectPath: '/repo/',
       initialPrompt: 'auth',
-      provider: 'gemini',
+      provider: 'antigravity',
       model: 'flash',
     });
 
     expect(recallSearch).toHaveBeenCalledWith(expect.objectContaining({
       query: 'auth',
       repositoryPath: '/repo',
-      provider: 'gemini',
+      provider: 'antigravity',
       model: 'flash',
       sources: ['history-transcript', 'archived_session'],
       includeHistoryTranscripts: true,
@@ -244,7 +244,7 @@ describe('ProjectMemoryBriefService', () => {
     expect(brief.sources[0]).toMatchObject({
       id: 'history:history-recall:4',
       type: 'history-transcript',
-      provider: 'gemini',
+      provider: 'antigravity',
       model: 'flash',
       projectPath: '/repo',
     });

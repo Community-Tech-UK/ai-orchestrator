@@ -42,14 +42,14 @@ describe('ModelSelectionResolver', () => {
     });
 
     const result = await resolver.resolve({
-      provider: 'gemini',
+      provider: 'antigravity',
       configModelOverride: 'gemini-retired-preview',
     });
 
     expect(result).toEqual({
       model: 'gemini-3.1-pro-preview',
       degradation: {
-        provider: 'gemini',
+        provider: 'antigravity',
         requestedModel: 'gemini-retired-preview',
         fallbackModel: 'gemini-3.1-pro-preview',
         fallbackKind: 'default',

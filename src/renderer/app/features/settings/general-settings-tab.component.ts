@@ -19,7 +19,6 @@ type DefaultModelProvider = Exclude<PickerProvider, 'local-model'>;
 const DEFAULT_MODEL_PROVIDERS: DefaultModelProvider[] = [
   'claude',
   'codex',
-  'gemini',
   'antigravity',
   'copilot',
   'cursor',

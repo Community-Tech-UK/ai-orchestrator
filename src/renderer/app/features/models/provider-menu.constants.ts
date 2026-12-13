@@ -33,7 +33,6 @@ export const DEFAULT_INSTANCE_PROVIDERS: PickerProvider[] = [
 export const PROVIDER_MENU_LABELS: Record<PickerProvider, string> = {
   claude: providerName('claude'),
   codex: providerName('codex'),
-  gemini: providerName('gemini'),
   antigravity: providerName('antigravity'),
   copilot: providerName('copilot'),
   cursor: providerName('cursor'),
@@ -45,7 +44,6 @@ export const PROVIDER_MENU_LABELS: Record<PickerProvider, string> = {
 export const PROVIDER_MENU_COLORS: Record<PickerProvider, string> = {
   claude: '#d97706',
   codex: '#10a37f',
-  gemini: '#4285f4',
   antigravity: '#00b8d4',
   copilot: '#b8865f',
   // Cursor's mark is monochrome; the theme foreground token stays legible on

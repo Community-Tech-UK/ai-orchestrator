@@ -1,29 +1,14 @@
 import type { UnifiedSpawnOptions } from '../adapters/adapter-factory';
-import type { CliMessage } from '../adapters/base-cli-adapter';
 import { resolveClaudeDebugLogging } from '../adapters/claude-env-pack';
 import { claudeOutputCapSettings, resolveClaudeBashOutputMaxChars } from '../adapters/claude-output-caps';
 import { DEFAULT_DISALLOWED_TOOLS } from '../adapters/host-cli-tool-policy';
 import { claudePermissionHooks, type ClaudePermissionHooks } from '../adapters/claude-permission-hooks';
 import { resolveBashHookCommand } from '../hooks/hook-path-resolver';
-import { wrapRtkAwareness } from '../rtk/rtk-awareness';
-import { wrapSystemInstructions } from '../adapters/system-instruction-wrapper';
 import { getLogger } from '../../logging/logger';
 
 const logger = getLogger('CliAdapterWorkerArgs');
 
-export function buildWorkerArgs(
-  cliType: 'claude' | 'gemini',
-  options: UnifiedSpawnOptions,
-  sessionId: string | null,
-  message: CliMessage,
-  state: { geminiAdvisoryDelivered?: boolean } = {},
-): string[] {
-  return cliType === 'claude'
-    ? buildClaudeArgs(options, sessionId)
-    : buildGeminiArgs(options, message, state.geminiAdvisoryDelivered === true, sessionId);
-}
-
-function buildClaudeArgs(options: UnifiedSpawnOptions, sessionId: string | null): string[] {
+export function buildWorkerArgs(options: UnifiedSpawnOptions, sessionId: string | null): string[] {
   const args = ['--print', '--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose'];
   if (options.bare) args.push('--bare');
   if (options.name) args.push('--name', options.name);
@@ -111,31 +96,4 @@ function mapClaudeReasoningEffort(
     default:
       return undefined;
   }
-}
-
-function buildGeminiArgs(
-  options: UnifiedSpawnOptions,
-  message: CliMessage,
-  advisoryDelivered: boolean,
-  sessionId: string | null,
-): string[] {
-  const args: string[] = [];
-  if (options.model) args.push('--model', options.model);
-  args.push('--output-format', 'stream-json');
-  if (options.yoloMode ?? true) args.push('--yolo');
-  if (message.content) {
-    const promptParts: string[] = [];
-    const systemPrompt = advisoryDelivered ? options.systemPromptAfterFirstTurn ?? options.systemPrompt : options.systemPrompt;
-    if (systemPrompt) {
-      promptParts.push(wrapSystemInstructions(systemPrompt));
-    }
-    if (options.rtk?.enabled && options.rtk.binaryPath) {
-      promptParts.push(wrapRtkAwareness(sessionId ?? undefined));
-    }
-    promptParts.push(message.content);
-    // The explicit separator prevents a leading-dash prompt from being parsed
-    // as another Gemini CLI option.
-    args.push('--', promptParts.join('\n\n'));
-  }
-  return args;
 }

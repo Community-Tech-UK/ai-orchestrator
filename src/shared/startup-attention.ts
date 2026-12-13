@@ -29,7 +29,7 @@ const FIX_LABELS: Readonly<Record<StartupCheckFix, string>> = {
 const KNOWN_FIXES: ReadonlySet<string> = new Set(Object.keys(FIX_LABELS));
 
 const ACCOUNT_PROVIDERS: ReadonlySet<string> = new Set<ProviderId>([
-  'claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode',
+  'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode',
 ]);
 
 export interface StartupFixAction {

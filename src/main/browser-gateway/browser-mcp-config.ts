@@ -164,27 +164,6 @@ export function buildBrowserGatewayCodexConfigToml(
   ].join('\n');
 }
 
-export function buildBrowserGatewayGeminiSettingsJson(
-  options: BrowserGatewayMcpConfigOptions,
-): string | null {
-  const bridge = resolveBrowserGatewayBridgeSpec(options);
-  if (!bridge) {
-    return null;
-  }
-  return JSON.stringify({
-    mcpServers: {
-      'browser-gateway': {
-        command: bridge.command,
-        args: bridge.args,
-        env: bridge.env,
-        // Above wait_for (≤120s) / download (≤60s) budgets — see Codex config.
-        timeout: 130_000,
-        trust: false,
-      },
-    },
-  });
-}
-
 export function buildBrowserGatewayAcpMcpServers(
   options: BrowserGatewayMcpConfigOptions,
 ): AcpMcpServerConfig[] {

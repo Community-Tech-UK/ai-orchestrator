@@ -18,7 +18,7 @@ src/main/
 ├── browser-automation/ # Browser automation features
 ├── chats/            # Durable top-level Chats and session-linked sidechats
 ├── cli/              # Multi-provider CLI adapters
-│   └── adapters/     #   Claude, Codex, Gemini, Copilot
+│   └── adapters/     #   Claude, Codex, Antigravity, Copilot
 ├── commands/         # Command execution system
 ├── communication/    # Cross-instance token-based messaging
 ├── context/          # Context compaction, JIT loading, window guards
@@ -167,7 +167,7 @@ Located in `src/main/providers/`:
 - **ModelDiscovery** — detects available models across providers
 - **UnifiedModelCatalogService** — the authoritative available-model surface for desktop and mobile pickers. It merges static provider defaults, models.dev enrichment, local/remote catalog overrides, user custom models, and CLI-discovered models; stale stored selections are resolved lazily to provider defaults with a visible session note. `npm run sync:model-catalog` refreshes the committed models.dev offline snapshot for pricing/context metadata and offline safety. The scheduled `model-catalog-watch.yml` workflow runs that refresh every six hours, opens or updates one durable issue with the exact diff, and fails on drift so catalogue changes cannot disappear as a transient CI warning. It remains unnecessary for a newly available model to appear when the CLI, custom-model, or override sources report it.
 - **Model replacements** — `PROVIDER_MODEL_REPLACEMENTS` records deliberate, provider-scoped migrations; AIO never infers them from names or release dates. Persisted automation definitions, defaults, favourites, run snapshots, and history retain their original IDs for auditability, while automation spawn, local/remote instance creation, runtime changes, and general alias normalization resolve replacement chains lazily before catalogue validation. This keeps existing scheduled work executable when AIO retires an old model ID.
-- Providers: Anthropic API (direct), Claude CLI, Codex CLI, Gemini CLI
+- Providers: Anthropic API (direct), Claude CLI, Codex CLI, Antigravity CLI
 
 ## CLI Adapters
 
@@ -180,7 +180,7 @@ Located in `src/main/cli/adapters/`:
 
 ## MCP Multi-Provider
 
-Global **Connectors** and provider-native tool-server settings are separate views. Connectors are injected into new local Claude, Codex, Gemini, Copilot, Cursor, Grok and OpenCode sessions. Remote computers, Antigravity and the direct Anthropic API do not receive these connectors. Project-scoped workspace connectors keep their separate existing policy.
+Global **Connectors** and provider-native tool-server settings are separate views. Connectors are injected into new local Claude, Codex, Copilot, Cursor, Grok and OpenCode sessions. Remote computers, Antigravity and the direct Anthropic API do not receive these connectors. Project-scoped workspace connectors keep their separate existing policy.
 
 - `src/main/mcp/cli-mcp-config-service.ts` builds redacted multi-provider state and performs connector/provider-settings writes. `McpPageComponent` → `McpIpcService` → MCP handlers → this service is the renderer management path; state lives in `McpMultiProviderStore` and arrives through `mcp:multi-provider-state-changed`.
 - `orchestrator-mcp-repository.ts` owns connector records in the existing `orchestrator_mcp_servers` table, including account/auth metadata and provider targets. `connector-storage.ts` copies old Shared rows once, preserving ciphertext and targets and logging refused collisions. The old `shared_mcp_servers` table remains for one release; Shared fan-out/drift classes and IPC are retired, and existing provider settings files are left alone.
@@ -191,7 +191,7 @@ Global **Connectors** and provider-native tool-server settings are separate view
 - `src/main/graph/graph-connector-service.ts` owns the shared multi-account Graph auth/client composition. Each Microsoft connector binds one account; optional mail consent and the existing writable-account list govern its calendar/mail tools. Health tests make authenticated read-only requests. Calendar tools are absent from the always-on Harness tool set.
 - `adapters/*-mcp-adapter.ts` retain provider-native file readers/writers; `write-safety-helper.ts` supplies atomic writes, backups and parent-permission checks. `secret-storage.ts` uses Electron safeStorage and refuses new secret persistence when encryption is unavailable; legacy quarantined records remain readable for migration.
 
-Codex app-server homes merge injected servers over the user's servers; exec homes intentionally retain only injected servers. Gemini's generated system settings merge with the user's settings. Connector names are unique and cannot use reserved bridge names.
+Codex app-server homes merge injected servers over the user's servers; exec homes intentionally retain only injected servers. Connector names are unique and cannot use reserved bridge names.
 
 ## Process Management
 

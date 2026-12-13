@@ -139,7 +139,7 @@ describe('LoopPreIterationGuard', () => {
   // will never finish, so the extra paid turn is pure waste.
   it('skips the wrap-up turn on a provider that cannot enforce tools-disable', async () => {
     const state = makeState();
-    state.config.provider = 'gemini';
+    state.config.provider = 'antigravity';
     state.config.caps.maxIterations = 0;
     const harness = makeHarness();
 

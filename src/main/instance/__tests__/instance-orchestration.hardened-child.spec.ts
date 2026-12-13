@@ -77,7 +77,7 @@ describe('spawn_child hardened:true in the orchestration manager', () => {
       ['the parent runs on a worker', { provider: 'codex' }, { executionLocation: { type: 'remote', nodeId: 'n1' } }, 'darwin', /remote instances/],
       ['the host is not a Mac', { provider: 'codex' }, {}, 'win32', /needs macOS/],
       ['the provider is not named and the parent has none', {}, {}, 'darwin', /must name its provider/],
-      ['the provider was never tested in the jail', { provider: 'gemini' }, {}, 'darwin', /not supported for Gemini/i],
+      ['the inherited provider was never tested in the jail', {}, { provider: 'ollama' }, 'darwin', /not supported for Ollama/i],
     ] as const)('tells the parent why and creates nothing when %s', async (_why, command, parentFields, platform, message) => {
       onPlatform(platform);
       const createChildInstance = vi.fn();

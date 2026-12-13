@@ -7,7 +7,7 @@ import { buildToolPermissionConfig } from '../tool-permission-config';
 import { resolveSpawnReasoningEffort } from '../reasoning-effort-resolution';
 
 describe('warm admission with production tool permissions', () => {
-  it.each(['claude', 'codex', 'gemini', 'cursor'] as const)(
+  it.each(['claude', 'codex', 'antigravity', 'cursor'] as const)(
     'reuses the default %s adapter but spawns fresh for inherited Plan restrictions', async (provider) => {
       const adapter = { getName: () => provider } as CliAdapter;
       const consumeWarmAdapter = vi.fn(() => adapter);
@@ -57,7 +57,7 @@ describe('warm admission to Claude process arguments', () => {
     const denials = (options: UnifiedSpawnOptions) => {
       let args: string[];
       if (route === 'worker') {
-        args = buildWorkerArgs('claude', options, null, { role: 'user', content: 'test' });
+        args = buildWorkerArgs(options, null);
       } else {
         const adapter = createClaudeAdapter(options) as unknown as {
           cachedCliStatus: { available: boolean; version: string };

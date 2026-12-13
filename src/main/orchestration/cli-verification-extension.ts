@@ -29,7 +29,6 @@ import {
 import { CliDetectionService, CliInfo, CliType } from '../cli/cli-detection';
 import { getProviderInstanceManager } from '../providers/provider-instance-manager';
 import { isProviderExcludedFromAutomation } from '../providers/automation-provider-exclusions';
-import { canChooseProviderHere } from '../providers/gemini-retirement-record';
 import { createVerificationModelAssigner } from './verification-checking-policy';
 import { learnFromCheckerFailure } from '../review/copilot-model-entitlements';
 import type { ProviderAdapter } from '@sdk/provider-adapter';
@@ -42,7 +41,7 @@ import { EARLY_CONSENSUS_DROP_ERROR, dropPendingAgents, raceWithEarlyConsensus }
  * Configuration for CLI-based verification
  */
 export interface CliVerificationConfig extends VerificationConfig {
-  /** Specific CLIs to use: ['claude', 'codex', 'gemini'] */
+  /** Specific CLIs to use: ['claude', 'codex', 'antigravity'] */
   cliAgents?: CliType[];
   /** Prefer CLI over API when both available */
   preferCli?: boolean;
@@ -72,7 +71,6 @@ export interface AgentConfig {
 const API_FALLBACKS: Record<string, ProviderType> = {
   'claude': 'anthropic-api',
   'codex': 'openai',
-  'gemini': 'google',
 };
 
 /**
@@ -88,7 +86,6 @@ interface ActiveSession {
 
 const logger = getLogger('CliVerification');
 const CLI_VERIFICATION_PROVIDER_PREFERENCE: readonly CliType[] = [
-  'gemini',
   'codex',
   'copilot',
   'cursor',
@@ -280,8 +277,8 @@ export class CliVerificationCoordinator extends EventEmitter {
         }
       }
     } else {
-      // Auto-select available CLIs. Gemini is left out once Google has retired its sign-in here.
-      for (const cli of availableClis.filter((c) => canChooseProviderHere(c.name)).sort((a, b) => rankCliForVerification(a) - rankCliForVerification(b))) {
+      // Auto-select available CLIs.
+      for (const cli of availableClis.sort((a, b) => rankCliForVerification(a) - rankCliForVerification(b))) {
         if (agents.length >= targetAgentCount) break;
 
         try {

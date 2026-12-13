@@ -21,7 +21,6 @@
 
 import type { CliType } from '../cli/cli-detection';
 import { getLogger } from '../logging/logger';
-import { canChooseProviderHere } from '../providers/gemini-retirement-record';
 import {
   DEFAULT_PROVIDER_INVOKE_DEPS,
   invokeProviderOneShot,
@@ -31,7 +30,7 @@ import {
 const logger = getLogger('MultiCompare');
 
 /** Providers we know how to spawn as one-shots. Shared with the WS-B6 Council run engine. */
-export const KNOWN_PROVIDERS: readonly CliType[] = ['claude', 'gemini', 'antigravity', 'copilot', 'codex', 'cursor'];
+export const KNOWN_PROVIDERS: readonly CliType[] = ['claude', 'antigravity', 'copilot', 'codex', 'cursor'];
 
 /** Hard cap on fan-out width to avoid spawning an unbounded number of CLIs. */
 export const MAX_PROVIDERS = 8;
@@ -63,12 +62,11 @@ export class MultiProviderCompareService {
   }
 
   /**
-   * Which known providers are currently installed. Gemini is left out once Google has retired its sign-in here:
-   * the council page ticks every listed provider by default, and a Gemini member could only fail.
+   * Which known providers are currently installed.
    */
   async listAvailableProviders(): Promise<string[]> {
     const checks = await Promise.all(
-      KNOWN_PROVIDERS.filter(canChooseProviderHere).map(async (p) => ({ p, type: await this.deps.resolveProvider(p) })),
+      KNOWN_PROVIDERS.map(async (p) => ({ p, type: await this.deps.resolveProvider(p) })),
     );
     return checks.filter((c) => c.type !== null).map((c) => c.p);
   }

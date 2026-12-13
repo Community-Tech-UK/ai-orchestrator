@@ -23,7 +23,7 @@ When triggered, analyze results from child instances and synthesize into coheren
 4. Synthesize into requested format
 5. Highlight critical items requiring attention
 
-If a separate synthesis child is needed, spawn it with a non-Claude provider (`gemini`, `codex`, `copilot`, or `cursor`) unless the user explicitly requested Claude. Do not paste large raw child transcripts into your own context.
+If a separate synthesis child is needed, spawn it with a non-Claude provider (`antigravity`, `codex`, `copilot`, or `cursor`) unless the user explicitly requested Claude. Do not paste large raw child transcripts into your own context.
 
 ## Parameters
 - **children**: List of child instance IDs or "all" for all children

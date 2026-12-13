@@ -256,7 +256,7 @@ describe('LoopStore', () => {
     listeners.freshEyesReviewBlocked.forEach((cb) => cb({
       loopRunId: 'loop-1',
       signal: 'declared-complete',
-      reviewersUsed: ['gemini'],
+      reviewersUsed: ['antigravity'],
       blockingFindings: [{ severity: 'high', title: 'Missing test' }],
       summary: 'one blocker',
     }));
@@ -278,7 +278,7 @@ describe('LoopStore', () => {
     listeners.freshEyesReviewBlocked.forEach((cb) => cb({
       loopRunId: 'loop-1',
       signal: 'declared-complete',
-      reviewersUsed: ['gemini'],
+      reviewersUsed: ['antigravity'],
       blockingFindings: [{ severity: 'critical', title: 'Secret leaked', anchorStatus: 'verified' }],
       summary: 'one blocker',
       demotedFindings: [{ severity: 'high', title: 'Unverifiable claim', demotedReason: 'no quote' }],
@@ -301,11 +301,11 @@ describe('LoopStore', () => {
     listeners.freshEyesReviewPassed.forEach((cb) => cb({
       loopRunId: 'loop-1',
       signal: 'declared-complete',
-      reviewersUsed: ['gemini'],
+      reviewersUsed: ['antigravity'],
       nonBlockingFindings: 0,
       summary: 'reviewer ran clean',
       coverage: [
-        { angle: 'correctness', reviewerProvider: 'gemini', status: 'used', findingCount: 0, required: true },
+        { angle: 'correctness', reviewerProvider: 'antigravity', status: 'used', findingCount: 0, required: true },
         { angle: 'security', reviewerProvider: 'codex', status: 'parse_failed', findingCount: 0, required: true },
       ],
     }));

@@ -17,7 +17,7 @@ On the worker machine you need:
 3. **At least one AI CLI** installed and on the PATH. The capability reporter auto-detects:
    - `claude` (Claude Code)
    - `codex` (OpenAI Codex CLI)
-   - `gemini` (Gemini CLI)
+   - `agy` (Antigravity CLI)
    - `gh` (GitHub Copilot via `gh copilot`)
    - `ollama` (detected and routed for auxiliary local-model calls — see [Local Model Discovery](#local-model-discovery-auxiliary-routing))
 4. **npm** — for installing dependencies and building.

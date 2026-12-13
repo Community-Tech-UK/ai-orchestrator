@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PROVIDER_MODEL_LIST } from './provider.types';
 import { CORE_SETTINGS_METADATA } from './settings-metadata-core';
 
-const DEFAULT_MODEL_SETTING_PROVIDERS = ['claude', 'codex', 'gemini'] as const;
+const DEFAULT_MODEL_SETTING_PROVIDERS = ['claude', 'codex', 'antigravity'] as const;
 
 function defaultModelOptions(): { value: string | number; label: string }[] {
   const entry = CORE_SETTINGS_METADATA.find((setting) => setting.key === 'defaultModel');

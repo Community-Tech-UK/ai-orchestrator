@@ -19,7 +19,6 @@ import type { ProviderMcpAdapter } from './adapters/provider-mcp-adapter.types';
 import { ClaudeMcpAdapter } from './adapters/claude-mcp-adapter';
 import { CodexMcpAdapter } from './adapters/codex-mcp-adapter';
 import { CopilotMcpAdapter } from './adapters/copilot-mcp-adapter';
-import { GeminiMcpAdapter } from './adapters/gemini-mcp-adapter';
 import { AntigravityMcpAdapter } from './adapters/antigravity-mcp-adapter';
 import { GrokMcpAdapter } from './adapters/grok-mcp-adapter';
 import { OpenCodeMcpAdapter } from './adapters/opencode-mcp-adapter';
@@ -81,7 +80,6 @@ function buildAdapters(): Record<SupportedProvider, ProviderMcpAdapter> {
   return {
     claude: new ClaudeMcpAdapter({ home, writeSafety: safety }),
     codex: new CodexMcpAdapter({ codexHome: path.join(home, '.codex'), writeSafety: safety }),
-    gemini: new GeminiMcpAdapter({ home, writeSafety: safety }),
     antigravity: new AntigravityMcpAdapter({ home, writeSafety: safety }),
     copilot: new CopilotMcpAdapter({ home, writeSafety: safety }),
     grok: new GrokMcpAdapter({ home, writeSafety: safety }),

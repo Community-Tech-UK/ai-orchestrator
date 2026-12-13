@@ -185,15 +185,15 @@ describe('LoopConfigPanelComponent', () => {
     expect(component.buildConfig()?.failover).toBeUndefined();
 
     component.toggleFailoverProvider('codex', true);
-    component.toggleFailoverProvider('gemini', true);
+    component.toggleFailoverProvider('antigravity', true);
     expect(component.buildConfig()?.failover).toEqual({
       enabled: true,
-      providers: ['codex', 'gemini'],
+      providers: ['codex', 'antigravity'],
       maxSwitches: 1,
     });
 
     component.toggleFailoverProvider('codex', false);
-    expect(component.buildConfig()?.failover?.providers).toEqual(['gemini']);
+    expect(component.buildConfig()?.failover?.providers).toEqual(['antigravity']);
   });
 
   it('defaults ping-pong review to off and does not emit ping-pong completion config', () => {
@@ -296,7 +296,7 @@ describe('LoopConfigPanelComponent', () => {
   });
 
   it('offers the available chat providers as loop provider overrides', () => {
-    fixture.componentRef.setInput('availableProviders', ['gemini', 'copilot', 'cursor']);
+    fixture.componentRef.setInput('availableProviders', ['antigravity', 'copilot', 'cursor']);
     component.showAdvanced.set(true);
     fixture.detectChanges();
 
@@ -305,7 +305,7 @@ describe('LoopConfigPanelComponent', () => {
       (option: Element) => (option as HTMLOptionElement).value,
     );
 
-    expect(options).toEqual(['gemini', 'copilot', 'cursor']);
+    expect(options).toEqual(['antigravity', 'copilot', 'cursor']);
   });
 
   it('emits the chosen completion mode and clean-pass count', () => {

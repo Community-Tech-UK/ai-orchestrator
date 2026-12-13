@@ -21,7 +21,6 @@ import { CLAUDE_MODELS, COPILOT_MODELS, GOOGLE_MODELS, GROK_MODELS, OPENAI_MODEL
 export const DEFAULT_CONTEXT_EVIDENCE_MODE_BY_PROVIDER = Object.freeze({
   claude: 'off',
   codex: 'off',
-  gemini: 'off',
   antigravity: 'off',
   copilot: 'off',
   cursor: 'off',
@@ -69,8 +68,6 @@ export const DEFAULT_REVIEWER_MODEL_BY_PROVIDER: Readonly<Record<Exclude<RemoteR
  *     Terminal-Bench 2.1 at half the output rate.
  *   - claude → Sonnet: the balanced tier. Unpinned, a router-off loop rode
  *     Opus (or Opus-1M for a new chat) on every iteration.
- *   - gemini → Gemini 3 Flash: the balanced tier. Unpinned, router-off landed
- *     on Gemini 3.1 Pro.
  *   - grok → grok-4.7: Grok has NO balanced row, so `applyProviderResolution`
  *     warned and passed the Claude decision through unchanged; `sonnet` then
  *     reached `createCliAdapter('grok')`, was repaired to the flagship, and the
@@ -85,7 +82,6 @@ export const DEFAULT_REVIEWER_MODEL_BY_PROVIDER: Readonly<Record<Exclude<RemoteR
 export const DEFAULT_LOOP_MODEL_BY_PROVIDER: Readonly<Record<string, string>> = {
   codex: OPENAI_MODELS.GPT56_TERRA,
   claude: CLAUDE_MODELS.SONNET,
-  gemini: GOOGLE_MODELS.GEMINI_3_FLASH,
   grok: GROK_MODELS.GROK_47,
 };
 

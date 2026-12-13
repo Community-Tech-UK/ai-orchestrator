@@ -276,7 +276,7 @@ async function discoverJsonSources(): Promise<DiscoveredJsonSource[]> {
     { provider: 'claude', label: 'Claude user config', filePath: path.join(home, '.claude.json'), includeProjects: true },
     { provider: 'claude', label: 'Claude settings', filePath: path.join(home, '.claude', 'settings.json') },
     { provider: 'claude', label: 'Claude settings', filePath: path.join(home, '.config', 'claude', 'settings.json') },
-    { provider: 'gemini', label: 'Gemini settings', filePath: path.join(home, '.gemini', 'settings.json') },
+    { provider: 'antigravity', label: 'Antigravity settings', filePath: path.join(home, '.gemini', 'settings.json') },
     { provider: 'copilot', label: 'Copilot MCP config', filePath: path.join(home, '.copilot', 'mcp-config.json') },
   ];
 
@@ -540,7 +540,7 @@ function removeFromStringArray(value: unknown, name: string): string[] {
     : [];
 }
 
-function setGeminiExcluded(parsed: JsonMcpConfigFile, name: string, enabled: boolean): void {
+function setAntigravityExcluded(parsed: JsonMcpConfigFile, name: string, enabled: boolean): void {
   const mcp = isRecord(parsed.mcp) ? parsed.mcp : {};
   const current = removeFromStringArray(mcp.excluded, name);
   mcp.excluded = enabled ? current : unique([...current, name]);
@@ -562,12 +562,12 @@ async function setJsonMcpServerEnabled(source: McpServerSourceEntry, enabled: bo
   const activeServers = ensureRecordContainer(container, 'mcpServers');
   const disabledServers = ensureRecordContainer(container, DISABLED_JSON_BUCKET);
 
-  if (source.sourceProvider === 'gemini') {
+  if (source.sourceProvider === 'antigravity') {
     if (enabled && Object.prototype.hasOwnProperty.call(disabledServers, source.name)) {
       activeServers[source.name] = disabledServers[source.name];
       delete disabledServers[source.name];
     }
-    setGeminiExcluded(parsed, source.name, enabled);
+    setAntigravityExcluded(parsed, source.name, enabled);
     if (Object.keys(disabledServers).length === 0) {
       delete container.orchDisabledMcpServers;
     }

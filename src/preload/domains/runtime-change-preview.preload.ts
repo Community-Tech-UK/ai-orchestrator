@@ -13,7 +13,7 @@ export function createRuntimeChangePreviewDomain(ipcRenderer: IpcRenderer, ch: t
       model?: string;
       reasoningEffort?: ReasoningEffort | null;
       modelRuntimeTarget?: ModelRuntimeTarget;
-      provider?: 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
+      provider?: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
       yoloMode?: boolean;
       accountProfileId?: string;
       copilotAccountProfileId?: string;

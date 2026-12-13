@@ -7,7 +7,7 @@ describe('registerBuiltInProviders', () => {
   let registry: ProviderAdapterRegistryImpl;
   beforeEach(() => { registry = new ProviderAdapterRegistryImpl(); });
 
-  it('registers all eight built-in adapters', () => {
+  it('registers all seven built-in adapters', () => {
     registerBuiltInProviders(registry);
     expect(registry.list().map(d => d.provider).sort()).toEqual([
       'antigravity',
@@ -15,7 +15,6 @@ describe('registerBuiltInProviders', () => {
       'codex',
       'copilot',
       'cursor',
-      'gemini',
       'grok',
       'opencode',
     ]);
@@ -39,7 +38,6 @@ describe('registerBuiltInProviders', () => {
       'codex',
       'copilot',
       'cursor',
-      'gemini',
       'grok',
       'opencode',
     ]);

@@ -138,7 +138,6 @@ export interface SideChatSummary {
 export type SideChatProvider =
   | 'claude'
   | 'codex'
-  | 'gemini'
   | 'antigravity'
   | 'copilot'
   | 'cursor'
@@ -221,7 +220,7 @@ export type SideChatPermissionSummary =
 
 /** Every provider a sidechat may target, in picker order. */
 export const SIDE_CHAT_PROVIDERS: readonly SideChatProvider[] = [
-  'claude', 'codex', 'gemini', 'antigravity', 'copilot',
+  'claude', 'codex', 'antigravity', 'copilot',
   'cursor', 'grok', 'opencode', 'local-model',
 ];
 

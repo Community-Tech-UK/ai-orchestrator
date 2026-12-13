@@ -61,7 +61,7 @@ describe('worker proxy dollar-only seed', () => {
       sendSignal: vi.fn(),
       terminate: vi.fn(async () => { handler?.exited?.(null, 'SIGKILL'); }),
     };
-    const proxy = new CliAdapterWorkerProxy({ cliType: 'claude', instanceId: 'seed-gap', gateway,
+    const proxy = new CliAdapterWorkerProxy({ instanceId: 'seed-gap', gateway,
       options: { workingDirectory: '/tmp', model: 'haiku', sessionId: 'parent', resume: true } });
     const complete = vi.fn();
     proxy.on('complete', complete);

@@ -812,11 +812,11 @@ describe('LoopCoordinator review-driven completion', () => {
             // `loop-coordinator-completion-gates.spec.ts`).
             evidenceClass: 'deterministic-gate',
           }],
-          reviewersUsed: ['gemini'],
+          reviewersUsed: ['antigravity'],
           summary: '1 finding',
         };
       }
-      return { findings: [], reviewersUsed: ['gemini'], summary: 'clean' };
+      return { findings: [], reviewersUsed: ['antigravity'], summary: 'clean' };
     });
 
     const completed = waitForEvent<{ signal: string }>('loop:completed');

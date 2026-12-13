@@ -20,7 +20,7 @@ describe('worker proxy native fork cost', () => {
       terminate: vi.fn(async () => { handler?.exited?.(null, 'SIGKILL'); }),
     };
     const proxy = new CliAdapterWorkerProxy({
-      cliType: 'claude', instanceId: 'fork-cost', gateway,
+      instanceId: 'fork-cost', gateway,
       options: { workingDirectory: '/tmp', model: 'haiku', sessionId: 'parent', resume: true, forkSession: true },
     });
     const complete = vi.fn();

@@ -751,7 +751,7 @@ vi.mock('../../../shared/utils/id-generator', () => ({
   generateToken: vi.fn(() => `token-${++idCounter}`),
   generateTimestampedId: vi.fn(() => `ts-${++idCounter}`),
   generateOrchestrationId: vi.fn((type: string) => `${type}-${++idCounter}`),
-  INSTANCE_ID_PREFIXES: { claude: 'c', gemini: 'g', codex: 'x', copilot: 'p', generic: 'i' },
+  INSTANCE_ID_PREFIXES: { claude: 'c', codex: 'x', copilot: 'p', generic: 'i' },
   ORCHESTRATION_ID_PREFIXES: { debate: 'd', consensus: 'n', verification: 'v', worktree: 'w' },
 }));
 
@@ -1007,7 +1007,6 @@ describe('InstanceManager', () => {
     mockGetDefaultModelForCli.mockImplementation((provider: string) => {
       if (provider === 'claude') return 'opus';
       if (provider === 'codex') return 'gpt-5.3-codex';
-      if (provider === 'gemini') return 'gemini-3.1-pro-preview';
       return 'auto';
     });
     mockGetProviderModelContextWindow.mockReset();
@@ -1875,13 +1874,13 @@ describe('InstanceManager', () => {
       expect(sentMessage).toContain('what is next?');
     });
 
-    it('allows raw /goal for Gemini because Loop Mode owns execution', async () => {
+    it('allows raw /goal for Antigravity because Loop Mode owns execution', async () => {
       const instance = await manager.createInstance({
         workingDirectory: TEST_WORKING_DIR,
-        displayName: 'Gemini Goal Provider Test',
+        displayName: 'Antigravity Goal Provider Test',
       });
       await instance.readyPromise;
-      instance.provider = 'gemini';
+      instance.provider = 'antigravity';
       mockAdapterSendInput.mockClear();
       mockCommandExecuteCommandString.mockResolvedValueOnce({
         command: {
@@ -1904,7 +1903,7 @@ describe('InstanceManager', () => {
       expect(mockAdapterSendInput).not.toHaveBeenCalled();
       expect(mockLoopCoordinator.startLoop).toHaveBeenCalledWith(
         instance.id,
-        expect.objectContaining({ provider: 'gemini', initialPrompt: 'ship settings' }),
+        expect.objectContaining({ provider: 'antigravity', initialPrompt: 'ship settings' }),
         undefined,
         expect.any(Object),
       );

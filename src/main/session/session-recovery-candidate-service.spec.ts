@@ -284,7 +284,7 @@ describe('SessionRecoveryCandidateService', () => {
     const { service, deps } = harness({
       records: [
         metadata('empty-cheap', { messageCount: 0, hasUserPrompt: false, hasAssistantOutput: false }),
-        metadata('stateless-cheap', { provider: 'gemini' }),
+        metadata('stateless-cheap', { provider: 'gemini' as never }), // saved before the Gemini CLI was removed
         live,
         metadata('eligible-cheap'),
       ],

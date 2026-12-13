@@ -31,7 +31,7 @@ describe('isSameHistoryEntryForIdentityBackfill', () => {
 
   it.each([
     ['entry ID', { id: 'entry-b' }],
-    ['provider', { provider: 'gemini' }],
+    ['provider', { provider: 'antigravity' }],
     ['session identity', { sessionId: 'session-b', historyThreadId: 'session-b' }],
   ] as const)('rejects a mismatched %s', (_field, persistedOverrides) => {
     expect(isSameHistoryEntryForIdentityBackfill(entry(), entry(persistedOverrides))).toBe(false);

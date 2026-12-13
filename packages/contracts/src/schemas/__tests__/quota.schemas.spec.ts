@@ -12,7 +12,7 @@ import {
 
 describe('ProviderIdSchema', () => {
   it('accepts the five supported providers', () => {
-    for (const p of ['claude', 'codex', 'gemini', 'copilot', 'cursor'] as const) {
+    for (const p of ['claude', 'codex', 'antigravity', 'copilot', 'cursor'] as const) {
       expect(ProviderIdSchema.safeParse(p).success).toBe(true);
     }
   });

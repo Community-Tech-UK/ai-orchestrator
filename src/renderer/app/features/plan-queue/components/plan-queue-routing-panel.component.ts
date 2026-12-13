@@ -15,6 +15,7 @@ import { PlanQueueStore } from '../../../core/state/plan-queue.store';
 import { SettingsStore } from '../../../core/state/settings.store';
 import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
 import { UnifiedCatalogStore } from '../../models/unified-catalog.store';
+import { migrateRetiredProviderChoice } from '../../../../../shared/utils/retired-gemini-provider';
 
 /** Most worker or checker rows the main process accepts. */
 export const PLAN_QUEUE_MAX_CHOICES = 10;
@@ -103,9 +104,9 @@ function ineligibleReason(enabled: boolean, policy: 'allow-routed' | 'manual-onl
   return null;
 }
 
-/** The CLI a provider id runs as, matching the main process (`gemini` → antigravity, `openai` → codex). */
+/** The CLI a provider id runs as, matching the main process (the removed Gemini CLI → antigravity, `openai` → codex). */
 function runsAs(provider: string): string {
-  return provider === 'gemini' ? 'antigravity' : provider === 'openai' ? 'codex' : provider;
+  return provider === 'openai' ? 'codex' : migrateRetiredProviderChoice(provider);
 }
 
 function emptyDraft(key: number, provider: string): RouteDraft {

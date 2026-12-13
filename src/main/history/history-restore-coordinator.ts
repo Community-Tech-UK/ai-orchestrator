@@ -21,6 +21,7 @@ import { buildReplayContinuityMessage } from '../session/replay-continuity';
 import { buildHandoffDocumentFromMessages } from '../session/handoff-state-service';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { getHistoryManager, type HistoryManager } from './history-manager';
+import { RETIRED_GEMINI_CONVERSATION_NOTICE, RETIRED_GEMINI_PROVIDER_ID } from '../../shared/utils/retired-gemini-provider';
 import {
   getMessagesForRestoreTranscript,
   getNativeResumeSessionId,
@@ -269,6 +270,10 @@ export class HistoryRestoreCoordinator {
       );
     }
     const restoreProvider = inferConversationHistoryProvider(data.entry);
+    // A conversation from the removed Gemini CLI can be read in History but not continued.
+    if (restoreProvider === RETIRED_GEMINI_PROVIDER_ID) {
+      throw new HistoryRestoreError('PROVIDER_REMOVED', RETIRED_GEMINI_CONVERSATION_NOTICE);
+    }
     const restoreAdditionalDirectories = normalizeOpenCodeAdditionalDirectories(data.entry.additionalDirectories, restoreProvider);
     const restoreNodePlacement = normalizeRecoveryNodePlacement(data.entry.nodePlacement);
     const restoreModel = data.entry.currentModel?.trim() || undefined;

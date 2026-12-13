@@ -94,7 +94,7 @@ describe('ResumeHintManager', () => {
         timestamp: 1700000000000,
         workingDirectory: '/tmp/work',
         instanceCount: 1,
-        provider: 'gemini',
+        provider: 'antigravity',
       };
 
       mgr.saveHint(hint);
@@ -106,7 +106,7 @@ describe('ResumeHintManager', () => {
       expect(parsed.sessionId).toBe('sess-002');
       expect(parsed.instanceId).toBe('inst-002');
       expect(parsed.displayName).toBe('Test Session');
-      expect(parsed.provider).toBe('gemini');
+      expect(parsed.provider).toBe('antigravity');
     });
 
     it('creates the directory if it does not exist', () => {
@@ -147,7 +147,7 @@ describe('ResumeHintManager', () => {
         timestamp: 2000,
         workingDirectory: '/new',
         instanceCount: 2,
-        provider: 'gemini',
+        provider: 'antigravity',
       });
 
       const filePath = path.join(TEST_DIR, 'last-session.json');

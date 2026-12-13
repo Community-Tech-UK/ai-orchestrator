@@ -48,7 +48,6 @@ describe('connector spawn materialization', () => {
     for (const provider of [
       'claude',
       'codex',
-      'gemini',
       'copilot',
       'cursor',
       'grok',

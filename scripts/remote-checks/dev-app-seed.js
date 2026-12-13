@@ -87,7 +87,7 @@ function pageSeed(stage, prefix) {
   if (cliStore) {
     once('AI tools shown as installed', () => cliStore.state.update(state => ({
       ...state,
-      clis: ['claude', 'codex', 'gemini'].map(name => ({ name, command: name, displayName: name, installed: true, version: 'fixture' })),
+      clis: ['claude', 'codex', 'antigravity'].map(name => ({ name, command: name, displayName: name, installed: true, version: 'fixture' })),
       selectedCli: 'claude', loading: false, initialized: true,
     })));
   } else {

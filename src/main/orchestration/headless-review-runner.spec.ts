@@ -25,7 +25,7 @@ function reviewerJson(issue: string): string {
 function baseDeps(overrides: Partial<HeadlessReviewRunnerDependencies> = {}): HeadlessReviewRunnerDependencies {
   return {
     host: { dispatchReviewerPrompt: vi.fn(async () => reviewerJson('finding')) } as unknown as ReviewExecutionHost,
-    resolveReviewers: async () => [{ provider: 'gemini', rationale: 'unchanged' as const }],
+    resolveReviewers: async () => [{ provider: 'antigravity', rationale: 'unchanged' as const }],
     localEnabled: false,
     createLocalPlan: () => ({
       run: async () => ({ status: 'skipped', reason: 'local disabled in this test' }),
@@ -74,7 +74,7 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
       await vi.advanceTimersByTimeAsync(2000);
       const result = await pending;
       expect(reviewSignal?.reason).toMatchObject({ name: 'TimeoutError', message: 'Review timed out after 2 seconds' });
-      expect(result.infrastructureErrors).toEqual(['gemini: Review timed out after 2 seconds']);
+      expect(result.infrastructureErrors).toEqual(['antigravity: Review timed out after 2 seconds']);
       expect(result.reviewers).toEqual([expect.objectContaining({ status: 'failed', required: true })]);
       expect(store).not.toHaveBeenCalled();
     } finally { vi.useRealTimers(); }
@@ -85,7 +85,7 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
     const deps = baseDeps({
       host: { dispatchReviewerPrompt } as unknown as ReviewExecutionHost,
       resolveReviewers: async () => [
-        { provider: 'gemini', rationale: 'unchanged' as const },
+        { provider: 'antigravity', rationale: 'unchanged' as const },
         { provider: 'codex', rationale: 'unchanged' as const },
       ],
     });
@@ -113,10 +113,10 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
   });
   it('returns the usage of dispatched calls and never invents a cached call', async () => {
     const host = {dispatchReviewerPrompt: async (_provider:string,_prompt:string,_cwd:string,_signal:AbortSignal,options?:ReviewerDispatchOptions) => {
-      options?.onUsage?.({provider:'gemini',tokens:30,costUsd:0.2,costSource:'provider'}); return reviewerJson('finding');
+      options?.onUsage?.({provider:'antigravity',tokens:30,costUsd:0.2,costSource:'provider'}); return reviewerJson('finding');
     }} as unknown as ReviewExecutionHost;
     const result = await runHeadlessReviewCommand(baseRequest(),baseDeps({host}));
-    expect(result.spend).toEqual([{provider:'gemini',tokens:30,costUsd:0.2,costSource:'provider'}]);
+    expect(result.spend).toEqual([{provider:'antigravity',tokens:30,costUsd:0.2,costSource:'provider'}]);
   });
 
   it('assigns the deterministic angle-by-index and reports used status/model/findingCount', async () => {
@@ -124,7 +124,7 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
     const deps = baseDeps({
       host: { dispatchReviewerPrompt } as unknown as ReviewExecutionHost,
       resolveReviewers: async () => [
-        { provider: 'gemini', rationale: 'unchanged' as const },
+        { provider: 'antigravity', rationale: 'unchanged' as const },
         { provider: 'codex', rationale: 'unchanged' as const },
       ],
     });
@@ -132,7 +132,7 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
     const result = await runHeadlessReviewCommand(baseRequest(), deps);
 
     expect(result.reviewers).toEqual([
-      { provider: 'gemini', status: 'used', angle: angleForReviewer(0).id, required: true, findingCount: 1 },
+      { provider: 'antigravity', status: 'used', angle: angleForReviewer(0).id, required: true, findingCount: 1 },
       { provider: 'codex', status: 'used', angle: angleForReviewer(1).id, required: true, findingCount: 1 },
     ]);
   });
@@ -144,7 +144,7 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
 
     const result = await runHeadlessReviewCommand(baseRequest({ reviewCache: hook }), deps);
 
-    expect(result.reviewers).toEqual([expect.objectContaining({ provider: 'gemini', status: 'parse_failed' })]);
+    expect(result.reviewers).toEqual([expect.objectContaining({ provider: 'antigravity', status: 'parse_failed' })]);
     expect(store).not.toHaveBeenCalled();
   });
 
@@ -156,7 +156,7 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
     const result = await runHeadlessReviewCommand(baseRequest({ reviewCache: hook }), deps);
 
     expect(result.reviewers).toEqual([
-      expect.objectContaining({ provider: 'gemini', status: 'failed', reason: 'transport exploded' }),
+      expect.objectContaining({ provider: 'antigravity', status: 'failed', reason: 'transport exploded' }),
     ]);
     expect(store).not.toHaveBeenCalled();
   });
@@ -170,7 +170,7 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
 
     expect(store).toHaveBeenCalledTimes(1);
     const stored = store.mock.calls[0][0];
-    expect(stored.reviewerProvider).toBe('gemini');
+    expect(stored.reviewerProvider).toBe('antigravity');
     expect(stored.angleId).toBe(angleForReviewer(0).id);
     expect(stored.promptVersion).toBe(promptVersionForAngle('structured', angleForReviewer(0)));
     expect(stored.rulesHash).toBe(NO_RULES_HASH);
@@ -181,7 +181,7 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
 
   it('a cache hit skips dispatch entirely and reports status cached with the cache activation reason', async () => {
     const cachedReview: ReviewResult = {
-      reviewerId: 'gemini',
+      reviewerId: 'antigravity',
       reviewType: 'structured',
       scores: {
         correctness: { reasoning: 'ok', score: 4, issues: [] },
@@ -206,7 +206,7 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
     expect(lookup).toHaveBeenCalledTimes(1);
     expect(result.reviewers).toEqual([
       expect.objectContaining({
-        provider: 'gemini', status: 'cached', angle: angleForReviewer(0).id, reason: 'reused — unchanged',
+        provider: 'antigravity', status: 'cached', angle: angleForReviewer(0).id, reason: 'reused — unchanged',
       }),
     ]);
     expect(result.summary).toContain('1 reviewer');
@@ -218,7 +218,7 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
     const result = await runHeadlessReviewCommand(baseRequest(), deps);
 
     expect(result.reviewers).toEqual([
-      { provider: 'gemini', status: 'used', angle: angleForReviewer(0).id, required: true, findingCount: 1 },
+      { provider: 'antigravity', status: 'used', angle: angleForReviewer(0).id, required: true, findingCount: 1 },
     ]);
   });
 
@@ -257,7 +257,7 @@ describe('runHeadlessReviewCommand — WS-B9 coverage + cache', () => {
 
   it('re-verifies a cached finding\'s anchor against the CURRENT reviewed content — a hit never trusts a stale anchorStatus', async () => {
     const cachedReviewWithStaleAnchor: ReviewResult = {
-      reviewerId: 'gemini',
+      reviewerId: 'antigravity',
       reviewType: 'structured',
       scores: {
         correctness: {

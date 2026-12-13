@@ -20,7 +20,7 @@ function makeState(over: Partial<LoopState> = {}): LoopState {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-failover-'));
   const config = defaultLoopConfig(workspace, 'fix the widget');
   config.provider = 'claude';
-  config.failover = { enabled: true, providers: ['codex', 'gemini'], maxSwitches: 1 };
+  config.failover = { enabled: true, providers: ['codex', 'antigravity'], maxSwitches: 1 };
   return {
     id: 'loop-1',
     chatId: 'chat-1',
@@ -44,7 +44,7 @@ function makeDeps(over: Partial<AttemptLoopFailoverDeps> = {}): AttemptLoopFailo
       return { to: null, considered };
     },
     isProviderParked: () => false,
-    installedProviders: new Set(['claude', 'codex', 'gemini']),
+    installedProviders: new Set(['claude', 'codex', 'antigravity']),
     notify: vi.fn(),
     emitActivity: vi.fn(),
     ...over,
@@ -127,7 +127,7 @@ describe('attemptLoopFailover (category matrix with the REAL classifier)', () =>
     const state = makeState();
     const deps = makeDeps({ isProviderParked: (provider) => provider === 'codex' });
     const outcome = attemptLoopFailover(state, new Error('401 unauthorized: invalid api key'), 3, 'IMPLEMENT', deps);
-    expect(outcome).toMatchObject({ switched: true, to: 'gemini' });
+    expect(outcome).toMatchObject({ switched: true, to: 'antigravity' });
   });
 
   it('skips providers whose CLI is not installed; none eligible = no switch', () => {

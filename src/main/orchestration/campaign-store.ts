@@ -7,6 +7,7 @@
 
 import type { SqliteDriver } from '../db/sqlite-driver';
 import { getLogger } from '../logging/logger';
+import { readStoredLoopConfig } from './loop-stored-config';
 import { parseWorktreeLifecycle } from './loop-store-worktrees';
 import type {
   CampaignNodeRun,
@@ -213,7 +214,11 @@ export class CampaignStore {
   // -------------------------------------------------------------------------
 
   private rowToCampaignRun(row: CampaignRow): CampaignRun {
-    const spec = JSON.parse(row.spec_json) as CampaignSpec;
+    const saved = JSON.parse(row.spec_json) as CampaignSpec;
+    const spec: CampaignSpec = {
+      ...saved,
+      nodes: saved.nodes.map((node) => ({ ...node, loopConfig: readStoredLoopConfig(`${row.id}:${node.id}`, node.loopConfig) })),
+    };
     const nodeRuns = this.getNodeRuns(row.id);
     return {
       id: row.id,

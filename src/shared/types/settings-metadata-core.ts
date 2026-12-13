@@ -2,7 +2,7 @@ import type { SettingMetadata } from './settings-metadata.types';
 import { PROVIDER_MODEL_LIST } from './provider.types';
 import { providerToolName } from '../display-names';
 
-const DEFAULT_MODEL_SETTING_PROVIDERS = ['claude', 'codex', 'gemini'] as const;
+const DEFAULT_MODEL_SETTING_PROVIDERS = ['claude', 'codex', 'antigravity'] as const;
 
 function buildDefaultModelOptions(): { value: string; label: string }[] {
   return DEFAULT_MODEL_SETTING_PROVIDERS.flatMap((provider) =>

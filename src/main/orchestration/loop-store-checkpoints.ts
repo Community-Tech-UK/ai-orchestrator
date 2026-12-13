@@ -1,5 +1,6 @@
 import type { SqliteDriver } from '../db/sqlite-driver';
 import type { LoopCheckpoint } from './loop-checkpoint';
+import { readStoredLoopConfig } from './loop-stored-config';
 
 interface LoopCheckpointRow {
   loop_run_id: string;
@@ -15,12 +16,13 @@ interface LoopCheckpointRow {
 }
 
 function rowToLoopCheckpoint(row: LoopCheckpointRow): LoopCheckpoint {
+  const state = JSON.parse(row.state_json) as LoopCheckpoint['state'];
   return {
     version: 1,
     loopRunId: row.loop_run_id,
     chatId: row.chat_id,
     status: row.status as LoopCheckpoint['status'],
-    state: JSON.parse(row.state_json) as LoopCheckpoint['state'],
+    state: state.config ? { ...state, config: readStoredLoopConfig(row.loop_run_id, state.config) } : state,
     historyTail: JSON.parse(row.history_tail_json) as LoopCheckpoint['historyTail'],
     convergenceNote: row.convergence_note,
     planRegenerationCount: row.plan_regeneration_count,

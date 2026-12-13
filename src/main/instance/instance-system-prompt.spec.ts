@@ -481,7 +481,7 @@ describe('claude-helper-rules block (A18, plan Step 2 item 5)', () => {
       .toBe(second.systemPromptManifest.find((e) => e.kind === 'claude-helper-rules')?.contentHash);
   });
 
-  it.each(['codex', 'gemini'] as const)('does not give a %s session the rule', async (provider) => {
+  it.each(['codex', 'antigravity'] as const)('does not give a %s session the rule', async (provider) => {
     const result = await assemble(provider);
     expect(result.systemPrompt).not.toContain('helper agent to review');
     expect(result.systemPromptManifest.find((e) => e.kind === 'claude-helper-rules')).toBeUndefined();

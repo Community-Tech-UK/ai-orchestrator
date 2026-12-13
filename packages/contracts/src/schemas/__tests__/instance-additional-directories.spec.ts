@@ -17,7 +17,7 @@ describe.each(schemas)('OpenCode extra-folder creation schema', (schema) => {
       expect(schema.safeParse({ ...base, additionalDirectories }).success).toBe(false);
     }
   });
-  it.each(['claude', 'codex', 'gemini', 'auto', undefined])('refuses nonempty folders for provider %s', (provider) => {
+  it.each(['claude', 'codex', 'antigravity', 'auto', undefined])('refuses nonempty folders for provider %s', (provider) => {
     expect(schema.safeParse({ ...base, provider, additionalDirectories: ['/other'] }).success).toBe(false);
     expect(schema.safeParse({ ...base, provider, additionalDirectories: [] }).success).toBe(true);
   });

@@ -85,8 +85,8 @@ describe('NewSessionDraftService', () => {
     const file = new File(['hello'], 'note.txt', { type: 'text/plain' });
 
     service.setPrompt('Investigate the sidebar state');
-    service.setProvider('gemini');
-    service.setModel('gemini-2.5-pro');
+    service.setProvider('antigravity');
+    service.setModel('Gemini 3.8 Flash (High)');
     service.setAgentId('plan');
     service.addPendingFolder('/Users/suas/work/orchestrat0r');
     service.addPendingFiles([file]);
@@ -95,8 +95,8 @@ describe('NewSessionDraftService', () => {
 
     expect(service.workingDirectory()).toBe('/Users/suas/work/orchestrat0r/claude-orchestrator');
     expect(service.prompt()).toBe('Investigate the sidebar state');
-    expect(service.provider()).toBe('gemini');
-    expect(service.model()).toBe('gemini-2.5-pro');
+    expect(service.provider()).toBe('antigravity');
+    expect(service.model()).toBe('Gemini 3.8 Flash (High)');
     expect(service.agentId()).toBe('plan');
     expect(service.pendingFolders()).toEqual(['/Users/suas/work/orchestrat0r']);
     expect(service.pendingFiles()).toEqual([file]);
@@ -390,7 +390,7 @@ describe('NewSessionDraftService', () => {
     service.setProvider('codex');
     expect(service.reasoningEffort()).toBe('high');
 
-    service.setProvider('gemini');
+    service.setProvider('antigravity');
     expect(service.reasoningEffort()).toBeNull();
   });
 
@@ -407,7 +407,7 @@ describe('NewSessionDraftService', () => {
 
   it('defaults reasoningEffort to High when switching to Claude', () => {
     const service = createService();
-    service.setProvider('gemini');
+    service.setProvider('antigravity');
     expect(service.reasoningEffort()).toBeNull();
 
     service.setProvider('claude');
@@ -640,5 +640,39 @@ describe('NewSessionDraftService', () => {
     service.setProvider('claude');
     service.setLaunchMode('interactive');
     expect(service.launchMode()).toBe('orchestrated');
+  });
+
+  it('hydrates a draft saved with the removed Gemini CLI as Antigravity', () => {
+    window.localStorage.setItem(
+      'new-session-drafts:v1',
+      JSON.stringify({
+        version: 1,
+        activeKey: '__default__',
+        drafts: {
+          __default__: {
+            workingDirectory: null,
+            prompt: 'old draft',
+            provider: 'gemini',
+            model: 'gemini-3-pro-preview',
+            pendingFolders: [],
+            updatedAt: 0,
+          },
+        },
+      }),
+    );
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        NewSessionDraftService,
+        { provide: ProviderStateService, useClass: StubProviderStateService },
+        { provide: WorkspaceIpcService, useValue: workspaceIpc },
+        { provide: ScratchDirectoryService, useValue: scratchDirectory },
+      ],
+    });
+    const reloaded = createService();
+    expect(reloaded.provider()).toBe('antigravity');
+    expect(reloaded.model()).not.toBe('gemini-3-pro-preview');
+    expect(reloaded.prompt()).toBe('old draft');
   });
 });

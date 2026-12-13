@@ -503,7 +503,7 @@ describe('InstanceManager context deadline', () => {
     const compact = vi.spyOn(getContextEngine(), 'compactInstance').mockResolvedValue({
       success: true, method: 'restart-with-summary', blocking: false, resumeDelivered: true,
     });
-    const instance = makeInstance({ provider: 'gemini' });
+    const instance = makeInstance({ provider: 'antigravity' });
     mockStateInstances.set(instance.id, instance);
     try {
       new InstanceManager(undefined, createContextPort());
@@ -529,7 +529,7 @@ describe('InstanceManager context deadline', () => {
     const compact = vi.spyOn(getContextEngine(), 'compactInstance').mockResolvedValue({
       success: true, method: 'restart-with-summary', blocking: false, resumeDelivered,
     });
-    const instance = makeInstance({ provider: 'gemini' });
+    const instance = makeInstance({ provider: 'antigravity' });
     mockStateInstances.set(instance.id, instance);
     try {
       new InstanceManager(undefined, createContextPort());

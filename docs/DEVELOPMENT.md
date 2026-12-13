@@ -2,7 +2,7 @@
 
 ## Overview
 
-A desktop application for managing multiple AI CLI instances (Claude, Gemini, Codex, Copilot) with hierarchical supervision, multi-agent coordination, session recovery, and a scalable UI.
+A desktop application for managing multiple AI CLI instances (Claude, Antigravity, Codex, Copilot) with hierarchical supervision, multi-agent coordination, session recovery, and a scalable UI.
 
 ## Current Status: Production-Ready Core
 
@@ -19,7 +19,7 @@ src/
 │   ├── api/                           # API handlers and routes
 │   ├── browser-automation/            # Browser automation features
 │   ├── cli/
-│   │   ├── adapters/                  # CLI adapters (Claude, Codex, Gemini, Copilot)
+│   │   ├── adapters/                  # CLI adapters (Claude, Codex, Antigravity, Copilot)
 │   │   └── ndjson-parser.ts           # NDJSON stream parsing
 │   ├── commands/                      # Command execution system
 │   ├── communication/                 # Cross-instance token-based messaging
@@ -71,7 +71,7 @@ src/
 │   │   ├── anthropic-api-provider.ts  # Direct Anthropic API
 │   │   ├── claude-cli-provider.ts     # Claude CLI wrapper
 │   │   ├── codex-cli-provider.ts      # Codex CLI wrapper
-│   │   └── gemini-cli-provider.ts     # Gemini CLI wrapper
+│   │   └── antigravity-cli-provider.ts # Antigravity CLI wrapper
 │   ├── remote/                        # Remote observer server
 │   ├── repo-jobs/                     # Repository job management
 │   ├── rlm/                           # Recursive Language Model
@@ -180,7 +180,7 @@ src/
 | Feature | Status | Notes |
 |---------|--------|-------|
 | Electron + Angular setup | Done | Zoneless Angular 22 |
-| Multi-provider CLI adapters | Done | Claude, Gemini, Codex, Copilot |
+| Multi-provider CLI adapters | Done | Claude, Antigravity, Codex, Copilot |
 | Provider failover & discovery | Done | Automatic failover, model detection |
 | Instance Manager | Done | Create, terminate, restart, fork, hibernate |
 | Signal-based state stores | Done | 12 stores, 50ms batched updates |
@@ -229,7 +229,7 @@ src/
 ### Prerequisites
 - Node.js 24.22.1 (see `.nvmrc`)
 - npm 10+
-- At least one CLI installed: `claude`, `gemini`, `codex`, `copilot`, `cursor-agent`, `grok`, or `opencode`
+- At least one CLI installed: `claude`, `agy`, `codex`, `copilot`, `cursor-agent`, `grok`, or `opencode`
 
 ### Commands
 

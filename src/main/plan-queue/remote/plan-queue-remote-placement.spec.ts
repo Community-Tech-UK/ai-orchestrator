@@ -54,7 +54,7 @@ describe('where a Plan Queue job runs', () => {
     ['has reported no sign-ins', input({ capabilities: { pc: caps({ signIns: undefined }) } }), "hasn't reported its sign-ins"],
     ['is not signed in to the job\'s tool', input({ provider: 'codex' }), "isn't signed in to Codex"],
     ['is signed out of everything', input({ capabilities: { pc: caps({ signIns: [{ provider: 'claude', profileId: 'legacy', state: 'signed-out' }] }) } }), "isn't signed in to Claude or Codex"],
-    ['runs a tool it has no sign-in report for', input({ provider: 'gemini' }), 'only runs Claude and Codex jobs'],
+    ['runs a tool it has no sign-in report for', input({ provider: 'antigravity' }), 'only runs Claude and Codex jobs'],
     ['is full', input({ jobs: { pc: 2 } }), 'already has 2 jobs (its limit)'],
     ['has not been checked for the project', input({ computers: [computer({ projects: {} })] }), "hasn't been checked for this project"],
     ['failed the check for the project', input({ computers: [computer({ projects: { [KEY]: { ok: false, checkedAt: 1, problem: 'lint does not run', summary: '' } } })] }), 'failed the check for this project (lint does not run)'],
@@ -102,7 +102,7 @@ describe('with this Mac switched off for jobs', () => {
   it.each([
     ['a tool that is not signed in', { provider: 'codex' }],
     ['a project that was never checked', { computers: [computer({ projects: {} })] }],
-    ['a tool other computers cannot run', { provider: 'gemini' }],
+    ['a tool other computers cannot run', { provider: 'antigravity' }],
     ['an older Harness', { capabilities: { pc: caps({ queueJobs: 0 as never }) } }],
   ])('runs here, with the reason, for %s', (_name, change) => {
     const placement = placeJob(input({ ...off, ...change }));
@@ -115,7 +115,7 @@ describe('with this Mac switched off for jobs', () => {
     ['paused and signed out of everything', { computers: [computer({ paused: true })],
       capabilities: { pc: caps({ signIns: [{ provider: 'claude', profileId: 'legacy', state: 'signed-out' }] }) } }, "isn't signed in to Claude or Codex"],
     ['away, with its last report showing no sign-in for the job\'s tool', { provider: 'codex', connected: { pc: false } }, "isn't signed in to Codex"],
-    ['away and asked for a tool other computers cannot run', { provider: 'gemini', connected: { pc: false } }, 'only runs Claude and Codex jobs'],
+    ['away and asked for a tool other computers cannot run', { provider: 'antigravity', connected: { pc: false } }, 'only runs Claude and Codex jobs'],
     ['paused and never checked for the project', { computers: [computer({ paused: true, projects: {} })] }, "hasn't been checked for this project"],
   ])('runs here, not waiting, when the only computer is %s', (_name, change, text) => {
     const placement = placeJob(input({ ...off, ...change }));

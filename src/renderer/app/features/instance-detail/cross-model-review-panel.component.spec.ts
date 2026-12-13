@@ -41,7 +41,7 @@ describe('CrossModelReviewPanelComponent local review authority', () => {
 
   it("names the session's agent: 'Ask Codex to fix these'", () => {
     const fixture = TestBed.createComponent(CrossModelReviewPanelComponent);
-    fixture.componentRef.setInput('review', review([result('gemini', 'remote', true)], undefined));
+    fixture.componentRef.setInput('review', review([result('antigravity', 'remote', true)], undefined));
     fixture.componentRef.setInput('agentName', 'Codex'); fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Ask Codex to fix these');
     expect(fixture.nativeElement.textContent).toContain('Show all');

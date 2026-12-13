@@ -63,7 +63,7 @@ export const CreateAutomationArgsSchema = z
     /** Optional human-readable description. */
     description: z.string().max(2000).optional(),
     /** CLI provider to run with (defaults to standard Claude Opus latest). */
-    provider: z.enum(['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']).optional(),
+    provider: z.enum(['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']).optional(),
     /** Explicit choices are retained, subject to the calling session's limits. */
     model: ModelIdSchema.refine(value => value.length > 0, {
       message: 'String must contain at least 1 character(s)',
@@ -228,7 +228,7 @@ export const UpdateAutomationArgsSchema = z
     /** New absolute working directory. Omit to leave unchanged. */
     workingDirectory: WorkingDirectorySchema.optional(),
     /** New CLI provider. Omit to leave unchanged. */
-    provider: z.enum(['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']).optional(),
+    provider: z.enum(['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']).optional(),
     /** New model override for the spawned agent. Omit to leave unchanged. */
     model: ModelIdSchema.refine((value) => value.length > 0, {
       message: 'String must contain at least 1 character(s)',
@@ -400,7 +400,7 @@ export function createAutomationToolDefinitions(
           description: { type: 'string', description: 'Optional human-readable description.' },
           provider: {
             type: 'string',
-            enum: ['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'],
+            enum: ['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'],
             description:
               'Omit to inherit the calling provider. For default/Claude check jobs with no model, the default is Sonnet at low effort unless the caller uses a fast model.',
           },
@@ -532,7 +532,7 @@ export function createAutomationToolDefinitions(
           },
           provider: {
             type: 'string',
-            enum: ['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'],
+            enum: ['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'],
             description: 'New CLI provider. Omit to leave unchanged.',
           },
           model: {

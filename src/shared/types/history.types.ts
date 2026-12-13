@@ -8,6 +8,7 @@ import type { AccountRouteSource } from './provider-account.types';
 import type { InstanceRuntimeSummary } from './local-model-runtime.types';
 import type { SessionRecallResult } from './session-recall.types';
 import { isGenuineUserPrompt } from '../utils/prompt-retention';
+import { RETIRED_GEMINI_PROVIDER_ID, type RetiredGeminiProviderId } from '../utils/retired-gemini-provider';
 import {
   deriveRailTitle,
   frontLoadTitle,
@@ -138,8 +139,8 @@ export interface ConversationHistoryEntry {
   /** When set, the archived native session handle is known to be non-resumable */
   nativeResumeFailedAt?: number | null;
 
-  /** CLI provider used by the original instance */
-  provider?: InstanceProvider;
+  /** CLI provider used by the original instance. A removed Gemini CLI record opens but cannot be resumed. */
+  provider?: InstanceProvider | RetiredGeminiProviderId;
 
   /** Model active when the conversation was archived */
   currentModel?: string;
@@ -297,16 +298,19 @@ function normalizeTitleCandidate(value: string | null | undefined, source: 'mode
 }
 
 
+/** What a history entry's provider can be: a current CLI, or the removed Gemini CLI on an old record. */
+export type HistoryProvider = Exclude<InstanceProvider, 'auto'> | RetiredGeminiProviderId;
+
 function inferHistoryProviderFromRestoreId(
   value: string | null | undefined
-): Exclude<InstanceProvider, 'auto'> | undefined {
+): HistoryProvider | undefined {
   const normalized = value?.trim().toLowerCase();
   if (!normalized) {
     return undefined;
   }
 
   if (normalized.startsWith('codex-')) return 'codex';
-  if (normalized.startsWith('gemini-')) return 'gemini';
+  if (normalized.startsWith('gemini-')) return RETIRED_GEMINI_PROVIDER_ID;
   if (normalized.startsWith('copilot-')) return 'copilot';
   if (normalized.startsWith('claude-')) return 'claude';
   if (normalized.startsWith('u-')) return 'cursor';
@@ -316,13 +320,15 @@ function inferHistoryProviderFromRestoreId(
 
 function inferHistoryProviderFromModel(
   value: string | null | undefined
-): Exclude<InstanceProvider, 'auto'> | undefined {
+): HistoryProvider | undefined {
   const normalized = value?.trim().toLowerCase();
   if (!normalized) {
     return undefined;
   }
 
-  if (normalized.startsWith('gemini')) return 'gemini';
+  // A Gemini CLI model id (`gemini-3-pro-preview`); Antigravity's labels read "Gemini 3.8 Flash (High)".
+  if (normalized.startsWith('gemini-')) return RETIRED_GEMINI_PROVIDER_ID;
+  if (normalized.startsWith('gemini ')) return 'antigravity';
   if (normalized.startsWith('copilot')) return 'copilot';
   if (
     normalized.startsWith('gpt-')
@@ -344,13 +350,13 @@ function inferHistoryProviderFromModel(
 }
 
 const HISTORY_PROVIDER_DIRECT_ADDRESS_PATTERNS: readonly {
-  provider: Exclude<InstanceProvider, 'auto'>;
+  provider: HistoryProvider;
   pattern: RegExp;
 }[] = [
   { provider: 'codex', pattern: /^(?:hey|hi|hello)\s+codex\b/i },
   { provider: 'codex', pattern: /^(?:what(?:'s| is)|which)\s+(?:version|model)[^a-z0-9]+(?:of\s+)?codex\b/i },
-  { provider: 'gemini', pattern: /^(?:hey|hi|hello)\s+gemini\b/i },
-  { provider: 'gemini', pattern: /^(?:what(?:'s| is)|which)\s+(?:version|model)[^a-z0-9]+(?:of\s+)?gemini\b/i },
+  { provider: RETIRED_GEMINI_PROVIDER_ID, pattern: /^(?:hey|hi|hello)\s+gemini\b/i },
+  { provider: RETIRED_GEMINI_PROVIDER_ID, pattern: /^(?:what(?:'s| is)|which)\s+(?:version|model)[^a-z0-9]+(?:of\s+)?gemini\b/i },
   { provider: 'copilot', pattern: /^(?:hey|hi|hello)\s+(?:github\s+)?copilot\b/i },
   { provider: 'copilot', pattern: /^(?:what(?:'s| is)|which)\s+(?:version|model)[^a-z0-9]+(?:of\s+)?(?:github\s+)?copilot\b/i },
   { provider: 'claude', pattern: /^(?:hey|hi|hello)\s+claude\b/i },
@@ -359,7 +365,7 @@ const HISTORY_PROVIDER_DIRECT_ADDRESS_PATTERNS: readonly {
 
 function inferHistoryProviderFromText(
   value: string | null | undefined
-): Exclude<InstanceProvider, 'auto'> | undefined {
+): HistoryProvider | undefined {
   const normalized = normalizeHistoryTitlePart(value).replace(/^[^\p{L}\p{N}]+/u, '');
   if (!normalized) {
     return undefined;
@@ -548,10 +554,10 @@ export function inferConversationHistoryProvider(
     | 'historyThreadId'
     | 'sessionId'
   >
-): Exclude<InstanceProvider, 'auto'> {
+): HistoryProvider {
   const explicitProvider =
     entry.provider && entry.provider !== 'auto'
-      ? (entry.provider as Exclude<InstanceProvider, 'auto'>)
+      ? (entry.provider as HistoryProvider)
       : undefined;
 
   return (
@@ -569,10 +575,10 @@ export function inferConversationHistoryProvider(
 
 export function normalizeConversationHistoryEntryProvider<T extends ConversationHistoryEntry>(
   entry: T
-): T & { provider: Exclude<InstanceProvider, 'auto'> } {
+): T & { provider: HistoryProvider } {
   const provider = inferConversationHistoryProvider(entry);
   if (entry.provider === provider) {
-    return entry as T & { provider: Exclude<InstanceProvider, 'auto'> };
+    return entry as T & { provider: HistoryProvider };
   }
 
   return {

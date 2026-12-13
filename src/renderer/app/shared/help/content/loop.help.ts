@@ -11,7 +11,7 @@ export const LOOP_MODE_HELP: HelpEntry = {
       kind: 'list', heading: 'Same session vs fresh child',
       items: [
         'Same session keeps one conversation going between rounds where the provider supports it. When it gets full, supported providers can start a fresh conversation with a summary.',
-        'Fresh child starts a new conversation each round and reloads progress from files. Gemini and Antigravity use this approach even when same session is selected.',
+        'Fresh child starts a new conversation each round and reloads progress from files. Antigravity uses this approach even when same session is selected.',
       ],
     },
     {

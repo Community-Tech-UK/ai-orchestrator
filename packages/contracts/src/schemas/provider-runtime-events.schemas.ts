@@ -4,7 +4,6 @@ import { RequiredModelIdSchema } from './common.schemas';
 export const BuiltInProviderNameSchema = z.enum([
   'claude',
   'codex',
-  'gemini',
   'antigravity',
   'copilot',
   'anthropic-api',

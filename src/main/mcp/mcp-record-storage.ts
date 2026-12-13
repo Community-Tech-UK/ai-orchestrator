@@ -82,7 +82,7 @@ export function ensureMcpTables(db: SqliteDriver): void {
       env_json TEXT,
       env_secrets_encrypted_json TEXT,
       auto_connect INTEGER NOT NULL DEFAULT 0 CHECK (auto_connect IN (0,1)),
-      inject_into_json TEXT NOT NULL DEFAULT '["claude","codex","gemini","copilot"]',
+      inject_into_json TEXT NOT NULL DEFAULT '["claude","codex","copilot"]',
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );

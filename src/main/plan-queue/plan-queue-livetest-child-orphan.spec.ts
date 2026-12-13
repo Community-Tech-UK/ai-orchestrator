@@ -302,7 +302,7 @@ describe('the next child start', () => {
     await orphans.run('make');
     const orphan = [...instances.values()][0]!;
     liveCaller('caller-valid');
-    await expect(service.start('caller-valid', { provider: 'gemini', task: 'x' })).rejects.toThrow(/Cannot start a hardened test child/);
+    await expect(service.start('caller-valid', { provider: 'not-a-provider', task: 'x' })).rejects.toThrow(/Cannot start a hardened test child/);
     expect(instances.has(orphan.id)).toBe(false);
     expect(await orphans.run('status')).toMatchObject({ children: [{ childId: orphan.id, status: 'removed', ownerPresent: false }] });
     expect(instances.get('caller-valid')!.status).toBe('idle');

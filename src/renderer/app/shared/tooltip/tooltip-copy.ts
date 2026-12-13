@@ -233,10 +233,6 @@ export const TOOLTIP_COPY = {
     label: 'Discard',
     meaning: 'Opens the confirmation to discard this item’s work.',
   },
-  'composer.attachGemini': {
-    label: 'Add files',
-    meaning: 'Gemini chats in Harness cannot take attachments yet',
-  },
   'composer.attachAntigravity': {
     label: 'Add files',
     meaning: 'Antigravity chats in Harness cannot take attachments yet',

@@ -253,10 +253,10 @@ describe('BrowserPageComponent', () => {
             status: 'available_via_mcp',
             message: 'Codex can use Browser Gateway through injected MCP config in local Harness sessions.',
           },
-          gemini: {
+          antigravity: {
             available: false,
             status: 'unconfigured_adapter_injection_missing',
-            message: 'Gemini Browser Gateway is unavailable until adapter MCP injection is implemented.',
+            message: 'Antigravity Browser Gateway is unavailable until adapter MCP injection is implemented.',
           },
         },
       })),
@@ -1229,7 +1229,7 @@ describe('BrowserPageComponent', () => {
 
     expect(text).toContain('Claude can use Browser Gateway MCP tools.');
     expect(text).toContain('Codex can use Browser Gateway through injected MCP config in local Harness sessions.');
-    expect(text).toContain('Gemini Browser Gateway is unavailable until adapter MCP injection is implemented.');
+    expect(text).toContain('Antigravity Browser Gateway is unavailable until adapter MCP injection is implemented.');
   });
 
   it('shows degraded gateway, provider, and bridge states without false ready badges', () => {
@@ -1242,7 +1242,7 @@ describe('BrowserPageComponent', () => {
       },
       providerCapabilityDetails: {
         claude: { available: true, message: 'Available' },
-        gemini: { available: false, message: 'Unavailable' },
+        antigravity: { available: false, message: 'Unavailable' },
       },
     });
     openView('diagnostics');

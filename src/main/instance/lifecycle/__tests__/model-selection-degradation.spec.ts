@@ -55,7 +55,7 @@ describe('resolveAvailableModelSelection', () => {
 
   it('degrades a stale stored model to the provider default without deleting the original slug', () => {
     const result = resolveAvailableModelSelection({
-      provider: 'gemini',
+      provider: 'antigravity',
       requestedModel: 'gemini-retired-preview',
       knownModelIds: ['gemini-3.1-pro-preview'],
       fallbackModel: 'gemini-3.1-pro-preview',
@@ -63,7 +63,7 @@ describe('resolveAvailableModelSelection', () => {
 
     expect(result.model).toBe('gemini-3.1-pro-preview');
     expect(result.degradation).toEqual({
-      provider: 'gemini',
+      provider: 'antigravity',
       requestedModel: 'gemini-retired-preview',
       fallbackModel: 'gemini-3.1-pro-preview',
       fallbackKind: 'default',

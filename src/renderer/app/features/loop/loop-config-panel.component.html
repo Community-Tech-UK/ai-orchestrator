@@ -108,7 +108,7 @@
     </label>
     @if (failoverEnabled()) {
       <div class="failover-providers">
-        @for (option of ['claude', 'codex', 'gemini', 'copilot']; track option) {
+        @for (option of ['claude', 'codex', 'antigravity', 'copilot']; track option) {
           <label class="failover-provider-option">
             <input
               type="checkbox"
@@ -378,7 +378,7 @@
           <span class="hint">
             (Claude resident and Codex app-server recycle at {{ compactionThresholdPct() }}% of the live window.
             Resume-capable providers without occupancy — Copilot exec, Cursor, ACP — recycle every 8 iterations or 100k aggregate tokens.
-            Gemini and Antigravity cannot recycle: each iteration is a fresh process.
+            Antigravity cannot recycle: each iteration is a fresh process.
             Loop Mode does not use Settings compaction thresholds. After a recycle, the fresh session gets a short note of at most about 1,200 characters: the goal, open tasks and recently touched files, with brief excerpts. The agent re-opens the files it needs.)
           </span>
         </label>

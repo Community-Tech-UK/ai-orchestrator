@@ -69,7 +69,6 @@ function harness(managed = true, actualWorker = false) {
     : undefined;
   const gateway = realGateway ?? fakeGateway;
   const adapter = new CliAdapterWorkerProxy({
-    cliType: "claude",
     instanceId: "managed-native",
     options: {
       workingDirectory: "/tmp",

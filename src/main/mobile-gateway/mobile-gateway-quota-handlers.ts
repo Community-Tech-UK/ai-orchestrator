@@ -17,7 +17,7 @@ import type { MobileBroadcastEvent } from './mobile-gateway-snapshot';
 export interface GatewayQuotaSource extends EmitterLike {
   getAll(): ProviderQuotaState;
 }
-const PROVIDERS: readonly ProviderId[] = ['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'];
+const PROVIDERS: readonly ProviderId[] = ['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'];
 const FRESH_MS = 5 * 60_000;
 const MAX_WINDOWS = 16;
 const MAX_ACCOUNTS = 16;

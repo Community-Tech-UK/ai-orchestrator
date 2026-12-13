@@ -115,7 +115,7 @@ describe('RemoteCliAdapter hands a Copilot or Cursor key to the worker before sp
   it('asks for no hand-in for a tool that has no key route', async () => {
     const hook = vi.fn(async () => 'held' as const);
     setProviderKeyHandIn(hook);
-    await adapterFor(vi.fn(async () => ({ instanceId: 'inst-remote-1' })), 'gemini').spawn();
+    await adapterFor(vi.fn(async () => ({ instanceId: 'inst-remote-1' })), 'antigravity').spawn();
     expect(hook).not.toHaveBeenCalled();
     setProviderKeyHandIn(null);
   });
@@ -292,42 +292,10 @@ describe('RemoteCliAdapter deferred account context', () => {
   });
 });
 
-describe('RemoteCliAdapter when a worker computer\'s Gemini sign-in is retired', () => {
+describe('RemoteCliAdapter when a send fails on the worker', () => {
   beforeEach(() => { registryEmitter.removeAllListeners(); pause.active = false; });
 
-  const GOOGLE = 'An unexpected critical error occurred: This client is no longer supported for Gemini Code Assist for individuals. '
-    + 'To continue using Gemini, please migrate to the Antigravity suite of products: https://antigravity.google';
-
-  it('marks the failed send as already shown once the worker has sent its plain line, with the same reason', async () => {
-    const sendRpc = vi.fn().mockResolvedValueOnce({ instanceId: 'inst-remote-1' })
-      .mockRejectedValueOnce(new Error(`RPC error -32603: ${GOOGLE}`));
-    const adapter = makeAdapter(sendRpc);
-    await adapter.spawn();
-    // The worker's line arrives before the failed send's reply: its notifier sends held output before any reply.
-    adapter.handleRemoteOutput({
-      id: 'line-1', timestamp: Date.now(), type: 'error', content: 'Google has retired Gemini…',
-      metadata: { errorPresentation: { category: 'gemini-retired', headline: 'h', whatToDo: 'w', rawDetail: GOOGLE } },
-    });
-
-    const failure = await adapter.sendInput('work').then(() => undefined, (error: unknown) => error);
-
-    // Already shown: no "initial message could not be delivered" notice is added on top.
-    expect(isSurfacedToUserError(failure)).toBe(true);
-    expect((failure as Error).message).toBe(GOOGLE);
-  });
-
-  it('keeps the usual notice for a worker on older code that sent no plain line', async () => {
-    const sendRpc = vi.fn().mockResolvedValueOnce({ instanceId: 'inst-remote-1' })
-      .mockRejectedValueOnce(new Error(`RPC error -32603: ${GOOGLE}`));
-    const adapter = makeAdapter(sendRpc);
-    await adapter.spawn();
-
-    const failure = await adapter.sendInput('work').then(() => undefined, (error: unknown) => error);
-
-    expect(isSurfacedToUserError(failure)).toBe(false);
-  });
-
-  it('leaves every other failed send as it was', async () => {
+  it('passes the failure back unchanged and leaves it to be reported', async () => {
     const sendRpc = vi.fn().mockResolvedValueOnce({ instanceId: 'inst-remote-1' })
       .mockRejectedValueOnce(new Error('RPC error -32603: worker lost the session'));
     const adapter = makeAdapter(sendRpc);

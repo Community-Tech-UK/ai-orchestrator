@@ -16,7 +16,7 @@ describe('model switch note', () => {
     expect(describeModelSwitchEffect({ provider: 'codex', hasConversation: true, usedTokens: null })).not.toContain('K tokens');
     expect(describeModelSwitchEffect({ provider: 'codex', hasConversation: true, usedTokens: 152_000 })).toContain('152K tokens');
   });
-  it.each(['gemini', 'antigravity', 'ollama', 'local-model'])('describes shortened replay for %s', provider => {
+  it.each(['antigravity', 'ollama', 'local-model'])('describes shortened replay for %s', provider => {
     const note = describeModelSwitchEffect({ ...base, provider });
     expect(note).toContain('starts a fresh session');
     expect(note).toContain('recent messages in shortened form');
@@ -34,7 +34,7 @@ describe('model switch note', () => {
       expect(describeModelSwitchEffect({ ...base, provider, executionLocationType: 'remote' }))
         .toBe('The conversation continues with the new model, which reads about 152K tokens of history again at full price.');
     }
-    for (const provider of ['gemini', 'copilot', 'cursor', 'grok', 'antigravity']) {
+    for (const provider of ['copilot', 'cursor', 'grok', 'antigravity']) {
       expect(describeModelSwitchEffect({ ...base, provider, executionLocationType: 'remote' }))
         .toContain('starts a fresh session');
     }

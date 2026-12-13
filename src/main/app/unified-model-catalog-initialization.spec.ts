@@ -7,7 +7,7 @@ describe('initializeUnifiedModelCatalogRuntime', () => {
   it('loads override sources before attaching them to the catalog', async () => {
     const events: string[] = [];
     const localEntry = overrideEntry('claude', 'claude-local-opus', 'local');
-    const remoteEntry = overrideEntry('gemini', 'gemini-remote-pro', 'remote');
+    const remoteEntry = overrideEntry('antigravity', 'gemini-remote-pro', 'remote');
     const source = {
       entries: [] as CatalogOverrideEntry[],
       async startLocal(): Promise<void> {
@@ -89,7 +89,7 @@ describe('initializeUnifiedModelCatalogRuntime', () => {
     expect(antigravityDiscovery.start).toHaveBeenCalledOnce();
     expect(attachedEntries.map((entry) => `${entry.provider}:${entry.id}`)).toEqual([
       'claude:claude-local-opus',
-      'gemini:gemini-remote-pro',
+      'antigravity:gemini-remote-pro',
     ]);
   });
 

@@ -108,7 +108,7 @@ describe('InstanceCreateWithMessagePayloadSchema agentId', () => {
 });
 
 describe('IPC provider schema parity', () => {
-  const canonicalProviders = ['auto', 'claude', 'codex', 'gemini', 'copilot'] as const;
+  const canonicalProviders = ['auto', 'claude', 'codex', 'antigravity', 'copilot'] as const;
 
   it('accepts the same canonical provider set for create and create-with-message', () => {
     for (const provider of canonicalProviders) {

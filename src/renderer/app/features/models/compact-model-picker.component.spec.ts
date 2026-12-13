@@ -192,7 +192,7 @@ describe('CompactModelPickerComponent', () => {
     { provider: 'codex', reasoning: null, expected: 'Thinking: Provider default' },
     { provider: 'codex', reasoning: 'ultra', expected: 'Thinking: Ultra' },
     { provider: 'codex', reasoning: 'none', expected: 'Thinking: Off' },
-    { provider: 'gemini', reasoning: null, expected: null },
+    { provider: 'antigravity', reasoning: null, expected: null },
   ] as const)('renders pending thinking for $provider / $reasoning', ({ provider, reasoning, expected }) => {
     fixture.componentRef.setInput('mode', 'pending-create');
     fixture.componentRef.setInput('selection', { provider, model: 'test-model', reasoning });
@@ -500,13 +500,13 @@ describe('CompactModelPickerComponent', () => {
 
     await (fixture.componentInstance as unknown as {
       onUnifiedSelect: (s: UnifiedSelection) => Promise<void>;
-    }).onUnifiedSelect({ kind: 'provider', provider: 'gemini' });
+    }).onUnifiedSelect({ kind: 'provider', provider: 'antigravity' });
 
     expect(emitted.length).toBe(1);
     const next = emitted[0];
-    expect(next.provider).toBe('gemini');
+    expect(next.provider).toBe('antigravity');
     expect(next.reasoning).toBeNull();
-    // The exact default-model id comes from PROVIDER_MODEL_LIST['gemini'][0].id.
+    // The exact default-model id comes from PROVIDER_MODEL_LIST['antigravity'][0].id.
     expect(next.model).toBeTruthy();
   });
 

@@ -476,7 +476,6 @@ export function makeService(overrides: {
           claude: 'available_via_mcp',
           copilot: 'available_via_acp_mcp',
           codex: 'available_via_mcp',
-          gemini: 'unconfigured_adapter_injection_missing',
         },
         providerCapabilityDetails: {
           claude: {
@@ -493,11 +492,6 @@ export function makeService(overrides: {
             available: true,
             status: 'available_via_mcp',
             message: 'Available',
-          },
-          gemini: {
-            available: false,
-            status: 'unconfigured_adapter_injection_missing',
-            message: 'Unavailable',
           },
         },
         rawLegacyAutomation: {

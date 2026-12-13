@@ -142,9 +142,9 @@ describe('buildRunReadinessReasons', () => {
     expect(reasons).toEqual([]);
   });
 
-  it('produces no reason for a provider that was never probed (e.g. gemini/ollama/grok are not in the startup probe list)', () => {
+  it('produces no reason for a provider that was never probed (e.g. ollama/grok are not in the startup probe list)', () => {
     const reasons = buildRunReadinessReasons({
-      provider: 'gemini',
+      provider: 'grok',
       startupCapabilities: report([check({ id: 'provider.any', status: 'ready', critical: true })]),
     });
     expect(reasons).toEqual([]);

@@ -99,7 +99,7 @@ export interface OutputMessage {
   thinkingExtracted?: boolean;
 }
 
-export type InstanceProvider = 'claude' | 'codex' | 'gemini' | 'antigravity' | 'ollama' | 'copilot' | 'cursor' | 'grok' | 'opencode';
+export type InstanceProvider = 'claude' | 'codex' | 'antigravity' | 'ollama' | 'copilot' | 'cursor' | 'grok' | 'opencode';
 export type InstanceLaunchMode = SharedInstanceLaunchMode;
 
 export interface Instance {
@@ -319,7 +319,7 @@ export interface CreateInstanceConfig {
   yoloMode?: boolean;
   launchMode?: InstanceLaunchMode;
   agentId?: string;
-  provider?: 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'auto';
+  provider?: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'auto';
   model?: string;
   /** Omitted = spawn path applies the app-level per-provider default. */
   reasoningEffort?: ReasoningEffort | null;
@@ -367,7 +367,7 @@ export interface CreateInstanceWithMessageOptions {
   workingDirectory?: string;
   additionalDirectories?: string[];
   agentId?: string;
-  provider?: 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'auto';
+  provider?: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'auto';
   model?: string;
   /** Omitted = spawn path applies the app-level per-provider default. */
   reasoningEffort?: ReasoningEffort | null;

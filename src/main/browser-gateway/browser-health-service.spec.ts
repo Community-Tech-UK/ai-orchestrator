@@ -76,7 +76,6 @@ describe('BrowserHealthService', () => {
       claude: 'legacy_chrome_disabled',
       copilot: 'unconfigured',
       codex: 'unconfigured',
-      gemini: 'unconfigured_adapter_injection_missing',
     });
     expect(report.rawLegacyAutomation.status).toBe('ready');
     expect(report.rawLegacyAutomation.surface).toBe('legacy_raw_browser_automation');
@@ -85,11 +84,6 @@ describe('BrowserHealthService', () => {
         status: 'unconfigured',
         available: false,
         message: expect.stringContaining('MCP bridge is unavailable'),
-      },
-      gemini: {
-        status: 'unconfigured_adapter_injection_missing',
-        available: false,
-        message: expect.stringContaining('adapter MCP injection'),
       },
     });
     expect(report.warnings).toContain(
@@ -132,7 +126,6 @@ describe('BrowserHealthService', () => {
       claude: 'available_via_mcp',
       copilot: 'available_via_acp_mcp',
       codex: 'available_via_mcp',
-      gemini: 'unconfigured_adapter_injection_missing',
     });
     expect(report.providerCapabilityDetails).toMatchObject({
       claude: {

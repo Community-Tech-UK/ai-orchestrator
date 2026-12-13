@@ -182,4 +182,11 @@ describe('HistoryRestoreCoordinator for the Sort out agent', () => {
 
     expect(configs()[0]!.metadata).toBeUndefined();
   });
+
+  it('will not continue a conversation from the removed Gemini CLI, which can still be read', async () => {
+    loadConversation.mockResolvedValue(conversation({ provider: 'gemini' as never, planQueueSetAsideFolder: undefined }));
+
+    await expect(coordinator.restore(manager, 'entry-1')).rejects.toMatchObject({ code: 'PROVIDER_REMOVED' });
+    expect(createInstance).not.toHaveBeenCalled();
+  });
 });

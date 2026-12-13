@@ -169,7 +169,6 @@ export function registerCliVerificationHandlers(
         const providerMap: Record<CliType, string> = {
           claude: 'claude-cli',
           codex: 'codex-cli',
-          gemini: 'gemini-cli',
           antigravity: 'antigravity',
           copilot: 'copilot',
           cursor: 'cursor',

@@ -51,7 +51,7 @@ describe('InstanceSpawner', () => {
     await spawner.spawn({
       instanceId: 'test-3',
       workingDirectory: '/tmp/test',
-      provider: 'gemini-cli',
+      provider: 'antigravity-cli',
     });
 
     expect(spawnMock).toHaveBeenCalledOnce();

@@ -23,7 +23,6 @@ vi.mock('../providers/provider-instance-manager', () => ({
 
 import { CliVerificationCoordinator } from './cli-verification-extension';
 import { _resetAutomationProviderExclusionsForTesting } from '../providers/automation-provider-exclusions';
-import { GeminiRetirementRecord, getGeminiRetirementRecord } from '../providers/gemini-retirement-record';
 
 function cli(name: string): CliInfo {
   return { name, displayName: name, command: name, installed: true } as CliInfo;
@@ -44,12 +43,11 @@ function selectAgents(
 
 describe('CLI verification panel — automation provider exclusions', () => {
   let coordinator: CliVerificationCoordinator;
-  const available = [cli('gemini'), cli('codex'), cli('copilot'), cli('cursor')];
+  const available = [cli('antigravity'), cli('codex'), cli('copilot'), cli('cursor')];
 
   beforeEach(() => {
     state.excluded = [];
     _resetAutomationProviderExclusionsForTesting();
-    GeminiRetirementRecord._resetForTesting();
     createCliProvider.mockClear();
     createProvider.mockClear();
     CliVerificationCoordinator._resetForTesting();
@@ -59,23 +57,17 @@ describe('CLI verification panel — automation provider exclusions', () => {
   describe('auto-selected panel', () => {
     it('reaches copilot at its preference rank when nothing is excluded', async () => {
       await selectAgents(coordinator, { agentCount: 3 }, available);
-      expect(createCliProvider.mock.calls.map(([n]) => n)).toEqual(['gemini', 'codex', 'copilot']);
+      expect(createCliProvider.mock.calls.map(([n]) => n)).toEqual(['codex', 'copilot', 'cursor']);
     });
 
     it('skips an excluded provider and takes the next ranked one', async () => {
       state.excluded = ['copilot'];
       await selectAgents(coordinator, { agentCount: 3 }, available);
-      expect(createCliProvider.mock.calls.map(([n]) => n)).toEqual(['gemini', 'codex', 'cursor']);
-    });
-
-    it('leaves Gemini out once Google has retired its sign-in here', async () => {
-      getGeminiRetirementRecord().recordRetired();
-      await selectAgents(coordinator, { agentCount: 3 }, available);
-      expect(createCliProvider.mock.calls.map(([n]) => n)).toEqual(['codex', 'copilot', 'cursor']);
+      expect(createCliProvider.mock.calls.map(([n]) => n)).toEqual(['codex', 'cursor', 'antigravity']);
     });
 
     it('builds an empty panel when every available provider is excluded', async () => {
-      state.excluded = ['gemini', 'codex', 'copilot', 'cursor'];
+      state.excluded = ['antigravity', 'codex', 'copilot', 'cursor'];
       const agents = await selectAgents(coordinator, { agentCount: 3 }, available);
       expect(agents).toEqual([]);
     });
@@ -95,10 +87,10 @@ describe('CLI verification panel — automation provider exclusions', () => {
     it('does not fall back to an API provider for an excluded CLI', async () => {
       // An excluded provider that is not installed would otherwise reach the
       // API-fallback branch, which keys off the same CLI name.
-      state.excluded = ['gemini'];
+      state.excluded = ['claude'];
       await selectAgents(
         coordinator,
-        { agentCount: 2, cliAgents: ['gemini'], fallbackToApi: true },
+        { agentCount: 2, cliAgents: ['claude'], fallbackToApi: true },
         [cli('codex')],
       );
       expect(createCliProvider).not.toHaveBeenCalled();

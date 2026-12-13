@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buildComputerUseAcpMcpServers,
   buildComputerUseCodexConfigToml,
-  buildComputerUseGeminiSettingsJson,
   buildComputerUseMcpConfigJson,
   COMPUTER_USE_MCP_SERVER_NAME,
   resolveComputerUseBridgeSpec,
@@ -54,12 +53,10 @@ describe('desktop-mcp-config', () => {
   it('never registers the MCP server under the literal name "computer-use" (LT-040)', () => {
     const claude = JSON.parse(buildComputerUseMcpConfigJson(options)!);
     const toml = buildComputerUseCodexConfigToml(options)!;
-    const gemini = JSON.parse(buildComputerUseGeminiSettingsJson(options)!);
     const [acp] = buildComputerUseAcpMcpServers(options);
 
     expect(Object.keys(claude.mcpServers)).not.toContain('computer-use');
     expect(toml).not.toContain('[mcp_servers."computer-use"]');
-    expect(Object.keys(gemini.mcpServers)).not.toContain('computer-use');
     expect(acp!.name).not.toBe('computer-use');
   });
 
@@ -72,14 +69,9 @@ describe('desktop-mcp-config', () => {
     expect(config).toContain(`AI_ORCHESTRATOR_DESKTOP_GATEWAY_SOCKET = "${SOCKET}"`);
   });
 
-  it('builds Gemini and ACP configs with the same bridge env', () => {
-    const gemini = JSON.parse(buildComputerUseGeminiSettingsJson(options)!);
+  it('builds an ACP config with the same bridge command', () => {
     const [acp] = buildComputerUseAcpMcpServers(options);
 
-    expect(gemini.mcpServers[COMPUTER_USE_MCP_SERVER_NAME]).toMatchObject({
-      command: AIO_MCP,
-      args: ['computer-use'],
-    });
     expect(acp).toMatchObject({
       name: COMPUTER_USE_MCP_SERVER_NAME,
       command: AIO_MCP,

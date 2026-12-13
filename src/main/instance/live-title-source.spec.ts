@@ -159,7 +159,7 @@ describe('requestLiveTitle', () => {
       const pending = requestLiveTitle(source, 'one', 'x').then((title) => { settled = true; return title; });
       await vi.advanceTimersByTimeAsync(2_000);
       expect(settled).toBe(false);
-      state.instance!.provider = 'gemini';
+      state.instance!.provider = 'antigravity';
       await vi.advanceTimersByTimeAsync(1_000);
       expect(settled).toBe(true);
       expect(await pending).toBeNull();

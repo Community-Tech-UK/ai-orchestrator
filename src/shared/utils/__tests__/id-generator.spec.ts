@@ -62,9 +62,9 @@ describe('id-generator', () => {
     });
 
     it('returns InstanceId branded type usable as string', () => {
-      const id = generateInstanceId('gemini');
+      const id = generateInstanceId('cursor');
       expect(typeof id).toBe('string');
-      expect(id.startsWith('g')).toBe(true);
+      expect(id.startsWith('u')).toBe(true);
     });
   });
 

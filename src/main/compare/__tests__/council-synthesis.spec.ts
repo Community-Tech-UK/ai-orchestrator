@@ -10,17 +10,17 @@ import {
 import type { CouncilMember } from '@contracts/schemas/command';
 
 const claude: CouncilMember = { provider: 'claude', status: 'succeeded', answer: 'Use option A.', model: 'sonnet' };
-const gemini: CouncilMember = { provider: 'gemini', status: 'succeeded', answer: 'Use option B.' };
+const antigravity: CouncilMember = { provider: 'antigravity', status: 'succeeded', answer: 'Use option B.' };
 const codex: CouncilMember = { provider: 'codex', status: 'failed', error: 'timed out' };
 const cursor: CouncilMember = { provider: 'cursor', status: 'cancelled' };
 
 describe('council-synthesis helpers', () => {
   it('succeededMembers only returns members with a real answer', () => {
-    expect(succeededMembers([claude, gemini, codex, cursor])).toEqual([claude, gemini]);
+    expect(succeededMembers([claude, antigravity, codex, cursor])).toEqual([claude, antigravity]);
   });
 
   it('absentMembers returns everyone without a completed answer', () => {
-    expect(absentMembers([claude, gemini, codex, cursor])).toEqual([codex, cursor]);
+    expect(absentMembers([claude, antigravity, codex, cursor])).toEqual([codex, cursor]);
   });
 
   it('treats a succeeded status with no answer text as absent (defensive)', () => {
@@ -42,7 +42,7 @@ describe('council-synthesis helpers', () => {
 
   describe('describeAbsentMembers', () => {
     it('returns an empty string when nothing is absent', () => {
-      expect(describeAbsentMembers([claude, gemini])).toBe('');
+      expect(describeAbsentMembers([claude, antigravity])).toBe('');
     });
 
     it('lists absent providers with their status/error', () => {
@@ -55,10 +55,10 @@ describe('council-synthesis helpers', () => {
 
   describe('buildAttributedContext', () => {
     it('emits a named delimiter block per succeeded provider with attribution attrs', () => {
-      const context = buildAttributedContext([claude, gemini]);
+      const context = buildAttributedContext([claude, antigravity]);
       expect(context).toContain('<council_answer provider="claude" model="sonnet">');
       expect(context).toContain('Use option A.');
-      expect(context).toContain('<council_answer provider="gemini">');
+      expect(context).toContain('<council_answer provider="antigravity">');
       expect(context).toContain('Use option B.');
     });
 
@@ -83,7 +83,7 @@ describe('council-synthesis helpers', () => {
 
   describe('buildProviderSynthesisPrompt', () => {
     it('includes the original question, the attributed context, and a synthesis instruction', () => {
-      const prompt = buildProviderSynthesisPrompt('What should we build?', [claude, gemini, codex]);
+      const prompt = buildProviderSynthesisPrompt('What should we build?', [claude, antigravity, codex]);
       expect(prompt).toContain('<council_question>');
       expect(prompt).toContain('What should we build?');
       expect(prompt).toContain('<council_answer provider="claude"');

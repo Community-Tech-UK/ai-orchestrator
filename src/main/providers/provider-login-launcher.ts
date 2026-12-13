@@ -72,18 +72,12 @@ const LOGIN_COMMANDS: Record<string, ProviderLoginCommand> = {
     command: 'agy',
     hint: 'Antigravity has no login subcommand — sign in through the prompts on first run, then quit the CLI.',
   },
-  gemini: {
-    provider: 'gemini',
-    command: 'gemini',
-    hint: 'Gemini CLI has no login subcommand — pick an auth method in the interactive prompts.',
-  },
   grok: { provider: 'grok', command: 'grok login' },
 };
 
 const PROVIDER_ALIASES: Record<string, string> = {
   'claude-cli': 'claude',
   'codex-cli': 'codex',
-  'gemini-cli': 'gemini',
 };
 
 /** Only ever letters, digits, spaces and `-_.` — asserted before shell embedding. */

@@ -20,7 +20,7 @@ describe('describeProcessCrash', () => {
   });
 
   it('offers the button the crash notice offers', () => {
-    expect(describeProcessCrash('gemini', 1, null).action).toBe('continue');
+    expect(describeProcessCrash('antigravity', 1, null).action).toBe('continue');
   });
 
   it('joins the hardened-mode advice on cleanly, without a stray full stop', () => {

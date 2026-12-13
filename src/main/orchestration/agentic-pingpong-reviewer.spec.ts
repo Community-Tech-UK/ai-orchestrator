@@ -294,7 +294,6 @@ describe('agenticPingPongReviewer', () => {
     detectionTestState.availableClis = [
       { name: 'claude', installed: true },
       { name: 'codex', installed: true },
-      { name: 'gemini', installed: true },
       { name: 'antigravity', installed: true },
       { name: 'grok', installed: true },
     ];

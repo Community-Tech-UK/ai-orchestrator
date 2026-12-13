@@ -518,7 +518,6 @@ export class HotModelSwitcher extends EventEmitter {
     if (name.includes('claude')) return 'claude';
     if (name.includes('codex') || name.includes('openai')) return 'codex';
     if (name.includes('antigravity')) return 'antigravity';
-    if (name.includes('gemini')) return 'gemini';
     if (name.includes('copilot')) return 'copilot';
     if (name.includes('cursor')) return 'cursor';
     if (name.includes('ollama')) return 'ollama';
@@ -593,8 +592,7 @@ class DefaultProviderTransformer implements ProviderTransformer {
           }
           break;
         case 'codex':
-        case 'gemini':
-          // OpenAI/Gemini format
+          // OpenAI format
           content = `[Tool Call: ${message.toolUse.toolName}]\n${JSON.stringify(message.toolUse.input, null, 2)}`;
           if (message.toolUse.output) {
             content += `\n[Tool Result]\n${message.toolUse.output}`;
@@ -640,11 +638,6 @@ class DefaultProviderTransformer implements ProviderTransformer {
       if (!adapted.includes('Format code')) {
         adapted += '\n\nFormat code blocks with appropriate language tags.';
       }
-    }
-
-    // Add Gemini-specific hints
-    if (targetProvider === 'gemini') {
-      // Gemini-specific adjustments if needed
     }
 
     return adapted.trim();

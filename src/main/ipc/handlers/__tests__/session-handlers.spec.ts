@@ -916,7 +916,7 @@ describe('session-handlers', () => {
           endedAt: Date.now(),
           workingDirectory: '/tmp/project',
           messageCount: 1,
-          firstUserMessage: 'Hey Gemini!',
+          firstUserMessage: 'Hey Copilot!',
           lastUserMessage: 'What model are you?',
           status: 'completed',
           originalInstanceId: 'instance-1',
@@ -928,7 +928,7 @@ describe('session-handlers', () => {
           {
             id: 'u1',
             type: 'user',
-            content: 'Hey Gemini, continue from where we left off.',
+            content: 'Hey Copilot, continue from where we left off.',
             timestamp: Date.now() - 3_000,
           },
           {
@@ -977,11 +977,11 @@ describe('session-handlers', () => {
 
       expect(mockInstanceManager.createInstance).toHaveBeenCalledTimes(2);
       expect(vi.mocked(mockInstanceManager.createInstance).mock.calls[0][0]).toMatchObject({
-        provider: 'gemini',
+        provider: 'copilot',
         resume: true,
       });
       expect(vi.mocked(mockInstanceManager.createInstance).mock.calls[1][0]).toMatchObject({
-        provider: 'gemini',
+        provider: 'copilot',
       });
       expect(mockMarkNativeResumeFailed).toHaveBeenCalledWith('entry-1');
       expect(mockDeleteInstanceOutput).toHaveBeenCalledExactlyOnceWith('resume-1');
@@ -997,14 +997,14 @@ describe('session-handlers', () => {
       }
       expect(lastMessage).toMatchObject({
         type: 'system',
-        content: expect.stringContaining('Previous Gemini CLI session could not be restored natively.'),
+        content: expect.stringContaining('Previous Copilot CLI session could not be restored natively.'),
       });
       // Verify typed metadata for restore fallback system message (Phase 1)
       const metadata = lastMessage.metadata as Record<string, unknown>;
       expect(metadata).toBeDefined();
       expect(metadata['isRestoreNotice']).toBe(true);
       expect(metadata['systemMessageKind']).toBe('restore-fallback');
-      expect(metadata['provider']).toBe('gemini');
+      expect(metadata['provider']).toBe('copilot');
       expect(metadata['originalSessionId']).toBe('legacy-session-1');
       expect(metadata['continuityInjectionQueued']).toBe(true);
       expect(typeof metadata['restoredMessageCount']).toBe('number');

@@ -39,8 +39,8 @@ describe('quotaSummaryWindow', () => {
   });
 
   it('falls back to the most used window for a provider with no preferred one', () => {
-    const snapshot = section('gemini', { windows: [win('gemini.a', 10), win('gemini.b', 70)] }).snapshot;
-    expect(quotaSummaryWindow(snapshot)?.id).toBe('gemini.b');
+    const snapshot = section('antigravity', { windows: [win('antigravity.a', 10), win('antigravity.b', 70)] }).snapshot;
+    expect(quotaSummaryWindow(snapshot)?.id).toBe('antigravity.b');
   });
 });
 

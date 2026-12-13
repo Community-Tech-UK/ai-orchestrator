@@ -91,7 +91,7 @@ describe('provider key handlers', () => {
     const payloads: unknown[] = [
       { tool: 'copilot', accountId: 'work', key: KEY, [KEY]: true },
       { tool: 'copilot', accountId: 'Not A Slug', key: KEY },
-      { tool: 'gemini', accountId: 'work', key: KEY },
+      { tool: 'antigravity', accountId: 'work', key: KEY },
       { tool: 'copilot', accountId: 'work', key: '' },
       { tool: 'copilot', accountId: 'work', key: KEY.padEnd(601, 'A') },
       { tool: 'copilot', accountId: 'work' },

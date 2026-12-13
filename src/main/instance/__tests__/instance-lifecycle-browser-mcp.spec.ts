@@ -264,7 +264,7 @@ describe('SpawnConfigBuilder — Browser Gateway MCP config', () => {
     expect(browserGatewayMocks.buildBrowserGatewayMcpConfigJson).not.toHaveBeenCalled();
   });
 
-  it.each(['claude', 'codex', 'copilot', 'gemini', 'cursor', 'grok', 'opencode'])('injects the current browser capability for %s launch and resumed session IDs', (provider) => {
+  it.each(['claude', 'codex', 'copilot', 'antigravity', 'cursor', 'grok', 'opencode'])('injects the current browser capability for %s launch and resumed session IDs', (provider) => {
     const builder = makeBuilder();
     for (const instanceId of ['PLACEHOLDER_LAUNCH', 'PLACEHOLDER_RESUME']) {
       expect(builder.getBrowserGatewayMcpOptions({ type: 'local' }, instanceId, provider))
@@ -386,15 +386,6 @@ describe('SpawnConfigBuilder — Browser Gateway MCP config', () => {
     expect(configs).toContain('{"mcpServers":{"orchestrator":{}}}');
     expect(configs).toContain('{"mcpServers":{"orchestrator-test":{}}}');
     expect(mcpInjectionMocks.buildBundle).toHaveBeenCalledWith('cursor', 'instance-cursor');
-  });
-
-  it('adds connector configs for Gemini local instances', () => {
-    const builder = makeBuilder();
-
-    const configs = builder.getMcpConfig({ type: 'local' }, 'instance-browser', 'gemini');
-
-    expect(configs).toContain('{"mcpServers":{"orchestrator-test":{}}}');
-    expect(mcpInjectionMocks.buildBundle).toHaveBeenCalledWith('gemini', 'instance-browser');
   });
 });
 

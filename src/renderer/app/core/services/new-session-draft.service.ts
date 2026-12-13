@@ -17,6 +17,7 @@ import {
   type DecodedLocalModelSelector,
 } from '../../../../shared/utils/local-model-selector';
 import { ProviderStateService, type ProviderType } from './provider-state.service';
+import { migrateRetiredProviderChoice, migrateRetiredProviderSelection } from '../../../../shared/utils/retired-gemini-provider';
 import { WorkspaceIpcService } from './ipc/workspace-ipc.service';
 import { ScratchDirectoryService } from './scratch-directory.service';
 import { seedProviderModelIntoKnownCatalog } from './provider-model-snapshot-seeding';
@@ -192,7 +193,7 @@ export class NewSessionDraftService {
       // last-used model for that provider (per-provider memory) before
       // falling back to the provider's primary. This makes
       // Copilot+Opus → Claude+Sonnet → Copilot restore Opus instead of
-      // resetting to gemini-3.1-pro-preview every time.
+      // resetting to the provider primary every time.
       let nextModel: string | null;
       const nextRuntimeTarget = provider === 'auto'
         ? draft.modelRuntimeTarget
@@ -587,7 +588,9 @@ export class NewSessionDraftService {
     }
   }
 
-  private hydrateDraft(draft: PersistedNewSessionDraft | undefined): NewSessionDraftState {
+  private hydrateDraft(saved: PersistedNewSessionDraft | undefined): NewSessionDraftState {
+    // A draft saved with the removed Gemini CLI picks up as Antigravity.
+    const draft = saved ? migrateRetiredProviderSelection(saved) : saved;
     const provider = this.isProviderType(draft?.provider) ? draft.provider : null;
     const rawModel = typeof draft?.model === 'string' ? draft.model.trim() : '';
     const persistedModel = rawModel.length > 0 ? rawModel : null;
@@ -829,7 +832,6 @@ export class NewSessionDraftService {
   private isProviderType(value: unknown): value is ProviderType {
     return value === 'claude' ||
       value === 'codex' ||
-      value === 'gemini' ||
       value === 'antigravity' ||
       value === 'copilot' ||
       value === 'cursor' ||
@@ -844,10 +846,8 @@ export class NewSessionDraftService {
     }
 
     if (value['kind'] === 'cli') {
-      return {
-        kind: 'cli',
-        provider: this.isProviderType(value['provider']) ? value['provider'] : undefined,
-      };
+      const provider = migrateRetiredProviderChoice(value['provider']);
+      return { kind: 'cli', provider: this.isProviderType(provider) ? provider : undefined };
     }
 
     if (

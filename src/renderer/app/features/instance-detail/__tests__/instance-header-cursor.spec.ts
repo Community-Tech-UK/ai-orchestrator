@@ -13,7 +13,7 @@ describe('InstanceHeaderComponent — cursor provider', () => {
 
   it('names the other providers with the one shared name', () => {
     expect(resolveHeaderProviderDisplayName('claude')).toBe('Claude');
-    expect(resolveHeaderProviderDisplayName('gemini')).toBe('Gemini');
+    expect(resolveHeaderProviderDisplayName('antigravity')).toBe('Antigravity');
     expect(resolveHeaderProviderDisplayName('codex')).toBe('Codex');
   });
 

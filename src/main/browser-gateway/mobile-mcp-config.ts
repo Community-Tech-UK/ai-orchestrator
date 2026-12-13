@@ -110,35 +110,6 @@ export function buildMobileMcpCodexConfigToml(options: MobileMcpConfigOptions): 
   return blocks.join('\n');
 }
 
-export function buildMobileMcpGeminiSettingsJson(options: MobileMcpConfigOptions): string | null {
-  const bridge = resolveMobileMcpBridgeSpec(options);
-  if (!bridge) {
-    return null;
-  }
-  const mcpServers: Record<string, unknown> = {
-    [serverNameOf(options)]: {
-      command: bridge.command,
-      args: bridge.args,
-      env: bridge.env,
-      timeout: TOOL_TIMEOUT_SEC * 1_000,
-      trust: false,
-    },
-  };
-  const maestro = resolveMaestroMcpBridgeSpec(options);
-  if (maestro) {
-    mcpServers[MAESTRO_SERVER_NAME] = {
-      command: maestro.command,
-      args: maestro.args,
-      env: maestro.env,
-      timeout: TOOL_TIMEOUT_SEC * 1_000,
-      trust: false,
-    };
-  }
-  return JSON.stringify({
-    mcpServers,
-  });
-}
-
 export function buildMobileMcpAcpMcpServers(options: MobileMcpConfigOptions): AcpMcpServerConfig[] {
   const bridge = resolveMobileMcpBridgeSpec(options);
   if (!bridge) {

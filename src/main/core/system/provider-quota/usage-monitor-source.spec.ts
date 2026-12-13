@@ -222,9 +222,9 @@ describe('UsageMonitorSource', () => {
 
   it('skips windows missing numeric used/limit', async () => {
     const src = makeSource({
-      json: { gemini: { windows: [{ label: 'bad' }, { label: 'ok', used: 5, limit: 10 }] } },
+      json: { antigravity: { windows: [{ label: 'bad' }, { label: 'ok', used: 5, limit: 10 }] } },
     });
-    const snap = await src.readProvider('gemini');
+    const snap = await src.readProvider('antigravity');
     expect(snap!.windows).toHaveLength(1);
     expect(snap!.windows[0].label).toBe('ok');
   });

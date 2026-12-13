@@ -17,9 +17,6 @@
  * - **codex**: NOT ENFORCED (prompt-only fallback). `CodexCliConfig` exposes
  *   sandbox/approval policy but no tool allow/deny list, and the app-server
  *   thread keeps one config for its lifetime.
- * - **gemini**: NOT ENFORCED (prompt-only fallback). `GeminiCliConfig` has no
- *   tool restriction knob. (Gemini CLI's `excludeTools` settings key is a
- *   future avenue — it would need a per-send settings rewrite.)
  * - **copilot / cursor / others**: NOT ENFORCED (prompt-only fallback). The
  *   copilot `-p` mode always passes `--allow-all-tools`; no deny list is
  *   plumbed.

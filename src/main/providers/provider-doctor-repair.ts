@@ -31,7 +31,6 @@ interface DiagnosisForRepair {
 export const INSTALL_COMMANDS: Record<string, string> = {
   'claude-cli': 'npm install -g @anthropic-ai/claude-code',
   'codex-cli': 'npm install -g @openai/codex',
-  'gemini-cli': 'npm install -g @google/gemini-cli',
   'antigravity': 'Install Antigravity from antigravity.google, then run `agy` once to sign in',
   'copilot': 'gh extension install github/gh-copilot  # or: npm install -g @github/copilot',
   'cursor': 'Install Cursor from https://cursor.sh and add cursor-agent to PATH',
@@ -45,7 +44,6 @@ export const INSTALL_COMMANDS: Record<string, string> = {
 const LOGIN_COMMANDS: Record<string, string> = {
   'claude-cli': 'claude auth login',
   'codex-cli': 'codex login',
-  'gemini-cli': 'gemini  # follow the interactive auth prompts',
   'opencode': 'opencode auth login',
   'anthropic-api': 'export ANTHROPIC_API_KEY=<your-key>',
 };

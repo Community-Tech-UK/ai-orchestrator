@@ -1,4 +1,5 @@
 import { providerName } from '../../shared/display-names';
+import { migrateRetiredProviderSelection } from '../../shared/utils/retired-gemini-provider';
 import { resolveCliType } from '../cli/adapters/adapter-factory';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { getKnownModelsForCli } from '../instance/lifecycle/create-validation-helpers';
@@ -28,7 +29,6 @@ const KNOWN_PROVIDERS = new Set([
   'auto',
   'claude',
   'codex',
-  'gemini',
   'antigravity',
   'copilot',
   'cursor',
@@ -68,11 +68,13 @@ export async function resolveMobileSessionPlan(params: {
 }): Promise<MobileSessionPlan> {
   const settings = getSettingsManager().getAll();
 
+  // A phone that has not updated may still ask for the removed Gemini CLI.
+  const picked = migrateRetiredProviderSelection({ provider: params.provider, model: params.model });
   const requested =
-    params.provider && KNOWN_PROVIDERS.has(params.provider)
-      ? (params.provider as SettingsCliType)
+    picked.provider && KNOWN_PROVIDERS.has(picked.provider)
+      ? (picked.provider as SettingsCliType)
       : 'auto';
-  const modelOverride = params.model?.trim() || undefined;
+  const modelOverride = picked.model?.trim() || undefined;
 
   const resolvedProvider = await resolveCliType(requested, settings.defaultCli);
 

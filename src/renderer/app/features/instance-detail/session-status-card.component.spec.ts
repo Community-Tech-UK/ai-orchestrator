@@ -151,7 +151,7 @@ describe('SessionStatusCardComponent', () => {
       expect(usageCard(root)).toBeNull();
     });
 
-    it.each(['codex', 'gemini', 'copilot'])('does not ask for a %s session, and says why', (provider) => {
+    it.each(['codex', 'antigravity', 'copilot'])('does not ask for a %s session, and says why', (provider) => {
       const root = render(session({ provider }));
       open(root);
       expect(usageCard(root)).toBeNull();

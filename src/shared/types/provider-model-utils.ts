@@ -69,7 +69,7 @@ function normalizeProviderModelNamespace(provider: string): string {
     case 'openai-compatible':
       return 'codex';
     case 'google':
-      return 'gemini';
+      return 'antigravity';
     default:
       return normalized;
   }
@@ -193,7 +193,7 @@ export function getPrimaryModelForProvider(provider: string): string | undefined
  * Normalize a model selection so stale cross-provider values do not leak into
  * a different CLI.
  *
- * Strict providers (Claude, Gemini, Grok) accept static or live-catalog model
+ * Strict providers (Claude, Grok) accept static or live-catalog model
  * ids; Antigravity accepts only labels agy currently lists.
  * Codex accepts any OpenAI/Codex-style model id because its list evolves
  * faster than our static allowlist.
@@ -226,8 +226,7 @@ export function normalizeModelForProvider(
   }
 
   switch (normalizedProvider) {
-    case 'claude':
-    case 'gemini': {
+    case 'claude': {
       const providerModels = getModelsForProvider(normalizedProvider);
       return providerModels.some((model) => model.id === normalizedModel)
         || isKnownCatalogModelForProvider(normalizedProvider, normalizedModel)
@@ -236,8 +235,8 @@ export function normalizeModelForProvider(
     }
     case 'antigravity':
       // agy exits 1 on a label it does not list, so a stale cross-provider id
-      // (a legacy `gemini-*` id inherited when a Gemini instance is normalized
-      // to antigravity) or a label agy has since dropped falls back to the
+      // (a legacy `gemini-*` id inherited from a saved Gemini choice that was
+      // moved to antigravity) or a label agy has since dropped falls back to the
       // default. Retired labels with a known successor were already mapped by
       // normalizeModelAliasForProvider above.
       return isAntigravityModelId(normalizedModel) ? normalizedModel : fallback;
@@ -351,7 +350,6 @@ export function getModelShortName(modelId: string, provider: string): string {
 const CLI_TO_PROVIDER_TYPE: Record<string, ProviderType> = {
   claude: 'claude-cli',
   codex: 'openai',
-  gemini: 'google',
   copilot: 'copilot',
   ollama: 'ollama',
   cursor: 'cursor',

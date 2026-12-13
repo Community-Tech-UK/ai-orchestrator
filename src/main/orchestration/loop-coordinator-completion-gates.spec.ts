@@ -569,10 +569,10 @@ describe('runFreshEyesReviewGate (WS-B9 exact reviewer coverage + per-angle cach
     });
     const shortfallReview: FreshEyesReviewer = async () => ({
       findings: [],
-      reviewersUsed: ['gemini'],
+      reviewersUsed: ['antigravity'],
       summary: 'one reviewer ran clean, one angle parse-failed',
       coverage: [
-        { angle: 'correctness', reviewerProvider: 'gemini', status: 'used', findingCount: 0, required: true },
+        { angle: 'correctness', reviewerProvider: 'antigravity', status: 'used', findingCount: 0, required: true },
         {
           angle: 'security', reviewerProvider: 'codex', status: 'parse_failed', findingCount: 0,
           required: true, activationReason: 'unparseable output',
@@ -604,10 +604,10 @@ describe('runFreshEyesReviewGate (WS-B9 exact reviewer coverage + per-angle cach
     });
     const fullCoverageReview: FreshEyesReviewer = async () => ({
       findings: [],
-      reviewersUsed: ['gemini'],
+      reviewersUsed: ['antigravity'],
       summary: 'clean',
       coverage: [
-        { angle: 'correctness', reviewerProvider: 'gemini', status: 'used', findingCount: 0, required: true },
+        { angle: 'correctness', reviewerProvider: 'antigravity', status: 'used', findingCount: 0, required: true },
         { angle: 'local-advisory', reviewerProvider: 'local-model', status: 'used', findingCount: 0, required: false },
       ],
     });
@@ -638,15 +638,15 @@ describe('runFreshEyesReviewGate (WS-B9 exact reviewer coverage + per-angle cach
     const state = makeState();
     const cacheAwareReview: FreshEyesReviewer = async (input) => {
       const keyInput = {
-        reviewerProvider: 'gemini', model: 'auto', angleId: 'correctness',
+        reviewerProvider: 'antigravity', model: 'auto', angleId: 'correctness',
         promptVersion: 'pv1', rulesHash: 'none', workHash: 'wh-unchanged',
       };
       const hit = input.reviewAngleCache?.lookup(keyInput);
       if (hit) {
         return {
-          findings: [], reviewersUsed: ['gemini'], summary: 'clean (reused)',
+          findings: [], reviewersUsed: ['antigravity'], summary: 'clean (reused)',
           coverage: [{
-            angle: 'correctness', reviewerProvider: 'gemini', status: 'cached',
+            angle: 'correctness', reviewerProvider: 'antigravity', status: 'cached',
             findingCount: 0, required: true, activationReason: hit.activationReason,
           }],
         };
@@ -654,7 +654,7 @@ describe('runFreshEyesReviewGate (WS-B9 exact reviewer coverage + per-angle cach
       input.reviewAngleCache?.store({
         ...keyInput,
         review: {
-          reviewerId: 'gemini', reviewType: 'structured',
+          reviewerId: 'antigravity', reviewType: 'structured',
           scores: {
             correctness: { reasoning: 'ok', score: 4, issues: [] },
             completeness: { reasoning: 'ok', score: 4, issues: [] },
@@ -665,8 +665,8 @@ describe('runFreshEyesReviewGate (WS-B9 exact reviewer coverage + per-angle cach
         },
       });
       return {
-        findings: [], reviewersUsed: ['gemini'], summary: 'clean (live)',
-        coverage: [{ angle: 'correctness', reviewerProvider: 'gemini', status: 'used', findingCount: 0, required: true }],
+        findings: [], reviewersUsed: ['antigravity'], summary: 'clean (live)',
+        coverage: [{ angle: 'correctness', reviewerProvider: 'antigravity', status: 'used', findingCount: 0, required: true }],
       };
     };
 

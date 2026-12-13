@@ -31,7 +31,7 @@ export const InstanceStatusSchema = z.enum([
   'failed',
   'terminated',
 ]);
-const InstanceCreateProviderSchema = z.enum(['auto', 'claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']);
+const InstanceCreateProviderSchema = z.enum(['auto', 'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']);
 const NodePlacementPrefsSchema = z.object({
   requiresBrowser: z.boolean().optional(),
   requiresAndroid: z.boolean().optional(),
@@ -40,7 +40,7 @@ const NodePlacementPrefsSchema = z.object({
   requiresGpu: z.boolean().optional(),
   preferPlatform: z.enum(['darwin', 'win32', 'linux']).optional(),
   preferNodeId: z.string().optional(),
-  requiresCli: z.enum(['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']).optional(),
+  requiresCli: z.enum(['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']).optional(),
   requiresOpenCodeMajor: z.union([z.literal(1), z.literal(2)]).optional(),
   requiresWorkingDirectory: z.string().min(1).max(4096).optional(),
 });
@@ -334,7 +334,7 @@ export const InstanceChangeAgentPayloadSchema = z.object({
 export type InstanceChangeAgentPayload = z.infer<typeof InstanceChangeAgentPayloadSchema>;
 
 /** Concrete provider targets for a cross-provider swap (no 'auto' sentinel). */
-export const InstanceChangeProviderSchema = z.enum(['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']);
+export const InstanceChangeProviderSchema = z.enum(['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']);
 
 export const InstanceChangeModelPayloadSchema = z.object({
   instanceId: InstanceIdSchema,

@@ -8,7 +8,7 @@ describe('watcherMenuItems', () => {
     expect(item).toMatchObject({ id: 'keep-session-going', label: 'Keep this session going without me', checked: true });
   });
 
-  it.each(['codex', 'gemini', 'copilot'])('offers nothing on a %s session, which the watcher never looks at', (provider) => {
+  it.each(['codex', 'antigravity', 'copilot'])('offers nothing on a %s session, which the watcher never looks at', (provider) => {
     expect(watcherMenuItems({ id: 'a', provider, parentId: null } as Parameters<typeof watcherMenuItems>[0], 'own-suggestions', vi.fn())).toEqual([]);
   });
 

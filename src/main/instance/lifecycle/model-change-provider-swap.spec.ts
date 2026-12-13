@@ -57,7 +57,7 @@ describe('mapReasoningEffortForProvider', () => {
   });
 
   it('drops the effort entirely for providers without reasoning support', () => {
-    expect(mapReasoningEffortForProvider('gemini', 'high')).toBeUndefined();
+    expect(mapReasoningEffortForProvider('antigravity', 'high')).toBeUndefined();
     expect(mapReasoningEffortForProvider('copilot', 'medium')).toBeUndefined();
   });
 });
@@ -78,11 +78,11 @@ describe('resolveSwapModel', () => {
   });
 
   it('falls back to the global default when nothing is remembered', () => {
-    expect(resolveSwapModel('gemini', undefined, settings)).toBe('opus');
+    expect(resolveSwapModel('antigravity', undefined, settings)).toBe('opus');
   });
 
   it('returns undefined (provider default) when no source supplies a model', () => {
-    expect(resolveSwapModel('gemini', undefined, { defaultModelByProvider: {}, defaultModel: '' })).toBeUndefined();
+    expect(resolveSwapModel('antigravity', undefined, { defaultModelByProvider: {}, defaultModel: '' })).toBeUndefined();
   });
 });
 
@@ -115,10 +115,10 @@ describe('resolveSwapModelWithSource (LT-016 provenance)', () => {
   });
 
   it('reports the global fallback as "global-default" — the case that must stay silent', () => {
-    // `gemini` has nothing remembered, so this falls through to the global
+    // `antigravity` has nothing remembered, so this falls through to the global
     // default, which is a Claude model id. Its later rejection by the target
     // provider is not a degraded user selection.
-    expect(resolveSwapModelWithSource('gemini', undefined, settings)).toEqual({
+    expect(resolveSwapModelWithSource('antigravity', undefined, settings)).toEqual({
       model: 'opus[1m]',
       source: 'global-default',
     });
@@ -126,7 +126,7 @@ describe('resolveSwapModelWithSource (LT-016 provenance)', () => {
 
   it('reports "provider-default" when no rung supplies a model', () => {
     expect(
-      resolveSwapModelWithSource('gemini', undefined, { defaultModelByProvider: {}, defaultModel: '' }),
+      resolveSwapModelWithSource('antigravity', undefined, { defaultModelByProvider: {}, defaultModel: '' }),
     ).toEqual({ model: undefined, source: 'provider-default' });
   });
 

@@ -25,8 +25,8 @@ describe('mapProviderTypeToQuotaId', () => {
     expect(mapProviderTypeToQuotaId('openai-compatible')).toBe('codex');
   });
 
-  it('maps google to "gemini"', () => {
-    expect(mapProviderTypeToQuotaId('google')).toBe('gemini');
+  it('maps google to "antigravity"', () => {
+    expect(mapProviderTypeToQuotaId('google')).toBe('antigravity');
   });
 
   it('maps copilot to "copilot"', () => {

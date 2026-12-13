@@ -89,8 +89,8 @@ describe('resolveMobileSessionPlan', () => {
   });
 
   it('a provider without an app-level default reports null thinking', async () => {
-    resolveCliType.mockResolvedValue('gemini');
-    const plan = await resolveMobileSessionPlan({ provider: 'gemini' });
+    resolveCliType.mockResolvedValue('antigravity');
+    const plan = await resolveMobileSessionPlan({ provider: 'antigravity' });
     expect(plan.reasoningEffort).toBeNull();
     expect(plan.reasoningEffortLabel).toBeNull();
   });
@@ -183,8 +183,8 @@ describe('resolveMobileSessionPlan', () => {
       listProfiles.mockReturnValue([profile('legacy', 'ClaudeSUAS', 0), profile('off-account', 'Off', 1, { enabled: false })]);
       expect((await resolveMobileSessionPlan({ provider: 'claude' })).account).toBeUndefined();
 
-      resolveCliType.mockResolvedValue('gemini');
-      expect((await resolveMobileSessionPlan({ provider: 'gemini' })).account).toBeUndefined();
+      resolveCliType.mockResolvedValue('antigravity');
+      expect((await resolveMobileSessionPlan({ provider: 'antigravity' })).account).toBeUndefined();
 
       resolveCliType.mockResolvedValue('opencode');
       listProfiles.mockReturnValue([profile('legacy', 'SuasMimo', 0), profile('comtechspare-f7a6', 'ComTechMimo', 1)]);

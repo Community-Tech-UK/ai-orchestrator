@@ -130,7 +130,7 @@ describe('resolveExecutionLocation', () => {
     it('asks for nothing when no account is named, or the tool is not Claude or Codex, or the placement is local', () => {
       const request = vi.fn(() => 'started' as const); setSignInRepairRequester(request);
       resolveExecutionLocation({ workingDirectory: '/repo', provider: 'codex', forceNodeId: 'pc' }, { getNode: () => node, selectNode: vi.fn() });
-      resolveExecutionLocation({ ...named, provider: 'gemini', forceNodeId: 'pc' }, { getNode: () => node, selectNode: vi.fn() });
+      resolveExecutionLocation({ ...named, provider: 'antigravity', forceNodeId: 'pc' }, { getNode: () => node, selectNode: vi.fn() });
       resolveExecutionLocation({ ...named, nodePlacement: {} }, { getNode: vi.fn(), selectNode: () => null });
       expect(request).not.toHaveBeenCalled();
     });

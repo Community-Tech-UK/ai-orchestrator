@@ -27,7 +27,7 @@ export function createInstanceDomain(
       yoloMode?: boolean;
       launchMode?: 'orchestrated' | 'interactive';
       agentId?: string;
-      provider?: 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'auto';
+      provider?: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'auto';
       model?: string;
       reasoningEffort?: ReasoningEffort | null;
       modelRuntimeTarget?: ModelRuntimeTarget;
@@ -50,7 +50,7 @@ export function createInstanceDomain(
       attachments?: unknown[];
       launchMode?: 'orchestrated' | 'interactive';
       agentId?: string;
-      provider?: 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'auto';
+      provider?: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'auto';
       model?: string;
       reasoningEffort?: ReasoningEffort | null;
       modelRuntimeTarget?: ModelRuntimeTarget;
@@ -346,7 +346,7 @@ export function createInstanceDomain(
       model?: string;
       reasoningEffort?: ReasoningEffort | null;
       modelRuntimeTarget?: ModelRuntimeTarget;
-      provider?: 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
+      provider?: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
     }): Promise<IpcResponse> => {
       return ipcRenderer.invoke(ch.INSTANCE_CHANGE_MODEL, payload);
     },

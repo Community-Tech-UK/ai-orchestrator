@@ -3,7 +3,7 @@
  *
  * `registerDefaultQuotaProbes()` is called once during main-process boot
  * (from `ipc-main-handler.ts`) to wire up every available probe. New probes
- * (codex, gemini, copilot) are added here as they're implemented.
+ * (codex, copilot) are added here as they're implemented.
  */
 
 import { getCliDetectionService } from '../../../cli/cli-detection';

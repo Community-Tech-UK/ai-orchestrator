@@ -77,7 +77,7 @@ describe('provider-login-launcher', () => {
 
   it('every login command stays within the shell-safe character set', () => {
     const safe = /^[A-Za-z0-9 ._-]+$/;
-    for (const provider of ['claude', 'codex', 'copilot', 'cursor', 'grok', 'opencode', 'antigravity', 'gemini']) {
+    for (const provider of ['claude', 'codex', 'copilot', 'cursor', 'grok', 'opencode', 'antigravity']) {
       const login = getProviderLoginCommand(provider);
       expect(login, provider).not.toBeNull();
       expect(safe.test(login!.command), `${provider}: ${login!.command}`).toBe(true);
@@ -88,7 +88,7 @@ describe('provider-login-launcher', () => {
     // Grok was missing here, so its Accounts "Sign in" button had nothing to
     // launch. Keep this list in step with ProviderId so the gap cannot recur.
     const providers: ProviderId[] = [
-      'claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode',
+      'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode',
     ];
     for (const provider of providers) {
       expect(getProviderLoginCommand(provider), provider).not.toBeNull();

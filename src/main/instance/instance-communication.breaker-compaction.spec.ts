@@ -24,13 +24,13 @@ function setup(mode: 'buffers-only' | 'native' | 'restart-with-summary' | 'resta
   const restart = mode === 'restart-with-summary' || mode === 'restart-refused';
   const instance = {
     id: `breaker-${mode}`, sessionId: 'fixture-session', providerSessionId: 'fixture-session',
-    provider: restart ? 'gemini' : 'claude', status: 'busy', parentId: null, agentId: 'build',
+    provider: restart ? 'antigravity' : 'claude', status: 'busy', parentId: null, agentId: 'build',
     restartEpoch: 0, adapterGeneration: 0, requestCount: 1, outputBuffer: [],
     contextUsage: { used: 1000, total: 1_000_000, percentage: 0.1 },
   } as unknown as Instance;
   const native = vi.fn(async () => true);
   const adapter = Object.assign(new EventEmitter(), {
-    getName: () => restart ? 'gemini-cli' : 'claude-cli',
+    getName: () => restart ? 'antigravity-cli' : 'claude-cli',
     getSessionId: () => instance.sessionId,
     ...(mode === 'native' ? { compactContext: native } : {}),
   }) as unknown as CliAdapter;

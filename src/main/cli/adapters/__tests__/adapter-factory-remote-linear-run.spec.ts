@@ -67,7 +67,7 @@ describe('adapter factory - a Linear run session on a worker node', () => {
       expect(mocks.sendRpc.mock.calls.map((call) => (call[2] as Record<string, unknown>)['linearRun'])).toEqual([true, true]);
     });
 
-    it.each(['codex', 'gemini', 'copilot', 'cursor', 'opencode', 'grok', 'antigravity'] as const)(
+    it.each(['codex', 'copilot', 'cursor', 'opencode', 'grok', 'antigravity'] as const)(
       'still refuses %s, which a worker cannot take Linear\'s tools from',
       (cliType) => {
         expect(() => createCliAdapter(cliType, baseOptions, remoteLocation)).toThrow(/can't be used for Linear tickets|only run on this Mac/);

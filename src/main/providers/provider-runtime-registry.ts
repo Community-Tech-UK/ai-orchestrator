@@ -291,8 +291,6 @@ export function normalizeDiagnosisProvider(provider: string): ProviderRuntimePro
       return 'claude';
     case 'codex-cli':
       return 'codex';
-    case 'gemini-cli':
-      return 'gemini';
     case 'anthropic-api':
       return 'anthropic-api';
     case 'copilot':

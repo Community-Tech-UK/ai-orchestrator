@@ -8,7 +8,7 @@ function makeResult(overrides: Partial<HeadlessReviewResult> = {}): HeadlessRevi
     startedAt: '2026-05-06T10:00:00.000Z',
     completedAt: '2026-05-06T10:00:01.000Z',
     reviewers: [
-      { provider: 'gemini', status: 'used' },
+      { provider: 'antigravity', status: 'used' },
       { provider: 'codex', model: 'gpt-5.4', status: 'skipped', reason: 'not available' },
     ],
     findings: [
@@ -32,7 +32,7 @@ describe('formatReviewJson', () => {
     const parsed = JSON.parse(formatReviewJson(makeResult())) as HeadlessReviewResult;
 
     expect(parsed.reviewers).toEqual([
-      { provider: 'gemini', status: 'used' },
+      { provider: 'antigravity', status: 'used' },
       { provider: 'codex', model: 'gpt-5.4', status: 'skipped', reason: 'not available' },
     ]);
     expect(parsed.findings[0]).toMatchObject({
@@ -44,13 +44,13 @@ describe('formatReviewJson', () => {
 
   it('formats infrastructure errors without throwing when optional fields are absent', () => {
     const parsed = JSON.parse(formatReviewJson(makeResult({
-      reviewers: [{ provider: 'gemini', status: 'failed', reason: 'CLI exited 1' }],
+      reviewers: [{ provider: 'antigravity', status: 'failed', reason: 'CLI exited 1' }],
       findings: [{ title: 'Review failed', body: 'No model output', severity: 'low', confidence: 0 }],
       infrastructureErrors: ['CLI exited 1'],
     }))) as HeadlessReviewResult;
 
     expect(parsed.reviewers[0]).toEqual({
-      provider: 'gemini',
+      provider: 'antigravity',
       status: 'failed',
       reason: 'CLI exited 1',
     });

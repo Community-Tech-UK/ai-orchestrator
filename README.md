@@ -23,7 +23,7 @@ A high-performance desktop application for managing, monitoring, and coordinatin
 
 - Node.js 24.22.1 (see `.nvmrc`)
 - npm 10+
-- At least one supported AI CLI installed and configured, such as Claude, Codex, Gemini/Antigravity, Copilot, or Cursor
+- At least one supported AI CLI installed and configured, such as Claude, Codex, Antigravity, Copilot, or Cursor
 
 ## Installation
 

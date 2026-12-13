@@ -27,7 +27,7 @@ describe('VerificationConfigStore', () => {
   });
 
   it('uses stored default CLI agents as the selected agents when loading preferences', () => {
-    const cliAgents: CliType[] = ['gemini', 'codex', 'copilot'];
+    const cliAgents: CliType[] = ['antigravity', 'codex', 'copilot'];
     localStorage.setItem('verification-store', JSON.stringify({
       defaultConfig: {
         ...DEFAULT_VERIFICATION_CONFIG,
@@ -41,7 +41,24 @@ describe('VerificationConfigStore', () => {
     configStore.loadStoredState();
 
     expect(stateService.state().defaultConfig.cliAgents).toEqual(cliAgents);
-    expect(stateService.state().selectedAgents).toEqual(['gemini']);
+    expect(stateService.state().selectedAgents).toEqual(['antigravity']);
+  });
+
+  it('reads saved preferences naming the removed Gemini CLI as Antigravity, without a duplicate', () => {
+    localStorage.setItem('verification-store', JSON.stringify({
+      defaultConfig: {
+        ...DEFAULT_VERIFICATION_CONFIG,
+        agentCount: 2,
+        cliAgents: ['gemini', 'antigravity', 'codex'],
+      },
+      selectedAgents: ['gemini'],
+      sessions: [],
+    }));
+
+    configStore.loadStoredState();
+
+    expect(stateService.state().defaultConfig.cliAgents).toEqual(['antigravity', 'codex']);
+    expect(stateService.state().selectedAgents).toEqual(['antigravity', 'codex']);
   });
 
   it('falls back to stored selected agents for older preferences without CLI agents', () => {

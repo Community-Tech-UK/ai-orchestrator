@@ -40,11 +40,11 @@ describe('mcp-multi-provider schemas', () => {
       .toBe(true);
   });
 
-  it('accepts Gemini and Cursor connector injection without accepting Cursor file settings', () => {
-    expect(McpInjectionTargetsPayloadSchema.safeParse({ serverId: 'x', providers: ['gemini', 'cursor'] }).success)
+  it('accepts Copilot and Cursor connector injection without accepting Cursor file settings', () => {
+    expect(McpInjectionTargetsPayloadSchema.safeParse({ serverId: 'x', providers: ['copilot', 'cursor'] }).success)
       .toBe(true);
     expect(OrchestratorMcpServerUpsertSchema.safeParse({
-      name: 'connector', transport: 'stdio', command: 'PLACEHOLDER_COMMAND', injectInto: ['gemini', 'cursor'],
+      name: 'connector', transport: 'stdio', command: 'PLACEHOLDER_COMMAND', injectInto: ['copilot', 'cursor'],
     }).success).toBe(true);
   });
 

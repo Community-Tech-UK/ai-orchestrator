@@ -47,12 +47,12 @@ describe('buildGoalLoopStartConfig', () => {
     const config = buildGoalLoopStartConfig({
       objective: 'Fix the renderer startup bug',
       workspaceCwd: '/work/project',
-      provider: 'gemini',
+      provider: 'antigravity',
     });
 
     expect(config.initialPrompt).toBe('Fix the renderer startup bug');
     expect(config.workspaceCwd).toBe('/work/project');
-    expect(config.provider).toBe('gemini');
+    expect(config.provider).toBe('antigravity');
     expect(config.goalIntent).toBe('implementation');
     expect(config.completion?.mode).toBe('gated');
     expect(config.completion?.verifyCommand).toBe('');

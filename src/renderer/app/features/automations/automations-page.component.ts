@@ -475,7 +475,6 @@ export class AutomationsPageComponent {
   readonly modelPickerProviders = computed<PickerProvider[]>(() => [
     'claude',
     'codex',
-    'gemini',
     'antigravity',
     'copilot',
     'cursor',

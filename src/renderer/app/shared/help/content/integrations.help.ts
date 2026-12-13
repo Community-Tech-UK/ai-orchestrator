@@ -26,7 +26,7 @@ export const MCP_HELP: HelpEntry = {
     {
       kind: 'list', heading: 'Where these settings apply',
       items: [
-        'Connectors: Harness supplies them to selected local Claude, Codex, Gemini, Copilot, Cursor, Grok and OpenCode sessions.',
+        'Connectors: Harness supplies them to selected local Claude, Codex, Antigravity, Copilot, Cursor, Grok and OpenCode sessions.',
         'Workspace: connectors belong to one project folder and AI tool.',
         'The AI tool tabs show its own settings files. User settings can be edited here; project and managed settings are read-only.',
         'Antigravity, the direct Anthropic API, and sessions on remote computers do not receive Harness connectors.',

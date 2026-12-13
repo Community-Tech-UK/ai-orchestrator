@@ -1073,9 +1073,9 @@ describe('ProviderAccountsTabComponent — MiMo accounts', () => {
       const fixture = await render();
       const root = fixture.nativeElement as HTMLElement;
       const rows = Array.from(root.querySelectorAll<HTMLElement>('.sign-in-row'));
-      expect(rows.map((row) => row.getAttribute('data-provider'))).toEqual(['gemini', 'antigravity', 'cursor', 'grok']);
+      expect(rows.map((row) => row.getAttribute('data-provider'))).toEqual(['antigravity', 'cursor', 'grok']);
       expect(rows.map((row) => row.querySelector('strong')?.textContent?.trim())).toEqual([
-        'Gemini', 'Antigravity', 'Cursor', 'Grok',
+        'Antigravity', 'Cursor', 'Grok',
       ]);
       expect(rows.every((row) => row.querySelector('button')?.textContent?.trim() === 'Sign in')).toBe(true);
       fixture.destroy();

@@ -774,7 +774,7 @@ vi.mock('../../../shared/utils/id-generator', () => ({
   generateToken: vi.fn(() => `token-${++idCounter}`),
   generateTimestampedId: vi.fn(() => `ts-${++idCounter}`),
   generateOrchestrationId: vi.fn((type: string) => `${type}-${++idCounter}`),
-  INSTANCE_ID_PREFIXES: { claude: 'c', gemini: 'g', codex: 'x', copilot: 'p', generic: 'i' },
+  INSTANCE_ID_PREFIXES: { claude: 'c', codex: 'x', copilot: 'p', generic: 'i' },
   ORCHESTRATION_ID_PREFIXES: { debate: 'd', consensus: 'n', verification: 'v', worktree: 'w' },
 }));
 
@@ -1014,7 +1014,6 @@ describe('InstanceManager', () => {
     mockGetDefaultModelForCli.mockImplementation((provider: string) => {
       if (provider === 'claude') return 'opus';
       if (provider === 'codex') return 'gpt-5.3-codex';
-      if (provider === 'gemini') return 'gemini-3.1-pro-preview';
       return 'auto';
     });
     mockGetProviderModelContextWindow.mockReset();
@@ -1055,10 +1054,10 @@ describe('InstanceManager', () => {
 
   it.each(['accepted', 'accepted-observer-throws', 'late-park', 'known-limit-after-original-dispatch'] as const)(
     'acknowledges only the confirmed fresh-restart package: %s', async (mode) => {
-      mockAdapterName = 'gemini-cli';
+      mockAdapterName = 'antigravity-cli';
       const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
       await instance.readyPromise;
-      instance.provider = 'gemini';
+      instance.provider = 'antigravity';
       instance.currentModel = 'inert-model';
       const limits = getInstanceProviderLimitHandler();
       const ledger = new ProviderLimitLedger(getBoundaryDb());
@@ -1076,7 +1075,7 @@ describe('InstanceManager', () => {
         },
         getQuotaSnapshot: () => null,
         getWorkspaceCwd: () => TEST_WORKING_DIR,
-        getProviderModel: () => ({ provider: 'gemini', model: 'inert-model' }),
+        getProviderModel: () => ({ provider: 'antigravity', model: 'inert-model' }),
         providerLimitLedger: ledger,
         scheduleResume: ({ request }) => {
           schedules.push(request.resumePrompt ?? '');
@@ -1105,7 +1104,7 @@ describe('InstanceManager', () => {
           // limit then remains authoritative across the real fresh restart.
           if (mode === 'known-limit-after-original-dispatch') {
             ledger.record({
-              provider: 'gemini', model: 'inert-model', detectedAt: Date.now(),
+              provider: 'antigravity', model: 'inert-model', detectedAt: Date.now(),
               resumeAt: Date.now() + 60_000, source: 'inert concurrent limit evidence',
               instanceId: instance.id,
             });
@@ -1169,7 +1168,7 @@ describe('InstanceManager', () => {
   );
   it.each(['native', 'manual', 'native-fallback', 'restart-rejected'] as const)(
     'preserves completed transport and internal result: %s', async mode => {
-      mockAdapterName = 'gemini-cli';
+      mockAdapterName = 'antigravity-cli';
       const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
       await instance.readyPromise;
       const rendererEvents: unknown[] = [];

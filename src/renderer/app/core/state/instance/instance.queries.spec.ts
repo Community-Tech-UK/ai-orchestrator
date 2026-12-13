@@ -108,7 +108,7 @@ describe('InstanceQueries', () => {
     }));
     // Zero-cost instance must not appear.
     stateService.addInstance(createInstance({
-      id: 'g1', provider: 'gemini',
+      id: 'g1', provider: 'antigravity',
       contextUsage: { used: 0, total: 200000, percentage: 0, costEstimate: 0 },
     }));
 

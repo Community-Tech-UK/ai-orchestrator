@@ -40,7 +40,7 @@ interface LimitRow {
 
 /** One row each. Rows are named for the account the usage belongs to, so OpenCode's reads "MiMo". */
 const PROVIDERS: { id: ProviderId; label: string }[] = (
-  ['claude', 'codex', 'gemini', 'copilot', 'cursor', 'grok', 'opencode'] as const
+  ['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'] as const
 ).map((id) => ({ id, label: accountFamilyName(id) }));
 
 const INTERVAL_OPTIONS: IntervalOption[] = [
@@ -54,7 +54,6 @@ const INTERVAL_OPTIONS: IntervalOption[] = [
 const LIMIT_UNAVAILABLE_TEXT: Record<ProviderId, string> = {
   claude: `${providerToolName('claude')} does not expose numeric limits when run outside its interactive terminal. Sign-in status is available but exact request counts are not.`,
   codex: `${providerToolName('codex')} does not report account-level limits from the command line. Only your sign-in method is available here.`,
-  gemini: `${providerToolName('gemini')} does not expose quota numbers in a background check — those figures are only available inside an interactive session.`,
   antigravity: `${providerToolName('antigravity')} (agy) does not expose quota numbers from a background check — usage figures are only available inside an interactive session.`,
   copilot: `${providerToolName('copilot')} does not report account limits outside an active coding session. Sign-in status is available but usage totals are not.`,
   cursor: `${providerName('cursor')} usage is available when Harness can read Cursor’s macOS Keychain session token, or when the standalone token-usage-monitor has written a fresh snapshot.`,
@@ -152,7 +151,7 @@ export class ProviderQuotaSettingsTabComponent implements OnInit {
   readonly intervalOptions = INTERVAL_OPTIONS;
 
   readonly intervals = signal<Record<ProviderId, number>>({
-    claude: 0, codex: 0, gemini: 0, antigravity: 0, copilot: 0, cursor: 0, grok: 0, opencode: 0,
+    claude: 0, codex: 0, antigravity: 0, copilot: 0, cursor: 0, grok: 0, opencode: 0,
   });
 
   readonly lastWarning = this.store.lastWarning;

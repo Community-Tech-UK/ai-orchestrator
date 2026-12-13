@@ -56,7 +56,8 @@ function inferProviderFromModel(model: unknown): Instance['provider'] | undefine
     return undefined;
   }
 
-  if (normalized.startsWith('gemini')) return 'gemini';
+  // Gemini models run on Antigravity.
+  if (normalized.startsWith('gemini')) return 'antigravity';
   if (normalized.startsWith('copilot')) return 'copilot';
   if (
     normalized.startsWith('gpt-')
@@ -87,7 +88,6 @@ function inferProviderFromIdentifier(value: unknown): Instance['provider'] | und
     return undefined;
   }
 
-  if (normalized.startsWith('gemini-')) return 'gemini';
   if (normalized.startsWith('codex-')) return 'codex';
   if (normalized.startsWith('copilot-')) return 'copilot';
   if (normalized.startsWith('claude-')) return 'claude';
@@ -99,7 +99,6 @@ function inferProviderFromIdentifier(value: unknown): Instance['provider'] | und
 function isInstanceProvider(value: unknown): value is Instance['provider'] {
   return value === 'claude'
     || value === 'codex'
-    || value === 'gemini'
     || value === 'antigravity'
     || value === 'copilot'
     || value === 'ollama'

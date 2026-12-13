@@ -159,8 +159,8 @@ describe('MessageFormatService', () => {
     it('uses the provider recorded on the message when the caller passes none', () => {
       expect(service.getCompactionLabel({
         ...selfManaged,
-        metadata: { ...selfManaged.metadata, provider: 'gemini' },
-      })).toBe('Gemini compacted its own context (was 88%)');
+        metadata: { ...selfManaged.metadata, provider: 'antigravity' },
+      })).toBe('Antigravity compacted its own context (was 88%)');
     });
 
     it('keeps saying Codex when nothing names a provider, because only Codex emits these shapes', () => {

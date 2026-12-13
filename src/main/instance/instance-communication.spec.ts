@@ -2436,8 +2436,8 @@ describe('InstanceCommunicationManager', () => {
     const afterOutputSettles = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
 
     it('lets the send recover when its process rejects with only an exit code', async () => {
-      const adapter = new FakeAdapter('gemini-cli');
-      printOverflowThen(adapter, () => Promise.reject(new Error('Gemini exited with code 1')));
+      const adapter = new FakeAdapter('antigravity-cli');
+      printOverflowThen(adapter, () => Promise.reject(new Error('Antigravity exited with code 1')));
       adapter.sendInput.mockResolvedValueOnce(undefined);
       const compactContext = vi.fn().mockResolvedValue(undefined);
       const execManager = createExecManager(adapter, compactContext);
@@ -2463,18 +2463,18 @@ describe('InstanceCommunicationManager', () => {
     });
 
     it('stops the instance when the printed overflow cannot be recovered', async () => {
-      const adapter = new FakeAdapter('gemini-cli');
-      printOverflowThen(adapter, () => Promise.reject(new Error('Gemini exited with code 1')));
+      const adapter = new FakeAdapter('antigravity-cli');
+      printOverflowThen(adapter, () => Promise.reject(new Error('Antigravity exited with code 1')));
       const execManager = createExecManager(adapter);
 
-      await expect(execManager.sendInput(instance.id, 'summarize the workspace')).rejects.toThrow('Gemini exited with code 1');
+      await expect(execManager.sendInput(instance.id, 'summarize the workspace')).rejects.toThrow('Antigravity exited with code 1');
 
       expect(instance.status).toBe('error');
       expect(instance.outputBuffer.filter(isStopNotice)).toHaveLength(1);
     });
 
     it('stops the instance when the send still succeeds after printing an overflow', async () => {
-      const adapter = new FakeAdapter('gemini-cli');
+      const adapter = new FakeAdapter('antigravity-cli');
       printOverflowThen(adapter, () => Promise.resolve());
       const execManager = createExecManager(adapter, vi.fn().mockResolvedValue(undefined));
 
@@ -2511,7 +2511,7 @@ describe('InstanceCommunicationManager', () => {
     });
 
     it('lets the error event recover on the reply where the CLI assigns its own session id', async () => {
-      const adapter = new FakeAdapter('gemini-cli');
+      const adapter = new FakeAdapter('antigravity-cli');
       printOverflowThen(adapter, async () => {
         await afterOutputSettles();
         adapter.emit('error', new Error(overflowText));
@@ -2530,7 +2530,7 @@ describe('InstanceCommunicationManager', () => {
     });
 
     it('keeps a successful send successful when the lifecycle refuses the overflow stop', async () => {
-      const adapter = new FakeAdapter('gemini-cli');
+      const adapter = new FakeAdapter('antigravity-cli');
       printOverflowThen(adapter, () => Promise.resolve());
       const transitionState = vi.fn((target: Instance, status: Instance['status']) => {
         if (status === 'error') throw new IllegalTransitionError(target.status, status);
@@ -2553,7 +2553,7 @@ describe('InstanceCommunicationManager', () => {
     });
 
     it('never resends a delivered message when the overflow stop fails unexpectedly', async () => {
-      const adapter = new FakeAdapter('gemini-cli');
+      const adapter = new FakeAdapter('antigravity-cli');
       printOverflowThen(adapter, () => Promise.resolve());
       const transitionState = vi.fn((target: Instance, status: Instance['status']) => {
         if (status === 'error') throw new Error('state-update listener failed');
@@ -2569,7 +2569,7 @@ describe('InstanceCommunicationManager', () => {
     });
 
     it('finishes the stop when a status listener fails after the instance already stopped', async () => {
-      const adapter = new FakeAdapter('gemini-cli');
+      const adapter = new FakeAdapter('antigravity-cli');
       const transitionState = vi.fn((target: Instance, status: Instance['status']) => {
         target.status = status;
         // The lifecycle sets the status before notifying listeners; one fails.
@@ -2589,7 +2589,7 @@ describe('InstanceCommunicationManager', () => {
     });
 
     it('claims no stop when the status change fails without stopping the instance', async () => {
-      const adapter = new FakeAdapter('gemini-cli');
+      const adapter = new FakeAdapter('antigravity-cli');
       const transitionState = vi.fn((target: Instance, status: Instance['status']) => {
         if (status === 'error') throw new Error('state machine unavailable');
         target.status = status;
@@ -2606,20 +2606,20 @@ describe('InstanceCommunicationManager', () => {
     });
 
     it('keeps the provider error when the overflow stop fails before rethrowing a failed send', async () => {
-      const adapter = new FakeAdapter('gemini-cli');
-      printOverflowThen(adapter, () => Promise.reject(new Error('Gemini exited with code 1')));
+      const adapter = new FakeAdapter('antigravity-cli');
+      printOverflowThen(adapter, () => Promise.reject(new Error('Antigravity exited with code 1')));
       const transitionState = vi.fn((target: Instance, status: Instance['status']) => {
         if (status === 'error') throw new Error('state machine unavailable');
         target.status = status;
       });
       const execManager = createExecManager(adapter, undefined, transitionState);
 
-      await expect(execManager.sendInput(instance.id, 'summarize the workspace')).rejects.toThrow('Gemini exited with code 1');
+      await expect(execManager.sendInput(instance.id, 'summarize the workspace')).rejects.toThrow('Antigravity exited with code 1');
       expect(adapter.sendInput).toHaveBeenCalledTimes(1);
     });
 
     it('shows the overflow without a stop notice when the lifecycle refuses an immediate stop', async () => {
-      const adapter = new FakeAdapter('gemini-cli');
+      const adapter = new FakeAdapter('antigravity-cli');
       const transitionState = vi.fn((target: Instance, status: Instance['status']) => {
         if (status === 'error') throw new IllegalTransitionError(target.status, status);
         target.status = status;
@@ -2636,17 +2636,17 @@ describe('InstanceCommunicationManager', () => {
     });
 
     it('leaves a printed overflow alone once the user has stopped the send', async () => {
-      const adapter = new FakeAdapter('gemini-cli');
+      const adapter = new FakeAdapter('antigravity-cli');
       const controller = new AbortController();
       printOverflowThen(adapter, async () => {
         controller.abort();
-        throw new Error('Gemini exited with code 1');
+        throw new Error('Antigravity exited with code 1');
       });
       const compactContext = vi.fn().mockResolvedValue(undefined);
       const execManager = createExecManager(adapter, compactContext);
 
       await expect(execManager.sendInput(instance.id, 'summarize the workspace', undefined, undefined, { signal: controller.signal }))
-        .rejects.toThrow('Gemini exited with code 1');
+        .rejects.toThrow('Antigravity exited with code 1');
 
       // A stopped send owns neither recovery nor the stop: no compact, no retry.
       expect(compactContext).not.toHaveBeenCalled();
@@ -2656,7 +2656,7 @@ describe('InstanceCommunicationManager', () => {
     });
 
     it('stops at once when the overflow arrives with no send in flight', () => {
-      const adapter = new FakeAdapter('gemini-cli');
+      const adapter = new FakeAdapter('antigravity-cli');
       createExecManager(adapter, vi.fn().mockResolvedValue(undefined));
 
       adapter.emit('output', createMessage('error', overflowText));
@@ -2667,7 +2667,7 @@ describe('InstanceCommunicationManager', () => {
   });
 
   it('compacts and retries when sendInput throws a provider-specific context overflow', async () => {
-    const adapter = new FakeAdapter('gemini-cli');
+    const adapter = new FakeAdapter('antigravity-cli');
     adapter.sendInput
       .mockRejectedValueOnce(new Error('The input token count (201,000) exceeds the maximum number of tokens allowed (200,000).'))
       .mockResolvedValueOnce(undefined);
@@ -4647,7 +4647,7 @@ describe('provider-limit park on thrown sendInput errors', () => {
   });
 
   it('leaves the thrown-overflow compaction path untouched when both are wired', async () => {
-    const adapter = new FakeAdapter('gemini-cli');
+    const adapter = new FakeAdapter('antigravity-cli');
     adapter.sendInput
       .mockRejectedValueOnce(new Error('The input token count (201,000) exceeds the maximum number of tokens allowed (200,000).'))
       .mockResolvedValueOnce(undefined);

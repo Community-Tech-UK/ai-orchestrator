@@ -236,7 +236,7 @@ describe('LoopCoordinator fresh-eyes review — behaviour at completion', () => 
             evidenceClass: 'deterministic-gate',
           },
         ],
-        reviewersUsed: ['gemini'],
+        reviewersUsed: ['antigravity'],
         summary: 'one critical finding',
       },
       completedRenameFile: 'plan_completed.md',
@@ -259,7 +259,7 @@ describe('LoopCoordinator fresh-eyes review — behaviour at completion', () => 
           // `loop-coordinator-completion-gates.spec.ts`).
           {
             title: 'Auth bypass in handler',
-            body: 'gemini phrasing',
+            body: 'antigravity phrasing',
             severity: 'critical',
             file: 'src/auth.ts',
             confidence: 0.8,
@@ -283,7 +283,7 @@ describe('LoopCoordinator fresh-eyes review — behaviour at completion', () => 
             evidenceClass: 'deterministic-gate',
           },
         ],
-        reviewersUsed: ['gemini', 'codex'],
+        reviewersUsed: ['antigravity', 'codex'],
         summary: 'two issues, one corroborated',
       },
       completedRenameFile: 'plan_completed.md',
@@ -297,7 +297,7 @@ describe('LoopCoordinator fresh-eyes review — behaviour at completion', () => 
     // higher-confidence representative body.
     expect(msg).toContain('1. [CRITICAL] Auth bypass in handler (src/auth.ts) [flagged 2 times]');
     expect(msg).toContain('codex phrasing');
-    expect(msg).not.toContain('gemini phrasing');
+    expect(msg).not.toContain('antigravity phrasing');
     // The high finding is listed after the critical one.
     expect(msg).toContain('2. [HIGH] Unhandled promise rejection');
     expect(msg.indexOf('[CRITICAL]')).toBeLessThan(msg.indexOf('[HIGH]'));
@@ -314,7 +314,7 @@ describe('LoopCoordinator fresh-eyes review — behaviour at completion', () => 
             confidence: 0.7,
           },
         ],
-        reviewersUsed: ['gemini'],
+        reviewersUsed: ['antigravity'],
         summary: 'low-severity only',
       },
       completedRenameFile: 'plan_completed.md',
@@ -328,7 +328,7 @@ describe('LoopCoordinator fresh-eyes review — behaviour at completion', () => 
     coordinator.setVerificationRunReader({ listForLoop: () => [] });
 
     const r = await runOneIterationAttempt({
-      reviewResult: { findings: [], reviewersUsed: ['gemini'], summary: 'clean' },
+      reviewResult: { findings: [], reviewersUsed: ['antigravity'], summary: 'clean' },
       completedRenameFile: 'plan_completed.md',
     });
 
@@ -344,7 +344,7 @@ describe('LoopCoordinator fresh-eyes review — behaviour at completion', () => 
     });
 
     const r = await runOneIterationAttempt({
-      reviewResult: { findings: [], reviewersUsed: ['gemini'], summary: 'clean' },
+      reviewResult: { findings: [], reviewersUsed: ['antigravity'], summary: 'clean' },
       completedRenameFile: 'plan_completed.md',
     });
 

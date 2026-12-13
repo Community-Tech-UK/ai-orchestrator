@@ -10,12 +10,10 @@ import { providerToolName } from '../display-names';
  * and verification fan-outs, and the ping-pong reviewer pool). It is deliberately
  * wider than `REMOTE_REVIEWER_PROVIDER_IDS`, which covers reviewers only.
  *
- * Ids are the CLI detection names, NOT the reviewer vocabulary — `gemini` and
- * `antigravity` are separate CLIs here (`gemini` vs `agy`) and are never folded
- * together, so excluding one does not exclude the other.
+ * Ids are the CLI detection names, not the reviewer vocabulary.
  */
 export const AUTOMATION_PROVIDER_IDS = [
-  'claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode', 'ollama',
+  'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode', 'ollama',
 ] as const;
 
 export type AutomationProviderId = typeof AUTOMATION_PROVIDER_IDS[number];

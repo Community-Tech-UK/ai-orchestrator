@@ -56,7 +56,6 @@ import { errorFromIdentity, errorMessageText } from '../util/error-utils';
 import { getWorkAdmission } from '../work-admission/work-admission';
 import { runHelperStartup } from '../work-admission/helper-startup';
 import { ownedByEngine } from '../work-admission/engine-ownership';
-import { geminiHelperRefusal } from '../providers/gemini-retirement-record';
 import { memberProfileIdOf } from '../../shared/utils/mobile-profile-stamp';
 import { LINEAR_HELPER_MESSAGE_REFUSAL, reachesLinearTools } from '../../shared/utils/linear-run-session';
 import {
@@ -263,9 +262,8 @@ export class InstanceOrchestrationManager {
           return;
         }
 
-        // A request that cannot be honoured (hardened mode it cannot have, or Gemini after Google retired the sign-in
-        // here) is refused before anything is created.
-        const refusal = hardenedChildRefusal(command, parent) ?? geminiHelperRefusal(command, parent);
+        // A request that cannot be honoured (a hardened mode it cannot have) is refused before anything is created.
+        const refusal = hardenedChildRefusal(command, parent);
         if (refusal) { this.orchestration.notifyError(parentId, `Cannot spawn child: ${refusal}`); return; }
 
         // Check max total instances limit

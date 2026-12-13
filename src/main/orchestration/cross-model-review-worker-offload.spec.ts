@@ -4,40 +4,19 @@ import { CrossModelReviewService } from './cross-model-review-service';
 import type { ReviewDispatchRequest } from './cross-model-review.types';
 import { ProviderRuntimeService } from '../providers/provider-runtime-service';
 import { ClaudeCliAdapter } from '../cli/adapters/claude-cli-adapter';
-import { CliAdapterWorkerProxy } from '../cli/spawn-worker/cli-adapter-worker-proxy';
-import type { CliSpawnGatewayPort, SpawnInstanceRequest } from '../cli/spawn-worker/cli-spawn-worker-gateway';
 import type { ProviderRuntimeRegistry } from '../providers/provider-runtime-registry';
 import type { UnifiedSpawnOptions } from '../cli/adapters/adapter-factory.types';
-import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/types/settings.types';
 
 /**
  * The actual Claude cross-model reviewer's dispatch contract, end to end:
- * `CrossModelReviewService.executeOneReview` → `ProviderRuntimeService` (with
- * spawn-worker offload ENABLED) → the adapter the runtime selects → the argv
- * that adapter actually spawns.
+ * `CrossModelReviewService.executeOneReview` → `ProviderRuntimeService` → the
+ * adapter the runtime creates → the argv that adapter actually spawns.
  *
- * History, because the routing half of this contract changed under it:
- *
- * 1. When F4 (the eight-turn backstop) was repaired, the runtime offloaded
- *    Claude to `CliAdapterWorkerProxy`, so this spec proved the caller's
- *    `maxTurns: 8` / `maxBudgetUsd: 1` survived into the worker gateway's
- *    dispatched argv.
- * 2. Phase 2 step 4g (its fresh-review finding "Claude opt-in worker policy/
- *    accounting bypass") deliberately kept every Claude session on the
- *    canonical adapter path until the worker has parity: the worker proxy
- *    launches the provider binary directly and cannot apply the adapter
- *    factory's review policy, Seatbelt refusal or per-turn usage ledger.
- *    `provider-runtime-service.spawn-worker.spec.ts` pins that gate, including
- *    a read-only Claude review case.
- *
- * So the dispatched argv is now built by the canonical Claude adapter (its
- * `--max-turns` backstop is also pinned unit-level in `claude-cli-adapter.spec.ts`
- * and `claude-cli-argv-builder.spec.ts`, and the worker forwarding in
- * `cli-adapter-worker-args.spec.ts`). What only this spec can pin is the whole
- * chain from the real reviewer caller: the resolved caps reach the runtime's
- * adapter creation, they survive into the argv the adapter spawns, and the
- * reviewer never leaks onto the spawn-worker proxy even with the offload
- * setting enabled.
+ * The `--max-turns` backstop is also pinned unit-level in
+ * `claude-cli-adapter.spec.ts` and `claude-cli-argv-builder.spec.ts`. What only
+ * this spec can pin is the whole chain from the real reviewer caller: the
+ * resolved caps reach the runtime's adapter creation and survive into the argv
+ * the adapter spawns.
  */
 const state = vi.hoisted(() => {
   const verdict = JSON.stringify({
@@ -86,7 +65,7 @@ vi.mock('../cli/adapters/adapter-factory', async importOriginal => {
   };
 });
 // External account/configuration seams are isolated; the real review caller,
-// runtime selection, adapter factory, argument builder and parser all execute.
+// adapter factory, argument builder and parser all execute.
 vi.mock('../instance/lifecycle/provider-route-preflight', () => ({
   attachProviderRoutes: async (_cli: string, options: UnifiedSpawnOptions) => options,
 }));
@@ -95,7 +74,6 @@ vi.mock('../cli/adapters/claude-env-pack', async importOriginal => ({
   ...await importOriginal<typeof import('../cli/adapters/claude-env-pack')>(),
   resolveClaudeDebugLogging: () => false,
 }));
-vi.mock('../cli/spawn-worker/cli-spawn-worker-gateway', () => ({ getCliSpawnWorkerGateway: () => { throw new Error('Real worker gateway forbidden by fixture'); } }));
 vi.mock('../core/config/settings-manager', () => ({
   getSettingsManager: () => ({
     getAll: () => ({ crossModelReviewModelByProvider: { claude: 'haiku' } }),
@@ -116,23 +94,10 @@ describe('actual Claude cross-model reviewer dispatch caps and routing', () => {
     vi.unstubAllEnvs();
   });
 
-  it('carries the actual caller eight-turn and one-dollar caps into the spawned argv and keeps the reviewer off the spawn-worker proxy', async () => {
+  it('carries the actual caller eight-turn and one-dollar caps into the spawned argv', async () => {
     vi.stubEnv('AIO_COST_ATTRIBUTION', '0');
-    let handler: Parameters<CliSpawnGatewayPort['registerInstance']>[1] | undefined;
-    const requests: SpawnInstanceRequest[] = [];
-    const gateway: CliSpawnGatewayPort = {
-      registerInstance: (_id, callbacks) => { handler = callbacks; },
-      unregisterInstance: () => { handler = undefined; },
-      spawnInstance: async request => { requests.push(request); return { pid: 4242 }; },
-      writeStdin: async () => undefined,
-      terminate: async () => undefined,
-      sendSignal: () => undefined,
-    };
     state.runtime = new ProviderRuntimeService({
       registry: { recordAvailable: vi.fn(), recordUnavailable: vi.fn() } as unknown as ProviderRuntimeRegistry,
-      settings: { get: <K extends keyof AppSettings>(key: K): AppSettings[K] =>
-        ({ ...DEFAULT_SETTINGS, enableSpawnWorkerOffload: true })[key] },
-      spawnWorkerGateway: gateway,
     });
     const create = vi.spyOn(state.runtime, 'createAdapter');
     const request: ReviewDispatchRequest = {
@@ -148,15 +113,9 @@ describe('actual Claude cross-model reviewer dispatch caps and routing', () => {
     expect(result).toMatchObject({ overallVerdict: 'APPROVE' });
     expect(state.quotaRefresh).toHaveBeenCalledExactlyOnceWith('claude', null);
     expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      cliType: 'claude', options: expect.objectContaining({ maxTurns: 8, maxBudgetUsd: 1, noSessionPersistence: true }),
+      options: expect.objectContaining({ maxTurns: 8, maxBudgetUsd: 1, noSessionPersistence: true }),
     }));
-    // Phase 2 step 4g: the reviewer stays on the canonical adapter even when
-    // spawn-worker offload is enabled — the proxy cannot enforce review policy.
-    const adapter = create.mock.results[0].value;
-    expect(adapter).toBeInstanceOf(ClaudeCliAdapter);
-    expect(adapter).not.toBeInstanceOf(CliAdapterWorkerProxy);
-    expect(requests).toHaveLength(0);
-    expect(handler).toBeUndefined();
+    expect(create.mock.results[0].value).toBeInstanceOf(ClaudeCliAdapter);
     // Criterion 9.7: the caller's caps survive into the argv actually spawned.
     const dispatches = state.spawns.filter(args => !args.includes('--help') && !args.includes('--version'));
     expect(dispatches).toHaveLength(1);

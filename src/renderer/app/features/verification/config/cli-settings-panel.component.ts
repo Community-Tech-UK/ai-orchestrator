@@ -88,7 +88,7 @@ export class CliSettingsPanelComponent implements OnInit {
 
   private readonly fallbackModelOptions: Record<string, string[]> = {
     claude: this.normalizeModelOptions('claude', getModelsForProvider('claude').map((model) => model.id)),
-    gemini: this.normalizeModelOptions('gemini', getModelsForProvider('gemini').map((model) => model.id)),
+    agy: this.normalizeModelOptions('antigravity', getModelsForProvider('antigravity').map((model) => model.id)),
     codex: this.normalizeModelOptions('codex', getModelsForProvider('codex').map((model) => model.id)),
     cursor: this.normalizeModelOptions('cursor', getModelsForProvider('cursor').map((model) => model.id)),
     ollama: ['llama3.3:70b', 'llama3.2:8b', 'codellama:34b', 'qwen2.5-coder:32b'],
@@ -183,7 +183,7 @@ export class CliSettingsPanelComponent implements OnInit {
   getAutoApproveFlag(command: string): string {
     const flags: Record<string, string> = {
       claude: '--dangerously-skip-permissions',
-      gemini: '--yolo',
+      agy: '--dangerously-skip-permissions',
       codex: '--auto-approve',
       ollama: 'N/A (local)',
     };
@@ -216,7 +216,7 @@ export class CliSettingsPanelComponent implements OnInit {
   openInstallGuide(command: string): void {
     const guides: Record<string, string> = {
       claude: 'https://docs.anthropic.com/claude-code/installation',
-      gemini: 'https://ai.google.dev/gemini-cli/install',
+      agy: 'https://antigravity.google',
       codex: 'https://openai.com/codex-cli/setup',
       ollama: 'https://ollama.ai/download',
     };
@@ -338,10 +338,9 @@ export class CliSettingsPanelComponent implements OnInit {
     )];
   }
 
-  private supportsDynamicModelLookup(command: string): command is 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' {
+  private supportsDynamicModelLookup(command: string): command is 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' {
     return command === 'claude'
       || command === 'codex'
-      || command === 'gemini'
       || command === 'antigravity'
       || command === 'copilot'
       || command === 'cursor';

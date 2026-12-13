@@ -10,14 +10,11 @@ import { join } from 'node:path';
 import { getCliAdditionalPaths } from './cli-environment';
 import { providerToolName } from '../../shared/display-names';
 
-/**
- * CLI type identifiers. Gemini (`gemini`) and Antigravity (`agy`) are
- * independent providers with different tool-server support.
- */
-export type CliType = 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'ollama' | 'cursor' | 'grok' | 'opencode';
+/** CLI type identifiers. */
+export type CliType = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'ollama' | 'cursor' | 'grok' | 'opencode';
 
 /** CLIs surfaced in CLI Health. */
-export const SUPPORTED_CLIS: CliType[] = ['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'ollama', 'cursor', 'grok', 'opencode'];
+export const SUPPORTED_CLIS: CliType[] = ['claude', 'codex', 'antigravity', 'copilot', 'ollama', 'cursor', 'grok', 'opencode'];
 
 /**
  * Registry entry for a CLI tool
@@ -112,19 +109,6 @@ export const CLI_REGISTRY: Record<CliType, CliRegistryEntry> = {
       '/opt/homebrew/bin/codex',
       '/usr/local/bin/codex',
       '~/.local/bin/codex'
-    ]
-  },
-  gemini: {
-    name: 'gemini',
-    command: 'gemini',
-    displayName: providerToolName('gemini'),
-    versionFlag: '--version',
-    versionPattern: /(\d+\.\d+\.\d+)/,
-    capabilities: ['streaming', 'tool-use', 'file-access', 'shell', 'multi-turn', 'vision', 'large-context'],
-    alternativePaths: [
-      '/opt/homebrew/bin/gemini',
-      '/usr/local/bin/gemini',
-      '~/.local/bin/gemini'
     ]
   },
   antigravity: {

@@ -716,7 +716,7 @@ export class VerificationPreferencesComponent implements OnInit {
 
   // Available agents
   availableAgents: { id: CliType; name: string }[] = (
-    ['claude', 'gemini', 'codex', 'copilot', 'cursor', 'ollama'] as const
+    ['claude', 'antigravity', 'codex', 'copilot', 'cursor', 'ollama'] as const
   ).map((id) => ({ id, name: providerName(id) }));
 
   // Personality options

@@ -257,13 +257,6 @@ describe('PlanQueueRoutingPanelComponent', () => {
     expect(options.some((option) => option.value === 'gemini')).toBe(false);
   });
 
-  it('blocks the Gemini CLI when antigravity, the CLI it runs as, is on the never-auto-pick list', async () => {
-    await mount(undefined, ['antigravity']);
-    await click(radio('pqRoutingWorkerMode', 'list'));
-    const gemini = qa<HTMLOptionElement>('option', q<HTMLSelectElement>('.pq-routing-workers select')).find((option) => option.value === 'gemini');
-    expect(gemini?.disabled).toBe(true);
-  });
-
   it('applies the never-auto-pick list to workers too, starting the worker list on an allowed provider', async () => {
     await mount(undefined, ['claude']);
     await click(radio('pqRoutingWorkerMode', 'list'));

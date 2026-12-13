@@ -12,7 +12,7 @@
 
 export type SignInRoute = 'A' | 'B';
 
-export type SignInTool = 'claude' | 'codex' | 'copilot' | 'cursor' | 'opencode' | 'gemini' | 'antigravity' | 'grok';
+export type SignInTool = 'claude' | 'codex' | 'copilot' | 'cursor' | 'opencode' | 'antigravity' | 'grok';
 
 /**
  * Routes to try for each tool, best first. An empty list means the tool has no automatic route yet (Grok's login flow
@@ -24,7 +24,6 @@ export const SIGN_IN_ROUTES: Readonly<Record<SignInTool, readonly SignInRoute[]>
   copilot: ['A', 'B'],
   cursor: ['A'],
   opencode: ['A'],
-  gemini: ['B'],
   antigravity: ['B'],
   grok: [],
 };

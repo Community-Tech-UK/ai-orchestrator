@@ -24,7 +24,7 @@ describe('native sign-in messages for more than one tool', () => {
     for (const profileId of ['legacy', 'UPPER', 'with_underscore', '']) {
       expect(CodexDeviceLoginStartParamsSchema.safeParse({ provider: 'copilot', profileId, owner }).success).toBe(false);
     }
-    expect(CodexDeviceLoginStartParamsSchema.safeParse({ provider: 'gemini', profileId: 'fresh', owner }).success).toBe(false);
+    expect(CodexDeviceLoginStartParamsSchema.safeParse({ provider: 'antigravity', profileId: 'fresh', owner }).success).toBe(false);
   });
 
   it('only lets a code go to the named tool\'s own website, naming the account the way that tool does', () => {
@@ -51,7 +51,7 @@ describe('native sign-in messages for more than one tool', () => {
   it('reports which tool an operation is for', () => {
     const view = { handle: uuid, profileId: 'work-1a2b', provider: 'copilot', nodeId: 'n', expectedIdentity: 'octo-account', expiresAt: 5, state: 'starting' };
     expect(CodexDeviceLoginViewSchema.safeParse(view).success).toBe(true);
-    expect(CodexDeviceLoginViewSchema.safeParse({ ...view, provider: 'gemini' }).success).toBe(false);
+    expect(CodexDeviceLoginViewSchema.safeParse({ ...view, provider: 'antigravity' }).success).toBe(false);
   });
 
   it('knows each tool\'s sign-in origin and no other', () => {

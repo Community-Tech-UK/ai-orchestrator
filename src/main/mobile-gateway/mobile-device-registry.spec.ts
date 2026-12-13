@@ -521,7 +521,7 @@ describe('MobileDeviceRegistry member session settings', () => {
   it('drops account entries that name no provider', () => {
     expect(normalizeMemberSession({
       ...settings,
-      allowedAccounts: [{ provider: 'gemini', id: 'a' }, { id: 'b' }, null] as never,
+      allowedAccounts: [{ provider: 'antigravity', id: 'a' }, { id: 'b' }, null] as never,
     })).toBeUndefined();
   });
 

@@ -3,7 +3,6 @@ import { redactForSink } from '../diagnostics/redaction';
 import {
   buildBrowserGatewayAcpMcpServers,
   buildBrowserGatewayCodexConfigToml,
-  buildBrowserGatewayGeminiSettingsJson,
   buildBrowserGatewayMcpConfigJson,
   resolveBrowserGatewayBridgeSpec,
 } from './browser-mcp-config';
@@ -25,8 +24,6 @@ describe('browser-mcp-config', () => {
     const bridge = resolveBrowserGatewayBridgeSpec(prepared)!;
     expect(bridge.env[envName]).toBe(prepared.deviceLoginCapabilityToken);
     expect(JSON.parse(buildBrowserGatewayMcpConfigJson(prepared)!).mcpServers['browser-gateway'].env[envName])
-      .toBe(prepared.deviceLoginCapabilityToken);
-    expect(JSON.parse(buildBrowserGatewayGeminiSettingsJson(prepared)!).mcpServers['browser-gateway'].env[envName])
       .toBe(prepared.deviceLoginCapabilityToken);
     expect(buildBrowserGatewayCodexConfigToml(prepared)).toContain(`${envName} = "${prepared.deviceLoginCapabilityToken}"`);
     expect(buildBrowserGatewayAcpMcpServers(prepared)[0].env)
@@ -170,23 +167,5 @@ describe('browser-mcp-config', () => {
 
     const eager = buildBrowserGatewayCodexConfigToml({ ...options, provider: 'codex', toolDeferral: false })!;
     expect(eager).not.toContain('approval_mode');
-  });
-
-  it('builds Gemini settings JSON pointing at the aio-mcp SEA', () => {
-    const config = JSON.parse(buildBrowserGatewayGeminiSettingsJson({
-      ...options,
-      provider: 'gemini',
-    })!);
-
-    expect(config.mcpServers['browser-gateway']).toMatchObject({
-      command: AIO_MCP,
-      args: ['browser-gateway'],
-      env: expect.objectContaining({
-        AI_ORCHESTRATOR_BROWSER_GATEWAY_SOCKET: SOCKET,
-        AI_ORCHESTRATOR_BROWSER_INSTANCE_ID: 'instance-1',
-      AI_ORCHESTRATOR_BROWSER_CAPABILITY_TOKEN: 'PLACEHOLDER_BROWSER_CAPABILITY',
-        AI_ORCHESTRATOR_BROWSER_PROVIDER: 'gemini',
-      }),
-    });
   });
 });

@@ -34,7 +34,7 @@ describe('peekDefaultCliType', () => {
   });
 
   it('picks the first installed tool for "auto" or no default', () => {
-    installed('codex', 'gemini');
+    installed('codex', 'antigravity');
     expect(peekDefaultCliType('auto')).toBe('codex');
     expect(peekDefaultCliType()).toBe('codex');
   });

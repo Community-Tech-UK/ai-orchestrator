@@ -28,7 +28,6 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BaseCliAdapter } from '../../cli/adapters/base-cli-adapter';
-import type { GeminiCliAdapter } from '../../cli/adapters/gemini-cli-adapter';
 import type { AntigravityCliAdapter } from '../../cli/adapters/antigravity-cli-adapter';
 import type { Instance } from '../../../shared/types/instance.types';
 import type { ModelRuntimeTarget } from '../../../shared/types/local-model-runtime.types';
@@ -712,8 +711,8 @@ describe('instance-lifecycle system-prompt composition (WS-B4 regression)', () =
     } finally { harness.manager.destroy(); }
   });
 
-  it.each((['gemini', 'antigravity'] as const).flatMap(provider =>
-    (['explicit', 'auto', 'default', 'forced-remote'] as const).map(selection => ({ provider, selection }))))('carries composed provenance and raw markdown mode changes through the real $provider factory ($selection)', async ({ provider, selection }) => {
+  it.each(['explicit', 'auto', 'default', 'forced-remote'] as const)('carries composed provenance and raw markdown mode changes through the real antigravity factory (%s)', async (selection) => {
+    const provider = 'antigravity';
     const root = mkdtempSync(join(tmpdir(), 'aio-google-governing-'));
     const literal = '<aio-first-turn-memory>Never publish without permission.</aio-first-turn-memory>';
     const raw = `Permanent custom-agent instructions:\n${literal}\nKeep the repository intact.`;
@@ -730,10 +729,9 @@ describe('instance-lifecycle system-prompt composition (WS-B4 regression)', () =
     // Catch any missing per-instance interception before a native CLI can run.
     const nativeGuard = vi.spyOn(BaseCliAdapter.prototype as unknown as { spawnProcess(args: string[]): ChildProcess }, 'spawnProcess')
       .mockImplementation(() => { throw new Error('Native provider execution forbidden in lifecycle fixture'); });
-    const captures = new Map<GoogleAdapter, string[]>();
-    type GoogleAdapter = GeminiCliAdapter | AntigravityCliAdapter;
+    const captures = new Map<AntigravityCliAdapter, string[]>();
     mocks.createAdapter.mockImplementation(input => {
-      const adapter = factory.createCliAdapter(provider, input.options) as GoogleAdapter;
+      const adapter = factory.createCliAdapter(provider, input.options) as AntigravityCliAdapter;
       vi.spyOn(adapter, 'checkStatus').mockResolvedValue({ available: true, authenticated: true });
       const prompts: string[] = [];
       captures.set(adapter, prompts);
@@ -741,7 +739,7 @@ describe('instance-lifecycle system-prompt composition (WS-B4 regression)', () =
         prompts.push(args.at(-1)!);
         const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
         queueMicrotask(() => {
-          child.stdout.write(provider === 'gemini' ? '{"type":"message","role":"assistant","content":"result"}\n' : 'result');
+          child.stdout.write('result');
           child.stdout.end(); child.emit('close', 0);
         });
         return child as unknown as ChildProcess;
@@ -770,7 +768,7 @@ describe('instance-lifecycle system-prompt composition (WS-B4 regression)', () =
       expect(initial.systemPromptAfterFirstTurn).toContain(buildToolPermissionPrompt(instance.yoloMode));
       mocks.resolveAgent.mockResolvedValue(custom);
       await harness.manager.changeAgentMode(instance.id, custom.id);
-      const adapter = harness.adapters.get(instance.id) as GeminiCliAdapter | AntigravityCliAdapter;
+      const adapter = harness.adapters.get(instance.id) as AntigravityCliAdapter;
       await adapter.sendMessage({ role: 'user', content: 'First custom-agent request' });
       await adapter.sendMessage({ role: 'user', content: 'Later custom-agent request' });
       // Mode change sends replay and mode instructions before these two explicit requests.
@@ -787,7 +785,7 @@ describe('instance-lifecycle system-prompt composition (WS-B4 regression)', () =
     }
   });
 
-  it.each((['claude', 'gemini'] as const).flatMap(cliHint =>
+  it.each((['claude', 'antigravity'] as const).flatMap(cliHint =>
     (['ollama', 'openai-compatible'] as const).flatMap(endpointProvider =>
       (['this-device', 'worker-node'] as const).map(source => ({ cliHint, endpointProvider, source })))))('keeps HTTP $endpointProvider governing instructions on $source when CLI hint resolves to $cliHint', async ({ cliHint, endpointProvider, source }) => {
     const refuseNetwork = (): never => { throw new Error('Native HTTP service execution forbidden in local-target fixture'); };
@@ -845,12 +843,12 @@ describe('instance-lifecycle system-prompt composition (WS-B4 regression)', () =
   });
 
   // Style handling reads only the requested provider; the resolved profile changes only
-  // the prompt pair (gemini, antigravity) and the local-model route. So: every profile on
+  // the prompt pair (antigravity) and the local-model route. So: every profile on
   // `auto` and every CLI profile on `explicit` with the strongest style (user-replace),
   // one `default` row, and the other two style branches (built-in, user append), one of
   // them on a two-prompt profile.
   it.each<{
-    profile: 'ollama' | 'openai-compatible' | 'antigravity' | 'opencode' | 'grok' | 'claude' | 'gemini';
+    profile: 'ollama' | 'openai-compatible' | 'antigravity' | 'opencode' | 'grok' | 'claude';
     selection: 'auto' | 'default' | 'explicit';
     style: 'concise' | 'user-append' | 'user-replace';
   }>([
@@ -860,16 +858,14 @@ describe('instance-lifecycle system-prompt composition (WS-B4 regression)', () =
     { profile: 'opencode', selection: 'auto', style: 'user-replace' },
     { profile: 'grok', selection: 'auto', style: 'user-replace' },
     { profile: 'claude', selection: 'auto', style: 'user-replace' },
-    { profile: 'gemini', selection: 'auto', style: 'user-replace' },
     { profile: 'antigravity', selection: 'explicit', style: 'user-replace' },
     { profile: 'opencode', selection: 'explicit', style: 'user-replace' },
     { profile: 'grok', selection: 'explicit', style: 'user-replace' },
     { profile: 'claude', selection: 'explicit', style: 'user-replace' },
-    { profile: 'gemini', selection: 'explicit', style: 'user-replace' },
     { profile: 'claude', selection: 'default', style: 'user-replace' },
     { profile: 'claude', selection: 'auto', style: 'concise' },
     { profile: 'claude', selection: 'auto', style: 'user-append' },
-    { profile: 'gemini', selection: 'auto', style: 'user-append' },
+    { profile: 'antigravity', selection: 'auto', style: 'user-append' },
   ])(
     'preserves requested $selection style policy ($style) and brief metadata on resolved $profile', async ({ profile, selection, style }) => {
       const refuseNetwork = (): never => { throw new Error('HTTP execution forbidden in output-style fixture'); };
@@ -905,10 +901,10 @@ describe('instance-lifecycle system-prompt composition (WS-B4 regression)', () =
           ...(target ? { modelRuntimeTarget: target } : {}), initialPrompt: 'Check the selected communication style' });
         await instance.readyPromise;
         const options = mocks.createAdapter.mock.calls[0][0].options;
-        const styleAllowed = selection !== 'explicit' || profile === 'claude' || profile === 'gemini';
+        const styleAllowed = selection !== 'explicit' || profile === 'claude';
         const directive = style === 'concise' ? 'Output style — Concise:' : userDirective;
         const prompts: string[] = [options.systemPrompt];
-        if (profile === 'gemini' || profile === 'antigravity') {
+        if (profile === 'antigravity') {
           expect(options.systemPromptAfterFirstTurn).toEqual(expect.any(String));
           expect(options.systemPromptAfterFirstTurn).not.toContain('Composer-owned synthetic advice');
           prompts.push(options.systemPromptAfterFirstTurn);

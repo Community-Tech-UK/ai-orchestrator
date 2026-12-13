@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultLoopConfig } from '../../shared/types/loop.types';
 
-const h = vi.hoisted(() => ({ provider: 'claude' as 'claude' | 'codex' | 'gemini', coordinator: null as unknown, create: vi.fn(), used: 160_000,
+const h = vi.hoisted(() => ({ provider: 'claude' as 'claude' | 'codex' | 'antigravity', coordinator: null as unknown, create: vi.fn(), used: 160_000,
   trusted: true, status: 'known', borrowed: false, adapters: [] as EventEmitter[] }));
 vi.mock('./loop-coordinator', async original => ({
   ...await original<typeof import('./loop-coordinator')>(), getLoopCoordinator: () => h.coordinator,
@@ -62,7 +62,7 @@ describe('first resumed cold loop dispatch', () => {
     for (const state of coordinator.getActiveLoops()) await coordinator.cancelLoop(state.id);
     vi.restoreAllMocks(); rmSync(workspace, { recursive: true, force: true }); LoopCoordinator._resetForTesting();
   });
-  async function run(gapMinutes: number, provider: 'claude' | 'codex' | 'gemini' = 'claude') {
+  async function run(gapMinutes: number, provider: 'claude' | 'codex' | 'antigravity' = 'claude') {
     h.provider = provider;
     const config = defaultLoopConfig(workspace, 'write progress');
     config.provider = provider; config.contextStrategy = 'same-session'; config.initialStage = 'IMPLEMENT';
@@ -95,7 +95,7 @@ describe('first resumed cold loop dispatch', () => {
     expect(sends).toEqual(['adapter-0', 'adapter-1', 'adapter-1']);
     expect(reasons.filter(reason => reason.includes('starting a fresh session is cheaper'))).toHaveLength(1);
   });
-  it.each(['codex', 'gemini'] as const)('keeps the re-warmed %s session after an idle gap', async provider => {
+  it.each(['codex', 'antigravity'] as const)('keeps the re-warmed %s session after an idle gap', async provider => {
     const { reasons } = await run(70, provider);
     expect(sends).toEqual(['adapter-0', 'adapter-0']);
     const sealed = new Promise<void>(resolve => coordinator.once('loop:iteration-complete', () => resolve()));

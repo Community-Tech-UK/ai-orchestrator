@@ -14,7 +14,7 @@ describe('failed native worker reviewer accounting', () => {
     vi.stubEnv('AIO_COST_ATTRIBUTION', '0');
     const gateway = new CliSpawnWorkerGateway({ workerFactory: () =>
       new Worker(resolve('dist/main/cli/spawn-worker/cli-spawn-worker-main.js')) as CliSpawnWorkerLike });
-    const proxy = new CliAdapterWorkerProxy({ cliType: 'claude', instanceId: 'failed-fixture',
+    const proxy = new CliAdapterWorkerProxy({ instanceId: 'failed-fixture',
       options: { workingDirectory: process.cwd(), model: 'fixture-model' }, gateway });
     vi.spyOn(proxy as unknown as { command(): string }, 'command').mockReturnValue(process.execPath);
     const semantic = JSON.stringify({ type: 'error', error: { message: 'Fixture paid failure' } });
@@ -64,7 +64,7 @@ describe('worker thread loss finality', () => {
       worker = new Worker(resolve('dist/main/cli/spawn-worker/cli-spawn-worker-main.js'));
       return worker as CliSpawnWorkerLike;
     } });
-    const proxy = new CliAdapterWorkerProxy({ cliType: 'claude', instanceId: 'lost-worker-fixture',
+    const proxy = new CliAdapterWorkerProxy({ instanceId: 'lost-worker-fixture',
       options: { workingDirectory: process.cwd(), model: 'fixture-model' }, gateway });
     vi.spyOn(proxy as unknown as { command(): string }, 'command').mockReturnValue(process.execPath);
     const assistant = { type: 'assistant', message: { content: [{ type: 'text', text: 'Fixture partial output' }],
@@ -113,7 +113,7 @@ describe('actual one-shot native failed-result zero counters', () => {
     vi.stubEnv('AIO_COST_ATTRIBUTION', '0');
     const gateway = new CliSpawnWorkerGateway({ workerFactory: () =>
       new Worker(resolve('dist/main/cli/spawn-worker/cli-spawn-worker-main.js')) as CliSpawnWorkerLike });
-    const proxy = new CliAdapterWorkerProxy({ cliType: 'claude', instanceId: 'zero-counter-fixture',
+    const proxy = new CliAdapterWorkerProxy({ instanceId: 'zero-counter-fixture',
       options: { workingDirectory: process.cwd(), model: 'claude-opus-5' }, gateway });
     vi.spyOn(proxy as unknown as { command(): string }, 'command').mockReturnValue(process.execPath);
     const assistant = { type: 'assistant', message: { content: [{ type: 'text', text: 'Partial paid work' }],

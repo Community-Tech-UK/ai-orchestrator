@@ -17,12 +17,12 @@ export type McpScope = ProviderMcpScope | OrchestratorMcpScope | 'shared';
 
 export type SupportedProvider = Extract<
   CanonicalCliType,
-  'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'grok' | 'opencode'
+  'claude' | 'codex' | 'antigravity' | 'copilot' | 'grok' | 'opencode'
 >;
 
 export type OrchestratorRuntimeInjectionProvider = Extract<
   CanonicalCliType,
-  'claude' | 'codex' | 'gemini' | 'copilot' | 'cursor' | 'grok' | 'opencode'
+  'claude' | 'codex' | 'copilot' | 'cursor' | 'grok' | 'opencode'
 >;
 
 export const ALL_MCP_SCOPES: readonly McpScope[] = [
@@ -41,7 +41,6 @@ export const ALL_MCP_SCOPES: readonly McpScope[] = [
 export const SUPPORTED_PROVIDERS: readonly SupportedProvider[] = [
   'claude',
   'codex',
-  'gemini',
   'antigravity',
   'copilot',
   'grok',
@@ -51,7 +50,6 @@ export const SUPPORTED_PROVIDERS: readonly SupportedProvider[] = [
 export const ORCHESTRATOR_INJECTION_PROVIDERS: readonly OrchestratorRuntimeInjectionProvider[] = [
   'claude',
   'codex',
-  'gemini',
   'copilot',
   'cursor',
   'grok',
@@ -61,7 +59,6 @@ export const ORCHESTRATOR_INJECTION_PROVIDERS: readonly OrchestratorRuntimeInjec
 export const ORCHESTRATOR_RUNTIME_INJECTION_PROVIDERS: readonly OrchestratorRuntimeInjectionProvider[] = [
   'claude',
   'codex',
-  'gemini',
   'copilot',
   'cursor',
   'grok',
@@ -71,7 +68,6 @@ export const ORCHESTRATOR_RUNTIME_INJECTION_PROVIDERS: readonly OrchestratorRunt
 export const PROVIDER_SCOPES: Record<SupportedProvider, readonly ProviderMcpScope[]> = {
   claude: ['user', 'project', 'local'],
   codex: ['user'],
-  gemini: ['user'],
   antigravity: ['user'],
   copilot: ['user', 'workspace', 'managed', 'system'],
   // `~/.grok/config.toml` (user) and `.grok/config.toml` (project) — see the
@@ -88,7 +84,6 @@ export const WRITABLE_SCOPES_BY_PROVIDER: Record<
 > = {
   claude: ['user'],
   codex: ['user'],
-  gemini: ['user'],
   antigravity: ['user'],
   copilot: ['user'],
   grok: ['user'],

@@ -343,10 +343,10 @@ describe('routeQueueSpawn', () => {
 
   it('refuses a new worker on a provider added to the never-auto-pick list mid-run, unless the run relaxes it', () => {
     const excluded = (provider: string) => provider === 'antigravity';
-    expect(() => routeQueueSpawn(spawn('worker', { provider: 'gemini' }), () => run(), null, excluded, { never: [], last: [] }))
+    expect(() => routeQueueSpawn(spawn('worker', { provider: 'antigravity' }), () => run(), null, excluded, { never: [], last: [] }))
       .toThrow('antigravity has been added to the "never auto-pick these providers" list since this run started');
     const relaxed = { config: { relaxSettings: true } } as unknown as PlanQueueRun;
-    expect(routeQueueSpawn(spawn('worker', { provider: 'gemini' }), () => relaxed, null, excluded, { never: [], last: [] }).accountRouteOrigin).toBe('automation');
+    expect(routeQueueSpawn(spawn('worker', { provider: 'antigravity' }), () => relaxed, null, excluded, { never: [], last: [] }).accountRouteOrigin).toBe('automation');
     // The verifier is re-checked at selection, not here.
     expect(routeQueueSpawn(spawn('verifier', { provider: 'antigravity' }), () => run(), null, excluded, { never: [], last: [] }).accountRouteOrigin).toBe('verification');
     // A chosen worker on that list is refused the same way.

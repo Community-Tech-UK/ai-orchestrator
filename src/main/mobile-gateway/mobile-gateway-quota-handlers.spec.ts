@@ -22,7 +22,7 @@ function snapshot(overrides: SnapshotOverrides = {}): ProviderQuotaSnapshot {
     windows: windows ? [...windows] : [window()], usageAccess: { ordinaryUsageAllowed: false, creditsAvailable: false }, ...rest };
 }
 class QuotaSource extends EventEmitter {
-  state: ProviderQuotaState = { snapshots: { claude: null, codex: null, gemini: null, antigravity: null, copilot: null, cursor: null, grok: null, opencode: null } };
+  state: ProviderQuotaState = { snapshots: { claude: null, codex: null, antigravity: null, copilot: null, cursor: null, grok: null, opencode: null } };
   getAll() { return this.state; }
   update(value: ProviderQuotaSnapshot) {
     this.state.snapshots[value.provider] = value;

@@ -1,19 +1,17 @@
 /**
  * GeminiQuotaProbe
  *
- * Probes local Gemini CLI state for sign-in status and auth type by reading
- * config files in `~/.gemini/`.
+ * Probes local Antigravity (`agy`) sign-in status and auth type by reading
+ * the Google account files in `~/.gemini/`, which Antigravity shares.
  *
  * IMPORTANT — known limitation
  * ────────────────────────────
- * The Gemini CLI's `/auth` slash command is interactive-only — running it
- * via `gemini -p "/auth"` errors with "command result that is not supported
- * in non-interactive mode". There is no headless `gemini auth status`
- * subcommand.
+ * There is no headless `agy auth status` subcommand, so sign-in is read from
+ * the account files.
  *
  * On the API side, Google's Generative AI per-key quota lives in the Cloud
  * Console; the public Gemini API does not expose remaining-quota in
- * response headers or a self-service endpoint reachable via the CLI's
+ * response headers or a self-service endpoint reachable via the
  * OAuth-personal token.
  *
  * Therefore this probe v1 reads two files in `~/.gemini/`:
@@ -112,7 +110,7 @@ export class GeminiQuotaProbe implements ProviderQuotaProbe {
 
     if (!accounts.active || typeof accounts.active !== 'string') {
       return await this.cliFallbackSnapshot(takenAt, opts.signal)
-        ?? failedSnapshot(takenAt, 'Gemini CLI is not signed in');
+        ?? failedSnapshot(takenAt, 'Antigravity is not signed in');
     }
 
     // Best-effort: read settings.json for the auth type. If it fails, we
@@ -179,7 +177,7 @@ function classifyReadError(err: unknown, file: 'accounts' | 'settings'): string 
     const code = (err as { code?: unknown }).code;
     if (code === 'ENOENT') {
       return file === 'accounts'
-        ? 'Gemini CLI is not signed in (no ~/.gemini/google_accounts.json found)'
+        ? 'Antigravity is not signed in (no ~/.gemini/google_accounts.json found)'
         : 'Gemini settings.json missing';
     }
     if (code === 'EACCES' || code === 'EPERM') {

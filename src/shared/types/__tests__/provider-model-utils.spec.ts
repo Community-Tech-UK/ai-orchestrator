@@ -64,9 +64,8 @@ describe('getDefaultModelForCli for antigravity (T41)', () => {
 });
 
 describe('DEFAULT_LOOP_MODEL_BY_PROVIDER pins (T41)', () => {
-  it('pins claude, gemini and grok alongside codex', () => {
+  it('pins claude and grok alongside codex', () => {
     expect(DEFAULT_LOOP_MODEL_BY_PROVIDER['claude']).toBe(resolveModelForTier('balanced', 'claude'));
-    expect(DEFAULT_LOOP_MODEL_BY_PROVIDER['gemini']).toBe(resolveModelForTier('balanced', 'gemini'));
     expect(DEFAULT_LOOP_MODEL_BY_PROVIDER['codex']).toBe(resolveModelForTier('balanced', 'codex'));
   });
 

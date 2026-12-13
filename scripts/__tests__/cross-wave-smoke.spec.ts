@@ -129,7 +129,7 @@ vi.mock('../../src/main/commands/command-manager', () => ({
 }));
 
 vi.mock('../../src/main/cli/cli-detection', () => {
-  const supported = ['claude', 'codex', 'gemini', 'copilot', 'cursor'] as const;
+  const supported = ['claude', 'codex', 'antigravity', 'copilot', 'cursor'] as const;
   const registry = Object.fromEntries(
     supported.map((cli) => [cli, { displayName: cli }]),
   );

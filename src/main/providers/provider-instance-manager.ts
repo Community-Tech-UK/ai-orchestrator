@@ -27,7 +27,7 @@ import type {
 import { BaseProvider, ProviderFactory } from './provider-interface';
 import { DEFAULT_CLAUDE_CONFIG } from './claude-cli-provider';
 import { DEFAULT_CODEX_CONFIG } from './codex-cli-provider';
-import { DEFAULT_GEMINI_CONFIG } from './gemini-cli-provider';
+import { DEFAULT_ANTIGRAVITY_CONFIG } from './antigravity-cli-provider';
 import { DEFAULT_COPILOT_CONFIG } from './copilot-cli-provider';
 import { DEFAULT_CURSOR_CONFIG } from './cursor-cli-provider';
 import { DEFAULT_GROK_CONFIG } from './grok-cli-provider';
@@ -40,7 +40,7 @@ import { registerBuiltInProviders } from './register-built-in-providers';
 /**
  * Default provider configurations.
  *
- * CLI-adapter entries (claude, codex, gemini, copilot, cursor) are co-located
+ * CLI-adapter entries (claude, codex, antigravity, copilot, cursor) are co-located
  * with their provider files and re-imported here so the descriptor exported
  * from each provider module stays the single source of truth for default config.
  */
@@ -66,7 +66,7 @@ export const DEFAULT_PROVIDER_CONFIGS: Record<ProviderType, ProviderConfig> = {
     apiEndpoint: 'http://localhost:11434',
     defaultModel: 'llama3',
   },
-  'google': DEFAULT_GEMINI_CONFIG,
+  'google': DEFAULT_ANTIGRAVITY_CONFIG,
   'copilot': DEFAULT_COPILOT_CONFIG,
   'cursor': DEFAULT_CURSOR_CONFIG,
   'grok': DEFAULT_GROK_CONFIG,
@@ -88,7 +88,7 @@ export const DEFAULT_PROVIDER_CONFIGS: Record<ProviderType, ProviderConfig> = {
 const REGISTRY_PROVIDER_BY_TYPE: Partial<Record<ProviderType, BuiltInProviderName>> = {
   'claude-cli': 'claude',
   'openai': 'codex',
-  'google': 'gemini',
+  'google': 'antigravity',
   'copilot': 'copilot',
   'cursor': 'cursor',
   'grok': 'grok',
@@ -362,7 +362,6 @@ export class ProviderInstanceManager {
   private readonly cliToProviderType: Record<string, ProviderType> = {
     'claude': 'claude-cli',
     'codex': 'openai',
-    'gemini': 'google',
     'copilot': 'copilot',
     'cursor': 'cursor',
     'ollama': 'ollama',

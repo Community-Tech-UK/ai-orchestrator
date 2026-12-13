@@ -4,15 +4,15 @@ import type { ReviewDispatchRequest } from './cross-model-review.types';
 import { subscribeCostAttribution, type CostAttributionRecord } from '../core/system/cost-attribution';
 import { pauseConsults } from '../work-admission/consult-admission';
 
-const state = vi.hoisted(() => ({ send: vi.fn(), cliType: 'gemini', create: vi.fn(), terminate: vi.fn<() => Promise<void>>(async () => undefined) }));
+const state = vi.hoisted(() => ({ send: vi.fn(), cliType: 'antigravity', create: vi.fn(), terminate: vi.fn<() => Promise<void>>(async () => undefined) }));
 vi.mock('../cli/adapters/adapter-factory', () => ({ resolveCliType: async () => state.cliType }));
 vi.mock('../providers/provider-runtime-service', () => ({ getProviderRuntimeService: () => ({ createAdapter: (input: unknown) => { state.create(input); return { sendMessage: state.send, terminate: state.terminate }; } }) }));
-vi.mock('../core/config/settings-manager', () => ({ getSettingsManager: () => ({ getAll: () => ({ crossModelReviewModelByProvider: { gemini: 'gemini-2.5-flash' } }) }) }));
+vi.mock('../core/config/settings-manager', () => ({ getSettingsManager: () => ({ getAll: () => ({ crossModelReviewModelByProvider: { antigravity: 'Gemini 3.8 Flash (Medium)' } }) }) }));
 vi.mock('../core/circuit-breaker', () => ({ getCircuitBreakerRegistry: () => ({ getBreaker: () => ({ execute: (run: () => unknown) => run() }) }) }));
 vi.mock('../core/system/provider-quota-service', () => ({ getProviderQuotaService: () => ({ getSnapshot: () => null }) }));
 
 describe('cross-model reviewer attribution', () => {
-  afterEach(() => { CrossModelReviewService._resetForTesting(); state.send.mockReset(); state.create.mockReset(); state.terminate.mockReset().mockResolvedValue(undefined); state.cliType = 'gemini'; });
+  afterEach(() => { CrossModelReviewService._resetForTesting(); state.send.mockReset(); state.create.mockReset(); state.terminate.mockReset().mockResolvedValue(undefined); state.cliType = 'antigravity'; });
   it.each(['delayed', 'failed'] as const)('keeps %s adapter teardown in the restart barrier after cancellation', async mode => {
     let finishTeardown!: () => void;
     const teardown = new Promise<void>(resolve => { finishTeardown = resolve; });
@@ -23,7 +23,7 @@ describe('cross-model reviewer attribution', () => {
     const request: ReviewDispatchRequest = { id: 'review-pause', instanceId: 'instance-example', primaryProvider: 'claude', workingDirectory: '/repo', content: 'example', taskDescription: 'Review', reviewDepth: 'structured', timestamp: 1000, classification: { type: 'code', shouldReview: true, isComplex: false, complexityReasons: [], codeLineCount: 1, fileCount: 1, stepCount: 0 } };
     const service = CrossModelReviewService.getInstance() as unknown as { executeOneReview: (request: ReviewDispatchRequest, provider: string, timeout: number, signal: AbortSignal) => Promise<unknown> };
     const abort = new AbortController();
-    const pending = service.executeOneReview(request, 'gemini', 30, abort.signal);
+    const pending = service.executeOneReview(request, 'antigravity', 30, abort.signal);
     await vi.waitFor(() => expect(state.send).toHaveBeenCalled());
     abort.abort();
     await expect(pending).rejects.toThrow('Review cancelled');
@@ -49,7 +49,7 @@ describe('cross-model reviewer attribution', () => {
     const records: CostAttributionRecord[] = [];
     const stop = subscribeCostAttribution(record => records.push(record));
     try {
-      const pending = service.executeOneReview(request, 'gemini', 30, new AbortController().signal);
+      const pending = service.executeOneReview(request, 'antigravity', 30, new AbortController().signal);
       if (mode === 'error') await expect(pending).rejects.toThrow('provider failed');
       else if (mode === 'budget-exceeded') await expect(pending).rejects.toThrow('Reviewer budget exceeded');
       else await pending;

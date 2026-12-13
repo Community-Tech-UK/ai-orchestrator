@@ -6,7 +6,7 @@ describe('ProviderNameSchema', () => {
     expect(ProviderNameSchema.safeParse('cursor').success).toBe(true);
   });
   it('still accepts all pre-existing names', () => {
-    for (const p of ['claude', 'codex', 'gemini', 'copilot', 'anthropic-api']) {
+    for (const p of ['claude', 'codex', 'antigravity', 'copilot', 'anthropic-api']) {
       expect(ProviderNameSchema.safeParse(p).success).toBe(true);
     }
   });

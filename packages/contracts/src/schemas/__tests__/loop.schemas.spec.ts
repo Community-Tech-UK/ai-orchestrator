@@ -81,12 +81,12 @@ describe('Loop schemas — type/schema drift guards', () => {
     it('allows an explicit reviewers array', () => {
       const parsed = LoopCrossModelReviewConfigSchema.parse({
         enabled: true,
-        reviewers: ['gemini', 'codex'],
+        reviewers: ['antigravity', 'codex'],
         blockingSeverities: ['critical'],
         timeoutSeconds: 60,
         reviewDepth: 'tiered',
       });
-      expect(parsed.reviewers).toEqual(['gemini', 'codex']);
+      expect(parsed.reviewers).toEqual(['antigravity', 'codex']);
     });
 
     it('rejects negative or zero timeoutSeconds', () => {
@@ -148,7 +148,7 @@ describe('Loop schemas — type/schema drift guards', () => {
         ...base,
         crossModelReview: {
           enabled: true,
-          reviewers: ['gemini'],
+          reviewers: ['antigravity'],
           blockingSeverities: ['critical', 'high'],
           timeoutSeconds: 90,
           reviewDepth: 'structured',

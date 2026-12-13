@@ -21,6 +21,8 @@ import type {
   PlanQueueRunStatus,
 } from '@contracts/schemas/plan-queue';
 import { upgradePlanQueueRouting, type StoredPlanQueueRouting } from '../../shared/utils/plan-queue-routing-upgrade';
+import { isRetiredGeminiProviderId, migrateRetiredProviderChoice } from '../../shared/utils/retired-gemini-provider';
+import { getLogger } from '../logging/logger';
 import type { PlanQueueItem, PlanQueueRelaxationSnapshot, PlanQueueRun, PlanQueueSpendEntry } from './plan-queue.types';
 import { PlanQueueHistoryStore, PLAN_QUEUE_CHECK_SUMMARIES_SQL } from './plan-queue-history-store';
 import { readQueueHealth } from './plan-queue-health';
@@ -30,6 +32,8 @@ import { PlanQueueCapabilityStore } from './plan-queue-capability-store';
 import { rowToItem, type ItemRow } from './plan-queue-item-row';
 import { PlanQueueStepLandingsStore } from './plan-queue-step-landings-store';
 import { PlanQueueCheckerHealth } from './plan-queue-checker-health';
+
+const logger = getLogger('PlanQueueStore');
 
 interface RunRow {
   unpriced_tokens: number;
@@ -547,9 +551,25 @@ function rowToRun(row: RunRow): PlanQueueRun {
     relaxation: row.relaxation_json
       ? (JSON.parse(row.relaxation_json) as PlanQueueRelaxationSnapshot)
       : null,
-    workerProvider: row.worker_provider,
-    workerModel: row.worker_model,
+    ...readRunWorker(row),
     startedAt: row.started_at,
     endedAt: row.ended_at,
   };
+}
+
+/** Runs already logged as moved off the removed Gemini CLI, so a run read many times logs once. */
+const loggedRetiredProviderRuns = new Set<string>();
+
+/**
+ * The run's worker. An unfinished run starts its next jobs with it, so one saved with the removed Gemini CLI reads as
+ * Antigravity; a finished run is a record and keeps what it said.
+ */
+function readRunWorker(row: RunRow): Pick<PlanQueueRun, 'workerProvider' | 'workerModel'> {
+  const saved = { workerProvider: row.worker_provider, workerModel: row.worker_model };
+  if (!isRetiredGeminiProviderId(row.worker_provider) || (row.status !== 'running' && row.status !== 'paused')) return saved;
+  if (!loggedRetiredProviderRuns.has(row.id)) {
+    loggedRetiredProviderRuns.add(row.id);
+    logger.info('Plan Queue run saved with the removed Gemini CLI now uses Antigravity', { runId: row.id });
+  }
+  return { workerProvider: migrateRetiredProviderChoice(row.worker_provider), workerModel: null };
 }

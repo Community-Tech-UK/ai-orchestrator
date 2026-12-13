@@ -384,7 +384,6 @@ const RUN_ON_NODE_PROVIDER_ORDER: readonly ConcreteProvider[] = [
   'cursor',
   'grok',
   'opencode',
-  'gemini',
 ];
 
 /** Select and authenticate a provider from worker-local evidence only. */

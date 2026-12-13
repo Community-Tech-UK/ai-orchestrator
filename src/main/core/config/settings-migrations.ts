@@ -28,6 +28,7 @@ import { migrateProviderAccountLegacyProfiles, migrateOpenCodeLegacyProfile } fr
 import { migrateOwnChatContextCeiling } from './settings-migrations-own-chat-ceiling';
 import { migrateCostDisplayDecision } from './settings-migrations-show-cost';
 import { migrateKeepSessionsGoing } from './settings-migrations-keep-sessions-going';
+import { migrateRetiredGeminiProvider } from './settings-migrations-retired-gemini';
 import { isLegacyPlanQueueRouting, upgradePlanQueueRouting } from '../../../shared/utils/plan-queue-routing-upgrade';
 // Static, not `require`: the legacy profile must resolve to the SAME directory
 // the adapter uses, and a second copy of that derivation here would drift.
@@ -587,6 +588,8 @@ export function runSettingsMigrations(store: SettingsMigrationStore): void {
   migrateModelNames(store);
   // Migrate legacy CLI alias to canonical provider key
   migrateCliProviderAlias(store);
+  // The Gemini CLI provider was removed on 2026-12-13; saved choices that name it now say Antigravity.
+  migrateRetiredGeminiProvider(store);
   // Existing installs may have persisted the old, heavy auto-index default.
   migrateLegacyCodebaseAutoIndexDefault(store);
   // Existing installs persisted crossModelReviewModelByProvider before the

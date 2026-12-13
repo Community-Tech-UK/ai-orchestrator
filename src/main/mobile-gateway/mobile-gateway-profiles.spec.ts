@@ -367,7 +367,7 @@ describe('MobileGatewayServer with a second person', () => {
       registry.setMemberSession(memberProfileId, { ...memberSession, allowedAccounts: [{ provider: 'claude', id: 'acct-claude' }] });
       const member = await pair(memberProfileId);
 
-      expect((await call(member.token, '/api/instances', 'POST', { provider: 'gemini' })).status).toBe(400);
+      expect((await call(member.token, '/api/instances', 'POST', { provider: 'antigravity' })).status).toBe(400);
       expect((await call(member.token, '/api/instances', 'POST', { provider: 'codex' })).status).toBe(409);
       expect(source.createInstance).not.toHaveBeenCalled();
     });

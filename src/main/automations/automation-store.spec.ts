@@ -10,6 +10,8 @@ import type { AutomationAttachmentService } from './automation-attachment-servic
 import type { FileAttachment } from '../../shared/types/instance.types';
 import type { AutomationRun, AutomationSchedule } from '../../shared/types/automation.types';
 import { addNote } from './automation-notes';
+import { validateRendererEventPayload } from '../event-bus/renderer-event-validation';
+import { IPC_CHANNELS } from '@contracts/channels';
 import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
 
 /**
@@ -929,5 +931,61 @@ describe('AutomationStore', () => {
       await store.delete(job.id);
       expect(db.prepare('SELECT COUNT(*) AS n FROM automation_notes').get()).toEqual({ n: 0 });
     });
+  });
+});
+
+describe('AutomationStore actions saved with the removed Gemini CLI', () => {
+  it('reads the automation and its runs as Antigravity', async () => {
+    const db = createDb();
+    const store = new AutomationStore(db, fakeAttachmentService());
+    const action = { prompt: 'Check', workingDirectory: '/tmp', provider: 'gemini' as never, model: 'gemini-3-flash-preview' };
+    const saved = await store.create(
+      { name: 'Old', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, action }, 100,
+    );
+    const started = asDecision(store.decideAndInsertRun(saved, 'manual', 2_000, 2_000));
+    const runId = started.run!.id;
+
+    const read = await store.get(saved.id);
+    expect(read?.action).toMatchObject({ provider: 'antigravity', prompt: 'Check' });
+    expect(read?.action.model).toBeUndefined();
+    db.prepare('UPDATE automation_runs SET config_snapshot_json = ? WHERE id = ?')
+      .run(JSON.stringify({ name: 'Old', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, action }), runId);
+    expect(store.getRun(runId)?.configSnapshot?.action.provider).toBe('antigravity');
+
+    db.prepare("UPDATE automation_runs SET status = 'succeeded' WHERE id = ?").run(runId);
+    expect(store.getRun(runId)?.configSnapshot?.action.provider).toBe('antigravity');
+    expect(store.getRun(runId)?.configSnapshot?.action.model).toBeUndefined();
+    db.close();
+  });
+
+  it('sends a finished Gemini run to the screen and retries it on Antigravity', async () => {
+    const db = createDb();
+    const store = new AutomationStore(db, fakeAttachmentService());
+    const action = { prompt: 'Check', workingDirectory: '/tmp', provider: 'gemini' as never, model: 'gemini-3-flash-preview' };
+    const saved = await store.create(
+      { name: 'Old', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, action }, 100,
+    );
+    const started = asDecision(store.decideAndInsertRun(saved, 'manual', 2_000, 2_000, { maxAttempts: 3, attempt: 1 }));
+    const original = started.run!;
+    // A run saved before the update: its snapshot still names the Gemini CLI.
+    const row = db.prepare('SELECT config_snapshot_json FROM automation_runs WHERE id = ?')
+      .get(original.id) as { config_snapshot_json: string };
+    const snapshot = JSON.parse(row.config_snapshot_json) as { action: Record<string, unknown> };
+    db.prepare('UPDATE automation_runs SET config_snapshot_json = ? WHERE id = ?')
+      .run(JSON.stringify({ ...snapshot, action: { ...snapshot.action, provider: 'gemini', model: 'gemini-3-flash-preview' } }), original.id);
+
+    const finished = store.terminalizeRun(original.id, 'failed', 'boom', undefined, 3_000);
+    expect(finished?.configSnapshot?.action.provider).toBe('antigravity');
+    expect(validateRendererEventPayload(
+      IPC_CHANNELS.AUTOMATION_RUN_CHANGED, { run: finished, automationId: saved.id },
+    )).toBe(true);
+
+    const retry = store.insertRetryRun(finished!, 2, 3, 4_000, 4_000);
+    const stored = db.prepare('SELECT config_snapshot_json FROM automation_runs WHERE id = ?')
+      .get(retry!.id) as { config_snapshot_json: string };
+    const storedAction = (JSON.parse(stored.config_snapshot_json) as { action: Record<string, unknown> }).action;
+    expect(storedAction['provider']).toBe('antigravity');
+    expect(storedAction['model']).toBeUndefined();
+    db.close();
   });
 });

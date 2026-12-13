@@ -4,7 +4,7 @@
  * Centralizes adapter instantiation to support multiple CLI providers:
  * - Claude Code CLI
  * - OpenAI Codex CLI
- * - Google Gemini CLI
+ * - Antigravity (`agy`)
  * - Ollama (future)
  *
  * Spawn-option types live in adapter-factory.types.ts; env/MCP-config spawn
@@ -15,7 +15,6 @@
 import { homedir } from 'os';
 import { ClaudeCliAdapter, ClaudeCliSpawnOptions } from './claude-cli-adapter';
 import { CodexCliAdapter, CodexCliConfig } from './codex-cli-adapter';
-import { GeminiCliAdapter, GeminiCliConfig } from './gemini-cli-adapter';
 import { AntigravityCliAdapter, AntigravityCliConfig } from './antigravity-cli-adapter';
 import { OllamaCliAdapter } from './ollama-cli-adapter';
 import { OpenAICompatibleChatAdapter, type OpenAICompatibleChatConfig } from './openai-compatible-chat-adapter';
@@ -99,7 +98,6 @@ import {
   toCodexReasoningEffort,
   withBrowserGatewayProvider,
   withBrowserGatewaySystemPrompt,
-  writeGeminiBrowserGatewaySettings,
 } from './adapter-spawn-helpers';
 import { createGrokAdapter } from './grok-adapter-factory';
 import { createOpenCodeAdapter } from './opencode-adapter-factory';
@@ -129,8 +127,6 @@ export function mapSettingsToDetectionType(settingsType: SettingsCliType | CliTy
       return 'codex';
     case 'openai':
       return 'codex';
-    case 'gemini':
-      return 'gemini';
     case 'antigravity':
       return 'antigravity';
     case 'copilot':
@@ -361,38 +357,9 @@ export function createCodexAdapter(options: UnifiedSpawnOptions): CodexCliAdapte
 }
 
 /**
- * Creates a Gemini CLI adapter
- */
-export function createGeminiAdapter(options: UnifiedSpawnOptions): GeminiCliAdapter {
-  const browserGatewaySettingsPath = writeGeminiBrowserGatewaySettings(options);
-  const env = mergeSpawnEnv(options);
-  if (browserGatewaySettingsPath) {
-    env['GEMINI_CLI_SYSTEM_SETTINGS_PATH'] = browserGatewaySettingsPath;
-  }
-  extendEnvWithRtk(env, options.rtk);
-  const geminiConfig: GeminiCliConfig = {
-    workingDir: options.workingDirectory,
-    systemPrompt: options.systemPrompt,
-    systemPromptAfterFirstTurn: options.systemPromptAfterFirstTurn,
-    model: options.model,
-    // Default yolo on: Gemini runs one-shot non-interactively here, so without
-    // --yolo it strips tools needing approval (run_shell_command, write_file, etc.)
-    // from the registry. The orchestrator is the approval layer for child instances.
-    yoloMode: options.yoloMode ?? true,
-    timeout: options.timeout,
-    rtkEnabled: Boolean(options.rtk?.enabled && options.rtk.binaryPath),
-    ...(Object.keys(env).length > 0 ? { env } : {}),
-    ...(browserGatewaySettingsPath ? { browserGatewaySettingsPath } : {}),
-  };
-  return new GeminiCliAdapter(geminiConfig);
-}
-
-/**
  * Creates an Antigravity CLI adapter (spawns the `agy` binary).
  *
- * Successor to createGeminiAdapter. agy has no Gemini-style browser-gateway
- * settings path, so this is a simpler env merge. `timeout` is a hard limit on
- * one turn; sessions leave it unset so a long turn runs while it makes progress.
+ * `timeout` is a hard limit on one turn; sessions leave it unset so a long turn runs while it makes progress.
  */
 export function createAntigravityAdapter(options: UnifiedSpawnOptions): AntigravityCliAdapter {
   const env = mergeSpawnEnv(options);
@@ -799,9 +766,6 @@ export function createCliAdapter(
 
       case 'codex':
         return createCodexAdapter(effectiveOptions);
-
-      case 'gemini':
-        return createGeminiAdapter(effectiveOptions);
 
       case 'antigravity':
         return createAntigravityAdapter(effectiveOptions);

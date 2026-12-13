@@ -8,7 +8,7 @@ describe('worker-offloaded Claude native helper ingress', () => {
   it('publishes native starts and progress from gateway stdout through the same instance-update contract', () => {
     let ingress: Parameters<CliSpawnGatewayPort['registerInstance']>[1] | undefined;
     const gateway = { registerInstance: (_id: string, handlers: typeof ingress) => { ingress = handlers; } } as CliSpawnGatewayPort;
-    const proxy = new CliAdapterWorkerProxy({ cliType: 'claude', instanceId: 'native-worker', gateway, options: { workingDirectory: '/tmp' } });
+    const proxy = new CliAdapterWorkerProxy({ instanceId: 'native-worker', gateway, options: { workingDirectory: '/tmp' } });
     const state = new InstanceStateManager();
     const instance = createInstance({ workingDirectory: '/tmp', provider: 'claude' });
     instance.status = 'busy';

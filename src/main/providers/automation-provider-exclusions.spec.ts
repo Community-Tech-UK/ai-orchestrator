@@ -76,15 +76,6 @@ describe('automation provider exclusions', () => {
       state.excluded = ['copilot'];
       expect(isProviderExcludedFromAutomation('claude')).toBe(false);
     });
-
-    it('does not fold the gemini/antigravity reviewer alias', () => {
-      // They are distinct CLIs (`gemini` vs `agy`); excluding one must not
-      // silently exclude the other.
-      state.excluded = ['gemini'];
-      expect(isProviderExcludedFromAutomation('antigravity')).toBe(false);
-      state.excluded = ['antigravity'];
-      expect(isProviderExcludedFromAutomation('gemini')).toBe(false);
-    });
   });
 
   describe('filterProvidersForAutomation', () => {

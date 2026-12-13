@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildChromeDevtoolsAcpMcpServers,
   buildChromeDevtoolsCodexConfigToml,
-  buildChromeDevtoolsGeminiSettingsJson,
   buildChromeDevtoolsMcpConfigJson,
   resolveChromeDevtoolsBridgeSpec,
 } from './chrome-devtools-mcp-config';
@@ -69,7 +68,6 @@ describe('chrome-devtools-mcp-config', () => {
     expect(resolveChromeDevtoolsBridgeSpec({ browserUrl: '' })).toBeNull();
     expect(buildChromeDevtoolsMcpConfigJson({ browserUrl: '' })).toBeNull();
     expect(buildChromeDevtoolsCodexConfigToml({ browserUrl: '' })).toBeNull();
-    expect(buildChromeDevtoolsGeminiSettingsJson({ browserUrl: '' })).toBeNull();
     expect(buildChromeDevtoolsAcpMcpServers({ browserUrl: '' })).toEqual([]);
   });
 
@@ -89,16 +87,6 @@ describe('chrome-devtools-mcp-config', () => {
     expect(toml).toContain('command = "npx"');
     expect(toml).toContain('args = ["-y", "chrome-devtools-mcp@1.2.0", "--browserUrl", "http://127.0.0.1:31234"]');
     expect(toml).toContain('tool_timeout_sec = 130');
-  });
-
-  it('builds Gemini settings JSON with a millisecond timeout', () => {
-    mockPlatform('linux');
-    const config = JSON.parse(buildChromeDevtoolsGeminiSettingsJson(options)!);
-    const server = config.mcpServers['chrome-devtools'];
-    expect(server.command).toBe('npx');
-    expect(server.args).toEqual(['-y', 'chrome-devtools-mcp@1.2.0', '--browserUrl', BROWSER_URL]);
-    expect(server.timeout).toBe(130_000);
-    expect(server.trust).toBe(false);
   });
 
   it('builds ACP config with an empty env array', () => {

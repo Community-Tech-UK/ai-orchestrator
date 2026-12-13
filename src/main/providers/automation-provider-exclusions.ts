@@ -21,12 +21,9 @@
  *
  * Matching
  * --------
- * Trim + lowercase on the plain CLI id. Aliases are NOT folded: `gemini` and
- * `antigravity` are distinct CLIs (`gemini` vs `agy`) even though the reviewer
- * vocabulary aliases one to the other, and folding them here would exclude a
- * provider the operator never listed. Reviewer call sites normalise their
- * candidates before calling in, and every id normalises to itself apart from
- * that one pair, so exact matching is what callers actually want.
+ * Trim + lowercase on the plain CLI id. Aliases are not folded here: callers
+ * normalise their candidates before calling in, so exact matching is what they
+ * want.
  *
  * Read failures fail SAFE
  * -----------------------

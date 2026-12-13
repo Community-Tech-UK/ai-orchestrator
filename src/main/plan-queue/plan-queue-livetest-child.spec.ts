@@ -157,7 +157,6 @@ describe('LivetestChildService', () => {
 
     it.each([
       ['auto', /must name its provider/],
-      ['gemini', /not supported/],
       ['not-a-provider', /not supported/],
     ])('refuses provider %s with a plain reason and creates nothing', async (provider, reason) => {
       const { service, host } = setup();

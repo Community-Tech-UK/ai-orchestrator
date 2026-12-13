@@ -230,16 +230,16 @@ describe('Codex provider', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Gemini provider
+// Antigravity provider
 // ---------------------------------------------------------------------------
 
-describe('Gemini provider', () => {
+describe('Antigravity provider', () => {
   it('extracts path from edit_file', () => {
     const msg = toolUse('edit_file', {
       path: `${WD}/lib/helper.ts`,
       content: 'updated',
     });
-    expect(extractFilePaths(msg, WD, 'gemini')).toEqual([`${WD}/lib/helper.ts`]);
+    expect(extractFilePaths(msg, WD, 'antigravity')).toEqual([`${WD}/lib/helper.ts`]);
   });
 
   it('extracts path from write_file', () => {
@@ -247,14 +247,14 @@ describe('Gemini provider', () => {
       path: `${WD}/lib/new.ts`,
       content: 'fresh',
     });
-    expect(extractFilePaths(msg, WD, 'gemini')).toEqual([`${WD}/lib/new.ts`]);
+    expect(extractFilePaths(msg, WD, 'antigravity')).toEqual([`${WD}/lib/new.ts`]);
   });
 
   it('extracts mv destination from shell command', () => {
     const msg = toolUse('shell', {
       command: `mv ${WD}/old.ts ${WD}/new.ts`,
     });
-    expect(extractFilePaths(msg, WD, 'gemini')).toContain(`${WD}/new.ts`);
+    expect(extractFilePaths(msg, WD, 'antigravity')).toContain(`${WD}/new.ts`);
   });
 });
 

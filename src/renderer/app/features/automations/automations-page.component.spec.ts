@@ -640,7 +640,6 @@ describe('AutomationsPageComponent row actions', () => {
     expect(component.modelPickerProviders()).toEqual([
       'claude',
       'codex',
-      'gemini',
       'antigravity',
       'copilot',
       'cursor',

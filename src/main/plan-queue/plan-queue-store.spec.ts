@@ -716,3 +716,14 @@ describe('which attempt at a document is newest', () => {
     expect(store.newerAttemptLanded(store.getItem('newer')!)).toBe(false);
   });
 });
+
+describe('PlanQueueStore runs saved with the removed Gemini CLI', () => {
+  it('moves a run that will start more sessions to Antigravity, and keeps a finished run as it was', () => {
+    for (const [id, status] of [['live', 'paused'], ['done', 'completed']] as const) {
+      store.upsertRun(makeRun({ id, status, parentInstanceId: id, workerProvider: 'gemini' as never, workerModel: 'gemini-3-pro-preview' }));
+    }
+
+    expect(store.getRun('live')).toMatchObject({ workerProvider: 'antigravity', workerModel: null });
+    expect(store.getRun('done')).toMatchObject({ workerProvider: 'gemini', workerModel: 'gemini-3-pro-preview' });
+  });
+});

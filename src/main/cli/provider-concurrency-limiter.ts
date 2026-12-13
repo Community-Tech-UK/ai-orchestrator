@@ -70,7 +70,6 @@ export const DEFAULT_PROVIDER_LIMITS: Readonly<Record<string, number>> = Object.
   cursor: 8,
   claude: 6,
   codex: 6,
-  gemini: 6,
   grok: 6,
   // OpenCode: raised from the 6 default (James, 2026-10-14) so queue and
   // automation children are not starved while interactive OpenCode sessions

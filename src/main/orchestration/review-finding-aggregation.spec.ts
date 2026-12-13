@@ -15,40 +15,40 @@ function f(partial: Partial<AggregatableFinding> & { reviewer: string }): Aggreg
 describe('aggregateReviewFindings', () => {
   it('preserves advisory status when every remote member is advisory', () => {
     const [finding] = aggregateReviewFindings([
-      f({ reviewer: 'codex', advisory: true }), f({ reviewer: 'gemini', advisory: true }),
+      f({ reviewer: 'codex', advisory: true }), f({ reviewer: 'antigravity', advisory: true }),
     ], { totalReviewers: 2 });
     expect(finding.advisory).toBe(true);
   });
 
   it('keeps mixed advisory and blocking remote clusters authoritative', () => {
     const [finding] = aggregateReviewFindings([
-      f({ reviewer: 'codex', advisory: true }), f({ reviewer: 'gemini', severity: 'high' }),
+      f({ reviewer: 'codex', advisory: true }), f({ reviewer: 'antigravity', severity: 'high' }),
     ], { totalReviewers: 2 });
     expect(finding.advisory).toBe(false);
     expect(finding.severity).toBe('high');
   });
   it('passes a single reviewer through with no agreement prefix', () => {
     const out = aggregateReviewFindings(
-      [f({ reviewer: 'gemini', title: 'Null check', body: 'Add a null check before reading payload.value.', severity: 'medium' })],
+      [f({ reviewer: 'antigravity', title: 'Null check', body: 'Add a null check before reading payload.value.', severity: 'medium' })],
       { totalReviewers: 1 },
     );
     expect(out).toHaveLength(1);
     expect(out[0].body).toBe('Add a null check before reading payload.value.');
     expect(out[0].agreementCount).toBe(1);
-    expect(out[0].reviewers).toEqual(['gemini']);
+    expect(out[0].reviewers).toEqual(['antigravity']);
   });
 
   it('merges the same issue raised by two reviewers and annotates agreement', () => {
     const out = aggregateReviewFindings(
       [
-        f({ reviewer: 'gemini', title: 'Missing null check on payload value', body: 'payload value dereferenced without null check', severity: 'medium' }),
+        f({ reviewer: 'antigravity', title: 'Missing null check on payload value', body: 'payload value dereferenced without null check', severity: 'medium' }),
         f({ reviewer: 'codex', title: 'Missing null check on payload value', body: 'payload value used without a null check guard', severity: 'high' }),
       ],
       { totalReviewers: 2 },
     );
     expect(out).toHaveLength(1);
     expect(out[0].agreementCount).toBe(2);
-    expect(out[0].reviewers).toEqual(['codex', 'gemini']);
+    expect(out[0].reviewers).toEqual(['antigravity', 'codex']);
     // severity = MAX across members (high), not escalated arbitrarily.
     expect(out[0].severity).toBe('high');
     expect(out[0].body).toContain('2/2 reviewers independently flagged this.');
@@ -57,7 +57,7 @@ describe('aggregateReviewFindings', () => {
   it('keeps distinct issues separate', () => {
     const out = aggregateReviewFindings(
       [
-        f({ reviewer: 'gemini', title: 'Null check', body: 'payload value dereferenced without null check' }),
+        f({ reviewer: 'antigravity', title: 'Null check', body: 'payload value dereferenced without null check' }),
         f({ reviewer: 'codex', title: 'SQL injection', body: 'user input concatenated into a SQL query string', severity: 'critical' }),
       ],
       { totalReviewers: 2 },
@@ -71,7 +71,7 @@ describe('aggregateReviewFindings', () => {
   it('does NOT merge similar text in different files', () => {
     const out = aggregateReviewFindings(
       [
-        f({ reviewer: 'gemini', title: 'Missing null check', body: 'payload value dereferenced without null check', file: 'a.ts' }),
+        f({ reviewer: 'antigravity', title: 'Missing null check', body: 'payload value dereferenced without null check', file: 'a.ts' }),
         f({ reviewer: 'codex', title: 'Missing null check', body: 'payload value dereferenced without null check', file: 'b.ts' }),
       ],
       { totalReviewers: 2 },
@@ -165,7 +165,7 @@ describe('aggregateReviewFindings', () => {
           anchor: { quote: 'payload.value' }, anchorStatus: 're-anchored',
         }),
         f({
-          reviewer: 'gemini', title: 'Missing null guard', body: 'payload value read without a null guard',
+          reviewer: 'antigravity', title: 'Missing null guard', body: 'payload value read without a null guard',
           severity: 'high', confidence: 0.5,
           anchor: { quote: 'payload.value' }, anchorStatus: 'evidence_unverified',
         }),
@@ -187,7 +187,7 @@ describe('aggregateReviewFindings', () => {
           anchor: { quote: 'payload.value' }, anchorStatus: 'verified',
         }),
         f({
-          reviewer: 'gemini', title: 'Missing null guard', body: 'payload value read without a null guard',
+          reviewer: 'antigravity', title: 'Missing null guard', body: 'payload value read without a null guard',
           severity: 'high', confidence: 0.5,
           anchor: { quote: 'payload.value' }, anchorStatus: 'evidence_unverified',
         }),

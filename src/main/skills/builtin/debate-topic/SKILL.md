@@ -20,7 +20,7 @@ When triggered, spawn child instances to debate a technical decision from differ
 
 ## Behavior
 1. Parse the decision/topic to debate
-2. Spawn N child instances with opposing positions. Use non-Claude providers (`gemini`, `codex`, `copilot`, or `cursor`) unless the user explicitly requested Claude.
+2. Spawn N child instances with opposing positions. Use non-Claude providers (`antigravity`, `codex`, `copilot`, or `cursor`) unless the user explicitly requested Claude.
 3. Conduct multi-round debate with rebuttals
 4. Synthesize findings into balanced recommendation
 

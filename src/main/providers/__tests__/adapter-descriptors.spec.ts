@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { CLAUDE_DESCRIPTOR } from '../claude-cli-provider';
 import { CODEX_DESCRIPTOR } from '../codex-cli-provider';
-import { GEMINI_DESCRIPTOR } from '../gemini-cli-provider';
+import { ANTIGRAVITY_DESCRIPTOR } from '../antigravity-cli-provider';
 import { COPILOT_DESCRIPTOR } from '../copilot-cli-provider';
 import { CURSOR_DESCRIPTOR } from '../cursor-cli-provider';
 
@@ -34,15 +34,15 @@ describe('adapter descriptors', () => {
       },
     ],
     [
-      'gemini',
-      GEMINI_DESCRIPTOR,
-      'Google Gemini',
+      'antigravity',
+      ANTIGRAVITY_DESCRIPTOR,
+      'Antigravity',
       {
         interruption: true,
         permissionPrompts: true,
         sessionResume: false,
         streamingOutput: true,
-        usageReporting: true,
+        usageReporting: false,
         subAgents: false,
       },
     ],

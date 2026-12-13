@@ -117,7 +117,7 @@ describe('LoopCoordinator terminal intents', () => {
       findings: [],
       reviewersUsed: [],
       summary: 'No reviewers available for headless review.',
-      infrastructureError: 'cursor: Reviewer returned unparseable output; gemini: Reviewer returned unparseable output',
+      infrastructureError: 'cursor: Reviewer returned unparseable output; antigravity: Reviewer returned unparseable output',
     }));
 
     const claimedFailed = waitForEvent<{ signal: string; failure: string }>(

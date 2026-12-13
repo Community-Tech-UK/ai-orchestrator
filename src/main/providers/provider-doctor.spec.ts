@@ -29,9 +29,6 @@ vi.mock('./claude-cli-auth', () => ({
 vi.mock('./codex-cli-auth', () => ({
   checkCodexCliAuthentication: vi.fn().mockResolvedValue({ authenticated: false, message: 'not authenticated' }),
 }));
-vi.mock('./gemini-cli-auth', () => ({
-  checkGeminiCliAuthentication: vi.fn().mockResolvedValue({ authenticated: false, message: 'not authenticated' }),
-}));
 vi.mock('../cli/copilot-cli-launch', () => ({
   resolveCopilotCliLaunch: vi.fn().mockReturnValue(null),
 }));
@@ -224,13 +221,6 @@ describe('buildRepairActions', () => {
     expect(actions[0].command).toContain('@openai/codex');
   });
 
-  it('returns an install action with correct package for gemini-cli', () => {
-    const probe = makeProbe('cli_installed', 'fail', { errorKind: 'cli_not_found' });
-    const diagnosis = makeDiagnosis('gemini-cli', [probe]);
-    const actions = buildRepairActions(diagnosis);
-    expect(actions[0].command).toContain('@google/gemini-cli');
-  });
-
   it('returns a warning action for cli_shadow_install', () => {
     const report = {
       installs: [
@@ -356,7 +346,7 @@ describe('buildRepairActions', () => {
 
   it('returns a critical action for auth_expired', () => {
     const probe = makeProbe('authenticated', 'fail', { errorKind: 'auth_expired' });
-    const diagnosis = makeDiagnosis('gemini-cli', [probe]);
+    const diagnosis = makeDiagnosis('antigravity', [probe]);
     const actions = buildRepairActions(diagnosis);
     expect(actions[0].kind).toBe('auth_expired');
     expect(actions[0].severity).toBe('critical');
@@ -382,8 +372,8 @@ describe('buildRepairActions', () => {
 
   it('falls back to classifyProbeFailure when errorKind is absent on a failed probe', () => {
     // No errorKind set — buildRepairActions should classify it internally.
-    const probe = makeProbe('cli_installed', 'fail', { message: 'gemini not found in PATH' });
-    const diagnosis = makeDiagnosis('gemini-cli', [probe]);
+    const probe = makeProbe('cli_installed', 'fail', { message: 'agy not found in PATH' });
+    const diagnosis = makeDiagnosis('antigravity', [probe]);
     const actions = buildRepairActions(diagnosis);
     expect(actions[0].kind).toBe('cli_not_found');
   });

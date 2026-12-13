@@ -11,7 +11,6 @@ import type { RpcNotification, RpcRequest } from '../main/remote-node/worker-nod
 import type { UnifiedSpawnOptions } from '../main/cli/adapters/adapter-factory.types';
 import type { CodexCliConfig } from '../main/cli/adapters/codex-adapter-config';
 import type { CodexEphemeralUsage } from '../shared/types/codex-ephemeral-usage.types';
-import { DEFAULT_SETTINGS } from '../shared/types/settings.types';
 
 const fixture = vi.hoisted(() => ({ directory: '', connection: undefined as unknown, registry: undefined as unknown, authenticated: true }));
 vi.mock('electron', () => ({ app: { getPath: () => {
@@ -134,8 +133,7 @@ describe('remote Codex ownership and final numeric receipts over authenticated w
   });
 
   function makeRemote(spawnOptions: UnifiedSpawnOptions): RemoteCliAdapter {
-    const runtime = new ProviderRuntimeService({ registry: new ProviderRuntimeRegistry(),
-      settings: { get: key => ({ ...DEFAULT_SETTINGS, enableSpawnWorkerOffload: true })[key] } });
+    const runtime = new ProviderRuntimeService({ registry: new ProviderRuntimeRegistry() });
     const adapter = runtime.createAdapter({ cliType: 'codex', options: spawnOptions, executionLocation: { type: 'remote', nodeId: 'worker-placeholder' } });
     expect(adapter).toBeInstanceOf(RemoteCliAdapter); // Executing placement guard, not an assumption.
     return adapter as RemoteCliAdapter;

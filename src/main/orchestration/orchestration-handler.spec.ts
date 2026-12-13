@@ -347,7 +347,7 @@ describe('OrchestrationHandler.processOutput (streaming markers)', () => {
     orchestration.processOutput('i-5', commandBlock({
       action: 'consensus_query',
       question: 'Should we use this implementation?',
-      providers: ['gemini', 'copilot'],
+      providers: ['antigravity', 'copilot'],
     }));
 
     expect(orchestration.hasActiveWork('i-5')).toBe(true);
@@ -369,7 +369,7 @@ describe('OrchestrationHandler.processOutput (streaming markers)', () => {
       agreement: 1,
       responses: [
         {
-          provider: 'gemini',
+          provider: 'antigravity',
           content: 'Use it.',
           success: true,
           durationMs: 10,
@@ -443,7 +443,7 @@ describe('OrchestrationHandler.processOutput (streaming markers)', () => {
       consensusMocks.query.mockResolvedValueOnce({
         consensus: 'Use the implementation with the noted safeguards.',
         agreement: 1,
-        responses: [{ provider: 'gemini', content: 'Use it.', success: true, durationMs: 10 }],
+        responses: [{ provider: 'antigravity', content: 'Use it.', success: true, durationMs: 10 }],
         dissent: [],
         edgeCases: [],
         totalDurationMs: 10,
@@ -455,7 +455,7 @@ describe('OrchestrationHandler.processOutput (streaming markers)', () => {
       orchestration.processOutput('i-6', commandBlock({
         action: 'consensus_query',
         question: 'Should we use this implementation?',
-        providers: ['gemini'],
+        providers: ['antigravity'],
       }));
       await new Promise((resolve) => setTimeout(resolve, 0));
 

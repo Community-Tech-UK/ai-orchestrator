@@ -301,31 +301,31 @@ describe('GeminiUsageEndpointProbe', () => {
 });
 
 describe('discoverGeminiOAuthClient', () => {
-  // Models the real machine: `agy` is a compiled binary in ~/.local/bin (no JS
-  // in its dir), while `gemini` resolves into a JS bundle that carries the
-  // client. The loop must skip past `agy` and keep going to `gemini`.
+  // The first `agy` on the path is a compiled binary (no JS in its dir); a later
+  // one resolves into a JS bundle that carries the client. The loop must skip
+  // past the first and keep going.
   const AGY_DIR = path.resolve('/home/u/.local/bin');
-  const GEMINI_BIN_DIR = path.resolve('/home/u/.nvm/versions/node/v24/bin');
-  const GEMINI_BUNDLE_DIR = path.resolve('/home/u/.nvm/versions/node/v24/lib/node_modules/@google/gemini-cli/bundle');
+  const BUNDLED_BIN_DIR = path.resolve('/home/u/.nvm/versions/node/v24/bin');
+  const BUNDLE_DIR = path.resolve('/home/u/.nvm/versions/node/v24/lib/node_modules/antigravity/bundle');
 
   function fakeFs(): GeminiOAuthDiscoveryDeps {
     return {
-      searchDirs: [AGY_DIR, GEMINI_BIN_DIR],
+      searchDirs: [AGY_DIR, BUNDLED_BIN_DIR],
       access: async (p: string) => {
-        if (p === path.join(AGY_DIR, 'agy') || p === path.join(GEMINI_BIN_DIR, 'gemini')) return;
+        if (p === path.join(AGY_DIR, 'agy') || p === path.join(BUNDLED_BIN_DIR, 'agy')) return;
         throw new Error('ENOENT');
       },
       realpath: async (p: string) => {
-        if (p === path.join(GEMINI_BIN_DIR, 'gemini')) return path.join(GEMINI_BUNDLE_DIR, 'gemini.js');
-        return p; // agy is its own realpath
+        if (p === path.join(BUNDLED_BIN_DIR, 'agy')) return path.join(BUNDLE_DIR, 'agy.js');
+        return p; // the compiled agy is its own realpath
       },
       readdir: async (p: string) => {
         if (p === AGY_DIR) return ['agy', 'node', 'claude']; // no .js → no client
-        if (p === GEMINI_BUNDLE_DIR) return ['gemini.js', 'chunk-AAA.js'];
+        if (p === BUNDLE_DIR) return ['agy.js', 'chunk-AAA.js'];
         return [];
       },
       readFile: async (p: string) => {
-        if (p === path.join(GEMINI_BUNDLE_DIR, 'chunk-AAA.js')) {
+        if (p === path.join(BUNDLE_DIR, 'chunk-AAA.js')) {
           return 'const OAUTH_CLIENT_ID = "the-id";\nconst OAUTH_CLIENT_SECRET = "the-secret";';
         }
         return 'no client here';
@@ -333,7 +333,7 @@ describe('discoverGeminiOAuthClient', () => {
     };
   }
 
-  it('skips the compiled `agy` binary and resolves the client from the gemini bundle', async () => {
+  it('skips a compiled `agy` with no bundle and resolves the client from a later one', async () => {
     const client = await discoverGeminiOAuthClient({}, fakeFs());
     expect(client).toEqual({ clientId: 'the-id', clientSecret: 'the-secret' });
   });
@@ -345,7 +345,7 @@ describe('discoverGeminiOAuthClient', () => {
     expect(client).toBeNull();
   });
 
-  it('returns null when neither binary is on the search path', async () => {
+  it('returns null when `agy` is not on the search path', async () => {
     const client = await discoverGeminiOAuthClient(
       {},
       { searchDirs: ['/nowhere'], access: async () => { throw new Error('ENOENT'); } },

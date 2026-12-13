@@ -67,7 +67,7 @@ describe('probeInstanceAccountAuth', () => {
     await probeInstanceAccountAuth('claude', instance({ executionLocation: { type: 'remote', nodeId: 'n1' } } as Partial<Instance>), deps);
     getProfile.mockReturnValueOnce(null);
     await probeInstanceAccountAuth('claude', instance(), deps);
-    await probeInstanceAccountAuth('gemini', instance({ provider: 'gemini' }), deps);
+    await probeInstanceAccountAuth('antigravity', instance({ provider: 'antigravity' }), deps);
 
     expect(probeDefault).toHaveBeenCalledTimes(3);
     expect(checkBinding).not.toHaveBeenCalled();
@@ -126,7 +126,7 @@ describe('switchAccountAfterSignOut', () => {
   });
 
   it('does nothing for an unpooled provider, a missing instance, or before the coordinator exists', async () => {
-    await expect(switchAccountAfterSignOut(params, deps(instance({ provider: 'gemini' })))).resolves.toBe(false);
+    await expect(switchAccountAfterSignOut(params, deps(instance({ provider: 'antigravity' })))).resolves.toBe(false);
     await expect(switchAccountAfterSignOut(params, deps(null))).resolves.toBe(false);
     await expect(switchAccountAfterSignOut(params, { ...deps(), coordinator: () => null })).resolves.toBe(false);
 

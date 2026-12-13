@@ -93,7 +93,7 @@ export function applyOutputStyle(systemPrompt: string, name: string | undefined 
 
 /** Providers whose system prompt this path actually feeds to the CLI. */
 const OUTPUT_STYLE_INJECTABLE_PROVIDERS = new Set<string>([
-  'claude', 'codex', 'gemini', 'copilot', 'cursor', 'auto',
+  'claude', 'codex', 'copilot', 'cursor', 'auto',
 ]);
 
 export function isOutputStyleInjectableProvider(provider: string | undefined): boolean {

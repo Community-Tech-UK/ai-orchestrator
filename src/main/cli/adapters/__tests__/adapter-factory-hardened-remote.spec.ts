@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCliAdapter } from '../adapter-factory';
+import type { CliType } from '../../cli-detection';
 import {
   _resetHardenedModeScopingForTesting,
   setInstanceHardened,
@@ -33,13 +34,13 @@ describe('adapter factory — hardened remote execution', () => {
     )).toThrow('Hardened mode is not supported for remote instances');
   });
 
-  it('refuses the legacy gemini CLI, which was never run jailed', () => {
-    setInstanceHardened('hardened-gemini', true);
+  it('refuses a provider that was never run jailed', () => {
+    setInstanceHardened('hardened-unlisted', true);
 
-    expect(() => createCliAdapter('gemini', {
-      instanceId: 'hardened-gemini',
+    expect(() => createCliAdapter('unlisted-cli' as CliType, {
+      instanceId: 'hardened-unlisted',
       workingDirectory: '/tmp',
-    })).toThrow('Hardened mode is not supported for Gemini yet');
+    })).toThrow(/^Hardened mode is not supported for .+ yet\./);
   });
 
   // Hardened probe 2026-09-28: each completed a jailed turn with these grants.

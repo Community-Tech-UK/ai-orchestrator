@@ -13,7 +13,7 @@ function makeRun(overrides: Partial<CouncilRun> = {}): CouncilRun {
     createdAt: 1,
     members: [
       { provider: 'claude', status: 'succeeded', answer: 'Claude says hi', durationMs: 100 },
-      { provider: 'gemini', status: 'running' },
+      { provider: 'antigravity', status: 'running' },
     ],
     cancelled: false,
     ...overrides,
@@ -22,7 +22,7 @@ function makeRun(overrides: Partial<CouncilRun> = {}): CouncilRun {
 
 function makeIpc(overrides: Partial<Record<keyof CompareIpcService, unknown>> = {}) {
   return {
-    compareListProviders: vi.fn().mockResolvedValue({ success: true, data: ['claude', 'gemini'] }),
+    compareListProviders: vi.fn().mockResolvedValue({ success: true, data: ['claude', 'antigravity'] }),
     compareGetRun: vi.fn().mockResolvedValue({ success: true, data: null }),
     compareStart: vi.fn(),
     compareCancel: vi.fn(),
@@ -55,7 +55,7 @@ describe('AskCouncilStore', () => {
 
       await store.initialize();
 
-      expect(store.availableProviders()).toEqual(['claude', 'gemini']);
+      expect(store.availableProviders()).toEqual(['claude', 'antigravity']);
       expect(store.run()?.id).toBe('council-1');
     });
 
@@ -83,7 +83,7 @@ describe('AskCouncilStore', () => {
       });
       const store2 = setupStore(ipc2);
       await store2.initialize();
-      await store2.start('hi', ['claude', 'gemini']);
+      await store2.start('hi', ['claude', 'antigravity']);
 
       expect(store2.isRunning()).toBe(true);
       expect(store2.succeededMembers()).toHaveLength(1);
@@ -100,13 +100,13 @@ describe('AskCouncilStore', () => {
       const twoDone = makeRun({
         members: [
           { provider: 'claude', status: 'succeeded', answer: 'x' },
-          { provider: 'gemini', status: 'succeeded', answer: 'y' },
+          { provider: 'antigravity', status: 'succeeded', answer: 'y' },
         ],
       });
       const ipc2 = makeIpc({ compareStart: vi.fn().mockResolvedValue({ success: true, data: twoDone }) });
       const store2 = setupStore(ipc2);
       await store2.initialize();
-      await store2.start('hi', ['claude', 'gemini']);
+      await store2.start('hi', ['claude', 'antigravity']);
       expect(store2.canSynthesize()).toBe(true);
     });
 
@@ -114,14 +114,14 @@ describe('AskCouncilStore', () => {
       const run = makeRun({
         members: [
           { provider: 'claude', status: 'succeeded', answer: 'x' },
-          { provider: 'gemini', status: 'succeeded', answer: 'y' },
+          { provider: 'antigravity', status: 'succeeded', answer: 'y' },
           { provider: 'codex', status: 'running' },
         ],
       });
       const ipc = makeIpc({ compareStart: vi.fn().mockResolvedValue({ success: true, data: run }) });
       const store = setupStore(ipc);
       await store.initialize();
-      await store.start('hi', ['claude', 'gemini', 'codex']);
+      await store.start('hi', ['claude', 'antigravity', 'codex']);
 
       expect(store.isRunning()).toBe(true);
       expect(store.canSynthesize()).toBe(true);
@@ -135,9 +135,9 @@ describe('AskCouncilStore', () => {
       const store = setupStore(ipc);
       await store.initialize();
 
-      await store.start('hi', ['claude', 'gemini'], '/tmp/wd');
+      await store.start('hi', ['claude', 'antigravity'], '/tmp/wd');
 
-      expect(ipc.compareStart).toHaveBeenCalledWith({ prompt: 'hi', providers: ['claude', 'gemini'], workingDirectory: '/tmp/wd' });
+      expect(ipc.compareStart).toHaveBeenCalledWith({ prompt: 'hi', providers: ['claude', 'antigravity'], workingDirectory: '/tmp/wd' });
       expect(store.run()).toEqual(run);
       expect(TestBed.inject(FeatureUsageService).count('ask-council')).toBe(1);
     });
@@ -201,7 +201,7 @@ describe('AskCouncilStore', () => {
       const run = makeRun({
         members: [
           { provider: 'claude', status: 'succeeded', answer: 'x' },
-          { provider: 'gemini', status: 'succeeded', answer: 'y' },
+          { provider: 'antigravity', status: 'succeeded', answer: 'y' },
         ],
       });
       const synthesized = { ...run, synthesis: { method: 'consensus' as const, text: 'merged', attribution: [], generatedAt: 1 } };
@@ -211,7 +211,7 @@ describe('AskCouncilStore', () => {
       });
       const store = setupStore(ipc);
       await store.initialize();
-      await store.start('hi', ['claude', 'gemini']);
+      await store.start('hi', ['claude', 'antigravity']);
 
       await store.synthesize('consensus');
 
@@ -233,14 +233,14 @@ describe('AskCouncilStore', () => {
       });
       const store = setupStore(ipc);
       await store.initialize();
-      await store.start('hi', ['claude', 'gemini']);
+      await store.start('hi', ['claude', 'antigravity']);
 
       pushUpdate?.({ ...run, id: 'some-other-run', cancelled: true });
       expect(store.run()?.cancelled).toBe(false);
 
-      const updatedSameRun = { ...run, members: [{ ...run.members[0] }, { provider: 'gemini', status: 'succeeded' as const, answer: 'done' }] };
+      const updatedSameRun = { ...run, members: [{ ...run.members[0] }, { provider: 'antigravity', status: 'succeeded' as const, answer: 'done' }] };
       pushUpdate?.(updatedSameRun);
-      expect(store.members().find((m) => m.provider === 'gemini')?.status).toBe('succeeded');
+      expect(store.members().find((m) => m.provider === 'antigravity')?.status).toBe('succeeded');
     });
 
     it('LT-197: a run-updated push that races ahead of compareStart()\'s own response is not lost', async () => {
@@ -251,7 +251,7 @@ describe('AskCouncilStore', () => {
       // no ordering guarantee against the invoke() round-trip. This test
       // simulates that race by holding compareStart()'s promise open and
       // firing the push first.
-      const run = makeRun({ members: [{ provider: 'claude', status: 'queued' }, { provider: 'gemini', status: 'queued' }] });
+      const run = makeRun({ members: [{ provider: 'claude', status: 'queued' }, { provider: 'antigravity', status: 'queued' }] });
       let pushUpdate: ((run: CouncilRun) => void) | undefined;
       let resolveStart!: (value: { success: true; data: CouncilRun }) => void;
       const ipc = makeIpc({
@@ -264,11 +264,11 @@ describe('AskCouncilStore', () => {
       const store = setupStore(ipc);
       await store.initialize();
 
-      const startPromise = store.start('hi', ['claude', 'gemini']);
+      const startPromise = store.start('hi', ['claude', 'antigravity']);
 
       // The 'running' push for the new run arrives BEFORE start()'s own
       // response — the store does not know the run's id yet.
-      const racedRunningUpdate = { ...run, members: [{ provider: 'claude', status: 'running' as const }, { provider: 'gemini', status: 'queued' as const }] };
+      const racedRunningUpdate = { ...run, members: [{ provider: 'claude', status: 'running' as const }, { provider: 'antigravity', status: 'queued' as const }] };
       pushUpdate?.(racedRunningUpdate);
       // Not applied yet — store doesn't recognize the id and isn't done starting.
       expect(store.run()).toBeNull();

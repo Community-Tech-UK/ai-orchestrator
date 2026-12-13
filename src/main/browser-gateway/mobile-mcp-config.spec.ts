@@ -3,7 +3,6 @@ import {
   MOBILE_MCP_VERSION,
   buildMobileMcpAcpMcpServers,
   buildMobileMcpCodexConfigToml,
-  buildMobileMcpGeminiSettingsJson,
   buildMobileMcpConfigJson,
 } from './mobile-mcp-config';
 
@@ -48,11 +47,8 @@ describe('mobile-mcp config builders', () => {
     expect(toml).toContain('MOBILEMCP_DISABLE_TELEMETRY = "1"');
   });
 
-  it('builds Gemini settings and ACP server arrays', () => {
+  it('builds ACP server arrays', () => {
     mockPlatform('linux');
-    const gemini = JSON.parse(buildMobileMcpGeminiSettingsJson(options)!);
-    expect(gemini.mcpServers['mobile-mcp'].env.ANDROID_SERIAL).toBe('emulator-5554');
-
     const [server] = buildMobileMcpAcpMcpServers(options);
     expect(server.name).toBe('mobile-mcp');
     expect(server.env).toContainEqual({ name: 'ANDROID_SERIAL', value: 'emulator-5554' });
@@ -100,7 +96,6 @@ describe('mobile-mcp config builders', () => {
   it('returns null/empty when no serial is supplied', () => {
     expect(buildMobileMcpConfigJson({ serial: '', sdkPath: '/android/sdk' })).toBeNull();
     expect(buildMobileMcpCodexConfigToml({ serial: '', sdkPath: '/android/sdk' })).toBeNull();
-    expect(buildMobileMcpGeminiSettingsJson({ serial: '', sdkPath: '/android/sdk' })).toBeNull();
     expect(buildMobileMcpAcpMcpServers({ serial: '', sdkPath: '/android/sdk' })).toEqual([]);
   });
 });

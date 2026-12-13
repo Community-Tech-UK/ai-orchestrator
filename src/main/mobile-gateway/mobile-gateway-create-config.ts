@@ -7,9 +7,10 @@ import type { MobileMemberProfile } from '../../shared/types/mobile-gateway.type
 import type { ReasoningEffort } from '../../shared/types/provider.types';
 import type { QuotaAccountProfile } from '../../shared/utils/provider-quota-account-sections';
 import { buildMemberCreateConfig, MobileSessionRequestError } from './mobile-gateway-member-session';
+import { migrateRetiredProviderSelection } from '../../shared/utils/retired-gemini-provider';
 
 const VALID_PROVIDERS = new Set([
-  'auto', 'claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode',
+  'auto', 'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode',
 ]);
 
 /** The create request after the route has checked each field's shape. */
@@ -50,14 +51,16 @@ function buildOwnerCreateConfig(
     forceNodeId = resolveNodeId(request.nodeName) ?? undefined;
     if (!forceNodeId) throw new MobileSessionRequestError(404, `Worker node not found: ${request.nodeName}`);
   }
+  // A phone that has not updated may still ask for the removed Gemini CLI.
+  const picked = migrateRetiredProviderSelection({ provider: request.provider, model: request.model });
   return {
     workingDirectory: request.workingDirectory,
     initialPrompt: request.initialPrompt,
     attachments: request.attachments,
-    provider: request.provider && VALID_PROVIDERS.has(request.provider)
-      ? (request.provider as InstanceCreateConfig['provider'])
+    provider: picked.provider && VALID_PROVIDERS.has(picked.provider)
+      ? (picked.provider as InstanceCreateConfig['provider'])
       : undefined,
-    modelOverride: request.model,
+    modelOverride: picked.model,
     reasoningEffort: request.reasoningEffort,
     ...(request.accountProfileId ? { accountProfileId: request.accountProfileId } : {}),
     forceNodeId,

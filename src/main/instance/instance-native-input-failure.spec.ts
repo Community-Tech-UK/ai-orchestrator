@@ -21,7 +21,6 @@ afterEach(()=>{_resetSessionAdmissionServiceForTesting();SessionAdmissionStore._
 
 import {PassThrough} from 'node:stream';
 import type {ChildProcess} from 'node:child_process';
-import {GeminiCliAdapter} from '../cli/adapters/gemini-cli-adapter';
 import {AntigravityCliAdapter} from '../cli/adapters/antigravity-cli-adapter';
 import {CursorCliAdapter} from '../cli/adapters/cursor-cli-adapter';
 import {OllamaCliAdapter} from '../cli/adapters/ollama-cli-adapter';
@@ -31,8 +30,8 @@ vi.mock('node:http',()=>({request:native.request}));
 afterEach(()=>{vi.unstubAllGlobals();native.request.mockReset();});
 
 describe('reachable ordinary provider failure delivery contract observation',()=>{
- it.each(['gemini','antigravity','copilot','ollama','openai','cursor'] as const)('rejects native failure instead of claiming delivered for %s',async name=>{
-  const adapter=name==='gemini'?new GeminiCliAdapter({timeout:1000}):name==='antigravity'?new AntigravityCliAdapter({timeout:1000}):name==='copilot'?new CopilotCliAdapter({accountProfileId:'disposable-profile',timeout:1000}):name==='ollama'?new OllamaCliAdapter():name==='openai'?new OpenAICompatibleChatAdapter():new CursorCliAdapter({timeout:1000});
+ it.each(['antigravity','copilot','ollama','openai','cursor'] as const)('rejects native failure instead of claiming delivered for %s',async name=>{
+  const adapter=name==='antigravity'?new AntigravityCliAdapter({timeout:1000}):name==='copilot'?new CopilotCliAdapter({accountProfileId:'disposable-profile',timeout:1000}):name==='ollama'?new OllamaCliAdapter():name==='openai'?new OpenAICompatibleChatAdapter():new CursorCliAdapter({timeout:1000});
   Object.assign(adapter,{isSpawned:true});
   const instance={id:'ordinary-failure-'+name,parentId:null,launchMode:'orchestrated',provider:name==='openai'?'local':name,sessionId:adapter.getSessionId(),adapterGeneration:0,restartEpoch:0,status:'idle',requestCount:4,lastActivity:0,outputBuffer:[]} as unknown as Instance;
   let nativeInputs=0;

@@ -118,7 +118,7 @@ describe('display-names guard: nothing writes provider names by hand', { timeout
 
   it('proves the exemption is the real home of the names', () => {
     const source = readSource(NAME_MODULE);
-    for (const id of ['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode', 'ollama']) {
+    for (const id of ['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode', 'ollama']) {
       expect(source, `${NAME_MODULE} must hold the name of ${id}`).toContain(`'${providerToolName(id)}'`);
       expect(source, `${NAME_MODULE} must hold the name of ${id}`).toContain(`'${providerName(id)}'`);
     }

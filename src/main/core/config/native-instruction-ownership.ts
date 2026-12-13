@@ -168,7 +168,7 @@ export function nativeOwnedInstructionPaths(
   }
   if (provider === 'codex' || provider === 'cursor' || provider === 'opencode') {
     skipKinds.add('agents');
-  } else if (provider === 'gemini' || provider === 'antigravity') {
+  } else if (provider === 'antigravity') {
     skipKinds.add('gemini');
   } else if (provider === 'copilot') {
     skipKinds.add('copilot');
@@ -301,15 +301,9 @@ export function omitNativeOwnedInstructionStack<T extends NativeInstructionSourc
   homeDir?: string,
   options: { remote?: boolean; workingDirectory?: string } = {},
 ): OmitNativeOwnedResolution<T> {
-  // Gemini gets the digest only when its own global GEMINI.md is really there to load the rules
-  // (a session on another computer was not checked, so it keeps the full text). Antigravity's
-  // print mode is not known to read GEMINI.md, so it always gets the short digest: resending
-  // the whole global file on every fresh-process turn is the cost this step removes.
-  const providerName = normalizeProvider(provider);
-  const nativeGeminiText = providerName === 'gemini' && !options.remote && homeDir
-    ? readFile(path.join(homeDir, '.gemini', 'GEMINI.md'))
-    : null;
-  const useDigest = providerName === 'antigravity' || Boolean(nativeGeminiText?.trim());
+  // Antigravity's print mode is not known to read GEMINI.md, so it always gets the short digest:
+  // resending the whole global file on every fresh-process turn is the cost this step removes.
+  const useDigest = normalizeProvider(provider) === 'antigravity';
   const digestSources = new Set(resolution.sources.filter(source => useDigest && source.loaded && source.applied
     && source.scope === 'user' && source.kind === 'claude').map(source => source.path));
   const owned = nativeOwnedInstructionPaths({
@@ -341,9 +335,7 @@ export function omitNativeOwnedInstructionStack<T extends NativeInstructionSourc
     if (part !== undefined) {
       if (digestSources.has(source.path)) {
         keptParts.push('Product safety: Follow current user and project instructions. Preserve unrelated work. Never expose secrets. Obtain required approval before destructive or external actions. Verify results before claiming success.');
-        paragraphReasons.set(source.path, providerName === 'gemini'
-          ? 'Replaced global Claude instructions with a safety digest; Gemini loads its own GEMINI.md.'
-          : 'Replaced global Claude instructions with a safety digest to avoid resending them on every turn.');
+        paragraphReasons.set(source.path, 'Replaced global Claude instructions with a safety digest to avoid resending them on every turn.');
         continue;
       }
       const deduplicated = nativeCodexText === null ? part : removeParagraphsLoadedNatively(part, nativeCodexText);

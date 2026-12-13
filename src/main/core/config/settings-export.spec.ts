@@ -137,4 +137,23 @@ describe('settings export/import', () => {
       planQueueRouting: { workers: [{ provider: 'codex', model: 'gpt-6.1-sol' }], verifiers: [{ provider: 'claude' }] },
     });
   });
+
+  it('imports an export that still names the removed Gemini CLI as Antigravity', () => {
+    const result = applyImport({
+      version: 1,
+      exportedAt: '2026-12-01T10:00:00.000Z',
+      appVersion: '1.2.3',
+      appSettings: {
+        defaultCli: 'gemini',
+        crossModelReviewProviders: ['gemini', 'codex'],
+      } as unknown as Partial<AppSettings>,
+      skippedSettings: [],
+    });
+
+    expect(result).toMatchObject({ settingsRestored: true, settingsImported: 2 });
+    expect(settingsMocks.update).toHaveBeenCalledWith({
+      defaultCli: 'antigravity',
+      crossModelReviewProviders: ['antigravity', 'codex'],
+    });
+  });
 });

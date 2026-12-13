@@ -41,10 +41,10 @@ describe('captureReviewLesson', () => {
 
   it('passes goal, kind, findings, and reviewers into the distill prompt', async () => {
     const distill = vi.fn(async (_sys: string, _user: string) => ({ text: 'A lesson.', source: 'primary' }));
-    await captureReviewLesson(input({ kind: 'ping-pong', reviewers: ['gemini'] }), deps({ distill }));
+    await captureReviewLesson(input({ kind: 'ping-pong', reviewers: ['antigravity'] }), deps({ distill }));
     const userPrompt = distill.mock.calls[0][1];
     expect(userPrompt).toContain('implement the widget');
-    expect(userPrompt).toContain('ping-pong review (gemini)');
+    expect(userPrompt).toContain('ping-pong review (antigravity)');
     expect(userPrompt).toContain('Missing null guard');
     expect(userPrompt).toContain('src/widget.ts');
   });

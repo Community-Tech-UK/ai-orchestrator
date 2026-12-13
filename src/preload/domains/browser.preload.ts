@@ -163,7 +163,7 @@ export function createBrowserDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_CHA
     },
     browserCreateGrant: (payload: BrowserGrantProposalPayload & {
       instanceId: string;
-      provider: 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'orchestrator';
+      provider: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'orchestrator';
       profileId?: string;
       targetId?: string;
       requestedBy: string;

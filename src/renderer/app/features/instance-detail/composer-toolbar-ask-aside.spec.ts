@@ -93,7 +93,7 @@ describe('Composer toolbar Ask aside entry', () => {
     expect(trigger()).not.toBeNull();
   });
 
-  it.each(['codex', 'gemini', 'copilot', 'cursor', 'opencode', 'grok', 'ollama', 'antigravity'] as const)(
+  it.each(['codex', 'copilot', 'cursor', 'opencode', 'grok', 'ollama', 'antigravity'] as const)(
     'shows the button for %s',
     (provider) => {
       fixture.componentRef.setInput('provider', provider);
@@ -118,7 +118,7 @@ describe('Composer toolbar Ask aside entry', () => {
     expect(items()).toEqual(['Side chat', 'Ask several models']);
   });
 
-  it.each(['codex', 'gemini', 'copilot', 'cursor', 'opencode', 'grok', 'ollama', 'antigravity'] as const)(
+  it.each(['codex', 'copilot', 'cursor', 'opencode', 'grok', 'ollama', 'antigravity'] as const)(
     'leaves Quick ask out for %s even when idle',
     (provider) => {
       fixture.componentRef.setInput('provider', provider);

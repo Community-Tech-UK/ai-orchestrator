@@ -30,7 +30,7 @@ describe('resolveSpawnReasoningEffort', () => {
   });
 
   it('leaves providers without an app default provider-decided', () => {
-    expect(resolveSpawnReasoningEffort({}, 'gemini')).toBeUndefined();
+    expect(resolveSpawnReasoningEffort({}, 'antigravity')).toBeUndefined();
     expect(resolveSpawnReasoningEffort({}, undefined)).toBeUndefined();
   });
 

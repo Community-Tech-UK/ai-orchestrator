@@ -34,7 +34,7 @@
       @if (loadingProviders()) {
         <span class="providers-loading">Detecting installed providers…</span>
       } @else if (availableProviders().length === 0) {
-        <span class="providers-empty">No providers detected. Install Claude, Gemini, Copilot, or Codex CLI.</span>
+        <span class="providers-empty">No providers detected. Install Claude, Antigravity, Copilot, or Codex CLI.</span>
       } @else {
         <div class="providers-list">
           @for (p of availableProviders(); track p) {

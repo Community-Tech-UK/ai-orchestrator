@@ -35,7 +35,7 @@ describe('McpPageComponent template', () => {
     const page = createPage();
 
     expect(page.managementTabs.map((tab) => tab.label)).toEqual([
-      'Connectors', 'Workspace', 'Claude', 'Codex', 'Gemini', 'Copilot', 'Grok', 'OpenCode',
+      'Connectors', 'Workspace', 'Claude', 'Codex', 'Antigravity', 'Copilot', 'Grok', 'OpenCode',
     ]);
     expect(page.managementTabs.map((tab) => tab.label)).not.toContain('Shared');
   });
@@ -109,9 +109,9 @@ describe('McpPageComponent connector forms', () => {
         id: 'example', name: 'Example', scope: 'orchestrator', transport: 'stdio',
         autoConnect: true, readOnly: false, createdAt: 0, updatedAt: 0,
       },
-      injectInto: ['claude', 'codex', 'gemini', 'copilot', 'cursor', 'grok', 'opencode'],
+      injectInto: ['claude', 'codex', 'copilot', 'cursor', 'grok', 'opencode'],
     }]);
-    expect(component.connectorSummary('example')).toBe('Used by: Claude, Codex, Gemini, Copilot, Cursor, Grok, OpenCode');
+    expect(component.connectorSummary('example')).toBe('Used by: Claude, Codex, Copilot, Cursor, Grok, OpenCode');
   });
 
   it('lists the Microsoft 365 changes that no longer ask, and makes them ask again', async () => {

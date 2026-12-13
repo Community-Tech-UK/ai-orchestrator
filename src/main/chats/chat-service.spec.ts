@@ -273,8 +273,8 @@ describe('ChatService', () => {
       data: 'data:text/plain;base64,dGVzdA==',
     };
     const chat = await service.createChat({
-      provider: 'gemini',
-      model: 'gemini-pro',
+      provider: 'antigravity',
+      model: 'Gemini 3.8 Flash (High)',
       currentCwd: '/work/project',
       name: 'Runtime check',
       yolo: true,
@@ -288,8 +288,8 @@ describe('ChatService', () => {
 
     expect(instanceManager.creates).toEqual([
       expect.objectContaining({
-        provider: 'gemini',
-        modelOverride: 'gemini-pro',
+        provider: 'antigravity',
+        modelOverride: 'Gemini 3.8 Flash (High)',
         workingDirectory: '/work/project',
         yoloMode: true,
         agentId: 'build',

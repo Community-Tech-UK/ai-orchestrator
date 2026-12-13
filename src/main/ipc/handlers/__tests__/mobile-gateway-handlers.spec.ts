@@ -33,7 +33,7 @@ const fleetMocks = vi.hoisted(() => ({
     { id: 'acct-claude', provider: 'claude', label: 'Claude A', enabled: true },
     { id: 'acct-codex', provider: 'codex', label: 'Codex A', enabled: true },
     { id: 'acct-off', provider: 'claude', label: 'Claude off', enabled: false },
-    { id: 'acct-gemini', provider: 'gemini', label: 'Gemini', enabled: true },
+    { id: 'acct-opencode', provider: 'opencode', label: 'OpenCode', enabled: true },
   ],
 }));
 
@@ -172,7 +172,7 @@ describe('mobile-gateway-handlers people', () => {
     ['a computer that is not paired', { workerNodeId: 'unknown-computer' }],
     ['an account that is switched off', { allowedAccounts: [{ provider: 'claude', id: 'acct-off' }] }],
     ['an account under the wrong provider', { allowedAccounts: [{ provider: 'codex', id: 'acct-claude' }] }],
-    ['a Gemini account', { allowedAccounts: [{ provider: 'gemini', id: 'acct-gemini' }] }],
+    ['an OpenCode account', { allowedAccounts: [{ provider: 'opencode', id: 'acct-opencode' }] }],
     ['an account that does not exist', { allowedAccounts: [{ provider: 'claude', id: 'acct-missing' }] }],
   ])('refuses %s without saving anything', async (_label, change) => {
     const result = await invoke(IPC_CHANNELS.MOBILE_GATEWAY_SET_PERSON_SESSION, {

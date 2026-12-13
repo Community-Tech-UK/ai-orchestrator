@@ -42,9 +42,9 @@ describe('automationAccountPreferences', () => {
 
   it('follows a named provider that falls back to another CLI, as instance creation does', async () => {
     const d = deps(RULES, 'codex');
-    await expect(automationAccountPreferences({ provider: 'gemini', modelOverride: undefined }, undefined, d))
+    await expect(automationAccountPreferences({ provider: 'antigravity', modelOverride: undefined }, undefined, d))
       .resolves.toEqual({ avoid: [], last: ['pro-2'] });
-    expect(d.resolveProvider).toHaveBeenCalledWith('gemini');
+    expect(d.resolveProvider).toHaveBeenCalledWith('antigravity');
   });
 
   it('keeps a named provider on a forced worker node without resolving it locally', async () => {

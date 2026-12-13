@@ -21,7 +21,6 @@ import type {
 const RESERVED_BUILT_IN_PROVIDER_IDS = new Set<string>([
   'claude',
   'codex',
-  'gemini',
   'antigravity',
   'copilot',
   'anthropic-api',

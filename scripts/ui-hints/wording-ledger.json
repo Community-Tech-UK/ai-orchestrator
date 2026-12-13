@@ -3120,7 +3120,8 @@
     "id": "08e17231931b12e4",
     "owner": "src/renderer/app/features/instance-detail/input-panel.component.ts",
     "text": "Gemini chats in Harness cannot take attachments yet",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "The Gemini CLI was removed on 13 December 2026, so no chat can be a Gemini chat."
   },
   {
     "id": "3e44903eb5e058ff",

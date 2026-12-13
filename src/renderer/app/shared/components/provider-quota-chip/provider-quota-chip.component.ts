@@ -570,8 +570,7 @@ function formatUpdatedAge(takenAt: number, now: number): string {
 
 /**
  * Providers the title-bar pill shows, in order (James, 13 Nov 2026). Grok is
- * left out because it isn't used; Gemini because its CLI is retired and its
- * Google quota reports under Antigravity; Antigravity because its figure
+ * left out because it isn't used; Antigravity because its figure
  * never moves. Antigravity's quota is still checked: review routing reads it.
  */
 const QUOTA_BAR_PROVIDERS: readonly ProviderId[] = ['claude', 'codex', 'copilot', 'cursor', 'opencode'];
@@ -579,8 +578,7 @@ const QUOTA_BAR_PROVIDERS: readonly ProviderId[] = ['claude', 'codex', 'copilot'
 const PROVIDER_REAUTH_HINTS: Record<ProviderId, string> = {
   claude: 'Run `claude` to sign in again',
   codex: 'Run `codex login` to sign in again',
-  gemini: 'Run `gemini` to sign in again',
-  antigravity: 'Run `agy` (or `gemini`) to sign in again',
+  antigravity: 'Run `agy` to sign in again',
   copilot: 'Run `gh auth login` to sign in again',
   cursor: 'Open Cursor and sign in to refresh the session',
   grok: 'Run `grok login` (or set XAI_API_KEY) to sign in again',

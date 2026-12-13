@@ -107,7 +107,7 @@ describe('classifyLoopError', () => {
   it('classifies 5xx provider failures as retryable transient errors', () => {
     const classified = classifyLoopError(
       errorWithProviderFields('Internal server error', { status: 503 }),
-      { provider: 'gemini', model: 'pro-test' },
+      { provider: 'antigravity', model: 'pro-test' },
     );
 
     expect(classified.reason).toBe('unknown');

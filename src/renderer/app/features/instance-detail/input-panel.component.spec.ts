@@ -240,6 +240,9 @@ class ImageLightboxStubComponent {
  * panel's own (keydown) Enter-to-send binding while the menu is open, and
  * must not interfere when it is closed.
  */
+// Every CLI in the picker can run Hardened, so the unavailable state needs a provider from outside it.
+const UNJAILED_PROVIDER = 'ollama' as ProviderType;
+
 describe('InputPanelComponent composer autocomplete integration', () => {
   let fixture: ComponentFixture<InputPanelComponent>;
   let component: InputPanelComponent;
@@ -332,7 +335,7 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(['gemini', 'antigravity', 'ollama'] as const)('disables file attachment for a live %s session', (provider) => {
+  it.each(['antigravity', 'ollama'] as const)('disables file attachment for a live %s session', (provider) => {
     fixture.componentRef.setInput('provider', provider);
     fixture.detectChanges();
     const emit = vi.spyOn(component.addFiles, 'emit');
@@ -358,7 +361,7 @@ describe('InputPanelComponent composer autocomplete integration', () => {
 
   it('uses the draft provider and local-model runtime target before a session exists', () => {
     fixture.componentRef.setInput('instanceId', 'new');
-    newSessionDraft.provider.set('gemini');
+    newSessionDraft.provider.set('antigravity');
     fixture.detectChanges();
     expect((fixture.nativeElement.querySelector('.btn-attach') as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
     newSessionDraft.provider.set('claude');
@@ -891,7 +894,7 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.fast-toggle')?.textContent).toContain('Fast: on');
 
-    providerState.selectedProvider.set('gemini');
+    providerState.selectedProvider.set('antigravity');
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.fast-toggle')).toBeNull();
   });
@@ -914,13 +917,13 @@ describe('InputPanelComponent composer autocomplete integration', () => {
 
   it('does not promise a Hardened boundary for an unsupported saved draft', () => {
     fixture.componentRef.setInput('instanceId', 'new');
-    newSessionDraft.provider.set('gemini'); newSessionDraft.hardened.set(true);
+    newSessionDraft.provider.set(UNJAILED_PROVIDER); newSessionDraft.hardened.set(true);
     fixture.detectChanges();
     expect(component.draftPostureSentence()).not.toContain('edits only inside this folder');
     expect(component.draftPostureSentence()).toContain('can edit files');
     expect(fixture.nativeElement.querySelector('.draft-posture')?.textContent).toContain('can edit files');
     expect(fixture.nativeElement.querySelector('.draft-posture')?.textContent).not.toContain('edits only inside this folder');
-    expect(component.hardenedLabel()).toBe('not available for Gemini');
+    expect(component.hardenedLabel()).toBe('not available for Ollama');
     expect(newSessionDraft.hardened()).toBe(true);
     newSessionDraft.provider.set('claude'); fixture.detectChanges();
     expect(component.draftPostureSentence()).toContain('edits only inside this folder');
@@ -932,22 +935,22 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     expect(component.hardenedUnavailable()).toBe(false);
     expect(component.hardenedLabel()).toBe('off');
 
-    newSessionDraft.provider.set('gemini');
+    newSessionDraft.provider.set(UNJAILED_PROVIDER);
     openSessionOptions();
     expect(component.hardenedUnavailable()).toBe(true);
-    expect(component.hardenedLabel()).toBe('not available for Gemini');
+    expect(component.hardenedLabel()).toBe('not available for Ollama');
     let hardenedButton = fixture.nativeElement.querySelector('.hardened-option') as HTMLInputElement;
     expect(hardenedButton.disabled).toBe(false);
     expect(hardenedButton.getAttribute('aria-disabled')).toBe('true');
     expect(hardenedButton.closest('label')?.textContent).toContain('Can only write inside this folder');
-    expect(hintFor('.hardened-option').appTooltipDisabledReason()).toBe('Not available for Gemini.');
+    expect(hintFor('.hardened-option').appTooltipDisabledReason()).toBe('Not available for Ollama.');
     hardenedButton.click();
     expect(newSessionDraft.setHardened).not.toHaveBeenCalled();
 
     // A folder that remembered Hardened ON must show it and allow switching it off.
     newSessionDraft.hardened.set(true);
     fixture.detectChanges();
-    expect(component.hardenedLabel()).toBe('not available for Gemini');
+    expect(component.hardenedLabel()).toBe('not available for Ollama');
     expect(component.hardenedTitle()).toContain('Click to turn it off');
     hardenedButton = fixture.nativeElement.querySelector('.hardened-option') as HTMLInputElement;
     expect(hardenedButton.disabled).toBe(false);

@@ -12,6 +12,10 @@ export const SessionRecoveryReasonSchema = z.enum([
   'draft-only',
 ]);
 
+/**
+ * Records of past sessions. `gemini` stays so a session the removed Gemini CLI saved still loads; it is never
+ * recovered or resumed.
+ */
 export const SessionRecoveryProviderSchema = z.enum([
   'claude',
   'codex',

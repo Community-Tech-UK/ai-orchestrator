@@ -236,7 +236,7 @@ function deniedCategories(policy: SideChatAuthorityPolicy): string[] {
  *   hook, so it can enforce any policy.
  * - Local models run as plain conversations with no tool execution, so they
  *   can never exceed any policy.
- * - Codex, Gemini, Antigravity, Cursor, Grok and OpenCode honour the YOLO /
+ * - Codex, Antigravity, Cursor, Grok and OpenCode honour the YOLO /
  *   approval posture through their own non-YOLO modes but ignore per-category
  *   denials, so a parent that denies a category cannot use them.
  * - Copilot is always spawned with `--allow-all-tools --allow-all-paths`, so it

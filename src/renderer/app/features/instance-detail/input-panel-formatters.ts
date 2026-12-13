@@ -100,7 +100,6 @@ export function toLoopPickerProvider(
 ): PickerProvider {
   return provider === 'claude'
     || provider === 'codex'
-    || provider === 'gemini'
     || provider === 'antigravity'
     || provider === 'copilot'
     || provider === 'cursor'

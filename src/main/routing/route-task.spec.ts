@@ -23,9 +23,9 @@ describe('resolveRoutedModel (intent-routing Phase 1)', () => {
   it('maps an explicit tier name to the target provider concrete model', () => {
     const decision = resolveRoutedModel('do the thing', {
       explicitModel: 'powerful',
-      provider: 'gemini',
+      provider: 'antigravity',
     });
-    const expected = resolveModelForTier('powerful', 'gemini');
+    const expected = resolveModelForTier('powerful', 'antigravity');
     expect(expected).toBeTruthy();
     expect(decision.model).toBe(expected);
     expect(decision.tier).toBe('powerful');
@@ -41,9 +41,9 @@ describe('resolveRoutedModel (intent-routing Phase 1)', () => {
     const task =
       'Architect and redesign the entire authentication system, audit the security ' +
       'posture, and optimize performance across the whole platform.';
-    const decision = resolveRoutedModel(task, { provider: 'gemini' });
+    const decision = resolveRoutedModel(task, { provider: 'antigravity' });
     expect(decision.tier).toBe('powerful');
-    expect(decision.model).toBe(resolveModelForTier('powerful', 'gemini'));
+    expect(decision.model).toBe(resolveModelForTier('powerful', 'antigravity'));
   });
 
   // T43: passing the Claude decision through was the bug. Grok has no
@@ -97,8 +97,8 @@ describe('applyProviderResolution (intent-routing Phase 1)', () => {
   });
 
   it('maps the tier to the provider concrete model when no explicit model is given', () => {
-    const result = applyProviderResolution(base, undefined, 'gemini');
-    expect(result.model).toBe(resolveModelForTier('powerful', 'gemini'));
+    const result = applyProviderResolution(base, undefined, 'antigravity');
+    expect(result.model).toBe(resolveModelForTier('powerful', 'antigravity'));
     expect(result.reason).toContain('resolved to');
   });
 });

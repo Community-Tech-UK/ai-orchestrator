@@ -3,6 +3,7 @@ import type { InstanceProvider } from '../../shared/types/instance.types';
 import type { SessionRecoveryCandidate } from '../../shared/types/session-recovery.types';
 import type { LastStopSnapshot } from './last-stop-snapshot';
 import type { SessionState } from './session-continuity.types';
+import { isRetiredGeminiProviderId } from '../../shared/utils/retired-gemini-provider';
 import { globalPauseHoldsAutomaticInput } from '../global-pause/global-pause-service';
 
 export const RECOVERY_FALLBACK_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -251,7 +252,7 @@ export class SessionRecoveryCandidateService {
 
     const liveKeys = this.deps.getLiveRecoveryKeys();
     const eligible = Array.from(byKey.values()).filter((record) =>
-      record.provider !== 'gemini'
+      !isRetiredGeminiProviderId(record.provider)
       // Children are never archived to History by design, so their absence
       // from it is not a loss.
       && typeof record.parentId !== 'string'

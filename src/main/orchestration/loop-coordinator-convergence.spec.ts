@@ -127,11 +127,11 @@ describe('LoopCoordinator convergence (Piece B)', () => {
             // convergence sequencing, not evidence anchoring.
             evidenceClass: 'deterministic-gate',
           }],
-          reviewersUsed: ['gemini'],
+          reviewersUsed: ['antigravity'],
           summary: 'one blocking finding',
         };
       }
-      return { findings: [], reviewersUsed: ['gemini'], summary: 'looks clean' };
+      return { findings: [], reviewersUsed: ['antigravity'], summary: 'looks clean' };
     });
 
     const completed = new Promise<void>((resolve, reject) => {

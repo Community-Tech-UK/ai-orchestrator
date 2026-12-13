@@ -82,7 +82,7 @@ Use `capabilities: ["network"]` for API-only adapters, and add
 `filesystem.read` or `filesystem.write` only when the adapter actually needs
 workspace file access. Plugin provider ids must use the `plugin:` namespace,
 for example `plugin:acme-cli`; built-in ids such as `claude`, `codex`, and
-`gemini` are reserved.
+`antigravity` are reserved.
 
 ```ts
 import { EMPTY } from 'rxjs';

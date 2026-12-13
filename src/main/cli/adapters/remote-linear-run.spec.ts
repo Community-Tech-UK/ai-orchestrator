@@ -16,7 +16,7 @@ describe('assertRemoteLinearRunSupported', () => {
     expect(() => assertRemoteLinearRunSupported('claude', { linearRun: true }, capabilities as never)).toThrow(REMOTE_LINEAR_RUN_UNSUPPORTED);
   });
 
-  it.each(['codex', 'gemini', 'copilot', 'cursor', 'opencode', 'grok', 'antigravity', 'ollama'] as const)(
+  it.each(['codex', 'copilot', 'cursor', 'opencode', 'grok', 'antigravity', 'ollama'] as const)(
     'refuses %s even on a worker that advertises it',
     (cliType) => {
       expect(() => assertRemoteLinearRunSupported(cliType, { linearRun: true }, { claudeLinearRun: 1 })).toThrow(LINEAR_RUN_REMOTE_REFUSAL);

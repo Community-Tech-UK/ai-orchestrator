@@ -188,7 +188,7 @@ describe('isOrchestratorToolsBridgeAvailable', () => {
   it('is true when the provider, binary and socket are all present', () => {
     expect(isOrchestratorToolsBridgeAvailable('claude', lookups)).toBe(true);
     expect(isOrchestratorToolsBridgeAvailable('codex', lookups)).toBe(true);
-    expect(isOrchestratorToolsBridgeAvailable('gemini', lookups)).toBe(true);
+    expect(isOrchestratorToolsBridgeAvailable('copilot', lookups)).toBe(true);
     expect(isOrchestratorToolsBridgeAvailable('opencode', lookups)).toBe(true);
   });
 
@@ -198,7 +198,7 @@ describe('isOrchestratorToolsBridgeAvailable', () => {
     expect(isOrchestratorToolsBridgeAvailable('auto', lookups)).toBe(false);
   });
 
-  it.each(['claude', 'gemini'])('is false for %s when the aio-mcp binary or the RPC socket is missing', (provider) => {
+  it.each(['claude', 'copilot'])('is false for %s when the aio-mcp binary or the RPC socket is missing', (provider) => {
     expect(isOrchestratorToolsBridgeAvailable(provider, {
       ...lookups, resolveAioMcpCliPath: () => null,
     })).toBe(false);

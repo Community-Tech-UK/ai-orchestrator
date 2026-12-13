@@ -20,7 +20,6 @@ import { getLogger } from '../logging/logger';
 import { getSettingsManager } from '../core/config/settings-manager';
 import { resolveCliType } from '../cli/adapters/adapter-factory';
 import { filterProvidersForAutomation } from '../providers/automation-provider-exclusions';
-import { canChooseProviderHere } from '../providers/gemini-retirement-record';
 import type { CliType } from '../cli/cli-detection';
 // Type-only import: erased at runtime, so no require cycle with default-invokers.
 import type { RoutingIntent } from './default-invokers';
@@ -36,7 +35,6 @@ const logger = getLogger('ScaffoldingLocalProvider');
  */
 const SCAFFOLDING_PROVIDER_PREFERENCE: readonly CliType[] = [
   'ollama',
-  'gemini',
   'codex',
   'copilot',
   'cursor',
@@ -64,7 +62,7 @@ export async function resolveScaffoldingProvider(
   const candidates = filterProvidersForAutomation(
     SCAFFOLDING_PROVIDER_PREFERENCE,
     'scaffoldingProvider',
-  ).filter(canChooseProviderHere);
+  );
   for (const provider of candidates) {
     if (provider === 'ollama') {
       // Text-only adapter: eligible for inline-context scaffolding gates only,

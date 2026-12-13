@@ -151,7 +151,7 @@ export class InstanceToolResultProcessor {
       pending = { turnId: instance.activeTurnId, calls: new Map<string, string[]>() };
       this.pendingStructuredEdits.set(instanceId, pending);
     }
-    const structured = ['claude', 'codex', 'gemini', 'copilot'].includes(instance.provider)
+    const structured = ['claude', 'codex', 'copilot'].includes(instance.provider)
       && EDIT_TOOL_NAMES.has(String(metadata['name'] ?? ''));
     const id = metadata['tool_use_id'] ?? metadata['id'] ?? metadata['toolCallId'];
     const paths = structured ? this.toolOutputParser.extractFilePaths(message, instance.workingDirectory, instance.provider) : [];

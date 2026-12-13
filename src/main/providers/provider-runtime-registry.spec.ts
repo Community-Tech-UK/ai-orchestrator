@@ -153,8 +153,8 @@ describe('ProviderRuntimeRegistry', () => {
   it('returns list snapshots sorted by provider for stable UI consumers', () => {
     const registry = new ProviderRuntimeRegistry({ now: () => 4000 });
     registry.recordUnavailable({
-      provider: 'gemini',
-      message: 'gemini missing',
+      provider: 'codex',
+      message: 'codex missing',
       source: 'adapter-create-failed',
     });
     registry.recordAvailable({
@@ -165,7 +165,7 @@ describe('ProviderRuntimeRegistry', () => {
 
     expect(registry.listSnapshots().map((snapshot) => snapshot.provider)).toEqual([
       'claude',
-      'gemini',
+      'codex',
     ]);
   });
 });

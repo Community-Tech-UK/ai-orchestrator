@@ -2,7 +2,7 @@ import { InstanceManager } from '../instance/instance-manager';
 import { InstanceCommunicationManager } from '../instance/instance-communication';
 import type { InstanceSendInputOptions } from '../instance/instance-input-cancellation';
 import { createInstance, type FileAttachment } from '../../shared/types/instance.types';
-import { GeminiCliAdapter } from '../cli/adapters/gemini-cli-adapter';
+import { AntigravityCliAdapter } from '../cli/adapters/antigravity-cli-adapter';
 import type { SqliteDriver } from '../db/sqlite-driver';
 import type { AdmissionOutcome, RedeliveryHandler } from '../session/session-admission-service';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -98,10 +98,10 @@ describe('redelivery evidence freshness',()=>{
 describe('confirmed native input receipt through migrated automation statistics', () => {
     for (const phase of ['initial', 'redelivery'] as const) {
         it.each(['accepted', 'known-limit', 'parked', 'already-parked', 'switching-account', 'unhandled', 'no-dispatch'] as const)(`${phase}: %s preserves send evidence`, async mode => {
-            const instance = createInstance({ workingDirectory: '/tmp', provider: 'gemini' });
+            const instance = createInstance({ workingDirectory: '/tmp', provider: 'antigravity' });
             instance.id = 'target';
             instance.status = 'idle';
-            const adapter = new GeminiCliAdapter();
+            const adapter = new AntigravityCliAdapter();
             const adapterSend = vi.spyOn(adapter, 'sendInput').mockImplementation(async (_message, _attachments, options) => {
                 if (mode === 'no-dispatch') return;
                 options?.dispatch?.beforeProviderDispatch?.();

@@ -9,7 +9,7 @@ export type StatelessExecProviderPredicate = (
  * Should this instance's mid-turn context usage be withheld from the context
  * engine (and therefore from the shared ContextSafetyPolicy)?
  *
- * Gemini and Antigravity are exec-per-message, and so is Codex in exec mode.
+ * Antigravity is exec-per-message, and so is Codex in exec mode.
  * Their `used` is cumulative turn spend, not window occupancy. Codex in
  * app-server mode is different: it runs a resident thread and reports current
  * occupancy mid-turn. An earlier version answered by provider name alone, so
@@ -25,7 +25,7 @@ export function isStatelessExecProviderInstance(
   provider: string | undefined,
   adapter: CliAdapter | undefined,
 ): boolean {
-  if (provider === 'gemini' || provider === 'antigravity') return true;
+  if (provider === 'antigravity') return true;
   if (provider !== 'codex') return false;
   return !reportsCurrentOccupancy(adapter);
 }

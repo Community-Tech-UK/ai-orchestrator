@@ -11,8 +11,6 @@
  * account home granted. Its tool turn is still unproven, because the only
  * non-EBRD account had no premium requests left until 2026-10-01.
  *
- * The legacy `gemini` CLI alias was never run jailed and stays refused.
- *
  * Shared by the main-process spawn refusal (adapter factory) and the
  * new-session composer, so the two can never disagree.
  */

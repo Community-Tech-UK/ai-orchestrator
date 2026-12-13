@@ -1,10 +1,10 @@
 import { createInstance } from '../../shared/types/instance.types';
 import type { Instance, InstanceProvider } from '../../shared/types/instance.types';
 import type { RecoverableSessionSelectionInput } from '../session/recoverable-session-selection';
+import { isRetiredGeminiProviderId } from '../../shared/utils/retired-gemini-provider';
 
 const KNOWN_PROVIDERS = new Set<InstanceProvider>([
   'claude',
-  'gemini',
   'antigravity',
   'codex',
   'copilot',
@@ -66,10 +66,12 @@ export function buildArchiveInstanceFromLastStopSession(
     return null;
   }
 
-  const provider = providerFromLastStopSession(session);
-  if (provider === 'gemini') {
+  // A session saved by the removed Gemini CLI cannot be resumed, so it is not archived as a new one.
+  const recoveryKeyProvider = /^(?:history|session):([^:]+):/.exec(session.recoveryKey.trim())?.[1];
+  if (isRetiredGeminiProviderId(session.provider) || isRetiredGeminiProviderId(recoveryKeyProvider)) {
     return null;
   }
+  const provider = providerFromLastStopSession(session);
 
   const instance = createInstance({
     displayName: session.displayName,

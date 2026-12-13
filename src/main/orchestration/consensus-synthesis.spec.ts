@@ -53,7 +53,7 @@ describe('consensus-synthesis', () => {
     const terms = extractSharedTerms([
       response('claude', long),
       response('codex', long),
-      response('gemini', short),
+      response('antigravity', short),
     ]);
     expect(terms).toContain('retry');
     expect(identifyDissent([

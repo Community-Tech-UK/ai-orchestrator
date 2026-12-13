@@ -85,7 +85,6 @@ export interface BrowserGatewayProviderCapabilities {
   claude: 'available_via_mcp' | 'legacy_chrome_disabled' | 'unconfigured';
   copilot: 'available_via_acp_mcp' | 'unconfigured';
   codex: 'available_via_mcp' | 'unconfigured';
-  gemini: 'unconfigured_adapter_injection_missing';
 }
 
 export interface BrowserGatewayProviderCapabilityDetails {
@@ -102,11 +101,6 @@ export interface BrowserGatewayProviderCapabilityDetails {
   codex: {
     available: boolean;
     status: BrowserGatewayProviderCapabilities['codex'];
-    message: string;
-  };
-  gemini: {
-    available: boolean;
-    status: BrowserGatewayProviderCapabilities['gemini'];
     message: string;
   };
 }
@@ -548,7 +542,6 @@ export class BrowserHealthService {
         claude: bridgeAvailable ? 'available_via_mcp' : 'legacy_chrome_disabled',
         copilot: bridgeAvailable ? 'available_via_acp_mcp' : 'unconfigured',
         codex: bridgeAvailable ? 'available_via_mcp' : 'unconfigured',
-        gemini: 'unconfigured_adapter_injection_missing',
       },
       providerCapabilityDetails: {
         claude: {
@@ -571,11 +564,6 @@ export class BrowserHealthService {
           message: bridgeAvailable
             ? 'Codex can use Browser Gateway through injected MCP config in local Harness sessions.'
             : 'Codex Browser Gateway access is unavailable because the Browser Gateway MCP bridge is unavailable.',
-        },
-        gemini: {
-          available: false,
-          status: 'unconfigured_adapter_injection_missing',
-          message: 'Gemini Browser Gateway is unavailable until adapter MCP injection is implemented.',
         },
       },
       rawLegacyAutomation,

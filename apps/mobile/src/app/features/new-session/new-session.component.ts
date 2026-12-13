@@ -44,11 +44,12 @@ import {
   sessionPlanSummary,
 } from './new-session.presentation';
 
+import { migrateRetiredProviderSelection } from '../../../../../../src/shared/utils/retired-gemini-provider';
 import { trustedNewSessionDirectory } from './new-session.navigation';
 import { UsageStore } from '../usage/usage.store';
 import { isOwnerPhone } from '../../core/owner';
 
-const PROVIDERS = ['auto', 'claude', 'codex', 'gemini', 'copilot', 'cursor', 'grok', 'opencode'] as const;
+const PROVIDERS = ['auto', 'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'] as const;
 /** The providers whose accounts the host can limit to one person. */
 const MEMBER_PROVIDERS: readonly (typeof PROVIDERS)[number][] = ['claude', 'codex'];
 
@@ -288,13 +289,15 @@ export class NewSessionComponent implements OnInit {
     const [draft, legacy] = await Promise.all([this.drafts.loadNewSession(this.draftHostId), this.drafts.load('new-session')]);
     if (!this.isCurrentHost() || this.submitted) return;
     if (draft) {
+      // A draft saved with the removed Gemini CLI picks up as Antigravity.
+      const picked = migrateRetiredProviderSelection(draft);
       this.firstPrompt.update((text) => joinDraftText(text, draft.text));
       if (!preset && this.selectedDir() === initial.directory) this.selectedDir.set(draft.directory);
       if (this.provider() === initial.provider && this.model() === initial.model && this.reasoningEffort() === initial.reasoningEffort
         && this.accountProfileId() === initial.accountProfileId
-        && PROVIDERS.includes(draft.provider as (typeof PROVIDERS)[number])) {
-        this.provider.set(draft.provider as (typeof PROVIDERS)[number]);
-        this.model.set(draft.model);
+        && PROVIDERS.includes(picked.provider as (typeof PROVIDERS)[number])) {
+        this.provider.set(picked.provider as (typeof PROVIDERS)[number]);
+        this.model.set(picked.model);
         this.reasoningEffort.set(draft.reasoningEffort);
         this.accountProfileId.set(draft.accountProfileId);
       }

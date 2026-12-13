@@ -72,7 +72,7 @@ describe('WelcomeCoordinatorService workflow launch', () => {
     pendingFiles: ReturnType<typeof signal<File[]>>;
     pendingFolders: ReturnType<typeof signal<string[]>>;
     workingDirectory: ReturnType<typeof signal<string | null>>;
-    provider: ReturnType<typeof signal<'claude' | 'codex' | 'gemini' | null>>;
+    provider: ReturnType<typeof signal<'claude' | 'codex' | 'ollama' | null>>;
     model: ReturnType<typeof signal<string | null>>;
     modelRuntimeTarget: ReturnType<typeof signal<ModelRuntimeTarget | null>>;
     reasoningEffort: ReturnType<typeof signal<ReasoningEffort | null>>;
@@ -120,7 +120,7 @@ describe('WelcomeCoordinatorService workflow launch', () => {
       pendingFiles: signal<File[]>([]),
       pendingFolders: signal<string[]>(['plans']),
       workingDirectory: signal<string | null>('/repo'),
-      provider: signal<'claude' | 'codex' | 'gemini' | null>('claude'),
+      provider: signal<'claude' | 'codex' | 'ollama' | null>('claude'),
       model: signal<string | null>(null),
       modelRuntimeTarget: signal<ModelRuntimeTarget | null>(null),
       reasoningEffort: signal<ReasoningEffort | null>('high'),
@@ -405,7 +405,7 @@ describe('WelcomeCoordinatorService workflow launch', () => {
   });
 
   it('refuses a hardened launch for a provider with no jail evidence, keeping the draft', async () => {
-    newSessionDraft.provider.set('gemini');
+    newSessionDraft.provider.set('ollama');
     newSessionDraft.hardened.set(true);
     const creatingChange = vi.fn();
 
@@ -413,10 +413,10 @@ describe('WelcomeCoordinatorService workflow launch', () => {
 
     expect(result).toEqual({
       ok: false,
-      error: 'Not available for Gemini: turn off "Can only write inside this folder" in Session options or choose Claude, then send again.',
+      error: 'Not available for Ollama: turn off "Can only write inside this folder" in Session options or choose Claude, then send again.',
     });
     expect(store.setError).toHaveBeenCalledWith(
-      'Not available for Gemini: turn off "Can only write inside this folder" in Session options or choose Claude, then send again.',
+      'Not available for Ollama: turn off "Can only write inside this folder" in Session options or choose Claude, then send again.',
     );
     expect(store.createInstanceWithMessageResult).not.toHaveBeenCalled();
     expect(creatingChange).not.toHaveBeenCalled();

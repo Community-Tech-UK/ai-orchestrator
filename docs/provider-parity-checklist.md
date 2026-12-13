@@ -3,13 +3,12 @@
 Tracks feature support per CLI provider adapter. Update this file when adding a new
 provider or implementing a missing feature.
 
-**Providers:** `claude`, `gemini`, `antigravity`, `codex`, `copilot`, `cursor`, `grok`, `opencode` (+ `acp` transport, `ollama`)
+**Providers:** `claude`, `antigravity`, `codex`, `copilot`, `cursor`, `grok`, `opencode` (+ `acp` transport, `ollama`)
 
-> `antigravity` (Google's `agy` CLI) is the live successor to the retired `gemini`
-> adapter. It runs one process per message in non-interactive print mode
+> `antigravity` (Google's `agy` CLI) replaced the Gemini CLI, which was removed on
+> 13 December 2026. It runs one process per message in non-interactive print mode
 > (`agy --print`), emits plain text (no `stream-json`), and reports no token usage
-> (usage is estimated from response length). The `gemini` column is retained for
-> persisted-settings compatibility.
+> (usage is estimated from response length).
 
 > `grok` (xAI's `grok` CLI) runs over the ACP transport (`grok agent … stdio`) via
 > the shared `AcpCliAdapter`. Model selection (`-m`), reasoning effort
@@ -58,101 +57,101 @@ Legend: ✅ Implemented · ⚠️ Partial · ❌ Not supported · 🔲 Untested
 
 ## Core Protocol
 
-| Feature | claude | gemini | antigravity | codex | copilot | cursor | grok | opencode | acp |
-|---------|--------|--------|-------------|-------|---------|--------|------|----------|-----|
-| Auth (API key / CLI login) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Model discovery | ✅ | ✅ | ⚠️ passthrough | ✅ | ✅ | ⚠️ fixed list | ⚠️ fixed list | ✅ | ⚠️ passthrough |
-| Spawn process | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Streaming text output | ✅ | ✅ | ⚠️ batch (full on close) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Idle / turn-complete detection | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Exit code propagation | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Feature | claude | antigravity | codex | copilot | cursor | grok | opencode | acp |
+|---------|--------|-------------|-------|---------|--------|------|----------|-----|
+| Auth (API key / CLI login) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Model discovery | ✅ | ⚠️ passthrough | ✅ | ✅ | ⚠️ fixed list | ⚠️ fixed list | ✅ | ⚠️ passthrough |
+| Spawn process | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Streaming text output | ✅ | ⚠️ batch (full on close) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Idle / turn-complete detection | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Exit code propagation | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## Session Management
 
-| Feature | claude | gemini | antigravity | codex | copilot | cursor | grok | opencode | acp |
-|---------|--------|--------|-------------|-------|---------|--------|------|----------|-----|
-| Resume (`--resume`) | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ |
-| Interrupt (mid-turn cancel) | ✅ | ✅ | ⚠️ SIGTERM only | ✅ | ⚠️ SIGTERM only | ⚠️ SIGTERM only | ✅ | ✅ | ⚠️ |
-| Multi-turn session state | ✅ | ✅ | ⚠️ stateless per message | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Session ID capture | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ |
-| Conversation recovery | ✅ | 🔲 | 🔲 | ✅ | ✅ | ✅ | 🔲 | 🔲 | 🔲 |
+| Feature | claude | antigravity | codex | copilot | cursor | grok | opencode | acp |
+|---------|--------|-------------|-------|---------|--------|------|----------|-----|
+| Resume (`--resume`) | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ |
+| Interrupt (mid-turn cancel) | ✅ | ⚠️ SIGTERM only | ✅ | ⚠️ SIGTERM only | ⚠️ SIGTERM only | ✅ | ✅ | ⚠️ |
+| Multi-turn session state | ✅ | ⚠️ stateless per message | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Session ID capture | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ |
+| Conversation recovery | ✅ | 🔲 | ✅ | ✅ | ✅ | 🔲 | 🔲 | 🔲 |
 
 ## Approvals
 
-| Feature | claude | gemini | antigravity | codex | copilot | cursor | grok | opencode | acp |
-|---------|--------|--------|-------------|-------|---------|--------|------|----------|-----|
-| Tool approval prompts | ✅ | ✅ | ❌ (yolo only) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Approval response (allow/deny) | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Approval with custom message | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Durable approval store | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Feature | claude | antigravity | codex | copilot | cursor | grok | opencode | acp |
+|---------|--------|-------------|-------|---------|--------|------|----------|-----|
+| Tool approval prompts | ✅ | ❌ (yolo only) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Approval response (allow/deny) | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Approval with custom message | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Durable approval store | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## Attachments
 
-| Feature | claude | gemini | antigravity | codex | copilot | cursor | grok | opencode | acp |
-|---------|--------|--------|-------------|-------|---------|--------|------|----------|-----|
-| Image attachments | ✅ | ⚠️ inline only | ❌ | ✅ | ❌ | ❌ | ❌ | 🔲 | ❌ |
-| File attachments (`--file`) | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | 🔲 | 🔲 | ❌ |
-| Attachment size limits enforced | ✅ | 🔲 | N/A | ✅ | N/A | N/A | 🔲 | 🔲 | N/A |
+| Feature | claude | antigravity | codex | copilot | cursor | grok | opencode | acp |
+|---------|--------|-------------|-------|---------|--------|------|----------|-----|
+| Image attachments | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | 🔲 | ❌ |
+| File attachments (`--file`) | ✅ | ❌ | ⚠️ | ❌ | ❌ | 🔲 | 🔲 | ❌ |
+| Attachment size limits enforced | ✅ | N/A | ✅ | N/A | N/A | 🔲 | 🔲 | N/A |
 
 ## Model Options
 
-| Feature | claude | gemini | antigravity | codex | copilot | cursor | grok | opencode | acp |
-|---------|--------|--------|-------------|-------|---------|--------|------|----------|-----|
-| Model selection (`--model`) | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ⚠️ |
-| Reasoning effort | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
-| Context window limit config | ✅ | ✅ | ✅ | ✅ | 🔲 | 🔲 | ✅ | ✅ | ⚠️ |
+| Feature | claude | antigravity | codex | copilot | cursor | grok | opencode | acp |
+|---------|--------|-------------|-------|---------|--------|------|----------|-----|
+| Model selection (`--model`) | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ⚠️ |
+| Reasoning effort | ✅ | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
+| Context window limit config | ✅ | ✅ | ✅ | 🔲 | 🔲 | ✅ | ✅ | ⚠️ |
 
 ## Token Usage & Observability
 
-| Feature | claude | gemini | antigravity | codex | copilot | cursor | grok | opencode | acp |
-|---------|--------|--------|-------------|-------|---------|--------|------|----------|-----|
-| Token usage in output | ✅ | ⚠️ estimated | ⚠️ estimated | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
-| Span / trace coverage | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ |
-| Metrics instrumentation | 🔲 | 🔲 | 🔲 | 🔲 | 🔲 | 🔲 | 🔲 | 🔲 | 🔲 |
+| Feature | claude | antigravity | codex | copilot | cursor | grok | opencode | acp |
+|---------|--------|-------------|-------|---------|--------|------|----------|-----|
+| Token usage in output | ✅ | ⚠️ estimated | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
+| Span / trace coverage | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ |
+| Metrics instrumentation | 🔲 | 🔲 | 🔲 | 🔲 | 🔲 | 🔲 | 🔲 | 🔲 |
 
 ## Context Management
 
-| Feature | claude | gemini | antigravity | codex | copilot | cursor | grok | opencode | acp |
-|---------|--------|--------|-------------|-------|---------|--------|------|----------|-----|
-| Compaction trigger | ✅ | ❌ | ❌ | ✅ native | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Context-overflow detection | ✅ | ✅ | 🔲 | ✅ | 🔲 | 🔲 | 🔲 | 🔲 | ❌ |
-| Checkpoint / snapshot | ✅ | 🔲 | 🔲 | ✅ | 🔲 | 🔲 | 🔲 | 🔲 | 🔲 |
+| Feature | claude | antigravity | codex | copilot | cursor | grok | opencode | acp |
+|---------|--------|-------------|-------|---------|--------|------|----------|-----|
+| Compaction trigger | ✅ | ❌ | ✅ native | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Context-overflow detection | ✅ | 🔲 | ✅ | 🔲 | 🔲 | 🔲 | 🔲 | ❌ |
+| Checkpoint / snapshot | ✅ | 🔲 | ✅ | 🔲 | 🔲 | 🔲 | 🔲 | 🔲 |
 
 ## Streaming Events
 
-| Feature | claude | gemini | antigravity | codex | copilot | cursor | grok | opencode | acp |
-|---------|--------|--------|-------------|-------|---------|--------|------|----------|-----|
-| Streaming text deltas | ✅ | ✅ | ⚠️ batch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Tool-call events | ✅ | ✅ | ⚠️ text-parsed | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Reasoning / thinking events | ✅ | ❌ | ⚠️ extracted | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ |
-| Plan / step events | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Error events | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Feature | claude | antigravity | codex | copilot | cursor | grok | opencode | acp |
+|---------|--------|-------------|-------|---------|--------|------|----------|-----|
+| Streaming text deltas | ✅ | ⚠️ batch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Tool-call events | ✅ | ⚠️ text-parsed | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Reasoning / thinking events | ✅ | ⚠️ extracted | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ |
+| Plan / step events | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Error events | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## Error Normalization
 
-| Feature | claude | gemini | antigravity | codex | copilot | cursor | grok | opencode | acp |
-|---------|--------|--------|-------------|-------|---------|--------|------|----------|-----|
-| Rate-limit → retryable | ✅ | ✅ | 🔲 | ✅ | 🔲 | 🔲 | 🔲 | ⚠️ | ❌ |
-| Auth-failed → non-retryable | ✅ | ✅ | 🔲 | ✅ | 🔲 | 🔲 | 🔲 | ✅ | ❌ |
-| Context-overflow → non-retryable | ✅ | ✅ | 🔲 | ✅ | 🔲 | 🔲 | 🔲 | 🔲 | ❌ |
-| Binary exit code classification | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Feature | claude | antigravity | codex | copilot | cursor | grok | opencode | acp |
+|---------|--------|-------------|-------|---------|--------|------|----------|-----|
+| Rate-limit → retryable | ✅ | 🔲 | ✅ | 🔲 | 🔲 | 🔲 | ⚠️ | ❌ |
+| Auth-failed → non-retryable | ✅ | 🔲 | ✅ | 🔲 | 🔲 | 🔲 | ✅ | ❌ |
+| Context-overflow → non-retryable | ✅ | 🔲 | ✅ | 🔲 | 🔲 | 🔲 | 🔲 | ❌ |
+| Binary exit code classification | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## Recovery Behavior
 
-| Feature | claude | gemini | antigravity | codex | copilot | cursor | grok | opencode | acp |
-|---------|--------|--------|-------------|-------|---------|--------|------|----------|-----|
-| Auto-restart on crash | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Stale-process detection | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Resume after restart | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔲 |
-| Failover to alternate provider | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Account pools (multi-account failover) | ✅ | ❌ | ❌ | ✅ | ❌ (own seats) | ❌ | ❌ | ✅ | ❌ |
+| Feature | claude | antigravity | codex | copilot | cursor | grok | opencode | acp |
+|---------|--------|-------------|-------|---------|--------|------|----------|-----|
+| Auto-restart on crash | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Stale-process detection | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Resume after restart | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | 🔲 |
+| Failover to alternate provider | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Account pools (multi-account failover) | ✅ | ❌ | ✅ | ❌ (own seats) | ❌ | ❌ | ✅ | ❌ |
 
 ## MCP / Tooling
 
-| Feature | claude | gemini | antigravity | codex | copilot | cursor | grok | opencode | acp |
-|---------|--------|--------|-------------|-------|---------|--------|------|----------|-----|
-| MCP server passthrough | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Tool execution gate | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Feature | claude | antigravity | codex | copilot | cursor | grok | opencode | acp |
+|---------|--------|-------------|-------|---------|--------|------|----------|-----|
+| MCP server passthrough | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Tool execution gate | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ---
 
@@ -165,7 +164,6 @@ Legend: ✅ Implemented · ⚠️ Partial · ❌ Not supported · 🔲 Untested
 
 ### Known gaps (tracked)
 
-- `gemini`: no resume support — Gemini CLI has no `--resume` flag; each turn is stateless.
 - `antigravity`: print-mode adapter (`agy --print`) — no native streaming (full response
   on close), no resume/session ID (stateless per message), no token usage (estimated from
   length), no permission prompts (yolo only), and no vision/attachment support.

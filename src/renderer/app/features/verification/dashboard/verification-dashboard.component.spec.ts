@@ -231,7 +231,7 @@ describe('VerificationDashboardComponent', () => {
   // Test data
   const mockCliList = [
     { name: 'claude', installed: true, version: '1.0.0' },
-    { name: 'gemini', installed: true, version: '2.0.0' },
+    { name: 'antigravity', installed: true, version: '2.0.0' },
     { name: 'ollama', installed: true, version: '0.5.0' },
     { name: 'codex', installed: false },
     { name: 'aider', installed: false }
@@ -261,7 +261,7 @@ describe('VerificationDashboardComponent', () => {
     mockSelectedTab = signal<'dashboard' | 'monitor' | 'results'>('dashboard');
     mockIsRunning = signal(false);
     mockResult = signal<VerificationResult | null>(null);
-    mockSelectedAgents = signal<CliType[]>(['claude', 'gemini']);
+    mockSelectedAgents = signal<CliType[]>(['claude', 'antigravity']);
     mockConfigPanelOpen = signal(false);
     mockDefaultConfig = signal({
       synthesisStrategy: 'debate' as SynthesisStrategy
@@ -470,7 +470,7 @@ describe('VerificationDashboardComponent', () => {
 
     it('should display available agents', () => {
       const availableCount = component.availableClis().length;
-      expect(availableCount).toBe(3); // claude, gemini, ollama
+      expect(availableCount).toBe(3); // claude, antigravity, ollama
     });
 
     it('should display unavailable agents', () => {
@@ -480,7 +480,7 @@ describe('VerificationDashboardComponent', () => {
 
     it('should identify selected agents', () => {
       expect(component.isAgentSelected('claude')).toBe(true);
-      expect(component.isAgentSelected('gemini')).toBe(true);
+      expect(component.isAgentSelected('antigravity')).toBe(true);
       expect(component.isAgentSelected('ollama')).toBe(false);
     });
 
@@ -579,7 +579,7 @@ describe('VerificationDashboardComponent', () => {
 
     it('should allow start with valid input', () => {
       component.promptInput = 'Test prompt';
-      mockSelectedAgents.set(['claude', 'gemini']);
+      mockSelectedAgents.set(['claude', 'antigravity']);
       mockIsRunning.set(false);
       expect(component.canStartVerification()).toBe(true);
     });
@@ -868,17 +868,17 @@ describe('VerificationDashboardComponent', () => {
   describe('Helper Methods', () => {
     it('should get agent display name', () => {
       expect(component.getAgentDisplayName('claude')).toBe('Claude');
-      expect(component.getAgentDisplayName('gemini')).toBe('Gemini');
+      expect(component.getAgentDisplayName('antigravity')).toBe('Antigravity');
       // An id with no name of its own reads as plain words, not as a raw id.
       expect(component.getAgentDisplayName('unknown')).toBe('Unknown');
       expect(component.getAgentDisplayName('aider')).toBe('Aider');
     });
 
     it('should check if can add more agents', () => {
-      mockSelectedAgents.set(['claude', 'gemini']);
+      mockSelectedAgents.set(['claude', 'antigravity']);
       expect(component.canAddMoreAgents()).toBe(true);
 
-      mockSelectedAgents.set(['claude', 'gemini', 'ollama']);
+      mockSelectedAgents.set(['claude', 'antigravity', 'ollama']);
       expect(component.canAddMoreAgents()).toBe(false);
     });
   });

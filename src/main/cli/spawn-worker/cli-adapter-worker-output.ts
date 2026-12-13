@@ -5,7 +5,6 @@ import { estimateTokens } from '../../../shared/utils/token-estimate';
 
 export function parseWorkerOutput(
   raw: string,
-  cliType: 'claude' | 'gemini',
   adapterName: string,
 ): CliResponse {
   const lines = raw.split('\n').filter((line) => line.trim());
@@ -23,27 +22,21 @@ export function parseWorkerOutput(
     try {
       const msg = JSON.parse(line) as Record<string, unknown>;
       // Synthetic error diagnostics are not model-generated text to estimate.
-      if (cliType === 'claude' && msg['type'] === 'assistant' && !msg['isApiErrorMessage'] && msg['error'] == null) {
+      if (msg['type'] === 'assistant' && !msg['isApiErrorMessage'] && msg['error'] == null) {
         const message = msg['message'] as { content?: { type?: string; text?: string }[] } | undefined;
         content += message?.content
           ?.filter((block) => block.type === 'text' && block.text)
           .map((block) => block.text)
           .join('') ?? '';
-      } else if (cliType === 'gemini') {
-        if (msg['type'] === 'message' && msg['role'] === 'assistant' && typeof msg['content'] === 'string') {
-          content += msg['content'];
-        } else if (msg['type'] === 'text' && typeof msg['text'] === 'string') {
-          content += msg['text'];
-        }
       }
       const usage = extractUsage(msg);
-      if (cliType === 'claude' && msg['type'] === 'assistant' && !msg['parent_tool_use_id']) {
+      if (msg['type'] === 'assistant' && !msg['parent_tool_use_id']) {
         const message = isRecord(msg['message']) ? msg['message'] : undefined;
         assistantSawUsage ||= isRecord(message?.['usage']) || isRecord(msg['usage']);
         assistantInput += usage.inputTokens; assistantOutput += usage.outputTokens;
         assistantCacheRead += usage.cacheReadTokens ?? 0; assistantCacheWrite += usage.cacheWriteTokens ?? 0;
       }
-      if (cliType === 'claude' && msg['type'] === 'result') {
+      if (msg['type'] === 'result') {
         if (isRecord(msg['usage'])) resultUsage = usage;
         if (isRecord(msg['modelUsage'])) providerModelUsage = msg['modelUsage'] as ClaudeModelUsageSnapshot;
         metadata = claudeResultMetadata(msg);
@@ -55,9 +48,7 @@ export function parseWorkerOutput(
         cost = msg['total_cost_usd'];
       }
     } catch {
-      if (cliType === 'gemini' && line.trim() && !line.startsWith('{')) {
-        content += line;
-      }
+      // A line that is not JSON carries no Claude event.
     }
   }
   if (resultUsage?.totalTokens === 0 && !resultUsage.cacheReadTokens && !resultUsage.cacheWriteTokens) {
@@ -68,17 +59,17 @@ export function parseWorkerOutput(
   if (outputTokens === 0 && content.trim() && !resultUsage && !assistantSawUsage) {
     outputTokens = estimateTokens(content);
   }
-  totalTokens = cliType === 'claude' && !resultUsage
+  totalTokens = !resultUsage
     ? inputTokens + outputTokens
     : totalTokens || inputTokens + outputTokens;
   const usage = {
     inputTokens,
     outputTokens,
     totalTokens,
-    ...(cost !== undefined ? (cliType === 'claude' ? {providerSessionTotalUsd:cost} : {cost}) : {}),
+    ...(cost !== undefined ? {providerSessionTotalUsd:cost} : {}),
     ...(providerModelUsage ? {providerModelUsage} : {}),
     ...(resultUsage ? {cacheReadTokens:resultUsage.cacheReadTokens, cacheWriteTokens:resultUsage.cacheWriteTokens}
-      : cliType === 'claude' ? {cacheReadTokens:assistantCacheRead, cacheWriteTokens:assistantCacheWrite} : {}),
+      : {cacheReadTokens:assistantCacheRead, cacheWriteTokens:assistantCacheWrite}),
   };
   return {
     id: `${adapterName}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,

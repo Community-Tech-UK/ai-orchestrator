@@ -114,7 +114,7 @@ describe('previewRuntimeChange: a resident Claude session switches in place (LT-
     expect(preview(makeInstance(), { model: 'claude-sonnet-4-6' }, notResident)?.text).toMatch(/^Switching model starts a new session/);
     const remote = makeInstance({ executionLocation: { type: 'remote' } } as Partial<Instance>);
     expect(preview(remote, { model: 'claude-sonnet-4-6' }, resident)?.text).toMatch(/^Switching model starts a new session/);
-    expect(preview(makeInstance(), { provider: 'gemini', model: 'gemini-3-pro' }, resident)?.text).toMatch(/^Switching provider starts a new session/);
+    expect(preview(makeInstance(), { provider: 'antigravity', model: 'Gemini 3.1 Pro (High)' }, resident)?.text).toMatch(/^Switching provider starts a new session/);
   });
 });
 
@@ -140,10 +140,10 @@ describe('previewRuntimeChange: providers that resume read the whole conversatio
   });
 
   it('describes a provider switch as a replay onto the target, whatever the adapter can do', () => {
-    const note = preview(codex(), { provider: 'gemini', model: 'gemini-3-pro' });
+    const note = preview(codex(), { provider: 'antigravity', model: 'Gemini 3.1 Pro (High)' });
     expect(note?.kind).toBe('provider');
     expect(note?.text).toMatch(/^Switching provider starts a new session with a short summary/);
-    expect(note?.text).toContain("Gemini's");
+    expect(note?.text).toContain("Antigravity's");
   });
 });
 

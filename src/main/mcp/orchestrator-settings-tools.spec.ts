@@ -328,7 +328,7 @@ describe('orchestrator settings MCP tools', () => {
       tool.handler({ key: 'customModelsByProvider', value: { claude: ['future-model', ''] } }),
     ).rejects.toThrow(/Invalid value/);
     await expect(
-      tool.handler({ key: 'crossModelReviewProviders', value: ['gemini', 'not-a-provider'] }),
+      tool.handler({ key: 'crossModelReviewProviders', value: ['antigravity', 'not-a-provider'] }),
     ).rejects.toThrow(/Invalid value/);
     await expect(
       tool.handler({

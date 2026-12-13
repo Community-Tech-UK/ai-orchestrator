@@ -151,8 +151,8 @@ interface GeminiQuotaSummaryPayload {
 }
 
 export class GeminiUsageEndpointProbe implements ProviderQuotaProbe {
-  // Reports under the `antigravity` provider: the Gemini CLI is deprecated and
-  // `agy` (Antigravity) now consumes this same Google quota via the shared
+  // Reports under the `antigravity` provider: `agy` (Antigravity) consumes this
+  // Google quota via the shared
   // ~/.gemini OAuth creds, so the quota belongs to the antigravity surface.
   readonly provider = 'antigravity' as const;
 
@@ -295,7 +295,7 @@ export class GeminiUsageEndpointProbe implements ProviderQuotaProbe {
       logger.debug(`Antigravity keyring credential read failed: ${(err as Error).message}`);
     }
 
-    // 2. Fallback: the retired Gemini CLI's ~/.gemini/oauth_creds.json, with a
+    // 2. Fallback: the legacy ~/.gemini/oauth_creds.json, with a
     //    read-only public-client refresh (never written back to disk).
     let raw: string;
     try {
@@ -356,8 +356,8 @@ export class GeminiUsageEndpointProbe implements ProviderQuotaProbe {
     const credSecret = firstTrimmed(creds.client_secret);
     if (credId && credSecret) return { clientId: credId, clientSecret: credSecret };
 
-    // 3. Discover the public installed-app client from the local gemini-cli
-    //    bundle (cached, including the negative result).
+    // 3. Discover the public installed-app client from the local `agy`
+    //    install (cached, including the negative result).
     if (!this.clientDiscoveryDone) {
       try {
         this.discoveredClient = await this.discoverOAuthClient();
@@ -488,9 +488,9 @@ function firstTrimmed(...values: (string | undefined)[]): string | undefined {
 
 function describeTokenFailure(reason: AccessTokenResult['reason']): string {
   if (reason === 'refresh-failed') {
-    return 'Antigravity session expired and could not be refreshed — run `agy` (or `gemini`) to sign in again';
+    return 'Antigravity session expired and could not be refreshed — run `agy` to sign in again';
   }
-  return 'Antigravity is not signed in — run `agy` (or `gemini`) to sign in';
+  return 'Antigravity is not signed in — run `agy` to sign in';
 }
 
 function failedSnapshot(

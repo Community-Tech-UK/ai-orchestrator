@@ -247,7 +247,7 @@ describe('default orchestration invokers', () => {
 
   it('routes verification scaffolding to local Ollama first when the server has models', async () => {
     hoisted.resolveCliType.mockImplementation(async (requested?: string) => (
-      requested === 'ollama' || requested === 'gemini' ? requested : 'claude'
+      requested === 'ollama' || requested === 'codex' ? requested : 'claude'
     ));
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
@@ -290,7 +290,7 @@ describe('default orchestration invokers', () => {
 
   it('never dials a connected worker Ollama directly when localhost is empty', async () => {
     hoisted.resolveCliType.mockImplementation(async (requested?: string) => (
-      requested === 'gemini' ? 'gemini' : 'claude'
+      requested === 'codex' ? 'codex' : 'claude'
     ));
     const fetchSpy = vi.fn(async () => {
       throw new Error('ECONNREFUSED');
@@ -316,9 +316,9 @@ describe('default orchestration invokers', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(hoisted.createCliAdapter).toHaveBeenCalledWith(
-      'gemini',
+      'codex',
       expect.objectContaining({
-        model: 'gemini-3-flash-preview',
+        model: 'gpt-5.6-terra',
       }),
       undefined,
     );
@@ -332,7 +332,7 @@ describe('default orchestration invokers', () => {
 
   it('falls through to the cloud CLIs when the local Ollama server is unreachable', async () => {
     hoisted.resolveCliType.mockImplementation(async (requested?: string) => (
-      requested === 'ollama' || requested === 'gemini' ? requested : 'claude'
+      requested === 'ollama' || requested === 'codex' ? requested : 'claude'
     ));
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw new Error('ECONNREFUSED');
@@ -357,9 +357,9 @@ describe('default orchestration invokers', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(hoisted.createCliAdapter).toHaveBeenCalledWith(
-      'gemini',
+      'codex',
       expect.objectContaining({
-        model: 'gemini-3-flash-preview',
+        model: 'gpt-5.6-terra',
       }),
       undefined,
     );
@@ -372,7 +372,7 @@ describe('default orchestration invokers', () => {
     // ambient global fetch (which the full-suite run can leave stubbed).
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no local server')));
     hoisted.resolveCliType.mockImplementation(async (requested?: string) => (
-      requested === 'gemini' ? 'gemini' : 'claude'
+      requested === 'codex' ? 'codex' : 'claude'
     ));
     hoisted.sendMessage.mockResolvedValue({
       content: 'verified',
@@ -394,9 +394,9 @@ describe('default orchestration invokers', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(hoisted.createCliAdapter).toHaveBeenCalledWith(
-      'gemini',
+      'codex',
       expect.objectContaining({
-        model: 'gemini-3-flash-preview',
+        model: 'gpt-5.6-terra',
       }),
       undefined,
     );
@@ -424,7 +424,7 @@ describe('default orchestration invokers', () => {
 
   it('routes review scaffolding to the first available non-Claude CLI', async () => {
     hoisted.resolveCliType.mockImplementation(async (requested?: string) => (
-      requested === 'gemini' ? 'gemini' : 'claude'
+      requested === 'codex' ? 'codex' : 'claude'
     ));
     // The scaffolding resolver probes the local Ollama server first; stub
     // fetch so the probe fails fast and deterministically in tests.
@@ -451,9 +451,9 @@ describe('default orchestration invokers', () => {
 
     await vi.waitFor(() => {
       expect(hoisted.createCliAdapter).toHaveBeenCalledWith(
-        'gemini',
+        'codex',
         expect.objectContaining({
-          model: 'gemini-3-flash-preview',
+          model: 'gpt-5.6-terra',
         }),
         undefined,
       );
@@ -536,7 +536,7 @@ describe('default orchestration invokers', () => {
 
   it('routes workflow invocations through the workflow intent on a non-Claude CLI when no model is explicit', async () => {
     hoisted.resolveCliType.mockImplementation(async (requested?: string) => (
-      requested === 'gemini' ? 'gemini' : 'claude'
+      requested === 'codex' ? 'codex' : 'claude'
     ));
     hoisted.sendMessage.mockResolvedValue({
       content: 'done',
@@ -559,9 +559,9 @@ describe('default orchestration invokers', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(hoisted.createCliAdapter).toHaveBeenLastCalledWith(
-      'gemini',
+      'codex',
       expect.objectContaining({
-        model: 'gemini-2.5-flash',
+        model: 'gpt-5.6-luna',
       }),
       undefined,
     );
@@ -570,10 +570,10 @@ describe('default orchestration invokers', () => {
   it('routes debate scaffolding away from Claude and synthesis to the balanced tier', async () => {
     // Response/critique steps route with the 'scaffolding' intent, which probes
     // the local Ollama server first — fail it fast/deterministically so the path
-    // falls through to gemini instead of depending on the ambient global fetch.
+    // falls through to codex instead of depending on the ambient global fetch.
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no local server')));
     hoisted.resolveCliType.mockImplementation(async (requested?: string) => (
-      requested === 'gemini' ? 'gemini' : 'claude'
+      requested === 'codex' ? 'codex' : 'claude'
     ));
     hoisted.sendMessage.mockResolvedValue({
       content: 'critique',
@@ -594,9 +594,9 @@ describe('default orchestration invokers', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(hoisted.createCliAdapter).toHaveBeenLastCalledWith(
-      'gemini',
+      'codex',
       expect.objectContaining({
-        model: 'gemini-3-flash-preview',
+        model: 'gpt-5.6-terra',
       }),
       undefined,
     );
@@ -614,9 +614,9 @@ describe('default orchestration invokers', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(hoisted.createCliAdapter).toHaveBeenLastCalledWith(
-      'gemini',
+      'codex',
       expect.objectContaining({
-        model: 'gemini-3-flash-preview',
+        model: 'gpt-5.6-terra',
       }),
       undefined,
     );

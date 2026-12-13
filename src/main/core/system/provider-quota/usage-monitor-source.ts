@@ -66,7 +66,6 @@ const DEFAULT_MAX_AGE_MS = 20 * 60_000;
 const KNOWN_PROVIDERS: readonly ProviderId[] = [
   'claude',
   'codex',
-  'gemini',
   'antigravity',
   'copilot',
   'cursor',
@@ -77,11 +76,11 @@ const KNOWN_PROVIDERS: readonly ProviderId[] = [
 /**
  * Legacy state.json keys a provider may also be sourced from. The standalone
  * token-usage-monitor still labels Google's quota under the legacy `gemini`
- * key. The Gemini CLI is deprecated and Antigravity now consumes that same
- * Google quota through the shared `~/.gemini` OAuth creds — both
- * `GeminiUsageEndpointProbe` and `GeminiQuotaProbe` already report under the
- * `antigravity` provider. So when the monitor hasn't written a native
- * `antigravity` entry, surface its `gemini` entry as Antigravity's quota.
+ * key. Antigravity consumes that same Google quota through the shared
+ * `~/.gemini` OAuth creds — both `GeminiUsageEndpointProbe` and
+ * `GeminiQuotaProbe` report under the `antigravity` provider. So when the
+ * monitor hasn't written a native `antigravity` entry, surface its `gemini`
+ * entry as Antigravity's quota.
  * A native `antigravity` entry, if present, always wins.
  */
 const STATE_KEY_ALIASES: Partial<Record<ProviderId, readonly string[]>> = {

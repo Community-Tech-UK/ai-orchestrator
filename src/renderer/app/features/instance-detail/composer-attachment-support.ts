@@ -30,7 +30,6 @@ export function composerAttachmentDisabledReason(
 
 export function attachmentDisabledReason(provider: string): string | null {
   if (providerAcceptsAttachments(provider)) return null;
-  if (provider === 'gemini') return TOOLTIP_COPY['composer.attachGemini'].meaning;
   if (provider === 'antigravity') return TOOLTIP_COPY['composer.attachAntigravity'].meaning;
   return TOOLTIP_COPY['composer.attachLocalModel'].meaning;
 }

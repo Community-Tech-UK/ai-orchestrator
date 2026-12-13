@@ -98,25 +98,6 @@ export function buildChromeDevtoolsCodexConfigToml(
   ].join('\n');
 }
 
-export function buildChromeDevtoolsGeminiSettingsJson(
-  options: ChromeDevtoolsMcpConfigOptions,
-): string | null {
-  const bridge = resolveChromeDevtoolsBridgeSpec(options);
-  if (!bridge) {
-    return null;
-  }
-  return JSON.stringify({
-    mcpServers: {
-      [serverNameOf(options)]: {
-        command: bridge.command,
-        args: bridge.args,
-        timeout: TOOL_TIMEOUT_SEC * 1_000,
-        trust: false,
-      },
-    },
-  });
-}
-
 export function buildChromeDevtoolsAcpMcpServers(
   options: ChromeDevtoolsMcpConfigOptions,
 ): AcpMcpServerConfig[] {

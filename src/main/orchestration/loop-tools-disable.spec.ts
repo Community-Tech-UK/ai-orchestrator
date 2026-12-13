@@ -71,7 +71,7 @@ describe('providerEnforcesWrapUpToolsDisable (T45)', () => {
   });
 
   it('says no for the providers whose adapters do not implement it', () => {
-    for (const provider of ['codex', 'gemini', 'copilot', 'cursor', 'grok', 'antigravity', 'ollama']) {
+    for (const provider of ['codex', 'copilot', 'cursor', 'grok', 'antigravity', 'ollama']) {
       expect(providerEnforcesWrapUpToolsDisable(provider), provider).toBe(false);
     }
   });

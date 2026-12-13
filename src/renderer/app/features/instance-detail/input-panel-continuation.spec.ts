@@ -279,7 +279,7 @@ describe('InputPanelComponent continue button, queue reason and compaction wordi
     it.each([
       ['codex'],
       ['claude'],
-      ['gemini'],
+      ['antigravity'],
       ['copilot'],
       ['opencode'],
     ])('says the same provider-neutral line for %s while a queued message waits for compaction', (provider) => {

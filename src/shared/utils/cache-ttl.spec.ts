@@ -18,6 +18,6 @@ describe('cache lifetime', () => {
 
   it('has no lifetime for Codex or other providers', () => {
     expect(resolveCacheTtlMs({ provider: 'codex' }, 'plan')).toBeUndefined();
-    expect(resolveCacheTtlMs({ provider: 'gemini' }, 'plan')).toBeUndefined();
+    expect(resolveCacheTtlMs({ provider: 'antigravity' }, 'plan')).toBeUndefined();
   });
 });

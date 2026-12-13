@@ -34,7 +34,7 @@ describe('chat schemas', () => {
   const tooLongCatalogModelId = `${'m'.repeat(510)}-v1`;
 
   it('allows only provider-backed chat providers for v1', () => {
-    expect(ChatProviderSchema.options).toEqual(['claude', 'codex', 'gemini', 'antigravity', 'copilot']);
+    expect(ChatProviderSchema.options).toEqual(['claude', 'codex', 'antigravity', 'copilot']);
     expect(ChatProviderSchema.safeParse('auto').success).toBe(false);
     expect(ChatProviderSchema.safeParse('cursor').success).toBe(false);
   });
@@ -63,7 +63,7 @@ describe('chat schemas', () => {
   it('validates mutating chat payloads', () => {
     expect(ChatRenamePayloadSchema.safeParse({ chatId: 'chat-1', name: 'Renamed' }).success).toBe(true);
     expect(ChatSetCwdPayloadSchema.safeParse({ chatId: 'chat-1', cwd: '/next' }).success).toBe(true);
-    expect(ChatSetProviderPayloadSchema.safeParse({ chatId: 'chat-1', provider: 'gemini' }).success).toBe(true);
+    expect(ChatSetProviderPayloadSchema.safeParse({ chatId: 'chat-1', provider: 'antigravity' }).success).toBe(true);
     expect(ChatSetModelPayloadSchema.safeParse({ chatId: 'chat-1', model: null }).success).toBe(true);
     expect(ChatSetReasoningPayloadSchema.safeParse({ chatId: 'chat-1', reasoningEffort: 'high' }).success).toBe(true);
     expect(ChatSetReasoningPayloadSchema.safeParse({ chatId: 'chat-1', reasoningEffort: null }).success).toBe(true);
@@ -182,9 +182,9 @@ describe('sidechat schemas', () => {
     endpointId: 'ollama-1', modelId: 'llama3', selectorId: 'sel-1', nodeId: 'node-7', nodeName: 'windows-pc',
   };
 
-  it('accepts every session provider, not just the five-name chat set', () => {
+  it('accepts every session provider, not just the four-name chat set', () => {
     expect(SideChatProviderSchema.options).toEqual([
-      'claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode', 'local-model',
+      'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode', 'local-model',
     ]);
   });
 

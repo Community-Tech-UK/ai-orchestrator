@@ -9,7 +9,7 @@
  */
 
 /** Providers we currently model for quota display. */
-export type ProviderId = 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
+export type ProviderId = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
 
 /**
  * Window kinds:

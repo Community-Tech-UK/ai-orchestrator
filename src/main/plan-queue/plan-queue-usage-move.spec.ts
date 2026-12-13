@@ -60,9 +60,9 @@ const providerOf = async (setup: Setup) => (await choose(setup).result)?.provide
 
 describe('chooseUsageMove', () => {
   it('moves to the next provider that has usage, Claude then Codex then Copilot', async () => {
-    expect(await providerOf({ usable: ['claude', 'codex', 'copilot', 'gemini'] })).toBe('codex');
-    expect(await providerOf({ usable: ['claude', 'copilot', 'gemini'] })).toBe('copilot');
-    expect(await providerOf({ usable: ['gemini'], reviewers: ['gemini', 'claude'], exhausted: 'codex' })).toBe('gemini');
+    expect(await providerOf({ usable: ['claude', 'codex', 'copilot', 'antigravity'] })).toBe('codex');
+    expect(await providerOf({ usable: ['claude', 'copilot', 'antigravity'] })).toBe('copilot');
+    expect(await providerOf({ usable: ['antigravity'], reviewers: ['antigravity', 'claude'], exhausted: 'codex' })).toBe('antigravity');
   });
 
   it('tries the run\'s other named worker choices first, and returns them as the run named them', async () => {
@@ -139,9 +139,9 @@ describe('chooseUsageMove', () => {
     });
 
     it('keeps only the providers Harness can take Linear\'s tools away from, for a run a Linear run session started', async () => {
-      expect(await providerOf({ run: makeRun({ linearRunSession: true }), usable: ['gemini', 'cursor', 'antigravity'] })).toBeNull();
-      expect(await providerOf({ startedByLinearSession: true, usable: ['gemini', 'cursor'] })).toBeNull();
-      expect(await providerOf({ startedByLinearSession: true, usable: ['gemini', 'opencode'], reviewers: ['claude'] })).toBe('opencode');
+      expect(await providerOf({ run: makeRun({ linearRunSession: true }), usable: ['cursor', 'antigravity'] })).toBeNull();
+      expect(await providerOf({ startedByLinearSession: true, usable: ['antigravity', 'cursor'] })).toBeNull();
+      expect(await providerOf({ startedByLinearSession: true, usable: ['antigravity', 'opencode'], reviewers: ['claude'] })).toBe('opencode');
     });
 
     it('allows Copilot only on a personal account', async () => {

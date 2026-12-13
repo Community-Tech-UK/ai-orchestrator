@@ -34,7 +34,6 @@ vi.mock('../adapters/copilot/copilot-sdk-loader', () => ({
 
 import { ClaudeCliAdapter } from '../adapters/claude-cli-adapter';
 import { CopilotCliAdapter } from '../adapters/copilot-cli-adapter';
-import { GeminiCliAdapter } from '../adapters/gemini-cli-adapter';
 import type { BaseCliAdapter, CliStatus } from '../adapters/base-cli-adapter';
 import { MockCliHarness, type MockChildProcess } from './cli-mock-harness';
 
@@ -47,13 +46,6 @@ interface AdapterFixture {
   create: () => TargetAdapter;
   spawn: (adapter: TargetAdapter, harness: MockCliHarness) => Promise<number>;
 }
-
-const AVAILABLE_GEMINI_STATUS: CliStatus = {
-  available: true,
-  authenticated: true,
-  path: 'gemini',
-  version: '1.0.0',
-};
 
 const AVAILABLE_CLAUDE_STATUS: CliStatus = {
   available: true,
@@ -82,14 +74,6 @@ const FIXTURES: AdapterFixture[] = [
         adapter.emit('spawned', proc.pid!);
         return proc as unknown as ChildProcess;
       });
-      return adapter.spawn();
-    },
-  },
-  {
-    name: 'GeminiCliAdapter',
-    create: () => new GeminiCliAdapter() as unknown as TargetAdapter,
-    spawn: async (adapter) => {
-      vi.spyOn(adapter, 'checkStatus').mockResolvedValue(AVAILABLE_GEMINI_STATUS);
       return adapter.spawn();
     },
   },
@@ -204,38 +188,6 @@ describe.each(FIXTURES)('$name lifecycle parity', ({ create, spawn }) => {
   });
 });
 
-describe('GeminiCliAdapter one-shot errors', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('does not throw an uncaught EventEmitter error when stderr reports an error without listeners', async () => {
-    const adapter = new GeminiCliAdapter();
-    const harness = new MockCliHarness();
-    let proc: MockChildProcess | null = null;
-    vi.spyOn(
-      adapter as unknown as { spawnProcess: (args: string[]) => ChildProcess },
-      'spawnProcess',
-    ).mockImplementation(() => {
-      proc = harness.createProcess();
-      return proc as unknown as ChildProcess;
-    });
-
-    const sendPromise = adapter.sendMessage({
-      role: 'user',
-      content: 'hello',
-    });
-
-    expect(proc).not.toBeNull();
-    expect(() => {
-      proc!.stderr.write('Error executing tool run_shell_command: Tool "run_shell_command" not found.');
-    }).not.toThrow();
-    harness.crash(1);
-
-    await expect(sendPromise).rejects.toThrow(/1/);
-  });
-});
-
 describe('CopilotCliAdapter one-shot errors', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -253,7 +205,7 @@ describe('CopilotCliAdapter one-shot errors', () => {
       return proc as unknown as ChildProcess;
     });
 
-    const outputs: Array<{ type: string; content: string }> = [];
+    const outputs: { type: string; content: string }[] = [];
     adapter.on('output', (message: { type: string; content: string }) => outputs.push(message));
 
     const sendPromise = adapter.sendMessage({
@@ -269,15 +221,5 @@ describe('CopilotCliAdapter one-shot errors', () => {
 
     await sendPromise.catch(() => undefined);
     expect(outputs.some((message) => message.type === 'error' && /failed to start session/i.test(message.content))).toBe(true);
-  });
-});
-
-describe('GeminiCliAdapter stream JSON parsing', () => {
-  it('recovers assistant content from a repaired stream-json line', () => {
-    const adapter = new GeminiCliAdapter();
-
-    const response = adapter.parseOutput('{"type":"message","role":"assistant","content":"repaired",}\n');
-
-    expect(response.content).toBe('repaired');
   });
 });

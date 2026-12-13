@@ -1313,8 +1313,8 @@ describe('mid-turn context usage forwarding with the real stateless-exec predica
     expect(forward({ id: 'inst-1', provider: 'codex' }, {})).not.toHaveBeenCalled();
   });
 
-  it('keeps Gemini skipped and Claude forwarded regardless of adapter capabilities', () => {
-    expect(forward({ id: 'inst-1', provider: 'gemini' }, codexAdapter('current'))).not.toHaveBeenCalled();
+  it('keeps Antigravity skipped and Claude forwarded regardless of adapter capabilities', () => {
+    expect(forward({ id: 'inst-1', provider: 'antigravity' }, codexAdapter('current'))).not.toHaveBeenCalled();
     expect(forward({ id: 'inst-1', provider: 'claude' }, undefined)).toHaveBeenCalledOnce();
   });
 });

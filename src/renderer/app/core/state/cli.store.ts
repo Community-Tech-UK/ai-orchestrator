@@ -15,7 +15,7 @@ export interface CliInfo {
   error?: string;
 }
 
-export type CliType = 'claude' | 'gemini' | 'codex' | 'copilot' | 'cursor';
+export type CliType = 'claude' | 'antigravity' | 'codex' | 'copilot' | 'cursor';
 
 const BENCHMARK_FALLBACK_CLIS: CliInfo[] = [
   {
@@ -33,9 +33,9 @@ const BENCHMARK_FALLBACK_CLIS: CliInfo[] = [
     version: 'benchmark',
   },
   {
-    name: 'gemini',
-    command: 'gemini',
-    displayName: providerToolName('gemini'),
+    name: 'antigravity',
+    command: 'agy',
+    displayName: providerToolName('antigravity'),
     installed: true,
     version: 'benchmark',
   },
@@ -97,7 +97,7 @@ export class CliStore {
       message: 'Please install one of the following CLI tools to use this application:',
       clis: [
         { name: providerToolName('claude'), installUrl: 'https://claude.ai/code', command: 'npm install -g @anthropic-ai/claude-code' },
-        { name: providerToolName('gemini'), installUrl: 'https://ai.google.dev/gemini-api/docs/cli', command: 'npm install -g @google/gemini-cli' },
+        { name: providerToolName('antigravity'), installUrl: 'https://antigravity.google', command: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' },
         { name: providerToolName('codex'), installUrl: 'https://openai.com/codex-cli/setup', command: 'npm install -g @openai/codex' },
       ],
     };

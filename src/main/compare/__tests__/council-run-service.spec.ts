@@ -91,7 +91,7 @@ describe('CouncilRunService', () => {
       const store = makeStore();
       const service = new CouncilRunService({ invoke, store, synthesis: makeSynthesisDeps() });
 
-      const run = service.startRun('hello', ['claude', 'gemini']);
+      const run = service.startRun('hello', ['claude', 'antigravity']);
 
       expect(run.members).toHaveLength(2);
       expect(run.members.every((m) => m.status === 'queued' || m.status === 'running')).toBe(true);
@@ -104,7 +104,7 @@ describe('CouncilRunService', () => {
       const store = makeStore();
       const service = new CouncilRunService({ invoke, store, synthesis: makeSynthesisDeps() });
 
-      const run = service.startRun('hello', ['claude', 'gemini']);
+      const run = service.startRun('hello', ['claude', 'antigravity']);
       await flushMicrotasks();
 
       controls['claude'].settle.reject(new Error('spawn ENOENT'));
@@ -115,15 +115,15 @@ describe('CouncilRunService', () => {
         status: 'failed',
         error: 'spawn ENOENT',
       });
-      expect(current.members.find((m) => m.provider === 'gemini')?.status).toBe('running');
+      expect(current.members.find((m) => m.provider === 'antigravity')?.status).toBe('running');
 
-      controls['gemini'].settle.resolve({ content: 'gemini answer' });
+      controls['antigravity'].settle.resolve({ content: 'antigravity answer' });
       await flushMicrotasks();
 
       current = service.getRun(run.id)!;
-      expect(current.members.find((m) => m.provider === 'gemini')).toMatchObject({
+      expect(current.members.find((m) => m.provider === 'antigravity')).toMatchObject({
         status: 'succeeded',
-        answer: 'gemini answer',
+        answer: 'antigravity answer',
       });
     });
 
@@ -154,19 +154,19 @@ describe('CouncilRunService', () => {
       const service = new CouncilRunService({ invoke, store, synthesis: makeSynthesisDeps() });
       service.on('run-updated', (run: CouncilRun) => events.push(run));
 
-      const run = service.startRun('hello', ['claude', 'gemini']);
+      const run = service.startRun('hello', ['claude', 'antigravity']);
 
       await vi.advanceTimersByTimeAsync(10);
       let current = service.getRun(run.id)!;
       expect(current.members.find((m) => m.provider === 'claude')?.status).toBe('succeeded');
-      expect(current.members.find((m) => m.provider === 'gemini')?.status).toBe('running');
-      // At least one run-updated event was emitted before gemini resolves.
+      expect(current.members.find((m) => m.provider === 'antigravity')?.status).toBe('running');
+      // At least one run-updated event was emitted before antigravity resolves.
       expect(events.some((e) => e.members.find((m) => m.provider === 'claude')?.status === 'succeeded'
-        && e.members.find((m) => m.provider === 'gemini')?.status !== 'succeeded')).toBe(true);
+        && e.members.find((m) => m.provider === 'antigravity')?.status !== 'succeeded')).toBe(true);
 
       await vi.advanceTimersByTimeAsync(500);
       current = service.getRun(run.id)!;
-      expect(current.members.find((m) => m.provider === 'gemini')?.status).toBe('succeeded');
+      expect(current.members.find((m) => m.provider === 'antigravity')?.status).toBe('succeeded');
     });
   });
 
@@ -176,7 +176,7 @@ describe('CouncilRunService', () => {
       const store = makeStore();
       const service = new CouncilRunService({ invoke, store, synthesis: makeSynthesisDeps() });
 
-      const run = service.startRun('hello', ['claude', 'gemini']);
+      const run = service.startRun('hello', ['claude', 'antigravity']);
       await flushMicrotasks();
       expect(controls['claude'].sendMessage).toHaveBeenCalled();
 
@@ -184,7 +184,7 @@ describe('CouncilRunService', () => {
       expect(cancelled.cancelled).toBe(true);
       expect(cancelled.members.every((m) => m.status === 'cancelled')).toBe(true);
       expect(controls['claude'].terminate).toHaveBeenCalled();
-      expect(controls['gemini'].terminate).toHaveBeenCalled();
+      expect(controls['antigravity'].terminate).toHaveBeenCalled();
     });
 
     it('does not overwrite an already-cancelled member when its in-flight call later settles', async () => {
@@ -240,7 +240,7 @@ describe('CouncilRunService', () => {
         createdAt: 100,
         members: [
           { provider: 'claude', status: 'succeeded', answer: 'seeded answer', durationMs: 5 },
-          { provider: 'gemini', status: 'failed', error: 'boom' },
+          { provider: 'antigravity', status: 'failed', error: 'boom' },
         ],
         cancelled: false,
       };
@@ -277,7 +277,7 @@ describe('CouncilRunService', () => {
         createdAt: 1,
         members: [
           { provider: 'claude', status: 'succeeded', answer: 'Build A', durationMs: 10 },
-          { provider: 'gemini', status: 'succeeded', answer: 'Build A too', durationMs: 20 },
+          { provider: 'antigravity', status: 'succeeded', answer: 'Build A too', durationMs: 20 },
           { provider: 'codex', status: 'failed', error: 'timed out', durationMs: 5 },
         ],
         cancelled: false,
@@ -314,7 +314,7 @@ describe('CouncilRunService', () => {
       expect(updated.synthesis).toMatchObject({ method: 'consensus', text: 'CONSENSUS_TEXT' });
       expect(updated.synthesis?.attribution).toEqual([
         { provider: 'claude', included: true, reason: undefined },
-        { provider: 'gemini', included: true, reason: undefined },
+        { provider: 'antigravity', included: true, reason: undefined },
         { provider: 'codex', included: false, reason: 'failed: timed out' },
       ]);
     });
@@ -331,7 +331,7 @@ describe('CouncilRunService', () => {
       const [query, contributions, context] = synthesis.debateSynthesize.mock.calls[0];
       expect(query).toBe(run.prompt);
       expect(contributions).toHaveLength(2);
-      expect(contributions.map((c: { agentId: string }) => c.agentId)).toEqual(['claude', 'gemini']);
+      expect(contributions.map((c: { agentId: string }) => c.agentId)).toEqual(['claude', 'antigravity']);
       expect(context).toContain('codex');
       expect(updated.synthesis).toMatchObject({ method: 'debate', text: 'DEBATE_TEXT' });
     });

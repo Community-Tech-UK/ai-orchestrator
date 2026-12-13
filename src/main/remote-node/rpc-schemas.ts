@@ -349,7 +349,7 @@ export const TerminalExitParamsSchema = z.object({
 });
 
 export const ProviderDiagnoseParamsSchema = z.object({
-  provider: z.enum(['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']),
+  provider: z.enum(['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']),
 });
 
 // -- Node config update (privileged: scope=service) ---------------------------

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-export const supportedProviderEnum = z.enum(['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'grok', 'opencode']);
-export const injectionProviderEnum = z.enum(['claude', 'codex', 'gemini', 'copilot', 'cursor', 'grok', 'opencode']);
+export const supportedProviderEnum = z.enum(['claude', 'codex', 'antigravity', 'copilot', 'grok', 'opencode']);
+export const injectionProviderEnum = z.enum(['claude', 'codex', 'copilot', 'cursor', 'grok', 'opencode']);
 export const transportEnum = z.enum(['stdio', 'sse', 'http']);
 export const orchestratorScopeEnum = z.enum([
   'orchestrator',

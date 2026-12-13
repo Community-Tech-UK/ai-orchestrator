@@ -137,7 +137,7 @@ export interface LoopStartConfigInput {
   iterationPrompt?: string;
   workspaceCwd: string;
   planFile?: string;
-  provider?: 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
+  provider?: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
   contextStrategy?: 'fresh-child' | 'hybrid' | 'same-session';
   /** WS6: per-iteration agentic turn cap (`null` = provider default). */
   maxTurnsPerIteration?: number | null;
@@ -146,7 +146,7 @@ export interface LoopStartConfigInput {
   /** WS7 Phase A: opt-in provider failover for this run. */
   failover?: {
     enabled: boolean;
-    providers: ('claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode')[];
+    providers: ('claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode')[];
     maxSwitches: number;
   };
   caps?: Partial<{
@@ -177,7 +177,7 @@ export interface LoopStartConfigInput {
       reviewDepth: 'structured' | 'tiered';
       pingPong?: {
         enabled: boolean;
-        reviewerProvider?: 'auto' | 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
+        reviewerProvider?: 'auto' | 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
         subject?: 'auto' | 'plan' | 'impl';
         maxRounds?: number;
         freshReviewerEachRound?: boolean;

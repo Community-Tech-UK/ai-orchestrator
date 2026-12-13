@@ -762,7 +762,7 @@ vi.mock('../../../shared/utils/id-generator', () => ({
   generateToken: vi.fn(() => `token-${++idCounter}`),
   generateTimestampedId: vi.fn(() => `ts-${++idCounter}`),
   generateOrchestrationId: vi.fn((type: string) => `${type}-${++idCounter}`),
-  INSTANCE_ID_PREFIXES: { claude: 'c', gemini: 'g', codex: 'x', copilot: 'p', generic: 'i' },
+  INSTANCE_ID_PREFIXES: { claude: 'c', codex: 'x', copilot: 'p', generic: 'i' },
   ORCHESTRATION_ID_PREFIXES: { debate: 'd', consensus: 'n', verification: 'v', worktree: 'w' },
 }));
 
@@ -1092,7 +1092,6 @@ describe('InstanceManager', () => {
     mockGetDefaultModelForCli.mockImplementation((provider: string) => {
       if (provider === 'claude') return 'opus';
       if (provider === 'codex') return 'gpt-5.3-codex';
-      if (provider === 'gemini') return 'gemini-3.1-pro-preview';
       return 'auto';
     });
     mockGetProviderModelContextWindow.mockReset();
@@ -1943,7 +1942,7 @@ describe('InstanceManager', () => {
       await instance.readyPromise;
       await manager.hibernateInstance(instance.id);
 
-      // Codex app-server, Gemini, Copilot, Cursor and Antigravity all end
+      // Codex app-server, Copilot, Cursor and Antigravity all end
       // spawn() with `emit('status', 'idle')`, which lands while the instance
       // is still 'waking'.
       mockCreateCliAdapter.mockImplementation(() => {

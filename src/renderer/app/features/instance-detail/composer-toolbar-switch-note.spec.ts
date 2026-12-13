@@ -86,9 +86,9 @@ describe('Composer toolbar switch note (rendered through picker and panel)', () 
     expect(document.querySelector('.model-picker-note[role="note"]')?.textContent).toContain('Switches in place.');
   });
 
-  it('shows shortened replay in the real Gemini picker', () => {
-    fixture.componentRef.setInput('provider', 'gemini');
-    fixture.componentRef.setInput('currentModel', 'gemini-3.1-pro-preview');
+  it('shows shortened replay in the real Antigravity picker', () => {
+    fixture.componentRef.setInput('provider', 'antigravity');
+    fixture.componentRef.setInput('currentModel', 'Gemini 3.8 Flash (High)');
     fixture.componentRef.setInput('hasConversation', true);
     expect(openPickerNote()).toContain('recent messages in shortened form');
   });

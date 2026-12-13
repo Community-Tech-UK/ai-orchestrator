@@ -180,7 +180,7 @@ describe('ReviewerSessionSpawner', () => {
     spawner.setInstanceManager(manager);
 
     const result = await spawner.runReviewSession({
-      provider: 'gemini',
+      provider: 'antigravity',
       workingDirectory: '/repo',
       prompt: 'deep dive',
       timeoutMs: 10,

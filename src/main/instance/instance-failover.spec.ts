@@ -95,7 +95,7 @@ function makeDeps(overrides: Partial<AttemptInstanceFailoverDeps> = {}): Attempt
       return { to: null, considered: request.candidates.map((p) => ({ provider: p, vetoReason: 'vetoed' })) };
     },
     isProviderParked: () => false,
-    installedProviders: new Set(['claude', 'codex', 'gemini']),
+    installedProviders: new Set(['claude', 'codex', 'antigravity']),
     swapProvider: vi.fn().mockResolvedValue(true),
     notify: vi.fn(),
     emitActivity: vi.fn(),
@@ -144,15 +144,15 @@ describe('attemptInstanceFailover', () => {
   });
 
   it('skips a parked fallback provider (WS2 ledger veto) and finds the next', async () => {
-    const instance = makeInstance({ failoverProviders: ['claude', 'codex', 'gemini'] });
+    const instance = makeInstance({ failoverProviders: ['claude', 'codex', 'antigravity'] });
     const swapProvider = vi.fn().mockResolvedValue(true);
     const outcome = await attemptInstanceFailover(
       instance,
       new Error('401'),
       makeDeps({ swapProvider, isProviderParked: (p) => p === 'codex' }),
     );
-    expect(outcome).toMatchObject({ switched: true, to: 'gemini' });
-    expect(swapProvider).toHaveBeenCalledWith('inst-1', 'gemini');
+    expect(outcome).toMatchObject({ switched: true, to: 'antigravity' });
+    expect(swapProvider).toHaveBeenCalledWith('inst-1', 'antigravity');
   });
 
   it('skips a not-installed fallback provider', async () => {

@@ -29,7 +29,6 @@ import {
   filterProvidersForAutomation,
   isProviderExcludedFromAutomation,
 } from '../providers/automation-provider-exclusions';
-import { canChooseProviderHere } from '../providers/gemini-retirement-record';
 import { extractJson } from '../orchestration/cross-model-review-service.helpers';
 import {
   getMagicPrompt,
@@ -44,7 +43,7 @@ const logger = getLogger('MagicPrompt');
 const MAGIC_PROMPT_TIMEOUT = 30_000;
 
 /** Provider preference (fastest first) when no explicit provider is requested. */
-const FAST_PROVIDER_PREFERENCE = ['claude', 'antigravity', 'gemini', 'copilot', 'codex'] as const;
+const FAST_PROVIDER_PREFERENCE = ['claude', 'antigravity', 'copilot', 'codex'] as const;
 
 export interface MagicPromptRunInput extends MagicPromptInput {
   id: string;
@@ -85,15 +84,14 @@ function hasSendMessage(adapter: CliAdapter): adapter is SendMessageAdapter {
 }
 
 /**
- * A legacy provider preference can map to a different runtime CLI (currently
- * `gemini` → `antigravity`). Check both identities before an automatic magic
- * prompt resolves it, so excluding the runtime cannot be bypassed by its
- * legacy preference spelling. Gemini is also left out once Google has retired its sign-in here.
+ * A provider preference can map to a different runtime CLI (`openai` → `codex`).
+ * Check both identities before an automatic magic prompt resolves it, so
+ * excluding the runtime cannot be bypassed by its preference spelling.
  */
 function isEligibleForAutomaticMagicPrompt(provider: string): boolean {
   const resolved = mapSettingsToDetectionType(provider as CliType);
   return !isProviderExcludedFromAutomation(provider)
-    && (resolved === 'auto' || (!isProviderExcludedFromAutomation(resolved) && canChooseProviderHere(resolved)));
+    && (resolved === 'auto' || !isProviderExcludedFromAutomation(resolved));
 }
 
 async function defaultResolveProvider(preferred?: string): Promise<CliType | null> {

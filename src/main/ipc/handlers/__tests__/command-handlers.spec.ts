@@ -298,7 +298,7 @@ describe('registerCommandHandlers', () => {
 
   it('allows /goal for non-Claude/Codex providers because Loop Mode owns execution', async () => {
     mocks.commandManager.executeCommand.mockResolvedValue(makeParsedGoal(['ship', 'settings']));
-    const instanceManager = makeInstanceManager(makeInstance('gemini'));
+    const instanceManager = makeInstanceManager(makeInstance('antigravity'));
     registerCommandHandlers(instanceManager as never);
 
     const response = await invoke(IPC_CHANNELS.COMMAND_EXECUTE, {
@@ -311,7 +311,7 @@ describe('registerCommandHandlers', () => {
     expect(instanceManager.sendInput).not.toHaveBeenCalled();
     expect(mocks.loopCoordinator.startLoop).toHaveBeenCalledWith(
       'inst-1',
-      expect.objectContaining({ provider: 'gemini' }),
+      expect.objectContaining({ provider: 'antigravity' }),
       undefined,
       { existingSessionContext: undefined },
     );

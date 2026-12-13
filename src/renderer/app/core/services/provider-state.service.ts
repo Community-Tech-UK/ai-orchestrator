@@ -25,14 +25,17 @@ import {
   toAvailableLaunchMode,
   type InstanceLaunchMode,
 } from '../../../../shared/types/instance.types';
+import { isRetiredGeminiProviderId } from '../../../../shared/utils/retired-gemini-provider';
 import { SettingsStore } from '../state/settings.store';
 import { SettingsIpcService } from './ipc/settings-ipc.service';
 
-export type ProviderType = 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'auto';
+export type ProviderType = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode' | 'auto';
 
 function normalizeProvider(value: unknown): ProviderType {
   if (value === 'openai') return 'codex';
-  if (value === 'claude' || value === 'codex' || value === 'gemini' || value === 'antigravity' || value === 'copilot' || value === 'cursor' || value === 'grok' || value === 'opencode' || value === 'auto') {
+  // The main process rewrites a saved `gemini` choice; this covers one that arrives before it does.
+  if (isRetiredGeminiProviderId(value)) return 'antigravity';
+  if (value === 'claude' || value === 'codex' || value === 'antigravity' || value === 'copilot' || value === 'cursor' || value === 'grok' || value === 'opencode' || value === 'auto') {
     return value;
   }
   return 'claude';

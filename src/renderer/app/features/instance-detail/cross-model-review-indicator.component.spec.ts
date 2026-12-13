@@ -112,7 +112,7 @@ describe('CrossModelReviewIndicatorComponent local review authority', () => {
 
   it('shows a manual second opinion when automatic reviews are off', () => {
     service.status.set({ enabled: false, reviewers: [], pendingReviews: 0 });
-    current.set(review([result('codex', 'remote', true), result('gemini', 'remote', true)]));
+    current.set(review([result('codex', 'remote', true), result('antigravity', 'remote', true)]));
     const fixture = TestBed.createComponent(CrossModelReviewIndicatorComponent);
     fixture.componentRef.setInput('instanceId', 'inst-1'); fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Second opinion: 2 concerns');

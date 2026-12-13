@@ -19,18 +19,18 @@ function setup() {
 }
 afterEach(() => databases.splice(0).forEach((db) => db.close()));
 describe('connector persistence', () => {
-  it('persists account metadata and Gemini/Cursor injection choices', () => {
+  it('persists account metadata and Copilot/Cursor injection choices', () => {
     const { repo } = setup();
     const saved = repo.upsert({
       name: 'm365-example',
       kind: 'microsoft365',
       accountId: 'example',
       mailEnabled: true,
-      injectInto: ['gemini', 'cursor'],
+      injectInto: ['copilot', 'cursor'],
     });
     expect(repo.get(saved.record.id)).toMatchObject({
       record: { kind: 'microsoft365', accountId: 'example', mailEnabled: true },
-      injectInto: ['gemini', 'cursor'],
+      injectInto: ['copilot', 'cursor'],
     });
   });
   it('rejects ambiguous or reserved names on save', () => {

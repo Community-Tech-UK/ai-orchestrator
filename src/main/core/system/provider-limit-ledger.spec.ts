@@ -66,7 +66,7 @@ describe('ProviderLimitLedger', () => {
   it('never returns an expired event and removes it during expiry cleanup', () => {
     const now = 1_700_000_000_000;
     ledger.record({
-      provider: 'gemini',
+      provider: 'antigravity',
       model: null,
       detectedAt: now - 20_000,
       resumeAt: now - 1,
@@ -74,9 +74,9 @@ describe('ProviderLimitLedger', () => {
       instanceId: 'expired',
     });
 
-    expect(ledger.getActive({ provider: 'gemini', model: null, now })).toBeNull();
+    expect(ledger.getActive({ provider: 'antigravity', model: null, now })).toBeNull();
     expect(ledger.deleteExpired(now)).toBe(1);
-    expect(ledger.list({ provider: 'gemini' })).toEqual([]);
+    expect(ledger.list({ provider: 'antigravity' })).toEqual([]);
   });
 
   it('clearActive drops still-active gates for the model and account fallback (user override)', () => {

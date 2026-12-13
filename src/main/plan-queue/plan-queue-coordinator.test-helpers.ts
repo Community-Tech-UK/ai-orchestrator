@@ -308,7 +308,7 @@ beforeEach(() => {
   savedFolderChecklists = [];
   outOfUsage = [];
   noAccount = {};
-  installedProviders = ['claude', 'codex', 'cursor', 'copilot', 'opencode', 'gemini'];
+  installedProviders = ['claude', 'codex', 'cursor', 'copilot', 'opencode', 'antigravity'];
   poolProfiles = [];
   verifierInputs = [];
   _setReportRequiredProvidersForTesting(new Set());

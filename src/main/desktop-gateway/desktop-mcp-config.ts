@@ -99,26 +99,6 @@ export function buildComputerUseCodexConfigToml(
   ].join('\n');
 }
 
-export function buildComputerUseGeminiSettingsJson(
-  options: ComputerUseMcpConfigOptions,
-): string | null {
-  const bridge = resolveComputerUseBridgeSpec(options);
-  if (!bridge) {
-    return null;
-  }
-  return JSON.stringify({
-    mcpServers: {
-      [COMPUTER_USE_MCP_SERVER_NAME]: {
-        command: bridge.command,
-        args: bridge.args,
-        env: bridge.env,
-        timeout: 60_000,
-        trust: false,
-      },
-    },
-  });
-}
-
 export function buildComputerUseAcpMcpServers(
   options: ComputerUseMcpConfigOptions,
 ): AcpMcpServerConfig[] {

@@ -18,7 +18,7 @@ vi.mock('../logging/logger', () => ({
 }));
 
 const fakeRegistry: ContextEvidenceProviderRegistry = {
-  list: () => [{ provider: 'claude' }, { provider: 'codex' }, { provider: 'gemini' }],
+  list: () => [{ provider: 'claude' }, { provider: 'codex' }, { provider: 'antigravity' }],
   listPluginProviderAdapters: () => [{ descriptor: { provider: 'copilot' } }],
 };
 
@@ -42,21 +42,21 @@ describe('normalizeContextEvidenceProviderId', () => {
 describe('normalizeContextEvidenceModeByProvider', () => {
   it('initializes every concrete adapter (including plugin adapters) to off', () => {
     const normalized = normalizeContextEvidenceModeByProvider(undefined, fakeRegistry);
-    expect(normalized).toEqual({ claude: 'off', codex: 'off', copilot: 'off', gemini: 'off' });
+    expect(normalized).toEqual({ claude: 'off', codex: 'off', copilot: 'off', antigravity: 'off' });
   });
 
   it('applies persisted modes only for known concrete providers with valid values', () => {
     const normalized = normalizeContextEvidenceModeByProvider(
-      { claude: 'shadow', codex: 'enforce', unknownProvider: 'enforce', gemini: 'not-a-mode' },
+      { claude: 'shadow', codex: 'enforce', unknownProvider: 'enforce', antigravity: 'not-a-mode' },
       fakeRegistry,
     );
-    expect(normalized).toEqual({ claude: 'shadow', codex: 'enforce', copilot: 'off', gemini: 'off' });
+    expect(normalized).toEqual({ claude: 'shadow', codex: 'enforce', copilot: 'off', antigravity: 'off' });
     expect(normalized).not.toHaveProperty('unknownProvider');
   });
 
   it('ignores the auto selector key entirely', () => {
     const normalized = normalizeContextEvidenceModeByProvider({ auto: 'enforce' }, fakeRegistry);
-    expect(normalized).toEqual({ claude: 'off', codex: 'off', copilot: 'off', gemini: 'off' });
+    expect(normalized).toEqual({ claude: 'off', codex: 'off', copilot: 'off', antigravity: 'off' });
   });
 
   it('maps the legacy openai key onto codex, with an explicit codex key winning', () => {
@@ -73,7 +73,7 @@ describe('normalizeContextEvidenceModeByProvider', () => {
   it('returns a fresh complete map for malformed input (non-object, array, null)', () => {
     for (const malformed of [null, undefined, 'off', ['codex', 'shadow'], 42]) {
       expect(normalizeContextEvidenceModeByProvider(malformed, fakeRegistry)).toEqual({
-        claude: 'off', codex: 'off', copilot: 'off', gemini: 'off',
+        claude: 'off', codex: 'off', copilot: 'off', antigravity: 'off',
       });
     }
   });
@@ -121,7 +121,7 @@ describe('contextEvidenceModeByProvider control-policy and settings-tool exposur
     // complete, alias-resolved map happens once through getContextEvidenceMode /
     // normalizeContextEvidenceModeByProvider at every read site (this file).
     expect(normalizeContextEvidenceModeByProvider(coerced.value, fakeRegistry)).toEqual({
-      claude: 'enforce', codex: 'off', copilot: 'off', gemini: 'off',
+      claude: 'enforce', codex: 'off', copilot: 'off', antigravity: 'off',
     });
   });
 

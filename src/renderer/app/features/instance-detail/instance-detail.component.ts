@@ -82,6 +82,7 @@ import {
   inferConversationHistoryProvider,
   type ConversationHistoryEntry,
 } from '../../../../shared/types/history.types';
+import { isRetiredGeminiProviderId, RETIRED_GEMINI_CONVERSATION_NOTICE } from '../../../../shared/utils/retired-gemini-provider';
 import {
   appendHistoryPreviewPendingRestore,
   removeHistoryPreviewPendingRestore,
@@ -227,6 +228,11 @@ export class InstanceDetailComponent {
       error: this.historyPreviewError(),
     };
   });
+  /** A conversation from the removed Gemini CLI can be read but not continued, so it gets no message box. */
+  readonly historyPreviewReadOnlyNotice = computed(() =>
+    isRetiredGeminiProviderId(this.historyPreview()?.entry.provider) || isRetiredGeminiProviderId(this.historyPreview()?.provider)
+      ? RETIRED_GEMINI_CONVERSATION_NOTICE
+      : null);
   /** Keep continuation defaults aligned with the pick without rewriting history metadata. */
   readonly historyPreviewComposerProvider = computed<InstanceProvider>(() => {
     const preview = this.historyPreview();

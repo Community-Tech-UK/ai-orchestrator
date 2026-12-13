@@ -339,7 +339,6 @@ describe("independent measured counter authority", () => {
     };
     const response = parseWorkerOutput(
       [paid, native].map((frame) => JSON.stringify(frame)).join("\n"),
-      "claude",
       "fixture",
     );
     expect(response.usage).toMatchObject({
@@ -401,7 +400,6 @@ describe("native error results without a separate error frame", () => {
           : undefined;
       const adapter = gateway
         ? new CliAdapterWorkerProxy({
-            cliType: "claude",
             instanceId: "result-only-fixture",
             options: {
               workingDirectory: process.cwd(),
@@ -478,7 +476,6 @@ describe("worker stdin acknowledgement failure after paid output", () => {
         ) as CliSpawnWorkerLike,
     });
     const adapter = new CliAdapterWorkerProxy({
-      cliType: "claude",
       instanceId: "paid-write-failure",
       options: { workingDirectory: process.cwd(), model: "claude-opus-5" },
       gateway,
@@ -558,7 +555,6 @@ describe("worker pending-spawn input fence", () => {
         ) as CliSpawnWorkerLike,
     });
     const adapter = new CliAdapterWorkerProxy({
-      cliType: "claude",
       instanceId: "held-spawn-input",
       options: { workingDirectory: process.cwd() },
       gateway,

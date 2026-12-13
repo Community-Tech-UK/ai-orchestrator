@@ -1,4 +1,5 @@
 import type { RecoverableSession } from './last-stop-snapshot';
+import { isRetiredGeminiProviderId } from '../../shared/utils/retired-gemini-provider';
 
 export interface RecoverableSessionSelectionInput extends RecoverableSession {
   historyThreadId?: string;
@@ -16,7 +17,7 @@ function nonEmpty(value: unknown): string | null {
 }
 
 function isRecoverable(session: RecoverableSessionSelectionInput): boolean {
-  if (session.provider?.trim().toLowerCase() === 'gemini') return false;
+  if (isRetiredGeminiProviderId(session.provider)) return false;
   const hasNativeResumeIdentity = nonEmpty(session.sessionId) !== null
     || (session.resumeCursor !== null && session.resumeCursor !== undefined);
   return hasNativeResumeIdentity;

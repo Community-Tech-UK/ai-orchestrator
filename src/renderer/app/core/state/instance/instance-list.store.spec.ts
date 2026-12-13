@@ -108,7 +108,7 @@ describe('InstanceListStore', () => {
     TestBed.resetTestingModule();
   });
 
-  it('preserves the current model and infers gemini when provider is omitted', () => {
+  it('preserves the current model and infers antigravity from a Gemini model when provider is omitted', () => {
     const instance = store.deserializeInstance({
       id: 'instance-1',
       displayName: 'Hey Gemini',
@@ -130,7 +130,7 @@ describe('InstanceListStore', () => {
       outputBuffer: [],
     });
 
-    expect(instance.provider).toBe('gemini');
+    expect(instance.provider).toBe('antigravity');
     expect(instance.currentModel).toBe('gemini-2.5-pro');
   });
 
@@ -376,14 +376,14 @@ describe('InstanceListStore', () => {
 
     const orchestratorManaged = store.deserializeInstance({
       id: 'instance-om',
-      displayName: 'Gemini',
+      displayName: 'Antigravity',
       createdAt: 1,
       historyThreadId: 'thread-om',
       parentId: null,
       childrenIds: [],
       status: 'idle',
       lastActivity: 2,
-      sessionId: 'gemini-session-om',
+      sessionId: 'antigravity-session-om',
       workingDirectory: '/tmp/project',
       yoloMode: false,
       outputBuffer: [],
@@ -421,23 +421,23 @@ describe('InstanceListStore', () => {
     expect(instance.runtimeSummary).toEqual(runtimeSummary);
   });
 
-  it('infers gemini from restore identifiers when provider and model are missing', () => {
+  it('infers codex from restore identifiers when provider and model are missing', () => {
     const instance = store.deserializeInstance({
       id: 'instance-2',
       displayName: 'Recovered thread',
       createdAt: 1,
-      historyThreadId: 'gemini-restore-123',
+      historyThreadId: 'codex-restore-123',
       parentId: null,
       childrenIds: [],
       status: 'idle',
       lastActivity: 2,
-      sessionId: 'gemini-session-456',
+      sessionId: 'codex-session-456',
       workingDirectory: '/tmp/project',
       yoloMode: false,
       outputBuffer: [],
     });
 
-    expect(instance.provider).toBe('gemini');
+    expect(instance.provider).toBe('codex');
   });
 
   it('preserves activityState when deserializing instance payloads', () => {

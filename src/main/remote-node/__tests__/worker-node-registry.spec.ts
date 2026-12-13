@@ -551,14 +551,14 @@ describe('WorkerNodeRegistry', () => {
     });
 
     it('filters out nodes not supporting the required CLI', () => {
-      registry.registerNode(makeNode('no-gemini', {
+      registry.registerNode(makeNode('no-antigravity', {
         capabilities: makeCapabilities({ supportedClis: ['claude'] }),
       }));
-      registry.registerNode(makeNode('has-gemini', {
-        capabilities: makeCapabilities({ supportedClis: ['claude', 'gemini'] }),
+      registry.registerNode(makeNode('has-antigravity', {
+        capabilities: makeCapabilities({ supportedClis: ['claude', 'antigravity'] }),
       }));
-      const prefs: NodePlacementPrefs = { requiresCli: 'gemini' };
-      expect(registry.selectNode(prefs)?.id).toBe('has-gemini');
+      const prefs: NodePlacementPrefs = { requiresCli: 'antigravity' };
+      expect(registry.selectNode(prefs)?.id).toBe('has-antigravity');
     });
 
     it('hard-penalizes missing working directory (score drops below zero)', () => {
@@ -696,9 +696,9 @@ describe('WorkerNodeRegistry', () => {
     it('falls back to a CLI capability tag', () => {
       const nodes = [
         makeNode('claude-only', { capabilities: makeCapabilities({ supportedClis: ['claude'] }) }),
-        makeNode('has-gemini', { capabilities: makeCapabilities({ supportedClis: ['claude', 'gemini'] }) }),
+        makeNode('has-antigravity', { capabilities: makeCapabilities({ supportedClis: ['claude', 'antigravity'] }) }),
       ];
-      expect(resolveWorkerNodeTarget('gemini', nodes)).toEqual({ nodeId: 'has-gemini' });
+      expect(resolveWorkerNodeTarget('antigravity', nodes)).toEqual({ nodeId: 'has-antigravity' });
     });
 
     it('returns an error listing available workers when nothing matches', () => {

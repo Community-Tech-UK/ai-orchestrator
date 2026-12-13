@@ -63,10 +63,10 @@ describe('resolveAutomationSpawnTarget — pre-favourite behaviour (unchanged)',
   it('applies an unclassifiable default model unchanged, as before', () => {
     // A local selector or a provider we cannot classify must not regress.
     const target = resolveAutomationSpawnTarget(
-      { provider: 'gemini', model: undefined },
+      { provider: 'antigravity', model: undefined },
       { ...NO_DEFAULTS, automationDefaultModel: 'some-local-model:7b' },
     );
-    expect(target).toEqual({ provider: 'gemini', modelOverride: 'some-local-model:7b' });
+    expect(target).toEqual({ provider: 'antigravity', modelOverride: 'some-local-model:7b' });
   });
 
   it('falls through to the provider favourite when the default is the wrong family', () => {

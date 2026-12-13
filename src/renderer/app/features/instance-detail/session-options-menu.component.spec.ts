@@ -123,7 +123,7 @@ describe('SessionOptionsMenuComponent', () => {
 
   it('offers Fast for Claude and Codex only', () => {
     expect(option(open(session({ provider: 'codex' })), 'Fast')).toBeDefined();
-    expect(option(open(session({ provider: 'gemini' })), 'Fast')).toBeUndefined();
+    expect(option(open(session({ provider: 'antigravity' })), 'Fast')).toBeUndefined();
   });
 
   it('shows what Auto-approve would cost, and a queued flip in arrow wording', () => {

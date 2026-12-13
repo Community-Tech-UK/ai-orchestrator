@@ -96,7 +96,7 @@ function makeRequest(overrides: Partial<ReviewDispatchRequest> = {}): ReviewDisp
 
 function makeReview(overrides: Partial<ReviewResult> = {}): ReviewResult {
   return {
-    reviewerId: 'gemini',
+    reviewerId: 'antigravity',
     reviewType: 'structured',
     scores: {
       correctness: { reasoning: 'ok', score: 4, issues: [] },
@@ -123,7 +123,7 @@ vi.mock('../logging/logger', () => ({
 }));
 
 vi.mock('../cli/adapters/adapter-factory', () => ({
-  resolveCliType: vi.fn().mockResolvedValue('gemini'),
+  resolveCliType: vi.fn().mockResolvedValue('antigravity'),
 }));
 
 vi.mock('../providers/provider-runtime-service', () => ({
@@ -131,7 +131,7 @@ vi.mock('../providers/provider-runtime-service', () => ({
 }));
 
 const detectionTestState = vi.hoisted(() => ({
-  availableClis: ['gemini', 'codex', 'copilot'] as string[],
+  availableClis: ['antigravity', 'codex', 'copilot'] as string[],
 }));
 
 vi.mock('../cli/cli-detection', () => ({
@@ -268,7 +268,7 @@ describe('CrossModelReviewService', () => {
     reviewTestState.quotaSnapshot = null;
     reviewTestState.excludedFromAutomation = [];
     _resetAutomationProviderExclusionsForTesting();
-    detectionTestState.availableClis = ['gemini', 'codex', 'copilot'];
+    detectionTestState.availableClis = ['antigravity', 'codex', 'copilot'];
     vi.mocked(resolveCliType).mockImplementation(async (cli) => {
       if (!cli || cli === 'auto' || cli === 'openai') return 'codex';
       return cli as CliType;
@@ -491,7 +491,7 @@ describe('CrossModelReviewService', () => {
 
   it('skips unparsable reviewer responses instead of surfacing concerns', () => {
     const service = CrossModelReviewService.getInstance() as unknown as TestReviewService;
-    expect(service.parseReviewResponse('gemini', 'not valid json', 'structured', 42)).toBeNull();
+    expect(service.parseReviewResponse('antigravity', 'not valid json', 'structured', 42)).toBeNull();
   });
 
   it('treats low scores with an approve verdict as review concerns', () => {
@@ -1274,7 +1274,7 @@ describe('CrossModelReviewService', () => {
       id: 'review-2',
       instanceId: 'inst-2',
       timestamp: 123,
-    }), ['gemini'], 30);
+    }), ['antigravity'], 30);
 
     expect(allUnavailable).toHaveBeenCalledWith({
       instanceId: 'inst-2',
@@ -1312,7 +1312,7 @@ describe('CrossModelReviewService', () => {
       sourceUserMessageId: 'user-1',
       sourceUserMessageTimestamp: 1,
       timestamp: 123,
-    }), ['gemini'], 30);
+    }), ['antigravity'], 30);
 
     expect(result).not.toHaveBeenCalled();
     expect(allUnavailable).not.toHaveBeenCalled();

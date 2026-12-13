@@ -5,7 +5,7 @@ import {
   RequiredModelIdSchema,
 } from './common.schemas';
 
-export const ChatProviderSchema = z.enum(['claude', 'codex', 'gemini', 'antigravity', 'copilot']);
+export const ChatProviderSchema = z.enum(['claude', 'codex', 'antigravity', 'copilot']);
 export const ChatReasoningEffortSchema = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'workflow']);
 const ChatFileAttachmentSchema = FileAttachmentSchema.extend({
   data: z.string(),
@@ -20,7 +20,7 @@ const ChatIdStringSchema = z.string().min(1).max(200);
  * local models. Do not narrow this to the five-name chat schema.
  */
 export const SideChatProviderSchema = z.enum([
-  'claude', 'codex', 'gemini', 'antigravity', 'copilot',
+  'claude', 'codex', 'antigravity', 'copilot',
   'cursor', 'grok', 'opencode', 'local-model',
 ]);
 

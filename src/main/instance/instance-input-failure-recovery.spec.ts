@@ -19,19 +19,19 @@ afterEach(()=>{_resetSessionAdmissionServiceForTesting();SessionAdmissionStore._
 
 import {PassThrough} from 'node:stream';
 import type {ChildProcess} from 'node:child_process';
-import {GeminiCliAdapter} from '../cli/adapters/gemini-cli-adapter';
+import {AntigravityCliAdapter} from '../cli/adapters/antigravity-cli-adapter';
 const native=vi.hoisted(()=>({request:vi.fn()}));
 vi.mock('node:http',()=>({request:native.request}));
 afterEach(()=>{vi.unstubAllGlobals();native.request.mockReset();});
 
-describe('actual Gemini event-owned recovery joins rejected send once',()=>{
+describe('actual Antigravity event-owned recovery joins rejected send once',()=>{
  // The provider session is new only on a first reply; later replies skip the
  // identity save, so recovery must not depend on that save's delay.
  for(const knownSession of [false,true]) it.each(['overflow-success','overflow-failure','stop','manual-input','adapter-replaced','park','reentrant-error','observer-manual','old-request-error','ordinary-overflow-success','ordinary-park','observer-throws'] as const)(`keeps recovery and persisted receipt truthful for %s${knownSession?' with the provider session already known':''}`,async scenario=>{
   const ordinary=scenario==='ordinary-overflow-success'||scenario==='ordinary-park';
   const mode=scenario==='observer-throws'?'overflow-success':scenario==='ordinary-overflow-success'?'overflow-success':scenario==='ordinary-park'?'park':scenario;
-  const adapter=new GeminiCliAdapter({timeout:1000});Object.assign(adapter,{isSpawned:true});
-  const instance=buildInstanceRecord({workingDirectory:'/tmp/event-owned-recovery',provider:'gemini',sessionId:adapter.getSessionId()??undefined},getDefaultAgent(),{defaultYoloMode:false,getParent:()=>undefined});
+  const adapter=new AntigravityCliAdapter({timeout:1000});Object.assign(adapter,{isSpawned:true});
+  const instance=buildInstanceRecord({workingDirectory:'/tmp/event-owned-recovery',provider:'antigravity',sessionId:adapter.getSessionId()??undefined},getDefaultAgent(),{defaultYoloMode:false,getParent:()=>undefined});
   Object.assign(instance,{id:'event-owned-'+scenario,status:'idle',requestCount:4,lastActivity:0,providerSessionId:knownSession?adapter.getSessionId():undefined});
   let currentAdapter=adapter;let nativeInputs=0;
   const nativePrompts:string[]=[];
@@ -40,7 +40,7 @@ describe('actual Gemini event-owned recovery joins rejected send once',()=>{
    nativeInputs++;const turn=nativeInputs;const child=new EventEmitter() as unknown as ChildProcess;child.stdout=new PassThrough();child.stderr=new PassThrough();child.stdin=new PassThrough();
    queueMicrotask(()=>{
     if(turn===1 && mode==='old-request-error'){instance.requestCount++;instance.status='busy';}
-    if(turn===1) child.stdout?.emit('data',Buffer.from(JSON.stringify({type:'result',status:'error',error:{message:mode==='park'?'usage limit reached':'context_length_exceeded'}})+'\n'));
+    if(turn===1) child.stdout?.emit('data',Buffer.from(JSON.stringify({event:'init',conversation_id:'synthetic-conversation',init:{}})+'\n'+JSON.stringify({event:'result',result:{status:'ERROR',error:mode==='park'?'usage limit reached':'context_length_exceeded'}})+'\n'));
     child.emit('close',turn===1||mode==='overflow-failure'?1:0,null);
    });return child;
   };
@@ -63,14 +63,15 @@ describe('actual Gemini event-owned recovery joins rejected send once',()=>{
    await compactEntered;
    if(mode==='stop'){instance.status='interrupting';controller.abort();}
    if(mode==='manual-input'){instance.requestCount++;controller.abort();}
-   if(mode==='adapter-replaced'){currentAdapter=new GeminiCliAdapter();instance.adapterGeneration=(instance.adapterGeneration??0)+1;}
+   if(mode==='adapter-replaced'){currentAdapter=new AntigravityCliAdapter();instance.adapterGeneration=(instance.adapterGeneration??0)+1;}
    if(mode==='stop'||mode==='manual-input'){
     await Promise.race([sending,new Promise((_,reject)=>setTimeout(()=>reject(new Error('cancelled send did not settle before compaction')),250))]);
     expect(nativeInputs).toBe(1);
    }
    release();
   }
-  await sending;
+  // agy rechecks ownership after a failed turn, so a superseded request ends as a cancellation.
+  if(mode==='old-request-error')await expect(sending).rejects.toMatchObject({name:'AbortError'});else await sending;
   if(mode==='stop')expect(instance.status).toBe('interrupting');
   if(mode==='observer-manual'||mode==='old-request-error')expect(instance.status).toBe('busy');
   const rows=SessionAdmissionStore.getInstance(db as unknown as SqliteDriver).list({instanceId:instance.id});

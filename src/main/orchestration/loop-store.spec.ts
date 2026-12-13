@@ -1212,3 +1212,29 @@ describe('LoopStore outstanding items', () => {
     expect(after?.userResponse).toBe('Keep me');
   });
 });
+
+describe('LoopStore configs saved with the removed Gemini CLI', () => {
+  it('reads a paused run and its checkpoint as Antigravity', () => {
+    const base = makeState({ status: 'paused', endedAt: undefined });
+    const state = { ...base, config: { ...base.config, provider: 'gemini' as never } };
+    store.persistStateCheckpoint({
+      state,
+      checkpoint: {
+        version: 1,
+        loopRunId: state.id,
+        chatId: state.chatId,
+        status: 'paused',
+        state,
+        historyTail: [],
+        convergenceNote: null,
+        planRegenerationCount: 0,
+        pendingContextReset: false,
+        updatedAt: 1,
+      },
+    });
+
+    expect(store.getRunConfig(state.id)?.provider).toBe('antigravity');
+    expect(store.listResumableRuns().map((run) => run.config.provider)).toEqual(['antigravity']);
+    expect(store.getCheckpoint(state.id)?.state.config?.provider).toBe('antigravity');
+  });
+});

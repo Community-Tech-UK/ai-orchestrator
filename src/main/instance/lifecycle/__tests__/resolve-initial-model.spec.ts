@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { resolveInitialModel, resolveInitialModelWithSource } from '../resolve-initial-model';
 
 describe('resolveInitialModel (A8a precedence)', () => {
-  const byProvider = { claude: 'opus', codex: 'gpt-5.3-codex', gemini: 'gemini-2.5-pro' };
+  const byProvider = { claude: 'opus', codex: 'gpt-5.3-codex' };
 
   it('explicit config override wins over everything', () => {
     expect(

@@ -66,7 +66,7 @@ const USAGE_ERROR = 2;
 /** No computer that answered has the AI tools `--needs` names. Waiting would not change that. */
 const TOOLS_MISSING = 3;
 /** The tools `--needs` may name: the fixed list `devapp-providers` in remote-run.sh looks for. */
-const NEEDABLE_TOOLS = ['claude', 'codex', 'copilot', 'gemini', 'agy', 'opencode', 'cursor-agent', 'grok'];
+const NEEDABLE_TOOLS = ['claude', 'codex', 'copilot', 'agy', 'opencode', 'cursor-agent', 'grok'];
 const RESULT_PREFIX = 'AIO_REMOTE_RESULT ';
 /** Covers a first install of every package, both builds and Harness starting. */
 const START_LIMIT_MS = 25 * 60_000;

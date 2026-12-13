@@ -49,7 +49,7 @@ describe('worker account route validation before binding', () => {
 
   it.each([
     null, undefined, [], 'route-placeholder', {},
-    { provider: 'gemini', profileId: 'synthetic-b' },
+    { provider: 'antigravity', profileId: 'synthetic-b' },
     { provider: 'codex', profileId: '../escape' },
     { provider: 'codex', profileId: { value: 'synthetic-b' } },
     { provider: 'codex', profileId: 'synthetic-b', expectedIdentity: {} },

@@ -538,7 +538,6 @@ describe('AutoTitleService', () => {
     ['claude', 'claude', 'anthropic', 'haiku'],
     ['codex', 'codex', 'openai', 'gpt-5.6-luna'],
     ['antigravity', 'antigravity', 'google', 'gemini-3.8-flash'],
-    ['antigravity', 'gemini', 'google', 'gemini-2.5-flash'],
   ] as const)(
     'patches a missing-cost %s CLI winner as pricing provider %s',
     async (availableCandidate, resolvedCli, expectedProvider, expectedModel) => {

@@ -54,7 +54,7 @@ const hoisted = vi.hoisted(() => ({
     loopRunId: string;
     chatId: string;
     workspaceCwd: string;
-    provider: 'claude' | 'codex' | 'gemini' | 'copilot' | 'cursor';
+    provider: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor';
     resumeAt: number;
     reason: string;
     source: 'quota' | 'notice' | 'wakeup';
@@ -406,20 +406,20 @@ describe('Loop Mode invoker plumbing', () => {
 
   it('resolves and creates loop child adapters for non-Claude chat providers', async () => {
     registerDefaultLoopInvoker({} as never);
-    hoisted.resolveCliType.mockResolvedValueOnce('gemini');
+    hoisted.resolveCliType.mockResolvedValueOnce('antigravity');
     hoisted.sendMessage.mockResolvedValue({ content: 'ok', usage: { totalTokens: 10 } });
 
     const result = emitIteration({
-      provider: 'gemini',
+      provider: 'antigravity',
       config: { contextStrategy: 'fresh-child' },
     });
     await new Promise<void>((r) => setImmediate(r));
     await new Promise<void>((r) => setImmediate(r));
     await result;
 
-    expect(hoisted.resolveCliType).toHaveBeenCalledWith('gemini', 'claude');
+    expect(hoisted.resolveCliType).toHaveBeenCalledWith('antigravity', 'claude');
     const callArg = hoisted.createAdapter.mock.calls[0][0];
-    expect(callArg.cliType).toBe('gemini');
+    expect(callArg.cliType).toBe('antigravity');
   });
 
   it('forwards iterationTimeoutMs to the adapter spawn options as timeout', async () => {
@@ -729,24 +729,24 @@ describe('Loop Mode invoker plumbing', () => {
     expect(hoisted.providerLimitSchedulerRef.current).toBeTypeOf('function');
 
     const cancel = hoisted.providerLimitSchedulerRef.current!({
-      loopRunId: 'loop-gemini-quota',
-      chatId: 'chat-gemini',
+      loopRunId: 'loop-antigravity-quota',
+      chatId: 'chat-antigravity',
       workspaceCwd: '/tmp/ws',
-      provider: 'gemini',
+      provider: 'antigravity',
       resumeAt: Date.now() + 60_000,
       reason: 'daily window exhausted',
       source: 'quota',
       action: 'throttle',
-      windowId: 'gemini.daily',
+      windowId: 'antigravity.daily',
     });
     await new Promise<void>((r) => setImmediate(r));
     await new Promise<void>((r) => setImmediate(r));
 
     expect(hoisted.createAutomationWithScheduling).toHaveBeenCalledWith(expect.objectContaining({
-      name: 'Resume loop after gemini quota reset',
+      name: 'Resume loop after antigravity quota reset',
       action: expect.objectContaining({
         workingDirectory: '/tmp/ws',
-        provider: 'gemini',
+        provider: 'antigravity',
       }),
     }));
     cancel?.();

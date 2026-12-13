@@ -144,7 +144,7 @@ describe('ProviderAccountChipComponent', () => {
   });
 
   it('renders nothing for providers without pools', async () => {
-    const fixture = await render({ provider: 'gemini' });
+    const fixture = await render({ provider: 'antigravity' });
     expect(fixture.nativeElement.querySelector('.provider-account-chip')).toBeNull();
     expect(ipc.list).not.toHaveBeenCalled();
   });

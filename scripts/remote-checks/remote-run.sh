@@ -1542,7 +1542,7 @@ cmd_devapp_load() {
 # login-shell PATH, which is what the copy's own tool detection reads, plus the folders tools usually install into that a
 # profile may only add for interactive shells. Installed only: whether one is signed in is the copy's own business (a Mac
 # login keychain can't be read over SSH).
-DEVAPP_PROVIDERS='claude codex copilot gemini agy opencode cursor-agent grok'
+DEVAPP_PROVIDERS='claude codex copilot agy opencode cursor-agent grok'
 cmd_devapp_providers() {
   local login_shell="${SHELL:-/bin/sh}" extra="" dir found name listed="" probe
   [ -x "$login_shell" ] || login_shell=/bin/sh

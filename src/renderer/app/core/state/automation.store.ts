@@ -35,7 +35,7 @@ export interface AutomationDraft {
   runAtIso?: string;
   timezone?: string;
   prompt: string;
-  provider?: 'auto' | 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor';
+  provider?: 'auto' | 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor';
 }
 
 export type AutomationDraftOutcome =

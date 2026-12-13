@@ -274,31 +274,39 @@
             />
           </div>
 
-          <app-input-panel
-            [instanceId]="preview.id"
-            [disabled]="false"
-            [placeholder]="preview.restoring ? 'Restoring session...' : 'Type to restore and continue...'"
-            [pendingFiles]="historyPreviewPendingFiles()"
-            [pendingFolders]="historyPreviewPendingFolders()"
-            [queuedCount]="0"
-            [queuedMessages]="[]"
-            [isBusy]="false"
-            [isRespawning]="false"
-            [outputMessages]="preview.messages"
-            [instanceStatus]="preview.restoring ? 'initializing' : 'idle'"
-            [provider]="historyPreviewComposerProvider()"
-            [accountProfileId]="preview.entry.accountProfileId"
-            [currentModel]="preview.currentModel"
-            [runtimeSummary]="preview.runtimeSummary"
-            [workingDirectory]="preview.entry.workingDirectory"
-            [isReplayFallback]="false"
-            (draftStarted)="onHistoryPreviewDraftStarted()"
-            (sendMessage)="onHistoryPreviewSendMessage($event)"
-            (removeFile)="onRemoveHistoryPreviewFile($event)"
-            (removeFolder)="onRemoveHistoryPreviewFolder($event)"
-            (addFiles)="onHistoryPreviewAddFiles()"
-            (loopStartRequested)="onHistoryPreviewLoopStartRequested($event)"
-          />
+          @if (historyPreviewReadOnlyNotice(); as notice) {
+            <div class="recovery-banner" role="status">
+              <div class="recovery-banner-body">
+                <span class="recovery-banner-desc">{{ notice }}</span>
+              </div>
+            </div>
+          } @else {
+            <app-input-panel
+              [instanceId]="preview.id"
+              [disabled]="false"
+              [placeholder]="preview.restoring ? 'Restoring session...' : 'Type to restore and continue...'"
+              [pendingFiles]="historyPreviewPendingFiles()"
+              [pendingFolders]="historyPreviewPendingFolders()"
+              [queuedCount]="0"
+              [queuedMessages]="[]"
+              [isBusy]="false"
+              [isRespawning]="false"
+              [outputMessages]="preview.messages"
+              [instanceStatus]="preview.restoring ? 'initializing' : 'idle'"
+              [provider]="historyPreviewComposerProvider()"
+              [accountProfileId]="preview.entry.accountProfileId"
+              [currentModel]="preview.currentModel"
+              [runtimeSummary]="preview.runtimeSummary"
+              [workingDirectory]="preview.entry.workingDirectory"
+              [isReplayFallback]="false"
+              (draftStarted)="onHistoryPreviewDraftStarted()"
+              (sendMessage)="onHistoryPreviewSendMessage($event)"
+              (removeFile)="onRemoveHistoryPreviewFile($event)"
+              (removeFolder)="onRemoveHistoryPreviewFolder($event)"
+              (addFiles)="onHistoryPreviewAddFiles()"
+              (loopStartRequested)="onHistoryPreviewLoopStartRequested($event)"
+            />
+          }
         </div>
       </app-drop-zone>
     } @else if (isCreatingInstance()) {

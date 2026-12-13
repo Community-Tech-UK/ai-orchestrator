@@ -83,7 +83,7 @@ describe('resolveNewSessionPlacement', () => {
   it('uses the settings default tool when the session leaves the tool open', () => {
     registry.registerNode(node('pc'));
     expect(resolveNewSessionPlacement(config({ provider: 'auto' }), 'claude', undefined, registry).location).toEqual({ type: 'remote', nodeId: 'pc' });
-    expect(resolveNewSessionPlacement(config({ provider: undefined }), 'gemini', undefined, registry).stayedHereBecause).toMatch(/only Claude and Codex/);
+    expect(resolveNewSessionPlacement(config({ provider: undefined }), 'antigravity', undefined, registry).stayedHereBecause).toMatch(/only Claude and Codex/);
   });
 
   it('places a session that leaves the tool on auto, when auto would pick Claude here', () => {
@@ -118,11 +118,11 @@ describe('resolveNewSessionPlacement', () => {
   });
 
   it('names the tool when auto would pick one that cannot start on another computer', () => {
-    autoTool.pick.mockReturnValue('gemini');
+    autoTool.pick.mockReturnValue('antigravity');
     registry.registerNode(node('pc'));
     const placement = resolveNewSessionPlacement(config({ provider: undefined }), 'auto', undefined, registry);
     expect(placement.location).toEqual({ type: 'local' });
-    expect(placement.stayedHereBecause).toBe('this session would use Gemini, and only Claude and Codex sessions can start on another computer by themselves');
+    expect(placement.stayedHereBecause).toBe('this session would use Antigravity, and only Claude and Codex sessions can start on another computer by themselves');
     autoTool.pick.mockReturnValue(null);
     expect(resolveNewSessionPlacement(config({ provider: undefined }), 'auto', undefined, registry).stayedHereBecause).toMatch(/only Claude and Codex/);
   });

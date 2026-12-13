@@ -584,7 +584,7 @@ describe('setupCompactionCoordinator', () => {
       return String(managerSendInput.mock.calls.find(([, text]) => String(text).includes('Continuity Package'))?.[1] ?? '');
     }
 
-    it.each(['claude', 'gemini'])('adds the block with the count and the look-up sentence for local %s when the bridge is available', async (provider) => {
+    it.each(['claude', 'codex'])('adds the block with the count and the look-up sentence for local %s when the bridge is available', async (provider) => {
       const prompt = await restartPackageFor(recoverableInstance({ provider }));
 
       expect(prompt).toContain('<context_recovery>');
@@ -600,7 +600,7 @@ describe('setupCompactionCoordinator', () => {
       expect(prompt.endsWith(`${CONTEXT_RECOVERY_LOOKUP_SENTENCE} Your tools stay fully available for the next request.`)).toBe(true);
     });
 
-    it.each(['claude', 'gemini'])('omits the block and the sentence for %s when the bridge is off', async (provider) => {
+    it.each(['claude', 'codex'])('omits the block and the sentence for %s when the bridge is off', async (provider) => {
       bridgeLookups.binary = null;
       const prompt = await restartPackageFor(recoverableInstance({ provider }));
       expect(prompt).not.toContain('<context_recovery>');
@@ -621,7 +621,7 @@ describe('setupCompactionCoordinator', () => {
       }
     });
 
-    it.each(['claude', 'gemini'])('omits the block for a remote %s session even when the bridge exists', async (provider) => {
+    it.each(['claude', 'codex'])('omits the block for a remote %s session even when the bridge exists', async (provider) => {
       const prompt = await restartPackageFor(recoverableInstance({ provider, executionLocation: { type: 'remote', nodeId: 'node-1' } }));
       expect(prompt).not.toContain('<context_recovery>');
       expect(prompt).not.toContain(CONTEXT_RECOVERY_LOOKUP_SENTENCE);
@@ -730,7 +730,7 @@ describe('setupCompactionCoordinator', () => {
     });
     const restartFreshInstance = vi.fn(async () => undefined);
     const instance = {
-      id: 'inst-overflow', provider: 'gemini', status: 'idle',
+      id: 'inst-overflow', provider: 'claude', status: 'idle',
       contextUsage: { used: 200_000, total: 200_000, percentage: 100 },
       outputBuffer: [
         { id: 'old-user', type: 'user' as const, content: 'Build the report.', timestamp: 1 },
@@ -765,7 +765,7 @@ describe('setupCompactionCoordinator', () => {
     vi.spyOn(getLLMService(), 'isAvailable').mockResolvedValue(false);
     const sendInput = vi.fn(async (..._args: Parameters<InstanceManager['sendInput']>) => undefined);
     const instance = {
-      id: 'inst-internal-overflow', provider: 'gemini', status: 'idle',
+      id: 'inst-internal-overflow', provider: 'antigravity', status: 'idle',
       outputBuffer: [
         { id: 'old-user', type: 'user' as const, content: 'Create the handoff.', timestamp: 1 },
         { id: 'old-assistant', type: 'assistant' as const, content: 'The handoff should include tests.', timestamp: 2 },

@@ -56,7 +56,6 @@ interface ProviderNames {
 const PROVIDER_NAMES: Readonly<Record<string, ProviderNames>> = {
   claude: { short: 'Claude', long: 'Claude Code', tool: 'Claude Code' },
   codex: { short: 'Codex', long: 'OpenAI Codex', tool: 'OpenAI Codex' },
-  gemini: { short: 'Gemini', long: 'Google Gemini', tool: 'Google Gemini' },
   antigravity: { short: 'Antigravity', long: 'Google Antigravity', tool: 'Antigravity' },
   copilot: { short: 'Copilot', long: 'GitHub Copilot', tool: 'GitHub Copilot' },
   cursor: { short: 'Cursor', long: 'Cursor', tool: 'Cursor' },
@@ -74,7 +73,6 @@ const MIMO_NAMES = { short: 'MiMo', long: 'MiMo via OpenCode' } as const;
 const PROVIDER_ALIASES: Readonly<Record<string, string>> = {
   'claude-cli': 'claude',
   'codex-cli': 'codex',
-  'gemini-cli': 'gemini',
   local_model: 'local-model',
 };
 
@@ -136,14 +134,6 @@ export function providerToolName(id: string | null | undefined): string {
   const trimmed = id?.trim();
   if (!trimmed) return UNKNOWN_PROVIDER_NAME;
   return lookup(trimmed)?.names.tool ?? humaniseId(trimmed);
-}
-
-/**
- * True for a provider the app still lists but no longer recommends: Gemini,
- * replaced by Antigravity. Lists that show it put "(legacy)" after its name.
- */
-export function isLegacyProvider(id: string | null | undefined): boolean {
-  return lookup(id)?.canonical === 'gemini';
 }
 
 /**

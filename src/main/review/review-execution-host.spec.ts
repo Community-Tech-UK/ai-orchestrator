@@ -65,8 +65,8 @@ describe('resolveReviewerModelOverride', () => {
 
   it('does not fall back to a primary model for a provider without an entry', () => {
     hostTestState.modelByProvider = { copilot: 'gpt-5.5' };
-    // gemini has no entry — must stay on its own CLI routing, not a primary.
-    expect(resolveReviewerModelOverride('gemini')).toBeUndefined();
+    // antigravity has no entry — must stay on its own CLI routing, not a primary.
+    expect(resolveReviewerModelOverride('antigravity')).toBeUndefined();
   });
 
   it('tolerates a missing override map entirely', () => {

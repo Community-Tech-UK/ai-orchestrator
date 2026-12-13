@@ -15,7 +15,6 @@ import { DEFAULT_FAVORITE_MODEL_KEYS } from './default-favorites';
 const PROVIDER_LABELS: Record<string, string> = {
   claude: 'Claude',
   codex: 'Codex',
-  gemini: 'Gemini',
   copilot: 'Copilot',
   cursor: 'Cursor',
   'local-model': 'Local Models',
@@ -29,10 +28,6 @@ const CLAUDE_MODELS: ModelDisplayInfo[] = [
 const CODEX_MODELS: ModelDisplayInfo[] = [
   { id: 'gpt-5.5', name: 'GPT-5.5', tier: 'powerful', pinned: true, family: 'GPT' },
   { id: 'gpt-5.5-mini', name: 'GPT-5.5 Mini', tier: 'fast', family: 'GPT' },
-];
-
-const GEMINI_MODELS: ModelDisplayInfo[] = [
-  { id: 'gemini-3-pro', name: 'Gemini 3 Pro', tier: 'powerful', pinned: true, family: 'Gemini' },
 ];
 
 const REASONING_OPTIONS: UnifiedReasoningOption[] = [
@@ -91,7 +86,6 @@ describe('ModelSelectionPanelComponent', () => {
     fixture.componentRef.setInput('modelsForProvider', overrides.modelsForProvider ?? ((provider: PickerProvider) => {
       if (provider === 'claude') return CLAUDE_MODELS;
       if (provider === 'codex') return CODEX_MODELS;
-      if (provider === 'gemini') return GEMINI_MODELS;
       return [];
     }));
     fixture.componentRef.setInput('reasoningOptionsForProvider', overrides.reasoningOptionsForProvider ?? (() => []));

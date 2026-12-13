@@ -16,7 +16,7 @@ import { WorkloadSliderComponent } from '../../core/state/global-pause/workload-
 
 /** Providers that can run a loop. Mirrors LoopProvider in loop.types.ts. */
 const LOOP_PROVIDER_IDS: readonly PickerProvider[] = [
-  'claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode',
+  'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode',
 ];
 
 interface LoopProviderView {

@@ -1,7 +1,7 @@
 /**
  * Normalized Provider Runtime Events
  *
- * A typed event envelope that all provider adapters (Claude, Codex, Gemini, Copilot)
+ * A typed event envelope that all provider adapters (Claude, Codex, Antigravity, Copilot)
  * normalize their raw events into. Orchestration, telemetry, and UI logic consume
  * this single provider-agnostic stream instead of handling per-provider event shapes.
  *
@@ -17,13 +17,9 @@
  * Subset of `InstanceProvider` — excludes `'auto'` which is a selection-time
  * placeholder, not a concrete runtime.
  */
-// `gemini` is retained ONLY as a deprecated back-compat alias for persisted
-// data and older remote nodes; `antigravity` (the `agy` CLI) is the live
-// successor. New code paths should use `antigravity`.
 export type BuiltInProviderName =
   | 'claude'
   | 'codex'
-  | 'gemini'
   | 'antigravity'
   | 'copilot'
   | 'anthropic-api'

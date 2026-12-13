@@ -21,7 +21,7 @@ const PreviewPayloadSchema = z.object({
   model: RequiredModelIdSchema.optional(),
   reasoningEffort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'workflow']).nullable().optional(),
   modelRuntimeTarget: ModelRuntimeTargetSchema.optional(),
-  provider: z.enum(['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']).optional(),
+  provider: z.enum(['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode']).optional(),
   /** The auto-approve setting the toggle would switch to. */
   yoloMode: z.boolean().optional(),
   /** The Claude or Codex account a session would move to. */

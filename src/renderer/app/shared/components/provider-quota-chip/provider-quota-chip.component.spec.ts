@@ -38,7 +38,7 @@ class FakeProviderQuotaStore {
   readonly refresh = vi.fn(async () => { /* noop */ });
   private worst = signal<{ provider: ProviderId; window: ProviderQuotaWindow } | null>(null);
   private snaps = signal<Record<ProviderId, ProviderQuotaSnapshot | null>>({
-    claude: null, codex: null, gemini: null, antigravity: null, copilot: null, cursor: null, grok: null, opencode: null,
+    claude: null, codex: null, antigravity: null, copilot: null, cursor: null, grok: null, opencode: null,
   });
   private pacing = signal<ProviderQuotaPacingAlert | null>(null);
   private accounts = signal<ProviderQuotaSnapshot[]>([]);
@@ -391,12 +391,9 @@ describe('ProviderQuotaChipComponent', () => {
       expect(stripText.trim()).toBe('CL 12%');
     });
 
-    it('leaves Gemini, Grok and Antigravity out of the strip, the popover and the pacing warning', () => {
+    it('leaves Grok and Antigravity out of the strip, the popover and the pacing warning', () => {
       store.setSnapshot('codex', makeSnapshot('codex', 'plus', true, [
         { ...makeWindow(51, 100), id: 'codex.weekly', label: 'Codex weekly' },
-      ]));
-      store.setSnapshot('gemini', makeSnapshot('gemini', 'personal', true, [
-        { ...makeWindow(3, 100), id: 'gemini.daily', label: 'Gemini daily' },
       ]));
       store.setSnapshot('antigravity', makeSnapshot('antigravity', 'personal', true, [
         { ...makeWindow(100, 100), id: 'antigravity.gemini-weekly', label: 'Gemini · weekly' },
@@ -421,7 +418,6 @@ describe('ProviderQuotaChipComponent', () => {
       (host.querySelector('button[data-testid="quota-toggle"]') as HTMLButtonElement).click();
       fixture.detectChanges();
       expect(host.querySelector('[data-testid="quota-provider-codex"]')).toBeTruthy();
-      expect(host.querySelector('[data-testid="quota-provider-gemini"]')).toBeNull();
       expect(host.querySelector('[data-testid="quota-provider-antigravity"]')).toBeNull();
       expect(host.querySelector('[data-testid="quota-provider-grok"]')).toBeNull();
     });

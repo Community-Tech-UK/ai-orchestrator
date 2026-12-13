@@ -19,6 +19,7 @@ import {
   type AppSettings,
 } from '../../../shared/types/settings.types';
 import { isLegacyPlanQueueRouting, upgradePlanQueueRouting } from '../../../shared/utils/plan-queue-routing-upgrade';
+import { migrateRetiredGeminiProvider } from './settings-migrations-retired-gemini';
 
 const logger = getLogger('SettingsExport');
 
@@ -225,6 +226,8 @@ function sanitizeImportedSettings(
     // An export written before Plan Queue workers became a ranked list still imports.
     candidate[key] = key === 'planQueueRouting' && isLegacyPlanQueueRouting(value) ? upgradePlanQueueRouting(value) : value;
   }
+  // Nor does an export that names the removed Gemini CLI fail the whole import.
+  migrateRetiredGeminiProvider({ get: (key) => candidate[key], persistSetting: (key, value) => { candidate[key] = value; } });
 
   return {
     settings: coerceRendererSettingsUpdate(candidate),

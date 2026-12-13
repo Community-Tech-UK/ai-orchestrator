@@ -56,7 +56,7 @@ describe('Route B sign-in executor', () => {
 
   it('refuses a tool with no device login without touching the controller or an owner', async () => {
     const s = setup();
-    await expect(s.executor.run({ ...target, tool: 'gemini' })).resolves.toEqual({ outcome: 'failed', reason: 'route_b_unsupported_tool' });
+    await expect(s.executor.run({ ...target, tool: 'antigravity' })).resolves.toEqual({ outcome: 'failed', reason: 'route_b_unsupported_tool' });
     expect(s.ctl.start).not.toHaveBeenCalled();
     expect(s.deps.acquireOwner).not.toHaveBeenCalled();
   });

@@ -52,7 +52,7 @@ describe('providerCanEnforcePolicy', () => {
   });
 
   it('refuses category denials for providers that cannot block individual tools', () => {
-    for (const provider of ['codex', 'gemini', 'antigravity', 'cursor', 'grok', 'opencode', 'copilot']) {
+    for (const provider of ['codex', 'antigravity', 'cursor', 'grok', 'opencode', 'copilot']) {
       const result = providerCanEnforcePolicy(provider, policy({ agentToolPermissions: NO_WRITES }));
       expect(result.ok, provider).toBe(false);
     }
@@ -60,7 +60,7 @@ describe('providerCanEnforcePolicy', () => {
 
   it('allows approval-posture providers for a non-YOLO parent without denials, except Copilot', () => {
     const askFirst = policy({ yoloMode: false });
-    for (const provider of ['codex', 'gemini', 'antigravity', 'cursor', 'grok', 'opencode']) {
+    for (const provider of ['codex', 'antigravity', 'cursor', 'grok', 'opencode']) {
       expect(providerCanEnforcePolicy(provider, askFirst), provider).toEqual({ ok: true });
     }
     expect(providerCanEnforcePolicy('copilot', askFirst)).toMatchObject({ ok: false });
@@ -115,7 +115,6 @@ describe('provider matrix: create → persist → reload → send → switch →
   const MATRIX: { selection: SideChatProviderSelection; instanceProvider: string; model: string | null }[] = [
     { selection: { provider: 'claude', model: 'opus', reasoning: 'high' }, instanceProvider: 'claude', model: 'opus' },
     { selection: { provider: 'codex', model: 'gpt-5.5', reasoning: 'medium' }, instanceProvider: 'codex', model: 'gpt-5.5' },
-    { selection: { provider: 'gemini', model: 'gemini-pro', reasoning: null }, instanceProvider: 'gemini', model: 'gemini-pro' },
     { selection: { provider: 'antigravity', model: null, reasoning: null }, instanceProvider: 'antigravity', model: null },
     { selection: { provider: 'copilot', model: 'gpt-4o', reasoning: null }, instanceProvider: 'copilot', model: 'gpt-4o' },
     { selection: { provider: 'cursor', model: null, reasoning: null }, instanceProvider: 'cursor', model: null },

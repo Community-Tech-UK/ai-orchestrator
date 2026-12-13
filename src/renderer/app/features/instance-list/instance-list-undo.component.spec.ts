@@ -136,7 +136,7 @@ describe('Session list actions', () => {
     } finally { fixture.destroy(); }
   });
 
-  it.each(['claude', 'opencode', 'gemini'])('offers both restart choices in a %s session\'s menu', async (provider) => {
+  it.each(['claude', 'opencode', 'antigravity'])('offers both restart choices in a %s session\'s menu', async (provider) => {
     // Restart keeps the conversation for every provider (16 Nov 2026), so neither
     // choice may be hidden for providers without native resume.
     const fixture = TestBed.createComponent(InstanceListComponent);

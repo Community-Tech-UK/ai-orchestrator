@@ -248,8 +248,8 @@ describe('MagicPromptService', () => {
 
   it('passes a preferred provider through to resolution', async () => {
     const { service, resolveProvider } = makeService(VALID_RECAP);
-    await service.run({ id: 'recap', text: 'convo', provider: 'gemini' });
-    expect(resolveProvider).toHaveBeenCalledWith('gemini');
+    await service.run({ id: 'recap', text: 'convo', provider: 'antigravity' });
+    expect(resolveProvider).toHaveBeenCalledWith('antigravity');
   });
 
   it('includes the schema hint in the prompt sent to the provider', async () => {

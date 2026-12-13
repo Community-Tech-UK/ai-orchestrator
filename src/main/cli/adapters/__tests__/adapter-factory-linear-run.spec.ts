@@ -79,7 +79,6 @@ describe('adapter factory - a session working on a Linear ticket', () => {
 
   // Copilot: `copilot/copilot-linear-run.spec.ts` (personal accounts only, each Linear server switched off).
   it.each([
-    ['gemini', 'Gemini'],
     ['antigravity', 'Antigravity'],
     ['cursor', 'Cursor'],
   ] as const)('refuses %s with the plain reason', (cliType, name) => {

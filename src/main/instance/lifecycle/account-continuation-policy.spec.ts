@@ -35,7 +35,7 @@ describe('readAccountContinuation', () => {
   });
 
   it('replays outside a pool, and when the store cannot answer', () => {
-    expect(readAccountContinuation('gemini')).toBe('replay');
+    expect(readAccountContinuation('antigravity')).toBe('replay');
     pool.fail = true;
     expect(readAccountContinuation('claude')).toBe('replay');
     expect(pool.reads).toBe(1); // the non-pool provider never touched the store

@@ -7,7 +7,6 @@ import type { SqliteDriver } from '../../db/sqlite-driver';
 import { createMigrationsTable, createTables, runMigrations } from '../../persistence/rlm/rlm-schema';
 import { ClaudeMcpAdapter } from '../adapters/claude-mcp-adapter';
 import { CodexMcpAdapter } from '../adapters/codex-mcp-adapter';
-import { GeminiMcpAdapter } from '../adapters/gemini-mcp-adapter';
 import { AntigravityMcpAdapter } from '../adapters/antigravity-mcp-adapter';
 import { CopilotMcpAdapter } from '../adapters/copilot-mcp-adapter';
 import { GrokMcpAdapter } from '../adapters/grok-mcp-adapter';
@@ -35,7 +34,6 @@ describe('MCP multi-provider service', () => {
     const adapters = {
       claude: new ClaudeMcpAdapter({ home: tmp, writeSafety }),
       codex: new CodexMcpAdapter({ codexHome: path.join(tmp, '.codex'), writeSafety }),
-      gemini: new GeminiMcpAdapter({ home: tmp, writeSafety }),
       antigravity: new AntigravityMcpAdapter({ home: tmp, writeSafety }),
       copilot: new CopilotMcpAdapter({ home: tmp, writeSafety }),
       grok: new GrokMcpAdapter({ home: tmp, writeSafety }),

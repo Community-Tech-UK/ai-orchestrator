@@ -197,3 +197,16 @@ describe('ChatStore reasoning_effort column', () => {
       .get('chat-side-delete')).toBeUndefined();
   });
 });
+
+describe('ChatStore chats saved with the removed Gemini CLI', () => {
+  it('reads the chat as Antigravity', () => {
+    const db = defaultDriverFactory(':memory:');
+    createOperatorTables(db);
+    const store = new ChatStore(db);
+    store.insert({ id: 'old', name: 'Old chat', provider: 'claude', currentCwd: '/work', ledgerThreadId: 'thread-old' });
+    db.prepare("UPDATE chats SET provider = 'gemini' WHERE id = 'old'").run();
+
+    expect(store.get('old')?.provider).toBe('antigravity');
+    db.close();
+  });
+});

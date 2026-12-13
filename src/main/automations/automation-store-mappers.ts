@@ -9,8 +9,28 @@ import type {
   AutomationSchedule,
   AutomationTriggerSource,
 } from '../../shared/types/automation.types';
+import { migrateRetiredProviderSelection } from '../../shared/utils/retired-gemini-provider';
 import { toWorkspaceId } from '../../shared/utils/workspace-key';
+import { getLogger } from '../logging/logger';
 import type { AutomationRow, AutomationRunRow } from './automation-store-records';
+
+const logger = getLogger('AutomationStore');
+/** Automations already logged as moved off the removed Gemini CLI, so a row read many times logs once. */
+const loggedRetiredProviderAutomations = new Set<string>();
+
+/**
+ * A saved action, on an automation or a run's snapshot: one saved with the removed Gemini CLI reads as Antigravity.
+ * Finished runs read the same way, so their updates still pass the renderer check and a retry built from one runs on
+ * Antigravity. The conversation a finished run started keeps its own Gemini record.
+ */
+function readSavedAction(automationId: string, action: AutomationAction): AutomationAction {
+  const next = migrateRetiredProviderSelection(action);
+  if (next !== action && !loggedRetiredProviderAutomations.has(automationId)) {
+    loggedRetiredProviderAutomations.add(automationId);
+    logger.info('Automation saved with the removed Gemini CLI now uses Antigravity', { automationId });
+  }
+  return next;
+}
 
 type PersistedAutomationConfigSnapshot = Omit<AutomationConfigSnapshot, 'destination'> & {
   destination?: AutomationDestination;
@@ -76,7 +96,7 @@ export function normalizeConfiguredTrigger(
 }
 
 export function mapAutomationRow(row: AutomationRow, destination: AutomationDestination): Automation {
-  const action = JSON.parse(row.action_json) as AutomationAction;
+  const action = readSavedAction(row.id, JSON.parse(row.action_json) as AutomationAction);
   return {
     id: row.id,
     name: row.name,
@@ -107,6 +127,12 @@ export function mapAutomationRow(row: AutomationRow, destination: AutomationDest
   };
 }
 
+function readRunSnapshot(row: AutomationRunRow): AutomationConfigSnapshot | null {
+  if (!row.config_snapshot_json) return null;
+  const snapshot = normalizeSnapshot(JSON.parse(row.config_snapshot_json) as PersistedAutomationConfigSnapshot);
+  return { ...snapshot, action: readSavedAction(row.automation_id, snapshot.action) };
+}
+
 export function mapRunRow(row: AutomationRunRow): AutomationRun {
   return {
     nextRetryAt: row.next_retry_at ?? null,
@@ -132,9 +158,7 @@ export function mapRunRow(row: AutomationRunRow): AutomationRun {
       : null,
     deliveryMode: row.delivery_mode ?? 'notify',
     seenAt: row.seen_at,
-    configSnapshot: row.config_snapshot_json
-      ? normalizeSnapshot(JSON.parse(row.config_snapshot_json) as PersistedAutomationConfigSnapshot)
-      : null,
+    configSnapshot: readRunSnapshot(row),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     attempt: row.attempt ?? 1,

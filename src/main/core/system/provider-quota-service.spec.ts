@@ -76,7 +76,7 @@ describe('ProviderQuotaService', () => {
       const all = svc.getAll();
       expect(all.snapshots.claude).toBeNull();
       expect(all.snapshots.codex).toBeNull();
-      expect(all.snapshots.gemini).toBeNull();
+      expect(all.snapshots.antigravity).toBeNull();
       expect(all.snapshots.copilot).toBeNull();
       expect(all.snapshots.cursor).toBeNull();
     });
@@ -119,11 +119,11 @@ describe('ProviderQuotaService', () => {
       expect(all.snapshots.opencode!.windows[0].used).toBe(20);
     });
 
-    it('surfaces a stored gemini snapshot', () => {
-      svc.ingestFromAdapter('gemini', makeIngest('gemini', 5, 100));
+    it('surfaces a stored antigravity snapshot', () => {
+      svc.ingestFromAdapter('antigravity', makeIngest('antigravity', 5, 100));
       const all = svc.getAll();
-      expect(all.snapshots.gemini).not.toBeNull();
-      expect(all.snapshots.gemini!.windows[0].used).toBe(5);
+      expect(all.snapshots.antigravity).not.toBeNull();
+      expect(all.snapshots.antigravity!.windows[0].used).toBe(5);
     });
   });
 

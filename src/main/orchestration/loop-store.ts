@@ -14,6 +14,7 @@ import type { LoopSpendRow } from '../../shared/types/loop-spend.types';
 
 import type { SqliteDriver } from '../db/sqlite-driver';
 import { getLogger } from '../logging/logger';
+import { readStoredLoopConfig } from './loop-stored-config';
 import type {
   LoopConfig,
   LoopIteration,
@@ -382,7 +383,7 @@ export class LoopStore {
       .get<{ config_json: string }>(loopRunId);
     if (!row) return null;
     try {
-      return JSON.parse(row.config_json) as LoopConfig;
+      return readStoredLoopConfig(loopRunId, JSON.parse(row.config_json) as LoopConfig);
     } catch (err) {
       logger.warn('getRunConfig: failed to parse config_json', { loopRunId, error: String(err) });
       return null;
@@ -447,7 +448,7 @@ export class LoopStore {
         ORDER BY started_at ASC
       `)
       .all<LoopRunRow>();
-    return rows.map((r) => ({ runRow: r, config: JSON.parse(r.config_json) as LoopConfig }));
+    return rows.map((r) => ({ runRow: r, config: readStoredLoopConfig(r.id, JSON.parse(r.config_json) as LoopConfig) }));
   }
 
   getIterations(

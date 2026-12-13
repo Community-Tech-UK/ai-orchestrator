@@ -146,7 +146,6 @@ describe("actual direct and worker dispatch failure boundaries", () => {
         ) as CliSpawnWorkerLike,
     });
     const adapter = new CliAdapterWorkerProxy({
-      cliType: "claude",
       instanceId: "real-spawn-refusal",
       options: {
         workingDirectory: join(
@@ -306,7 +305,6 @@ describe("actual direct and worker dispatch failure boundaries", () => {
       sendSignal: vi.fn(),
     };
     const adapter = new CliAdapterWorkerProxy({
-      cliType: "claude",
       instanceId: "format-refusal-probe",
       options: { workingDirectory: file },
       gateway,

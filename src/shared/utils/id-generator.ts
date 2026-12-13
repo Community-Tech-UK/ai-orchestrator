@@ -85,7 +85,6 @@ export function generatePrefixedId(prefix: string): string {
 /** Provider prefixes for instance IDs */
 export const INSTANCE_ID_PREFIXES = {
   claude: 'c',
-  gemini: 'g',
   codex: 'x',
   copilot: 'p',
   cursor: 'u',
@@ -100,7 +99,7 @@ export type InstanceProvider = keyof typeof INSTANCE_ID_PREFIXES;
  *
  * Examples:
  *   generateInstanceId('claude')  → "c8f3k2m1p0"
- *   generateInstanceId('gemini')  → "gj4n7x2q1"
+ *   generateInstanceId('codex')   → "xj4n7x2q1"
  *   generateInstanceId()          → "i9m3p5r7w2"
  */
 export function generateInstanceId(provider: InstanceProvider = 'generic'): InstanceId {

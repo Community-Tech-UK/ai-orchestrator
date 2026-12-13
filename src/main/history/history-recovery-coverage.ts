@@ -1,5 +1,6 @@
 import type { ConversationData, ConversationHistoryEntry } from '../../shared/types/history.types';
 import { inferConversationHistoryProvider } from '../../shared/types/history.types';
+import { RETIRED_GEMINI_PROVIDER_ID } from '../../shared/utils/retired-gemini-provider';
 import type { OutputMessage } from '../../shared/types/instance.types';
 import type {
   HistoryRecoveryCoverage,
@@ -33,6 +34,8 @@ export async function resolveHistoryRecoveryCoverage(
 
       const persistedEntry = conversation.entry;
       const provider = inferConversationHistoryProvider(persistedEntry);
+      // The removed Gemini CLI's sessions are never recovered, so they cover nothing.
+      if (provider === RETIRED_GEMINI_PROVIDER_ID) continue;
       const lastMessageTimestamp = conversation.messages.reduce((latest, message) => (
         Number.isFinite(message?.timestamp) ? Math.max(latest, message.timestamp) : latest
       ), 0);

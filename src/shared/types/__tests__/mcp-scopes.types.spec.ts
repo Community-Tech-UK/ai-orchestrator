@@ -30,7 +30,7 @@ describe('mcp-scopes.types', () => {
   it('classifies provider scopes', () => {
     expect(PROVIDER_SCOPES.claude).toEqual(['user', 'project', 'local']);
     expect(PROVIDER_SCOPES.codex).toEqual(['user']);
-    expect(PROVIDER_SCOPES.gemini).toEqual(['user']);
+    expect(PROVIDER_SCOPES.antigravity).toEqual(['user']);
     expect(PROVIDER_SCOPES.copilot).toEqual(['user', 'workspace', 'managed', 'system']);
     expect(PROVIDER_SCOPES.grok).toEqual(['user', 'project']);
     expect(PROVIDER_SCOPES.opencode).toEqual(['user', 'project']);
@@ -62,7 +62,6 @@ describe('mcp-scopes.types', () => {
     expect(ORCHESTRATOR_INJECTION_PROVIDERS).toEqual([
       'claude',
       'codex',
-      'gemini',
       'copilot',
       'cursor',
       'grok',
@@ -74,7 +73,6 @@ describe('mcp-scopes.types', () => {
     expect(ORCHESTRATOR_RUNTIME_INJECTION_PROVIDERS).toEqual([
       'claude',
       'codex',
-      'gemini',
       'copilot',
       'cursor',
       'grok',
@@ -83,6 +81,5 @@ describe('mcp-scopes.types', () => {
     expect(isOrchestratorRuntimeInjectionProvider('cursor')).toBe(true);
     expect(isOrchestratorRuntimeInjectionProvider('grok')).toBe(true);
     expect(isOrchestratorRuntimeInjectionProvider('opencode')).toBe(true);
-    expect(isOrchestratorRuntimeInjectionProvider('gemini')).toBe(true);
   });
 });

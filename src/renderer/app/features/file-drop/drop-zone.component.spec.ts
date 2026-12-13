@@ -430,14 +430,14 @@ describe('DropZoneComponent', () => {
     it('removes an active drop overlay when the provider changes to one that refuses files', () => {
       component.onDragEnter(makeDragEvent());
       expect(component.isDragOver()).toBe(true);
-      fixture.componentRef.setInput('attachmentProvider', 'gemini');
+      fixture.componentRef.setInput('attachmentProvider', 'antigravity');
       fixture.detectChanges();
       expect(component.isDragOver()).toBe(false);
       component.onDragOver(makeDragEvent());
       expect(component.isDragOver()).toBe(false);
     });
     it.each(['application/x-file-path', 'application/x-file-paths', 'codefiles', 'text/uri-list'])('ignores %s path drops for a refusing provider', async (format) => {
-      fixture.componentRef.setInput('attachmentProvider', 'gemini');
+      fixture.componentRef.setInput('attachmentProvider', 'antigravity');
       fixture.detectChanges();
       const single = vi.spyOn(component.filePathDropped, 'emit');
       const multiple = vi.spyOn(component.filePathsDropped, 'emit');
@@ -445,7 +445,7 @@ describe('DropZoneComponent', () => {
       expect(single).not.toHaveBeenCalled();
       expect(multiple).not.toHaveBeenCalled();
     });
-    it.each(['gemini', 'antigravity', 'local-model'])('ignores attachment drops and image pastes for %s while preserving text paste', async (provider) => {
+    it.each(['antigravity', 'local-model'])('ignores attachment drops and image pastes for %s while preserving text paste', async (provider) => {
       fixture.componentRef.setInput('attachmentProvider', provider);
       fixture.detectChanges();
       const dropped = vi.spyOn(component.filesDropped, 'emit');

@@ -1,6 +1,6 @@
 /**
- * Runtime discovery of the public installed-app OAuth client shipped inside the
- * locally-installed gemini-cli bundle.
+ * Runtime discovery of the public installed-app OAuth client that may be
+ * shipped next to the locally-installed Antigravity (`agy`) binary.
  *
  * This is used only by {@link GeminiUsageEndpointProbe}'s legacy
  * `~/.gemini/oauth_creds.json` fallback: that credential file does not carry the
@@ -29,14 +29,14 @@ export interface GeminiOAuthDiscoveryDeps {
 }
 
 /**
- * Build the directory list to search for the Antigravity/Gemini CLI binaries.
+ * Build the directory list to search for the Antigravity CLI binary.
  *
  * A packaged Electron app launched from Finder/Dock inherits the stripped
  * launchd PATH (`/usr/bin:/bin:/usr/sbin:/sbin`), which omits user-managed
- * install dirs like `~/.local/bin` (where `agy` lives) and the active nvm bin
- * (where `gemini` lives). Searching only `process.env.PATH` therefore finds
- * neither binary in the GUI app — so we union the CLI-augmented dirs (nvm,
- * `~/.local/bin`, `~/.npm-global/bin`, Homebrew, …) with whatever PATH does
+ * install dirs like `~/.local/bin` (where `agy` lives). Searching only
+ * `process.env.PATH` therefore misses the binary in the GUI app — so we union
+ * the CLI-augmented dirs (nvm, `~/.local/bin`, `~/.npm-global/bin`, Homebrew, …)
+ * with whatever PATH does
  * carry. This mirrors how the rest of the app resolves provider CLIs.
  */
 function geminiCliSearchDirs(env: NodeJS.ProcessEnv): string[] {
@@ -48,20 +48,20 @@ function geminiCliSearchDirs(env: NodeJS.ProcessEnv): string[] {
 }
 
 /**
- * Discover the public installed-app OAuth client shipped inside the locally
- * installed gemini-cli bundle. The bundle stores it as plain
+ * Discover the public installed-app OAuth client from the directory of the
+ * locally installed `agy` binary. A JS bundle there stores it as plain
  * `OAUTH_CLIENT_ID = "…"` / `OAUTH_CLIENT_SECRET = "…"` assignments. Best-effort
- * and read-only; returns null when the CLI isn't installed or the pattern moves.
+ * and read-only; returns null when `agy` isn't installed, ships no JS bundle,
+ * or the pattern moves.
  *
  * This keeps the (public, non-confidential) client out of this repo — it is read
  * from the user's machine at runtime instead of being committed.
  *
- * Both `agy` and `gemini` are tried, and crucially the search does NOT stop at
- * the first binary it finds on PATH: `agy` now ships as a single compiled
- * Mach-O executable whose directory contains no extractable `.js` bundle, so
- * stopping there yielded no client (→ token refresh failed → a spurious
- * "reauth needed" banner even though the user was signed in). We keep scanning
- * every candidate binary until one bundle actually yields the client.
+ * The search does NOT stop at the first `agy` found on PATH: a compiled
+ * Mach-O `agy` has a directory with no extractable `.js` bundle, so we keep
+ * scanning every candidate directory until one bundle actually yields the
+ * client. (The Gemini CLI's bundle used to be the usual source; it is no
+ * longer searched. The macOS keychain path never needs this discovery.)
  */
 export async function discoverGeminiOAuthClient(
   env: NodeJS.ProcessEnv,
@@ -73,24 +73,22 @@ export async function discoverGeminiOAuthClient(
   const readFileFn = deps.readFile ?? ((p: string) => fsReadFile(p, 'utf8'));
   const accessFn = deps.access ?? ((p: string) => access(p));
 
-  for (const name of ['agy', 'gemini']) {
-    for (const dir of searchDirs) {
-      if (!dir) continue;
-      const binary = path.join(dir, name);
-      try {
-        await accessFn(binary);
-      } catch {
-        continue; // not in this dir; try the next
-      }
-      const client = await extractOAuthClientFromBundle(binary, {
-        realpath: realpathFn,
-        readdir: readdirFn,
-        readFile: readFileFn,
-      });
-      if (client) return client;
-      // Binary exists but its dir yielded no client (e.g. the compiled `agy`);
-      // keep scanning so `gemini`'s JS bundle still gets a chance.
+  for (const dir of searchDirs) {
+    if (!dir) continue;
+    const binary = path.join(dir, 'agy');
+    try {
+      await accessFn(binary);
+    } catch {
+      continue; // not in this dir; try the next
     }
+    const client = await extractOAuthClientFromBundle(binary, {
+      realpath: realpathFn,
+      readdir: readdirFn,
+      readFile: readFileFn,
+    });
+    if (client) return client;
+    // `agy` exists but its dir yielded no client (e.g. the compiled binary);
+    // keep scanning the remaining directories.
   }
   return null;
 }

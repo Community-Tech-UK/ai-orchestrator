@@ -339,13 +339,13 @@ describe('SettingsManager field-level dirty writes', () => {
   });
 
   it('migrates a legacy customModelOverride into the active provider custom model list', () => {
-    mocks.store['defaultCli'] = 'gemini';
-    mocks.store['customModelOverride'] = 'gemini-3-pro-preview';
+    mocks.store['defaultCli'] = 'antigravity';
+    mocks.store['customModelOverride'] = 'Gemini 3.8 Flash (High)';
 
     new SettingsManager();
 
     expect(mocks.store['customModelsByProvider']).toEqual({
-      gemini: ['gemini-3-pro-preview'],
+      antigravity: ['Gemini 3.8 Flash (High)'],
     });
     expect(mocks.store['customModelOverride']).toBe('');
   });

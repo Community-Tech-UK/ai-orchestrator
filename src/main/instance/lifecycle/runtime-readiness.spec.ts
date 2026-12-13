@@ -401,7 +401,7 @@ describe('RuntimeReadinessCoordinator.waitForAdapterWritable', () => {
   });
 
   it('returns true immediately for non-claude adapters', async () => {
-    const adapter = makeAdapter('gemini-cli') as unknown as CliAdapter;
+    const adapter = makeAdapter('antigravity-cli') as unknown as CliAdapter;
     const coord = new RuntimeReadinessCoordinator(makeDeps(adapter));
 
     const result = await coord.waitForAdapterWritable('inst-1');

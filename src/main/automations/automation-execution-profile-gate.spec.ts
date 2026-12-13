@@ -5,7 +5,7 @@ describe('checkContainedExecutionGate', () => {
   it('always allows a standard profile regardless of provider', () => {
     expect(checkContainedExecutionGate('standard', 'claude')).toEqual({ ok: true });
     expect(checkContainedExecutionGate('standard', undefined)).toEqual({ ok: true });
-    expect(checkContainedExecutionGate(undefined, 'gemini')).toEqual({ ok: true });
+    expect(checkContainedExecutionGate(undefined, 'antigravity')).toEqual({ ok: true });
   });
 
   it('allows a contained profile resolved to codex', () => {

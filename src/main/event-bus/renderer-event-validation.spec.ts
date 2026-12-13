@@ -549,20 +549,20 @@ describe('renderer event validation', () => {
 
   it('validates WS-B9 per-angle coverage on fresh-eyes review events', () => {
     const coverage = [
-      { angle: 'correctness', reviewerProvider: 'gemini', status: 'used', findingCount: 0, required: true },
+      { angle: 'correctness', reviewerProvider: 'antigravity', status: 'used', findingCount: 0, required: true },
       { angle: 'security', reviewerProvider: 'codex', status: 'parse_failed', findingCount: 0, required: true },
     ];
     expect(validateRendererEventPayload(IPC_CHANNELS.LOOP_FRESH_EYES_REVIEW_PASSED, {
       loopRunId: 'loop-1',
       signal: 'declared-complete',
-      reviewersUsed: ['gemini'],
+      reviewersUsed: ['antigravity'],
       summary: 'clean',
       coverage,
     })).toBe(true);
     expect(validateRendererEventPayload(IPC_CHANNELS.LOOP_FRESH_EYES_REVIEW_BLOCKED, {
       loopRunId: 'loop-1',
       signal: 'declared-complete',
-      reviewersUsed: ['gemini'],
+      reviewersUsed: ['antigravity'],
       blockingFindings: [{ title: 'Bug', severity: 'critical' }],
       summary: 'blocked',
       coverage,
@@ -578,7 +578,7 @@ describe('renderer event validation', () => {
     expect(validateRendererEventPayload(IPC_CHANNELS.LOOP_FRESH_EYES_REVIEW_PASSED, {
       loopRunId: 'loop-1',
       signal: 'declared-complete',
-      reviewersUsed: ['gemini'],
+      reviewersUsed: ['antigravity'],
       summary: 'clean',
     })).toBe(true);
   });
@@ -678,7 +678,7 @@ describe('renderer event validation', () => {
       timestamp: 124,
     })).toBe(true);
     expect(validateRendererEventPayload(IPC_CHANNELS.CROSS_MODEL_REVIEW_REVIEWER_UNAVAILABLE, {
-      dropped: [{ cli: 'gemini', error: 'not detected on PATH' }],
+      dropped: [{ cli: 'antigravity', error: 'not detected on PATH' }],
     })).toBe(true);
     const doomLoop = {
       instanceId: 'instance-1',

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderContextCapabilities } from '@contracts/types/context-evidence';
 import { ClaudeCliAdapter } from './claude-cli-adapter';
 import { CodexCliAdapter } from './codex-cli-adapter';
-import { GeminiCliAdapter } from './gemini-cli-adapter';
+import { AntigravityCliAdapter } from './antigravity-cli-adapter';
 import { createCopilotAdapter } from './adapter-factory';
 
 const postRetentionBase = {
@@ -45,10 +45,12 @@ const expected = {
     compactionProof: 'none',
     sameThreadContinuation: false,
   },
-  geminiStateless: {
-    ...postRetentionBase,
+  antigravityStateless: {
+    toolResultControl: 'none',
+    toolResultVisibility: 'none',
+    cumulativeReporting: 'none',
     transcriptControl: 'none',
-    occupancyReporting: 'aggregate-only',
+    occupancyReporting: 'none',
     interruptProof: 'none',
     compactionProof: 'none',
     sameThreadContinuation: false,
@@ -142,10 +144,10 @@ describe('provider context-capability matrix', () => {
     expect(adapter.getContextCapabilities()).toEqual(expected.claudeNonresident);
   });
 
-  it('locks stateless Gemini to aggregate-only accounting', () => {
-    const adapter = new GeminiCliAdapter();
+  it('locks stateless Antigravity to the unproven default', () => {
+    const adapter = new AntigravityCliAdapter();
 
-    expect(adapter.getContextCapabilities()).toEqual(expected.geminiStateless);
+    expect(adapter.getContextCapabilities()).toEqual(expected.antigravityStateless);
   });
 
   it('locks the factory-produced Copilot ACP adapter without upgrading generic ACP', () => {
@@ -160,13 +162,13 @@ describe('provider context-capability matrix', () => {
 
   it('never treats provider thread/session identifiers as proof', () => {
     const codex = new CodexCliAdapter();
-    const gemini = new GeminiCliAdapter();
+    const antigravity = new AntigravityCliAdapter();
     const copilot = createCopilotAdapter({
       workingDirectory: '/tmp',
       copilotAccountRoute: COPILOT_TEST_ROUTE,
     });
 
-    for (const adapter of [codex, gemini, copilot]) {
+    for (const adapter of [codex, antigravity, copilot]) {
       const before = adapter.getContextCapabilities();
       adapter.setSessionId('provider-returned-thread-or-session-id');
       expect(adapter.getContextCapabilities()).toEqual(before);

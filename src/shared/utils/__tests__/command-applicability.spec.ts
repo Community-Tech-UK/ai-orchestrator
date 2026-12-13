@@ -13,7 +13,7 @@ describe('evaluateApplicability', () => {
   });
 
   it('blocks provider mismatches', () => {
-    const result = evaluateApplicability(command({ provider: 'claude' }), { provider: 'gemini' });
+    const result = evaluateApplicability(command({ provider: 'claude' }), { provider: 'antigravity' });
     expect(result.eligible).toBe(false);
     expect(result.failedPredicate).toBe('provider');
     expect(result.reason).toContain('claude');
@@ -21,7 +21,7 @@ describe('evaluateApplicability', () => {
 
   it('allows provider arrays', () => {
     expect(
-      evaluateApplicability(command({ provider: ['claude', 'gemini'] }), { provider: 'gemini' }).eligible,
+      evaluateApplicability(command({ provider: ['claude', 'antigravity'] }), { provider: 'antigravity' }).eligible,
     ).toBe(true);
   });
 

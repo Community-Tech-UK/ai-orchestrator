@@ -12,7 +12,6 @@ import type { InstanceProvider } from '../../shared/types/instance.types';
 import { getLogger } from '../logging/logger';
 import { checkClaudeCliAuthentication } from './claude-cli-auth';
 import { checkCodexCliAuthentication } from './codex-cli-auth';
-import { checkGeminiCliAuthentication } from './gemini-cli-auth';
 
 const logger = getLogger('ProviderAuthStatus');
 
@@ -23,7 +22,6 @@ type AuthCheck = () => Promise<{ authenticated: boolean }>;
 const AUTH_CHECKS: Partial<Record<InstanceProvider, AuthCheck>> = {
   claude: checkClaudeCliAuthentication,
   codex: checkCodexCliAuthentication,
-  gemini: checkGeminiCliAuthentication,
 };
 
 /** Whether this provider can be probed at all. */

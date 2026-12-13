@@ -3,7 +3,6 @@ import { MAX_MODEL_ID_LENGTH } from '../../../shared/types/provider.types';
 
 const CONCRETE_CLI_PROVIDERS = new Set([
   'claude',
-  'gemini',
   'antigravity',
   'codex',
   'copilot',

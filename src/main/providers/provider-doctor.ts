@@ -20,7 +20,6 @@ import {
 } from './account-pool/provider-account-doctor';
 import { checkClaudeCliAuthentication } from './claude-cli-auth';
 import { checkCodexCliAuthentication } from './codex-cli-auth';
-import { checkGeminiCliAuthentication } from './gemini-cli-auth';
 import { CliDetectionService, type CliType } from '../cli/cli-detection';
 import {
   independentInstalls,
@@ -164,7 +163,7 @@ export class ProviderDoctor {
         name: 'cli_installed',
         description: 'Check if the CLI binary is installed and accessible',
         critical: true,
-        appliesTo: ['claude-cli', 'codex-cli', 'gemini-cli', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'],
+        appliesTo: ['claude-cli', 'codex-cli', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'],
         run: async (provider) => {
           if (provider === 'copilot') {
             const start = Date.now();
@@ -184,7 +183,6 @@ export class ProviderDoctor {
           const cliMap: Record<string, string> = {
             'claude-cli': 'claude',
             'codex-cli': 'codex',
-            'gemini-cli': 'gemini',
             'antigravity': 'agy',
             'cursor': 'cursor-agent',
             'grok': 'grok',
@@ -225,12 +223,11 @@ export class ProviderDoctor {
         name: 'cli_shadow_check',
         description: 'Check for stale or shadow CLI installs at multiple PATH locations',
         critical: false,
-        appliesTo: ['claude-cli', 'codex-cli', 'gemini-cli', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'],
+        appliesTo: ['claude-cli', 'codex-cli', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'],
         run: async (provider) => {
           const cliTypeMap: Record<string, CliType | undefined> = {
             'claude-cli': 'claude',
             'codex-cli': 'codex',
-            'gemini-cli': 'gemini',
             'antigravity': 'antigravity',
             'copilot': 'copilot',
             'cursor': 'cursor',
@@ -310,7 +307,7 @@ export class ProviderDoctor {
         name: 'authenticated',
         description: 'Check if the provider has valid credentials',
         critical: false,
-        appliesTo: ['claude-cli', 'codex-cli', 'gemini-cli', 'anthropic-api', 'copilot'],
+        appliesTo: ['claude-cli', 'codex-cli', 'anthropic-api', 'copilot'],
         run: async (provider) => {
           if (provider === 'claude-cli') {
             const start = Date.now();
@@ -331,22 +328,6 @@ export class ProviderDoctor {
           if (provider === 'codex-cli') {
             const start = Date.now();
             const authStatus = await checkCodexCliAuthentication();
-            const status = authStatus.authenticated ? 'pass' as const : 'fail' as const;
-            return {
-              name: 'authenticated',
-              status,
-              message: authStatus.message,
-              latencyMs: Date.now() - start,
-              metadata: authStatus.metadata,
-              ...(status === 'fail'
-                ? { errorKind: classifyAuthKind(authStatus.message) }
-                : {}),
-            };
-          }
-
-          if (provider === 'gemini-cli') {
-            const start = Date.now();
-            const authStatus = await checkGeminiCliAuthentication();
             const status = authStatus.authenticated ? 'pass' as const : 'fail' as const;
             return {
               name: 'authenticated',
@@ -569,10 +550,6 @@ export class ProviderDoctor {
           } else if (provider === 'codex-cli') {
             recs.push(
               'Authentication missing. Run `codex login` to sign in with ChatGPT or configure an API key, then retry diagnostics.'
-            );
-          } else if (provider === 'gemini-cli') {
-            recs.push(
-              'Authentication missing. Start `gemini` and choose an authentication method, or configure Gemini API / Vertex AI credentials, then retry diagnostics.'
             );
           } else {
             recs.push(

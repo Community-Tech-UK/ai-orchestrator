@@ -19,7 +19,7 @@ import { AutomationCheckStore } from './automation-check-store';
 import { getAutomationEvents, resetAutomationEventsForTesting } from './automation-events';
 import { createTables, createMigrationsTable, runMigrations } from '../persistence/rlm/rlm-schema';
 import { InstanceCommunicationManager } from '../instance/instance-communication';
-import { GeminiCliAdapter } from '../cli/adapters/gemini-cli-adapter';
+import { AntigravityCliAdapter } from '../cli/adapters/antigravity-cli-adapter';
 import { createInstance } from '../../shared/types/instance.types';
 import type { InstanceManager } from '../instance/instance-manager';
 import type { InstanceSendInputOptions } from '../instance/instance-input-cancellation';
@@ -73,10 +73,10 @@ afterEach(() => {
 describe('checked thread baseline authority through actual communication', () => {
   it.each(['accepted', 'known-limit', 'unhandled', 'handled-late-limit'] as const)('%s: actual communication, runner, and persisted next tick', async (mode) => {
     let now = 1000;
-    const instance = createInstance({ workingDirectory: slot.directory, provider: 'gemini' });
+    const instance = createInstance({ workingDirectory: slot.directory, provider: 'antigravity' });
     instance.id = 'target';
     instance.status = 'idle';
-    const adapter = new GeminiCliAdapter();
+    const adapter = new AntigravityCliAdapter();
     const limit = getInstanceProviderLimitHandler();
     let parkedOnce = false;
     const scheduledPrompts: unknown[] = [];
@@ -102,7 +102,7 @@ describe('checked thread baseline authority through actual communication', () =>
       refreshAdapterRuntimeConfig: async () => {
         if (mode === 'known-limit' && !parkedOnce) {
           parkedOnce = true;
-          expect(limit.maybePark({ instanceId: instance.id, provider: 'gemini', resetAtHint: Date.now() + 60000,
+          expect(limit.maybePark({ instanceId: instance.id, provider: 'antigravity', resetAtHint: Date.now() + 60000,
             reason: 'inert unrelated existing turn', resumePrompt: 'old parked work' })).toBe('parked');
         }
       },
@@ -113,9 +113,9 @@ describe('checked thread baseline authority through actual communication', () =>
     admission.setInstanceManager(manager);
     const admitSpy = vi.spyOn(admission, 'admitAutomatedWrite');
     const revival = { revive: async () => ({ status: 'live', instanceId: instance.id }) } as unknown as ConstructorParameters<typeof ThreadWakeupRunner>[1];
-    const runner = new AutomationRunner(store, getAutomationEvents(), () => now, (_manager, automationStore, clock) => new ThreadWakeupRunner(manager as unknown as InstanceManager, revival, automationStore, clock), 1, 100, () => ({ automationDefaultCli: 'gemini', automationDefaultModel: '', modelPickerFavorites: [] }), undefined, async (_run, _store, dispatch) => dispatch());
+    const runner = new AutomationRunner(store, getAutomationEvents(), () => now, (_manager, automationStore, clock) => new ThreadWakeupRunner(manager as unknown as InstanceManager, revival, automationStore, clock), 1, 100, () => ({ automationDefaultCli: 'antigravity', automationDefaultModel: '', modelPickerFavorites: [] }), undefined, async (_run, _store, dispatch) => dispatch());
     runner.initialize(manager as unknown as InstanceManager);
-    const automation = await store.create({ name: 'Checked thread receipt probe', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, destination: { kind: 'thread', instanceId: instance.id, reviveIfArchived: false }, action: { prompt: 'Report changes', workingDirectory: slot.directory, provider: 'gemini', preCheck: { command: "printf 'new\\n'" } } }, 1000, 100);
+    const automation = await store.create({ name: 'Checked thread receipt probe', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, destination: { kind: 'thread', instanceId: instance.id, reviveIfArchived: false }, action: { prompt: 'Report changes', workingDirectory: slot.directory, provider: 'antigravity', preCheck: { command: "printf 'new\\n'" } } }, 1000, 100);
     checkStore.setPending(automation.id, 'seed', hash('old\n'), 'old\n');
     checkStore.promotePending('seed', 500);
     const first = await runner.fire(automation.id, { trigger: 'scheduled', scheduledAt: now });

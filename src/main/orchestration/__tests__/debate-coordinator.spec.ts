@@ -1173,7 +1173,7 @@ describe('DebateCoordinator.synthesizeContributions', () => {
       'What should we do?',
       [
         { agentId: 'claude', content: 'Do A', confidence: 1, reasoning: 'r' },
-        { agentId: 'gemini', content: 'Do A too', confidence: 1, reasoning: 'r' },
+        { agentId: 'antigravity', content: 'Do A too', confidence: 1, reasoning: 'r' },
       ],
     );
 
@@ -1186,7 +1186,7 @@ describe('DebateCoordinator.synthesizeContributions', () => {
 
     await coordinator.synthesizeContributions('q', [
       { agentId: 'claude', content: 'Do A', confidence: 1, reasoning: 'r' },
-      { agentId: 'gemini', content: 'Do B', confidence: 1, reasoning: 'r' },
+      { agentId: 'antigravity', content: 'Do B', confidence: 1, reasoning: 'r' },
     ]);
 
     expect(coordinator.getActiveDebates()).toHaveLength(0);
@@ -1197,7 +1197,7 @@ describe('DebateCoordinator.synthesizeContributions', () => {
     await expect(
       coordinator.synthesizeContributions('q', [
         { agentId: 'claude', content: 'Do A', confidence: 1, reasoning: 'r' },
-        { agentId: 'gemini', content: 'Do B', confidence: 1, reasoning: 'r' },
+        { agentId: 'antigravity', content: 'Do B', confidence: 1, reasoning: 'r' },
       ]),
     ).rejects.toThrow(/No handler registered/i);
   });

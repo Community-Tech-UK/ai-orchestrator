@@ -211,8 +211,6 @@ export class InstanceRowComponent {
         return { icon: 'anthropic', color: '#D97706', label } as const;
       case 'codex':
         return { icon: 'openai', color: '#10A37F', label } as const;
-      case 'gemini':
-        return { icon: 'google', color: '#4285F4', label } as const;
       case 'antigravity':
         return { icon: 'google', color: '#00B8D4', label } as const;
       case 'copilot':

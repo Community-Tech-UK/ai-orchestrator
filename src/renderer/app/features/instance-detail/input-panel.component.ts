@@ -260,7 +260,6 @@ export class InputPanelComponent implements OnDestroy {
   readonly runReadiness = new RunReadinessGate(this.provider);
   readonly attachmentDisabledReason = computed(() => composerAttachmentDisabledReason(this, this.newSessionDraft.modelRuntimeTarget));
   readonly attachDisabledTip = computed(() => !this.attachmentDisabledReason() ? 'Add files'
-    : composerAttachmentProvider(this, this.newSessionDraft.modelRuntimeTarget) === 'gemini' ? copyFor('composer.attachGemini')
     : composerAttachmentProvider(this, this.newSessionDraft.modelRuntimeTarget) === 'antigravity' ? copyFor('composer.attachAntigravity')
     : copyFor('composer.attachLocalModel'));
 

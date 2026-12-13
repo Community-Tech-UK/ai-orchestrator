@@ -22,7 +22,7 @@ describe('loop configuration capture across attachment preparation', () => {
     return { deps, release, requestLoopStart, setConfig: (value: LoopStartConfigInput | null) => { config = value; } };
   }
 
-  it.each(['codex', 'gemini'] as const)('uses the current panel provider %s after an attachment read, including explicit overrides', async provider => {
+  it.each(['codex', 'antigravity'] as const)('uses the current panel provider %s after an attachment read, including explicit overrides', async provider => {
     const test = setup();
     const pending = tryStartLoopFromPanel(test.deps, 30_000);
     expect(test.requestLoopStart).not.toHaveBeenCalled();

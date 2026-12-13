@@ -4,6 +4,7 @@
 
 import { Injectable, inject } from '@angular/core';
 import { VerificationStateService } from './verification-state.service';
+import { migrateRetiredProviderList } from '../../../../../shared/utils/retired-gemini-provider';
 import type { VerificationUIConfig, CliType } from './verification.types';
 
 @Injectable({ providedIn: 'root' })
@@ -65,6 +66,11 @@ export class VerificationConfigStore {
         const parsed = JSON.parse(stored);
         const state = this.stateService.state();
         const storedDefaultConfig = parsed.defaultConfig || {};
+        // Reviewers saved with the removed Gemini CLI are now Antigravity.
+        for (const saved of [storedDefaultConfig, parsed]) {
+          if (Array.isArray(saved.cliAgents)) saved.cliAgents = migrateRetiredProviderList(saved.cliAgents);
+          if (Array.isArray(saved.selectedAgents)) saved.selectedAgents = migrateRetiredProviderList(saved.selectedAgents);
+        }
         const defaultConfig = { ...state.defaultConfig, ...storedDefaultConfig };
         const cliAgentPool = Array.isArray(storedDefaultConfig.cliAgents)
           ? storedDefaultConfig.cliAgents

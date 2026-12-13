@@ -77,7 +77,7 @@ export const DEFAULT_LOOP_MAX_COST_CENTS: number | null = null;
 export type LoopContextStrategy = 'fresh-child' | 'hybrid' | 'same-session';
 
 /** Concrete provider for child iterations. `auto` is resolved before persistence. */
-export type LoopProvider = 'claude' | 'codex' | 'gemini' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
+export type LoopProvider = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor' | 'grok' | 'opencode';
 
 /**
  * Fable WS7 Phase A — per-loop provider failover. Default DISABLED: switching
@@ -306,7 +306,7 @@ export interface LoopCompletionConfig {
 export interface LoopCrossModelReviewConfig {
   enabled: boolean;
   /**
-   * Provider names to use as reviewers, e.g. `['gemini', 'codex']`.
+   * Provider names to use as reviewers, e.g. `['codex']`.
    * If empty/unset, the review service picks from available CLIs.
    */
   reviewers?: string[];

@@ -38,14 +38,14 @@ vi.mock('./codex-cli-provider', () => ({
     enabled: false,
   }),
 }));
-vi.mock('./gemini-cli-provider', () => ({
-  GeminiCliProvider: vi.fn().mockImplementation(function () { return { type: 'google' }; }),
-  DEFAULT_GEMINI_CONFIG: {
+vi.mock('./antigravity-cli-provider', () => ({
+  AntigravityCliProvider: vi.fn().mockImplementation(function () { return { type: 'google' }; }),
+  DEFAULT_ANTIGRAVITY_CONFIG: {
     type: 'google',
     name: 'Google AI',
     enabled: false,
   },
-  GEMINI_DESCRIPTOR: makeDescriptor('gemini', {
+  ANTIGRAVITY_DESCRIPTOR: makeDescriptor('antigravity', {
     type: 'google',
     name: 'Google AI',
     enabled: false,

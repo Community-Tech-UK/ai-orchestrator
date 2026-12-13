@@ -18,7 +18,7 @@ describe('worker cancellation accounting', () => {
       worker.on('message', frame => frames.push(frame));
       return worker as CliSpawnWorkerLike;
     } });
-    const proxy = new CliAdapterWorkerProxy({ cliType: 'claude', instanceId: 'cancel-fixture',
+    const proxy = new CliAdapterWorkerProxy({ instanceId: 'cancel-fixture',
       options: { workingDirectory: process.cwd() }, gateway });
     const ready = vi.fn();
     proxy.on('stderr', ready);
@@ -71,7 +71,7 @@ describe('worker cancellation accounting', () => {
       sendSignal: vi.fn(),
       terminate: async () => { throw new Error('Worker unavailable'); },
     };
-    const proxy = new CliAdapterWorkerProxy({ cliType: 'claude', instanceId: 'failed-teardown',
+    const proxy = new CliAdapterWorkerProxy({ instanceId: 'failed-teardown',
       options: { workingDirectory: process.cwd() }, gateway });
     const rows: CostAttributionRecord[] = [];
     const stop = subscribeCostAttribution(row => rows.push(row));
@@ -109,7 +109,7 @@ describe('worker cancellation accounting', () => {
       sendSignal: vi.fn(),
       terminate: vi.fn(async () => { handler?.exited?.(null, 'SIGKILL'); }),
     };
-    const proxy = new CliAdapterWorkerProxy({ cliType: 'claude', instanceId: 'startup-cancel',
+    const proxy = new CliAdapterWorkerProxy({ instanceId: 'startup-cancel',
       options: { workingDirectory: process.cwd() }, gateway });
     vi.spyOn(proxy as unknown as { formatClaudeInput(): Promise<string> }, 'formatClaudeInput')
       .mockImplementation(() => new Promise(resolve => { finishFormat = () => resolve('fixture'); }));

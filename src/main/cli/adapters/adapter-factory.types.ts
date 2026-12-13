@@ -12,7 +12,6 @@ import type { SessionKind } from '../../../shared/types/session-kind.types';
 import type { ResolvedAccountRoute } from '../../../shared/types/provider-account.types';
 import type { ClaudeCliAdapter } from './claude-cli-adapter';
 import type { CodexCliAdapter } from './codex-cli-adapter';
-import type { GeminiCliAdapter } from './gemini-cli-adapter';
 import type { AntigravityCliAdapter } from './antigravity-cli-adapter';
 import type { OllamaCliAdapter } from './ollama-cli-adapter';
 import type { OpenAICompatibleChatAdapter } from './openai-compatible-chat-adapter';
@@ -130,7 +129,7 @@ export interface UnifiedSpawnOptions {
   /**
    * Desktop/Harness Computer Use bridge options used to build provider-specific
    * MCP config. Parallel to {@link browserGatewayMcp}: when set, providers that
-   * consume a settings file (e.g. Gemini) get a `computer-use` MCP server, and
+   * consume a settings file (e.g. Antigravity) get a `computer-use` MCP server, and
    * the computer-use system prompt guidance is injected.
    */
   computerUseMcp?: ComputerUseMcpConfigOptions;
@@ -234,7 +233,6 @@ export interface UnifiedSpawnOptions {
 export type CliAdapter =
   | ClaudeCliAdapter
   | CodexCliAdapter
-  | GeminiCliAdapter
   | AntigravityCliAdapter
   | OllamaCliAdapter
   | OpenAICompatibleChatAdapter

@@ -38,7 +38,7 @@ const hoisted = vi.hoisted(() => ({
     loopRunId: string;
     chatId: string;
     workspaceCwd: string;
-    provider: 'claude' | 'codex' | 'gemini' | 'copilot' | 'cursor';
+    provider: 'claude' | 'codex' | 'antigravity' | 'copilot' | 'cursor';
     resumeAt: number;
     reason: string;
     source: 'quota' | 'notice' | 'wakeup';

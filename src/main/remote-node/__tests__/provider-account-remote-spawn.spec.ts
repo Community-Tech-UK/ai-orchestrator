@@ -155,7 +155,7 @@ describe('instance.spawn account route metadata', () => {
     for (const accountRoute of [
       { provider: 'claude', profileId: '../escape' },
       { provider: 'claude', profileId: 'Upper' },
-      { provider: 'gemini', profileId: 'max-b' },
+      { provider: 'antigravity', profileId: 'max-b' },
     ]) {
       expect(InstanceSpawnParamsSchema.safeParse({ ...base, accountRoute }).success, JSON.stringify(accountRoute)).toBe(false);
     }

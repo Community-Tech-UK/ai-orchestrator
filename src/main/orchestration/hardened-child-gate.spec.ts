@@ -5,8 +5,8 @@ const local = { provider: undefined, executionLocation: { type: 'local' } };
 
 describe('hardenedChildRefusal', () => {
   it('has nothing to say about a command that does not ask for hardened mode, wherever it runs', () => {
-    expect(hardenedChildRefusal({ provider: 'gemini', node: 'windows-pc' }, local, 'win32')).toBeUndefined();
-    expect(hardenedChildRefusal({ hardened: false, provider: 'gemini' }, local, 'linux')).toBeUndefined();
+    expect(hardenedChildRefusal({ provider: 'antigravity', node: 'windows-pc' }, local, 'win32')).toBeUndefined();
+    expect(hardenedChildRefusal({ hardened: false, provider: 'antigravity' }, local, 'linux')).toBeUndefined();
   });
 
   it.each(['claude', 'codex', 'antigravity', 'grok', 'opencode', 'cursor', 'copilot'])(
@@ -18,11 +18,11 @@ describe('hardenedChildRefusal', () => {
 
   it('uses the parent\'s provider when the command names none', () => {
     expect(hardenedChildRefusal({ hardened: true }, { provider: 'codex' }, 'darwin')).toBeUndefined();
-    expect(hardenedChildRefusal({ hardened: true }, { provider: 'gemini' }, 'darwin')).toMatch(/not supported for Gemini/i);
+    expect(hardenedChildRefusal({ hardened: true }, { provider: 'ollama' }, 'darwin')).toMatch(/not supported for Ollama/i);
   });
 
   it('lets the command\'s own provider win over the parent\'s', () => {
-    expect(hardenedChildRefusal({ hardened: true, provider: 'codex' }, { provider: 'gemini' }, 'darwin')).toBeUndefined();
+    expect(hardenedChildRefusal({ hardened: true, provider: 'codex' }, { provider: 'ollama' }, 'darwin')).toBeUndefined();
   });
 
   it('refuses a child that would run on a worker computer, named or inherited, before anything else', () => {
@@ -41,7 +41,7 @@ describe('hardenedChildRefusal', () => {
   });
 
   it('refuses a provider that was never tested inside the jail, naming it', () => {
-    expect(hardenedChildRefusal({ hardened: true, provider: 'gemini' }, local, 'darwin')).toMatch(/not supported for Gemini/i);
+    expect(hardenedChildRefusal({ hardened: true, provider: 'ollama' } as never, local, 'darwin')).toMatch(/not supported for Ollama/i);
   });
 
   it('uses this computer\'s platform when none is given', () => {

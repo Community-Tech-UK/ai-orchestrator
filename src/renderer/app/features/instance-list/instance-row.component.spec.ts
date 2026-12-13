@@ -178,7 +178,7 @@ describe('InstanceRowComponent — tooltip disclosure', () => {
     expect(openTooltips()[0]?.textContent).not.toContain('Needs your OK');
   });
 
-  it.each(['claude', 'opencode', 'gemini'] as const)('tells a %s session that restart keeps its conversation', (provider) => {
+  it.each(['claude', 'opencode', 'antigravity'] as const)('tells a %s session that restart keeps its conversation', (provider) => {
     // Restart resumes or replays the conversation for every provider; the button
     // used to warn non-Claude/Codex sessions that it would be lost.
     fixture.componentInstance.instance.set(makeInstance({ provider }));
@@ -332,10 +332,10 @@ describe('InstanceRowComponent — tooltip disclosure', () => {
     });
 
     it('names each provider once, the same way everywhere', () => {
-      const names = (['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'] as const)
+      const names = (['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode'] as const)
         .map((provider) => indicatorLabel({ provider }));
       expect(names).toEqual([
-        'Claude', 'Codex', 'Gemini', 'Antigravity', 'Copilot', 'Cursor', 'Grok', 'OpenCode',
+        'Claude', 'Codex', 'Antigravity', 'Copilot', 'Cursor', 'Grok', 'OpenCode',
       ]);
     });
 

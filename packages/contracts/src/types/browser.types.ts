@@ -69,7 +69,6 @@ export type BrowserManualStepKind =
 export type BrowserProvider =
   | 'claude'
   | 'codex'
-  | 'gemini'
   | 'antigravity'
   | 'copilot'
   | 'cursor'

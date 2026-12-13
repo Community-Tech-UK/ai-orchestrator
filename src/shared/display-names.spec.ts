@@ -15,7 +15,7 @@ import {
 } from './display-names';
 
 const KNOWN_IDS = [
-  'claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode', 'ollama', 'local-model', 'auto',
+  'claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode', 'ollama', 'local-model', 'auto',
 ] as const;
 
 const MIMO_MODELS = [
@@ -41,7 +41,6 @@ describe('providerName', () => {
     expect(Object.fromEntries(KNOWN_IDS.map((id) => [id, providerName(id)]))).toEqual({
       claude: 'Claude',
       codex: 'Codex',
-      gemini: 'Gemini',
       antigravity: 'Antigravity',
       copilot: 'Copilot',
       cursor: 'Cursor',
@@ -57,7 +56,6 @@ describe('providerName', () => {
     expect(Object.fromEntries(KNOWN_IDS.map((id) => [id, providerName(id, { long: true })]))).toEqual({
       claude: 'Claude Code',
       codex: 'OpenAI Codex',
-      gemini: 'Google Gemini',
       antigravity: 'Google Antigravity',
       copilot: 'GitHub Copilot',
       cursor: 'Cursor',
@@ -118,8 +116,11 @@ describe('providerName', () => {
 
   it('accepts the CLI spellings, ignoring case and spaces', () => {
     expect(providerName('claude-cli')).toBe('Claude');
-    expect(providerName('gemini-cli', { long: true })).toBe('Google Gemini');
     expect(providerName('  CODEX ')).toBe('Codex');
+  });
+
+  it('still names the removed Gemini CLI on records of past work', () => {
+    expect(providerName('gemini')).toBe('Gemini');
   });
 
   it('shows an unknown id in plain words, never as the raw id', () => {
@@ -147,7 +148,6 @@ describe('providerToolName', () => {
     expect(Object.fromEntries(KNOWN_IDS.map((id) => [id, providerToolName(id)]))).toEqual({
       claude: 'Claude Code',
       codex: 'OpenAI Codex',
-      gemini: 'Google Gemini',
       antigravity: 'Antigravity',
       copilot: 'GitHub Copilot',
       cursor: 'Cursor',

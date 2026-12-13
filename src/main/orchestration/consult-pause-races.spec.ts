@@ -22,7 +22,7 @@ describe('consult pause barriers', () => {
       dispatchReviewerPrompt: async (_provider, _prompt, _cwd, operationSignal) => {
         signal = operationSignal; markStarted(); await stopping; operationSignal.throwIfAborted(); return '';
       } });
-    const review = service.runHeadlessReview({ target: 'HEAD', cwd: process.cwd(), content: 'diff', taskDescription: 'Review', reviewers: ['gemini'] });
+    const review = service.runHeadlessReview({ target: 'HEAD', cwd: process.cwd(), content: 'diff', taskDescription: 'Review', reviewers: ['antigravity'] });
     await started;
     getWorkAdmission().setGlobalPhase('collecting');
     let stopped = false;

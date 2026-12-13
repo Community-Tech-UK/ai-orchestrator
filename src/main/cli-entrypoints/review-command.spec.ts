@@ -12,7 +12,7 @@ function makeReviewResult(overrides: Partial<HeadlessReviewResult> = {}): Headle
     cwd: '/repo',
     startedAt: '2026-05-06T10:00:00.000Z',
     completedAt: '2026-05-06T10:00:01.000Z',
-    reviewers: [{ provider: 'gemini', status: 'used' }],
+    reviewers: [{ provider: 'antigravity', status: 'used' }],
     findings: [],
     summary: 'No findings.',
     infrastructureErrors: [],

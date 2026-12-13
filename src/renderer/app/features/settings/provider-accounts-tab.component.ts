@@ -64,7 +64,7 @@ const PROVIDERS: readonly { id: PooledProvider; label: string; subscription: str
  * this page so a "Reauth needed" banner always lands somewhere that can fix it.
  */
 const SIGN_IN_ONLY_PROVIDERS: readonly { id: ProviderId; label: string }[] = (
-  ['gemini', 'antigravity', 'cursor', 'grok'] as const
+  ['antigravity', 'cursor', 'grok'] as const
 ).map((id) => ({ id, label: providerName(id) }));
 
 const SIGN_IN_POLL_MS = 5_000;
@@ -381,7 +381,7 @@ export class ProviderAccountsTabComponent implements OnInit {
   }
 
   /**
-   * Sign-in for a provider that has no account list here (Gemini, Antigravity,
+   * Sign-in for a provider that has no account list here (Antigravity,
    * Cursor, Grok). The login is interactive, so this only opens a terminal
    * already running the right command — the same launcher the Doctor page uses.
    */

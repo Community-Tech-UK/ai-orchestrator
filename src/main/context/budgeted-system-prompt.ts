@@ -40,7 +40,7 @@ export function createBudgetedSystemPromptComposer(provider?: string, session?: 
   const composer = createSystemPromptComposer();
   const subsequentComposer = createSystemPromptComposer();
   const reductions: string[] = [];
-  const hasFirstTurnOnlyAdvisory = provider === 'gemini' || provider === 'antigravity';
+  const hasFirstTurnOnlyAdvisory = provider === 'antigravity';
   return {
     add(kind, content) {
       const firstTurnOnly = hasFirstTurnOnlyAdvisory

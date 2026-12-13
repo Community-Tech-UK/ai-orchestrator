@@ -105,7 +105,7 @@ describe('ModelPickerController', () => {
   it('returns no reasoning options for providers that do not support reasoning', () => {
     const controller = TestBed.inject(ModelPickerController);
     controller.setMode('live-instance');
-    controller.setChat(chatRecord({ provider: 'gemini' }), false);
+    controller.setChat(chatRecord({ provider: 'antigravity' }), false);
     TestBed.tick();
     expect(controller.reasoningOptions()).toEqual([]);
   });
@@ -318,11 +318,11 @@ describe('ModelPickerController', () => {
   it('mirror effect copies pending selection into rendering signals', () => {
     const controller = TestBed.inject(ModelPickerController);
     controller.setMode('pending-create');
-    controller.setSelection({ provider: 'gemini', model: 'gemini-3-pro-preview', reasoning: null });
+    controller.setSelection({ provider: 'antigravity', model: 'Gemini 3.8 Flash (High)', reasoning: null });
     TestBed.tick();
 
-    expect(controller.selectedProviderId()).toBe('gemini');
-    expect(controller.selectedModelId()).toBe('gemini-3-pro-preview');
+    expect(controller.selectedProviderId()).toBe('antigravity');
+    expect(controller.selectedModelId()).toBe('Gemini 3.8 Flash (High)');
     expect(controller.selectedReasoningEffort()).toBeNull();
   });
 

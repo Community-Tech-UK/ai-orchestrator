@@ -793,7 +793,7 @@ vi.mock('../../../shared/utils/id-generator', () => ({
   generateToken: vi.fn(() => `token-${++idCounter}`),
   generateTimestampedId: vi.fn(() => `ts-${++idCounter}`),
   generateOrchestrationId: vi.fn((type: string) => `${type}-${++idCounter}`),
-  INSTANCE_ID_PREFIXES: { claude: 'c', gemini: 'g', codex: 'x', copilot: 'p', generic: 'i' },
+  INSTANCE_ID_PREFIXES: { claude: 'c', codex: 'x', copilot: 'p', generic: 'i' },
   ORCHESTRATION_ID_PREFIXES: { debate: 'd', consensus: 'n', verification: 'v', worktree: 'w' },
 }));
 
@@ -1034,7 +1034,6 @@ describe('InstanceManager', () => {
     mockGetDefaultModelForCli.mockImplementation((provider: string) => {
       if (provider === 'claude') return 'opus';
       if (provider === 'codex') return 'gpt-5.3-codex';
-      if (provider === 'gemini') return 'gemini-3.1-pro-preview';
       return 'auto';
     });
     mockGetProviderModelContextWindow.mockReset();
@@ -1074,10 +1073,10 @@ describe('InstanceManager', () => {
   });
 
   it.each(['current', 'stop', 'new-user-input'] as const)('fresh owner barrier: %s', async cause => {
-    mockAdapterName = 'gemini-cli';
+    mockAdapterName = 'antigravity-cli';
     const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
     await instance.readyPromise;
-    instance.provider = 'gemini';
+    instance.provider = 'antigravity';
     instance.currentModel = 'inert-model';
     const owner = new InstanceContinuationDispatch(new InstanceAsyncWorkRegistry(), manager);
     owner.start();
@@ -1120,10 +1119,10 @@ describe('InstanceManager', () => {
   it.each((['mutex', 'cli-resolution', 'readiness', 'final-admission'] as const).flatMap(boundary =>
     (['current', 'stop', 'new-user-input'] as const).map(cause => ({ boundary, cause }))))(
     'logical owner boundary matrix: $boundary $cause', async ({ boundary, cause }) => {
-        mockAdapterName = 'gemini-cli';
+        mockAdapterName = 'antigravity-cli';
         const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
         await instance.readyPromise;
-        instance.provider = 'gemini';
+        instance.provider = 'antigravity';
         const owner = new InstanceContinuationDispatch(new InstanceAsyncWorkRegistry(), manager);
         owner.start();
         CompactionCoordinator._resetForTesting();
@@ -1193,7 +1192,7 @@ describe('InstanceManager', () => {
     },
   );
   it('preserves a confirmed restart delivery when Stop follows the write', async () => {
-    mockAdapterName = 'gemini-cli';
+    mockAdapterName = 'antigravity-cli';
     const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
     await instance.readyPromise;
     const owner = new InstanceContinuationDispatch(new InstanceAsyncWorkRegistry(), manager);
@@ -1215,7 +1214,7 @@ describe('InstanceManager', () => {
   it.each((['silent', 'adapter-no-resume', 'breaker-hook'] as const).flatMap(kind =>
     (['current', 'stop', 'new-user-input'] as const).map(cause => ({ kind, cause }))))(
     'no-resume owner: $kind $cause', async ({ kind, cause }) => {
-      mockAdapterName = 'gemini-cli';
+      mockAdapterName = 'antigravity-cli';
       const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
       await instance.readyPromise;
       const owner = new InstanceContinuationDispatch(new InstanceAsyncWorkRegistry(), manager);
@@ -1256,7 +1255,7 @@ describe('InstanceManager', () => {
 
 
   it.each(['current', 'stop', 'new-user-input'] as const)('committed teardown ownership: %s', async cause => {
-    mockAdapterName = 'gemini-cli';
+    mockAdapterName = 'antigravity-cli';
     const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
     await instance.readyPromise;
     const owner = new InstanceContinuationDispatch(new InstanceAsyncWorkRegistry(), manager);
@@ -1335,7 +1334,7 @@ describe('InstanceManager', () => {
   it.each((['preparation', 'final-admission'] as const).flatMap(boundary =>
     (['current', 'signal', 'caller-veto'] as const).map(cause => ({ boundary, cause }))))(
     'retains original caller authority: $boundary $cause', async ({ boundary, cause }) => {
-      mockAdapterName = 'gemini-cli';
+      mockAdapterName = 'antigravity-cli';
       const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
       await instance.readyPromise;
       setupCompactionCoordinator(manager, new WindowManager());
@@ -1397,7 +1396,7 @@ describe('InstanceManager', () => {
   });
 
   it.each(['current', 'caller-veto', 'signal'] as const)('native compaction retains caller authority: %s', async cause => {
-    mockAdapterName = 'gemini-cli';
+    mockAdapterName = 'antigravity-cli';
     const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
     await instance.readyPromise;
     setupCompactionCoordinator(manager, new WindowManager());
@@ -1431,7 +1430,7 @@ describe('InstanceManager', () => {
     } finally { release(); await pending.catch(() => undefined); }
   });
   it.each(['current', 'stop', 'new-user-input'] as const)('replacement native injection acknowledgement: %s', async cause => {
-    mockAdapterName = 'gemini-cli';
+    mockAdapterName = 'antigravity-cli';
     const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
     await instance.readyPromise;
     const owner = new InstanceContinuationDispatch(new InstanceAsyncWorkRegistry(), manager);
@@ -1494,7 +1493,7 @@ describe('InstanceManager', () => {
   });
 
   it.each(['current', 'settled-stop', 'newer-delivered', 'newer-preparing'] as const)('late original overflow rejection: %s', async cause => {
-    mockAdapterName = 'gemini-cli';
+    mockAdapterName = 'antigravity-cli';
     const instance = await manager.createInstance({ workingDirectory: TEST_WORKING_DIR });
     await instance.readyPromise;
     const owner = new InstanceContinuationDispatch(new InstanceAsyncWorkRegistry(), manager);

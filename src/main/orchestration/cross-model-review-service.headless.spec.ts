@@ -146,7 +146,7 @@ describe('CrossModelReviewService headless review', () => {
     const service=CrossModelReviewService.getInstance();
     const dispatchReviewerPrompt=vi.fn(async()=>reviewerJson('finding'));
     service.setReviewExecutionHost({getWorkingDirectory:()=>REPO_CWD,getTaskDescription:()=>'',dispatchReviewerPrompt});
-    for (const reviewers of [['gemini','codex'], undefined]) {
+    for (const reviewers of [['antigravity','codex'], undefined]) {
       dispatchReviewerPrompt.mockClear();
       await service.runHeadlessReview({target:'HEAD',cwd:REPO_CWD,content:'diff',taskDescription:'review',reviewers,maxReviewers:1});
       expect(dispatchReviewerPrompt.mock.calls.length).toBeLessThanOrEqual(1);
@@ -173,7 +173,7 @@ describe('CrossModelReviewService headless review', () => {
       cwd: REPO_CWD,
       content: 'diff --git a/src/handler.ts b/src/handler.ts',
       taskDescription: 'Review the local diff.',
-      reviewers: ['gemini', 'codex'],
+      reviewers: ['antigravity', 'codex'],
       timeoutSeconds: 30,
     });
 
@@ -281,7 +281,7 @@ describe('CrossModelReviewService headless review', () => {
       cwd: '/repo',
       content: hugeDiff,
       taskDescription: 'Review',
-      reviewers: ['gemini'],
+      reviewers: ['antigravity'],
     });
 
     // The 200k-char payload must not be forwarded whole.
@@ -307,7 +307,7 @@ describe('CrossModelReviewService headless review', () => {
       cwd: REPO_CWD,
       content: `diff --git a/.env b/.env\n@@ -1 +1 @@\n+GITHUB_TOKEN=${token}`,
       taskDescription: 'Review',
-      reviewers: ['gemini'],
+      reviewers: ['antigravity'],
     });
 
     expect(dispatchedPrompt).toContain('+[REDACTED — potential secret]');
@@ -332,7 +332,7 @@ describe('CrossModelReviewService headless review', () => {
       cwd: '/repo',
       content: 'diff',
       taskDescription: 'Review',
-      reviewers: ['gemini'],
+      reviewers: ['antigravity'],
     });
 
     // WS-B9: an unparseable response is 'parse_failed', a status distinct
@@ -422,7 +422,7 @@ describe('CrossModelReviewService headless review', () => {
       cwd: MISSING_REMOTE_WINDOWS_CWD,
       content: 'diff',
       taskDescription: 'Review',
-      reviewers: ['gemini'],
+      reviewers: ['antigravity'],
     });
 
     expect(dispatchReviewerPrompt).toHaveBeenCalledWith(

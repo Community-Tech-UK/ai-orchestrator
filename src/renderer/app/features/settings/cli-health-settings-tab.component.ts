@@ -22,7 +22,7 @@ import { CliUpdatePillStore } from '../../core/state/cli-update-pill.store';
 import { SettingsStore } from '../../core/state/settings.store';
 import { SegmentedControlComponent, type SegmentOption } from './ui/segmented-control.component';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
-import { isLegacyProvider, providerToolName } from '../../../../shared/display-names';
+import { providerToolName } from '../../../../shared/display-names';
 import type { CliUpdatePolicy } from '../../../../shared/types/settings.types';
 import { copilotVersionWarning } from '../../../../shared/utils/copilot-version-warning';
 
@@ -458,14 +458,9 @@ export class CliHealthSettingsTabComponent implements OnInit {
     this.expanded.set(current);
   }
 
-  /**
-   * The tool's shared name (`providerToolName`, the same one the main process
-   * puts in its update plans), with a "(legacy)" note for the one the app is
-   * retiring.
-   */
+  /** The tool's shared name (`providerToolName`, the same one the main process puts in its update plans). */
   cliDisplayName(cli: string): string {
-    const name = providerToolName(cli);
-    return isLegacyProvider(cli) ? `${name} (legacy)` : name;
+    return providerToolName(cli);
   }
 
   updateBadgeTooltip(entry: CliDiagnosisEntry): string {

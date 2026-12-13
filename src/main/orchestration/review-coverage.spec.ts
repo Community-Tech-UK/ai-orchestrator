@@ -21,7 +21,7 @@ function makeState(): LoopState {
 
 const BASE_KEY_INPUT = {
   promptVersion: 'pv1',
-  reviewerProvider: 'gemini',
+  reviewerProvider: 'antigravity',
   model: 'gemini-3',
   angleId: 'correctness',
   rulesHash: 'none',
@@ -30,7 +30,7 @@ const BASE_KEY_INPUT = {
 
 function makeReview(overrides: Partial<ReviewResult> = {}): ReviewResult {
   return {
-    reviewerId: 'gemini',
+    reviewerId: 'antigravity',
     reviewType: 'structured',
     scores: {
       correctness: { reasoning: 'ok', score: 4, issues: [] },
@@ -145,7 +145,7 @@ describe('getCachedAngle / storeCachedAngle', () => {
     storeCachedAngle(state, {
       cacheKey: key,
       angle: 'correctness',
-      reviewerProvider: 'gemini',
+      reviewerProvider: 'antigravity',
       model: 'gemini-3',
       review: makeReview({ rawResponse: 'huge raw text nobody needs to cache' }),
     });
@@ -162,7 +162,7 @@ describe('getCachedAngle / storeCachedAngle', () => {
       storeCachedAngle(state, {
         cacheKey: `key-${i}`,
         angle: 'correctness',
-        reviewerProvider: 'gemini',
+        reviewerProvider: 'antigravity',
         review: makeReview(),
       });
     }

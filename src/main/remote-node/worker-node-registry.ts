@@ -9,6 +9,7 @@ import type {
 } from '../../shared/types/worker-node.types';
 import type { ComputerChoice } from '../../shared/types/settings.types';
 import { isUsableSignIn, nodeHasAccountReady, nodeHasFolder, nodeSignInState } from './node-eligibility';
+import { dropRetiredProviderFromList, isRetiredGeminiProviderId } from '../../shared/utils/retired-gemini-provider';
 
 const logger = getLogger('WorkerNodeRegistry');
 
@@ -19,6 +20,12 @@ const logger = getLogger('WorkerNodeRegistry');
 const ORDER_STEP = 90;
 /** Most an idle computer gains over a fully busy one. */
 const IDLE_WEIGHT = 20;
+
+/** An older worker still reports the removed Gemini CLI. It is accepted and left out, so nothing lists or picks it. */
+function withoutRetiredClis(capabilities: WorkerNodeCapabilities): WorkerNodeCapabilities {
+  if (!capabilities.supportedClis?.some(isRetiredGeminiProviderId)) return capabilities;
+  return { ...capabilities, supportedClis: dropRetiredProviderFromList(capabilities.supportedClis) };
+}
 
 export class WorkerNodeRegistry extends EventEmitter {
   private nodes = new Map<string, WorkerNodeInfo>();
@@ -47,7 +54,7 @@ export class WorkerNodeRegistry extends EventEmitter {
   // ---------------------------------------------------------------------------
 
   registerNode(info: WorkerNodeInfo): void {
-    this.nodes.set(info.id, { ...info });
+    this.nodes.set(info.id, { ...info, capabilities: withoutRetiredClis(info.capabilities) });
     logger.info('Node registered', {
       node: info.name,
       nodeId: info.id,
@@ -110,7 +117,7 @@ export class WorkerNodeRegistry extends EventEmitter {
     );
     const updated: WorkerNodeInfo = {
       ...node,
-      capabilities: { ...capabilities },
+      capabilities: { ...withoutRetiredClis(capabilities) },
       lastHeartbeat: Date.now(),
       status: node.status !== 'connected' ? 'connected' : node.status,
     };
@@ -291,7 +298,7 @@ const NODE_PLATFORM_ALIASES: Record<string, NodePlatform> = {
 /**
  * Resolve a non-exact `node` value (a capability tag) to a connected worker.
  * Supports gpu / browser / browser-mcp / docker, platform aliases
- * (windows/mac/linux), and CLI names (claude/codex/gemini/copilot/cursor).
+ * (windows/mac/linux), and CLI names (claude/codex/antigravity/copilot/cursor).
  * `browser` prefers an automation-ready node but accepts Chrome-installed;
  * `browser-mcp` requires automation to be wired. Prefers the node with the most
  * spare instance capacity. Pure — operates only on the supplied list.

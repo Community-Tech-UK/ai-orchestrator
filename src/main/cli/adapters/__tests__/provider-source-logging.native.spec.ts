@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { createHash } from 'node:crypto';
 import { getLogManager, getLogger } from '../../../logging/logger';
-import { createAntigravityAdapter, createGeminiAdapter, createOllamaAdapter, createOpenAICompatibleLocalModelAdapter } from '../adapter-factory';
+import { createAntigravityAdapter, createOllamaAdapter, createOpenAICompatibleLocalModelAdapter } from '../adapter-factory';
 import type { BaseCliAdapter, CliAdapterConfig } from '../base-cli-adapter';
 import type { OutputMessage } from '../../../../shared/types/instance.types';
 
@@ -46,16 +46,21 @@ function verifyLogs(label: string, messages: string[]): void {
   }
 }
 
-function nativeCli(provider: 'gemini' | 'antigravity', stdout: string, stderr: string) {
+function agyReply(text: string): string {
+  return `${JSON.stringify({ event: 'step_update', step_update: { step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: text } })}\n`
+    + `${JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: text } })}\n`;
+}
+
+function nativeCli(stdout: string, stderr: string) {
   const dir = mkdtempSync(join(tmpdir(), 'aio-provider-source-'));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   const receipt = join(dir, 'argv.json');
   const fixture = join(dir, 'fixture.cjs');
   writeFileSync(fixture, `const fs = require('node:fs'); fs.writeFileSync(${JSON.stringify(receipt)}, JSON.stringify(process.argv.slice(2))); process.stdout.write(${JSON.stringify(stdout)}); process.stderr.write(${JSON.stringify(stderr)});`);
   const options = { workingDirectory: dir, timeout: 5_000, yoloMode: false };
-  // Use the shipped factory constructors. Only redirect the executable to our
+  // Use the shipped factory constructor. Only redirect the executable to our
   // disposable native child; no process, stream, logger, or parser mocks.
-  const adapter = provider === 'gemini' ? createGeminiAdapter(options) : createAntigravityAdapter(options);
+  const adapter = createAntigravityAdapter(options);
   const access = adapter as unknown as { config: CliAdapterConfig };
   access.config = { ...access.config, command: process.execPath, args: [fixture] };
   const output: OutputMessage[] = [];
@@ -90,31 +95,18 @@ function capture(adapter: BaseCliAdapter) {
 }
 
 describe('native provider source logging boundaries', () => {
-  it.each(['gemini', 'antigravity'] as const)('%s informational stderr keeps source out of log arguments and sink', async provider => {
+  it('antigravity informational stderr keeps source out of log arguments and sink', async () => {
     const visible = `Visible ${marker}`;
-    const stdout = provider === 'gemini'
-      ? `${JSON.stringify({ type: 'message', role: 'assistant', content: visible })}\n`
-      : `${JSON.stringify({ event: 'step_update', step_update: { step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: visible } })}\n`
-        + `${JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: visible } })}\n`;
+    const stdout = agyReply(visible);
     const stderr = `Provider banner ${marker}`;
-    const { adapter, output, receipt } = nativeCli(provider, stdout, stderr);
+    const { adapter, output, receipt } = nativeCli(stdout, stderr);
     const response = await adapter.sendMessage({ role: 'user', content: prompt });
     expect(response.content).toBe(visible);
     expect(output.map(message => message.content).join('')).toContain(visible);
     expect(readFileSync(receipt, 'utf8')).toContain(prompt);
-    verifyLogs(`${provider}-stderr-info`, [provider === 'gemini' ? 'gemini stderr' : 'agy stderr']);
-    const diagnostic = manager.getRecentLogs().find(entry => entry.message === (provider === 'gemini' ? 'gemini stderr' : 'agy stderr'));
+    verifyLogs('antigravity-stderr-info', ['agy stderr']);
+    const diagnostic = manager.getRecentLogs().find(entry => entry.message === 'agy stderr');
     expect(diagnostic?.data).toEqual({ textChars: stderr.length, textHash: createHash('sha256').update(stderr).digest('hex').slice(0, 16) });
-  });
-
-  it('gemini listenerless native errors keep visible source and omit logged source', async () => {
-    const stderr = `Error: ${marker}`;
-    const stdout = `${JSON.stringify({ type: 'message', role: 'assistant', content: marker })}\n`;
-    const { adapter, output, receipt } = nativeCli('gemini', stdout, stderr);
-    await adapter.sendMessage({ role: 'user', content: prompt });
-    expect(output.some(message => message.type === 'error' && message.content === stderr)).toBe(true);
-    expect(readFileSync(receipt, 'utf8')).toContain(prompt);
-    verifyLogs('gemini-stderr-error', ['Gemini CLI error without listener']);
   });
 
   it('antigravity listenerless turn errors keep visible source and omit logged source', async () => {
@@ -123,7 +115,7 @@ describe('native provider source logging boundaries', () => {
     const failure = `Error: ${marker}`;
     const stdout = `${JSON.stringify({ event: 'init', conversation_id: 'synthetic-conversation', init: {} })}\n`
       + `${JSON.stringify({ event: 'result', result: { status: 'ERROR', response: '', error: failure } })}\n`;
-    const { adapter, output, receipt } = nativeCli('antigravity', stdout, `error: ${marker}`);
+    const { adapter, output, receipt } = nativeCli(stdout, `error: ${marker}`);
     Object.assign(adapter, { isSpawned: true });
     await expect(adapter.sendInput(prompt)).rejects.toThrow(failure);
     expect(output.filter(message => message.type === 'error').map(message => message.content)).toEqual([failure]);
@@ -131,15 +123,14 @@ describe('native provider source logging boundaries', () => {
     verifyLogs('antigravity-turn-error', ['Antigravity CLI error without listener', 'agy stderr']);
   });
 
-  it('Gemini malformed native stdout logs diagnostics while preserving native and parsed output', async () => {
+  it('antigravity malformed native stdout logs diagnostics while preserving native and parsed output', async () => {
     const malformed = `{ malformed ${marker}`;
-    const valid = JSON.stringify({ type: 'message', role: 'assistant', content: marker });
-    const { adapter, output } = nativeCli('gemini', `${malformed}\n${valid}\n`, '');
+    const { adapter, output } = nativeCli(`${malformed}\n${agyReply(marker)}`, '');
     const response = await adapter.sendMessage({ role: 'user', content: prompt });
     expect(response.raw).toContain(malformed);
     expect(response.content).toBe(marker);
     expect(output.map(message => message.content).join('')).toContain(marker);
-    verifyLogs('gemini-malformed', ['Failed to parse Gemini stream-json line']);
+    verifyLogs('antigravity-malformed', ['Ignoring agy stdout line that is not a stream-json event']);
   });
 
   it.each(['ollama', 'openai'] as const)('%s malformed native frames retain native prompt and valid visible output', async provider => {

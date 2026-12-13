@@ -62,7 +62,6 @@ const PROVIDER_CODES: Record<ProviderId, string> = {
   copilot: 'CP',
   cursor: 'CU',
   opencode: 'OC',
-  gemini: 'GE',
   antigravity: 'AG',
   grok: 'GR',
 };

@@ -115,16 +115,16 @@ describe('AskCouncilPageComponent', () => {
     });
 
     it('pre-selects all available providers when none are selected yet', async () => {
-      mockStore.availableProviders.set(['claude', 'gemini']);
+      mockStore.availableProviders.set(['claude', 'antigravity']);
       await component.ngOnInit();
-      expect(component.selectedProviders()).toEqual(['claude', 'gemini']);
+      expect(component.selectedProviders()).toEqual(['claude', 'antigravity']);
     });
 
     it('does not clobber an existing selection', async () => {
-      mockStore.availableProviders.set(['claude', 'gemini']);
-      component.selectedProviders.set(['gemini']);
+      mockStore.availableProviders.set(['claude', 'antigravity']);
+      component.selectedProviders.set(['antigravity']);
       await component.ngOnInit();
-      expect(component.selectedProviders()).toEqual(['gemini']);
+      expect(component.selectedProviders()).toEqual(['antigravity']);
     });
   });
 
@@ -132,7 +132,7 @@ describe('AskCouncilPageComponent', () => {
 
   describe('provider selection', () => {
     beforeEach(async () => {
-      mockStore.availableProviders.set(['claude', 'gemini']);
+      mockStore.availableProviders.set(['claude', 'antigravity']);
       await component.ngOnInit();
     });
 
@@ -147,14 +147,14 @@ describe('AskCouncilPageComponent', () => {
 
     it('toggleProvider selects an unselected provider', () => {
       component.clearSelection();
-      component.toggleProvider('gemini');
-      expect(component.isSelected('gemini')).toBe(true);
+      component.toggleProvider('antigravity');
+      expect(component.isSelected('antigravity')).toBe(true);
     });
 
     it('selectAll re-selects every available provider', () => {
       component.clearSelection();
       component.selectAll();
-      expect(component.selectedProviders()).toEqual(['claude', 'gemini']);
+      expect(component.selectedProviders()).toEqual(['claude', 'antigravity']);
     });
 
     it('clearSelection empties the selection', () => {
@@ -191,13 +191,13 @@ describe('AskCouncilPageComponent', () => {
 
   describe('runCouncil()', () => {
     it('starts the store with the trimmed prompt and selected providers', async () => {
-      mockStore.availableProviders.set(['claude', 'gemini']);
+      mockStore.availableProviders.set(['claude', 'antigravity']);
       await component.ngOnInit();
       component.prompt.set('  hello  ');
 
       await component.runCouncil();
 
-      expect(mockStore.start).toHaveBeenCalledWith('hello', ['claude', 'gemini']);
+      expect(mockStore.start).toHaveBeenCalledWith('hello', ['claude', 'antigravity']);
     });
 
     it('does nothing when canStart is false', async () => {
@@ -233,16 +233,16 @@ describe('AskCouncilPageComponent', () => {
     });
 
     it('routes a chosen provider, defaulting to the first succeeded member', async () => {
-      mockStore.succeededMembers.set([makeMember({ provider: 'gemini' }), makeMember({ provider: 'codex' })]);
+      mockStore.succeededMembers.set([makeMember({ provider: 'antigravity' }), makeMember({ provider: 'codex' })]);
       component.setSynthesisChoice('provider');
 
       await component.synthesize();
 
-      expect(mockStore.synthesize).toHaveBeenCalledWith({ providerId: 'gemini' });
+      expect(mockStore.synthesize).toHaveBeenCalledWith({ providerId: 'antigravity' });
     });
 
     it('routes an explicitly-picked provider once one is set', async () => {
-      mockStore.succeededMembers.set([makeMember({ provider: 'gemini' }), makeMember({ provider: 'codex' })]);
+      mockStore.succeededMembers.set([makeMember({ provider: 'antigravity' }), makeMember({ provider: 'codex' })]);
       component.setSynthesisChoice('provider');
       component.setSynthesisProviderId('codex');
 
