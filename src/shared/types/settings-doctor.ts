@@ -152,6 +152,9 @@ function checkPath(
 function checkUnclassified(settings: Record<string, unknown>, out: DoctorFinding[]): void {
   const surfacing = SETTING_SURFACING as Record<string, SettingSurfacing>;
   for (const key of Object.keys(settings)) {
+    // One-off upgrades record that they have run in `__migration_…` keys beside the settings. They are bookkeeping,
+    // not settings, and deleting one would run its upgrade again.
+    if (key.startsWith('__migration_')) continue;
     if (!(key in surfacing)) {
       out.push({
         key,

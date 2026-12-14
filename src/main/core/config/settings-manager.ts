@@ -18,6 +18,7 @@ import {
   type SettingsWriteContext,
 } from './settings-dirty-merge';
 import { runSettingsMigrations } from './settings-migrations';
+import { RETIRED_SETTING_KEYS } from './settings-retired-keys';
 import {
   normalizeContextEvidenceModeByProvider,
   type ContextEvidenceProviderRegistry,
@@ -48,6 +49,7 @@ interface Store<T> {
   set<K extends keyof T>(key: K, value: T[K]): void;
   set(key: string, value: unknown): void;
   set(object: Partial<T>): void;
+  delete(key: string): void;
   clear(): void;
 }
 
@@ -175,6 +177,17 @@ export class SettingsManager extends EventEmitter {
     });
   }
 
+  /** Deletes saved values of settings the app no longer has (`settings-retired-keys.ts`). */
+  private removeRetiredSettings(): void {
+    const saved = this.store.store as unknown as Record<string, unknown>;
+    const present = RETIRED_SETTING_KEYS.filter((key) => Object.hasOwn(saved, key));
+    if (present.length === 0) return;
+    this.withSettingsWriteLock(() => {
+      for (const key of present) this.store.delete(key);
+    });
+    logger.info('Removed saved settings the app no longer has', { keys: present });
+  }
+
   private withSettingsWriteLock<T>(fn: () => T): T {
     fs.mkdirSync(path.dirname(this.store.path), { recursive: true });
     return withLockSync(`${this.store.path}.lock`, fn, {
@@ -205,6 +218,7 @@ export class SettingsManager extends EventEmitter {
         this.persistSetting(key as keyof AppSettings, value as AppSettings[keyof AppSettings]),
       persistRawSetting: (key, value) => this.persistRawSetting(key, value),
     });
+    this.removeRetiredSettings();
 
     const persistedEvidenceModes = this.store.get('contextEvidenceModeByProvider');
     if (persistedEvidenceModes !== undefined) {

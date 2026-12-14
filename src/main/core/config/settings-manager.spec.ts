@@ -29,6 +29,7 @@ vi.mock('electron-store', () => ({
       get store() { return { ...mocks.store }; },
       get: vi.fn((key: string) => mocks.store[key]),
       set: mocks.storeSet,
+      delete: vi.fn((key: string) => { delete mocks.store[key]; }),
       clear: vi.fn(() => {
         for (const key of Object.keys(mocks.store)) delete mocks.store[key];
       }),
@@ -152,18 +153,33 @@ describe('a settings file that still holds a removed setting', () => {
   });
 
   // `agentSettingProposalsEnabled` was removed on 2026-12-04 with setting proposals. The store has no schema, so an old
-  // file keeps the stale value; loading and writing other settings must not care.
-  it('loads, reads and writes other settings without error', () => {
+  // file keeps the stale value until startup deletes it; loading and writing other settings must not care.
+  it('deletes it at startup and still loads, reads and writes other settings', () => {
     mocks.store['agentSettingProposalsEnabled'] = true;
     mocks.store['theme'] = 'light';
 
     const manager = new SettingsManager(evidenceRegistry(['claude']));
 
+    expect('agentSettingProposalsEnabled' in mocks.store).toBe(false);
+    expect('agentSettingProposalsEnabled' in manager.getAll()).toBe(false);
     expect(manager.get('theme')).toBe('light');
     expect(() => manager.getAll()).not.toThrow();
     expect(() => manager.set('theme', 'dark')).not.toThrow();
     expect(manager.get('theme')).toBe('dark');
     expect(() => manager.resetOne('theme')).not.toThrow();
+  });
+
+  it('lets the keep-sessions-going upgrade read the old switch before deleting it', () => {
+    mocks.store['autoAnswerContinueQuestions'] = false;
+
+    new SettingsManager(evidenceRegistry(['claude']));
+
+    expect(mocks.setCalls.some((call) => call.some((arg) =>
+      arg === 'keepSessionsGoing'
+      || (typeof arg === 'object' && arg !== null && (arg as Record<string, unknown>)['keepSessionsGoing'] === 'off'))))
+      .toBe(true);
+    expect('autoAnswerContinueQuestions' in mocks.store).toBe(false);
+    expect(mocks.store['__migration_keep_sessions_going_20261115']).toBe(true);
   });
 });
 

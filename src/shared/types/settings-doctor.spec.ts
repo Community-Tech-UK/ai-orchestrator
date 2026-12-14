@@ -90,6 +90,10 @@ describe('runSettingsDoctor (S5)', () => {
     expect(report.findings[0]!.key).toBe('someRemovedKey');
   });
 
+  it('does not flag the markers one-off upgrades keep beside the settings', () => {
+    expect(run({ __migration_keep_sessions_going_20261115: true }, []).findings).toEqual([]);
+  });
+
   it('does not flag a key the registry does know', () => {
     expect(run({ contextWarningThreshold: 80 }, [num]).findings).toEqual([]);
   });
