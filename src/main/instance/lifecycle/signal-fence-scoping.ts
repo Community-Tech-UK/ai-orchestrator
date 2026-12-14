@@ -2,8 +2,8 @@
  * Per-instance "signal fence off" registry (macOS).
  *
  * Same shape and reasoning as `contained-execution-scoping.ts`: spawn-time
- * consumers (the adapter factory, the warm-start preflight, the spawn-worker
- * offload choice) hold no instance state, so `createInstance` writes the
+ * consumers (the adapter factory and the warm-start preflight) hold no
+ * instance state, so `createInstance` writes the
  * override here, every spawn/respawn path reads it back by instance id, and
  * `InstanceManager` clears it on removal. Bounded as a safety net.
  *

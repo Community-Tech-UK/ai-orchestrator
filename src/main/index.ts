@@ -38,7 +38,6 @@ import { getChatServiceIfInitialized } from './chats';
 import { getKeepAwakeService } from './app/keep-awake-service';
 import { getPlanQueueCoordinator } from './plan-queue/plan-queue-coordinator';
 import { stopSpareUsageService } from './spare-usage/spare-usage-service-singleton';
-import { shutdownCliSpawnWorkerGateway } from './cli/spawn-worker/cli-spawn-worker-gateway';
 import {
   startGracefulQuitFlow,
   toShutdownPhaseAuditSummary,
@@ -175,7 +174,6 @@ class HarnessApp {
         await shutdownMetrics();
       },
       runCleanupRegistry: runCleanupFunctions,
-      stopCliSpawnWorker: shutdownCliSpawnWorkerGateway,
       killOrphanedCliProcesses: () => BaseCliAdapter.killAllActiveProcessesGraceful(),
     });
   }

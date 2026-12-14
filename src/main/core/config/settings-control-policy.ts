@@ -474,7 +474,6 @@ export const SETTINGS_TOOL_POLICY = {
   detectDegradedAdapterOutput: open(z.boolean()),
   toolLoopAutoInterrupt: open(z.boolean()),
   approvalAdjudicationEnabled: open(z.boolean()),
-  enableSpawnWorkerOffload: open(z.boolean(), true),
   // Writes actually happen through dedicated `projectPluginTrustGrant`/
   // `projectPluginTrustRevoke` IPC (plugin-manager.ts), not this generic
   // settings surface, but the schema still gates it defensively (see the

@@ -444,8 +444,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // WS-B3 — opt-in Guardian adjudicator for unattended approval asks (off by default)
   approvalAdjudicationEnabled: false,
 
-  // D4 — CLI spawn worker offload pilot (off by default)
-  enableSpawnWorkerOffload: false,
   projectPluginTrust: {},
 
   // WS-B1 phase 1 — PR creation is opt-in per project (off by default)

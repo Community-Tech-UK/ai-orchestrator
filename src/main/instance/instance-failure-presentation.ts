@@ -50,7 +50,7 @@ const LOST_SESSION = 'That session does not exist any more.';
 /** What the presenter can tell from the error itself: a stop, a signed-out provider, or a code it knows. */
 function codeOf(error: unknown, detail: string): string | undefined {
   if (isAbortError(error)) return 'cancelled';
-  // Read from the words, not the error's class: the text also arrives from a worker computer or the spawn worker.
+  // Read from the words, not the error's class: the text also arrives from a worker computer.
   if (isProviderAuthenticationError(error) || detectAuthFailureSignal(detail)) return 'auth';
   const code = (error as { code?: unknown } | null | undefined)?.code;
   return typeof code === 'string' ? code : undefined;

@@ -340,7 +340,6 @@ describe('abrupt restart recovery integration', () => {
       teardownBootstrap: async () => undefined,
       flushObservability: async () => undefined,
       runCleanupRegistry: async () => undefined,
-      stopCliSpawnWorker: async () => undefined,
       killOrphanedCliProcesses: async () => undefined,
     });
     startGracefulQuitFlow({

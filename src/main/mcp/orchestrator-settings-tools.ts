@@ -621,7 +621,6 @@ function inferCategory(key: keyof AppSettings): string {
     key === 'projectPluginTrust' ||
     key.startsWith('chromeDevtools') ||
     key === 'detectDegradedAdapterOutput' ||
-    key === 'enableSpawnWorkerOffload' ||
     key === 'toolLoopAutoInterrupt' ||
     key === 'approvalAdjudicationEnabled' ||
     key === 'transcriptVirtualization'

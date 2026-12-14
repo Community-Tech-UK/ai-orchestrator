@@ -17,7 +17,6 @@ export interface HarnessShutdownDependencies {
   teardownBootstrap: () => void | Promise<void>;
   flushObservability: () => void | Promise<void>;
   runCleanupRegistry: () => void | Promise<void>;
-  stopCliSpawnWorker: () => void | Promise<void>;
   killOrphanedCliProcesses: () => void | Promise<void>;
 }
 
@@ -81,14 +80,8 @@ export function createHarnessShutdownOperations(
         handler: dependencies.runCleanupRegistry,
       },
       {
-        name: 'stop-cli-spawn-worker',
-        priority: ShutdownPriority.FINAL_CLEANUP + 1,
-        budgetMs: 3000,
-        handler: dependencies.stopCliSpawnWorker,
-      },
-      {
         name: 'kill-orphaned-cli-processes',
-        priority: ShutdownPriority.FINAL_CLEANUP + 2,
+        priority: ShutdownPriority.FINAL_CLEANUP + 1,
         budgetMs: 4000,
         handler: dependencies.killOrphanedCliProcesses,
       },

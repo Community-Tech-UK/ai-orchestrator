@@ -12,8 +12,6 @@ vi.mock('./claude-transcript-registry', () => ({
   readLastClaudeCostState: () => ({ totalCostUSD: transcript.totalCostUSD }),
 }));
 import { ClaudeCliAdapter } from './claude-cli-adapter';
-import { CliAdapterWorkerProxy } from '../spawn-worker/cli-adapter-worker-proxy';
-import type { CliSpawnGatewayPort } from '../spawn-worker/cli-spawn-worker-gateway';
 
 function child(pid: number): ChildProcess {
   return Object.assign(new EventEmitter(), { pid, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), exitCode: null }) as unknown as ChildProcess;
@@ -47,28 +45,5 @@ describe('Claude adapter dollar-only seed', () => {
     const response2 = await turn2;
     expect(response2.usage?.cost).toBeCloseTo(0.25);
     expect(response2.usage?.byModel).toEqual([{ model: 'main', inputTokens: 100, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0.25 }]);
-  });
-});
-
-describe('worker proxy dollar-only seed', () => {
-  it('a resumed turn with a dollar-only seed books the dollar difference and no per-model running total', async () => {
-    let handler: Parameters<CliSpawnGatewayPort['registerInstance']>[1] | undefined;
-    const gateway: CliSpawnGatewayPort = {
-      registerInstance: (_id, next) => { handler = next; },
-      unregisterInstance: () => { handler = undefined; },
-      spawnInstance: async () => { handler?.spawned?.(123); return { pid: 123 }; },
-      writeStdin: async () => undefined,
-      sendSignal: vi.fn(),
-      terminate: vi.fn(async () => { handler?.exited?.(null, 'SIGKILL'); }),
-    };
-    const proxy = new CliAdapterWorkerProxy({ instanceId: 'seed-gap', gateway,
-      options: { workingDirectory: '/tmp', model: 'haiku', sessionId: 'parent', resume: true } });
-    const complete = vi.fn();
-    proxy.on('complete', complete);
-    await proxy.spawn();
-    await proxy.sendInput('next');
-    handler?.stdout?.(`${JSON.stringify({ type: 'result', total_cost_usd: 10.5, usage: { input_tokens: 10, output_tokens: 1 }, modelUsage: runningTotals })}\n`);
-    expect(complete.mock.calls[0]?.[0].usage.cost).toBeCloseTo(0.5);
-    expect(complete.mock.calls[0]?.[0].usage.byModel).toBeUndefined();
   });
 });

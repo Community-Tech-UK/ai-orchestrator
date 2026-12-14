@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BUILTIN_AGENTS } from '../../../../shared/types/agent.types';
 import { createClaudeAdapter, type CliAdapter, type UnifiedSpawnOptions } from '../../../cli/adapters/adapter-factory';
-import { buildWorkerArgs } from '../../../cli/spawn-worker/cli-adapter-worker-args';
 import { InstanceSpawnPreflightChain } from '../instance-spawn-preflight-chain';
 import { buildToolPermissionConfig } from '../tool-permission-config';
 import { resolveSpawnReasoningEffort } from '../reasoning-effort-resolution';
@@ -50,22 +49,17 @@ describe('warm admission with production tool permissions', () => {
 });
 
 describe('warm admission to Claude process arguments', () => {
-  it.each(['adapter', 'worker'] as const)('uses the same default denials for warm and cold %s launches', (route) => {
+  it('uses the same default denials for warm and cold launches', () => {
     const build = BUILTIN_AGENTS.find((agent) => agent.id === 'build')!;
     const permissions = buildToolPermissionConfig(build.permissions, { allowedToolsPolicy: 'allow-all' });
     const warm: UnifiedSpawnOptions = { workingDirectory: '/tmp/project', reasoningEffort: resolveSpawnReasoningEffort({}, 'claude') };
     const denials = (options: UnifiedSpawnOptions) => {
-      let args: string[];
-      if (route === 'worker') {
-        args = buildWorkerArgs(options, null);
-      } else {
-        const adapter = createClaudeAdapter(options) as unknown as {
-          cachedCliStatus: { available: boolean; version: string };
-          buildArgs(message: { role: 'user'; content: string }): string[];
-        };
-        adapter.cachedCliStatus = { available: true, version: '2.1.296' };
-        args = adapter.buildArgs({ role: 'user', content: 'test' });
-      }
+      const adapter = createClaudeAdapter(options) as unknown as {
+        cachedCliStatus: { available: boolean; version: string };
+        buildArgs(message: { role: 'user'; content: string }): string[];
+      };
+      adapter.cachedCliStatus = { available: true, version: '2.1.296' };
+      const args = adapter.buildArgs({ role: 'user', content: 'test' });
       return args[args.indexOf('--disallowedTools') + 1].split(',');
     };
     const warmDenials = denials(warm);

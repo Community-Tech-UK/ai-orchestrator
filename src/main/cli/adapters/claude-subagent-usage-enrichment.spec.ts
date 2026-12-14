@@ -117,7 +117,7 @@ describe('Claude helper model and start details on the final sample', () => {
     expect(broken.flush()).toEqual([expect.objectContaining({ final: true, finalContextTokens: 900 })]);
   });
 
-  it('is wired through the host helpers used by the adapter and the worker proxy', () => {
+  it('is wired through the host helpers the adapter uses', () => {
     meta('a1', { requestShape: 'background', spawnDepth: 1 });
     const host = new EventEmitter();
     const seen = vi.fn();

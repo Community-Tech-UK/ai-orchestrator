@@ -662,12 +662,6 @@ export interface AppSettings
   approvalAdjudicationEnabled: boolean;
 
   /**
-   * D4 — offload local Claude/Gemini child-process stdio handling from the
-   * Electron main thread to the CLI spawn worker. Default off while the pilot
-   * path is validated in production.
-   */
-  enableSpawnWorkerOffload: boolean;
-  /**
    * Project plugin execution trust map keyed by canonical project root.
    * Missing roots default to `ask`, which surfaces manifest metadata but does
    * not import project plugin code until trust is granted.

@@ -3,7 +3,6 @@ import { ProviderRuntimeService, type ProviderRuntimeAdapterCreator } from './pr
 import { ClaudeCliAdapter } from '../cli/adapters/claude-cli-adapter';
 import type { CliAdapter, UnifiedSpawnOptions } from '../cli/adapters/adapter-factory';
 import type { CliCapabilities, CliStatus } from '../cli/adapters/base-cli-adapter';
-import { DEFAULT_SETTINGS } from '../../shared/types/settings.types';
 import {
   _resetHardenedModeScopingForTesting,
   setInstanceHardened,
@@ -63,10 +62,6 @@ describe('ProviderRuntimeService adapter creation', () => {
 
   beforeEach(() => _resetHardenedModeScopingForTesting());
   afterEach(() => _resetHardenedModeScopingForTesting());
-
-  it('adds a default-off settings flag', () => {
-    expect(DEFAULT_SETTINGS.enableSpawnWorkerOffload).toBe(false);
-  });
 
   it.each<{ name: string; options: UnifiedSpawnOptions }>([
     { name: 'ordinary Claude', options: { workingDirectory: '/repo', instanceId: 'inst-1' } },

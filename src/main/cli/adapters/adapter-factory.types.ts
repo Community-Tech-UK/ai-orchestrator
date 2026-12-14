@@ -18,7 +18,6 @@ import type { OpenAICompatibleChatAdapter } from './openai-compatible-chat-adapt
 import type { AcpCliAdapter } from './acp-cli-adapter';
 import type { RemoteCliAdapter } from './remote-cli-adapter';
 import type { RemoteLocalModelAdapter } from './remote-local-model-adapter';
-import type { CliAdapterWorkerProxy } from '../spawn-worker/cli-adapter-worker-proxy';
 import type { InstanceLaunchMode } from '../../../shared/types/instance.types';
 import type { BrowserGatewayMcpConfigOptions } from '../../browser-gateway/browser-mcp-config';
 import type { ComputerUseMcpConfigOptions } from '../../desktop-gateway/desktop-mcp-config';
@@ -238,5 +237,4 @@ export type CliAdapter =
   | OpenAICompatibleChatAdapter
   | AcpCliAdapter
   | RemoteCliAdapter
-  | RemoteLocalModelAdapter
-  | CliAdapterWorkerProxy;
+  | RemoteLocalModelAdapter;

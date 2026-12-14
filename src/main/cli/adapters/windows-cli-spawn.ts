@@ -51,7 +51,7 @@ export interface ResolvedSpawn {
 /**
  * One-shot Windows launcher resolution (no caching) for callers that spawn
  * directly rather than through {@link BaseCliAdapter.resolveSpawnTarget} — e.g.
- * the spawn-worker offload thread. On win32 + shell it maps the shim to a
+ * the OpenCode and Copilot helper commands. On win32 + shell it maps the shim to a
  * directly-spawnable launcher with `shell:false`; off-Windows / shell-false, or
  * on any resolution failure, it preserves the original shell-shim spawn.
  */

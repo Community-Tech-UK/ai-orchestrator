@@ -220,7 +220,6 @@ const ALLOWLIST: Record<string, number> = {
   // copilot/copilot-stream-events.ts.
   'src/main/cli/adapters/copilot-cli-adapter.ts': 1155,
   'src/main/cli/adapters/cursor-cli-adapter.ts': 1083,
-  'src/main/cli/adapters/gemini-cli-adapter.ts': 892,
   // Main process — chats
   'src/main/chats/chat-service.ts': 1100,
 'src/renderer/app/features/dashboard/dashboard.component.ts': 730,

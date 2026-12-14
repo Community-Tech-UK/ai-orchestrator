@@ -1,10 +1,3 @@
-import { Worker } from "node:worker_threads";
-import { resolve } from "node:path";
-import {
-  CliSpawnWorkerGateway,
-  type CliSpawnWorkerLike,
-} from "../spawn-worker/cli-spawn-worker-gateway";
-import { CliAdapterWorkerProxy } from "../spawn-worker/cli-adapter-worker-proxy";
 import { spawn } from "node:child_process";
 import type { CliResponse } from "./base-cli-adapter";
 import type { Instance } from "../../../shared/types/instance.types";
@@ -303,7 +296,6 @@ describe("independent direct cancellation boundaries", () => {
   });
 });
 
-import { parseWorkerOutput } from "../spawn-worker/cli-adapter-worker-output";
 describe("independent measured counter authority", () => {
   it("keeps positive native cache buckets authoritative in direct budget-stop parsing", () => {
     const adapter = new ClaudeCliAdapter({ model: "claude-opus-5" });
@@ -322,27 +314,6 @@ describe("independent measured counter authority", () => {
     );
     expect(response.usage).toMatchObject({
       inputTokens: 0,
-      outputTokens: 0,
-      cacheReadTokens: 40,
-      cacheWriteTokens: 0,
-    });
-  });
-  it("keeps measured native output zero rather than replacing it with text estimate in worker parsing", () => {
-    const native = {
-      ...result,
-      usage: {
-        input_tokens: 100,
-        output_tokens: 0,
-        cache_read_input_tokens: 40,
-        cache_creation_input_tokens: 0,
-      },
-    };
-    const response = parseWorkerOutput(
-      [paid, native].map((frame) => JSON.stringify(frame)).join("\n"),
-      "fixture",
-    );
-    expect(response.usage).toMatchObject({
-      inputTokens: 100,
       outputTokens: 0,
       cacheReadTokens: 40,
       cacheWriteTokens: 0,
@@ -383,134 +354,15 @@ describe("direct resident idle failure ownership", () => {
 });
 
 describe("native error results without a separate error frame", () => {
-  it.each(["direct", "worker"])(
-    "rejects a paid error result once (%s)",
-    async (route) => {
-      vi.stubEnv("AIO_COST_ATTRIBUTION", "0");
-      const gateway =
-        route === "worker"
-          ? new CliSpawnWorkerGateway({
-              workerFactory: () =>
-                new Worker(
-                  resolve(
-                    "dist/main/cli/spawn-worker/cli-spawn-worker-main.js",
-                  ),
-                ) as CliSpawnWorkerLike,
-            })
-          : undefined;
-      const adapter = gateway
-        ? new CliAdapterWorkerProxy({
-            instanceId: "result-only-fixture",
-            options: {
-              workingDirectory: process.cwd(),
-              model: "claude-opus-5",
-            },
-            gateway,
-          })
-        : create([paid, result]).adapter;
-      if (gateway) {
-        vi.spyOn(
-          adapter as unknown as { command(): string },
-          "command",
-        ).mockReturnValue(process.execPath);
-        const chunk =
-          [paid, result].map((frame) => JSON.stringify(frame)).join("\n") +
-          "\n";
-        vi.spyOn(
-          adapter as unknown as { buildArgs(): string[] },
-          "buildArgs",
-        ).mockReturnValue([
-          "-e",
-          `process.stdin.once('data',()=>{process.stdout.write(${JSON.stringify(chunk)},()=>process.exit(1));});process.stdin.resume();`,
-        ]);
-      }
-      const rows: CostAttributionRecord[] = [];
-      const stop = subscribeCostAttribution((row) => rows.push(row));
-      try {
-        const actual = await sendAbortableReviewerMessage(
-          adapter,
-          { role: "user", content: "Disposable error result" },
-          new AbortController().signal,
-          undefined,
-          {
-            purpose: "cross-model-review",
-            provider: "claude",
-            model: "claude-opus-5",
-          },
-        ).then(
-          (response) => ({ response, error: undefined }),
-          (error) => ({ response: undefined, error }),
-        );
-        expect(actual.response).toBeUndefined();
-        expect(actual.error).toBeInstanceOf(Error);
-        expect(rows).toHaveLength(1);
-        expect(rows[0]).toMatchObject({
-          outcome: "error",
-          costSource: "provider",
-          costKnown: true,
-          usage: {
-            cost: 0.25,
-            inputTokens: 100,
-            outputTokens: 10,
-            cacheReadTokens: 20,
-            cacheWriteTokens: 5,
-          },
-        });
-      } finally {
-        stop();
-        await adapter.terminate(false);
-        await gateway?.close();
-      }
-    },
-    10000,
-  );
-});
-
-describe("worker stdin acknowledgement failure after paid output", () => {
-  it("rejects with the observed bill and removes observers after closure", async () => {
+  it("rejects a paid error result once", async () => {
     vi.stubEnv("AIO_COST_ATTRIBUTION", "0");
-    const gateway = new CliSpawnWorkerGateway({
-      workerFactory: () =>
-        new Worker(
-          resolve("dist/main/cli/spawn-worker/cli-spawn-worker-main.js"),
-        ) as CliSpawnWorkerLike,
-    });
-    const adapter = new CliAdapterWorkerProxy({
-      instanceId: "paid-write-failure",
-      options: { workingDirectory: process.cwd(), model: "claude-opus-5" },
-      gateway,
-    });
-    vi.spyOn(
-      adapter as unknown as { command(): string },
-      "command",
-    ).mockReturnValue(process.execPath);
-    const chunk =
-      [paid, result].map((frame) => JSON.stringify(frame)).join("\n") + "\n";
-    vi.spyOn(
-      adapter as unknown as { buildArgs(): string[] },
-      "buildArgs",
-    ).mockReturnValue([
-      "-e",
-      `process.stdin.once('data',()=>{process.stdout.write(${JSON.stringify(chunk)});setInterval(()=>{},1000);});process.stdin.resume();`,
-    ]);
-    let reportCost!: () => void;
-    const nativeCost = new Promise<void>((resolve) => {
-      reportCost = resolve;
-    });
-    const onCost = () => reportCost();
-    adapter.on("cost", onCost);
-    const write = gateway.writeStdin.bind(gateway);
-    vi.spyOn(gateway, "writeStdin").mockImplementation(async (...args) => {
-      await write(...args);
-      await nativeCost;
-      throw new Error("Fixture stdin acknowledgement lost");
-    });
+    const { adapter } = create([paid, result]);
     const rows: CostAttributionRecord[] = [];
     const stop = subscribeCostAttribution((row) => rows.push(row));
     try {
-      const error = await sendAbortableReviewerMessage(
+      const actual = await sendAbortableReviewerMessage(
         adapter,
-        { role: "user", content: "Disposable paid write" },
+        { role: "user", content: "Disposable error result" },
         new AbortController().signal,
         undefined,
         {
@@ -518,107 +370,28 @@ describe("worker stdin acknowledgement failure after paid output", () => {
           provider: "claude",
           model: "claude-opus-5",
         },
-      ).catch((error) => error);
-      expect(error.message).toBe("Fixture stdin acknowledgement lost");
-      expect(error.partialUsage).toMatchObject({
-        cost: 0.25,
-        inputTokens: 100,
-        outputTokens: 10,
-        cacheReadTokens: 20,
-        cacheWriteTokens: 5,
-      });
+      ).then(
+        (response) => ({ response, error: undefined }),
+        (error) => ({ response: undefined, error }),
+      );
+      expect(actual.response).toBeUndefined();
+      expect(actual.error).toBeInstanceOf(Error);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({
         outcome: "error",
-        costKnown: true,
         costSource: "provider",
-        usage: { cost: 0.25 },
+        costKnown: true,
+        usage: {
+          cost: 0.25,
+          inputTokens: 100,
+          outputTokens: 10,
+          cacheReadTokens: 20,
+          cacheWriteTokens: 5,
+        },
       });
-      for (const event of ["usage", "complete", "error", "exit"])
-        expect(adapter.listenerCount(event)).toBe(0);
     } finally {
       stop();
-      adapter.off("cost", onCost);
       await adapter.terminate(false);
-      await gateway.close();
-    }
-  }, 10000);
-});
-
-describe("worker pending-spawn input fence", () => {
-  it("never writes the cancelled prompt after the accepted spawn finishes", async () => {
-    vi.stubEnv("AIO_COST_ATTRIBUTION", "0");
-    const gateway = new CliSpawnWorkerGateway({
-      workerFactory: () =>
-        new Worker(
-          resolve("dist/main/cli/spawn-worker/cli-spawn-worker-main.js"),
-        ) as CliSpawnWorkerLike,
-    });
-    const adapter = new CliAdapterWorkerProxy({
-      instanceId: "held-spawn-input",
-      options: { workingDirectory: process.cwd() },
-      gateway,
-    });
-    vi.spyOn(
-      adapter as unknown as { command(): string },
-      "command",
-    ).mockReturnValue(process.execPath);
-    vi.spyOn(
-      adapter as unknown as { buildArgs(): string[] },
-      "buildArgs",
-    ).mockReturnValue([
-      "-e",
-      "process.on('SIGINT',()=>{});process.stderr.write('fixture-ready');process.stdin.resume();setInterval(()=>{},1000);",
-    ]);
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const spawn = gateway.spawnInstance.bind(gateway);
-    vi.spyOn(gateway, "spawnInstance").mockImplementation(async (request) => {
-      const result = await spawn(request);
-      await held;
-      return result;
-    });
-    const writes = vi.spyOn(gateway, "writeStdin");
-    const ready = vi.fn();
-    adapter.on("stderr", ready);
-    const rows: CostAttributionRecord[] = [];
-    const stop = subscribeCostAttribution((row) => rows.push(row));
-    const abort = new AbortController();
-    let sent!: Promise<unknown>;
-    const send = adapter.sendMessage.bind(adapter);
-    vi.spyOn(adapter, "sendMessage").mockImplementation((message) => {
-      const pending = send(message);
-      sent = pending;
-      return pending;
-    });
-    try {
-      const caller = sendAbortableReviewerMessage(
-        adapter,
-        { role: "user", content: "Cancelled before stdin" },
-        abort.signal,
-        undefined,
-        { purpose: "cross-model-review", provider: "claude" },
-      ).catch((error) => error);
-      await vi.waitFor(() => expect(ready).toHaveBeenCalled(), {
-        timeout: 5000,
-      });
-      abort.abort();
-      expect((await caller).message).toBe("Review cancelled");
-      release();
-      await sent.catch(() => undefined);
-      await Promise.resolve();
-      expect(writes).not.toHaveBeenCalled();
-      expect(rows).toHaveLength(0);
-      expect(adapter.listenerCount("usage")).toBe(0);
-      expect(adapter.listenerCount("complete")).toBe(0);
-    } finally {
-      release();
-      stop();
-      adapter.off("stderr", ready);
-      await adapter.terminate(false);
-      await gateway.close();
     }
   }, 10000);
 });

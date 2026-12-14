@@ -278,7 +278,6 @@ export const SETTING_SURFACING = {
   // and the notification-centre "Turn on auto-interrupt" action (N2).
   toolLoopAutoInterrupt: 'bespoke',
   approvalAdjudicationEnabled: 'internal',
-  enableSpawnWorkerOffload: 'internal',
   projectPluginTrust: 'internal',
   // A checkbox on the source-control panel, which is not a settings tab —
   // `source-control-repo-actions.component.ts` `onTogglePrCreation`.

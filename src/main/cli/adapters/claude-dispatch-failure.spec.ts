@@ -1,11 +1,4 @@
-import { Worker } from "node:worker_threads";
-import { resolve } from "node:path";
-import {
-  CliSpawnWorkerGateway,
-  type CliSpawnWorkerLike,
-} from "../spawn-worker/cli-spawn-worker-gateway";
 import { spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi, afterEach } from "vitest";
@@ -18,7 +11,6 @@ vi.mock("../../logging/logger", () => ({
   }),
 }));
 import { ClaudeCliAdapter } from "./claude-cli-adapter";
-import { CliAdapterWorkerProxy } from "../spawn-worker/cli-adapter-worker-proxy";
 import { InputFormatter } from "../input-formatter";
 import { sendAbortableReviewerMessage } from "../../review/review-execution-host";
 import {
@@ -120,7 +112,7 @@ async function run(
     stop();
   }
 }
-describe("actual direct and worker dispatch failure boundaries", () => {
+describe("actual direct dispatch failure boundaries", () => {
   it("normal real direct child books the same native paid receipt successfully", async () => {
     vi.stubEnv("AIO_COST_ATTRIBUTION", "0");
     const f = fixture([paid, result], false);
@@ -137,39 +129,6 @@ describe("actual direct and worker dispatch failure boundaries", () => {
       await f.adapter.terminate(false);
     }
   });
-  it("does not book a real compiled-worker nonexistent-CWD spawn refusal", async () => {
-    vi.stubEnv("AIO_COST_ATTRIBUTION", "0");
-    const gateway = new CliSpawnWorkerGateway({
-      workerFactory: () =>
-        new Worker(
-          resolve("dist/main/cli/spawn-worker/cli-spawn-worker-main.js"),
-        ) as CliSpawnWorkerLike,
-    });
-    const adapter = new CliAdapterWorkerProxy({
-      instanceId: "real-spawn-refusal",
-      options: {
-        workingDirectory: join(
-          tmpdir(),
-          "aio-dispatch-gate-definitely-absent-directory",
-        ),
-      },
-      gateway,
-    });
-    vi.spyOn(
-      adapter as unknown as { command(): string },
-      "command",
-    ).mockReturnValue(process.execPath);
-    const writes = vi.spyOn(gateway, "writeStdin");
-    try {
-      const actual = await run(adapter, "Undispatched actual worker spawn");
-      expect.soft(writes).not.toHaveBeenCalled();
-      expect(actual.rows).toHaveLength(0);
-    } finally {
-      await adapter.terminate(false);
-      await gateway.close();
-    }
-  }, 10000);
-
   it("retains paid native evidence and closes owned direct child after send ACK failure", async () => {
     vi.stubEnv("AIO_COST_ATTRIBUTION", "0");
     const f = fixture([paid, result]);
@@ -289,42 +248,6 @@ describe("actual direct and worker dispatch failure boundaries", () => {
       expect(f.adapter.isRunning()).toBe(false);
     } finally {
       await f.adapter.terminate(false);
-    }
-  });
-  it("does not book real worker attachment formatting refusal before spawn", async () => {
-    vi.stubEnv("AIO_COST_ATTRIBUTION", "0");
-    const dir = mkdtempSync(join(tmpdir(), "aio-review-format-"));
-    const file = join(dir, "ordinary-file");
-    writeFileSync(file, "fixture");
-    const gateway = {
-      registerInstance: vi.fn(),
-      unregisterInstance: vi.fn(),
-      spawnInstance: vi.fn(),
-      writeStdin: vi.fn(),
-      terminate: vi.fn(),
-      sendSignal: vi.fn(),
-    };
-    const adapter = new CliAdapterWorkerProxy({
-      instanceId: "format-refusal-probe",
-      options: { workingDirectory: file },
-      gateway,
-    });
-    try {
-      const actual = await run(adapter, "Undispatched formatting", {
-        attachments: [
-          {
-            type: "text/plain",
-            name: "fixture.txt",
-            data: "Zml4dHVyZQ==",
-            size: 7,
-          },
-        ],
-      });
-      expect.soft(gateway.spawnInstance).not.toHaveBeenCalled();
-      expect.soft(actual.rows).toHaveLength(0);
-    } finally {
-      await adapter.terminate(false);
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

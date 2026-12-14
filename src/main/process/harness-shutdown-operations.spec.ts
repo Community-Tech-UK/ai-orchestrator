@@ -17,7 +17,6 @@ function dependencies(order: string[]) {
     teardownBootstrap: step('bootstrap-teardown'),
     flushObservability: step('flush-observability'),
     runCleanupRegistry: step('cleanup-registry'),
-    stopCliSpawnWorker: step('stop-cli-spawn-worker'),
     killOrphanedCliProcesses: step('kill-orphaned-cli-processes'),
   };
 }

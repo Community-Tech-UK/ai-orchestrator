@@ -16,13 +16,12 @@ describe('follow-up settings switches', () => {
     expect(SETTINGS_METADATA.find((row) => row.key === key)?.requiresRestart).not.toBe(true);
   });
 
-  it('preserves defaults and the other three switches existing surfaces', () => {
+  it('preserves defaults and the existing surfaces of the other switches', () => {
     expect(DEFAULT_SETTINGS.injectRepoMap).toBe(true);
     expect(DEFAULT_SETTINGS.transcriptVirtualization).toBe(false);
     expect(SETTING_SURFACING.detectDegradedAdapterOutput).toBe('internal');
-    expect(SETTING_SURFACING.enableSpawnWorkerOffload).toBe('internal');
     expect(SETTING_SURFACING.toolLoopAutoInterrupt).toBe('bespoke');
-    expect(SETTINGS_METADATA.some((row) => row.key === 'detectDegradedAdapterOutput' || row.key === 'enableSpawnWorkerOffload' || row.key === 'toolLoopAutoInterrupt')).toBe(false);
+    expect(SETTINGS_METADATA.some((row) => row.key === 'detectDegradedAdapterOutput' || row.key === 'toolLoopAutoInterrupt')).toBe(false);
     expect(SETTINGS_METADATA.find((row) => row.key === 'transcriptVirtualization')?.stage).toBe('experimental');
   });
 });

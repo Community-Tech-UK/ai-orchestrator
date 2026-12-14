@@ -14,8 +14,8 @@
  * or failed sessions that only needed more time. This monitor lets those
  * watchdogs stretch their thresholds while the host is overloaded.
  *
- * Electron-free (node:os only) so it is safe to import from CLI adapters that
- * also run inside spawn-worker processes.
+ * Electron-free (node:os only) so CLI adapters can import it without pulling
+ * in Electron.
  */
 
 import os from 'node:os';

@@ -209,7 +209,7 @@ describe('resolveWindowsCliLauncher', () => {
   });
 });
 
-describe('resolveWindowsSpawn (one-shot, used by the offload worker)', () => {
+describe('resolveWindowsSpawn (one-shot, for callers that spawn directly)', () => {
   const originalPlatform = process.platform;
   const setPlatform = (p: string) =>
     Object.defineProperty(process, 'platform', { value: p, configurable: true });
