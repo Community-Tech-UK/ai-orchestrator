@@ -20,6 +20,9 @@ export function quotaEvidenceFromSnapshot(snapshot: ProviderQuotaSnapshot | null
   let fiveHourPct: number | null = null;
   let weeklyPct: number | null = null;
   let weeklyResetsAt: number | null = null;
+  // Latest reset among the applicable weekly windows that are spent: the account has no weekly usage until all of them
+  // reset. `undefined` while none is spent; null once a spent window's reset is unknown, which makes the whole answer unknown.
+  let spentWeeklyResetsAt: number | null | undefined;
   let allowancePct: number | null = null;
   let compensationPct: number | null = null;
   for (const window of snapshot.windows) {
@@ -42,8 +45,15 @@ export function quotaEvidenceFromSnapshot(snapshot: ProviderQuotaSnapshot | null
       if (window.resetsAt !== null) {
         weeklyResetsAt = weeklyResetsAt === null ? window.resetsAt : Math.min(weeklyResetsAt, window.resetsAt);
       }
+      if (pct >= 100 && spentWeeklyResetsAt !== null) {
+        spentWeeklyResetsAt = window.resetsAt === null ? null : Math.max(spentWeeklyResetsAt ?? window.resetsAt, window.resetsAt);
+      }
     }
   }
+
+  // A spent weekly window's own reset is the time that matters (unknown when it has none); the soonest reset of any
+  // applicable window is only a tie-break while none is spent.
+  if (spentWeeklyResetsAt !== undefined) weeklyResetsAt = spentWeeklyResetsAt;
 
   // Granted compensation is free allowance after a plan/monthly cap is spent.
   // It is not purchased credits, and a spent compensation bucket must never

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ProviderQuotaService, clearElapsedQuotaWindows, type ProviderQuotaProbe } from './provider-quota-service';
+import { liveTestClaudeSnapshot } from './provider-quota/live-test-claude-snapshot';
 import type {
   ProviderId,
   ProviderQuotaAlert,
@@ -772,6 +773,202 @@ describe('ProviderQuotaService', () => {
       svc.startIdleRefresh(0);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(probe.calls).toBe(0);
+    });
+  });
+  describe('live-test pinned snapshot', () => {
+    it('holds the pinned figures against a probe, adapter telemetry and a cli-not-installed marker', async () => {
+      const probe = new FakeProbe('claude', makeSnapshot('claude', 5, 100));
+      svc.registerProbe(probe);
+      svc.setCliInstalledCheck(async () => false);
+      svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 77, 100));
+      expect(svc.isLiveTestPinned('claude')).toBe(true);
+
+      const answer = await svc.refresh('claude', null, { force: true });
+      svc.ingestFromAdapter('claude', makeIngest('claude', 1, 100));
+
+      expect(answer?.windows[0].used).toBe(77);
+      expect(svc.getSnapshot('claude')?.windows[0].used).toBe(77);
+      expect(probe.calls).toBe(0);
+    });
+
+    it('a refresh already waiting on CLI detection answers with a pin set meanwhile, installed or not', async () => {
+      for (const installed of [false, true]) {
+        svc._resetForTesting();
+        const probe = new FakeProbe('claude', makeSnapshot('claude', 5, 100));
+        svc.registerProbe(probe);
+        let resolveInstalled: ((installed: boolean) => void) | undefined;
+        svc.setCliInstalledCheck(() => new Promise<boolean>((resolve) => { resolveInstalled = resolve; }));
+
+        const pending = svc.refreshProviderFamily('claude');
+        await vi.waitFor(() => expect(resolveInstalled).toBeTypeOf('function'));
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 68, 100));
+        resolveInstalled!(installed);
+        const answer = await pending;
+
+        expect(answer?.cliNotInstalled, `installed: ${installed}`).toBeUndefined();
+        expect(answer?.windows[0].used, `installed: ${installed}`).toBe(68);
+        expect(svc.getSnapshot('claude')?.windows[0].used, `installed: ${installed}`).toBe(68);
+        // Detection finishing after the pin must not start a real probe.
+        expect(probe.calls, `installed: ${installed}`).toBe(0);
+      }
+    });
+
+    it('a probe already in flight answers with a pin set meanwhile, whether it succeeds, fails or has no reading', async () => {
+      for (const outcome of ['succeeds', 'fails', 'no reading'] as const) {
+        svc._resetForTesting();
+        let settle!: () => void;
+        const gate = new Promise<void>((resolve) => { settle = resolve; });
+        svc.registerProbe({
+          provider: 'claude',
+          probe: async () => {
+            await gate;
+            if (outcome === 'fails') throw new Error('usage endpoint said no');
+            return outcome === 'no reading' ? null : makeSnapshot('claude', 5, 100);
+          },
+        });
+
+        const pending = svc.refresh('claude', null, { force: true });
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 68, 100));
+        settle();
+        const answer = await pending;
+
+        expect(answer?.windows[0].used, outcome).toBe(68);
+        expect(svc.getSnapshot('claude')?.windows[0].used, outcome).toBe(68);
+      }
+    });
+
+    it('a transient probe failure after a pin is set meanwhile does not retry the real probe', async () => {
+      let settle!: () => void;
+      const gate = new Promise<void>((resolve) => { settle = resolve; });
+      let calls = 0;
+      svc.registerProbe({
+        provider: 'claude',
+        probe: async () => {
+          calls++;
+          await gate;
+          throw Object.assign(new Error('Service unavailable'), { status: 503 });
+        },
+      });
+
+      const pending = svc.refresh('claude', null, { force: true });
+      await vi.waitFor(() => expect(calls).toBe(1));
+      svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 68, 100));
+      settle();
+      const answer = await pending;
+
+      expect(calls).toBe(1);
+      expect(answer?.windows[0].used).toBe(68);
+      expect(svc.getSnapshot('claude')?.windows[0].used).toBe(68);
+    });
+
+    it('a pin set meanwhile wins over a Claude probe re-registered during detection or the probe', async () => {
+      for (const waitOn of ['detection', 'probe'] as const) {
+        svc._resetForTesting();
+        let settleProbe!: () => void;
+        const probeGate = new Promise<void>((resolve) => { settleProbe = resolve; });
+        let probeStarted = false;
+        svc.registerProbe({
+          provider: 'claude',
+          probe: async () => {
+            probeStarted = true;
+            await probeGate;
+            return makeSnapshot('claude', 5, 100);
+          },
+        });
+        let resolveInstalled: ((installed: boolean) => void) | undefined;
+        svc.setCliInstalledCheck(() => waitOn === 'detection'
+          ? new Promise<boolean>((resolve) => { resolveInstalled = resolve; })
+          : Promise.resolve(true));
+
+        const pending = svc.refreshProviderFamily('claude');
+        if (waitOn === 'detection') await vi.waitFor(() => expect(resolveInstalled).toBeTypeOf('function'));
+        else await vi.waitFor(() => expect(probeStarted).toBe(true));
+        svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 68, 100));
+        const replacement = new FakeProbe('claude', makeSnapshot('claude', 9, 100));
+        svc.registerProbe(replacement);
+        resolveInstalled?.(true);
+        settleProbe();
+        const answer = await pending;
+
+        expect(answer?.windows[0].used, waitOn).toBe(68);
+        expect(svc.getSnapshot('claude')?.windows[0].used, waitOn).toBe(68);
+        expect(replacement.calls, waitOn).toBe(0);
+      }
+    });
+
+    it('leaves other providers and pool-account snapshots free to change', () => {
+      svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 77, 100));
+      svc.ingestFromAdapter('codex', makeIngest('codex', 20, 100));
+      svc.ingestFromAdapter('claude', makeIngest('claude', 33, 100), 'header', 'acct-1');
+      expect(svc.getSnapshot('codex')?.windows[0].used).toBe(20);
+      expect(svc.getSnapshot('claude', 'acct-1')?.windows[0].used).toBe(33);
+      expect(svc.getSnapshot('claude')?.windows[0].used).toBe(77);
+    });
+
+    it('a second pin replaces the first and tells the renderer', () => {
+      const updated = vi.fn();
+      svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 77, 100));
+      svc.on('quota-updated', updated);
+      svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 10, 100));
+      expect(svc.getSnapshot('claude')?.windows[0].used).toBe(10);
+      expect(updated).toHaveBeenCalledTimes(1);
+    });
+
+    it('release drops the injected figures, asks the real probe, and lets writes through again', async () => {
+      const probe = new FakeProbe('claude', makeSnapshot('claude', 5, 100));
+      svc.registerProbe(probe);
+      svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 77, 100));
+
+      expect(svc.releaseLiveTestSnapshot('claude')).toBe(true);
+      // The injected windows are gone at once; the probe's answer follows.
+      expect(svc.getSnapshot('claude')?.windows).toEqual([]);
+      await vi.waitFor(() => expect(svc.getSnapshot('claude')?.windows[0]?.used).toBe(5));
+      expect(svc.isLiveTestPinned('claude')).toBe(false);
+
+      svc.ingestFromAdapter('claude', makeIngest('claude', 42, 100));
+      expect(svc.getSnapshot('claude')?.windows[0].used).toBe(42);
+    });
+
+    it('pinned figures raise no alert and leave real readings after release alerting as if never pinned', () => {
+      const hour = 60 * 60 * 1000;
+      const fixture = liveTestClaudeSnapshot({
+        seven_day: { utilization: 68, resets_at: new Date(Date.now() + 30 * hour).toISOString() },
+        limits: [{
+          kind: 'weekly_scoped', percent: 100, resets_at: new Date(Date.now() + 50 * hour).toISOString(),
+          scope: { model: { display_name: 'Fable' } },
+        }],
+      });
+      const alerts: string[] = [];
+      for (const event of ['quota-warning', 'quota-exhausted', 'quota-pacing-warning'] as const) {
+        svc.on(event, (alert: ProviderQuotaAlert) => alerts.push(`${event}:${alert.window.id}`));
+      }
+
+      svc.pinLiveTestSnapshot('claude', fixture);
+      expect(svc.getSnapshot('claude')?.windows.map(w => [w.id, w.used])).toEqual([
+        ['claude.weekly', 68], ['claude.weekly-fable', 100],
+      ]);
+      expect(alerts).toEqual([]);
+
+      svc.releaseLiveTestSnapshot('claude');
+      const { takenAt: _takenAt, source: _source, ...sameFigures } = fixture;
+      svc.ingestFromAdapter('claude', sameFigures);
+      expect(alerts).toEqual(expect.arrayContaining([
+        'quota-warning:claude.weekly', 'quota-exhausted:claude.weekly-fable', 'quota-pacing-warning:claude.weekly-fable',
+      ]));
+    });
+
+    it('release with nothing pinned changes nothing', () => {
+      svc.ingestFromAdapter('claude', makeIngest('claude', 12, 100));
+      expect(svc.releaseLiveTestSnapshot('claude')).toBe(false);
+      expect(svc.getSnapshot('claude')?.windows[0].used).toBe(12);
+    });
+
+    it('_resetForTesting forgets the pin', () => {
+      svc.pinLiveTestSnapshot('claude', makeSnapshot('claude', 77, 100));
+      svc._resetForTesting();
+      expect(svc.isLiveTestPinned('claude')).toBe(false);
+      svc.ingestFromAdapter('claude', makeIngest('claude', 3, 100));
+      expect(svc.getSnapshot('claude')?.windows[0].used).toBe(3);
     });
   });
 });

@@ -68,7 +68,13 @@ describe('quotaEvidenceFromSnapshot', () => {
     });
 
     it('still stops the model whose own allowance is spent', () => {
-      expect(quotaEvidenceFromSnapshot(claude(), 'claude-fable-5-2')).toMatchObject({ weeklyPct: 100, weeklyResetsAt: 9_000 });
+      expect(quotaEvidenceFromSnapshot(claude(), 'claude-fable-5-2')).toMatchObject({ weeklyPct: 100, weeklyResetsAt: 12_000 });
+    });
+
+    it('leaves the reset unknown when the spent allowance does not say when it resets, not the unspent window\'s', () => {
+      const unknownReset = snapshot({ provider: 'claude', windows: [window('claude.weekly', 68, 9_000), window('claude.weekly-fable', 100)] });
+      expect(quotaEvidenceFromSnapshot(unknownReset, 'claude-fable-5-2')).toMatchObject({ weeklyPct: 100, weeklyResetsAt: null });
+      expect(quotaEvidenceFromSnapshot(unknownReset, 'claude-opus-5-5')).toMatchObject({ weeklyPct: 68, weeklyResetsAt: 9_000 });
     });
 
     it('lets only the all-models window speak for the account when no model is given', () => {

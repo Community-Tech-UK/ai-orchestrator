@@ -105,6 +105,11 @@ export class ProviderQuotaService extends EventEmitter {
   /** When set, refresh() skips probing providers whose CLI is not installed. */
   private cliInstalledCheck: CliInstalledCheck | null = null;
   private pacingConfig: QuotaPacingConfig = { ...DEFAULT_QUOTA_PACING_CONFIG };
+  /**
+   * Live-test copies only (see `pinLiveTestSnapshot`): providers whose provider-level snapshot is held fixed, so no
+   * probe, adapter telemetry or marker can replace the figures a live check injected.
+   */
+  private liveTestPins = new Set<ProviderId>();
   private readonly handlePause = (): void => {
     this.isPaused = true;
     for (const aborter of this.activeAborters) aborter.abort();
@@ -227,6 +232,48 @@ export class ProviderQuotaService extends EventEmitter {
     this.storeSnapshot(provider, full, accountProfileId);
   }
 
+  /**
+   * Live-test copies only: store `snapshot` as the provider-level snapshot and hold it there. While pinned, refresh()
+   * answers with it without probing, and ingestFromAdapter() and every other write to that provider-level snapshot are
+   * ignored. Pool-account snapshots are not affected. Held in memory only, so stopping the copy ends it. The caller
+   * (the live-test IPC handler) is the only gate: it exists only in a verified live-test copy.
+   *
+   * The figures are published (display and routing read them) but are not real usage: they raise no warning,
+   * exhausted or pacing alert, and leave the alert and window-reset memory untouched, so after release the real
+   * readings alert exactly as if the fixture had never been set.
+   */
+  pinLiveTestSnapshot(provider: ProviderId, snapshot: ProviderQuotaSnapshot): void {
+    this.liveTestPins.add(provider);
+    this.snapshots.set(provider, snapshot);
+    this.emit('quota-updated', snapshot);
+  }
+
+  /**
+   * Undo `pinLiveTestSnapshot`: drop the injected figures, tell the renderer they are gone, then ask the real probe
+   * for fresh ones. Returns false when nothing was pinned. The "cleared" marker is published while the pin is still
+   * held, so listeners treat it as fixture data like the pin itself (see `isLiveTestPinned`).
+   */
+  releaseLiveTestSnapshot(provider: ProviderId): boolean {
+    if (!this.liveTestPins.has(provider)) return false;
+    const cleared: ProviderQuotaSnapshot = {
+      provider, takenAt: Date.now(), source: 'inferred', ok: false,
+      error: 'Live-test quota figures cleared', windows: [],
+    };
+    this.snapshots.set(provider, cleared);
+    this.emit('quota-updated', cleared);
+    this.liveTestPins.delete(provider);
+    void this.refresh(provider, null, { force: true });
+    return true;
+  }
+
+  /**
+   * While true, every provider-level `quota-updated` for `provider` is live-test fixture data (a pin, a replacement
+   * pin or the "cleared" marker), never a reading, so listeners that track real state changes skip those events.
+   */
+  isLiveTestPinned(provider: ProviderId): boolean {
+    return this.liveTestPins.has(provider);
+  }
+
   /** Active path: invoke the registered probe. `force` bypasses a probe's own throttle. */
   async refresh(
     provider: ProviderId,
@@ -238,6 +285,11 @@ export class ProviderQuotaService extends EventEmitter {
     }
 
     const probeKey = providerQuotaKey(provider, accountProfileId);
+    // A live-test pin can be set while this refresh waits (on CLI detection, the probe or a retry's backoff). Every
+    // wait rechecks it before anything else, including a probe re-registered meanwhile, so the answer is the pinned
+    // figures (never a marker or a missing reading) and no further real probe call starts.
+    const pinned = (): boolean => probeKey === provider && this.liveTestPins.has(provider);
+    if (pinned()) return this.getSnapshot(provider);
     const probe = this.probes.get(probeKey);
     if (!probe) {
       logger.debug(`No probe registered for ${probeKey}`);
@@ -258,6 +310,7 @@ export class ProviderQuotaService extends EventEmitter {
           error: err instanceof Error ? err.message : String(err),
         });
       }
+      if (pinned()) return this.getSnapshot(provider);
       if (this.probes.get(probeKey) !== probe) return null;
       if (!installed) {
         const notInstalled: ProviderQuotaSnapshot = {
@@ -270,7 +323,7 @@ export class ProviderQuotaService extends EventEmitter {
           windows: [],
         };
         this.storeSnapshot(provider, notInstalled, accountProfileId);
-        return notInstalled;
+        return this.getSnapshot(provider, accountProfileId);
       }
     }
 
@@ -278,7 +331,7 @@ export class ProviderQuotaService extends EventEmitter {
     this.activeAborters.add(ac);
     try {
       const result = await retryWithBackoff(
-        () => probe.probe({ signal: ac.signal, ...(opts.force ? { force: true } : {}) }),
+        async () => (pinned() ? null : probe.probe({ signal: ac.signal, ...(opts.force ? { force: true } : {}) })),
         {
           attempts: QUOTA_PROBE_ATTEMPTS,
           signal: ac.signal,
@@ -293,7 +346,9 @@ export class ProviderQuotaService extends EventEmitter {
           },
         },
       );
-      if (this.probes.get(probeKey) !== probe || result == null) return null;
+      if (pinned()) return this.getSnapshot(provider);
+      if (this.probes.get(probeKey) !== probe) return null;
+      if (result == null) return null;
       const full: ProviderQuotaSnapshot = {
         ...result,
         takenAt: result.takenAt > 0 ? result.takenAt : Date.now(),
@@ -301,6 +356,7 @@ export class ProviderQuotaService extends EventEmitter {
       this.storeSnapshot(provider, full, accountProfileId);
       return this.getSnapshot(provider, accountProfileId);
     } catch (err) {
+      if (pinned()) return this.getSnapshot(provider);
       if (this.probes.get(probeKey) !== probe) return null;
       if (ac.signal.aborted && (this.isPaused || getPauseCoordinator().isPaused())) {
         return null;
@@ -416,6 +472,7 @@ export class ProviderQuotaService extends EventEmitter {
     this.activeAborters.clear();
     for (const p of PROVIDERS) this.snapshots.set(p, null);
     this.accountSnapshots.clear();
+    this.liveTestPins.clear();
     const pauseCoordinator = getPauseCoordinator();
     pauseCoordinator.removeListener('pause', this.handlePause);
     pauseCoordinator.removeListener('resume', this.handleResume);
@@ -426,6 +483,7 @@ export class ProviderQuotaService extends EventEmitter {
 
   private storeSnapshot(provider: ProviderId, snapshot: ProviderQuotaSnapshot, accountProfileId?: string | null): void {
     const key = providerQuotaKey(provider, accountProfileId);
+    if (key === provider && this.liveTestPins.has(provider)) return;
     const previous = key === provider
       ? this.snapshots.get(provider) ?? null
       : this.accountSnapshots.get(key) ?? null;

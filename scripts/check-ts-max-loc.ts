@@ -133,6 +133,11 @@ const ALLOWLIST: Record<string, number> = {
   'scripts/check-ts-max-loc.ts': 757, // raised 706 -> 757 (2026-11-13): ceiling entries from the concurrent work streams in this tree
   // Raised 700 -> 704 for close_tab / close_matching RPC dispatch cases.
   'src/main/browser-gateway/browser-gateway-rpc-server.ts': 704,
+  // Crossed 700 on main with the LT-1318 shared-tab guard (cached read answers only after
+  // the extension confirms no other session holds the tab); allowlisted at its landed size.
+  'src/main/browser-gateway/browser-existing-tab-operations.ts': 707,
+  // Crossed 700 on main alongside the same LT-1318 work; allowlisted at its landed size.
+  'src/main/browser-gateway/browser-extension-command-store.ts': 704,
   // Health aggregator: one section per surface. Crossed 700 with the per-node
   // secret observation report; the mapping and warnings live in
   // browser-secret-observation-health.ts.

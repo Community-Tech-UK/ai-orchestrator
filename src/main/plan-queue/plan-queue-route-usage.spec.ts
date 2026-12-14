@@ -17,6 +17,7 @@ import type { AccountQuotaEvidence } from '../providers/account-pool/provider-ac
 import { ProviderAccountStore } from '../providers/account-pool/provider-account-store';
 import { parseCursorUsageSummaryPayload } from '../core/system/provider-quota/cursor-usage-summary-probe';
 import { parseGrokBillingPayload } from '../core/system/provider-quota/grok-billing-probe';
+import { liveTestClaudeSnapshot } from '../core/system/provider-quota/live-test-claude-snapshot';
 import { pickRouteChoice, planQueueRouteUsage, type PlanQueueRouteUsageDeps } from './plan-queue-route-usage';
 
 function profile(id: string, provider: ProviderAccountProfile['provider'], priority: number, overrides: Partial<ProviderAccountProfile> = {}): ProviderAccountProfile {
@@ -177,6 +178,36 @@ describe('planQueueRouteUsage — account pools', () => {
     expect(await planQueueRouteUsage({ provider: 'claude', model: 'claude-sonnet-5-5' }, 'automation', { allowLast: true }, deps())).toEqual({ usable: true, resumeAt: null });
     // A job on the spent model still waits.
     expect(await planQueueRouteUsage({ provider: 'claude', model: 'claude-fable-5-1' }, 'automation', { allowLast: true }, deps())).toMatchObject({ usable: false });
+  });
+
+  it('reads the live-test snapshot control the way it reads a real one: the spent model waits for its own reset (LT-1282)', async () => {
+    profiles = [profile('legacy', 'claude', 0)];
+    const fableResetsAt = Date.now() + 50 * 3_600_000;
+    providerQuota = {
+      claude: liveTestClaudeSnapshot({
+        seven_day: { utilization: 68, resets_at: new Date(Date.now() + 30 * 3_600_000).toISOString() },
+        limits: [{ kind: 'weekly_scoped', percent: 100, resets_at: new Date(fableResetsAt).toISOString(), scope: { model: { display_name: 'Fable' } } }],
+      }),
+    };
+    expect(await planQueueRouteUsage({ provider: 'claude', model: 'claude-opus-5-5' }, 'automation', { allowLast: true }, deps())).toEqual({ usable: true, resumeAt: null });
+    const spent = await planQueueRouteUsage({ provider: 'claude', model: 'claude-fable-5-1' }, 'automation', { allowLast: true }, deps());
+    expect(spent.usable).toBe(false);
+    // The spent Fable window's reset (50 hours), not the all-models window's earlier one (30 hours).
+    expect(spent.resumeAt).toBe(fableResetsAt);
+  });
+
+  it('gives no resume time for a spent model whose reset the live-test snapshot left out', async () => {
+    profiles = [profile('legacy', 'claude', 0)];
+    providerQuota = {
+      claude: liveTestClaudeSnapshot({
+        seven_day: { utilization: 68, resets_at: new Date(Date.now() + 30 * 3_600_000).toISOString() },
+        limits: [{ kind: 'weekly_scoped', percent: 100, scope: { model: { display_name: 'Fable' } } }],
+      }),
+    };
+    expect(await planQueueRouteUsage({ provider: 'claude', model: 'claude-fable-5-1' }, 'automation', { allowLast: true }, deps()))
+      .toEqual({ usable: false, resumeAt: null });
+    expect(await planQueueRouteUsage({ provider: 'claude', model: 'claude-opus-5-5' }, 'automation', { allowLast: true }, deps()))
+      .toEqual({ usable: true, resumeAt: null });
   });
 
   it('checks an OpenCode choice against its MiMo accounts only for a MiMo model', async () => {

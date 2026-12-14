@@ -207,6 +207,9 @@ export function registerQuotaHandlers(deps: {
   const reauthActive = new Set<string>();
   quotaService.on('quota-updated', (snapshot: ProviderQuotaSnapshot) => {
     deps.windowManager.sendToRenderer(IPC_CHANNELS.QUOTA_UPDATED, snapshot);
+    // Live-test fixture figures (and the marker that clears them) are not readings: they neither start nor end an
+    // expired-login episode, so a login that stays expired across a fixture is not announced twice.
+    if (!snapshot.accountProfileId && quotaService.isLiveTestPinned(snapshot.provider)) return;
     const key = snapshot.accountProfileId
       ? `${snapshot.provider}:${snapshot.accountProfileId}`
       : snapshot.provider;

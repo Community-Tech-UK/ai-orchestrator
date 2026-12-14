@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const harness = vi.hoisted(() => ({
   quotaOn: vi.fn(),
+  isLiveTestPinned: vi.fn(() => false),
   notify: vi.fn(),
   sendToRenderer: vi.fn(),
 }));
@@ -20,7 +21,7 @@ vi.mock('electron', () => ({
 }));
 
 vi.mock('../../../core/system/provider-quota-service', () => ({
-  getProviderQuotaService: () => ({ on: harness.quotaOn }),
+  getProviderQuotaService: () => ({ on: harness.quotaOn, isLiveTestPinned: harness.isLiveTestPinned }),
 }));
 
 vi.mock('../../../notifications/notification-service', () => ({

@@ -58,6 +58,7 @@ export { registerRemoteObserverHandlers } from './remote-observer-handlers';
 export { registerRemoteNodeHandlers } from './remote-node-handlers';
 export { registerComputersHandlers } from './computers-handlers';
 export { registerLiveTestTestMacHandlers } from './live-test-test-mac-handlers';
+export { registerLiveTestQuotaSnapshotHandlers } from './live-test-quota-snapshot-handlers';
 export { registerPairBothHandlers } from './pair-both-handlers';
 export { registerMobileGatewayHandlers } from './mobile-gateway-handlers';
 export { registerImageHandlers } from './image-handlers';

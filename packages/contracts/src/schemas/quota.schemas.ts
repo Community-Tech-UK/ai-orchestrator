@@ -104,3 +104,40 @@ export const ProviderQuotaPacingAlertEventSchema = z.object({
   latestElapsedPercent: z.number().nonnegative().finite(),
   timestamp: z.number().int().nonnegative(),
 }).strict();
+
+// ============ Live-test Claude usage snapshot ============
+
+const LiveTestPercentSchema = z.number().min(0).max(100);
+const LiveTestResetsAtSchema = z.iso.datetime({ offset: true });
+const LiveTestUsageBucketSchema = z.object({ utilization: LiveTestPercentSchema, resets_at: LiveTestResetsAtSchema.optional() }).strict();
+
+/**
+ * Live-test copy only: the part of Claude's `oauth/usage` reply that decides what a session may start (the five-hour
+ * and weekly windows, and one allowance per model). No credits bucket and no account: the snapshot is the provider-level
+ * one. Parsed by the probe's own `parseUsagePayload`, so it has the shape of a real reading; `liveTestClaudeSnapshot`
+ * refuses two figures that name the same model's allowance (the parser would silently keep only the first).
+ */
+export const LiveTestClaudeUsageSchema = z.object({
+  five_hour: LiveTestUsageBucketSchema.optional(),
+  seven_day: LiveTestUsageBucketSchema.optional(),
+  seven_day_sonnet: LiveTestUsageBucketSchema.optional(),
+  seven_day_opus: LiveTestUsageBucketSchema.optional(),
+  limits: z.array(z.object({
+    kind: z.literal('weekly_scoped'),
+    percent: LiveTestPercentSchema,
+    resets_at: LiveTestResetsAtSchema.optional(),
+    scope: z.object({ model: z.object({ display_name: z.string().regex(/^[A-Za-z][A-Za-z0-9 .-]{0,39}$/) }).strict() }).strict(),
+  }).strict()).max(6).optional(),
+}).strict().refine(
+  (usage) => Object.values(usage).some((value) => (Array.isArray(value) ? value.length > 0 : value !== undefined)),
+  { message: 'Give at least one window' },
+);
+
+export const LiveTestQuotaSnapshotPayloadSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('set'), usage: LiveTestClaudeUsageSchema }).strict(),
+  z.object({ action: z.literal('status') }).strict(),
+  z.object({ action: z.literal('clear') }).strict(),
+]);
+
+export type LiveTestClaudeUsage = z.infer<typeof LiveTestClaudeUsageSchema>;
+export type LiveTestQuotaSnapshotPayload = z.infer<typeof LiveTestQuotaSnapshotPayloadSchema>;

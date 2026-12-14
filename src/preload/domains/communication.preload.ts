@@ -142,6 +142,9 @@ export function createCommunicationDomain(
     /** Live-test copy only (a normal app registers no handler): its own stand-in test Mac. See the live-test capability runbook. */
     liveTestTestMac: (payload: unknown): Promise<unknown> =>
       ipcRenderer.invoke(ch.LIVE_TEST_TEST_MAC, payload),
+    /** Live-test copy only: hold a Claude usage snapshot, for example one model's weekly window spent. See the live-test capability runbook. */
+    liveTestQuotaSnapshot: (payload: unknown): Promise<unknown> =>
+      ipcRenderer.invoke(ch.LIVE_TEST_QUOTA_SNAPSHOT, payload),
 
     remoteNodeRepairDiagnose: (nodeId: string): Promise<unknown> =>
       ipcRenderer.invoke(ch.REMOTE_NODE_REPAIR_DIAGNOSE, { nodeId }),
