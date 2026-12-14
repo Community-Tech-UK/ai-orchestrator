@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-13-plan-queue-dec10-defects_plan_livetest.md",
+      "sha256": "53ae0772129567b268d6ea9245ea6d83d841bc4ab5a8b648c3a654ddcecae80d",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-13-plan-queue-dec10-defects_plan_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-13-plan-queue-dec10-defects_plan_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-13-plan-queue-dec10-defects_plan_livetest_completed.md",
+      "sha256": "53ae0772129567b268d6ea9245ea6d83d841bc4ab5a8b648c3a654ddcecae80d"
+    }
+  ]
+}
