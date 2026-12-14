@@ -45,11 +45,27 @@ function sudo(...parts: Part[]): string {
   return `${SUDO} ${command(...parts)}`;
 }
 
+/** Printed by the restart script just before `fdesetup` reads its credentials; the session answers it. */
+export const FILEVAULT_LOGIN_PROMPT = 'AIOPLISTREADY:';
+
+/** Longest result text a read-only action hands back to the agent. */
+export const MAX_OUTPUT_CHARS = 30_000;
+
 export interface MacosAdminCommand {
   /** What `su ctadmin -c` runs. Contains no single quote, so the caller can wrap it in one pair. */
   script: string;
   /** True when what the Mac printed back after the change shows the change is in place. */
   readbackConfirms(lines: readonly string[]): boolean;
+  /** A plain reason the script stopped on purpose without changing anything, or null. Checked before the read-back. */
+  refusal?(lines: readonly string[]): string | null;
+  /** For a read-only action: the text to hand back, already size-limited. */
+  output?(lines: readonly string[]): string;
+  /** Longer than the default minute, for a script that legitimately takes longer. */
+  timeoutMs?: number;
+  /** The script ends by restarting the Mac, so ssh dropping after the read-back is success, not failure. */
+  restartsMac?: boolean;
+  /** The script reads a FileVault login on its standard input once it prints `FILEVAULT_LOGIN_PROMPT`. */
+  needsFileVaultLogin?: boolean;
 }
 
 function autoUpdates(on: boolean): MacosAdminCommand {
@@ -78,6 +94,100 @@ function spotlightExclude(folder: string): MacosAdminCommand {
   return { script, readbackConfirms: lines => lines.some(line => line.trim() === path) };
 }
 
+const FDESETUP = '/usr/sbin/fdesetup';
+const NOT_SUPPORTED = 'AIO-REFUSED-NOT-SUPPORTED';
+const NOT_FILEVAULT_USER = 'AIO-REFUSED-NOT-FILEVAULT-USER';
+const RESTART_REQUESTED = 'AIO-RESTART-REQUESTED';
+const RESTART_REFUSED = 'AIO-RESTART-REFUSED';
+const REFUSAL_TEXT: Record<string, string> = {
+  [NOT_SUPPORTED]: 'The test Mac says it cannot do an authenticated restart (fdesetup supportsauthrestart is not true), so it was not restarted.',
+  [NOT_FILEVAULT_USER]: `${TEST_MAC_ADMIN_USER} is not on the test Mac's list of FileVault users (fdesetup list), so it was not restarted.`,
+  [RESTART_REFUSED]: 'The test Mac refused the authenticated restart (fdesetup authrestart failed), so it was not restarted. Run macos-restart-log to see why.',
+};
+
+/** Prints the read-back marker and one fixed word, then stops the script cleanly without changing anything. */
+function stopWith(word: string): string {
+  return `{ ${command('/bin/echo', READBACK_MARKER)} ; ${command('/bin/echo', word)} ; exit 0 ; }`;
+}
+
+/**
+ * Both checks come first and each stops the script before anything restarts. Only then does sudo's login get
+ * refreshed, the terminal stop echoing, and `fdesetup` get told to read its plist from standard input; the session
+ * types the plist (user name and password) there, so it is in no command line, environment variable or file.
+ */
+function authrestart(): MacosAdminCommand {
+  const script = [
+    `${sudo(FDESETUP, 'supportsauthrestart')} | ${command('/usr/bin/grep', '-qx', 'true')} || ${stopWith(NOT_SUPPORTED)}`,
+    `${sudo(FDESETUP, 'list')} | /usr/bin/grep -q "^${TEST_MAC_ADMIN_USER}," || ${stopWith(NOT_FILEVAULT_USER)}`,
+    sudo('-v'),
+    command('/bin/stty', '-echo'),
+    command('/bin/echo', FILEVAULT_LOGIN_PROMPT),
+    `if ${sudo(FDESETUP, 'authrestart', '-inputplist')} ; then ${command('/bin/echo', READBACK_MARKER)} ; ${command('/bin/echo', RESTART_REQUESTED)} ; `
+      + `else ${command('/bin/echo', READBACK_MARKER)} ; ${command('/bin/echo', RESTART_REFUSED)} ; fi`,
+  ].join(' ; ');
+  return {
+    script,
+    readbackConfirms: lines => lines.some(line => line.trim() === RESTART_REQUESTED),
+    refusal: (lines) => {
+      for (const line of lines) {
+        const text = REFUSAL_TEXT[line.trim()];
+        if (text) return text;
+      }
+      return null;
+    },
+    timeoutMs: 90_000,
+    restartsMac: true,
+    needsFileVaultLogin: true,
+  };
+}
+
+const LOG_WINDOW = '4d';
+const LOG_END = 'AIO-RESTART-LOG-END';
+/** Lines kept from the log, and the longest each may be, so the script cannot flood the connection. */
+const LOG_MAX_LINES = 250;
+const LOG_MAX_LINE_CHARS = 300;
+/**
+ * What explains whether `fdesetup authrestart` ran and was accepted and why a restart stopped at the FileVault
+ * unlock screen. Fixed text; its double quotes are escaped for the shell that runs the script.
+ */
+const LOG_PREDICATE = [
+  'process == \\"fdesetup\\"',
+  'process == \\"shutdown\\"',
+  'process == \\"reboot\\"',
+  'subsystem CONTAINS[c] \\"filevault\\"',
+  'eventMessage CONTAINS[c] \\"authrestart\\"',
+  'eventMessage CONTAINS[c] \\"filevault\\"',
+  'eventMessage CONTAINS[c] \\"shutdown cause\\"',
+  'eventMessage CONTAINS[c] \\"previous shutdown\\"',
+  '(process == \\"loginwindow\\" AND (eventMessage CONTAINS[c] \\"restart\\" OR eventMessage CONTAINS[c] \\"reboot\\" OR eventMessage CONTAINS[c] \\"unlock\\"))',
+].join(' OR ');
+
+/** Read-only: recent boot times, then the restart-related lines of the unified log, size-limited. */
+function restartLog(): MacosAdminCommand {
+  const script = [
+    sudo('-v'),
+    command('/bin/echo', READBACK_MARKER),
+    command('/bin/echo', { quoted: 'Boot times' }),
+    command('/usr/sbin/sysctl', 'kern.boottime'),
+    `${command('/usr/bin/last', 'reboot')} | ${command('/usr/bin/head', '-n', '10')}`,
+    `${command('/usr/bin/last', 'shutdown')} | ${command('/usr/bin/head', '-n', '10')}`,
+    command('/bin/echo', { quoted: `Restart and FileVault log lines from the last ${LOG_WINDOW}` }),
+    `${sudo('/usr/bin/log', 'show', '--style', 'compact', '--last', LOG_WINDOW, '--predicate')} "${LOG_PREDICATE}" | `
+      + `${command('/usr/bin/cut', '-c', `1-${LOG_MAX_LINE_CHARS}`)} | ${command('/usr/bin/tail', '-n', String(LOG_MAX_LINES))}`,
+    command('/bin/echo', LOG_END),
+  ].join(' ; ');
+  const text = (lines: readonly string[]): string => {
+    const body = lines.filter(line => !line.includes(SUDO_PROMPT) && line.trim() !== LOG_END).join('\n');
+    return body.length > MAX_OUTPUT_CHARS ? `[earlier lines cut]\n${body.slice(-MAX_OUTPUT_CHARS)}` : body;
+  };
+  return {
+    script,
+    readbackConfirms: lines => lines.some(line => line.trim() === LOG_END),
+    output: text,
+    timeoutMs: 180_000,
+  };
+}
+
 /** The command for a test Mac action. Throws for any action that does not run on the test Mac. */
 export function buildMacosAdminCommand(request: AdminActionRequest): MacosAdminCommand {
   switch (request.action) {
@@ -86,6 +196,8 @@ export function buildMacosAdminCommand(request: AdminActionRequest): MacosAdminC
     case 'macos-spotlight-exclude-path':
       if (request.path === undefined) throw new Error('Give the folder Spotlight should skip.');
       return spotlightExclude(request.path);
+    case 'macos-restart-log': return restartLog();
+    case 'macos-authrestart': return authrestart();
     default:
       throw new Error(`${request.action} does not run on the test Mac.`);
   }

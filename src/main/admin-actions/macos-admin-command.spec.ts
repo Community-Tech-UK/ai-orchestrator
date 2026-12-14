@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMacosAdminCommand, READBACK_MARKER, suCommand } from './macos-admin-command';
+import { buildMacosAdminCommand, FILEVAULT_LOGIN_PROMPT, MAX_OUTPUT_CHARS, READBACK_MARKER, SUDO_PROMPT, suCommand } from './macos-admin-command';
 
 const FOLDER = '/Users/suas/remote-checks';
 
@@ -51,6 +51,84 @@ describe('test Mac administrator commands', () => {
     const { script } = buildMacosAdminCommand({ node: 'ct-test-mac', action, ...(action === 'macos-spotlight-exclude-path' ? { path: FOLDER } : {}) });
     expect(script).not.toMatch(/['`\\$<>*?]|\$\(/);
     expect(suCommand(script)).toBe(`/usr/bin/su ctadmin -c '${script}'`);
+  });
+
+  describe('macos-restart-log', () => {
+    const build = () => buildMacosAdminCommand({ node: 'ct-test-mac', action: 'macos-restart-log' });
+
+    it('reads boot times and a fixed, bounded window of restart lines from the unified log, and changes nothing', () => {
+      const { script } = build();
+      expect(script).toContain('/usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/bin/log show --style compact --last 4d --predicate "');
+      expect(script).toContain('process == \\"fdesetup\\"');
+      expect(script).toContain('authrestart');
+      expect(script).toContain('/usr/bin/last reboot | /usr/bin/head -n 10');
+      expect(script).toContain('/usr/sbin/sysctl kern.boottime');
+      expect(script).toContain('| /usr/bin/cut -c 1-300 | /usr/bin/tail -n 250');
+      expect(script).not.toMatch(/defaults write|killall|usr\/sbin\/fdesetup|PlistBuddy|\brm\b/);
+      expect(script.indexOf('/usr/bin/sudo -S -p AIOSUDOPROMPT: -v')).toBeLessThan(script.indexOf(READBACK_MARKER));
+    });
+
+    it('is a fixed script with no single quote, backtick or substitution, and takes no free-form input', () => {
+      const { script } = build();
+      expect(script).not.toMatch(/['`$<>*]/);
+      expect(suCommand(script)).toBe(`/usr/bin/su ctadmin -c '${script}'`);
+    });
+
+    it('hands back the lines without the sudo prompt or end marker, and confirms only when the script reached its end', () => {
+      const { output, readbackConfirms } = build();
+      const lines = ['Boot times', `${SUDO_PROMPT}`, 'line one', 'line two', 'AIO-RESTART-LOG-END'];
+      expect(readbackConfirms(lines)).toBe(true);
+      expect(readbackConfirms(['Boot times', 'line one'])).toBe(false);
+      expect(output!(lines)).toBe('Boot times\nline one\nline two');
+    });
+
+    it('limits the text it returns, keeping the newest lines', () => {
+      const { output } = build();
+      const many = Array.from({ length: 5000 }, (_, index) => `${String(index).padStart(5, '0')} ${'x'.repeat(40)}`);
+      const text = output!(many);
+      expect(text.length).toBeLessThanOrEqual(MAX_OUTPUT_CHARS + 30);
+      expect(text.startsWith('[earlier lines cut]')).toBe(true);
+      expect(text.endsWith(many.at(-1)!)).toBe(true);
+    });
+
+    it('allows longer than a minute for the log to be read', () => {
+      expect(build().timeoutMs).toBeGreaterThan(60_000);
+    });
+  });
+
+  describe('macos-authrestart', () => {
+    const build = () => buildMacosAdminCommand({ node: 'ct-test-mac', action: 'macos-authrestart' });
+
+    it('checks support and the FileVault user list as root, and only then restarts, reading the login from stdin', () => {
+      const { script } = build();
+      expect(script.startsWith('/usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/sbin/fdesetup supportsauthrestart | /usr/bin/grep -qx true || '
+        + '{ /bin/echo AIO-ADMIN-READBACK ; /bin/echo AIO-REFUSED-NOT-SUPPORTED ; exit 0 ; } ; '
+        + '/usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/sbin/fdesetup list | /usr/bin/grep -q "^ctadmin," || '
+        + '{ /bin/echo AIO-ADMIN-READBACK ; /bin/echo AIO-REFUSED-NOT-FILEVAULT-USER ; exit 0 ; } ; ')).toBe(true);
+      expect(script.indexOf('authrestart -inputplist')).toBeGreaterThan(script.indexOf('AIO-REFUSED-NOT-FILEVAULT-USER'));
+      expect(script).toContain('/bin/stty -echo ; /bin/echo AIOPLISTREADY: ; if /usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/sbin/fdesetup authrestart -inputplist ; then');
+      expect(script.match(/authrestart/g)).toHaveLength(1 + 1); // the supportsauthrestart check and the restart itself
+      expect(FILEVAULT_LOGIN_PROMPT).toBe('AIOPLISTREADY:');
+    });
+
+    it('puts no password, plist, variable or file in the script', () => {
+      const { script } = build();
+      expect(script).not.toMatch(/['`$<>*]|Password|<plist|\.plist|\bexport\b|-i?password/i);
+      expect(script).not.toContain('-inputplist /');
+      expect(suCommand(script)).toBe(`/usr/bin/su ctadmin -c '${script}'`);
+    });
+
+    it('turns each refusal into a plain reason, and treats only the restart line as success', () => {
+      const { refusal, readbackConfirms, restartsMac, needsFileVaultLogin } = build();
+      expect(refusal!(['AIO-REFUSED-NOT-SUPPORTED'])).toMatch(/cannot do an authenticated restart.*not restarted/);
+      expect(refusal!(['AIO-REFUSED-NOT-FILEVAULT-USER'])).toMatch(/ctadmin is not on the test Mac's list of FileVault users.*not restarted/);
+      expect(refusal!(['AIO-RESTART-REFUSED'])).toMatch(/refused the authenticated restart/);
+      expect(refusal!(['AIO-RESTART-REQUESTED'])).toBeNull();
+      expect(readbackConfirms(['AIO-RESTART-REQUESTED'])).toBe(true);
+      expect(readbackConfirms(['AIO-REFUSED-NOT-SUPPORTED'])).toBe(false);
+      expect(readbackConfirms([])).toBe(false);
+      expect(restartsMac && needsFileVaultLogin).toBe(true);
+    });
   });
 
   it('refuses a folder that did not come through validation', () => {

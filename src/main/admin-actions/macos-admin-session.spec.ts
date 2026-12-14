@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { spawn } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
-import { READBACK_MARKER } from './macos-admin-command';
+import { FILEVAULT_LOGIN_PROMPT, READBACK_MARKER } from './macos-admin-command';
 import { runMacosAdminScript } from './macos-admin-session';
 
 const PASSWORD = 'placeholder-admin-pass';
@@ -22,9 +22,11 @@ class FakeSsh extends EventEmitter {
 function harness(script: (ssh: FakeSsh) => void) {
   const ssh = new FakeSsh();
   const spawnProcess = vi.fn(() => { queueMicrotask(() => script(ssh)); return ssh; });
-  const run = (extra: { password?: string; timeoutMs?: number } = {}) => runMacosAdminScript({
+  const run = (extra: { password?: string; timeoutMs?: number; fileVaultLogin?: boolean; restartsMac?: boolean } = {}) => runMacosAdminScript({
     sshTarget: ['ct-test-mac'], remoteCommand: REMOTE_COMMAND, password: extra.password ?? PASSWORD,
     ...(extra.timeoutMs === undefined ? {} : { timeoutMs: extra.timeoutMs }),
+    ...(extra.fileVaultLogin ? { fileVaultLogin: true } : {}),
+    ...(extra.restartsMac ? { restartsMac: true } : {}),
     spawnProcess: spawnProcess as unknown as typeof spawn,
   });
   return { ssh, spawnProcess, run };
@@ -107,5 +109,60 @@ describe('the test Mac administrator session', () => {
     await expect(run({ password: '' })).resolves.toEqual({ ok: false, reason: 'wrong_password' });
     await expect(run({ password: 'two\nlines' })).resolves.toEqual({ ok: false, reason: 'wrong_password' });
     expect(spawnProcess).not.toHaveBeenCalled();
+  });
+
+  describe('the FileVault login for an authenticated restart', () => {
+    const PLIST_PASSWORD = 'pa<ss>&word';
+
+    it('types a one-line plist with the login only after the ready line, then ends the input, and only once', async () => {
+      const { ssh, spawnProcess, run } = harness((fake) => {
+        fake.say(`stuff\r\n${FILEVAULT_LOGIN_PROMPT}\r\n`);
+        fake.say(`more ${FILEVAULT_LOGIN_PROMPT}\r\n`);
+        fake.exit(0);
+      });
+      ssh.onWrite = undefined;
+      await run({ password: PLIST_PASSWORD, fileVaultLogin: true });
+      expect(ssh.written).toHaveLength(1);
+      const sent = ssh.written[0]!;
+      expect(sent.endsWith('\n\u0004')).toBe(true);
+      expect(sent.slice(0, -2).split('\n')).toHaveLength(1);
+      expect(sent).toContain('<key>Username</key><string>ctadmin</string>');
+      expect(sent).toContain('<key>Password</key><string>pa&lt;ss&gt;&amp;word</string>');
+      expect(JSON.stringify(spawnProcess.mock.calls)).not.toContain('pa<ss>');
+    });
+
+    it('does not send the login when the script was not asked for it, or never reaches the ready line', async () => {
+      const off = harness((fake) => { fake.say(`${FILEVAULT_LOGIN_PROMPT}\r\n${READBACK_MARKER}\r\nx\r\n`); fake.exit(0); });
+      await off.run();
+      expect(off.ssh.written).toEqual([]);
+      const refused = harness((fake) => { fake.say(`${READBACK_MARKER}\r\nAIO-REFUSED-NOT-SUPPORTED\r\n`); fake.exit(0); });
+      await expect(refused.run({ fileVaultLogin: true })).resolves.toEqual({ ok: true, readback: ['AIO-REFUSED-NOT-SUPPORTED'] });
+      expect(refused.ssh.written).toEqual([]);
+    });
+
+    it('removes the login, even in its plist form, from anything that comes back', async () => {
+      const { run } = harness((fake) => {
+        fake.say(`${READBACK_MARKER}\r\n<string>pa&lt;ss&gt;&amp;word</string>\r\npa<ss>&word\r\n`);
+        fake.exit(0);
+      });
+      const outcome = await run({ password: PLIST_PASSWORD, fileVaultLogin: true });
+      expect(JSON.stringify(outcome)).not.toContain('pa<ss>');
+      expect(JSON.stringify(outcome)).not.toContain('pa&lt;ss');
+    });
+
+    it('refuses a password that a terminal line could not carry, without starting ssh', async () => {
+      const { spawnProcess, run } = harness(() => undefined);
+      await expect(run({ password: 'tab\there', fileVaultLogin: true })).resolves.toEqual({ ok: false, reason: 'wrong_password' });
+      await expect(run({ password: 'a'.repeat(1000), fileVaultLogin: true })).resolves.toEqual({ ok: false, reason: 'wrong_password' });
+      expect(spawnProcess).not.toHaveBeenCalled();
+    });
+
+    it('counts ssh dropping after the read-back as success only when the script restarts the Mac', async () => {
+      const script = (fake: FakeSsh) => { fake.say(`${READBACK_MARKER}\r\nAIO-RESTART-REQUESTED\r\n`); fake.exit(255); };
+      await expect(harness(script).run({ restartsMac: true })).resolves.toEqual({ ok: true, readback: ['AIO-RESTART-REQUESTED'] });
+      await expect(harness(script).run()).resolves.toEqual({ ok: false, reason: 'unreachable' });
+      const early = harness((fake) => { fake.say('ssh: connect failed'); fake.exit(255); });
+      await expect(early.run({ restartsMac: true })).resolves.toEqual({ ok: false, reason: 'unreachable' });
+    });
   });
 });

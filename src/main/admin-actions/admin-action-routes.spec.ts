@@ -36,12 +36,44 @@ describe('administrator routes', () => {
   it.each([
     ['unreachable', 'could not reach the test Mac'],
     ['wrong_password', 'refused the administrator login'],
-    ['timeout', 'did not finish within a minute'],
+    ['timeout', 'did not finish in time'],
     ['command_failed', 'did not finish cleanly'],
   ] as const)('turns a %s failure into a fixed plain message', async (reason, words) => {
     const d = deps({ runMacosScript: vi.fn(async () => ({ ok: false as const, reason })) });
     const outcome = await runAdminRoute({ node: 'ct-test-mac', action: 'macos-spotlight-exclude-path', path: FOLDER }, d);
     expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining(words) });
+  });
+
+  it('returns the restart log text as the result, and passes a longer time limit', async () => {
+    const d = deps({ runMacosScript: vi.fn(async () => ({ ok: true as const, readback: ['Boot times', 'a line', 'AIO-RESTART-LOG-END'] })) });
+    await expect(runAdminRoute({ node: 'ct-test-mac', action: 'macos-restart-log' }, d)).resolves.toEqual({ ok: true, output: 'Boot times\na line' });
+    expect(d.runMacosScript.mock.calls[0]![0]).toMatchObject({ timeoutMs: 180_000 });
+    expect(d.runMacosScript.mock.calls[0]![0]).not.toHaveProperty('fileVaultLogin');
+  });
+
+  it('fails the restart log when the script did not reach its end', async () => {
+    const d = deps({ runMacosScript: vi.fn(async () => ({ ok: true as const, readback: ['Boot times'] })) });
+    await expect(runAdminRoute({ node: 'ct-test-mac', action: 'macos-restart-log' }, d)).resolves.toMatchObject({ ok: false });
+  });
+
+  it('asks the session to supply the FileVault login for an authenticated restart, and reports success without output', async () => {
+    const d = deps({ runMacosScript: vi.fn(async () => ({ ok: true as const, readback: ['AIO-RESTART-REQUESTED'] })) });
+    await expect(runAdminRoute({ node: 'ct-test-mac', action: 'macos-authrestart' }, d)).resolves.toEqual({ ok: true });
+    const call = d.runMacosScript.mock.calls[0]![0] as Record<string, unknown>;
+    expect(call).toMatchObject({ fileVaultLogin: true, restartsMac: true, password: PASSWORD });
+    expect(String(call['remoteCommand'])).not.toContain(PASSWORD);
+    expect(JSON.stringify({ ...call, password: undefined })).not.toContain(PASSWORD);
+  });
+
+  it.each([
+    ['AIO-REFUSED-NOT-SUPPORTED', 'cannot do an authenticated restart'],
+    ['AIO-REFUSED-NOT-FILEVAULT-USER', 'list of FileVault users'],
+    ['AIO-RESTART-REFUSED', 'refused the authenticated restart'],
+  ])('refuses the authenticated restart with a plain reason when the Mac says %s', async (line, words) => {
+    const d = deps({ runMacosScript: vi.fn(async () => ({ ok: true as const, readback: [line] })) });
+    const outcome = await runAdminRoute({ node: 'ct-test-mac', action: 'macos-authrestart' }, d);
+    expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining(words) });
+    expect((outcome as { message: string }).message).toContain('not restarted');
   });
 
   it('does not read the password when the command cannot be built', async () => {

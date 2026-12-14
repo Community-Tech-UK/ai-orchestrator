@@ -13,6 +13,8 @@ export const ADMIN_ACTIONS = [
   'macos-auto-updates-off',
   'macos-auto-updates-on',
   'macos-spotlight-exclude-path',
+  'macos-restart-log',
+  'macos-authrestart',
   'windows-create-harnessmonitor',
   'windows-remove-harnessmonitor',
 ] as const;
@@ -22,6 +24,8 @@ const NODE_BY_ACTION: Record<AdminAction, AdminActionNode> = {
   'macos-auto-updates-off': 'ct-test-mac',
   'macos-auto-updates-on': 'ct-test-mac',
   'macos-spotlight-exclude-path': 'ct-test-mac',
+  'macos-restart-log': 'ct-test-mac',
+  'macos-authrestart': 'ct-test-mac',
   'windows-create-harnessmonitor': 'windows-pc',
   'windows-remove-harnessmonitor': 'windows-pc',
 };
@@ -93,6 +97,8 @@ export const AdminActionResultSchema = z.object({
   node: z.enum(ADMIN_ACTION_NODES),
   action: z.enum(ADMIN_ACTIONS),
   summary: z.string(),
+  /** What a read-only action found, already size-limited. Absent for actions that change something. */
+  output: z.string().optional(),
 }).strict();
 export type AdminActionResult = z.infer<typeof AdminActionResultSchema>;
 
@@ -120,6 +126,16 @@ export function describeAdminAction(request: AdminActionRequest): { ask: string;
       return {
         ask: `Tell Spotlight on the test Mac to skip ${request.path}? Harness uses the test Mac's administrator login from Bitwarden; the agent never sees it.`,
         done: `Spotlight on the test Mac now skips ${request.path}.`,
+      };
+    case 'macos-restart-log':
+      return {
+        ask: 'Read the test Mac\'s recent restart and FileVault log (the last few days, only lines about restarts, fdesetup and the FileVault unlock screen)? It changes nothing. Harness uses the test Mac\'s administrator login from Bitwarden; the agent never sees it.',
+        done: 'Read the recent restart and FileVault log from the test Mac; nothing was changed.',
+      };
+    case 'macos-authrestart':
+      return {
+        ask: 'Restart the test Mac now with a FileVault authenticated restart, so it comes back signed in without anyone typing the FileVault password? Anything running on it stops. Harness checks first that the Mac supports it and that the administrator login is a FileVault user, and does not restart if not. It uses the test Mac\'s administrator login from Bitwarden; the agent never sees it.',
+        done: 'An authenticated restart was requested on the test Mac. It should come back signed in; check that it is reachable again in a few minutes.',
       };
     case 'windows-create-harnessmonitor':
       return {
