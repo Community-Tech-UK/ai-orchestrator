@@ -42,9 +42,33 @@ async function pageTargets(cdp: TestBrowserCdpConnection): Promise<TargetInfo[]>
   return targetInfos.filter((target) => target.type === 'page');
 }
 
-/** Closes the one page with this exact address, as a person closing its tab does. */
+/** True when the address is a bare origin: the form the gateway keeps for a tab under secret protection (LT-1306). */
+function isBareOrigin(address: string): boolean {
+  try {
+    const parsed = new URL(address);
+    return parsed.pathname === '/' && parsed.search === '' && parsed.hash === '';
+  } catch {
+    return false;
+  }
+}
+
+function sameOrigin(a: string, b: string): boolean {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Closes the one page with this exact address, as a person closing its tab does. A bare origin (what the gateway keeps
+ * for a protected tab, whose full address it hides) with no exact match falls back to the one page on that origin;
+ * several pages on it are ambiguous and nothing is closed.
+ */
 export async function closeTestBrowserPage(cdp: TestBrowserCdpConnection, url: string): Promise<TestBrowserControlResult> {
-  const matches = (await pageTargets(cdp)).filter((target) => sameAddress(target.url, url));
+  const pages = await pageTargets(cdp);
+  let matches = pages.filter((target) => sameAddress(target.url, url));
+  if (matches.length === 0 && isBareOrigin(url)) matches = pages.filter((target) => sameOrigin(target.url, url));
   if (matches.length === 0) throw new TestBrowserControlRefusal('test_browser_page_not_found');
   if (matches.length > 1) throw new TestBrowserControlRefusal('test_browser_page_ambiguous');
   const { success } = await cdp.send<{ success?: boolean }>('Target.closeTarget', { targetId: matches[0]!.targetId });

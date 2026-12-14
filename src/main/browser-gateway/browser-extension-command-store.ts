@@ -173,6 +173,7 @@ export class BrowserExtensionCommandStore {
           : {}),
         allowSecureCredentialCommands: request.allowSecureCredentialCommands ?? false,
         allowSessionClaims: request.allowSessionClaims ?? false,
+        receiptConfirmsTabHold: request.receiptConfirmsTabHold ?? false,
         allowDeviceLoginCommands: request.allowDeviceLoginCommands ?? false,
         confidentialTransport: request.confidentialTransport,
         resolve: (command) => {
@@ -471,7 +472,10 @@ export class BrowserExtensionCommandStore {
       const { command, pollerIndex, capable } = next;
       if (capable) {
         const pending = this.pending.get(command.id);
-        if (pending) pending.confidentialTransport = pollers[pollerIndex]!.confidentialTransport;
+        if (pending) {
+          pending.confidentialTransport = pollers[pollerIndex]!.confidentialTransport;
+          pending.receiptConfirmsTabHold = pollers[pollerIndex]!.receiptConfirmsTabHold;
+        }
         if (!this.validateDelivery(queueKey, command.id)) {
           continue;
         }
@@ -625,7 +629,7 @@ export class BrowserExtensionCommandStore {
     }
     clearTimeout(pending.timeout);
     this.armExecutionTimeout(pending, commandId);
-    runReceivedHook(pending.onReceived);
+    runReceivedHook(pending.onReceived, { holdChecked: pending.receiptConfirmsTabHold === true });
   }
 
   private armExecutionTimeout(pending: PendingCommand, commandId: string): void {

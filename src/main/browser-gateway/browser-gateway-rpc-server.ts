@@ -37,6 +37,7 @@ import {
   browserExtensionRuntimeFromPayload,
   recordCompatibleBrowserExtensionRuntime,
   withoutBrowserExtensionRuntimeEvidence,
+  supportsBrowserExtensionHoldCheckedReceipt,
   supportsBrowserExtensionSessionClaims,
 } from './browser-extension-credential-compatibility';
 import {
@@ -482,6 +483,8 @@ export class BrowserGatewayRpcServer {
         allowBrowserCommands,
         allowSecureCredentialCommands: allowBrowserCommands,
         ...(supportsBrowserExtensionSessionClaims(browserExtensionRuntimeFromPayload(params.payload)) ? { allowSessionClaims: true } : {}),
+        ...(supportsBrowserExtensionHoldCheckedReceipt(browserExtensionRuntimeFromPayload(params.payload))
+          ? { receiptConfirmsTabHold: true } : {}),
       },
     );
   }

@@ -289,6 +289,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
   void reportTabInventory();
   void selfHealIfWedged();
+  void releaseUnheldSecretSites().catch(() => undefined);
 });
 
 async function selfHealIfWedged() {
@@ -1501,6 +1502,21 @@ async function handleNativeMessage(message, bridge) {
     return;
   }
   const command = message.command;
+  // A tab another session holds is refused before the receipt, so a receipt
+  // also tells the gateway that no other session held the tab when it arrived:
+  // only then may a slow read be answered from the gateway's cached copy, which
+  // every Harness holds for every tab. authorize() checks again when it runs.
+  // Counted from arrival, so a reload decided while the holder is checked waits for it.
+  queuedBrowserCommandCount += 1;
+  let refused = true;
+  try {
+    refused = await refusedBeforeReceipt(command, bridge);
+  } finally {
+    if (refused) queuedBrowserCommandCount -= 1;
+  }
+  if (refused) {
+    return;
+  }
   if (typeof command.command === 'string' && command.command.startsWith('codex_device_')) {
     codexDeviceCommandPorts.set(command, { bridge, port: bridge.nativePort });
   }
@@ -1530,7 +1546,6 @@ async function handleNativeMessage(message, bridge) {
   // if it throws, the chain is left rejected again and the wedge returns. A
   // duplicate command_result is harmless — the coordinator's resolveCommand
   // no-ops once the command is no longer pending.
-  queuedBrowserCommandCount += 1;
   commandChain = commandChain
     .then(() => {
       // Read by selfHealIfWedged; cleared in the finally below.
@@ -2516,12 +2531,16 @@ async function autoReleaseSecretProtectionLocked(origin) {
   await loadSecretTaints();
   // A site already released can still have tabs kept locked on their own.
   if (!secretTaintedOrigins.has(origin) && ![...secretTaintedTabs.values()].includes(origin)) return true;
-  if (!secretValuesKnown(origin)) return false;
+  // Without a record of the written values (a site locked before this worker started, LT-1296) an open tab cannot be
+  // judged, so any tab carrying the site keeps it locked. With no such tab the values lived only in pages that are
+  // gone, and there is nothing left to check, the same as for a known site with no open tab.
+  const valuesKnown = secretValuesKnown(origin);
   const texts = [];
   const keptTabs = new Set();
   for (const tab of await chrome.tabs.query({})) {
     if (typeof tab?.id !== 'number'
       || (secretTaintedTabs.get(String(tab.id)) !== origin && browserTabOrigin(tab) !== origin)) continue;
+    if (!valuesKnown) return false;
     const pageTexts = [String(tab.url ?? ''), String(tab.title ?? '')];
     let frames;
     let timer;
@@ -2573,6 +2592,25 @@ async function autoReleaseSecretProtectionLocked(origin) {
   }
   secretRecoveryRequest = null;
   return true;
+}
+
+/**
+ * Releases each protected site whose written values this worker does not know and that no open tab carries any more
+ * (LT-1296). A reload, update or Chrome restart clears the value record, and release is otherwise tried only when a tab
+ * is read, but every new tab on a locked site is born locked, so such a site could never be read again. Run from the
+ * inventory alarm, so the site is clear within about 30 seconds of its last tab closing. A site with a known value
+ * record is left to the read path, which also checks the open tab's page.
+ */
+async function releaseUnheldSecretSites() {
+  if (!isSecretObservationProtectionEnabled()) return;
+  await runWithSecretObservationBoundary(async () => {
+    await loadSecretTaints();
+    const sites = new Set([...secretTaintedOrigins, ...secretTaintedTabs.values()]);
+    for (const origin of sites) {
+      if (secretValuesKnown(origin)) continue;
+      await autoReleaseSecretProtectionLocked(origin);
+    }
+  });
 }
 
 /**
@@ -3067,6 +3105,23 @@ async function executeCodexDeviceCommand(command, deadlineAt) {
     if (command.command === 'codex_device_fill' && command.payload) delete command.payload.code;
     codexDeviceCommandPorts.delete(command);
   }
+}
+
+// runSessionScopedBrowserCommand's refusal of a held tab (or an unreadable
+// claim store), made before the command is acknowledged or queued.
+async function refusedBeforeReceipt(command, bridge) {
+  let error;
+  try {
+    if (!(await browserSessionClaims.heldByAnotherSession(command))) return false;
+    error = 'browser_tab_held_by_another_session';
+  } catch {
+    error = 'browser_session_claims_unavailable';
+  }
+  postNativeMessage(bridge, { type: 'command_result', commandId: command.id, ok: false, error });
+  clearPollInFlight(bridge);
+  scheduleNextPoll(bridge, 0);
+  persistBridgeStatus();
+  return true;
 }
 
 // This runs before any taint/page inspection. A refused claim reads nothing

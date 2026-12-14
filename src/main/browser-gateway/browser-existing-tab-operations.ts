@@ -2,11 +2,11 @@ import type { BrowserApprovalRequest, BrowserGatewayResult, BrowserHttpAuthChall
 import type { BrowserExistingTabAttachment } from './browser-extension-tab-store';
 import type { BrowserExtensionCommandName,
   BrowserExtensionCommandStore } from './browser-extension-command-store';
+import type { BrowserExtensionCommandReceipt } from './browser-extension-command-delivery';
 import { BROWSER_EXTENSION_CHANNEL_RECOVERY_WAIT_MS,
   browserExtensionQueueKeyForNode } from './browser-extension-command-store';
-import type { BrowserExtensionTabAttachOptions,
-  BrowserExtensionTabStore } from './browser-extension-tab-store';
-import { extensionCommandTargetForAttachment } from './browser-extension-tab-store';
+import type { BrowserExtensionTabStore } from './browser-extension-tab-store';
+import { extensionCommandTargetForAttachment, refreshTabAttachOptions } from './browser-extension-tab-store';
 import type { BrowserGrantStore } from './browser-grant-store';
 import type { BrowserApprovalStore } from './browser-approval-store';
 import type { BrowserGatewayResultInput } from './browser-gateway-result';
@@ -16,7 +16,6 @@ import type { BrowserSnapshot } from './puppeteer-browser-driver';
 import { isOriginAllowed } from './browser-origin-policy';
 import { isMutatingBrowserCommand } from './browser-mutation-safety';
 import {
-  cachedCopyMustNotAnswer,
   cdpTimeoutStep,
   isDeliveredCommandTimeout,
   isMissingExtensionTabError,
@@ -45,6 +44,14 @@ export { normalizeDownloadFileResult } from './browser-extension-result-normaliz
 
 const EXTENSION_COMMAND_RESULT_GRACE_MS = 5_000;
 const SHORT_EXTENSION_COMMAND_RESULT_GRACE_MS = 500;
+/**
+ * A read backed by a cached copy waits this long for the extension's receipt, which says whether another session
+ * holds the tab (a relay round trip took about 2 s on 13 December 2026). Under 5 s, so a stalled channel fails
+ * the read rather than waiting out a channel recovery.
+ */
+const HOLD_CHECK_WAIT_MS = 4_000;
+/** After that receipt, how long the live read has before the cached copy answers instead. */
+const CACHED_READ_PROBE_MS = 1_000;
 
 interface BrowserExistingTabOperationsDeps {
   extensionCommandStore: Pick<BrowserExtensionCommandStore, 'sendCommand'>;
@@ -248,7 +255,7 @@ export class BrowserExistingTabOperations {
     onJournaled?: (seq: number) => void,
     beforeDispatch?: () => void,
     onQueued?: (commandId: string) => void,
-    onReceived?: () => void,
+    onReceived?: (receipt: BrowserExtensionCommandReceipt) => void,
   ): Promise<unknown> {
     const sentinel = this.deps.persistenceSentinel;
     if (!sentinel || !isAppStateMutatingCommand(command)) {
@@ -311,7 +318,7 @@ export class BrowserExistingTabOperations {
     timeoutMs = 30_000,
     beforeDispatch?: () => void,
     onQueued?: (commandId: string) => void,
-    onReceived?: () => void,
+    onReceived?: (receipt: BrowserExtensionCommandReceipt) => void,
   ): Promise<unknown> {
     try {
       this.ensureChannelReachable(attachment);
@@ -447,13 +454,13 @@ export class BrowserExistingTabOperations {
     // caller that must judge the page as it is NOW opts out of the cache.
     const useCachedFallback = Boolean(attachment.text) && request.requireLive !== true;
     try {
-      const result = await this.sendCommand(
-        attachment,
-        'snapshot',
-        undefined,
-        useCachedFallback ? 1_000 : 30_000,
-      );
-      const tab = extractTabPayload(result);
+      const read = useCachedFallback
+        ? await this.liveReadOrCachedCopy(attachment, 'snapshot')
+        : { live: await this.sendCommand(attachment, 'snapshot', undefined, 30_000) };
+      if (read === 'cached') {
+        return this.cachedSnapshotResult(request, attachment, originDecision.origin);
+      }
+      const tab = extractTabPayload(read.live);
       const fresh = this.attachRefreshedTab({
         ...tab,
         allowedOrigins: attachment.allowedOrigins,
@@ -499,30 +506,36 @@ export class BrowserExistingTabOperations {
         },
       });
     } catch (error) {
+      // A failed live read is reported, never answered from the cached copy:
+      // the failure may be a pop-up holding the page or a tab another session holds.
       const message = error instanceof Error ? error.message : String(error);
-      if (!useCachedFallback || cachedCopyMustNotAnswer(message)) {
-        return this.deps.result({
-          context: request,
-          profileId: attachment.profileId,
-          targetId: attachment.targetId,
-          action: 'snapshot',
-          toolName: 'browser.snapshot',
-          actionClass: 'read',
-          decision: 'allowed',
-          outcome: 'failed',
-          reason: message,
-          summary: useCachedFallback
-            ? `Existing-tab live snapshot failed: ${message}`
-            : request.requireLive === true
-              ? `Existing-tab live snapshot failed (a live read was required): ${message}`
-              : `Existing-tab live snapshot failed and no cached snapshot is available: ${message}`,
-          origin: originDecision.origin,
-          url: attachment.url,
-          data: null,
-        });
-      }
+      return this.deps.result({
+        context: request,
+        profileId: attachment.profileId,
+        targetId: attachment.targetId,
+        action: 'snapshot',
+        toolName: 'browser.snapshot',
+        actionClass: 'read',
+        decision: 'allowed',
+        outcome: 'failed',
+        reason: message,
+        summary: useCachedFallback
+          ? `Existing-tab live snapshot failed: ${message}`
+          : request.requireLive === true
+            ? `Existing-tab live snapshot failed (a live read was required): ${message}`
+            : `Existing-tab live snapshot failed and no cached snapshot is available: ${message}`,
+        origin: originDecision.origin,
+        url: attachment.url,
+        data: null,
+      });
     }
+  }
 
+  private async cachedSnapshotResult(
+    request: BrowserGatewaySnapshotRequest,
+    attachment: BrowserExistingTabAttachment,
+    origin: string | undefined,
+  ): Promise<BrowserGatewayResult<BrowserSnapshot | null>> {
     return this.deps.result({
       context: request,
       profileId: attachment.profileId,
@@ -533,7 +546,7 @@ export class BrowserExistingTabOperations {
       decision: 'allowed',
       outcome: 'succeeded',
       summary: attachment.textUnavailableReason ? `Read cached snapshot but page text could not be read (${attachment.textUnavailableReason}); title/url are still current` : 'Read cached snapshot from selected existing Chrome tab',
-      origin: originDecision.origin,
+      origin,
       url: attachment.url,
       data: {
         title: attachment.title ?? '',
@@ -542,6 +555,35 @@ export class BrowserExistingTabOperations {
         ...(attachment.textUnavailableReason ? { textUnavailableReason: attachment.textUnavailableReason } : {}),
       },
     });
+  }
+
+  /**
+   * The live read, or 'cached' when the cached copy may answer instead: only once the extension's receipt has
+   * confirmed that no other session holds the tab and the live read has then taken longer than the probe. Every
+   * Harness holds every tab's cached copy, so without that receipt (an older extension, a slow relay, a channel that
+   * is down) the read waits for its live answer or fails.
+   */
+  private async liveReadOrCachedCopy(
+    attachment: BrowserExistingTabAttachment,
+    command: 'snapshot' | 'screenshot',
+    payload?: Record<string, unknown>,
+  ): Promise<{ live: unknown } | 'cached'> {
+    let probe: ReturnType<typeof setTimeout> | undefined;
+    let allowCachedCopy: () => void = () => undefined;
+    const cachedCopyAllowed = new Promise<'cached'>((resolve) => {
+      allowCachedCopy = () => resolve('cached');
+    });
+    const live = this.sendCommand(attachment, command, payload, HOLD_CHECK_WAIT_MS,
+      undefined, undefined, undefined, (receipt) => {
+        if (receipt.holdChecked) probe = setTimeout(allowCachedCopy, CACHED_READ_PROBE_MS);
+      });
+    try {
+      return await Promise.race([live.then((result) => ({ live: result })), cachedCopyAllowed]);
+    } finally {
+      clearTimeout(probe);
+      // The live read may still settle after the cached copy answered.
+      live.catch(() => undefined);
+    }
   }
 
   async screenshot(
@@ -577,13 +619,14 @@ export class BrowserExistingTabOperations {
       if (typeof request.fullPage === 'boolean') {
         screenshotPayload['fullPage'] = request.fullPage;
       }
-      const result = await this.sendCommand(
-        attachment,
-        'screenshot',
-        Object.keys(screenshotPayload).length > 0 ? screenshotPayload : undefined,
-        attachment.screenshotBase64 ? 1_000 : 30_000,
-      );
-      const value = extractScreenshotBase64(result);
+      const payload = Object.keys(screenshotPayload).length > 0 ? screenshotPayload : undefined;
+      const read = attachment.screenshotBase64
+        ? await this.liveReadOrCachedCopy(attachment, 'screenshot', payload)
+        : { live: await this.sendCommand(attachment, 'screenshot', payload, 30_000) };
+      if (read === 'cached') {
+        return this.cachedScreenshotResult(request, attachment, originDecision.origin);
+      }
+      const value = extractScreenshotBase64(read.live);
       return this.deps.result({
         context: request,
         profileId: attachment.profileId,
@@ -599,31 +642,8 @@ export class BrowserExistingTabOperations {
         data: value,
       });
     } catch (error) {
+      // Reported, never answered from the cached copy (see snapshot).
       const message = error instanceof Error ? error.message : String(error);
-      if (!attachment.screenshotBase64 || cachedCopyMustNotAnswer(message)) {
-        return this.deps.result({
-          context: request,
-          profileId: attachment.profileId,
-          targetId: attachment.targetId,
-          action: 'screenshot',
-          toolName: 'browser.screenshot',
-          actionClass: 'read',
-          decision: 'allowed',
-          outcome: 'failed',
-          reason: message === 'browser_extension_screenshot_result_invalid'
-            ? 'existing_tab_screenshot_unavailable'
-            : message,
-          summary: attachment.screenshotBase64
-            ? `Existing-tab live screenshot failed: ${message}`
-            : `Existing-tab live screenshot failed and no cached screenshot is available: ${message}`,
-          origin: originDecision.origin,
-          url: attachment.url,
-          data: null,
-        });
-      }
-    }
-
-    if (!attachment.screenshotBase64) {
       return this.deps.result({
         context: request,
         profileId: attachment.profileId,
@@ -633,14 +653,24 @@ export class BrowserExistingTabOperations {
         actionClass: 'read',
         decision: 'allowed',
         outcome: 'failed',
-        reason: 'existing_tab_screenshot_unavailable',
-        summary: 'Selected existing Chrome tab has no cached screenshot',
+        reason: message === 'browser_extension_screenshot_result_invalid'
+          ? 'existing_tab_screenshot_unavailable'
+          : message,
+        summary: attachment.screenshotBase64
+          ? `Existing-tab live screenshot failed: ${message}`
+          : `Existing-tab live screenshot failed and no cached screenshot is available: ${message}`,
         origin: originDecision.origin,
         url: attachment.url,
         data: null,
       });
     }
+  }
 
+  private cachedScreenshotResult(
+    request: BrowserGatewayScreenshotRequest,
+    attachment: BrowserExistingTabAttachment,
+    origin: string | undefined,
+  ): BrowserGatewayResult<string | null> {
     return this.deps.result({
       context: request,
       profileId: attachment.profileId,
@@ -651,7 +681,7 @@ export class BrowserExistingTabOperations {
       decision: 'allowed',
       outcome: 'succeeded',
       summary: 'Read cached screenshot from selected existing Chrome tab',
-      origin: originDecision.origin,
+      origin,
       url: attachment.url,
       data: attachment.screenshotBase64,
     });
@@ -667,22 +697,6 @@ export class BrowserExistingTabOperations {
       ? this.deps.extensionTabStore.attachTab(input, options)
       : this.deps.extensionTabStore.attachTab(input);
   }
-}
-
-/** Re-attach under the same node and Chrome profile as the tab being refreshed. */
-function refreshTabAttachOptions(
-  attachment: BrowserExistingTabAttachment,
-): BrowserExtensionTabAttachOptions | undefined {
-  if (!attachment.nodeId && !attachment.nodeName && !attachment.extensionInstanceId) {
-    return undefined;
-  }
-  return {
-    ...(attachment.nodeId ? { nodeId: attachment.nodeId } : {}),
-    ...(attachment.nodeName ? { nodeName: attachment.nodeName } : {}),
-    ...(attachment.extensionInstanceId
-      ? { extensionInstanceId: attachment.extensionInstanceId }
-      : {}),
-  };
 }
 
 function extensionCommandCallerTimeoutMs(executionTimeoutMs: number): number {

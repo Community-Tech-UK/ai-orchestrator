@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeGrant, makeService } from './browser-gateway-service.test-helpers';
+import type { BrowserExtensionSendCommandRequest } from './browser-extension-command-delivery';
 import type { WorkerNodeInfo } from '../../shared/types/worker-node.types';
 import { BrowserLiveTestPressInterruption } from './browser-live-test-press-interruption';
 import {
@@ -817,7 +818,7 @@ describe('browser.press_key interrupted by a live-test relay drop', () => {
     idempotencyKey,
   });
 
-  function armedService(sendCommand: (request: { onReceived?: () => void }) => Promise<unknown>) {
+  function armedService(sendCommand: (request: Pick<BrowserExtensionSendCommandRequest, 'onReceived'>) => Promise<unknown>) {
     const dropRelay = vi.fn(() => true);
     const control = new BrowserLiveTestPressInterruption({
       getTab: () => ({ nodeId: 'node-1', url: 'http://127.0.0.1:4567/fixture' }),
@@ -837,9 +838,9 @@ describe('browser.press_key interrupted by a live-test relay drop', () => {
   }
 
   it('fails without applied:true when the relay drops mid-press, and suppresses a same-key retry', async () => {
-    const sendCommand = vi.fn(async (request: { onReceived?: () => void }) => {
+    const sendCommand = vi.fn(async (request: Pick<BrowserExtensionSendCommandRequest, 'onReceived'>) => {
       // The extension acknowledges, starts pressing, and the worker connection is cut.
-      request.onReceived?.();
+      request.onReceived?.({ holdChecked: true });
       throw new Error('Remote browser extension node disconnected: node-1');
     });
     const { service, control, dropRelay } = armedService(sendCommand);
@@ -863,9 +864,9 @@ describe('browser.press_key interrupted by a live-test relay drop', () => {
     // Closing the socket does not reject a pending command: the worker reconnects inside its
     // grace window and the extension's late result (applied:true) is still delivered.
     let deliverLateResult: (value: unknown) => void = () => undefined;
-    const sendCommand = vi.fn((request: { onReceived?: () => void }) => new Promise<unknown>((resolve) => {
+    const sendCommand = vi.fn((request: Pick<BrowserExtensionSendCommandRequest, 'onReceived'>) => new Promise<unknown>((resolve) => {
       deliverLateResult = resolve;
-      request.onReceived?.();
+      request.onReceived?.({ holdChecked: true });
     }));
     const { service, control, dropRelay } = armedService(sendCommand);
     control.arm({ profileId: fixtureTab.profileId, targetId: fixtureTab.targetId });
@@ -886,7 +887,7 @@ describe('browser.press_key interrupted by a live-test relay drop', () => {
   });
 
   it('presses normally, without a hook, when nothing is armed', async () => {
-    const sendCommand = vi.fn(async (_request: { onReceived?: () => void }) => ({ applied: true, key: 'Tab', modifiers: [] }));
+    const sendCommand = vi.fn(async (_request: Pick<BrowserExtensionSendCommandRequest, 'onReceived'>) => ({ applied: true, key: 'Tab', modifiers: [] }));
     const { service, dropRelay } = armedService(sendCommand);
 
     const result = await service.pressKey(pressRequest('lt-inflight-unarmed'));
@@ -898,7 +899,7 @@ describe('browser.press_key interrupted by a live-test relay drop', () => {
 
   it('leaves the plan armed when the press is for a different tab', async () => {
     const other = { ...fixtureTab, targetId: 'existing-tab:7:99:target', tabId: 99 };
-    const sendCommand = vi.fn(async (_request: { onReceived?: () => void }) => ({ applied: true, key: 'Tab', modifiers: [] }));
+    const sendCommand = vi.fn(async (_request: Pick<BrowserExtensionSendCommandRequest, 'onReceived'>) => ({ applied: true, key: 'Tab', modifiers: [] }));
     const { service, control, dropRelay } = armedService(sendCommand);
     control.arm({ profileId: fixtureTab.profileId, targetId: other.targetId });
 
@@ -909,7 +910,7 @@ describe('browser.press_key interrupted by a live-test relay drop', () => {
   });
 
   it('a gateway with no live-test control never hands the extension a hook', async () => {
-    const sendCommand = vi.fn(async (_request: { onReceived?: () => void }) => ({ applied: true, key: 'Tab', modifiers: [] }));
+    const sendCommand = vi.fn(async (_request: Pick<BrowserExtensionSendCommandRequest, 'onReceived'>) => ({ applied: true, key: 'Tab', modifiers: [] }));
     const { service } = makeService({
       existingTab: fixtureTab,
       extensionCommandStore: { sendCommand },

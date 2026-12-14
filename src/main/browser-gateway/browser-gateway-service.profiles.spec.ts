@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BrowserGatewayService } from './browser-gateway-service';
 import { stopBrowserCampaignRuntime } from './browser-campaign-runtime';
 import { makeService, makeTarget } from './browser-gateway-service.test-helpers';
+import type { BrowserExtensionSendCommandRequest } from './browser-extension-command-delivery';
 import { WorkerNodeRegistry } from '../remote-node/worker-node-registry';
 
 describe('BrowserGatewayService profiles', () => {
   afterEach(() => {
+    vi.useRealTimers();
     BrowserGatewayService._resetForTesting();
     stopBrowserCampaignRuntime();
     WorkerNodeRegistry._resetForTesting();
@@ -188,7 +190,14 @@ describe('BrowserGatewayService profiles', () => {
   });
 
   it('reads cached snapshots and screenshots from selected existing Chrome tabs', async () => {
+    vi.useFakeTimers();
+    // The extension confirmed no other session holds the tab, then the live read stalled.
+    const sendCommand = vi.fn(async (request: BrowserExtensionSendCommandRequest) => {
+      request.onReceived?.({ holdChecked: true });
+      return new Promise<never>(() => undefined);
+    });
     const { service, driver } = makeService({
+      extensionCommandStore: { sendCommand },
       profile: null,
       profiles: [],
       target: makeTarget({
@@ -217,12 +226,21 @@ describe('BrowserGatewayService profiles', () => {
       },
     });
 
-    await expect(service.snapshot({
+    const snapshot = service.snapshot({
       profileId: 'existing-tab:7:42',
       targetId: 'existing-tab:7:42:target',
       instanceId: 'instance-1',
       provider: 'claude',
-    })).resolves.toMatchObject({
+    });
+    const screenshot = service.screenshot({
+      profileId: 'existing-tab:7:42',
+      targetId: 'existing-tab:7:42:target',
+      instanceId: 'instance-1',
+      provider: 'claude',
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    vi.useRealTimers();
+    await expect(snapshot).resolves.toMatchObject({
       decision: 'allowed',
       outcome: 'succeeded',
       data: {
@@ -231,12 +249,7 @@ describe('BrowserGatewayService profiles', () => {
         text: 'token=[REDACTED] release dashboard',
       },
     });
-    await expect(service.screenshot({
-      profileId: 'existing-tab:7:42',
-      targetId: 'existing-tab:7:42:target',
-      instanceId: 'instance-1',
-      provider: 'claude',
-    })).resolves.toMatchObject({
+    await expect(screenshot).resolves.toMatchObject({
       decision: 'allowed',
       outcome: 'succeeded',
       data: 'cG5n',

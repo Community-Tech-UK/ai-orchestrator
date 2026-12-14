@@ -91,6 +91,61 @@ describe('automatic release of secret protection after sign-in', () => {
     await expect(guardRead(h, read('evaluate'))).rejects.toThrow(BLOCKED);
   });
 
+  describe('a site locked before this worker started, with no tab left on it (LT-1296)', () => {
+    const lockedBeforeStart = () => signedInHarness({ version: 2, origins: [PROTECTED_ORIGIN], tabs: { '42': PROTECTED_ORIGIN } });
+    const releaseUnheld = (h: ReturnType<typeof signedInHarness>) =>
+      (h.context as unknown as { releaseUnheldSecretSites: () => Promise<void> }).releaseUnheldSecretSites();
+
+    it('releases the site once every tab that carried it is closed, and a tab opened after that is readable', async () => {
+      const h = lockedBeforeStart();
+      h.tabs.delete(42);
+      await releaseUnheld(h);
+      expect(h.secretTaintedOrigins.size).toBe(0);
+      expect(h.secretTaintedTabs.size).toBe(0);
+      expect(h.storage['browserGatewaySecretTaints']).toMatchObject({ origins: [], tabs: {} });
+      expect(h.storage['browserGatewaySecretAutoReleasedOrigins']).toEqual([PROTECTED_ORIGIN]);
+
+      h.tabs.set(43, { id: 43, windowId: 7, url: PROTECTED_ORIGIN + '/login', title: 'Sign in' });
+      await expect(h.assertSecretObservationAllowed({ id: 'snapshot-1', command: 'snapshot', target: { tabId: 43 } }))
+        .resolves.toBeUndefined();
+      // A read of page memory still cannot be checked for values this worker never knew, so it stays refused.
+      await expect(h.assertSecretObservationAllowed({ id: 'evaluate-1', command: 'evaluate', target: { tabId: 43 } }))
+        .rejects.toThrow(BLOCKED);
+    });
+
+    it('keeps the site locked while a tab still shows it, whatever that tab shows', async () => {
+      const h = lockedBeforeStart();
+      h.setPage(pageWith('Welcome back'));
+      await releaseUnheld(h);
+      expect(h.secretTaintedOrigins.has(PROTECTED_ORIGIN)).toBe(true);
+      await expect(guardRead(h, read('evaluate'))).rejects.toThrow(BLOCKED);
+    });
+
+    it('keeps the site locked while a tab kept locked on its own is still open', async () => {
+      const h = lockedBeforeStart();
+      h.tabs.set(42, { id: 42, windowId: 7, url: 'https://test-only-public.example/', title: 'Elsewhere' });
+      await releaseUnheld(h);
+      expect(h.secretTaintedOrigins.has(PROTECTED_ORIGIN)).toBe(true);
+      expect(h.secretTaintedTabs.get('42')).toBe(PROTECTED_ORIGIN);
+    });
+
+    it('leaves a site whose values this worker knows to the read path, which also checks the open tab', async () => {
+      const h = signedInHarness();
+      await h.fill();
+      h.tabs.delete(42);
+      await releaseUnheld(h);
+      expect(h.secretTaintedOrigins.has(PROTECTED_ORIGIN)).toBe(true);
+    });
+
+    it('does nothing when secret protection is turned off', async () => {
+      const h = lockedBeforeStart();
+      h.tabs.delete(42);
+      await h.applySecretObservationProtectionEnabled(false);
+      await releaseUnheld(h);
+      expect(h.chrome.storage.local.set).not.toHaveBeenCalledWith(expect.objectContaining({ browserGatewaySecretAutoReleasedOrigins: expect.anything() }));
+    });
+  });
+
   it('withholds a later read that shows the value and turns protection back on', async () => {
     const h = signedInHarness();
     await h.fill();

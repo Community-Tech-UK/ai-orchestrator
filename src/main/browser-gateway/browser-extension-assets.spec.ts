@@ -231,6 +231,12 @@ describe('browser extension assets', () => {
       id: 'refuse-b', command: 'snapshot', target: { tabId: 42 }, sessionOwner: 'SESSION_B_PLACEHOLDER',
     })).toMatchObject({ ok: false, error: 'browser_tab_held_by_another_session' });
     expect(harness.chrome.scripting.executeScript).not.toHaveBeenCalled();
+    // Refused before the receipt: a receipt would let Harness answer from its cached copy of the tab.
+    const receipts = (port: NativePortHarness) => port.postMessage.mock.calls
+      .map(([message]) => message as Record<string, unknown>)
+      .filter(message => message['type'] === 'command_received').map(message => message['commandId']);
+    expect(receipts(relay)).not.toContain('refuse-b');
+    expect(receipts(local)).toContain('claim-a');
     expect(await dispatch(relay, {
       id: 'claim-b', command: 'claim_tab', target: { tabId: 43 }, sessionOwner: 'SESSION_B_PLACEHOLDER',
     })).toMatchObject({ ok: true, result: { claimed: true } });
@@ -383,6 +389,15 @@ describe('browser extension assets', () => {
     // A viewport set or read on a page that refuses script injection (an error page, about:blank) reads the
     // size through the debugger session instead of failing a correct emulation as a 0x0 mismatch.
     '0.2.65': '7247faaa3727',
+    // LT-1296: a protected site whose written values this worker never knew (locked before a reload or update) is
+    // released by the inventory alarm once no open tab carries it, instead of staying locked for good.
+    '0.2.66': 'f4e9cb0648f5',
+    // LT-1318 alone (never published on its own): a tab another session holds is refused before the receipt, so a
+    // receipt from this version tells Harness no other session held the tab, and only then may a slow read answer
+    // from the cached copy.
+    '0.2.67': 'c0c610ed587d',
+    // 0.2.66 and 0.2.67 together, as merged into main.
+    '0.2.68': 'c7ebfc490114',
   };
 
   it('ships each background bundle under its own manifest version', () => {

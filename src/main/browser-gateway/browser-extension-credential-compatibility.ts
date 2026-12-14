@@ -33,6 +33,12 @@ const DEVICE_HANDOFF_MIN_VERSION: Readonly<Record<NativeLoginProvider, string>> 
 /** First bundle enforcing session claims and shared-Harness secret policy. */
 export const BROWSER_EXTENSION_SESSION_CLAIMS_MIN_VERSION = '0.2.54';
 
+/**
+ * First bundle that refuses a tab another session holds before acknowledging the command, so its receipt
+ * means no other session held the tab (LT-1318).
+ */
+export const BROWSER_EXTENSION_HOLD_CHECKED_RECEIPT_MIN_VERSION = '0.2.67';
+
 /** First bundle whose credential write re-checks the portal path, not just the origin. */
 export const BROWSER_EXTENSION_PORTAL_BOUND_FILL_MIN_VERSION = '0.2.58';
 
@@ -63,6 +69,12 @@ export function supportsBrowserExtensionSessionClaims(
   runtime: { extensionVersion?: string; extensionStartedAt?: number } | undefined,
 ): boolean {
   return isRuntimeAtLeast(runtime, BROWSER_EXTENSION_SESSION_CLAIMS_MIN_VERSION);
+}
+
+export function supportsBrowserExtensionHoldCheckedReceipt(
+  runtime: { extensionVersion?: string; extensionStartedAt?: number } | undefined,
+): boolean {
+  return isRuntimeAtLeast(runtime, BROWSER_EXTENSION_HOLD_CHECKED_RECEIPT_MIN_VERSION);
 }
 
 /**
