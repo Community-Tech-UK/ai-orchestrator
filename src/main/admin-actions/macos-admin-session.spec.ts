@@ -61,6 +61,19 @@ describe('the test Mac administrator session', () => {
     expect(ssh.written).toEqual([]);
   });
 
+  it('never answers a prompt, or reads a refused login, in what the Mac prints after the read-back marker', async () => {
+    // The restart log is the Mac's own log text: a line that looks like a prompt or a failed login is only data.
+    const { ssh, run } = harness((fake) => {
+      fake.say(`${READBACK_MARKER}\r\nloginwindow: Authentication failure for user\r\nSorry, try again\r\nPassword:`);
+      fake.say(`\r\nAIOSUDOPROMPT:`);
+      fake.exit(0);
+    });
+    await expect(run()).resolves.toEqual({
+      ok: true, readback: ['loginwindow: Authentication failure for user', 'Sorry, try again', 'Password:', 'AIOSUDOPROMPT:'],
+    });
+    expect(ssh.written).toEqual([]);
+  });
+
   it('removes the password from what comes back even if the terminal echoes it', async () => {
     const { run } = harness((fake) => { fake.say(`${PASSWORD}\r\n${READBACK_MARKER}\r\n${PASSWORD}\r\nsafe\r\n`); fake.exit(0); });
     const outcome = await run();

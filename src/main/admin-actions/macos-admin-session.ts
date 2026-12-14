@@ -65,6 +65,15 @@ function fileVaultPlist(password: string): string {
     + `<key>Password</key><string>${xmlEscape(password)}</string></dict></plist>`;
 }
 
+/**
+ * Output up to the read-back marker. Every prompt and refusal comes before it; after it the Mac prints results
+ * (the restart log is the Mac's own log text), which must never be answered or read as a refused login.
+ */
+function beforeReadback(output: string): string {
+  const marker = output.search(new RegExp(`(?:^|\\n)\\s*${READBACK_MARKER}\\s*(?:\\r?\\n|$)`));
+  return marker < 0 ? output : output.slice(0, marker);
+}
+
 function readbackLines(output: string): string[] | null {
   const lines = output.split(/\r?\n/);
   const marker = lines.findIndex(line => line.trim() === READBACK_MARKER);
@@ -107,7 +116,9 @@ export function runMacosAdminScript(input: MacosAdminSessionInput): Promise<Maco
 
     const onData = (chunk: Buffer): void => {
       output += chunk.toString('utf8');
-      const unanswered = output.slice(answeredUpTo);
+      const prompts = beforeReadback(output);
+      if (prompts.length < output.length) return;
+      const unanswered = prompts.slice(answeredUpTo);
       if (answers > 0 && REFUSED_PASSWORD.test(unanswered)) {
         stop('wrong_password');
         return;
@@ -136,7 +147,7 @@ export function runMacosAdminScript(input: MacosAdminSessionInput): Promise<Maco
       const restarted = input.restartsMac && code === SSH_FAILED ? readbackLines(text) : null;
       if (restarted?.length) return finish({ ok: true, readback: restarted });
       if (code === SSH_FAILED) return finish({ ok: false, reason: 'unreachable' });
-      if (REFUSED_PASSWORD.test(text)) return finish({ ok: false, reason: 'wrong_password' });
+      if (REFUSED_PASSWORD.test(beforeReadback(text))) return finish({ ok: false, reason: 'wrong_password' });
       const readback = code === 0 ? readbackLines(text) : null;
       return finish(readback ? { ok: true, readback } : { ok: false, reason: 'command_failed' });
     });
