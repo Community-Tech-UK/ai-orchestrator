@@ -1028,6 +1028,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1270 | P3 | **FOUND IN DATA 9 December 2026; NOT REPAIRED.** The Cursor reviewer reached its 120-second review deadline 230 times and finished 31 times in the app log's window (3 to 9 December), so an automatic review that picks Cursor almost never gets Cursor's answer. Whether Cursor is slow or hung is not known. [Detail](#lt-1270) | [Close-the-trials Step 8 finding](2026-12-06-dec-02-close-the-trials_history.md) | Separate repair |
 | LT-1272 | P3 | **FIXED in the provider-hardening queue branch (not yet on main), 10 December 2026; covered by unit and adapter tests, the four-hour live case was not re-run.** Reproduced live 9 December 2026 (test Mac). Before the fix, when a delegated OpenCode task hit the four-hour absolute ceiling while its child is still working, the user was told "The delegated task stopped showing any activity before its time ran out." The child's last activity was 33 seconds before the cut-off, so the notice said the opposite of what happened. Now the ceiling gets its own ending (`delegated_time_limit`) and notice. [Detail](#lt-1272) | [Provider hardening check 2](2026-10-02-provider-hardening_livetest.md) | Done in this branch |
 | LT-1274 | P3 | **REPRODUCED LIVE 9 December 2026; NOT REPAIRED.** When a Claude model or thinking change cannot switch the running session in place (for example a change to the `workflow` thinking level), Harness restarts the session from a summary and sends that summary to the model as a real turn. The summary names the person's last message as the "Current objective", so the model answers it, and the transcript shows an assistant reply nobody asked for. [Detail](#lt-1274) | [Session-restore live checks, 9 December 2026 run](2026-10-11-session-restore-instruction-discovery_plan_livetest.md) | Separate repair |
+| LT-1288 | P3 | **FIXED on main; LIVE CHECKED 30 November 2026 (test-Mac dev copy, one Claude account).** An automation whose provider has no usable account (every account on the never-use list) failed with only "Instance entered error" and was retried after about 38 seconds, instead of saying why. After the fix the run ends once with "Account rules refused the run: ..." and no retry. The several-accounts wording ("no enabled account is left outside your never-use list") was not seen live. [Detail](#lt-1288) | [Automation account rules live test](2026-10-27-automation-account-rules_livetest.md) | Existing-blockers plan, Step 4 |
 | LT-1276 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** When a helper session finished on its own, the parent's finishing note gave no token figure, so check 23.1 had nothing to compare with the cost ledger (the figure only appeared when the parent terminated the child). [Detail](#lt-1276) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Same branch |
 | LT-1279 | P2 | **REPRODUCED LIVE 10 December 2026; NOT REPAIRED.** A loop that runs in its own worktree commits Harness's own `.mise.local.toml` (the per-worktree renderer-port file) into the loop's branch, and an automatic or hand merge carries it into the user's `main`. [Detail](#lt-1279) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Separate repair |
 | LT-1280 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** A Claude one-shot (magic prompt) left a `~/.claude/session-env/<id>/` entry behind: a user plugin's SessionStart hook ran for it. Magic prompts now run as a plain completion (no tools, none of the user's settings, plugins or hooks, no saved session); the live re-run left no new session-env entry or transcript while an ordinary chat in the same copy still got its plugin entry. [Detail](#lt-1280) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | This queue branch |
@@ -1064,6 +1065,30 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1334 | P1 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** The recovery copy now records the real location as soon as it is placed, and a Resume of a remote entry whose computer is not connected fails with a plain reason. Live: the remote session reopened on the same worker; with the worker away the entry failed with that reason and local work carried on. Original defect: A session running on another computer is saved as running on this one, so after Harness restarts, Resume (or History) reopens it on this computer, where it fails on the other computer's folder path. See [LT-1334](#lt-1334). |
 | LT-1335 | P3 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** A session with nothing in it (idle, no messages, not starting, no helpers) is left out of the pause. Live: the empty session was not recorded and not counted as a failure. Original defect: Resume after a restart reports a session that had never been sent anything as "Could not resume" and tells James to reopen it from History, where it does not exist. See [LT-1335](#lt-1335). |
 | LT-1338 | P2 | **OPEN; REPRODUCED LIVE 13 December 2026 (test Mac dev copy); NOT REPAIRED.** With automatic codebase indexing switched on, indexing a folder for the first time fails at once with "Unable to hydrate RLM store …: content-ineligible" (two fresh folders out of two). The setting is off by default. See [LT-1338](#lt-1338). |
+
+## LT-1288
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1288-archived-detail).
+
+### LT-1288 — A run refused by the account rules showed "Instance entered error" and retried
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1288-archived-detail).
+
+### Observed behaviour
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1288-archived-detail).
+
+### Root cause
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1288-archived-detail).
+
+### Required behaviour and acceptance
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1288-archived-detail).
+
+### Fix as built (30 November 2026)
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1288-archived-detail).
 
 ## LT-001: Existing-Tab Browser Grant Scope Mismatch
 

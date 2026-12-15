@@ -6999,6 +6999,32 @@ live check recorded a limit by writing a row to the profile's own limit table, w
 
 `planQueueRouteUsage` (`plan-queue-route-usage.ts`) now applies the pool's usage veto to the pre-pools sign-in too: a pooled provider on its `legacy` route whose usage figures show the plan spent, or running only on purchased credits, has no usage for queue work (`signInSpent`, using the shared `usageVetoFor` in `provider-account-selector.ts`, with windows already past their reset cleared first). Unit case: "has no usage for the pre-pools sign-in whose plan is spent and runs only on credits" in `plan-queue-route-usage.spec.ts`. Live recheck still needs Claude's real week spent with no recorded limit, plus Codex installed; Claude's week was 3% on 14 November.
 
+<a id="lt-1288-archived-detail"></a>
+
+## LT-1288
+
+### LT-1288 — A run refused by the account rules showed "Instance entered error" and retried
+
+**Status: reproduced live on 30 November 2026; fixed the same day (commit 9f7e2756a, on main); live-checked on a test-Mac dev copy with one Claude account. Priority P3.**
+
+Origin: [automation account rules check 2](2026-10-27-automation-account-rules_livetest.md), evidence of 1 December 2026; fix details in [existing-blockers history, Step 4 round-1 fixes](2026-11-14-livetest-existing-blockers_history.md).
+
+### Observed behaviour
+
+With the only Claude account on the never-use list (set through Plan Queue, Setup, Account rules), a disposable automation's Run now failed with only "Instance entered error", and a second attempt started after about 38 seconds. The app log showed `account_route_blocked origin=automation failureCode=automation-disallowed`; the session never reached a CLI.
+
+### Root cause
+
+The router's own plain sentence (`AccountRoutingError`) was lost on the way to the run record: `presentFailure` did not recognise the error and the automation runner could not read a reason from the failed session, so the generic status text was stored. The failure was also marked retryable.
+
+### Required behaviour and acceptance
+
+A run refused because of the account rules ends once, with the router's sentence, and is not retried; transient routing failures still retry. Acceptance: the run shows "Account rules refused the run: <sentence>", `retryable: false`, and a re-read two minutes later still shows one failed run.
+
+### Fix as built (30 November 2026)
+
+`AccountRoutingError` moved to `lifecycle/account-routing-error.ts`; `presentFailure` uses its sentence and marks the start notice with `accountRouteFailure`; `retainFailedCreation` posts the notice before the status change; the automation runner reads the mark (`failedInstanceReason`) and, for `automation-disallowed` only, stores the refusal with `retryable: false`; `presentAutomationFailure` shows the sentence. Tests: `automation-runner-reconcile.spec.ts` plus cases in the failure-copy, failure-presentation and instance-communication specs. Live: one run, one failure, no retry (test-Mac dev copy, one account). Not seen live: the several-accounts wording.
+
 <a id="lt-1293-archived-detail"></a>
 
 ## LT-1293
