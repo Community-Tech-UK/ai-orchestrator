@@ -4,8 +4,8 @@ import type { Instance } from '../../core/state/instance.store';
 import type { InstanceStatus } from '../../../../shared/types/instance.types';
 import {
   getHistoryTimeWindowCutoff,
-  isHiddenAutomationHistoryEntry,
-  isHiddenAutomationInstance,
+  getHiddenAutomationHistoryIds,
+  getHiddenAutomationSessionIds,
   shouldShowHistoryOnlyProject,
 } from './history-rail-filtering';
 
@@ -144,54 +144,93 @@ describe('history rail filtering', () => {
 });
 
 describe('hidden automation rail filtering', () => {
+  type Session = Pick<Instance, 'id' | 'parentId' | 'status' | 'metadata'>;
+
   function liveRun(
     status: InstanceStatus,
     metadata: Record<string, unknown> = { automationHidden: true },
-  ): Pick<Instance, 'status' | 'metadata'> {
-    return { status, metadata };
+  ): Session {
+    return { id: 'run', parentId: null, status, metadata };
   }
 
+  function worker(id: string, status: InstanceStatus = 'busy', parentId = 'run'): Session {
+    return { id, parentId, status, metadata: { planQueueRole: 'worker' } };
+  }
+
+  const isHidden = (sessions: Session[], showHiddenAutomations = false, openSessionId: string | null = null) =>
+    getHiddenAutomationSessionIds(sessions, showHiddenAutomations, openSessionId);
+
   it('hides a healthy hidden automation run', () => {
-    expect(isHiddenAutomationInstance(liveRun('busy'), false)).toBe(true);
-    expect(isHiddenAutomationInstance(liveRun('idle'), false)).toBe(true);
+    expect(isHidden([liveRun('busy')])).toEqual(new Set(['run']));
+    expect(isHidden([liveRun('idle')])).toEqual(new Set(['run']));
   });
 
   it('never hides a session from a visible automation', () => {
-    expect(
-      isHiddenAutomationInstance(liveRun('busy', { automationId: 'a1' }), false)
-    ).toBe(false);
+    expect(isHidden([liveRun('busy', { automationId: 'a1' }), worker('w1')]).size).toBe(0);
   });
 
   it('reveals a hidden run that failed', () => {
     for (const status of ['error', 'failed', 'terminated', 'cancelled', 'superseded'] as const) {
-      expect(isHiddenAutomationInstance(liveRun(status), false)).toBe(false);
+      expect(isHidden([liveRun(status)]).size).toBe(0);
     }
   });
 
   it('reveals a hidden run parked waiting for a human', () => {
-    expect(isHiddenAutomationInstance(liveRun('waiting_for_permission'), false)).toBe(false);
-    expect(isHiddenAutomationInstance(liveRun('waiting_for_input'), false)).toBe(false);
+    expect(isHidden([liveRun('waiting_for_permission')]).size).toBe(0);
+    expect(isHidden([liveRun('waiting_for_input')]).size).toBe(0);
   });
 
   it('keeps a failed hidden run revealed after the operator restarts it', () => {
     const failed = { automationHidden: true, automationRevealed: true };
     for (const status of ['busy', 'idle', 'hibernated'] as const) {
-      expect(isHiddenAutomationInstance(liveRun(status, failed), false)).toBe(false);
+      expect(isHidden([liveRun(status, failed), worker('w1')]).size).toBe(0);
     }
   });
 
   it('reveals every hidden run when the toggle is on', () => {
-    expect(isHiddenAutomationInstance(liveRun('busy'), true)).toBe(false);
+    expect(isHidden([liveRun('busy'), worker('w1')], true).size).toBe(0);
+  });
+
+  it('hides every session under a hidden run, however deep', () => {
+    expect(isHidden([
+      liveRun('hibernated'),
+      worker('w1'),
+      worker('w1-helper', 'idle', 'w1'),
+      worker('unrelated', 'busy', 'someone-else'),
+    ])).toEqual(new Set(['run', 'w1', 'w1-helper']));
+  });
+
+  it('shows the whole tree when a session under the run fails or waits for a human', () => {
+    expect(isHidden([liveRun('idle'), worker('w1'), worker('w2', 'error')]).size).toBe(0);
+    expect(isHidden([liveRun('idle'), worker('w1'), worker('w2', 'waiting_for_permission')]).size).toBe(0);
+  });
+
+  it('shows the whole tree while one of its sessions is open', () => {
+    expect(isHidden([liveRun('idle'), worker('w1'), worker('w2')], false, 'w2').size).toBe(0);
+    expect(isHidden([liveRun('idle'), worker('w1')], false, 'run').size).toBe(0);
   });
 
   it('hides an archived hidden run, and reveals it with the toggle', () => {
     const entry = historyEntry('hidden-1', { isHiddenAutomation: true });
-    expect(isHiddenAutomationHistoryEntry(entry, false)).toBe(true);
-    expect(isHiddenAutomationHistoryEntry(entry, true)).toBe(false);
+    expect(getHiddenAutomationHistoryIds([entry], new Set(), false)).toEqual(new Set(['hidden-1']));
+    expect(getHiddenAutomationHistoryIds([entry], new Set(), true).size).toBe(0);
   });
 
   it('leaves ordinary archived entries alone', () => {
-    expect(isHiddenAutomationHistoryEntry(historyEntry('plain-1'), false)).toBe(false);
+    expect(getHiddenAutomationHistoryIds([historyEntry('plain-1')], new Set(), false).size).toBe(0);
+  });
+
+  it('hides archived sessions under an archived hidden run or a hidden live one', () => {
+    const entries = [
+      historyEntry('hidden-run', { isHiddenAutomation: true, originalInstanceId: 'old-run' }),
+      historyEntry('old-worker', { parentId: 'old-run', originalInstanceId: 'old-worker-id' }),
+      historyEntry('old-helper', { parentId: 'old-worker-id' }),
+      historyEntry('live-run-worker', { parentId: 'live-run' }),
+      historyEntry('other-child', { parentId: 'someone-else' }),
+    ];
+    expect(getHiddenAutomationHistoryIds(entries, new Set(['live-run']), false))
+      .toEqual(new Set(['hidden-run', 'old-worker', 'old-helper', 'live-run-worker']));
+    expect(getHiddenAutomationHistoryIds(entries, new Set(['live-run']), true).size).toBe(0);
   });
 
   it('does not hide an archived run that did not finish cleanly', () => {
@@ -203,6 +242,6 @@ describe('hidden automation rail filtering', () => {
       isHiddenAutomation: undefined,
       status: 'completed',
     });
-    expect(isHiddenAutomationHistoryEntry(failed, false)).toBe(false);
+    expect(getHiddenAutomationHistoryIds([failed], new Set(), false).size).toBe(0);
   });
 });

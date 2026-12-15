@@ -16,34 +16,38 @@ export interface LocalAiFallbackSpendQuery {
 }
 
 /**
- * Step 7 (A0-H): an unresolved reservation with NO cost at all (neither known
- * nor estimated) counts as an unknown-cost reservation only within 24 hours of
- * its creation. Older ones are dispatch bookkeeping that never completed: at
- * five cents each they pile up without bound (13,124 on one real machine, which
- * is $656 against a $2 limit) and would block every paid helper call for good.
- * Completed rows are never age-bounded, and an unresolved reservation that
- * carries an estimate or a known cost keeps counting, because it may still be
- * charged. An unknown cost is never treated as zero while it is inside the bound.
+ * A reservation that never completed counts only within 24 hours of its
+ * creation, whatever cost it carries. Older ones are bookkeeping for calls that
+ * were never sent or never reported back, and no paid call is still waiting to
+ * be charged a day later. Step 7 (A0-H) bounded only the ones with no cost at
+ * five cents each (13,124 on one real machine, $656 against a $2 limit). The
+ * ones that carry an estimate piled up the same way: a title or compression
+ * call is reserved and then answered another way, so 17,431 of them (about
+ * $2.00 from September to 14 December 2026) reached the $2 limit on their own
+ * and refused every paid helper call, session names included, every day after.
+ * Completed rows are never age-bounded, and an unknown cost inside the bound
+ * still counts at the unknown-cost rate rather than as zero.
  */
-const UNKNOWN_RESERVATION_FRESH_MS = 24 * 60 * 60 * 1000;
+const OPEN_RESERVATION_FRESH_MS = 24 * 60 * 60 * 1000;
 
 export function getLocalAiFallbackSpend(
   db: SqliteDriver,
   query: LocalAiFallbackSpendQuery,
 ): LocalAiFallbackSpend {
+  const openSince = query.until - OPEN_RESERVATION_FRESH_MS;
   const conditions = [
     "disposition IN ('allowed', 'pending-confirmation')",
   ];
   const params: unknown[] = [];
   if (query.reservationsOnly) {
-    conditions.push('completed_at IS NULL', 'created_at <= ?');
-    params.push(query.until);
+    conditions.push('completed_at IS NULL', 'created_at >= ?', 'created_at <= ?');
+    params.push(openSince, query.until);
   } else {
     conditions.push(`(
       (completed_at IS NOT NULL AND completed_at >= ? AND completed_at <= ?)
-      OR (completed_at IS NULL AND created_at <= ?)
+      OR (completed_at IS NULL AND created_at >= ? AND created_at <= ?)
     )`);
-    params.push(query.since, query.until, query.until);
+    params.push(query.since, query.until, openSince, query.until);
   }
   if (query.targetId) {
     conditions.push('target_id = ?');
@@ -63,9 +67,7 @@ export function getLocalAiFallbackSpend(
       COALESCE(SUM(CASE WHEN known_cost_usd IS NULL THEN estimated_cost_usd ELSE 0 END), 0)
         AS estimated_cost_usd,
       COALESCE(SUM(CASE
-        WHEN known_cost_usd IS NULL AND estimated_cost_usd IS NULL
-          AND (completed_at IS NOT NULL OR created_at >= ?)
-        THEN 1 ELSE 0
+        WHEN known_cost_usd IS NULL AND estimated_cost_usd IS NULL THEN 1 ELSE 0
       END), 0) AS unknown_reservations
     FROM local_ai_routing_events
     WHERE ${conditions.join(' AND ')}
@@ -73,7 +75,7 @@ export function getLocalAiFallbackSpend(
     known_cost_usd: number;
     estimated_cost_usd: number;
     unknown_reservations: number;
-  }>(query.until - UNKNOWN_RESERVATION_FRESH_MS, ...params);
+  }>(...params);
   return {
     knownCostUsd: row?.known_cost_usd ?? 0,
     estimatedCostUsd: row?.estimated_cost_usd ?? 0,

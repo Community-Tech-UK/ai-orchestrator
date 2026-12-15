@@ -3,8 +3,8 @@ import type { BrowserExistingTabAttachment } from './browser-extension-tab-store
 import type { BrowserExtensionCommandName,
   BrowserExtensionCommandStore } from './browser-extension-command-store';
 import type { BrowserExtensionCommandReceipt } from './browser-extension-command-delivery';
-import { BROWSER_EXTENSION_CHANNEL_RECOVERY_WAIT_MS,
-  browserExtensionQueueKeyForNode } from './browser-extension-command-store';
+import { browserExtensionQueueKeyForNode } from './browser-extension-command-store';
+import { browserExtensionCommandWaits } from './browser-extension-command-timing';
 import type { BrowserExtensionTabStore } from './browser-extension-tab-store';
 import { extensionCommandTargetForAttachment, refreshTabAttachOptions } from './browser-extension-tab-store';
 import type { BrowserGrantStore } from './browser-grant-store';
@@ -42,8 +42,6 @@ import type { BrowserWriteJournal } from './browser-write-journal';
 import { extractScreenshotBase64 } from './browser-extension-result-normalizers';
 export { normalizeDownloadFileResult } from './browser-extension-result-normalizers';
 
-const EXTENSION_COMMAND_RESULT_GRACE_MS = 5_000;
-const SHORT_EXTENSION_COMMAND_RESULT_GRACE_MS = 500;
 /**
  * A read backed by a cached copy waits this long for the extension's receipt, which says whether another session
  * holds the tab (a relay round trip took about 2 s on 13 December 2026). Under 5 s, so a stalled channel fails
@@ -325,24 +323,13 @@ export class BrowserExistingTabOperations {
     } catch (error) {
       return Promise.reject(error);
     }
-    // Short caller timeouts are deliberate cache-freshness probes (e.g. the 1s
-    // snapshot probe backed by a cached copy) — they must stay fast. Everything
-    // else gets an undelivered-wait long enough to ride out one extension
-    // service-worker recovery cycle: while a command is still queued it has
-    // provably not run, so waiting longer is safe even for mutations.
-    const callerTimeoutMs = extensionCommandCallerTimeoutMs(timeoutMs);
-    const undeliveredWaitMs = timeoutMs >= 5_000
-      ? Math.max(callerTimeoutMs, BROWSER_EXTENSION_CHANNEL_RECOVERY_WAIT_MS)
-      : callerTimeoutMs;
     beforeDispatch?.();
     return this.deps.extensionCommandStore.sendCommand({
       ...(attachment.nodeId ? { queueKey: browserExtensionQueueKeyForNode(attachment.nodeId) } : {}),
       command,
       target: extensionCommandTargetForAttachment(attachment),
       ...(payload ? { payload } : {}),
-      timeoutMs: callerTimeoutMs,
-      executionTimeoutMs: timeoutMs,
-      undeliveredWaitMs,
+      ...browserExtensionCommandWaits(timeoutMs),
       ...(onQueued ? { onQueued } : {}),
       ...(onReceived ? { onReceived } : {}),
       ...(beforeDispatch ? { beforeDelivery: beforeDispatch } : {}),
@@ -697,11 +684,4 @@ export class BrowserExistingTabOperations {
       ? this.deps.extensionTabStore.attachTab(input, options)
       : this.deps.extensionTabStore.attachTab(input);
   }
-}
-
-function extensionCommandCallerTimeoutMs(executionTimeoutMs: number): number {
-  const graceMs = executionTimeoutMs >= 5_000
-    ? EXTENSION_COMMAND_RESULT_GRACE_MS
-    : SHORT_EXTENSION_COMMAND_RESULT_GRACE_MS;
-  return executionTimeoutMs + graceMs;
 }

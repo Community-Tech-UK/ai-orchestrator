@@ -371,6 +371,8 @@ describe('isLowSignalTitle', () => {
     '1ed2be54-1026-428c-a407-9a52c835759b',
     '0123456789abcdef0123456789abcdef', 'instance-123456789',
     'codex-1772759207884-oc6cdv',
+    '1a', '2c', '1a, 2c', '1a and 3b', 'Option 2b',
+    'Ebrd-it.atlassian.net/browse', 'Docs.google.com/document', 'https://github.com/', 'https://docs.google.com',
   ])('recognizes filler or a bare identifier %j', (title) => {
     expect(isLowSignalTitle(title)).toBe(true);
   });
@@ -404,6 +406,10 @@ describe('isLowSignalTitle', () => {
     "64-bit migration",
     "3-D renderer faults",
     "Work Finder title: parsing fixes",
+    '3D printing queue', '5G modem setup', 'Fix 2FA login',
+    'Node.js', 'Vue.js upgrade', 'MON-68616', 'MON-68616 Why was this sent back',
+    'app.component.ts', 'vite.config.ts', 'System.Text.Json', 'Node.js/Express', 'docs.google.com',
+    '3D', '4K', 'Fix 3D', 'Update 5G',
   ])('preserves useful title %j', (title) => {
     expect(isLowSignalTitle(title)).toBe(false);
   });

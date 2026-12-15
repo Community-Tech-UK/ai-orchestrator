@@ -196,7 +196,8 @@ describe('getLocalAiFallbackSpend unknown-cost reservations (Step 7)', () => {
       .toBe(1);
   });
 
-  it('never ages out an open reservation that carries an estimate or a known cost', () => {
+  it('ages out an open reservation older than 24 hours even when it carries an estimate or a known cost', () => {
+    // 17,431 estimated reservations that were never sent filled the $2 helper limit on their own (14 Dec 2026).
     const db = openMigratedDb();
     const health = new LocalAiHealthRepository(db);
     health.appendRoutingEvent(paid('old-estimated', {
@@ -209,9 +210,42 @@ describe('getLocalAiFallbackSpend unknown-cost reservations (Step 7)', () => {
     }));
 
     expect(getLocalAiFallbackSpend(db, { since: UNTIL - DAY_MS, until: UNTIL })).toEqual({
+      knownCostUsd: 0,
+      estimatedCostUsd: 0,
+      unknownReservations: 0,
+    });
+    expect(getLocalAiFallbackSpend(db, { since: 0, until: UNTIL, reservationsOnly: true }).estimatedCostUsd)
+      .toBe(0);
+  });
+
+  it('still counts a fresh open reservation that carries an estimate or a known cost', () => {
+    const db = openMigratedDb();
+    const health = new LocalAiHealthRepository(db);
+    health.appendRoutingEvent(paid('fresh-estimated', {
+      createdAt: UNTIL - 60 * 60 * 1000,
+      estimatedCostUsd: 0.25,
+    }));
+    health.appendRoutingEvent(paid('fresh-known', {
+      createdAt: UNTIL - 60 * 60 * 1000,
+      knownCostUsd: 0.5,
+    }));
+
+    expect(getLocalAiFallbackSpend(db, { since: UNTIL - DAY_MS, until: UNTIL })).toEqual({
       knownCostUsd: 0.5,
       estimatedCostUsd: 0.25,
       unknownReservations: 0,
     });
+  });
+
+  it('still counts a completed row with an estimate, whatever its age', () => {
+    const db = openMigratedDb();
+    const health = new LocalAiHealthRepository(db);
+    health.appendRoutingEvent(paid('completed-estimated', {
+      createdAt: UNTIL - 5 * DAY_MS,
+      completedAt: UNTIL - 1_000,
+      estimatedCostUsd: 0.25,
+    }));
+
+    expect(getLocalAiFallbackSpend(db, { since: UNTIL - DAY_MS, until: UNTIL }).estimatedCostUsd).toBe(0.25);
   });
 });

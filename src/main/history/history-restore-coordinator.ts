@@ -31,6 +31,7 @@ import {
   selectMessagesForRestore,
 } from './history-restore-helpers';
 import { waitForResumeState } from './history-restore-resume-wait';
+import { mergeRetainedPrompts } from '../instance/prompt-retention';
 
 const logger = getLogger('HistoryRestoreCoordinator');
 const DEFAULT_POLL_INTERVAL_MS = 200;
@@ -479,6 +480,9 @@ export class HistoryRestoreCoordinator {
         sessionId: params.nativeResumeSessionId,
         resume: true,
         initialOutputBuffer: visibleMessages,
+        // The stored part is evicted like a trim: keep its prompts, above all the opening request, beside the buffer.
+        // Without them the session's name fell back to whatever it was last asked ("1a") after every restart.
+        initialRetainedPrompts: mergeRetainedPrompts(undefined, earlierMessages),
         provider: params.restoreProvider,
         additionalDirectories: normalizeOpenCodeAdditionalDirectories(params.restoreAdditionalDirectories, params.restoreProvider),
         nodePlacement: normalizeRecoveryNodePlacement(params.restoreNodePlacement),
@@ -587,7 +591,9 @@ export class HistoryRestoreCoordinator {
   private async discardRestoreAttempt(instanceManager: InstanceManager, instanceId: string): Promise<void> {
     const attempt = instanceManager.getInstance(instanceId);
     if (attempt) {
+      // Archiving reads the retained prompts too: left behind, they would replace the thread with its prompts alone.
       attempt.outputBuffer = [];
+      attempt.retainedPrompts = undefined;
       attempt.autoRespawnSuppressedUntil = undefined;
       attempt.terminationPolicy = 'orphan-children';
     }
@@ -647,6 +653,7 @@ export class HistoryRestoreCoordinator {
       // `displayMessages` is still read when building `restoredMessages`. Sharing
       // one array showed the notice twice in the renderer.
       initialOutputBuffer: [...displayMessages],
+      initialRetainedPrompts: mergeRetainedPrompts(undefined, hiddenMessages),
       provider: params.restoreProvider,
       additionalDirectories: normalizeOpenCodeAdditionalDirectories(params.restoreAdditionalDirectories, params.restoreProvider),
       nodePlacement: normalizeRecoveryNodePlacement(params.restoreNodePlacement),

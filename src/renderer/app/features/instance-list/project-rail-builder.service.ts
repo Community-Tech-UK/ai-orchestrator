@@ -10,8 +10,8 @@ import {
   getHistoryTimeWindowCutoff,
   type HistoryTimeWindow,
   type HistoryVisibilityMode,
-  isHiddenAutomationHistoryEntry,
-  isHiddenAutomationInstance,
+  getHiddenAutomationHistoryIds,
+  getHiddenAutomationSessionIds,
   isProjectRailHiddenInstance,
   shouldShowHistoryOnlyProject,
 } from './history-rail-filtering';
@@ -67,14 +67,16 @@ export class ProjectRailBuilderService {
     // automations here, the activity window in buildVisibleItems): a session
     // must never vanish from the rail while the operator is looking at it.
     // Explicit text/status/location filters still apply.
+    const hiddenAutomationSessionIds =
+      getHiddenAutomationSessionIds(input.instances, input.showHiddenAutomations, input.selectedId);
+    const hiddenAutomationHistoryIds =
+      getHiddenAutomationHistoryIds(input.historyEntries, hiddenAutomationSessionIds, input.showHiddenAutomations);
     const visibleInstances = input.instances.filter((instance) =>
-      !isProjectRailHiddenInstance(instance)
-      && (instance.id === input.selectedId
-        || !isHiddenAutomationInstance(instance, input.showHiddenAutomations))
+      !isProjectRailHiddenInstance(instance) && !hiddenAutomationSessionIds.has(instance.id)
     );
     const visibleHistoryEntries = input.historyEntries.filter((entry) =>
       !entry.hideFromProjectRail
-      && !isHiddenAutomationHistoryEntry(entry, input.showHiddenAutomations)
+      && !hiddenAutomationHistoryIds.has(entry.id)
       && !this.isFinishedOrphanQueueSession(entry)
     );
     const childrenByParent = this.projectGroupComputation.buildChildrenMap(visibleInstances);

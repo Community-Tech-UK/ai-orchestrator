@@ -2,17 +2,13 @@ import { getWorkAdmission } from '../work-admission/work-admission';
 import { randomUUID } from 'node:crypto';
 import { getLogger } from '../logging/logger';
 import {
-  formatDeliveredCommandTimeout, isOriginBoundCredentialCommand, isBrowserExtensionCommandId,
+  formatDeliveredCommandTimeout, isBrowserExtensionCommandId, pollerCanDeliver, pollerRefusalReason,
   isDeviceLoginCommand, hasSynchronousAuthority, runReceivedHook,
   type CommandPoller, type PendingCommand, type BrowserExtensionSendCommandRequest,
   type BrowserExtensionCommandQueueKey, type BrowserExtensionQueuedCommand,
   type BrowserExtensionQueueSnapshot, type BrowserExtensionPollRequest, type BrowserExtensionCommandResult,
 } from './browser-extension-command-delivery';
-import {
-  BROWSER_EXTENSION_RUNTIME_INCOMPATIBLE,
-  type BrowserDeliveryHealth,
-  type BrowserPreDeliveryCapability,
-} from './browser-worker-agent-skew';
+import type { BrowserDeliveryHealth, BrowserPreDeliveryCapability } from './browser-worker-agent-skew';
 import { BrowserExtensionDeliveryHealthTracker, BrowserExtensionPreDeliveryTracker } from './browser-extension-delivery-health';
 import { ExtensionInstancePollTracker, selectNextCommandDispatch } from './browser-extension-instance-routing';
 // Type-only in the other direction, so this is not a runtime cycle.
@@ -461,7 +457,7 @@ export class BrowserExtensionCommandStore {
       const next = selectNextCommandDispatch(
         queue,
         pollers,
-        (poller, command) => this.pollerCanDeliver(poller, command),
+        pollerCanDeliver,
         (poller, command) => Boolean(command.target?.extensionInstanceId)
           || !this.instancePolls.hasRecentCapableOther(queueKey, poller.extensionInstanceId),
       );
@@ -493,31 +489,9 @@ export class BrowserExtensionCommandStore {
       }
       const poller = pollers.splice(pollerIndex, 1)[0]!;
       queue.splice(queue.indexOf(command), 1);
-      this.rejectBeforeDelivery(
-        command.id,
-        isDeviceLoginCommand(command.command) ? 'codex_device_delivery_rejected' : !poller.allowBrowserCommands
-          ? poller.denyBrowserCommandsReason ?? BROWSER_EXTENSION_RUNTIME_INCOMPATIBLE
-          : (command.sessionOwner || command.command === 'claim_tab') && !poller.allowSessionClaims
-            ? 'browser_extension_session_claims_unavailable: Update the Harness Browser Gateway extension before using session-owned tabs.'
-            : 'shared_tab_secure_credential_fill_unavailable',
-      );
+      this.rejectBeforeDelivery(command.id, pollerRefusalReason(poller, command));
       poller.resolve(null);
     }
-  }
-
-  private pollerCanDeliver(
-    poller: CommandPoller,
-    command: BrowserExtensionQueuedCommand,
-  ): boolean {
-    if (!poller.allowBrowserCommands) {
-      return false;
-    }
-    if ((command.sessionOwner || command.command === 'claim_tab') && !poller.allowSessionClaims) return false;
-    if (isDeviceLoginCommand(command.command)) {
-      return poller.allowDeviceLoginCommands && poller.deferHandoffConfirmation
-        && hasSynchronousAuthority(poller.confidentialTransport);
-    }
-    return !isOriginBoundCredentialCommand(command) || poller.allowSecureCredentialCommands;
   }
 
   /**

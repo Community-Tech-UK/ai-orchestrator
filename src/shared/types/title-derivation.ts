@@ -16,6 +16,7 @@
 
 import { INSTANCE_ID_PREFIXES, ORCHESTRATION_ID_PREFIXES } from '../utils/id-generator';
 import { attachmentLabel, attachmentLabels } from './title-attachment-labels';
+import { isBareSiteAddress, shortenLeadingUrl } from './title-links';
 
 /** Maximum length of a rail-visible title before truncation. */
 export const MAX_FALLBACK_TITLE_LENGTH = 60;
@@ -435,15 +436,20 @@ export function isLowSignalTitle(title: string): boolean {
   if (
     isBareIdentifierLine(trimmed)
     || /^[\p{N}\s.,:;!?()[\]#+-]+$/u.test(trimmed)
-    || /^(?:question|step|option|item|point|section|task|answer)\s+\p{N}+[.!?:)]*$/iu.test(trimmed)
+    || /^(?:question|step|option|item|point|section|task|answer)\s+\p{N}+\p{L}?[.!?:)]*$/iu.test(trimmed)
+    || isBareSiteAddress(trimmed)
   ) return true;
   // Hyphenated status phrases carry the same signal as their spaced forms.
-  const words = trimmed.toLowerCase()
-    .replace(/\b(i|we|you|it|that|this)['’](?:m|re|ve|ll|d|s)\b/g, '$1')
+  const words = trimmed
+    .replace(/\b(i|we|you|it|that|this)['’](?:m|re|ve|ll|d|s)\b/gi, '$1')
     .replace(/-/g, ' ').match(/[\p{L}\p{N}.+#]+/gu) ?? [];
   if (words.length === 0) return true;
+  // A numbered choice typed as an answer ("1a", "2c") is not a subject. Only a
+  // lowercase letter counts: "3D", "4K" and "5G" are written in capitals.
   return words.every((word) =>
-    isGenericTitleWord(word.replace(/[.!?]+$/, '')) || /^\p{N}+(?:\.\p{N}+)*\.?$/u.test(word));
+    isGenericTitleWord(word.toLowerCase().replace(/[.!?]+$/, ''))
+    || /^\p{N}+(?:\.\p{N}+)*\.?$/u.test(word)
+    || /^\p{N}+\p{Ll}\.?$/u.test(word));
 }
 
 /** Trim a long title down to the rail-visible length at a sentence/word boundary. */
@@ -564,16 +570,6 @@ function shortenLeadingPath(text: string): string {
   const segments = token.split(/[/\\]/).filter(Boolean);
   if (segments.length <= 2) return text;
   return (`…/${segments.slice(-2).join('/')}` + text.slice(token.length)).trim();
-}
-
-/** Replace a leading bare URL with a readable host + first path segment. */
-function shortenLeadingUrl(text: string): string {
-  const match = /^https?:\/\/(?:www\.)?([^/\s]+)(\/[^\s?#]*)?/i.exec(text);
-  if (!match) return text;
-  const host = match[1];
-  const firstSegment = (match[2] ?? '').split('/').filter(Boolean)[0];
-  const label = firstSegment ? `${host}/${firstSegment}` : host;
-  return (label + text.slice(match[0].length)).trim();
 }
 
 /**

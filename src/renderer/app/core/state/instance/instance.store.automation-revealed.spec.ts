@@ -7,7 +7,7 @@ import { UpdateBatcherService, type StateUpdate } from '../../services/update-ba
 import { ToastService } from '../../services/toast.service';
 import { ProviderStateService } from '../../services/provider-state.service';
 import { AutomationStore } from '../automation.store';
-import { isHiddenAutomationInstance } from '../../../features/instance-list/history-rail-filtering';
+import { getHiddenAutomationSessionIds } from '../../../features/instance-list/history-rail-filtering';
 import { InstanceStore } from './instance.store';
 import { InstanceStateService } from './instance-state.service';
 import { InstanceListStore } from './instance-list.store';
@@ -78,7 +78,7 @@ describe('InstanceStore automationRevealed wiring', () => {
   afterEach(() => TestBed.resetTestingModule());
 
   function railHides(): boolean {
-    return isHiddenAutomationInstance(stateService.getInstance('hidden-1')!, false);
+    return getHiddenAutomationSessionIds([stateService.getInstance('hidden-1')!], false, null).has('hidden-1');
   }
 
   it('keeps a failed hidden run visible after the operator restarts it', () => {

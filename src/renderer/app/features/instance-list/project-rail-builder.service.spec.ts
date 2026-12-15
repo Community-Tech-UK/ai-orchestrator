@@ -8,6 +8,7 @@ import { ProjectRailBuilderService, type ProjectRailBuildInput } from './project
 import { ProjectRailPathService } from './project-rail-path.service';
 import { getProjectKeysWithOpenSessions } from './project-rail-tree.utils';
 import { NeedsYouStore } from '../workboard/needs-you.store';
+import { ORPHANED_CHILDREN_KEY } from './instance-list.types';
 
 function makeHistoryEntry(
   id: string,
@@ -313,6 +314,66 @@ describe('ProjectRailBuilderService', () => {
       expect(groups[0]?.historyItems.map((item) => item.entry.id)).toEqual(['hidden-archived']);
     });
 
+    describe('sessions a hidden run started', () => {
+      const queueWorktree = '/Users/james/work/project/.worktrees/queue/item-abc123';
+      const nightlyRun = (status: Instance['status'] = 'hibernated') => makeInstance('nightly', {
+        status,
+        metadata: { automationId: 'a1', automationHidden: true },
+      });
+      const queueSession = (id: string, status: Instance['status'] = 'busy') => makeInstance(id, {
+        parentId: 'nightly',
+        status,
+        workingDirectory: queueWorktree,
+        metadata: { planQueueRunId: 'run-1', planQueueRole: 'worker' },
+      });
+      const liveIdsOf = (groups: ReturnType<ProjectRailBuilderService['buildProjectGroups']>) =>
+        groups.flatMap((group) => group.liveItems.flatMap((item) => [
+          item.instance.id,
+          ...item.children.filter((child) => child.kind === 'live').map((child) => child.instance.id),
+        ]));
+
+      it('keeps them out of the rail instead of listing them as unlinked', () => {
+        const groups = service.buildProjectGroups(buildInput({
+          instances: [nightlyRun(), queueSession('worker'), queueSession('verifier'), makeInstance('normal-live')],
+          historyEntries: [makeHistoryEntry('finished-helper', { parentId: 'nightly' })],
+        }));
+
+        expect(groups.map((group) => group.key)).not.toContain(ORPHANED_CHILDREN_KEY);
+        expect(liveIdsOf(groups)).toEqual(['normal-live']);
+        expect(groups.flatMap((group) => group.historyItems)).toEqual([]);
+      });
+
+      it('shows them nested under the run once one of them needs attention', () => {
+        const groups = service.buildProjectGroups(buildInput({
+          instances: [nightlyRun(), queueSession('worker'), queueSession('verifier', 'waiting_for_permission')],
+        }));
+
+        expect(groups.map((group) => group.key)).not.toContain(ORPHANED_CHILDREN_KEY);
+        expect(groups[0]?.liveItems.map((item) => item.instance.id)).toEqual(['nightly']);
+        expect(liveIdsOf(groups)).toEqual(['nightly', 'worker', 'verifier']);
+      });
+
+      it('shows them nested under the run while one of them is open', () => {
+        const groups = service.buildProjectGroups(buildInput({
+          selectedId: 'worker',
+          instances: [nightlyRun(), queueSession('worker')],
+        }));
+
+        expect(liveIdsOf(groups)).toEqual(['nightly', 'worker']);
+        expect(groups[0]?.hasSelectedInstance).toBe(true);
+      });
+
+      it('shows them nested under the run when the toggle is on', () => {
+        const groups = service.buildProjectGroups(buildInput({
+          showHiddenAutomations: true,
+          instances: [nightlyRun(), queueSession('worker')],
+        }));
+
+        expect(groups.map((group) => group.key)).not.toContain(ORPHANED_CHILDREN_KEY);
+        expect(liveIdsOf(groups)).toEqual(['nightly', 'worker']);
+      });
+    });
+
     it('does not let the toggle reveal internal hideFromProjectRail sessions', () => {
       const groups = service.buildProjectGroups(buildInput({
         showHiddenAutomations: true,
@@ -355,6 +416,13 @@ describe('ProjectRailBuilderService', () => {
         automation,
       ]).size).toBe(0);
       expect(keysOf([automation], true).size).toBe(1);
+    });
+
+    it('counts a hidden run once a session it started needs attention', () => {
+      const automation = makeInstance('automation', { metadata: { automationHidden: true } });
+      const worker = (status: Instance['status']) => makeInstance('worker', { parentId: 'automation', status });
+      expect(keysOf([automation, worker('busy')]).size).toBe(0);
+      expect(keysOf([automation, worker('error')]).size).toBe(1);
     });
   });
 

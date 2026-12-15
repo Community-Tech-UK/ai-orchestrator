@@ -476,6 +476,53 @@ describe('frontLoadTitle', () => {
       .toBe('Docs.google.com/document');
   });
 
+  it('names a leading ticket or change link after what it points at', () => {
+    expect(frontLoadTitle('https://ebrd-it.atlassian.net/browse/MON-68616 Take a look and see why this was sent back'))
+      .toBe('MON-68616 Take a look and see why this was sent back');
+    expect(frontLoadTitle('https://ebrd-it.atlassian.net/browse/MON-68617. Please implement'))
+      .toBe('MON-68617 Please implement');
+    expect(frontLoadTitle('https://ebrd-it.atlassian.net/browse/MON-68614')).toBe('MON-68614');
+    expect(frontLoadTitle('https://github.com/acme/api/pull/42 review the retry logic'))
+      .toBe('Api #42 review the retry logic');
+    expect(frontLoadTitle('https://gitlab.com/acme/web/-/merge_requests/7')).toBe('Web #7');
+    expect(frontLoadTitle('https://ebrd-it.atlassian.net/browse/mon-68616')).toBe('MON-68616');
+    expect(frontLoadTitle('https://ebrd-it.atlassian.net/jira/software/projects/MON/issues/MON-123 check'))
+      .toBe('MON-123 check');
+  });
+
+  it('drops a link\'s query string or fragment from the name', () => {
+    expect(frontLoadTitle('https://ebrd-it.atlassian.net/browse/MON-68616?focusedCommentId=123 look at this'))
+      .toBe('MON-68616 look at this');
+    expect(frontLoadTitle('https://github.com/acme/api/pull/42#discussion_r1 fix this')).toBe('Api #42 fix this');
+    expect(frontLoadTitle('https://ebrd-it.atlassian.net/jira/software/projects/MON/boards/7?selectedIssue=MON-68615 why'))
+      .toBe('MON-68615 why');
+    expect(frontLoadTitle('https://docs.google.com/document/d/1T1w4abc/edit?tab=t.0 notes'))
+      .toBe('Docs.google.com/document notes');
+  });
+
+  it('takes a ticket key only from a ticket link, not from any path', () => {
+    expect(frontLoadTitle('https://github.com/acme/API-2/pull/3 check')).toBe('API-2 #3 check');
+    expect(frontLoadTitle('https://github.com/acme/api/blob/main/src/MON-1.ts read'))
+      .toBe('Github.com/acme read');
+  });
+
+  it('re-derives a stored name that is only a site address from the opening request', () => {
+    expect(getConversationHistoryTitle({
+      displayName: 'Ebrd-it.atlassian.net/browse',
+      lastUserMessage: '',
+      firstUserMessage: 'https://ebrd-it.atlassian.net/browse/MON-68615 Why did this get sent back, please look into it',
+    })).toBe('MON-68615 Why did this get sent back, please look into it');
+  });
+
+  it('keeps a stored name that is a dotted file name', () => {
+    expect(getConversationHistoryTitle({
+      displayName: 'App.component.ts',
+      lastUserMessage: '',
+      aiTitle: 'Fix change detection in header',
+      firstUserMessage: 'fix',
+    })).toBe('App.component.ts');
+  });
+
   it('peels stacked lead-ins', () => {
     expect(frontLoadTitle('Hey, can you please fix this bug in the parser'))
       .toBe('Bug in the parser');

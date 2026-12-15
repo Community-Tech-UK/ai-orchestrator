@@ -543,6 +543,44 @@ describe('HistoryRestoreCoordinator', () => {
       expect(deleteInstance).not.toHaveBeenCalled();
     });
 
+    it('keeps the opening request beside the buffer when a long transcript is resumed', async () => {
+      // The opening request only exists in the stored part. Without it the session's name fell back to its latest
+      // short reply ("1a") after a restart.
+      const long = Array.from({ length: 250 }, (_, index) => message(`m${index}`, index % 2 ? 'assistant' : 'user', `turn ${index}`));
+      loadConversation.mockResolvedValue({ ...conversation(), messages: long });
+      const resumed = makeInstance({ id: 'native-instance', status: 'idle' });
+      getInstance.mockImplementation((id: string) => (id === 'native-instance' ? resumed : undefined));
+      (manager as unknown as Record<string, unknown>)['getAdapter'] = () => ({ getResumeAttemptResult: () => ({
+        source: 'native' as const, confirmed: true, requestedSessionId: 'native-session', actualSessionId: 'native-session' }) });
+      createInstance.mockImplementation(async () => resumed);
+
+      await coordinator.restore(manager, 'entry-1');
+
+      const config = createInstance.mock.calls[0]?.[0] as { initialRetainedPrompts?: OutputMessage[] };
+      const retained = config.initialRetainedPrompts ?? [];
+      expect(retained[0]?.id).toBe('m0');
+      expect(retained.every((entry) => entry.type === 'user')).toBe(true);
+      expect(retained.every((entry) => long.slice(0, 150).includes(entry))).toBe(true);
+      expect(retained.length).toBeLessThanOrEqual(20);
+    });
+
+    it('keeps the opening request beside the buffer when a long transcript is replayed', async () => {
+      const long = Array.from({ length: 250 }, (_, index) => message(`m${index}`, index % 2 ? 'assistant' : 'user', `turn ${index}`));
+      loadConversation.mockResolvedValue({ ...conversation(), messages: long });
+
+      await coordinator.restore(manager, 'entry-1', { forceFallback: true });
+
+      const config = createInstance.mock.calls[0]?.[0] as { initialRetainedPrompts?: OutputMessage[] };
+      expect(config.initialRetainedPrompts?.[0]?.id).toBe('m0');
+    });
+
+    it('adds no retained prompts when the whole transcript fits in memory', async () => {
+      await coordinator.restore(manager, 'entry-1', { forceFallback: true });
+
+      const config = createInstance.mock.calls[0]?.[0] as { initialRetainedPrompts?: OutputMessage[] };
+      expect(config.initialRetainedPrompts ?? []).toEqual([]);
+    });
+
     it('deletes a discarded attempt\'s stored messages before closing it, so its archive cannot replace the thread', async () => {
       const long = Array.from({ length: 250 }, (_, index) => message(`m${index}`, index % 2 ? 'assistant' : 'user', `turn ${index}`));
       loadConversation.mockResolvedValue({ ...conversation(), messages: long });
@@ -561,6 +599,35 @@ describe('HistoryRestoreCoordinator', () => {
       expect(storeMessages).toHaveBeenCalledWith('native-instance', long.slice(0, 150));
       expect(order).toEqual(['delete native-instance', 'terminate native-instance']);
       expect(attempt.outputBuffer).toEqual([]);
+    });
+
+    it('clears a discarded attempt\'s retained prompts before closing it, so its archive cannot replace the thread', async () => {
+      const long = Array.from({ length: 250 }, (_, index) => message(`m${index}`, index % 2 ? 'assistant' : 'user', `turn ${index}`));
+      loadConversation.mockResolvedValue({ ...conversation(), messages: long });
+      const attempt = makeInstance({ id: 'native-instance', status: 'error' });
+      getInstance.mockImplementation((id: string) => (id === 'native-instance' ? attempt : undefined));
+      createInstance.mockImplementation(async (config: { resume?: boolean; historyThreadId?: string; initialOutputBuffer?: OutputMessage[]; initialRetainedPrompts?: OutputMessage[] }) => {
+        if (!config.resume) {
+          return makeInstance({ id: 'fallback-instance', historyThreadId: config.historyThreadId ?? 'history-thread',
+            outputBuffer: config.initialOutputBuffer ?? [] });
+        }
+        // As the create builder does.
+        attempt.retainedPrompts = [...(config.initialRetainedPrompts ?? [])];
+        return attempt;
+      });
+      let retainedAtTermination: OutputMessage[] | undefined = [];
+      terminateInstance.mockImplementation(async (id: string) => {
+        if (id === 'native-instance') retainedAtTermination = attempt.retainedPrompts;
+      });
+
+      const result = await coordinator.restore(manager, 'entry-1');
+
+      expect(result.restoreMode).toBe('replay-fallback');
+      expect(createInstance.mock.calls[0]?.[0]).toMatchObject({ resume: true });
+      expect((createInstance.mock.calls[0]?.[0] as { initialRetainedPrompts?: OutputMessage[] }).initialRetainedPrompts?.length)
+        .toBeGreaterThan(0);
+      expect(terminateInstance).toHaveBeenCalledWith('native-instance', false);
+      expect(retainedAtTermination).toBeUndefined();
     });
 
     it('keeps the native session handle when setup fails while the earlier messages are still being stored', async () => {

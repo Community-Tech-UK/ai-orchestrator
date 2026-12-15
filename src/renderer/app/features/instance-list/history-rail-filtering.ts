@@ -36,35 +36,87 @@ export function isProjectRailHiddenInstance(instance: Pick<Instance, 'cancelledF
     || isProjectRailHiddenSession(instance.metadata);
 }
 
+type AutomationTreeSession = Pick<Instance, 'id' | 'parentId' | 'status' | 'metadata'>;
+
 /**
- * True when a live automation-born session should be kept out of the project
- * rail because its automation is marked hidden.
+ * Live sessions kept out of the project rail because their automation is
+ * marked hidden: the automation's own session and every session under it.
+ * A Plan Queue run started by a hidden automation puts its workers and
+ * checkers there. Hiding only the automation's session left them without a
+ * visible parent, so they gathered under "Unlinked worker sessions".
  *
- * The escape hatch is the point of the feature: a hidden run that failed, or
- * that has parked waiting for a human, is always shown. Hiding a health check
- * that has silently stopped working would be strictly worse than the rail noise
- * hiding is meant to remove.
+ * The tree shows or hides as one, so a session that shows always has its
+ * parent beside it. The escape hatch is the point of the feature: the whole
+ * tree shows once any session in it has failed or is parked waiting for a
+ * human. Hiding a health check that has silently stopped working would be
+ * strictly worse than the rail noise hiding is meant to remove. It also shows
+ * while one of its sessions is the open one, so that session never leaves the
+ * rail.
  *
- * A session stays shown for good once the main process stamps it
- * `automationRevealed`: its run failed, its automation was deleted mid-run, or
- * the operator took it over. Without the stamp, restarting a failed session to
- * carry on with it made the session vanish from the rail mid-conversation.
+ * The tree stays shown for good once the main process stamps the automation's
+ * session `automationRevealed`: its run failed, its automation was deleted
+ * mid-run, or the operator took it over. Without the stamp, restarting a failed
+ * session to carry on with it made the session vanish from the rail
+ * mid-conversation.
  */
-export function isHiddenAutomationInstance(
-  instance: Pick<Instance, 'status' | 'metadata'>,
+export function getHiddenAutomationSessionIds(
+  instances: readonly AutomationTreeSession[],
   showHiddenAutomations: boolean,
-): boolean {
-  if (showHiddenAutomations || instance.metadata?.['automationHidden'] !== true) {
-    return false;
+  openSessionId: string | null,
+): Set<string> {
+  const hidden = new Set<string>();
+  if (showHiddenAutomations) {
+    return hidden;
   }
-  if (instance.metadata?.['automationRevealed'] === true) {
-    return false;
+
+  const childrenByParent = new Map<string, AutomationTreeSession[]>();
+  for (const instance of instances) {
+    if (instance.parentId) {
+      const siblings = childrenByParent.get(instance.parentId) ?? [];
+      siblings.push(instance);
+      childrenByParent.set(instance.parentId, siblings);
+    }
   }
-  return !isAutomationAttentionStatus(instance.status);
+
+  for (const automation of instances) {
+    if (automation.metadata?.['automationHidden'] !== true || automation.metadata['automationRevealed'] === true) {
+      continue;
+    }
+    const tree = collectSessionTree(automation, childrenByParent);
+    if (tree.some((session) => session.id === openSessionId || isAutomationAttentionStatus(session.status))) {
+      continue;
+    }
+    for (const session of tree) {
+      hidden.add(session.id);
+    }
+  }
+  return hidden;
+}
+
+function collectSessionTree(
+  root: AutomationTreeSession,
+  childrenByParent: ReadonlyMap<string, readonly AutomationTreeSession[]>,
+): AutomationTreeSession[] {
+  const tree: AutomationTreeSession[] = [];
+  const seen = new Set<string>();
+  const pending = [root];
+  while (pending.length > 0) {
+    const session = pending.pop()!;
+    if (seen.has(session.id)) {
+      continue;
+    }
+    seen.add(session.id);
+    tree.push(session);
+    pending.push(...(childrenByParent.get(session.id) ?? []));
+  }
+  return tree;
 }
 
 /**
- * Archived counterpart of {@link isHiddenAutomationInstance}.
+ * Archived counterpart of {@link getHiddenAutomationSessionIds}: an archived
+ * hidden run, and every archived session under it or under a hidden live
+ * session. Left behind, such a child would land under "Unlinked worker
+ * sessions" just as the live ones did.
  *
  * There is deliberately no status check here. `ConversationEndStatus` cannot
  * carry the answer — termination maps every non-`error` instance status to
@@ -73,11 +125,44 @@ export function isHiddenAutomationInstance(
  * the flag only when the runner recorded a clean finish. By the time an entry
  * exists, `isHiddenAutomation` already means "hidden *and* it ended fine".
  */
-export function isHiddenAutomationHistoryEntry(
-  entry: ConversationHistoryEntry,
+export function getHiddenAutomationHistoryIds(
+  entries: readonly ConversationHistoryEntry[],
+  hiddenSessionIds: ReadonlySet<string>,
   showHiddenAutomations: boolean,
-): boolean {
-  return !showHiddenAutomations && entry.isHiddenAutomation === true;
+): Set<string> {
+  const hidden = new Set<string>();
+  if (showHiddenAutomations) {
+    return hidden;
+  }
+
+  const childrenByParent = new Map<string, ConversationHistoryEntry[]>();
+  const hiddenParentIds = [...hiddenSessionIds];
+  for (const entry of entries) {
+    const parentId = entry.parentId?.trim();
+    if (parentId) {
+      const siblings = childrenByParent.get(parentId) ?? [];
+      siblings.push(entry);
+      childrenByParent.set(parentId, siblings);
+    }
+    if (entry.isHiddenAutomation === true) {
+      hidden.add(entry.id);
+      hiddenParentIds.push(entry.originalInstanceId.trim());
+    }
+  }
+
+  const visitedParentIds = new Set<string>();
+  while (hiddenParentIds.length > 0) {
+    const parentId = hiddenParentIds.pop()!;
+    if (!parentId || visitedParentIds.has(parentId)) {
+      continue;
+    }
+    visitedParentIds.add(parentId);
+    for (const child of childrenByParent.get(parentId) ?? []) {
+      hidden.add(child.id);
+      hiddenParentIds.push(child.originalInstanceId.trim());
+    }
+  }
+  return hidden;
 }
 
 export function getHistoryTimeWindowCutoff(

@@ -6,7 +6,7 @@ import type {
   HierarchicalRailItem,
   ProjectGroup,
 } from './instance-list.types';
-import { isHiddenAutomationInstance, isProjectRailHiddenInstance } from './history-rail-filtering';
+import { getHiddenAutomationSessionIds, isProjectRailHiddenInstance } from './history-rail-filtering';
 
 export function flattenLiveItems(items: readonly HierarchicalInstance[]): HierarchicalInstance[] {
   return items.flatMap((item) => [
@@ -97,8 +97,9 @@ export function getProjectKeysWithOpenSessions(
   showHiddenAutomations: boolean,
   projectKeyOf: (workingDirectory: string) => string,
 ): Set<string> {
+  const hiddenAutomationSessionIds = getHiddenAutomationSessionIds(instances, showHiddenAutomations, null);
   return new Set(instances
     .filter((instance) => !instance.parentId && !isProjectRailHiddenInstance(instance)
-      && !isHiddenAutomationInstance(instance, showHiddenAutomations))
+      && !hiddenAutomationSessionIds.has(instance.id))
     .map((root) => projectKeyOf(root.workingDirectory)));
 }

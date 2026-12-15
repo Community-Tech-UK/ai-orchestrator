@@ -1,3 +1,5 @@
+import { BROWSER_EXTENSION_RUNTIME_INCOMPATIBLE } from './browser-worker-agent-skew';
+
 export type BrowserExtensionCommandName =
   | 'codex_device_context'
   | 'codex_device_attest'
@@ -224,6 +226,31 @@ export function isDeviceLoginCommand(command: BrowserExtensionCommandName): bool
   return command === 'codex_device_context' || command === 'codex_device_attest'
     || command === 'codex_device_fill' || command === 'codex_device_submit'
     || command === 'codex_device_cancel';
+}
+
+/** Whether this exact poll's runtime can safely run the command. */
+export function pollerCanDeliver(poller: CommandPoller, command: BrowserExtensionQueuedCommand): boolean {
+  if (!poller.allowBrowserCommands) {
+    return false;
+  }
+  if ((command.sessionOwner || command.command === 'claim_tab') && !poller.allowSessionClaims) return false;
+  if (isDeviceLoginCommand(command.command)) {
+    return poller.allowDeviceLoginCommands && poller.deferHandoffConfirmation
+      && hasSynchronousAuthority(poller.confidentialTransport);
+  }
+  return !isOriginBoundCredentialCommand(command) || poller.allowSecureCredentialCommands;
+}
+
+/** Why a poll that `pollerCanDeliver` turned down cannot take the command. */
+export function pollerRefusalReason(poller: CommandPoller, command: BrowserExtensionQueuedCommand): string {
+  if (isDeviceLoginCommand(command.command)) return 'codex_device_delivery_rejected';
+  if (!poller.allowBrowserCommands) {
+    return poller.denyBrowserCommandsReason ?? BROWSER_EXTENSION_RUNTIME_INCOMPATIBLE;
+  }
+  if ((command.sessionOwner || command.command === 'claim_tab') && !poller.allowSessionClaims) {
+    return 'browser_extension_session_claims_unavailable: Update the Harness Browser Gateway extension before using session-owned tabs.';
+  }
+  return 'shared_tab_secure_credential_fill_unavailable';
 }
 
 /** A main-process test hook must never be able to disturb command bookkeeping. */

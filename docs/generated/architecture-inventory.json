@@ -7695,6 +7695,10 @@
       "lines": 893
     },
     {
+      "path": "src/main/history/__tests__/history-restore-coordinator.spec.ts",
+      "lines": 889
+    },
+    {
       "path": "src/main/ipc/handlers/mcp-handlers.ts",
       "lines": 889
     },
@@ -7904,10 +7908,6 @@
     },
     {
       "path": "docs/superpowers/plans/2026-07-13-codex-context-pressure-observability-discovery-plan_livetest_completed.md",
-      "lines": 822
-    },
-    {
-      "path": "src/main/history/__tests__/history-restore-coordinator.spec.ts",
       "lines": 822
     },
     {
