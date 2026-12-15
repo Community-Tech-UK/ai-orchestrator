@@ -520,3 +520,25 @@ Applied retirement batches are listed below.
 | Original path | Last commit | Heading |
 |---|---|---|
 | docs/plans/2026-10-27-plan-queue-verifier-reliability_plan_completed.md | 2026-10-27 | Plan Queue verifiers that finish their review |
+
+## Batch 2026-12-15
+
+| Original path | Last commit | Heading |
+|---|---|---|
+| docs/plans/2026-10-18-plan-queue-pause-and-provider-switch_livetest_completed.md | 2026-11-14 | Plan Queue pause and provider switch: live checks |
+| docs/plans/2026-10-27-agent-runtime-permission-remediation_livetest_completed.md | 2026-11-14 | Agent runtime permission remediation: rebuilt-app acceptance |
+| docs/plans/2026-10-27-browser-handoff-observability_livetest_completed.md | 2026-11-13 | Browser handoff observability — rebuilt coordinator live check |
+| docs/plans/2026-10-27-codex-goal-following-remediation_livetest_completed.md | 2026-11-14 | Codex goal-following remediation: rebuilt desktop verification |
+| docs/plans/2026-10-27-control-surface-route-snapshot-remediation_livetest_completed.md | 2026-11-14 | Control Center snapshot remediation — live navigation checks |
+| docs/plans/2026-10-27-cursor-empty-completed-investigation_livetest_completed.md | 2026-11-14 | Cursor empty-completed investigation: pending current-provider checks |
+| docs/plans/2026-10-27-cursor-empty-completed-investigation_livetest_history_9a50f33b3db283222d089a852e63a5ea487d0b92c7e1489f975b8c76ee545109_completed.md | 2026-11-14 | Snapshot of 2026-10-27-cursor-empty-completed-investigation_history.md |
+| docs/plans/2026-10-27-host-process-discovery-remediation_livetest_completed.md | 2026-11-14 | Host process discovery installed-session follow-up |
+| docs/plans/2026-10-27-mimo-campaign-settings-navigation_livetest_completed.md | 2026-11-14 | MiMo campaign Settings navigation: Electron integration check |
+| docs/plans/2026-10-27-mimo-stale-session-warning_livetest_completed.md | 2026-11-14 | MiMo stale-session warning — remaining live checks |
+| docs/plans/2026-10-27-mimo-stale-session-warning_livetest_history_5363002f86cfbc651e101a02ad36783304e43caee92ef537d3111d9ddaa20b61_completed.md | 2026-11-14 | Snapshot of 2026-10-27-mimo-stale-session-warning_history.md |
+| docs/plans/2026-10-27-phase0-livetest-remediation_plan_completed.md | 2026-11-13 | Phase 0 live-test findings, 27 October 2026 |
+| docs/plans/2026-10-27-phase0-livetest-remediation_plan_history_06c6e37d505afada85112764a5890825a0d489a37e4461a8a900d4957df2ca6b_completed.md | 2026-11-13 | Snapshot of 2026-10-27-phase0-livetest-remediation_history.md |
+| docs/plans/2026-10-27-plan-queue-stuck-worker-step-up_plan_livetest_completed.md | 2026-11-14 | Plan Queue: hand a stuck worker's document to a stronger model — Live Test |
+| docs/plans/2026-11-04-pq-a2-planning-files_plan_livetest_completed.md | 2026-11-14 | Planning files never reach a landing commit (step 1.1): live checks |
+| docs/plans/2026-11-05-cyntia-mobile-profile_plan_history_7cb7e5008f96fc1e3bc169a5bf287df066c1885ce100332e070c28729d512656_completed.md | 2026-11-14 | Snapshot of 2026-11-05-cyntia-mobile-profile_history.md |
+| docs/plans/2026-11-08-plan-queue-jobs-on-other-computers_plan_history_80ad979cbd21ae9235a91ab18390dc1a621ae45379981dfdf919be32ac503152_completed.md | 2026-11-14 | Snapshot of 2026-11-08-plan-queue-jobs-on-other-computers_history.md |
