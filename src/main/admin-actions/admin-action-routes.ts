@@ -7,14 +7,17 @@ import { runWindowsAdminAction, sshRunnerFor, type WindowsAdminOutcome, type Win
 export interface AdminRouteDeps {
   sshTargetFor(node: AdminActionRequest['node']): readonly string[] | null;
   getTestMacAdminPassword(): Promise<string>;
-  runMacosScript(input: { sshTarget: readonly string[]; remoteCommand: string; password: string }): Promise<MacosAdminOutcome>;
+  runMacosScript(input: {
+    sshTarget: readonly string[]; remoteCommand: string; password: string;
+    timeoutMs?: number; fileVaultLogin?: boolean; restartsMac?: boolean;
+  }): Promise<MacosAdminOutcome>;
   runWindowsAction(action: Parameters<typeof runWindowsAdminAction>[0], sshTarget: readonly string[]): Promise<WindowsAdminOutcome>;
 }
 
 const MAC_FAILURES: Record<MacosAdminFailure, string> = {
   unreachable: 'Harness could not reach the test Mac over ssh.',
   wrong_password: 'The test Mac refused the administrator login from Bitwarden. Check the Bitwarden item matches the Mac, then try again.',
-  timeout: 'The test Mac did not finish within a minute. Check it before trying again.',
+  timeout: 'The test Mac did not finish in time. Check it before trying again.',
   command_failed: 'The test Mac ran the command but it did not finish cleanly. Check its settings before trying again.',
 };
 
@@ -53,9 +56,18 @@ export async function runAdminRoute(request: AdminActionRequest, injected?: Admi
   // Build the command first so a bad value is refused before the password is read.
   const command = buildMacosAdminCommand(request);
   const password = await deps.getTestMacAdminPassword();
-  const outcome = await deps.runMacosScript({ sshTarget, remoteCommand: suCommand(command.script), password });
+  const outcome = await deps.runMacosScript({
+    sshTarget,
+    remoteCommand: suCommand(command.script),
+    password,
+    ...(command.timeoutMs === undefined ? {} : { timeoutMs: command.timeoutMs }),
+    ...(command.needsFileVaultLogin ? { fileVaultLogin: true } : {}),
+    ...(command.restartsMac ? { restartsMac: true } : {}),
+  });
   if (!outcome.ok) return { ok: false, message: MAC_FAILURES[outcome.reason] };
+  const refusal = command.refusal?.(outcome.readback);
+  if (refusal) return { ok: false, message: refusal };
   return command.readbackConfirms(outcome.readback)
-    ? { ok: true }
+    ? { ok: true, ...(command.output ? { output: command.output(outcome.readback) } : {}) }
     : { ok: false, message: 'The test Mac ran the command, but reading the setting back did not show the change. Check it before trying again.' };
 }

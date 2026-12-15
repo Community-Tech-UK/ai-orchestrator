@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { READBACK_MARKER, SUDO_PROMPT } from './macos-admin-command';
+import { TEST_MAC_ADMIN_USER } from './admin-action-allow-list';
+import { FILEVAULT_LOGIN_PROMPT, READBACK_MARKER, SUDO_PROMPT } from './macos-admin-command';
 
 /**
  * Runs one fixed administrator script on the test Mac and answers its two password prompts (`su`, then `sudo`)
@@ -11,6 +12,10 @@ import { READBACK_MARKER, SUDO_PROMPT } from './macos-admin-command';
  * written to ssh's standard input only when a prompt appears. It is not in the ssh arguments, not in the
  * environment, not in the Mac's process list and never put in a log, an error or a result: what the Mac prints is
  * cleaned of it and only a few fixed facts leave this file.
+ *
+ * One script (the authenticated restart) also needs `fdesetup` to read the same login as a property list on its
+ * standard input. When that script prints its fixed ready line, the plist is typed at the terminal on one line,
+ * followed by end-of-input. It travels only over that terminal: never in an argument, the environment or a file.
  */
 
 export type MacosAdminFailure = 'unreachable' | 'wrong_password' | 'timeout' | 'command_failed';
@@ -27,6 +32,10 @@ export interface MacosAdminSessionInput {
   /** The administrator's password. Held only for this call. */
   password: string;
   timeoutMs?: number;
+  /** Answer the script's FileVault ready line with the administrator login as a plist, then end the input. */
+  fileVaultLogin?: boolean;
+  /** The script restarts the Mac, so ssh dropping after the read-back is still success. */
+  restartsMac?: boolean;
   /** Replaceable in tests. */
   spawnProcess?: typeof spawn;
 }
@@ -34,12 +43,35 @@ export interface MacosAdminSessionInput {
 const DEFAULT_TIMEOUT_MS = 60_000;
 /** `su` once, then `sudo` at most once more for each of the few commands in a script. */
 const MAX_PASSWORD_ANSWERS = 4;
+const FILEVAULT_PROMPT_AT_END = new RegExp(`${FILEVAULT_LOGIN_PROMPT}\\s*$`);
+/** The most a terminal line can hold on macOS is 1024 bytes. */
+const MAX_PLIST_CHARS = 1000;
+const END_OF_INPUT = '\u0004';
 const PROMPT_AT_END = new RegExp(`(?:Password|${SUDO_PROMPT}):?\\s*$`);
 const REFUSED_PASSWORD = /\bSorry\b|incorrect password|Authentication failure/i;
 const SSH_FAILED = 255;
 
 function withoutPassword(text: string, password: string): string {
   return password ? text.split(password).join('[hidden]') : text;
+}
+
+function xmlEscape(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** The login in the form `fdesetup -inputplist` reads, on a single line so a terminal can carry it. */
+function fileVaultPlist(password: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Username</key><string>${TEST_MAC_ADMIN_USER}</string>`
+    + `<key>Password</key><string>${xmlEscape(password)}</string></dict></plist>`;
+}
+
+/**
+ * Output up to the read-back marker. Every prompt and refusal comes before it; after it the Mac prints results
+ * (the restart log is the Mac's own log text), which must never be answered or read as a refused login.
+ */
+function beforeReadback(output: string): string {
+  const marker = output.search(new RegExp(`(?:^|\\n)\\s*${READBACK_MARKER}\\s*(?:\\r?\\n|$)`));
+  return marker < 0 ? output : output.slice(0, marker);
 }
 
 function readbackLines(output: string): string[] | null {
@@ -53,6 +85,10 @@ export function runMacosAdminScript(input: MacosAdminSessionInput): Promise<Maco
   const run = input.spawnProcess ?? spawn;
   // The password is a single line; anything else could not be typed at a prompt.
   if (!password || /[\r\n]/.test(password)) return Promise.resolve({ ok: false, reason: 'wrong_password' });
+  // In a plist it also has to survive a terminal: no control characters, and short enough for one line.
+  if (input.fileVaultLogin && ([...password].some(char => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f) || fileVaultPlist(password).length > MAX_PLIST_CHARS)) {
+    return Promise.resolve({ ok: false, reason: 'wrong_password' });
+  }
   return new Promise<MacosAdminOutcome>((resolve) => {
     const child: ChildProcessWithoutNullStreams = run(
       'ssh',
@@ -62,6 +98,7 @@ export function runMacosAdminScript(input: MacosAdminSessionInput): Promise<Maco
     let output = '';
     let answeredUpTo = 0;
     let answers = 0;
+    let loginSent = false;
     let settled = false;
     let forced: MacosAdminFailure | null = null;
 
@@ -79,7 +116,9 @@ export function runMacosAdminScript(input: MacosAdminSessionInput): Promise<Maco
 
     const onData = (chunk: Buffer): void => {
       output += chunk.toString('utf8');
-      const unanswered = output.slice(answeredUpTo);
+      const prompts = beforeReadback(output);
+      if (prompts.length < output.length) return;
+      const unanswered = prompts.slice(answeredUpTo);
       if (answers > 0 && REFUSED_PASSWORD.test(unanswered)) {
         stop('wrong_password');
         return;
@@ -92,6 +131,10 @@ export function runMacosAdminScript(input: MacosAdminSessionInput): Promise<Maco
         answers += 1;
         answeredUpTo = output.length;
         child.stdin.write(`${password}\n`);
+      } else if (input.fileVaultLogin && !loginSent && FILEVAULT_PROMPT_AT_END.test(unanswered)) {
+        loginSent = true;
+        answeredUpTo = output.length;
+        child.stdin.write(`${fileVaultPlist(password)}\n${END_OF_INPUT}`);
       }
     };
     child.stdout.on('data', onData);
@@ -99,10 +142,12 @@ export function runMacosAdminScript(input: MacosAdminSessionInput): Promise<Maco
     child.stdin.on('error', () => { /* the far end went away; `close` reports it */ });
     child.on('error', () => finish({ ok: false, reason: 'unreachable' }));
     child.on('close', (code) => {
-      const text = withoutPassword(output, password);
+      const text = withoutPassword(withoutPassword(output, xmlEscape(password)), password);
       if (forced) return finish({ ok: false, reason: forced });
+      const restarted = input.restartsMac && code === SSH_FAILED ? readbackLines(text) : null;
+      if (restarted?.length) return finish({ ok: true, readback: restarted });
       if (code === SSH_FAILED) return finish({ ok: false, reason: 'unreachable' });
-      if (REFUSED_PASSWORD.test(text)) return finish({ ok: false, reason: 'wrong_password' });
+      if (REFUSED_PASSWORD.test(beforeReadback(text))) return finish({ ok: false, reason: 'wrong_password' });
       const readback = code === 0 ? readbackLines(text) : null;
       return finish(readback ? { ok: true, readback } : { ok: false, reason: 'command_failed' });
     });

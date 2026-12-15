@@ -46,6 +46,13 @@ describe('aio-mcp admin-action', () => {
     expect(plain.mock.calls[0][0]).toBe(`${RESULT.summary}\n`);
   });
 
+  it('prints what a read-only action found after the summary', async () => {
+    const call = vi.fn(async () => ({ ...RESULT, action: 'macos-restart-log', output: 'line a\nline b' }));
+    const stdout = vi.fn();
+    await runAdminActionCli(['ct-test-mac', 'macos-restart-log'], { client: { call }, stdout });
+    expect(stdout.mock.calls[0][0]).toBe(`${RESULT.summary}\nline a\nline b\n`);
+  });
+
   it('sends even a disallowed action to the app, so the refusal is logged there', async () => {
     const call = vi.fn(async () => { throw new Error('Refused: nope'); });
     await expect(runAdminActionCli(['ct-test-mac', 'erase-disk'], { client: { call }, stdout: vi.fn() })).rejects.toThrow('Refused');

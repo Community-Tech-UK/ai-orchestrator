@@ -46,6 +46,19 @@ describe('running an administrator action', () => {
     expect(order(ops.requestApproval)).toBeLessThan(order(ops.run));
   });
 
+  it('hands back what a read-only action found, and keeps it out of the log', async () => {
+    const ops = operations({ run: vi.fn(async () => ({ ok: true as const, output: 'boot line 1\nboot line 2' })) });
+    const result = await runAdminAction('session-1', { node: 'ct-test-mac', action: 'macos-restart-log' }, undefined, ops);
+    expect(result).toEqual({ node: 'ct-test-mac', action: 'macos-restart-log', summary: expect.stringContaining('nothing was changed'), output: 'boot line 1\nboot line 2' });
+    expect(JSON.stringify(logged.calls)).not.toContain('boot line');
+  });
+
+  it('asks before an authenticated restart and runs nothing without approval', async () => {
+    const ops = operations({ requestApproval: vi.fn(async () => false) });
+    await expect(runAdminAction('session-1', { node: 'ct-test-mac', action: 'macos-authrestart' }, undefined, ops)).rejects.toThrow('not approved');
+    expect(ops.run).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['an unknown action', { node: 'ct-test-mac', action: 'macos-erase-disk' }],
     ['a free-form command', { node: 'ct-test-mac', action: 'id; whoami' }],
@@ -125,6 +138,35 @@ describe('the administrator password through the whole route', () => {
       return ssh;
     });
   }
+
+  it('keeps the login out of every output when the restart script is refused or succeeds, including a terminal echo of the plist', async () => {
+    for (const reply of [`${READBACK_MARKER}\r\nAIO-REFUSED-NOT-SUPPORTED\r\n`, `${READBACK_MARKER}\r\n${PASSWORD}\r\nAIO-RESTART-REQUESTED\r\n`]) {
+      logged.calls.length = 0;
+      const spawnCalls: unknown[][] = [];
+      const fake = vi.fn((...args: unknown[]) => {
+        spawnCalls.push(args);
+        const ssh = Object.assign(new EventEmitter(), {
+          stdout: new EventEmitter(), stderr: new EventEmitter(),
+          stdin: Object.assign(new EventEmitter(), { write: () => true }),
+          kill: () => true,
+        });
+        queueMicrotask(() => { ssh.stdout.emit('data', Buffer.from(reply)); ssh.emit('close', 0); });
+        return ssh;
+      });
+      const ops = operations({
+        run: request => runAdminRoute(request as never, {
+          sshTargetFor: () => ['ct-test-mac'],
+          getTestMacAdminPassword: async () => PASSWORD,
+          runMacosScript: input => runMacosAdminScript({ ...input, spawnProcess: fake as unknown as typeof spawn }),
+          runWindowsAction: vi.fn() as never,
+        }),
+      });
+      const outcome = await runAdminAction('session-1', { node: 'ct-test-mac', action: 'macos-authrestart' }, undefined, ops).catch((error: Error) => error);
+      expect(JSON.stringify(spawnCalls)).not.toContain(PASSWORD);
+      expect(JSON.stringify(outcome instanceof Error ? outcome.message : outcome)).not.toContain(PASSWORD);
+      expect(JSON.stringify(logged.calls)).not.toContain(PASSWORD);
+    }
+  });
 
   it('never reaches a log line, an error, a result, the ssh arguments or the environment', async () => {
     const spawnCalls: unknown[][] = [];

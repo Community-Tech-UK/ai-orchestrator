@@ -14,8 +14,11 @@ const APPROVAL_TIMEOUT_MS = 5 * 60_000;
 
 export const ADMIN_ACTIONS_SETTING_OFF = 'Administrator actions are off. James turns them on in Settings, Advanced, Security, "Administrator actions".';
 
-/** How the route ended, in words that are safe to show: never output from the machine, never a secret. */
-export type AdminRouteOutcome = { ok: true } | { ok: false; message: string };
+/**
+ * How the route ended, in words that are safe to show. Failure messages are fixed text. `output` is only what a
+ * read-only action asked the machine for, already size-limited and cleaned of the password; it is never logged.
+ */
+export type AdminRouteOutcome = { ok: true; output?: string } | { ok: false; message: string };
 
 export interface AdminActionOperations {
   isEnabled(): boolean;
@@ -75,7 +78,7 @@ export async function runAdminAction(
     throw new Error(outcome.message);
   }
   audit('succeeded', instanceId, { ...fields, approvedBy: 'user' });
-  return AdminActionResultSchema.parse({ node: request.node, action: request.action, summary: describeAdminAction(request).done });
+  return AdminActionResultSchema.parse({ node: request.node, action: request.action, summary: describeAdminAction(request).done, ...(outcome.output === undefined ? {} : { output: outcome.output }) });
 }
 
 /** The real approval, settings, vault and routes. Loaded lazily to keep them out of the RPC server's module graph. */

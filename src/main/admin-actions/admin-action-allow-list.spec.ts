@@ -10,17 +10,21 @@ import {
 const REMOTE_CHECKS = '/Users/suas/remote-checks';
 
 describe('the administrator action allow-list', () => {
-  it('accepts exactly the five named actions, each on its own computer', () => {
+  it('accepts exactly the seven named actions, each on its own computer', () => {
     expect([...ADMIN_ACTIONS]).toEqual([
       'macos-auto-updates-off',
       'macos-auto-updates-on',
       'macos-spotlight-exclude-path',
+      'macos-restart-log',
+      'macos-authrestart',
       'windows-create-harnessmonitor',
       'windows-remove-harnessmonitor',
     ]);
     expect(parseAdminActionRequest({ node: 'ct-test-mac', action: 'macos-auto-updates-off' })).toEqual({ node: 'ct-test-mac', action: 'macos-auto-updates-off' });
     expect(parseAdminActionRequest({ node: 'ct-test-mac', action: 'macos-auto-updates-on' }).action).toBe('macos-auto-updates-on');
     expect(parseAdminActionRequest({ node: 'ct-test-mac', action: 'macos-spotlight-exclude-path', path: REMOTE_CHECKS })).toMatchObject({ path: REMOTE_CHECKS });
+    expect(parseAdminActionRequest({ node: 'ct-test-mac', action: 'macos-restart-log' }).action).toBe('macos-restart-log');
+    expect(parseAdminActionRequest({ node: 'ct-test-mac', action: 'macos-authrestart' }).action).toBe('macos-authrestart');
     expect(parseAdminActionRequest({ node: 'windows-pc', action: 'windows-create-harnessmonitor' }).node).toBe('windows-pc');
     expect(parseAdminActionRequest({ node: 'windows-pc', action: 'windows-remove-harnessmonitor' }).node).toBe('windows-pc');
   });
@@ -33,6 +37,11 @@ describe('the administrator action allow-list', () => {
     ['a PC action on the Mac', { node: 'ct-test-mac', action: 'windows-create-harnessmonitor' }, /runs on windows-pc, not on ct-test-mac/],
     ['a missing folder', { node: 'ct-test-mac', action: 'macos-spotlight-exclude-path' }, /Give the folder/],
     ['a folder on an action that takes none', { node: 'ct-test-mac', action: 'macos-auto-updates-off', path: REMOTE_CHECKS }, /takes no folder/],
+    ['the restart log on the PC', { node: 'windows-pc', action: 'macos-restart-log' }, /runs on ct-test-mac, not on windows-pc/],
+    ['the authenticated restart on the PC', { node: 'windows-pc', action: 'macos-authrestart' }, /runs on ct-test-mac, not on windows-pc/],
+    ['a folder on the restart log', { node: 'ct-test-mac', action: 'macos-restart-log', path: REMOTE_CHECKS }, /takes no folder/],
+    ['a folder on the authenticated restart', { node: 'ct-test-mac', action: 'macos-authrestart', path: REMOTE_CHECKS }, /takes no folder/],
+    ['a time window for the restart log', { node: 'ct-test-mac', action: 'macos-restart-log', last: '30d' }, /./],
     ['an extra field', { node: 'ct-test-mac', action: 'macos-auto-updates-off', command: 'id' }, /./],
     ['nothing at all', null, /./],
     ['a non-object', 'macos-auto-updates-off', /./],

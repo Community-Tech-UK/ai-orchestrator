@@ -24,6 +24,8 @@ const USAGE = [
   'Only these combinations are allowed; anything else is refused with no approval request:',
   ...ADMIN_ACTION_NODES.map(node => `  ${node}: ${ADMIN_ACTIONS.filter(action => (node === 'ct-test-mac') === action.startsWith('macos-')).join(', ')}`),
   'macos-spotlight-exclude-path needs a full folder path inside /Users/suas/remote-checks, /Users/suas/remote-ios or /Users/suas/work.',
+  'macos-restart-log only reads: recent boot times and restart and FileVault log lines, printed back to you.',
+  'macos-authrestart restarts the test Mac with a FileVault authenticated restart, so it comes back signed in. It refuses, without restarting, if the Mac cannot do one.',
   'It stays off until James turns on "Administrator actions" in Harness Settings. Each action asks him first and is logged.',
   'Passwords are never shown to you. It waits for his answer (up to 10 minutes), so use your longest command timeout.',
   '',
@@ -54,5 +56,5 @@ export async function runAdminActionCli(argv: readonly string[], deps: {
     throw error;
   }
   const result = AdminActionResultSchema.parse(response);
-  stdout(json ? `${JSON.stringify(result, null, 2)}\n` : `${result.summary}\n`);
+  stdout(json ? `${JSON.stringify(result, null, 2)}\n` : `${result.summary}\n${result.output === undefined ? '' : `${result.output}\n`}`);
 }
