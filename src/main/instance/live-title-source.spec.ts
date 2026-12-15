@@ -8,6 +8,11 @@ import {
 const recordModelCall = vi.hoisted(() => vi.fn());
 vi.mock('../core/system/model-call-recorder', () => ({ recordModelCall }));
 import { requestLiveTitle } from './live-title-source';
+import {
+  _resetAdapterLoansForTesting,
+  beginAdapterLoan,
+  beginRuntimeChange,
+} from './lifecycle/adapter-loan-registry';
 
 /**
  * A resident adapter whose `requestControl` runs through a REAL control
@@ -134,7 +139,7 @@ describe('requestLiveTitle', () => {
       expect(requestControl).toHaveBeenCalledTimes(1);
     });
 
-    it('does not wait for a non-Claude session', async () => {
+    it('does not wait for a non-Claude session when no Claude session can lend its channel', async () => {
       const { requestControl, source } = creating('codex');
       expect(await requestLiveTitle(source, 'one', 'x')).toBeNull();
       expect(requestControl).not.toHaveBeenCalled();
@@ -274,6 +279,124 @@ describe('requestLiveTitle', () => {
       await vi.advanceTimersByTimeAsync(130_000);
       expect(await pending).toBeNull();
       expect(requestControl).not.toHaveBeenCalled();
+    });
+  });
+  describe('a session on another CLI borrows a running Claude session', () => {
+    beforeEach(() => { vi.useFakeTimers(); _resetAdapterLoansForTesting(); });
+    afterEach(() => { vi.useRealTimers(); _resetAdapterLoansForTesting(); });
+
+    interface Row { id: string; provider?: string; status?: string; executionLocation?: { type: string } }
+
+    function lender(title = 'Borrowed title') {
+      return {
+        requestControl: vi.fn().mockResolvedValue({ ok: true, payload: { title } }),
+        getAdapterCapabilities: () => ({ residentSession: true }),
+      };
+    }
+
+    function fleet(named: Row, others: { row: Row; adapter?: unknown }[], keeps?: (provider: string) => boolean) {
+      const state = { named, others };
+      const adapters = (): Map<string, unknown> =>
+        new Map(state.others.map(({ row, adapter }) => [row.id, adapter]));
+      return {
+        state,
+        source: {
+          // The session being named runs another CLI: its adapter has no title channel.
+          getAdapter: (id: string) => (id === state.named.id ? {} : adapters().get(id)),
+          getInstance: (id: string) => (id === state.named.id
+            ? { ...state.named, isRenamed: false } : state.others.find(({ row }) => row.id === id)?.row),
+          getAllInstances: () => [state.named, ...state.others.map(({ row }) => row)],
+          ...(keeps ? { keepsTextWithProvider: keeps } : {}),
+        },
+      };
+    }
+
+    it.each(['codex', 'opencode', 'antigravity'])('names a %s session through a resident local Claude session', async (provider) => {
+      const claude = lender();
+      const { source } = fleet({ id: 'named', provider, status: 'busy' },
+        [{ row: { id: 'c1', provider: 'claude', status: 'idle' }, adapter: claude }]);
+      expect(await requestLiveTitle(source, 'named', 'fix the build')).toBe('Borrowed title');
+      expect(claude.requestControl).toHaveBeenCalledWith('generate_session_title',
+        { description: 'fix the build', persist: false }, 30_000);
+      // The ledger row belongs to the session being named, not the lender.
+      expect(recordModelCall).toHaveBeenCalledWith(expect.objectContaining({ instanceId: 'named', outcome: 'success' }));
+    });
+
+    it('skips remote, ended, on-loan, mid-change and non-resident Claude sessions', async () => {
+      const skipped = Array.from({ length: 5 }, () => lender('Wrong lender'));
+      const chosen = lender('Right lender');
+      beginAdapterLoan('loaned', 'loop-1');
+      beginRuntimeChange('changing');
+      const { source } = fleet({ id: 'named', provider: 'codex', status: 'busy' }, [
+        { row: { id: 'remote', provider: 'claude', status: 'idle', executionLocation: { type: 'remote' } }, adapter: skipped[0] },
+        { row: { id: 'ended', provider: 'claude', status: 'terminated' }, adapter: skipped[1] },
+        { row: { id: 'loaned', provider: 'claude', status: 'busy' }, adapter: skipped[2] },
+        { row: { id: 'changing', provider: 'claude', status: 'busy' }, adapter: skipped[3] },
+        { row: { id: 'cold', provider: 'claude', status: 'idle' }, adapter: {
+          requestControl: skipped[4].requestControl, getAdapterCapabilities: () => ({ residentSession: false }) } },
+        { row: { id: 'other-cli', provider: 'codex', status: 'idle' }, adapter: lender('Not Claude') },
+        { row: { id: 'local', provider: 'claude', status: 'idle', executionLocation: { type: 'local' } }, adapter: chosen },
+      ]);
+      expect(await requestLiveTitle(source, 'named', 'x')).toBe('Right lender');
+      for (const adapter of skipped) expect(adapter.requestControl).not.toHaveBeenCalled();
+    });
+
+    it('waits for a Claude session to start, then asks it', async () => {
+      const { state, source } = fleet({ id: 'named', provider: 'codex', status: 'busy' }, []);
+      const pending = requestLiveTitle(source, 'named', 'x');
+      await vi.advanceTimersByTimeAsync(10_000);
+      const late = lender('Late lender');
+      state.others = [{ row: { id: 'c1', provider: 'claude', status: 'idle' }, adapter: late }];
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await pending).toBe('Late lender');
+    });
+
+    it('gives up when no Claude session starts within the wait, and records nothing', async () => {
+      const { source } = fleet({ id: 'named', provider: 'codex', status: 'busy' }, []);
+      const pending = requestLiveTitle(source, 'named', 'x');
+      await vi.advanceTimersByTimeAsync(130_000);
+      expect(await pending).toBeNull();
+      expect(recordModelCall).not.toHaveBeenCalled();
+    });
+
+    it('never sends the text of a provider whose text stays with it', async () => {
+      const claude = lender();
+      const keeps = vi.fn((provider: string) => provider === 'copilot');
+      const { source } = fleet({ id: 'named', provider: 'copilot', status: 'busy' },
+        [{ row: { id: 'c1', provider: 'claude', status: 'idle' }, adapter: claude }], keeps);
+      expect(await requestLiveTitle(source, 'named', 'MON-1 secret work')).toBeNull();
+      expect(keeps).toHaveBeenCalledWith('copilot');
+      expect(claude.requestControl).not.toHaveBeenCalled();
+
+      // Another provider still borrows under the same rule.
+      const codex = fleet({ id: 'named', provider: 'codex', status: 'busy' },
+        [{ row: { id: 'c1', provider: 'claude', status: 'idle' }, adapter: claude }], keeps);
+      expect(await requestLiveTitle(codex.source, 'named', 'x')).toBe('Borrowed title');
+    });
+
+    it('asks a different lender when the first one goes away before replying', async () => {
+      const gone = { requestControl: vi.fn().mockResolvedValue({ ok: false, code: 'process-exited', message: 'exited' }),
+        getAdapterCapabilities: () => ({ residentSession: true }) };
+      const second = lender('Second lender');
+      const { source } = fleet({ id: 'named', provider: 'codex', status: 'busy' }, [
+        { row: { id: 'c1', provider: 'claude', status: 'idle' }, adapter: gone },
+        { row: { id: 'c2', provider: 'claude', status: 'idle' }, adapter: second },
+      ]);
+      expect(await requestLiveTitle(source, 'named', 'x')).toBe('Second lender');
+      expect(gone.requestControl).toHaveBeenCalledTimes(1);
+      expect(second.requestControl).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not borrow for a session that is renamed or has ended', async () => {
+      const claude = lender();
+      const ended = fleet({ id: 'named', provider: 'codex', status: 'terminated' },
+        [{ row: { id: 'c1', provider: 'claude', status: 'idle' }, adapter: claude }]);
+      expect(await requestLiveTitle(ended.source, 'named', 'x')).toBeNull();
+      const renamed = fleet({ id: 'named', provider: 'codex', status: 'busy' },
+        [{ row: { id: 'c1', provider: 'claude', status: 'idle' }, adapter: claude }]);
+      const renamedSource = { ...renamed.source, getInstance: () => ({ provider: 'codex', status: 'busy', isRenamed: true }) };
+      expect(await requestLiveTitle(renamedSource, 'named', 'x')).toBeNull();
+      expect(claude.requestControl).not.toHaveBeenCalled();
     });
   });
 });

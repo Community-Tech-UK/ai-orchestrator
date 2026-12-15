@@ -39,6 +39,7 @@ vi.mock('../../instance/instance-manager', () => stubModule());
 vi.mock('../../instance/auto-title-service', () => stubModule());
 vi.mock('../../instance/live-title-source', () => stubModule());
 vi.mock('../../instance/first-reply-source', () => stubModule());
+vi.mock('../../providers/automation-provider-exclusions', () => stubModule());
 vi.mock('../../window-manager', () => stubModule());
 vi.mock('../orchestration-ipc-handler', () => stubModule());
 vi.mock('../verification-ipc-handler', () => stubModule());
@@ -117,7 +118,29 @@ describe('IpcMainHandler.registerHandlers Phase 1 registrations', () => {
     expect(setSource).toHaveBeenCalledTimes(1);
     const source = setSource.mock.calls[0][0] as (id: string, description: string) => Promise<string | null>;
     await expect(source('instance-1', 'describe the work')).resolves.toBe('Live title');
-    expect(stub('requestLiveTitle')).toHaveBeenCalledWith(instanceManager, 'instance-1', 'describe the work');
+    expect(stub('requestLiveTitle')).toHaveBeenCalledWith(expect.objectContaining({
+      getAdapter: expect.any(Function),
+      getInstance: expect.any(Function),
+      getAllInstances: expect.any(Function),
+      keepsTextWithProvider: expect.any(Function),
+    }), 'instance-1', 'describe the work');
+  });
+
+  it('keeps Copilot text, and any provider left out of automatic choice, away from a borrowed Claude session', async () => {
+    mocks.results.set('requestLiveTitle', () => Promise.resolve(null));
+    new IpcMainHandler(instanceManager, windowManager).registerHandlers();
+    const source = stub('setLiveTitleSource').mock.calls[0][0] as (id: string, description: string) => Promise<string | null>;
+    await source('instance-1', 'x');
+    const titleSource = stub('requestLiveTitle').mock.calls[0][0] as { keepsTextWithProvider(provider: string): boolean };
+
+    // A relaxed Plan Queue run empties the exclusion list; Copilot stays out regardless.
+    mocks.results.set('isProviderExcludedFromAutomation', () => false);
+    expect(titleSource.keepsTextWithProvider('copilot')).toBe(true);
+    expect(titleSource.keepsTextWithProvider('codex')).toBe(false);
+
+    mocks.results.set('isProviderExcludedFromAutomation', () => true);
+    expect(titleSource.keepsTextWithProvider('codex')).toBe(true);
+    expect(stub('isProviderExcludedFromAutomation')).toHaveBeenCalledWith('codex');
   });
 
   it('installs a first-reply source that waits on the instance manager', async () => {

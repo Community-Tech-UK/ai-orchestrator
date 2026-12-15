@@ -9,6 +9,7 @@ describe('Archived transcript paging', () => {
       const messages: OutputMessage[] = Array.from({ length: 1000 }, (_, i) => ({ id: `m${i}`, type: 'assistant', timestamp: i, content: `Message ${i}` }));
       const sendJson = vi.fn();
       const deps = { messageReplayLimit: 300, sendJson, logger: { warn: vi.fn() } as never,
+        isHiddenAutomationSession: () => false,
         instanceHistory: { getEntries: () => [], loadConversation: async () => ({ messages }) },
         chatHistory: { listChats: () => [], getChat: async () => ({ conversation: { messages: messages.map(m => ({ id: m.id, role: m.type, content: m.content, createdAt: m.timestamp })) } }) } };
       await handleMobileHistoryMessages(deps, {} as ServerResponse, id, new URL('http://preview/api/history/old/messages?beforeSeq=700&limit=100'));

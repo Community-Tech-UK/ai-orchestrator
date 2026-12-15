@@ -15,6 +15,7 @@ import { isActiveLoopRuntimeState } from "../orchestration/loop-runtime-status";
 import { isOwnerOnlyPrompt } from "./mobile-gateway-prompt-store";
 import { buildProjects, serializeInstance } from "./mobile-gateway-serializers";
 import { isHiddenFromMobile } from "./mobile-gateway-session-visibility";
+import { isHiddenAutomationSession } from "../../shared/utils/hidden-automation-sessions";
 
 const SNAPSHOT_COALESCE_MS = 100;
 
@@ -186,7 +187,15 @@ export class MobileGatewaySnapshotService {
     return instance !== undefined
       && instance.status !== "terminated"
       && typeof instance.metadata?.["sideChatId"] !== "string"
-      && (!isHiddenFromMobile(instance) || hasPrompt);
+      && (!isHiddenFromMobile(instance, (id) => this.deps.getInstance(id)) || hasPrompt);
+  }
+
+  /**
+   * Whether a hidden automation keeps this live session off the phone (a pending prompt still lists
+   * it); its archived children stay out of the project lists either way.
+   */
+  isHiddenAutomationSession(instanceId: string): boolean {
+    return isHiddenAutomationSession(instanceId, (id) => this.deps.getInstance(id), (session) => session.childrenIds);
   }
 
   /** Browser and protected-change approvals are the owner's call, so only the owner sees them. */

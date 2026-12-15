@@ -6,6 +6,7 @@ import type {
   MobileMessageDto,
 } from '../../shared/types/mobile-gateway.types';
 import type { OutputMessage } from '../../shared/types/instance.types';
+import { getHiddenAutomationHistoryIds } from '../../shared/utils/hidden-automation-sessions';
 import {
   serializeHistoryMessage,
   serializeHistorySession,
@@ -24,6 +25,8 @@ export const HISTORY_INSTANCE_PREFIX = 'inst:';
 interface MobileHistoryHandlerDeps {
   chatHistory: GatewayChatHistorySource | null;
   instanceHistory: GatewayInstanceHistorySource | null;
+  /** Whether a hidden automation keeps this live session out of the project lists; see `isHiddenAutomationSession`. */
+  isHiddenAutomationSession: (instanceId: string) => boolean;
   messageReplayLimit: number;
   sendJson: (res: ServerResponse, statusCode: number, payload: unknown) => void;
   logger: SubsystemLogger;
@@ -52,8 +55,11 @@ export function handleMobileHistory(
   const instanceSource = deps.instanceHistory;
   if (instanceSource) {
     try {
-      for (const entry of instanceSource.getEntries({ limit: 500 })) {
-        const dto = serializeInstanceHistorySession(entry);
+      const entries = instanceSource.getEntries({ limit: 500 });
+      const hiddenAutomationHistoryIds =
+        getHiddenAutomationHistoryIds(entries, deps.isHiddenAutomationSession, false);
+      for (const entry of entries) {
+        const dto = serializeInstanceHistorySession(entry, hiddenAutomationHistoryIds);
         sessions.push({ ...dto, id: `${HISTORY_INSTANCE_PREFIX}${dto.id}` });
       }
     } catch (err) {

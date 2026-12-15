@@ -79,7 +79,7 @@ describe('a real sidechat runtime stays out of ordinary session surfaces', () =>
   });
 
   it('excludes it from the phone session list and operator notifications', () => {
-    expect(isHiddenFromMobile(runtime)).toBe(true);
+    expect(isHiddenFromMobile(runtime, (id) => h.runtimes.getInstance(id))).toBe(true);
     expect(isOperatorSession(runtime)).toBe(false);
   });
 

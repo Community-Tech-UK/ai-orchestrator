@@ -32,12 +32,14 @@
             <div>
               <div class="field-label">Daily limit for helper spend (USD)</div>
               <div class="field-hint">
-                Covers cheap cloud helper models and paid fallbacks such as
-                conversation summaries. Leave blank for no limit. Local models remain free.
-                Metered calls reserve their estimated cost before they run.
+                Covers paid helper models, including the ones Harness uses when your local
+                models can't take a job, such as conversation summaries. Leave blank for no limit
+                here. Local models are free and never count towards it. A separate "Daily limit for
+                paid backup" on the Advanced settings page, under Security, overrides this for those
+                stand-in jobs when it is set.
               </div>
             </div>
-            <input aria-label="Daily cloud spend cap (USD)"
+            <input aria-label="Daily limit for helper spend (USD)"
               id="auxiliary-daily-spend-cap"
               type="number"
               min="0"

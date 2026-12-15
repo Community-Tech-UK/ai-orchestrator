@@ -54,7 +54,6 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
 }));
 
-const LIMIT_NOTICE = 'Helper models: daily limit reached. Paid fallbacks resume tomorrow.';
 const NOW = new Date('2026-10-19T12:00:00Z');
 
 /** One million input tokens is $1 at the pinned Haiku rate, so two fit under $2. */
@@ -84,7 +83,7 @@ const CHEAP_CLOUD_REQUEST: AuxiliarySpendCapRequest = {
 let directory: string;
 let runtime: LocalAiGuardRuntime;
 
-const limitNotices = () => getNotificationService().list().filter((n) => n.body === LIMIT_NOTICE);
+const limitNotices = () => getNotificationService().list().filter((n) => n.kind === 'local-ai-helper-daily-limit');
 const authorize = (): Promise<LocalAiFallbackVerdict> =>
   getLocalAiAuxiliaryHooks().authorizeFallback(TITLE_FALLBACK);
 const reasonOf = (verdict: LocalAiFallbackVerdict) =>
@@ -206,6 +205,13 @@ describe('one daily helper limit through the real runtime (Step 7, A0-H)', () =>
     expect(third).toMatchObject({ allowed: false, disposition: 'blocked', policy: 'block-paid-fallback' });
     expect(reasonOf(third)).toBe('daily-budget');
     expect(limitNotices()).toHaveLength(1);
+    // The notice names the paid helpers, never the local models, and says when it happened and when the limit resets.
+    const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    const blockedAt = runtime.helperBudget?.blockedAt ?? Number.NaN;
+    expect(limitNotices()[0]).toMatchObject({
+      title: 'Paid helper models hit their daily limit',
+      body: `At ${clock(blockedAt)} Harness turned down a paid helper job because it would have gone over the daily spending limit for paid helper models. The limit resets at ${clock(Date.parse('2026-10-20T00:00:00Z'))}. You can change the daily limit in Settings.`,
+    });
     expect(runtime.helperBudget).toMatchObject({ resetsAt: Date.parse('2026-10-20T00:00:00Z') });
 
     await authorize();

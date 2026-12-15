@@ -1,6 +1,6 @@
 import type { Instance } from "../../shared/types/instance.types";
-import { isAutomationAttentionStatus } from "../../shared/types/instance-status-policy";
 import { isProjectRailHiddenSession } from "../../shared/utils/project-rail-hidden-session";
+import { isHiddenAutomationSession } from "../../shared/utils/hidden-automation-sessions";
 
 type SessionView = Pick<Instance, "status" | "parentId" | "metadata">;
 
@@ -9,16 +9,17 @@ const BACKGROUND_SPEND_PURPOSES = new Set<unknown>(["channel", "review", "repo-j
 
 /**
  * Mirrors the desktop project rail (`project-rail-builder.service.ts`):
- * internal worker sessions are never listed, and a hidden automation's
- * session appears only once it fails, parks waiting for a person, or the
- * operator takes it over.
+ * internal worker sessions are never listed, and neither is a hidden
+ * automation's session or anything under it until a session in it fails,
+ * parks waiting for a person, or the operator takes the automation's session
+ * over (`isHiddenAutomationSession`). The phone has no open session to exempt.
  */
-export function isHiddenFromMobile(instance: SessionView): boolean {
-  const metadata = instance.metadata;
-  if (isProjectRailHiddenSession(metadata)) return true;
-  return metadata?.["automationHidden"] === true
-    && metadata["automationRevealed"] !== true
-    && !isAutomationAttentionStatus(instance.status);
+export function isHiddenFromMobile(
+  instance: Instance,
+  getInstance: (instanceId: string) => Instance | undefined,
+): boolean {
+  return isProjectRailHiddenSession(instance.metadata)
+    || isHiddenAutomationSession(instance.id, getInstance, (session) => session.childrenIds);
 }
 
 /**

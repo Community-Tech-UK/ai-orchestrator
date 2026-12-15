@@ -748,12 +748,10 @@ export class MobileGatewayServer {
     return {
       chatHistory: this.chatHistory,
       instanceHistory: this.instanceHistory,
+      isHiddenAutomationSession: (instanceId: string) => this.snapshots.isHiddenAutomationSession(instanceId),
       messageReplayLimit: MESSAGE_REPLAY_LIMIT,
-      sendJson: (
-        response: ServerResponse,
-        statusCode: number,
-        payload: unknown,
-      ) => this.sendJson(response, statusCode, payload),
+      sendJson: (response: ServerResponse, statusCode: number, payload: unknown) =>
+        this.sendJson(response, statusCode, payload),
       logger,
     };
   }

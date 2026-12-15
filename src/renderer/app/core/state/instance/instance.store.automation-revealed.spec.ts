@@ -7,7 +7,7 @@ import { UpdateBatcherService, type StateUpdate } from '../../services/update-ba
 import { ToastService } from '../../services/toast.service';
 import { ProviderStateService } from '../../services/provider-state.service';
 import { AutomationStore } from '../automation.store';
-import { getHiddenAutomationSessionIds } from '../../../features/instance-list/history-rail-filtering';
+import { getHiddenAutomationSessionIds } from '../../../../../shared/utils/hidden-automation-sessions';
 import { InstanceStore } from './instance.store';
 import { InstanceStateService } from './instance-state.service';
 import { InstanceListStore } from './instance-list.store';

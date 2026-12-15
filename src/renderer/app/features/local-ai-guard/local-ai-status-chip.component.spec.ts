@@ -52,7 +52,7 @@ describe('LocalAiStatusChipComponent', () => {
   const currentAggregate = signal(aggregate('not-configured'));
   const error = signal<string | null>(null);
   const helperPauses = signal<import('../../../../shared/types/auxiliary-llm.types').AuxiliaryHelperPause[]>([]);
-  const helperBudget = signal<{ resetsAt: number } | undefined>(undefined);
+  const helperBudget = signal<{ blockedAt: number; resetsAt: number } | undefined>(undefined);
   const store = {
     isInitialized: initialized.asReadonly(),
     hasAuthoritativeSnapshot: hasAuthoritativeSnapshot.asReadonly(),
@@ -286,28 +286,48 @@ describe('LocalAiStatusChipComponent', () => {
     expect(button?.textContent?.trim()).toBe('Local models: not reachable');
   });
 
-  it('shows the helper models\' daily limit even while the models themselves are healthy', () => {
+  /** A refusal at 09:30 local time whose limit resets at 14:00, so the two times cannot be confused. */
+  function budgetAt(): { blockedAt: number; resetsAt: number } {
+    const blocked = new Date();
+    blocked.setHours(9, 30, 0, 0);
+    const resets = new Date(blocked);
+    resets.setHours(14, 0, 0, 0);
+    return { blockedAt: blocked.getTime(), resetsAt: resets.getTime() };
+  }
+  const LIMIT_DETAIL = 'At 09:30 Harness turned down a paid helper job because it would have gone over the daily spending limit for paid helper models. The limit resets at 14:00.';
+
+  it('shows the paid helpers\' spending limit even while the local models themselves are healthy', () => {
     currentAggregate.set(aggregate('healthy', 1));
-    helperBudget.set({ resetsAt: Date.now() + 60_000 });
+    helperBudget.set(budgetAt());
 
     const { button, tooltip } = render();
 
-    expect(button?.textContent?.trim()).toBe('Local helpers: daily limit reached');
+    expect(button?.textContent?.trim()).toBe('Paid helper limit hit');
     expect(button?.dataset['state']).toBe('degraded');
-    expect(tooltip).toBe('Helper models: daily limit reached. Paid fallbacks resume tomorrow. Open Local models.');
+    expect(tooltip).toBe(`${LIMIT_DETAIL} Open Local models.`);
 
     helperBudget.set(undefined);
   });
 
-  it('says the daily limit beside another state instead of hiding behind it', () => {
-    currentAggregate.set(aggregate('unavailable', 1));
-    helperBudget.set({ resetsAt: Date.now() + 60_000 });
+  it('says the paid helpers\' limit beside the local models\' own state, never as a limit on them', () => {
+    currentAggregate.set(aggregate('paused', 1));
+    helperBudget.set(budgetAt());
 
     const { button, tooltip } = render();
 
-    expect(button?.textContent?.trim()).toBe('Local models: not reachable · daily limit reached');
+    expect(button?.textContent?.trim()).toBe('Local models: paused · paid helper limit hit');
+    expect(button?.dataset['state']).toBe('paused');
+    expect(tooltip).toBe(`Your local models are paused, so Harness isn't using them. ${LIMIT_DETAIL} Open Local models.`);
+  });
+
+  it('keeps an unreachable local model\'s own tone beside the paid helpers\' limit', () => {
+    currentAggregate.set(aggregate('unavailable', 1));
+    helperBudget.set(budgetAt());
+
+    const { button } = render();
+
+    expect(button?.textContent?.trim()).toBe('Local models: not reachable · paid helper limit hit');
     expect(button?.dataset['state']).toBe('unavailable');
-    expect(tooltip).toContain('Paid fallbacks resume tomorrow.');
   });
 
   it('is hidden only until initialization completes', () => {

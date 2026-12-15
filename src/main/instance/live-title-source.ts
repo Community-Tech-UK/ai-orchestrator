@@ -1,10 +1,30 @@
-/** Ask the resident Claude process for a title; Harness owns persistence. */
+/**
+ * Ask a resident Claude process for a title; Harness owns persistence. A Claude
+ * session asks its own process. A session on another CLI (Codex, Copilot,
+ * OpenCode, Antigravity) has no title channel, so it borrows any running local
+ * Claude session's: the request is a side call that the lending session neither
+ * saves nor shows.
+ */
 import type { ClaudeControlReply } from '../cli/adapters/claude-control-channel';
 import { recordModelCall } from '../core/system/model-call-recorder';
+import { isAdapterOnLoan, isRuntimeChangeInFlight } from './lifecycle/adapter-loan-registry';
 
 interface ControlCapableAdapter {
   requestControl?: (subtype: string, fields: Record<string, unknown>, timeoutMs: number) => Promise<ClaudeControlReply>;
   getAdapterCapabilities?: () => { residentSession?: boolean };
+}
+
+interface TitledInstance {
+  provider?: string;
+  status?: string;
+  isRenamed?: boolean;
+}
+
+interface LendingCandidate {
+  id: string;
+  provider?: string;
+  status?: string;
+  executionLocation?: { type: string };
 }
 
 export interface LiveTitleAdapterSource {
@@ -13,7 +33,14 @@ export interface LiveTitleAdapterSource {
    * When provided, a Claude session that is still starting is waited for.
    * Without it only an adapter that is resident right now is asked.
    */
-  getInstance?(instanceId: string): { provider?: string; status?: string; isRenamed?: boolean } | undefined;
+  getInstance?(instanceId: string): TitledInstance | undefined;
+  /** When provided, a session on another CLI borrows one of these Claude sessions' title channel. */
+  getAllInstances?(): readonly LendingCandidate[];
+  /**
+   * A provider whose sessions' text must stay with it, so it is never sent to a
+   * Claude session for a name. Without it every provider may borrow.
+   */
+  keepsTextWithProvider?(provider: string): boolean;
 }
 
 /**
@@ -38,11 +65,28 @@ function isUnresolvedProvider(provider: string | undefined): boolean {
   return !provider || provider === 'auto';
 }
 
+/** A running local Claude session, other than the one being named, that is free to answer a side call. */
+function findLendingAdapter(
+  source: LiveTitleAdapterSource,
+  instanceId: string,
+  replaced?: ResidentAdapter,
+): ResidentAdapter | undefined {
+  for (const candidate of source.getAllInstances?.() ?? []) {
+    if (candidate.id === instanceId || candidate.provider !== 'claude') continue;
+    if (SESSION_GONE.has(candidate.status ?? '') || candidate.executionLocation?.type === 'remote') continue;
+    if (isAdapterOnLoan(candidate.id) || isRuntimeChangeInFlight(candidate.id)) continue;
+    const adapter = source.getAdapter(candidate.id) as ControlCapableAdapter | undefined;
+    if (isResident(adapter) && adapter !== replaced) return adapter;
+  }
+  return undefined;
+}
+
 /**
- * Resolves the resident adapter, waiting while a Claude session is still being
- * created, including while its provider is still unresolved. Returns undefined
- * when there is none and none is coming: a provider resolved to another CLI, a
- * missing or ended instance, a rename, or the wait ran out. `replaced` is an
+ * Resolves the adapter to ask, waiting while a Claude session is still being
+ * created (including while its provider is unresolved), or, for a session on
+ * another CLI, until a Claude session is running to lend its channel. Returns
+ * undefined when none is coming: a missing or ended instance, a rename, a
+ * provider whose text stays with it, or the wait ran out. `replaced` is an
  * adapter whose process already went away; only a different one is returned.
  */
 async function awaitResidentAdapter(
@@ -59,8 +103,12 @@ async function awaitResidentAdapter(
     if (isResident(adapter) && adapter !== replaced) return adapter;
     if (!instance || SESSION_GONE.has(instance.status ?? '')) return undefined;
     // `createInstance` seeds the provider as 'auto' and writes the real one
-    // later, during init; stop only once it is known not to be Claude.
-    if (!isUnresolvedProvider(instance.provider) && instance.provider !== 'claude') return undefined;
+    // later, during init; only a known non-Claude provider borrows.
+    if (!isUnresolvedProvider(instance.provider) && instance.provider !== 'claude') {
+      if (!source.getAllInstances || source.keepsTextWithProvider?.(instance.provider!)) return undefined;
+      const lender = findLendingAdapter(source, instanceId, replaced);
+      if (lender) return lender;
+    }
     if (Date.now() >= deadline) return undefined;
     await new Promise<void>((resolve) => { setTimeout(resolve, RESIDENT_POLL_MS).unref?.(); });
   }
@@ -100,9 +148,10 @@ async function askForTitle(adapter: ResidentAdapter, instanceId: string, descrip
 
 /**
  * Returns the title, or null when none was produced. The `helper/claude`
- * ledger row is recorded per request actually sent to a resident session: a
- * chat with no resident Claude channel (a Codex chat, a stopped session) makes
- * no request and must leave no row behind.
+ * ledger row is recorded per request actually sent to a resident session, under
+ * the session being named: a chat that found no Claude channel to ask (a
+ * stopped session, no Claude session running) makes no request and must leave
+ * no row behind.
  *
  * When the process goes away before replying, the replacement process is asked
  * once more within the same wait. The title is only ever requested once per

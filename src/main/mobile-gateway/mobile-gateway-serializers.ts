@@ -72,6 +72,8 @@ export interface GatewayInstanceHistoryEntry {
   workingDirectory: string;
   createdAt: number;
   endedAt: number;
+  /** The live session's id; a child's `parentId` names it. */
+  originalInstanceId?: string;
   parentId?: string | null;
   isHiddenAutomation?: boolean;
   hideFromProjectRail?: boolean;
@@ -228,9 +230,13 @@ export function serializeHistoryMessage(message: GatewayHistoryMessage): MobileM
   };
 }
 
-/** Map an archived instance-history entry onto the phone's history DTO. */
+/**
+ * Map an archived instance-history entry onto the phone's history DTO.
+ * `hiddenAutomationHistoryIds` comes from `getHiddenAutomationHistoryIds`.
+ */
 export function serializeInstanceHistorySession(
   entry: GatewayInstanceHistoryEntry,
+  hiddenAutomationHistoryIds: ReadonlySet<string>,
 ): MobileHistorySessionDto {
   const workingDirectory = entry.workingDirectory || '';
   // The stored name is what the session showed while live (and holds any
@@ -254,7 +260,7 @@ export function serializeInstanceHistorySession(
     lastActiveAt: entry.endedAt,
     archived: true,
     live: false,
-    ...(isHiddenFromProjects(entry) ? { hiddenFromProjects: true } : {}),
+    ...(isHiddenFromProjects(entry, hiddenAutomationHistoryIds) ? { hiddenFromProjects: true } : {}),
     ...(entry.importSource === 'native-claude' ? { importedFromClaudeCode: true } : {}),
   };
 }
@@ -262,13 +268,17 @@ export function serializeInstanceHistorySession(
 /**
  * The desktop project rail's rules for a past session
  * (`project-rail-builder.service.ts`): sessions the user archived, helper
- * sessions, hidden automations that finished cleanly, and finished Plan Queue
- * runs that lost their parent stay out of the project list. History still
- * lists them.
+ * sessions, hidden automations that finished cleanly, the sessions under them
+ * or under a live session a hidden automation keeps off the phone, and
+ * finished Plan Queue runs that lost their parent stay out of the
+ * project list. History still lists them.
  */
-function isHiddenFromProjects(entry: GatewayInstanceHistoryEntry): boolean {
+function isHiddenFromProjects(
+  entry: GatewayInstanceHistoryEntry,
+  hiddenAutomationHistoryIds: ReadonlySet<string>,
+): boolean {
   return entry.archivedAt != null
     || entry.hideFromProjectRail === true
-    || entry.isHiddenAutomation === true
+    || hiddenAutomationHistoryIds.has(entry.id)
     || (!entry.parentId && isPlanQueueWorktreePath(entry.workingDirectory));
 }

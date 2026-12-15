@@ -6,7 +6,8 @@ import type {
   HierarchicalRailItem,
   ProjectGroup,
 } from './instance-list.types';
-import { getHiddenAutomationSessionIds, isProjectRailHiddenInstance } from './history-rail-filtering';
+import { getHiddenAutomationSessionIds } from '../../../../shared/utils/hidden-automation-sessions';
+import { isProjectRailHiddenInstance } from './history-rail-filtering';
 
 export function flattenLiveItems(items: readonly HierarchicalInstance[]): HierarchicalInstance[] {
   return items.flatMap((item) => [

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { Router } from '@angular/router';
 import { LocalAiGuardStore } from '../../core/state/local-ai-guard.store';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
+import { PAID_HELPER_LIMIT_CHIP, paidHelperLimitDetail } from '../../../../shared/copy/paid-helper-limit-copy';
 import { localAiTargetFailureReason } from './local-ai-failure-copy';
 
 type ChipTone = 'checking' | 'degraded' | 'unavailable' | 'paused';
@@ -13,18 +14,18 @@ interface ChipView {
 }
 
 const OPEN_HINT = 'Open Local models.';
-const BUDGET_TOOLTIP = 'Helper models: daily limit reached. Paid fallbacks resume tomorrow.';
 
 const lowerFirst = (text: string): string => `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /** Each chip needs its own id for the description its button points at. */
 let nextDescriptionId = 0;
 
 /**
  * Title-bar chip for the local models. Healthy means hidden: it appears for
- * every state except healthy and not set up (checking, paused, not working, the
- * helper models' daily limit reached, or the status itself could not be read), and says
- * so in plain words. With nothing set up, or everything working, it renders
+ * every state except healthy and not set up (checking, paused, not working,
+ * the paid helpers' daily limit hit, or the status itself could not be read),
+ * and says so in plain words. With nothing set up, or everything working, it renders
  * nothing and takes no room.
  *
  * The button's name is its visible text. The longer sentence (which helper
@@ -131,18 +132,20 @@ export class LocalAiStatusChipComponent {
       };
     }
 
-    // The helper models' daily limit is said beside whatever else is true, so it is never lost behind another state.
-    const budget = this.store.helperBudget() !== undefined;
+    // The paid helpers' spending limit is its own fact, said beside whatever the local models are
+    // doing, so it is never lost behind another state or read as a limit on the local models.
+    const budget = this.store.helperBudget();
+    const budgetDetail = budget ? `${paidHelperLimitDetail(budget.blockedAt, budget.resetsAt)} ` : '';
     const state = this.stateView();
     if (!state) {
       return budget
-        ? { tone: 'degraded', text: 'Local helpers: daily limit reached', tooltip: `${BUDGET_TOOLTIP} ${OPEN_HINT}` }
+        ? { tone: 'degraded', text: upperFirst(PAID_HELPER_LIMIT_CHIP), tooltip: `${budgetDetail}${OPEN_HINT}` }
         : null;
     }
     return {
       tone: state.tone,
-      text: budget ? `${state.text} · daily limit reached` : state.text,
-      tooltip: `${state.detail} ${budget ? `${BUDGET_TOOLTIP} ` : ''}${OPEN_HINT}`,
+      text: budget ? `${state.text} · ${PAID_HELPER_LIMIT_CHIP}` : state.text,
+      tooltip: `${state.detail} ${budgetDetail}${OPEN_HINT}`,
     };
   });
 

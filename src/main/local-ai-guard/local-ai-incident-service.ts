@@ -288,7 +288,7 @@ export class LocalAiIncidentService {
     const title = transition === 'fallback-possible'
       ? 'A local model may need a paid backup'
       : transition === 'budget-critical'
-        ? 'Paid backup limit reached for local models'
+        ? 'A paid backup hit a spending limit'
         : transition === 'recovered'
           ? 'A local model is working again'
           : 'A paid backup was used for a local model';

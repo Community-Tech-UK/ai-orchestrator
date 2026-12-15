@@ -7,11 +7,13 @@ import { ProjectGroupComputationService } from './project-group-computation.serv
 import { HistoryRailService } from './history-rail.service';
 import { ProjectRailPathService } from './project-rail-path.service';
 import {
+  getHiddenAutomationHistoryIds,
+  getHiddenAutomationSessionIds,
+} from '../../../../shared/utils/hidden-automation-sessions';
+import {
   getHistoryTimeWindowCutoff,
   type HistoryTimeWindow,
   type HistoryVisibilityMode,
-  getHiddenAutomationHistoryIds,
-  getHiddenAutomationSessionIds,
   isProjectRailHiddenInstance,
   shouldShowHistoryOnlyProject,
 } from './history-rail-filtering';
@@ -70,7 +72,7 @@ export class ProjectRailBuilderService {
     const hiddenAutomationSessionIds =
       getHiddenAutomationSessionIds(input.instances, input.showHiddenAutomations, input.selectedId);
     const hiddenAutomationHistoryIds =
-      getHiddenAutomationHistoryIds(input.historyEntries, hiddenAutomationSessionIds, input.showHiddenAutomations);
+      getHiddenAutomationHistoryIds(input.historyEntries, (id) => hiddenAutomationSessionIds.has(id), input.showHiddenAutomations);
     const visibleInstances = input.instances.filter((instance) =>
       !isProjectRailHiddenInstance(instance) && !hiddenAutomationSessionIds.has(instance.id)
     );

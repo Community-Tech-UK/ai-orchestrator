@@ -1,6 +1,7 @@
 import type { LocalAiHelperBudgetStatus } from '../../shared/types/local-ai-guard.types';
 import { getRLMDatabase } from '../persistence/rlm-database';
 import { getNotificationService } from '../notifications/notification-service';
+import { PAID_HELPER_LIMIT_TITLE, paidHelperLimitDetail } from '../../shared/copy/paid-helper-limit-copy';
 
 /** Live chip state with a durable once-per-UTC-day notification claim. */
 export class HelperBudgetNotice {
@@ -38,8 +39,8 @@ export class HelperBudgetNotice {
       `).run(day);
       if (claim.changes > 0) getNotificationService().notify({
         kind: 'local-ai-helper-daily-limit',
-        title: 'Helper models: daily limit reached',
-        body: 'Helper models: daily limit reached. Paid fallbacks resume tomorrow.',
+        title: PAID_HELPER_LIMIT_TITLE,
+        body: `${paidHelperLimitDetail(this.state.blockedAt, this.state.resetsAt)} You can change the daily limit in Settings.`,
         fingerprintFields: { day },
       });
     } catch {

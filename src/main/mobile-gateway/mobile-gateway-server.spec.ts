@@ -23,6 +23,7 @@ import { MobileDeviceRegistry, type MobileDevicePersistence } from './mobile-dev
 import { MobileApnsSender } from './mobile-apns-sender';
 import { _resetIdempotencyStoreForTesting } from '../transport/idempotency-store';
 import { MAX_QUEUED_PER_INSTANCE } from './mobile-input-queue';
+import { getHiddenAutomationHistoryIds } from '../../shared/utils/hidden-automation-sessions';
 import type { FileAttachment, Instance, InstanceCreateConfig } from '../../shared/types/instance.types';
 import type { LoopState } from '../../shared/types/loop.types';
 import type { PersonInputOrigin } from '../../shared/types/input-provenance.types';
@@ -39,6 +40,7 @@ function inst(partial: Partial<Instance>): Instance {
     createdAt: 1,
     lastActivity: 1,
     parentId: null,
+    childrenIds: [],
     contextUsage: { used: 0, total: 0, percentage: 0 },
     outputBuffer: [],
     ...partial,
@@ -246,6 +248,10 @@ describe('serializeInstance / buildProjects', () => {
 });
 
 describe('history serializers', () => {
+  /** One archived entry on its own, through the same hidden-automation rule the history list applies. */
+  const serializeEntry = (entry: Parameters<typeof serializeInstanceHistorySession>[0]) =>
+    serializeInstanceHistorySession(entry, getHiddenAutomationHistoryIds([entry], () => false, false));
+
   it('marks chat sessions archived vs live and derives the project name', () => {
     const archived = serializeHistorySession({
       id: 'c1',
@@ -294,7 +300,7 @@ describe('history serializers', () => {
   });
 
   it('serializes an archived instance-history entry (always closed, title fallback)', () => {
-    const titled = serializeInstanceHistorySession({
+    const titled = serializeEntry({
       id: 'e1',
       displayName: 'Agent 3',
       aiTitle: 'Fix the floor logic',
@@ -313,7 +319,7 @@ describe('history serializers', () => {
     expect(titled.lastActiveAt).toBe(200);
 
     // Falls back to the AI title when there is no stored name.
-    expect(serializeInstanceHistorySession({
+    expect(serializeEntry({
       id: 'e3',
       displayName: '',
       aiTitle: 'Fix the floor logic',
@@ -323,7 +329,7 @@ describe('history serializers', () => {
     }).name).toBe('Fix the floor logic');
 
     // Falls back to firstUserMessage when there is neither.
-    const fallback = serializeInstanceHistorySession({
+    const fallback = serializeEntry({
       id: 'e2',
       displayName: '',
       firstUserMessage: 'add a lift',
@@ -340,22 +346,35 @@ describe('history serializers', () => {
     const entry = { id: 'e', displayName: 'Session', workingDirectory: '/repo/aio', createdAt: 1, endedAt: 2 };
     const queueFolder = '/repo/aio/.worktrees/queue/2026-10-20-oct2-phased-tokens-a4de58';
 
-    expect(serializeInstanceHistorySession(entry)).not.toHaveProperty('hiddenFromProjects');
-    expect(serializeInstanceHistorySession({ ...entry, hideFromProjectRail: true }).hiddenFromProjects).toBe(true);
-    expect(serializeInstanceHistorySession({ ...entry, isHiddenAutomation: true }).hiddenFromProjects).toBe(true);
+    expect(serializeEntry(entry)).not.toHaveProperty('hiddenFromProjects');
+    expect(serializeEntry({ ...entry, hideFromProjectRail: true }).hiddenFromProjects).toBe(true);
+    expect(serializeEntry({ ...entry, isHiddenAutomation: true }).hiddenFromProjects).toBe(true);
     // Archived by the user on the desktop.
-    expect(serializeInstanceHistorySession({ ...entry, archivedAt: 3 }).hiddenFromProjects).toBe(true);
-    expect(serializeInstanceHistorySession({ ...entry, archivedAt: null })).not.toHaveProperty('hiddenFromProjects');
+    expect(serializeEntry({ ...entry, archivedAt: 3 }).hiddenFromProjects).toBe(true);
+    expect(serializeEntry({ ...entry, archivedAt: null })).not.toHaveProperty('hiddenFromProjects');
     // Imported from a Claude Code transcript: listed, but flagged so the phone can apply the project rule.
-    const imported = serializeInstanceHistorySession({ ...entry, importSource: 'native-claude' });
+    const imported = serializeEntry({ ...entry, importSource: 'native-claude' });
     expect(imported.importedFromClaudeCode).toBe(true);
     expect(imported).not.toHaveProperty('hiddenFromProjects');
-    expect(serializeInstanceHistorySession(entry)).not.toHaveProperty('importedFromClaudeCode');
+    expect(serializeEntry(entry)).not.toHaveProperty('importedFromClaudeCode');
     // A finished Plan Queue run without a parent session; History still lists it.
-    expect(serializeInstanceHistorySession({ ...entry, workingDirectory: queueFolder, parentId: null }).hiddenFromProjects).toBe(true);
-    expect(serializeInstanceHistorySession({ ...entry, workingDirectory: queueFolder, parentId: 'parent' })).not.toHaveProperty('hiddenFromProjects');
+    expect(serializeEntry({ ...entry, workingDirectory: queueFolder, parentId: null }).hiddenFromProjects).toBe(true);
+    expect(serializeEntry({ ...entry, workingDirectory: queueFolder, parentId: 'parent' })).not.toHaveProperty('hiddenFromProjects');
     // A loop worktree is grouped under its repository on the phone, not hidden.
-    expect(serializeInstanceHistorySession({ ...entry, workingDirectory: '/repo/aio/.worktrees/loop-1' })).not.toHaveProperty('hiddenFromProjects');
+    expect(serializeEntry({ ...entry, workingDirectory: '/repo/aio/.worktrees/loop-1' })).not.toHaveProperty('hiddenFromProjects');
+  });
+
+  it('marks archived sessions under a hidden automation, as the desktop project rail does', () => {
+    const base = { displayName: 'Session', workingDirectory: '/repo/aio', createdAt: 1, endedAt: 2 };
+    const entries = [
+      { ...base, id: 'nightly-run', originalInstanceId: 'nightly', isHiddenAutomation: true },
+      { ...base, id: 'old-worker', originalInstanceId: 'old-worker-id', parentId: 'nightly' },
+      { ...base, id: 'live-run-helper', parentId: 'live-nightly' },
+      { ...base, id: 'ordinary-child', parentId: 'someone-else' },
+    ];
+    const hidden = getHiddenAutomationHistoryIds(entries, (id) => id === 'live-nightly', false);
+    const hiddenIds = entries.filter((e) => serializeInstanceHistorySession(e, hidden).hiddenFromProjects).map((e) => e.id);
+    expect(hiddenIds).toEqual(['nightly-run', 'old-worker', 'live-run-helper']);
   });
 });
 
@@ -2229,6 +2248,27 @@ describe('MobileGatewayServer', () => {
     expect(ids).toEqual(expect.arrayContaining(['a', 'hidden-failed', 'queue-worker']));
     expect(ids).not.toContain('hidden-run');
     expect(ids).not.toContain('reviewer');
+  });
+
+  it('leaves out the sessions a hidden automation started until one of them needs attention', async () => {
+    const token = await pairToken();
+    const nightly = inst({
+      id: 'nightly', status: 'hibernated', childrenIds: ['queue-worker', 'queue-verifier'],
+      metadata: { automationId: 'auto-1', automationHidden: true },
+    });
+    const worker = inst({ id: 'queue-worker', status: 'busy', parentId: 'nightly', metadata: { planQueueRole: 'worker' } });
+    const verifier = inst({ id: 'queue-verifier', status: 'busy', parentId: 'nightly', metadata: { planQueueRole: 'verifier' } });
+    source.instances.push(nightly, worker, verifier);
+    const listed = async () => ((await (await authed(token, '/api/snapshot')).json()) as { instances: { id: string }[] })
+      .instances.map((i) => i.id);
+
+    const hidden = await listed();
+    expect(hidden).not.toContain('nightly');
+    expect(hidden).not.toContain('queue-worker');
+    expect(hidden).not.toContain('queue-verifier');
+
+    verifier.status = 'waiting_for_permission';
+    expect(await listed()).toEqual(expect.arrayContaining(['nightly', 'queue-worker', 'queue-verifier']));
   });
 
   it('still lists a hidden session while it has a question waiting', async () => {
