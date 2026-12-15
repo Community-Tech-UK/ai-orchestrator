@@ -464,7 +464,10 @@ sections below. The historical reproduction remains unchanged.
 | LT-1110 | P2 | **REPRODUCED LIVE; SOURCE FIX VERIFIED LIVE 2026-11-12.** Pause, and a route change with "move documents in progress now", abort a landing that is already running its commit hook, instead of letting it finish as the plan's decision 2 says. The hook is killed, the document waits as "Paused before landing" (or is checked again) and lands later after another check. Nothing reaches the base branch half-done. | [LT-1110 detail](#lt-1110) | [Pause and provider switch live checks](2026-10-18-plan-queue-pause-and-provider-switch_livetest.md) |
 | LT-1121 | P2 | **SOURCE FIX VERIFIED 2026-11-14, live on a rebuilt dev app.** A shared fault on worker start used to set aside every job the pump launched in the same pass, not at most three. At Workload 5 (five worker slots) four- and six-plan runs lost all four or all six jobs in about 100 ms, so the run hold arrived too late and no job was left to try later. The start failure is now counted before the job is parked, and a start that hits the fault the run is held for goes back to waiting, so at most the first two are set aside. Owner: Plan Queue run breaker (`plan-queue-run-breaker.ts`, `plan-queue-error-class.ts`). | [LT-1121 detail](#lt-1121) | [Plan Queue reliability installed-app checks](2026-11-05-plan-queue-reliability_plan_livetest.md) |
 | LT-1130 | P3 | **SOURCE FIX VERIFIED 2026-11-14 by unit test; live recheck needs the rebuilt app.** A successful or dispatch-failed `browser.fill_credential` wrote an audit row with an empty `origin`; only the pre-dispatch denial named the form's origin. The fill result now carries the origin that receives the secret, so the audit row names it. | [LT-1130 detail](#lt-1130) | [Browser Gateway credential login livetest](browser-gateway-credential-login_livetest.md#lt-703-embedded-cross-origin-login-form) |
-| LT-1037 | P2 | **REPRODUCED LIVE 2026-11-12; NOT REPAIRED.** A `gemini` Plan Queue worker is started as the Antigravity CLI, which is given no Harness tools, so it cannot call `plan_queue_report_ready` (or `plan_queue_report_verdict` as a checker). The worker searched the machine for 6 minutes and never reported. | [LT-1037 detail](#lt-1037) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#gemini-check-a-failed-lt-1037) |
+| LT-1037 | P2 | **CLOSED 2026-12-14 (James's decision: won't fix).** A `gemini` Plan Queue worker is started as the Antigravity CLI, which is given no Harness tools, so it cannot call `plan_queue_report_ready` (or `plan_queue_report_verdict` as a checker). Reproduced live 2026-11-12. James decided on 2026-12-14 not to repair it: the Antigravity repair was set aside after three rounds of security findings and Gemini is being retired. `gemini` stays off `REPORT_REQUIRED_PROVIDERS`. | [LT-1037 detail](#lt-1037) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#gemini-check-a-failed-lt-1037) |
+| LT-1365 | P3 | **REPRODUCED LIVE 2026-12-10; NOT REPAIRED.** A Plan Queue worker routed to `copilot` with no model named starts on Copilot's built-in default, `gemini-3.1-pro-preview`, which the signed-in seat refused (`Model "gemini-3.1-pro-preview" is not available`), so the run parked `worker-error` after 3 seconds. | [LT-1365 detail](#lt-1365) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#other-things-seen) |
+| LT-1367 | P2 | **CLOSED 2026-12-15 (not a defect: by design).** A Plan Queue worker whose turn ends while a shell command it started is still running gets "Plan Queue reminder 1 of 2" at once, on providers whose adapters publish no background work (OpenCode, Cursor, and Copilot when it detaches its command). Reproduced live 2026-12-14 (OpenCode 87 s and Cursor 88 s before their command ended) and 2026-12-15 (Copilot, 89 s). Closed because the plan chose it: the programme plan (step 5.1) and the implementation plan's as-built notes say a worker with a background job still running at turn end "is reminded, not checked", and every provider tested then waited for its command and reported. The "reminder only after the command ended" wording of Check B was added by a worker on 2026-12-14 and was not James's; it is withdrawn. James can reopen it if he wants the reminder held (a new design). | [LT-1367 detail](#lt-1367) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#check-b-wording-15-december-2026) |
+| LT-1368 | P3 | **FIXED AND VERIFIED LIVE 2026-12-15.** A Plan Queue worker on `copilot` did not find `plan_queue_report_ready` on its own: Copilot's own tool search lists none of Harness's tools and the first worker prompt carried no discovery steps, so only the reminder told it where to look (2 of 2 runs on 15 December needed a reminder). The first worker prompts (plans, live checks, tickets) now carry the same discovery steps as the reminder (`reportReadyInstruction`); three of three Copilot runs afterwards reported with no reminder. `copilot` is now on `REPORT_REQUIRED_PROVIDERS`. | [LT-1368 detail](#lt-1368) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#copilot-check-a-three-runs-after-the-change-report_required_providers-held-copilot) |
 | LT-1120 | P2 | **SOURCE FIX VERIFIED 2026-11-12 (queue worktree); live re-run passed on the worktree build, installed-app check pending.** When Harness moved a worker's planning file to the main project folder (or saved it beside a different root copy) at a normal round checkpoint, the item's note saying so was cleared in the same millisecond. James never saw it; the file handling itself was correct. The note now lives in its own item field and shows on the item row until the work is gone. | [LT-1120 detail](#lt-1120) | [Planning-files live checks](2026-11-04-pq-a2-planning-files_plan_livetest.md#evidence-run--12-november-2026-queue-worker) |
 | LT-1187 | P2 | **OPEN — observed 2026-11-11 in one real session; NOT reproduced on 2026-11-14: a different MiMo session compacted normally after a reopen on 2026-11-13.** A MiMo Plan Queue worker compacted twice at about 120k tokens, then, after Harness reopened the same OpenCode session (`resume: true`, same session id), never compacted again while its context grew from 94k to 722k tokens over 3.5 hours (501 calls, 2.89B credits). The 140k input limit this plan sets is applied at every spawn, so the cause after a reopen is not yet known. | [LT-1187 detail](#lt-1187) | [Plan Queue MiMo spend: live checks](2026-10-28-plan-queue-mimo-spend_plan_livetest.md) |
 | LT-1188 | P3 | **FIXED ON MAIN, VERIFIED LIVE 2026-11-21** (capability repair `capability-d7663a38…`; a job held by the limit now shows "Waiting for a free work folder (2 in use)", starts when a folder frees, and the note clears; test Mac copy of the worktree merged with main). Originally reproduced 2026-11-18 on a live-test copy (test Mac). A Plan Queue job held back because the "Worktrees in use at once" limit is full stays `queued` with no note at all. The "Waiting for a free work folder (N in use)" wording the MiMo-spend plan and its live check expect is never shown for it: the queue's own limit in the pump holds the job before any folder is requested, and the only code that writes that wording is the capacity-error path, which queue folders no longer reach. Nothing parks and the job starts when a folder is freed, so the behaviour is right and only the reason is missing. | [LT-1188 detail](#lt-1188) | [Plan Queue MiMo spend: live checks](2026-10-28-plan-queue-mimo-spend_plan_livetest.md) |
@@ -13206,28 +13209,89 @@ unchanged. Not done in this run because the dev app was already stopped and rebu
 
 ## LT-1037
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1037-archived-detail).
+
 ### LT-1037 — a gemini worker gets no Harness tools, so it cannot report its work ready
 
-**Status: reproduced live 12 November 2026; not repaired.**
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1037-archived-detail).
 
 ### Observed behaviour
 
-In the worker-report live check ([evidence](2026-11-04-pq-b3-report-ready_livetest.md#gemini-check-a-failed-lt-1037)) a Plan Queue run whose saved worker list
-named only `gemini` started the worker as `antigravity` (spawn log `requested: 'antigravity'`, model "Gemini 3.8 Flash (Medium)"). The spawn log
-had no "Orchestrator tool schemas deferred" line for it. Over about six minutes the worker made 61 tool calls, searching the machine and the source tree for
-`plan_queue_report_ready`, and never reported. Claude, codex, cursor and opencode workers found and called the tool in the same app within 20 to 100 seconds.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1037-archived-detail).
 
 ### Root cause
 
-`ORCHESTRATOR_RUNTIME_INJECTION_PROVIDERS` in `src/shared/types/mcp-scopes.types.ts` lists `gemini` but not `antigravity`. A `gemini` choice resolves to the
-`antigravity` CLI type, so `isOrchestratorRuntimeInjectionProvider` is false and `SpawnConfigBuilder.getOrchestratorMcpConfigs` returns no orchestrator-tools
-configuration. Not yet confirmed: whether the Antigravity CLI can load an injected MCP server at all (an `AntigravityMcpAdapter` exists for its settings file).
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1037-archived-detail).
 
 ### Required behaviour and acceptance
 
-A worker or checker on the Antigravity CLI can discover and call the Harness orchestrator tools, or Harness refuses `gemini` / `antigravity` as a Plan Queue
-worker and checker with a plain reason. Acceptance: the `gemini` Check A in the live-check document ends with a `plan_queue_report_ready` call answered
-`accepted: true`; then `gemini` goes on `REPORT_REQUIRED_PROVIDERS`. Until then `gemini` stays off that list, so a `gemini` worker keeps the turn-end signal.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1037-archived-detail).
+
+## LT-1365
+
+### LT-1365 — a Copilot worker with no model named starts on a model the seat may refuse
+
+**Status: reproduced live 10 December 2026; not repaired.**
+
+### Observed behaviour
+
+In the worker-report live check ([evidence](2026-11-04-pq-b3-report-ready_livetest.md#other-things-seen)) a Plan Queue run whose worker route named `copilot`
+and no model started the Copilot session and failed at once: `ACP session/new failed: ... Model "gemini-3.1-pro-preview" is not available`. The item
+parked `worker-error` after 3 seconds (run `77ad8b98`). The same route with a model the seat serves (`claude-opus-5.5`, `claude-haiku-5.5`) started and worked.
+The dev profile had no per-provider default model; James's real profile names Copilot models, so it is not known whether the real profile can hit this.
+
+### Root cause
+
+`DEFAULT_MODELS.copilot` (`src/shared/types/provider.types.ts`) and the Copilot provider's `defaultModel` (`src/main/providers/copilot-cli-provider.ts`) are the fixed
+`gemini-3.1-pro-preview`. The global default (`opus[1m]`) is not a Copilot model, so the worker start falls back to that fixed id. A seat's own roster
+differs from the CLI's advertised list (`src/main/review/copilot-model-entitlements.ts` records the same mismatch for the checker), and the worker start does not
+use what the seat serves. Not yet confirmed: which exact step in the worker start chooses the fixed id.
+
+### Required behaviour and acceptance
+
+A Copilot worker whose route names no model starts on a model the signed-in seat serves, or the run's start is refused up front with a plain reason naming the
+missing model choice. It never parks `worker-error` three seconds after start on a model nobody picked. Acceptance: a plans run whose worker route is `copilot` with no
+model, on a seat that does not serve `gemini-3.1-pro-preview`, starts its worker (or is refused with the reason before any session starts).
+
+## LT-1367
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1367-archived-detail).
+
+### LT-1367 — a worker is reminded to report while its own background command is still running (OpenCode, Cursor)
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1367-archived-detail).
+
+### Observed behaviour
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1367-archived-detail).
+
+### Root cause
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1367-archived-detail).
+
+### Required behaviour and acceptance
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1367-archived-detail).
+
+## LT-1368
+
+### LT-1368 — a Copilot worker cannot find the report tool until it is reminded
+
+**Status: fixed and verified live 15 December 2026 (three of three runs with no reminder). `copilot` is on `REPORT_REQUIRED_PROVIDERS`.**
+
+### Observed behaviour
+
+Worker-report live check, Check A ([evidence](2026-11-04-pq-b3-report-ready_livetest.md#copilot-check-a-needs-a-reminder-lt-1368)), dev app on the test Mac, Copilot on the personal GitHub sign-in, model `claude-haiku-5.5`, a plan whose only item is "add hello.txt".
+UTC, 15 December 2026, runs `5d74aae7` (08:22) and `5451e7af` (08:52): the worker searched with Copilot's own `tool_search_tool` for `plan_queue_report_ready` (and for `plan_queue`, `report_ready`, `queue`) and got "No tools found matching pattern ...", wrote a plain summary and ended its turn.
+Harness sent "Plan Queue reminder 1 of 2" 2.9 s later (08:53:02.475 in the second run); the reminder names `orchestrator.tool_search` and `tool_describe`; the worker used them, called `orchestrator-plan_queue_report_ready` and got `{"accepted":true,...}` at 08:53:09.473. The first run is the same shape (reminder 08:22:37, accepted 08:22:42). On 10 December the same check passed with no reminder.
+
+### Root cause
+
+Copilot does not list Harness's tools in its own tool search; they are reachable only through `orchestrator.tool_search` / `tool_describe` / the tool's prefixed name. The first worker prompt (`reportReadyTask` in `plan-queue-report-prompts.ts`) said only "call the `plan_queue_report_ready` tool"; the discovery steps were in the reminder alone (`buildWorkerReminderPrompt`). Fixed by `reportReadyInstruction`, which puts the shared discovery steps (the reminder's and the checker's) in front of the report instruction in the plans, live-check and ticket worker prompts.
+
+### Required behaviour and acceptance
+
+A Copilot worker finds the report tool in its first turn, so no reminder is needed. Acceptance: three consecutive Check A runs on Copilot with no "Plan Queue reminder" in the transcript. Met 15 December 2026: runs `a24cf2c8`, `ae2266e4`, `8d68ce77`, one user message each, `accepted: true` each ([evidence](2026-11-04-pq-b3-report-ready_livetest.md#copilot-check-a-three-runs-after-the-change-report_required_providers-held-copilot)).
 
 ## LT-1016
 

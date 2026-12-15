@@ -9,7 +9,10 @@
  *  - a session still running its own background work (a shell command or helper agent
  *    it started) has not finished: its turn ending at `idle` is the model waiting, so
  *    the turn settles only once that work is gone, and the existing 10-minute
- *    stalled-work check-in covers a stall;
+ *    stalled-work check-in covers a stall. This holds only where the adapter publishes
+ *    that work (Claude, Codex). On a provider that does not (OpenCode, Cursor, Copilot
+ *    with a detached command) the turn settles at the model's first idle and the worker
+ *    report's reminder, which carries the wait rule, goes out at once (LT-1367, by design);
  *  - `waiting_for_input` / `waiting_for_permission` need a human;
  *  - failure statuses and removal are failures, and so are a non-recoverable
  *    provider error or a non-zero exit during a turn;

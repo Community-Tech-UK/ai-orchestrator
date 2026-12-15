@@ -17,7 +17,7 @@ import {
   REPORT_AGAIN, resumeData, VERDICT_REPORTING_RULES, verdictTask, VERIFIER_REVIEW_RULES, VERIFIER_WAIT_RULE, verifierGateLines,
   WORKER_CHECK_RULES, WORKER_EVIDENCE_CLEANUP_RULE, WORKER_WAIT_RULE,
 } from './plan-queue-prompts';
-import { reportReadyTask } from './plan-queue-report-prompts';
+import { reportReadyInstruction } from './plan-queue-report-prompts';
 import { ticketVerdictExamples, verdictRules } from './plan-queue-verdict-prompts';
 import { briefAsBlockText, buildTicketBrief, isBriefOverLimit, TICKET_BRIEF_TAG, type TicketForBrief } from './plan-queue-ticket-brief';
 import type { PlanQueueItem } from './plan-queue.types';
@@ -89,7 +89,7 @@ export function buildTicketWorkerPrompt(ctx: TicketPromptContext): string {
     '',
     ...briefLines(ctx),
     '',
-    `Task: implement the ticket in your worktree. ${WORKER_WAIT_RULE} ${reportReadyTask(ctx.item.id, false)}`,
+    `Task: implement the ticket in your worktree. ${WORKER_WAIT_RULE} ${reportReadyInstruction(ctx.item.id, false)}`,
   ].join('\n');
 }
 

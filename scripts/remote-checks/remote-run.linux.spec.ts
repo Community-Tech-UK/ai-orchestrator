@@ -155,7 +155,9 @@ function startRun(script: string, name: string, commit: string, env: NodeJS.Proc
   const id = `${name}-${process.pid}`;
   // The slot tests lock three slots, so pin the script's own default rather than inherit the test machine's count
   // (the Windows PC sends AIO_SLOT_COUNT=8, which left slots 4 to 8 free and a run that should wait got one).
-  const child = spawn('bash', [script, 'run', id, commit, '0', '0'], { stdio: 'pipe', env: { ...process.env, AIO_SLOT_COUNT: '3', ...env } });
+  // The worker minimum is the script's to set for a whole-suite run. A suite that is itself being run whole on a machine
+  // by remote-run.sh has it set to 3 here, which would show up in the argv and related runs that must leave it unset.
+  const child = spawn('bash', [script, 'run', id, commit, '0', '0'], { stdio: 'pipe', env: { ...process.env, AIO_SLOT_COUNT: '3', AIO_TEST_MIN_FORKS: undefined, ...env } });
   children.push(child);
   let output = '';
   child.stdout.on('data', (chunk) => { output += String(chunk); });

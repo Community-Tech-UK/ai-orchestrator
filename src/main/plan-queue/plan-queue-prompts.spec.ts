@@ -184,6 +184,16 @@ describe('plan queue prompts', () => {
     expect(toolDiscoverySteps(VERDICT_TOOL)).toHaveLength(3);
   });
 
+  it('tells a worker how to find the report tool in its first prompt, so a provider that does not list it needs no reminder', () => {
+    for (const kind of ['plans', 'livetests'] as const) {
+      const prompt = buildWorkerPrompt({ item, kind, repoRoot: '/repo', worktreePath: '/w' });
+      expect(prompt).toContain('orchestrator.tool_search');
+      expect(prompt).toContain('Searching only the provider native tool list is insufficient.');
+      expect(prompt).toContain('call it with name plan_queue_report_ready and an arguments object containing your report fields');
+      expect(prompt.indexOf('Search Harness for plan_queue_report_ready')).toBeLessThan(prompt.indexOf('When the work is complete, call the `plan_queue_report_ready` tool'));
+    }
+  });
+
   it('tells the worker where the document and the worktree are, and what it must never do', () => {
     const prompt = buildWorkerPrompt({ item, kind: 'plans', repoRoot: '/repo', worktreePath: '/repo/.worktrees/queue/x' });
     expect(prompt).toContain('`/repo/docs/plans/2026-01-01-alpha_plan.md`');

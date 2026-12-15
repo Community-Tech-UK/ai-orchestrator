@@ -15,7 +15,7 @@ import type { PlanQueueItem } from './plan-queue.types';
 import { BRIEF_TRUNCATED_MARK, type PlanBrief } from './plan-queue-plan-extract';
 import { documentHistoryPath } from './plan-queue-plan-diet';
 import type { PlanQueueGateReceipt } from './plan-queue-gate-receipts';
-import { REPORT_READY_TOOL, reportFileTask, reportReadyTask, toolDiscoverySteps, type RemoteJobPrompt } from './plan-queue-report-prompts';
+import { REPORT_READY_TOOL, reportFileTask, reportReadyInstruction, toolDiscoverySteps, type RemoteJobPrompt } from './plan-queue-report-prompts';
 import { verdictExamples, verdictRules } from './plan-queue-verdict-prompts';
 import { capabilityRules, capabilityCheckerRules } from './plan-queue-capability-prompts';
 import { directChangeLines, type DirectChange } from './plan-queue-direct-changes';
@@ -242,7 +242,7 @@ export function buildWorkerPrompt(ctx: ItemPromptContext): string {
     ...briefRules(ctx.brief),
     ...directChangesSection(ctx.directChanges, 'worker'),
     '',
-    `Task: ${workerTask(ctx)}. When the work is complete, rewrite the plan's Status block in place${ctx.item.closeIt ? ' as built' : ''} (and the spec's status, if it has one) and write the round's evidence to the ${ctx.remote ? 'history file in the planning folder' : 'root history file'}. ${ctx.remote ? `${REMOTE_WAIT_RULE} ${reportFileTask(ctx.item.id, ctx.remote)}` : `${WORKER_WAIT_RULE} ${reportReadyTask(ctx.item.id)}`}`,
+    `Task: ${workerTask(ctx)}. When the work is complete, rewrite the plan's Status block in place${ctx.item.closeIt ? ' as built' : ''} (and the spec's status, if it has one) and write the round's evidence to the ${ctx.remote ? 'history file in the planning folder' : 'root history file'}. ${ctx.remote ? `${REMOTE_WAIT_RULE} ${reportFileTask(ctx.item.id, ctx.remote)}` : `${WORKER_WAIT_RULE} ${reportReadyInstruction(ctx.item.id)}`}`,
   ].join('\n');
 }
 
@@ -292,7 +292,7 @@ function buildLivetestWorkerPrompt(ctx: ItemPromptContext, answer: string[]): st
     ...answer,
     ...directChangesSection(ctx.directChanges, 'worker'),
     '',
-    'Task: work through every open check in the document. When you have recorded evidence for each one, ' + WORKER_WAIT_RULE + ' ' + reportReadyTask(ctx.item.id),
+    'Task: work through every open check in the document. When you have recorded evidence for each one, ' + WORKER_WAIT_RULE + ' ' + reportReadyInstruction(ctx.item.id),
   ].join('\n');
 }
 

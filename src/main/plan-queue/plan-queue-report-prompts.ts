@@ -26,6 +26,16 @@ export function reportReadyTask(itemId: string, livetestFile = true): string {
 }
 
 /**
+ * The report instruction a worker's first prompt ends with: how to find the tool, then the report itself. A provider that does
+ * not list Harness's tools natively (Copilot's own search never shows them) would otherwise reach the tool only through the
+ * reminder, so the discovery steps come first, the same ones the reminder and the checker's prompt carry.
+ */
+export function reportReadyInstruction(itemId: string, livetestFile = true): string {
+  const finding = toolDiscoverySteps(REPORT_READY_TOOL).map((step) => step.replace(/^- /, '')).join(' ');
+  return `To find the report tool: ${finding} ${reportReadyTask(itemId, livetestFile)}`;
+}
+
+/**
  * Where a job's folders are when it runs on another computer. That computer has no Harness tools, so the report
  * comes back as a file: `reportFile` belongs to the one worker turn that is starting.
  */

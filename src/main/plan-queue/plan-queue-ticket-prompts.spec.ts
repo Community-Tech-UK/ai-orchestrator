@@ -6,7 +6,7 @@ import { PlanQueueReportVerdictArgsSchema, type PlanQueueFinding } from '@contra
 import { _setPlanQueueDataDirForTesting } from './plan-queue-data-dir';
 import { MAX_DATA_CHARS, VERDICT_TOOL, WORKER_WAIT_RULE } from './plan-queue-prompts';
 import { queuePromptSurface } from './plan-queue-prompt-surface';
-import { reportReadyTask } from './plan-queue-report-prompts';
+import { reportReadyInstruction, reportReadyTask } from './plan-queue-report-prompts';
 import { buildTicketBrief } from './plan-queue-ticket-brief';
 import { ticketBriefPath, writeTicketBriefFile } from './plan-queue-ticket-brief-file';
 import { fullTicket, ticketItem } from './plan-queue-ticket-fixtures.test-helpers';
@@ -149,7 +149,8 @@ describe('what each ticket prompt asks of its reader', () => {
     }
     const worker = buildTicketWorkerPrompt(context());
     expect(worker).toContain(WORKER_WAIT_RULE);
-    expect(worker).toContain(reportReadyTask(ticketItem.id, false));
+    expect(worker).toContain(reportReadyInstruction(ticketItem.id, false));
+    expect(worker).toContain('orchestrator.tool_search');
     expect(worker).not.toContain('_livetest.md');
     expect(worker).not.toContain('Status block');
   });

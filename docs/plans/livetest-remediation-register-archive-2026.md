@@ -7175,3 +7175,64 @@ Three busy disposable Codex sessions (each running `sleep 300`) plus two idle on
 ### Required behaviour and acceptance
 
 Skip stops each note turn with one ordinary interrupt, waits for it to settle, and the pause reaches `ready` with basic notes and the sessions idle (not `cancelled`), without a second press. Acceptance: a unit case in `global-pause-runtime.spec.ts` where a skipped note leads to exactly one `interruptInstance` call per session; live recheck of the three-session Skip scenario above ending `ready` within a few seconds, all sessions `idle`.
+
+<a id="lt-1037-archived-detail"></a>
+
+## LT-1037
+
+### LT-1037 — a gemini worker gets no Harness tools, so it cannot report its work ready
+
+**Status: closed 14 December 2026 by James's decision (won't fix). Reproduced live 12 November 2026.** James decided that the Antigravity repair stays set aside (it failed three rounds on security findings) and that Gemini is being retired, so Gemini checks A, B and C in the worker-report live check are dropped and no longer hold that document open. `gemini` stays off `REPORT_REQUIRED_PROVIDERS`, so a `gemini` worker keeps the turn-end signal.
+
+### Observed behaviour
+
+In the worker-report live check ([evidence](2026-11-04-pq-b3-report-ready_livetest.md#gemini-check-a-failed-lt-1037)) a Plan Queue run whose saved worker list
+named only `gemini` started the worker as `antigravity` (spawn log `requested: 'antigravity'`, model "Gemini 3.8 Flash (Medium)"). The spawn log
+had no "Orchestrator tool schemas deferred" line for it. Over about six minutes the worker made 61 tool calls, searching the machine and the source tree for
+`plan_queue_report_ready`, and never reported. Claude, codex, cursor and opencode workers found and called the tool in the same app within 20 to 100 seconds.
+
+### Root cause
+
+`ORCHESTRATOR_RUNTIME_INJECTION_PROVIDERS` in `src/shared/types/mcp-scopes.types.ts` lists `gemini` but not `antigravity`. A `gemini` choice resolves to the
+`antigravity` CLI type, so `isOrchestratorRuntimeInjectionProvider` is false and `SpawnConfigBuilder.getOrchestratorMcpConfigs` returns no orchestrator-tools
+configuration. Not yet confirmed: whether the Antigravity CLI can load an injected MCP server at all (an `AntigravityMcpAdapter` exists for its settings file).
+
+### Required behaviour and acceptance
+
+A worker or checker on the Antigravity CLI can discover and call the Harness orchestrator tools, or Harness refuses `gemini` / `antigravity` as a Plan Queue
+worker and checker with a plain reason. Acceptance: the `gemini` Check A in the live-check document ends with a `plan_queue_report_ready` call answered
+`accepted: true`; then `gemini` goes on `REPORT_REQUIRED_PROVIDERS`. Until then `gemini` stays off that list, so a `gemini` worker keeps the turn-end signal.
+
+<a id="lt-1367-archived-detail"></a>
+
+## LT-1367
+
+### LT-1367 — a worker is reminded to report while its own background command is still running (OpenCode, Cursor)
+
+**Status: closed 15 December 2026 as by design (see the end of this entry).**
+
+### Observed behaviour
+
+Worker-report live check, Check B ([evidence](2026-11-04-pq-b3-report-ready_livetest.md#check-b-what-harness-actually-does-corrected)), dev app on the test Mac, plan item
+"start `sleep 90` in the background, say it is still running, end the first turn without reporting". UTC, 14 December 2026:
+
+- OpenCode (`opencode/big-pickle`, run `593e89d4`): the first turn settled and Harness sent "Plan Queue reminder 1 of 2" at 23:28:17.768 (app log `sendInput called`);
+  the command ended at 23:29:45 (`bg-done.txt`); the report was on the row at 23:30:01. The reminder came 87 s before the command ended. An independent verifier saw the same on the same model (reminder 23:18:47.221, command still live at 23:19:43, ended 23:20:12).
+- Cursor (`auto`, run `be46b1ad`): command started 23:43:39.6, reminder 23:43:41.397, command ended 23:45:09, report about 23:45:18. The reminder came 88 s before the command ended.
+- Claude (run `d3d87ec6`) and Codex (run `0c563f15`, 14 December) did not: the reminder followed the command's end within about a second (Claude: `bg-done.txt` 23:45:24, reminder 23:45:24.725; Codex: 0.8 s). Copilot's session also showed no reminder during the command, but that is Copilot's own prompt staying open until its shell command ends, not a Harness hold (a Copilot worker that detaches its command would probably be reminded at once like OpenCode; an inference, not run). Claude and Codex were re-run on 15 December with the command's end time written to the millisecond (Claude: end 01:35:07.835, reminder 01:35:07.865, report accepted 01:35:17.450; Codex: end 01:40:51.299, reminder 01:40:51.308), which settles the order the 14 December whole-second times could not.
+
+In every case the worker, once reminded, did wait for the command and then reported, so no work was lost; the discrepancy is the ordering.
+
+### Root cause
+
+`PlanQueueInstanceTracker.completeTurn` (`src/main/plan-queue/plan-queue-instance-tracker.ts`) holds a turn open only when `backgroundWork.hasInhibitor(instanceId)` is true. The async-work registry
+is fed by `async_work` events, and only the Claude adapter (`claude-cli-adapter.ts`, `emitAsyncWork`) and the Codex adapter (`codex-app-server-adapter.ts`, background terminals) emit them. The OpenCode and Cursor adapters
+emit none (OpenCode's own `OpenCodeBackgroundWork` in `acp-cli-adapter.ts` holds its status for helper sub-agent sessions, not for shell commands), so for them `hasInhibitor` is always false and the turn settles at the model's first idle, and `PlanQueueWorkerReports.afterTurn` sends the reminder at once.
+The tracker's file header describes the hold as a rule for "a session still running its own background work"; it is a rule for two providers.
+
+### Required behaviour and acceptance
+
+Closed 15 December 2026: not a defect. Check B's "the reminder must not reach a worker while its own background command is still running" was added by a worker on 14 December and was never James's; it contradicts the design in the programme plan
+(step 5.1: a worker whose background job is still running at turn end "is reminded, not checked") and the implementation plan's as-built notes. The reminder carries the wait rule, and OpenCode, Cursor and a Copilot worker with a detached command each
+waited for their command after it and reported only then, with the row `working` and no report until the report (OpenCode `593e89d4`, Cursor `be46b1ad` and 12 November, Copilot `d0ec3fa9`). The tracker's header now says the hold applies only where the adapter publishes background work (Claude, Codex).
+If James wants the reminder held until the command ends on every provider, that is a new design (the adapters cannot see a command the worker detached; only a scan of the worker's computer could), to be filed as a new item.
