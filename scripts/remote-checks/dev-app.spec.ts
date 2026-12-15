@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { createServer as createHttpServer, type Server } from 'node:http';
 
@@ -24,6 +24,13 @@ const { main, parse, readSecretPipe } = require('./dev-app.js') as {
 };
 
 const LIMIT = 60_000;
+
+// Stopping a worker takes its key off the list of logins this computer accepts. The scripts run here for real, so they get a
+// list of their own: on the real one, test runs side by side locked every test run out of the Windows PC on 15 Dec 2026.
+const LOGINS = mkdtempSync(join(tmpdir(), 'dev-app-logins-'));
+process.env['AIO_WINWORKER_AUTHORIZED_KEYS'] = join(LOGINS, 'authorized_keys');
+afterAll(() => rmSync(LOGINS, { recursive: true, force: true }));
+
 /** What a build of the worker program gives in these tests: the real build is a minute of work and a download. */
 const WORKER_PROGRAM = Buffer.from('#!/usr/bin/env node\n// worker program built from this checkout\n');
 const STAY_HERE = 75;

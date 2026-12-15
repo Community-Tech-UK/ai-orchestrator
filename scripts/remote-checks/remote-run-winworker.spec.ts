@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -122,7 +122,7 @@ describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
       expect(ran.stderr + ran.stdout).toMatch(/worker program/);
       expect(calls()).toBe('');
     }
-  });
+  }, 60_000);
 
   it('refuses a work time that is not a whole number of seconds from 1 to 3600, before the Windows side is asked anything', () => {
     for (const bad of ['0', '3601', '07', 'abc', '1.5', '-5', '99999']) {
@@ -205,6 +205,23 @@ describe('remote-run.sh devapp-worker-start --remote-checks (linux-space)', () =
     expect(m.run(['devapp-worker-stop', '45000']).status).toBe(0);
     expect(keyLines(m.authorized)).toEqual([]);
     expect(readFileSync(m.authorized, 'utf8')).toBe(`${OTHER_KEY}\n`);
+  });
+
+  it('never writes over the list of logins in place: untouched with no key to remove, replaced in one step with its mode kept otherwise', () => {
+    const m = machine();
+    writeFileSync(m.authorized, `${OTHER_KEY}\n`);
+    chmodSync(m.authorized, 0o600);
+    const before = statSync(m.authorized);
+    expect(m.run(['devapp-worker-stop', '4500']).status).toBe(0);
+    const untouched = statSync(m.authorized);
+    expect([untouched.ino, untouched.mtimeMs]).toEqual([before.ino, before.mtimeMs]);
+    expect(start(m, '4500').status).toBe(0);
+    expect(m.run(['devapp-worker-stop', '4500']).status).toBe(0);
+    const replaced = statSync(m.authorized);
+    expect(replaced.ino).not.toBe(before.ino);
+    expect(replaced.mode & 0o777).toBe(0o600);
+    expect(readFileSync(m.authorized, 'utf8')).toBe(`${OTHER_KEY}\n`);
+    expect(readdirSync(m.root).filter(name => name.startsWith('authorized_keys.'))).toEqual([]);
   });
 
   it('gives the key back when the Windows side fails, and when it only joined a worker that already holds its own', () => {

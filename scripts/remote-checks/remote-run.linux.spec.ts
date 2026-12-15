@@ -51,6 +51,7 @@ writeFileSync(pidFile, process.pid + ' ' + detached.pid);
 writeFileSync(pidFile + '.args', JSON.stringify(process.argv.slice(2)));
 console.log('stub vitest running');
 console.log('test worker override:', process.env.AIO_TEST_MAX_FORKS ?? 'unset');
+console.log('test worker minimum:', process.env.AIO_TEST_MIN_FORKS ?? 'unset');
 if (behaviour === 'hang') setInterval(() => {}, 1000);
 else {
   writeFileSync(output, JSON.stringify({ numTotalTests: 1, testResults: [{ name: process.cwd() + '/a.spec.ts' }] }));
@@ -64,6 +65,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const files = JSON.parse(readFileSync(0, 'utf8'));
 console.log('stub related running');
 console.log('test worker override:', process.env.AIO_TEST_MAX_FORKS ?? 'unset');
+console.log('test worker minimum:', process.env.AIO_TEST_MIN_FORKS ?? 'unset');
 writeFileSync(process.argv[2], JSON.stringify({ numTotalTests: files.length, testResults: files.map(name => ({ name })) }));
 process.exit(files.some(file => file.includes('fails')) ? 3 : 0);
 `;
@@ -423,6 +425,8 @@ describe.runIf(canRunHere())('remote-run.sh on a real machine', () => {
       expect(run.result()).toMatchObject({ status: 'ok', exit: 0 });
       // An unset override enables load-aware sizing; an explicit remote setting must survive too.
       expect(run.output()).toContain(`test worker override: ${override ?? 'unset'}`);
+      // Only the whole suite needs a minimum to finish in time; a few named files do not.
+      expect(run.output()).toContain(`test worker minimum: ${mode === 'full' ? '3' : 'unset'}`);
     }
   }, LIMIT);
 

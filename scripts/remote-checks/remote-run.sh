@@ -298,8 +298,9 @@ cmd_slot_job() {
       '"$READ_ARGV_JS" "$dir/argv.json" "$no_cache" "$dir/results.json"
     code=$?
   else
-    # Same arguments as runVitest() in scripts/run-tests-quiet.js.
-    LANG=C.UTF-8 node node_modules/vitest/vitest.mjs "${args[@]}" \
+    # Same arguments as runVitest() in scripts/run-tests-quiet.js. The worker count is chosen once, so a whole suite
+    # started beside another one needs a minimum: on a single worker it can't finish in the Plan Queue's 45 minutes.
+    AIO_TEST_MIN_FORKS=3 LANG=C.UTF-8 node node_modules/vitest/vitest.mjs "${args[@]}" \
       --reporter=default --reporter=json "--outputFile.json=$dir/results.json"
     code=$?
   fi
@@ -1947,10 +1948,10 @@ is_tailnet_address() {
 }
 
 # This computer's own first Tailscale address, or nothing. AIO_TAILNET_ADDRESSES (space-separated) stands in for the
-# interfaces and is only set by the tests.
+# interfaces and is only set by the tests; set but empty means this computer has none, whatever its real interfaces hold.
 tailnet_address() {
   local candidate listed
-  if [ -n "${AIO_TAILNET_ADDRESSES:-}" ]; then
+  if [ -n "${AIO_TAILNET_ADDRESSES+set}" ]; then
     listed="$AIO_TAILNET_ADDRESSES"
   elif [ "$MAC" = 1 ]; then
     listed="$(ifconfig 2>/dev/null | awk '$1 == "inet" { print $2 }')"
@@ -2024,9 +2025,12 @@ cmd_devapp_authkeys() {
     remove)
       [ -n "${2:-}" ] || return 1
       [ -f "$file" ] || return 0
-      keep="$(mktemp "$DEVAPPS/authkeys.XXXXXX")" || return 1
-      # Written back over the file, not moved over it, so its owner and mode stay.
-      awk -v t="$2" 'substr($NF, 1, length(t)) != t' "$file" > "$keep" && cat "$keep" > "$file"
+      # Every login to this computer depends on this file, so it is left alone when it holds no such key, and otherwise
+      # replaced in one step: written over in place, a second removal or a full disk could leave it empty. The copy starts
+      # as a copy of the file, so its mode stays.
+      keep="$(mktemp "$file.XXXXXX")" || return 1
+      cp -p "$file" "$keep" && awk -v t="$2" 'substr($NF, 1, length(t)) != t' "$file" > "$keep" \
+        && { cmp -s "$keep" "$file" || mv -f -- "$keep" "$file"; }
       code=$?
       rm -f -- "$keep"
       return "$code"
