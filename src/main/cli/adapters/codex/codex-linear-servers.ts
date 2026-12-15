@@ -84,6 +84,16 @@ function assertNoLinearServersIn(folder: string): void {
   }
 }
 
+/** The folder's real path through any link, or the path as given for one that does not exist (Codex cannot start there either). */
+function realFolder(folder: string): string {
+  const given = resolve(folder);
+  try {
+    return realpathSync(given);
+  } catch {
+    return given;
+  }
+}
+
 /**
  * Codex also reads `.codex/config.toml` in a trusted project's folders (Codex 0.174.0), and a server there cannot be
  * switched off from the command line without knowing its kind, so a Linear run session refuses to start when one in
@@ -97,19 +107,12 @@ function assertNoLinearServersIn(folder: string): void {
  * working folder or has a `.git` of its own.
  */
 export function assertNoProjectLinearServers(workingDirectory: string, homeFolder = homedir()): void {
-  const given = resolve(workingDirectory);
-  let real = given;
-  try {
-    real = realpathSync(given);
-  } catch {
-    // A folder that does not exist has no real path, and Codex cannot start in it either.
-  }
-  const home = resolve(homeFolder);
+  const home = realFolder(homeFolder);
   const checked = new Set<string>();
-  for (const start of [given, real]) {
+  for (const start of [resolve(workingDirectory), realFolder(workingDirectory)]) {
     for (let folder = start; !checked.has(folder); folder = dirname(folder)) {
       checked.add(folder);
-      const ownCodexHome = folder === home && folder !== start && !existsSync(join(folder, '.git'));
+      const ownCodexHome = folder !== start && realFolder(folder) === home && !existsSync(join(folder, '.git'));
       if (!ownCodexHome) assertNoLinearServersIn(folder);
       if (dirname(folder) === folder) break;
     }

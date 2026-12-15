@@ -6947,6 +6947,10 @@
       "lines": 1331
     },
     {
+      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
+      "lines": 1331
+    },
+    {
       "path": "src/renderer/app/core/state/instance/instance-messaging.store.spec.ts",
       "lines": 1330
     },
@@ -6956,10 +6960,6 @@
     },
     {
       "path": "src/main/orchestration/orchestration-handler.ts",
-      "lines": 1328
-    },
-    {
-      "path": "src/main/plan-queue/plan-queue-capability-service.spec.ts",
       "lines": 1328
     },
     {

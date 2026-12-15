@@ -15,6 +15,9 @@ import { capabilityCheckerRules } from './plan-queue-capability-prompts';
 import { SET_ASIDE_FOLDER_METADATA, SET_ASIDE_TICKET_FREE_METADATA } from '../../shared/utils/plan-queue-set-aside-agent';
 import { mayHoldLinearTicketText } from '../../shared/utils/linear-run-session';
 
+// Tests that start a whole run wait up to 30 seconds for it (waitForRun).
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 /** Runs here keep a live owner, so Sort out adopts none; each test using it checks it was not called. */
 const noAdopt = vi.fn(async (_runId: string) => undefined);
 

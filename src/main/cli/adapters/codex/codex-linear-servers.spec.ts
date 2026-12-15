@@ -111,6 +111,20 @@ describe('assertNoProjectLinearServers', () => {
     expect(() => assertNoProjectLinearServers(folder, root)).not.toThrow();
   });
 
+  it('skips the home folder when it is reached through a link', () => {
+    const folder = project('[mcp_servers.tracker]\nurl = "https://mcp.linear.app/sse"\n');
+    const outside = mkdtempSync(join(tmpdir(), 'codex-home-link-'));
+    try {
+      const home = join(outside, 'home');
+      symlinkSync(root, home);
+      expect(() => assertNoProjectLinearServers(join(home, 'packages', 'app'), home)).not.toThrow();
+      expect(() => assertNoProjectLinearServers(folder, home)).not.toThrow();
+      expect(() => assertNoProjectLinearServers(home, home)).toThrow(/adds a Linear tool server/);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it('still checks the home folder when it is the working folder or a project root', () => {
     const folder = project('[mcp_servers.tracker]\nurl = "https://mcp.linear.app/sse"\n');
     expect(() => assertNoProjectLinearServers(root, root)).toThrow(/adds a Linear tool server/);

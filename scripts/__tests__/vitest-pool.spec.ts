@@ -24,6 +24,7 @@ describe('test worker fan-out', () => {
   // instead of reading back the ambient override.
   beforeEach(() => {
     vi.stubEnv('AIO_TEST_MAX_FORKS', undefined);
+    vi.stubEnv('AIO_TEST_MIN_FORKS', undefined);
   });
 
   afterEach(() => {
@@ -64,6 +65,21 @@ describe('test worker fan-out', () => {
     // A typo'd override is clamped rather than obeyed.
     vi.stubEnv('AIO_TEST_MAX_FORKS', '800');
     expect(testMaxForks(18, 0)).toBe(64);
+  });
+
+  it('keeps to a minimum on a busy host when one is set', () => {
+    // 2026-12-15: a suite that started beside another on the 10-core test Mac (7.4 busy) stayed on one worker.
+    expect(testMaxForks(10, 0, 7.4)).toBe(1);
+    vi.stubEnv('AIO_TEST_MIN_FORKS', '3');
+    expect(testMaxForks(10, 0, 7.4)).toBe(3);
+    expect(testMaxForks(10, 0, 3.3)).toBe(5); // spare cores still decide above the minimum
+    vi.stubEnv('AIO_TEST_MIN_FORKS', '800');
+    expect(testMaxForks(10, 0, 7.4)).toBe(8);
+    vi.stubEnv('AIO_TEST_MIN_FORKS', 'not-a-number');
+    expect(testMaxForks(10, 0, 7.4)).toBe(1);
+    vi.stubEnv('AIO_TEST_MIN_FORKS', '3');
+    vi.stubEnv('AIO_TEST_MAX_FORKS', '2');
+    expect(testMaxForks(10, 0, 7.4)).toBe(2); // an explicit count wins
   });
 
   it('treats a host with no load average as merely idle', () => {

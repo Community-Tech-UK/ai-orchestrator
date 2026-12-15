@@ -100,6 +100,11 @@ function sleepSync(ms: number): void {
  *
  * `AIO_TEST_MAX_FORKS` overrides the sizing for benchmarking or CI pinning. It
  * is clamped: a typo'd 800 in an env file should not fork-bomb the host.
+ *
+ * `AIO_TEST_MIN_FORKS` raises the lowest count from 1, for a run that has to
+ * finish in a set time. remote-run.sh sets it for the whole suite: started
+ * beside another suite, one worker got through 269 of about 4,300 files in the
+ * Plan Queue's 45 minutes (2026-12-15).
  */
 export function testMaxForks(
   parallelism: number = availableParallelism(),
@@ -112,7 +117,9 @@ export function testMaxForks(
   }
   const occupied = busyCores ?? loadAverage;
   const spareCores = Math.floor(parallelism - occupied) - 1;
-  return Math.max(1, Math.min(MAX_FORKS, spareCores));
+  const minimum = Number(process.env['AIO_TEST_MIN_FORKS']);
+  const fewest = Number.isInteger(minimum) && minimum > 0 ? Math.min(minimum, MAX_FORKS) : 1;
+  return Math.max(fewest, Math.min(MAX_FORKS, spareCores));
 }
 
 /**

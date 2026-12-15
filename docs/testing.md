@@ -155,6 +155,10 @@ Both projects now run parallel isolated forks (`isolate` defaults to true, so ea
 
 The Plan Queue fixes this at 8 with `AIO_TEST_MAX_FORKS` for its checklists, post-merge gate and landing hook: the count is chosen once, so a run started at a busy moment would otherwise stay on one worker for its whole life. Each run logs a `[test pool]` line with its worker count.
 
+That setting isn't sent to the test computers, where a run sizes itself from the spare cores there. `remote-run.sh` sets `AIO_TEST_MIN_FORKS=3` for the whole suite, so one that starts beside another doesn't stay on a single worker and run out of time. Runs of named or related files have no minimum.
+
+A test may take 20 seconds unless it sets its own limit (`TEST_TIMEOUT_MS` in `vitest.config.ts`). With Vitest's default of 5, healthy tests that start git or Node failed whenever a test computer ran several suites at once.
+
 `busy` is measured from `os.cpus()` tick deltas over a 300ms window when the config loads (`sampleBusyCores()`), with the one-minute load average as the fallback only when no sample is available. Until 2026-09-05 the load average was the primary signal, and it lags: a loop agent that has just finished `npm run verify` inside its iteration leaves load1 at 25–57 on 18 cores, so the coordinator's own verify seconds later was sized to one fork, finished 822 of 1977 files in its 600s budget, and timed out on parallelism rather than on any test.
 
 CPU starvation is not a neutral slowdown for specs that shell out under a timeout. Unlocking parallelism surfaced three such cases, all pre-existing:

@@ -77,6 +77,12 @@ const rendererIntegrationTestGlobs = [
   'src/tests/renderer-integration/**/*.test.ts',
 ];
 
+/**
+ * How long a test may take unless it sets its own limit. The limit is there to catch a test that hangs. Vitest's 5
+ * seconds also fails healthy tests that start git or Node, on a test computer running several suites at once.
+ */
+const TEST_TIMEOUT_MS = 20_000;
+
 export default defineConfig({
   test: {
     globals: true,
@@ -115,6 +121,7 @@ export default defineConfig({
           setupFiles: ['src/test-setup.ts'],
           pool: 'forks',
           execArgv: testHeapExecArgv(),
+          testTimeout: TEST_TIMEOUT_MS,
         },
       },
       {
@@ -151,6 +158,7 @@ export default defineConfig({
           setupFiles: ['src/test-setup-node.ts'],
           pool: 'forks',
           execArgv: testHeapExecArgv(),
+          testTimeout: TEST_TIMEOUT_MS,
         },
       },
     ],
