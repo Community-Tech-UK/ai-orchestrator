@@ -19,6 +19,8 @@ interface SigningFinding { kind: IosSigningErrorKind; message: string }
 export const IOS_READINESS_CACHE_MS = 5 * 60_000;
 const XCODEBUILD_TIMEOUT_MS = 15_000;
 const COMMAND_TIMEOUT_MS = 10_000;
+/** `xcodebuild -checkFirstLaunchStatus` exits with EX_UNAVAILABLE while first-launch setup is still needed. */
+const FIRST_LAUNCH_NEEDED_EXIT = 69;
 const MAX_FOLDERS_SCANNED = 20;
 const MAX_LOG_BYTES = 50 * 1024 * 1024;
 /** Decompressed size cap, so a small gzip bomb cannot exhaust the worker. */
@@ -137,9 +139,10 @@ export async function probeIosAutomation(
 
   const version = selected ? await readXcodeVersion(d, problems) : {};
   const licenceAccepted = version.xcodeVersion ? await readLicenceAccepted(d, problems) : false;
+  const firstLaunchDone = version.xcodeVersion ? await readFirstLaunchDone(d, problems) : false;
   const [runtimes, devices, signing] = await Promise.all([
-    readRuntimes(d, problems),
-    readDevices(d, problems),
+    firstLaunchDone ? readRuntimes(d, problems) : [],
+    firstLaunchDone ? readDevices(d, problems) : [],
     readSigning(d, input, problems),
   ]);
 
@@ -191,6 +194,21 @@ async function readLicenceAccepted(d: ResolvedDeps, problems: string[]): Promise
   if (result.exitCode === 0) return true;
   // A timeout or missing tool says nothing about the licence; a plain non-zero exit means it needs accepting.
   if (result.timedOut || result.exitCode === null) problems.push(describeFailure('xcodebuild -license check', result));
+  return false;
+}
+
+/**
+ * Whether Xcode's first-launch setup is finished. Until it is, `xcrun simctl` and `xcrun devicectl` start
+ * `xcodebuild -runFirstLaunch`, which waits on an administrator password prompt and outlives the probe's timeout.
+ * Repeated every refresh, those waiting prompts stopped the Mac's lock screen accepting a password, so the device
+ * tools only run once this check, which never prompts, says setup is done.
+ */
+async function readFirstLaunchDone(d: ResolvedDeps, problems: string[]): Promise<boolean> {
+  const result = await d.runCommand('/usr/bin/xcodebuild', ['-checkFirstLaunchStatus'], XCODEBUILD_TIMEOUT_MS);
+  if (result.exitCode === 0) return true;
+  problems.push(result.exitCode === FIRST_LAUNCH_NEEDED_EXIT
+    ? 'Xcode has not finished its first-launch setup, so simulators and devices were not checked. Open Xcode on this Mac and let it install its components (it asks for an administrator password), or run sudo xcodebuild -runFirstLaunch.'
+    : `${describeFailure('xcodebuild -checkFirstLaunchStatus', result)}, so simulators and devices were not checked`);
   return false;
 }
 

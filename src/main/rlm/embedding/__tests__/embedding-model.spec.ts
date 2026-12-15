@@ -95,11 +95,14 @@ describe('model definitions', () => {
   });
 
   // LT-730: real messages scoring 0.629 and 0.639 had unrelated built-in skills injected.
-  it('keeps skill matching above the highest score a real message reached against a wrong skill', () => {
-    // test-stabilizer for "Run the research then and see if it works, if not, fix it", 14 November 2026.
-    const highestWrongSkillScoreOnRealMessages = 0.6804;
+  it('keeps skill matching between the wrong and right skill scores real messages reached', () => {
+    // android-test for a message about recruiting Android testers, 13 December 2026.
+    const highestWrongSkillScoreOnRealMessages = 0.6852;
+    // android-release for "please build and release the app on android and ios", 15 November 2026.
+    const lowestRightSkillScoreOnRealMessages = 0.6908;
+    const floor = LOCAL_EMBEDDING_MODEL.similarityFloors['skill-match'];
 
-    expect(LOCAL_EMBEDDING_MODEL.similarityFloors['skill-match'])
-      .toBeGreaterThan(highestWrongSkillScoreOnRealMessages);
+    expect(floor).toBeGreaterThan(highestWrongSkillScoreOnRealMessages);
+    expect(floor).toBeLessThanOrEqual(lowestRightSkillScoreOnRealMessages);
   });
 });

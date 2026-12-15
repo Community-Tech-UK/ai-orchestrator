@@ -11,6 +11,7 @@ import { installIpcHandlerTiming } from './ipc-handler-timing';
 import { InstanceManager } from '../instance/instance-manager';
 import { getAutoTitleService } from '../instance/auto-title-service';
 import { requestLiveTitle } from '../instance/live-title-source';
+import { requestCopilotTitle } from '../instance/copilot-title-source';
 import { isProviderExcludedFromAutomation } from '../providers/automation-provider-exclusions';
 import { awaitFirstReply } from '../instance/first-reply-source';
 import { WindowManager } from '../window-manager';
@@ -349,9 +350,13 @@ export class IpcMainHandler {
         getInstance: (id) => this.instanceManager.getInstance(id),
         getAllInstances: () => this.instanceManager.getAllInstances(),
         // Copilot is a client-only work seat: its text is not sent to Claude for
-        // a name. Named outright because a relaxed Plan Queue run empties the
+        // a name, and Copilot names its own sessions on the session's account.
+        // Named outright because a relaxed Plan Queue run empties the
         // automation exclusion list while it runs.
         keepsTextWithProvider: (provider) => provider === 'copilot' || isProviderExcludedFromAutomation(provider),
+        askOwnProvider: (id, provider, text) => (provider === 'copilot'
+          ? requestCopilotTitle((sessionId) => this.instanceManager.getInstance(sessionId), id, text)
+          : Promise.resolve(null)),
       }, instanceId, description));
     getAutoTitleService().setFirstReplySource((instanceId) =>
       awaitFirstReply(this.instanceManager, instanceId));

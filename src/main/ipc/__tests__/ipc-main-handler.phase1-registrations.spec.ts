@@ -38,6 +38,7 @@ vi.mock('../ipc-handler-timing', () => stubModule());
 vi.mock('../../instance/instance-manager', () => stubModule());
 vi.mock('../../instance/auto-title-service', () => stubModule());
 vi.mock('../../instance/live-title-source', () => stubModule());
+vi.mock('../../instance/copilot-title-source', () => stubModule());
 vi.mock('../../instance/first-reply-source', () => stubModule());
 vi.mock('../../providers/automation-provider-exclusions', () => stubModule());
 vi.mock('../../window-manager', () => stubModule());
@@ -141,6 +142,22 @@ describe('IpcMainHandler.registerHandlers Phase 1 registrations', () => {
     mocks.results.set('isProviderExcludedFromAutomation', () => true);
     expect(titleSource.keepsTextWithProvider('codex')).toBe(true);
     expect(stub('isProviderExcludedFromAutomation')).toHaveBeenCalledWith('codex');
+  });
+
+  it('lets Copilot name its own sessions, and no other provider through that route', async () => {
+    mocks.results.set('requestLiveTitle', () => Promise.resolve(null));
+    mocks.results.set('requestCopilotTitle', () => Promise.resolve('Copilot title'));
+    new IpcMainHandler(instanceManager, windowManager).registerHandlers();
+    const source = stub('setLiveTitleSource').mock.calls[0][0] as (id: string, description: string) => Promise<string | null>;
+    await source('instance-1', 'x');
+    const titleSource = stub('requestLiveTitle').mock.calls[0][0] as {
+      askOwnProvider(id: string, provider: string, text: string): Promise<string | null>;
+    };
+
+    await expect(titleSource.askOwnProvider('instance-1', 'copilot', 'MON-1 work')).resolves.toBe('Copilot title');
+    expect(stub('requestCopilotTitle')).toHaveBeenCalledWith(expect.any(Function), 'instance-1', 'MON-1 work');
+    await expect(titleSource.askOwnProvider('instance-1', 'codex', 'x')).resolves.toBeNull();
+    expect(stub('requestCopilotTitle')).toHaveBeenCalledTimes(1);
   });
 
   it('installs a first-reply source that waits on the instance manager', async () => {

@@ -1,9 +1,10 @@
 /**
  * Ask a resident Claude process for a title; Harness owns persistence. A Claude
- * session asks its own process. A session on another CLI (Codex, Copilot,
- * OpenCode, Antigravity) has no title channel, so it borrows any running local
- * Claude session's: the request is a side call that the lending session neither
- * saves nor shows.
+ * session asks its own process. A session on another CLI (Codex, OpenCode,
+ * Antigravity) has no title channel, so it borrows any running local Claude
+ * session's: the request is a side call that the lending session neither saves
+ * nor shows. A provider whose text must stay with it (Copilot) names its own
+ * sessions instead.
  */
 import type { ClaudeControlReply } from '../cli/adapters/claude-control-channel';
 import { recordModelCall } from '../core/system/model-call-recorder';
@@ -41,6 +42,8 @@ export interface LiveTitleAdapterSource {
    * Claude session for a name. Without it every provider may borrow.
    */
   keepsTextWithProvider?(provider: string): boolean;
+  /** Names a session of a provider whose text stays with it, through that provider. Without it such a session keeps its first-message title. */
+  askOwnProvider?(instanceId: string, provider: string, description: string): Promise<string | null>;
 }
 
 /**
@@ -55,6 +58,8 @@ const SESSION_GONE = new Set(['error', 'failed', 'terminated', 'cancelled', 'sup
   'hibernating', 'hibernated']);
 
 type ResidentAdapter = ControlCapableAdapter & Required<Pick<ControlCapableAdapter, 'requestControl'>>;
+/** Who answers: a resident Claude adapter, or the session's own provider when its text stays with it. */
+type TitleChannel = { adapter: ResidentAdapter } | { ownProvider: string };
 
 function isResident(adapter: ControlCapableAdapter | undefined): adapter is ResidentAdapter {
   return Boolean(adapter?.requestControl && adapter.getAdapterCapabilities?.().residentSession);
@@ -82,32 +87,37 @@ function findLendingAdapter(
 }
 
 /**
- * Resolves the adapter to ask, waiting while a Claude session is still being
- * created (including while its provider is unresolved), or, for a session on
- * another CLI, until a Claude session is running to lend its channel. Returns
- * undefined when none is coming: a missing or ended instance, a rename, a
- * provider whose text stays with it, or the wait ran out. `replaced` is an
+ * Resolves who to ask, waiting while a Claude session is still being created
+ * (including while its provider is unresolved), or, for a session on another
+ * CLI, until a Claude session is running to lend its channel. A provider whose
+ * text stays with it is answered by its own provider. Returns undefined when
+ * none is coming: a missing or ended instance, a rename, a provider whose text
+ * stays with it and no way to ask it, or the wait ran out. `replaced` is an
  * adapter whose process already went away; only a different one is returned.
  */
-async function awaitResidentAdapter(
+async function awaitTitleChannel(
   source: LiveTitleAdapterSource,
   instanceId: string,
   deadline: number,
   replaced?: ResidentAdapter,
-): Promise<ResidentAdapter | undefined> {
+): Promise<TitleChannel | undefined> {
   for (;;) {
     const adapter = source.getAdapter(instanceId) as ControlCapableAdapter | undefined;
     const instance = source.getInstance?.(instanceId);
     // The user's name wins: do not spend a request on a title nobody will use.
     if (instance?.isRenamed) return undefined;
-    if (isResident(adapter) && adapter !== replaced) return adapter;
+    if (isResident(adapter) && adapter !== replaced) return { adapter };
     if (!instance || SESSION_GONE.has(instance.status ?? '')) return undefined;
     // `createInstance` seeds the provider as 'auto' and writes the real one
     // later, during init; only a known non-Claude provider borrows.
-    if (!isUnresolvedProvider(instance.provider) && instance.provider !== 'claude') {
-      if (!source.getAllInstances || source.keepsTextWithProvider?.(instance.provider!)) return undefined;
+    const provider = instance.provider;
+    if (provider && !isUnresolvedProvider(provider) && provider !== 'claude') {
+      if (source.keepsTextWithProvider?.(provider)) {
+        return source.askOwnProvider ? { ownProvider: provider } : undefined;
+      }
+      if (!source.getAllInstances) return undefined;
       const lender = findLendingAdapter(source, instanceId, replaced);
-      if (lender) return lender;
+      if (lender) return { adapter: lender };
     }
     if (Date.now() >= deadline) return undefined;
     await new Promise<void>((resolve) => { setTimeout(resolve, RESIDENT_POLL_MS).unref?.(); });
@@ -166,8 +176,12 @@ export async function requestLiveTitle(
   const deadline = Date.now() + RESIDENT_WAIT_MS;
   let replaced: ResidentAdapter | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const adapter = await awaitResidentAdapter(source, instanceId, deadline, replaced);
-    if (!adapter) return null;
+    const channel = await awaitTitleChannel(source, instanceId, deadline, replaced);
+    if (!channel) return null;
+    if ('ownProvider' in channel) {
+      return source.askOwnProvider!(instanceId, channel.ownProvider, description).catch(() => null);
+    }
+    const { adapter } = channel;
     const { title, processGone } = await askForTitle(adapter, instanceId, description);
     if (!processGone) return title;
     replaced = adapter;

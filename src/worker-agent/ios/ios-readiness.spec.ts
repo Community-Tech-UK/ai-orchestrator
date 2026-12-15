@@ -39,7 +39,13 @@ const DEVICES = JSON.stringify({
   },
 });
 
-interface Setup { accepts?: boolean; account?: ProbeCommandResult; devices?: string; xcodeSelect?: ProbeCommandResult }
+interface Setup {
+  accepts?: boolean;
+  account?: ProbeCommandResult;
+  devices?: string;
+  xcodeSelect?: ProbeCommandResult;
+  firstLaunch?: ProbeCommandResult;
+}
 
 function runner(setup: Setup = {}): ProbeCommandRunner & ReturnType<typeof vi.fn> {
   return vi.fn(async (file: string, args: readonly string[]) => {
@@ -47,6 +53,7 @@ function runner(setup: Setup = {}): ProbeCommandRunner & ReturnType<typeof vi.fn
     if (key === 'xcode-select -p') return setup.xcodeSelect ?? ok('/Applications/Xcode.app/Contents/Developer\n');
     if (key === 'xcodebuild -version') return ok('Xcode 27.2\nBuild version 27B52\n');
     if (key === 'xcodebuild -license check') return setup.accepts === false ? failed(1) : ok();
+    if (key === 'xcodebuild -checkFirstLaunchStatus') return setup.firstLaunch ?? ok();
     if (key === 'xcrun simctl list runtimes --json') return ok(RUNTIMES);
     if (key.startsWith('xcrun devicectl list devices --json-output ')) {
       fs.writeFileSync(args[args.length - 1]!, setup.devices ?? DEVICES);
@@ -133,6 +140,26 @@ describe('ios-readiness', () => {
     const result = await probeIosAutomation(input(), deps(run));
     expect(result?.runtimes).toEqual([]);
     expect(result?.problems).toEqual(['xcrun simctl list runtimes did not answer in time']);
+  });
+
+  it('never runs simctl or devicectl until Xcode has finished its first-launch setup', async () => {
+    const run = runner({ firstLaunch: failed(69) });
+    const result = await probeIosAutomation(input(), deps(run));
+    const commands = run.mock.calls.map(([file, args]) => `${path.basename(file as string)} ${(args as string[]).join(' ')}`);
+    expect(commands.some((command) => command.startsWith('xcrun'))).toBe(false);
+    expect(result).toMatchObject({ xcodeVersion: '27.2', licenceAccepted: true, runtimes: [], devices: [], ready: false });
+    expect(result?.signing.appleAccountPresent).toBe(true);
+    expect(result?.problems).toEqual([expect.stringContaining('Xcode has not finished its first-launch setup')]);
+  });
+
+  it('skips simctl and devicectl when the setup check itself cannot answer', async () => {
+    const run = runner({ firstLaunch: timedOut });
+    const result = await probeIosAutomation(input(), deps(run));
+    expect(run.mock.calls.some(([file]) => path.basename(file as string) === 'xcrun')).toBe(false);
+    expect(result?.ready).toBe(false);
+    expect(result?.problems).toEqual([
+      'xcodebuild -checkFirstLaunchStatus did not answer in time, so simulators and devices were not checked',
+    ]);
   });
 
   it('removes the devicectl temporary folder', async () => {

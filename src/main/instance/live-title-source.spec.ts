@@ -359,6 +359,36 @@ describe('requestLiveTitle', () => {
       expect(recordModelCall).not.toHaveBeenCalled();
     });
 
+    it('hands a provider whose text stays with it to its own provider, never to a Claude session', async () => {
+      const claude = lender();
+      const askOwnProvider = vi.fn().mockResolvedValue('Own provider title');
+      const { source } = fleet({ id: 'named', provider: 'copilot', status: 'busy' },
+        [{ row: { id: 'c1', provider: 'claude', status: 'idle' }, adapter: claude }], (provider) => provider === 'copilot');
+      expect(await requestLiveTitle({ ...source, askOwnProvider }, 'named', 'MON-1 client work')).toBe('Own provider title');
+      expect(askOwnProvider).toHaveBeenCalledWith('named', 'copilot', 'MON-1 client work');
+      expect(claude.requestControl).not.toHaveBeenCalled();
+      // The own provider records its own ledger row; none is written here.
+      expect(recordModelCall).not.toHaveBeenCalled();
+    });
+
+    it('waits for the provider to resolve before handing the session to its own provider', async () => {
+      const askOwnProvider = vi.fn().mockResolvedValue('Own provider title');
+      const { state, source } = fleet({ id: 'named', provider: 'auto', status: 'initializing' }, [],
+        (provider) => provider === 'copilot');
+      const pending = requestLiveTitle({ ...source, askOwnProvider }, 'named', 'x');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(askOwnProvider).not.toHaveBeenCalled();
+      state.named = { ...state.named, provider: 'copilot' };
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await pending).toBe('Own provider title');
+    });
+
+    it('treats a failing own-provider request as no title', async () => {
+      const askOwnProvider = vi.fn().mockRejectedValue(new Error('boom'));
+      const { source } = fleet({ id: 'named', provider: 'copilot', status: 'busy' }, [], () => true);
+      expect(await requestLiveTitle({ ...source, askOwnProvider }, 'named', 'x')).toBeNull();
+    });
+
     it('never sends the text of a provider whose text stays with it', async () => {
       const claude = lender();
       const keeps = vi.fn((provider: string) => provider === 'copilot');
