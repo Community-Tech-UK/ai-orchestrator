@@ -6412,19 +6412,19 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 20177
+      "lines": 20054
     },
     {
       "path": "resources/browser-extension/background.js",
       "lines": 9287
     },
     {
-      "path": "src/main/browser-gateway/browser-extension-assets.spec.ts",
-      "lines": 7455
+      "path": "docs/plans/livetest-remediation-register-archive-2026.md",
+      "lines": 7562
     },
     {
-      "path": "docs/plans/livetest-remediation-register-archive-2026.md",
-      "lines": 7285
+      "path": "src/main/browser-gateway/browser-extension-assets.spec.ts",
+      "lines": 7455
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-21-mcp-multi-provider-management_completed.md",

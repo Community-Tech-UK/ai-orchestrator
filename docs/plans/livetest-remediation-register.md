@@ -1049,7 +1049,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1287 | P1 | **CLOSED 14 December 2026 BY DECISION: reproduced live 10 December; code repair made and unit-tested on the Plan Queue live-check branch (it lands with that job) and seen working live against a scripted stand-in limit; James closed the genuine mid-turn limit check as not completed, won't complete (it cannot be arranged on demand).** When Harness stops a Plan Queue worker because its provider reports a usage limit mid-turn (the limit arrives as usage telemetry and a system notice, not as the worker's final text), the queue treats it as a turn that ended without a report. It sends a reminder that `sendInput` silently drops because of the known limit, and the job stays `working` on a held session with no note, no usage wait and no move to another provider. [Detail](#lt-1287) | [Plan Queue check 4, 10 December 2026 run on tree 8436ca07](2026-09-18-plan-queue_livetest.md) | Separate repair |
 | LT-1289 | P3 | **FIXED + LIVE VERIFIED 14 December 2026 (Plan Queue live check on a test-Mac copy of main). Reproduced live 10 December 2026.** After a Plan Queue job moves to another provider because its own had no usage for two hours, the job history records the new worker with the run's old model: `session-start` said provider `codex`, model `claude-fable-5-1`, while the session itself ran `gpt-5.6-sol`. The work was not affected; the record is wrong. [Detail](#lt-1289) | [Plan Queue check 4, 10 December 2026 run on tree 8436ca07](2026-09-18-plan-queue_livetest.md) | Separate repair |
 | LT-1285 | P2 | **FIXED IN SOURCE 11 December 2026 (queue branch `queue/2026-12-11-repair-findings-kep-aabf75`; the landing commit is added when it merges), spec-tested; no live check needed. Reproduced 10 December 2026 (twice, from Plan Queue evidence and source).** When a capability-repair job's checker reports a further prerequisite, Harness parks the job with a fixed sentence ("Waiting for its linked capability repair"), drops the checker's verdict and findings, and the next reconcile overwrites the recorded prerequisite with "The repair is set aside". Nobody can see what the checker needed. | [Capability repair 70483d69](capability-70483d69-1c92-4f60-a7f5-0aa35933fdbd_plan.md), run 0d74b9be, checkers xzyuvs6ub and xpiucitji | Separate repair |
-| LT-1288 | P3 | **FIXED on main; LIVE CHECKED 30 November 2026 (test-Mac dev copy, one Claude account).** An automation whose provider has no usable account (every account on the never-use list) failed with only "Instance entered error" and was retried after about 38 seconds, instead of saying why. After the fix the run ends once with "Account rules refused the run: ..." and no retry. The several-accounts wording ("no enabled account is left outside your never-use list") was not seen live. [Detail](#lt-1288) | [Automation account rules live test](2026-10-27-automation-account-rules_livetest.md) | Existing-blockers plan, Step 4 |
+| LT-1288 | P3 | **FIXED on main; LIVE CHECKED 30 November 2026 (test-Mac dev copy, one Claude account) and 15 December 2026 (signed package on the test Mac, two Claude accounts, several-accounts wording seen).** An automation whose provider has no usable account (every account on the never-use list) failed with only "Instance entered error" and was retried after about 38 seconds, instead of saying why. After the fix the run ends once with "Account rules refused the run: ..." and no retry. The several-accounts wording ("no enabled account is left outside your never-use list") was seen live on 15 December 2026. [Detail](#lt-1288) | [Automation account rules live test](2026-10-27-automation-account-rules_livetest.md) | Existing-blockers plan, Step 4 |
 | LT-1276 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** When a helper session finished on its own, the parent's finishing note gave no token figure, so check 23.1 had nothing to compare with the cost ledger (the figure only appeared when the parent terminated the child). [Detail](#lt-1276) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Same branch |
 | LT-1279 | P2 | **REPRODUCED LIVE 10 December 2026; NOT REPAIRED.** A loop that runs in its own worktree commits Harness's own `.mise.local.toml` (the per-worktree renderer-port file) into the loop's branch, and an automatic or hand merge carries it into the user's `main`. [Detail](#lt-1279) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Separate repair |
 | LT-1280 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** A Claude one-shot (magic prompt) left a `~/.claude/session-env/<id>/` entry behind: a user plugin's SessionStart hook ran for it. Magic prompts now run as a plain completion (no tools, none of the user's settings, plugins or hooks, no saved session); the live re-run left no new session-env entry or transcript while an ordinary chat in the same copy still got its plugin entry. [Detail](#lt-1280) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | This queue branch |
@@ -19482,21 +19482,23 @@ A run saved as paused shows its panel with Resume and Stop after a restart, with
 
 ## LT-1314
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1314-archived-detail).
+
 ### LT-1314: Chrome link stays dead after Harness restarts
 
-**Status: confirmed fixed live 12 December 2026 (home base self-updates at 02:17 and 04:45 GMT recovered with no manual step; `native-host-error.log` shows "runtime config reloaded"). Fix: `runNativeMessageLoop` re-reads the runtime file after a failed socket connect. Priority P2.** Origin: [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 1.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1314-archived-detail).
 
 ### Observed behaviour
 
-On the test Mac home base, Chrome started its Harness native host at 21:19 GMT. The home base quit normally and restarted at 21:30 (`electron-before-quit`, new process, same build). From a home-base session `browser.list_targets` then returned 0 tabs and the gateway said the extension was set up but had never checked in. `native-host-error.log` recorded `socket connect failed: connect ENOENT .../harness/bg-<id>` at 21:30:33, and the same line after four earlier restarts (18 Nov, 1 Dec, 8 Dec, 10 Dec). Stopping only the stale native host process made Chrome start a fresh one, and the next home-base session listed 11 tabs with the local channel ready. It happened again at login after the 23:02 restart: Chrome started its native host at 23:17:14, Harness started at 23:17:20 and rewrote `runtime.json` at 23:17:26, and the host logged `ECONNREFUSED` on the old path; stopping it again fixed the link. So every computer restart breaks it too, not only Harness restarts.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1314-archived-detail).
 
 ### Root cause
 
-`runBrowserExtensionNativeHost` (`src/main/browser-gateway/browser-extension-native-host.ts`) reads `runtime.json` (socket path and token) once at start-up. `createSocketPath` (`browser-gateway-rpc-server.ts`) picks a new random `bg-<id>.sock` on every Harness start and `runtime.json` is rewritten, but the running host keeps the old path. The extension treats the error reply as a failed poll and polls the same host again (`handleNativePollError` in `resources/browser-extension/background.js`), so it never reconnects. Health advice already says to reload the extension after a restart; a home base that restarts itself on every update cannot rely on that.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1314-archived-detail).
 
 ### Required behaviour and acceptance
 
-After any Harness restart the extension link recovers on its own, for example by the native host re-reading `runtime.json` when its socket connect fails, or by exiting so Chrome reconnects. Acceptance: with Chrome left running, quit and restart the packaged Harness; within a minute `browser.list_targets` from a session on it returns the live tabs with no manual step.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1314-archived-detail).
 
 
 ## LT-1316
@@ -19579,248 +19581,123 @@ A session that opens a page which raises a pop-up while loading is told a pop-up
 
 ## LT-1277
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1277-archived-detail).
+
 ### LT-1277 — automatic Plan Queue checker can be a signed-out provider, and the job is set aside
 
-**Status: reproduced on a dev app on 10 December 2026; code repair made 13 December 2026 (unit-tested); confirmed fixed live 14 December 2026 on a test-Mac copy of main. Checks: [live checks](2026-12-13-plan-queue-dec10-defects_plan_livetest_completed.md).**
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1277-archived-detail).
 
 ### Observed behaviour
 
-Dev app on the test Mac (tree `9334b0b8…`), throwaway repository `/tmp/pq-scratch`. On that computer Copilot is installed but
-not signed in (`getStartupCapabilities`: "Copilot isn't signed in"); Claude, Codex, Cursor and OpenCode are ready. The profile's
-`providersExcludedFromAutomation` was `["copilot"]`. Run `619b1769` (one plan, `relax_settings: true`, workers Codex, checkers left
-automatic): the relaxation emptied the exclusion list, and when the worker finished the log showed `Plan queue verifier selected
-{workerProvider: codex, provider: copilot, model: claude-sonnet-4.6}`, then `copilot_account_binding_checked state:
-unauthenticated`, `copilot_account_route_blocked origin: verification, failureCode: profile-unauthenticated` and `Instance
-background init failed` (`p2k243q50`), and the same again a quarter of a second later (`ph1go49i7`). The job went to `parked`,
-`verifier-unreliable`, "the verifier failed: instance entered error", with its branch kept; the run ended `completed`. The same
-sequence was seen on the same copy early on 10 December (run `77352aa7`, two jobs) and not filed then.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1277-archived-detail).
 
 ### Root cause
 
-Read from source; matches the log. `selectPlanQueueVerifier` (`plan-queue-verifier-select.ts`) filters candidates by installation,
-the automation exclusion list, James's account lists and usage (`verifierUsage` → `planQueueRouteUsage`). For Copilot,
-`planQueueRouteUsage` (`plan-queue-route-usage.ts`) checks only the never-use and use-last tiers and the limit ledger; Copilot is not a
-pooled provider, so the account preview that reports "signed out" for pooled providers never runs. A signed-out Copilot therefore
-looks usable. The sign-in is checked only at spawn (Copilot account binding), where it fails as an ordinary start error rather than
-as `PlanQueueSpawnOutOfUsage`, so the checker path treats it as an unreliable verifier and sets the job aside instead of trying
-the next checker.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1277-archived-detail).
 
 ### Required behaviour and acceptance
 
-An automatic checker choice skips a provider that cannot start because its account is signed out (as it skips one with no usage),
-and takes the next eligible checker; a checker that fails to start for an account reason does not set the job aside. Acceptance:
-on a computer where Copilot is installed but signed out and another checker is signed in, a run with `relax_settings: true` and
-automatic checkers lands its job with a checker that is not Copilot, and the log shows Copilot passed over with the sign-in
-reason. A unit test covers the selection with a signed-out Copilot.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1277-archived-detail).
 
 ## LT-1278
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1278-archived-detail).
+
 ### LT-1278 — a job waiting for usage is labelled "Paused" on the Plan Queue page
 
-**Status: reproduced on a dev app on 10 December 2026; code repair made 13 December 2026 (unit-tested); confirmed fixed live 14 December 2026 on a test-Mac copy of main. Checks: [live checks](2026-12-13-plan-queue-dec10-defects_plan_livetest_completed.md).**
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1278-archived-detail).
 
 ### Observed behaviour
 
-Dev app on the test Mac (tree `9334b0b8…`). Run `5f599e20` (one plan) was running; its workers were set to Claude, which had no
-usage left until 11 December. After the job's question was answered it went back to `queued` with the note "Waiting for usage:
-claude has no usage left until 11 Dec, 21:59. Next try at 03:56." The Plan Queue page then showed the run's summary as
-"1 Paused" and the job's state as "Paused", with the waiting note only in its details, while the run itself offered **Pause**
-(it was not paused) and nobody had paused the job.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1278-archived-detail).
 
 ### Root cause
 
-Read from source. A start that finds no usage holds the job (`holdUnlocked` in `plan-queue-item-flow.ts`, with the
-`usageWaitNote` text), which sets `heldAt`. The page labels every job with `heldAt` as "Paused"
-(`plan-queue-item-list.component.html`, and `planQueueStateCounts` in `plan-queue-run-list.component.ts`), whatever the reason for
-the hold.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1278-archived-detail).
 
 ### Required behaviour and acceptance
 
-A job held because its provider has no usage, or because no account can start it, is labelled as waiting for usage (or for an
-account), not "Paused", in both the job row and the run's summary; "Paused" stays for James's own pause. Acceptance: with a run's
-workers on a provider with no usage left, the page shows the job as waiting for usage with its next-try time and the summary does
-not say "Paused"; pausing a job by hand still shows "Paused".
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1278-archived-detail).
 
 ## LT-1282
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1282-archived-detail).
+
 ### LT-1282 — one model's spent weekly allowance makes Harness treat all of Claude as having no usage
 
-**Status: reproduced on a dev app on 10 December 2026, and in the source with the same figures; code repair made 13 December 2026 (already fixed on main by the LT-1310 change; regression test added) (unit-tested); confirmed fixed live 15 December 2026 on a test-Mac copy of main, using the live-test quota control. Checks: [live checks](2026-12-13-plan-queue-dec10-defects_plan_livetest_completed.md).**
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1282-archived-detail).
 
 ### Observed behaviour
 
-Dev app on the test Mac (tree `2c37573d…`), throwaway repository `/tmp/pq-scratch`, signed in to Claude (Max plan). The Claude usage
-figures the app read (`quotaGetProvider('claude')`, taken 07:39:06.9 UTC and again 07:54:35 UTC) were: `claude.weekly` "Weekly (all
-models)" 68 of 100, `claude.weekly-fable` "Weekly (Fable)" 100 of 100, `claude.credits` 475 of 5854 USD; no five-hour figure. With
-those figures every Plan Queue start on Claude was refused: triage logged "triage waits for usage … claude (opus[1m]) has no usage
-left until 11 Dec, 22:00" for four runs, and a job routed to Claude (run `bdacc7ed`, plan `hazel`) waited from 06:56:19 with "Waiting
-for usage: claude has no usage left until 11 Dec, 22:00. Next try at …", trying every five minutes. Meanwhile ordinary Claude
-sessions (`opus[1m]`, the parents of every run) answered normally on the same account. After the app was restarted at 07:39:04, the
-job's first try came before the usage figures had been read (the probe was in its rate-limit cool-down), so it started a Claude worker
-(`c8ndvt4ss`, 07:39:06); that worker finished the plan in 28 seconds and the job landed (`a7d59b4`). Once the figures were back
-(07:54:35) the next Claude job (run `3416d545`, plan `juniper`) was refused again with the same message. The earlier 10 December
-Plan Queue live checks recorded the same message, with the same reset time, as a genuine Claude limit; that was very likely this
-defect, but the figures were not recorded then.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1282-archived-detail).
 
 ### Root cause
 
-Reproduced in the source with the exact figures above (`tsx` against `quotaEvidenceFromSnapshot` and `usageVetoFor`): the result is
-`weeklyPct: 100`, veto `exhausted`; with only the Fable figure removed it is `weeklyPct: 68`, veto none.
-`quotaEvidenceFromSnapshot` (`src/main/providers/account-pool/account-quota-evidence.ts`) takes `weeklyPct` as the highest of every
-window whose id or label says "weekly" (`knownWindowDurationMs`), which includes the per-model windows the Claude probe adds
-(`claude.weekly-opus`, `claude.weekly-sonnet`, and `claude.weekly-<model>` from the `limits` list, here `claude.weekly-fable`).
-`usageVetoFor` (`provider-account-selector.ts`) then returns `exhausted` for any `weeklyPct` of 100. For the plain Claude sign-in the
-Plan Queue reads this through `signInSpent` (`src/main/plan-queue/plan-queue-route-usage.ts`), whose own comment says a model-specific
-window "never stops a whole provider"; the account pool's selector uses the same evidence for pooled Claude accounts.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1282-archived-detail).
 
 ### Required behaviour and acceptance
 
-A per-model weekly window stops only sessions on that model; the provider-wide decision uses the all-models windows (five-hour and
-"Weekly (all models)"). Acceptance: with "Weekly (all models)" below 100% and one model's weekly window at 100%, a Plan Queue job on
-another Claude model starts at once, and a job on the spent model still waits until that window resets; a unit test covers
-`quotaEvidenceFromSnapshot`/`usageVetoFor` with these figures, and the Plan Queue usage check is tested for both models.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1282-archived-detail).
 
 ## LT-1286
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1286-archived-detail).
+
 ### LT-1286 — a normal quit can set aside a Plan Queue job whose Codex worker is still on its first turn
 
-**Status: reproduced on a dev app on 10 December 2026 (1 of 3 quits with workers mid-turn); code repair made 13 December 2026 (unit-tested); confirmed fixed live 14 December 2026 on a test-Mac copy of main. Checks: [live checks](2026-12-13-plan-queue-dec10-defects_plan_livetest_completed.md).**
-
-**Live note, 13 December 2026 (test-Mac dev copy, tree `39a49ae4…`, current base).** One normal quit with a Codex worker mid-turn logged the
-same start-up failure line once ("Failed to spawn/initialize CLI", 15:44:27 UTC) and set no job aside: no `worker-error` row, no
-parked checkpoint commit, the job stayed `working`, and after the relaunch `restart-resume` started a new worker on the same branch.
-A second quit, with a checker running, also set nothing aside. This race hit only 1 of 3 quits on 10 December, so two clean quits do
-not close it; it stays "not confirmed live". Evidence: [Plan Queue live test, 13 December restart run](2026-09-18-plan-queue_livetest.md).
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1286-archived-detail).
 
 ### Observed behaviour
 
-Dev app on the test Mac (tree `8436ca07…`), throwaway repository `/tmp/pq-scratch`, Plan Queue check 3 (worker case). Run `2922e0fe`
-(plans `duo-wone`, `duo-wtwo`, Codex workers, `relax_settings` on) had both jobs `working` since 10:43:08 UTC, each worktree holding
-seven new untracked files. At 10:44:35 the copy was stopped normally (`dev-app.js stop`; `app.log` 10:44:38.388 "Shutdown trigger
-observed", `electron-before-quit`). Both workers logged `session-end` at 10:44:38.57, and `InstanceLifecycle` logged "Failed to
-spawn/initialize CLI" twice (10:44:38.572 and .576, 31-character error text). At 10:44:42.933 `duo-wone` went `working → parked`,
-`worker-error`, "worker failed to start: Codex app-server runtime closed", and its files were saved in a checkpoint commit
-`e13c7be` "Plan queue checkpoint: parked: worker-error" on its kept branch; its worktree was removed. `duo-wtwo` stayed `working`; after
-the relaunch it logged `restart-resume` and a new worker whose first message gave "Reason for the resume: the app restarted", and it
-landed. `duo-wone` landed only after a manual Resume. Two earlier quits with two Codex workers mid-turn (10 December, 04:41 and 00:58
-UTC, older trees) resumed both jobs, so this is a race.
-
-Seen again 11 December 2026 (tree `3a6f4d14…`, run `645f67d4`, same recipe, test Mac): both Codex workers logged `session-end` and
-"Failed to spawn/initialize CLI" ×2 at 20:27:44 UTC during the quit, and **both** worktrees held a checkpoint commit "Plan queue
-checkpoint: parked: worker-error" (the park path had run as far as its checkpoint), but the app exited before either job's state
-changed, so both stayed `working`, got `restart-resume` and new workers after the relaunch, and landed. That run lost nothing; the
-only difference from 10 December is how far the shutdown got before the process exited.
-Of the four quits with Codex workers mid-turn on 10 and 11 December, one set a job aside and one reached the checkpoint on two jobs.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1286-archived-detail).
 
 ### Root cause
 
-By reading, matching the log. A worker's `readyPromise` covers start-up including delivery of the first prompt
-(`instance-lifecycle.ts`, `deliverInitialPromptAfterSpawn` inside `backgroundInit`), so for a Codex worker it is still pending during
-its first turn. The quit closes the Codex app-server, the delivery throws "Codex app-server runtime closed" and `readyPromise` rejects.
-`PlanQueueWorkerSessions.watch` (`plan-queue-worker-sessions.ts`) handles that rejection by calling `deps.failed(…, "worker failed to
-start: …")`, which reaches `PlanQueueItemFlow.onWorkerOutcome` and parks the job `worker-error`. Neither checks
-`tracker.isShuttingDown()`. The LT-701 fix put that check in `PlanQueueInstanceTracker.fail`, and the checker path has its own
-(`plan-queue-checker-spawn.ts`, `if (deps.host.tracker.isShuttingDown())` in its `readyPromise` handler), but the worker path bypasses
-both. Which of the two jobs is caught depends on whether its handler runs before the coordinator's shutdown finishes.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1286-archived-detail).
 
 ### Required behaviour and acceptance
 
-A worker whose start-up fails because the app is quitting is not a worker failure: the job stays `working` (or `fixing`) for restart
-recovery. Acceptance: a unit test where the tracker is told the app is shutting down and the worker's `readyPromise` then rejects leaves
-the item `working` with no park; live, Plan Queue check 3's worker case with two Codex workers on their first turn resumes both jobs
-after the relaunch, three times in a row.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1286-archived-detail).
 
 ## LT-1287
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1287-archived-detail).
+
 ### LT-1287 — a Plan Queue worker stopped at a usage limit mid-turn leaves its job "working" indefinitely
 
-**Status: reproduced on a dev app on 10 December 2026; code repair made 13 December 2026 (unit-tested); not yet confirmed live.**
-
-**Repair (13 December 2026).** `PlanQueueInstanceTracker` now listens for `instance:provider-limit-parked` (what the usage-overage stop
-raises after it interrupts the turn) and settles a tracked, unsettled turn as `provider-limit`; `completeTurn` also treats a session whose
-`waitReason` is a `quota-park` as a provider limit, for the case where the interrupted turn goes idle before the park event. The existing
-`provider-limit` handling then takes the job back to `queued` with the usage-wait note, no reminder and no round. Tests: the tracker spec
-(park mid-turn, idle before park, untracked or settled, other wait reasons) and `plan-queue-usage-wait-flow.spec.ts` (outcome to waiting for
-usage). Left to confirm live: a genuine limit hit mid-turn shows "Waiting for usage…" within a minute.
-
-**Second repair (13 December 2026, after verifier round 1).** Two gaps closed, both unit-tested. (1) An idle that beats a failed
-account switch settles the turn as complete before the park exists, and the queue then re-arms the session to send a reminder that a
-held session drops. `PlanQueueInstanceTracker.beginTurn` now settles the re-armed turn as a provider limit when the session is
-already held on a limit (`waitReason` `quota-park`), so a park that came between the idle and the re-arm still reaches the queue
-(tracker spec, two new cases). (2) Repeated mid-turn holds never reached the two-hour move, because a plain wait opens no stretch.
-`PlanQueueUsageWaits.holdAfterLimit` (used by the worker and checker `provider-limit` outcomes) now counts the age of the item's
-run of `worker-usage-limit-hold` rows since its last `usage-moved` row; at two hours it applies the same move as a start that finds no
-usage (`applyUsageMove`, worker route or checker avoid-list) and holds the job with the moving note so the queue starts it at once.
-A job that cannot be moved keeps waiting; the day limit still parks it. Tests: `plan-queue-usage-wait-flow.spec.ts` (worker moved at the
-first limit after two hours; not moved when nothing qualifies; the new provider's first limit starts a fresh stretch; check moved by
-avoiding the provider). Still to confirm live: a genuine limit (a scripted stand-in proves only the direct worker hold).
-
-**Third repair (13 December 2026, after verifier round 3).** Two gaps closed, unit-tested. (1) Holds were counted across finished work:
-a limit before the worker saved a turn still counted at the next round's first limit, so the job moved too early. A role's limits now
-count only after the last move, after James's Pause or Resume (event `usage-wait-cleared`) and after the role last got through (worker:
-`working`/`fixing` to `awaiting-slot`; reviewer: its own accepted verdict call, not a FAIL Harness writes for its own failed checks).
-(2) A start refused for usage after mid-turn holds opened a new two-hour stretch; `limitStretchStart` now counts it from the first of the
-same role's mid-turn limits on the same provider just before. A hold that no longer applies clears nothing. Tests: four cases in `plan-queue-usage-wait-flow.spec.ts`, each failing on the
-round-2 code. Still to confirm live: a genuine limit; none was available on 13 December (every provider in the test copy under its
-allowance at 17:30 UTC).
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1287-archived-detail).
 
 ### Observed behaviour
 
-Dev app on the test Mac (tree `8436ca07…`), Plan Queue check 4. Run `a922887c`, one plan (`yew`), workers Claude `claude-fable-5-1`,
-whose weekly allowance was genuinely spent ("Weekly (Fable)" 100 of 100, resets 11 December 22:00 UTC). The job waited for usage from
-10:17:19 UTC. After the 10:47 relaunch its first try came before the usage figures were read (the LT-1282 restart case), so at 10:47:58
-it closed the waiting stretch (`usage-wait`, `waitedMs` 1838761) and started worker `cu0fxkxb3` on that model. Nine seconds later the
-worker had written one line ("I'll read the plan and check what's already committed on the branch before continuing.") and called one
-tool when Claude reported the limit: `InterruptRespawn` "Interrupt requested" (`origin: usage-overage`), `InstanceProviderLimitHandler`
-"Holding regular session on provider limit until window reset (auto-resume off)" (`resumeAt` 11 December 22:00), and the system notice
-"Your Claude account has used its weekly allowance. It resets on Friday 11 December at 22:00 … This session is on hold until the
-allowance resets." The queue then logged the round's activity and sent "Plan Queue reminder 1 of 2: your turn ended without a recorded
-report…", which `InstanceCommunication` did not deliver ("Skipped adapter dispatch because the provider has an active known limit").
-From 10:48:07 until the next quit at 10:54:50 the job stayed `working`, `detail` null, round 0, with no usage wait and no history row;
-the two-hour move to another provider could not apply because no waiting stretch was open. Only the restart put it back into a usage
-wait (10:56:30, "Waiting for usage: claude (claude-fable-5-1) has no usage left until 11 Dec, 22:00. Next try at 11:01.").
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1287-archived-detail).
 
 ### Root cause
 
-By reading. `PlanQueueInstanceTracker.completeTurn` classifies a provider limit only from the worker's final assistant text
-(`classifyFinalOutputProviderLimit(tracking.lastAssistantOutput)`). Here the limit came as usage-overage telemetry; Harness stopped the
-session and added a system notice, so the final assistant text was ordinary and the turn settled as `turn-complete`.
-`PlanQueueWorkerReports.afterTurn` then sends a reminder through `sendInput`, and `InstanceCommunication.sendInput` returns without
-error when `shouldSkipKnownProviderLimitDispatch` is true, so the queue believes the reminder was sent and waits for a turn that never
-comes. With auto-resume off, nothing is due to wake the held session at the reset either.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1287-archived-detail).
 
 ### Required behaviour and acceptance
 
-A worker (or checker) that Harness stops or holds for a known provider limit is a provider limit for the queue, whatever the final text:
-the job goes back to `queued` with the usage-wait note, opens or continues its waiting stretch (so the two-hour move applies), is not
-counted as a round and is not sent a reminder. Acceptance: a unit test where the session is held on a known limit after an ordinary
-final message produces the provider-limit outcome and a usage wait; live, a queue worker that hits a genuine limit mid-turn shows
-"Waiting for usage…" within a minute and later starts again or moves.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1287-archived-detail).
 
 ## LT-1289
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1289-archived-detail).
+
 ### LT-1289 — a job moved to another provider is recorded with the run's old model
 
-**Status: reproduced on a dev app on 10 December 2026; code repair made 13 December 2026 (unit-tested); confirmed fixed live 14 December 2026 on a test-Mac copy of main. Checks: [live checks](2026-12-13-plan-queue-dec10-defects_plan_livetest_completed.md).**
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1289-archived-detail).
 
 ### Observed behaviour
 
-Dev app on the test Mac (tree `8436ca07…`), Plan Queue check 4, run `a922887c` (workers Claude `claude-fable-5-1`). At 12:58:28 UTC
-the job moved ("Moved from claude to codex after waiting for usage") and at 12:58:29.599 its history recorded `session-start`
-`{"role":"worker","instanceId":"x1baw8adl","provider":"codex","model":"claude-fable-5-1"}`. The session itself was Codex
-`gpt-5.6-sol` (`listInstances`), did the work and landed. Codex workers started without a move record `model: null` in the same field.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1289-archived-detail).
 
 ### Root cause
 
-`PlanQueueItemFlow` records the worker's start with `started?.currentModel ?? run.workerModel` (`plan-queue-item-flow.ts`, the
-`recordSessionStart` call after `createInstance`). A Codex session has no `currentModel` yet at that point, so the run's worker model is
-used, and after a move (`item.usageMove.worker`) that model belongs to the provider the job moved off.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1289-archived-detail).
 
 ### Required behaviour and acceptance
 
-The start record names the model the worker was actually routed to (the move's choice, else the run's choice for that provider), or
-null when it is not known yet; never another provider's model. Acceptance: a unit test where a job with `usageMove.worker` `{ provider:
-'codex' }` starts in a run whose worker model is a Claude model records `model` null or the Codex model.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1289-archived-detail).
 
 ## LT-1320
 
