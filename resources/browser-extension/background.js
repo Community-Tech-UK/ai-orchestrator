@@ -2539,7 +2539,7 @@ async function autoReleaseSecretProtectionLocked(origin) {
   const keptTabs = new Set();
   for (const tab of await chrome.tabs.query({})) {
     if (typeof tab?.id !== 'number'
-      || (secretTaintedTabs.get(String(tab.id)) !== origin && browserTabOrigin(tab) !== origin)) continue;
+      || (secretTaintedTabs.get(String(tab.id)) !== origin && !tabCarriesOrigin(tab, origin))) continue;
     if (!valuesKnown) return false;
     const pageTexts = [String(tab.url ?? ''), String(tab.title ?? '')];
     let frames;
@@ -2705,6 +2705,11 @@ function sanitizeFieldOriginResult(result) {
     // Falls through to the fixed refusal.
   }
   throw new Error('field_origin_probe_unavailable');
+}
+
+// A tab still loading the site carries it too: its address changes only once the new page commits.
+function tabCarriesOrigin(tab, origin) {
+  return browserTabOrigin(tab) === origin || browserTabOrigin({ url: tab?.pendingUrl }) === origin;
 }
 
 function browserTabOrigin(tab) {

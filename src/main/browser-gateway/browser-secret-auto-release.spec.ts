@@ -121,6 +121,14 @@ describe('automatic release of secret protection after sign-in', () => {
       await expect(guardRead(h, read('evaluate'))).rejects.toThrow(BLOCKED);
     });
 
+    it('keeps the site locked while a tab is still loading it', async () => {
+      const h = lockedBeforeStart();
+      h.tabs.delete(42);
+      h.tabs.set(43, { id: 43, windowId: 7, url: 'https://test-only-public.example/', pendingUrl: PROTECTED_ORIGIN + '/login', title: 'Elsewhere' });
+      await releaseUnheld(h);
+      expect(h.secretTaintedOrigins.has(PROTECTED_ORIGIN)).toBe(true);
+    });
+
     it('keeps the site locked while a tab kept locked on its own is still open', async () => {
       const h = lockedBeforeStart();
       h.tabs.set(42, { id: 42, windowId: 7, url: 'https://test-only-public.example/', title: 'Elsewhere' });
