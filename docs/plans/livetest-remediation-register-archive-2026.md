@@ -7254,3 +7254,31 @@ Closed 15 December 2026: not a defect. Check B's "the reminder must not reach a 
 (step 5.1: a worker whose background job is still running at turn end "is reminded, not checked") and the implementation plan's as-built notes. The reminder carries the wait rule, and OpenCode, Cursor and a Copilot worker with a detached command each
 waited for their command after it and reported only then, with the row `working` and no report until the report (OpenCode `593e89d4`, Cursor `be46b1ad` and 12 November, Copilot `d0ec3fa9`). The tracker's header now says the hold applies only where the adapter publishes background work (Claude, Codex).
 If James wants the reminder held until the command ends on every provider, that is a new design (the adapters cannot see a command the worker detached; only a scan of the worker's computer could), to be filed as a new item.
+
+<a id="lt-1372-archived-detail"></a>
+
+## LT-1372 — a second buyer portal on the same web address overwrote the first one's saved login recipe
+
+**Status: fixed and regression-tested 31 October to 18 November 2026; live-verified on `windows-pc` 10 December 2026. Priority P2.**
+Originally written up on 27 October 2026 as "LT-708" in a queue worktree register that never reached the shared register; the shared register had already used LT-708 for [the warm Claude approval defect](#lt-708). Reserved as LT-1372 on 15 December 2026. The 27 October receipt is in the owning campaign ([recipe persistence](2026-09-23-browser-login-recipe-persistence_livetest.md), "Verifier findings 2-4").
+
+### Observed behaviour
+
+On the real isolated Harness app with its SQLite-backed recipe store, remembering a Connected Places Catapult recipe (`https://supplier.in-tend.co.uk/cpcatapult/home`) and then a Publica recipe (`.../publicagroup/home`) left exactly one row for the origin. Looking up the Catapult page returned Publica's login URL and vault reference (`collision-receipt.json`, `overwritten: true`). Placeholder vault references were used and no credential was sent to either portal. An earlier "invalid password" message on a live attempt was not attributed to this: its cause is unproven.
+
+### Root cause
+
+Recipes were identified by `(scope, origin)` only. Recording went through `browser-unattended-rpc-operations.ts` into the stores, which replaced the row for that pair, and `browser-session-relogin.ts` looked a recipe up by the page's origin alone, discarding the buyer path. Both buyers share one origin, so the second recording replaced the first and each look-up got whichever was written last.
+
+### Required behaviour
+
+Each portal keeps its own recipe on the same computer. The live page's URL selects the recipe (most specific portal path first, whole path segments, case-sensitive). Recording or deleting one portal never changes another's recipe or account. A page under no recorded portal gets a diagnostic and no fill. Existing recipes from before the change are kept but are not used automatically until re-recorded. Origin binding and the existing credential permission stay in force.
+
+### Fix
+
+Migration 081 (`src/main/persistence/rlm/rlm-migrations-081-085.ts`) moves recipes into `browser_login_portal_recipes`, keyed by scope, origin, portal path and account; the old rows become legacy rows with `portalPath: null` and answer `login_recipe_legacy_scope_unknown`. `browser-login-recipe-store.ts` resolves by live path; outcomes and deletes address the selected recipe only. Later verification rounds added a portal check inside the credential fill (`requiredPortalPath`, `portal_changed_before_fill`), which needs browser extension 0.2.58 or newer (older ones are refused before the vault is read), and a wait for the login form to draw before it is read (LT-1159).
+Regression coverage: `browser-login-multi-portal.spec.ts`, `browser-unattended-sqlite-stores.spec.ts`, `browser-remember-login-fingerprint.spec.ts`, `browser-session-relogin.spec.ts`, `browser-form-fill-operations.spec.ts`, `browser-extension-origin-bound-secret.spec.ts` and `src/main/persistence/rlm/browser-login-portal-migration.spec.ts`.
+
+### Acceptance and live evidence
+
+Two portals persist separate rows, a refresh of one leaves the other unchanged, a new tab per portal picks its own recipe, a logged-out tab re-logs in with that portal's saved account, and the rows survive a coordinator restart. Shown live on `windows-pc`: [13 November](2026-10-27-browser-login-multi-portal-remediation_livetest.md#evidence-run--2026-11-13-plan-queue-livetest-worker) (separate rows and refresh independence) and [10 December](2026-10-27-browser-login-multi-portal-remediation_livetest.md#evidence-run--2026-12-10-plan-queue-livetest-worker) (both logged-out re-logins, already-live sessions, the shared-route diagnostic on pages under neither buyer, and the unchanged rows after the restart).

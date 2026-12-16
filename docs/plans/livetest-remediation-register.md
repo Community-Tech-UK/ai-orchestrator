@@ -469,6 +469,7 @@ sections below. The historical reproduction remains unchanged.
 | LT-1365 | P3 | **REPRODUCED LIVE 2026-12-10; NOT REPAIRED.** A Plan Queue worker routed to `copilot` with no model named starts on Copilot's built-in default, `gemini-3.1-pro-preview`, which the signed-in seat refused (`Model "gemini-3.1-pro-preview" is not available`), so the run parked `worker-error` after 3 seconds. | [LT-1365 detail](#lt-1365) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#other-things-seen) |
 | LT-1367 | P2 | **CLOSED 2026-12-15 (not a defect: by design).** A Plan Queue worker whose turn ends while a shell command it started is still running gets "Plan Queue reminder 1 of 2" at once, on providers whose adapters publish no background work (OpenCode, Cursor, and Copilot when it detaches its command). Reproduced live 2026-12-14 (OpenCode 87 s and Cursor 88 s before their command ended) and 2026-12-15 (Copilot, 89 s). Closed because the plan chose it: the programme plan (step 5.1) and the implementation plan's as-built notes say a worker with a background job still running at turn end "is reminded, not checked", and every provider tested then waited for its command and reported. The "reminder only after the command ended" wording of Check B was added by a worker on 2026-12-14 and was not James's; it is withdrawn. James can reopen it if he wants the reminder held (a new design). | [LT-1367 detail](#lt-1367) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#check-b-wording-15-december-2026) |
 | LT-1368 | P3 | **FIXED AND VERIFIED LIVE 2026-12-15.** A Plan Queue worker on `copilot` did not find `plan_queue_report_ready` on its own: Copilot's own tool search lists none of Harness's tools and the first worker prompt carried no discovery steps, so only the reminder told it where to look (2 of 2 runs on 15 December needed a reminder). The first worker prompts (plans, live checks, tickets) now carry the same discovery steps as the reminder (`reportReadyInstruction`); three of three Copilot runs afterwards reported with no reminder. `copilot` is now on `REPORT_REQUIRED_PROVIDERS`. | [LT-1368 detail](#lt-1368) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#copilot-check-a-three-runs-after-the-change-report_required_providers-held-copilot) |
+| LT-1372 | P2 | **FIXED + REGRESSION-TESTED + LIVE-VERIFIED 10 December 2026.** Two buyer portals that share one web address (Publica `/publicagroup` and Connected Places Catapult `/cpcatapult`, both on `https://supplier.in-tend.co.uk`) could not keep separate saved login recipes: remembering the second one replaced the first, so a look-up for Catapult returned Publica's login URL and account reference. Reproduced 27 October 2026 through the real SQLite-backed store (one row left, `overwritten: true`); no credential reached the wrong portal. Recipes are now keyed by computer, origin, portal path and account, the live page's path selects the recipe, and the fill itself refuses when the page leaves the portal. (Filed on 27 October under the number LT-708, which the shared register had already given to an unrelated Claude approval defect; this is the same defect under its own number.) | [LT-1372 detail](#lt-1372) | [Multi-portal Windows live checks](2026-10-27-browser-login-multi-portal-remediation_livetest.md#evidence-run--2026-12-10-plan-queue-livetest-worker) |
 | LT-1373 | P3 | **SOURCE FIX VERIFIED ON A HARNESS COPY 2026-12-10; installed-app check pending.** A scheduled job held back because its computer is away or full showed no reason anywhere a person or agent could read: the run record, the Automations screen and `app.log` carried nothing, so the expected "Waiting for the test Mac: ..." wording (LT-B1b) could not be observed. The held run is now given the reason as its note, logged, shown on the Automations screen and cleared on start. The installed app (built 14 December) contains the change; the form-saved B1b run is still to do. | [LT-1373 detail](#lt-1373) | [Part B live check, round 2](2026-11-12-mac-still-pinned-part-b_livetest.md#evidence-run--10-december-2026-round-2-verifier-finding-the-waiting-for-the-test-mac-wording-was-not-visible) |
 | LT-1120 | P2 | **SOURCE FIX VERIFIED 2026-11-12 (queue worktree); live re-run passed on the worktree build, installed-app check pending.** When Harness moved a worker's planning file to the main project folder (or saved it beside a different root copy) at a normal round checkpoint, the item's note saying so was cleared in the same millisecond. James never saw it; the file handling itself was correct. The note now lives in its own item field and shows on the item row until the work is gone. | [LT-1120 detail](#lt-1120) | [Planning-files live checks](2026-11-04-pq-a2-planning-files_plan_livetest.md#evidence-run--12-november-2026-queue-worker) |
 | LT-1187 | P2 | **OPEN — observed 2026-11-11 in one real session; NOT reproduced on 2026-11-14: a different MiMo session compacted normally after a reopen on 2026-11-13.** A MiMo Plan Queue worker compacted twice at about 120k tokens, then, after Harness reopened the same OpenCode session (`resume: true`, same session id), never compacted again while its context grew from 94k to 722k tokens over 3.5 hours (501 calls, 2.89B credits). The 140k input limit this plan sets is applied at every spawn, so the cause after a reopen is not yet known. | [LT-1187 detail](#lt-1187) | [Plan Queue MiMo spend: live checks](2026-10-28-plan-queue-mimo-spend_plan_livetest.md) |
@@ -19439,3 +19440,28 @@ Not reproduced: a naturally retired model on a provider that sells several maker
 
 A reviewer never judges a worker from the same maker because its chosen model was replaced: the check applies to the model the session will actually run, and the job history records that model. Acceptance: a focused test with an unlisted reviewer model whose provider default is the worker's maker refuses or re-models the reviewer; live, the case above does not produce a same-maker reviewer session.
 
+<a id="lt-1372"></a>
+
+## LT-1372 — a second buyer portal on the same web address overwrote the first one's saved login recipe
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1372-archived-detail).
+
+### Observed behaviour
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1372-archived-detail).
+
+### Root cause
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1372-archived-detail).
+
+### Required behaviour
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1372-archived-detail).
+
+### Fix
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1372-archived-detail).
+
+### Acceptance and live evidence
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1372-archived-detail).
