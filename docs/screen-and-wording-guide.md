@@ -25,7 +25,9 @@ Tokens and layout live in `docs/shell-component-standards.md`; this page owns wo
 
 - Use one shared source for session labels and colours. Do not introduce a local status-to-label map.
   The unified status presenter is pending Phase 3; do not assume a helper exists until it ships.
-- State is never carried by colour or a glyph alone, and never only in a tooltip.
+- State is never carried by colour or a glyph alone, and never only in a tooltip. One exception: a session row marks a
+  finished turn you have not opened with a solid blue dot, named "Finished, not opened yet" for screen readers and on
+  hover (James, 12 Dec 2026).
 - Healthy is invisible: no chip, dot or banner unless something needs attention or differs from the default.
 - Status panels explain; they do not configure. A link to Settings is fine; a second settings page is not.
 

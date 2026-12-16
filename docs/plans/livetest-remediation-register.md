@@ -491,7 +491,7 @@ sections below. The historical reproduction remains unchanged.
 | LT-1155 | P2 | **SOURCE FIX IMPLEMENTED 2026-11-14; dev-app proof recorded.** After a session was stopped once, every later Claude turn still counted as stopped: the failed-edit warning never showed (the turn read "1 failed" with no warning even though it ended in a normal reply) and the composer kept offering Continue after a finished reply. Claude reports no turn id, so nothing recorded the outcome of an ordinary turn and the stop's outcome stayed; a finished stop's leftover state could also be read as the next turn's own. An ordinary busy-to-idle turn now records a completed outcome (passed on to the screen), and a new send clears the finished stop. | [LT-1155 detail](#lt-1155) | [Phase E live checks](2026-10-20-oct2-phaseE-calm-screen_livetest.md) |
 | LT-1201 | P2 | **SOURCE FIX IMPLEMENTED 2026-11-22; live proof recorded.** A tool server that failed to start in a normal Codex session (app-server mode, the default) produced no message in Harness at all: the plain tool-server message (Phase E, section 7) was only produced from `codex exec` stderr lines, which a normal session never uses. The app-server's `mcpServer/startupStatus/updated` notification is now turned into the same message (`codex/tool-server-startup-notice.ts`), held until the thread id is known because it usually arrives while the thread is being created. In a dev app on the test Mac the overlay's `broken_probe` server produced exactly one message before the first turn, with the provider text only under Details, and no repeat after a normal turn. | [Phase E live check, 21 November](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-11-21-resume-after-the-codex-overlay-landed) | [LT-1201 detail](#lt-1201) |
 | LT-1090 | P3 | **SOURCE FIX PRESENT; live re-checks passed 2026-11-11, 2026-11-12 and 2026-11-14 (18 of 18 steps each on the last two); independent verification pending.** Opening Settings from the dashboard threw `Cannot read properties of undefined (reading 'data')` in the shared page shell (`findActiveSurfaceId`) while the page still rendered. Reported during the 2026-10-27 MiMo live test as LT-711 (a number the register gives to the unrelated Cursor report) and by other campaigns as LT-723 and LT-790 (neither has a section here); LT-1090 is the register entry for this defect (the MiMo navigation queue branch briefly filed it as LT-1018, an id main gave to the unrelated cost-event defect; merged here 2026-11-14). | [LT-1090 detail](#lt-1090) | [MiMo saved usage live test](2026-10-11-mimo-saved-usage-session_livetest.md#evidence-run--2026-11-11) |
-| LT-1161 | P2 | **SOURCE FIX APPLIED 10 NOVEMBER 2026; rebuilt-app light-theme check passed in a hidden off-screen window, Windows check pending.** The transcript jump-rail preview card used a colour variable that no stylesheet defines, so it was always dark while its text followed the theme: in the light theme the prompt line was near-black on dark grey (contrast 1.06:1). | [LT-1161 detail](#lt-1161) | [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--10-november-2026-hidden-window-on-the-coordinator-mac) |
+| LT-1161 | P2 | **SOURCE FIX APPLIED 10 NOVEMBER 2026; rebuilt-app light-theme check passed in a hidden off-screen window and again on real Windows on 7 December 2026 (prompt line 19.09:1, reply line 4.64:1).** The transcript jump-rail preview card used a colour variable that no stylesheet defines, so it was always dark while its text followed the theme: in the light theme the prompt line was near-black on dark grey (contrast 1.06:1). | [LT-1161 detail](#lt-1161) | [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--10-november-2026-hidden-window-on-the-coordinator-mac) |
 | LT-1162 | P3 | **SOURCE FIX APPLIED 11 NOVEMBER 2026; screen-reader check pending.** The sort drop-down on the Memory screen had no accessible name (the visible "Sort:" text was a separate span, not a label), so a screen reader announced an unnamed combo box. Found by the 10 November Tab sweep of the tooltip work; it predates that work. | [LT-1162 detail](#lt-1162) | [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--10-november-2026-hidden-window-on-the-coordinator-mac) |
 | LT-1163 | P2 | **SOURCE FIX APPLIED 14 NOVEMBER 2026; same defect as LT-1168, which main fixed and verified live on 16 November 2026 (main's fix is the one kept); recheck of the attachment preview pending.** With a hint showing on a focused control, pressing Escape closed the hint and also left the whole page: in Settings, Escape on a provider-account button with its hint open took the user back to the main screen. The Settings Escape handler promises one layer per press. | [LT-1163 detail](#lt-1163) | [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--14-november-2026-test-mac-copy-of-the-dev-app) |
 | LT-1164 | P3 | **SOURCE FIX APPLIED 14 NOVEMBER 2026; screen-reader check pending.** Six controls had no accessible name, so a screen reader announced them as unnamed: the Evaluation Preview box on the Hooks screen, the Min Confidence slider on Reviews, and the Max Results, Top K, Start Offset and End Offset number fields on the RLM context browser (the last two were found by the verifier on 14 November; they only render in Slice mode). Found by the 14 November sweep of 44 screens; they predate the tooltip work. | [LT-1164 detail](#lt-1164) | [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--14-november-2026-test-mac-copy-of-the-dev-app) |
@@ -585,6 +585,11 @@ sections below. The historical reproduction remains unchanged.
 | LT-1086 | P3 | **OPEN — reproduced live 2026-11-10; not fixed.** The starting-checks baseline (record mode) is refused with `Starting-copy dependencies link outside the copy` whenever the Harness data folder is reached through a symlink, such as `/tmp/...` on macOS (really `/private/tmp/...`) and the project has a `node_modules`. The identical project and code record the failure when the data folder is given by its real path. Dev profiles under `/tmp` therefore can never record a baseline. The 27 Oct report of the same symptom blamed Harness-only package links; that cause is not supported by this run. | [LT-1086 detail](#lt-1086) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-11-10) check 14 |
 | LT-1087 | P2 | **OPEN — reproduced live 2026-11-10 (two runs); needs a product decision.** A loop you started yourself with an iteration timeout never shows the promised `PAUSED · A STEP FAILED` pause. A timed-out step that left the files untouched is retried twice and then ends the run as `error`; a timed-out step that wrote a file is booked as a spent step and the loop carries on silently, then ends `error` on the next timeout. Only a step whose files Harness cannot inspect pauses. | [LT-1087 detail](#lt-1087) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-11-10) check 19 |
 | LT-1212 | P3 | **OPEN — reproduced live 2026-12-07 (four providers); not fixed.** After any earlier loop in a git folder, the next `/goal` there never adopts the folder's check command. The finished loop's `.aio-loop-state/` folder shows as an untracked path, the start-up probe reads it as another session editing the folder, and the goal falls back to asking for sign-off with the note "another session is editing this folder (.aio-loop-state/)". No other session was running. | [LT-1212 detail](#lt-1212) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-07) check 11 |
+| LT-1213 | P3 | **OPEN — reproduced live 2026-12-07 (Windows PC dev app); not fixed.** On the memory page, "Add note" with a Priority above 10 (the label says 0-10) shows a raw validation error in a banner, as JSON text, instead of a plain sentence. The number box only limits the arrows and the form passes the typed value on unchecked. | [LT-1213 detail](#lt-1213) | [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07) check 16 |
+| LT-1214 | P3 | **FIXED 7 December 2026 in the queue worktree (code and unit test) and LIVE RECHECKED the same day (resume round 4: Harness's silence notice arrived at 79 s and the line stayed "Working quietly"); pending independent verification. Reproduced live 2026-12-07 (Windows PC dev app, Claude Opus, effort max).** The "Working quietly" line drops back to "Working" for about 12 seconds whenever Harness's own "No output for 75s" notice lands in the chat, then returns to "Working quietly". The check says the line stays "Working quietly" for the rest of a silent stretch. | [LT-1214 detail](#lt-1214) | [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07) check 5 |
+| LT-1215 | P2 | **FIXED 2026-12-07 in the queue worktree and checked live on the Windows PC dev app (light and dark); pending independent verification.** Reproduced the same day: The message composer panel has a hard-coded near-black background in both themes, while its text, placeholder and the loop and quick-ask labels follow the theme. In the light theme the quick-ask and loop labels measure 1.31:1, the host placeholder text 1.45:1, the placeholder 2.83:1 and the hint line 3.14:1 against the panel. | [LT-1215 detail](#lt-1215) | [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--7-december-2026-windows-pc-copy-of-the-dev-app) |
+| LT-1216 | P3 | **FIXED 7 DECEMBER 2026 in the queue worktree, pending independent verification (checked live on Windows).** A closed terminal drawer is only squeezed to zero height, so its session picker, folder box, Open and Close buttons stayed in the Tab order: four invisible Tab stops on each of 48 screens. The closed drawer is now `inert`. | [LT-1216 detail](#lt-1216) | [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--7-december-2026-windows-pc-copy-of-the-dev-app) |
+| LT-1217 | P3 | **FIXED 2026-12-07 in the queue worktree and checked live on the Windows PC dev app at 800, 700, 560 and 480px; pending independent verification.** Reproduced the same day (700px window at 200% zoom): The workspace folder dropdown opens to the right of its button and its right edge sits at 733px in a 700px-wide window, so about 33px of the list is cut off. | [LT-1217 detail](#lt-1217) | [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--7-december-2026-windows-pc-copy-of-the-dev-app) |
 | LT-1227 | P3 | **SOURCE FIX IMPLEMENTED 2026-12-07; live proof recorded.** A real Codex provider failure (a model Codex refuses) showed the provider's raw line (`Codex error: The 'gpt-…' model is not supported … [codex_error_info: modelNotFound]`) in the transcript with no calm headline, no Details, no Copy error and no Try again. The Codex error row is now a plain sentence with the provider text under Details (`codex/codex-error-output.ts`), and a re-sent "Delivery uncertain" copy of the user's message no longer wipes the window's failure notice. In a dev app on the test Mac the notice showed with Details closed, Copy error and Try again, and Try again sent only the continuation text. | [Detail](#lt-1227) | [Phase E live checks, 7 December](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back) |
 | LT-1228 | P2 | **SOURCE FIX IMPLEMENTED 2026-12-07; live proof recorded.** After Stop on a Codex turn the window's copy of the session kept a stale active turn id, so the composer never offered Continue (Phase E check 4, second item). The stop-settled update (and the force-cancel update) now carry no turn id. In a dev app on the test Mac, Stop then Continue worked twice on a Codex session, and the reply resumed straight after the stopped output. Claude has no turn ids and was not affected. | [Detail](#lt-1228) | [Phase E live checks, 7 December](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back) |
 | LT-1229 | P4 | **SOURCE FIX IMPLEMENTED 2026-12-07; live proof recorded.** A Copilot account that is not signed in was not shown as signed out: the quota popover printed the probe's raw sentence `Copilot CLI is not signed in (no ~/.copilot/config.json found)` (a file path, outside Details) with no Sign in button, and the title-bar strip had no Copilot entry. The Copilot probe now marks that state as needing sign-in. In a dev app on the test Mac the strip read `CL Signed out CX 17% CP Signed out CU 12%` and the popover read "Signed out of Copilot." with Sign in and the path under a closed Details. | [Detail](#lt-1229) | [Phase E live checks, 7 December](2026-10-20-oct2-phaseE-calm-screen_livetest.md#evidence-run--2026-12-07-resume-after-usage-came-back) |
@@ -1037,6 +1042,13 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1270 | P3 | **FOUND IN DATA 9 December 2026; NOT REPAIRED.** The Cursor reviewer reached its 120-second review deadline 230 times and finished 31 times in the app log's window (3 to 9 December), so an automatic review that picks Cursor almost never gets Cursor's answer. Whether Cursor is slow or hung is not known. [Detail](#lt-1270) | [Close-the-trials Step 8 finding](2026-12-06-dec-02-close-the-trials_history.md) | Separate repair |
 | LT-1272 | P3 | **FIXED in the provider-hardening queue branch (not yet on main), 10 December 2026; covered by unit and adapter tests, the four-hour live case was not re-run.** Reproduced live 9 December 2026 (test Mac). Before the fix, when a delegated OpenCode task hit the four-hour absolute ceiling while its child is still working, the user was told "The delegated task stopped showing any activity before its time ran out." The child's last activity was 33 seconds before the cut-off, so the notice said the opposite of what happened. Now the ceiling gets its own ending (`delegated_time_limit`) and notice. [Detail](#lt-1272) | [Provider hardening check 2](2026-10-02-provider-hardening_livetest.md) | Done in this branch |
 | LT-1274 | P3 | **REPRODUCED LIVE 9 December 2026; NOT REPAIRED.** When a Claude model or thinking change cannot switch the running session in place (for example a change to the `workflow` thinking level), Harness restarts the session from a summary and sends that summary to the model as a real turn. The summary names the person's last message as the "Current objective", so the model answers it, and the transcript shows an assistant reply nobody asked for. [Detail](#lt-1274) | [Session-restore live checks, 9 December 2026 run](2026-10-11-session-restore-instruction-discovery_plan_livetest.md) | Separate repair |
+| LT-1277 | P2 | **FIXED + LIVE VERIFIED 14 December 2026 (Plan Queue live check on a test-Mac copy of main). Reproduced live 10 December 2026.** A Plan Queue run with automatic checkers picks a provider that is installed but signed out. With `relax_settings` on (which empties "never auto-pick", where Copilot was) and Copilot signed out on that computer, the queue chose Copilot (`claude-sonnet-4.6`) as checker twice; both sessions failed to start (`profile-unauthenticated`) and the job was set aside as `verifier-unreliable` ("the verifier failed: instance entered error") although Cursor and Claude were signed in. [Detail](#lt-1277) | [Plan Queue live checks, 10 December 2026 run on the current tree](2026-09-18-plan-queue_livetest.md) | Separate repair |
+| LT-1278 | P3 | **FIXED + LIVE VERIFIED 14 December 2026 (Plan Queue live check on a test-Mac copy of main). Reproduced live 10 December 2026.** On the Plan Queue page a job that is waiting for its provider's usage to return is labelled "Paused", and the run's summary counts it as "1 Paused", although nobody paused it and the run is running; only the detail line ("Waiting for usage: … Next try at 03:56.") says why it is waiting. [Detail](#lt-1278) | [Plan Queue live checks, 10 December 2026 run on the current tree](2026-09-18-plan-queue_livetest.md) | Separate repair |
+| LT-1282 | P1 | **FIXED + LIVE VERIFIED 15 December 2026 (Plan Queue live check on a test-Mac copy of main; the spent model window was set with the live-test quota control, not observed on a real account). Reproduced live 10 December 2026.** Harness treats Claude as having no usage at all when only one model's weekly allowance is spent. With "Weekly (all models)" at 68% and only "Weekly (Fable)" at 100%, every Plan Queue start on Claude (`opus[1m]`) waited with "claude has no usage left until 11 Dec, 22:00", while ordinary Claude sessions on the same account kept working and a queue worker that started on Claude after a restart (before the figures were read) finished normally. [Detail](#lt-1282) | [Plan Queue live checks, 10 December 2026 run on tree 2c37573d](2026-09-18-plan-queue_livetest.md) | Separate repair |
+| LT-1286 | P2 | **FIXED + LIVE VERIFIED 14 December 2026 (Plan Queue live check on a test-Mac copy of main, 3 of 3 quits clean). Reproduced live 10 December 2026 (1 of 3 quits with workers mid-turn).** A normal quit while Codex queue workers are still on their first turn can set a job aside as `worker-error` ("worker failed to start: Codex app-server runtime closed") instead of leaving it `working` for the restart to resume. Of two workers in one quit, one job was set aside (its files kept in a checkpoint commit) and the other resumed. The LT-701 shutdown guard covers the session tracker but not the worker start-up path. [Detail](#lt-1286) | [Plan Queue check 3, 10 December 2026 run on tree 8436ca07](2026-09-18-plan-queue_livetest.md) | Separate repair |
+| LT-1287 | P1 | **CLOSED 14 December 2026 BY DECISION: reproduced live 10 December; code repair made and unit-tested on the Plan Queue live-check branch (it lands with that job) and seen working live against a scripted stand-in limit; James closed the genuine mid-turn limit check as not completed, won't complete (it cannot be arranged on demand).** When Harness stops a Plan Queue worker because its provider reports a usage limit mid-turn (the limit arrives as usage telemetry and a system notice, not as the worker's final text), the queue treats it as a turn that ended without a report. It sends a reminder that `sendInput` silently drops because of the known limit, and the job stays `working` on a held session with no note, no usage wait and no move to another provider. [Detail](#lt-1287) | [Plan Queue check 4, 10 December 2026 run on tree 8436ca07](2026-09-18-plan-queue_livetest.md) | Separate repair |
+| LT-1289 | P3 | **FIXED + LIVE VERIFIED 14 December 2026 (Plan Queue live check on a test-Mac copy of main). Reproduced live 10 December 2026.** After a Plan Queue job moves to another provider because its own had no usage for two hours, the job history records the new worker with the run's old model: `session-start` said provider `codex`, model `claude-fable-5-1`, while the session itself ran `gpt-5.6-sol`. The work was not affected; the record is wrong. [Detail](#lt-1289) | [Plan Queue check 4, 10 December 2026 run on tree 8436ca07](2026-09-18-plan-queue_livetest.md) | Separate repair |
+| LT-1285 | P2 | **FIXED IN SOURCE 11 December 2026 (queue branch `queue/2026-12-11-repair-findings-kep-aabf75`; the landing commit is added when it merges), spec-tested; no live check needed. Reproduced 10 December 2026 (twice, from Plan Queue evidence and source).** When a capability-repair job's checker reports a further prerequisite, Harness parks the job with a fixed sentence ("Waiting for its linked capability repair"), drops the checker's verdict and findings, and the next reconcile overwrites the recorded prerequisite with "The repair is set aside". Nobody can see what the checker needed. | [Capability repair 70483d69](capability-70483d69-1c92-4f60-a7f5-0aa35933fdbd_plan.md), run 0d74b9be, checkers xzyuvs6ub and xpiucitji | Separate repair |
 | LT-1288 | P3 | **FIXED on main; LIVE CHECKED 30 November 2026 (test-Mac dev copy, one Claude account).** An automation whose provider has no usable account (every account on the never-use list) failed with only "Instance entered error" and was retried after about 38 seconds, instead of saying why. After the fix the run ends once with "Account rules refused the run: ..." and no retry. The several-accounts wording ("no enabled account is left outside your never-use list") was not seen live. [Detail](#lt-1288) | [Automation account rules live test](2026-10-27-automation-account-rules_livetest.md) | Existing-blockers plan, Step 4 |
 | LT-1276 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** When a helper session finished on its own, the parent's finishing note gave no token figure, so check 23.1 had nothing to compare with the cost ledger (the figure only appeared when the parent terminated the child). [Detail](#lt-1276) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Same branch |
 | LT-1279 | P2 | **REPRODUCED LIVE 10 December 2026; NOT REPAIRED.** A loop that runs in its own worktree commits Harness's own `.mise.local.toml` (the per-worktree renderer-port file) into the loop's branch, and an automatic or hand merge carries it into the user's `main`. [Detail](#lt-1279) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | Separate repair |
@@ -1047,9 +1059,18 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1293 | P2 | **CONFIRMED FIXED LIVE 11 December 2026 (test-Mac dev copy, real Claude helpers): after 7 helpers reported about 2,000 characters each, the parent's Claude session got no `child_result` or `child_completed` message, only one all-helpers message of 7,324 characters, and replied once. Fixed in source 11 December 2026; reproduced live 10 December 2026.** When helpers call `report_result`, each result goes to the parent at once as a `child_result` message (about 4,700 characters each, the summary written twice), waking the parent once per helper, so a parent of 7 helpers took in about 33,000 characters before the capped all-helpers message. Details: [LT-1293](#lt-1293--per-helper-results-bypass-the-all-helpers-cap-and-are-sent-twice). |
 | LT-1294 | P3 | **CONFIRMED FIXED LIVE 11 December 2026 (same run as LT-1293): the all-helpers message names each listed helper by its display name ("Helper 1 length test"), not its id. Fixed in source 11 December 2026; reproduced live 10 December 2026.** In the all-helpers message every held helper's `name` is its id (`"name": "cvzy52xcw"`), because the helper is closed when its result is held and the name is then looked up from the closed session. Details: [LT-1294](#lt-1294--the-all-helpers-message-names-held-helpers-by-id). |
 | LT-1315 | P3 | **CONFIRMED FIXED LIVE 12 December 2026 (test-Mac dev copy, real Claude helpers): three helpers started as "Length helper 1" to "Length helper 3" kept those names in the spawn replies, the session list, the completion notes and the all-helpers message. Fixed in source 12 December 2026; reproduced live 10 and 11 December 2026.** A helper started with `spawn_child` and a `name` does not keep it: the spawn reply and the parent's screen show "## Child Instance", then an AI-chosen title. Details: [LT-1315](#lt-1315--a-helper-started-with-a-name-loses-it-to-the-automatic-title). |
+
+### New findings — 2026-12-06 agent portal sign-in live checks
+
+| ID | Priority | Status / observed defect | Evidence | Acceptance owner |
+| --- | --- | --- | --- | --- |
+| LT-1206 | P2 | **FIXED IN SOURCE 2026-12-07 (extension 0.2.64), unit-tested; NOT YET LIVE VERIFIED.** A selector click on a `javascript:` link now runs from the page's own world (fixed function, selector only, fixed result) and works on a protected tab; live check is in `2026-12-06-portal-sign-in-submit-and-lock-cleanup_livetest.md`. The `uid` click was left alone: after a fill the cursor sits in the password box and Chrome probably refuses the debugger attach (LT-1174); that reason is now reported instead of the opaque code, to be confirmed live. Original report: **REPRODUCED LIVE 2026-12-06 on `windows-pc` (extension 0.2.63).** An agent cannot submit the MultiQuote sign-in: its Login button is an `<a href="javascript:WebForm_DoPostBackWithOptions(...)">`, and `browser.click` by selector (synthetic events from the extension's isolated world) does nothing on it, with or without a password filled. `browser.click` by `uid` (CDP) does press it on a clean tab, but on a tab holding the filled password it fails with the opaque `secret_tainted_command_failed_or_may_have_applied...` code and nothing is submitted, so there is no route from fill to submit. | [LT-1206 detail](#lt-1206) | [Agent portal sign-in live test](2026-12-05-agent-portal-sign-in_livetest.md), check 1 |
+| LT-1207 | P2 | **FIXED IN SOURCE 2026-12-07 (extension 0.2.64), unit-tested; NOT YET LIVE VERIFIED.** The fill now finds its field's frame origin with a new secret-free `probe_field_origin` command that a protected tab answers, so it reaches the clean-up of idle locked tabs; an extension older than 0.2.64 keeps the old `read_control` probe. Live check is in `2026-12-06-portal-sign-in-submit-and-lock-cleanup_livetest.md`. Original report: **REPRODUCED LIVE 2026-12-06 on `windows-pc` (extension 0.2.63).** The Stage 3 clean-up before a fill never runs when it is needed. `browser.fill_credential` resolves the field's frame origin first (`resolveFillOrigin` → `read_control`), and `read_control` is refused on a protected tab because it is not one of the masked reads. A tab on a site that another tab still locks is itself protected, so the fill is denied (`resolve_field_origin:browser_secret_observation_blocked_for_tainted_origin`) before `closeIdleLockHolders` is reached. The agent-opened protected tab, idle for 17 minutes, stayed open. | [LT-1207 detail](#lt-1207) | [Agent portal sign-in live test](2026-12-05-agent-portal-sign-in_livetest.md), check 3 |
 | LT-1290 | P2 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending (needs the rebuilt worker there).** `install-agent` and `pair` now leave the older shared Chrome link alone when another install owns it, set the relay up under the worker's own link name, say so in one line and print the extension folder line (`--force` still takes the older link over). Original report: reproduced live 10 December 2026. `aio-worker install-agent` (and `pair`) on a Mac that also has a Harness app leaves the browser extension relay off: it refuses to touch the Chrome native-host manifest the Harness app owns and says to run `install-browser-extension --force`, which would take that manifest from the app. The only other way to a working relay is a hand edit of `legacyNameRegistration`. [Detail](#lt-1290) | [LT-1290 detail](#lt-1290) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1291 | P1 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run needs a rebuilt and restarted Harness (it is the coordinator side).** When the Tailscale tool will not answer, pairing and the connect-address list now use the name on the TLS certificate, and a worker that reaches Harness but is refused by the certificate says so instead of "No answer". Original report: reproduced live 10 December 2026. When the Tailscale command-line tool refuses to run for Harness (it now answers "only available to users in the admin group" on the main Mac), Harness cannot read its own MagicDNS name, so `remote-nodes pair` hands out bare Tailscale and LAN addresses. The coordinator's TLS certificate is for the MagicDNS name only, so a freshly paired worker rejects every address and reports `unreachable` "No answer from ..." although the server answered. [Detail](#lt-1291) | [LT-1291 detail](#lt-1291) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
 | LT-1292 | P3 | **FIXED IN THE WORKTREE 10 December 2026, spec-tested; live re-run on the test Mac pending.** `install-agent` saves the home folder as the allowed work folder when none is saved (`--workdir` chooses others), `pair` keeps saved folders or falls back to the home folder, and a refusal on an empty list says no working folders are set and how to add one. Original report: reproduced live 10 December 2026. A computer set up with `install-agent` and `pair` has no allowed working folders, so `run_on_node` fails with `Working directory "/" is not in allowed working directories:` and an empty list. A new computer cannot take a session until `workingDirectories` is hand edited. [Detail](#lt-1292) | [LT-1292 detail](#lt-1292) | [Worker install readiness live checks, 10 December 2026 run](2026-11-07-worker-install-readiness_plan_livetest.md#evidence-run--10-december-2026) |
+| LT-1300 | P2 | **FIXED, commit fb5171022; command-line save verified live 11 December 2026 in the rebuilt installed app (build d969e75e1); the page's pickers not yet looked at.** Linear's projects tool now names a project's `id` by its short name (P-ORC-26) and returns only the fields asked for, so the project list asked for `teams` alone got no `name` and failed, and no folder could be linked to a Linear project (Plan Queue page editor and `aio-mcp settings set planQueueLinearFolderLinks`). The list now asks for `uuid`, `name` and `teams` and offers projects by `uuid`. |
+| LT-1310 | P2 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested; live re-run needs a rebuilt and restarted Harness.** Spare time counted every model's own weekly limit as the account's week, so an account whose Fable allowance was spent (ClaudeAdapt-2: 80% of the week, Fable 100%) could never start a spare run, although the run's worker starts on James's default model (Opus). A model's own weekly limit now counts only for that model, as account selection already does. |
 | LT-1295 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** A Claude session whose main turn had ended was set back to busy by its background helper's own messages and stayed busy until the helper finished, although the main turn was over (no later result set it idle). This is what earlier runs of check 27.2 took for "the turn stays busy until the helper ends". [Detail](#lt-1295) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | This queue branch |
 | LT-1296 | P2 | **FIXED IN SOURCE 11 December 2026 (ships as extension 0.2.66; `main`'s 0.2.65 does not contain it), unit-tested; NOT YET LIVE VERIFIED on `windows-pc`.** The inventory alarm now releases a locked site whose written values this worker never knew once no open tab carries it (`releaseUnheldSecretSites`, `resources/browser-extension/background.js`); live check is checks 1, 3, 6 and 7 of the agent portal sign-in live test, which need the 0.2.65 extension on `windows-pc`. Original report: **REPRODUCED LIVE 8 and 10 December 2026.** A site's secret protection never lifts once the extension has lost its record of the typed values, even with no tab open on the site. On `windows-pc` MultiQuote, every new tab is born locked, `request_credential_access` is refused (`target_secret_protected`), and no agent can sign in until James approves `recover_secret_observation`. Unattended evening runs cannot sign in there. [Detail](#lt-1296) | [Agent portal sign-in live checks, 10 December 2026 run](2026-12-05-agent-portal-sign-in_livetest.md#evidence--10-december-2026-run-3) | Separate repair |
 | LT-1297 | P1 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 10 December 2026.** In the phone app, the Loops and Plan queue lists asked the desktop for their list again every time the previous answer arrived, without end (about 400 requests a second), and a loop's page stayed on "Loading loop…" for good, so the phone could not stop, pause or resume a loop. [Detail](#lt-1297) | [October follow-ups live check, 10 December 2026 run](2026-10-11-oct-followups_livetest.md) | This queue branch |
@@ -1060,14 +1081,20 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1304 | P1 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested and live checked on a test-Mac copy with a disposable Windows worker (with LT-1302); not yet landed.** A Plan Queue job held because its computer went away never carried on here after ten minutes: the scheduler started the held job every 5 seconds, each start found the computer away and held it again, and every hold restarted the 15-second away check, so the check never ran. Original report: reproduced live 10 December 2026. 244 queued to preparing to queued flips in 20 minutes on one held job, still held 12 minutes after the computer went away. [Detail](#lt-1304) |  [LT-1304 detail](#lt-1304) | [Plan Queue jobs on other computers, 11 December 2026 run](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-queue-worker-test-mac-copy-disposable-windows-worker-on-the-pc) |
 | LT-1307 | P2 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested; live re-run recorded in the livetest document; not yet landed.** A worker on another computer that writes a report file the queue cannot use (a field of the wrong type, such as `as_built` as a list) is reminded to call `plan_queue_report_ready`, a tool that computer does not have, with no mention of the report file or of what was wrong, so it never corrects the file and the job is parked after two reminders ("the worker ended its turn without reporting its work ready"). Reproduced live 11 December 2026 on a Codex worker on the Windows PC. [Detail](#lt-1307) |  [LT-1307 detail](#lt-1307) | [Plan Queue jobs on other computers, 11 December 2026 round 2](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-round-2-queue-worker-test-mac-copy-with-the-new---remote-checks-worker) |
 | LT-1308 | P3 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** One failed action on the Browser page's Unattended tab (for example the "Enrol an existing login" refusal) shows the same error banner four times, in three panels that have nothing to do with it (credential authorizations, campaigns, escalations) plus the form itself. | [LT-1308 detail](#lt-1308) |
+| LT-1309 | P3 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** On the Automations page, every greyed "Nothing changed" row of a job with a check shows the sentence "Something went wrong." under it, although the run was skipped on purpose and nothing went wrong. The true reason ("Checked at 08:55 PM: nothing changed, so the AI was not started.") is only inside "Details". | [LT-1309 detail](#lt-1309) |
 | LT-1311 | P3 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** A loop that parked at a usage limit before its first round ended (`Rounds finished: 0`) shows the step strip `Work: done`, although no work step ran. Its reason also reads `paid overage credits are being consumed — parking (allowOverage is off)`, which names an internal setting. | [LT-1311 detail](#lt-1311) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) check 18 |
 | LT-1312 | P2 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** When finish checks fail and a loop pauses for sign-off, the pause text says `Accept re-runs the full check. If it fails again, use Resume (3 more finish rounds) or Stop.` The loop panel offers no Accept button, only Resume, Resume anyway, Hint, Inspect and Stop, and labels the pause BLOCKED. Accept exists only as the `loopAcceptCompletion` call. | [LT-1312 detail](#lt-1312) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) check 13 |
 | LT-1313 | P2 | **OPEN; REPRODUCED LIVE 11 December 2026 (two restarts); NOT REPAIRED.** After a normal quit and restart, a paused loop's session reopens as plain chat with no sign-off banner, Resume or Stop, even after the session is restored by sending it a message. The run is saved as `paused` and `loopResume` still continues it from its checkpoint, so only the window has lost the controls. | [LT-1313 detail](#lt-1313) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) checks 15 and 19 |
+| LT-1314 | P2 | **CONFIRMED FIXED LIVE 12 December 2026 (home base, Harness app).** Fixed in main `6ada2b34d`, published as `46732a442`. When the home base self-updated to `ab65e526b` at 02:17:33 UTC, the native host Chrome had started before the update (pid 58141) stayed running, failed once at 02:17:32 (ENOENT on the old socket), logged "runtime config reloaded" at 02:17:43 and reconnected with no manual step; a home-base session then listed 3 tabs. The native host now re-reads `runtime.json` after a failed socket connect and switches when the socket or token changed. After Harness restarts (for example a home-base self-update), the Chrome extension's native host that Chrome started earlier keeps the old Browser Gateway socket path, so every poll fails with ENOENT and Harness reports the extension "set up but has never checked in" until Chrome or the extension is restarted by hand. | [LT-1314 detail](#lt-1314) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 1 |
 | LT-1316 | P2 | **FIXED + REGRESSION-TESTED + LIVE-VERIFIED 12 December 2026 (this-Mac dev copy, real Claude accounts, scratch repositories).** Before the fix: when a Plan Queue worker is paused and resumed, its saved conversation is reopened on the `legacy` account whatever account it ran on, so a worker that ran on a normal account lands on the use-last account (or on an account the run was not meant to use) even though the normal account can still run. Now the reopened conversation resumes on the account it ran on, and a banned account refuses the reopen so a fresh worker starts. | [LT-1316 detail](#lt-1316) | [Plan Queue account rules live checks](2026-10-27-plan-queue-account-rules_livetest.md#third-pass--2026-12-12-the-three-still-open-checks) checks 3 and 5 follow-on |
+| LT-1318 | P1 | **FIXED, CONFIRMED LIVE 14 December 2026** (James's Mac on `77db75b6a` reading a home-base-held tab over the relay: snapshot, screenshot and close all refused, `data: null`; own tab read live). **SECOND FIX PUBLISHED 13 December 2026 (`af698a09f` in `3a7e966e0`, extension 0.2.68); FIX `0f2098a53` HAD BEEN INCOMPLETE: STILL REPRODUCED OVER A RELAY 13 December 2026 (James's Mac on the fixed build reading a home-base-held tab got the cached copy because the refusal arrived after the 1-second live probe). FIX `0f2098a53` WORKS ONLY WHEN THE REFUSAL ARRIVES WITHIN THE PROBE (home base, local link).** On one Chrome shared by two Harnesses (the test Mac home base and James's Mac through the test Mac's worker), each session's `browser.snapshot` of a tab the other session holds returned that tab's page text, although `browser.close_tab` on the same tab was refused with `browser_tab_held_by_another_session`. The snapshot answered from the cached copy the tab list gives every Harness. Fix: page reads and screenshots report the held-tab refusal instead of the cache. Blocks moving browser automations to the home base (check 13). | [LT-1318 detail](#lt-1318) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13 |
+| LT-1319 | P2 | **OPEN; FIX PUBLISHED 12 December 2026 (`3d9450cbf`), WORKS ON THE HOME BASE; NETWORK-CHANGE CHECK FROM JAMES'S MAC STILL TO RUN; SEEN ONCE LIVE 12 December 2026; CAUSE SUSPECTED, NOT PROVEN.** A Claude session on James's Mac opened a test tab on the test Mac's Chrome (17:22:03 GMT) and 38 seconds later was refused closing its own tab with `browser_tab_held_by_another_session`; it stayed refused while a newly opened tab opened and closed normally, so the session's browser identity changed between the two calls. Suspected: the owner hash includes `os.hostname()`, which changes with the network on a Mac with no fixed HostName. Effect: after a network change a session loses its own tabs for up to 30 minutes and they pile up. | [LT-1319 detail](#lt-1319) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13 |
+| LT-1326 | P3 | **OPEN; REPRODUCED TWICE LIVE 12 December 2026 (home base, test Mac's Chrome).** A page that shows an `alert` as it loads, opened with `browser.find_or_open`, cannot be read or answered by the session that opened it: `find_or_open` succeeds but the tab reports `inspection_unavailable` at `https://redacted.invalid/`, `browser.snapshot` fails `browser_secret_inspection_unavailable`, and `browser.handle_dialog` (accept) fails `secret_tainted_command_failed_or_may_have_applied_DO_NOT_retry_without_user_verification`; only `close_tab` works. The same local page without the alert opens, reads and closes normally. Effect: an agent on a site that alerts on load is told the tab is password-protected instead of that a pop-up is waiting, and cannot dismiss it. | [LT-1326 detail](#lt-1326) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13 |
 | LT-1323 | P2 | **OPEN; REPRODUCED LIVE 13 December 2026 (test Mac dev copy); NOT REPAIRED.** At the app's smallest window (800 x 600) the browser permission banner puts **Deny**, **More options** and the close button past the right edge, where they cannot be clicked. All are on screen at 1024 and 1280 wide. | [Localhost browser approval live check](2026-10-04-localhost-browser-approval_livetest.md) |
 | LT-1320 | P2 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** The tidy-up meant for showing a reply on screen rewrites the reply that is stored and read by the app, for every provider. It puts a space inside every other `code` span and can add blank lines inside sentences. A loop reviewer's JSON verdict stopped parsing this way, so a sound review was thrown away as "did not demonstrate enough work". | [LT-1320 detail](#lt-1320) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
 | LT-1321 | P3 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** When a loop reviewer approves with optional suggestions, the loop screen says "The reviewer left 1 optional suggestions" but never shows what they are. The text is dropped between the app and the screen. | [LT-1321 detail](#lt-1321) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
 | LT-1322 | P2 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** A loop's applied decision "Assume a paid hosting plan costing 10 pounds a month is acceptable" was treated as a small choice already made, not as one that waits for James. The money check misses amounts written in words ("10 pounds") and "paid ... plan" with a word between. | [LT-1322 detail](#lt-1322) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 16 |
+| LT-1327 | P2 | **OPEN; REPRODUCED LIVE 13 December 2026 (home base, ClaudeComTech); FIXED IN THE WORKING TREE, spec-tested; live re-check needs a rebuilt and restarted Harness.** An Opus session on ClaudeComTech was moved to ClaudeAdapt-IT at once on every new turn ("usage limit; resets 12:00 AM") although only the account's Fable allowance was spent. A stop saved on 8 December against `opus` (a session set to Opus that ran mostly on Fable) could never be cleared by fresh usage, because Claude's usage verdict is unknown while any one model's allowance is full. |
 | LT-1328 | P3 | **OPEN; REPRODUCED LIVE 13 December 2026 (test Mac dev copy); NOT REPAIRED.** A Plan Queue reviewer whose chosen model the provider does not list passes the "different maker" check on that name, then starts on the provider default instead. A `claude` reviewer set to `gpt-5.6-terra` was accepted for a `claude/sonnet` worker and its session ran as `opus`, while the job history still recorded `gpt-5.6-terra`. | [LT-1328 detail](#lt-1328) | [Verifier reliability live checks](2026-10-27-plan-queue-verifier-reliability_livetest.md) (found while staging check 5) |
 | LT-1331 | P1 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** Each pause entry records auto-approve (column `yolo_mode`, migration 090) and Resume passes it to the restore. Live: revived Claude and Codex sessions stayed on auto-approve and never stopped for permission. Original defect: After Pause for restart, Quit and relaunch, Resume reopens every recorded session with auto-approve (YOLO) off, so work that was running unattended stops: the revived Claude session waited on a permission prompt and the revived Codex session was read-only and could not write its file. See [LT-1331](#lt-1331). |
 | LT-1332 | P1 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** An ordinary quit now stops Resume cleanly (graceful-shutdown phase `global-pause-stop-resume`): unstarted entries stay `ready`, the batch stays `resuming`, and a delivered continuation is marked before the turn is awaited. Live: after the quit one entry `resumed`, two `ready`, none `failed`, no second continuation, "Resume the rest" finished. Original defect: Quitting Harness part way through Resume (an ordinary quit) marks every session still to be resumed as failed and closes the pause as resumed, so after relaunch there is no "Resume the rest" and nothing left to resume. See [LT-1332](#lt-1332). |
@@ -1261,6 +1288,113 @@ In a git folder with a `verify` script, a first `/goal` adopted `npm run verify`
 ### Required behaviour and acceptance
 
 Only a loop that is still running in the folder (or a path that is actually being written) should block adoption; a finished or cancelled loop's state folder must not. Acceptance: run a `/goal` to completion in a git folder with a safe check command, then start a second `/goal` there with nothing else running; it adopts the same check command and the note does not mention contention. A second loop genuinely running at the same time in the folder still falls back to sign-off.
+
+## LT-1213
+
+### LT-1213 — a memory note Priority above 10 shows a raw JSON error
+
+**Status: FIXED 7 December 2026 in the queue worktree; checked live on the Windows PC dev app; pending independent verification. Reproduced the same day on the Windows PC dev app.**
+Origin: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07), check 16.
+
+### Observed behaviour
+
+Memory page, "Add note": typed a Priority above 10 (label "Priority (0-10)") and saved. A banner showed the raw validation error as JSON text, not a sentence.
+
+### Root cause
+
+`wake-management.component.ts` `addHint()` passes `newHintImportance()` straight to `store.addHint`; `min="0" max="10"` on the input only limits the spinner arrows and browser form validation, which the click handler never uses. The main-process validation rejects the value and its error text reaches the banner unchanged. (Traced to the component; the exact schema was not opened.)
+
+### Required behaviour and acceptance
+
+A Priority outside 0-10 is stopped before saving, or clamped, with a plain sentence such as "Priority must be a whole number from 0 to 10". Acceptance: type 11 and save; no JSON appears and the note is not saved with a bad value. Type 10; it saves.
+
+## LT-1214
+
+### LT-1214 — "Working quietly" flips to "Working" when Harness's own silence notice arrives
+
+**Status: FIXED 7 December 2026 in the queue worktree (unit test); the notice itself did not arrive in the live re-run, so the live proof is still open; pending independent verification. Reproduced 7 December 2026 on the Windows PC dev app (Claude Opus, effort max, no tools).**
+Origin: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07), check 5.
+
+### Observed behaviour
+
+A silent turn showed "Working" for 10 seconds, then "Working quietly" with the running time. At 77 seconds Harness added the system line "No output for 75s. If it stays silent, Harness will restart the session...". The row went back to "Working" for 12 seconds, then to "Working quietly" again (sampled every 2 s). A second silent stretch later in the same turn stayed "Working quietly" to the end.
+
+### Root cause
+
+`latestEventTime` in `activity-status.component.ts` takes the newest output message as an event. The silence notice is itself an output message, so it restarts the ten-second clock. Status and usage updates were already excluded for the same reason (LT-1019); system notices written by Harness were not.
+
+### Fix
+
+`latestEventTime` in `activity-status.component.ts` now skips system messages flagged `watchdogWarning` or `spawnStall` (the same two flags `display-item-processor.service.ts` uses for transient health warnings), so the ten-second clock runs from the newest real output or the turn start. Unit test: `activity-status.component.spec.ts`, "does not count Harness silence or stalled-start notices as the session speaking (LT-1214)".
+
+### Required behaviour and acceptance
+
+Harness's own system notices must not count as model events. Acceptance: in a silent turn that passes 75 seconds, the line stays "Working quietly" through and after the notice.
+
+## LT-1215
+
+### LT-1215 — the message composer is dark in the light theme, with dark text on it
+
+**Status: FIXED 7 December 2026 in the queue worktree; checked live on the Windows PC dev app; pending independent verification. Reproduced the same day on the Windows PC dev app (light theme applied through `SettingsStore.applyTheme('light')`).**
+Origin: [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--7-december-2026-windows-pc-copy-of-the-dev-app), found while checking the jump-rail card in the light theme.
+
+### Observed behaviour
+
+The composer panel at the bottom of a session stays near-black in the light theme (computed background `rgb(35,39,38)` behind the quick-ask and loop labels, `rgb(43,47,46)` behind the input). Text colours follow the theme and are near-black, so they sit on the dark panel: quick-ask and loop labels 1.31:1, the host placeholder text 1.45:1, the input placeholder 2.83:1, the hint line 3.14:1. The model chip (own light background) is fine at 18.11:1. In the dark theme the same elements are legible.
+
+### Root cause
+
+`input-panel.component.scss:16-18` paints the panel with the literal `rgba(11, 16, 15, 0.9)` (and `.command-suggestions` at line 1071, `composer-autocomplete.ts:76` and `instance-header.component.scss:256` use `rgba(11, 16, 15, 0.96)`), instead of a theme variable. The labels inside use `--text-primary` and `--text-muted`. Same class of defect as LT-1161.
+
+### Required behaviour and acceptance
+
+The composer panel and the suggestion popups take their background from the theme (`--bg-elevated` or the variable the neighbouring panels use). Acceptance: in the light theme every text element in the composer measures at least 4.5:1 against its background (3:1 for the placeholder only if the design keeps it decorative, but prefer 4.5:1); the dark theme looks unchanged.
+
+### Fix and result
+
+New theme variables `--composer-surface`, `--composer-popup-surface` and `--composer-border` in `_theme.scss` (dark values equal the old literals; the light theme and the OS-light channel use `--bg-elevated` and `--border-color`). `input-panel.component.scss`, `composer-autocomplete.ts` and `instance-header.component.scss` use them; a few literal cream and amber text colours in the panel now use `--text-primary` and `--pill-warn-fg`, the highlighted suggestion row reads one step darker, and the command name uses `--pill-accent-fg`. Live on the Windows PC copy (7 December, evidence section "Round 3" in the Phase 4 part 3 livetest): light theme lowest of 12 text elements in the composer 4.78:1 (was 1.31:1), the slash-command popup lowest 4.80:1 with a row hovered, dark theme lowest 6.03:1 with the same panel colour as before (`rgba(11, 16, 15, 0.9)`).
+
+## LT-1216
+
+### LT-1216 — a closed terminal drawer still takes four Tab presses
+
+**Status: FIXED 7 December 2026 in the queue worktree (`terminal-drawer.component.ts`, `[attr.inert]` on the section; new spec case); checked live on the Windows PC copy; pending independent verification.**
+Origin: [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--7-december-2026-windows-pc-copy-of-the-dev-app), Tab sweep.
+
+### Observed behaviour
+
+Tabbing through each of 48 screens passed four controls that nobody can see: the drawer's session picker, folder box, Open and Close buttons. Their tooltips never showed because the drawer is clipped to zero height.
+
+### Root cause
+
+The drawer host collapses to height 0 when `isOpen()` is false, but the content stays in the DOM and remains focusable.
+
+### Required behaviour and acceptance
+
+A closed drawer takes no focus; an open one behaves as before. Acceptance: the Tab sweep of the same screens shows no drawer stops (checked live: 0 of 48 screens after the fix, 4 on each before), and the spec case toggling `isOpen` passes (8 of 8 in the file).
+
+## LT-1217
+
+### LT-1217 — the workspace dropdown runs off the right edge at 200% zoom
+
+**Status: FIXED 7 December 2026 in the queue worktree; checked live on the Windows PC dev app; pending independent verification. Reproduced the same day on the Windows PC dev app.**
+Origin: [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--7-december-2026-windows-pc-copy-of-the-dev-app), 28 October item 4.
+
+### Observed behaviour
+
+At 200% zoom the window is 700 CSS pixels wide. The dropdown list (`.dropdown-menu` in `recent-directories-dropdown.component.ts`) measured left 453, right 733, so 33px is outside the window. At normal zoom (right edge 850 of a wider window) it fits. Each entry's text is not itself clipped (scroll width equals client width, 278px); the whole panel is cut by the window edge. Long folder paths are shown in full by the hint on focus (checked for a 3-level path).
+
+### Root cause
+
+`.dropdown-menu` is `position: absolute; left: 0` with `min-width: 280px; max-width: 400px` (`recent-directories-dropdown.component.ts:264-277`), so it grows rightwards from the button with no check against the viewport.
+
+### Required behaviour and acceptance
+
+The list stays inside the window: align it to the button's right edge or clamp it when it would overflow. Acceptance: at 700px and 200% zoom the panel's right edge is at most the viewport width.
+
+### Fix and result
+
+A first fix only slid the list left until its right edge was inside the window. Live at 700px that was not enough: the conversation panel around the button (`div.instance-detail`, overflow hidden, right edge 682px) still cut the last 10px, and at 560px and 480px most of the list was cut off by that panel and covered by the sidebar. The list is now `position: fixed` (`recent-directories-dropdown.component.scss`) and `fitMenuToWindow()` places it from the button's on-screen position: left clamped to 8px inside both window edges, top under the button, `max-height` shortened to the space below. It re-fits when the window is resized. Live on the Windows PC copy: at 800, 700, 560 and 480px the list is at 416-696, 412-692, 272-552 and 192-472, and the left, middle and right of the list each hit the list itself (nothing clipped or covered); at 200% zoom (700px, 450px tall) all seven entries fit above the bottom edge and a three-level path still shows in full on focus. Spec: 6 cases in `recent-directories-dropdown.component.spec.ts`.
 
 ## LT-1227
 
@@ -17339,7 +17473,7 @@ The task baseline `234b7e405^` has the same trigger and selection-panel binding.
 
 ### LT-1161 — jump-rail preview card is dark with dark text in the light theme
 
-**Status: source fix applied 10 November 2026 (`transcript-jump-rail.component.ts`); verified live in a hidden off-screen window; Windows check pending.**
+**Status: source fix applied 10 November 2026 (`transcript-jump-rail.component.ts`); verified live in a hidden off-screen window and on the Windows PC copy on 7 December 2026 (light theme: prompt line 19.09:1, reply line 4.64:1; dark theme 14.14:1 and 5.47:1). Closed.**
 
 ### Observed behaviour
 
@@ -17748,6 +17882,84 @@ An app-server Codex session whose tool server fails to start shows the same sing
 
 `CodexToolServerStartupNotice` (`src/main/cli/adapters/codex/tool-server-startup-notice.ts`) is subscribed on the app-server client in `initAppServerMode` before the thread is created, holds failed starts until the thread id is known, then shows each through `claimCodexDiagnosticSlot` and `codexDiagnosticOutput`, the same slot and presenter as the exec path (one message per category per turn; outside a turn, one per connection). It reports only `status: failed` for a null or this session's thread, and only a name from the closed character set reaches the sentence. `mcpServer/startupStatus/updated` was added to `AppServerNotificationMethod`. Tests: `codex-cli-adapter.tool-server-notice.spec.ts` (6, three fail without the subscription). Live: dev app on the test Mac, overlay `broken_probe`, non-YOLO Codex session: one system message "A tool server didn't start for this Codex session: broken_probe." present at creation, Details closed, a normal turn answered `pong` with no second message; with the overlay removed a fresh session showed one message for `stripe`, a tool server in that copy's own Codex setup whose handshake really fails.
 
+## LT-1206
+
+### LT-1206 — an agent cannot press MultiQuote's Login button
+
+**Status: reproduced 6 December 2026; fixed in source 7 December 2026 (83d50250c, extension 0.2.64); not yet live verified.**
+
+### Observed behaviour
+
+`windows-pc`, extension 0.2.63, Harness rebuilt at the landing of the agent portal sign-in plan. On a fresh
+`https://suppliers.multiquote.com/Page/Login.aspx` tab: `browser.fill_credential` (username and password)
+succeeded, then `browser.click` on `#ctl00_M_LoginControl_LogInPanelBar_i0__LoginButton` returned success, but
+the page never changed: no postback, no error toast (`ShowMasterErrorToast` empty), no validator text, still
+signed out when navigated to `/`. Same result a second time with a 5 second wait after load. On a blank form
+(no fill, nothing protected), the same selector click also did nothing, while a working click shows the
+client-side validator text "Enter Email Address". `browser.click` with the `uid` of the LOGIN link from
+`browser.accessibility_snapshot` did show "Enter Email Address" on the blank form. After filling the password,
+the `uid` click returned `secret_tainted_command_failed_or_may_have_applied_DO_NOT_retry_without_user_verification`
+and the page stayed on the filled form. `browser.press_key` Enter on the filled form is refused
+(`browser_secret_observation_blocked_for_tainted_origin`). The 5 December evidence in the plan ("the sign-in had
+not completed, and the agent had no way to see why") is the same defect: no MultiQuote sign-in has reached the
+server through the gateway.
+
+### Root cause
+
+The Login button's markup (public page, fetched with curl) is
+`<a id="..._LoginButton" class="Button" href="javascript:WebForm_DoPostBackWithOptions(new WebForm_PostBackOptions(..., true, "LoginValidation", ...))">`.
+`runInTargetTab` injects `pageBridgeScript` with no `world`, so it runs in the extension's isolated world, and
+`dispatchRealClick` sends synthetic pointer, mouse and click events. The anchor's activation is a `javascript:`
+URL navigation, which Chrome does not run for a click raised from an extension's isolated world (proved by the
+blank-form comparison: isolated-world click no effect, CDP `Runtime.callFunctionOn` click shows the validator).
+Why the `uid` click fails on a protected tab is not yet known: the extension replaces any error on a protected
+tab with the fixed code (`browserCommandErrorMessage`), so the cause is hidden.
+
+### Required behaviour and acceptance
+
+After `browser.fill_credential` on MultiQuote, the agent can submit the form with one allowed action and no
+approval, and the page is not left in an unknown state. Acceptance: unit test that a submit click on a
+`javascript:` link (or the post-fill submit allowance) reaches the page's own handler; live on `windows-pc`,
+fill and submit on MultiQuote reaches the next step (code box, error text or dashboard) and a masked read shows
+it, with no approval and no `recover_secret_observation`. Other selector clicks on `javascript:` links (any
+ASP.NET WebForms `LinkButton`) are covered by the same fix.
+
+## LT-1207
+
+### LT-1207 — the clean-up of idle locked tabs before a fill never runs
+
+**Status: reproduced 6 December 2026; fixed in source 7 December 2026 (83d50250c, extension 0.2.64); not yet live verified.**
+
+### Observed behaviour
+
+`windows-pc`, extension 0.2.63, Harness rebuilt at the agent portal sign-in landing. At 20:16 this session
+opened a MultiQuote tab with `browser.find_or_open` (`...:771608664`, so it is in the agent tab record) and
+filled the saved login without submitting; the session did not touch that tab again. At 20:33 it opened a
+second MultiQuote tab (`...:771608673`, reported `secret_tainted` at once because the site is locked) and called
+`browser.fill_credential` for the same saved login. Result: `denied`,
+`resolve_field_origin:browser_secret_observation_blocked_for_tainted_origin`. A dry-run `close_matching` straight
+after still listed `...:771608664` open. A `browser.snapshot` of `...:771608673` did run (masked), so ordinary
+reads were allowed; only the fill's own probe was refused.
+
+### Root cause
+
+`BrowserFormFillOperations` (`browser-form-fill-operations.ts`) calls `resolveFillOrigin` (about line 385),
+whose `resolveFieldFrameOrigin` is `readControlForTarget` → extension command `read_control`
+(`browser-gateway-service.ts`, about line 1809). In the extension, `assertSecretObservationAllowed` lets only
+`SECRET_MASKED_READ_COMMANDS` (`snapshot`, `query_elements`, `accessibility_snapshot`, `wait_for`) run on a
+protected tab, so `read_control` is refused. `closeIdleLockHolders` is called later (about line 457), after the
+authorization checks, so the denial comes first. The unit tests stub `resolveFieldFrameOrigin` as succeeding,
+which is why this did not show. The same probe also stops a second fill on the same tab after a failed submit
+(the tab is still protected), so the fill result's lock-holder advice is never seen either.
+
+### Required behaviour and acceptance
+
+When other agent-opened tabs idle for 15 minutes hold a site's lock, `fill_credential` closes them before
+anything on the target tab is probed, then fills if the site is no longer locked; when the site stays locked
+(a tab James opened, or values this worker does not know), the denial names the remaining agent-opened holders
+before the step that asks the user. Acceptance: a unit test with a `resolveFieldFrameOrigin` that refuses while
+another protected tab is open; live on `windows-pc`, repeat the steps above and the idle tab is closed and the
+second fill succeeds with no approval.
 <a id="lt-1208"></a>
 
 ## LT-1208 — an isolated dev app still rewrites the shared Codex state database
@@ -18657,6 +18869,35 @@ When the ceiling ends a delegation whose child was still active, the notice shou
 
 `AcpDelegatedTaskLiveness.reachedCeiling` reports that the absolute ceiling (`startedAt + absoluteMs`) closes no later than the inactivity window (`progressAt + inactiveMs`) for the foreground task that expires first, which only happens when the child was heard from inside the final inactivity window. `createRequestTimeout` then sets `delegatedTimeLimit: true` instead of `parentSilent: true`; `classifyTurnEnding` maps it to the new `delegated_time_limit` reason (contract type and schema updated) and `TURN_CONTINUATION_POLICY.delegated_time_limit` says: "The delegated task was still working when it reached its time limit, so Harness stopped waiting for it. The child task may still be running." Inactivity expiry keeps `parent_silent` and its wording. Tests: `acp-delegated-task-liveness.spec.ts` (ceiling versus inactivity), `turn-ending-classifier.spec.ts`, `turn-ending-continuation-policy.spec.ts`, and `acp-cli-adapter.spec.ts` (a child heard from until the ceiling ends with `delegatedTimeLimit` and the new reason; the silent-child case still ends with `parentSilent`). Not re-run live: a real four-hour child run; the live evidence is the 9 December reproduction.
 
+## LT-1285
+
+### LT-1285 — a repair job's checker findings and its reported prerequisite are thrown away
+
+**Status: fixed in source 11 December 2026 and spec-tested (plan `2026-12-11-repair-findings-kept_plan`). Reproduced on 10 December 2026. Priority P2 (the owner cannot act on a parked repair because the reason is gone).**
+
+Origin: capability repair 70483d69 (throwaway-tab press interruption), Plan Queue run 0d74b9be, item 7b085a67, found while running the live-test campaign (run dc8c4567).
+
+### Observed behaviour
+
+`plan_queue_status` evidence for run 0d74b9be shows two checker rounds whose verdict receipt was accepted but whose stored verdict is null (`comparison: "awaiting-stored-verdict"`): checker `xzyuvs6ub` (FAIL, 2 findings, receipt 2026-12-10T02:04:45Z) and checker `xpiucitji` (FAIL, 1 finding, receipt 2026-12-10T08:57:23Z). Each time the item parked `needs-setup` seconds later with the fixed detail "Waiting for its linked capability repair. The original acceptance check remains open." The origin item (c80ad058 in run dc8c4567) then shows the repair as "The repair is set aside. Its owner may resume the existing job; another job is not created." Neither the findings nor the prerequisite the checker reported appear anywhere: not in the run status, not in the plan or history file, and the checker sessions are gone (`read_session` returns not-found). In between, a round whose checker did not report a prerequisite (`x1c2mcnkg`, 03:51Z) stored its verdict and finding normally. The same happened on a second repair, capability 9f51c40c (run 27463275, item bdc93b15): checker `xkpfztfus` receipt FAIL with 1 finding at 2026-12-10T20:05:04Z, stored verdict null, park detail the fixed sentence.
+
+### Root cause
+
+1. `PlanQueueCapabilityService.report` (`plan-queue-capability-service.ts`, about line 70): when the reporting item is itself a repair job, it saves the repair as `waiting` with detail "This repair found a further prerequisite: <requiredAction>. No nested repair was started."
+2. `PlanQueueCoordinator.routeOutcome` (`plan-queue-coordinator.ts`, about line 730): on the checker's `turn-complete`, `waitingForRepair(itemId)` is true (the repair's own record is `waiting`), so it parks with the fixed sentence and returns before `onVerifierOutcome`. The verdict the checker already reported is never stored.
+3. The next `reconcile` pass (same service, about line 320) sees the repair item parked and saves the repair again with "The repair is set aside...", overwriting the prerequisite text from step 1.
+
+### Required behaviour and acceptance
+
+A repair job's checker verdict is stored like any other round, and the prerequisite it reported stays visible to the owner (in the item's park detail and in the origin's repair summary) until the owner resumes or discards the job. Acceptance: a coordinator/capability spec where a repair item's checker reports a gap and then a FAIL verdict ends with the item parked `needs-setup`, a stored verdict with its findings, and park detail and repair summary that both contain the reported `requiredAction`; a later reconcile does not replace that text.
+
+### Fix (11 December 2026)
+
+- `routeOutcome` now hands a turn that ends on a job waiting for a repair to `parkWaitingForRepair` (`plan-queue-repair-wait.ts`). A checker's turn goes through `PlanQueueItemFlow.onVerifierOutcome(..., waitingFor)`, which stores the review with `verification.record` (so `plan_queue_status` evidence shows `matches`) and then sets the job aside as `needs-setup`; no fix round, landing or hand-over runs. A checker that left no usable verdict is set aside without an errored round or a reminder.
+- The park detail names the reported `requiredAction`: `PlanQueueCapabilityService.waitingDetail` returns the repair job's own further prerequisite, or the same status text the reconcile pass writes for an original job (now led by "Needs: <missing control>"). A short fixed sentence remains only when no gap text exists, and that case is logged.
+- `CapabilityRepair.furtherPrerequisite` keeps what the repair's own job reported. The reconcile pass no longer replaces that text with "The repair is set aside"; resuming the repair job (`noteCapabilityControl`) clears it, and discarding it cancels the repair as before.
+- Specs: `plan-queue-capability-repair-findings.spec.ts` (repair job and original job, each: checker reports a gap then FAIL; stored verdict, no fix round, text kept through later passes; resume clears; fallback case) and the updated wording check in `plan-queue-capability-service.spec.ts`. The file-size ceiling for `plan-queue-item-flow.ts` went from 893 to 898 for the five added lines.
+
 ## LT-1293
 
 [Read the detail](livetest-remediation-register-archive-2026.md#lt-1293-archived-detail).
@@ -18792,6 +19033,46 @@ The default worker config has `workingDirectories: []` (`src/worker-agent/worker
 ### Required behaviour and acceptance
 
 A computer set up with `install-agent` and `pair` should be able to start a session without editing `worker-node.json`: give `install-agent` a way to name the work folder (or default to a sensible one) and make the refusal say that no working folders are set and how to add one. Acceptance: on a fresh home, install, pair, then `run_on_node` with no `workingDirectory` starts a session; a spec covers the empty-list message.
+
+## LT-1300
+
+### LT-1300 — no folder can be linked to a Linear project
+
+**Status: FIXED, commit fb5171022. Verified live 11 December 2026: in the rebuilt installed app (build d969e75e1, which contains the fix) `aio-mcp settings set planQueueLinearFolderLinks` saved the scratch repository's link to P-ORC-26 (uuid a6ace326), the same save that failed before. The page's pickers were not looked at. `listLinearProjectChoices` asks for `uuid`, `name` and `teams` and offers each project by `uuid`. Original report: reproduced live 11 December 2026.**
+
+Origin: [spare time stage 2 check 4](2026-12-04-spare-time-linear-approval_plan_livetest.md), setting up the scratch repository link, 11 December 2026.
+
+### Observed behaviour
+
+`aio-mcp settings set planQueueLinearFolderLinks` with a new row for the ORC project "Harness live check scratch (safe to delete)" failed with "Linear's answer did not have the expected fields." The app log showed `list_projects` with outcome `unexpected-result`. Linear's `list_projects` with `fields: ["teams"]` answered `{"teams":[...],"id":"P-ORC-26"}` per project: no `name`, and `id` is the project's short name. Its long id is a separate `uuid` field. Issues already carry their project as `projectId` with the long id, which is what saved links must hold.
+
+### Root cause
+
+`linear-project-list.ts` asked for `fields: ['teams']` and `LinearProjectSchema` required `id` and `name`. The Linear tool now returns only the fields named and reports the short name as `id`, so the schema failed for every project. Both the folder-link editor's project pickers and the checked command-line save (`plan-queue-checked-saves.ts`) read this list, so neither could link a new folder.
+
+### Required behaviour and acceptance
+
+The list asks for `uuid`, `name` and `teams` and offers projects by `uuid`, which is what tickets name (`projectId`). Acceptance: `linear-project-list.spec.ts` covers the real answer shape (short `id`, long `uuid`) and refuses a project with no `uuid`; in the rebuilt app, `aio-mcp settings set planQueueLinearFolderLinks` saves a link to the scratch project and the page's pickers list ORC's projects.
+
+## LT-1310
+
+### LT-1310 — spare time never starts on an account whose Fable allowance is spent
+
+**Status: FIXED IN THE WORKTREE 11 December 2026, spec-tested; live re-run needs a rebuilt and restarted Harness. James chose the change ("change it").**
+
+Origin: [spare time stage 2 check 4](2026-12-04-spare-time-linear-approval_plan_livetest.md), 11 December 2026.
+
+### Observed behaviour
+
+With ORC-5 and ORC-6 in "Ready for Harness" and spare time on for every Claude account, no account could start. ClaudeAdapt-2 was 80% through its week with 13 hours to its reset (inside the 36-hour window, with room above the keep-back), but its Fable weekly window read 100%, and ClaudeComTech the same at 57%. No "Spare time queue read" line followed in the log, because a pass reads the queue only for an account that may start.
+
+### Root cause
+
+`readSpareUsageWindows` took the highest of `claude.weekly` and every `claude.weekly-<model>` window, as the stage 1 spec's rule 4 ("the fuller of them is the one that counts") and open point 8.1 said, on the reasoning that the run's model was not known. This entry replaces that rule; the completed spec is not edited. It is known: a spare run's worker is pinned to a provider and account with no model, so it starts on the model a new session of that provider starts on (`resolveModelCandidate`, which wraps `resolveInitialModel`: James's `defaultModelByProvider`, here `opus`). Account selection (`account-quota-evidence.ts`) already counts a model's own weekly window only for that model.
+
+### Required behaviour and acceptance
+
+A model's own weekly window counts only when the run's worker starts on that model; the all-models window always counts; with no model known only the all-models window counts, as in account selection. The shared rule moved to `weekly-window-model.ts`; the service passes `settings.workerModel(provider)`. Acceptance: `spare-usage-decision.spec.ts` (a spent Fable allowance leaves an Opus run its week; counted for a Fable run; no model) and `spare-usage-service.spec.ts` (a run starts with Fable spent; none when the default model is Fable; another account with only another model's allowance spent counts as usage to fall back on, one with the run's model spent does not). Live: in the rebuilt app, ClaudeAdapt-2 (or another account with its Fable allowance spent and room in its week) takes a ready ORC ticket in its window.
 
 ## LT-1226
 
@@ -19127,6 +19408,24 @@ With the vault unlocked, submitting the form with "move into folder" off is refu
 
 A failure is shown once, next to the control that caused it. Acceptance: a component spec renders the three panels together with a failed enrol and counts one banner containing the message; live, the same form refusal on a test-computer copy leaves exactly one `.error-banner`.
 
+## LT-1309
+
+### LT-1309: a skipped "Nothing changed" run is shown with "Something went wrong."
+
+**Status: open, reproduced live 11 December 2026, not repaired. Priority P3.** Found while running the Step 8 screen check of `2026-10-10-oct-phase1-token-levers_livetest.md` on a test-Mac copy (evidence run 11 December 2026).
+
+### Observed behaviour
+
+A scheduled job with a "folder changed" check ran every minute. The first run started the AI ("Quiet"); the next two were skipped by the check. Each skipped row is greyed and labelled "Nothing changed", but a plain line under it reads "Something went wrong." The "Details" fold holds the real text: "Checked at 08:55 PM: nothing changed, so the AI was not started."
+
+### Root cause
+
+For a skipped check the backend stores its explanation in the run's `error` field (`status: skipped`, `outcome: no-change`, `error: "Checked at …: nothing changed, so the AI was not started."`). `describeRun` in `automation-run-display.ts` turns any `run.error` into the row's plain sentence with `presentAutomationFailure`, which has no entry for this text and falls back to "Something went wrong." (`src/shared/copy/automation-failure-copy.ts`). The same path applies to any `check-failed` or other skipped run whose message is not in the failure table.
+
+### Required behaviour and acceptance
+
+A skipped run with outcome `no-change` shows a calm plain sentence (for example "Checked first: nothing had changed, so the AI was not started.") and keeps the raw text under Details; the failure fallback is used only for failed runs. Acceptance: a spec of `describeRun` for `{status:'skipped', outcome:'no-change', error:'Checked at …'}` expecting no "Something went wrong."; live, a folder-check job's greyed "Nothing changed" row carries the calm sentence.
+
 ## LT-1311
 
 ### LT-1311: a run that never started a round shows "Work: done" and names an internal setting
@@ -19181,6 +19480,25 @@ Start-up only logs `Loop store: 1 loop checkpoint(s) available for manual resume
 
 A run saved as paused shows its panel with Resume and Stop after a restart, with the same label it had before. Acceptance: pause a loop, quit normally, restart, open its session; the panel and label are the same as before the quit, and Resume continues the run.
 
+## LT-1314
+
+### LT-1314: Chrome link stays dead after Harness restarts
+
+**Status: confirmed fixed live 12 December 2026 (home base self-updates at 02:17 and 04:45 GMT recovered with no manual step; `native-host-error.log` shows "runtime config reloaded"). Fix: `runNativeMessageLoop` re-reads the runtime file after a failed socket connect. Priority P2.** Origin: [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 1.
+
+### Observed behaviour
+
+On the test Mac home base, Chrome started its Harness native host at 21:19 GMT. The home base quit normally and restarted at 21:30 (`electron-before-quit`, new process, same build). From a home-base session `browser.list_targets` then returned 0 tabs and the gateway said the extension was set up but had never checked in. `native-host-error.log` recorded `socket connect failed: connect ENOENT .../harness/bg-<id>` at 21:30:33, and the same line after four earlier restarts (18 Nov, 1 Dec, 8 Dec, 10 Dec). Stopping only the stale native host process made Chrome start a fresh one, and the next home-base session listed 11 tabs with the local channel ready. It happened again at login after the 23:02 restart: Chrome started its native host at 23:17:14, Harness started at 23:17:20 and rewrote `runtime.json` at 23:17:26, and the host logged `ECONNREFUSED` on the old path; stopping it again fixed the link. So every computer restart breaks it too, not only Harness restarts.
+
+### Root cause
+
+`runBrowserExtensionNativeHost` (`src/main/browser-gateway/browser-extension-native-host.ts`) reads `runtime.json` (socket path and token) once at start-up. `createSocketPath` (`browser-gateway-rpc-server.ts`) picks a new random `bg-<id>.sock` on every Harness start and `runtime.json` is rewritten, but the running host keeps the old path. The extension treats the error reply as a failed poll and polls the same host again (`handleNativePollError` in `resources/browser-extension/background.js`), so it never reconnects. Health advice already says to reload the extension after a restart; a home base that restarts itself on every update cannot rely on that.
+
+### Required behaviour and acceptance
+
+After any Harness restart the extension link recovers on its own, for example by the native host re-reading `runtime.json` when its socket connect fails, or by exiting so Chrome reconnects. Acceptance: with Chrome left running, quit and restart the packaged Harness; within a minute `browser.list_targets` from a session on it returns the live tabs with no manual step.
+
+
 ## LT-1316
 
 ### LT-1316: a resumed queue worker reopens its conversation on the legacy account, ignoring use-last and the run's account list
@@ -19202,6 +19520,307 @@ Dev copy on this Mac with four real Claude sign-ins. Run routing named two accou
 ### Required behaviour and acceptance
 
 A reopened worker conversation resumes on the account it ran on (the recorded `workerSession.accountProfileId`), and that account is checked against the fence, the never-use list and use-last like any other start. Acceptance: with use-last on `legacy`, start a worker on another account, Pause and Resume; the resumed worker is on the same account, not `legacy`. With the recorded account on the never-use list the reopen is refused and a fresh worker starts on an allowed account.
+
+
+## LT-1318
+
+### LT-1318: a page read of a tab another session holds returns its cached text
+
+**Status: open, reproduced live 12 December 2026; fix published as `0f2098a53` and confirmed live on the home base (it self-updated at 17:21 GMT; a home-base session's `browser.snapshot` of a tab James's Mac session held failed with `browser_tab_held_by_another_session` and `data: null`). **13 December 2026: the other direction still fails.** James's Mac Harness on a build containing `0f2098a53` (its saved session-owner id was created at 22:52 GMT 12 December by the `3d9450cbf` code, and the installed app contains `cachedCopyMustNotAnswer`); home-base session `co5y4mqhl` held `example.com/?check13r=hb` (tab 499883935); James's Mac session `czh030gqr` `browser.snapshot` at 14:00:13.104 GMT returned `succeeded` with the full page text, audit `f37d9cee` summary "Read cached snapshot from selected existing Chrome tab" at 14:00:14.606. The app log shows why: the snapshot went to the test Mac over the worker relay (`queueKey node:32754bf7...`), the cached path uses a 1-second live probe (`useCachedFallback ? 1_000 : 30_000` in `browser-existing-tab-operations.ts`), and the extension's refusal (`Browser command result ok:false`) arrived at 14:00:15.094, about 0.5 s after the cache had already answered. So any live answer slower than a second (routine over a relay) falls back to the cache whatever holds the tab; `cachedCopyMustNotAnswer` only helps when the refusal arrives in time. Base rate on James's Mac 6 to 13 December: 53 of 752 snapshots of tabs on other computers were answered from the cache. Required fix still: the cached copy must never answer for a tab another session may hold (needs knowledge of the hold before falling back, or no fallback without it). **Second fix published 13 December 2026 as `af698a09f`, merged with the agent portal sign-in branch in `3a7e966e0` (James: "fix it properly", then "merge it all"); the combined extension is 0.2.68 and the hold check is trusted from 0.2.67:** extension 0.2.67 refuses a tab another session holds before acknowledging the command (`heldByAnotherSession` pre-check in `handleNativeMessage`), Harness records per poll whether the runtime is at least 0.2.67 (`receiptConfirmsTabHold`), and `snapshot`/`screenshot` answer from the cached copy only after such a hold-checked receipt and a further 1 s without a live answer; any live failure is reported, and older extensions or a down link get no cached answer (4 s live window). 0.2.66 was skipped because the unmerged agent portal sign-in branch already uses it. Tests: `browser-held-tab-reads.spec.ts` (fails with the hold check ignored or with errors answered from the cache), capability spec for 0.2.52/0.2.54/0.2.67 on local and relay polls, extension pre-check and no-receipt-on-refusal assertions; browser-gateway, MCP, remote-node and worker-agent specs pass apart from one timing-flaky worker probe test that also passes on rerun; publish tree (origin/main plus the change) passes lint, both type checks, build:main and build:worker-agent; independent review PASS. Known narrow race: a claim taken after the read's pre-check but before it runs can still let the cached copy answer. Priority P1: it lets one session read a page another session holds, including another person's or job's signed-in page.** Origin: [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13.
+
+### Observed behaviour
+
+Test Mac Chrome, shared by the home-base Harness (its own native link) and James's Mac Harness (through the test Mac's worker and relay link), about 16:18 to 16:25 GMT. Session A on James's Mac opened `https://example.com/?check13=held-by-mac` (tab 499883661). Home-base session B then called `browser.snapshot` on that tab: allowed, succeeded, page text returned. B's `browser.find_or_open` of the same address opened a new tab instead of reusing A's (the claim worked there). B opened `https://example.org/?check13=held-by-home-base` (tab 499883667); A's `browser.snapshot` of it also succeeded with page text, but A's `browser.close_tab` on it was refused with `browser_tab_held_by_another_session`. A later home-base session (another session of the same Harness) was refused closing both of B's tabs the same way.
+
+### Root cause
+
+The claims work: the owner is stamped (`browser-gateway-rpc-server.ts` `requireMethod` wraps the call in `withBrowserSession`; `browser-extension-command-store.ts` stamps `sessionOwner`), and the extension refuses (`resources/browser-extension/background.js` `runSessionScopedBrowserCommand`, `browser-session-claims.js` `authorize`). The leak is in `snapshot` (`src/main/browser-gateway/browser-existing-tab-operations.ts`): with cached text present it sends a one-second live probe and, on any error except a pop-up (`browser_dialog_open`), returns "Read cached snapshot" from `attachment.text`. That text comes from the tab list (`reportTabInventory` in `background.js`, `includeText: true`), which the extension sends to every connected native link whoever holds the tab, and `browser-extension-tab-store.ts` keeps it. `screenshot` had the same fallback on `attachment.screenshotBase64`. Tests covered the cached read and the pop-up exception only.
+
+### Required behaviour and acceptance
+
+A read of a tab another session holds is refused, never answered from a cached copy. Fix made: `cachedCopyMustNotAnswer` in `browser-existing-tab-operations.ts` makes `snapshot` and `screenshot` report `browser_tab_held_by_another_session` (and a waiting pop-up) instead of the cache; a slow tab still gets the cached copy (`browser-held-tab-reads.spec.ts`). Acceptance: after the fix reaches both Harnesses, repeat the check 13 steps; each session's `browser.snapshot` of the other's held tab fails with `browser_tab_held_by_another_session` and returns no page text. Open design question for James (not part of this fix): whether the tab list should stop sending page text for tabs another session holds, so no Harness keeps a copy it may not read. Known remaining gap (independent review, 12 December): when the extension channel is unreachable (`browser_extension_unreachable`, thrown by `ensureChannelReachable` before any command is sent) `snapshot` still answers from the cache, and no claim check can run then; the design question above would close it. Verification so far: the new spec fails with the fix switched off; all 200 browser-gateway spec files (3,356 tests), lint on both files and both type checks pass for these files (the only type errors are in another session's unfinished `src/main/instance/` work); the full suite and the remote checks could not run because the test machines refused this checkout's snapshot.
+
+
+## LT-1319
+
+### LT-1319: a session is refused its own Chrome tab after its browser identity changes
+
+**Status: open, seen once live 12 December 2026; cause suspected, not proven; fix published 12 December 2026 as `3d9450cbf`; the network-change live check from James's Mac is still to run. Priority P2.** Home base: installed `3d9450cbf` and restarted 22:22:17 GMT 12 December; a home-base Claude session then found-or-opened `example.com/?lt1319=owner-check` on the test Mac's Chrome (tab 499883734) and closed it with no refusal, and `~/Library/Application Support/harness/browser-gateway/session-owner-id` was created mode 0600. The network-change step cannot be run on the test Mac (its network can't be switched remotely without risking the link, and renaming it needs an administrator), so it waits for James's Mac to update; at 22:40 James's Mac's own name was `192.168.2.4`, which supports the suspected cause. Fix: `withBrowserSession` now hashes a random id saved once at `<userData>/browser-gateway/session-owner-id` (mode 0600, created with `wx`, a damaged file is replaced) with the folder and instance id; the hostname is no longer used. `browser-session-context.spec.ts` mocks `os.hostname` to a new value across a module reload and expects the same owner (fails with the hostname put back); fixtures with made-up folders now use temp folders. Browser-gateway, MCP and remote-node specs pass (366 files); typecheck, typecheck:spec and build:main pass on origin/main plus the change; independent review passed. Upgrading changes every owner once, so tabs claimed before the upgrade look foreign for up to 30 minutes. Origin: [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13, found while re-running LT-1318.
+
+### Observed behaviour
+
+James's Mac Harness (build `46732a442`), Claude session instance `c57xnbdpg`, reaching the test Mac's Chrome through its worker. 17:22:03 GMT: `browser.find_or_open` `https://example.com/?check13b=held-by-mac` opened tab 499883677. 17:22:20: a home-base session's `browser.snapshot` of it was refused `browser_tab_held_by_another_session` (correct; the home base's `browser_audit_entries` show no other action on that tab). 17:22:41: the same Mac session's `browser.close_tab` on its own tab was refused `browser_tab_held_by_another_session`, and a later retry (about 17:30) was still refused; at 17:53, once the 30-minute claim had lapsed, the same session closed it normally. In between, the same session opened `example.com/?check13c=own-close` and closed it at once with no refusal. So the tab's claim is held under an owner the session no longer has.
+
+### Root cause (suspected)
+
+The owner is `sha256(os.hostname(), userDataPath, instanceId)` (`src/main/browser-gateway/browser-session-context.ts` `withBrowserSession`); both calls run inside `requireMethod` with the same instance (audit rows on James's Mac), and nothing on the open or close path changes the instance or path (`browser-target-discovery-operations.ts` open, `browser-close-tab-operations.ts` close). James's Mac has no fixed HostName (`scutil --get HostName`: not set; current `MacBook-Pro-3.local`; it paired with the home base on 11 December as "Harness on Mac.home"), so macOS can change `os.hostname()` when the network changes. Not proven: no log records the hostname at 17:22, and `log show` is not available to agents here.
+
+### Required behaviour and acceptance
+
+A session keeps its own tabs for its whole life whatever the network does: build the owner from a stable per-install id saved once in the user-data folder (still distinct per computer and per Harness), not the hostname. Acceptance: a unit test where the hostname changes between open and close still lets the session close its tab; live, open a tab from James's Mac, change network (for example Wi-Fi to a phone hotspot), and close it without a refusal.
+
+## LT-1326
+
+### LT-1326: a page that shows an alert as it loads cannot be read or answered, and the errors blame password protection
+
+**Status: open, reproduced twice live 12 December 2026; cause read from source, not confirmed. Priority P3.** Origin: [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13 (pop-up part), found while checking that a pop-up in one session stays isolated from another.
+
+### Observed behaviour
+
+Home base on the test Mac (build `3d9450cbf`, extension 0.2.65), test Mac's Chrome. A throwaway page served on `http://127.0.0.1:18713/alert.html` whose body runs `alert("check13 test alert")` as it loads. Session `c0d96zgrs`, one call at a time: `browser.find_or_open` that address succeeded, but the tab came back titled "Tab inspection unavailable" at `https://redacted.invalid/` with `inspectionState: inspection_unavailable`, `textUnavailableReason: browser_secret_inspection_unavailable`; `browser.snapshot` failed `browser_secret_inspection_unavailable: [REDACTED] not run. The extension could not check this tab safely...`; `browser.handle_dialog {accept: true}` failed `secret_tainted_command_failed_or_may_have_applied_DO_NOT_retry_without_user_verification`; a second snapshot failed the same way; `browser.close_tab` succeeded. Session `cjktvkpeo` saw the same earlier (its answer and close were sent together, so that run alone was not conclusive). Control: the same server setup on another port with no alert (`http://127.0.0.1:18714/plain.html`, session `cujndl6pd`) opened, read and closed normally. The test Mac Chrome profile has no password filled on that address. Isolation itself held: another session (`cxkna23v3`) was refused that tab with `browser_tab_held_by_another_session` for both snapshot and `handle_dialog`, and its own tab elsewhere worked.
+
+### Root cause (read from source, not confirmed)
+
+The alert opens while `open_tab` loads the page, before any pop-up watch is attached (`acquireDialogWatch` in `resources/browser-extension/background.js` runs for the commands that take a watch; Chrome never reports a pop-up that opened before the debugger enabled Page, as the 28 October pop-ups plan records). The blocked page cannot run the secret-inspection script, so the tab is treated as uncertain and redacted (`browser_secret_inspection_unavailable`), and the failure path for a tab treated as possibly secret-tainted replaces the real error with the fixed `secret_tainted_command_failed_or_may_have_applied...` text (the `targetSecretTainted` branch near `background.js:3007`). So `handle_dialog`'s real reason (no pop-up the gateway saw) is hidden behind a password-protection message.
+
+### Required behaviour and acceptance
+
+A session that opens a page which raises a pop-up while loading is told a pop-up is waiting (as `browser_dialog_open`), not that the tab is password-protected, and can answer it with `browser.handle_dialog`; where that cannot be done, the reason says so plainly and points at the pop-up (for example that a person must answer it on that computer). Acceptance: the same alert-on-load page on a test Mac or PC Chrome: `find_or_open` or the next snapshot reports the pop-up, `handle_dialog {accept: true}` dismisses it, and a following snapshot returns the page text; a page with no pop-up is unchanged.
+
+## LT-1277
+
+### LT-1277 — automatic Plan Queue checker can be a signed-out provider, and the job is set aside
+
+**Status: reproduced on a dev app on 10 December 2026; code repair made 13 December 2026 (unit-tested); confirmed fixed live 14 December 2026 on a test-Mac copy of main. Checks: [live checks](2026-12-13-plan-queue-dec10-defects_plan_livetest_completed.md).**
+
+### Observed behaviour
+
+Dev app on the test Mac (tree `9334b0b8…`), throwaway repository `/tmp/pq-scratch`. On that computer Copilot is installed but
+not signed in (`getStartupCapabilities`: "Copilot isn't signed in"); Claude, Codex, Cursor and OpenCode are ready. The profile's
+`providersExcludedFromAutomation` was `["copilot"]`. Run `619b1769` (one plan, `relax_settings: true`, workers Codex, checkers left
+automatic): the relaxation emptied the exclusion list, and when the worker finished the log showed `Plan queue verifier selected
+{workerProvider: codex, provider: copilot, model: claude-sonnet-4.6}`, then `copilot_account_binding_checked state:
+unauthenticated`, `copilot_account_route_blocked origin: verification, failureCode: profile-unauthenticated` and `Instance
+background init failed` (`p2k243q50`), and the same again a quarter of a second later (`ph1go49i7`). The job went to `parked`,
+`verifier-unreliable`, "the verifier failed: instance entered error", with its branch kept; the run ended `completed`. The same
+sequence was seen on the same copy early on 10 December (run `77352aa7`, two jobs) and not filed then.
+
+### Root cause
+
+Read from source; matches the log. `selectPlanQueueVerifier` (`plan-queue-verifier-select.ts`) filters candidates by installation,
+the automation exclusion list, James's account lists and usage (`verifierUsage` → `planQueueRouteUsage`). For Copilot,
+`planQueueRouteUsage` (`plan-queue-route-usage.ts`) checks only the never-use and use-last tiers and the limit ledger; Copilot is not a
+pooled provider, so the account preview that reports "signed out" for pooled providers never runs. A signed-out Copilot therefore
+looks usable. The sign-in is checked only at spawn (Copilot account binding), where it fails as an ordinary start error rather than
+as `PlanQueueSpawnOutOfUsage`, so the checker path treats it as an unreliable verifier and sets the job aside instead of trying
+the next checker.
+
+### Required behaviour and acceptance
+
+An automatic checker choice skips a provider that cannot start because its account is signed out (as it skips one with no usage),
+and takes the next eligible checker; a checker that fails to start for an account reason does not set the job aside. Acceptance:
+on a computer where Copilot is installed but signed out and another checker is signed in, a run with `relax_settings: true` and
+automatic checkers lands its job with a checker that is not Copilot, and the log shows Copilot passed over with the sign-in
+reason. A unit test covers the selection with a signed-out Copilot.
+
+## LT-1278
+
+### LT-1278 — a job waiting for usage is labelled "Paused" on the Plan Queue page
+
+**Status: reproduced on a dev app on 10 December 2026; code repair made 13 December 2026 (unit-tested); confirmed fixed live 14 December 2026 on a test-Mac copy of main. Checks: [live checks](2026-12-13-plan-queue-dec10-defects_plan_livetest_completed.md).**
+
+### Observed behaviour
+
+Dev app on the test Mac (tree `9334b0b8…`). Run `5f599e20` (one plan) was running; its workers were set to Claude, which had no
+usage left until 11 December. After the job's question was answered it went back to `queued` with the note "Waiting for usage:
+claude has no usage left until 11 Dec, 21:59. Next try at 03:56." The Plan Queue page then showed the run's summary as
+"1 Paused" and the job's state as "Paused", with the waiting note only in its details, while the run itself offered **Pause**
+(it was not paused) and nobody had paused the job.
+
+### Root cause
+
+Read from source. A start that finds no usage holds the job (`holdUnlocked` in `plan-queue-item-flow.ts`, with the
+`usageWaitNote` text), which sets `heldAt`. The page labels every job with `heldAt` as "Paused"
+(`plan-queue-item-list.component.html`, and `planQueueStateCounts` in `plan-queue-run-list.component.ts`), whatever the reason for
+the hold.
+
+### Required behaviour and acceptance
+
+A job held because its provider has no usage, or because no account can start it, is labelled as waiting for usage (or for an
+account), not "Paused", in both the job row and the run's summary; "Paused" stays for James's own pause. Acceptance: with a run's
+workers on a provider with no usage left, the page shows the job as waiting for usage with its next-try time and the summary does
+not say "Paused"; pausing a job by hand still shows "Paused".
+
+## LT-1282
+
+### LT-1282 — one model's spent weekly allowance makes Harness treat all of Claude as having no usage
+
+**Status: reproduced on a dev app on 10 December 2026, and in the source with the same figures; code repair made 13 December 2026 (already fixed on main by the LT-1310 change; regression test added) (unit-tested); confirmed fixed live 15 December 2026 on a test-Mac copy of main, using the live-test quota control. Checks: [live checks](2026-12-13-plan-queue-dec10-defects_plan_livetest_completed.md).**
+
+### Observed behaviour
+
+Dev app on the test Mac (tree `2c37573d…`), throwaway repository `/tmp/pq-scratch`, signed in to Claude (Max plan). The Claude usage
+figures the app read (`quotaGetProvider('claude')`, taken 07:39:06.9 UTC and again 07:54:35 UTC) were: `claude.weekly` "Weekly (all
+models)" 68 of 100, `claude.weekly-fable` "Weekly (Fable)" 100 of 100, `claude.credits` 475 of 5854 USD; no five-hour figure. With
+those figures every Plan Queue start on Claude was refused: triage logged "triage waits for usage … claude (opus[1m]) has no usage
+left until 11 Dec, 22:00" for four runs, and a job routed to Claude (run `bdacc7ed`, plan `hazel`) waited from 06:56:19 with "Waiting
+for usage: claude has no usage left until 11 Dec, 22:00. Next try at …", trying every five minutes. Meanwhile ordinary Claude
+sessions (`opus[1m]`, the parents of every run) answered normally on the same account. After the app was restarted at 07:39:04, the
+job's first try came before the usage figures had been read (the probe was in its rate-limit cool-down), so it started a Claude worker
+(`c8ndvt4ss`, 07:39:06); that worker finished the plan in 28 seconds and the job landed (`a7d59b4`). Once the figures were back
+(07:54:35) the next Claude job (run `3416d545`, plan `juniper`) was refused again with the same message. The earlier 10 December
+Plan Queue live checks recorded the same message, with the same reset time, as a genuine Claude limit; that was very likely this
+defect, but the figures were not recorded then.
+
+### Root cause
+
+Reproduced in the source with the exact figures above (`tsx` against `quotaEvidenceFromSnapshot` and `usageVetoFor`): the result is
+`weeklyPct: 100`, veto `exhausted`; with only the Fable figure removed it is `weeklyPct: 68`, veto none.
+`quotaEvidenceFromSnapshot` (`src/main/providers/account-pool/account-quota-evidence.ts`) takes `weeklyPct` as the highest of every
+window whose id or label says "weekly" (`knownWindowDurationMs`), which includes the per-model windows the Claude probe adds
+(`claude.weekly-opus`, `claude.weekly-sonnet`, and `claude.weekly-<model>` from the `limits` list, here `claude.weekly-fable`).
+`usageVetoFor` (`provider-account-selector.ts`) then returns `exhausted` for any `weeklyPct` of 100. For the plain Claude sign-in the
+Plan Queue reads this through `signInSpent` (`src/main/plan-queue/plan-queue-route-usage.ts`), whose own comment says a model-specific
+window "never stops a whole provider"; the account pool's selector uses the same evidence for pooled Claude accounts.
+
+### Required behaviour and acceptance
+
+A per-model weekly window stops only sessions on that model; the provider-wide decision uses the all-models windows (five-hour and
+"Weekly (all models)"). Acceptance: with "Weekly (all models)" below 100% and one model's weekly window at 100%, a Plan Queue job on
+another Claude model starts at once, and a job on the spent model still waits until that window resets; a unit test covers
+`quotaEvidenceFromSnapshot`/`usageVetoFor` with these figures, and the Plan Queue usage check is tested for both models.
+
+## LT-1286
+
+### LT-1286 — a normal quit can set aside a Plan Queue job whose Codex worker is still on its first turn
+
+**Status: reproduced on a dev app on 10 December 2026 (1 of 3 quits with workers mid-turn); code repair made 13 December 2026 (unit-tested); confirmed fixed live 14 December 2026 on a test-Mac copy of main. Checks: [live checks](2026-12-13-plan-queue-dec10-defects_plan_livetest_completed.md).**
+
+**Live note, 13 December 2026 (test-Mac dev copy, tree `39a49ae4…`, current base).** One normal quit with a Codex worker mid-turn logged the
+same start-up failure line once ("Failed to spawn/initialize CLI", 15:44:27 UTC) and set no job aside: no `worker-error` row, no
+parked checkpoint commit, the job stayed `working`, and after the relaunch `restart-resume` started a new worker on the same branch.
+A second quit, with a checker running, also set nothing aside. This race hit only 1 of 3 quits on 10 December, so two clean quits do
+not close it; it stays "not confirmed live". Evidence: [Plan Queue live test, 13 December restart run](2026-09-18-plan-queue_livetest.md).
+
+### Observed behaviour
+
+Dev app on the test Mac (tree `8436ca07…`), throwaway repository `/tmp/pq-scratch`, Plan Queue check 3 (worker case). Run `2922e0fe`
+(plans `duo-wone`, `duo-wtwo`, Codex workers, `relax_settings` on) had both jobs `working` since 10:43:08 UTC, each worktree holding
+seven new untracked files. At 10:44:35 the copy was stopped normally (`dev-app.js stop`; `app.log` 10:44:38.388 "Shutdown trigger
+observed", `electron-before-quit`). Both workers logged `session-end` at 10:44:38.57, and `InstanceLifecycle` logged "Failed to
+spawn/initialize CLI" twice (10:44:38.572 and .576, 31-character error text). At 10:44:42.933 `duo-wone` went `working → parked`,
+`worker-error`, "worker failed to start: Codex app-server runtime closed", and its files were saved in a checkpoint commit
+`e13c7be` "Plan queue checkpoint: parked: worker-error" on its kept branch; its worktree was removed. `duo-wtwo` stayed `working`; after
+the relaunch it logged `restart-resume` and a new worker whose first message gave "Reason for the resume: the app restarted", and it
+landed. `duo-wone` landed only after a manual Resume. Two earlier quits with two Codex workers mid-turn (10 December, 04:41 and 00:58
+UTC, older trees) resumed both jobs, so this is a race.
+
+Seen again 11 December 2026 (tree `3a6f4d14…`, run `645f67d4`, same recipe, test Mac): both Codex workers logged `session-end` and
+"Failed to spawn/initialize CLI" ×2 at 20:27:44 UTC during the quit, and **both** worktrees held a checkpoint commit "Plan queue
+checkpoint: parked: worker-error" (the park path had run as far as its checkpoint), but the app exited before either job's state
+changed, so both stayed `working`, got `restart-resume` and new workers after the relaunch, and landed. That run lost nothing; the
+only difference from 10 December is how far the shutdown got before the process exited.
+Of the four quits with Codex workers mid-turn on 10 and 11 December, one set a job aside and one reached the checkpoint on two jobs.
+
+### Root cause
+
+By reading, matching the log. A worker's `readyPromise` covers start-up including delivery of the first prompt
+(`instance-lifecycle.ts`, `deliverInitialPromptAfterSpawn` inside `backgroundInit`), so for a Codex worker it is still pending during
+its first turn. The quit closes the Codex app-server, the delivery throws "Codex app-server runtime closed" and `readyPromise` rejects.
+`PlanQueueWorkerSessions.watch` (`plan-queue-worker-sessions.ts`) handles that rejection by calling `deps.failed(…, "worker failed to
+start: …")`, which reaches `PlanQueueItemFlow.onWorkerOutcome` and parks the job `worker-error`. Neither checks
+`tracker.isShuttingDown()`. The LT-701 fix put that check in `PlanQueueInstanceTracker.fail`, and the checker path has its own
+(`plan-queue-checker-spawn.ts`, `if (deps.host.tracker.isShuttingDown())` in its `readyPromise` handler), but the worker path bypasses
+both. Which of the two jobs is caught depends on whether its handler runs before the coordinator's shutdown finishes.
+
+### Required behaviour and acceptance
+
+A worker whose start-up fails because the app is quitting is not a worker failure: the job stays `working` (or `fixing`) for restart
+recovery. Acceptance: a unit test where the tracker is told the app is shutting down and the worker's `readyPromise` then rejects leaves
+the item `working` with no park; live, Plan Queue check 3's worker case with two Codex workers on their first turn resumes both jobs
+after the relaunch, three times in a row.
+
+## LT-1287
+
+### LT-1287 — a Plan Queue worker stopped at a usage limit mid-turn leaves its job "working" indefinitely
+
+**Status: reproduced on a dev app on 10 December 2026; code repair made 13 December 2026 (unit-tested); not yet confirmed live.**
+
+**Repair (13 December 2026).** `PlanQueueInstanceTracker` now listens for `instance:provider-limit-parked` (what the usage-overage stop
+raises after it interrupts the turn) and settles a tracked, unsettled turn as `provider-limit`; `completeTurn` also treats a session whose
+`waitReason` is a `quota-park` as a provider limit, for the case where the interrupted turn goes idle before the park event. The existing
+`provider-limit` handling then takes the job back to `queued` with the usage-wait note, no reminder and no round. Tests: the tracker spec
+(park mid-turn, idle before park, untracked or settled, other wait reasons) and `plan-queue-usage-wait-flow.spec.ts` (outcome to waiting for
+usage). Left to confirm live: a genuine limit hit mid-turn shows "Waiting for usage…" within a minute.
+
+**Second repair (13 December 2026, after verifier round 1).** Two gaps closed, both unit-tested. (1) An idle that beats a failed
+account switch settles the turn as complete before the park exists, and the queue then re-arms the session to send a reminder that a
+held session drops. `PlanQueueInstanceTracker.beginTurn` now settles the re-armed turn as a provider limit when the session is
+already held on a limit (`waitReason` `quota-park`), so a park that came between the idle and the re-arm still reaches the queue
+(tracker spec, two new cases). (2) Repeated mid-turn holds never reached the two-hour move, because a plain wait opens no stretch.
+`PlanQueueUsageWaits.holdAfterLimit` (used by the worker and checker `provider-limit` outcomes) now counts the age of the item's
+run of `worker-usage-limit-hold` rows since its last `usage-moved` row; at two hours it applies the same move as a start that finds no
+usage (`applyUsageMove`, worker route or checker avoid-list) and holds the job with the moving note so the queue starts it at once.
+A job that cannot be moved keeps waiting; the day limit still parks it. Tests: `plan-queue-usage-wait-flow.spec.ts` (worker moved at the
+first limit after two hours; not moved when nothing qualifies; the new provider's first limit starts a fresh stretch; check moved by
+avoiding the provider). Still to confirm live: a genuine limit (a scripted stand-in proves only the direct worker hold).
+
+**Third repair (13 December 2026, after verifier round 3).** Two gaps closed, unit-tested. (1) Holds were counted across finished work:
+a limit before the worker saved a turn still counted at the next round's first limit, so the job moved too early. A role's limits now
+count only after the last move, after James's Pause or Resume (event `usage-wait-cleared`) and after the role last got through (worker:
+`working`/`fixing` to `awaiting-slot`; reviewer: its own accepted verdict call, not a FAIL Harness writes for its own failed checks).
+(2) A start refused for usage after mid-turn holds opened a new two-hour stretch; `limitStretchStart` now counts it from the first of the
+same role's mid-turn limits on the same provider just before. A hold that no longer applies clears nothing. Tests: four cases in `plan-queue-usage-wait-flow.spec.ts`, each failing on the
+round-2 code. Still to confirm live: a genuine limit; none was available on 13 December (every provider in the test copy under its
+allowance at 17:30 UTC).
+
+### Observed behaviour
+
+Dev app on the test Mac (tree `8436ca07…`), Plan Queue check 4. Run `a922887c`, one plan (`yew`), workers Claude `claude-fable-5-1`,
+whose weekly allowance was genuinely spent ("Weekly (Fable)" 100 of 100, resets 11 December 22:00 UTC). The job waited for usage from
+10:17:19 UTC. After the 10:47 relaunch its first try came before the usage figures were read (the LT-1282 restart case), so at 10:47:58
+it closed the waiting stretch (`usage-wait`, `waitedMs` 1838761) and started worker `cu0fxkxb3` on that model. Nine seconds later the
+worker had written one line ("I'll read the plan and check what's already committed on the branch before continuing.") and called one
+tool when Claude reported the limit: `InterruptRespawn` "Interrupt requested" (`origin: usage-overage`), `InstanceProviderLimitHandler`
+"Holding regular session on provider limit until window reset (auto-resume off)" (`resumeAt` 11 December 22:00), and the system notice
+"Your Claude account has used its weekly allowance. It resets on Friday 11 December at 22:00 … This session is on hold until the
+allowance resets." The queue then logged the round's activity and sent "Plan Queue reminder 1 of 2: your turn ended without a recorded
+report…", which `InstanceCommunication` did not deliver ("Skipped adapter dispatch because the provider has an active known limit").
+From 10:48:07 until the next quit at 10:54:50 the job stayed `working`, `detail` null, round 0, with no usage wait and no history row;
+the two-hour move to another provider could not apply because no waiting stretch was open. Only the restart put it back into a usage
+wait (10:56:30, "Waiting for usage: claude (claude-fable-5-1) has no usage left until 11 Dec, 22:00. Next try at 11:01.").
+
+### Root cause
+
+By reading. `PlanQueueInstanceTracker.completeTurn` classifies a provider limit only from the worker's final assistant text
+(`classifyFinalOutputProviderLimit(tracking.lastAssistantOutput)`). Here the limit came as usage-overage telemetry; Harness stopped the
+session and added a system notice, so the final assistant text was ordinary and the turn settled as `turn-complete`.
+`PlanQueueWorkerReports.afterTurn` then sends a reminder through `sendInput`, and `InstanceCommunication.sendInput` returns without
+error when `shouldSkipKnownProviderLimitDispatch` is true, so the queue believes the reminder was sent and waits for a turn that never
+comes. With auto-resume off, nothing is due to wake the held session at the reset either.
+
+### Required behaviour and acceptance
+
+A worker (or checker) that Harness stops or holds for a known provider limit is a provider limit for the queue, whatever the final text:
+the job goes back to `queued` with the usage-wait note, opens or continues its waiting stretch (so the two-hour move applies), is not
+counted as a round and is not sent a reminder. Acceptance: a unit test where the session is held on a known limit after an ordinary
+final message produces the provider-limit outcome and a usage wait; live, a queue worker that hits a genuine limit mid-turn shows
+"Waiting for usage…" within a minute and later starts again or moves.
+
+## LT-1289
+
+### LT-1289 — a job moved to another provider is recorded with the run's old model
+
+**Status: reproduced on a dev app on 10 December 2026; code repair made 13 December 2026 (unit-tested); confirmed fixed live 14 December 2026 on a test-Mac copy of main. Checks: [live checks](2026-12-13-plan-queue-dec10-defects_plan_livetest_completed.md).**
+
+### Observed behaviour
+
+Dev app on the test Mac (tree `8436ca07…`), Plan Queue check 4, run `a922887c` (workers Claude `claude-fable-5-1`). At 12:58:28 UTC
+the job moved ("Moved from claude to codex after waiting for usage") and at 12:58:29.599 its history recorded `session-start`
+`{"role":"worker","instanceId":"x1baw8adl","provider":"codex","model":"claude-fable-5-1"}`. The session itself was Codex
+`gpt-5.6-sol` (`listInstances`), did the work and landed. Codex workers started without a move record `model: null` in the same field.
+
+### Root cause
+
+`PlanQueueItemFlow` records the worker's start with `started?.currentModel ?? run.workerModel` (`plan-queue-item-flow.ts`, the
+`recordSessionStart` call after `createInstance`). A Codex session has no `currentModel` yet at that point, so the run's worker model is
+used, and after a move (`item.usageMove.worker`) that model belongs to the provider the job moved off.
+
+### Required behaviour and acceptance
+
+The start record names the model the worker was actually routed to (the move's choice, else the run's choice for that provider), or
+null when it is not known yet; never another provider's model. Acceptance: a unit test where a job with `usageMove.worker` `{ provider:
+'codex' }` starts in a run whose worker model is a Claude model records `model` null or the Codex model.
 
 ## LT-1320
 
@@ -19279,6 +19898,30 @@ Dev copy on the test Mac, window 800 x 600 CSS pixels (the `minWidth`/`minHeight
 
 Every control of the banner is visible and clickable at 800 x 600, for a request that shows the confirmation box and the duration list. Check on a rebuilt copy at 800, 1024 and 1280 wide.
 
+
+## LT-1327
+
+### LT-1327: an account whose Fable allowance is spent keeps losing Opus sessions to another account
+
+**Status: open; reproduced live 13 December 2026; fixed in the working tree, spec-tested; the live re-check needs a rebuilt and restarted Harness. Priority P2.** Follows LT-1310 and the 11 December telemetry fix (`6ada2b34d`), which stopped the usage bars and spare time treating a spent Fable allowance as the account's week, but left this path.
+
+### Observed behaviour
+
+Home base, 13 December 2026, 01:17:24 and 01:18:18 (app.log): two Claude sessions on ClaudeComTech set to `opus` (`cgzg2dtc6`, `c47fm5r33`) were moved to ClaudeAdapt-IT within three seconds of a new user message, with no limit message from Claude in that turn (`account_failover_performed`, `handoffKind: failover`, `resumeAt` 15 December 00:00). The durable ledger (`rlm/rlm.db` `provider_limit_events`) held `claude | opus | claudecomtech-7e12 | detected 8 Dec 03:45 | resume 15 Dec 00:00 | usage-overage | ca5642ivi`. That session's cost rows show it was set to `opus` but billed mostly Fable (`claude-fable-5-2` 95 entries, $575; `claude-opus-5-5` $56), so the 8 December stop was Fable's allowance running out, saved against the session's model. The account's all-models week still had room.
+
+### Root cause
+
+Every send runs `maybeParkKnown` (`instance-provider-limit-handler.ts`): the ledger's active `opus` row is found, and `clearLimitLiftedSinceRecorded` (`provider-limit-lift.ts`) only clears it when newer usage evidence says the account can run (`evidenceLiftsPark` needs `usable === true`). For Claude that verdict comes from `claudeUsageAccess` (`claude-usage-endpoint-probe.ts`), which returns null whenever any model-scoped window is full, and the lift check read the evidence without the session's model. With Fable at 100% for the rest of the week the row could never clear, so every Opus turn on the account switched away. Failover target selection (`account-failover-selection.ts`, `loop-account-failover.ts`) also read usage without the model, so the same account was never chosen as a target for Opus either.
+
+### Fix (working tree, 13 December 2026)
+
+`claudeUsageAccess(windows, model)` counts, for a named model, only the windows that apply to it (`weeklyWindowAppliesTo`, the rule account selection and spare time already use); a complete usage reply where only one model's window is full now stores an unknown verdict (`{ ordinaryUsageAllowed: null }`) instead of none, and `claudeAccessAfterFullWindow` keeps the probe's time on it when a live event fills a model window. `usageAccessForModel` (`account-quota-evidence.ts`) works the verdict out again for a named model from that unknown verdict, dated by the usage reply (`observedAt`), not by later live updates merged into the snapshot, so a stop recorded after the reply is never cleared by it. Used by `quotaEvidenceFromSnapshot` (pre-send lift, account selection, both failover selections, which now pass the model) and by `snapshotShowsLimitLifted` (the parked session's early-resume probe now passes its model). No model: unchanged. A Fable session's failover now also passes over accounts whose Fable allowance is spent. Specs: `provider-limit-lift.spec.ts` (new; the Opus lift fails with the fix removed, and the merged live-update case fails with the old dating), `account-quota-evidence.spec.ts`, `claude-usage-endpoint-probe.spec.ts`, `account-telemetry-bridge.spec.ts`, and model-passing cases in `account-failover-coordinator.spec.ts` (selection and the failed re-check fallback), `loop-account-failover.spec.ts` and `instance-provider-limit-handler.spec.ts` (early resume); each fails when its model argument is removed.
+
+Known limits, accepted (independent review round 2): the early-resume probe checks no dates, so a failed usage check that falls back to the last good reading can resume a parked Opus session on figures from before the park (the same gap already existed for an "allowed" reading; a wrong resume costs one refused turn per 3-minute probe). An Opus lift also clears the account's no-model stop row (`clearActive` with a model deletes `model = ''` rows), which a no-model session re-records on its next refusal. A session saved as Opus that really runs Fable (subagents, or a model switched inside the session) is let through after each usage reading and stopped once more by Fable; while parked that can repeat at each 3-minute early-resume probe. The resume reconciler after a restart (`provider-limit-resume-reconciler.ts`) still judges without a model, so after a restart a parked Opus session waits for the recorded reset. The phone's usage freshness for a Fable-spent account now dates from the last usage reading, as it already did for healthy accounts. The stale 8 December `opus` row was deleted by hand on 13 December so ClaudeComTech is used again before the rebuild. Independent review round 1 failed on the dating; round 2 on missing model-passing tests (both fixed above).
+
+### Required behaviour and acceptance
+
+A spent allowance for one model never moves or holds sessions on another model. Live: on the rebuilt app, with ClaudeComTech's Fable allowance spent and the 8 December `opus` row still in the ledger, send a turn in an Opus session on ClaudeComTech after the usage figures have refreshed; it stays on ClaudeComTech, app.log shows "Provider reports usage available since the recorded limit; cleared the stale gate and sending", and the `opus` row is gone from `provider_limit_events`.
 <a id="lt-1331"></a>
 
 ## LT-1331: Resume after a restart reopens sessions with auto-approve switched off
