@@ -3,8 +3,8 @@
  *
  * `chooseUsageMove` picks the worker's new route; `applyUsageMove` saves it (`usageMove`), writes the `usage-moved`
  * line in the job's history and gives the note the job is held with. A check that waits is not moved to a new worker
- * route: its review stays off the provider that ran out (`usageMove.avoidCheckers`, read by `verifierSelectInput`).
- * A job that cannot be moved keeps waiting, and one waiting for an account is named once.
+ * route: its review stays off the provider that ran out (`usageMove.avoidCheckers`, read by `verifierSelectInput`), and only
+ * when a reviewer with usage takes it over. A job that cannot be moved keeps waiting, and one waiting for an account is named once.
  */
 import type { PlanQueueRouteChoice } from '@contracts/schemas/plan-queue';
 import { canRunLinearTickets, isLinearRunSession } from '../../shared/utils/linear-run-session';
@@ -23,6 +23,7 @@ import { defaultPlanQueueRoutingDeps } from './plan-queue-routing';
 import { usageMoveNote } from './plan-queue-run-hold';
 import type { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
 import { USAGE_MOVED, USAGE_WAIT_ACCOUNT_NONE } from './plan-queue-timings';
+import type { VerifierChoice } from './plan-queue-verifier-select';
 import type { PlanQueueItem, PlanQueueRun } from './plan-queue.types';
 import { workSourceFor } from './plan-queue-work-sources';
 
@@ -88,12 +89,22 @@ export async function chooseUsageMove(input: UsageMoveInput): Promise<PlanQueueR
     if (!found.usable) continue;
     const review = await host.selectVerifier(verifierSelectInput(host, run, { ...item, workerInstanceId: null, workerProvider: provider, workerModel: choice.model }));
     if (!review.ok) continue;
-    const reviewer = await usage({ provider: review.choice.provider, ...(review.choice.modelOverride ? { model: review.choice.modelOverride } : {}) }, 'verification',
-      { allowLast: true, workingDirectory: folder, ...(run.config.capabilityRepairAccountRules ? { accountRules: run.config.capabilityRepairAccountRules } : {}) });
-    if (reviewer.usable) return choice;
+    if (await reviewerHasUsage(usage, run, folder, review.choice)) return choice;
     fallback ??= choice;
   }
   return fallback;
+}
+
+/**
+ * True when the chosen reviewer has usage now, asked the way a move's worker is (use-last accounts allowed, in the job's
+ * folder), on the accounts its session would be limited to (`spawnQueueChecker` passes the same ones).
+ */
+async function reviewerHasUsage(usage: PlanQueueRouteUsageCheck, run: PlanQueueRun, folder: string, reviewer: VerifierChoice): Promise<boolean> {
+  const found = await usage({ provider: reviewer.provider, ...(reviewer.modelOverride ? { model: reviewer.modelOverride } : {}),
+    ...(reviewer.accountProfileIds?.length ? { accountProfileIds: reviewer.accountProfileIds } : {}),
+    ...(reviewer.copilotProfileId ? { copilotProfileId: reviewer.copilotProfileId } : {}) }, 'verification',
+    { allowLast: true, workingDirectory: folder, ...(run.config.capabilityRepairAccountRules ? { accountRules: run.config.capabilityRepairAccountRules } : {}) });
+  return found.usable;
 }
 
 /** The test a session of that provider makes when it is created for a Linear ticket, made before the move is saved. */
@@ -152,9 +163,14 @@ async function moveWorker(host: UsageMoveHost, run: PlanQueueRun, item: PlanQueu
   return canonicalProvider(choice.provider);
 }
 
+/**
+ * A check moves only to a reviewer with usage now. The selector falls back to one without usage, and a move there would be
+ * refused at its start while keeping the review off `from` for good, even after `from`'s usage returns.
+ */
 async function moveCheck(host: UsageMoveHost, run: PlanQueueRun, item: PlanQueueItem, from: string): Promise<string | null> {
   const review = await host.selectVerifier(verifierSelectInput(host, run, item, [from]));
   if (!review.ok) return null;
+  if (!await reviewerHasUsage(host.routing?.routeUsage ?? defaultPlanQueueRouteUsage(), run, item.worktreePath ?? run.workspaceCwd, review.choice)) return null;
   host.save({ ...host.getItem(item.id), usageMove: { ...item.usageMove, avoidCheckers: [...new Set([...(item.usageMove?.avoidCheckers ?? []), from])] } });
   return review.choice.provider;
 }

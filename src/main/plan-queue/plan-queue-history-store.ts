@@ -94,6 +94,9 @@ export interface PlanQueueTriageDecision {
 const DETAIL_HEAD_LIMIT = 500;
 
 export type DirectChangeFingerprintKind = 'found' | 'approved';
+
+/** One stretch of waiting for usage at starts (`usageStretches`). */
+export interface PlanQueueUsageStretch { startedAt: number; endedAt: number | null; source: string | null }
 export const DIRECT_CHANGE_EVENTS: Record<DirectChangeFingerprintKind, string> = {
   found: 'direct-change-found',
   approved: 'direct-change-approved',
@@ -269,11 +272,12 @@ export class PlanQueueHistoryStore {
 
   /**
    * The item's open stretch of waiting for usage, or null. `startedAt` is its newest `usage-wait-began` row that no
-   * `usage-wait` row follows; `lastResetAt` is the newest `usage-wait-reset` row after that, or null. Everything goes by
+   * `usage-wait` row follows; `lastResetAt` is the newest `usage-wait-reset` row after that, or null; `source` is whose
+   * wait it is (`usage-wait-source`), or null for a stretch opened before stretches recorded one. Everything goes by
    * `rowid`, never `at`, as `listVerdicts` does: the wall clock can step back. Timing rows are left out of `listEvents`,
    * so a stretch cannot be read from it.
    */
-  openUsageStretchAt(itemId: string): { startedAt: number; lastResetAt: number | null } | null {
+  openUsageStretchAt(itemId: string): { startedAt: number; lastResetAt: number | null; source: string | null } | null {
     const began = this.db.prepare(`SELECT rowid AS seq, at FROM plan_queue_item_events WHERE item_id = ? AND reason = ?
       ORDER BY rowid DESC LIMIT 1`).get<{ seq: number; at: number }>(itemId, USAGE_WAIT_BEGAN);
     if (!began) return null;
@@ -282,7 +286,31 @@ export class PlanQueueHistoryStore {
     if (rowAfter(TIMING_REASONS.usageWait)) return null;
     const reset = rowAfter(TIMING_REASONS.usageWaitReset);
     const resetAt = reset?.detail_head ? (JSON.parse(reset.detail_head) as { resetAt?: unknown }).resetAt : null;
-    return { startedAt: began.at, lastResetAt: typeof resetAt === 'number' ? resetAt : null };
+    const sourceRow = rowAfter(TIMING_REASONS.usageWaitSource);
+    const source = sourceRow?.detail_head ? (JSON.parse(sourceRow.detail_head) as { source?: unknown }).source : null;
+    return { startedAt: began.at, lastResetAt: typeof resetAt === 'number' ? resetAt : null, source: typeof source === 'string' ? source : null };
+  }
+
+  /**
+   * The item's stretches of waiting for usage at starts, newest first: `startedAt` is a `usage-wait-began` row, `endedAt`
+   * the first `usage-wait` row after it (null while it is open), and `source` the first `usage-wait-source` row between the
+   * two (null when it has none). In `rowid` order, as `openUsageStretchAt` reads them.
+   */
+  usageStretches(itemId: string): PlanQueueUsageStretch[] {
+    const rows = this.db.prepare(`SELECT reason, at, detail_head FROM plan_queue_item_events WHERE item_id = ? AND reason IN (?, ?, ?)
+      ORDER BY rowid DESC LIMIT 1000`).all<{ reason: string; at: number; detail_head: string | null }>(itemId, USAGE_WAIT_BEGAN, TIMING_REASONS.usageWait, TIMING_REASONS.usageWaitSource).reverse();
+    const stretches: PlanQueueUsageStretch[] = [];
+    let open: PlanQueueUsageStretch | null = null;
+    for (const row of rows) {
+      if (row.reason === USAGE_WAIT_BEGAN) stretches.push(open = { startedAt: row.at, endedAt: null, source: null });
+      else if (!open) continue;
+      else if (row.reason === TIMING_REASONS.usageWait) { open.endedAt = row.at; open = null; }
+      else if (open.source === null && row.detail_head) {
+        const source = (JSON.parse(row.detail_head) as { source?: unknown }).source;
+        if (typeof source === 'string') open.source = source;
+      }
+    }
+    return stretches.reverse();
   }
 
   /** True when the item has a row with this reason after its latest `usage-wait-began` row. By `rowid`, with no row limit. */

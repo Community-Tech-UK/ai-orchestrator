@@ -27,7 +27,7 @@ import type { ProviderId, ProviderQuotaSnapshot } from '../../shared/types/provi
 import type { CliType } from '../cli/cli-detection';
 import { COPILOT_RATE_LIMIT_SOURCE } from '../cli/copilot-limit-messages';
 import { getSettingsManager } from '../core/config/settings-manager';
-import { getProviderLimitLedgerPort, type ProviderLimitLedgerPort } from '../core/system/provider-limit-ledger';
+import { getProviderLimitLedgerPort, isAssumedProviderLimit, type ProviderLimitLedgerPort } from '../core/system/provider-limit-ledger';
 import { clearElapsedQuotaWindows, getProviderQuotaService } from '../core/system/provider-quota-service';
 import { instanceProviderLimitScope } from '../instance/instance-provider-limit-scope';
 import { ModelSelectionResolver } from '../instance/lifecycle/model-selection-resolver';
@@ -126,7 +126,8 @@ export async function planQueueRouteUsage(
     if (scope.quotaApplies && !quotaBlind && evidenceLiftsPark(deps.quotaEvidence(provider, scope.accountProfileId, model), since, { allowCredits: false })) {
       return { usable: true, resumeAt: null };
     }
-    return { usable: false, resumeAt: active.resumeAt };
+    // An hour Harness only guessed is no reset: planning by it would put off a move for nothing.
+    return { usable: false, resumeAt: isAssumedProviderLimit(active.source) ? null : active.resumeAt };
   };
   // OpenCode accounts apply only to MiMo Token Plan models, exactly as at spawn.
   if (!isPooledProvider(provider) || (provider === 'opencode' && !isLogicalMiMoModel(model))) {

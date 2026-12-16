@@ -219,7 +219,7 @@ describe('a stretch of waiting for usage', () => {
     const { store, write } = seed();
     expect(store.history.openUsageStretchAt('job')).toBeNull();
     write('usage-wait-began', null, 5_000);
-    expect(store.history.openUsageStretchAt('job')).toEqual({ startedAt: 5_000, lastResetAt: null });
+    expect(store.history.openUsageStretchAt('job')).toEqual({ startedAt: 5_000, lastResetAt: null, source: null });
     write('usage-wait', { kind: 'worker', waitedMs: 10 }, 6_000);
     expect(store.history.openUsageStretchAt('job')).toBeNull();
   });
@@ -229,10 +229,40 @@ describe('a stretch of waiting for usage', () => {
     write('usage-wait-began', null, 5_000);
     write('usage-wait-reset', { resetAt: 7_000 }, 9_000);
     write('usage-wait-reset', { resetAt: 9_999 }, 8_000); // the clock stepped back: still the newest row
-    expect(store.history.openUsageStretchAt('job')).toEqual({ startedAt: 5_000, lastResetAt: 9_999 });
+    expect(store.history.openUsageStretchAt('job')).toEqual({ startedAt: 5_000, lastResetAt: 9_999, source: null });
     write('usage-wait', { kind: 'worker', waitedMs: 1 }, 10_000);
     write('usage-wait-began', null, 11_000);
-    expect(store.history.openUsageStretchAt('job')).toEqual({ startedAt: 11_000, lastResetAt: null });
+    expect(store.history.openUsageStretchAt('job')).toEqual({ startedAt: 11_000, lastResetAt: null, source: null });
+  });
+
+  it('gives whose wait the open stretch is from its hidden source row, and none for the next stretch', () => {
+    const { store, write } = seed();
+    write('usage-wait-began', null, 5_000);
+    write('usage-wait-source', { source: 'check:claude' }, 5_000);
+    expect(store.history.openUsageStretchAt('job')).toEqual({ startedAt: 5_000, lastResetAt: null, source: 'check:claude' });
+    expect(store.history.listEvents('job').some(event => event.reason === 'usage-wait-source')).toBe(false);
+    write('usage-wait', { kind: 'check', waitedMs: 1 }, 6_000);
+    write('usage-wait-began', null, 7_000);
+    expect(store.history.openUsageStretchAt('job')).toEqual({ startedAt: 7_000, lastResetAt: null, source: null });
+  });
+
+  it('lists every stretch newest first with its end and source, a source only from its own stretch, and a mid-turn wait row in none', () => {
+    const { store, write } = seed();
+    expect(store.history.usageStretches('job')).toEqual([]);
+    write('usage-wait', { kind: 'worker', waitedMs: 1 }, 1_000); // a limit mid-turn: no stretch open
+    write('usage-wait-began', null, 2_000);
+    write('usage-wait-source', { source: 'worker:claude' }, 2_000);
+    write('usage-wait', { kind: 'worker', waitedMs: 1 }, 3_000);
+    write('usage-wait-began', null, 4_000); // saved before stretches named their source
+    write('usage-wait', { kind: 'worker', waitedMs: 1 }, 5_000);
+    write('usage-wait-source', { source: 'check:codex' }, 6_000); // after the close: belongs to no stretch
+    write('usage-wait-began', null, 7_000);
+    write('usage-wait-source', { source: 'check:codex' }, 7_000);
+    expect(store.history.usageStretches('job')).toEqual([
+      { startedAt: 7_000, endedAt: null, source: 'check:codex' },
+      { startedAt: 4_000, endedAt: 5_000, source: null },
+      { startedAt: 2_000, endedAt: 3_000, source: 'worker:claude' },
+    ]);
   });
 
   it('finds a named event after the stretch began however many state rows follow, and not in the next stretch', () => {

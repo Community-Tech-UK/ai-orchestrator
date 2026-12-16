@@ -3,8 +3,9 @@ import { AutomationEarlyEvents, authorizeCompletion, isReceiptCurrent } from './
 import { automationInvocations } from './automation-invocation-context';
 import { markAutomationDelivery } from './automation-delivery-audit';
 import { AutomationDispatchDeadline } from './automation-dispatch-deadline';
-import { completedAutomationTurnError, failedInstanceReason, mayBeUsageLimitError, reconcileAutomationInstance, settleTurnEndedOnLimit } from './automation-runner-reconcile';
+import { completedAutomationTurnError, failedInstanceReason, reconcileAutomationInstance, settleTurnEndedOnLimit } from './automation-runner-reconcile';
 import { providerLimitParkedRunError } from './automation-run-provider-limit';
+import { mayBeUsageLimitError } from '../cli/final-output-provider-limit';
 import { ACCOUNT_RESEND_FAILED, PROVIDER_LIMIT_ERROR_PREFIX, isProviderLimitRunError } from '../../shared/copy/automation-failure-copy';
 import { RESTART_INTERRUPTION } from './automation-restart-retry';
 import { AutomationRunLimits, TOKEN_CAP_STOP_REASON } from './automation-run-limits';
@@ -669,10 +670,11 @@ export class AutomationRunner {
    * before the run's time limit, end the run now as a provider-limit stop (never
    * retried) and stop the session, which also cancels its scheduled resume.
    */
-  private endRunHeldOnLimit({ instanceId, provider, resumeAt, autoResume }: ProviderLimitParkedEvent): void {
+  private endRunHeldOnLimit({ instanceId, provider, resumeAt, autoResume, assumedReset }: ProviderLimitParkedEvent): void {
     const deadline = this.limits?.deadlineFor(instanceId);
     if (autoResume && deadline !== undefined && resumeAt < deadline) return;
-    this.limits?.stopWith(instanceId, providerLimitParkedRunError(provider, resumeAt));
+    // A guessed hour is when the hold ends, not a reset time to report.
+    this.limits?.stopWith(instanceId, providerLimitParkedRunError(provider, assumedReset ? null : resumeAt));
   }
 
   private handleInstanceRemoved(instanceId: string): void {
@@ -733,8 +735,8 @@ export class AutomationRunner {
     reconcileAutomationInstance(instance, tracking,
       (reason, options) => this.failTrackedInstance(instance.id, reason, options),
       () => this.finishCompletedTurn(instance.id),
-      (provider, resumeAt) => this.endRunHeldOnLimit({ instanceId: instance.id, provider: provider as ProviderLimitParkedEvent['provider'],
-        resumeAt, autoResume: getInstanceProviderLimitHandler().willAutoResume(instance.id) }));
+      (provider, resumeAt, assumedReset) => this.endRunHeldOnLimit({ instanceId: instance.id, provider: provider as ProviderLimitParkedEvent['provider'],
+        resumeAt, autoResume: getInstanceProviderLimitHandler().willAutoResume(instance.id), assumedReset }));
   }
 
   private completeTrackedInstance(

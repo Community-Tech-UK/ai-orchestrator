@@ -1,6 +1,6 @@
 import type { InstanceProvider, InstanceWaitReason } from '../../shared/types/instance.types';
 import type { ProviderId, ProviderQuotaSnapshot } from '../../shared/types/provider-quota.types';
-import type { ProviderLimitLedger } from '../core/system/provider-limit-ledger';
+import { isAssumedProviderLimit, isUsageOverageLimit, type ProviderLimitLedger } from '../core/system/provider-limit-ledger';
 import { getLogger } from '../logging/logger';
 import { getWorkAdmission } from '../work-admission/work-admission';
 import { globalPauseHoldsAutomaticInput } from '../global-pause/global-pause-service';
@@ -49,8 +49,8 @@ export const ASSUMED_ACCOUNT_LIMIT_MS = 60 * 60_000;
 
 export type ProviderLimitTurnOutcome = 'parked' | 'already-parked' | 'skipped' | 'switching-account';
 
-/** One successful provider-limit park; InstanceManager re-emits it as `instance:provider-limit-parked`. */
-export interface ProviderLimitParkedEvent { instanceId: string; provider: ProviderId; resumeAt: number; autoResume: boolean }
+/** One provider-limit park, re-emitted as `instance:provider-limit-parked`. `assumedReset`: `resumeAt` is a guessed hold, not a reset. */
+export interface ProviderLimitParkedEvent { instanceId: string; provider: ProviderId; resumeAt: number; autoResume: boolean; assumedReset: boolean }
 
 export interface InstanceProviderLimitHandlerDeps {
   /** Feature gate — regular-session auto-resume is opt-in (default OFF). */
@@ -228,7 +228,7 @@ export class InstanceProviderLimitHandler {
       ...scope.ledgerOptions,
       now,
     }) ?? null;
-    const effectiveParams = knownLimit?.source === 'usage-overage' ? { ...params, allowCredits: false } : params;
+    const effectiveParams = knownLimit && isUsageOverageLimit(knownLimit.source) ? { ...params, allowCredits: false } : params;
     const snapshotResumeAt = deriveProviderLimitResumeFromSnapshot(
       scope.quotaApplies && !params.quotaBlind ? deps.getQuotaSnapshot(providerId, accountProfileId) : null,
     );
@@ -269,7 +269,7 @@ export class InstanceProviderLimitHandler {
     // that could not switch always has something to resume it.
     const parkAt = resumeAt ?? assumedResumeAt;
     // An hour guessed for an unknown reset is a holding time, never a reset the user may be told about.
-    const holdOptions = { forceHold: effectiveParams.allowCredits === false, assumedReset: detectedResumeAt === null && (knownLimit === null || knownLimit.source === 'provider-limit-assumed') };
+    const holdOptions = { forceHold: effectiveParams.allowCredits === false, assumedReset: detectedResumeAt === null && (knownLimit === null || isAssumedProviderLimit(knownLimit.source)) };
     if (failoverParams && failoverPlan?.kind === 'switch') {
       this.startAccountFailover(failoverParams, effectiveParams, providerId, parkAt, holdOptions);
       return 'switching-account';
@@ -300,7 +300,7 @@ export class InstanceProviderLimitHandler {
     const stop = resolveUsageLimitStop(deps, params, ASSUMED_ACCOUNT_LIMIT_MS);
     if (!stop) return 'skipped';
     // resolveUsageLimitStop guesses an hour when no source knows the reset; that guess is not a time to tell the user.
-    const holdOptions = { forceHold: true, assumedReset: Math.abs(stop.resumeAt - Date.now() - ASSUMED_ACCOUNT_LIMIT_MS) < 2_000 };
+    const holdOptions = { forceHold: true, assumedReset: stop.assumedReset };
     const failoverParams = this.failoverParams(stop.params, stop.params.accountProfileId ?? null, stop.resumeAt);
     const continuation = failoverParams ? {
       ...failoverParams,
@@ -362,7 +362,7 @@ export class InstanceProviderLimitHandler {
     const noLimit = (next: MaybeParkKnownParams): ProviderLimitTurnOutcome => opts?.preemptive === false
       ? 'skipped' : this.maybeSwitchPreemptively(next, providerId, accountProfileId);
     if (!knownLimit) return noLimit(params);
-    const effectiveParams = knownLimit.source === 'usage-overage' ? { ...params, allowCredits: false } : params;
+    const effectiveParams = isUsageOverageLimit(knownLimit.source) ? { ...params, allowCredits: false } : params;
     const quotaBlind = params.quotaBlind || (providerId === 'copilot' && knownLimit.source === COPILOT_RATE_LIMIT_SOURCE);
     if (scope.quotaApplies && !quotaBlind && this.clearLimitLiftedSinceRecorded(effectiveParams, providerId, accountProfileId)) {
       return noLimit(effectiveParams);
@@ -372,7 +372,7 @@ export class InstanceProviderLimitHandler {
     // may not be: switch before sending instead of holding the turn.
     const failoverParams = this.failoverParams(effectiveParams, accountProfileId, knownLimit.resumeAt);
     const plan = failoverParams ? deps.accountFailover?.plan(failoverParams) : undefined;
-    const holdOptions = { forceHold: true, assumedReset: knownLimit.source === 'provider-limit-assumed' };
+    const holdOptions = { forceHold: true, assumedReset: isAssumedProviderLimit(knownLimit.source) };
     if (failoverParams && plan?.kind === 'switch') {
       this.startAccountFailover(failoverParams, effectiveParams, providerId, knownLimit.resumeAt, holdOptions);
       return 'switching-account';
@@ -589,11 +589,7 @@ export class InstanceProviderLimitHandler {
     // A fresh park re-opens the instance to a later resume.
     this.lastResumeAt.delete(params.instanceId);
 
-    deps.setWaitReason(params.instanceId, {
-      kind: 'quota-park',
-      provider: providerId,
-      resumeAt,
-    });
+    deps.setWaitReason(params.instanceId, { kind: 'quota-park', provider: providerId, resumeAt, ...(opts?.assumedReset ? { assumedReset: true as const } : {}) });
 
     const identifiers = deps.getThreadIdentifiers?.(params.instanceId) ?? null;
 
@@ -617,7 +613,7 @@ export class InstanceProviderLimitHandler {
       this.parked.set(params.instanceId, {
         cancel,
         resumePrompt: params.resumePrompt,
-        stopEarlyResumeProbe: params.quotaBlind ? () => undefined : this.startEarlyResumeProbe(params, providerId, resumeAt, params.accountProfileId ?? null),
+        stopEarlyResumeProbe: params.quotaBlind ? () => undefined : this.startEarlyResumeProbe(params, providerId, resumeAt, params.accountProfileId ?? null, opts?.assumedReset === true),
       });
     } else {
       // Hold-only park (auto-resume off): no unattended re-send and no
@@ -682,7 +678,7 @@ export class InstanceProviderLimitHandler {
     });
     // WS7 Phase B: let the wiring offer a provider switch for long parks.
     try {
-      deps.onParked?.({ instanceId: params.instanceId, provider: providerId, resumeAt, autoResume: autoResuming });
+      deps.onParked?.({ instanceId: params.instanceId, provider: providerId, resumeAt, autoResume: autoResuming, assumedReset: opts?.assumedReset === true });
     } catch {
       // best-effort — the offer must never affect the park itself
     }
@@ -932,6 +928,7 @@ export class InstanceProviderLimitHandler {
     providerId: ProviderId,
     resumeAt: number,
     accountProfileId: string | null,
+    assumedReset: boolean,
   ): () => void {
     const deps = this.deps;
     const probe = deps?.probeQuotaSnapshot;
@@ -963,7 +960,7 @@ export class InstanceProviderLimitHandler {
           instanceId,
           provider: providerId,
         });
-        this.startAccountFailover(failoverParams, params, providerId, resumeAt, { forceHold: params.allowCredits === false });
+        this.startAccountFailover(failoverParams, params, providerId, resumeAt, { forceHold: params.allowCredits === false, assumedReset });
         inFlight = false;
         return;
       }

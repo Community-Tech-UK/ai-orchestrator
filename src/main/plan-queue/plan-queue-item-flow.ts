@@ -9,12 +9,12 @@ import { recordQueueRestart } from './plan-queue-restart-progress';
 import { PARK_ON_REPEATED_FINDING, repeatedFindingIds } from './plan-queue-progress';
 import { selectCurrentQueueVerifier } from './plan-queue-checker-routing';
 import { workerModelRoutedTo } from './plan-queue-routing';
-import { holdItem, isHoldNote, parkAfterVerifierRestoreFailure, PlanQueueSpawnRunPaused, resumeReason, restoreVerifierTree, usageWaitNote } from './plan-queue-run-hold';
+import { holdItem, isHoldNote, parkAfterVerifierRestoreFailure, PlanQueueSpawnRunPaused, resumeReason, restoreVerifierTree } from './plan-queue-run-hold';
 import { PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
 import { holdTicketJob, resumeWithSource, ticketNotReady } from './plan-queue-ticket-hold';
 import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
-import { PlanQueueUsageWaits, takeUsageHold } from './plan-queue-usage-wait';
+import { PlanQueueUsageWaits } from './plan-queue-usage-wait';
 import { recordItemTiming, recordSessionEnd, recordSessionStart, TIMING_REASONS } from './plan-queue-timings';
 import { PlanQueueSpawnStoppedByUser } from './plan-queue-user-close';
 import { remindUnattendedWorker } from './plan-queue-routine-clarification';
@@ -284,11 +284,12 @@ export class PlanQueueItemFlow {
     if (!stillHeld) this.verification.cancel(itemId);
     if (!stillHeld) this.landing.cancel(itemId);
     return this.withItemLock(itemId, async () => {
-      // Under the lock, so a usage wait recorded by a spawn still in flight is cleared too.
-      this.usageWaits.clear(itemId);
       const item = this.host.getItem(itemId);
       if (stillHeld && !stillHeld(item)) return;
-      await this.holdUnlocked(item, reason);
+      // Under the lock, so a usage wait recorded by a spawn still in flight is cleared too. Only a hold that applies clears
+      // it: a clear also stops the job's earlier limits counting toward a move.
+      this.usageWaits.clear(itemId);
+      await this.holdUnlocked(this.host.getItem(itemId), reason);
     });
   }
 
@@ -517,11 +518,8 @@ export class PlanQueueItemFlow {
         case 'provider-limit': {
           // A usage limit passes, so the item waits for usage like a worker that could not start. The history is
           // persisted: a limit the usage data does not track would otherwise loop here with nobody told.
-          const waitMs = takeUsageHold(this.host.history, item, 'queued');
-          if (waitMs === null) { await this.parkUnlocked(item, 'provider-limit', outcome.notice); return; }
-          const waiting = new PlanQueueSpawnOutOfUsage(null, "this worker's provider");
-          this.usageWaits.start(item.id, waiting, 'worker', waitMs);
-          await this.holdUnlocked(item, usageWaitNote(waiting.message, false, Date.now() + waitMs));
+          const waiting = new PlanQueueSpawnOutOfUsage(outcome.resumeAt, "this worker's provider", undefined, this.host.instances.getInstance(instanceId)?.provider ?? null);
+          if (!await this.usageWaits.holdAfterLimit(item, waiting, 'worker', 'queued', (current, note) => this.holdUnlocked(current, note))) await this.parkUnlocked(item, 'provider-limit', outcome.notice);
           return;
         }
         case 'stopped-by-harness':
@@ -617,6 +615,8 @@ export class PlanQueueItemFlow {
     if (item.state !== 'verifying' || item.verifierInstanceId !== instanceId) return;
     const hasVerdict = this.pendingVerdicts.get(itemId)?.verifierId === instanceId;
     if (!waitingFor && await this.reminders.remind(item, instanceId, outcome, hasVerdict, this.snapshots.get(itemId))) return;
+    // Read before the session is stopped: closing it removes the instance, and a limit wait needs to know whose provider ran out.
+    const reviewerProvider = this.host.instances.getInstance(instanceId)?.provider ?? null;
     // Keep ownership, verdict and snapshot until the checker can no longer write.
     // A rejected lock tail is settled, so a later hold must still find its ID.
     await this.stopInstance(instanceId);
@@ -651,12 +651,9 @@ export class PlanQueueItemFlow {
     }
     if (outcome.kind === 'provider-limit' && !verdict && !treeChanged) {
       // A checker at its usage limit judged nothing, so this is a wait, not an errored round.
-      const waiting = new PlanQueueSpawnOutOfUsage(null, "this reviewer's provider");
-      const waitMs = takeUsageHold(this.host.history, item, 'awaiting-slot');
+      const waiting = new PlanQueueSpawnOutOfUsage(outcome.resumeAt, "this reviewer's provider", undefined, reviewerProvider);
       this.verification.forgetCheck(item.id);
-      if (waitMs === null) { await this.parkUnlocked(item, 'provider-limit', outcome.notice); return; }
-      this.host.transition(item, 'awaiting-slot', { detail: usageWaitNote(waiting.message, false, Date.now() + waitMs) });
-      this.usageWaits.start(item.id, waiting, 'check', waitMs);
+      if (!await this.usageWaits.holdAfterLimit(item, waiting, 'check', 'awaiting-slot', async (current, note) => { this.host.transition(current, 'awaiting-slot', { detail: note }); })) await this.parkUnlocked(item, 'provider-limit', outcome.notice);
       return;
     }
     if (outcome.kind === 'stopped-by-harness') { await this.parkUnlocked(item, 'stopped-by-harness', outcome.notice); return; }

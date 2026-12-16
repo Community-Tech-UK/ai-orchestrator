@@ -62,7 +62,8 @@ beforeEach(() => {
     history: { getPin: () => null, recordPinIfAbsent: vi.fn(), listEvents: () => [], listVerdicts: () => [],
       // Just enough of a stretch of waiting for usage: it opens with `usage-wait-began` and closes with `usage-wait`.
       recordEvent: vi.fn((event: { reason: string }) => { if (event.reason === 'usage-wait-began') stretchStartedAt = 1; if (event.reason === 'usage-wait') stretchStartedAt = null; }),
-      openUsageStretchAt: () => (stretchStartedAt === null ? null : { startedAt: stretchStartedAt, lastResetAt: null }), usageStretchHas: () => false } as unknown as PlanQueueFlowHost['history'],
+      openUsageStretchAt: () => (stretchStartedAt === null ? null : { startedAt: stretchStartedAt, lastResetAt: null, source: null }),
+      usageStretches: () => (stretchStartedAt === null ? [] : [{ startedAt: stretchStartedAt, endedAt: null, source: null }]), usageStretchHas: () => false } as unknown as PlanQueueFlowHost['history'],
     checksAdmitted: () => true, setRunHold: vi.fn(),
     getRun: () => run, getItem: () => item,
     save: vi.fn((next) => (item = next)), transition: vi.fn((next, state, patch) => (item = { ...next, ...patch, state })),
@@ -407,6 +408,16 @@ describe('paused runs never continue work or park it', () => {
     run.status = 'running';
     await flow.startItem(item);
     expect(host.instances.createInstance).toHaveBeenCalledWith(expect.objectContaining({ initialPrompt: expect.stringContaining('Edit planning files at those root paths') }));
+  });
+  it('keeps an ordinary note through James\'s pause, and puts a hold the queue makes in its place', async () => {
+    const note = 'Harness checks did not pass; the worker is fixing them.';
+    item = { ...item, state: 'fixing', verdict: fail, verifierInstanceId: null, workerInstanceId: null, detail: note };
+    await holdItem(host, item, id => host.instances.terminateInstance(id), async () => undefined);
+    expect(item).toMatchObject({ state: 'queued', detail: note });
+    const wait = usageWaitNote('claude has no usage left', false, Date.now() + 60_000);
+    item = { ...item, state: 'fixing', heldAt: null, detail: note };
+    await holdItem(host, item, id => host.instances.terminateInstance(id), async () => undefined, wait);
+    expect(item).toMatchObject({ state: 'queued', detail: wait });
   });
   it('leaves landing to its owner in the low-level worker hold', async () => {
     item = { ...item, state: 'landing' };

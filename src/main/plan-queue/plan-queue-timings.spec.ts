@@ -163,13 +163,13 @@ describe('timing rows beside decision history', () => {
 describe('usage waits', () => {
   const error = new PlanQueueSpawnOutOfUsage(null, 'a provider');
   // Waits with their own length (a limit hit mid-turn) are plain waits: no stretch is opened, so the host is only read to close one.
-  const host = { getItem: () => ({ state: 'queued' }), history: { openUsageStretchAt: () => null } } as never;
+  const host = { getItem: () => ({ state: 'queued' }), history: { openUsageStretchAt: () => null, usageStretches: () => [], listEvents: () => [] } } as never;
 
   it('report how long usage held the item up when the recheck time passes', () => {
     vi.useFakeTimers(); vi.setSystemTime(10_000);
     const ended: unknown[] = [];
     const waits = new PlanQueueUsageWaits((id, kind, waitedMs) => ended.push({ id, kind, waitedMs }), host);
-    waits.start('a', error, 'worker', USAGE_RECHECK_MS);
+    waits.start('a', error, 'worker', Date.now(), USAGE_RECHECK_MS);
     vi.setSystemTime(10_000 + USAGE_RECHECK_MS - 1);
     expect(waits.isWaiting('a')).toBe(true);
     expect(ended).toEqual([]);
@@ -183,7 +183,7 @@ describe('usage waits', () => {
     vi.useFakeTimers(); vi.setSystemTime(0);
     const ended: unknown[] = [];
     const waits = new PlanQueueUsageWaits((id, kind, waitedMs) => ended.push({ id, kind, waitedMs }), host);
-    waits.start('a', error, 'check', USAGE_RECHECK_MS);
+    waits.start('a', error, 'check', Date.now(), USAGE_RECHECK_MS);
     vi.setSystemTime(40_000);
     waits.clear('a'); waits.clear('a');
     expect(ended).toEqual([{ id: 'a', kind: 'check', waitedMs: 40_000 }]);
@@ -193,9 +193,9 @@ describe('usage waits', () => {
     vi.useFakeTimers(); vi.setSystemTime(0);
     const ended: unknown[] = [];
     const waits = new PlanQueueUsageWaits((id, kind, waitedMs) => ended.push({ id, kind, waitedMs }), host);
-    waits.start('a', error, 'worker', USAGE_RECHECK_MS);
+    waits.start('a', error, 'worker', Date.now(), USAGE_RECHECK_MS);
     vi.setSystemTime(1000);
-    waits.start('a', error, 'worker', USAGE_RECHECK_MS);
+    waits.start('a', error, 'worker', Date.now(), USAGE_RECHECK_MS);
     expect(ended).toEqual([{ id: 'a', kind: 'worker', waitedMs: 1000 }]);
   });
 });

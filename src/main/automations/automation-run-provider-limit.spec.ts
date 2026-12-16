@@ -287,8 +287,8 @@ describe('AutomationRunner final-output provider-limit detection', () => {
     return automationId;
   }
 
-  const held = (resumeAt: number, autoResume: boolean) => manager.emit('instance:provider-limit-parked',
-    { instanceId: 'instance-1', provider: 'codex', resumeAt, autoResume });
+  const held = (resumeAt: number, autoResume: boolean, assumedReset = false) => manager.emit('instance:provider-limit-parked',
+    { instanceId: 'instance-1', provider: 'codex', resumeAt, autoResume, assumedReset });
 
   it('ends a held run at once as a provider-limit stop, without a retry, and stops its session', async () => {
     const automationId = await startRun(3);
@@ -302,6 +302,14 @@ describe('AutomationRunner final-output provider-limit detection', () => {
     expect(retries).toHaveLength(0);
     expect((await store.get(automationId))?.consecutiveFailures).toBe(0);
     await vi.waitFor(() => expect(manager.terminateInstance).toHaveBeenCalledWith('instance-1', false));
+  });
+
+  it('names no reset time when Harness only guessed how long to hold the session', async () => {
+    const automationId = await startRun(3);
+
+    held(Date.UTC(2026, 10, 8, 12, 21, 31), false, true);
+
+    expect(store.listRuns({ automationId })[0]?.error).toBe('provider_limit: codex usage limit reached; no reset time is known');
   });
 
   it('keeps waiting when the hold resumes the session before the run time limit', async () => {
@@ -335,7 +343,7 @@ describe('AutomationRunner final-output provider-limit detection', () => {
 
   it('ignores a held session that no run is tracking', async () => {
     const automationId = await startRun(1);
-    manager.emit('instance:provider-limit-parked', { instanceId: 'someone-else', provider: 'codex', resumeAt: Date.now(), autoResume: false });
+    manager.emit('instance:provider-limit-parked', { instanceId: 'someone-else', provider: 'codex', resumeAt: Date.now(), autoResume: false, assumedReset: false });
     expect(store.listRuns({ automationId })[0]?.status).toBe('running');
   });
 });

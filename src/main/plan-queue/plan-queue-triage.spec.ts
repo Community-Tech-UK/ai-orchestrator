@@ -244,7 +244,7 @@ describe('readiness batches and retries', () => {
       create.mockResolvedValueOnce({ id: `triage-${attempt}` });
       now += 60 * 60_000;
       await start();
-      triage.onOutcome(`triage-${attempt}`, run.id, attempt % 2 ? { kind: 'failed', reason: 'checker failed' } : { kind: 'provider-limit', notice: 'weekly limit' });
+      triage.onOutcome(`triage-${attempt}`, run.id, attempt % 2 ? { kind: 'failed', reason: 'checker failed' } : { kind: 'provider-limit', notice: 'weekly limit', resumeAt: null });
     }
     expect(items.every(item => item.state === 'discovered')).toBe(true);
     expect(breaker.note).toHaveBeenCalledWith(run.id, null, 'its session failed: checker failed');

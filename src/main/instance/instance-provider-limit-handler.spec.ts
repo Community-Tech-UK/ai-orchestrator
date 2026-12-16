@@ -140,7 +140,7 @@ describe('InstanceProviderLimitHandler.maybePark', () => {
   });
 
   it('invokes onParked with the park facts (WS7 Phase B offered-switch seam), fail-soft', () => {
-    const parkedCalls: { instanceId: string; provider: string; resumeAt: number; autoResume: boolean }[] = [];
+    const parkedCalls: { instanceId: string; provider: string; resumeAt: number; autoResume: boolean; assumedReset: boolean }[] = [];
     const resumeAt = Date.now() + 60_000;
     const withOffer = makeHarness({
       onParked: (params) => parkedCalls.push(params),
@@ -148,7 +148,7 @@ describe('InstanceProviderLimitHandler.maybePark', () => {
     withOffer.handler.maybePark({
       instanceId: 'i1', provider: CLAUDE, resetAtHint: resumeAt, reason: 'limit', resumePrompt: null,
     });
-    expect(parkedCalls).toEqual([{ instanceId: 'i1', provider: 'claude', resumeAt, autoResume: true }]);
+    expect(parkedCalls).toEqual([{ instanceId: 'i1', provider: 'claude', resumeAt, autoResume: true, assumedReset: false }]);
     expect(withOffer.handler.willAutoResume('i1')).toBe(true);
 
     // A throwing offer hook must never break the park itself.
@@ -725,6 +725,26 @@ describe('InstanceProviderLimitHandler early-resume quota probe', () => {
     expect(h.handler.isParked('i1')).toBe(false);
   });
 
+  // Plan Queue limit-wait repair, 14 December 2026: a re-park after a failed switch is still a guessed hold, not a reset.
+  it('keeps a guessed hold marked as a guess when a sibling switch found while parked fails and it parks again', async () => {
+    let siblingAvailable = false;
+    const plan = vi.fn(() => (siblingAvailable ? { kind: 'switch' as const } : { kind: 'none' as const, reason: 'no-candidate' as const }));
+    const perform = vi.fn(async () => ({ outcome: 'not-switched' as const, reason: 'no-candidate' as const, considered: [] }));
+    const resumeAt = Date.now() + ASSUMED_ACCOUNT_LIMIT_MS;
+    const h = makeHarness({
+      probeQuotaSnapshot: vi.fn(async () => null),
+      accountFailover: { plan, perform, offer: vi.fn(), shouldSwitchPreemptively: vi.fn(() => false), release: vi.fn() },
+      providerLimitLedger: { getActive: vi.fn(() => ({ source: 'provider-limit-assumed', resumeAt })), record: vi.fn(), clearActive: vi.fn(() => 0) } as unknown as InstanceProviderLimitHandlerDeps['providerLimitLedger'],
+    });
+    expect(h.handler.maybeParkKnown({ instanceId: 'i1', provider: CLAUDE, model: null, accountProfileId: 'claudecomtech-7e12', reason: 'limit', resumePrompt: 'resend me' })).toBe('parked');
+    expect(h.waitReasons.get('i1')).toEqual({ kind: 'quota-park', provider: 'claude', resumeAt, assumedReset: true });
+    siblingAvailable = true;
+    await vi.advanceTimersByTimeAsync(EARLY_RESUME_PROBE_MS + 5);
+    expect(perform).toHaveBeenCalled();
+    expect(h.handler.isParked('i1')).toBe(true);
+    expect(h.waitReasons.get('i1')).toEqual({ kind: 'quota-park', provider: 'claude', resumeAt, assumedReset: true });
+  });
+
   it('skips probing when the scheduled resume is imminent', async () => {
     const probe = vi.fn(async () => makeSnapshot('claude', [
       { used: 0, limit: 100, resetsAt: Date.now() + 60_000 },
@@ -856,9 +876,9 @@ describe('InstanceProviderLimitHandler.maybeParkOnUsageLimit', () => {
       resetAtHint: null,
       reason: 'overage (isUsingOverage)',
     })).toBe('parked');
-    // A restart mid-hold must still find this row at the pre-send gate.
+    // A restart mid-hold must still find this row at the pre-send gate; its source says the time is a guess.
     expect(ledger.record).toHaveBeenCalledWith(expect.objectContaining({
-      source: 'usage-overage',
+      source: 'usage-overage-assumed',
       resumeAt: expect.any(Number),
     }));
     const row = ledger.record.mock.calls[0]?.[0] as { resumeAt: number };

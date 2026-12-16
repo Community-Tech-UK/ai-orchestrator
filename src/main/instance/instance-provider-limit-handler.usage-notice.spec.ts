@@ -107,6 +107,46 @@ describe('the limit handler\'s own note (no adapter event in progress)', () => {
     expect(guessed.notices[0].content).not.toMatch(/It resets/);
   });
 
+  // Plan Queue limit-wait repair, 14 December 2026: the park event and the held session say the hour was a guess, so no caller treats it as a reset.
+  it('marks a usage-limit stop with no known reset as a guessed hold in its park event and wait reason, and a given reset as known', () => {
+    const parks: { resumeAt: number; assumedReset: boolean }[] = [];
+    const waits: unknown[] = [];
+    const guessed = setup({ onParked: ({ resumeAt, assumedReset }) => parks.push({ resumeAt, assumedReset }), setWaitReason: (_id, reason) => waits.push(reason) });
+    guessed.handler.maybeParkOnUsageLimit({ instanceId: 'i1', resetAtHint: null, reason: 'provider is billing paid overage on this session — stopping' });
+    expect(parks).toEqual([{ resumeAt: NOON.getTime() + ASSUMED_ACCOUNT_LIMIT_MS, assumedReset: true }]);
+    expect(waits).toEqual([{ kind: 'quota-park', provider: 'claude', resumeAt: NOON.getTime() + ASSUMED_ACCOUNT_LIMIT_MS, assumedReset: true }]);
+
+    parks.length = 0; waits.length = 0;
+    const given = setup({ onParked: ({ resumeAt, assumedReset }) => parks.push({ resumeAt, assumedReset }), setWaitReason: (_id, reason) => waits.push(reason) });
+    given.handler.maybeParkOnUsageLimit({ instanceId: 'i1', resetAtHint: THURSDAY_NIGHT, reason: 'provider refused its usage window (seven_day) and paid overage is not allowed — stopping' });
+    expect(parks).toEqual([{ resumeAt: THURSDAY_NIGHT, assumedReset: false }]);
+    expect(waits).toEqual([{ kind: 'quota-park', provider: 'claude', resumeAt: THURSDAY_NIGHT }]);
+  });
+
+  it('marks a hold for a limit only assumed in the ledger as guessed too', () => {
+    const parks: boolean[] = [];
+    const { handler } = setup({ onParked: ({ assumedReset }) => parks.push(assumedReset) }, { knownLimit: { source: 'provider-limit-assumed', resumeAt: NOON.getTime() + ASSUMED_ACCOUNT_LIMIT_MS } });
+    handler.maybeParkKnown(held());
+    expect(parks).toEqual([true]);
+  });
+
+  it('saves a guessed usage stop under its own source, so another session on the account holds as a guess with paid overage still off', () => {
+    const record = vi.fn();
+    const first = setup({ providerLimitLedger: { record, getActive: vi.fn(() => null), clearActive: vi.fn(() => 0) } as unknown as InstanceProviderLimitHandlerDeps['providerLimitLedger'] });
+    first.handler.maybeParkOnUsageLimit({ instanceId: 'i1', resetAtHint: null, reason: 'provider is billing paid overage on this session — stopping' });
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ source: 'usage-overage-assumed', resumeAt: NOON.getTime() + ASSUMED_ACCOUNT_LIMIT_MS }));
+
+    const guessed = { source: 'usage-overage-assumed', resumeAt: NOON.getTime() + ASSUMED_ACCOUNT_LIMIT_MS };
+    const parks: boolean[] = [];
+    const known = setup({ onParked: ({ assumedReset }) => parks.push(assumedReset) }, { knownLimit: guessed });
+    known.handler.maybeParkKnown(held({ instanceId: 'i2' }));
+    known.handler.maybeParkOnUsageLimit({ instanceId: 'i3', resetAtHint: null, reason: 'provider is billing paid overage on this session — stopping' });
+    // With automatic resume off only a usage-overage limit holds a failed turn, so this park shows paid overage is still off.
+    const off = setup({ onParked: ({ assumedReset }) => parks.push(assumedReset) }, { autoResume: false, knownLimit: guessed });
+    expect(off.handler.maybePark({ instanceId: 'i4', provider: 'claude', resetAtHint: null, reason: 'limit', resumePrompt: null })).toBe('parked');
+    expect(parks).toEqual([true, true, true]);
+  });
+
   it('says in one note that it is moving the conversation when it switches account', () => {
     const { handler, notices } = setup({
       accountFailover: {

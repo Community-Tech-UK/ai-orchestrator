@@ -20,6 +20,8 @@ import { PlanQueueLinearTicketStore } from './plan-queue-linear-ticket-store';
 import { createPlanQueueToolOperations } from './plan-queue-tool-operations';
 import { FakeLinearTickets, RUN_ID, ticketText, writeTicketsRun, type TestTicket } from './plan-queue-ticket-round.test-helpers';
 import { PlanQueueTurnRetries } from './plan-queue-turn-retry';
+import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
+import type { PlanQueueUsageWaits } from './plan-queue-usage-wait';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueItem } from './plan-queue.types';
 
@@ -198,9 +200,11 @@ describe('every path that can start work starts nothing while a question is open
   });
 
   it('a usage wait ending starts nothing', async () => {
-    const flow = flowOf() as unknown as { usageWaits: { start(itemId: string, error: Error, kind: 'worker', waitMs: number): void; isWaiting(itemId: string): boolean } };
-    flow.usageWaits.start(itemOf().id, new Error('out of usage'), 'worker', 1);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    // Typed from the real class, so a change to `start` fails to compile here instead of quietly testing nothing.
+    const flow = flowOf() as unknown as { usageWaits: Pick<PlanQueueUsageWaits, 'start' | 'isWaiting'> };
+    flow.usageWaits.start(itemOf().id, new PlanQueueSpawnOutOfUsage(null, 'claude', undefined, 'claude'), 'worker', Date.now(), 300);
+    expect(flow.usageWaits.isWaiting(itemOf().id)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 400));
     expect(flow.usageWaits.isWaiting(itemOf().id)).toBe(false);
     const before = snapshot();
     await settle(6);

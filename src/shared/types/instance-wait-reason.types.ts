@@ -18,8 +18,11 @@ export type InstanceWaitReason =
   | { kind: 'resume-proof'; provider: string; sessionId?: string; startedAt: number; deadlineAt?: number }
   | { kind: 'remote-heartbeat'; nodeId: string; remoteTurnId?: string; staleForMs: number }
   | { kind: 'mutex'; operation: string; owner?: string; startedAt: number }
-  /** Parked on a provider quota window; auto-resumes by `resumeAt` at the latest. */
-  | { kind: 'quota-park'; provider: string; resumeAt: number }
+  /**
+   * Parked on a provider quota window; auto-resumes by `resumeAt` at the latest. `assumedReset`: no source knew the reset,
+   * so `resumeAt` is only how long Harness holds the session, not when the provider resets.
+   */
+  | { kind: 'quota-park'; provider: string; resumeAt: number; assumedReset?: true }
   /**
    * The provider signed us out mid-session. Unlike `quota-park` there is no
    * deadline: it clears when the user signs back in (detected automatically

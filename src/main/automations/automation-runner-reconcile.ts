@@ -6,8 +6,6 @@ import type { RunTracking } from './automation-runner-helpers';
 import { classifyFinalOutputProviderLimit } from './automation-run-provider-limit';
 import { ACCOUNT_RULES_REFUSED_PREFIX } from '../../shared/copy/automation-failure-copy';
 import { getInstanceProviderLimitHandler } from '../instance/instance-provider-limit-handler';
-import { isProviderNotice } from '../cli/provider-notice';
-import type { ProviderErrorEvent } from '@contracts/types/provider-runtime-events';
 
 /** Stored run error for a job whose automation_result call failed and that recorded no result. */
 export const RESULT_REPORT_FAILED = 'Automation could not report its result';
@@ -29,15 +27,6 @@ export function completedAutomationTurnError(tracking: RunTracking, result: Auto
   return classifyFinalOutputProviderLimit(tracking.lastAssistantOutput)
     ?? (!result && resultReportFailed(instance) ? RESULT_REPORT_FAILED : null)
     ?? (!result && !tracking.seenAssistantOutput ? 'No result or assistant text was returned' : null);
-}
-
-/**
- * Whether an errored turn may be one the session's usage-limit handling takes charge of. That handling decides for
- * itself (detectErrorProviderLimit); this only picks the errors worth waiting on, so other errors end the run at once.
- */
-export function mayBeUsageLimitError(event: ProviderErrorEvent): boolean {
-  return event.rateLimit !== undefined || event.quota !== undefined || event.turnEnding?.reason === 'quota'
-    || isProviderNotice(event.message);
 }
 
 /**
@@ -91,7 +80,7 @@ export function failedInstanceReason(
 
 export function reconcileAutomationInstance(instance: Instance, tracking: RunTracking,
   fail: (reason: string, options?: { retryable?: boolean }) => void, complete: () => void,
-  held: (provider: string, resumeAt: number) => void): void {
+  held: (provider: string, resumeAt: number, assumedReset: boolean) => void): void {
   const assistant = [...instance.outputBuffer].reverse().find((message) =>
     message.type === 'assistant' && message.content.trim().length > 0
   );
@@ -129,7 +118,7 @@ export function reconcileAutomationInstance(instance: Instance, tracking: RunTra
   // Held on a provider usage limit before tracking began (the first prompt can
   // park within a second of spawn): the runner decides whether to end the run.
   if (instance.waitReason?.kind === 'quota-park') {
-    held(instance.waitReason.provider, instance.waitReason.resumeAt);
+    held(instance.waitReason.provider, instance.waitReason.resumeAt, instance.waitReason.assumedReset === true);
     return;
   }
 

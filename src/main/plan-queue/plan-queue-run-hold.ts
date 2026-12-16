@@ -115,8 +115,10 @@ export async function holdItem(
   }
   const patch = {
     heldAt: item.heldAt ?? Date.now(), pendingInstruction: await pendingInstructionNow(),
-    // The latest hold's reason replaces an earlier hold's note; any other note stays.
-    workerInstanceId: null, verifierInstanceId: null, question: null, detail: item.detail && !isHoldNote(item.detail) ? item.detail : reason,
+    // James's pause keeps any note that is not an earlier hold's. A hold the queue makes (usage, an account, a ticket) is why
+    // the job waits, so its reason replaces every note: the page reads the wait and its next try from it.
+    workerInstanceId: null, verifierInstanceId: null, question: null,
+    detail: reason === 'Paused' && item.detail && !isHoldNote(item.detail) ? item.detail : reason,
   };
   const state = verifying || item.state === 'awaiting-slot' ? 'awaiting-slot' : 'queued';
   if (item.state === state) host.save({ ...item, ...patch });

@@ -31,6 +31,19 @@ export interface RecordProviderLimitEvent {
   instanceId: string | null;
 }
 
+/** The usage-overage stop's source when no source knew the reset, so `resumeAt` is the hour Harness guessed. */
+export const USAGE_OVERAGE_ASSUMED_SOURCE = 'usage-overage-assumed';
+
+/** A limit whose `resumeAt` is an hour Harness guessed: a holding time, never a reset to report or plan by. */
+export function isAssumedProviderLimit(source: string): boolean {
+  return source === 'provider-limit-assumed' || source === USAGE_OVERAGE_ASSUMED_SOURCE;
+}
+
+/** A limit the usage-overage stop recorded: while it is active, nothing may spend paid overage on that account. */
+export function isUsageOverageLimit(source: string): boolean {
+  return source === 'usage-overage' || source === USAGE_OVERAGE_ASSUMED_SOURCE;
+}
+
 const PROVIDER_LIMIT_EVENTS_TABLE = `
   CREATE TABLE IF NOT EXISTS provider_limit_events (
     id TEXT PRIMARY KEY,

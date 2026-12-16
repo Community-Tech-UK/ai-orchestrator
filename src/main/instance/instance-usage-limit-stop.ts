@@ -1,5 +1,6 @@
 import type { ProviderId, ProviderQuotaSnapshot } from '../../shared/types/provider-quota.types';
 import { getLogger } from '../logging/logger';
+import { isAssumedProviderLimit, USAGE_OVERAGE_ASSUMED_SOURCE } from '../core/system/provider-limit-ledger';
 import type { InstanceProviderLimitHandlerDeps, MaybeParkKnownParams } from './instance-provider-limit-handler';
 import { instanceProviderLimitScope } from './instance-provider-limit-scope';
 
@@ -12,12 +13,15 @@ export interface UsageLimitStopParams {
   resumePrompt?: string | null;
 }
 
-/** Record the exhausted account before either switching it or holding the session. */
+/**
+ * Record the exhausted account before either switching it or holding the session. `assumedReset`: no source knew the
+ * reset, so `resumeAt` is the guessed `assumedLimitMs` hold, never a time to tell anyone.
+ */
 export function resolveUsageLimitStop(
   deps: InstanceProviderLimitHandlerDeps,
   params: UsageLimitStopParams,
   assumedLimitMs: number,
-): { params: MaybeParkKnownParams; providerId: ProviderId; resumeAt: number } | null {
+): { params: MaybeParkKnownParams; providerId: ProviderId; resumeAt: number; assumedReset: boolean } | null {
   const info = deps.getProviderModel?.(params.instanceId) ?? null;
   if (!info || info.provider === 'auto') return null;
   const providerId = info.provider;
@@ -36,6 +40,7 @@ export function resolveUsageLimitStop(
     now,
   }) ?? null;
   const resumeAt = resetAtHint ?? snapshotResumeAt ?? knownLimit?.resumeAt ?? now + assumedLimitMs;
+  const assumedReset = resetAtHint === null && snapshotResumeAt === null && (knownLimit === null || isAssumedProviderLimit(knownLimit.source));
   try {
     if (scope.recordable) deps.providerLimitLedger?.record({
       provider: providerId,
@@ -43,7 +48,8 @@ export function resolveUsageLimitStop(
       accountProfileId: scope.accountProfileId,
       detectedAt: now,
       resumeAt,
-      source: 'usage-overage',
+      // A guess keeps its own source, so a later stop or pre-send hold on the account never reads it as a known reset.
+      source: assumedReset ? USAGE_OVERAGE_ASSUMED_SOURCE : 'usage-overage',
       instanceId: params.instanceId,
     });
   } catch (error) {
@@ -57,6 +63,7 @@ export function resolveUsageLimitStop(
   return {
     providerId,
     resumeAt,
+    assumedReset,
     params: {
       instanceId: params.instanceId,
       provider: info.provider,

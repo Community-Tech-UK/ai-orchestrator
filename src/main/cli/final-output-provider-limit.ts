@@ -28,8 +28,20 @@
  *   (automation-store-outcome-ops.ts); last_failure_at/reason are still set.
  */
 
+import type { ProviderErrorEvent } from '@contracts/types/provider-runtime-events';
 import { COPILOT_LIMIT_WHOLE_SOURCES } from './copilot-limit-messages';
+import { isProviderNotice } from './provider-notice';
 import { PROVIDER_LIMIT_ERROR_PREFIX } from '../../shared/copy/automation-failure-copy';
+
+/**
+ * Whether an errored turn may be one the session's usage-limit handling takes charge of. That handling decides for
+ * itself (detectErrorProviderLimit) straight after the error is published; this only picks the errors worth waiting
+ * on, so other errors end the turn at once.
+ */
+export function mayBeUsageLimitError(event: ProviderErrorEvent): boolean {
+  return event.rateLimit !== undefined || event.quota !== undefined || event.turnEnding?.reason === 'quota'
+    || isProviderNotice(event.message);
+}
 
 /** Real provider notices are one line; a final report longer than this is not a notice. */
 export const MAX_PROVIDER_NOTICE_LENGTH = 500;
@@ -134,9 +146,12 @@ function matchesWithTimezoneSuffix(notice: RegExp, text: string): boolean {
  * The run error for an automation whose session Harness held on a provider
  * usage limit. Without it the run stayed "running" for hours while nothing was
  * sent, then failed on its time limit and retried straight into the same limit.
+ * `resumeAt` null: no source knew when the limit resets, so the notice names no time.
  */
-export function providerLimitParkedRunError(provider: string, resumeAt: number): string {
-  return `${PROVIDER_LIMIT_ERROR_PREFIX} ${provider} usage limit reached; it is expected to reset at ${new Date(resumeAt).toISOString()}`;
+export function providerLimitParkedRunError(provider: string, resumeAt: number | null): string {
+  return resumeAt === null
+    ? `${PROVIDER_LIMIT_ERROR_PREFIX} ${provider} usage limit reached; no reset time is known`
+    : `${PROVIDER_LIMIT_ERROR_PREFIX} ${provider} usage limit reached; it is expected to reset at ${new Date(resumeAt).toISOString()}`;
 }
 
 function sanitiseNotice(text: string): string {

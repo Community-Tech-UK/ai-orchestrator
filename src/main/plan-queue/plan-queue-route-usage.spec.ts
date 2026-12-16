@@ -38,7 +38,7 @@ function snapshot(provider: ProviderQuotaSnapshot['provider'], windows: Provider
 let profiles: ProviderAccountProfile[];
 let parked: string[];
 let quota: Record<string, AccountQuotaEvidence>;
-let limits: (Omit<ProviderLimitEvent, 'id' | 'detectedAt' | 'source' | 'instanceId'> & { detectedAt?: number })[];
+let limits: (Omit<ProviderLimitEvent, 'id' | 'detectedAt' | 'source' | 'instanceId'> & { detectedAt?: number; source?: string })[];
 /** The model the spawn's own resolver would start a session on, per provider (absent = the choice's own model). */
 let spawnModels: Record<string, string>;
 let accountQuota: Record<string, AccountQuotaEvidence>;
@@ -50,7 +50,7 @@ const getActive = vi.fn((query: { provider: string; model: string | null; accoun
   const found = limits.find((limit) => limit.provider === query.provider
     && (limit.accountProfileId ?? null) === profileId
     && (limit.model === query.model || (limit.model === null && query.includeAccountWideFallback !== false)));
-  return found ? { ...found, id: 'limit', detectedAt: found.detectedAt ?? 1, source: 'test', instanceId: null } : null;
+  return found ? { ...found, id: 'limit', detectedAt: found.detectedAt ?? 1, source: found.source ?? 'test', instanceId: null } : null;
 });
 const getParkedSince = vi.fn((query: { provider: string; model: string | null }) => new Map(limits
   .filter((limit) => limit.provider === query.provider && (limit.model === query.model || limit.model === null))
@@ -126,6 +126,15 @@ describe('planQueueRouteUsage — account pools', () => {
       .toEqual({ usable: false, resumeAt: 5000 });
     expect(await planQueueRouteUsage({ provider: 'claude', accountProfileIds: ['max-b'] }, 'automation', { allowLast: true }, deps()))
       .toEqual({ usable: true, resumeAt: null });
+  });
+
+  it('gives no reset time for a limit whose time Harness only guessed', async () => {
+    profiles = [profile('max-a', 'claude', 0)];
+    parked = ['max-a'];
+    for (const source of ['usage-overage-assumed', 'provider-limit-assumed']) {
+      limits = [{ provider: 'claude', model: null, accountProfileId: 'max-a', resumeAt: 5000, source }];
+      expect(await planQueueRouteUsage({ provider: 'claude' }, 'automation', { allowLast: true }, deps())).toEqual({ usable: false, resumeAt: null });
+    }
   });
 
   it('treats an account that could run only on purchased credits as no usage for queue work', async () => {

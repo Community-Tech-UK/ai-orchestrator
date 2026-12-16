@@ -29,6 +29,8 @@ export const TIMING_REASONS = {
   usageWait: 'usage-wait',
   /** `{ resetAt }` (epoch ms): a reset time the usage check gave during a stretch of waiting. Hidden, so the history never shows it. */
   usageWaitReset: 'usage-wait-reset',
+  /** `{ source }` (`worker:<provider>` or `check:<provider>`): whose wait a stretch at starts is, written when it opens. Hidden like the reset. */
+  usageWaitSource: 'usage-wait-source',
   /** `{ outcome, syncMs?, mergeCheckMs?, commitCheckMs?, publishMs?, totalMs, loadStart?, loadEnd? }` (loads are the 1-minute average) */
   landing: 'landing-timing',
   /** `{}`: the item's turn in the one-at-a-time landing line began; until then it was waiting behind another landing. */
@@ -44,6 +46,8 @@ export const USAGE_WAIT_LONG = 'usage-wait-long';
 /** Ordinary history events: a job moved to another provider after two hours without usage, and a wait for an account that nothing could take over. */
 export const USAGE_MOVED = 'usage-moved';
 export const USAGE_WAIT_ACCOUNT_NONE = 'usage-wait-account-none';
+/** Ordinary history event: James's Pause or Resume cleared a wait, so the limits before it no longer count toward a move. */
+export const USAGE_WAIT_CLEARED = 'usage-wait-cleared';
 
 const TIMING_REASON_LIST = Object.values(TIMING_REASONS);
 const SQL_LIST = TIMING_REASON_LIST.map(reason => `'${reason}'`).join(', ');
