@@ -362,7 +362,7 @@ describe('commit-time tests through the test machine', () => {
     stageChange(setup);
     const run = commit(setup, []);
     expect(run.runLog).toHaveLength(1);
-    expect(run.runLog[0]).toMatchObject({ project: 'project', kind: 'commit', ranOn: 'far', exitCode: 0, fellBackBecause: null });
+    expect(run.runLog[0]).toMatchObject({ project: 'project', kind: 'commit', ranOn: 'far', exitCode: 0, fellBackBecause: null, specs: RELATED_SPECS });
   }, LIMIT);
 
   describe('with this Mac switched off', () => {
@@ -381,6 +381,8 @@ describe('commit-time tests through the test machine', () => {
       expect(run.sshCalls.find(call => call.includes(' run '))).toContain('AIO_SMALL_RUN=1 ');
       expect(run.localBuilds).toBe(0);
       expect(run.localRelated).toEqual([]);
+      // The log says how many spec files the change reached, so a small commit can be told from a large one afterwards.
+      expect(run.runLog[0]).toMatchObject({ kind: 'commit', ranOn: 'far', specs: 1 });
     }, LIMIT);
 
     it('lets the commit through, saying the tests did not run, when no machine has a free slot', () => {

@@ -62,11 +62,15 @@ function runMacOnlySpecs(report) {
   return result.status ?? 1;
 }
 
+/** Set once the staged files are measured: how many spec files the change reaches. The run log carries it, so a small commit can be told from a large one. */
+let relatedSpecs = null;
+const specsField = () => (relatedSpecs === null ? {} : { specs: relatedSpecs });
+
 function fellBack(started, reason) {
   log(`running on the Mac because ${reason}`);
   appendRunLog({
     at: started.at, project: path.basename(ROOT), kind: 'commit', loop: isLoopRun(), fingerprint: null,
-    ranOn: 'mac', waitedMs: 0, tookMs: started.tookMs(), exitCode: null, fellBackBecause: reason,
+    ranOn: 'mac', waitedMs: 0, tookMs: started.tookMs(), exitCode: null, fellBackBecause: reason, ...specsField(),
   });
   return STAY_ON_THE_MAC;
 }
@@ -75,7 +79,7 @@ function notRun(started, reason) {
   process.stdout.write(`Not run: ${reason}.\n`);
   appendRunLog({
     at: started.at, project: path.basename(ROOT), kind: 'commit', loop: isLoopRun(), fingerprint: null,
-    ranOn: 'none', waitedMs: 0, tookMs: started.tookMs(), exitCode: NOT_RUN, fellBackBecause: null, notRunBecause: reason,
+    ranOn: 'none', waitedMs: 0, tookMs: started.tookMs(), exitCode: NOT_RUN, fellBackBecause: null, notRunBecause: reason, ...specsField(),
   });
   return NOT_RUN;
 }
@@ -92,6 +96,7 @@ async function main() {
 
   const files = JSON.parse(fs.readFileSync(0, 'utf8'));
   const specs = estimateRelatedSpecs(ROOT, files);
+  relatedSpecs = specs;
   if (!thisMacOff && specs < LARGE_RELATED_SPECS) return STAY_ON_THE_MAC;
 
   const started = startClock();
@@ -128,7 +133,7 @@ async function main() {
   const took = Math.round(started.tookMs() / 1000);
   appendRunLog({
     at: started.at, project: path.basename(ROOT), kind: 'commit', loop: isLoopRun(), fingerprint: remote.fingerprint,
-    ranOn: remote.machine.host, waitedMs: remote.waitedMs, tookMs: started.tookMs(), exitCode, fellBackBecause: null,
+    ranOn: remote.machine.host, waitedMs: remote.waitedMs, tookMs: started.tookMs(), exitCode, fellBackBecause: null, ...specsField(),
   });
   if (remote.exitCode || report.numFailedTests) printFailures(report, logPath);
   // About 14 MB a run, for a commit that needs neither once it has passed.

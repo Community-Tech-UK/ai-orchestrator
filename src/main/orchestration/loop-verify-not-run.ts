@@ -19,8 +19,9 @@ export const VERIFY_NOT_RUN_RETRY_MS = 5 * 60_000;
 export function verifyNotRunReason(outcome: VerifyOutcome): string | undefined {
   if (outcome.status !== 'failed' || outcome.exitCode !== VERIFY_NOT_RUN_EXIT_CODE) return undefined;
   const reason = [...stripVTControlCharacters(outcome.output).matchAll(/^\s*Not run: (.+?)\s*$/gm)].at(-1)?.[1];
-  // Only our runners print this line; another command that exits 69 has simply failed.
-  return reason?.slice(0, 300);
+  // Only our runners print this line; another command that exits 69 has simply failed. Their line ends with a full
+  // stop, which goes: the reason is quoted inside a sentence that adds its own.
+  return reason?.replace(/\.$/, '').slice(0, 300);
 }
 
 export interface VerifyNotRunWaiting {

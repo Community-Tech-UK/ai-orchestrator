@@ -469,6 +469,8 @@ sections below. The historical reproduction remains unchanged.
 | LT-1365 | P3 | **REPRODUCED LIVE 2026-12-10; NOT REPAIRED.** A Plan Queue worker routed to `copilot` with no model named starts on Copilot's built-in default, `gemini-3.1-pro-preview`, which the signed-in seat refused (`Model "gemini-3.1-pro-preview" is not available`), so the run parked `worker-error` after 3 seconds. | [LT-1365 detail](#lt-1365) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#other-things-seen) |
 | LT-1367 | P2 | **CLOSED 2026-12-15 (not a defect: by design).** A Plan Queue worker whose turn ends while a shell command it started is still running gets "Plan Queue reminder 1 of 2" at once, on providers whose adapters publish no background work (OpenCode, Cursor, and Copilot when it detaches its command). Reproduced live 2026-12-14 (OpenCode 87 s and Cursor 88 s before their command ended) and 2026-12-15 (Copilot, 89 s). Closed because the plan chose it: the programme plan (step 5.1) and the implementation plan's as-built notes say a worker with a background job still running at turn end "is reminded, not checked", and every provider tested then waited for its command and reported. The "reminder only after the command ended" wording of Check B was added by a worker on 2026-12-14 and was not James's; it is withdrawn. James can reopen it if he wants the reminder held (a new design). | [LT-1367 detail](#lt-1367) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#check-b-wording-15-december-2026) |
 | LT-1368 | P3 | **FIXED AND VERIFIED LIVE 2026-12-15.** A Plan Queue worker on `copilot` did not find `plan_queue_report_ready` on its own: Copilot's own tool search lists none of Harness's tools and the first worker prompt carried no discovery steps, so only the reminder told it where to look (2 of 2 runs on 15 December needed a reminder). The first worker prompts (plans, live checks, tickets) now carry the same discovery steps as the reminder (`reportReadyInstruction`); three of three Copilot runs afterwards reported with no reminder. `copilot` is now on `REPORT_REQUIRED_PROVIDERS`. | [LT-1368 detail](#lt-1368) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#copilot-check-a-three-runs-after-the-change-report_required_providers-held-copilot) |
+| LT-1374 | P3 | **REPRODUCED LIVE 2026-12-15 (UTC); FIXED IN SOURCE AND COVERED BY A TEST the same day; the installed app needs a rebuild and restart before it shows.** A loop waiting for a test machine writes two full stops in its activity line: `…and this Mac is switched off.. The verify runs again in 5 minutes.` | [LT-1374 detail](#lt-1374) | [Keep this Mac as a backup live checks](2026-11-12-mac-still-pinned_livetest.md) |
+| LT-1380 | P3 | **REPRODUCED 2026-12-16 (measured on the real run log, 10 to 16 December); NOT FIXED. A partial change (slot choice by matching compiled files) is on the queue branch `2026-11-12-mac-still-pinned`, not yet landed or measured.** With this Mac switched off, small test runs sent to a test machine mostly take over a minute, against the plan's "most finish in under a minute": 10 to 15 December, 593 of 1,273 targeted plus small commit runs (46.6%) under a minute, median 63.2 s; none of the 10 small commit runs; 10 to 16 December targeted alone, 635 of 1,386 (45.8%), median 63.8 s. Ten small commits replayed through the branch's runner took 96 to 289 s. | [LT-1380 detail](#lt-1380) | [Keep this Mac as a backup live checks, LT-A2b](2026-11-12-mac-still-pinned_livetest.md) |
 | LT-1372 | P2 | **FIXED + REGRESSION-TESTED + LIVE-VERIFIED 10 December 2026.** Two buyer portals that share one web address (Publica `/publicagroup` and Connected Places Catapult `/cpcatapult`, both on `https://supplier.in-tend.co.uk`) could not keep separate saved login recipes: remembering the second one replaced the first, so a look-up for Catapult returned Publica's login URL and account reference. Reproduced 27 October 2026 through the real SQLite-backed store (one row left, `overwritten: true`); no credential reached the wrong portal. Recipes are now keyed by computer, origin, portal path and account, the live page's path selects the recipe, and the fill itself refuses when the page leaves the portal. (Filed on 27 October under the number LT-708, which the shared register had already given to an unrelated Claude approval defect; this is the same defect under its own number.) | [LT-1372 detail](#lt-1372) | [Multi-portal Windows live checks](2026-10-27-browser-login-multi-portal-remediation_livetest.md#evidence-run--2026-12-10-plan-queue-livetest-worker) |
 | LT-1373 | P3 | **SOURCE FIX VERIFIED ON A HARNESS COPY 2026-12-10; installed-app check pending.** A scheduled job held back because its computer is away or full showed no reason anywhere a person or agent could read: the run record, the Automations screen and `app.log` carried nothing, so the expected "Waiting for the test Mac: ..." wording (LT-B1b) could not be observed. The held run is now given the reason as its note, logged, shown on the Automations screen and cleared on start. The installed app (built 14 December) contains the change; the form-saved B1b run is still to do. | [LT-1373 detail](#lt-1373) | [Part B live check, round 2](2026-11-12-mac-still-pinned-part-b_livetest.md#evidence-run--10-december-2026-round-2-verifier-finding-the-waiting-for-the-test-mac-wording-was-not-visible) |
 | LT-1120 | P2 | **SOURCE FIX VERIFIED 2026-11-12 (queue worktree); live re-run passed on the worktree build, installed-app check pending.** When Harness moved a worker's planning file to the main project folder (or saved it beside a different root copy) at a normal round checkpoint, the item's note saying so was cleared in the same millisecond. James never saw it; the file handling itself was correct. The note now lives in its own item field and shows on the item row until the work is gone. | [LT-1120 detail](#lt-1120) | [Planning-files live checks](2026-11-04-pq-a2-planning-files_plan_livetest.md#evidence-run--12-november-2026-queue-worker) |
@@ -623,7 +625,7 @@ sections below. The historical reproduction remains unchanged.
 | LT-1080 | P2 | **REPRODUCED LIVE 2026-11-13 (read-only database observation); CAUSE NOT ISOLATED; NOT REPAIRED.** The Desk `get-work-day` 07:30 UTC run on 13 November ended `partial`: the `followups` stage `failed` (`internal_error`) and `reply_ingest` was `partial` (`source_unavailable`). This is a different stage from the charity-lane failure in LT-1065, and it is the third `partial` weekday in a row, so no clean five-weekday window can start. | [LT-1080 detail](#lt-1080) | [Work Finder recovery live checks](/Users/suas/work/communitytech/work-finding/documents/plans/work-finder-recovery-2026-09-22/work-finder-recovery_livetest.md) |
 | LT-1081 | P1 | **REPRODUCED LIVE 2026-11-13 (read-only host log readback); CAUSE NOT ISOLATED; NOT REPAIRED.** The Desk `health-watchdog` incident email is not being delivered: the 13 November 08:30 UTC run records `email_send_failed` ("Exchange SMTP submission failed: EAUTH 451") and `delivery_readiness_unconfigured` (outbound email unconfigured), and the cron log reads `health-watchdog: incident email send failed Exchange SMTP submission failed: EAUTH 451`. So the watchdog's own alert channel is down while it reports faults. | [LT-1081 detail](#lt-1081) | [watchdog-email-faults live checks](/Users/suas/work/communitytech/work-finding/documents/plans/watchdog-email-faults-2026-10-25/watchdog-email-faults_livetest.md) |
 | LT-1082 | P2 | **REPRODUCED LIVE 2026-11-13 (read-only database, cron-log and public-register readback); LIKELY CAUSE FOUND, NOT CONFIRMED; NOT REPAIRED.** The Desk watchdog raises `financial_capacity_fetch_failing` every night: Companies House fetches fail for the lead NEW HALL SCHOOL TRUST (8 consecutive nights on 13 November). The stored company number `00547420` returns 404 on the public Companies House register, while the register lists NEW HALL SCHOOL TRUST as `05472420`, so the stored number looks wrong and the lead's financial-capacity check stays at `review`. | [LT-1082 detail](#lt-1082) | [watchdog-email-faults live checks](/Users/suas/work/communitytech/work-finding/documents/plans/watchdog-email-faults-2026-10-25/watchdog-email-faults_livetest.md) |
-| LT-1125 | P2 | **REPRODUCED 2026-11-14; FIXED IN SOURCE AND VERIFIED 2026-11-14 (in `11720ef18`); first real queue run on the new code still to watch.** With "Use this Mac" off, work-finding's Desk and Radar test runs cannot leave a Plan Queue copy: the test-machine recipe sends `_scratch/cfp-expansion-2026-09-08`, a folder that exists only in James's main checkout (it is un-ignored but never committed), so `git add` in the snapshot fails with "pathspec did not match any files". The run prints `Not run: the snapshot failed, and this Mac is switched off`, and the queue job holds as "Waiting for a test machine" and retries every 5 minutes. One job did this 112 times in 14 hours; a checker also reported it as "the test machine is off". | [LT-1125 detail](#lt-1125) | [Keep this Mac as a backup live checks](2026-11-12-mac-still-pinned_livetest.md) |
+| LT-1125 | P2 | **REPRODUCED 2026-11-14; FIXED IN SOURCE AND VERIFIED 2026-11-14 (in `11720ef18`); CONFIRMED IN A REAL WORK-FINDING QUEUE RUN 2026-12-16.** With "Use this Mac" off, work-finding's Desk and Radar test runs cannot leave a Plan Queue copy: the test-machine recipe sends `_scratch/cfp-expansion-2026-09-08`, a folder that exists only in James's main checkout (it is un-ignored but never committed), so `git add` in the snapshot fails with "pathspec did not match any files". The run prints `Not run: the snapshot failed, and this Mac is switched off`, and the queue job holds as "Waiting for a test machine" and retries every 5 minutes. One job did this 112 times in 14 hours; a checker also reported it as "the test machine is off". | [LT-1125 detail](#lt-1125) | [Keep this Mac as a backup live checks](2026-11-12-mac-still-pinned_livetest.md) |
 | LT-1126 | P3 | **REPRODUCED 2026-11-14; CAUSE ISOLATED AND FIXED IN SOURCE 2026-12-08 (`runtime-diagnostics.ts` now counts `tool_use` output messages); VERIFIED IN A DEV COPY ON THE TEST MAC; the installed app needs a rebuild and restart before its log shows it.** "Chat tool use summary" is missing for most chats that used tools: of 15 chats removed on 14 November whose saved history has tool calls made that day (up to 377 each), only one logged a summary. Example: `ifqlojrk0` (Claude Opus) made 46 tool calls between 16:38 and 16:56 UTC and was removed at 17:01:51 with no summary. | [LT-1126 detail](#lt-1126) | [Keep this Mac as a backup live checks](2026-11-12-mac-still-pinned_livetest.md) |
 
 ### New findings — 2026-10-27 Phase 0 live-test campaign
@@ -16635,8 +16637,9 @@ checked). The 34 unpushed commits were rebuilt with only `_scratch/cfp-expansion
 `queue/reviewed-reply-integration-a808a4` moved from `d74b4af03` to `f8ede8448`. The old commits remain in the local reflog only. The
 work-finding `.gitignore` edit that un-ignored the folder was reverted, so `_scratch/` is ignored again.
 
-Still open: acceptance 1 in a real Plan Queue run (the next work-finding queue job's Desk and Radar `project` lines in `runs.jsonl`
-should show `ranOn` on a test machine, with no "the snapshot failed" lines).
+Acceptance 1 confirmed 16 December 2026 in a real Plan Queue run: work-finding job `crm-product-split` (copy with no `_scratch` folder) had 23 `project` lines in
+`runs.jsonl` for 10 to 15 December, all on a test machine except one 20-minute wait, and no "the snapshot failed" line anywhere in the file (see the late round in
+[the live check](2026-11-12-mac-still-pinned_livetest.md)).
 
 <a id="lt-1126"></a>
 
@@ -19440,6 +19443,69 @@ Not reproduced: a naturally retired model on a provider that sells several maker
 
 A reviewer never judges a worker from the same maker because its chosen model was replaced: the check applies to the model the session will actually run, and the job history records that model. Acceptance: a focused test with an unlisted reviewer model whose provider default is the worker's maker refuses or re-models the reviewer; live, the case above does not produce a same-maker reviewer session.
 
+<a id="lt-1374"></a>
+
+## LT-1374 — A loop waiting for a test machine writes two full stops
+
+**Status: reproduced live on 15 December 2026 (UTC); fixed in source the same day. Priority P3.**
+Found while running [the keep-this-Mac-as-a-backup live checks](2026-11-12-mac-still-pinned_livetest.md), LT-A3b.
+
+### Observed behaviour
+
+In a test copy on the test Mac with both test machines paused and the Mac switched off, a loop whose verify is the real
+`npm run test:quiet` showed `Waiting for a test machine: the Windows PC is paused and the test Mac is paused, and this Mac is switched off.. The verify runs again in 5 minutes.`
+
+### Root cause
+
+The runner prints `Not run: <reason>.` with a full stop. `verifyNotRunReason` (`src/main/orchestration/loop-verify-not-run.ts`) kept it,
+and `runVerifyUntilItRuns` adds its own after the reason. The specs used a stand-in line with no full stop, so it was not seen.
+
+### Required behaviour and acceptance
+
+The line has one full stop. A focused test feeds the runner’s own punctuation to the wait and checks the whole message.
+
+### Fix
+
+`verifyNotRunReason` drops the closing full stop. `loop-verify-not-run.spec.ts`, "does not double the full stop the runner’s own line
+ends with", failed before the change with the doubled stop and passes after it.
+
+<a id="lt-1380"></a>
+
+## LT-1380 — Small test runs on the test machines mostly take over a minute
+
+**Status: reproduced on 16 December 2026 from the real run log; not fixed. Priority P3.**
+Found while running [the keep-this-Mac-as-a-backup live checks](2026-11-12-mac-still-pinned_livetest.md), LT-A2b
+(plan A2: with this Mac switched off, "most finish in under a minute").
+
+### Observed behaviour
+
+`~/.ai-orchestrator/remote-checks/runs.jsonl` (and `runs.old.jsonl`), runs that went to a test machine:
+
+- 10 to 15 December, `targeted` plus small `commit` runs (fewer than 50 related specs, matched to their commits by tested tree):
+  593 of 1,273 (46.6%) under a minute, median 63.2 s, slowest 1,331 s. Small `commit` runs alone: 10, median 120.6 s, none under a minute.
+- 10 to 16 December (05:11 UTC), `targeted` alone: 635 of 1,386 (45.8%) under a minute, median 63.8 s. By day, under a minute: 63%, 60%, 42%, 26%, 60%, 30%, 34%.
+- The test Mac is the slow half (10 to 15 December targeted runs: median 92 s against 59 s on the Windows PC). `waitedMs` is small, so the time is the run, not a queue.
+- The same ten small commits replayed one at a time through the queue branch's runner, all on the Windows PC: 96 to 289 s, median 176 s.
+
+### Root cause (partly measured, partly inferred)
+
+- Fixed cost: a one-spec run with `dist` already current takes about 23 to 28 s (send, snapshot, checkout, Vitest start). Measured.
+- Compile: when the slot's kept `dist` was built from other files it recompiles first, 42 s on a lightly used slot and 60 to 80 s when much changed. Measured.
+  In a sample of 287 runs started from the main checkout, 218 recompiled (24% reuse). That most land in a slot built from different files, because slots were tried
+  in a fixed order, is inferred from the slot choice, not measured per run.
+- Commit runs: `running tests` began 53 to 110 s after the start, then 42 to 138 s passed beyond Vitest's own test time, most likely its related-test search across the
+  whole spec tree (inferred, not timed on its own).
+
+### Required behaviour and acceptance
+
+Over a normal working day with this Mac switched off, more than half of the `targeted` runs plus `commit` runs with `specs` under 50 that ran on a test machine
+finish in under a minute, and their median is under a minute. Recorded in the LT-A2b check of the linked live test, both kinds separately, with the day's slowest.
+
+### Fix
+
+Partial, on queue branch `2026-11-12-mac-still-pinned` (not landed): `remote-run.sh` tries first a slot whose kept `dist` was built from the same compiled inputs
+(`dist-tree-stamp`), and commit run-log lines now carry `specs`. It aims at repeat targeted runs only; it does not shorten commit runs, which would need a different way
+of choosing and building their tests. Implementation notes belong in the live test or a follow-up plan, not here.
 <a id="lt-1372"></a>
 
 ## LT-1372 — a second buyer portal on the same web address overwrote the first one's saved login recipe

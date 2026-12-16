@@ -678,6 +678,146 @@ JS
     expect(await runOn('dist-removed')).toContain('[remote checks] building dist');
   }, LIMIT);
 
+  it.concurrent('sends a run to the slot whose dist was built from the same files', async () => {
+    const machine = setUp();
+    writeFileSync(join(machine.project, 'scripts/ci-npm-ci.sh'), `${FAKE_INSTALL}cat > node_modules/typescript/bin/tsc <<'JS'
+require('fs').mkdirSync('dist/main', { recursive: true });
+JS
+`);
+    mkdirSync(join(machine.project, 'src/main'), { recursive: true });
+    const runOn = async (name: string) => {
+      const run = startRun(machine.script, name, machine.snapshot('pass'));
+      await run.finished;
+      expect(run.result()).toMatchObject({ status: 'ok' });
+      return run.output();
+    };
+    const lock = join(machine.base, 'slots/1.lock');
+
+    writeFileSync(join(machine.project, 'src/main/a.ts'), 'export const a = 1;\n');
+    expect(await runOn('affinity-a')).toContain('slot 1 on');
+    // Slot 1 is busy while a run with different source arrives, so that one builds in slot 2.
+    const holder = holdLock(lock);
+    expect(await waitFor(() => isHeld(lock))).toBe(true);
+    writeFileSync(join(machine.project, 'src/main/a.ts'), 'export const a = 2;\n');
+    const second = await runOn('affinity-b');
+    expect(second).toContain('slot 2 on');
+    expect(second).toContain('building dist');
+    holder.kill('SIGKILL');
+    expect(await waitFor(() => !isHeld(lock))).toBe(true);
+
+    // Both slots are free and slot 1 comes first, but only slot 2 holds a dist for these files, so it takes the run.
+    writeFileSync(join(machine.project, 'src/main/a.spec.ts'), 'it("x", () => {});\n');
+    const third = await runOn('affinity-b-again');
+    expect(third).toContain('slot 2 on');
+    expect(third).toContain('dist is current');
+    expect(third).not.toContain('building dist');
+    // A run of the checks deletes the dist of the slot it takes, so it must not go looking for the one built from its files.
+    const checked = machine.snapshot('pass');
+    execFileSync('bash', [machine.script, 'checks', `affinity-checks-${process.pid}`], { input: 'npm run lint\n' });
+    const checks = startRun(machine.script, 'affinity-checks', checked);
+    await checks.finished;
+    expect(checks.output()).toContain('slot 1 on');
+    // A run with files neither slot built from takes the first free slot, as before.
+    writeFileSync(join(machine.project, 'src/main/a.ts'), 'export const a = 3;\n');
+    expect(await runOn('affinity-c')).toContain('slot 1 on');
+  }, LIMIT);
+
+  it.concurrent('makes a dist kept by the earlier runner findable once it is reused', async () => {
+    const machine = setUp();
+    writeFileSync(join(machine.project, 'scripts/ci-npm-ci.sh'), `${FAKE_INSTALL}cat > node_modules/typescript/bin/tsc <<'JS'
+require('fs').mkdirSync('dist/main', { recursive: true });
+JS
+`);
+    mkdirSync(join(machine.project, 'src/main'), { recursive: true });
+    const runOn = async (name: string) => {
+      const run = startRun(machine.script, name, machine.snapshot('pass'));
+      await run.finished;
+      expect(run.result()).toMatchObject({ status: 'ok' });
+      return run.output();
+    };
+    const lock = join(machine.base, 'slots/1.lock');
+    const treeStamp = join(machine.base, 'slots/2/dist-tree-stamp');
+
+    writeFileSync(join(machine.project, 'src/main/a.ts'), 'export const a = 1;\n');
+    expect(await runOn('legacy-a')).toContain('slot 1 on');
+    // Slot 2 builds a dist for other files while slot 1 is busy, then loses its tree stamp, as a dist kept by the
+    // runner from before tree stamps has only the full one.
+    const holder = holdLock(lock);
+    expect(await waitFor(() => isHeld(lock))).toBe(true);
+    writeFileSync(join(machine.project, 'src/main/a.ts'), 'export const a = 2;\n');
+    expect(await runOn('legacy-b')).toContain('slot 2 on');
+    rmSync(treeStamp);
+    // Reusing that dist (slot 1 still busy) puts the tree stamp back.
+    const reused = await runOn('legacy-b-reuse');
+    expect(reused).toContain('slot 2 on');
+    expect(reused).toContain('dist is current');
+    expect(existsSync(treeStamp)).toBe(true);
+    holder.kill('SIGKILL');
+    expect(await waitFor(() => !isHeld(lock))).toBe(true);
+
+    // With both slots free, the next run from the same files now finds slot 2 instead of compiling in slot 1.
+    const again = await runOn('legacy-b-again');
+    expect(again).toContain('slot 2 on');
+    expect(again).toContain('dist is current');
+  }, LIMIT);
+
+  it.concurrent('does not trust a slot whose dist the earlier runner has since rebuilt', async () => {
+    const machine = setUp();
+    writeFileSync(join(machine.project, 'scripts/ci-npm-ci.sh'), `${FAKE_INSTALL}cat > node_modules/typescript/bin/tsc <<'JS'
+require('fs').mkdirSync('dist/main', { recursive: true });
+JS
+`);
+    mkdirSync(join(machine.project, 'src/main'), { recursive: true });
+    const runOn = async (name: string) => {
+      const run = startRun(machine.script, name, machine.snapshot('pass'));
+      await run.finished;
+      expect(run.result()).toMatchObject({ status: 'ok' });
+      return run.output();
+    };
+    const lock = join(machine.base, 'slots/1.lock');
+
+    // Both slots build a dist from the same files (slot 1 is busy for the second run).
+    writeFileSync(join(machine.project, 'src/main/a.ts'), 'export const a = 1;\n');
+    expect(await runOn('older-a')).toContain('slot 1 on');
+    const holder = holdLock(lock);
+    expect(await waitFor(() => isHeld(lock))).toBe(true);
+    expect(await runOn('older-a-slot-2')).toContain('slot 2 on');
+    holder.kill('SIGKILL');
+    expect(await waitFor(() => !isHeld(lock))).toBe(true);
+
+    // The runner from before tree stamps, sent by an older checkout, compiles other files in slot 1: it rewrites only the
+    // full stamp, so slot 1's tree stamp still names the first files.
+    writeFileSync(join(machine.base, 'slots/1/dist-stamp'), 'stamp-of-other-files\n');
+    const rebuilt = await runOn('older-a-after-rebuild');
+    expect(rebuilt).toContain('slot 2 on');
+    expect(rebuilt).toContain('dist is current');
+    expect(rebuilt).not.toContain('building dist');
+  }, LIMIT);
+
+  it('lists every slot exactly once, even when a dist stamp changes while the order is built', () => {
+    // `cat` is replaced so that the first two tree stamp reads do not match and every later one does, as when other runs
+    // finish their builds while the order is built. Two separate passes over the slots (the earlier code) leave slots 1
+    // and 2 out of both. The function is lifted out of the real script.
+    const driver = `
+      set -u
+      BASE="$(mktemp -d)"
+      SLOT_NAMES="1 2 3 4"
+      eval "$(sed -n '/^order_slots_by_dist() {/,/^}/p' "$1")"
+      cat() {
+        case "$1" in *dist-stamp) echo full; return ;; esac
+        local count
+        count="$(command cat "$BASE/count" 2>/dev/null || echo 0)"
+        echo $((count + 1)) > "$BASE/count"
+        if [ "$count" -lt 2 ]; then echo other full; else echo want full; fi
+      }
+      order_slots_by_dist want
+      rm -rf "$BASE"
+    `;
+    const out = execFileSync('bash', ['-c', driver, 'driver', join(__dirname, 'remote-run.sh')], { encoding: 'utf8' });
+    const slots = out.trim().split(/\s+/);
+    expect(slots).toEqual(['3', '4', '1', '2']);
+  });
+
   it.concurrent('names a setup fault rather than reporting tests', async () => {
     const machine = setUp();
     writeFileSync(join(machine.project, 'scripts/ci-npm-ci.sh'), 'exit 1\n');

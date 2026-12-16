@@ -21,6 +21,15 @@ describe('a loop verify no test machine could take', () => {
     expect(onWaiting).toHaveBeenCalledWith('Waiting for a test machine: both test machines are paused. The verify runs again in 5 minutes.');
   });
 
+  it('does not double the full stop the runner\'s own line ends with', async () => {
+    const fromRunner: VerifyOutcome = { ...notRun, output: 'Not run: the Windows PC is paused, and this Mac is switched off.\n' };
+    const onWaiting = vi.fn();
+    const attempt = vi.fn<() => Promise<VerifyOutcome>>().mockResolvedValueOnce(fromRunner).mockResolvedValueOnce(passed);
+    await runVerifyUntilItRuns(attempt, 'verify', { wait: async () => true, onWaiting });
+    expect(onWaiting).toHaveBeenCalledWith(
+      'Waiting for a test machine: the Windows PC is paused, and this Mac is switched off. The verify runs again in 5 minutes.');
+  });
+
   it('returns a real failure as it is, without waiting', async () => {
     const failed: VerifyOutcome = { status: 'failed', output: 'Not run: printed by a test\n1 failed', durationMs: 5, exitCode: 1, failureKind: 'command' };
     const wait = vi.fn(async () => true);

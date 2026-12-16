@@ -199,6 +199,14 @@ install_stamp() {
   node -v
 }
 
+# The tracked files the compile reads: everything except spec files and docs. $1 is a commit or tree; any further
+# arguments are git's own options (the Mac-side job reads the snapshot's bare repository with --git-dir).
+dist_inputs() {
+  local tree="$1"
+  shift
+  git "$@" ls-tree -r "$tree" | grep -Ev $'\t(docs/|.*\\.(spec|test)\\.ts$)'
+}
+
 # Five specs start a real worker from dist, and an old dist must never meet new code. A cold compile takes
 # about 45 s, which is most of a small run, so the compiled dist stays in the slot's checkout and is reused when
 # nothing the compile reads has changed. The stamp is every tracked file except spec files (which
@@ -210,18 +218,25 @@ install_stamp() {
 # A type error is the job's own fault, not the machine's: tsc still writes its output,
 # so sync-dist runs regardless and the tests show the truth.
 build_dist() {
-  local stamp_file="$BASE/slots/$1/dist-stamp" stamp
-  stamp="$({ git ls-tree -r HEAD | grep -Ev $'\t(docs/|.*\\.(spec|test)\\.ts$)'; node -v; } | sha256 | cut -d' ' -f1)"
+  local stamp_file="$BASE/slots/$1/dist-stamp" tree_stamp_file="$BASE/slots/$1/dist-tree-stamp" tree_stamp stamp
+  # The tree stamp is what cmd_job matches to pick the slot whose dist already fits (it can't know the Node version yet).
+  # It names the full stamp it was written beside, because the runner from before it (which older checkouts still send)
+  # rebuilds or deletes dist and changes only the full stamp; order_slots_by_dist trusts it only while the two agree.
+  # It is written on reuse too, because a dist kept by that runner has only the full stamp.
+  tree_stamp="$(dist_inputs HEAD | sha256 | cut -d' ' -f1)"
+  stamp="$({ dist_inputs HEAD; node -v; } | sha256 | cut -d' ' -f1)"
   if [ "$stamp" = "$(cat "$stamp_file" 2>/dev/null)" ] && [ -d dist/main ]; then
     echo "[remote checks] dist is current"
     node scripts/sync-dist.js
+    printf '%s %s\n' "$tree_stamp" "$stamp" > "$tree_stamp_file"
     return
   fi
   echo "[remote checks] building dist"
-  rm -f "$stamp_file"
+  rm -f "$stamp_file" "$tree_stamp_file"
   node node_modules/typescript/bin/tsc -p tsconfig.electron.json --incremental --tsBuildInfoFile dist/.tsbuildinfo
   node scripts/sync-dist.js
   printf '%s\n' "$stamp" > "$stamp_file"
+  printf '%s %s\n' "$tree_stamp" "$stamp" > "$tree_stamp_file"
 }
 
 # Runs inside a held slot. Output goes to the run's log, which `run` streams back.
@@ -267,7 +282,7 @@ cmd_slot_job() {
   if [ -f "$dir/checks.list" ]; then
     [ "$ci" = 1 ] && export CI=1
     # The checks build dist themselves, so what is kept here no longer matches its stamp.
-    rm -rf dist "$BASE/slots/$slot/dist-stamp"
+    rm -rf dist "$BASE/slots/$slot/dist-stamp" "$BASE/slots/$slot/dist-tree-stamp"
     checks_job "$dir" "$tree" "$lock" "$work" "$waited"
     return
   fi
@@ -421,6 +436,22 @@ project_job() {
   write_result "$dir" ok '' "$code" "$tree" "$(node -v)" "$lock" "$work" "$waited" "$(recipe_test_count)"
 }
 
+# Slot names, the ones whose kept dist was built from the compiled files `want` first. A slot counts only while its tree stamp
+# names the full stamp it still has (see build_dist). Each slot goes into exactly one of the two lists, so a stamp that changes
+# meanwhile (another run finishing its build) can never leave a slot out.
+order_slots_by_dist() {
+  local want="$1" slot pair same="" other=""
+  for slot in $SLOT_NAMES; do
+    pair="$(cat "$BASE/slots/$slot/dist-tree-stamp" 2>/dev/null)"
+    if [ "$pair" = "$want $(cat "$BASE/slots/$slot/dist-stamp" 2>/dev/null)" ]; then
+      same="$same $slot"
+    else
+      other="$other $slot"
+    fi
+  done
+  echo "$same $other"
+}
+
 # The run's main program: waits for a free slot, holding nothing while it waits.
 cmd_job() {
   local dir="$1" commit="$2" ci="$3" no_cache="$4"
@@ -428,8 +459,15 @@ cmd_job() {
   started="$(date +%s)"
   deadline=$((started + SLOT_WAIT_SECONDS))
   mkdir -p "$BASE/slots"
+  # This repository's own runs try first the slot whose kept dist was built from the same compiled files, so a repeat run
+  # (another spec from the same queue copy, say) finds "dist is current" instead of compiling again. A busy slot is skipped as ever.
+  # A run of the checks deletes its slot's dist before it builds, so it takes slots in the usual order.
+  local want="" slot_order="$SLOT_NAMES"
+  [ -z "$PROJECT" ] && [ ! -f "$dir/checks.list" ] &&
+    want="$(dist_inputs "$commit" --git-dir "$REPO" 2>/dev/null | sha256 | cut -d' ' -f1)"
   while :; do
-    for slot in $SLOT_NAMES; do
+    [ -n "$want" ] && slot_order="$(order_slots_by_dist "$want")"
+    for slot in $slot_order; do
       with_lock "$BASE/slots/$slot.lock" \
         bash "$SELF" slot-job "$slot" "$dir" "$commit" "$ci" "$no_cache" "$(($(date +%s) - started))"
       code=$?
