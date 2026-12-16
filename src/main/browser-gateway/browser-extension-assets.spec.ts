@@ -398,6 +398,9 @@ describe('browser extension assets', () => {
     '0.2.67': 'c0c610ed587d',
     // 0.2.66 and 0.2.67 together, as merged into main.
     '0.2.68': 'c7ebfc490114',
+    // A tab still loading a protected site (its pending address) keeps the site locked: it no longer counts as
+    // closed until its new page commits.
+    '0.2.69': '9fb7c8881e85',
   };
 
   it('ships each background bundle under its own manifest version', () => {

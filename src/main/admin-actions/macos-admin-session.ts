@@ -13,9 +13,9 @@ import { FILEVAULT_LOGIN_PROMPT, READBACK_MARKER, SUDO_PROMPT } from './macos-ad
  * environment, not in the Mac's process list and never put in a log, an error or a result: what the Mac prints is
  * cleaned of it and only a few fixed facts leave this file.
  *
- * One script (the authenticated restart) also needs `fdesetup` to read the same login as a property list on its
- * standard input. When that script prints its fixed ready line, the plist is typed at the terminal on one line,
- * followed by end-of-input. It travels only over that terminal: never in an argument, the environment or a file.
+ * One script (the authenticated restart) also needs to give `fdesetup` the same login as a property list. When that
+ * script prints its fixed ready line, the plist is typed at the terminal as one line, which the script reads and
+ * pipes on. It travels only over that terminal: never in an argument, the environment or a file.
  */
 
 export type MacosAdminFailure = 'unreachable' | 'wrong_password' | 'timeout' | 'command_failed';
@@ -32,7 +32,7 @@ export interface MacosAdminSessionInput {
   /** The administrator's password. Held only for this call. */
   password: string;
   timeoutMs?: number;
-  /** Answer the script's FileVault ready line with the administrator login as a plist, then end the input. */
+  /** Answer the script's FileVault ready line with the administrator login as a one-line plist. */
   fileVaultLogin?: boolean;
   /** The script restarts the Mac, so ssh dropping after the read-back is still success. */
   restartsMac?: boolean;
@@ -46,7 +46,6 @@ const MAX_PASSWORD_ANSWERS = 4;
 const FILEVAULT_PROMPT_AT_END = new RegExp(`${FILEVAULT_LOGIN_PROMPT}\\s*$`);
 /** The most a terminal line can hold on macOS is 1024 bytes. */
 const MAX_PLIST_CHARS = 1000;
-const END_OF_INPUT = '\u0004';
 const PROMPT_AT_END = new RegExp(`(?:Password|${SUDO_PROMPT}):?\\s*$`);
 const REFUSED_PASSWORD = /\bSorry\b|incorrect password|Authentication failure/i;
 const SSH_FAILED = 255;
@@ -134,7 +133,7 @@ export function runMacosAdminScript(input: MacosAdminSessionInput): Promise<Maco
       } else if (input.fileVaultLogin && !loginSent && FILEVAULT_PROMPT_AT_END.test(unanswered)) {
         loginSent = true;
         answeredUpTo = output.length;
-        child.stdin.write(`${fileVaultPlist(password)}\n${END_OF_INPUT}`);
+        child.stdin.write(`${fileVaultPlist(password)}\n`);
       }
     };
     child.stdout.on('data', onData);

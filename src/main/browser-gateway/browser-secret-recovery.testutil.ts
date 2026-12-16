@@ -12,6 +12,8 @@ export interface TestTab {
   id: number;
   windowId: number;
   url: string;
+  /** Set while Chrome is loading a new page in the tab. */
+  pendingUrl?: string;
   title: string;
   openerTabId?: number;
 }

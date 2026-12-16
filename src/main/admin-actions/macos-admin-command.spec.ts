@@ -58,19 +58,23 @@ describe('test Mac administrator commands', () => {
 
     it('reads boot times and a fixed, bounded window of restart lines from the unified log, and changes nothing', () => {
       const { script } = build();
-      expect(script).toContain('/usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/bin/log show --style compact --last 4d --predicate "');
+      expect(script).toContain('BOOT=$(/usr/sbin/sysctl -n kern.boottime | /usr/bin/cut -d " " -f 4 | /usr/bin/tr -d ,) ; '
+        + '/usr/bin/sudo -n /usr/bin/log show --style compact --start "$(/bin/date -r $((BOOT-900)) "+%Y-%m-%d %H:%M:%S")" '
+        + '--end "$(/bin/date -r $((BOOT+900)) "+%Y-%m-%d %H:%M:%S")" --predicate "');
       expect(script).toContain('process == \\"fdesetup\\"');
       expect(script).toContain('authrestart');
       expect(script).toContain('/usr/bin/last reboot | /usr/bin/head -n 10');
       expect(script).toContain('/usr/sbin/sysctl kern.boottime');
       expect(script).toContain('| /usr/bin/cut -c 1-300 | /usr/bin/tail -n 250');
-      expect(script).not.toMatch(/defaults write|killall|usr\/sbin\/fdesetup|PlistBuddy|\brm\b/);
+      expect(script).not.toMatch(/defaults write|killall|usr\/bin\/fdesetup|PlistBuddy|\brm\b/);
       expect(script.indexOf('/usr/bin/sudo -S -p AIOSUDOPROMPT: -v')).toBeLessThan(script.indexOf(READBACK_MARKER));
     });
 
-    it('is a fixed script with no single quote, backtick or substitution, and takes no free-form input', () => {
+    it('is a fixed script that fits in one pair of single quotes, and takes no free-form input', () => {
       const { script } = build();
-      expect(script).not.toMatch(/['`$<>*]/);
+      expect(script).not.toMatch(/['`<>*]/);
+      // The only substitutions are the fixed ones that work out the last start time.
+      expect(script.match(/\$\(+[^ ]*/g)).toEqual(['$(/usr/sbin/sysctl', '$(/bin/date', '$((BOOT-900))', '$(/bin/date', '$((BOOT+900))']);
       expect(suCommand(script)).toBe(`/usr/bin/su ctadmin -c '${script}'`);
     });
 
@@ -101,19 +105,21 @@ describe('test Mac administrator commands', () => {
 
     it('checks support and the FileVault user list as root, and only then restarts, reading the login from stdin', () => {
       const { script } = build();
-      expect(script.startsWith('/usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/sbin/fdesetup supportsauthrestart | /usr/bin/grep -qx true || '
+      expect(script.startsWith('/usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/bin/fdesetup supportsauthrestart | /usr/bin/grep -qx true || '
         + '{ /bin/echo AIO-ADMIN-READBACK ; /bin/echo AIO-REFUSED-NOT-SUPPORTED ; exit 0 ; } ; '
-        + '/usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/sbin/fdesetup list | /usr/bin/grep -q "^ctadmin," || '
+        + '/usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/bin/fdesetup list | /usr/bin/grep -q "^ctadmin," || '
         + '{ /bin/echo AIO-ADMIN-READBACK ; /bin/echo AIO-REFUSED-NOT-FILEVAULT-USER ; exit 0 ; } ; ')).toBe(true);
       expect(script.indexOf('authrestart -inputplist')).toBeGreaterThan(script.indexOf('AIO-REFUSED-NOT-FILEVAULT-USER'));
-      expect(script).toContain('/bin/stty -echo ; /bin/echo AIOPLISTREADY: ; if /usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/sbin/fdesetup authrestart -inputplist ; then');
+      expect(script).toContain('/bin/stty -echo ; /bin/echo AIOPLISTREADY: ; read -r LOGIN ; '
+        + 'if printf "%s" "$LOGIN" | /usr/bin/sudo -n /usr/bin/fdesetup authrestart -inputplist ; then');
       expect(script.match(/authrestart/g)).toHaveLength(1 + 1); // the supportsauthrestart check and the restart itself
       expect(FILEVAULT_LOGIN_PROMPT).toBe('AIOPLISTREADY:');
     });
 
-    it('puts no password, plist, variable or file in the script', () => {
+    it('puts no password, plist or file in the script, and never exports the login it reads', () => {
       const { script } = build();
-      expect(script).not.toMatch(/['`$<>*]|Password|<plist|\.plist|\bexport\b|-i?password/i);
+      expect(script).not.toMatch(/['`<>*]|Password|<plist|\.plist|\bexport\b|-i?password/i);
+      expect(script.match(/\$\w+/g)).toEqual(['$LOGIN']);
       expect(script).not.toContain('-inputplist /');
       expect(suCommand(script)).toBe(`/usr/bin/su ctadmin -c '${script}'`);
     });

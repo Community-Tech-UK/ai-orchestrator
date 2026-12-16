@@ -6416,11 +6416,11 @@
     },
     {
       "path": "resources/browser-extension/background.js",
-      "lines": 9282
+      "lines": 9287
     },
     {
       "path": "src/main/browser-gateway/browser-extension-assets.spec.ts",
-      "lines": 7452
+      "lines": 7455
     },
     {
       "path": "docs/plans/livetest-remediation-register-archive-2026.md",
