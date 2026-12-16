@@ -137,6 +137,60 @@ describe('CliUpdateService', () => {
     expect(CLI_UPDATE_SPECS.grok?.npmPackage).toBe('@xai-official/grok');
   });
 
+  it('updates a Windows npm Grok install with npm, because `grok update` cannot find npm.cmd', async () => {
+    // Detection reports the shim with a mixed separator, as seen on a real PC.
+    const shim = 'C:\\Users\\test\\AppData\\Roaming\\npm/grok.cmd';
+    const detection = makeDetection({
+      one: { grok: makeInfo('grok', shim, '1.0.62') },
+      installs: { grok: [{ path: shim, version: '1.0.62' }] },
+    });
+    const execFileAsync = vi.fn(async () => ({ stdout: 'added 1 package', stderr: '' }));
+    const service = new CliUpdateService({
+      detection,
+      env: {},
+      execFileAsync,
+      exists: (path) => path === shim,
+      platform: 'win32',
+    });
+
+    await expect(service.getUpdatePlan('grok')).resolves.toMatchObject({
+      cli: 'grok',
+      supported: true,
+      strategy: 'npm',
+      command: 'npm.cmd',
+      args: ['install', '-g', '@xai-official/grok@latest'],
+    });
+
+    await service.updateOne('grok');
+    expect(execFileAsync).toHaveBeenCalledWith(
+      'npm.cmd',
+      ['install', '-g', '@xai-official/grok@latest'],
+      expect.any(Number),
+      expect.any(Object),
+      'win32',
+    );
+  });
+
+  it('keeps the Grok native updater for a native Windows grok.exe', async () => {
+    const native = 'C:\\Users\\test\\.grok\\bin\\grok.exe';
+    const detection = makeDetection({
+      one: { grok: makeInfo('grok', native, '1.0.62') },
+      installs: { grok: [{ path: native, version: '1.0.62' }] },
+    });
+    const service = new CliUpdateService({
+      detection,
+      env: {},
+      exists: (path) => path === native,
+      platform: 'win32',
+    });
+
+    await expect(service.getUpdatePlan('grok')).resolves.toMatchObject({
+      strategy: 'self-update',
+      command: native,
+      args: ['update'],
+    });
+  });
+
   it('uses `opencode upgrade` and knows the opencode-ai npm package', async () => {
     const path = '/Users/test/.nvm/versions/node/v24/bin/opencode';
     const detection = makeDetection({

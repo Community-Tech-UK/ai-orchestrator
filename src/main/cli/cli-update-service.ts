@@ -20,6 +20,9 @@ import { resolveOpenCodeUpdateArgs, type OpenCodeLatestVersionResolver } from '.
 import { validateOpenCodeUpdateExecution } from './opencode-update-execution';
 import { withOpenCodeProcessGate } from './adapters/opencode-process-gate';
 import type { CliUpdateStrategy } from '../../shared/types/diagnostics.types';
+import { CLI_UPDATE_SPECS } from './cli-update-specs';
+
+export { CLI_UPDATE_SPECS, type CliUpdateSpec } from './cli-update-specs';
 
 const logger = getLogger('CliUpdateService');
 
@@ -28,55 +31,6 @@ const OLLAMA_INSTALL_SCRIPT_CMD = 'curl -fsSL https://ollama.com/install.sh | sh
 
 const DEFAULT_UPDATE_TIMEOUT_MS = 300_000;
 const OUTPUT_PREVIEW_MAX_CHARS = 12_000;
-
-export interface CliUpdateSpec {
-  npmPackage?: string;
-  selfUpdateArgs?: string[];
-  ghExtension?: string;
-  brewFormula?: string;
-}
-
-export const CLI_UPDATE_SPECS: Partial<Record<CliType, CliUpdateSpec>> = {
-  claude: {
-    npmPackage: '@anthropic-ai/claude-code',
-    selfUpdateArgs: ['update'],
-  },
-  codex: {
-    npmPackage: '@openai/codex',
-  },
-  // Antigravity ships as a self-contained binary (not an npm package); it
-  // self-updates via `agy update`.
-  antigravity: {
-    selfUpdateArgs: ['update'],
-  },
-  copilot: {
-    npmPackage: '@github/copilot',
-    selfUpdateArgs: ['update'],
-    ghExtension: 'github/gh-copilot',
-  },
-  cursor: {
-    selfUpdateArgs: ['update'],
-  },
-  // Grok Build ships as npm `@xai-official/grok` and also carries its own
-  // updater (`grok update`, `grok update --check --json`). `grok` was already
-  // in SUPPORTED_CLIS, so without this entry getUpdatePlan() answered
-  // "no automatic updater is configured" and CLI Health silently skipped it.
-  // Both fields earn their place: `selfUpdateArgs` wins for the update plan
-  // (checked first below, and `grok update` handles its own npm reinstall),
-  // while `npmPackage` is what CliLatestVersionService reads to learn there is
-  // a newer version at all.
-  grok: {
-    npmPackage: '@xai-official/grok',
-    selfUpdateArgs: ['update'],
-  },
-  opencode: {
-    npmPackage: 'opencode-ai',
-    selfUpdateArgs: ['upgrade'],
-  },
-  ollama: {
-    brewFormula: 'ollama',
-  },
-};
 
 /**
  * Strategies safe to apply unattended (policy `'auto'`): package-manager global
@@ -450,7 +404,13 @@ export class CliUpdateService {
       };
     }
 
-    if (spec.selfUpdateArgs) {
+    const selfUpdateUsable = !(
+      spec.selfUpdateFailsForWindowsPackageInstall
+      && spec.npmPackage
+      && this.isWindowsPackageManagerInstall(activePath)
+    );
+
+    if (spec.selfUpdateArgs && selfUpdateUsable) {
       const command = this.resolveRunnableCommand(activePath, CLI_REGISTRY[type]?.command ?? type);
       return this.withCommand(base, command, spec.selfUpdateArgs, 'self-update');
     }
@@ -593,6 +553,22 @@ export class CliUpdateService {
     // Default: npm (unchanged behaviour). Prefer a sibling npm of the original
     // (un-resolved) path — npm's bin dir holds the global shims.
     return this.withCommand(base, this.resolveSiblingNpm(activePath), ['install', '-g', `${npmPackage}@latest`], 'npm');
+  }
+
+  /**
+   * True when a Windows CLI path was installed by npm, pnpm or bun. npm and
+   * pnpm put script shims (`.cmd`, `.ps1`, or an extensionless shell script)
+   * in their bin folder; bun's shim is an `.exe` under its global root. A
+   * native install is a bare `.exe` outside those roots.
+   */
+  private isWindowsPackageManagerInstall(activePath: string | undefined): boolean {
+    if (this.platform !== 'win32' || !activePath || !this.path.isAbsolute(activePath)) {
+      return false;
+    }
+    if (this.isBunGlobalPath(activePath) || this.isPnpmGlobalPath(activePath)) {
+      return true;
+    }
+    return this.path.extname(activePath).toLowerCase() !== '.exe';
   }
 
   /** Resolve symlinks for an absolute path; returns the input on any failure. */
