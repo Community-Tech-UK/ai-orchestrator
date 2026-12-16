@@ -127,7 +127,7 @@ describe('the test Mac administrator session', () => {
   describe('the FileVault login for an authenticated restart', () => {
     const PLIST_PASSWORD = 'pa<ss>&word';
 
-    it('types a one-line plist with the login only after the ready line, then ends the input, and only once', async () => {
+    it('types a one-line plist with the login only after the ready line, and only once', async () => {
       const { ssh, spawnProcess, run } = harness((fake) => {
         fake.say(`stuff\r\n${FILEVAULT_LOGIN_PROMPT}\r\n`);
         fake.say(`more ${FILEVAULT_LOGIN_PROMPT}\r\n`);
@@ -137,8 +137,8 @@ describe('the test Mac administrator session', () => {
       await run({ password: PLIST_PASSWORD, fileVaultLogin: true });
       expect(ssh.written).toHaveLength(1);
       const sent = ssh.written[0]!;
-      expect(sent.endsWith('\n\u0004')).toBe(true);
-      expect(sent.slice(0, -2).split('\n')).toHaveLength(1);
+      expect(sent.endsWith('</plist>\n')).toBe(true);
+      expect(sent.trimEnd().split('\n')).toHaveLength(1);
       expect(sent).toContain('<key>Username</key><string>ctadmin</string>');
       expect(sent).toContain('<key>Password</key><string>pa&lt;ss&gt;&amp;word</string>');
       expect(JSON.stringify(spawnProcess.mock.calls)).not.toContain('pa<ss>');

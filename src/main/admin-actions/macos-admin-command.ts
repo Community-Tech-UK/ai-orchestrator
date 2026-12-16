@@ -45,7 +45,12 @@ function sudo(...parts: Part[]): string {
   return `${SUDO} ${command(...parts)}`;
 }
 
-/** Printed by the restart script just before `fdesetup` reads its credentials; the session answers it. */
+/** For a step after `sudo -v`: uses the login sudo already holds, and fails rather than asking again. */
+function sudoHeld(...parts: Part[]): string {
+  return `/usr/bin/sudo -n ${command(...parts)}`;
+}
+
+/** Printed by the restart script just before it reads the FileVault login; the session answers it. */
 export const FILEVAULT_LOGIN_PROMPT = 'AIOPLISTREADY:';
 
 /** Longest result text a read-only action hands back to the agent. */
@@ -64,7 +69,7 @@ export interface MacosAdminCommand {
   timeoutMs?: number;
   /** The script ends by restarting the Mac, so ssh dropping after the read-back is success, not failure. */
   restartsMac?: boolean;
-  /** The script reads a FileVault login on its standard input once it prints `FILEVAULT_LOGIN_PROMPT`. */
+  /** The script reads a FileVault login, typed as one line, once it prints `FILEVAULT_LOGIN_PROMPT`. */
   needsFileVaultLogin?: boolean;
 }
 
@@ -94,7 +99,7 @@ function spotlightExclude(folder: string): MacosAdminCommand {
   return { script, readbackConfirms: lines => lines.some(line => line.trim() === path) };
 }
 
-const FDESETUP = '/usr/sbin/fdesetup';
+const FDESETUP = '/usr/bin/fdesetup';
 const NOT_SUPPORTED = 'AIO-REFUSED-NOT-SUPPORTED';
 const NOT_FILEVAULT_USER = 'AIO-REFUSED-NOT-FILEVAULT-USER';
 const RESTART_REQUESTED = 'AIO-RESTART-REQUESTED';
@@ -102,7 +107,7 @@ const RESTART_REFUSED = 'AIO-RESTART-REFUSED';
 const REFUSAL_TEXT: Record<string, string> = {
   [NOT_SUPPORTED]: 'The test Mac says it cannot do an authenticated restart (fdesetup supportsauthrestart is not true), so it was not restarted.',
   [NOT_FILEVAULT_USER]: `${TEST_MAC_ADMIN_USER} is not on the test Mac's list of FileVault users (fdesetup list), so it was not restarted.`,
-  [RESTART_REFUSED]: 'The test Mac refused the authenticated restart (fdesetup authrestart failed), so it was not restarted. Run macos-restart-log to see why.',
+  [RESTART_REFUSED]: 'The test Mac refused the authenticated restart (sudo or fdesetup turned it down), so it was not restarted. Run macos-restart-log to see why.',
 };
 
 /** Prints the read-back marker and one fixed word, then stops the script cleanly without changing anything. */
@@ -112,8 +117,9 @@ function stopWith(word: string): string {
 
 /**
  * Both checks come first and each stops the script before anything restarts. Only then does sudo's login get
- * refreshed, the terminal stop echoing, and `fdesetup` get told to read its plist from standard input; the session
- * types the plist (user name and password) there, so it is in no command line, environment variable or file.
+ * refreshed and the terminal stop echoing. The session types the plist (user name and password) as one line; the
+ * shell reads that whole line and its built-in `printf` pipes it to `fdesetup`, so it is in no command line,
+ * environment variable or file. Typing straight to `fdesetup` would race sudo, which runs it on a terminal of its own.
  */
 function authrestart(): MacosAdminCommand {
   const script = [
@@ -122,7 +128,8 @@ function authrestart(): MacosAdminCommand {
     sudo('-v'),
     command('/bin/stty', '-echo'),
     command('/bin/echo', FILEVAULT_LOGIN_PROMPT),
-    `if ${sudo(FDESETUP, 'authrestart', '-inputplist')} ; then ${command('/bin/echo', READBACK_MARKER)} ; ${command('/bin/echo', RESTART_REQUESTED)} ; `
+    'read -r LOGIN',
+    `if printf "%s" "$LOGIN" | ${sudoHeld(FDESETUP, 'authrestart', '-inputplist')} ; then ${command('/bin/echo', READBACK_MARKER)} ; ${command('/bin/echo', RESTART_REQUESTED)} ; `
       + `else ${command('/bin/echo', READBACK_MARKER)} ; ${command('/bin/echo', RESTART_REFUSED)} ; fi`,
   ].join(' ; ');
   return {
@@ -141,7 +148,8 @@ function authrestart(): MacosAdminCommand {
   };
 }
 
-const LOG_WINDOW = '4d';
+/** Seconds of log read on each side of the last start. Searching whole days takes longer than the time limit. */
+const LOG_MARGIN_SECONDS = 900;
 const LOG_END = 'AIO-RESTART-LOG-END';
 /** Lines kept from the log, and the longest each may be, so the script cannot flood the connection. */
 const LOG_MAX_LINES = 250;
@@ -162,8 +170,9 @@ const LOG_PREDICATE = [
   '(process == \\"loginwindow\\" AND (eventMessage CONTAINS[c] \\"restart\\" OR eventMessage CONTAINS[c] \\"reboot\\" OR eventMessage CONTAINS[c] \\"unlock\\"))',
 ].join(' OR ');
 
-/** Read-only: recent boot times, then the restart-related lines of the unified log, size-limited. */
+/** Read-only: recent boot times, then the restart-related log lines around the last start, size-limited. */
 function restartLog(): MacosAdminCommand {
+  const time = (offset: string): string => `"$(/bin/date -r $((BOOT${offset})) "+%Y-%m-%d %H:%M:%S")"`;
   const script = [
     sudo('-v'),
     command('/bin/echo', READBACK_MARKER),
@@ -171,8 +180,9 @@ function restartLog(): MacosAdminCommand {
     command('/usr/sbin/sysctl', 'kern.boottime'),
     `${command('/usr/bin/last', 'reboot')} | ${command('/usr/bin/head', '-n', '10')}`,
     `${command('/usr/bin/last', 'shutdown')} | ${command('/usr/bin/head', '-n', '10')}`,
-    command('/bin/echo', { quoted: `Restart and FileVault log lines from the last ${LOG_WINDOW}` }),
-    `${sudo('/usr/bin/log', 'show', '--style', 'compact', '--last', LOG_WINDOW, '--predicate')} "${LOG_PREDICATE}" | `
+    command('/bin/echo', { quoted: 'Restart and FileVault log lines around the last start' }),
+    'BOOT=$(/usr/sbin/sysctl -n kern.boottime | /usr/bin/cut -d " " -f 4 | /usr/bin/tr -d ,)',
+    `${sudoHeld('/usr/bin/log', 'show', '--style', 'compact')} --start ${time(`-${LOG_MARGIN_SECONDS}`)} --end ${time(`+${LOG_MARGIN_SECONDS}`)} --predicate "${LOG_PREDICATE}" | `
       + `${command('/usr/bin/cut', '-c', `1-${LOG_MAX_LINE_CHARS}`)} | ${command('/usr/bin/tail', '-n', String(LOG_MAX_LINES))}`,
     command('/bin/echo', LOG_END),
   ].join(' ; ');
