@@ -1582,7 +1582,7 @@ async function handleNativeMessage(message, bridge) {
           type: 'command_result',
           commandId: command.id,
           ok: false,
-          error: browserCommandErrorMessage(command, error, typeof taint === 'string'),
+          error: browserCommandErrorMessage(command, error, taint),
         });
       } catch {
         // Must not escape this handler.
@@ -2934,7 +2934,10 @@ async function targetSecretTaintOrigin(command) {
   }
 }
 
-function browserCommandErrorMessage(command, error, targetSecretTainted = false) {
+// targetSecretTaint is targetSecretTaintOrigin's answer: null for a clean tab,
+// a protected origin, or '' when the tab could not be checked (fails closed).
+function browserCommandErrorMessage(command, error, targetSecretTaint = null) {
+  const targetSecretTainted = typeof targetSecretTaint === 'string';
   if (typeof command?.command === 'string' && command.command.startsWith('codex_device_')) {
     return 'codex_device_handoff_refused';
   }
@@ -2949,7 +2952,10 @@ function browserCommandErrorMessage(command, error, targetSecretTainted = false)
       || command?.command === 'reload'
       || command?.command === 'http_auth_navigate'
       || (command?.command === 'type' && typeof command?.payload?.credentialOrigin === 'string');
-    return pageTextUnsafe ? dialogMessages.withoutPageText : dialogMessages.full;
+    if (!pageTextUnsafe) return dialogMessages.full;
+    // LT-1371: an open pop-up stops the frame check, so on a computer with a
+    // protected site every tab with a pop-up is unchecked. Say why the text is missing.
+    return targetSecretTaint === '' ? dialogMessages.withoutPageTextUnchecked : dialogMessages.withoutPageText;
   }
   if (command?.command === 'secret_protection_review' || command?.command === 'release_secret_observation') {
     // Fixed codes only. Listed here so this function stays self-contained for
@@ -3235,6 +3241,15 @@ async function runBrowserCommand(command, bridge) {
         || result.httpAuth === 'not_challenged')
       ? result.httpAuth
       : undefined;
+    // Chrome's own pop-up type, never page text (LT-1371: a pop-up open on the
+    // tab stops its frame check, so this tab is usually unchecked here).
+    const dialogTypeOutcome = command?.command === 'handle_dialog' && result && typeof result === 'object'
+      && (result.dialogType === 'alert'
+        || result.dialogType === 'confirm'
+        || result.dialogType === 'prompt'
+        || result.dialogType === 'beforeunload')
+      ? result.dialogType
+      : undefined;
     const safeResult = typeof command?.command === 'string' && command.command.startsWith('codex_device_')
       ? sanitizeCodexDeviceResult(command, result)
       // Extension-built fixed fields only; never page content. They must reach
@@ -3258,6 +3273,7 @@ async function runBrowserCommand(command, bridge) {
           completed: true,
           observationBlocked: 'browser_secret_observation_blocked_for_tainted_origin',
           ...(httpAuthOutcome ? { httpAuth: httpAuthOutcome } : {}),
+          ...(dialogTypeOutcome ? { dialogType: dialogTypeOutcome } : {}),
         }
       : result;
     // A masked read is not broadcast: the next inventory reports the tab as protected.
@@ -3276,7 +3292,7 @@ async function runBrowserCommand(command, bridge) {
     if (secretTaintOrigin === null && !reloadCommand && !isWrongProfileRefusal(error)) {
       secretTaintOrigin = await targetSecretTaintOrigin(command);
     }
-    let errorMessage = browserCommandErrorMessage(command, error, typeof secretTaintOrigin === 'string');
+    let errorMessage = browserCommandErrorMessage(command, error, secretTaintOrigin);
     if (typeof secretTaintOrigin !== 'string' && !reloadCommand) {
       // A page error on a released site can carry a written value as well as a result can.
       const withheld = await withheldIfSecretReturned(command, errorMessage).catch(() => '');
@@ -4500,9 +4516,14 @@ function dialogOpenError(dialog, interrupted) {
     + 'Stay / Cancel), or ask the user to answer it on that computer. Until it is answered every '
     + 'other command on this tab is refused.';
   const error = new Error(lead(kind + saying) + advice);
+  const uncheckedNote = dialog.message
+    ? ' (its text is withheld: a saved secret was typed on a site in this browser, and this tab could not be '
+      + 'checked for it, which an open pop-up usually prevents)'
+    : '';
   dialogErrorMessages.set(error, {
     full: error.message,
     withoutPageText: lead(kind) + advice,
+    withoutPageTextUnchecked: lead(kind + uncheckedNote) + advice,
   });
   return error;
 }

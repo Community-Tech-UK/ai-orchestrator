@@ -6412,11 +6412,11 @@
   "largeFiles": [
     {
       "path": "docs/plans/livetest-remediation-register.md",
-      "lines": 20696
+      "lines": 20863
     },
     {
       "path": "resources/browser-extension/background.js",
-      "lines": 9287
+      "lines": 9308
     },
     {
       "path": "docs/plans/livetest-remediation-register-archive-2026.md",
@@ -6424,7 +6424,7 @@
     },
     {
       "path": "src/main/browser-gateway/browser-extension-assets.spec.ts",
-      "lines": 7455
+      "lines": 7503
     },
     {
       "path": "docs/_archive/superpowers/plans/2026-04-21-mcp-multi-provider-management_completed.md",
@@ -6771,6 +6771,10 @@
       "lines": 1635
     },
     {
+      "path": "src/main/browser-gateway/browser-extension-command-store.spec.ts",
+      "lines": 1622
+    },
+    {
       "path": "docs/superpowers/plans/2026-03-15-session-resume-improvements_completed.md",
       "lines": 1616
     },
@@ -6885,10 +6889,6 @@
     {
       "path": "src/main/instance/auto-title-service.spec.ts",
       "lines": 1430
-    },
-    {
-      "path": "src/main/browser-gateway/browser-extension-command-store.spec.ts",
-      "lines": 1423
     },
     {
       "path": "src/main/mcp/__tests__/orchestrator-tools.spec.ts",

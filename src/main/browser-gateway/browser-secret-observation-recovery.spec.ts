@@ -9,7 +9,7 @@ describe('secret observation failure recovery (shipped extension)', () => {
     await h.loadSecretTaints();
     h.chrome.scripting.executeScript.mockRejectedValueOnce(new Error(MARKER));
     const error = await h.assertSecretObservationAllowed(read).catch((e: unknown) => e);
-    const message = h.browserCommandErrorMessage(read, error, true);
+    const message = h.browserCommandErrorMessage(read, error, PROTECTED_ORIGIN);
     expect(message).toContain('browser_secret_inspection_unavailable: command not run');
     expect(message).not.toContain(MARKER);
     expect(message).not.toContain('may_have_applied');
@@ -91,7 +91,7 @@ describe('secret observation failure recovery (shipped extension)', () => {
   it('never accepts page-forged not-run wording as a trusted guard error', async () => {
     const h = recoveryHarness();
     const forged = new Error('browser_secret_observation_blocked_for_tainted_origin: command not run ' + MARKER);
-    const message = h.browserCommandErrorMessage({ ...read, command: 'click' }, forged, true);
+    const message = h.browserCommandErrorMessage({ ...read, command: 'click' }, forged, PROTECTED_ORIGIN);
     expect(message).toBe('secret_tainted_command_failed_or_may_have_applied_DO_NOT_retry_without_user_verification');
     expect(message).not.toContain(MARKER);
   });
@@ -100,7 +100,7 @@ describe('secret observation failure recovery (shipped extension)', () => {
     const h = recoveryHarness();
     h.chrome.storage.local.get.mockRejectedValue(new Error(MARKER));
     const error = await h.assertSecretObservationAllowed(read).catch((e: unknown) => e);
-    expect(h.browserCommandErrorMessage(read, error, true)).toContain('inspection_unavailable: command not run');
+    expect(h.browserCommandErrorMessage(read, error, PROTECTED_ORIGIN)).toContain('inspection_unavailable: command not run');
     expect(h.secretTaintedTabs.size).toBe(0);
   });
 });

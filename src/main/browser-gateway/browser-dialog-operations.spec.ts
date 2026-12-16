@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DIALOG_ACCEPT_REASON, classifyHandleDialogAction } from './browser-action-classifier';
 import { DIALOG_UNSUPPORTED_MANAGED_REASON } from './browser-dialog-operations';
 import { makeGrant, makeService } from './browser-gateway-service.test-helpers';
+import { withBrowserSession } from './browser-session-context';
 
 const fixtureTab = {
   profileId: 'existing-tab:7:42',
@@ -128,6 +129,27 @@ describe('browser.handle_dialog', () => {
     expect(result.data).not.toHaveProperty('dialogType');
   });
 
+  // LT-1371: extension 0.2.70 keeps Chrome's own pop-up type on that marker.
+  it('keeps the pop-up type from a withheld answer, and nothing else from it', async () => {
+    const sendCommand = vi.fn(async () => ({
+      completed: true,
+      observationBlocked: 'browser_secret_observation_blocked_for_tainted_origin',
+      dialogType: 'confirm',
+    }));
+    const { service } = makeService({
+      existingTab: fixtureTab,
+      extensionCommandStore: { sendCommand },
+      grants: [grantFor('input')],
+    });
+
+    const result = await service.handleDialog({
+      ...context, profileId: fixtureTab.profileId, targetId: fixtureTab.targetId, accept: false,
+    });
+
+    expect(result).toMatchObject({ outcome: 'succeeded' });
+    expect(result.data).toEqual({ handled: true, accepted: false, dialogType: 'confirm' });
+  });
+
   it('fails when the extension answers for a different choice', async () => {
     const sendCommand = vi.fn(async () => ({ handled: true, accepted: true, dialogType: 'confirm' }));
     const { service } = makeService({
@@ -196,5 +218,175 @@ describe('browser.handle_dialog', () => {
     });
 
     expect(result).toMatchObject({ outcome: 'failed', reason: dialogError, data: null });
+  });
+
+  describe('a tab already found held by a pop-up (LT-1355)', () => {
+    afterEach(() => vi.useRealTimers());
+
+    const dialogError = 'browser_dialog_open: this tab is showing Chrome\'s "Leave site?" pop-up '
+      + '(the page has unsaved changes), so the command was not run.';
+    const target = { ...context, profileId: fixtureTab.profileId, targetId: fixtureTab.targetId };
+
+    it('gives a snapshot a short live window and reports a delivery failure as the pop-up', async () => {
+      // 14 Dec 2026, extension 0.2.68: the third of five snapshots failed with browser_extension_command_receipt_missing.
+      const sendCommand = vi.fn()
+        .mockRejectedValueOnce(new Error(dialogError))
+        .mockRejectedValueOnce(new Error('browser_extension_command_receipt_missing (node x: fresh)'));
+      const { service } = makeService({
+        existingTab: { ...fixtureTab, text: 'Cached draft text' },
+        extensionCommandStore: { sendCommand },
+      });
+
+      await service.snapshot(target);
+      const second = await service.snapshot(target);
+
+      expect(second).toMatchObject({ outcome: 'failed', data: null });
+      expect(second.reason).toMatch(/^browser_dialog_open: .*browser_extension_command_receipt_missing/u);
+      // Bounded, so a lost receipt is reported after seconds, not after the 15-second receipt window.
+      expect(sendCommand).toHaveBeenLastCalledWith(expect.objectContaining({ executionTimeoutMs: 4_000 }));
+    });
+
+    it('does the same for a screenshot', async () => {
+      const sendCommand = vi.fn()
+        .mockRejectedValueOnce(new Error(dialogError))
+        .mockRejectedValueOnce(new Error('browser_extension_command_receipt_missing (node x: fresh)'));
+      const { service } = makeService({
+        existingTab: { ...fixtureTab, screenshotBase64: 'Y2FjaGVk' },
+        extensionCommandStore: { sendCommand },
+      });
+
+      await service.screenshot(target);
+      const second = await service.screenshot(target);
+
+      expect(second).toMatchObject({ outcome: 'failed', data: null });
+      expect(second.reason).toMatch(/^browser_dialog_open: .*browser_extension_command_receipt_missing/u);
+      // Bounded, so a lost receipt is reported after seconds, not after the 15-second receipt window.
+      expect(sendCommand).toHaveBeenLastCalledWith(expect.objectContaining({ executionTimeoutMs: 4_000 }));
+    });
+
+    it('reports a read never picked up, or lost with the channel, as the pop-up too', async () => {
+      // The store gives up on a read no poll took (not_delivered); a delivered read on a dropped channel times out as channel_down.
+      for (const noAnswer of [
+        'browser_extension_command_not_delivered',
+        'browser_extension_channel_down (node x: stale)',
+      ]) {
+        const sendCommand = vi.fn()
+          .mockRejectedValueOnce(new Error(dialogError))
+          .mockRejectedValueOnce(new Error(noAnswer))
+          .mockRejectedValueOnce(new Error(noAnswer));
+        const { service } = makeService({
+          existingTab: { ...fixtureTab, text: 'Cached draft text', screenshotBase64: 'Y2FjaGVk' },
+          extensionCommandStore: { sendCommand },
+        });
+
+        await service.snapshot(target);
+        const snapshot = await service.snapshot(target);
+        const screenshot = await service.screenshot(target);
+
+        expect(snapshot).toMatchObject({ outcome: 'failed', data: null });
+        expect(snapshot.reason).toMatch(/^browser_dialog_open: /u);
+        expect(screenshot).toMatchObject({ outcome: 'failed', data: null });
+        expect(screenshot.reason).toMatch(/^browser_dialog_open: /u);
+      }
+    });
+
+    it('keeps the extension\'s own browser_dialog_open reason untouched', async () => {
+      const sendCommand = vi.fn(async () => { throw new Error(dialogError); });
+      const { service } = makeService({
+        existingTab: { ...fixtureTab, text: 'Cached draft text' },
+        extensionCommandStore: { sendCommand },
+      });
+
+      await service.snapshot(target);
+      const second = await service.snapshot(target);
+
+      expect(second).toMatchObject({ outcome: 'failed', reason: dialogError });
+    });
+
+    it('reports another session\'s hold on the tab as it is, not as the remembered pop-up', async () => {
+      const heldByOther = 'browser_tab_held_by_another_session';
+      const sendCommand = vi.fn()
+        .mockRejectedValueOnce(new Error(dialogError))
+        .mockRejectedValue(new Error(heldByOther));
+      const { service } = makeService({
+        existingTab: { ...fixtureTab, text: 'Cached draft text', screenshotBase64: 'Y2FjaGVk' },
+        extensionCommandStore: { sendCommand },
+      });
+
+      await service.snapshot(target);
+      const snapshot = await service.snapshot(target);
+      const screenshot = await service.screenshot(target);
+
+      expect(snapshot).toMatchObject({ outcome: 'failed', reason: heldByOther });
+      expect(screenshot).toMatchObject({ outcome: 'failed', reason: heldByOther });
+    });
+
+    it('does not tell another session about a pop-up it never saw when its read gets no answer', async () => {
+      const sendCommand = vi.fn()
+        .mockRejectedValueOnce(new Error(dialogError))
+        // The extension's refusal for a tab another session holds arrived after the receipt deadline.
+        .mockRejectedValue(new Error('browser_extension_command_receipt_missing (node x: fresh)'));
+      const { service } = makeService({
+        existingTab: { ...fixtureTab, text: 'Cached draft text', screenshotBase64: 'Y2FjaGVk' },
+        extensionCommandStore: { sendCommand },
+      });
+
+      await withBrowserSession('/tmp/aio-dialog-test', 'session-a', () => service.snapshot(target));
+      const snapshot = await withBrowserSession('/tmp/aio-dialog-test', 'session-b', () => service.snapshot(target));
+      const screenshot = await withBrowserSession('/tmp/aio-dialog-test', 'session-b', () => service.screenshot(target));
+      const owner = await withBrowserSession('/tmp/aio-dialog-test', 'session-a', () => service.snapshot(target));
+
+      expect(snapshot.reason).toMatch(/^browser_extension_command_receipt_missing/u);
+      expect(screenshot.reason).toMatch(/^browser_extension_command_receipt_missing/u);
+      // The session that saw the pop-up is still told about it.
+      expect(owner.reason).toMatch(/^browser_dialog_open: /u);
+    });
+
+    it('answers from the cached snapshot again once the pop-up has been answered', async () => {
+      vi.useFakeTimers();
+      const sendCommand = vi.fn()
+        .mockRejectedValueOnce(new Error(dialogError))
+        .mockResolvedValueOnce({ handled: true, accepted: false })
+        // The extension confirms no other session holds the tab, then the page is slow: the cached copy answers.
+        .mockImplementationOnce(async (request: { onReceived?: (receipt: { holdChecked: boolean }) => void }) => {
+          request.onReceived?.({ holdChecked: true });
+          return new Promise<never>(() => undefined);
+        });
+      const { service } = makeService({
+        existingTab: { ...fixtureTab, text: 'Cached draft text' },
+        extensionCommandStore: { sendCommand },
+        grants: [grantFor('input')],
+      });
+
+      await service.snapshot(target);
+      await service.handleDialog({ ...target, accept: false });
+      const pending = service.snapshot(target);
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      await expect(pending).resolves.toMatchObject({ outcome: 'succeeded', data: { text: 'Cached draft text' } });
+    });
+
+    it('forgets the pop-up when the extension says none is waiting', async () => {
+      vi.useFakeTimers();
+      const sendCommand = vi.fn()
+        .mockRejectedValueOnce(new Error(dialogError))
+        .mockRejectedValueOnce(new Error('browser_no_dialog_seen: no pop-up seen by the Browser Gateway is waiting on this tab.'))
+        .mockImplementationOnce(async (request: { onReceived?: (receipt: { holdChecked: boolean }) => void }) => {
+          request.onReceived?.({ holdChecked: true });
+          return new Promise<never>(() => undefined);
+        });
+      const { service } = makeService({
+        existingTab: { ...fixtureTab, text: 'Cached draft text' },
+        extensionCommandStore: { sendCommand },
+        grants: [grantFor('input')],
+      });
+
+      await service.snapshot(target);
+      await service.handleDialog({ ...target, accept: false });
+      const pending = service.snapshot(target);
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      await expect(pending).resolves.toMatchObject({ outcome: 'succeeded' });
+    });
   });
 });

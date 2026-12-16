@@ -43,7 +43,7 @@ interface Runtime {
   runBrowserCommand: (command: TestCommand, bridge: unknown) => Promise<void>;
   runSessionScopedBrowserCommand: (command: TestCommand, bridge: unknown) => Promise<void>;
   runCommandWithWatchdog: (command: TestCommand) => Promise<unknown>;
-  browserCommandErrorMessage: (command: TestCommand, error: unknown, tainted: boolean) => string;
+  browserCommandErrorMessage: (command: TestCommand, error: unknown, taint?: string | null) => string;
   handleSecretProtectionMessage: (message: Record<string, unknown>, sender: unknown) => Promise<RecoveryStatus>;
   applySecretObservationProtectionEnabled: (enabled: boolean) => Promise<void>;
   applySecretObservationProtectionFromCommand: (command: TestCommand) => Promise<void>;

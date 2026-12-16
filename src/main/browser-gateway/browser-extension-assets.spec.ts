@@ -401,6 +401,10 @@ describe('browser extension assets', () => {
     // A tab still loading a protected site (its pending address) keeps the site locked: it no longer counts as
     // closed until its new page commits.
     '0.2.69': '9fb7c8881e85',
+    // LT-1371 on top of 0.2.69: handle_dialog keeps Chrome's pop-up type on a protected or unchecked tab, and a
+    // pop-up's withheld text on a tab the pop-up stops being checked says why it is missing. (Built and tested as
+    // a branch-only 0.2.69 before main published its own 0.2.69.)
+    '0.2.70': '8a48d024b418',
   };
 
   it('ships each background bundle under its own manifest version', () => {
@@ -3315,6 +3319,50 @@ describe('browser extension assets', () => {
       const error = String(result('click-tainted')?.['error']);
       expect(error).toMatch(/^browser_dialog_open: the page opened an alert pop-up while/);
       expect(error).not.toContain('secret-value-123');
+      expect(error).not.toContain('could not be checked');
+    });
+
+    // LT-1371 (windows-pc, 15 Dec 2026): with one protected site on the computer, an open pop-up
+    // stops an unrelated tab's frame check, which fails closed. The text stayed out with no reason
+    // given, and handle_dialog lost the pop-up's type.
+    it('says why the text is missing, and keeps the pop-up type, on a tab the pop-up stops being checked', async () => {
+      const { harness, send, result, openDialog } = await startPopupHarness();
+      let popupOpen = false;
+      harness.chrome.scripting.executeScript.mockImplementation(
+        async (params: { func?: { name?: string }; args?: unknown[] }) => {
+          if (params.args?.[0] === 'click') return new Promise<never>(() => undefined);
+          if (params.func?.name === 'credentialFrameOriginProbe') {
+            if (popupOpen) throw new Error('Cannot access contents of the page');
+            return [{ frameId: 0, result: { origin: 'https://example.test' } }];
+          }
+          return [{ result: { title: 'Example', text: 'Example page' } }];
+        },
+      );
+      // Another tab's site is protected; the write-time check of this tab finds it clean.
+      await harness.markSecretTaint(99, 'https://protected.test');
+
+      await send({ id: 'click-confirm', command: 'click', target: { tabId: 42 }, payload: { selector: '#go' } });
+      popupOpen = true;
+      openDialog({ type: 'confirm', message: 'Delete test item?' });
+      await flushPromises();
+
+      const error = String(result('click-confirm')?.['error']);
+      expect(error).toMatch(
+        /^browser_dialog_open: the page opened a confirm pop-up \(OK \/ Cancel\) \(its text is withheld: .*could not be checked/,
+      );
+      expect(error).not.toContain('Delete test item?');
+
+      await send({ id: 'cancel', command: 'handle_dialog', target: { tabId: 42 }, payload: { accept: false } });
+      await flushPromises();
+
+      expect(result('cancel')).toEqual(expect.objectContaining({
+        ok: true,
+        result: {
+          completed: true,
+          observationBlocked: 'browser_secret_observation_blocked_for_tainted_origin',
+          dialogType: 'confirm',
+        },
+      }));
     });
 
     it('reports a "Reload site?" pop-up from reload instead of the generic reload failure', async () => {

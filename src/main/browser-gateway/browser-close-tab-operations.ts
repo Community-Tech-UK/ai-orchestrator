@@ -24,8 +24,41 @@ import {
 import {
   deriveBrowserTargetInspectionState,
 } from './browser-target-inspection';
+import { HOLD_CHECK_WAIT_MS } from './browser-cached-read-probe';
+import { isNoAnswerFailure, isNotDeliveredFailure } from './browser-dialog-held-tabs';
+import { isMissingExtensionTabError } from './browser-extension-command-failures';
 
 export const CLOSE_TAB_LAST_IN_WINDOW_REASON = 'browser_close_last_tab_in_window_refused';
+
+/**
+ * A close that got no answer, followed by a read of the tab that got none either: the close may well have run.
+ * Only the delivery failure's code is kept: its own advice (for example a missing receipt's "it almost
+ * certainly did not run") contradicts this outcome, and the caller would act on whichever it read first.
+ */
+function closeOutcomeUnknown(original: string): string {
+  const code = /^[\w.-]+/u.exec(original)?.[0] ?? 'no answer';
+  return 'browser_close_outcome_unknown: the close got no answer and the tab could not be asked afterwards, so it is not '
+    + 'known whether the close ran. The tab may be closed, or may be showing Chrome\'s "Leave site?" pop-up waiting for an '
+    + 'answer. Check with browser.list_targets { refresh: true }; if the tab is still open, answer the pop-up with '
+    + `browser.handle_dialog before retrying the close. The close itself failed with ${code}.`;
+}
+
+const HELD_TAB_PREFIX = 'browser_dialog_open: this tab is showing ';
+const HELD_TAB_NOT_RUN = ', so the command was not run.';
+
+/**
+ * The read after a close with no answer is refused with the extension's "this tab is showing …, so the command was
+ * not run" (background.js `dialogOpenError`). That clause is about the read; the close is what raised the pop-up and
+ * is waiting on it, so say so, keeping the pop-up's description and the extension's advice. The last occurrence is
+ * the extension's own clause: page text comes before it, the advice after it never contains it.
+ */
+function closeRaisedDialog(refusal: string): string {
+  const end = refusal.lastIndexOf(HELD_TAB_NOT_RUN);
+  if (!refusal.startsWith(HELD_TAB_PREFIX) || end < HELD_TAB_PREFIX.length) return refusal;
+  const shown = refusal.slice(HELD_TAB_PREFIX.length, end);
+  return `browser_dialog_open: the page opened ${shown} when the tab was asked to close, so the tab is still open.`
+    + refusal.slice(end + HELD_TAB_NOT_RUN.length);
+}
 const CLOSE_MATCHING_MAX = 25;
 const CLOSE_MATCHING_DEFAULT = 10;
 
@@ -272,7 +305,11 @@ export class BrowserCloseTabOperations {
             message.startsWith('browser_dialog_open')
             || !/not found|no tab|tabs\.remove|missing_extension_tab|Chrome tab/i.test(message)
           ) {
-            return { ok: false, reason: message };
+            // A close never picked up certainly did not run, so its own failure says all there is to say.
+            const found = isNoAnswerFailure(message) && !isNotDeliveredFailure(message)
+              ? await this.whatTheTabShowsAfterNoAnswer(candidate.attachment, message)
+              : { reason: message };
+            if ('reason' in found) return { ok: false, reason: found.reason };
           }
         }
       }
@@ -284,6 +321,39 @@ export class BrowserCloseTabOperations {
       return { ok: true };
     } catch (error) {
       return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /**
+   * A close can raise Chrome's "Leave site?" pop-up and still come back with no
+   * receipt and no result (live on windows-pc, 15 December 2026, extension 0.2.68;
+   * LT-1366). The tab answers a read at once while a pop-up holds it, so ask it:
+   * a pop-up is reported as the close's outcome, because that is what the caller
+   * must answer next; a tab that is gone means the close did run. A tab that
+   * answers with nothing wrong leaves the original failure (the close did not run).
+   * A tab that cannot be asked either (no answer, or the read was never picked
+   * up) leaves the outcome unknown, and the caller is told so without the
+   * delivery error's own advice: its "almost certainly did not run" is untrue
+   * when the close did raise the pop-up. The read uses the short hold-check window: the extension refuses
+   * a read on a held tab within about 1 to 3 seconds, and a run time this short
+   * also keeps the read's own wait for pick-up short (longer commands wait out a
+   * whole service-worker recovery before giving up).
+   */
+  private async whatTheTabShowsAfterNoAnswer(
+    attachment: BrowserExistingTabAttachment,
+    original: string,
+  ): Promise<{ reason: string } | { closed: true }> {
+    try {
+      await this.deps.existingTabOperations.sendCommand(
+        attachment, 'snapshot', undefined, HOLD_CHECK_WAIT_MS,
+      );
+      return { reason: original };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.startsWith('browser_dialog_open')) return { reason: closeRaisedDialog(message) };
+      if (isMissingExtensionTabError(message)) return { closed: true };
+      if (isNoAnswerFailure(message)) return { reason: closeOutcomeUnknown(original) };
+      return { reason: original };
     }
   }
 

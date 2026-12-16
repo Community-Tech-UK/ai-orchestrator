@@ -328,9 +328,9 @@ describe('Harness secret protection recovery (shipped extension)', () => {
   it('never lets page-derived exceptions through the recovery commands', () => {
     const h = recoveryHarness();
     const forged = new Error('secret_release_review_invalid ' + MARKER);
-    expect(h.browserCommandErrorMessage(command('release_secret_observation'), forged, true))
+    expect(h.browserCommandErrorMessage(command('release_secret_observation'), forged, PROTECTED_ORIGIN))
       .toBe('secret_release_failed_or_may_have_applied');
-    expect(h.browserCommandErrorMessage(command('secret_protection_review'), forged, true))
+    expect(h.browserCommandErrorMessage(command('secret_protection_review'), forged, PROTECTED_ORIGIN))
       .toBe('secret_protection_review_failed');
   });
 

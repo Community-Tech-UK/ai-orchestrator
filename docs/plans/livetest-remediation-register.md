@@ -523,6 +523,10 @@ sections below. The historical reproduction remains unchanged.
 | LT-1193 | P3 | **REPRODUCED LIVE 2026-11-19 (test Mac dev app, seeded to-do list); FIXED IN SOURCE AND SEEN WORKING ON A RESTARTED DEV APP.** The session hover card said "Step 1 of 3" for a plan whose second step was in progress, because the to-do list comes back sorted with the active step first. The number is now the completed steps plus one. | [LT-1193 detail](#lt-1193) | [Phase 3 live checks](2026-10-10-oct-phase3-calm-screen_livetest.md) |
 | LT-1194 | P3 | **REPRODUCED LIVE 2026-11-19 (test Mac dev app, OpenCode ask left alone for 60 s); FIXED IN SOURCE AND SEEN WORKING ON A RESTARTED DEV APP.** An ACP permission card showed no ticking "Ns left" deadline although the main process sends it and the plan (step 11c, item 3) requires it. The card now shows "1m 00s left" down to "expiring…". | [LT-1194 detail](#lt-1194) | [Phase 3 live checks](2026-10-10-oct-phase3-calm-screen_livetest.md) |
 | LT-1158 | P2 | **SOURCE FIX VERIFIED 2026-11-12 (extension 0.2.57); installed-extension check pending.** Answering "Leave" (`browser.handle_dialog` accept) on the "Leave site?" pop-up that stopped `browser.close_tab` returned success but left the tab open and responding (still there 20 seconds later, twice on windows-pc); only a second `close_tab` closed it. The extension now finishes the close itself after Leave. | [LT-1158 detail](#lt-1158) | [Browser page pop-ups livetest, Check 2b](2026-10-28-browser-page-popups_livetest.md) |
+| LT-1355 | P3 | **REPRODUCED LIVE 2026-12-13 and again by an independent verifier 2026-12-13 22:14 UTC (windows-pc, extension 0.2.68); FIXED IN SOURCE 2026-12-14 (ported onto main's LT-1318 receipt rule, focused tests pass); NOT YET SEEN WORKING LIVE (needs a rebuilt app).** While Chrome's "Leave site?" pop-up was open on a tab, `browser.snapshot` sometimes answered with a cached copy of the page ("Read cached snapshot from selected existing Chrome tab") instead of failing with `browser_dialog_open`; 2 of 4 snapshots taken with the pop-up open, both within seconds of the pop-up opening. The live read is only given 1 second and the extension's correct refusal reached the coordinator 2.5 seconds after the command was queued. | [LT-1355 detail](#lt-1355) | [Browser page pop-ups livetest, Check 1 step 5](2026-10-28-browser-page-popups_livetest.md) |
+| LT-1360 | P2 | **REPRODUCED LIVE 2026-12-13 by an independent verifier (windows-pc, extension 0.2.68); CAUSE ISOLATED FROM THE COORDINATOR LOG AND FIXED IN SOURCE 2026-12-14 (focused tests pass); NOT YET SEEN WORKING LIVE (needs a rebuilt windows-pc).** While a "Leave site?" pop-up was open on a tab, `browser.health` showed windows-pc `channelState: commands_unanswered` and `commandsDeliverable: false`, and a live `browser.evaluate` and `handle_dialog` (Stay) failed with `browser_extension_unreachable ... polling without executing`. A `browser.list_targets { refresh: true }` let Stay succeed and health went back to `fresh`. The pop-up livetest (Check 1 step 8) requires `commands_unanswered` never to show during the check. The page-pop-up worker saw the same `browser_extension_unreachable` once on 2026-12-13 after a pop-up sat unanswered for about 10 minutes. | [LT-1360 detail](#lt-1360) | [Browser page pop-ups livetest, Check 1 step 8](2026-10-28-browser-page-popups_livetest.md) |
+| LT-1366 | P3 | **REPRODUCED LIVE 2026-12-13 and again 2026-12-15 (windows-pc, extension 0.2.68, a single close of a fresh tab); EXTENSION-SIDE CAUSE NOT ISOLATED; GATEWAY NOW REPORTS THE POP-UP IN SOURCE 2026-12-15, NOT SEEN WORKING LIVE.** `browser.close_tab` commands sent while a throwaway tab had (or was getting) a "Leave site?" pop-up failed with `browser_extension_command_receipt_missing ... almost certainly did not run`, although the first close had in fact raised the pop-up and the second tab closed on a later retry. The coordinator log shows each of the four closes dispatched with neither a receipt nor a result. | [LT-1366 detail](#lt-1366) | [Browser page pop-ups livetest, Check 2b](2026-10-28-browser-page-popups_livetest.md) |
+| LT-1371 | P3 | **REPRODUCED LIVE 2026-12-15 by an independent verifier (windows-pc, extension 0.2.68); FIXED IN SOURCE 2026-12-16 (extension 0.2.70, first tested as a branch-only 0.2.69, + gateway normalizer, browser page pop-ups branch); EXTENSION HALF SEEN LIVE ON windows-pc UNDER A TEST LEASE; GATEWAY HALF NOT SEEN LIVE.** On a computer where Harness has typed a saved secret on some site, a pop-up open on any tab blocks the extension's frame check, which fails closed, so `browser_dialog_open` loses the pop-up's text and `browser.handle_dialog` loses `dialogType` on unrelated throwaway tabs. | [LT-1371 detail](#lt-1371) | [Browser page pop-ups livetest, Check 2](2026-10-28-browser-page-popups_livetest.md) |
 | LT-1142 | P2 | **OPEN — reproduced live 2026-11-12.** The worker saves its connection config, which holds the node and recovery tokens, with default file permissions, so it is readable by every user account on the computer (mode 644 in a 755 folder). `persistConfig` in `src/worker-agent/worker-config.ts` writes it with no mode. Found while running the agent-issued pairing checks; not caused by that feature. | [LT-1142 detail](#lt-1142) | [Agent-issued pairing installed-app evidence](2026-11-07-agent-issued-remote-node-pairing_plan_livetest.md#evidence-run--2026-11-12) |
 | LT-1143 | P1 | **OPEN — reproduced live 2026-11-12; cause not isolated.** A dev app on the main Mac accepts connections to its worker port (4979) and then drops them for every non-loopback address (LAN, Tailscale name and IPs), so a worker on another address cannot connect, while a plain Node server on the same LAN address answers. The worker's `aio-worker pair` address probe is a bare TCP connect, so it reports those addresses as "answered" and never tries a fallback. Found while running the agent-issued pairing checks, which then needed a loopback edit of the worker config. **Update 2026-11-14: not reproduced from this Mac to a dev app on the test Mac (LAN and Tailscale both answer, pairing works without edits), so it is specific to the main Mac's Electron; the probe weakness stands.** | [LT-1143 detail](#lt-1143) | [Agent-issued pairing installed-app evidence](2026-11-07-agent-issued-remote-node-pairing_plan_livetest.md#evidence-run--2026-11-12) |
 | LT-1144 | P3 | **REPRODUCED LIVE 2026-11-14 in a dev copy; source in this worktree already accepts both keys, so the cause of the copy's rejection is unconfirmed (suspected stale compiled contracts).** The dev app's renderer-event validation log warned about two keys it did not recognise: `waitingSessionCount` on `cli-update-pill:delta` and `origin` on `cost:usage-recorded`. | [LT-1144 detail](#lt-1144) | [Agent-issued pairing evidence](2026-11-07-agent-issued-remote-node-pairing_plan_livetest.md#evidence-run--2026-11-14) |
@@ -20223,6 +20227,169 @@ Not reproduced: a naturally retired model on a provider that sells several maker
 ### Required behaviour and acceptance
 
 A reviewer never judges a worker from the same maker because its chosen model was replaced: the check applies to the model the session will actually run, and the job history records that model. Acceptance: a focused test with an unlisted reviewer model whose provider default is the worker's maker refuses or re-models the reviewer; live, the case above does not produce a same-maker reviewer session.
+
+<a id="lt-1355"></a>
+
+## LT-1355
+
+### LT-1355 — a snapshot of a tab held by a "Leave site?" pop-up can be answered from the cached copy
+
+**Status: reproduced live 13 December 2026 (twice, the second time by an independent verifier at 22:14 UTC); fixed in source 14 December 2026; not yet seen working live.**
+
+**Source fix (14 December 2026, reworked the same day after a second verifier round):** a new small class, `BrowserDialogHeldTabs` (`browser-dialog-held-tabs.ts`), remembers each target a command found held by a pop-up (`browser_dialog_open`), and `BrowserExistingTabOperations` (`browser-existing-tab-operations.ts`) uses it in three places. (1) While the target is remembered, `snapshot` and `screenshot` give the live read the full 30 seconds and never serve the cached copy. (2) A held target's live read that then fails for another reason (a timeout) is reported with a reason that starts `browser_dialog_open: this tab was showing a Chrome pop-up when last checked ...` and keeps the original failure text inside it; the first version left the plain timeout text, which lost the reason the acceptance requires. (3) The mark clears when any command on the target succeeds (including `handle_dialog`), when the extension answers `browser_no_dialog_seen`, or when the tab is gone. Cases in `browser-dialog-operations.spec.ts` cover snapshot and screenshot (each fails with the tracking disabled) and the cache answering again after `handle_dialog`. The tracking lives in its own file because the operations file is at the 700-line limit. The window is still the old 1 second when the very first command on a tab that has never reported the pop-up is a snapshot taken after the pop-up opened without any earlier command seeing it (the extension can only see a pop-up that opens while one of its own commands runs), so a live check of five snapshots in a row must start with the command that raises the pop-up, as step 4 does.
+
+**Round 7 change (15 December 2026):** the verifier found that a read on a tab already known to be held still ran with the full 30-second window, so with the receipt lost the caller waited the 15-second receipt window before being told about a pop-up it had already been told about. A snapshot or screenshot on a known-held tab now sends the live command with `HOLD_CHECK_WAIT_MS` (4 seconds; the extension's refusal arrived in 0.7 to 2.5 s in the log) and a failure to get any answer in that time is reported as `browser_dialog_open` straight away. The mark clears on any successful command on the tab, so a read that really is slow after the pop-up is gone fails once with the pop-up wording and the next success clears it. Tests: the two "short live window" cases in `browser-dialog-operations.spec.ts` now assert a 4-second window (they asserted 30 seconds before). Not seen working live.
+
+**Round 8 change (15 December 2026):** a read on a known-held tab that was never picked up (`browser_extension_command_not_delivered`) or whose channel dropped (`browser_extension_channel_down`) is now reported as `browser_dialog_open` too, like a timeout or a lost receipt (`browser-dialog-held-tabs.ts`). Test: "reports a read never picked up, or lost with the channel, as the pop-up too" (snapshot and screenshot; fails on the round 7 code).
+
+**Port onto the LT-1318 receipt rule (14 December 2026, queue item ecd19a):** main (`af698a09f`) already lets the cached copy answer only after the extension's receipt confirms no other session holds the tab, and always reports a failed live read. That does not cover this defect: in the 13 December log the receipt of a refused snapshot came 1.5 s after it was queued, so receipt plus one second still lets the cached copy answer a pop-up, and on 14 December (extension 0.2.68) the third of five snapshots taken with the pop-up open failed with `browser_extension_command_receipt_missing` instead of naming the pop-up. The change is now written against main's `liveReadOrCachedCopy`: a read on a target already marked held skips it (full 30-second live read, as before the receipt rule), and any live failure on a marked target is reported as `browser_dialog_open: ...` with the original text inside. The rewrite to `browser_dialog_open` applies only to failures where no answer came back (`browser_extension_command_timeout`, `browser_extension_command_receipt_missing`, `browser_extension_unreachable`); a refusal the extension really returned, such as `browser_tab_held_by_another_session`, reaches the caller unchanged (a verifier showed the first version would have revealed another session's remembered pop-up and told the caller to answer it; the extension refuses a different owner's command before it looks at the tab). Focused tests: `browser-dialog-operations.spec.ts` ("a tab already found held by a pop-up", five cases; two fail with the tracking disabled, checked) and the existing `browser-held-tab-reads.spec.ts` (still passing).
+
+### Observed behaviour
+
+windows-pc, extension 0.2.68, worker build `855c83a62`, Browser Gateway to the real Chrome, throwaway `https://example.com/` tab with a
+`beforeunload` listener and a real `Tab` press. `browser.navigate` failed with `browser_dialog_open` (the pop-up was open: a `browser.evaluate`
+afterwards was refused with `browser_dialog_open: this tab is showing ...`). The next `browser.snapshot` on the same tab **succeeded** with the
+page text, and its audit summary read "Read cached snapshot from selected existing Chrome tab". Check 1 step 5 requires it to fail at once with
+`browser_dialog_open`, "not a cached copy". Four snapshots were taken with a pop-up open: the first on tab 771611685 (cached), the first on tab
+771611688 (cached), a second on 771611688 about a minute later (correct `browser_dialog_open`), and the first on a second tab 771611691 (correct). Both
+cached answers came within about 5 seconds of the pop-up opening; both correct answers came from a tab or moment where the reply was quick.
+The first cached answer also led the worker to treat the pop-up as already answered (it was not).
+
+### Root cause
+
+From the coordinator log (`app.log`, command `8308bb30`): the snapshot was queued at T, dispatched at T+0.3 s, and the extension's receipt and
+result (`ok: false`, `accepted: false`, which is the `browser_dialog_open` refusal) arrived at T+2.5 s. `browser-existing-tab-operations.ts`
+`snapshot()` gives the live read only 1,000 ms when a cached copy exists (`useCachedFallback ? 1_000 : 30_000`) and, on any error that is not
+`browser_dialog_open` or `browser_tab_held_by_another_session`, serves the cached copy. A timeout is not one of those, so over the slower relay to
+windows-pc (worker heartbeat latency about 1.2 s) the refusal arrives after the window closes and the cache answers. A fast reply (command
+`7aac1ce1`, 0.3 s) is refused correctly. `cachedCopyMustNotAnswer` already exists for exactly this case but only sees an error that arrives in time.
+This is the code and log reading; the late reply is shown by the log, the cause of the slow first reply (relay poll delay) is not isolated.
+
+### Required behaviour and acceptance
+
+A tab the gateway has just been told a pop-up is holding must never be answered from the cached copy, however slowly the extension replies. For
+example: remember per target when a command on it returned `browser_dialog_open` (or when the tab inventory reports `textUnavailableReason:
+"dialog_open"`), skip the cached fallback while that is set, and clear it when `handle_dialog` succeeds or a live command on the tab succeeds.
+Acceptance: a focused case in the existing-tab snapshot specs where the live read times out after a `browser_dialog_open` on the same target and
+the snapshot still fails with `browser_dialog_open`; live, five snapshots in a row taken within 5 seconds of the pop-up opening on windows-pc all
+fail with `browser_dialog_open`.
+
+<a id="lt-1360"></a>
+
+## LT-1360
+
+### LT-1360 — windows-pc shows `commands_unanswered` while a "Leave site?" pop-up is open
+
+**Status: reproduced live 13 December 2026 by an independent verifier; cause isolated from the coordinator log 14 December 2026; fixed in source 14 December 2026 (focused tests pass); NOT YET SEEN WORKING LIVE (needs a rebuilt windows-pc).**
+
+### Observed behaviour
+
+windows-pc (node `bb62e3ee-…`), extension 0.2.68, throwaway tab with a `beforeunload` listener. Health was `fresh` at the start. With the pop-up
+open (raised by `navigate`, which failed with `browser_dialog_open`), 22:14:44 UTC `browser.health` showed windows-pc `channelState:
+commands_unanswered`, `commandsDeliverable: false`. A live `browser.evaluate` and `handle_dialog { accept: false }` (Stay) both failed with
+`browser_extension_unreachable ... polling without executing`. A `browser.list_targets { refresh: true }` (tab-inventory refresh) let Stay
+succeed, and health returned to `fresh`. The livetest worker saw the same unreachable error on 13 December on a different tab after a pop-up sat
+unanswered for about 10 minutes (`list_targets { refresh: true }` cleared it); it did not re-measure health then, and recorded the check as passed
+from earlier runs. The verifier's run shows Check 1 step 8 ("`browser.health` never shows `commands_unanswered`") does not hold.
+
+### Cause (isolated from `app.log`, 14 December 2026)
+
+The coordinator log for the verifier's run (13 December, 22:14 to 22:15 UTC, windows-pc) shows the extension answering every command, but late once the pop-up was open: the `snapshot` (queued 22:14:17.279) was received at 22:14:18.830 (1.55 s, after its 1-second live window); `read_control` (queued 22:14:22.486) was received at 22:14:29.181 (6.7 s); `probe_one_time_code` (queued 22:14:26.986) at 22:14:34.311 (7.3 s). Each reply logs `accepted: false`, which means the gateway had already given up on that command. Giving up on a delivered command (no receipt or no result inside its window) records it as unanswered in `deliveryHealth`, three unanswered in a row mark the computer `commands_unanswered` / `commandsDeliverable: false` (`POST_DELIVERY_UNANSWERED_MIN`), and the gateway then refuses further commands with `browser_extension_unreachable ... polling without executing` until something is answered: `report_inventory` (22:14:51, from `list_targets { refresh: true }`) was answered in time and `handle_dialog` then went through at 22:14:57, exactly as the verifier saw. So the channel was slow, not dead; the late replies were thrown away instead of counted. (Hypothesis "the 1-second window counts a slow healthy reply" in the first filing was right; the evidence above is what it lacked. The "extension really stopped executing" alternative is ruled out by the replies.)
+
+**Source fix (14 December 2026, reworked 15 December 2026 after the verifier's second round; the five-entry window and the extension's own timeout replies corrected 15 December 2026 after the third):** `BrowserExtensionDeliveryHealthTracker` (`browser-extension-delivery-health.ts`) now treats a command the coordinator gave up on (`recordUnanswered`, used by the receipt-window and execution-window expiries in `browser-extension-command-store.ts`) as a provisional miss: it stays out of the verdict for `BROWSER_GIVEN_UP_GRACE_MS` (15 s, longer than the 6.7 and 7.3 s replies in the log), so three 4-second probe expiries no longer mark the computer unanswered before the extension's replies arrive. If the command's result turns up (`recordLateReply`, from `resolveCommand` when no command is pending) and is a real answer (an error such as `browser_dialog_open` counts; the extension's own watchdog timeout does not), that same command's outcome becomes answered, so it ends only its own miss: the first version appended a success, which let one old reply clear the run for newer commands that still had no answer. A computer that never replies is still reported once the grace has passed. Memory is bounded (64 commands, 2 minutes) and cleared with the channel's history on a disconnect. The extension's own watchdog timeout replies and a channel-down are recorded at once, with no grace. Cases in `browser-extension-command-store.spec.ts`: three expiries then late refusals keep the computer answered throughout (fails without the grace); a computer that never answers is still reported after the grace; one late reply redeems only its own command (four misses, oldest answered, three remain); late watchdog timeouts, unknown ids, replies after a clear and replies after the memory window do not redeem. LT-1355's change also stops the gateway giving a held tab 1-second windows at all, which removes the main source of the expiries.
+
+**Round 8 change (15 December 2026):** the verifier showed that a late reply to an older, longer command could end a run of three newer misses: the older command's outcome was recorded when it timed out, after the newer ones, so its late answer became the most recent entry. The history (`browser-extension-delivery-health.ts`) is now kept in the order the commands were sent (`sentOrder`, a counter the command store assigns to each command), so an outcome that becomes known late takes its own place and the newer misses stay the most recent. Test: "does not let a late reply to an older, longer command end the run of newer misses" (fails on the round 7 code).
+
+**Round 17 change (16 December 2026):** an independent verifier showed that a steady stream of misses could keep the verdict green forever: after one answered command, a miss every 100 ms for a minute left `commandsAnswered: true`, 0 in a row, at every 15-second reading. The round 16 cap on commands still inside their grace period (64) discarded the oldest of them, and with more than 64 misses per 15 seconds none ever lived long enough to settle. Now the cap never discards one: past it, the oldest settles at once as the miss it is (a late reply can still redeem it while it is remembered), and only settled entries are trimmed to the window of five. Test: "does not let a steady stream of unanswered commands keep the computer reading as answering" (failed before the change, passes after); the round 16 burst test now expects 4 in a row after its burst of 65, because the one command over the cap settles as a miss instead of vanishing. Not yet seen working live.
+
+### Required behaviour and acceptance
+
+A pop-up waiting on one tab must not demote the whole computer's channel, and a command that Chrome answered with `browser_dialog_open` must
+count as answered. Acceptance: isolate the cause from the coordinator's recorded outcomes for a run of snapshots and evaluates against a tab with
+an open pop-up (done, see Cause); then a focused test in the command-store specs for that cause (done); and live on windows-pc, ten snapshots and evaluates taken with
+the pop-up open leave `browser.health` at `fresh` for the whole run (not yet run: needs a rebuilt windows-pc).
+
+<a id="lt-1366"></a>
+
+## LT-1366
+
+### LT-1366 — `browser.close_tab` can report `browser_extension_command_receipt_missing` although the command did run
+
+**Status: reproduced live 13 December 2026 (queue worker run) and 15 December 2026 (a single close, independent verifier); extension-side cause not isolated; the gateway now reports the pop-up the close raised (source change 15 December 2026, unit-tested, not seen working live). Filed 15 December 2026 after an independent verifier found the observation recorded in the livetest but not here.**
+
+### Observed behaviour
+
+windows-pc (extension 0.2.68), two throwaway tabs, each with a `beforeunload` listener. Two `browser.close_tab` calls sent in parallel returned
+`browser_extension_command_receipt_missing ... almost certainly did not run`. The first had in fact raised the "Leave site?" pop-up on its tab (the
+expected `browser_dialog_open` outcome was never delivered), and the second tab was only closed after a later retry. The worker's rule of thumb: send these one at a time.
+
+### Evidence from the coordinator log (15 December 2026)
+
+`app.log.1` (13 to 14 December) holds four `close_tab` commands that were queued and dispatched but have neither a `Browser command received` nor a
+`Browser command result` line: 13 Dec 19:01:10 (dispatched 2.8 s later) and 19:01:28 (dispatched at once), then 21:56:37 (dispatched 16.7 s later) and 21:57:27 (dispatched at once). Two more
+(14 Dec 11:32, with a result but no receipt, and 20:56, with neither) are similar. For comparison the 12 December closes (`app.log.2`) received their receipt within seconds. The
+receipt is posted by the extension (`background.js`, `command_received`) only after its holder check (`refusedBeforeReceipt`), and commands then run one at a time
+on a shared chain, so a close that is stuck behind a pop-up can leave the next command unreceipted. That is a reading of the code and the log, not a tested cause.
+
+### Second reproduction and gateway-side change, 15 December 2026
+
+An independent verifier saw it with ONE close: on a fresh example.net tab (listener installed, Tab pressed) a single `close_tab` returned `browser_extension_command_receipt_missing`,
+the tab stayed selected, and the next `snapshot` returned `browser_dialog_open` naming "Leave site?". The close had run. The coordinator log (`app.log`, command `21f9327f…`,
+queued 15:58:52 UTC) shows it dispatched, then neither a receipt nor a result for 15 seconds, while a `report_inventory` queued at the moment the receipt window ended was
+received by the same extension within 0.2 seconds and the following `snapshot` was answered with its pop-up refusal within 0.7 seconds. An earlier close that day (`c48e3dfa…`)
+did get its receipt, 6 seconds after dispatch. So the extension is alive and the pop-up is raised, but the close's receipt and result do not arrive: which side drops them is still not isolated, and the
+extension cannot be changed and installed on windows-pc from a queue job.
+
+What changed in source: `BrowserCloseTabOperations.executeClose` (`browser-close-tab-operations.ts`) now, after a close that got no answer (command timeout, receipt missing, extension unreachable),
+asks the same tab for a `snapshot` with an 8-second wait. A tab held by a pop-up answers that at once, so `browser_dialog_open` becomes the close's outcome and the caller is told to answer it with
+`browser.handle_dialog`; a tab that is gone means the close ran (success, tab detached); anything else keeps the original failure text. Four cases in `browser-close-tab-operations.spec.ts`. This
+makes the outcome truthful; it does not make the receipt arrive.
+
+Round 7 correction (15 December 2026, after the verifier's third round): the branch above still returned the original `almost certainly did not run` text when the follow-up
+`snapshot` ALSO got no answer, which is the case where the close may have run. In that case `executeClose` now returns `browser_close_outcome_unknown: ...` (the tab may be closed or may be
+showing the pop-up; check `list_targets { refresh: true }`, answer the pop-up with `browser.handle_dialog`, then retry) with the delivery error kept inside it. A follow-up that answers with
+nothing wrong still keeps the original failure (the close did not run). Test: "says the outcome is unknown, not that the close did not run, when the tab cannot be asked either" in
+`browser-close-tab-operations.spec.ts`. The receipt loss itself is still not isolated.
+
+### Round 8 change, 15 December 2026
+
+The verifier found that a close with no answer whose follow-up read was never picked up (`browser_extension_command_not_delivered`) or lost with the channel (`browser_extension_channel_down`) still returned the original "almost certainly did not run" warning, and that the follow-up read's nominal 8 seconds took the 90-second pre-delivery path. Now (`browser-close-tab-operations.ts`, `browser-dialog-held-tabs.ts`): both of those count as "no answer", so the close returns `browser_close_outcome_unknown`; the follow-up read uses the 4-second hold-check window (short commands give up on pick-up after their own window); a close that was itself never picked up is not followed up, because it certainly did not run. Tests: "says the outcome is unknown when the read is never picked up or its channel drops" (fails on the round 7 code) and "does not ask the tab when the close itself was never picked up". Still not seen working live; the lost receipt itself is still not isolated.
+
+### Round 11 change, 16 December 2026
+
+The verifier drove `closeTab` through the real `BrowserExistingTabOperations.sendCommand` with the close and its follow-up read both unreceipted: `browser_close_outcome_unknown` still carried the whole delivery error, including `receiptMissingError`'s "it almost certainly did not run", so the reason gave both answers. The spec had used a shortened receipt string without that advice. Now `closeOutcomeUnknown` keeps only the delivery failure's code (`... The close itself failed with browser_extension_command_receipt_missing.`), and the spec builds its receipt text with `receiptMissingError` and asserts the unknown-outcome reason never says the close did not run (both cases fail on the round 10 code). Check 2b passes live only with `browser_dialog_open` and the tab still open; `browser_close_outcome_unknown` is a truthful failure, not a pass. The lost receipt itself is still not isolated.
+
+### Required behaviour and acceptance
+
+A `close_tab` that raised the pop-up must report `browser_dialog_open`, and a close sent while another is waiting on a pop-up must either run or fail with a
+reason that says it did not run, never `almost certainly did not run` for a command that did. Acceptance: isolate which side drops the receipt (extension log
+against the coordinator log) for two closes sent together on windows-pc; add a focused test for that cause; then, live on windows-pc, two parallel closes of throwaway
+pop-up tabs each end with a named result.
+
+## LT-1371
+
+### LT-1371 — on a computer with a protected site, a pop-up's text and type are withheld from every tab
+
+**Status: reproduced live 15 December 2026 by an independent verifier (windows-pc, extension 0.2.68, two throwaway tabs); cause traced in the extension source and confirmed by contrast the same day; fixed in source 16 December 2026 (see "Fix" below); the extension half seen working live on windows-pc, the gateway half not yet.**
+
+### Observed behaviour
+
+On windows-pc, a real click on a throwaway example.com / example.org test button opened `confirm('Delete test item?')`. `browser.click` returned `browser_dialog_open` naming "a confirm pop-up (OK / Cancel)" with no text, and `browser.handle_dialog { accept: false }` succeeded with only `handled` and `accepted` (no `dialogType`). Check 1 step 6 (Stay on "Leave site?") also came back without `dialogType`; the 7 December run on 0.2.64 saw the same. The Browser Gateway audit summaries also lack the text. On 15 December the same steps through the same coordinator on ct-test-mac (extension 0.2.68) returned `... a confirm pop-up (OK / Cancel) saying "Delete test item?" ...` and `{ handled: true, accepted: false, dialogType: "confirm" }` (audit `33bbb262-…`, `b08b9702-…`; tab closed afterwards).
+
+### Cause (extension source, `resources/browser-extension/background.js`)
+
+`browser.health` on 15 December reported windows-pc `secretObservation.taintedOriginCount: 1` (one site where Harness typed a saved secret) and ct-test-mac `0`. With at least one protected origin, `taintedFrameOriginsForTabId` checks every target tab's frames with `chrome.scripting.executeScript` and a 1.5-second limit. While a JavaScript pop-up is open the page cannot run that script, so the check times out, `targetSecretTaintOrigin` fails closed and returns `''`, and the tab is treated as protected. Then (1) `browserCommandErrorMessage` sends the pop-up error's `withoutPageText` form, and (2) the `handle_dialog` result is replaced by the fixed `{ completed: true, observationBlocked }` marker, which `normalizeHandleDialogResult` turns into `{ handled, accepted }`. The fail-closed rule is deliberate (page-controlled text may carry a saved value); the pop-up blocking the probe is what makes it apply to unrelated tabs. Before the first protected site existed on windows-pc (12 November) the text and type were returned.
+
+### Required behaviour and acceptance
+
+`dialogType` is the extension's own fixed vocabulary (`alert`, `confirm`, `prompt`, `beforeunload`), never page text, so `handle_dialog` should return it on any tab, as the other fixed-field results (`http_auth_challenge`, `probe_field_origin`) already do. Whether a pop-up's own text may be shown on a tab whose frames cannot be checked because the pop-up is open (for example, judged from the check made just before the command, when no pop-up was open) is a security decision for James, not for a live-test worker. Acceptance: a focused extension test for the `handle_dialog` result on a tab whose frame check fails; then, live on windows-pc with its protected site still recorded, Check 1 step 6 and Check 2 return `dialogType`, and Check 2 shows the text or a reason that says the text was withheld because the tab could not be checked.
+
+### Fix (16 December 2026, browser page pop-ups branch)
+
+- Extension 0.2.70 (`background.js`; built and tested as 0.2.69 on the branch, renumbered when main published its own 0.2.69 on 16 December 2026): on a protected or unchecked tab, `handle_dialog`'s fixed `completed` marker now carries `dialogType` when it is one of Chrome's four types (checked inline against the fixed list, never page text). The showing of the pop-up's own text is unchanged (still James's decision): on a tab the check could not reach (`targetSecretTaintOrigin` returned its `''` sentinel), `browser_dialog_open` now says why the text is missing ("its text is withheld: a saved secret was typed on a site in this browser, and this tab could not be checked for it, which an open pop-up usually prevents"); a tab known to be protected keeps the old wording. `browserCommandErrorMessage` takes the taint answer itself instead of a boolean so it can tell the two apart; both callers and the test callers were updated.
+- Gateway (`normalizeHandleDialogResult`): the marker's `dialogType` is passed on after the same schema check as a normal result.
+- Tests: `browser-extension-assets.spec.ts` "says why the text is missing, and keeps the pop-up type, on a tab the pop-up stops being checked" (fails on the 0.2.68 bundle, checked); `browser-dialog-operations.spec.ts` "keeps the pop-up type from a withheld answer, and nothing else from it".
+- Live, 15 December 2026 22:05 UTC: 0.2.69 leased onto windows-pc with `install_test_browser_extension` (permissions unchanged; restored afterwards, health `fresh`). On a throwaway `https://example.com/?aio-lt-r9-lt1371` tab the Check 2 click returned the new withheld-text reason (audits `1ee5314d-…`, `2299ee7c-…`), and Cancel succeeded with `{ handled: true, accepted: false }` (audit `5355aa05-…`): the installed coordinator does not yet carry the gateway half, so `dialogType` is still dropped there. Still open: Check 1 step 6 and Check 2 showing `dialogType` through a coordinator built with this branch.
 
 <a id="lt-1344"></a>
 

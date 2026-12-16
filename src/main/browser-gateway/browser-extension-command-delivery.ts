@@ -161,6 +161,8 @@ export interface PendingCommand {
   receivedAt?: number;
   /** Counts coordinator dispatches, including handoffs proven unsent. Not executions. */
   deliveryAttempt: number;
+  /** Increases with each command the store sends; orders the delivery-health history. */
+  sentOrder: number;
   describeChannelState?: () => BrowserExtensionCommandChannelState;
   beforeDelivery?: () => void;
   authorizeDeviceCommand?: () => boolean;

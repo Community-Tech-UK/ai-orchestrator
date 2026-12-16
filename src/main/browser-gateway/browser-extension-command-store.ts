@@ -70,6 +70,7 @@ export class BrowserExtensionCommandStore {
   /** Answered/unanswered history for commands that WERE delivered. */
   private readonly deliveryHealth =
     new BrowserExtensionDeliveryHealthTracker<BrowserExtensionCommandQueueKey>();
+  private commandsSent = 0;
 
   static getInstance(): BrowserExtensionCommandStore {
     if (!this.instance) {
@@ -131,6 +132,7 @@ export class BrowserExtensionCommandStore {
         executionWindowMs: timeoutMs,
         undeliveredDeadlineAt: command.createdAt + undeliveredWaitMs,
         deliveryAttempt: 0,
+        sentOrder: ++this.commandsSent,
         describeChannelState: request.describeChannelState,
         beforeDelivery: request.beforeDelivery,
         authorizeDeviceCommand: request.authorizeDeviceCommand,
@@ -268,6 +270,8 @@ export class BrowserExtensionCommandStore {
       });
     }
     if (!pending) {
+      const answered = result.ok || !isDeliveredCommandTimeout(result.error ?? '');
+      this.deliveryHealth.recordLateReply(resultQueueKey, result.commandId, answered);
       return;
     }
     if (resultQueueKey !== pending.queueKey) {
@@ -293,6 +297,7 @@ export class BrowserExtensionCommandStore {
     this.deliveryHealth.record(pending.queueKey, {
       answered,
       at: Date.now(),
+      sentOrder: pending.sentOrder,
       ...(answered ? {} : { reason: (result.error || 'browser_extension_command_timeout').slice(0, 120) }),
     }, pending.deliveredToInstanceId);
     if (result.ok) {
@@ -539,11 +544,8 @@ export class BrowserExtensionCommandStore {
           return;
         }
         this.forgetPending(commandId);
-        this.deliveryHealth.record(pending.queueKey, {
-          answered: false,
-          at: Date.now(),
-          reason: 'browser_extension_command_receipt_missing',
-        }, pending.deliveredToInstanceId);
+        this.deliveryHealth.recordUnanswered(pending.queueKey, commandId, pending.sentOrder,
+          'browser_extension_command_receipt_missing', pending.deliveredToInstanceId);
         pending.reject(new Error('browser_extension_command_receipt_missing'));
       }, Math.min(BROWSER_EXTENSION_RECEIPT_WINDOW_MS, pending.executionWindowMs));
       return;
@@ -609,11 +611,8 @@ export class BrowserExtensionCommandStore {
   private armExecutionTimeout(pending: PendingCommand, commandId: string): void {
     pending.timeout = setTimeout(() => {
       this.forgetPending(commandId);
-      this.deliveryHealth.record(pending.queueKey, {
-        answered: false,
-        at: Date.now(),
-        reason: 'browser_extension_command_timeout',
-      }, pending.deliveredToInstanceId);
+      this.deliveryHealth.recordUnanswered(pending.queueKey, commandId, pending.sentOrder,
+        'browser_extension_command_timeout', pending.deliveredToInstanceId);
       pending.reject(new Error(formatDeliveredCommandTimeout(pending.describeChannelState?.())));
     }, pending.executionWindowMs);
   }

@@ -255,18 +255,17 @@ export function normalizeSetZoomResult(result: unknown): BrowserSetZoomResult {
 
 /**
  * Validate the extension's handle_dialog result against what was asked. On a
- * secret-filled tab the extension replaces every result with its fixed
- * `completed` marker: the answer went through and its details are withheld.
+ * secret-filled or unchecked tab the extension replaces every result with its
+ * fixed `completed` marker: the answer went through and only Chrome's own
+ * pop-up type comes with it (extension 0.2.70 or newer).
  */
 export function normalizeHandleDialogResult(
   result: unknown,
   accept: boolean,
 ): BrowserHandleDialogResult {
   const value = recordField(result);
-  if (value?.['completed'] === true) {
-    return { handled: true, accepted: accept };
-  }
-  if (value?.['handled'] !== true || value['accepted'] !== accept) {
+  if (!value || (value['completed'] !== true
+    && (value['handled'] !== true || value['accepted'] !== accept))) {
     throw new Error('browser_extension_handle_dialog_result_invalid');
   }
   const dialogType = BrowserDialogTypeSchema.safeParse(value['dialogType']);

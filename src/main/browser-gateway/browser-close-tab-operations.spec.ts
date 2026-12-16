@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BrowserCloseTabOperations } from './browser-close-tab-operations';
+import { receiptMissingError } from './browser-extension-command-failures';
 import type { BrowserExistingTabAttachment } from './browser-extension-tab-store';
 
 function attachment(
@@ -129,6 +130,121 @@ describe('BrowserCloseTabOperations', () => {
     expect(result.outcome).toBe('failed');
     expect(result.reason).toMatch(/^browser_dialog_open:/);
     expect(detached).toEqual([]);
+  });
+
+  describe('a close that got no answer from the extension (LT-1366)', () => {
+    // The exact text the gateway gives a close with no receipt, advice included.
+    const receiptMissing = receiptMissingError('node x: fresh').message;
+    const closeRequest = {
+      instanceId: 'instance-1',
+      provider: 'copilot' as const,
+      profileId: 'existing-tab:7:42',
+      targetId: 'existing-tab:7:42:target',
+    };
+
+    /** The close gets no answer; what a following read of the same tab does is given by `probe`. */
+    function closeWithNoAnswer(probe: () => Promise<unknown>) {
+      return makeOps({
+        sendCommand: vi.fn(async (_tab, command) => {
+          if (command === 'close_tab') throw new Error(receiptMissing);
+          return probe();
+        }),
+      });
+    }
+
+    it('reports the pop-up the close raised when the tab is showing one', async () => {
+      // The read's refusal exactly as extension 0.2.70 words it (live on windows-pc, 16 December 2026, as a branch-only 0.2.69).
+      const advice = ' Answer it with browser.handle_dialog (accept true = Leave / OK, accept false = Stay / Cancel), '
+        + 'or ask the user to answer it on that computer. Until it is answered every other command on this tab is refused.';
+      const { ops, sendCommand, detached } = closeWithNoAnswer(async () => {
+        throw new Error('browser_dialog_open: this tab is showing Chrome\'s "Leave site?" pop-up (the page has '
+          + `unsaved changes), so the command was not run.${advice}`);
+      });
+
+      const result = await ops.closeTab(closeRequest);
+
+      expect(result.outcome).toBe('failed');
+      expect(result.reason).toBe('browser_dialog_open: the page opened Chrome\'s "Leave site?" pop-up (the page has '
+        + `unsaved changes) when the tab was asked to close, so the tab is still open.${advice}`);
+      expect(sendCommand).toHaveBeenLastCalledWith(
+        expect.objectContaining({ targetId: 'existing-tab:7:42:target' }), 'snapshot', undefined, 4_000,
+      );
+      expect(detached).toEqual([]);
+    });
+
+    it('treats the tab as closed when it is gone', async () => {
+      const { ops, detached } = closeWithNoAnswer(async () => {
+        throw new Error('No tab with id: 42.');
+      });
+
+      const result = await ops.closeTab(closeRequest);
+
+      expect(result.outcome).toBe('succeeded');
+      expect(detached).toEqual(['existing-tab:7:42:target']);
+    });
+
+    it('keeps the original failure when the tab answers and shows nothing wrong', async () => {
+      const { ops, detached } = closeWithNoAnswer(async () => ({ text: 'page' }));
+
+      const result = await ops.closeTab(closeRequest);
+
+      expect(result.outcome).toBe('failed');
+      expect(result.reason).toBe(receiptMissing);
+      expect(detached).toEqual([]);
+    });
+
+    it('says the outcome is unknown, not that the close did not run, when the tab cannot be asked either', async () => {
+      const { ops, detached } = closeWithNoAnswer(async () => {
+        throw new Error('browser_extension_command_receipt_missing (node x)');
+      });
+
+      const result = await ops.closeTab(closeRequest);
+
+      expect(result.outcome).toBe('failed');
+      expect(result.reason).toMatch(/^browser_close_outcome_unknown: .*not known whether the close ran/u);
+      expect(result.reason).toContain('failed with browser_extension_command_receipt_missing.');
+      expect(result.reason).not.toMatch(/did not run|did NOT run/u);
+      expect(result.reason).toContain('browser.handle_dialog');
+      expect(detached).toEqual([]);
+    });
+
+    it('says the outcome is unknown when the read is never picked up or its channel drops', async () => {
+      for (const noAnswer of [
+        'browser_extension_command_not_delivered (node x: fresh; the command never reached the extension and did NOT run)',
+        'browser_extension_channel_down (node x: stale)',
+      ]) {
+        const { ops, detached } = closeWithNoAnswer(async () => { throw new Error(noAnswer); });
+
+        const result = await ops.closeTab(closeRequest);
+
+        expect(result.outcome).toBe('failed');
+        expect(result.reason).toMatch(/^browser_close_outcome_unknown: /u);
+        expect(result.reason).toContain('failed with browser_extension_command_receipt_missing.');
+        expect(result.reason).not.toMatch(/did not run|did NOT run/u);
+        expect(detached).toEqual([]);
+      }
+    });
+
+    it('does not ask the tab when the close itself was never picked up, so it certainly did not run', async () => {
+      const notDelivered = 'browser_extension_command_not_delivered (node x: fresh; the command never reached the extension and did NOT run)';
+      const sendCommand = vi.fn(async () => { throw new Error(notDelivered); });
+      const { ops } = makeOps({ sendCommand });
+
+      const result = await ops.closeTab(closeRequest);
+
+      expect(result).toMatchObject({ outcome: 'failed', reason: notDelivered });
+      expect(sendCommand).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask the tab after a failure the extension actually returned', async () => {
+      const sendCommand = vi.fn(async () => { throw new Error('browser_close_last_tab_in_window_refused'); });
+      const { ops } = makeOps({ sendCommand });
+
+      const result = await ops.closeTab(closeRequest);
+
+      expect(result.outcome).toBe('failed');
+      expect(sendCommand).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('refuses to close the last shared tab in a window', async () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BROWSER_EXTENSION_RECEIPT_WINDOW_MS, BrowserExtensionCommandStore } from './browser-extension-command-store';
+import { BROWSER_GIVEN_UP_GRACE_MS } from './browser-extension-delivery-health';
 import { sendCommandToEachExtensionInstance } from './browser-extension-instance-routing';
 
 describe('BrowserExtensionCommandStore', () => {
@@ -931,7 +932,10 @@ describe('BrowserExtensionCommandStore', () => {
   describe('delivery health (delivered but never answered)', () => {
     const QUEUE = 'node:node-1';
 
-    /** Queue a command, hand it to a poller, then let its execution window lapse. */
+    /** Let the grace period pass in which a given-up command may still be answered. */
+    const letGraceLapse = () => vi.advanceTimersByTimeAsync(BROWSER_GIVEN_UP_GRACE_MS + 1);
+
+    /** Queue a command, hand it to a poller, let its execution window lapse, then the grace period. */
     async function timeOutOneCommand(store: BrowserExtensionCommandStore): Promise<void> {
       const pending = store.sendCommand({
         queueKey: QUEUE,
@@ -942,6 +946,7 @@ describe('BrowserExtensionCommandStore', () => {
       await store.pollCommand(QUEUE, { timeoutMs: 1 });
       await vi.advanceTimersByTimeAsync(1_001);
       await expect(pending).rejects.toThrow(/browser_extension_command_timeout/u);
+      await letGraceLapse();
     }
 
     it('reports healthy until enough delivered commands go unanswered in a row', async () => {
@@ -1042,6 +1047,198 @@ describe('BrowserExtensionCommandStore', () => {
         commandsAnswered: true,
         consecutiveUnanswered: 0,
       });
+    });
+
+    /** Like timeOutOneCommand, but keeps the command id so a late reply can be sent for it. */
+    async function giveUpOnOneCommand(store: BrowserExtensionCommandStore): Promise<string> {
+      const pending = store.sendCommand({ queueKey: QUEUE, command: 'snapshot', timeoutMs: 1_000 });
+      pending.catch(() => undefined);
+      const command = await store.pollCommand(QUEUE, { timeoutMs: 1 });
+      await vi.advanceTimersByTimeAsync(1_001);
+      await expect(pending).rejects.toThrow(/browser_extension_command_timeout/u);
+      return command!.id;
+    }
+
+    it('does not call the computer unanswered while the expired commands may still be answered (pop-up open, 13 Dec 2026)', async () => {
+      vi.useFakeTimers();
+      const store = new BrowserExtensionCommandStore();
+      const ids = [
+        await giveUpOnOneCommand(store),
+        await giveUpOnOneCommand(store),
+        await giveUpOnOneCommand(store),
+      ];
+      // Three windows have expired, but the extension's replies were seen 3 to 6 seconds after that.
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: true, consecutiveUnanswered: 0 });
+
+      for (const id of ids) {
+        store.resolveCommand({
+          commandId: id, ok: false, error: 'browser_dialog_open: this tab is showing a pop-up', queueKey: QUEUE,
+        } as never);
+      }
+      await letGraceLapse();
+
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: true, consecutiveUnanswered: 0 });
+    });
+
+    it('still reports a computer that never answers once the grace period has passed', async () => {
+      vi.useFakeTimers();
+      const store = new BrowserExtensionCommandStore();
+      await giveUpOnOneCommand(store);
+      await giveUpOnOneCommand(store);
+      await giveUpOnOneCommand(store);
+      await letGraceLapse();
+
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
+    });
+
+    it('keeps three expired misses on record while more commands are still inside their grace period', async () => {
+      vi.useFakeTimers();
+      const store = new BrowserExtensionCommandStore();
+      for (let miss = 0; miss < 3; miss += 1) await giveUpOnOneCommand(store);
+      await letGraceLapse();
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
+
+      // Three more commands go unanswered and no reply has come yet: the verdict must not go green.
+      for (let miss = 0; miss < 3; miss += 1) await giveUpOnOneCommand(store);
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
+
+      await letGraceLapse();
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false });
+    });
+
+    it('never lets a burst of unanswered commands push the expired misses out of the record', async () => {
+      vi.useFakeTimers();
+      const store = new BrowserExtensionCommandStore();
+      for (let miss = 0; miss < 3; miss += 1) await giveUpOnOneCommand(store);
+      await letGraceLapse();
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
+
+      // More commands than the given-up memory holds are handed out together and none is answered.
+      const burst = Array.from({ length: 65 }, () =>
+        store.sendCommand({ queueKey: QUEUE, command: 'snapshot', timeoutMs: 1_000 }));
+      for (const pending of burst) pending.catch(() => undefined);
+      for (let index = 0; index < burst.length; index += 1) {
+        expect(await store.pollCommand(QUEUE, { timeoutMs: 1 })).not.toBeNull();
+      }
+      await vi.advanceTimersByTimeAsync(1_001);
+      await Promise.allSettled(burst);
+
+      // No reply came, so the computer must not read as answering again. The one
+      // command over the memory settles at once as a miss rather than being dropped.
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 4 });
+      await letGraceLapse();
+      expect(store.describeDeliveryHealth(QUEUE).commandsAnswered).toBe(false);
+    });
+
+    it('does not let a steady stream of unanswered commands keep the computer reading as answering', async () => {
+      vi.useFakeTimers();
+      const store = new BrowserExtensionCommandStore();
+      const answered = store.sendCommand({ queueKey: QUEUE, command: 'snapshot', timeoutMs: 1_000 });
+      const answeredCommand = await store.pollCommand(QUEUE, { timeoutMs: 1 });
+      store.resolveCommand({ commandId: answeredCommand!.id, ok: true, result: {}, queueKey: QUEUE } as never);
+      await answered;
+
+      // Then a miss every 100 ms for a minute: far more than the given-up memory holds in one grace period.
+      const readings: Array<{ commandsAnswered: boolean }> = [];
+      for (let miss = 1; miss <= 600; miss += 1) {
+        const pending = store.sendCommand({ queueKey: QUEUE, command: 'snapshot', timeoutMs: 100 });
+        pending.catch(() => undefined);
+        expect(await store.pollCommand(QUEUE, { timeoutMs: 1 })).not.toBeNull();
+        await vi.advanceTimersByTimeAsync(100);
+        if (miss % 150 === 0) readings.push(store.describeDeliveryHealth(QUEUE));
+      }
+
+      expect(readings).toHaveLength(4);
+      for (const reading of readings) expect(reading.commandsAnswered).toBe(false);
+    });
+
+    it('counts the extension\'s own timeout replies at once, without waiting for the grace period', async () => {
+      vi.useFakeTimers();
+      const store = new BrowserExtensionCommandStore();
+      const ids = [
+        await giveUpOnOneCommand(store),
+        await giveUpOnOneCommand(store),
+        await giveUpOnOneCommand(store),
+      ];
+      for (const id of ids) {
+        store.resolveCommand({
+          commandId: id, ok: false, error: 'browser_extension_command_timeout', queueKey: QUEUE,
+        } as never);
+      }
+
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
+    });
+
+    it('lets one late reply redeem only its own command, not newer ones still without an answer', async () => {
+      vi.useFakeTimers();
+      const store = new BrowserExtensionCommandStore();
+      const ids = [
+        await giveUpOnOneCommand(store),
+        await giveUpOnOneCommand(store),
+        await giveUpOnOneCommand(store),
+        await giveUpOnOneCommand(store),
+      ];
+      await letGraceLapse();
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 4 });
+
+      store.resolveCommand({ commandId: ids[0]!, ok: true, result: {}, queueKey: QUEUE } as never);
+
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
+    });
+
+    it('does not let a late reply to an older, longer command end the run of newer misses', async () => {
+      vi.useFakeTimers();
+      const store = new BrowserExtensionCommandStore();
+      const long = store.sendCommand({ queueKey: QUEUE, command: 'snapshot', timeoutMs: 30_000 });
+      long.catch(() => undefined);
+      const longCommand = await store.pollCommand(QUEUE, { timeoutMs: 1 });
+      for (let miss = 0; miss < 3; miss += 1) await giveUpOnOneCommand(store);
+      await letGraceLapse();
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
+
+      // The older command times out only now, after the three newer ones, and then its reply turns up.
+      await vi.advanceTimersByTimeAsync(30_000);
+      await expect(long).rejects.toThrow(/browser_extension_command_timeout/u);
+      store.resolveCommand({ commandId: longCommand!.id, ok: true, result: {}, queueKey: QUEUE } as never);
+
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
+    });
+
+    it('keeps the computer unanswered when the late replies are the extension\'s own watchdog timeouts, or never come', async () => {
+      vi.useFakeTimers();
+      const store = new BrowserExtensionCommandStore();
+      const ids = [
+        await giveUpOnOneCommand(store),
+        await giveUpOnOneCommand(store),
+        await giveUpOnOneCommand(store),
+      ];
+      await letGraceLapse();
+
+      store.resolveCommand({
+        commandId: ids[0]!, ok: false, error: 'browser_extension_command_timeout', queueKey: QUEUE,
+      } as never);
+      // A reply for a command this store never gave up on proves nothing.
+      store.resolveCommand({
+        commandId: '00000000-0000-4000-8000-000000000000', ok: true, result: {}, queueKey: QUEUE,
+      } as never);
+
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
+    });
+
+    it('ignores a late reply that arrives after a disconnect cleared the channel, or long after the command expired', async () => {
+      vi.useFakeTimers();
+      const store = new BrowserExtensionCommandStore();
+      const stale = await giveUpOnOneCommand(store);
+      store.clearDeliveryHealth(QUEUE);
+      await giveUpOnOneCommand(store);
+      await giveUpOnOneCommand(store);
+      const old = await giveUpOnOneCommand(store);
+      await vi.advanceTimersByTimeAsync(121_000);
+
+      store.resolveCommand({ commandId: stale, ok: true, result: {}, queueKey: QUEUE } as never);
+      store.resolveCommand({ commandId: old, ok: true, result: {}, queueKey: QUEUE } as never);
+
+      expect(store.describeDeliveryHealth(QUEUE)).toMatchObject({ commandsAnswered: false, consecutiveUnanswered: 3 });
     });
 
     it('clears the history explicitly and when the queue is rejected', async () => {
@@ -1283,6 +1480,7 @@ describe('BrowserExtensionCommandStore with several Chrome profiles on one queue
       await vi.advanceTimersByTimeAsync(1_001);
       await expect(sent).rejects.toThrow(/browser_extension_command_timeout/u);
     }
+    await vi.advanceTimersByTimeAsync(BROWSER_GIVEN_UP_GRACE_MS + 1);
 
     expect(store.describeDeliveryHealth(QUEUE, PROFILE_B).commandsAnswered).toBe(false);
     expect(store.describeDeliveryHealth(QUEUE, PROFILE_A).commandsAnswered).toBe(true);
@@ -1305,6 +1503,7 @@ describe('BrowserExtensionCommandStore with several Chrome profiles on one queue
       await vi.advanceTimersByTimeAsync(BROWSER_EXTENSION_RECEIPT_WINDOW_MS + 1);
       await expect(sent).rejects.toThrow('browser_extension_command_receipt_missing');
     }
+    await vi.advanceTimersByTimeAsync(BROWSER_GIVEN_UP_GRACE_MS + 1);
 
     expect(store.describeDeliveryHealth(QUEUE, PROFILE_B).commandsAnswered).toBe(false);
     expect(store.describeDeliveryHealth(QUEUE, PROFILE_A).commandsAnswered).toBe(true);
