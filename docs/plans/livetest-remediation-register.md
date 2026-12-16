@@ -1026,6 +1026,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1268 | P3 | **FIXED in this queue branch (not yet on main), verified live on a test-Mac dev copy 8 December 2026.** When a Codex session could not start because the live-test tool-server overlay was refused, the session's error Details said only "Failed to prepare isolated CODEX_HOME; refusing to start Codex without state isolation"; the cause (the overlay rule) appeared only in a warning in `app.log`. Any other reason the session home could not be prepared was hidden the same way. | [LT-1268 detail](#lt-1268) | Capability repair live check |
 | LT-1267 | P2 | **REPRODUCED LIVE 8 December 2026; NOT REPAIRED.** Submitting a saved-login form with `expectUrlChange` returns `outcome: "failed"` (`browser_effect_observation_unverified`) although the click was sent and the sign-in worked; the expected result is `succeeded` / `browser_click_sent_page_protected`. Seen on windows-pc and ct-test-mac, extension 0.2.64. | [LT-1267 detail](#lt-1267) | Separate repair |
 | LT-1252 | P3 | **FIXED in the computers-remote-first queue branch (not yet on main), verified live on a Windows PC dev copy 7 December 2026.** On Settings, Other computers, changing a control from the keyboard usually dropped keyboard focus to the page body (12 of 16 changes on a test-Mac dev copy). The change itself saved correctly. With the fix, focus stayed on the control for 20 of 20 changes (10 of 20 on the same build with the fix switched off). A project's Check button is fixed too, covered by a component test only. | [LT-1252 detail](#lt-1252) | [Computers page live checks](2026-11-07-computers-remote-first_livetest.md) |
+| LT-1264 | P2 | **FIXED. `browser.preflight_target` is already on main; the other seven reading tools are in the capability-repair queue branch (16 December 2026, independent review pending). Live rechecked 8 December 2026: two hardened Codex sessions ran `browser.preflight_target` successfully on both turns, and `browser.find_or_open` is still refused. Built tool server rechecked 15 December 2026, 22:25 UTC.** A hardened Codex session cannot run Browser Gateway's `browser.preflight_target`: Codex answers "MCP tool call requires approval, but approval policy is never" (2 of 2 attempts, plus a retry). `browser.health` and `browser.list_targets` in the same session succeed. | [LT-1264 detail](#lt-1264) | [Capability repair live checks](2026-11-14-livetest-capability-repair_livetest.md), check 4 |
 | LT-1265 | P3 | **REPAIRED 8 December 2026 and re-checked live.** Turning "Keep this session going without me" off for one session is lost when the session is restored from History after a quit and reopen: the restored session is ticked again and the watcher covers it. | [LT-1265 detail](#lt-1265) | Separate repair |
 | LT-1266 | P3 | **REPRODUCED LIVE 8 December 2026; NOT REPAIRED.** The "Asked you: ..." line for a session the watcher flagged shows the agent's words with raw markdown marks, for example `Asked you: **Shall I commit it?** ** If yes, I'll commit only the...`. | [LT-1266 detail](#lt-1266) | Separate repair |
 | LT-1269 | P2 | **REPRODUCED LIVE 9 December 2026; REPAIRED the same day in the Plan Queue provider-account worktree (code and live re-check on a dev copy; awaiting landing).** A Claude account whose model-specific weekly allowance (Fable) is spent, but whose all-models weekly allowance still has 33% left, is treated by the Plan Queue as having "no usage left" for every Claude model: a checker set to Claude Sonnet and one set to Claude Haiku both waited ("claude (haiku) has no usage left until 11 Dec, 22:00") although an ordinary Claude session on the same account had answered a turn earlier that hour. Cause: `quotaEvidenceFromSnapshot` took the highest percentage across every window whose id or label contains "weekly", including `claude.weekly-fable`. [Detail](#lt-1269). | [Plan Queue provider and account control live checks](2026-10-13-plan-queue-provider-account-control_livetest.md#evidence-run--2026-12-09-plan-queue-worker-resume) |
@@ -1069,6 +1070,8 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1334 | P1 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** The recovery copy now records the real location as soon as it is placed, and a Resume of a remote entry whose computer is not connected fails with a plain reason. Live: the remote session reopened on the same worker; with the worker away the entry failed with that reason and local work carried on. Original defect: A session running on another computer is saved as running on this one, so after Harness restarts, Resume (or History) reopens it on this computer, where it fails on the other computer's folder path. See [LT-1334](#lt-1334). |
 | LT-1335 | P3 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** A session with nothing in it (idle, no messages, not starting, no helpers) is left out of the pause. Live: the empty session was not recorded and not counted as a failure. Original defect: Resume after a restart reports a session that had never been sent anything as "Could not resume" and tells James to reopen it from History, where it does not exist. See [LT-1335](#lt-1335). |
 | LT-1338 | P2 | **OPEN; REPRODUCED LIVE 13 December 2026 (test Mac dev copy); NOT REPAIRED.** With automatic codebase indexing switched on, indexing a folder for the first time fails at once with "Unable to hydrate RLM store …: content-ineligible" (two fresh folders out of two). The setting is off by default. See [LT-1338](#lt-1338). |
+| LT-1356 | P2 | **OPEN; REPRODUCED LIVE 13 December 2026 (test Mac dev copy, one hardened Claude session across a real token expiry) and again 14 December 2026 on a signed packaged copy; NOT REPAIRED.** After the handed-in Claude token expires, the automatic restart brings the session back on a fresh login, then the sign-in watcher restarts it a second time; that restart cannot resume, replays the conversation, and the model answers twice (once to the replay, once to the re-sent message). See [LT-1356](#lt-1356). | [LT-1356 detail](#lt-1356) | Separate repair |
+| LT-1357 | P3 | **OPEN; REPRODUCED LIVE 13 December 2026 (same run as LT-1356) and again 14 December 2026 on a signed packaged copy; NOT REPAIRED.** An expired handed-in token on a still signed-in Claude account is shown as "Signed out of Claude. Sign in to continue." and "Sign in again before resuming", although Harness renews the login and re-sends by itself within about 12 seconds and the person has nothing to do. See [LT-1357](#lt-1357). | [LT-1357 detail](#lt-1357) | Separate repair |
 
 ## LT-1288
 
@@ -18206,6 +18209,34 @@ Source reading, borne out by the re-check: every control in `computers-list.comp
 
 After a change from the keyboard, focus stays on the control that was changed (for a reorder, on the same row's button that was pressed). Either leave controls enabled during a save and ignore a second change until it finishes, or put focus back on the control by id when the save ends. Acceptance: a component test that changes each kind of control and asserts the focused element is that control, and a keyboard re-check in the dev app: Tab to Move down, press Enter, press Enter again without Tabbing, and the row moves twice.
 
+<a id="lt-1264"></a>
+
+## LT-1264
+
+### LT-1264 — A hardened Codex session cannot run Browser Gateway's preflight
+
+**Status: fixed. Reproduced live on 8 December 2026, patched in source the same day and rechecked live on a test-Mac dev copy (preflight succeeds). That patch's queue branch never landed; main gained `preflight_target` on its own, and the rest of the patch was carried onto this document's next queue branch on 16 December 2026. Independent review pending.**
+
+Source: [Capability repair live checks](2026-11-14-livetest-capability-repair_livetest.md), check 4 (hardened Codex through Browser Gateway).
+
+### Observed behaviour
+
+Test-Mac dev copy (port 9527, data `/tmp/aio-lt-queue-39849fe4`) with one disposable worker that owned a test browser (`hasExtensionRelay: true`, test browser `running`). A hardened Codex session (`hardened: true`, `browserToolsMode: 'eager'`, 61 gateway tools injected) was asked to run Browser Gateway discovery, health, preflight and tab list against that worker only, twice. Discovery, `browser.health` and `browser.list_targets` succeeded every time (decision `allowed`, outcome `succeeded`). `browser.preflight_target` failed every time (first pass, an explicit retry, and the second pass) with the Codex message "MCP tool call requires approval, but approval policy is never". The refusal text is Codex's own, not a Browser Gateway decision (the successful calls carried `decision: allowed` and an audit id; the failed ones returned no gateway payload). I did not read the gateway's audit log for them.
+
+### Root cause
+
+Confirmed by the unit test and the live recheck below: `src/main/mcp/tool-annotations.ts` derives each MCP tool's `readOnlyHint` from the leaf name (`list_`, `get_`, `read_`, `search_`, `describe_`, `query_`, `measure_`, `inspect_`, `check_`, or a short fixed list). `preflight_target` matches neither, so `mcp-server.ts` advertises it with `readOnlyHint: false, destructiveHint: true`. A hardened Codex session runs with approval policy "never", so Codex refuses any tool not marked read-only. `browser.preflight_target` only selects a target for a URL (`selectBrowserTargetForUrl` in `browser-target-discovery-operations.ts`) and records an audit row, so it is a read.
+
+### Fix (8 December 2026)
+
+`src/main/mcp/tool-annotations.ts` now lists the Browser Gateway tools that only read and have no read prefix: `preflight_target`, `accessibility_snapshot`, `console_messages`, `network_requests` and `wait_for` (the gateway classes each as `read`), and after verifier round 2 also `assert_persisted`, `write_journal` (both classed `read`) and `checkpoint_resume` (only reads a checkpoint file). `src/main/mcp/tool-annotations.spec.ts` runs the real gateway tool list through `McpServer` `tools/list` and asserts exactly which names come out read-only. Narrowed on 14 December 2026 (verifier round 1): matching by leaf name also made the desktop tools `computer.accessibility_snapshot` and `computer.wait_for` read-only, so these Browser Gateway names are now matched by their full `browser.` name, and the spec also pins the desktop server's `tools/list` hints to what they were before this fix. Live recheck, 8 December 2026 (02:06 to 02:08 UTC, test-Mac dev copy of this branch, tree `e637b7ce`): two hardened Codex sessions with eager browser tools, against a disposable worker owning a test browser, each ran discovery (61 tools), `browser.health`, `browser.preflight_target` and `browser.list_targets` on two turns, all `allowed/succeeded`; a control turn calling `browser.find_or_open` was still refused ("approval policy is never"). Per-check evidence is in the live-test document's check 4 section.
+
+`browser.select_target` and `browser.recover_extension` carry the gateway's `read` class but change state (the selected tab, the extension relay), so they stay marked as changing; the spec pins that. Built-server check, 15 December 2026, 22:25 UTC (test-Mac dev copy, tree `33a5e7f7`): `aio-mcp browser-gateway` `tools/list` gave 61 tools, 22 read-only, exactly the spec's set; `aio-mcp computer-use` gave 18 tools, 7 read-only, unchanged. The seven tools other than preflight have not been called from a hardened session.
+
+### Required behaviour and acceptance
+
+`browser.preflight_target` is advertised as read-only, and any other Browser Gateway tool that only reads is checked the same way. A hardened Codex session then completes discovery, health, preflight and tab list, twice, against a worker that owns a test browser. Add a unit test over the annotation list for every read-only Browser Gateway tool name, then re-run check 4 of the live-test document above.
+
 <a id="lt-1269"></a>
 
 ## LT-1269
@@ -19312,6 +19343,55 @@ The indexing lane calls `RLMContextManager.reloadFromPersistence()` at the start
 ### Required behaviour and acceptance
 
 Startup still loads no `codebase-auto` section content, but the indexing job can write to the store it is indexing. Acceptance: an integration case that creates a `codebase-auto` store, reloads from persistence as the lane does, and indexes a small folder into it; live, a new folder reaches `complete` with its chunks searchable.
+
+<a id="lt-1356"></a>
+
+## LT-1356: A recovered session is restarted again after a Claude token expiry
+
+### LT-1356 — the sign-in watcher restarts a session the automatic restart already recovered, and the model answers twice
+
+**Status: open. Reproduced 13 December 2026 on a test-Mac dev copy and again on 14 December 2026 on a signed packaged copy (session `ch7fxjr3j`: failure 06:06:24 UTC, automatic restart recovered by 06:06:30, the sign-in watcher's `[RESTART] begin` at 06:06:34, `Replay fallback succeeded`, then two `OK` replies at 06:06:36.7 and 06:06:37.6 to one message). Not fixed. Cause read from the code and matched to the log; not yet proved by a fix.**
+
+Source: [Live-test capability repair](2026-11-14-livetest-capability-repair_livetest.md), check 6, "Evidence run — 13 December 2026".
+
+### Observed behaviour
+
+One hardened Claude session (`c05j083iy`, default SUAS login, `signalFence`, not YOLO) was left idle across the real expiry of its handed-in token (hand-in 15:18:23 UTC, `expiresInMinutes: 401`), then sent `Reply with exactly OK. Do not use tools or change files.` at 22:03:32 UTC. Copy's `app.log`:
+
+- 22:03:34.7 the turn failed: `401 OAuth access token has expired`; adapter force-cleaned (SIGKILL); `Auto-respawning instance after unexpected exit` (restart 1). The auth handler logged `Provider auth failure is authoritative despite a healthy shared auth probe; restarting the failed process` and `Session blocked on provider auth; watching for sign-in`.
+- 22:03:35 the stored login was renewed outside the jail (Keychain `mdat` `20261213220335Z`); 22:03:40.129 `Handing the stored Claude login … expiresInMinutes: 480`; 22:03:40.742 `Recovery respawn complete { pid: 16408, resumed: true }`.
+- 22:03:44.9 the watcher saw the account authenticated and called `revive`, which ran `[RESTART] begin` (restart 2) on the already recovered session. `Skipping --resume: no transcript for session under current cwd`, `Native resume failed, trying replay`, `Replay fallback succeeded`, then `Sending continuity text again because the model never replied to it` and `Resumed session after the user signed back in`.
+- Two provider turns completed (22:03:47.574 and 22:03:48.240). The new Claude transcript holds the replay text as its own user turn (answered `OK`), then the replay text again followed by the re-sent message (answered `OK`). The session showed two `OK` replies to one message.
+
+### Root cause (from the code)
+
+`InstanceManager`'s auth-repair `revive` dependency (`instance-manager.ts`) always calls `restartInstance`, on the stated assumption that an auth failure leaves the record with its adapter force-cleaned. On this path the unexpected-exit auto-respawn (`InterruptRespawn`) had already rebuilt the adapter on the renewed login before the watcher's next check (`AUTH_RECHECK_INTERVAL_MS`), so the restart threw away a healthy session. The restart then resumed by the respawned session's id, which had no transcript yet, so it fell back to replay; the replay body is sent as a prompt and answered (the same mechanism as LT-1151, which is about the hibernation wake path), and the continuity text is sent again with the re-sent turn.
+
+### Required behaviour and acceptance
+
+After an auth failure that the automatic restart has already recovered (live adapter, current login), the watcher re-sends the lost turn into that session without a second restart; one message gets one reply and no replay text reaches the model. Acceptance: a unit case in which the auto-respawn completes before the watcher's check and `revive` is not called (or does not restart a live adapter); live, the same expiry run shows one `[RESTART]`-free recovery, one provider turn after the re-send and one `OK`.
+
+<a id="lt-1357"></a>
+
+## LT-1357: An expired handed-in Claude token is reported as a sign-out
+
+### LT-1357 — "Signed out of Claude. Sign in to continue." when nothing needs signing in
+
+**Status: open. Reproduced 13 December 2026 (same run as LT-1356) and again on 14 December 2026 on a signed packaged copy (the same two lines at 06:06:24 UTC while the account stayed authenticated). Not fixed.**
+
+Source: [Live-test capability repair](2026-11-14-livetest-capability-repair_livetest.md), check 6, "Evidence run — 13 December 2026".
+
+### Observed behaviour
+
+When the hardened session's handed-in token expired, the transcript gained "The provider ended this turn with an error. Your message and the work above are kept.", an error row "Signed out of Claude. What to do: Sign in to continue." and "The provider stopped because authentication failed. Your message and the work above are kept. Sign in again before resuming.", and for about 10 seconds the session's wait reason was `auth-required` (the composer banner reads "Signed out of Claude — sign in to resume this session."). The account was never signed out (`account_binding_checked … authenticated` at 22:03:34.805, the same moment), Harness renewed the login and re-sent the message by itself, and the rows stay in the transcript after the recovery.
+
+### Root cause (from the code)
+
+The failure text `Failed to authenticate. API Error: 401 OAuth access token has expired` is classified as an auth turn ending (`turn-ending-continuation-policy.ts`, `auth` notice) and presented as a sign-out (`present-error.ts`), with no distinction for an expired handed-in token on an account the probe still reports as authenticated, which `InstanceAuthRepairHandler` already knows (`Provider auth failure is authoritative despite a healthy shared auth probe`).
+
+### Required behaviour and acceptance
+
+An expired token on an account that is still signed in is described as a login renewal in progress (or not shown at all if the re-send succeeds), never as a sign-out that asks the person to sign in. A real sign-out keeps the current wording. Acceptance: a unit case for the expired-token text with the probe reporting authenticated produces no "Signed out" headline or "Sign in" instruction; live, the expiry run shows no such row.
 ## LT-1328
 
 A reviewer model the provider does not list slips past the different-maker check.
