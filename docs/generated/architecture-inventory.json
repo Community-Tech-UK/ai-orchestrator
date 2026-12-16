@@ -7183,6 +7183,10 @@
       "lines": 1177
     },
     {
+      "path": "docs/plans/2026-10-10-mimo-multi-account_livetest_superseded.md",
+      "lines": 1176
+    },
+    {
       "path": "src/renderer/app/core/state/instance/instance-list.store.spec.ts",
       "lines": 1174
     },
@@ -7719,6 +7723,10 @@
       "lines": 886
     },
     {
+      "path": "docs/plans/2026-10-26-mimo-value-comparison_plan_superseded.md",
+      "lines": 884
+    },
+    {
       "path": "src/renderer/app/features/rlm/context-browser/context-query-panel.component.ts",
       "lines": 884
     },
@@ -7937,6 +7945,10 @@
     {
       "path": "src/main/remote-node/remote-node-file-transfer-mcp-service.ts",
       "lines": 816
+    },
+    {
+      "path": "docs/plans/2026-10-28-plan-queue-mimo-spend_plan_superseded.md",
+      "lines": 815
     },
     {
       "path": "src/main/cli/adapters/adapter-factory.ts",
