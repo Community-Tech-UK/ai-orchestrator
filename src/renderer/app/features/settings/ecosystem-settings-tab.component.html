@@ -312,3 +312,13 @@
     </div>
   </div>
 </div>
+
+<app-prompt-modal
+  [isOpen]="pendingCreateKind() !== null"
+  [heading]="'New ' + pendingCreateKind()"
+  message='Use ":" to create sub-folders, for example "utils:helper".'
+  placeholder="Name"
+  confirmLabel="Create"
+  (submitted)="onCreateNameSubmitted($event)"
+  (cancelled)="pendingCreateKind.set(null)"
+/>

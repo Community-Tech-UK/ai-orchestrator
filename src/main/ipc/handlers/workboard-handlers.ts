@@ -18,7 +18,7 @@ import type { IpcResponse } from '../../../shared/types/ipc.types';
 import type { InstanceManager } from '../../instance/instance-manager';
 import { getLoopStore } from '../../orchestration/loop-store';
 import { isParkedLoopRuntimeState } from '../../orchestration/loop-runtime-status';
-import { ProviderLimitLedger } from '../../core/system/provider-limit-ledger';
+import { ProviderLimitLedger, type ProviderLimitEvent } from '../../core/system/provider-limit-ledger';
 import { getCompactionCoordinator } from '../../context/compaction-coordinator';
 import { getAutomationStore } from '../../automations';
 import { SessionAdmissionStore } from '../../session/session-admission-store';
@@ -90,7 +90,13 @@ function assembleDecisions(
     const events = ledger
       .list({ provider })
       .filter((event) => event.instanceId === query.instanceId || event.instanceId === query.loopRunId);
-    const active = ledger.getActive({ provider, model: null });
+    // The newest limit this item recorded that is still in force. Another
+    // item's or account's row must not stand in for it: one model's own limit
+    // is recorded for that model only (LT-1244).
+    const now = Date.now();
+    const active = events
+      .filter((event) => event.resumeAt > now)
+      .reduce<ProviderLimitEvent | null>((newest, event) => (!newest || event.detectedAt > newest.detectedAt ? event : newest), null);
     const loopResumable = loopSummary !== null && isParkedLoopRuntimeState(loopSummary);
     groups.push(buildProviderLimitDecisions(events, {
       activeEventId: active?.id ?? null,

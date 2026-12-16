@@ -7,6 +7,7 @@ import type { LoopConfig } from '../../shared/types/loop.types';
 import type { InstanceManager } from '../instance/instance-manager';
 import { endAdapterLoan } from '../instance/lifecycle/adapter-loan-registry';
 import { decideAdapterBorrow } from './loop-adapter-borrow';
+import { setLoopLiveChatModelReader } from './loop-quota-model';
 import type { DegradedReason } from '../cli/adapters/degraded-output-classifier';
 import { getLogger } from '../logging/logger';
 import { getMultiVerifyCoordinator } from './multi-verify-coordinator';
@@ -754,6 +755,7 @@ import { getLoopCoordinator } from './loop-coordinator';
 import { getProviderQuotaService } from '../core/system/provider-quota-service';
 import { registerLoopSafetyAdvisor } from './loop-safety-advisor';
 import type { LoopChildInvocationError, LoopChildResult, LoopChildUsage } from './loop-coordinator';
+import type { LoopResumeTrigger } from './loop-coordinator.types';
 import { isTerminalLoopRuntimeState } from './loop-runtime-status';
 import type { LoopErrorRecord, LoopProvider, LoopStatus } from '../../shared/types/loop.types';
 import {
@@ -1155,6 +1157,13 @@ export function registerDefaultLoopInvoker(instanceManager: InstanceManager): vo
     );
   }
 
+  // LT-1244: a loop that borrows its chat's live Claude session runs that session's model.
+  setLoopLiveChatModelReader((chatId) => {
+    const instance = instanceManager.getInstance(chatId);
+    return instance?.provider === 'claude' && instanceManager.getAdapter(chatId) && typeof instance.currentModel === 'string'
+      ? instance.currentModel : null;
+  });
+
   const setQuotaSnapshotRefresher = (coordinator as {
     setQuotaSnapshotRefresher?: (fn: (provider: ProviderId, accountProfileId?: string | null) => Promise<ProviderQuotaSnapshot | null>) => void;
   }).setQuotaSnapshotRefresher;
@@ -1183,8 +1192,8 @@ export function registerDefaultLoopInvoker(instanceManager: InstanceManager): vo
   if (typeof setProviderLimitResumeScheduler === 'function') {
     setProviderLimitResumeScheduler.call(coordinator, (request: ProviderLimitResumeRequest) =>
       scheduleProviderLimitResume({ request, resumeLoop: (loopRunId) => {
-        const resume = (coordinator as { resumeLoop?: (id: string) => boolean }).resumeLoop;
-        return typeof resume === 'function' ? resume.call(coordinator, loopRunId) : false;
+        const resume = (coordinator as { resumeLoop?: (id: string, trigger: LoopResumeTrigger) => boolean }).resumeLoop;
+        return typeof resume === 'function' ? resume.call(coordinator, loopRunId, 'limit-wake') : false;
       } }),
     );
   }

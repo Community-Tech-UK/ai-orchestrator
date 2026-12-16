@@ -1,5 +1,6 @@
 import { isLogicalMiMoModel } from '../../shared/types/provider-account.types';
 import { resolveModelForInvocation } from './invocation-model-resolver';
+import { resolveLoopQuotaModel } from './loop-quota-model';
 import type { LoopState } from '../../shared/types/loop.types';
 import type {
   ProviderId,
@@ -10,7 +11,7 @@ import { ASSUMED_ACCOUNT_LIMIT_MS } from '../instance/instance-provider-limit-ha
 import { startLoopProviderLimitResumeProbe } from './loop-provider-limit-resume-probe';
 import { COPILOT_RATE_LIMIT_SOURCE } from '../cli/copilot-limit-messages';
 import { deriveCopilotLoopLimitResume, deriveLoopLimitSnapshotResume, recycleCopilotLimit, type LoopLimitResume } from './loop-copilot-limit';
-import { resolveLoopProviderLimitScope, type LoopProviderLimitScope } from './loop-provider-limit-scope';
+import { findSavedLoopLimit, replyShowsClearedLimitsLifted, resolveLoopProviderLimitScope, resolveParkGateModels, savedLimitModelsFor, type GateModels, type LoopProviderLimitScope } from './loop-provider-limit-scope';
 import {
   getLoopAccountFailover,
   type LoopAccountFailover,
@@ -19,9 +20,12 @@ import { getLogger } from '../logging/logger';
 import {
   evaluateQuotaThrottle,
   isParkingDecision,
+  modelLimitedByWindow,
+  quotaSnapshotEndsPark,
   type QuotaThrottleDecision,
 } from './loop-quota-throttle';
 import type {
+  LoopResumeTrigger,
   ProviderLimitResumeScheduleRequest,
   ProviderLimitResumeScheduler,
 } from './loop-coordinator.types';
@@ -37,13 +41,13 @@ export class LoopProviderLimitHandler {
   private quotaSnapshotRefresher: ((provider: ProviderId, accountProfileId?: string | null) => Promise<ProviderQuotaSnapshot | null>) | null = null;
   private loopAccountFailover: LoopAccounts | null = null;
   private allowOverageProvider: () => boolean = () => false;
-  private providerLimitLedger: Pick<ProviderLimitLedger, 'record' | 'getActive' | 'clearActive'> | null = null;
-  private readonly parkedScopes = new Map<string, LoopProviderLimitScope & { provider: ProviderId }>();
+  private providerLimitLedger: Pick<ProviderLimitLedger, 'record' | 'getActive' | 'listActive' | 'clearActive'> | null = null;
+  private readonly parkedScopes = new Map<string, LoopProviderLimitScope & { provider: ProviderId; gateModels: GateModels }>();
   private resumeCancellers = new Map<string, () => void>();
   private providerLimitResumeScheduler: ProviderLimitResumeScheduler | null = null;
   /**
    * Loops whose next throttle evaluation is skipped because the user pressed
-   * Resume. See {@link overrideThrottleOnce}.
+   * Resume. See {@link applyResumeOverride}.
    */
   private throttleOverrides = new Set<string>();
 
@@ -52,6 +56,7 @@ export class LoopProviderLimitHandler {
     cloneStateForBroadcast: (state: LoopState) => LoopState;
     setConvergenceNote: (loopRunId: string, reason: string) => void;
     terminate: (state: LoopState, status: LoopState['status'], reason?: string) => void;
+    /** A provider-limit wake (`limit-wake`): it clears no saved limit, so the waker clears what it lifted. */
     resumeLoop: (loopRunId: string) => boolean;
     /** The next attempt runs in a brand-new session on the new account and needs the full prompt bootstrap. */
     requestContextReset?: (loopRunId: string) => void;
@@ -144,7 +149,7 @@ export class LoopProviderLimitHandler {
     }
   }
 
-  setProviderLimitLedger(ledger: Pick<ProviderLimitLedger, 'record' | 'getActive' | 'clearActive'> | null): void {
+  setProviderLimitLedger(ledger: Pick<ProviderLimitLedger, 'record' | 'getActive' | 'listActive' | 'clearActive'> | null): void {
     this.providerLimitLedger = ledger;
   }
 
@@ -156,21 +161,19 @@ export class LoopProviderLimitHandler {
    * possibly stale — ledger row. If the provider is in fact still limited,
    * the next failed iteration re-records a fresh gate.
    */
-  clearKnownLimitGate(provider: ProviderId, model: string | null, accountProfileId: string | null = null): void {
+  clearKnownLimitGate(provider: ProviderId, model: string | null, accountProfileId: string | null = null, detectedAtOrBefore?: number): void {
     const ledger = this.providerLimitLedger;
     if (!ledger) return;
     try {
       const nativeOpenCode = provider === 'opencode' && model !== null && !isLogicalMiMoModel(model) && accountProfileId === null;
-      const cleared = ledger.clearActive({ provider, model, accountProfileId,
+      const cleared = savedLimitModelsFor(ledger, provider, model, accountProfileId).reduce((sum, saved) => sum + ledger.clearActive({
+        provider, model: saved, accountProfileId,
+        ...(detectedAtOrBefore !== undefined ? { detectedAtOrBefore } : {}),
         ...(nativeOpenCode ? { includeAccountWideFallback: false } : {}),
         ...(provider === 'opencode' && model === null ? { accountWideOnly: true } : {}),
-      });
+      }), 0);
       if (cleared > 0) {
-        logger.info('Cleared active provider-limit gate for loop resume (user/probe override)', {
-          provider,
-          model,
-          cleared,
-        });
+        logger.info('Cleared active provider-limit gate for loop resume (user/probe override)', { provider, model, cleared });
       }
     } catch (err) {
       logger.warn('Failed to clear provider-limit gate for loop resume', {
@@ -178,6 +181,10 @@ export class LoopProviderLimitHandler {
         error: err instanceof Error ? err.message : String(err),
       });
     }
+  }
+
+  private clearParkGates(provider: ProviderId, scope: Pick<LoopProviderLimitScope, 'model' | 'accountProfileId'>, gateModels: GateModels, detectedAtOrBefore?: number): void {
+    for (const model of gateModels ?? [scope.model]) this.clearKnownLimitGate(provider, model, scope.accountProfileId, detectedAtOrBefore);
   }
 
   setProviderLimitResumeScheduler(scheduler: ProviderLimitResumeScheduler | null): void {
@@ -214,24 +221,29 @@ export class LoopProviderLimitHandler {
    * never strand a loop spending against an exhausted window. Recorded reset
    * times likewise go stale when the user buys quota or applies a reset
    * credit. MiMo clears the account scope; unrelated native models clear only
-   * their exact model, retaining the legacy MiMo account-wide gate.
+   * their exact model, retaining the legacy MiMo account-wide gate. Other
+   * providers clear the park's own models and the account-wide gate
+   * ({@link resolveParkGateModels}), never another model's own limit; with
+   * no park in memory (after a restart) the loop's models stand in for it.
+   * A `limit-wake` clears no saved limit and skips no throttle: rows in force and the latest reading still apply.
    */
-  applyManualResumeOverride(provider: ProviderId, loopRunId: string): void {
-    let profileId: string | null = null;
-    try {
-      profileId = this.accounts().currentProfileId(loopRunId, provider);
-    } catch {
-      profileId = null;
-    }
+  applyResumeOverride(state: LoopState, trigger: LoopResumeTrigger): void {
+    const provider = state.config.provider;
+    const loopRunId = state.id;
     const parked = this.parkedScopes.get(loopRunId);
     this.parkedScopes.delete(loopRunId);
+    if (trigger === 'limit-wake') return;
+    this.throttleOverrides.add(loopRunId);
+    const profileId = this.loopProfileId(state);
     const model = provider === 'opencode' ? this.accounts().currentModel?.(loopRunId, provider) ?? null : null;
     if (parked?.provider === provider) {
-      if (parked.recordable) this.clearKnownLimitGate(provider, parked.model, parked.accountProfileId);
-    } else if (provider !== 'opencode' || profileId !== null || model !== null) {
+      if (parked.recordable) this.clearParkGates(provider, parked, parked.gateModels);
+    } else if (provider !== 'opencode') {
+      this.clearParkGates(provider, { model: null, accountProfileId: profileId },
+        resolveParkGateModels(provider, null, resolveLoopQuotaModel(state)));
+    } else if (profileId !== null || model !== null) {
       this.clearKnownLimitGate(provider, model, profileId);
     }
-    this.throttleOverrides.add(loopRunId);
   }
 
   evaluateLoopQuotaThrottle(state: LoopState, model: string | null = null): QuotaThrottleDecision & { limitScope?: LoopProviderLimitScope } {
@@ -256,12 +268,12 @@ export class LoopProviderLimitHandler {
       });
       return { action: 'continue' };
     }
-    const decision = evaluateQuotaThrottle(snapshot, { allowOverage: this.allowOverage });
+    const decision = evaluateQuotaThrottle(snapshot, { allowOverage: this.allowOverage, model: resolveLoopQuotaModel(state) });
     return isParkingDecision(decision) ? { ...decision, limitScope: scope } : decision;
   }
 
   deriveProviderLimitResume(state: LoopState): { resumeAt: number | null; windowId?: string } {
-    return this.deriveResumeFromSnapshot(this.readQuotaSnapshot(state));
+    return deriveLoopLimitSnapshotResume(this.readQuotaSnapshot(state), resolveLoopQuotaModel(state));
   }
 
   /**
@@ -278,12 +290,11 @@ export class LoopProviderLimitHandler {
       && (resolvedModel === null || (isLogicalMiMoModel(resolvedModel) && !this.preventiveMiMoScopeKnown(state)))) return 'skipped';
     const scope = this.limitScope(state, resolvedModel);
     if (!scope.recordable) return 'skipped';
-    const knownLimit = this.providerLimitLedger?.getActive({
-      provider: this.quotaIdForLoopProvider(state),
-      model: state.config.provider === 'opencode' ? scope.model : model,
-      accountProfileId: scope.accountProfileId,
-      now: Date.now(),
-    });
+    // A loop also meets its model's own recorded limit under any name of that model (LT-1244, LT-1361); one that may run on several models (`auto`) meets any of theirs.
+    const ownModel = state.config.provider === 'opencode' ? null : model ?? resolveLoopQuotaModel(state);
+    const lookups = state.config.provider === 'opencode' ? [scope.model] : typeof ownModel === 'string' || !ownModel ? [ownModel ?? null] : ownModel;
+    const knownLimit = this.providerLimitLedger
+      && findSavedLoopLimit(this.providerLimitLedger, this.quotaIdForLoopProvider(state), lookups, scope.accountProfileId, Date.now());
     if (!knownLimit) return 'skipped';
     if (state.config.provider === 'opencode' && !isLogicalMiMoModel(resolvedModel)
       && (knownLimit.model !== resolvedModel || (knownLimit.accountProfileId != null && knownLimit.accountProfileId !== 'legacy'))) {
@@ -298,6 +309,7 @@ export class LoopProviderLimitHandler {
       recordLimit: false,
       earlyProbe: !(state.config.provider === 'copilot' && knownLimit.source === COPILOT_RATE_LIMIT_SOURCE),
       limitScope: scope,
+      ...(state.config.provider !== 'opencode' && knownLimit.model ? { savedModelLimit: knownLimit.model } : {}),
     });
   }
 
@@ -312,7 +324,7 @@ export class LoopProviderLimitHandler {
     if (this.quotaSnapshotRefresher) {
       try {
         const refreshed = await this.quotaSnapshotRefresher(provider, this.loopProfileId(state));
-        const derived = this.deriveResumeFromSnapshot(refreshed);
+        const derived = deriveLoopLimitSnapshotResume(refreshed, resolveLoopQuotaModel(state));
         if (derived.resumeAt !== null) return derived;
       } catch (err) {
         logger.debug('Quota refresh failed while deriving provider-limit resume', {
@@ -332,12 +344,6 @@ export class LoopProviderLimitHandler {
     } catch {
       return null;
     }
-  }
-
-  private deriveResumeFromSnapshot(
-    snapshot: ProviderQuotaSnapshot | null,
-  ): { resumeAt: number | null; windowId?: string } {
-    return deriveLoopLimitSnapshotResume(snapshot);
   }
 
   handleProviderLimit(
@@ -363,6 +369,8 @@ export class LoopProviderLimitHandler {
       limitModel?: string | null;
       /** Immutable scope accepted by a preventive check before the next adapter exists. */
       limitScope?: LoopProviderLimitScope;
+      /** The model a saved limit names, when the park comes from one model's own limit rather than the account's. */
+      savedModelLimit?: string;
     },
   ): LoopProviderLimitOutcome {
     if (opts.recycle) return recycleCopilotLimit(state, this.deps);
@@ -377,17 +385,21 @@ export class LoopProviderLimitHandler {
     const willResume = typeof reset === 'number' && reset > now;
     const scope = opts.limitScope ?? this.limitScope(state, opts.limitModel);
     const accountProfileId = scope.accountProfileId;
+    // One model's own weekly window limits only that model (LT-1244), so the
+    // park's own records name it instead of the whole account.
+    const limitedModel = opts.savedModelLimit ?? modelLimitedByWindow(opts.windowId, resolveLoopQuotaModel(state));
     const accountSwitch = accountProfileId !== null && opts.accountFailover !== false
-      ? this.switchLoopAccount(state, opts, accountProfileId, scope, now) : null;
+      ? this.switchLoopAccount(state, opts, accountProfileId, scope, now, limitedModel !== null) : null;
     if (accountSwitch?.switched) return 'switched-account';
     // Record before any provider switch so the failover veto and a later
-    // switch back both see this provider as limited.
+    // switch back both see this provider as limited. The veto is provider-wide
+    // and skips a model's own limit; a switch back meets the live throttle.
     if (willResume && scope.recordable && opts.recordLimit !== false && !accountSwitch?.recorded) {
       try {
         this.providerLimitLedger?.record({
           provider: this.quotaIdForLoopProvider(state),
           // MiMo is account-wide; unrelated native models retain exact scope.
-          model: scope.recordModel,
+          model: limitedModel ?? scope.recordModel,
           accountProfileId,
           detectedAt: now,
           resumeAt: reset as number,
@@ -403,7 +415,8 @@ export class LoopProviderLimitHandler {
         });
       }
     }
-    if (opts.accountFailover !== false && this.switchLoopProvider(state, accountSwitch?.recorded ? { ...opts, recordLimit: false } : opts, scope, now)) {
+    if (opts.accountFailover !== false
+      && this.switchLoopProvider(state, accountSwitch?.recorded ? { ...opts, recordLimit: false } : opts, scope, now, limitedModel)) {
       return 'switched-provider';
     }
     this.deps.emit('loop:provider-limit', {
@@ -417,6 +430,7 @@ export class LoopProviderLimitHandler {
     });
 
     if (willResume) {
+      const gateModels = resolveParkGateModels(state.config.provider, limitedModel, resolveLoopQuotaModel(state));
       state.status = 'provider-limit';
       state.endedAt = null;
       state.endReason = opts.reason;
@@ -428,8 +442,10 @@ export class LoopProviderLimitHandler {
         action: opts.action,
         windowId: opts.windowId,
         earlyProbe: opts.earlyProbe,
+        parkModel: limitedModel,
+        gateModels,
       }, scope);
-      this.parkedScopes.set(state.id, { provider: state.config.provider, ...scope });
+      this.parkedScopes.set(state.id, { provider: state.config.provider, ...scope, gateModels });
       this.deps.emit('loop:state-changed', {
         loopRunId: state.id,
         state: this.deps.cloneStateForBroadcast(state),
@@ -456,28 +472,9 @@ export class LoopProviderLimitHandler {
     accountProfileId: string,
     scope: LoopProviderLimitScope,
     now: number,
+    oneModelLimit: boolean,
   ): { switched: boolean; recorded: boolean } {
     const provider = this.quotaIdForLoopProvider(state);
-    let recorded = false;
-    if (opts.recordLimit !== false && this.providerLimitLedger) {
-      try {
-        this.providerLimitLedger.record({
-          provider,
-          model: null,
-          accountProfileId,
-          detectedAt: now,
-          resumeAt: typeof opts.resumeAt === 'number' && opts.resumeAt > now ? opts.resumeAt : now + ASSUMED_ACCOUNT_LIMIT_MS,
-          source: `loop-${opts.source}`,
-          instanceId: state.id,
-        });
-        recorded = true;
-      } catch (err) {
-        logger.warn('Failed to record loop account limit before switching', {
-          loopRunId: state.id,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
     let switched = false;
     try {
       switched = this.accounts().trySwitch({
@@ -493,6 +490,31 @@ export class LoopProviderLimitHandler {
         loopRunId: state.id,
         error: err instanceof Error ? err.message : String(err),
       });
+    }
+    let recorded = false;
+    // The bench is always the whole account: the next spawn's account choice
+    // reads it with that spawn's model, which can differ from the one the
+    // throttle judged (a downshift, the cheap-model check), so a one-model
+    // bench could send the loop straight back here. A loop that stays parks on
+    // one model's limit instead, recorded for that model by the caller.
+    if (opts.recordLimit !== false && this.providerLimitLedger && (switched || !oneModelLimit)) {
+      try {
+        this.providerLimitLedger.record({
+          provider,
+          model: null,
+          accountProfileId,
+          detectedAt: now,
+          resumeAt: typeof opts.resumeAt === 'number' && opts.resumeAt > now ? opts.resumeAt : now + ASSUMED_ACCOUNT_LIMIT_MS,
+          source: `loop-${opts.source}`,
+          instanceId: state.id,
+        });
+        recorded = true;
+      } catch (err) {
+        logger.warn('Failed to record loop account limit for an account switch', {
+          loopRunId: state.id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     if (!switched) return { switched, recorded };
     this.deps.requestContextReset?.(state.id);
@@ -514,6 +536,7 @@ export class LoopProviderLimitHandler {
     opts: { reason: string; resumeAt: number | null; source: 'quota' | 'notice'; recordLimit?: boolean },
     scope: LoopProviderLimitScope,
     now: number,
+    limitedModel: string | null,
   ): boolean {
     if (!this.deps.tryProviderFailover) return false;
     const from = this.quotaIdForLoopProvider(state);
@@ -527,7 +550,7 @@ export class LoopProviderLimitHandler {
         try {
           this.providerLimitLedger?.record({
             provider: from,
-            model: scope.recordModel,
+            model: limitedModel ?? scope.recordModel,
             accountProfileId: scope.accountProfileId,
             detectedAt: now,
             resumeAt: now + ASSUMED_ACCOUNT_LIMIT_MS,
@@ -573,6 +596,9 @@ export class LoopProviderLimitHandler {
       action: QuotaThrottleDecision['action'] | 'notice' | 'wakeup';
       windowId?: string;
       earlyProbe?: boolean;
+      /** The model whose own allowance caused the park; null when the account's did. */
+      parkModel?: string | null;
+      gateModels?: GateModels;
     },
     scope = this.limitScope(state),
   ): void {
@@ -605,7 +631,7 @@ export class LoopProviderLimitHandler {
     // Wakeup parks are scheduled sleeps, not limits — never probe those.
     const stopEarlyResumeProbe = opts.source === 'wakeup' || opts.earlyProbe === false
       ? () => { /* scheduled wakeup has no quota probe */ }
-      : this.startEarlyResumeProbe(state, opts.resumeAt, scope);
+      : this.startEarlyResumeProbe(state, opts.resumeAt, scope, { windowId: opts.windowId, model: opts.parkModel ?? null, gateModels: opts.gateModels ?? null });
     const cancelSchedule = cancel;
     this.resumeCancellers.set(state.id, () => {
       cancelSchedule();
@@ -614,36 +640,17 @@ export class LoopProviderLimitHandler {
   }
 
   /**
-   * Whether a fresh snapshot would let the pre-iteration pre-flight actually
-   * spawn an iteration.
-   *
-   * This must be the exact inverse of the parking decision, which is why it
-   * calls the same evaluator rather than applying its own rule. The previous
-   * test (`snapshotShowsLimitLifted`: every window below 100%) disagreed with
-   * the throttle across the whole 90-100% band and on the overage guard
-   * entirely, so the probe resumed loops the pre-flight then re-parked
-   * milliseconds later — an endless 3-minute cycle in the logs.
-   *
-   * A missing, failed or empty snapshot proves nothing, so it holds the park;
-   * note this is the opposite of the throttle's own default, which lets a loop
-   * already running continue when the usage endpoint is flaky.
-   */
-  private snapshotAllowsResume(snapshot: ProviderQuotaSnapshot | null): boolean {
-    if (!snapshot || !snapshot.ok || snapshot.windows.length === 0) return false;
-    return !isParkingDecision(
-      evaluateQuotaThrottle(snapshot, { allowOverage: this.allowOverage }),
-    );
-  }
-
-  /**
    * While parked on a provider limit, periodically re-probe the live quota and
    * resume as soon as a fresh snapshot would let an iteration run — the
    * recorded resumeAt then acts only as a fallback ceiling. Mirrors the
    * regular-session probe in instance-provider-limit-handler.ts: skips once
    * the scheduled resume is imminent, never overlaps requests, and treats
-   * probe failures as "still limited".
+   * probe failures as "still limited". The probe resumes only on what would
+   * let the pre-flight spawn (`quotaSnapshotEndsPark`, the same evaluator, so
+   * the two never disagree); a missing, failed or partial snapshot holds it.
    */
-  private startEarlyResumeProbe(state: LoopState, resumeAt: number, scope: LoopProviderLimitScope): () => void {
+  private startEarlyResumeProbe(state: LoopState, resumeAt: number, scope: LoopProviderLimitScope,
+    park: { windowId?: string; model: string | null; gateModels: GateModels }): () => void {
     const refresher = this.quotaSnapshotRefresher;
     if (!refresher || !scope.quotaApplies) return () => { /* no applicable quota probe */ };
 
@@ -653,16 +660,20 @@ export class LoopProviderLimitHandler {
     return startLoopProviderLimitResumeProbe({
       provider, accountProfileId, resumeAt, refresh: refresher,
       isArmed: () => this.resumeCancellers.has(loopRunId),
-      snapshotAllowsResume: (snapshot) => this.snapshotAllowsResume(snapshot),
-      onLifted: () => {
-        logger.info('Loop provider limit lifted early per fresh quota probe; resuming now', {
-          loopRunId,
-          provider,
-          recordedResumeAt: resumeAt,
-        });
-        // Drop the durable gate first, or the next iteration's ledger
-        // preflight instantly re-parks the freshly resumed loop.
-        this.clearKnownLimitGate(provider, scope.model, accountProfileId);
+      // The parking allowance is lifted and the model the next round will use (the chat may have changed models) has
+      // room; the woken round's throttle reads the same reply. Every saved limit the resume clears must show lifted:
+      // the account's own in the all-models allowance, a model's own in that model's week (LT-1361).
+      snapshotAllowsResume: (snapshot) => quotaSnapshotEndsPark(snapshot, {
+        model: park.model ?? resolveLoopQuotaModel(state), allowOverage: this.allowOverage,
+        parkWindowId: park.windowId, parkModel: park.model,
+      }) && quotaSnapshotEndsPark(snapshot, { model: resolveLoopQuotaModel(state), allowOverage: this.allowOverage })
+        && (!this.providerLimitLedger
+          || replyShowsClearedLimitsLifted(snapshot, this.providerLimitLedger, provider, scope, park.gateModels, this.allowOverage)),
+      onLifted: (snapshot) => {
+        logger.info('Loop provider limit lifted early per fresh quota probe; resuming now', { loopRunId, provider, recordedResumeAt: resumeAt });
+        // Drop the durable gate first, or the next round's ledger preflight re-parks the loop; only
+        // limits saved by the time the reply was taken, as a newer one still holds (LT-1361).
+        this.clearParkGates(provider, scope, park.gateModels, snapshot.takenAt);
         this.clearResumeTimer(loopRunId);
         this.deps.resumeLoop(loopRunId);
       },

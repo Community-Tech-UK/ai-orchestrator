@@ -1,4 +1,4 @@
-import { AfterViewChecked, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, inject, OnDestroy, viewChild } from '@angular/core';
+import { afterRenderEffect, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, inject, OnDestroy, viewChild } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { ConfirmService, type ConfirmOptions } from './confirm.service';
 import { createFocusTrap, type FocusTrapHandle } from '../utils/focus-trap';
@@ -40,7 +40,7 @@ import { createFocusTrap, type FocusTrapHandle } from '../utils/focus-trap';
     button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 3px; }
   `],
 })
-export class ConfirmDialogComponent implements AfterViewChecked, OnDestroy {
+export class ConfirmDialogComponent implements OnDestroy {
   protected readonly service = inject(ConfirmService);
   private readonly document = inject(DOCUMENT);
   private readonly changeDetector = inject(ChangeDetectorRef);
@@ -50,18 +50,24 @@ export class ConfirmDialogComponent implements AfterViewChecked, OnDestroy {
   private trap: FocusTrapHandle | null = null;
   private shownRequest: ConfirmOptions | null = null;
 
-  ngAfterViewChecked(): void {
-    const request = this.service.pending();
-    if (request === this.shownRequest) return;
-    this.closeTrap();
-    this.shownRequest = request;
-    const dialog = this.dialog()?.nativeElement;
-    if (!request || !dialog) return;
-    this.trap = createFocusTrap(dialog, {
-      initialFocus: (request.danger ? this.cancel() : this.action())?.nativeElement,
+  constructor() {
+    // Runs after the box renders or goes, driven by the request itself. A view hook such as
+    // ngAfterViewChecked is not enough: a box opened after an awaited step (a git checkout that reports
+    // "would overwrite") changes only this view's signal, Angular refreshes only this view, and the hook
+    // never runs, leaving the box without focus or keys.
+    afterRenderEffect(() => {
+      const request = this.service.pending();
+      const dialog = this.dialog()?.nativeElement;
+      if (request === this.shownRequest || (request && !dialog)) return;
+      this.closeTrap();
+      this.shownRequest = request;
+      if (!request || !dialog) return;
+      this.trap = createFocusTrap(dialog, {
+        initialFocus: (request.danger ? this.cancel() : this.action())?.nativeElement,
+      });
+      this.trap.activate();
+      this.document.addEventListener('keydown', this.onDocumentKeydown, true);
     });
-    this.trap.activate();
-    this.document.addEventListener('keydown', this.onDocumentKeydown, true);
   }
 
   protected onBackdropPointerDown(event: PointerEvent): void {
@@ -77,6 +83,10 @@ export class ConfirmDialogComponent implements AfterViewChecked, OnDestroy {
     if (!this.service.pending()) return;
     // Keep application shortcuts inside the modal; Tab still reaches the focus trap.
     if (event.key !== 'Tab') event.stopImmediatePropagation();
+    // The browser's own undo and redo act on the last text field edited even
+    // with focus elsewhere: they would change the message box behind the
+    // modal and move focus into it (LT-1345).
+    if ((event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase())) event.preventDefault();
     if (event.key === 'Escape' || event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();

@@ -15,20 +15,14 @@ import type {
   TurnPhase,
 } from './codex/app-server-types';
 import { isAsyncDeliveryAgentMessage, toCodexMessagePhase } from './codex/app-server-types';
-import {
-  extractCodexAppServerError,
-} from './codex/app-server-errors';
+import { extractCodexAppServerError } from './codex/app-server-errors';
 import { createCodexTerminalError } from './codex/turn-failure';
 import { tokenCount } from './codex/token-usage-breakdown';
 import { CodexTurnUsageOwner } from './codex/codex-turn-usage-owner';
 import { CodexTurnCeilingController, codexCeilingTrial, interruptHelperTurns, readAppSettings } from './codex/codex-turn-ceiling-controller';
 import { CodexThreadCreditsLedger, recordCodexThreadCredits } from './codex/codex-credit-reader';
 import { publishSessionThreadCredits, publishSessionTurnShare } from './codex/codex-session-telemetry';
-import {
-  handleItemCompleted,
-  handleItemStarted,
-  type CodexItemNotificationHost,
-} from './codex/codex-notification-item-events';
+import { handleItemCompleted, handleItemStarted, handlePlanUpdated, type CodexItemNotificationHost } from './codex/codex-notification-item-events';
 
 const logger = getLogger('CodexCliAdapter');
 const INFERRED_COMPLETION_MS = 250;
@@ -250,6 +244,10 @@ export abstract class CodexAppServerNotificationAdapter extends CodexAppServerAd
         }
         break;
       }
+
+      case 'turn/plan/updated':
+        handlePlanUpdated(this.itemNotificationHost(), state, params);
+        break;
 
       case 'turn/completed': {
         const turn = params['turn'] as TurnCaptureState['finalTurn'] | undefined;

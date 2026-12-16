@@ -27,6 +27,7 @@ import {
   inject,
   input,
   signal,
+  viewChild,
 } from '@angular/core';
 import { OverlayModule, type ConnectedPosition } from '@angular/cdk/overlay';
 import { SourceControlStore } from '../../core/state/source-control.store';
@@ -92,6 +93,7 @@ import type { BranchInfo, RepoState } from './source-control.types';
         <button
           cdkOverlayOrigin
           #branchTriggerOrigin="cdkOverlayOrigin"
+          #branchTrigger
           type="button"
           class="action-btn branch-picker-button"
           (click)="onToggleBranchMenu()"
@@ -492,6 +494,7 @@ export class SourceControlRepoActionsComponent {
 
   // ------- branch picker state -------
   protected branchMenuOpen = signal(false);
+  private readonly branchTrigger = viewChild<ElementRef<HTMLButtonElement>>('branchTrigger');
   protected branches = signal<BranchInfo[]>([]);
   protected branchesLoading = signal(false);
   protected branchesError = signal<string | null>(null);
@@ -611,7 +614,7 @@ export class SourceControlRepoActionsComponent {
   protected onBranchOverlayKeydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       event.stopPropagation();
-      this.branchMenuOpen.set(false);
+      this.closeBranchMenu();
     }
   }
 
@@ -633,8 +636,14 @@ export class SourceControlRepoActionsComponent {
     }
   }
 
-  protected async onSelectBranch(name: string): Promise<void> {
+  /** Closes the branch menu and puts focus back on its button: the menu's own items go with it. */
+  private closeBranchMenu(): void {
     this.branchMenuOpen.set(false);
+    this.branchTrigger()?.nativeElement.focus();
+  }
+
+  protected async onSelectBranch(name: string): Promise<void> {
+    this.closeBranchMenu();
     if (name === this.branchName()) return;
 
     const repoPath = this.repo().absolutePath;
@@ -644,6 +653,9 @@ export class SourceControlRepoActionsComponent {
     if (outcome.dirty) {
       const confirmed = await this.confirmService.confirm({ message: `Switching to "${name}" would overwrite uncommitted changes.\n\n` +
         `Continue and DISCARD your local changes? This cannot be undone.`, confirmLabel: 'Discard and switch branch', danger: true });
+      // The checkout attempt disabled the button for a moment, so the box may have had nothing to hand focus
+      // back to.
+      this.branchTrigger()?.nativeElement.focus();
       if (!confirmed) return;
       await this.store.checkoutBranch(repoPath, name, { force: true });
     } else if (outcome.error) {

@@ -105,8 +105,10 @@
             />
           }
 
-          <!-- Task progress and documents made: in the flow, so it never covers the header or the chat. -->
-          <app-session-progress-panel [sessionId]="inst.sessionId" [diffStats]="inst.diffStats" [workingDirectory]="inst.workingDirectory" />
+          <!-- Task progress and documents made: in the flow, so it never covers the header or the chat.
+               Keyed by the provider's conversation id: the main process files the task list under it once the provider
+               assigns its own (Codex does), and the screen's sessionId keeps the id from session start (LT-1241). -->
+          <app-session-progress-panel [sessionId]="inst.providerSessionId" [diffStats]="inst.diffStats" [workingDirectory]="inst.workingDirectory" />
 
           <!-- Output stream (primary content) -->
           <div class="output-section">

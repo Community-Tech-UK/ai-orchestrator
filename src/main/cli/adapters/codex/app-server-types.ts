@@ -474,6 +474,7 @@ export type AppServerNotificationMethod =
   | 'thread/compacted'
   | 'turn/started'
   | 'turn/completed'
+  | 'turn/plan/updated'
   | 'item/started'
   | 'item/completed'
   | 'item/agentMessage/delta'

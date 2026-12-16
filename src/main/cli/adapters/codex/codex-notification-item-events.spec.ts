@@ -2,10 +2,13 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 import {
   handleItemCompleted,
   handleItemStarted,
+  handlePlanUpdated,
   VERIFICATION_CMD_PATTERN,
   type CodexItemNotificationHost,
 } from './codex-notification-item-events';
 import type { TurnCaptureState } from './app-server-types';
+import { extractTodoToolItems } from '../../../instance/todo-tool-parser';
+import type { OutputMessage } from '../../../../shared/types/instance.types';
 
 function state(partial: Partial<TurnCaptureState> = {}): TurnCaptureState {
   return {
@@ -266,5 +269,35 @@ describe('codex-notification-item-events', () => {
     }));
     expect(capture.finalAnswerSeen).toBe(false);
     expect(ops.scheduleInferredCompletion).not.toHaveBeenCalled();
+  });
+
+  describe('turn/plan/updated (the task list for an app-server Codex session)', () => {
+    const plan = [
+      { step: 'Read the config', status: 'completed' },
+      { step: 'Change the parser', status: 'inProgress' },
+      { step: 'Run the tests', status: 'pending' },
+    ];
+
+    it('becomes a finished update_plan call that fills the task list', () => {
+      const ops = host();
+      handlePlanUpdated(ops, state(), { threadId: 'thread-1', turnId: 'turn-1', explanation: 'Three steps', plan });
+      const emitted = ops.emitOutput.mock.calls.map(([payload]) => payload);
+      expect(emitted.map((payload) => payload.type)).toEqual(['tool_use', 'tool_result']);
+      expect(emitted[0].metadata?.['id']).toBe(emitted[1].metadata?.['id']);
+      for (const payload of emitted) {
+        expect(extractTodoToolItems(payload as OutputMessage)).toEqual([
+          { content: 'Read the config', status: 'completed' },
+          { content: 'Change the parser', status: 'in_progress' },
+          { content: 'Run the tests', status: 'pending' },
+        ]);
+      }
+    });
+
+    it("ignores a helper thread's plan and a notification without a plan", () => {
+      const ops = host();
+      handlePlanUpdated(ops, state(), { threadId: 'child-1', turnId: 'turn-2', plan });
+      handlePlanUpdated(ops, state(), { threadId: 'thread-1', turnId: 'turn-1' });
+      expect(ops.emitOutput).not.toHaveBeenCalled();
+    });
   });
 });

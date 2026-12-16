@@ -558,7 +558,16 @@ export function registerAppHandlers(deps: AppHandlerDependencies): void {
           await fs.mkdir(nodePath.dirname(pathResult.resolved), { recursive: true });
         }
 
-        await fs.writeFile(pathResult.resolved, payload.content ?? '', 'utf-8');
+        try {
+          // 'wx' fails atomically when the file exists, so a create never replaces one.
+          await fs.writeFile(pathResult.resolved, payload.content ?? '', payload.createOnly ? { encoding: 'utf-8', flag: 'wx' } : 'utf-8');
+        } catch (err) {
+          if (!payload.createOnly || (err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+          return {
+            success: false,
+            error: { code: 'FILE_EXISTS', message: `${payload.path} already exists`, timestamp: Date.now() }
+          };
+        }
         const bytesWritten = Buffer.byteLength(payload.content ?? '', 'utf-8');
         return {
           success: true,

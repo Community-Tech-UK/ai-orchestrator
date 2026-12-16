@@ -44,17 +44,38 @@ function formatElapsed(ms: number): string {
 }
 
 /**
+ * Harness's own silence and stalled-start notices. They are written into the chat
+ * because the session went quiet, so they must never count as the session
+ * speaking (LT-1214).
+ */
+function isHarnessHealthNotice(message: { type?: string; metadata?: Record<string, unknown> }): boolean {
+  return message.type === 'system'
+    && (message.metadata?.['watchdogWarning'] === true || message.metadata?.['spawnStall'] === true);
+}
+
+/**
  * When the newest event reached the chat: the latest output message, but never
  * earlier than the turn start, so a previous turn's output cannot make a new
  * turn look quiet. Status and usage updates are deliberately not events here;
  * they arrive during a silent turn and would hide the quiet state (LT-1019).
+ * Harness's own silence notices are skipped for the same reason (LT-1214).
+ * Until the turn start is known there is nothing to measure from: the screen marks a send busy about a second before
+ * Harness confirms it, and measuring from the previous reply then showed "Working quietly" at once (LT-1233).
  */
 export function latestEventTime(
-  outputBuffer: readonly { timestamp: number }[] | undefined,
+  outputBuffer: readonly { timestamp: number; type?: string; metadata?: Record<string, unknown> }[] | undefined,
   busySince: number | undefined,
 ): number | undefined {
-  const newestOutput = outputBuffer?.at(-1)?.timestamp ?? 0;
-  return Math.max(newestOutput, busySince ?? 0) || undefined;
+  if (busySince === undefined) return undefined;
+  let newestOutput = 0;
+  for (let i = (outputBuffer?.length ?? 0) - 1; i >= 0; i--) {
+    const message = outputBuffer![i];
+    if (!isHarnessHealthNotice(message)) {
+      newestOutput = message.timestamp;
+      break;
+    }
+  }
+  return Math.max(newestOutput, busySince);
 }
 
 @Component({

@@ -486,4 +486,50 @@ describe('EcosystemSettingsTabComponent', () => {
       },
     );
   });
+
+  it('asks for a new command name in the in-app prompt and writes a multi-line starter file', async () => {
+    const nativePrompt = vi.spyOn(window, 'prompt');
+    fixture = render();
+    await settle(fixture);
+
+    const newButton = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((b) => b.textContent?.trim() === 'New command');
+    newButton!.click();
+    fixture.detectChanges();
+
+    expect(nativePrompt).not.toHaveBeenCalled();
+    const field = fixture.nativeElement.querySelector('app-prompt-modal .pm-input') as HTMLInputElement;
+    expect(fixture.nativeElement.querySelector('app-prompt-modal .pm-title')?.textContent).toContain('New command');
+    field.value = 'utils:helper';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('app-prompt-modal .pm-footer .pm-btn:not(.pm-secondary)') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    expect(api.writeTextFile).toHaveBeenCalledTimes(1);
+    const written = api.writeTextFile.mock.calls[0][0] as { path: string; content: string; createOnly?: boolean };
+    expect(written.path).toBe(`${WD}/.orchestrator/commands/utils/helper.md`);
+    expect(written.createOnly).toBe(true);
+    expect(written.content.split('\n')).toEqual(expect.arrayContaining(['---', 'name: utils:helper', '# /utils:helper']));
+    expect(written.content).not.toContain('\\n');
+    expect(fixture.nativeElement.querySelector('app-prompt-modal .pm-input')).toBeNull();
+    nativePrompt.mockRestore();
+  });
+
+  it('keeps an existing file when the new name is already taken and says so', async () => {
+    api.writeTextFile.mockResolvedValueOnce({ success: false, error: { code: 'FILE_EXISTS', message: '/wd/.orchestrator/commands/review.md already exists' } });
+    fixture = render();
+    await settle(fixture);
+    const reload = vi.spyOn(fixture.componentInstance, 'reload');
+
+    await fixture.componentInstance.createNew('command', 'review');
+    fixture.detectChanges();
+
+    expect(api.writeTextFile).toHaveBeenCalledWith(expect.objectContaining({
+      path: `${WD}/.orchestrator/commands/review.md`, createOnly: true,
+    }));
+    expect(fixture.nativeElement.querySelector('.error[role="alert"]')?.textContent)
+      .toContain('A command called "review" already exists. Choose another name.');
+    expect(reload).not.toHaveBeenCalled();
+  });
 });

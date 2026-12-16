@@ -247,7 +247,7 @@
 
   <!-- Command suggestions dropdown -->
   @if (showCommandSuggestions() && visibleCommandSuggestions().length > 0) {
-    <div class="command-suggestions">
+    <div class="command-suggestions" [appFixedAbove]="textareaRef">
       @if (slashResolutionLabel()) {
         <div class="suggestion-header">{{ slashResolutionLabel() }}</div>
       }

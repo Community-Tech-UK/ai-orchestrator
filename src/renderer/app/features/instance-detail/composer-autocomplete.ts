@@ -15,6 +15,7 @@ import {
   type ComposerCompletionKind,
 } from './composer-autocomplete.service';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
+import { FixedAboveDirective } from '../../shared/fixed-above.directive';
 import { copyFor } from '../../shared/tooltip/tooltip-copy';
 
 export type {
@@ -32,10 +33,10 @@ export interface ComposerCompletionQuery {
 @Component({
   selector: 'app-composer-autocomplete',
   standalone: true,
-  imports: [AioTooltipDirective],
+  imports: [AioTooltipDirective, FixedAboveDirective],
   template: `
     @if (isOpen()) {
-      <div class="composer-completions" role="listbox" aria-label="Composer completions">
+      <div class="composer-completions" role="listbox" aria-label="Composer completions" [appFixedAbove]="textarea()">
         @for (item of items(); track item.kind + ':' + item.insertText; let i = $index) {
           <button
             type="button"
@@ -63,13 +64,7 @@ export interface ComposerCompletionQuery {
     }
 
     .composer-completions {
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 100%;
       z-index: 302;
-      max-height: 260px;
-      margin-bottom: var(--spacing-sm);
       overflow-y: auto;
       border: 1px solid var(--composer-border);
       border-radius: 18px;

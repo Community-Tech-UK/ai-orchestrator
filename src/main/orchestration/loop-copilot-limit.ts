@@ -3,6 +3,7 @@ import type { ProviderQuotaSnapshot } from '../../shared/types/provider-quota.ty
 import type { LoopChildResult } from './loop-coordinator.types';
 import { containsCopilotLimitNotice, matchCopilotLimitNotice } from '../cli/copilot-limit-messages';
 import { isProviderNotice } from '../cli/provider-notice';
+import { isModelScopedQuotaWindow, quotaWindowLimitsModel, type QuotaModel } from './loop-quota-throttle';
 
 export interface LoopLimitResume {
   resumeAt: number | null;
@@ -49,16 +50,19 @@ export function recycleCopilotLimit(state: LoopState, deps: {
   return 'recycled';
 }
 
-/** Existing snapshot horizon rule, extracted to keep the handler within its line budget. */
-export function deriveLoopLimitSnapshotResume(snapshot: ProviderQuotaSnapshot | null): LoopLimitResume {
+/**
+ * Existing snapshot horizon rule, extracted to keep the handler within its line budget. On a tie an all-models window
+ * wins over one model's own: the park is then recorded for the whole account, not just that model (LT-1244).
+ */
+export function deriveLoopLimitSnapshotResume(snapshot: ProviderQuotaSnapshot | null, model: QuotaModel = null): LoopLimitResume {
   if (!snapshot || !snapshot.ok) return { resumeAt: null };
   const now = Date.now();
   let best: { resetsAt: number; id: string } | null = null;
   let bestPct = -1;
   for (const w of snapshot.windows) {
-    if (w.resetsAt == null || w.resetsAt <= now || w.limit <= 0) continue;
+    if (w.resetsAt == null || w.resetsAt <= now || w.limit <= 0 || !quotaWindowLimitsModel(w, model)) continue;
     const pct = (w.used / w.limit) * 100;
-    if (pct > bestPct) {
+    if (pct > bestPct || (pct === bestPct && best !== null && isModelScopedQuotaWindow(best.id) && !isModelScopedQuotaWindow(w.id))) {
       bestPct = pct;
       best = { resetsAt: w.resetsAt, id: w.id };
     }

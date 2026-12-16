@@ -8,9 +8,12 @@ export function startLoopProviderLimitResumeProbe(params: {
   resumeAt: number;
   refresh: (provider: ProviderId, accountProfileId: string | null) => Promise<ProviderQuotaSnapshot | null>;
   isArmed: () => boolean;
-  snapshotAllowsResume: (snapshot: ProviderQuotaSnapshot | null) => boolean;
-  onLifted: () => void;
+  snapshotAllowsResume: (snapshot: ProviderQuotaSnapshot) => boolean;
+  /** Called with the reply that showed the limit lifted. */
+  onLifted: (snapshot: ProviderQuotaSnapshot) => void;
 }): () => void {
+  // A reply taken before the park began (a failed refresh hands back the last good one) shows nothing new.
+  const parkedAt = Date.now();
   let inFlight = false;
   let disposed = false;
   const timer = setInterval(() => {
@@ -19,8 +22,8 @@ export function startLoopProviderLimitResumeProbe(params: {
     inFlight = true;
     void params.refresh(params.provider, params.accountProfileId)
       .then((snapshot) => {
-        if (disposed || !params.isArmed() || !params.snapshotAllowsResume(snapshot)) return;
-        params.onLifted();
+        if (disposed || !params.isArmed() || !snapshot || snapshot.takenAt < parkedAt || !params.snapshotAllowsResume(snapshot)) return;
+        params.onLifted(snapshot);
       })
       .catch(() => {
         // Failed refresh proves nothing; this park stays armed unless cancelled.

@@ -474,16 +474,18 @@ describe('LoopCoordinator usage-aware throttling', () => {
   it('parks before spawning when another runtime recorded an active provider-limit gate', async () => {
     const resumeAt = Date.now() + 120_000;
     const scheduler = vi.fn(() => () => { /* noop */ });
+    const accountLimit = {
+      id: 'regular-session-limit',
+      provider: 'claude' as const,
+      model: null,
+      detectedAt: Date.now() - 1_000,
+      resumeAt,
+      source: 'provider-limit-signal',
+      instanceId: 'interactive-instance',
+    };
     const ledger = {
-      getActive: vi.fn(() => ({
-        id: 'regular-session-limit',
-        provider: 'claude' as const,
-        model: null,
-        detectedAt: Date.now() - 1_000,
-        resumeAt,
-        source: 'provider-limit-signal',
-        instanceId: 'interactive-instance',
-      })),
+      getActive: vi.fn(() => accountLimit),
+      listActive: vi.fn(() => [accountLimit]),
       record: vi.fn(),
       clearActive: vi.fn(() => 0),
     };
@@ -501,12 +503,14 @@ describe('LoopCoordinator usage-aware throttling', () => {
     try {
       await waitForCondition(() => coordinator.getLoop(state.id)?.status === 'provider-limit', 5000);
       expect(invokeCount).toBe(0);
-      expect(ledger.getActive).toHaveBeenCalledWith({
+      // A Claude lookup reads every limit on the account, so a limit saved under
+      // any name of the loop's model also parks it (LT-1244, LT-1361); the
+      // account-wide gate parks it here.
+      expect(ledger.listActive).toHaveBeenCalledWith(expect.objectContaining({
         provider: 'claude',
-        model: null,
         accountProfileId: null,
         now: expect.any(Number),
-      });
+      }));
       expect(scheduler).toHaveBeenCalledWith(expect.objectContaining({
         loopRunId: state.id,
         resumeAt,
@@ -523,6 +527,7 @@ describe('LoopCoordinator usage-aware throttling', () => {
     const scheduler = vi.fn(() => () => { /* noop */ });
     const ledger = {
       getActive: vi.fn(() => null),
+      listActive: vi.fn(() => []),
       record: vi.fn(),
       clearActive: vi.fn(() => 0),
     };
@@ -571,6 +576,356 @@ describe('LoopCoordinator usage-aware throttling', () => {
       expect(coordinator.getLoop(state.id)?.status).not.toBe('provider-limit');
     } finally {
       await coordinator.cancelLoop(state.id);
+    }
+  });
+
+  it('LT-1361: when a Sonnet downshift ends with no usage reading, the loop meets its own model\'s saved limit', async () => {
+    const db = new Database(':memory:');
+    const models: (string | undefined)[] = [];
+    let state: LoopState | undefined;
+    try {
+      createProviderLimitLedgerSchema(db as unknown as SqliteDriver);
+      const ledger = new ProviderLimitLedger(db as unknown as SqliteDriver);
+      coordinator.setProviderLimitLedger(ledger);
+      coordinator.setProviderLimitResumeScheduler(() => vi.fn());
+      let reading: ProviderQuotaSnapshot | null = snapshot([
+        win({ id: 'claude.weekly-opus', label: 'Weekly (Opus)', used: 95, resetsAt: Date.now() + 600_000 }),
+        win({ id: 'claude.weekly-sonnet', label: 'Weekly (Sonnet)', used: 7, resetsAt: Date.now() + 600_000 }),
+      ]);
+      coordinator.setQuotaSnapshotProvider(() => reading);
+      const opusResets = Date.now() + 3_600_000;
+      coordinator.on('loop:invoke-iteration', (payload: unknown) => {
+        const p = payload as { callback: (r: LoopChildResult) => void; model?: string };
+        models.push(p.model);
+        // Another session spends the Opus week (saved under the router's name), then the usage reading goes missing.
+        ledger.record({ provider: 'claude', model: 'opus', detectedAt: Date.now(), resumeAt: opusResets, source: 'other session', instanceId: null });
+        reading = null;
+        p.callback(iterationResult('work'));
+      });
+
+      state = await coordinator.startLoop('chat-downshift-ends', {
+        initialPrompt: 'keep going', workspaceCwd: workspace, model: 'claude-opus-5-5',
+        caps: { ...defaultLoopConfig(workspace, 'x').caps, maxIterations: 3 },
+        blockSanityProbe: { enabled: false },
+        completion: { ...defaultLoopConfig(workspace, 'x').completion, verifyCommand: 'false', runVerifyTwice: false,
+          requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
+      });
+      const loopId = state.id;
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit', 5000);
+      expect(models).toEqual(['sonnet']);
+      expect(ledger.listActive({ provider: 'claude', accountProfileId: null }).map((row) => row.model)).toEqual(['opus']);
+    } finally {
+      if (state) await coordinator.cancelLoop(state.id);
+      db.close();
+    }
+  });
+
+  it('LT-1361: the automatic resume at a park\'s recorded reset keeps a newer limit on the same model', async () => {
+    const db = new Database(':memory:');
+    const invoked = vi.fn();
+    const parks: unknown[] = [];
+    let state: LoopState | undefined;
+    try {
+      createProviderLimitLedgerSchema(db as unknown as SqliteDriver);
+      const ledger = new ProviderLimitLedger(db as unknown as SqliteDriver);
+      coordinator.setProviderLimitLedger(ledger);
+      coordinator.setProviderLimitResumeScheduler(() => undefined); // the handler's own in-process timer
+      coordinator.setQuotaSnapshotProvider(() => null);
+      ledger.record({ provider: 'claude', model: 'claude-opus-5-5', detectedAt: Date.now(), resumeAt: Date.now() + 300,
+        source: 'earlier session', instanceId: null });
+      coordinator.on('loop:invoke-iteration', invoked);
+      coordinator.on('loop:provider-limit', (e) => parks.push(e));
+
+      state = await coordinator.startLoop('chat-newer-limit', {
+        initialPrompt: 'keep going', workspaceCwd: workspace, model: 'claude-opus-5-5',
+        caps: { ...defaultLoopConfig(workspace, 'x').caps, maxIterations: 3 },
+        blockSanityProbe: { enabled: false },
+        completion: { ...defaultLoopConfig(workspace, 'x').completion, verifyCommand: 'false', runVerifyTwice: false,
+          requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
+      });
+      const loopId = state.id;
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit', 5000);
+      // While parked, another session saves a newer Opus limit (under the router's name) with ten minutes left.
+      ledger.record({ provider: 'claude', model: 'opus', detectedAt: Date.now(), resumeAt: Date.now() + 600_000,
+        source: 'other session', instanceId: null });
+      // The timer fires 5 s after the first reset; the resumed loop must meet the newer limit and park again.
+      await waitForCondition(() => parks.length >= 2 || invoked.mock.calls.length > 0, 10_000);
+      expect(invoked).not.toHaveBeenCalled();
+      expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
+      expect(ledger.listActive({ provider: 'claude', accountProfileId: null }).map((row) => row.model)).toEqual(['opus']);
+    } finally {
+      if (state) await coordinator.cancelLoop(state.id);
+      db.close();
+    }
+  }, 20_000);
+
+  it('LT-1361: a loop does not downshift onto Sonnet while a saved Sonnet limit holds', async () => {
+    const db = new Database(':memory:');
+    const models: (string | undefined)[] = [];
+    let state: LoopState | undefined;
+    try {
+      createProviderLimitLedgerSchema(db as unknown as SqliteDriver);
+      const ledger = new ProviderLimitLedger(db as unknown as SqliteDriver);
+      coordinator.setProviderLimitLedger(ledger);
+      coordinator.setProviderLimitResumeScheduler(() => vi.fn());
+      // Another session spent the Sonnet week; the usage reading has not caught up.
+      ledger.record({ provider: 'claude', model: 'sonnet', detectedAt: Date.now(), resumeAt: Date.now() + 3_600_000,
+        source: 'other session', instanceId: null });
+      coordinator.setQuotaSnapshotProvider(() => snapshot([
+        win({ id: 'claude.weekly-opus', label: 'Weekly (Opus)', used: 95, resetsAt: Date.now() + 600_000 }),
+        win({ id: 'claude.weekly-sonnet', label: 'Weekly (Sonnet)', used: 7, resetsAt: Date.now() + 600_000 }),
+      ]));
+      coordinator.on('loop:invoke-iteration', (payload: unknown) => {
+        const p = payload as { callback: (r: LoopChildResult) => void; model?: string };
+        models.push(p.model);
+        p.callback(iterationResult('work'));
+      });
+
+      state = await coordinator.startLoop('chat-downshift-saved-sonnet', {
+        initialPrompt: 'keep going', workspaceCwd: workspace, model: 'claude-opus-5-5',
+        caps: { ...defaultLoopConfig(workspace, 'x').caps, maxIterations: 3 },
+        blockSanityProbe: { enabled: false },
+        completion: { ...defaultLoopConfig(workspace, 'x').completion, verifyCommand: 'false', runVerifyTwice: false,
+          requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
+      });
+      const loopId = state.id;
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > 0, 5000);
+      expect(models).toEqual([]);
+      expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
+      expect(ledger.listActive({ provider: 'claude', accountProfileId: null }).map((row) => row.model)).toEqual(['sonnet']);
+    } finally {
+      if (state) await coordinator.cancelLoop(state.id);
+      db.close();
+    }
+  });
+
+  it.each([
+    ['before its first round', false, []],
+    ['after a Sonnet round', true, ['sonnet']],
+  ] as const)('LT-1361: a saved Sonnet limit that moves a pooled loop to another account %s re-checks that account first', async (_when, afterFirstRound, expected) => {
+    const db = new Database(':memory:');
+    const models: (string | undefined)[] = [];
+    let state: LoopState | undefined;
+    try {
+      createProviderLimitLedgerSchema(db as unknown as SqliteDriver);
+      const ledger = new ProviderLimitLedger(db as unknown as SqliteDriver);
+      coordinator.setProviderLimitLedger(ledger);
+      coordinator.setProviderLimitResumeScheduler(() => vi.fn());
+      let profile = 'max-a';
+      // The pool moves the loop from account A to account B once; B has no further account to move to.
+      const trySwitch = vi.fn(() => {
+        if (profile !== 'max-a') return false;
+        profile = 'max-b';
+        return true;
+      });
+      const handler = (coordinator as unknown as { providerLimitHandler: { setLoopAccountFailover(f: unknown): void } }).providerLimitHandler;
+      handler.setLoopAccountFailover({ currentProfileId: () => profile, trySwitch });
+      // Both accounts get a saved Sonnet limit (before the loop starts, or once it is running on Sonnet);
+      // neither shows it in its usage reading yet.
+      const saveSonnetLimits = () => {
+        for (const accountProfileId of ['max-a', 'max-b']) {
+          ledger.record({ provider: 'claude', model: 'sonnet', accountProfileId, detectedAt: Date.now(), resumeAt: Date.now() + 3_600_000,
+            source: 'other session', instanceId: null });
+        }
+      };
+      if (!afterFirstRound) saveSonnetLimits();
+      coordinator.setQuotaSnapshotProvider(() => snapshot([
+        win({ id: 'claude.weekly-opus', label: 'Weekly (Opus)', used: 95, resetsAt: Date.now() + 600_000 }),
+        win({ id: 'claude.weekly-sonnet', label: 'Weekly (Sonnet)', used: 7, resetsAt: Date.now() + 600_000 }),
+      ]));
+      coordinator.on('loop:invoke-iteration', (payload: unknown) => {
+        const p = payload as { callback: (r: LoopChildResult) => void; model?: string };
+        models.push(p.model);
+        if (afterFirstRound && models.length === 1) saveSonnetLimits();
+        p.callback(iterationResult('work'));
+      });
+
+      state = await coordinator.startLoop('chat-downshift-switch-account', {
+        initialPrompt: 'keep going', workspaceCwd: workspace, model: 'claude-opus-5-5',
+        caps: { ...defaultLoopConfig(workspace, 'x').caps, maxIterations: 3 },
+        blockSanityProbe: { enabled: false },
+        completion: { ...defaultLoopConfig(workspace, 'x').completion, verifyCommand: 'false', runVerifyTwice: false,
+          requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
+      });
+      const loopId = state.id;
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > expected.length, 5000);
+      expect(models).toEqual(expected);
+      expect(trySwitch).toHaveBeenCalledTimes(2);
+      expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
+    } finally {
+      if (state) await coordinator.cancelLoop(state.id);
+      db.close();
+    }
+  });
+
+  it('LT-1361: the automatic resume at a recorded reset reads usage first and parks on a spent week', async () => {
+    const db = new Database(':memory:');
+    const invoked = vi.fn();
+    const parks: unknown[] = [];
+    let state: LoopState | undefined;
+    try {
+      createProviderLimitLedgerSchema(db as unknown as SqliteDriver);
+      const ledger = new ProviderLimitLedger(db as unknown as SqliteDriver);
+      coordinator.setProviderLimitLedger(ledger);
+      coordinator.setProviderLimitResumeScheduler(() => undefined); // the handler's own in-process timer
+      let reading: ProviderQuotaSnapshot | null = null;
+      coordinator.setQuotaSnapshotProvider(() => reading);
+      ledger.record({ provider: 'claude', model: 'claude-opus-5-5', detectedAt: Date.now(), resumeAt: Date.now() + 300,
+        source: 'earlier session', instanceId: null });
+      coordinator.on('loop:invoke-iteration', invoked);
+      coordinator.on('loop:provider-limit', (e) => parks.push(e));
+
+      state = await coordinator.startLoop('chat-wake-reads-usage', {
+        initialPrompt: 'keep going', workspaceCwd: workspace, model: 'claude-opus-5-5',
+        caps: { ...defaultLoopConfig(workspace, 'x').caps, maxIterations: 3 },
+        blockSanityProbe: { enabled: false },
+        completion: { ...defaultLoopConfig(workspace, 'x').completion, verifyCommand: 'false', runVerifyTwice: false,
+          requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
+      });
+      const loopId = state.id;
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit', 5000);
+      // While parked, the latest reading shows the Opus week spent with a later reset, and no limit was saved for it.
+      reading = snapshot([win({ id: 'claude.weekly-opus', label: 'Weekly (Opus)', used: 100, resetsAt: Date.now() + 600_000 })]);
+      // The timer fires 5 s after the saved reset; the woken loop must read usage and park again.
+      await waitForCondition(() => parks.length >= 2 || invoked.mock.calls.length > 0, 10_000);
+      expect(invoked).not.toHaveBeenCalled();
+      expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
+    } finally {
+      if (state) await coordinator.cancelLoop(state.id);
+      db.close();
+    }
+  }, 20_000);
+
+  it('LT-1361: a timed wake does not let an expired window hide a second spent window', async () => {
+    const db = new Database(':memory:');
+    const invoked = vi.fn();
+    const parks: unknown[] = [];
+    let state: LoopState | undefined;
+    try {
+      createProviderLimitLedgerSchema(db as unknown as SqliteDriver);
+      const ledger = new ProviderLimitLedger(db as unknown as SqliteDriver);
+      coordinator.setProviderLimitLedger(ledger);
+      coordinator.setProviderLimitResumeScheduler(() => undefined); // the handler's own in-process timer
+      let reading: ProviderQuotaSnapshot | null = null;
+      coordinator.setQuotaSnapshotProvider(() => reading);
+      ledger.record({ provider: 'claude', model: 'claude-opus-5-5', detectedAt: Date.now(), resumeAt: Date.now() + 300,
+        source: 'earlier session', instanceId: null });
+      coordinator.on('loop:invoke-iteration', invoked);
+      coordinator.on('loop:provider-limit', (e) => parks.push(e));
+
+      state = await coordinator.startLoop('chat-wake-expired-window', {
+        initialPrompt: 'keep going', workspaceCwd: workspace, model: 'claude-opus-5-5',
+        caps: { ...defaultLoopConfig(workspace, 'x').caps, maxIterations: 3 },
+        blockSanityProbe: { enabled: false },
+        completion: { ...defaultLoopConfig(workspace, 'x').completion, verifyCommand: 'false', runVerifyTwice: false,
+          requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
+      });
+      const loopId = state.id;
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit', 5000);
+      // The latest reading: a full five-hour bucket that resets before the wake, and a spent Opus week ten minutes later.
+      reading = snapshot([
+        win({ used: 100, resetsAt: Date.now() + 1_000 }),
+        win({ id: 'claude.weekly-opus', label: 'Weekly (Opus)', used: 100, resetsAt: Date.now() + 600_000 }),
+      ]);
+      await waitForCondition(() => parks.length >= 2 || invoked.mock.calls.length > 0, 10_000);
+      expect(invoked).not.toHaveBeenCalled();
+      expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
+    } finally {
+      if (state) await coordinator.cancelLoop(state.id);
+      db.close();
+    }
+  }, 20_000);
+
+  it('LT-1361: a usage reading that moves a pooled loop to another account checks that account\'s saved limits first', async () => {
+    const db = new Database(':memory:');
+    const models: (string | undefined)[] = [];
+    let state: LoopState | undefined;
+    try {
+      createProviderLimitLedgerSchema(db as unknown as SqliteDriver);
+      const ledger = new ProviderLimitLedger(db as unknown as SqliteDriver);
+      coordinator.setProviderLimitLedger(ledger);
+      coordinator.setProviderLimitResumeScheduler(() => vi.fn());
+      let profile = 'max-a';
+      const trySwitch = vi.fn(() => {
+        if (profile !== 'max-a') return false;
+        profile = 'max-b';
+        return true;
+      });
+      const handler = (coordinator as unknown as { providerLimitHandler: { setLoopAccountFailover(f: unknown): void } }).providerLimitHandler;
+      handler.setLoopAccountFailover({ currentProfileId: () => profile, trySwitch });
+      // Account B's Opus week is spent (saved by another session); B has no usage reading yet.
+      ledger.record({ provider: 'claude', model: 'opus', accountProfileId: 'max-b', detectedAt: Date.now(), resumeAt: Date.now() + 3_600_000,
+        source: 'other session', instanceId: null });
+      coordinator.setQuotaSnapshotProvider((_provider, accountProfileId) => accountProfileId === 'max-a'
+        ? snapshot([win({ id: 'claude.weekly-opus', label: 'Weekly (Opus)', used: 100, resetsAt: Date.now() + 600_000 })])
+        : null);
+      coordinator.on('loop:invoke-iteration', (payload: unknown) => {
+        const p = payload as { callback: (r: LoopChildResult) => void; model?: string };
+        models.push(p.model);
+        p.callback(iterationResult('work'));
+      });
+
+      state = await coordinator.startLoop('chat-quota-switch-account', {
+        initialPrompt: 'keep going', workspaceCwd: workspace, model: 'claude-opus-5-5',
+        caps: { ...defaultLoopConfig(workspace, 'x').caps, maxIterations: 3 },
+        blockSanityProbe: { enabled: false },
+        completion: { ...defaultLoopConfig(workspace, 'x').completion, verifyCommand: 'false', runVerifyTwice: false,
+          requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
+      });
+      const loopId = state.id;
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > 0, 5000);
+      expect(models).toEqual([]);
+      expect(trySwitch).toHaveBeenCalledTimes(2);
+      expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
+    } finally {
+      if (state) await coordinator.cancelLoop(state.id);
+      db.close();
+    }
+  });
+
+  it('LT-1361: a usage-limit error that moves a pooled loop to another account checks that account before the retry', async () => {
+    const db = new Database(':memory:');
+    const models: (string | undefined)[] = [];
+    let state: LoopState | undefined;
+    try {
+      createProviderLimitLedgerSchema(db as unknown as SqliteDriver);
+      const ledger = new ProviderLimitLedger(db as unknown as SqliteDriver);
+      coordinator.setProviderLimitLedger(ledger);
+      coordinator.setProviderLimitResumeScheduler(() => vi.fn());
+      coordinator.setQuotaSnapshotProvider(() => null);
+      let profile = 'max-a';
+      const trySwitch = vi.fn(() => {
+        if (profile !== 'max-a') return false;
+        profile = 'max-b';
+        return true;
+      });
+      const handler = (coordinator as unknown as { providerLimitHandler: { setLoopAccountFailover(f: unknown): void } }).providerLimitHandler;
+      handler.setLoopAccountFailover({ currentProfileId: () => profile, trySwitch });
+      // Account B's Opus week is spent (saved by another session).
+      ledger.record({ provider: 'claude', model: 'opus', accountProfileId: 'max-b', detectedAt: Date.now(), resumeAt: Date.now() + 3_600_000,
+        source: 'other session', instanceId: null });
+      coordinator.on('loop:invoke-iteration', (payload: unknown) => {
+        const p = payload as { callback: (r: LoopChildResult | { error: string }) => void; model?: string };
+        models.push(p.model);
+        // Account A's plan allowance runs out during the round.
+        p.callback({ error: 'turn failed', status: 429, headers: { 'retry-after': '60' }, quota: { exhausted: true } } as never);
+      });
+
+      state = await coordinator.startLoop('chat-error-switch-account', {
+        initialPrompt: 'keep going', workspaceCwd: workspace, model: 'claude-opus-5-5',
+        caps: { ...defaultLoopConfig(workspace, 'x').caps, maxIterations: 3 },
+        blockSanityProbe: { enabled: false },
+        completion: { ...defaultLoopConfig(workspace, 'x').completion, verifyCommand: 'false', runVerifyTwice: false,
+          requireCompletedFileRename: false, crossModelReview: { enabled: false, blockingSeverities: ['critical'], timeoutSeconds: 10, reviewDepth: 'structured' } },
+      });
+      const loopId = state.id;
+      await waitForCondition(() => coordinator.getLoop(loopId)?.status === 'provider-limit' || models.length > 1, 5000);
+      expect(models).toEqual(['claude-opus-5-5']);
+      expect(trySwitch).toHaveBeenCalledTimes(2);
+      expect(coordinator.getLoop(loopId)?.status).toBe('provider-limit');
+    } finally {
+      if (state) await coordinator.cancelLoop(state.id);
+      db.close();
     }
   });
 

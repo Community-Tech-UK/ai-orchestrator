@@ -189,6 +189,28 @@ describe('planQueueRouteUsage — account pools', () => {
     expect(await planQueueRouteUsage({ provider: 'claude', model: 'claude-fable-5-1' }, 'automation', { allowLast: true }, deps())).toMatchObject({ usable: false });
   });
 
+  it('passes the spawn model to a pooled account\'s usage evidence, so a Fable-only full week does not exhaust it for Sonnet (LT-1247)', async () => {
+    profiles = [profile('max-a', 'claude', 0)];
+    const seen: Array<string | null | undefined> = [];
+    const base = deps();
+    const routing = new ProviderAccountRoutingService({
+      store: new ProviderAccountStore({ read: () => ({ profiles, pools: defaultProviderAccountPools() }), write: () => undefined }),
+      bindingService: {
+        checkBinding: async (entry: ProviderAccountProfile) => ({ provider: entry.provider, profileId: entry.id, nodeId: 'local', state: 'authenticated', checkedAt: 1 }) as AccountBindingStatus,
+        invalidate: vi.fn(),
+      } as unknown as ProviderAccountBindingService,
+      getParkedProfileIds: () => [],
+      getQuotaEvidence: (_provider, _id, model) => {
+        seen.push(model);
+        return model === 'sonnet' ? { weeklyPct: 66, usable: null } : { weeklyPct: 100, usable: false };
+      },
+    });
+    const withModel: PlanQueueRouteUsageDeps = { ...base, previewAccountRoute: (request) => routing.preview(request) };
+    expect(await planQueueRouteUsage({ provider: 'claude', model: 'sonnet' }, 'automation', { allowLast: true }, withModel)).toEqual({ usable: true, resumeAt: null });
+    expect(seen).toContain('sonnet');
+    expect((await planQueueRouteUsage({ provider: 'claude', model: 'claude-fable-5-2' }, 'automation', { allowLast: true }, withModel)).usable).toBe(false);
+  });
+
   it('reads the live-test snapshot control the way it reads a real one: the spent model waits for its own reset (LT-1282)', async () => {
     profiles = [profile('legacy', 'claude', 0)];
     const fableResetsAt = Date.now() + 50 * 3_600_000;

@@ -201,4 +201,15 @@ describe('Composer toolbar Ask aside entry', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-ask-aside-menu [role="dialog"]')).toBeNull();
   });
+
+  it('pins the open menu above the button in window coordinates, so the message box panel cannot clip it', () => {
+    const button = trigger()!;
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(300, 600, 80, 28));
+    openMenu();
+
+    const menu = fixture.nativeElement.querySelector('app-ask-aside-menu .menu') as HTMLElement;
+    expect(menu.style.position).toBe('fixed');
+    expect(menu.style.left).toBe('300px');
+    expect(menu.style.bottom).toBe(`${window.innerHeight - 600 + 8}px`);
+  });
 });

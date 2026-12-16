@@ -14,6 +14,7 @@ import { SettingsStore } from '../../core/state/settings.store';
 import { VcsIpcService } from '../../core/services/ipc/vcs-ipc.service';
 import { KeybindingService } from '../../core/services/keybinding.service';
 import { SourceControlRepoActionsComponent } from './source-control-repo-actions.component';
+import { ConfirmService } from '../../shared/confirm/confirm.service';
 import type { RepoState } from './source-control.types';
 
 const REPO_A = '/repo/project-a';
@@ -50,7 +51,7 @@ describe('SourceControlRepoActionsComponent — LT-138 PR-creation opt-in', () =
     push: vi.fn(async () => undefined),
     cancelLongRunningOp: vi.fn(async () => undefined),
     commit: vi.fn(async () => undefined),
-    checkoutBranch: vi.fn(async () => ({ success: true })),
+    checkoutBranch: vi.fn(async (): Promise<{ success: boolean; dirty?: boolean; error?: string }> => ({ success: true })),
   };
   const vcs = {
     vcsGetBranches: vi.fn(async () => ({ success: true, data: { branches: [] } })),
@@ -225,4 +226,21 @@ describe('SourceControlRepoActionsComponent — LT-138 PR-creation opt-in', () =
     }
   });
 
+  it('hands focus back to the branch button after the overwrite box is answered', async () => {
+    document.body.appendChild(fixture.nativeElement);
+    sourceControlStore.checkoutBranch.mockResolvedValueOnce({ success: false, dirty: true, error: 'would be overwritten' });
+    const confirm = vi.spyOn(TestBed.inject(ConfirmService), 'confirm').mockImplementation(async () => {
+      // The box takes focus while it is open; the menu item that was clicked is gone by now.
+      (document.activeElement as HTMLElement | null)?.blur();
+      return false;
+    });
+    const trigger = fixture.nativeElement.querySelector('.branch-picker-button') as HTMLButtonElement;
+
+    await (fixture.componentInstance as unknown as { onSelectBranch(name: string): Promise<void> }).onSelectBranch('other');
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(sourceControlStore.checkoutBranch).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(trigger);
+    fixture.nativeElement.remove();
+  });
 });

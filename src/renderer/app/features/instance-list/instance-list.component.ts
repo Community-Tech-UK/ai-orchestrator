@@ -1167,6 +1167,9 @@ export class InstanceListComponent implements OnDestroy {
   onDocumentClick(event: MouseEvent): void {
     const target = event.target;
     const targetEl = target instanceof Element ? target : null;
+    // A click in a confirm box answers the question a menu item asked. Closing the menu here removed the item the box
+    // hands focus back to, so a mouse or Space answer left focus on the page (LT-1358).
+    if (targetEl?.closest('app-confirm-dialog')) return;
 
     if (this.filtersOpen() && (!targetEl || !targetEl.closest('.filters-anchor'))) {
       this.filtersOpen.set(false);

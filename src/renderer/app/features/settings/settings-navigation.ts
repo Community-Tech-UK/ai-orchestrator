@@ -214,7 +214,7 @@ export const NAV_ITEMS: SettingsNavItem[] = [
   {
     id: 'archive',
     label: 'Archive',
-    summary: 'Browse and restore archived sessions.',
+    summary: 'Browse, tag and delete archived sessions.',
     group: 'Workspace tools',
     keywords: 'archived sessions history old',
     layout: 'embedded',

@@ -33,4 +33,30 @@ describe('RemoteNodeAndroidConfigComponent', () => {
       injectMaestroMcp: false,
     });
   });
+
+  it('keeps the user\'s edits when the computer reports fresh Android details', () => {
+    TestBed.configureTestingModule({ imports: [RemoteNodeAndroidConfigComponent] });
+    const fixture = TestBed.createComponent(RemoteNodeAndroidConfigComponent);
+    const summary = {
+      enabled: false,
+      avds: [],
+      connectedDevices: [],
+      emulatorRunning: false,
+      hasMaestro: false,
+    } as unknown as WorkerNodeAndroidAutomationSummary;
+    fixture.componentRef.setInput('summary', summary);
+    fixture.detectChanges();
+
+    const enable = fixture.nativeElement.querySelector('input[type=checkbox]') as HTMLInputElement;
+    enable.click();
+    fixture.detectChanges();
+    expect(enable.checked).toBe(true);
+
+    // Every heartbeat hands the form a new summary object with the same saved values.
+    fixture.componentRef.setInput('summary', { ...summary });
+    fixture.detectChanges();
+
+    expect(enable.checked).toBe(true);
+    expect((fixture.componentInstance as unknown as { buildPayload(): { enabled: boolean } }).buildPayload().enabled).toBe(true);
+  });
 });

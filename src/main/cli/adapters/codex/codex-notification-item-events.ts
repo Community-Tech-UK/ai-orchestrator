@@ -386,3 +386,36 @@ export function handleItemCompleted(
     });
   }
 }
+
+/**
+ * Codex's `update_plan` tool reaches app-server clients as a `turn/plan/updated` notification, not as a thread item.
+ * Emit it as a finished `update_plan` call, the shape the exec transcript's `dynamicToolCall` already produces, so the
+ * session's task list fills (`todo-tool-parser` reads `plan[].step` and `plan[].status`). A helper thread's plan is
+ * its own work, not this session's task list.
+ */
+export function handlePlanUpdated(
+  host: CodexItemNotificationHost,
+  state: TurnCaptureState,
+  params: Record<string, unknown>,
+): void {
+  const plan = params['plan'];
+  if (params['threadId'] !== state.threadId || !Array.isArray(plan)) return;
+  const explanation = params['explanation'];
+  const input = { plan, ...(typeof explanation === 'string' && explanation ? { explanation } : {}) };
+  const callId = `plan-${generateId()}`;
+  const timestamp = Date.now();
+  host.emitOutput({
+    id: generateId(),
+    timestamp,
+    type: 'tool_use',
+    content: 'Running tool: update_plan',
+    metadata: { id: callId, name: 'update_plan', input, phase: 'running' },
+  });
+  host.emitOutput({
+    id: generateId(),
+    timestamp,
+    type: 'tool_result',
+    content: 'Tool update_plan completed',
+    metadata: { id: callId, name: 'update_plan', input, is_error: false, phase: 'running' },
+  });
+}

@@ -40,6 +40,21 @@ export function isExplicitModel(payloadModel?: string): boolean {
 }
 
 /**
+ * The Claude models a loop round may run on when its model is chosen from the
+ * words of that round's prompt (no model asked for, cost routing on, loop
+ * routing policy `auto`): the router's fast, balanced and powerful models.
+ * Null when the round's tier does not depend on its prompt (the cheap-model
+ * check can still move a round down to the fast model, which no window Claude
+ * reports today limits on its own). Until the round's prompt is assembled its model is one of
+ * these, and it can change per round.
+ */
+export function promptRoutedLoopModels(payloadModel?: string): string[] | null {
+  const config = getModelRouter().getConfig();
+  if (isExplicitModel(payloadModel) || !config.enabled || resolveRoutingPolicyTier('loop') !== undefined) return null;
+  return [...new Set([config.fastModel, config.balancedModel, config.powerfulModel])];
+}
+
+/**
  * Resolve the model for a CLI invocation (intent-routing Phase 2).
  *
  * Routing is OPT-IN per call-site and only fires when ALL hold:

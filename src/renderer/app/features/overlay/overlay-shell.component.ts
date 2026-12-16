@@ -190,7 +190,10 @@ import type { KeybindingContext } from '../../../../shared/types/keybinding.type
       width: 100%;
       min-height: 58px;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto auto;
+      /* The middle column (a long detail such as the finder's prompt excerpt)
+         stops at 45% of the row, so it cannot squeeze the label to one word
+         per line (LT-1346). */
+      grid-template-columns: minmax(0, 1fr) fit-content(45%) auto;
       align-items: center;
       gap: 12px;
       padding: 10px 12px;
@@ -257,6 +260,13 @@ import type { KeybindingContext } from '../../../../shared/types/keybinding.type
     .overlay-row-detail,
     .overlay-row-badge {
       padding: 3px 7px;
+    }
+
+    .overlay-row-detail {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     kbd {

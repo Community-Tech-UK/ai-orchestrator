@@ -724,6 +724,23 @@ describe('Loop Mode invoker plumbing', () => {
     cancel?.();
   });
 
+  it('resumes from the local timer as a provider-limit wake, which clears no saved limit (LT-1361)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      registerDefaultLoopInvoker({} as never);
+      const cancel = hoisted.providerLimitSchedulerRef.current!({
+        loopRunId: 'loop-wake', chatId: 'chat-wake', workspaceCwd: '/tmp/ws', provider: 'claude',
+        resumeAt: Date.now(), reason: 'weekly limit', source: 'quota', action: 'throttle',
+      });
+      await vi.advanceTimersByTimeAsync(5_001);
+      const { resumeLoop } = hoisted.loopCoordinatorRef.current as unknown as { resumeLoop: ReturnType<typeof vi.fn> };
+      expect(resumeLoop).toHaveBeenCalledWith('loop-wake', 'limit-wake');
+      cancel?.();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('preserves concrete non-Claude providers in provider-limit resume automations', async () => {
     registerDefaultLoopInvoker({} as never);
     expect(hoisted.providerLimitSchedulerRef.current).toBeTypeOf('function');

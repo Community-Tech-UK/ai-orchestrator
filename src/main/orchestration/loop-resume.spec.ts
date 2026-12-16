@@ -79,6 +79,17 @@ describe('resumeLoopRun', () => {
     expect(outcome).toMatchObject({ ok: true, restoredFromCheckpoint: true });
     expect(coordinator.restoreLoopFromCheckpoint).toHaveBeenCalledTimes(1);
     expect(outcome.state?.status).toBe('running');
+    expect(coordinator.resumeLoop).toHaveBeenLastCalledWith('loop-2', 'user');
+  });
+
+  it('passes a provider-limit wake through to the resume after a restore', async () => {
+    const parked = loopState({ id: 'loop-9', status: 'provider-limit', endedAt: null });
+    const coordinator = coordinatorStub(new Map());
+
+    const outcome = await resumeLoopRun(coordinator, storeStub({ 'loop-9': checkpointFor(parked) }), 'loop-9', 'limit-wake');
+
+    expect(outcome).toMatchObject({ ok: true, restoredFromCheckpoint: true });
+    expect(coordinator.resumeLoop.mock.calls).toEqual([['loop-9', 'limit-wake'], ['loop-9', 'limit-wake']]);
   });
 
   it('reports a missing loop instead of throwing', async () => {

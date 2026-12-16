@@ -82,6 +82,7 @@ import {
   type ComposerEditingAction,
 } from './composer-editing';
 import { ComposerAutocompleteComponent } from './composer-autocomplete';
+import { FixedAboveDirective } from '../../shared/fixed-above.directive';
 import {
   ComposerQueueComponent,
   type ComposerQueuedMessage,
@@ -166,6 +167,7 @@ const LOOP_START_ACK_TIMEOUT_MS = 30_000;
     AgentSelectorComponent,
     CompactModelPickerComponent,
     ComposerAutocompleteComponent,
+    FixedAboveDirective,
     ComposerBannersComponent,
     ToolLoopBannerComponent,
     ComposerQueueComponent,

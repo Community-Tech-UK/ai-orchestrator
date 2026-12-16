@@ -27,6 +27,7 @@ import { InstructionInspectorComponent } from './instruction-inspector.component
 import { SettingsSectionTabsComponent } from './ui/settings-section-tabs.component';
 import type { SettingsSectionTab } from './settings-navigation';
 import { SaveStateBannerComponent, type SaveState } from './ui/save-state-banner.component';
+import { PromptModalComponent } from '../../shared/components/prompt-modal/prompt-modal.component';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import {
   mergeOutputStyleOptions,
@@ -114,7 +115,7 @@ interface FileReadTextResponse {
 @Component({
   selector: 'app-ecosystem-settings-tab',
   standalone: true,
-  imports: [InstructionInspectorComponent, SettingsSectionTabsComponent, SaveStateBannerComponent, AioTooltipDirective],
+  imports: [InstructionInspectorComponent, SettingsSectionTabsComponent, SaveStateBannerComponent, AioTooltipDirective, PromptModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './ecosystem-settings-tab.component.html',
   styleUrl: './ecosystem-settings-tab.component.scss',
@@ -151,6 +152,8 @@ export class EcosystemSettingsTabComponent implements OnDestroy {
   /** Last content loaded from disk (or last successful save) — the unsaved-changes baseline. */
   originalFileContent = signal('');
   fileTruncated = signal(false);
+  /** The resource kind whose name the create prompt is asking for, or null when it is closed. */
+  pendingCreateKind = signal<EcosystemKind | null>(null);
   private unsubscribeChanged: (() => void) | null = null;
   private watchWorkingDirectory: string | null = null;
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -568,20 +571,27 @@ export class EcosystemSettingsTabComponent implements OnDestroy {
     return name.trim().replace(/:+/g, '/').replace(/^\/+|\/+$/g, '');
   }
 
-  /** Create-new handler bound from the list-pane header for file-backed categories. */
+  /**
+   * Create-new handler bound from the list-pane header for file-backed
+   * categories. Asks for the name in the in-app prompt box: `window.prompt()`
+   * throws in the sandboxed renderer.
+   */
   createNewForActiveCategory(): void {
     const category = this.activeCategory();
-    if (category === 'output-style') return;
-    void this.createNew(category);
+    if (category === 'output-style' || !this.workingDirectory()) return;
+    this.pendingCreateKind.set(category);
   }
 
-  async createNew(kind: EcosystemKind): Promise<void> {
-    const wd = this.workingDirectory();
-    if (!wd) return;
+  onCreateNameSubmitted(name: string): void {
+    const kind = this.pendingCreateKind();
+    this.pendingCreateKind.set(null);
+    if (kind) void this.createNew(kind, name);
+  }
 
-    const input = prompt(`Name for new ${kind} (use ":" to create sub-folders, e.g. "utils:helper")`);
-    const name = (input || '').trim();
-    if (!name) return;
+  async createNew(kind: EcosystemKind, rawName: string): Promise<void> {
+    const wd = this.workingDirectory();
+    const name = rawName.trim();
+    if (!wd || !name) return;
 
     const nested = this.toNestedPath(name);
 
@@ -599,7 +609,7 @@ export class EcosystemSettingsTabComponent implements OnDestroy {
         '',
         'Describe what this command should do.',
         '',
-      ].join('\\n');
+      ].join('\n');
     } else if (kind === 'agent') {
       filePath = `${wd}/.orchestrator/agents/${nested}.md`;
       content = [
@@ -619,7 +629,7 @@ export class EcosystemSettingsTabComponent implements OnDestroy {
         '',
         'System prompt for this agent goes here.',
         '',
-      ].join('\\n');
+      ].join('\n');
     } else if (kind === 'tool') {
       filePath = `${wd}/.orchestrator/tools/${nested}.js`;
       content = [
@@ -635,7 +645,7 @@ export class EcosystemSettingsTabComponent implements OnDestroy {
         '  }',
         '}',
         '',
-      ].join('\\n');
+      ].join('\n');
     } else if (kind === 'plugin') {
       filePath = `${wd}/.orchestrator/plugins/${nested}.js`;
       content = [
@@ -648,7 +658,7 @@ export class EcosystemSettingsTabComponent implements OnDestroy {
         '  },',
         '}',
         '',
-      ].join('\\n');
+      ].join('\n');
     }
 
     if (!filePath) return;
@@ -657,9 +667,13 @@ export class EcosystemSettingsTabComponent implements OnDestroy {
       path: filePath,
       content,
       createDirs: true,
+      // A name that is already taken must not replace that file with the starter text.
+      createOnly: true,
     });
     if (!resp?.success) {
-      this.error.set(resp?.error?.message || `Failed to create ${kind}`);
+      this.error.set(resp?.error?.code === 'FILE_EXISTS'
+        ? `A ${kind} called "${name}" already exists. Choose another name.`
+        : resp?.error?.message || `Failed to create ${kind}`);
       return;
     }
 

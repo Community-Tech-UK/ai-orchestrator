@@ -83,13 +83,13 @@ export const ARCHIVE_HELP: HelpEntry = {
       kind: 'callout',
       variant: 'info',
       heading: 'What this does',
-      body: 'Search, filter, and manage archived sessions. Tag them for organisation, inspect details, and restore or permanently delete records.',
+      body: 'Search, filter, and manage archived sessions. Tag them for organisation, inspect details, and permanently delete records. Archived sessions cannot be restored from this page.',
     },
     {
       kind: 'steps',
       heading: 'How to filter',
       items: [
-        'Type in the search box to match session IDs, notes, or tags.',
+        'Type in the search box to match session names, folders, or tags.',
         'Click tag chips to filter by one or more tags.',
         'Set From and To dates to narrow the range.',
       ],
@@ -98,13 +98,13 @@ export const ARCHIVE_HELP: HelpEntry = {
       kind: 'callout',
       variant: 'tip',
       heading: 'Tags live in the detail drawer',
-      body: 'Click an archive card to open its drawer, where you can add or remove tags and restore or delete the session.',
+      body: 'Click an archive card to open its drawer, where you can add or remove tags or delete the archive.',
     },
     {
       kind: 'callout',
       variant: 'warning',
-      heading: 'Restore and delete both remove the archive entry',
-      body: 'Restoring returns a session to active status and removes its archive record; deleting removes it permanently with no undo.',
+      heading: 'Delete cannot be undone',
+      body: 'Deleting removes the archive record permanently.',
     },
   ],
 };

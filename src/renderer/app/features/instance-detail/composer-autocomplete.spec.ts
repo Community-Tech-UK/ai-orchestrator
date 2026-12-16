@@ -210,6 +210,22 @@ describe('ComposerAutocompleteComponent', () => {
     expect(fixture.nativeElement.querySelector('.composer-completions')).toBeNull();
   });
 
+  it('sits in a fixed position just above the message box, so the composer panel cannot clip it (LT-1344)', async () => {
+    const textarea = getTextarea(fixture);
+    vi.spyOn(textarea, 'getBoundingClientRect').mockReturnValue({
+      left: 60, top: 700, width: 800, height: 40, right: 860, bottom: 740, x: 60, y: 700, toJSON: () => ({}),
+    });
+
+    await typeInTextarea(fixture, textarea, 'Ask @session:fix');
+
+    const list = fixture.nativeElement.querySelector('.composer-completions') as HTMLElement;
+    expect(list.style.position).toBe('fixed');
+    expect(list.style.left).toBe('60px');
+    expect(list.style.width).toBe('800px');
+    expect(list.style.bottom).toBe(`${window.innerHeight - 700 + 8}px`);
+    expect(list.style.maxHeight).toBe('260px');
+  });
+
   it('does not consume Enter when no completion menu is open', () => {
     const textarea = getTextarea(fixture);
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });

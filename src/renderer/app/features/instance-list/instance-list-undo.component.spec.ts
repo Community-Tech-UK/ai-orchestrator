@@ -114,6 +114,23 @@ describe('Session list actions', () => {
     } finally { fixture.destroy(); }
   });
 
+  it('keeps the project menu open for a click in a confirm box, so the box can hand focus back to the item (LT-1358)', () => {
+    const fixture = TestBed.createComponent(InstanceListComponent);
+    const overlay = document.createElement('app-confirm-dialog');
+    overlay.innerHTML = '<div class="confirm-overlay"><section role="dialog" aria-modal="true">'
+      + '<button type="button" data-cancel>Cancel</button></section></div>';
+    document.body.appendChild(overlay);
+    try {
+      fixture.detectChanges();
+      const list = fixture.componentInstance;
+      list.openProjectMenuKey.set('/example');
+      overlay.querySelector('button')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(list.openProjectMenuKey()).toBe('/example');
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(list.openProjectMenuKey()).toBeNull();
+    } finally { overlay.remove(); fixture.destroy(); }
+  });
+
   it('greys out Remove project while a session is open in it, and clicking it removes nothing', async () => {
     const instance = { id: 'live-1', provider: 'claude', status: 'idle', workingDirectory: '/example',
       childrenIds: [], executionLocation: { type: 'local' } } as unknown as Instance;

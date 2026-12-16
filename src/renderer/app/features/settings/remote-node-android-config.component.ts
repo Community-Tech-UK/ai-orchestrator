@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, effect, signal, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, signal, input, output } from '@angular/core';
 import type { WorkerNodeAndroidAutomationSummary } from '../../../../shared/types/worker-node.types';
 
 export interface AndroidAutomationConfigDraft {
@@ -229,7 +229,7 @@ export interface AndroidAutomationConfigDraft {
     }
   `],
 })
-export class RemoteNodeAndroidConfigComponent {
+export class RemoteNodeAndroidConfigComponent implements OnInit {
   readonly busy = input(false);
   readonly enabledFallback = input(false);
   readonly summary = input<WorkerNodeAndroidAutomationSummary | undefined>();
@@ -245,12 +245,11 @@ export class RemoteNodeAndroidConfigComponent {
   protected readonly allowPhysicalDevices = signal(true);
   protected readonly injectMaestroMcp = signal(false);
 
-  constructor() {
-    effect(() => {
-      this.summary();
-      this.enabledFallback();
-      this.resetDraft();
-    });
+  // Seeded once when the panel opens, like the browser-automation form. Every
+  // heartbeat hands `summary` a new object, so resyncing from it would wipe the
+  // user's unsaved edits within seconds.
+  ngOnInit(): void {
+    this.seedDraft();
   }
 
   protected clampMaxEmulators(value: number): number {
@@ -274,7 +273,7 @@ export class RemoteNodeAndroidConfigComponent {
     };
   }
 
-  private resetDraft(): void {
+  private seedDraft(): void {
     const summary = this.summary();
     this.enabled.set(summary?.enabled ?? this.enabledFallback());
     this.sdkPath.set(summary?.sdkPath ?? '');

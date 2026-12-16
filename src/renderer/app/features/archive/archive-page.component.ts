@@ -1,31 +1,32 @@
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 /**
  * Archive Page
- * Container for viewing, searching, restoring, and deleting session archives.
+ * Container for viewing, searching and deleting session archives. It has no
+ * Restore: the main process's restore only reads the archive file back and
+ * starts nothing, so a Restore button reported a restore that never happened.
  */
 
 import { ConfirmService } from '../../shared/confirm/confirm.service';
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
   OnInit,
+  afterNextRender,
+  afterRenderEffect,
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { CommonModule, DOCUMENT } from '@angular/common';
 import { ArchiveIpcService } from '../../core/services/ipc/archive-ipc.service';
 import type { IpcResponse } from '../../core/services/ipc/electron-ipc.service';
 import { AppIconButtonDirective } from '../../shared/tooltip/icon-button.directive';
-
-interface ArchiveEntry {
-  id: string;
-  sessionId: string;
-  createdAt: number;
-  tags: string[];
-  notes?: string;
-  messageCount?: number;
-}
+import { createFocusTrap, type FocusTrapHandle } from '../../shared/utils/focus-trap';
+import { toArchiveEntry, type ArchiveEntry, type ArchivedSessionRow } from './archive-entry';
 
 @Component({
   selector: 'app-archive-page',
@@ -78,6 +79,7 @@ interface ArchiveEntry {
           <input
             class="input"
             type="text"
+            #search
             aria-label="Search archives"
             placeholder="Search archives..."
             [value]="searchQuery()"
@@ -135,11 +137,11 @@ interface ArchiveEntry {
               role="button"
               tabindex="0"
               (click)="selectEntry(entry)"
-              (keydown.enter)="selectEntry(entry)"
+              (keydown.enter)="onCardEnter($event, entry)"
             >
               <div class="card-header">
-                <span class="session-id">{{ entry.sessionId }}</span>
-                <span class="card-date">{{ formatDate(entry.createdAt) }}</span>
+                <span class="session-id">{{ entry.name }}</span>
+                <span class="card-date">{{ formatDate(entry.archivedAt) }}</span>
               </div>
 
               @if (entry.tags.length > 0) {
@@ -150,23 +152,11 @@ interface ArchiveEntry {
                 </div>
               }
 
-              @if (entry.notes) {
-                <div class="card-notes">{{ truncateNotes(entry.notes) }}</div>
-              }
-
               @if (entry.messageCount !== undefined) {
                 <div class="card-meta">{{ entry.messageCount }} messages</div>
               }
 
               <div class="card-actions">
-                <button
-                  class="btn btn-sm"
-                  type="button"
-                  [disabled]="working()"
-                  (click)="restoreEntry($event, entry)"
-                >
-                  Restore
-                </button>
                 <button
                   class="btn btn-sm btn-danger"
                   type="button"
@@ -183,38 +173,46 @@ interface ArchiveEntry {
 
       <!-- Archive detail drawer -->
       @if (selectedEntry()) {
-        <div class="drawer-overlay" role="presentation" (click)="closeDrawer()" (keydown.escape)="closeDrawer()"></div>
-        <div class="drawer">
+        <!-- A press on the dimmed area must not move focus: with no focusable target a browser focuses the nearest
+             focusable host (Settings), which then takes Escape. A left click still closes the drawer; a right click
+             leaves focus in it. -->
+        <div class="drawer-overlay" role="presentation" (mousedown)="$event.preventDefault()" (click)="closeDrawer()"
+          (keydown.escape)="closeDrawer()"></div>
+        <!-- tabindex -1: a click on the drawer's text focuses the drawer, not a focusable host such as Settings. -->
+        <div #drawer class="drawer" role="dialog" aria-modal="true" aria-labelledby="archive-drawer-title" tabindex="-1"
+          (keydown.escape)="onDrawerEscape($event)">
           <div class="drawer-header">
-            <span class="drawer-title">Archive Detail</span>
+            <span id="archive-drawer-title" class="drawer-title">Archive Detail</span>
             <button class="drawer-close" type="button" appIconButton="Close archive details" (click)="closeDrawer()">✕</button>
           </div>
 
           <div class="drawer-body">
+            <!-- The page's banner sits under the drawer's overlay, so the drawer repeats it. -->
+            @if (errorMessage(); as message) {
+              <div class="error-banner" role="alert">{{ message }}</div>
+            }
+            <div class="detail-row">
+              <span class="detail-label">Name</span>
+              <span class="detail-value">{{ selectedEntry()!.name }}</span>
+            </div>
             <div class="detail-row">
               <span class="detail-label">Session ID</span>
-              <span class="detail-value mono">{{ selectedEntry()!.sessionId }}</span>
-            </div>
-            <div class="detail-row">
-              <span class="detail-label">Archive ID</span>
               <span class="detail-value mono">{{ selectedEntry()!.id }}</span>
             </div>
+            @if (selectedEntry()!.workingDirectory; as folder) {
+              <div class="detail-row">
+                <span class="detail-label">Folder</span>
+                <span class="detail-value mono">{{ folder }}</span>
+              </div>
+            }
             <div class="detail-row">
-              <span class="detail-label">Created</span>
-              <span class="detail-value">{{ formatDate(selectedEntry()!.createdAt) }}</span>
+              <span class="detail-label">Archived</span>
+              <span class="detail-value">{{ formatDate(selectedEntry()!.archivedAt) }}</span>
             </div>
             @if (selectedEntry()!.messageCount !== undefined) {
               <div class="detail-row">
                 <span class="detail-label">Messages</span>
                 <span class="detail-value">{{ selectedEntry()!.messageCount }}</span>
-              </div>
-            }
-
-            <!-- Notes -->
-            @if (selectedEntry()!.notes) {
-              <div class="detail-section">
-                <span class="detail-label">Notes</span>
-                <p class="detail-notes">{{ selectedEntry()!.notes }}</p>
               </div>
             }
 
@@ -245,6 +243,7 @@ interface ArchiveEntry {
                     type="text"
                     aria-label="Add tag"
                     placeholder="Add tag..."
+                    maxlength="100"
                     [value]="newTagInput()"
                     (input)="onNewTagInput($event)"
                     (keydown.enter)="addTag()"
@@ -263,14 +262,6 @@ interface ArchiveEntry {
           </div>
 
           <div class="drawer-footer">
-            <button
-              class="btn btn-primary"
-              type="button"
-              [disabled]="working()"
-              (click)="restoreEntry($event, selectedEntry()!)"
-            >
-              Restore
-            </button>
             <button
               class="btn btn-danger"
               type="button"
@@ -602,14 +593,6 @@ interface ArchiveEntry {
         gap: var(--spacing-xs);
       }
 
-      .card-notes {
-        font-size: 12px;
-        color: var(--text-secondary);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-
       .card-meta {
         font-size: 11px;
         color: var(--text-muted);
@@ -623,16 +606,18 @@ interface ArchiveEntry {
 
       /* ---- Drawer ---- */
 
+      /* Above the app's startup notice (1001), below the confirm box (1200) that Delete opens from the drawer. */
       .drawer-overlay {
         position: fixed;
         inset: 0;
         background: rgba(0, 0, 0, 0.4);
-        z-index: 100;
+        z-index: 1100;
       }
 
       .drawer {
         position: fixed;
-        top: 0;
+        /* Below the window's title bar: under it, the drag strip takes the close button's clicks on Windows. */
+        top: var(--title-bar-height, 0px);
         right: 0;
         bottom: 0;
         width: 360px;
@@ -641,7 +626,7 @@ interface ArchiveEntry {
         border-left: 1px solid var(--border-color);
         display: flex;
         flex-direction: column;
-        z-index: 101;
+        z-index: 1101;
         overflow: hidden;
       }
 
@@ -717,14 +702,6 @@ interface ArchiveEntry {
         font-family: var(--font-family-mono, monospace);
       }
 
-      .detail-notes {
-        margin: 0;
-        font-size: 12px;
-        color: var(--text-secondary);
-        white-space: pre-wrap;
-        word-break: break-word;
-      }
-
       /* ---- Tag editor ---- */
 
       .tag-editor {
@@ -771,6 +748,11 @@ interface ArchiveEntry {
 export class ArchivePageComponent implements OnInit {
   private readonly confirmService = inject(ConfirmService);
   private readonly archiveIpc = inject(ArchiveIpcService);
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
+  private readonly drawer = viewChild<ElementRef<HTMLElement>>('drawer');
+  private readonly search = viewChild<ElementRef<HTMLInputElement>>('search');
+  private drawerTrap: FocusTrapHandle | null = null;
 
   readonly archives = signal<ArchiveEntry[]>([]);
   readonly selectedEntry = signal<ArchiveEntry | null>(null);
@@ -784,8 +766,6 @@ export class ArchivePageComponent implements OnInit {
   readonly working = signal(false);
   readonly errorMessage = signal<string | null>(null);
   readonly infoMessage = signal<string | null>(null);
-
-  private searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly allTags = computed<string[]>(() => {
     const tagSet = new Set<string>();
@@ -804,7 +784,7 @@ export class ArchivePageComponent implements OnInit {
     if (entries.length === 0) {
       return '—';
     }
-    const timestamps = entries.map((e) => e.createdAt);
+    const timestamps = entries.map((e) => e.archivedAt);
     const minDate = new Date(Math.min(...timestamps));
     const maxDate = new Date(Math.max(...timestamps));
     const fmt = (d: Date) =>
@@ -822,25 +802,42 @@ export class ArchivePageComponent implements OnInit {
 
     return this.archives().filter((entry) => {
       if (query) {
-        const inSession = entry.sessionId.toLowerCase().includes(query);
-        const inNotes = entry.notes?.toLowerCase().includes(query) ?? false;
+        // Every archive is already loaded, so the search filters here: by name, folder and tags.
+        const inName = entry.name.toLowerCase().includes(query);
+        const inFolder = entry.workingDirectory?.toLowerCase().includes(query) ?? false;
         const inTags = entry.tags.some((t) => t.toLowerCase().includes(query));
-        if (!inSession && !inNotes && !inTags) {
+        if (!inName && !inFolder && !inTags) {
           return false;
         }
       }
       if (tags.length > 0 && !tags.every((t) => entry.tags.includes(t))) {
         return false;
       }
-      if (start !== null && entry.createdAt < start) {
+      if (start !== null && entry.archivedAt < start) {
         return false;
       }
-      if (end !== null && entry.createdAt > end) {
+      if (end !== null && entry.archivedAt > end) {
         return false;
       }
       return true;
     });
   });
+
+  constructor() {
+    // The drawer is a modal panel: keys stay inside it while it is open, and focus returns to the card that opened it.
+    afterRenderEffect(() => {
+      const drawer = this.drawer()?.nativeElement;
+      if (drawer && !this.drawerTrap) {
+        this.drawerTrap = createFocusTrap(drawer, { initialFocus: drawer.querySelector<HTMLElement>('.drawer-close') });
+        this.drawerTrap.activate();
+        // On the document, so Escape still closes the drawer once focus has dropped to the page.
+        this.document.addEventListener('keydown', this.onDrawerKeydown);
+      } else if (!drawer) {
+        this.releaseDrawerTrap(true);
+      }
+    });
+    inject(DestroyRef).onDestroy(() => this.releaseDrawerTrap(false));
+  }
 
   async ngOnInit(): Promise<void> {
     await this.loadArchives();
@@ -852,7 +849,24 @@ export class ArchivePageComponent implements OnInit {
     await this.loadArchives();
   }
 
+  /** Enter on the card itself; Enter on its Delete button belongs to the button. */
+  onCardEnter(event: Event, entry: ArchiveEntry): void {
+    if (event.target === event.currentTarget) this.selectEntry(entry);
+  }
+
+  /**
+   * Escape inside the drawer closes it and goes no further: Settings, which can host this page, closes itself on an
+   * Escape that reaches it. An open hint takes Escape before this.
+   */
+  onDrawerEscape(event: Event): void {
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.closeDrawer();
+  }
+
   selectEntry(entry: ArchiveEntry): void {
+    this.errorMessage.set(null);
     this.selectedEntry.set(entry);
     this.newTagInput.set('');
   }
@@ -862,28 +876,9 @@ export class ArchivePageComponent implements OnInit {
     this.newTagInput.set('');
   }
 
-  async restoreEntry(event: Event, entry: ArchiveEntry): Promise<void> {
-    event.stopPropagation();
-    this.working.set(true);
-    this.errorMessage.set(null);
-    this.infoMessage.set(null);
-
-    try {
-      const response = await this.archiveIpc.archiveRestore(entry.id);
-      this.assertSuccess(response, 'Failed to restore archive.');
-      this.infoMessage.set(`Session "${entry.sessionId}" restored.`);
-      this.closeDrawer();
-      await this.loadArchives();
-    } catch (error) {
-      this.errorMessage.set((error as Error).message);
-    } finally {
-      this.working.set(false);
-    }
-  }
-
   async deleteEntry(event: Event, entry: ArchiveEntry): Promise<void> {
     event.stopPropagation();
-    if (!await this.confirmService.confirm({ message: `Delete archive for session "${entry.sessionId}"? This cannot be undone.`, confirmLabel: 'Delete archive', danger: true })) {
+    if (!await this.confirmService.confirm({ message: `Delete archive for session "${entry.name}"? This cannot be undone.`, confirmLabel: 'Delete archive', danger: true })) {
       return;
     }
 
@@ -894,12 +889,16 @@ export class ArchivePageComponent implements OnInit {
     try {
       const response = await this.archiveIpc.archiveDelete(entry.id);
       this.assertSuccess(response, 'Failed to delete archive.');
+      if (!this.extractData<{ deleted: boolean }>(response)?.deleted) {
+        throw new Error('The archive could not be deleted. Refresh the list and try again.');
+      }
       this.infoMessage.set('Archive deleted.');
 
       if (this.selectedEntry()?.id === entry.id) {
         this.closeDrawer();
       }
       await this.loadArchives();
+      this.focusSearchAfterRender();
     } catch (error) {
       this.errorMessage.set((error as Error).message);
     } finally {
@@ -917,19 +916,7 @@ export class ArchivePageComponent implements OnInit {
   }
 
   onSearchInput(event: Event): void {
-    const target = event.target as HTMLInputElement;
-    this.searchQuery.set(target.value);
-
-    if (this.searchDebounceTimer !== null) {
-      clearTimeout(this.searchDebounceTimer);
-    }
-
-    const query = target.value.trim();
-    if (query.length >= 2) {
-      this.searchDebounceTimer = setTimeout(() => {
-        void this.runSearch(query);
-      }, 350);
-    }
+    this.searchQuery.set((event.target as HTMLInputElement).value);
   }
 
   onStartDateChange(event: Event): void {
@@ -947,42 +934,84 @@ export class ArchivePageComponent implements OnInit {
     this.newTagInput.set(target.value);
   }
 
-  addTag(): void {
+  async addTag(): Promise<void> {
     const tag = this.newTagInput().trim();
-    if (!tag) {
-      return;
-    }
-
     const entry = this.selectedEntry();
-    if (!entry) {
+    if (!tag || !entry || this.working()) {
       return;
     }
-
-    if (!entry.tags.includes(tag)) {
-      const updated: ArchiveEntry = { ...entry, tags: [...entry.tags, tag] };
-      this.selectedEntry.set(updated);
-      this.archives.update((list) =>
-        list.map((a) => (a.id === updated.id ? updated : a))
-      );
+    if (!entry.tags.includes(tag) && entry.tags.length >= 50) {
+      this.errorMessage.set('An archive can have up to 50 tags. Remove one first.');
+      return;
     }
-
-    this.newTagInput.set('');
+    // Keep what was typed when the save fails, so it can be corrected.
+    const saved = entry.tags.includes(tag) || await this.saveTags(entry, [...entry.tags, tag]);
+    if (saved && this.selectedEntry()?.id === entry.id) {
+      this.newTagInput.set('');
+    }
   }
 
-  removeTag(tag: string): void {
+  async removeTag(tag: string): Promise<void> {
     const entry = this.selectedEntry();
-    if (!entry) {
-      return;
+    if (entry && !this.working()) {
+      await this.saveTags(entry, entry.tags.filter((t) => t !== tag));
     }
+  }
 
-    const updated: ArchiveEntry = {
-      ...entry,
-      tags: entry.tags.filter((t) => t !== tag),
-    };
-    this.selectedEntry.set(updated);
-    this.archives.update((list) =>
-      list.map((a) => (a.id === updated.id ? updated : a))
-    );
+  /**
+   * Tags are stored with the archive, so an edit shows only once the main process has saved it. One save at a time:
+   * a second edit made from the same starting tags would overwrite the first.
+   */
+  private async saveTags(entry: ArchiveEntry, tags: string[]): Promise<boolean> {
+    this.working.set(true);
+    this.errorMessage.set(null);
+    try {
+      const response = await this.archiveIpc.archiveUpdateTags(entry.id, tags);
+      this.assertSuccess(response, 'Failed to save tags.');
+      if (!this.extractData<{ updated: boolean }>(response)?.updated) {
+        throw new Error('That archive no longer exists. Refresh the list.');
+      }
+      const updated: ArchiveEntry = { ...entry, tags };
+      if (this.selectedEntry()?.id === entry.id) this.selectedEntry.set(updated);
+      this.archives.update((list) => list.map((a) => (a.id === updated.id ? updated : a)));
+      this.dropStaleTagFilters();
+      return true;
+    } catch (error) {
+      this.errorMessage.set((error as Error).message);
+      return false;
+    } finally {
+      this.working.set(false);
+    }
+  }
+
+  /**
+   * Escape while the drawer is open and focus has dropped to the page, as it does when the focused tag button is
+   * removed. Escape inside the drawer stops at `onDrawerEscape`; a confirm box or an open hint takes it before either.
+   */
+  private readonly onDrawerKeydown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && !event.defaultPrevented) this.closeDrawer();
+  };
+
+  /** A chosen tag that no archive carries any more has no chip to turn it off; drop it so it cannot come back on. */
+  private dropStaleTagFilters(): void {
+    const known = this.allTags();
+    this.activeTagFilters.update((tags) => tags.filter((tag) => known.includes(tag)));
+  }
+
+  /**
+   * After a delete the card (and any drawer) that had focus is gone once the list redraws, which drops focus to the
+   * page; the search box is the next sensible place.
+   */
+  private focusSearchAfterRender(): void {
+    afterNextRender(() => this.search()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  private releaseDrawerTrap(restoreFocus: boolean): void {
+    if (!this.drawerTrap) return;
+    this.document.removeEventListener('keydown', this.onDrawerKeydown);
+    this.drawerTrap.deactivate();
+    if (restoreFocus) this.drawerTrap.restore();
+    this.drawerTrap = null;
   }
 
   formatDate(timestamp: number): string {
@@ -995,36 +1024,14 @@ export class ArchivePageComponent implements OnInit {
     });
   }
 
-  truncateNotes(notes: string, maxLength = 80): string {
-    if (notes.length <= maxLength) {
-      return notes;
-    }
-    return notes.slice(0, maxLength) + '…';
-  }
-
   private async loadArchives(): Promise<void> {
     this.working.set(true);
 
     try {
       const response = await this.archiveIpc.archiveList();
       this.assertSuccess(response, 'Failed to load archives.');
-      const entries = this.extractData<ArchiveEntry[]>(response) ?? [];
-      this.archives.set(entries);
-    } catch (error) {
-      this.errorMessage.set((error as Error).message);
-    } finally {
-      this.working.set(false);
-    }
-  }
-
-  private async runSearch(query: string): Promise<void> {
-    this.working.set(true);
-
-    try {
-      const response = await this.archiveIpc.archiveSearch(query);
-      this.assertSuccess(response, 'Failed to search archives.');
-      const entries = this.extractData<ArchiveEntry[]>(response) ?? [];
-      this.archives.set(entries);
+      this.archives.set((this.extractData<ArchivedSessionRow[]>(response) ?? []).map(toArchiveEntry));
+      this.dropStaleTagFilters();
     } catch (error) {
       this.errorMessage.set((error as Error).message);
     } finally {

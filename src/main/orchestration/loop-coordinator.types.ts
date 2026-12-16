@@ -169,6 +169,12 @@ export interface ProviderLimitResumeScheduleRequest {
   windowId?: string;
 }
 
+/**
+ * Who resumed a loop: a person (`user`), or a provider-limit wake (`limit-wake`:
+ * the recorded reset time passed, or the early-lift probe cleared its own park).
+ */
+export type LoopResumeTrigger = 'user' | 'limit-wake';
+
 export type ProviderLimitResumeScheduler = (
   request: ProviderLimitResumeScheduleRequest,
 ) => (() => void) | void;

@@ -177,6 +177,19 @@ export class ProviderLimitLedger {
   }
 
   /**
+   * Every future limit for the profile, model-scoped and account-wide, newest
+   * first. For callers whose model match is wider than an exact name (one
+   * Claude model's allowance covers every name of that model).
+   */
+  listActive(params: { provider: ProviderId; accountProfileId?: string | null; now?: number }): ProviderLimitEvent[] {
+    return this.db.prepareCached(`
+      SELECT ${EVENT_COLUMNS} FROM provider_limit_events
+      WHERE provider = ? AND account_profile_id = ? AND resume_at > ?
+      ORDER BY detected_at DESC
+    `).all<ProviderLimitEventRow>(params.provider, toDiskProfileId(params.accountProfileId), params.now ?? Date.now()).map(toEvent);
+  }
+
+  /**
    * Profile IDs (`legacy` for pre-pools rows) that have an active limit for
    * this model or provider-wide.
    */
@@ -284,31 +297,37 @@ export class ProviderLimitLedger {
     includeAccountWideFallback?: boolean;
     /** True clears only a null-model account gate, retaining exact-model limits. */
     accountWideOnly?: boolean;
+    /**
+     * Clears only limits recorded at or before this time: usage evidence
+     * observed then says nothing about a limit saved after it.
+     */
+    detectedAtOrBefore?: number;
     now?: number;
   }): number {
     const model = normalizeModel(params.model);
     const now = params.now ?? Date.now();
     const profile = toDiskProfileId(params.accountProfileId);
+    const detectedBy = params.detectedAtOrBefore ?? Number.MAX_SAFE_INTEGER;
     if (params.includeAccountWideFallback === false) {
       if (model === null) return 0;
       return this.db.prepareCached(
-        'DELETE FROM provider_limit_events WHERE provider = ? AND account_profile_id = ? AND model = ? AND resume_at > ?',
-      ).run(params.provider, profile, model, now).changes;
+        'DELETE FROM provider_limit_events WHERE provider = ? AND account_profile_id = ? AND model = ? AND resume_at > ? AND detected_at <= ?',
+      ).run(params.provider, profile, model, now, detectedBy).changes;
     }
     if (params.accountWideOnly) {
       if (model !== null) return 0;
       return this.db.prepareCached(
-        "DELETE FROM provider_limit_events WHERE provider = ? AND account_profile_id = ? AND model = '' AND resume_at > ?",
-      ).run(params.provider, profile, now).changes;
+        "DELETE FROM provider_limit_events WHERE provider = ? AND account_profile_id = ? AND model = '' AND resume_at > ? AND detected_at <= ?",
+      ).run(params.provider, profile, now, detectedBy).changes;
     }
     if (model === null) {
       return this.db.prepareCached(
-        'DELETE FROM provider_limit_events WHERE provider = ? AND account_profile_id = ? AND resume_at > ?',
-      ).run(params.provider, profile, now).changes;
+        'DELETE FROM provider_limit_events WHERE provider = ? AND account_profile_id = ? AND resume_at > ? AND detected_at <= ?',
+      ).run(params.provider, profile, now, detectedBy).changes;
     }
     return this.db.prepareCached(
-      "DELETE FROM provider_limit_events WHERE provider = ? AND account_profile_id = ? AND (model = ? OR model = '') AND resume_at > ?",
-    ).run(params.provider, profile, model, now).changes;
+      "DELETE FROM provider_limit_events WHERE provider = ? AND account_profile_id = ? AND (model = ? OR model = '') AND resume_at > ? AND detected_at <= ?",
+    ).run(params.provider, profile, model, now, detectedBy).changes;
   }
 
   /** A successful turn after a reset clears that model and any account-wide gate for the profile. */
@@ -338,13 +357,14 @@ export class ProviderLimitLedger {
  */
 export type ProviderLimitLedgerPort = Pick<
   ProviderLimitLedger,
-  'record' | 'getActive' | 'clearActive' | 'clearAfterSuccessfulTurn' | 'getParkedProfileIds' | 'getParkedSince' | 'isProviderFullyParked' | 'getSoonestResumeAt'
+  'record' | 'getActive' | 'listActive' | 'clearActive' | 'clearAfterSuccessfulTurn' | 'getParkedProfileIds' | 'getParkedSince' | 'isProviderFullyParked' | 'getSoonestResumeAt'
 >;
 
 export function getProviderLimitLedgerPort(): ProviderLimitLedgerPort {
   return {
     record: (event) => ProviderLimitLedger.getInstance().record(event),
     getActive: (query) => ProviderLimitLedger.getInstance().getActive(query),
+    listActive: (query) => ProviderLimitLedger.getInstance().listActive(query),
     clearActive: (params) => ProviderLimitLedger.getInstance().clearActive(params),
     clearAfterSuccessfulTurn: (params) => ProviderLimitLedger.getInstance().clearAfterSuccessfulTurn(params),
     getParkedProfileIds: (params) => ProviderLimitLedger.getInstance().getParkedProfileIds(params),

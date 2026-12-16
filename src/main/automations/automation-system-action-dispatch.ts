@@ -82,7 +82,7 @@ async function resumeParkedLoop(
   loopRunId: string,
 ): Promise<{ resumed: boolean; reason?: string }> {
   try {
-    const outcome = await resumeLoopRun(getLoopCoordinator(), getLoopStore(), loopRunId);
+    const outcome = await resumeLoopRun(getLoopCoordinator(), getLoopStore(), loopRunId, 'limit-wake');
     return { resumed: outcome.ok, reason: outcome.reason };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

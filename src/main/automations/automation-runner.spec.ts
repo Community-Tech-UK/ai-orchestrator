@@ -345,7 +345,7 @@ describe('AutomationRunner thread wakeups', () => {
     });
 
     expect(result.status).toBe('started');
-    expect(loopCoordinatorMocks.resumeLoop).toHaveBeenCalledWith('loop-quota');
+    expect(loopCoordinatorMocks.resumeLoop).toHaveBeenCalledWith('loop-quota', 'limit-wake');
     expect(fireThreadWakeup).not.toHaveBeenCalled();
     expect(manager.createInstance).not.toHaveBeenCalled();
     expect(store.terminalizeRun).toHaveBeenCalledWith(

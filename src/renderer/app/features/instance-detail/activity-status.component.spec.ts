@@ -57,6 +57,20 @@ describe('ActivityStatusComponent', () => {
     expect(latestEventTime(undefined, undefined)).toBeUndefined();
   });
 
+  it('measures nothing before the turn start is known, so a new send never opens on "Working quietly" (LT-1233)', () => {
+    // The screen marks a send busy before Harness confirms the turn; the previous reply is far older than ten seconds.
+    expect(latestEventTime([{ timestamp: 100, type: 'assistant' }], undefined)).toBeUndefined();
+  });
+
+  it('does not count Harness silence or stalled-start notices as the session speaking (LT-1214)', () => {
+    const silence = { timestamp: 500, type: 'system', metadata: { watchdogWarning: true } };
+    const stall = { timestamp: 600, type: 'system', metadata: { spawnStall: true } };
+    expect(latestEventTime([{ timestamp: 300, type: 'assistant' }, silence, stall], 200)).toBe(300);
+    expect(latestEventTime([silence], 200)).toBe(200);
+    // A system line that is not a Harness health notice still counts.
+    expect(latestEventTime([{ timestamp: 300, type: 'assistant' }, { timestamp: 700, type: 'system' }], 200)).toBe(700);
+  });
+
   it('keeps seconds below one minute and minutes plus seconds below one hour', () => {
     expect(renderElapsed(59_999)).toBe('59s');
     expect(renderElapsed(59 * 60_000 + 59_999)).toBe('59m 59s');

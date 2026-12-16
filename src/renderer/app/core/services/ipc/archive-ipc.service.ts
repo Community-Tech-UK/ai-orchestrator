@@ -1,8 +1,15 @@
 /**
  * Archive IPC Service - Session archive operations
+ *
+ * Calls the typed preload methods directly. Their arguments are positional and
+ * each builds its own channel payload, so routing a ready-made payload object
+ * through the generic channel invoke wrapped it twice and every call failed
+ * validation (the Archive page listed nothing, LT-1359).
  */
 import { Injectable, inject } from '@angular/core';
 import { ElectronIpcService, IpcResponse } from './electron-ipc.service';
+
+const NOT_IN_ELECTRON: IpcResponse = { success: false, error: { message: 'Not in Electron' } };
 
 @Injectable({ providedIn: 'root' })
 export class ArchiveIpcService {
@@ -12,52 +19,6 @@ export class ArchiveIpcService {
     return this.base.getApi();
   }
 
-  private isRecord(value: unknown): value is Record<string, unknown> {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-  }
-
-  private isIpcResponse(value: unknown): value is IpcResponse {
-    return this.isRecord(value) && typeof value['success'] === 'boolean';
-  }
-
-  private toIpcResponse<T>(value: unknown): IpcResponse<T> {
-    if (this.isIpcResponse(value)) {
-      return value as IpcResponse<T>;
-    }
-    return { success: true, data: value as T };
-  }
-
-  private async invokeChannel<T = unknown>(
-    channel: string,
-    payload?: unknown
-  ): Promise<IpcResponse<T>> {
-    if (!this.api) {
-      return { success: false, error: { message: 'Not in Electron' } };
-    }
-
-    try {
-      const raw = await this.base.invoke<T>(channel, payload);
-      return this.toIpcResponse<T>(raw);
-    } catch (error) {
-      return { success: false, error: { message: (error as Error).message } };
-    }
-  }
-
-  // ============================================
-  // Archive Operations
-  // ============================================
-
-  /**
-   * Archive a session with optional tags and notes
-   */
-  async archiveSession(payload: {
-    sessionId: string;
-    tags?: string[];
-    notes?: string;
-  }): Promise<IpcResponse> {
-    return this.invokeChannel('archive:session', payload);
-  }
-
   /**
    * List archives with optional filters
    */
@@ -65,35 +26,21 @@ export class ArchiveIpcService {
     tags?: string[];
     startDate?: number;
     endDate?: number;
-    search?: string;
   }): Promise<IpcResponse> {
-    return this.invokeChannel('archive:list', { filter });
-  }
-
-  /**
-   * Restore a session from an archive
-   */
-  async archiveRestore(archiveId: string): Promise<IpcResponse> {
-    return this.invokeChannel('archive:restore', { archiveId });
+    return this.api ? this.api.archiveList(filter) : NOT_IN_ELECTRON;
   }
 
   /**
    * Delete an archive entry
    */
   async archiveDelete(archiveId: string): Promise<IpcResponse> {
-    return this.invokeChannel('archive:delete', { archiveId });
+    return this.api ? this.api.archiveDelete(archiveId) : NOT_IN_ELECTRON;
   }
 
   /**
-   * Search archives by query string
+   * Replace an archive entry's tags
    */
-  async archiveSearch(
-    query: string,
-    options?: {
-      tags?: string[];
-      limit?: number;
-    }
-  ): Promise<IpcResponse> {
-    return this.invokeChannel('archive:search', { query, options });
+  async archiveUpdateTags(archiveId: string, tags: string[]): Promise<IpcResponse> {
+    return this.api ? this.api.archiveUpdateTags(archiveId, tags) : NOT_IN_ELECTRON;
   }
 }

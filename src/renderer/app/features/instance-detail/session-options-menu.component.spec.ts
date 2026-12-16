@@ -121,6 +121,26 @@ describe('SessionOptionsMenuComponent', () => {
     expect(events).toEqual(['yolo']);
   });
 
+  it('keeps Auto-approve focusable while its question is open, so focus can return to it (LT-1245)', () => {
+    const fixture = open(session({ yoloMode: false }));
+    const events: string[] = [];
+    fixture.componentInstance.toggleYolo.subscribe(() => events.push('yolo'));
+    const button = option(fixture, 'Auto-approve: off')!;
+    button.focus();
+    fixture.componentRef.setInput('isTogglingYolo', true);
+    fixture.detectChanges();
+    expect(button.textContent?.trim()).toBe('Changing…');
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    button.click();
+    expect(events).toEqual([]);
+
+    fixture.componentRef.setInput('isTogglingYolo', false);
+    fixture.detectChanges();
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+  });
+
   it('offers Fast for Claude and Codex only', () => {
     expect(option(open(session({ provider: 'codex' })), 'Fast')).toBeDefined();
     expect(option(open(session({ provider: 'antigravity' })), 'Fast')).toBeUndefined();

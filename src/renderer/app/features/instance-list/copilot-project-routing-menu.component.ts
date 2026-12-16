@@ -50,7 +50,7 @@ const SIGN_IN_POLL_TIMEOUT_MS = 180_000;
           class="cpr-item"
           role="menuitem"
           [class.is-current]="account.id === activeProfileId()"
-          [disabled]="busy()"
+          [attr.aria-disabled]="busy() || null"
           (click)="mapTo(account, $event)"
         >
           <span class="cpr-tick" aria-hidden="true">{{
@@ -68,7 +68,7 @@ const SIGN_IN_POLL_TIMEOUT_MS = 180_000;
           type="button"
           class="cpr-item"
           role="menuitem"
-          [disabled]="busy()"
+          [attr.aria-disabled]="busy() || null"
           (click)="addAndMapTo(candidate, $event)"
         >
           <span class="cpr-tick" aria-hidden="true"></span>
@@ -82,7 +82,7 @@ const SIGN_IN_POLL_TIMEOUT_MS = 180_000;
           type="button"
           class="cpr-item cpr-item--muted"
           role="menuitem"
-          [disabled]="busy()"
+          [attr.aria-disabled]="busy() || null"
           (click)="clearMapping($event)"
         >
           <span class="cpr-tick" aria-hidden="true"></span>
@@ -138,14 +138,14 @@ const SIGN_IN_POLL_TIMEOUT_MS = 180_000;
       transition: background var(--transition-fast), color var(--transition-fast);
     }
 
-    .cpr-item:hover:not(:disabled),
-    .cpr-item:focus-visible:not(:disabled) {
+    .cpr-item:hover:not([aria-disabled='true']),
+    .cpr-item:focus-visible:not([aria-disabled='true']) {
       outline: none;
       background: rgba(255, 255, 255, 0.05);
       color: var(--text-primary);
     }
 
-    .cpr-item:disabled { opacity: 0.5; cursor: default; }
+    .cpr-item[aria-disabled='true'] { opacity: 0.5; cursor: default; }
     .cpr-item.is-current { color: var(--text-primary); }
     .cpr-item--muted { color: var(--text-muted); }
 
@@ -292,6 +292,8 @@ export class CopilotProjectRoutingMenuComponent {
       return;
     }
     this.loadedFor = path;
+    // A reload inside a mapping leaves the busy flag to the mapping that owns it.
+    const ownsBusy = !this.busySignal();
     this.busySignal.set(true);
     try {
       const [accounts, rules, outcome, addable] = await Promise.all([
@@ -314,17 +316,32 @@ export class CopilotProjectRoutingMenuComponent {
           : 'Could not read Copilot accounts.',
       );
     } finally {
+      if (ownsBusy) this.busySignal.set(false);
+    }
+  }
+
+  /**
+   * Busy items are marked unavailable rather than disabled: a disabled button
+   * drops focus to the page, so the protected-rule question could not hand it
+   * back to the item that was clicked (LT-1358). They ignore clicks instead.
+   */
+  async mapTo(account: CopilotAccountView, event: Event): Promise<void> {
+    event.preventDefault();
+    event.stopPropagation();
+    if (this.busy()) return;
+    this.busySignal.set(true);
+    try {
+      await this.routeTo(account);
+    } finally {
       this.busySignal.set(false);
     }
   }
 
-  async mapTo(account: CopilotAccountView, event: Event): Promise<void> {
-    event.preventDefault();
-    event.stopPropagation();
+  /** The caller owns the busy flag, so a flow that goes on after the routing (add, then sign in) stays busy. */
+  private async routeTo(account: CopilotAccountView): Promise<void> {
     const path = this.projectPath();
     if (!path) return;
 
-    this.busySignal.set(true);
     this.errorSignal.set(null);
     try {
       // Clicking the account this project ALREADY uses is a no-op, not an
@@ -410,8 +427,6 @@ export class CopilotProjectRoutingMenuComponent {
       this.mapped.emit();
     } catch (error) {
       this.errorSignal.set(error instanceof Error ? error.message : String(error));
-    } finally {
-      this.busySignal.set(false);
     }
   }
 
@@ -425,6 +440,7 @@ export class CopilotProjectRoutingMenuComponent {
   async addAndMapTo(candidate: DiscoveredCopilotAccount, event: Event): Promise<void> {
     event.preventDefault();
     event.stopPropagation();
+    if (this.busy()) return;
     const path = this.projectPath();
     if (!path) return;
 
@@ -453,14 +469,13 @@ export class CopilotProjectRoutingMenuComponent {
         return;
       }
       // Save the mapping FIRST, then prompt for sign-in. Going through
-      // `mapTo` would divert to sign-in before the rule existed, so finishing
+      // `routeTo` would divert to sign-in before the rule existed, so finishing
       // the login would leave the project still unmapped — the user would have
       // to come back and pick the account a second time.
       this.loadedFor = null;
-      await this.mapTo(
+      await this.routeTo(
         { id: profileId, label: candidate.login, host: candidate.host,
           binding: { nodeId: 'local', state: 'authenticated', checkedAt: 0 } } as CopilotAccountView,
-        event,
       );
       // A profile added for an account this machine already holds inherits that
       // identity, so check before asking for a login the user has already done.
@@ -493,6 +508,7 @@ export class CopilotProjectRoutingMenuComponent {
   async clearMapping(event: Event): Promise<void> {
     event.preventDefault();
     event.stopPropagation();
+    if (this.busy()) return;
     const rules = this.mappedRules();
     if (rules.length === 0) return;
 

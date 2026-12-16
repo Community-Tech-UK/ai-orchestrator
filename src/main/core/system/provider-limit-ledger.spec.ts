@@ -105,6 +105,32 @@ describe('ProviderLimitLedger', () => {
     expect(ledger.list({ provider: 'claude' })).toHaveLength(1);
   });
 
+  it('clearActive with a recorded-by time keeps every limit saved after it, in each clear scope', () => {
+    const now = 1_700_000_000_000;
+    const seen = now - 1_000;
+    const seed = (model: string | null, detectedAt: number, instanceId: string) =>
+      ledger.record({ provider: 'opencode', model, detectedAt, resumeAt: now + 10_000, source: 'adapter-error', instanceId });
+    const survivors = () => ledger.list({ provider: 'opencode' }).map((event) => event.instanceId).sort();
+    const scopes = [
+      [{ model: 'opencode/big-pickle' }, ['account-newer', 'model-newer']],
+      [{ model: 'opencode/big-pickle', includeAccountWideFallback: false }, ['account-newer', 'account-older', 'model-newer']],
+      [{ model: null, accountWideOnly: true }, ['account-newer', 'model-newer', 'model-older']],
+      [{ model: null }, ['account-newer', 'model-newer']],
+    ] as const;
+    for (const [scope, expected] of scopes) {
+      ledger.clearActive({ provider: 'opencode', model: null, now });
+      seed('opencode/big-pickle', seen, 'model-older');
+      seed('opencode/big-pickle', seen + 1, 'model-newer');
+      seed(null, seen, 'account-older');
+      seed(null, seen + 1, 'account-newer');
+      ledger.clearActive({ provider: 'opencode', ...scope, detectedAtOrBefore: seen, now });
+      expect(survivors()).toEqual(expected);
+    }
+    // The default clear removes every active limit in scope, however recent.
+    expect(ledger.clearActive({ provider: 'opencode', model: null, now })).toBeGreaterThan(0);
+    expect(survivors()).toEqual([]);
+  });
+
   it('exact-only native clearing retains account-wide, other-model, expired, and foreign-profile limits', () => {
     const now = 1_700_000_000_000;
     const base = { provider: 'opencode' as const, detectedAt: now - 100, resumeAt: now + 60_000, source: 'synthetic', instanceId: null };
@@ -201,6 +227,17 @@ describe('ProviderLimitLedger', () => {
   describe('account profile dimension', () => {
     const now = 1_700_000_000_000;
     const base = { provider: 'claude' as const, model: null, detectedAt: now, resumeAt: now + 60_000, source: 'test', instanceId: null };
+
+    it('lists the profile\'s future limits, model-scoped and account-wide, newest first', () => {
+      ledger.record({ ...base, accountProfileId: 'max-a', detectedAt: now - 500, instanceId: 'account' });
+      ledger.record({ ...base, accountProfileId: 'max-a', model: 'opus', detectedAt: now - 100, instanceId: 'opus' });
+      ledger.record({ ...base, accountProfileId: 'max-a', model: 'claude-opus-5-5', detectedAt: now - 900, resumeAt: now - 1, instanceId: 'expired' });
+      ledger.record({ ...base, accountProfileId: 'max-b', model: 'opus', instanceId: 'other-profile' });
+      ledger.record({ ...base, provider: 'codex', accountProfileId: 'max-a', instanceId: 'other-provider' });
+      expect(ledger.listActive({ provider: 'claude', accountProfileId: 'max-a', now }).map((event) => [event.instanceId, event.model]))
+        .toEqual([['opus', 'opus'], ['account', null]]);
+      expect(ledger.listActive({ provider: 'claude', now })).toEqual([]);
+    });
 
     it('isolates limits per profile and treats omitted/legacy/null as the same legacy profile', () => {
       ledger.record({ ...base, accountProfileId: 'max-a' });

@@ -1,6 +1,7 @@
 import { By } from '@angular/platform-browser';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { AppIconButtonDirective } from '../../shared/tooltip/icon-button.directive';
+import { FixedAboveDirective } from '../../shared/fixed-above.directive';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -288,6 +289,7 @@ describe('InputPanelComponent composer autocomplete integration', () => {
           ComposerQuotaNoticeComponent,
           ComposerQueueStubComponent,
           ComposerAutocompleteComponent,
+          FixedAboveDirective,
           ImageLightboxStubComponent,
           CopilotAccountChipStubComponent,
           ProviderAccountChipStubComponent,
@@ -352,6 +354,25 @@ describe('InputPanelComponent composer autocomplete integration', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement.querySelector('.btn-attach') as HTMLButtonElement).disabled).toBe(false);
     expect(fixture.nativeElement.querySelector('.attachment-unavailable')).toBeNull();
+  });
+
+  it('pins the slash-command list above the message box, so the composer panel cannot clip it (LT-1344)', () => {
+    const textarea = fixture.nativeElement.querySelector('textarea.message-input') as HTMLTextAreaElement;
+    vi.spyOn(textarea, 'getBoundingClientRect').mockReturnValue({
+      left: 70, top: 640, width: 700, height: 40, right: 770, bottom: 680, x: 70, y: 640, toJSON: () => ({}),
+    });
+    const help = { id: 'help', name: 'help', description: 'Show commands', template: '', builtIn: true, createdAt: 1, updatedAt: 1 };
+    component.message.set('/hel');
+    component.slashResolution.set({ kind: 'fuzzy', query: 'hel', suggestions: [help] });
+    component.showCommandSuggestions.set(true);
+    fixture.detectChanges();
+
+    const list = fixture.nativeElement.querySelector('.command-suggestions') as HTMLElement;
+    expect(list.textContent).toContain('/help');
+    expect(list.style.position).toBe('fixed');
+    expect(list.style.left).toBe('70px');
+    expect(list.style.width).toBe('700px');
+    expect(list.style.bottom).toBe(`${window.innerHeight - 640 + 8}px`);
   });
 
   it('renders no Loop switch in the composer', () => {

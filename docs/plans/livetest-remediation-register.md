@@ -1014,14 +1014,21 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1240 | P1 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** The renderer no longer cancels the saved rows of a session a pause is holding (`clearQueueWithNotification` returns early while `holdsAutomaticInput`). Live: both rows stayed `queued` through quit and relaunch, Resume re-pointed them and each was delivered once after the continuation. Original defect: Messages a person had queued behind a busy session are discarded when Harness is quit from Pause for restart (Safe to restart → Quit Harness), so after relaunch and Resume they never arrive. Their saved rows are marked `cancelled` within half a second of the quit starting. The pause spec says queued messages arrive after the continuation turn, once each. See [LT-1240](#lt-1240). |
 | LT-1224 | P2 | **FIXED IN THE QUEUE-03CEA6 WORKTREE 8 December 2026 (same change as the parked queue-0f39ba branch), live re-run recorded in the existing-blockers livetest; independent verification pending.** Reproduced 2026-12-07 (hardened Codex session on a test-Mac dev copy, real Codex). In a hardened Codex session (exec mode, which Codex runs with approvals set to never) Browser Gateway's `browser.tool_execute` is refused before it runs ("MCP tool call requires approval, but approval policy is never"), because it is not marked read-only. In the default deferred tool mode `tool_execute` is the only route to `browser.health` and `browser.preflight_target`, so neither can be called; in eager mode `browser.health` works but `browser.preflight_target` is refused the same way. Only the read-only direct tools (`tool_search`, `list_targets`) work. A non-hardened session reaches a permission prompt instead. | [LT-1224 detail](#lt-1224) | [Browser Gateway hardened startup livetest, 2026-12-07 evidence](2026-10-18-browser-gateway-hardened-startup_livetest.md#evidence-run--2026-12-07-hardened-codex-on-a-test-mac-dev-copy-with-a-test-owned-browser-relay) |
 | LT-1225 | P3 | **PATCHED IN SOURCE 7 December 2026; independent review pending, live recheck needs a Plan Queue round.** The Plan Queue's per-round activity record never counted tool calls from Claude or Codex workers, so every round of theirs read "0 tools" and a round that ended with a short summary after heavy tool use would be counted as a status-only turn. [Detail](#lt-1225) | [Oct2 later live checks, 7 Dec 2026 repeat run](2026-10-20-oct2-later_livetest.md#evidence-run--2026-12-07-repeat-short-tool-free-round) | same |
+| LT-1233 | P3 | **FIXED IN SOURCE 7 December 2026 in the phase 5 queue worktree (unit test); live recheck after a rebuild; pending independent verification.** On every send after the first in a session, the line under the conversation read "Working quietly" for about two seconds before "Working": the screen marks the session busy before Harness confirms the turn, and until then the quiet clock measured from the previous reply. [Detail](#lt-1233) | [Phase 5 live checks, 7 Dec 2026 resume round 4](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-4) | same |
+| LT-1236 | P3 | **FIXED IN SOURCE 7 December 2026 in the phase 5 queue worktree (unit test); live recheck on the rebuilt copy is in the owning livetest; pending independent verification.** A Codex session's task list never reached the Progress panel: Codex's app-server reports its `update_plan` tool as a `turn/plan/updated` notification, and Harness dropped it. Separately, Codex 0.174 offers the plan tool only when `tools.update_plan.enabled` is set, so ordinary Codex chats have no task list to show (a product choice, not fixed here). [Detail](#lt-1236) | [Phase 5 live checks, 7 Dec 2026 resume round 4](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-4) | same |
+| LT-1241 | P3 | **FIXED IN SOURCE 7 December 2026 in the phase 5 queue worktree (unit test) and LIVE RECHECKED on the rebuilt Windows copy; pending independent verification.** A Codex session's task list stayed empty on screen even after LT-1236: the main process files the list under the conversation id Codex assigns, but the Progress panel read it under the id the screen kept from session start. The panel now reads it under `providerSessionId`. [Detail](#lt-1241) | [Phase 5 live checks, 7 Dec 2026 resume round 4](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-4) | same |
+| LT-1244 | P2 | **FIXED in source 7 December 2026 (phase 5 queue worktree); live recheck passed twice on the rebuilt Windows copy (second time on resume round 5, same account state); on 13 December two gaps an independent verifier found were fixed in source (a window named with a version, `claude.weekly-fable-5-2`, and the early-resume probe); on 14 December a further verifier gap was fixed in source: a park on the Fable-only window was saved as an account-wide limit, which then parked a Sonnet loop on the same account before the model check ran; for a loop on one fixed model such a park, and a limit notice when only that model's week is spent, is now saved for that model only; a loop under automatic model routing still saves the whole account, and so does the bench written when a pooled loop actually moves to another account (the next spawn may use another model); later on 14 December a resume of such a park stopped clearing other models' saved limits on the account, and a park on a saved one-model limit now resumes early only on a reply that shows that model's own week; on 15 December two more verifier gaps were fixed in source: an automatically routed loop that parks on one model's spent week (Opus) now saves the limit for that model only, not the whole account, so a fixed Sonnet loop on the account still starts, and a model-only week spent while extra-usage credits are in use now parks until that week resets instead of ending the loop with no resume time; independent review pending.** A loop running on Sonnet parked on its first check with "paid overage credits are being consumed" because the Claude account's Fable-only weekly window was at 100%. The loop guard treats the fullest plan window as binding whatever model the loop uses, then reads the monthly extra-usage total as live overage. [Detail](#lt-1244) | [Phase 5 live checks, 7 Dec 2026 resume round 4](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-4) | same |
+| LT-1245 | P3 | **FIXED IN SOURCE 7 December 2026 in the phase 5 queue worktree (unit test) and LIVE RECHECKED on the rebuilt Windows copy; pending independent verification.** Cancelling the "Enable Auto-approve?" box (Escape, or Enter on Cancel) left keyboard focus on the page instead of the "Auto-approve" button that opened it: the button is switched off while its question is open, and a switched-off button cannot take focus back. [Detail](#lt-1245) | [Phase 5 live checks, 7 Dec 2026 resume round 4](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-4) | same |
+| LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
+| LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
+| LT-1247 | P2 | **FIXED in source 10 December 2026 (phase 5 queue worktree); live acceptance passed on the test Mac copy (Sonnet queue worker started while the Fable-only week was full); independent review pending. On 13 December the merge with main kept main's equivalent fix (LT-1269, LT-1282) for the evidence itself; this branch adds only a Plan Queue test for a pooled account.** A Plan Queue run whose worker route is Claude Sonnet waited "no usage left until 11 Dec, 21:59" because the Claude account's Fable-only weekly window was full (all-models week 66 %). The account usage evidence folds every week-long window, model-only ones included, into one weekly figure; the same figure feeds account choice, loop account failover and limit lifting. Sibling of LT-1244. [Detail](#lt-1247) | [Phase 5 live checks, resume round 5](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-5) | same |
+| LT-1248 | P3 | **OPEN — reproduced 7 December 2026 on the rebuilt Windows copy; not fixed.** The live-test queue fixture (`planQueueLiveTestFixtureStart`) fails on Windows with `EPERM, Permission denied` from deleting its own folder, which hides whatever made the start fail, and leaves the fixture's record behind (two of the three allowed slots used by failed starts); `planQueueLiveTestFixtureRemove` fails the same way. The delete stops at git's read-only object files (all that was left in the folder's `.git`). [Detail](#lt-1248) | [Phase 5 live checks, resume round 5](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-5) | same |
 | LT-1231 | P3 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 (not yet landed; dev copy on the PC). Reproduced 2026-12-07 on the test-Mac dev app.** A run refused at start because no chosen checker can differ from the worker shows the reason in the page's error banner as plain text, with no link to the Plan Queue checker setting; this refusal's text does not even say where the setting is. Plan Step 3.4 asks for "the reason and a link to the setting". [Detail](#lt-1231) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
 | LT-1234 | P3 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 on the Windows desktop (not yet landed). Reproduced 2026-12-07 (dev copy on the Windows PC's desktop, seeded Plan Queue page).** On Windows every Plan Queue document name shows as its whole path (`C:\Users\<name>\…\docs\plans\live1_plan.md`) instead of the file name: the run line ("working on …", "next …"), the document list, the Set aside cards and the resume preview. `planQueueDocumentBasename` splits only on `/`. This also puts the Windows user name on screen, which the Details fold is careful to strip. [Detail](#lt-1234) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
 | LT-1235 | P2 | **OPEN — reproduced 2026-12-07 (Harness copy on the Windows PC's desktop with a disposable Windows worker).** On a Harness that runs on Windows, every session on a remote worker is marked "Runtime lost" within one 15-second check of going busy, while the worker's CLI carries on. The remote adapter reports process id -1 and the stale-runtime check probes it with `process.kill(-1, 0)`, which on Mac and Linux happens to succeed (it addresses every process) and on Windows throws. [Detail](#lt-1235) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md) |
 | LT-1237 | P2 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 on a disposable Windows worker running this branch's bundle (not yet landed; the installed worker needs the normal update). Reproduced 2026-12-07 (PC Linux-space copy with a disposable Windows worker, build `fdfdd98dc`).** A scheduled job placed on a remote worker has no `automation_result` tool, so it can never report a structured result (a quiet `no_change` is impossible; only reply text counts). The controller passes a remote session no tool servers at all: `getMcpConfig` returns `[]` for a remote location, and the worker agent has no route to Harness's tools. [Detail](#lt-1237) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
 | LT-1238 | P2 | **FIXED IN THE QUEUE-72621B WORKTREE AND CHECKED LIVE 2026-12-07 (not yet landed; dev copy on the PC). Reproduced 2026-12-07 (PC Linux-space copy with a disposable Windows worker).** The Automations form cannot save a job that runs on a remote worker in a folder that exists only on that worker: its pre-save check resolves the folder on the controller (`path.resolve`, so `C:\Users\…` became `/home/checks/…/repo/C:\Users\…`) and blocks with "The selected working directory does not exist or is not a directory." The chosen worker is ignored. The same job saved through the automation IPC/tool path runs on the worker without trouble. [Detail](#lt-1238) | [Phase C live checks](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md); fix and live check: [Phase C live checks, round 4](2026-10-20-oct2-phaseC-queue-that-finishes_livetest.md#evidence-run--2026-12-07-round-4-fix-round-for-verifier-round-1-lt-1231-lt-1234-lt-1237-lt-1238) |
 | LT-1232 | P3 | **PATCHED IN SOURCE + LIVE RECHECKED 7 December 2026 (Phase F queue branch); independent review pending.** On the Plan Mode page, picking a session the main process does not know shows the raw error "Instance <id> not found" in the red banner, so the old word "instance" reaches the screen. Seen with a stand-in session; a real session that closes while the page is open could show the same text. | [LT-1232 detail](#lt-1232) | [Phase F live test](2026-10-20-oct2-phaseF-tooltips_livetest.md) |
-| LT-1242 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pressing Skip the rest while a note was being written asked the session to stop twice a few milliseconds apart; the second request is Harness's force-stop, so the session was killed (`cancelled`) and Pause failed with "The note turn has not stopped" instead of reaching Safe to restart. [Detail](#lt-1242) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
-| LT-1243 | P2 | **PATCHED IN SOURCE 7 December 2026; live rechecked on a test-Mac dev copy; independent review pending.** Pause's wait for an interrupted session to stop only counted a session as stopped once its transcript held an assistant message, so a session that stopped after tool calls alone waited the full 31 seconds, had its provider process closed, and then could not be resumed ("Adapter not spawned - call spawn() first"). [Detail](#lt-1243) | [Restart pause live check, 7 Dec 2026](2026-10-26-restart-pause-stall_livetest.md#evidence-run--2026-12-07-restart-pause-on-a-test-mac-dev-copy) | same |
 | LT-1253 | P2 | **PATCHED IN SOURCE + CHECKED ON A PC DEV COPY 7 December 2026; independent review and the installed-app recheck after a rebuild pending.** The installed app's code index holds files git ignores again: 6,464 of 18,704 indexed paths in `ai-orchestrator` and 11,810 of 17,884 in `communitytech/work-finding`. Cause: when the git listing of ignored files failed, the index pass silently carried on with only the top-level `.gitignore`; which git error triggered it was never recorded. Now the pass changes nothing, tries again later, and the error reaches `app.log`. | [LT-1253 detail](#lt-1253) | [Installed checks](2026-11-07-search-repair-livetest-defects_plan_livetest.md); related [LT-729](#lt-729) |
 | LT-1261 | P2 | **FIXED IN SOURCE (10 December 2026), live rechecked on a dev copy; not yet landed.** With "Start sessions and scheduled jobs on other computers when they can" on, a session or scheduled job that names no AI tool, while the default AI tool is "auto" (James's real setting), never moves to another computer, and says "only Claude and Codex sessions can start on another computer by themselves" although it then runs as Claude. | [Detail](#lt-1261) | [Agent sessions on other computers live check, 7 Dec 2026](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer) | same |
 | LT-1262 | P3 | **FIXED IN SOURCE (10 December 2026), live rechecked on a dev copy; not yet landed.** On the new-session screen, picking "This Mac" is forgotten (the session goes to another computer) when the screen opened with another computer already pre-selected: the screen's reset runs inside an effect that also reads the draft's computer. | [Detail](#lt-1262) | [Agent sessions on other computers live check, 7 Dec 2026](2026-11-08-agent-sessions-on-other-computers_plan_livetest.md#evidence-run--7-december-2026-test-mac-dev-copy-with-a-disposable-computer) | same |
@@ -1101,8 +1108,22 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1334 | P1 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** The recovery copy now records the real location as soon as it is placed, and a Resume of a remote entry whose computer is not connected fails with a plain reason. Live: the remote session reopened on the same worker; with the worker away the entry failed with that reason and local work carried on. Original defect: A session running on another computer is saved as running on this one, so after Harness restarts, Resume (or History) reopens it on this computer, where it fails on the other computer's folder path. See [LT-1334](#lt-1334). |
 | LT-1335 | P3 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** A session with nothing in it (idle, no messages, not starting, no helpers) is left out of the pause. Live: the empty session was not recorded and not counted as a failure. Original defect: Resume after a restart reports a session that had never been sent anything as "Could not resume" and tells James to reopen it from History, where it does not exist. See [LT-1335](#lt-1335). |
 | LT-1338 | P2 | **OPEN; REPRODUCED LIVE 13 December 2026 (test Mac dev copy); NOT REPAIRED.** With automatic codebase indexing switched on, indexing a folder for the first time fails at once with "Unable to hydrate RLM store …: content-ineligible" (two fresh folders out of two). The setting is off by default. See [LT-1338](#lt-1338). |
+| LT-1344 | P2 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 13 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** Typing `@session:` (or `@` and a file name, or `/`) in the message box opened a suggestion list that could not be seen or clicked: the list was drawn above the composer panel, which clips everything outside it. Only the arrow keys and Enter could pick a suggestion. Both lists now sit in a fixed position just above the message box. See [LT-1344](#lt-1344). |
+| LT-1345 | P2 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 13 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** With a confirm box open and focus moved off its buttons, Ctrl+Z moved keyboard focus into the message box behind the modal, where the browser's undo could change its text. See [LT-1345](#lt-1345). |
+| LT-1346 | P3 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 13 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** In the Ctrl+O finder a result whose prompt excerpt was long showed its title one word per line. See [LT-1346](#lt-1346). |
+| LT-1347 | P2 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 13 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** On a remote computer's page, ticking "Enable Android automation" was undone at the next heartbeat, so its confirm box could hardly be reached. See [LT-1347](#lt-1347). |
+| LT-1348 | P2 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 13 December 2026; live re-checked on the rebuilt Windows copy; on 14 December a verifier found a taken name replaced the existing file with the starter text: now the file is kept and the tab says the name is taken, live re-checked on the test Mac copy; independent verification pending.** The ecosystem settings tab's "New command" (and the other "New …") buttons did nothing in the app. See [LT-1348](#lt-1348). |
+| LT-1349 | P2 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 13 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** The message box's Ask aside menu was partly hidden and a mouse click on "Side chat" did nothing. See [LT-1349](#lt-1349). |
+| LT-1350 | P3 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 13 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** After cancelling the side chat's "Discard this sidechat?" box, focus went to the page instead of the Discard button. See [LT-1350](#lt-1350). |
+| LT-1351 | P2 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 13 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** A confirm box that opened after an awaited step (the branch switch's "would overwrite" question) showed without focus, so Tab, Escape and Enter did nothing. See [LT-1351](#lt-1351). |
+| LT-1352 | P3 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 13 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** After answering the branch-switch "would overwrite uncommitted changes" box, focus went to the page. See [LT-1352](#lt-1352). |
 | LT-1356 | P2 | **OPEN; REPRODUCED LIVE 13 December 2026 (test Mac dev copy, one hardened Claude session across a real token expiry) and again 14 December 2026 on a signed packaged copy; NOT REPAIRED.** After the handed-in Claude token expires, the automatic restart brings the session back on a fresh login, then the sign-in watcher restarts it a second time; that restart cannot resume, replays the conversation, and the model answers twice (once to the replay, once to the re-sent message). See [LT-1356](#lt-1356). | [LT-1356 detail](#lt-1356) | Separate repair |
 | LT-1357 | P3 | **OPEN; REPRODUCED LIVE 13 December 2026 (same run as LT-1356) and again 14 December 2026 on a signed packaged copy; NOT REPAIRED.** An expired handed-in token on a still signed-in Claude account is shown as "Signed out of Claude. Sign in to continue." and "Sign in again before resuming", although Harness renews the login and re-sends by itself within about 12 seconds and the person has nothing to do. See [LT-1357](#lt-1357). | [LT-1357 detail](#lt-1357) | Separate repair |
+| LT-1358 | P3 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 13 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** After cancelling the Copilot project menu's "this project is protected for another Copilot account. Move it anyway?" box, focus went to the page instead of the account that was clicked. See [LT-1358](#lt-1358). |
+| LT-1359 | P2 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 13 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** Storage, Archive showed no archives even when one existed, and its delete box could not be reached. See [LT-1359](#lt-1359). |
+| LT-1361 | P2 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 14 December 2026; a later verifier gap fixed in source the same day (an early-resume probe ended an Opus park on a reply that showed only Sonnet, and cleared the saved limit); independent verification pending; a 15 December gap fixed too (an early resume of a park on a saved Fable limit ignored a chat that moved to Sonnet during the pause, so the resumed round skipped the throttle on a spent Sonnet week: the probe now also judges the model the next round will use); a third 15 December gap fixed too (a saved Opus limit did not hold a loop that named Opus differently, for example `claude-opus-5-5` against the `opus` an automatic loop saved, when the usage reading was missing: the saved-limit check now matches every name of the same Claude model); two 16 December gaps fixed too (a loop leaving a Sonnet downshift now meets its own model's saved limit before the round, and the automatic resume at a recorded reset no longer clears a newer limit still in force); three more 16 December gaps fixed too (a new Sonnet downshift now meets Sonnet's saved limit, also after an account switch; an early resume clears only limits saved before its usage reading, and ignores a reading from before the park; a timed wake no longer skips the usage check); four more 16 December gaps fixed too (a loop moved to another account by its usage reading or by a usage-limit error checks that account before a round; an early resume holds while an account-wide limit is saved and the reply shows no allowance every model draws on; a window whose reset has passed no longer hides another spent window); a fifth 16 December gap fixed too (an early resume of a park on the account's own limit cleared a saved Fable limit on a reply that showed only the all-models week: it now also holds until the reply shows room in the week of every model whose saved limit it clears); a sixth 16 December gap fixed too (an early resume cleared a spent all-models week's saved limit on a reply that showed only the five-hour window: a Claude reply now needs both all-models windows, and a park on a named window needs that window in the reply).** Under the `auto` loop routing policy the loop quota guard guessed a Claude round's model from the loop's first prompt, while the round chose its model from its own assembled prompt, so a round could start on a model whose own weekly allowance was spent. See [LT-1361](#lt-1361). |
+| LT-1362 | P3 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 14 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** In Settings, Archive, a right click on the dimmed area beside the open archive panel moved focus to the Settings page, so one Escape closed Settings as well as the panel. See [LT-1362](#lt-1362). |
+| LT-1363 | P3 | **SEEN 13 December 2026 in two early attempts on the Windows copy; NOT REPRODUCED 14 December 2026 in 28 attempts on the current code and on the confirm box's older code.** The "Open a login Chrome" confirm box (check 7, B1-04) once stayed without focus 1.5 s after the click, and once closed on Escape leaving focus on the page. See [LT-1363](#lt-1363). |
 
 ## LT-1288
 
@@ -18077,6 +18098,179 @@ the same set the separate event uses, so an ACP call reported both ways counts o
 Claude worker rounds show `toolCalls` above 0.
 
 
+<a id="lt-1233"></a>
+
+## LT-1233
+
+### LT-1233 — a new send opens on "Working quietly" for about two seconds
+
+**Status: fixed in source on 7 December 2026 in the phase 5 queue worktree; live recheck after a rebuild; independent review pending.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-4), check 5, Windows PC dev app (`dev-app.js start --windows`), Claude Opus, effort max.
+
+### Observed behaviour
+
+A page-side recorder of the activity line's text, on the third send in one session: "Working quietly" (status `busy`, `busySince` unknown, `lastEventAt` = the previous reply,
+45 s old) for 2.1 s, then "Working" once the main process confirmed the turn (`busySince` set), then the answer. The second send showed the same for about one second.
+The check expects "Working" for the first ten seconds of every turn.
+
+### Root cause
+
+`instance-messaging.store.ts` flips the session to `busy` as soon as the send is dispatched; `InstanceStore.updateBusySince` records the turn start only from the main
+process's status update, about a second later. In between, `latestEventTime` (`activity-status.component.ts`) fell back to the newest output in the buffer, the previous
+turn's reply, which is more than ten seconds old.
+
+### Required behaviour and acceptance
+
+The quiet clock measures only inside a turn whose start is known. `latestEventTime` now returns nothing while `busySince` is unknown, so the line reads "Working" until
+the turn start arrives. Acceptance: `activity-status.component.spec.ts` case "measures nothing before the turn start is known…" (fails without the change); live, on a
+rebuilt copy, a second send in the same session goes straight to "Working" and turns "Working quietly" only after ten silent seconds.
+
+
+<a id="lt-1236"></a>
+
+## LT-1236
+
+### LT-1236 — a Codex session's plan never reaches the task list
+
+**Status: fixed in source on 7 December 2026 in the phase 5 queue worktree; live recheck recorded in the owning livetest; independent review pending.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-4), check 14, Windows PC dev app, Codex (GPT-5.6 Sol).
+
+### Observed behaviour
+
+1. A Codex chat asked to use `update_plan` replied that the tool "isn't exposed in this session" and wrote the checklist as text. `codex exec` 0.174 on this Mac lists no
+   `update_plan` tool by default; with `-c 'tools.update_plan={enabled=true}'` it answers that the tool is available.
+2. With `[tools.update_plan] enabled = true` in the test folder's `.codex/config.toml`, a new Codex session said the tool was available and worked through seven steps,
+   but no `update_plan` call appeared in the transcript and `todoGetList` for the session returned 0 items.
+
+### Root cause
+
+The app-server protocol (`turn/plan/updated`: `threadId`, `turnId`, `explanation`, `plan[]` of `{step, status}` with status `pending`, `inProgress` or `completed`) does
+not deliver the plan as a thread item. `codex-app-server-notification-adapter.ts` had no case for it, so the `default: break` dropped every plan update. The task list
+is fed only by `update_plan` tool messages (`todo-tool-parser.ts`).
+
+### Required behaviour and acceptance
+
+The root thread's `turn/plan/updated` is emitted as a finished `update_plan` call (`handlePlanUpdated` in `codex-notification-item-events.ts`), the shape the exec path's
+`dynamicToolCall` already produces; a helper thread's plan is ignored. Acceptance: `codex-notification-item-events.spec.ts` "turn/plan/updated" cases (the emitted
+messages parse to the right items and statuses); live, a Codex session with the plan tool on fills the Progress panel and updates it as steps finish.
+
+Not decided here: whether Harness should switch Codex's plan tool on for its sessions (it changes what the model is offered, like the Claude task-list setting does
+for Claude). Recorded as a follow-up for James.
+
+
+<a id="lt-1241"></a>
+
+## LT-1241
+
+### LT-1241 — a Codex session's task list never shows, because the panel reads the wrong id
+
+**Status: fixed in source on 7 December 2026 in the phase 5 queue worktree; live recheck passed on the rebuilt Windows copy; independent review pending.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-4), check 14, Windows PC dev app, Codex with `[tools.update_plan] enabled = true`.
+
+### Observed behaviour
+
+With LT-1236 in place, a Codex session laid out an eight-step plan and `todoGetList` returned the items under the Codex thread id, but the Progress panel showed no
+task list.
+
+### Root cause
+
+When a provider assigns its own conversation id, `instance-communication.ts` sets both `instance.sessionId` and `instance.providerSessionId` to it in the main process,
+moves the task list to it (`copyTodos`) and files later `update_plan` calls under it; the update it sends to the screen carries only `providerSessionId`. The screen's
+`sessionId` keeps the id from session start, and `instance-detail.component.html` bound the Progress panel to `inst.sessionId`.
+
+### Required behaviour and acceptance
+
+The panel reads the task list under `inst.providerSessionId` (which the screen fills from `sessionId` until the provider assigns its own). Acceptance:
+`instance-detail.task-display.spec.ts` "reads the task list under the provider conversation id…"; live, a Codex session's plan shows as one list with the running task
+first, and "N more" opens all items (seen 7 December 2026 on the rebuilt Windows copy).
+
+
+<a id="lt-1244"></a>
+
+## LT-1244
+
+### LT-1244 — a Sonnet loop parks on "paid overage" because a different model's weekly window is full
+
+**Status: fixed in source on 7 December 2026 in the phase 5 queue worktree; live recheck passed on the rebuilt Windows copy; two follow-up gaps fixed in source on 13 December 2026; independent review pending.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-4), check 9 (loop half), Windows PC dev app, Claude
+Sonnet, loop with "Provider failover" off.
+
+### Observed behaviour
+
+The loop stopped before its first iteration with status `provider-limit` and end reason "paid overage credits are being consumed — parking (allowOverage is off)". The
+copy's Claude usage snapshot (read back through `quotaGetAll`) had "Weekly (all models)" at 66%, "Weekly (Fable)" at 100% and extra-usage credits at 475 of
+5,854 used this month; it had no 5-hour or Sonnet window. The loop was set to Sonnet.
+
+### Root cause
+
+`evaluateQuotaThrottle` (`loop-quota-throttle.ts`) takes the fullest non-credits window as the binding limit, including model-scoped windows such as `claude.weekly-fable`
+from `appendScopedLimitWindows`, without knowing which model the loop runs (`loop-provider-limit-handler.ts` passes only the snapshot and `allowOverage`). At 100% it
+then returns `overage-guard` whenever the extra-usage window shows any spend, although `used_credits` is the month's running total, as the function's own comment notes.
+
+### Required behaviour and acceptance
+
+A model-scoped window counts only for a loop that runs that model; a full window for another model neither parks nor counts as overage. Acceptance: a unit case with
+`claude.weekly-fable` at 100%, the other windows below the throttle and nonzero credits returns `continue` for a Sonnet loop and parks a Fable loop; live, a Sonnet loop
+on that account runs its first iteration.
+
+### Fix and evidence
+
+`evaluateQuotaThrottle` takes the loop's model and skips a `claude.weekly-<model>` window that does not match it (`quotaWindowLimitsModel`); an unknown
+model keeps every window. Since 13 December the match is the account pool's own rule (`weeklyWindowAppliesTo` in `weekly-window-model.ts`, from main's LT-1310),
+so a window the usage endpoint names "Fable 5.2" (`claude.weekly-fable-5-2`) binds a `fable` or `claude-fable-5-2` loop; the earlier whole-name match missed it
+and let a Fable loop run on a spent Fable week (verifier round 1, finding 1). `LoopProviderLimitHandler` passes the model the loop's next round runs
+(`resolveLoopQuotaModel`, `loop-quota-model.ts`): for an unpinned same-session loop, which borrows the chat's live Claude session, that session's current model
+(read through a reader `registerDefaultLoopInvoker` installs); otherwise `loopRoundModel` of its config through the loop model resolver, ignoring a downshift so a
+downshift holds. The same model is used in the early-resume probe and the snapshot resume time (`deriveLoopLimitSnapshotResume`). Unit cases: `loop-quota-throttle.spec.ts` "model-scoped windows (LT-1244)" and `loop-provider-limit-handler.spec.ts` "lets a Sonnet loop
+run while only the Fable window is full…". Live on 7 December 2026 (rebuilt Windows copy, same account: all-models 66 %, Fable-only 100 %, credits 475 of 5,854):
+a Sonnet loop ran two Sonnet iterations, wrote `hello.txt` and completed with verify passed; a Fable loop parked before its first iteration with the overage guard.
+Rechecked on resume round 5 (7 December 2026, fresh `dev-app.js start --windows --port 9502` build of this worktree, `quotaGetAll` again all-models 66 %,
+Fable-only 100 %, credits 475 of 5,854): a loop pinned to `sonnet` ran two Sonnet iterations and ended "completed, needs review" with verify passed; a loop pinned
+to `claude-fable-5-2` parked before its first iteration with "paid overage credits are being consumed — parking (allowOverage is off)"; an unpinned loop started
+in a live Sonnet session borrowed that session (adapter-loan log lines) and ran two Sonnet iterations. Evidence in the owning livetest's resume round 5 section.
+The same mistake in Plan Queue and account usage evidence is LT-1247.
+
+Verifier round 1 (13 December 2026) found a second gap: the early-resume probe (`snapshotAllowsResume` in `loop-provider-limit-handler.ts`) took any snapshot
+with windows as evidence, so a parked Sonnet loop whose fresh snapshot held only a full Fable window cleared its recorded limit and resumed. A snapshot with no
+window that limits the loop's model now holds the park, like an empty one. Unit cases: `loop-quota-throttle.spec.ts` "parks a Fable loop on the window the usage
+endpoint names "Fable 5.2"" and the versioned-id matcher case; `loop-provider-limit-handler.spec.ts` "holds a Sonnet loop parked on a snapshot that has only a
+Fable window (LT-1244)". Both fail on the previous code. Not rechecked live: the Fable-only window's recorded reset (11 December, 22:00 UTC) has passed, this round's Windows copy has
+no Claude sign-in, and a versioned window id needs a usage response the copy cannot be made to return.
+
+Verifier round 2 (15 December 2026) found two more gaps, both reproduced by the verifier with the real usage parser, loop handler and ledger on in-memory SQLite and both fixed in source. (1) Under the `auto` loop routing policy a park on the Opus-only week (all models 20 %, Sonnet 10 %, Opus 100 %) was saved for the whole account, because `modelLimitedByWindow` (`loop-quota-throttle.ts`) refused a set of models, so a separate loop fixed on Sonnet parked at the saved-limit check although the same snapshot let it run. It now returns the one model of the set the window limits (null when the window limits none or several of them), so the park, its early-resume probe and its resume clear name that model only; the saved-limit check in `maybeParkKnownProviderLimit` looks up each model the loop may use, so the auto loop still meets its own Opus limit when the usage reading is missing. A pooled account switch still benches the whole account, as before. (2) With extra-usage credits in use (475 of 5,854), all models 66 % and Fable 100 % with a future reset, the guard chose the credits entry's reset time, which the usage parser leaves empty, so the Fable loop was terminated instead of parked. The guard now takes the spent plan window's reset (credits' own only when that has none) and names that window, so the park is also saved for Fable only. Unit cases: `loop-provider-limit-handler.spec.ts` "parks a Fable loop until the Fable week resets, although extra-usage credits are in use with no reset of their own" (fails on the previous code: terminated, not parked) and `loop-quota-model-routing.spec.ts` "a park of an automatically routed loop on its spent Opus week" (two cases) plus the two updated Opus cases in the same file; each fails on the previous code.
+
+
+<a id="lt-1245"></a>
+
+## LT-1245
+
+### LT-1245 — focus is lost after cancelling "Enable Auto-approve?"
+
+**Status: fixed in source on 7 December 2026 in the phase 5 queue worktree; live recheck passed on the rebuilt Windows copy; independent review pending.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-4), check 7 (batch 2, the Auto-approve box), Windows PC dev app.
+
+### Observed behaviour
+
+Session options, then "Auto-approve: off": the Harness confirm box opened with focus on Cancel. After Escape (or Enter on Cancel) the box closed and
+`document.activeElement` was the page body, not the button. The Reset all settings, verification and Clear recent boxes returned focus correctly.
+
+### Root cause
+
+`instance-detail.component.ts` holds `isTogglingYolo` from the first click until the change is applied or declined, and `session-options-menu.component.ts` bound it to
+the button's `disabled`. While the question was open the button read "Changing…" and was disabled, so the confirm box's focus-trap `restore()` called `focus()` on a
+disabled button, which does nothing.
+
+### Required behaviour and acceptance
+
+The button stays focusable while the question is open: it now uses `aria-disabled` (the click guard already ignored clicks while toggling). Acceptance:
+`session-options-menu.component.spec.ts` "keeps Auto-approve focusable while its question is open…" (fails with `disabled`); live, cancelling the box puts focus back
+on "Auto-approve: off" (seen 7 December 2026 on the rebuilt Windows copy).
+
 <a id="lt-1239"></a>
 
 ## LT-1239
@@ -18165,6 +18359,73 @@ On the first build, across two runs with nine Codex sessions that were busy in a
 ### Required behaviour and acceptance
 
 Waiting for a session to stop means waiting until it can take input. The three stop waits now use `mode: 'input-ready'`. If a turn really does ignore the budget, the fallback now uses Harness's own force-stop (a second interrupt, leaving the session `cancelled`, which Resume reopens in place), leaves an idle session alone, and refuses to call Pause safe when the session survives it. Acceptance: `global-pause-runtime.spec.ts` "waits for the interrupted session to be ready for input...", "force-stops a turn that ignored the interrupt budget...", "refuses to call Pause safe when a turn survives the force-stop" and "leaves a session alone that is already waiting for input..." (the first three fail against the old code). Live, on the rebuilt copy: Pause with notes on four busy sessions gave four agent notes in 14.7 s, and Resume of a ten-session batch reported "Resumed 10 pieces of work." with no failures.
+
+
+<a id="lt-1247"></a>
+
+## LT-1247
+
+### LT-1247 — Plan Queue and account usage evidence treat a model-only weekly window as the account's week
+
+**Status: fixed in source on 10 December 2026 in the phase 5 queue worktree; live acceptance passed on the test Mac copy; independent review pending. Fix and evidence: [Phase 5 live checks, resume round 6](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-10-resume-round-6).**
+
+Merge with main, 13 December 2026: main fixed the same fault independently (LT-1269, LT-1282: `weeklyWindowAppliesTo` in `weekly-window-model.ts`, model passed through `quotaEvidenceFromSnapshot`, the routing service and `planQueueRouteUsage`). The merge keeps main's code. Under main's rule a caller that names no model counts only the all-models week, not every window as this entry first required; main's tests (`account-quota-evidence.spec.ts`, LT-1269 cases; `plan-queue-route-usage.spec.ts`, LT-1282) cover the Sonnet-usable and Fable-vetoed cases. This branch keeps its `plan-queue-route-usage.spec.ts` case that a pooled account's evidence is read for the spawn model.
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-5), check 9 (the plan-queue worker step), Windows PC dev
+copy, Claude account with "Weekly (all models)" at 66 %, "Weekly (Fable)" at 100 %, extra-usage credits 475 of 5,854.
+
+### Observed behaviour
+
+`planQueueStart` on a throwaway repository with routing `workers: [{ provider: 'claude', model: 'sonnet' }]` started the run, but its one job stayed `queued` for
+four minutes with "Waiting for usage: claude (sonnet) has no usage left until 11 Dec, 21:59. The queue tries again every few minutes." 11 Dec 21:59 is the reset of
+the Fable-only window. In the same copy, a Sonnet loop and a Sonnet chat ran normally (LT-1244 fixed the loop's own throttle).
+
+### Root cause
+
+`quotaEvidenceFromSnapshot` (`account-quota-evidence.ts`) sets `weeklyPct` to the highest of every week-long window, with no model, so `claude.weekly-fable` at 100 %
+makes the whole account read as spent. `planQueueRouteUsage` (`plan-queue-route-usage.ts`) uses it for the pre-pools sign-in (`signInSpent` → `usageVetoFor`), so a
+Sonnet worker waits for the Fable reset. By reading the code (not observed live), the same evidence is what account choice (`provider-account-routing-service.ts`
+`getQuotaEvidence`), loop account failover (`loop-account-failover.ts`, `account-failover-wiring.ts`) and limit lifting (`provider-limit-lift.ts`) use, so a pooled
+Claude account would also be skipped or failed over for Sonnet work while only its Fable window is full.
+
+### Required behaviour and acceptance
+
+A model-scoped weekly window counts only for the model it limits, using the rule LT-1244 added (`quotaWindowLimitsModel`); a caller that knows the model passes it,
+and an unknown model keeps every window. Acceptance: unit cases for the evidence with a Fable-only window at 100 % (Sonnet usable, Fable vetoed, unknown vetoed) and
+for `planQueueRouteUsage` on the pre-pools sign-in; live, on an account in this state, a Plan Queue run with a Sonnet worker starts its worker.
+
+
+<a id="lt-1248"></a>
+
+## LT-1248
+
+### LT-1248 — the live-test queue fixture cannot delete its own folder on Windows, and hides why its start failed
+
+**Status: open. Reproduced 7 December 2026 on the rebuilt Windows copy; not fixed.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07-resume-round-5), check 9 (the plan-queue worker step), Windows PC dev
+copy (`dev-app.js start --windows`).
+
+### Observed behaviour
+
+`planQueueLiveTestFixtureStart({ parentInstanceId, routing: claude/sonnet for workers and verifiers, workload: 'long' })` returned
+`PLAN_QUEUE_LIVETEST_FIXTURE_START_FAILED` with `EPERM, Permission denied: \\?\C:\...\queue-fixtures\<id>` twice in a row. Both fixtures stayed in
+`queue-fixtures/registry.json` with `runId: null`, so two of the three allowed slots are used. `planQueueLiveTestFixtureRemove` for each failed with the same
+`EPERM`. Each folder's `repo/.git` held only `objects/` and `refs/` (no `HEAD` or `config`) and a loose object file with mode `-r-xr-xr-x`. Nothing about the first
+failure reached `app.log`.
+
+### Root cause
+
+`start` (`plan-queue-livetest-fixture.ts`) catches a failed repository build or `startRun`, calls `discardFolder`, then restores the records. `discardFolder` uses
+`rmSync(folder, { recursive: true, force: true })`; on Windows that removed the writable files and stopped at git's read-only loose objects, threw `EPERM`, and so
+replaced the original error and skipped `writeRecords(existing)`. Removal uses the same delete. What made the start fail first is not known: it is not logged and
+the delete error replaced it.
+
+### Required behaviour and acceptance
+
+The fixture deletes its own folders on Windows, including read-only git files; a failed start reports its own first error and leaves no record. Acceptance: a unit
+case where the discard fails keeps the original error and the record list unchanged; live on a `--windows` copy, a fixture start, then remove, both succeed and
+`queue-fixtures` is empty afterwards.
 
 <a id="lt-1253"></a>
 
@@ -19963,6 +20224,386 @@ Not reproduced: a naturally retired model on a provider that sells several maker
 
 A reviewer never judges a worker from the same maker because its chosen model was replaced: the check applies to the model the session will actually run, and the job history records that model. Acceptance: a focused test with an unlisted reviewer model whose provider default is the worker's maker refuses or re-models the reviewer; live, the case above does not produce a same-maker reviewer session.
 
+<a id="lt-1344"></a>
+
+## LT-1344
+
+### LT-1344 — the message box's suggestion lists are invisible and cannot be clicked
+
+**Status: fixed in source on 13 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P2.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-13-verifier-round-1), check 1c (the `@session` chip), Windows PC dev copy, 1402 by 902 window.
+
+### Observed behaviour
+
+In a Codex session, typing `@session:` opened the session list in the page (eight `.composer-completion-item` buttons, the first marked selected), but nothing showed on screen: the screenshot shows only the message box. At the centre of each item, `document.elementFromPoint` returned a conversation element (`P.turn-line`, `DIV.message-header`, `DIV.instance-detail`), and a real mouse click there left the box at `@session:`. ArrowDown and Enter did insert the chip. Typing `/` gave the same result for the slash-command list (`.command-suggestions`): four items checked, none on top.
+
+### Root cause
+
+Both lists are `position: absolute; bottom: 100%` inside `.input-panel`, so they are drawn entirely above the panel; `.input-panel` and the `app-input-panel` host are `overflow: hidden`, which clips them away. LT-1083 was the same clipping for the Context details popover and was fixed there alone.
+
+### Required behaviour and acceptance
+
+The `@`/`@session:` list and the `/` list show above the message box, inside the window, and a mouse click picks an item. Acceptance: a component case showing the list fixed above the textarea; live, the items are on top at their centres and a mouse click inserts the chip.
+
+### Fix and evidence
+
+New `FixedAboveDirective` (`src/renderer/app/shared/fixed-above.directive.ts`) pins its element in window coordinates just above an anchor, spanning the anchor's width, with its height kept to the room above it, and follows the anchor on window and anchor resizes. `composer-autocomplete.ts` (the `@` and `@session:` list) and `input-panel.component.html` (the `/` list) use it with the message box as the anchor; their `absolute`/`bottom: 100%` rules are gone. Unit cases: `fixed-above.directive.spec.ts` (placement, height cap, window resize), `composer-autocomplete.spec.ts` "sits in a fixed position just above the message box…" and `input-panel.component.spec.ts` "pins the slash-command list above the message box…". The anchor-resize path (the message box growing) uses a `ResizeObserver`, which the test DOM lacks, so it has no unit case. Live on the rebuilt Windows copy: see the owning livetest's 13 December section.
+
+<a id="lt-1345"></a>
+
+## LT-1345
+
+### LT-1345 — Ctrl+Z with a confirm box open moved focus into the message box behind it
+
+**Status: fixed in source on 13 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P2.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-13-verifier-round-2).
+
+### Observed behaviour
+
+Check 7 (second half), recorded on the Windows copy on 7 December (resume round 4) and flagged by the round 2 verifier: with a dangerous box open and focus moved outside its buttons, Ctrl+Z moved keyboard focus into the message box behind the still-open modal (nothing had been typed there, so nothing was undone).
+
+### Root cause
+
+The box stopped propagation of application shortcuts but did not prevent the default action, so the browser's own undo and redo still acted on the last text field edited.
+
+### Required behaviour and acceptance
+
+While a box is open, Ctrl/Cmd+Z and Ctrl/Cmd+Y do nothing; Escape still cancels. Acceptance: a component case with focus on and off the box; live, Ctrl+Z with focus outside the buttons leaves the box open, the message box unchanged and a background archive in place.
+
+### Fix and evidence
+
+`confirm-dialog.component.ts` prevents the default for Ctrl/Cmd+Z and Y while a request is pending. Unit case: "stops the browser undoing or redoing a background text field while open, focused or not (LT-1345)". Live (Windows copy, 13 December): backdrop click kept the box open; with focus on the page body Ctrl+Z left the box open, the archived row archived and the message box unchanged; Enter did not confirm; Escape cancelled and focus returned to "Auto-approve: off".
+
+<a id="lt-1346"></a>
+
+## LT-1346
+
+### LT-1346 — the session finder squeezed a long title to one word per line
+
+**Status: fixed in source on 13 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P3.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-13-verifier-round-2).
+
+### Observed behaviour
+
+Check 4 on the Windows copy: the finder row for a matched history session drew its title one word per line beside a long prompt excerpt.
+
+### Root cause
+
+The overlay row is a three-column grid whose middle column (the detail) was `auto`, so a long excerpt took its full width and left the title column almost none.
+
+### Required behaviour and acceptance
+
+The title keeps most of the row; a long detail is cut short with an ellipsis. Acceptance: live, a long excerpt no longer wraps the title one word per line.
+
+### Fix and evidence
+
+`overlay-shell.component.ts`: columns `minmax(0, 1fr) fit-content(45%) auto` and the detail truncates with an ellipsis. No unit case (layout only; the test DOM does no layout). Live (Windows copy, 13 December, screenshot `lt1346-recheck.png` in the round's scratch folder): typing "entirely" listed two rows; the title column was 289 px wide ("Non-attacking rooks avoiding / diagonals", two lines) and the excerpt 305 px, ending in an ellipsis.
+
+<a id="lt-1347"></a>
+
+## LT-1347
+
+### LT-1347 — the remote computer's Android automation tick was undone every few seconds
+
+**Status: fixed in source on 13 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P2.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-13-verifier-round-2).
+
+### Observed behaviour
+
+Check 7 (B1-06) on the Windows copy with a disposable worker joined: the tick cleared itself within seconds, before Apply could be clicked.
+
+### Root cause
+
+The Android settings form refilled itself from the node record on every node update (each heartbeat), throwing away an unsaved edit.
+
+### Required behaviour and acceptance
+
+The form is filled once when it opens; heartbeats do not overwrite an unsaved edit. Acceptance: a component case that fails on the old code; live, the tick survives a heartbeat and Apply opens the confirm box.
+
+### Fix and evidence
+
+`remote-node-android-config.component.ts` fills the form once per node. A new case in its spec failed on the old code and passes now. Live (Windows copy, 13 December): the tick stayed on across a 25 s wait, and the B1-06 box passed every keyboard step.
+
+<a id="lt-1348"></a>
+
+## LT-1348
+
+### LT-1348 — the ecosystem settings "New …" buttons did nothing
+
+**Status: fixed in source on 13 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P2.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-13-verifier-round-2).
+
+### Observed behaviour
+
+Check 7 (B1-09) on the Windows copy: clicking "New command" did nothing, so no command could be made to reach the discard box.
+
+### Root cause
+
+The buttons asked for a name with `window.prompt()`, which Electron does not support: it throws, and the error was swallowed.
+
+### Required behaviour and acceptance
+
+The buttons ask for a name in the app's own prompt box. Acceptance: component cases; live, "New command" opens the box and creates the command.
+
+### Fix and evidence
+
+`ecosystem-settings-tab.component.ts`/`.html` use the in-app prompt box. Unit cases in its spec (26 tests pass). Live (Windows copy, 13 December): "New command" opened the box and created `lt9:check`, whose discard box then passed (B1-09).
+
+<a id="lt-1349"></a>
+
+## LT-1349
+
+### LT-1349 — the Ask aside menu was clipped and its "Side chat" item could not be clicked
+
+**Status: fixed in source on 13 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P2.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-13-verifier-round-2).
+
+### Observed behaviour
+
+Check 7 set-up on the Windows copy (reaching the side chat's Discard box): the menu drew above the composer panel, which clips everything outside it, so the click landed on the conversation.
+
+### Root cause
+
+The same clipping as LT-1344: the menu sat above `.input-panel`, which is `overflow: hidden`.
+
+### Required behaviour and acceptance
+
+The menu shows in full above the message box and a click picks an item. Acceptance: a component case; live, "Side chat" opens the panel.
+
+### Fix and evidence
+
+`ask-aside-menu.component.ts` uses the shared `FixedAboveDirective` (from LT-1344). Unit case in `composer-toolbar-ask-aside.spec.ts`. Live (Windows copy, paused round of 13 December): the menu showed in full and a click on "Side chat" opened the panel.
+
+<a id="lt-1350"></a>
+
+## LT-1350
+
+### LT-1350 — focus did not return to the side chat's Discard button after its box
+
+**Status: fixed in source on 13 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P3.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-13-verifier-round-2).
+
+### Observed behaviour
+
+Windows copy, 13 December: Escape on the box closed it with focus on the page body.
+
+### Root cause
+
+The Discard button was disabled from the click until the discard finished, including while the box was open; a disabled button loses focus, so the box had nothing to hand it back to.
+
+### Required behaviour and acceptance
+
+The button is disabled only while a confirmed discard runs. Acceptance: a component case; live, Escape and Enter on Cancel return focus to Discard.
+
+### Fix and evidence
+
+`side-chat-panel.component.ts`/`.html`: a separate `discardRunning` signal disables the button only after the answer is yes. Unit case in its spec. Live (Windows copy, 13 December, rebuilt): first focus on Cancel, Tab stays inside, Escape and Enter on Cancel both close the box with focus on the Discard button; the side chat was kept.
+
+<a id="lt-1351"></a>
+
+## LT-1351
+
+### LT-1351 — a confirm box opened after an awaited step got no focus or keys
+
+**Status: fixed in source on 13 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P2.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-13-verifier-round-2).
+
+### Observed behaviour
+
+Check 7 (B2-14) on the Windows copy.
+
+### Root cause
+
+The box took focus from `ngAfterViewChecked`. In this zoneless app a box opened after an await changes only its own view's signal, Angular refreshes only that view, and the hook never ran.
+
+### Required behaviour and acceptance
+
+Every box takes focus and keys however it was opened. Acceptance: a component case that opens a box after an await; live, the branch-switch box starts on Cancel and answers Escape.
+
+### Fix and evidence
+
+`confirm-dialog.component.ts` uses `afterRenderEffect` on the pending request. Unit case "takes focus and keys when a box opens after an awaited step…" failed first and passes now. Live (Windows copy, 13 December): the branch-switch box started on Cancel; Tab stayed inside; Escape and Enter on Cancel cancelled.
+
+<a id="lt-1352"></a>
+
+## LT-1352
+
+### LT-1352 — focus was lost after the branch-switch question
+
+**Status: fixed in source on 13 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P3.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-13-verifier-round-2).
+
+### Observed behaviour
+
+Check 7 (B2-14) on the Windows copy.
+
+### Root cause
+
+The box opens after the branch menu has closed, so the menu item that was clicked no longer exists for focus to return to.
+
+### Required behaviour and acceptance
+
+Focus returns to the branch button. Acceptance: a component case; live, Escape and Enter on Cancel leave focus on the branch button.
+
+### Fix and evidence
+
+`source-control-repo-actions.component.ts` focuses the branch button after the answer. Unit case "hands focus back to the branch button after the overwrite box is answered". Live (Windows copy, 13 December): after Escape and after Enter on Cancel focus was on "⎇ main ▾"; the branch did not change.
+
+<a id="lt-1358"></a>
+
+## LT-1358
+
+### LT-1358 — focus was lost after the Copilot protected-rule question
+
+**Status: fixed in source on 13 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P3.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-13-verifier-round-2).
+
+### Observed behaviour
+
+Check 7 (B2-16) on the Windows copy, 13 December: Escape and Enter on Cancel both left focus on the page body.
+
+### Root cause
+
+Two faults. (1) The menu disabled every account item from the click until the work finished. A disabled button loses focus at once, so when the box opened (after two awaited calls) the page body was focused and the box handed focus back there; re-enabling the items just before asking was not enough, focus had already gone. (2) Found in review: a mouse click (or Space) on the box's buttons bubbled to the session list's document click handler, which closed the project menu as an outside click, removing the item the box hands focus back to.
+
+### Required behaviour and acceptance
+
+Busy items stay focusable and ignore clicks, and a click inside a confirm box does not close the menu. Acceptance: component cases showing the clicked item still focused, not disabled and marked unavailable while the question is open, a second click while busy doing nothing, and a click in a confirm box leaving the menu open; live, Escape, Enter, a mouse click and Space on Cancel all return focus to the clicked account.
+
+### Fix and evidence
+
+`copilot-project-routing-menu.component.ts`: `[disabled]` replaced by `aria-disabled` with matching styles; `mapTo`, `addAndMapTo` and `clearMapping` ignore clicks while busy; the routing work moved to a private `routeTo`, which `addAndMapTo` calls. `instance-list.component.ts` ignores document clicks inside `app-confirm-dialog`. `routeTo` leaves the busy flag to its callers and `load()` leaves it to a mapping that already holds it, so the add-then-check-sign-in flow stays busy to the end. Unit cases "keeps the clicked item focused while the question is open…", "ignores a second click while the first is still working", "stays busy after the mapping while an added account is still being checked" and, in `instance-list-undo.component.spec.ts`, "keeps the project menu open for a click in a confirm box…" (each fails on the old code). Live (Windows copy, 13 December): after Escape and Enter on Cancel (tree `25ea1be7`) and after a mouse click and Space on Cancel (tree `23be6096`) focus was on "LT second (test)"; the protected rule was unchanged.
+
+<a id="lt-1359"></a>
+
+## LT-1359
+
+### LT-1359 — the Archive page listed nothing
+
+**Status: fixed in source on 13 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P2.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-13-verifier-round-2).
+
+### Observed behaviour
+
+Check 7 (B3-19) on the Windows copy, 13 December: with one archived session, the page was empty; the console showed "Validation failed for archive:list: : Invalid input". After that was fixed, the list still did not draw: "TypeError: entry.tags is not iterable".
+
+### Root cause
+
+Faults found in turn. (1) `ArchiveIpcService` passed a ready-made payload object to the generic channel call, so the preload wrapped it a second time and every archive call failed validation. (2) The page read the main process's rows (`ArchivedSessionMeta`: `displayName`, no `tags`) as its own `ArchiveEntry` shape and threw on `entry.tags`. (3) Found in review once calls went through: the main process's restore only reads the archive file back and starts nothing, so Restore reported "Session … restored." with nothing restored; and the search replaced the list with the main process's name-or-folder matches, then filtered them again by name, notes and tags (hiding folder matches), and clearing the box never brought the full list back. The tag editor changed only the page's copy (nothing called `archive:update-tags`, and the preload had no method for it), so a tag vanished on Refresh. The side panel's "Session ID" was blank (it read a field the main process never sends) and the session id appeared as "Archive ID"; the notes search and display could never show anything (archive rows carry no notes); Delete said "Archive deleted." even when the main process answered `deleted: false`; a chosen tag filter whose tag no archive carried any more stayed on with no chip to turn it off; on Windows the side panel started at the top of the window, so its close button sat under the title bar's drag strip (and the startup notice) and a mouse click could not reach it; and the panel took no focus, ignored Escape and let Tab wander behind it; and Enter on a card's Delete button also opened the panel, because the card's own Enter handler ran too.
+
+### Required behaviour and acceptance
+
+The page lists archives, Delete works, tags are saved, the search filters the list and clearing it shows every archive again, the labels say what they show, and the page offers no action that does nothing. Acceptance: service, conversion and page unit cases; live, the archive is listed, a folder search finds it, clearing restores the list, a tag survives Refresh, and its delete box passes the keyboard steps.
+
+### Fix and evidence
+
+`archive-ipc.service.ts` calls the typed preload methods directly (new `archive-ipc.service.spec.ts`); its unused `archiveSession`, and the `archiveRestore` and `archiveSearch` the page no longer uses, are gone, and a new preload method `archiveUpdateTags` (`session.preload.ts`) carries tag edits to the existing `archive:update-tags` handler. New `archive-entry.ts` converts main-process rows (`displayName` as the name, folder kept, archive time, missing tags as none) and `archive-page.component.ts` uses it (new `archive-entry.spec.ts`). The page has no Restore button until a real restore exists (follow-up: the main process's `restoreSession` only reads the file); its search filters the loaded list by name, folder and tags with no second request; a tag edit shows only after the main process saves it, one save at a time, and a failed save keeps the typed tag and shows its error inside the drawer (the page banner sits under the drawer's overlay); Delete reports success only when the main process answers `deleted: true`; a chosen tag filter is dropped once no archive carries the tag, so it cannot come back on by itself; Enter on a card's Delete button no longer also opens the panel; the side panel starts below the title bar (`--title-bar-height`) on a layer above the startup notice and below the confirm box, is a modal dialog that takes focus on its close button, keeps Tab inside, closes on Escape without letting the key reach a hosting Settings page (which closes itself on Escape); the panel itself takes focus (tabindex -1) when its text is clicked, so inside Settings that click no longer hands focus to the focusable Settings page, and Escape still closes the panel when focus has dropped to the page (for example after the focused tag button is removed); and gives focus back to the card that opened it; after a delete, focus goes to the search box once the list has redrawn, and opening it clears an earlier page error; the tag box is limited to 100 characters and a 51st tag is refused in plain words (the main process's limits); the side panel reads Name, Session ID, Folder and Archived; the notes display is gone; the Archive help, the Control Center subtitle and the Settings Archive summary and search words no longer mention restoring (new `archive-page.component.spec.ts`). Live (Windows copy, 13 December, final tree `d4488a44`): the page showed "lt9-archive-src" with Refresh and Delete and no Restore; searching "lt8-a" (its folder) kept it, "zzz-nothing" gave "No archives found.", clearing the box brought it back; adding the tag "lt9-keep" stored it in the main process (`archiveList` tags `["lt9-keep"]`), it was still on the card after Refresh, and removing it stored `[]`; on tree `d4488a44`, before the tag box had its 100-character limit, a 120-character tag was refused by the main process with its error shown inside the drawer and the typed text kept (the limit now stops such a tag being typed; the plain-words 51st-tag message is covered by a unit case); with the tag filter "lt9-filter" on, removing that tag left the archive listed and no chip; the side panel read "Name lt9-archive-src", "Session ID xuuch4omd", "Folder C:\\Users\\shutu\\.aio-devapps\\work\\lt8-a", "Archived 13 Dec 2026, 21:52", started at 40 px (below the title bar) and closed with a mouse click on its close button; on tree `58fcd78b`, Enter on the focused card opened it with focus on its close button, six Tabs stayed inside (Add tag, Add, Delete, close, …), the first Escape hid the close button's hint and the second closed the panel with focus back on the card, and the tag box has `maxlength` 100; on tree `ede51df1`, after a click on the panel's "Name" label (focus on the page) Escape closed the panel, and deleting the test archive from the panel ("Delete archive for session "lt9-archive-src"? This cannot be undone.", confirmed) showed "Archive deleted." and "No archives found." with focus in the search box, the main process listing no archives. The Settings-hosted Escape cases (the same page inside Settings, Archive) are covered by unit cases with a keydown listener on a focusable host: Escape from inside the panel, and a click on the panel's text, which now lands focus on the panel rather than the host (that case fails with the panel's tabindex removed); it was not rerun live because the copy had no archive left; its delete box started on Cancel, Tab stayed inside, Escape and Enter on Cancel returned focus to Delete, the archive was kept, no console errors.
+
+<a id="lt-1361"></a>
+
+## LT-1361
+
+### LT-1361 — the loop quota guard judged a routed Claude round on the wrong model
+
+**Status: fixed in source on 14 December 2026 in the phase 5 queue worktree; independent verification pending. Priority P2.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-14-verifier-round-3) (verifier round 3 finding 1).
+
+### Observed behaviour
+
+A read-only probe with the branch's real stage machine, model router and quota evaluator, the loop routing policy set to `auto`, a short initial goal and a complex continuation, and a usage reply with the general weekly window at 20% and Opus at 100%, gave a quota model of `haiku`, a round model of `opus`, a pre-round decision of `continue` and, for the round's real model, `park-exhausted`. No provider turn was sent.
+
+### Root cause
+
+`resolveLoopQuotaModel` (`loop-quota-model.ts`) routed `config.initialPrompt`. Under the `auto` policy the router picks the tier from the words of the prompt, and the round routes its own assembled prompt (`prepareLoopIterationPrompt`, then `default-invokers.ts`), which does not exist yet when the throttle runs before the round (`loop-coordinator.ts`, via `loop-provider-limit-handler.ts`).
+
+### Required behaviour and acceptance
+
+The quota decision must never let a round start on a model whose own allowance is spent, and must not park on the allowance of a model the round cannot run on (LT-1244). Acceptance: with the `auto` policy, a spent window of any model the router may pick parks the loop, and a spent window of another model does not; a named tier or a model the loop asked for keeps its model.
+
+### Fix and evidence
+
+`promptRoutedLoopModels` (`invocation-model-resolver.ts`) returns the router's fast, balanced and powerful models when a loop round's model depends on its prompt (no model asked for, routing on, loop policy `auto`), and null otherwise. `resolveLoopQuotaModel` returns that set, and the quota helpers (`QuotaModel` in `loop-quota-throttle.ts`: `quotaWindowLimitsModel`, the throttle, `snapshotSpeaksForModel`, and `deriveLoopLimitSnapshotResume` in `loop-copilot-limit.ts`) count a model-scoped window when it limits any model in the set. The pre-round throttle and every resume check (`loop-provider-limit-handler.ts`) use the same answer, so a park and its resume agree. Past that check the prompt can only move a round down to the fast model (the cheap-model check, on by default), which no model-scoped window Claude reports today limits. The cost is deliberate: under `auto`, a spent Opus week now parks the loop until it resets, even for rounds the router would have sent to Sonnet or Haiku, because the evaluator parks an exhausted window before it considers a downshift (it downshifts to Sonnet only while the busiest window is between the throttle level and 100% and the Sonnet window is below the throttle level). In that band (an Opus week at 90% to 99%, Sonnet below 90%) the loop now downshifts to Sonnet for every round, including rounds the router or the cheap-model check would have sent to Haiku, until the Opus week drops back below 90%, in practice at its reset; that spends Sonnet's week instead of parking. New `loop-quota-model-routing.spec.ts` uses the real router and evaluator: on the old code it fails with `expected 'haiku' to deeply equal ArrayContaining…`; with the fix a spent Opus week parks (resume at the Opus reset), LT-1244's account (Fable week spent, credits in use) continues, and a named tier (`balanced` gives Sonnet) and an asked-for model are unchanged. A first version of this fix reported the model as unknown (every window counts); a fresh review found that re-created LT-1244's false park for `auto` loops, and it was replaced before landing.
+
+A 15 December verifier gap: an unpinned same-session loop parked on a saved Fable limit resumed early on a reply showing Fable at 10% and Sonnet at 100% after its chat had moved to Sonnet, and the resume's one-turn throttle override then let the round start on the spent Sonnet week. `startEarlyResumeProbe` (`loop-provider-limit-handler.ts`) now ends the park only when the reply also lets the loop's current model run (`quotaSnapshotEndsPark` on `resolveLoopQuotaModel(state)`). New test "holds an early resume when the chat moved to a model whose own week is spent during the pause" fails without the change (the loop is resumed) and passes with it.
+
+A second 15 December gap: the park of an automatically routed loop on one model's spent week was saved for the whole account, which parked a fixed Sonnet loop that still had allowance. It is now saved for the one routed model the window limits; see [LT-1244](#lt-1244), verifier round 2.
+
+A third 15 December gap (verifier round 5): an automatically routed loop parked on its spent Opus week saved the limit as `opus`, the router's name. A loop pinned to `claude-opus-5-5` on the same account looked the limit up by its own exact name, found nothing, and with the usage reading missing (a supported state: the production provider returns no reading while its cache is empty) its throttle answered `continue`, so the round could start on the spent Opus week. The reverse (a pinned loop's `claude-opus-5-5` limit, an `auto` loop's `opus` lookup) failed alike. The loop's saved-limit check (`findSavedLoopLimit` in `loop-provider-limit-scope.ts`, used by `maybeParkKnownProviderLimit`) now reads every active limit on the Claude account (`ProviderLimitLedger.listActive`) and counts a row whose model is the same Claude model under any name (`sameClaudeModelAllowance` in `weekly-window-model.ts`: Opus, Sonnet, Haiku or Fable anywhere in the name, so `opus`, `opus[1m]`, `claude-opus-5-5` and Bedrock `us.anthropic.claude-opus-…` names match, and a name outside those lines matches only itself). Of the rows that hold the round, the one that resets last parks it, and a resume clears the limit under each of those names (`savedLimitModelsFor`), so a second name cannot re-park it and a shorter limit cannot end the park while a longer one is in force. Rows already saved under either name are matched, so no stored data changes. Other providers keep exact-name matching. New tests in `loop-quota-model-routing.spec.ts` (real in-memory ledger: an `auto` loop's `opus` limit holds a pinned `claude-opus-5-5` loop with no usage reading while a Sonnet loop continues; a pinned loop's limit holds the `auto` loop, and a resume clears both names; three rows of different reset times park until the latest; another account's row does not hold the loop) fail on the previous code and pass with the fix.
+
+Two 16 December gaps (verifier round 1 of the resumed queue item). First, a loop that had downshifted to Sonnet looked its saved limit up for Sonnet only; when the next usage reading was missing the throttle answered `continue`, the coordinator dropped the downshift, and the round started on the loop's own `claude-opus-5-5` although an `opus` limit was saved. The coordinator (`loop-coordinator.ts`, pre-round throttle) now checks the loop's own model's saved limit again whenever a round leaves a downshift, before it dispatches. Second, the automatic resume at a park's recorded reset (the in-process timer, the scheduler's local timer and the durable automation after a restart) ran the same override as a person's Resume, so it cleared a newer limit saved under another name of the same model while that limit was still in force. A resume now says who started it (`LoopResumeTrigger`: `user` or `limit-wake`); `applyResumeOverride` (`loop-provider-limit-handler.ts`) clears saved limits only for a person's resume, since at the reset the park's own rows have expired and the early-lift probe clears the ones it lifted itself. New coordinator tests in `loop-coordinator-usage-throttle.spec.ts` with a real in-memory ledger reproduce both (without the fixes: dispatched models `['sonnet', 'claude-opus-5-5']`, and an iteration started after the timer with the newer row deleted) and pass with them.
+
+Three more 16 December gaps (verifier round 2 of the resumed queue item). First, a round that started a new Sonnet downshift did not look up Sonnet's saved limit, so a loop with Opus at 95% started on a spent Sonnet week; the pre-round block (`loop-coordinator.ts`) now checks the downshift model's saved limit before moving to it, and any account or provider switch from a saved-limit check sends the loop round again so the new account is checked before a round. Second, an early resume cleared every saved limit in its scope, including one saved after the usage reading it acted on; `clearActive` (`provider-limit-ledger.ts`) now takes a recorded-by time and the probe passes its reading's time, and the probe ignores a reading taken before the park began (a failed refresh hands back the last good one). Third, a timed wake still got the one-round throttle bypass; only a person's Resume does now. Evidence: the live-check document `2026-10-10-oct-phase5-later_livetest.md`, "Evidence run — 2026-12-16 (queue item 101178, resumed, verifier round 2)".
+
+Four more 16 December gaps (verifier round 3 of the resumed queue item, and its fresh reviews). First, a loop the usage reading parked and the account pool moved to another account dispatched on that account without meeting its saved limits; the pre-round block (`loop-coordinator.ts`) now goes round again after any switch. Second, the same mid-round: a round that failed with a plan usage-limit error retried at once on the new account or provider; it now goes back to the top of the round loop so the new account is checked first. Third, an early resume on a reply that showed only the recovered model's own week also cleared an independent account-wide saved limit; the probe (`loop-provider-limit-handler.ts`) now holds while an account-wide limit is saved unless the reply reports a plan window every model draws on (`snapshotReportsAccountWindow`). Fourth, a full window whose reset had passed hid a second spent window, and the handler dropped the stale decision; `evaluateQuotaThrottle` now counts a window that reset after its reading at 0% (`clearElapsedQuotaWindows`) and prefers a window still in force. Evidence: the live-check document `2026-10-10-oct-phase5-later_livetest.md`, "Evidence run — 2026-12-16 (queue item 101178, resumed, verifier round 3)".
+
+A fifth 16 December gap (verifier round 1 of the resumed queue item's next pass). The verifier's independent replay (real `LoopProviderLimitHandler`, its timer and an in-memory ledger): with an account-wide limit resetting in two hours and a Fable limit resetting in one, a Fable loop parked on the account's limit; a reply with only `claude.weekly` at 10% resumed it early and deleted both limits, so the next pre-round check found nothing saved and the throttle answered `continue`. `resolveParkGateModels` adds the loop's own model to the clear list of an account-wide park, while the probe accepted a reply with no Fable week. The probe (`startEarlyResumeProbe`, `loop-provider-limit-handler.ts`) now calls `replyShowsClearedLimitsLifted` (`loop-provider-limit-scope.ts`): every saved limit the resume clears must show in the reply, the account's own through an all-models plan window (the earlier rule) and a Claude model's own through that model's week with room (`quotaSnapshotEndsPark` for that model, matching every name of the model). Room matters because the park's clear list is fixed when it parks: a fresh review found that a same-session loop whose chat moved to Sonnet during the pause would otherwise clear a Fable limit on a reply showing Fable at 100%. Other providers have no one-model windows, so their account windows still speak for model limits. New handler tests: "a reply that shows only the all-models week keeps a saved Fable limit and holds the park" failed before the change (the loop resumed) and passes with it; "an early resume keeps a saved Fable limit the reply shows spent after the chat moved to Sonnet" fails with a presence-only check and passes with it. In both, a reply that also shows the Fable week with room ends the park and both limits. New unit tests in `loop-provider-limit-scope.spec.ts` cover another name of the same model, a shown but spent week, another model's limit (kept, so not needed), an unknown loop model (every saved model's week needed) and a provider without one-model windows.
+
+A sixth 16 December gap (verifier round 2 of the resumed queue item's next pass). The verifier's read-only replay (real `LoopProviderLimitHandler` and SQLite ledger): a 100% `claude.weekly` window parked a first loop, which saved an account-wide limit; a second loop parked on that saved limit. A fresh reply with only `claude.5h` at 5% (the usage endpoint parser accepts a `five_hour` bucket without `seven_day`) resumed a loop, the saved limit was deleted and the next quota decision was `continue`. Two rules let it through: `snapshotReportsAccountWindow` (`loop-quota-throttle.ts`) accepted any all-models window, and `snapshotReportsParkWindow` required the window that parked the loop only when it was one model's own week. Now a Claude reply shows an account-wide limit lifted only when it reports both all-models windows (`CLAUDE_ACCOUNT_WIDE_QUOTA_WINDOW_IDS`, the rule `claudeUsageAccess` already uses), because a saved limit does not say which window set it; other providers keep any all-models window. A park that names its window holds until the reply reports that window, whatever its scope. The scheduled wake at the reset still fires, so nothing is stranded. New handler test "a reply that shows only the five-hour window keeps a spent all-models week and holds both parks" (before: both loops resumed; after: both held, the limit kept, and a reply with both windows with room ends both parks and the limit), and unit tests for each rule (each fails when its half of the change is reverted). Claude test replies that end a park now carry the five-hour window, as real replies do.
+
+<a id="lt-1362"></a>
+
+## LT-1362
+
+### LT-1362 — a right click beside the archive panel let Escape close Settings
+
+**Status: fixed in source on 14 December 2026 in the phase 5 queue worktree; live re-check passed on the rebuilt Windows copy; independent verification pending. Priority P3.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-14-verifier-round-3) (verifier round 3 finding 3). Related: [LT-1359](#lt-1359) covers Escape inside the panel and after a click on its text.
+
+### Observed behaviour
+
+Native Windows copy, 14 December (verifier): with the archive panel open inside Settings, a right click on the dimmed area focused `.settings-page`; one Escape went from `/settings` to `/` and closed both.
+
+### Root cause
+
+The dimmed area cannot take focus, so a mouse press on it focuses the nearest focusable ancestor, the Settings page (`tabindex="0"`). A left click also fires `click`, which closes the panel; a right or middle click does not, so the panel stayed open with focus on the Settings page, whose own Escape handler (`settings.component.ts`) runs before the panel's document listener.
+
+### Required behaviour and acceptance
+
+A press of any mouse button on the dimmed area leaves focus in the panel; a left click still closes it. Acceptance: a unit case with a focusable host; live, after a right or middle click Escape closes only the panel and Settings stays open.
+
+### Fix and evidence
+
+`archive-page.component.ts`: the dimmed area cancels `mousedown`, so it never moves focus. New unit case "keeps focus in the drawer after a right click on the dimmed area…" fails without the change (`expected false to be true`) and passes with it. Live (Windows copy, 14 December, tree `e40a2cd3`, real mouse and key events, a page-only archive row): after a right click focus stayed on the panel's close button and Escape closed only the panel, focus back on the card, Settings still open; four more right and middle clicks the same, except that there the first Escape closed the close button's hint (shown because focus sat on that button; the trace showed `AioTooltipDirective.onEscape`) and the second closed the panel, Settings still open; a left click on the dimmed area closed the panel; a click on the panel's text then Escape closed only the panel.
+
+<a id="lt-1363"></a>
+
+## LT-1363
+
+### LT-1363 — the "Open a login Chrome" box twice missed focus in an early run
+
+**Status: seen on 13 December 2026; not reproduced on 14 December 2026. Priority P3.**
+
+Source: [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-14-verifier-round-3) (verifier round 3 finding 2).
+
+### Observed behaviour
+
+Check 7 (B1-04) on the Windows copy, 13 December, before the recorded passing run: once the box was open but focus was still on the opener 1.5 s after the click; once the box had gone and Escape left focus on the page. Those attempts' scripts and result files no longer exist, so their exact build and opening route are unknown.
+
+### Root cause
+
+Not found. Checked and ruled out: (1) the box's older focus code (`ngAfterViewChecked`, before LT-1351) on the same route; (2) a worker status update redrawing the button that opened the box (the button stays the same element across updates); (3) the way the box is opened (real mouse click, a script click, Enter, Space).
+
+### Required behaviour and acceptance
+
+The box takes focus on Cancel when it opens and gives it back to its opener when it closes, every time. Acceptance: repeated live runs with no miss. Reopen with the build, opening route and timings if it is seen again.
+
+### Evidence
+
+Windows copy, 14 December, with a disposable Windows worker and real mouse and key events. Current code (tree `e40a2cd3`): 10 of 10 attempts had focus on Cancel at 0, 50, 200 and 1500 ms, Tab and Shift+Tab stayed inside, and Escape (5) or Enter on Cancel (5) closed the box with focus back on "Open login on computer"; two of them held the box open 25 s across worker status updates first. The pre-LT-1351 box code, rebuilt live (tree `dde1c362`): the same 10 attempts plus 8 by a script click, Enter and Space all passed the same way. The current code was then rebuilt again (tree `e40a2cd3`).
+
 <a id="lt-1374"></a>
 
 ## LT-1374 — A loop waiting for a test machine writes two full stops
@@ -20026,6 +20667,7 @@ finish in under a minute, and their median is under a minute. Recorded in the LT
 Partial, on queue branch `2026-11-12-mac-still-pinned` (not landed): `remote-run.sh` tries first a slot whose kept `dist` was built from the same compiled inputs
 (`dist-tree-stamp`), and commit run-log lines now carry `specs`. It aims at repeat targeted runs only; it does not shorten commit runs, which would need a different way
 of choosing and building their tests. Implementation notes belong in the live test or a follow-up plan, not here.
+
 <a id="lt-1372"></a>
 
 ## LT-1372 — a second buyer portal on the same web address overwrote the first one's saved login recipe

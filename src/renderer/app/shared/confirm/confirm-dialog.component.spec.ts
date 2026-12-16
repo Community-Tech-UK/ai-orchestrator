@@ -35,6 +35,23 @@ describe('ConfirmDialogComponent', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('takes focus and keys when a box opens after an awaited step, with nothing else on the page changing', async () => {
+    // A caller that awaits work before asking (a git checkout that reports "would overwrite") opens the box from
+    // a signal change alone. Angular then refreshes only this view; the box must still trap focus and keys.
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const result = service.confirm({ message: 'Would overwrite.', confirmLabel: 'Discard and switch', danger: true });
+    await fixture.whenStable();
+
+    const cancel = fixture.nativeElement.querySelector('[data-cancel]') as HTMLButtonElement;
+    expect(cancel).not.toBeNull();
+    expect(document.activeElement).toBe(cancel);
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await expect(result).resolves.toBe(false);
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('focuses Cancel for danger and blocks Enter on the action button', async () => {
     const result = service.confirm({ message: 'Cannot undo.', confirmLabel: 'Delete', danger: true });
     fixture.detectChanges();
@@ -141,6 +158,30 @@ describe('ConfirmDialogComponent', () => {
     } finally {
       document.removeEventListener('keydown', backgroundShortcut);
     }
+  });
+
+  it('stops the browser undoing or redoing a background text field while open, focused or not (LT-1345)', async () => {
+    const result = service.confirm({ message: 'Delete?', confirmLabel: 'Delete', danger: true });
+    fixture.detectChanges();
+    const cases = [
+      { key: 'z', ctrlKey: true }, { key: 'Z', ctrlKey: true, shiftKey: true },
+      { key: 'y', ctrlKey: true }, { key: 'z', metaKey: true },
+    ];
+    for (const target of [document.activeElement!, document.body]) {
+      for (const init of cases) {
+        const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+        target.dispatchEvent(event);
+        expect(event.defaultPrevented, `${init.key} on ${target.nodeName}`).toBe(true);
+      }
+    }
+    const copy = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(copy);
+    expect(copy.defaultPrevented).toBe(false);
+    key('Escape');
+    await expect(result).resolves.toBe(false);
+    const afterClose = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(afterClose);
+    expect(afterClose.defaultPrevented).toBe(false);
   });
 
   it.each(['ctrlKey', 'metaKey'] as const)('keeps %s+Z inside the confirmation box', async (modifier) => {

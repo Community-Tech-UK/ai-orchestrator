@@ -104,7 +104,13 @@ export class SideChatPanelComponent {
 
   readonly panelWidth = signal(this.viewLayoutService.sideChatWidth);
   readonly isResizing = signal(false);
+  /** From the Discard click until it is cancelled or done: sending and new sidechats wait. */
   readonly discarding = signal(false);
+  /**
+   * Only while a confirmed discard runs. The Discard button is disabled for this part alone: disabling it while
+   * the confirm box is open would leave the box nothing to return focus to.
+   */
+  readonly discardRunning = signal(false);
   readonly stateLabel = sideChatStateLabel;
   /** Panel-local message (e.g. a failed answer to an agent question). */
   readonly notice = signal<string | null>(null);
@@ -404,10 +410,13 @@ export class SideChatPanelComponent {
         confirmLabel: 'Discard',
         danger: true,
       });
-      if (confirmed && await this.sideChatStore.discard(parent, chatId)) {
+      if (!confirmed) return;
+      this.discardRunning.set(true);
+      if (await this.sideChatStore.discard(parent, chatId)) {
         this.focusComposer();
       }
     } finally {
+      this.discardRunning.set(false);
       this.discarding.set(false);
     }
   }

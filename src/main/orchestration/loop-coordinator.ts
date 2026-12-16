@@ -172,6 +172,7 @@ import {
   type LoopIntentPersistHook,
   type LoopIterationHook,
   type LoopPreIterationHook,
+  type LoopResumeTrigger,
   type LoopRuntimeContext,
   type ProviderLimitResumeScheduler,
 } from './loop-coordinator.types';
@@ -485,7 +486,7 @@ export class LoopCoordinator extends EventEmitter {
     cloneStateForBroadcast: (state) => this.cloneStateForBroadcast(state),
     setConvergenceNote: (loopRunId, reason) => this.completionContext.setConvergenceNote(loopRunId, reason),
     terminate: (state, status, reason) => this.terminate(state, status, reason),
-    resumeLoop: (loopRunId) => this.resumeLoop(loopRunId),
+    resumeLoop: (loopRunId) => this.resumeLoop(loopRunId, 'limit-wake'),
     requestContextReset: (loopRunId) => this.completionContext.requestContextReset(loopRunId),
     tryProviderFailover: (state, reason) => this.loopFailover.onProviderLimit(state, reason),
   });
@@ -508,7 +509,7 @@ export class LoopCoordinator extends EventEmitter {
   }
 
   /** Bind the durable cross-runtime provider-limit ledger (runtime / tests). */
-  setProviderLimitLedger(ledger: Pick<ProviderLimitLedger, 'record' | 'getActive' | 'clearActive'> | null): void {
+  setProviderLimitLedger(ledger: Pick<ProviderLimitLedger, 'record' | 'getActive' | 'listActive' | 'clearActive'> | null): void {
     this.providerLimitHandler.setProviderLimitLedger(ledger);
   }
 
@@ -1415,8 +1416,8 @@ export class LoopCoordinator extends EventEmitter {
     return true;
   }
 
-  /** Resume a paused or provider-limited loop. */
-  resumeLoop(loopRunId: string): boolean {
+  /** Resume a paused or provider-limited loop; `trigger` says who resumed it (see applyResumeOverride). */
+  resumeLoop(loopRunId: string, trigger: LoopResumeTrigger = 'user'): boolean {
     const state = this.lifecycle.getState(loopRunId);
     if (!state) return false;
     if (state.status !== 'paused' && state.status !== 'provider-limit') return false;
@@ -1433,8 +1434,8 @@ export class LoopCoordinator extends EventEmitter {
     }
     // A manual resume supersedes any pending provider-limit auto-resume timer.
     this.providerLimitHandler.clearResumeTimer(loopRunId, state.status === 'provider-limit');
-    // Clears both park gates — see applyManualResumeOverride.
-    if (state.status === 'provider-limit') this.providerLimitHandler.applyManualResumeOverride(state.config.provider, loopRunId);
+    // A person's resume clears both park gates; a wake clears none — see applyResumeOverride.
+    if (state.status === 'provider-limit') this.providerLimitHandler.applyResumeOverride(state, trigger);
     // Resumes the cap clock only if restart admission is open; otherwise the next pre-iteration sync does, before caps are checked.
     state.status = 'running'; syncLoopGlobalPauseClock(state);
     state.endReason = undefined;
@@ -1808,28 +1809,23 @@ export class LoopCoordinator extends EventEmitter {
       // park instead of starting a turn that would spill into real money.
       if (state.status === 'running') {
         await this.loopFailover.warmCliDetection(state);
-        const ledgerOutcome = this.providerLimitHandler.maybeParkKnownProviderLimit(
-          state,
-          this.completionContext.getDownshiftModel(state.id) ?? null,
-        );
+        const downshifted = this.completionContext.getDownshiftModel(state.id) ?? null;
+        const ledgerOutcome = this.providerLimitHandler.maybeParkKnownProviderLimit(state, downshifted);
         if (ledgerOutcome === 'terminated') return;
-        if (ledgerOutcome === 'parked' || ledgerOutcome === 'switched-provider') continue;
+        if (ledgerOutcome !== 'skipped') continue;
 
         const throttle = this.providerLimitHandler.evaluateLoopQuotaThrottle(state);
         if (throttle.action === 'downshift' && throttle.downshift) {
+          // A model the gate above has not checked meets its saved limit first; after a switch the next pass re-checks (LT-1361).
+          const targetOutcome = throttle.downshift.model === downshifted ? 'skipped'
+            : this.providerLimitHandler.maybeParkKnownProviderLimit(state, throttle.downshift.model);
+          if (targetOutcome === 'terminated') return;
+          if (targetOutcome !== 'skipped') continue;
           this.completionContext.setDownshiftModel(state.id, throttle.downshift.model);
           this.emit('loop:activity', {
-            loopRunId: state.id,
-            seq: state.totalIterations,
-            stage: state.currentStage,
-            timestamp: Date.now(),
-            kind: 'status',
+            loopRunId: state.id, seq: state.totalIterations, stage: state.currentStage, timestamp: Date.now(), kind: 'status',
             message: `Provider quota high — downshifting to ${throttle.downshift.model}`,
-            detail: {
-              reason: throttle.reason,
-              bindingWindowId: throttle.window?.id,
-              targetWindowId: throttle.downshift.windowId,
-            },
+            detail: { reason: throttle.reason, bindingWindowId: throttle.window?.id, targetWindowId: throttle.downshift.windowId },
           });
         } else if (isParkingDecision(throttle)) {
           const outcome = this.providerLimitHandler.handleProviderLimit(state, {
@@ -1841,11 +1837,14 @@ export class LoopCoordinator extends EventEmitter {
             limitScope: throttle.limitScope,
           });
           if (outcome === 'terminated') return;
-          // parked: next pass blocks in waitWhilePaused; switched-provider: re-check the new provider.
-          if (outcome === 'parked' || outcome === 'switched-provider') continue;
-          // 'skipped' (stale/soft) or 'switched-account' (fresh session on the new account) → spawn this iteration.
+          // parked: blocks in waitWhilePaused; a switch: the next pass meets the new account's or provider's limits (LT-1361).
+          if (outcome !== 'skipped') continue;
         } else {
           this.completionContext.clearDownshiftModel(state.id);
+          // Off the downshift, the round runs on the loop's own model: meet that model's saved limit first (LT-1361).
+          const ownOutcome = downshifted === null ? 'skipped' : this.providerLimitHandler.maybeParkKnownProviderLimit(state);
+          if (ownOutcome === 'terminated') return;
+          if (ownOutcome !== 'skipped') continue;
         }
       }
       const resourceDecision = this.resourceGovernor?.(state);
@@ -2194,8 +2193,9 @@ export class LoopCoordinator extends EventEmitter {
             return;
           }
           if (route === 'terminated') return;
-          // Retry on the new account/provider now: a brand-new session, outside the degraded-retry budget.
-          if (route === 'switched-account' || route === 'switched-provider' || route === 'recycled') { this.completionContext.consumeContextReset(state.id); forceContextReset = true; continue; }
+          // A switch retries in a new pass that first meets the new account's or provider's limits (LT-1361); a recycle retries now.
+          if (route === 'switched-account' || route === 'switched-provider') { clearInFlightIteration(state, seq); continue iterationLoop; }
+          if (route === 'recycled') { this.completionContext.consumeContextReset(state.id); forceContextReset = true; continue; }
           if (route !== 'none') break;
         }
 

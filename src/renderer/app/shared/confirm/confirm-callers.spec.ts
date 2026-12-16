@@ -85,16 +85,19 @@ describe('migrated confirmation actions', () => {
 
   it.each([false, true])('gates archive and API key deletion on answer %s', async (answer) => {
     const confirmService = TestBed.inject(ConfirmService);
-    const archiveDelete = vi.fn(async () => ({ success: true }));
+    const archiveDelete = vi.fn(async () => ({ success: true, data: { deleted: true } }));
     const component = receiver(ArchivePageComponent.prototype, {
       confirmService, archiveIpc: { archiveDelete }, working: signal(false), errorMessage: signal(null),
       infoMessage: signal(null), selectedEntry: signal(null), loadArchives: vi.fn(async () => undefined),
+      focusSearchAfterRender: vi.fn(),
     });
-    const pending = component.deleteEntry(new Event('click'), { id: 'archive-a', sessionId: 'session-a', createdAt: 1, tags: [] });
+    const pending = component.deleteEntry(new Event('click'), { id: 'archive-a', name: 'session-a', archivedAt: 1, tags: [] });
     expect(archiveDelete).not.toHaveBeenCalled();
     confirmService.resolve(answer);
     await pending;
     expect(archiveDelete).toHaveBeenCalledTimes(answer ? 1 : 0);
+    expect(component.infoMessage()).toBe(answer ? 'Archive deleted.' : null);
+    expect(component.errorMessage()).toBeNull();
 
     const apiKeys = signal([{ id: 'key-a' }]);
     const manager = receiver(ApiKeyManagerComponent.prototype, { confirmService, apiKeys });

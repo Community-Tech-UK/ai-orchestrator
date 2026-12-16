@@ -178,6 +178,8 @@ export const FileWriteTextPayloadSchema = z.object({
   path: z.string().min(1).max(4096),
   content: z.string().max(50_000_000),
   createDirs: z.boolean().optional(),
+  /** Create a new file only: an existing file is left untouched and the write fails with FILE_EXISTS. */
+  createOnly: z.boolean().optional(),
 });
 
 export const FileOpenPathPayloadSchema = z.object({

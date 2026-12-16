@@ -377,6 +377,33 @@ describe('app-handlers (file IO security surface)', () => {
       expect(fsMkdir).not.toHaveBeenCalled();
     });
 
+    it('creates a new file without replacing an existing one when createOnly=true', async () => {
+      fsWriteFile.mockResolvedValue(undefined);
+
+      const res = await invoke(IPC_CHANNELS.FILE_WRITE_TEXT, {
+        path: '/tmp/test/new.md',
+        content: 'starter',
+        createOnly: true,
+      });
+
+      expect(res.success).toBe(true);
+      expect(fsWriteFile).toHaveBeenCalledWith('/tmp/test/new.md', 'starter', { encoding: 'utf-8', flag: 'wx' });
+    });
+
+    it('reports FILE_EXISTS and keeps the file when createOnly=true and the file exists', async () => {
+      fsWriteFile.mockRejectedValueOnce(Object.assign(new Error('EEXIST: file already exists'), { code: 'EEXIST' }));
+
+      const res = await invoke(IPC_CHANNELS.FILE_WRITE_TEXT, {
+        path: '/tmp/test/existing.md',
+        content: 'starter',
+        createOnly: true,
+      });
+
+      expect(res.success).toBe(false);
+      expect(res.error?.code).toBe('FILE_EXISTS');
+      expect(res.error?.message).toBe('/tmp/test/existing.md already exists');
+    });
+
     it('rejects content that exceeds the schema limit', async () => {
       const huge = 'a'.repeat(50 * 1024 * 1024 + 1);
       const res = await invoke(IPC_CHANNELS.FILE_WRITE_TEXT, {

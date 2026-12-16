@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { evaluateQuotaThrottle, isParkingDecision } from './loop-quota-throttle';
+import { evaluateQuotaThrottle, isParkingDecision, quotaSnapshotEndsPark, quotaWindowLimitsModel, snapshotReportsAccountWindow } from './loop-quota-throttle';
+import { deriveLoopLimitSnapshotResume } from './loop-copilot-limit';
 import { parseCursorUsageSummaryPayload } from '../core/system/provider-quota/cursor-usage-summary-probe';
 import { parseGrokBillingPayload } from '../core/system/provider-quota/grok-billing-probe';
 import type {
@@ -30,6 +31,48 @@ describe('evaluateQuotaThrottle', () => {
     const d = evaluateQuotaThrottle(snap([w({ used: 40 })]));
     expect(d.action).toBe('continue');
     expect(isParkingDecision(d)).toBe(false);
+  });
+
+  it('counts a window that reset after the reading at 0%, so a second spent window still binds (LT-1361)', () => {
+    const opusResets = Date.now() + 600_000;
+    const read = (windows: ProviderQuotaWindow[]) => ({ ...snap(windows), takenAt: Date.now() - 60_000 });
+    const fiveHourGone = w({ used: 100, resetsAt: Date.now() - 1_000 });
+    const d = evaluateQuotaThrottle(read([fiveHourGone, w({ id: 'claude.weekly-opus', label: 'Weekly (Opus)', used: 100, resetsAt: opusResets })]),
+      { model: 'claude-opus-5-5' });
+    expect(d).toMatchObject({ action: 'park-exhausted', window: { id: 'claude.weekly-opus' }, resumeAt: opusResets });
+    expect(evaluateQuotaThrottle(read([fiveHourGone])).action).toBe('continue');
+    // The window started over, so monthly paid credits are not the only signal left.
+    const credits = w({ id: 'claude.credits', label: 'Credits', unit: 'usd', used: 10, limit: 100, remaining: 90 });
+    expect(evaluateQuotaThrottle(read([fiveHourGone, credits])).action).toBe('continue');
+  });
+
+  it('a full window whose reset passed before the reading does not hide a spent window still in force (LT-1361)', () => {
+    const opusResets = Date.now() + 600_000;
+    const staleFull = w({ used: 100, resetsAt: Date.now() - 1_000 });
+    const d = evaluateQuotaThrottle(snap([staleFull, w({ id: 'claude.weekly-opus', label: 'Weekly (Opus)', used: 100, resetsAt: opusResets })]),
+      { model: 'claude-opus-5-5' });
+    expect(d).toMatchObject({ action: 'park-exhausted', window: { id: 'claude.weekly-opus' }, resumeAt: opusResets });
+    // A lower window still in force binds too: 95% downshifts or throttles instead of the stale decision being dropped.
+    expect(evaluateQuotaThrottle(snap([staleFull, w({ id: 'claude.weekly', label: 'Weekly', used: 95, resetsAt: opusResets })])))
+      .toMatchObject({ action: 'throttle', window: { id: 'claude.weekly' } });
+  });
+
+  it('only a plan window every model draws on can show an account-wide limit lifted (LT-1361)', () => {
+    const fable = w({ id: 'claude.weekly-fable-5-2', label: 'Weekly (Fable 5.2)', used: 10 });
+    const credits = w({ id: 'claude.credits', label: 'Credits', unit: 'usd', used: 10, limit: 100, remaining: 90 });
+    expect(snapshotReportsAccountWindow(snap([fable, credits]))).toBe(false);
+    // A Claude account has two such windows; a reply needs both, as a saved limit does not say which one set it.
+    const fiveHour = w({ id: 'claude.5h', label: '5h', used: 5 });
+    const weekly = w({ id: 'claude.weekly', label: 'Weekly', used: 20 });
+    expect(snapshotReportsAccountWindow(snap([fable, fiveHour]))).toBe(false);
+    expect(snapshotReportsAccountWindow(snap([fable, weekly]))).toBe(false);
+    expect(snapshotReportsAccountWindow(snap([fable, fiveHour, weekly]))).toBe(true);
+  });
+
+  it('holds a park on the all-models week until a reply shows that week (LT-1361)', () => {
+    const park = { model: 'claude-sonnet-5-5', allowOverage: false, parkWindowId: 'claude.weekly' };
+    expect(quotaSnapshotEndsPark(snap([w({ used: 5 })]), park)).toBe(false);
+    expect(quotaSnapshotEndsPark(snap([w({ used: 5 }), w({ id: 'claude.weekly', label: 'Weekly', used: 20 })]), park)).toBe(true);
   });
 
   it('continues on a null / failed / empty snapshot', () => {
@@ -84,6 +127,58 @@ describe('evaluateQuotaThrottle', () => {
     );
     expect(d.action).toBe('throttle');
     expect(d.window!.id).toBe('claude.weekly');
+  });
+
+  describe('model-scoped windows (LT-1244)', () => {
+    const resetsAt = Date.now() + 3_600_000;
+    const account = snap([
+      w({ id: 'claude.weekly', label: 'Weekly (all models)', used: 66 }),
+      w({ id: 'claude.weekly-fable', label: 'Weekly (Fable)', used: 100, resetsAt }),
+      w({ id: 'claude.credits', label: 'Extra usage credits', unit: 'usd', used: 475, limit: 5854, remaining: 5379, overage: true }),
+    ]);
+
+    it('lets a Sonnet loop run when only the Fable window is full', () => {
+      expect(evaluateQuotaThrottle(account, { model: 'sonnet' }).action).toBe('continue');
+      expect(evaluateQuotaThrottle(account, { model: 'claude-sonnet-5-5' }).action).toBe('continue');
+    });
+
+    it('still parks a Fable loop on that window', () => {
+      const d = evaluateQuotaThrottle(account, { model: 'claude-fable-5-2' });
+      expect(d.action).toBe('overage-guard');
+      expect(isParkingDecision(d)).toBe(true);
+      expect(evaluateQuotaThrottle(account, { model: 'fable', allowOverage: true }).action).toBe('park-exhausted');
+    });
+
+    it('counts every window when the model is unknown', () => {
+      expect(evaluateQuotaThrottle(account).action).toBe('overage-guard');
+    });
+
+    it('matches the model family, including a versioned window id', () => {
+      expect(quotaWindowLimitsModel({ id: 'claude.weekly-opus' }, 'claude-opus-5-5')).toBe(true);
+      expect(quotaWindowLimitsModel({ id: 'claude.weekly-opus' }, 'sonnet')).toBe(false);
+      // The account pool's rule: a model name that contains the family counts (opusplan plans on Opus).
+      expect(quotaWindowLimitsModel({ id: 'claude.weekly-opus' }, 'opusplan')).toBe(true);
+      expect(quotaWindowLimitsModel({ id: 'claude.weekly-fable-5-2' }, 'fable')).toBe(true);
+      expect(quotaWindowLimitsModel({ id: 'claude.weekly-fable-5-2' }, 'claude-fable-5-2')).toBe(true);
+      expect(quotaWindowLimitsModel({ id: 'claude.weekly-fable-5-2' }, 'claude-sonnet-5-5')).toBe(false);
+      expect(quotaWindowLimitsModel({ id: 'claude.weekly' }, 'sonnet')).toBe(true);
+      expect(quotaWindowLimitsModel({ id: 'claude.5h' }, 'sonnet')).toBe(true);
+    });
+
+    it('parks a Fable loop on the window the usage endpoint names "Fable 5.2"', () => {
+      const versioned = snap([
+        w({ id: 'claude.weekly', label: 'Weekly (all models)', used: 68 }),
+        w({ id: 'claude.weekly-fable-5-2', label: 'Weekly (Fable 5.2)', used: 100, resetsAt }),
+      ]);
+      expect(evaluateQuotaThrottle(versioned, { model: 'fable' }).action).toBe('park-exhausted');
+      expect(evaluateQuotaThrottle(versioned, { model: 'claude-fable-5-2' }).action).toBe('park-exhausted');
+      expect(evaluateQuotaThrottle(versioned, { model: 'sonnet' }).action).toBe('continue');
+    });
+
+    it('takes a resume time only from a window that limits the model', () => {
+      expect(deriveLoopLimitSnapshotResume(account, 'sonnet')).toEqual({ resumeAt: null });
+      expect(deriveLoopLimitSnapshotResume(account, 'fable')).toEqual({ resumeAt: resetsAt, windowId: 'claude.weekly-fable' });
+    });
   });
 
   describe('overage guard', () => {

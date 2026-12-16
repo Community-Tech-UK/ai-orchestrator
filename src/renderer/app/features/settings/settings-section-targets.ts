@@ -31,6 +31,6 @@ export const SETTINGS_SECTION_TARGETS: readonly SettingsSectionTarget[] = [
   { tab: 'ecosystem', anchor: 'plugins', label: 'Ecosystem', keywords: 'plugins integrations extensions tools commands agents' },
   { tab: 'worktrees', anchor: 'worktrees', label: 'Worktrees', keywords: 'git branch parallel workspace' },
   { tab: 'snapshots', anchor: 'snapshots', label: 'Snapshots', keywords: 'backup checkpoint restore' },
-  { tab: 'archive', anchor: 'history', label: 'Archive', keywords: 'history old sessions restore' },
+  { tab: 'archive', anchor: 'history', label: 'Archive', keywords: 'history old sessions tags' },
   { tab: 'remote-config', anchor: 'sync', label: 'Remote configuration', keywords: 'sync cloud shared settings' },
 ];

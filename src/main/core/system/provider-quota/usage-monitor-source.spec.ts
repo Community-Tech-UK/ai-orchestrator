@@ -324,12 +324,14 @@ describe('UsageMonitorSource overage classification', () => {
  */
 describe('UsageMonitorSource output through the loop throttle', () => {
   it('lets a Cursor loop run on monitor-sourced plan usage', async () => {
+    // A cycle that ends in the future, so the reading still counts (see the on-demand case below).
+    const cycleEnd = new Date(Date.now() + 30 * 86_400_000).toISOString();
     const src = makeSource({
       json: {
         providers: {
           cursor: {
             windows: [
-              { id: 'cursor.included', label: 'Cursor included', unit: 'usd', used_percent: 42, reset_at: '2026-07-01T00:00:00Z' },
+              { id: 'cursor.included', label: 'Cursor included', unit: 'usd', used_percent: 42, reset_at: cycleEnd },
             ],
           },
         },
@@ -340,12 +342,14 @@ describe('UsageMonitorSource output through the loop throttle', () => {
   });
 
   it('still guards monitor-sourced on-demand spend', async () => {
+    // A cycle that ends in the future: the throttle counts a window that reset after the reading at 0%.
+    const cycleEnd = new Date(Date.now() + 30 * 86_400_000).toISOString();
     const src = makeSource({
       json: {
         providers: {
           cursor: {
             windows: [
-              { id: 'cursor.on-demand', label: 'On-demand', unit: 'usd', used_percent: 8, reset_at: '2026-07-01T00:00:00Z' },
+              { id: 'cursor.on-demand', label: 'On-demand', unit: 'usd', used_percent: 8, reset_at: cycleEnd },
             ],
           },
         },

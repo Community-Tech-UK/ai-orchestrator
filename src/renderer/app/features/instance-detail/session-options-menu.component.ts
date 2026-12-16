@@ -41,7 +41,8 @@ const MODE_AFTER = { Build: 'Plan', Plan: 'Review', Review: 'Build' } as const;
           <small>Click to switch to {{ nextMode() }}</small>
         </div>
         <div class="option">
-          <button type="button" [disabled]="isTogglingYolo()" [appTooltip]="yoloTooltip()" [appTooltipDisabledReason]="recovering() ? copy('header.yoloLocked') : yoloForbidden() ? copy('header.yoloForbidden') : null"
+          <!-- aria-disabled, not disabled: turning it on asks first, and the confirm box can only hand focus back to a focusable button (LT-1245). -->
+          <button type="button" [attr.aria-disabled]="isTogglingYolo() || null" [appTooltip]="yoloTooltip()" [appTooltipDisabledReason]="recovering() ? copy('header.yoloLocked') : yoloForbidden() ? copy('header.yoloForbidden') : null"
             (click)="!recovering() && !yoloForbidden() && !isTogglingYolo() && toggleYolo.emit()">{{ isTogglingYolo() ? 'Changing…' : 'Auto-approve: ' + (instance().yoloMode ? 'on' : 'off') }}</button>
           @if (yoloForbidden()) {
             <small>The scheduled job that started this session does not allow Auto-approve</small>

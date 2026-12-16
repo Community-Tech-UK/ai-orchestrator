@@ -36,11 +36,11 @@
         <button
           type="button"
           class="header-action discard-action"
-          [disabled]="discarding()"
+          [disabled]="discardRunning()"
           [appTooltipDisabledReason]="sending() ? 'Wait while this message is sent' : null"
           [appTooltip]="copy('sideChat.discard')"
           (click)="discardSideChat()"
-        >{{ discarding() ? 'Discarding…' : 'Discard' }}</button>
+        >{{ discardRunning() ? 'Discarding…' : 'Discard' }}</button>
       }
       <button
         type="button"

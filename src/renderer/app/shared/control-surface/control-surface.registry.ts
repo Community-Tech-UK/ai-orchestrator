@@ -89,7 +89,7 @@ export const CONTROL_SURFACES: readonly ControlSurfaceItem[] = [
   surface({ id: 'remote-config', path: '/remote-config', label: 'Remote Config', subtitle: 'Sync settings from remote configuration sources.', kind: 'integration', dashboard: true, settings: true }),
   surface({ id: 'multi-edit', path: '/multi-edit', label: 'Multi-File Edit', subtitle: 'Review and apply coordinated edits.', kind: 'tool', layout: 'wide', dashboard: true }),
   surface({ id: 'editor', path: '/editor', label: 'Editor Integration', subtitle: 'Connect an editor to your workspace.', kind: 'tool', layout: 'fullBleed', dashboard: true }),
-  surface({ id: 'archive', path: '/archive', label: 'Archive', subtitle: 'Browse and restore archived sessions.', kind: 'view', dashboard: true, settings: true }),
+  surface({ id: 'archive', path: '/archive', label: 'Archive', subtitle: 'Browse, tag and delete archived sessions.', kind: 'view', dashboard: true, settings: true }),
   surface({ id: 'semantic-search', path: '/semantic-search', label: 'Semantic Search', subtitle: 'Search code and memory semantically.', kind: 'tool', dashboard: true }),
   surface({ id: 'channels', path: '/channels', label: 'Discord & WhatsApp', title: 'Discord & WhatsApp', subtitle: 'Connect external messaging channels.', kind: 'integration', dashboard: true }),
   surface({ id: 'remote-nodes', path: '/remote-nodes', label: OTHER_COMPUTERS_TITLE, subtitle: 'Pair and monitor your other computers.', kind: 'integration', dashboard: true }),

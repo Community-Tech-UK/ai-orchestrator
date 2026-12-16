@@ -454,6 +454,13 @@ export function createSessionDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_CHA
     },
 
     /**
+     * Replace an archive's tags
+     */
+    archiveUpdateTags: (archiveId: string, tags: string[]): Promise<IpcResponse> => {
+      return ipcRenderer.invoke(ch.ARCHIVE_UPDATE_TAGS, { archiveId, tags });
+    },
+
+    /**
      * Search archives
      */
     archiveSearch: (

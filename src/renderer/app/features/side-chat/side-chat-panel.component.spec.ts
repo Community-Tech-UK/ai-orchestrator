@@ -326,6 +326,23 @@ describe('SideChatPanelComponent', () => {
     expect(fixture.componentInstance.sideChatId()).toBeNull();
   });
 
+  it('keeps the Discard button enabled while its confirm box is open, so focus can return to it', async () => {
+    lists.set('thread-a', [summary('s1', PARENT_A, 0, 0)]);
+    setDetail('s1', []);
+    fixture.componentRef.setInput('parent', PARENT_A);
+    await settle();
+
+    el().querySelector<HTMLButtonElement>('.discard-action')!.click();
+    fixture.detectChanges();
+    const button = el().querySelector<HTMLButtonElement>('.discard-action')!;
+    expect(TestBed.inject(ConfirmService).pending()).not.toBeNull();
+    expect(button.disabled).toBe(false);
+    expect(button.textContent?.trim()).toBe('Discard');
+
+    TestBed.inject(ConfirmService).resolve(false);
+    await settle();
+  });
+
   it('does not send another question while a discard is waiting for confirmation', async () => {
     lists.set('thread-a', [summary('s1', PARENT_A, 0, 0)]);
     setDetail('s1', []);

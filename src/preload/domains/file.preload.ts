@@ -144,6 +144,7 @@ export function createFileDomain(ipcRenderer: IpcRenderer, ch: typeof IPC_CHANNE
       path: string;
       content: string;
       createDirs?: boolean;
+      createOnly?: boolean;
     }): Promise<IpcResponse> => {
       return ipcRenderer.invoke(ch.FILE_WRITE_TEXT, payload);
     },

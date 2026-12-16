@@ -294,7 +294,7 @@ describe('CopilotProjectRoutingMenuComponent', () => {
     expect(fixture.componentInstance.busy()).toBe(false);
     const items = [...fixture.nativeElement.querySelectorAll('.cpr-item')] as HTMLButtonElement[];
     expect(items.length).toBeGreaterThan(0);
-    expect(items.every((item) => !item.disabled)).toBe(true);
+    expect(items.every((item) => !item.hasAttribute('aria-disabled'))).toBe(true);
   });
 });
 
@@ -384,6 +384,76 @@ describe('swapping away from a PROTECTED rule', () => {
 
     expect(ipc.createRule, 'declining must not retry the move').toHaveBeenCalledTimes(1);
     confirmSpy.mockRestore();
+  });
+
+  it('keeps the clicked item focused while the question is open, so focus can return to it (LT-1358)', async () => {
+    // A disabled button loses focus to the page, and the question box then
+    // has nothing to hand focus back to when it closes.
+    ipc.createRule.mockResolvedValueOnce({
+      success: false,
+      error: { message: 'That target is protected for Copilot account "enterprise".' },
+    });
+    const fixture = await render('/work/ebrd');
+    const work = ([...fixture.nativeElement.querySelectorAll('.cpr-item')] as HTMLButtonElement[])
+      .find((item) => item.textContent?.includes('Work'));
+    expect(work).toBeDefined();
+    let whileAsking: { focused: boolean; disabled: boolean; marked: string | null } | undefined;
+    const confirmSpy = vi.spyOn(TestBed.inject(ConfirmService), 'confirm').mockImplementation(async () => {
+      fixture.detectChanges();
+      whileAsking = {
+        focused: document.activeElement === work,
+        disabled: work!.disabled,
+        marked: work!.getAttribute('aria-disabled'),
+      };
+      return false;
+    });
+
+    work!.focus();
+    await fixture.componentInstance.mapTo(account('enterprise', 'Work'), new Event('click'));
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(whileAsking).toEqual({ focused: true, disabled: false, marked: 'true' });
+    confirmSpy.mockRestore();
+  });
+
+  it('stays busy after the mapping while an added account is still being checked', async () => {
+    let finishCheck: (value: MutationResult & { data?: unknown }) => void = () => undefined;
+    ipc.verifyBinding.mockImplementationOnce(() => new Promise((resolve) => { finishCheck = resolve; }));
+    const fixture = await render('/work/ebrd');
+
+    const adding = fixture.componentInstance.addAndMapTo({ login: 'second', host: 'github.com', alreadyAdded: false }, new Event('click'));
+    await vi.waitFor(() => expect(ipc.verifyBinding).toHaveBeenCalledTimes(1));
+    expect(fixture.componentInstance.busy()).toBe(true);
+    await fixture.componentInstance.mapTo(account('personal', 'Personal', true), new Event('click'));
+    finishCheck({ success: true, data: { binding: { state: 'authenticated' } } });
+    await adding;
+
+    expect(ipc.createRule, 'only the add flow saved a rule').toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.busy()).toBe(false);
+  });
+
+  it('ignores a second click while the first is still working', async () => {
+    let finishFirst: (value: MutationResult) => void = () => undefined;
+    ipc.createRule.mockImplementationOnce(() => new Promise<MutationResult>((resolve) => { finishFirst = resolve; }));
+    // Routed by a rule, so "Clear mapping" has something it could remove.
+    ipc.previewRoute.mockResolvedValueOnce({
+      ok: true,
+      route: { profileId: 'enterprise', source: 'owner', ruleId: 'rule-1', executionNodeId: 'local', profileLabel: 'Work' },
+    });
+    const fixture = await render('/work/ebrd');
+    expect(fixture.componentInstance.mappedRules().map((rule) => rule.id)).toEqual(['rule-1']);
+
+    const first = fixture.componentInstance.mapTo(account('personal', 'Personal', true), new Event('click'));
+    await vi.waitFor(() => expect(ipc.createRule).toHaveBeenCalledTimes(1));
+    await fixture.componentInstance.mapTo(account('personal', 'Personal', true), new Event('click'));
+    await fixture.componentInstance.clearMapping(new Event('click'));
+    await fixture.componentInstance.addAndMapTo({ login: 'second', host: 'github.com', alreadyAdded: false }, new Event('click'));
+    finishFirst({ success: true });
+    await first;
+
+    expect(ipc.createRule).toHaveBeenCalledTimes(1);
+    expect(ipc.removeRule).not.toHaveBeenCalled();
+    expect(ipc.create).not.toHaveBeenCalled();
   });
 });
 

@@ -16,9 +16,10 @@
 
 import type { LoopState } from '../../shared/types/loop.types';
 import type { LoopCheckpoint } from './loop-checkpoint';
+import type { LoopResumeTrigger } from './loop-coordinator.types';
 
 export interface LoopResumeCoordinator {
-  resumeLoop(loopRunId: string): boolean;
+  resumeLoop(loopRunId: string, trigger?: LoopResumeTrigger): boolean;
   getLoop(loopRunId: string): LoopState | undefined;
   restoreLoopFromCheckpoint(checkpoint: LoopCheckpoint): Promise<LoopState>;
 }
@@ -41,7 +42,8 @@ export interface LoopResumeOutcome {
 
 /**
  * Resume `loopRunId`, re-hydrating it from its checkpoint when the coordinator
- * has no live state for it.
+ * has no live state for it. `trigger` is `limit-wake` only for the durable
+ * provider-limit wake, which must not clear a saved limit still in force.
  *
  * Restore failures (a missing isolated worktree, a terminal provider-limit
  * checkpoint) throw, matching `restoreLoopFromCheckpoint` — those are faults
@@ -51,8 +53,9 @@ export async function resumeLoopRun(
   coordinator: LoopResumeCoordinator,
   store: LoopResumeStore,
   loopRunId: string,
+  trigger: LoopResumeTrigger = 'user',
 ): Promise<LoopResumeOutcome> {
-  let ok = coordinator.resumeLoop(loopRunId);
+  let ok = coordinator.resumeLoop(loopRunId, trigger);
   let state = coordinator.getLoop(loopRunId);
   let restoredFromCheckpoint = false;
 
@@ -78,7 +81,7 @@ export async function resumeLoopRun(
     }
     await coordinator.restoreLoopFromCheckpoint(checkpoint);
     restoredFromCheckpoint = true;
-    ok = coordinator.resumeLoop(loopRunId);
+    ok = coordinator.resumeLoop(loopRunId, trigger);
     state = coordinator.getLoop(loopRunId);
   }
 
