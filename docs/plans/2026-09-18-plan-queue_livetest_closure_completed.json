@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-09-18-plan-queue_livetest.md",
+      "sha256": "0e53bfadd4046cf5a8f61d2340e8d06e35d11455d255ed0d9604317237ee65f9",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-09-18-plan-queue_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-09-18-plan-queue_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-09-18-plan-queue_livetest_completed.md",
+      "sha256": "67b0e9ba9f8640960c8eb789ac2bca121b6e8a45be19703637f55da6787ab5d2"
+    }
+  ]
+}

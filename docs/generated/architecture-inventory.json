@@ -6555,6 +6555,10 @@
       "lines": 2659
     },
     {
+      "path": "docs/plans/2026-09-18-plan-queue_livetest_completed.md",
+      "lines": 2652
+    },
+    {
       "path": "src/main/instance/instance-communication.ts",
       "lines": 2608
     },
