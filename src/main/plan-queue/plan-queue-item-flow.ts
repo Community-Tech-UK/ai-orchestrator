@@ -1,4 +1,4 @@
-import { failingStart, spawnQueueChecker } from './plan-queue-checker-spawn';
+import { PlanQueueCheckerStarts, spawnQueueChecker } from './plan-queue-checker-spawn';
 import { requireOwnWorkFolder } from './plan-queue-spawn-guard';
 import { PlanQueueVerification } from './plan-queue-verification';
 import { PlanQueueGateRunner } from './plan-queue-gate-receipts';
@@ -99,6 +99,7 @@ export class PlanQueueItemFlow {
   /** Per-item operation chain: one side-effecting operation per item at a time. */
   private readonly locks = new Map<string, Promise<void>>();
   private readonly stopping = new Map<string, Promise<void>>();
+  private readonly checkerStarts = new PlanQueueCheckerStarts(id => Boolean(this.host.roleOf(id)));
   /** Failed stops retain ownership without retaining a rejected promise that would block retries. */
   private readonly pendingRetirements = new Set<string>();
   private readonly workerSessions: PlanQueueWorkerSessions;
@@ -587,12 +588,11 @@ export class PlanQueueItemFlow {
   private spawnVerifier(item: PlanQueueItem, run: PlanQueueRun, baseBranch: string,
     choice: Extract<VerifierSelection, { ok: true }>['choice']): Promise<void> {
     return spawnQueueChecker({ host: this.host, snapshots: this.snapshots, usageWaits: this.usageWaits,
-      checkedBase: id => this.verification.checkedBase(id),
-      prompt: (current, currentRun, base) => this.verification.prompt(current, currentRun, base),
+      checkedBase: id => this.verification.checkedBase(id), prompt: (current, currentRun, base) => this.verification.prompt(current, currentRun, base),
       hold: current => this.holdUnlocked(current), select: (current, base) => this.selectAndSpawnVerifier(current, base),
       stop: id => this.stopInstance(id), forgetCheck: id => this.verification.forgetCheck(id), erroredRound: (current, reason) => this.erroredRound(current, reason),
       park: (current, reason, detail) => this.parkUnlocked(current, reason, detail), ticketHeld: this.holdTicket,
-      onVerifierOutcome: (id, outcome) => this.onVerifierOutcome(id, outcome), lock: (id, action) => this.withItemLock(id, action),
+      onVerifierOutcome: (id, outcome) => this.onVerifierOutcome(id, outcome), lock: (id, action) => this.withItemLock(id, action), starts: this.checkerStarts,
     }, item, run, baseBranch, choice);
   }
 
@@ -607,7 +607,7 @@ export class PlanQueueItemFlow {
     const role = this.host.roleOf(instanceId);
     if (role?.role !== 'verifier') return Promise.resolve();
     // A checker that fails to start is reported by its start (`failingStart`), which knows an account reason (LT-1277).
-    const starting = outcome.kind === 'failed' ? failingStart(this.host.instances.getInstance(instanceId)) : undefined;
+    const starting = outcome.kind === 'failed' ? this.checkerStarts.reportFailed(instanceId, this.host.instances.getInstance(instanceId)) : undefined;
     if (starting) return starting.then(() => this.onVerifierOutcome(instanceId, outcome, waitingFor), () => undefined);
     return this.withItemLock(role.itemId, () => this.finishVerification(role.itemId, instanceId, outcome, waitingFor));
   }

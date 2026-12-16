@@ -41,10 +41,34 @@ interface CheckerSpawnDeps {
   /** Hold the job: its Linear ticket changed or cannot be read, so no checker is started. */
   ticketHeld(item: PlanQueueItem, held: PlanQueueTicketHeld): Promise<void>;
   onVerifierOutcome(id: string, outcome: PlanQueueTurnOutcome): Promise<void>;
+  starts: PlanQueueCheckerStarts;
   /** Runs `action` under the item's lock, as the flow's own transitions do. */
   lock(itemId: string, action: () => Promise<void>): Promise<void>;
 }
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }
+
+/**
+ * Whether a reviewer session that rejects its first turn (`readyPromise`) was stopped by the queue on purpose (a pause, a cancel,
+ * an end time, a move, a set-aside) or ended by itself. A deliberate stop says nothing about the provider, so it is not a failed
+ * start. `stopInstance` is the only place a session's role is unregistered, so no role means the queue stopped it, unless the
+ * session had first been reported failed (its process errored or exited): `finishVerification` then stops it as well.
+ * What is remembered lives only while the start is pending.
+ */
+export class PlanQueueCheckerStarts {
+  private readonly pending = new Set<string>();
+  private readonly failed = new Set<string>();
+  constructor(private readonly hasRole: (instanceId: string) => boolean) {}
+
+  begin(instanceId: string): void { this.pending.add(instanceId); }
+  settle(instanceId: string): void { this.pending.delete(instanceId); this.failed.delete(instanceId); }
+  stoppedByQueue(instanceId: string): boolean { return !this.hasRole(instanceId) && !this.failed.has(instanceId); }
+
+  /** The session was reported failed. Returns the pending start it failed in, as `failingStart` does. */
+  reportFailed(instanceId: string, session: PlanQueueInstanceRecord | undefined): Promise<unknown> | undefined {
+    if (this.pending.has(instanceId)) this.failed.add(instanceId);
+    return failingStart(session);
+  }
+}
 
 /**
  * The start of a checker that has just failed to start, while it is still settling: Harness adds a "could not start" notice and
@@ -141,10 +165,15 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
       deps.host.registerRole(instance.id, { role: 'verifier', runId: run.id, itemId: item.id });
       recordSessionStart(deps.host, item.id, 'checker', instance.id, choice.provider, choice.modelOverride ?? deps.host.instances.getInstance(instance.id)?.currentModel);
       deps.host.save({ ...deps.host.getItem(item.id), verifierInstanceId: instance.id, heldAt: null, detail: null });
+      // Registered before `track`: its first status check can already report the session failed, and only a pending start remembers that.
+      deps.starts.begin(instance.id);
       deps.host.tracker.track(instance.id);
       // An absent readyPromise means the session is already up, as it does for the worker sessions.
-      void Promise.resolve(instance.readyPromise).then(() => noteCheckerStarted(deps.host, run, item.id, choice.provider), (error: unknown) => {
-        if (failedStartCounts(deps.host, choice.provider, worktreePath, error)) noteCheckerStartFailed(deps.host, run, item.id, choice.provider);
+      void Promise.resolve(instance.readyPromise).then(() => { deps.starts.settle(instance.id); noteCheckerStarted(deps.host, run, item.id, choice.provider); }, (error: unknown) => {
+        // A reviewer the queue stopped on purpose while its first turn ran is not a failed start. One that failed by itself still is.
+        const stopped = deps.starts.stoppedByQueue(instance.id);
+        deps.starts.settle(instance.id);
+        if (!stopped && failedStartCounts(deps.host, choice.provider, worktreePath, error)) noteCheckerStartFailed(deps.host, run, item.id, choice.provider);
         // A signed-out or removed account is not an unreliable reviewer: the job's review moves to the next one.
         const handled = !deps.host.tracker.isShuttingDown() && accountCannotStart(error)
           ? moveOffReviewer(deps, item.id, choice.provider, errorMessage(error), instance.id)

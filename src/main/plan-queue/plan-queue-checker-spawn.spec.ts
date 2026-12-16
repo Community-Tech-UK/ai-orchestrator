@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLAN_QUEUE_CONFIG } from '@contracts/schemas/plan-queue';
 import type { SqliteDriver } from '../db/sqlite-driver';
 import { runLoopMigrations } from '../orchestration/loop-schema';
-import { spawnQueueChecker } from './plan-queue-checker-spawn';
+import { PlanQueueCheckerStarts, spawnQueueChecker } from './plan-queue-checker-spawn';
 import { PlanQueueSpawnRoutingChanged } from './plan-queue-checker-routing';
 import { InvalidQueueCheckoutError } from './plan-queue-orphan-checkout';
 import { PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
@@ -51,7 +51,8 @@ function setup(createInstance: (config: unknown) => Promise<unknown>, prompt: ()
   const deps = {
     host: host as never, snapshots: new Map(), checkedBase: () => 'main-tip', usageWaits: { holdOrMove: vi.fn() } as never, prompt,
     hold: vi.fn(async () => undefined), select: vi.fn(async () => undefined), stop: vi.fn(async () => undefined), forgetCheck: vi.fn(), erroredRound: vi.fn(async () => undefined),
-    park: vi.fn(async () => undefined), ticketHeld: vi.fn(async () => undefined), onVerifierOutcome: vi.fn(async () => undefined), lock: vi.fn(async (_id: string, action: () => Promise<void>) => action()),
+    park: vi.fn(async () => undefined), ticketHeld: vi.fn(async () => undefined), onVerifierOutcome: vi.fn(async () => undefined),
+    starts: new PlanQueueCheckerStarts(() => true), lock: vi.fn(async (_id: string, action: () => Promise<void>) => action()),
   };
   const start = (provider: string) => spawnQueueChecker(deps, store.getItem('item')!, run, 'main', { provider });
   const failures = () => db.prepare('SELECT failed_starts AS n FROM plan_queue_checker_health').all<{ n: number }>().map(row => row.n);
@@ -67,6 +68,29 @@ describe('a reviewer that fails to start (the checker spawn)', () => {
     await flush();
     expect(failures()).toEqual([1]);
     expect(deps.onVerifierOutcome).toHaveBeenCalledWith('v1', { kind: 'failed', reason: 'verifier failed to start: stalled' });
+  });
+
+  it('does not count a session the queue stopped on purpose while its first turn ran, but still lets the outcome go on', async () => {
+    const { start, failures, deps } = setup(async () => ({ id: 'v1', readyPromise: Promise.reject(new Error('Codex app-server runtime closed')) }));
+    deps.starts = new PlanQueueCheckerStarts(() => false);
+    await start('codex');
+    await flush();
+    expect(failures()).toEqual([]);
+    expect(deps.onVerifierOutcome).toHaveBeenCalledWith('v1', { kind: 'failed', reason: 'verifier failed to start: Codex app-server runtime closed' });
+  });
+
+  it('counts a session the tracker reported failed before the queue stopped it, as a process exit does', async () => {
+    // The stop (`finishVerification` runs it for a failure too) has already removed the session's role when its start rejects.
+    const starts = new PlanQueueCheckerStarts(() => false);
+    const { start, failures, deps } = setup(async () => {
+      starts.begin('v1');
+      starts.reportFailed('v1', undefined);
+      return { id: 'v1', readyPromise: Promise.reject(new Error('codex exited')) };
+    });
+    deps.starts = starts;
+    await start('codex');
+    await flush();
+    expect(failures()).toEqual([1]);
   });
 
   it('counts the session being refused outright, and still lets the error go on', async () => {

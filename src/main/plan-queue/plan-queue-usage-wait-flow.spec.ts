@@ -12,7 +12,7 @@ import { PlanQueueItemFlow } from './plan-queue-item-flow';
 import { newPlanQueueItem } from './plan-queue-state';
 import { PlanQueueStore } from './plan-queue-store';
 import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
-import { spawnQueueChecker } from './plan-queue-checker-spawn';
+import { PlanQueueCheckerStarts, spawnQueueChecker } from './plan-queue-checker-spawn';
 import { REVIEW_MOVED_OFF_REASON, selectCurrentQueueVerifier } from './plan-queue-checker-routing';
 import { PlanQueueUsageWaits } from './plan-queue-usage-wait';
 import type { VerifierSelection } from './plan-queue-verifier-select';
@@ -116,7 +116,7 @@ describe('a checker that finds no usage, through the real start', () => {
     item = { ...item, state: 'awaiting-slot' };
     const usageWaits = new PlanQueueUsageWaits(() => undefined, host);
     const deps = { host, snapshots: new Map(), checkedBase: () => 'tip', usageWaits, prompt: async () => 'p', hold: vi.fn(), select: vi.fn(), stop: vi.fn(),
-      forgetCheck: vi.fn(), erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn() };
+      forgetCheck: vi.fn(), erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn(), starts: new PlanQueueCheckerStarts(() => true) };
     const choice = { provider: 'codex', reasoningEffort: 'high' } as never;
     const resetAt = T0 + 30 * MIN;
     refuse(resetAt);
@@ -204,7 +204,7 @@ describe('a job that has waited two hours for usage', () => {
     item = { ...item, state: 'awaiting-slot', workerProvider: 'copilot' };
     const usageWaits = new PlanQueueUsageWaits(() => undefined, host);
     const deps = { host, snapshots: new Map(), checkedBase: () => 'tip', usageWaits, prompt: async () => 'p', hold: vi.fn(), select: vi.fn(), stop: vi.fn(),
-      forgetCheck: vi.fn(), erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn() };
+      forgetCheck: vi.fn(), erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn(), starts: new PlanQueueCheckerStarts(() => true) };
     const choice = { provider: 'codex' } as never;
     for (const at of [T0, T0 + 3 * HOUR]) {
       vi.setSystemTime(at);
@@ -226,7 +226,7 @@ describe('a job that has waited two hours for usage', () => {
     vi.mocked(host.selectVerifier).mockResolvedValue({ ok: false, reason: 'no reviewer' });
     const usageWaits = new PlanQueueUsageWaits(() => undefined, host);
     const deps = { host, snapshots: new Map(), checkedBase: () => 'tip', usageWaits, prompt: async () => 'p', hold: vi.fn(), select: vi.fn(), stop: vi.fn(),
-      forgetCheck: vi.fn(), erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn() };
+      forgetCheck: vi.fn(), erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn(), starts: new PlanQueueCheckerStarts(() => true) };
     for (const at of [T0, T0 + 3 * HOUR]) {
       vi.setSystemTime(at);
       refuse(null, 'codex');

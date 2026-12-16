@@ -11,7 +11,7 @@ import * as queueGit from './plan-queue-git';
 import * as gitCommands from '../workspace/git/git-exec';
 import { holdItem, isHoldNote, PlanQueueSpawnRunPaused, resumeReason, usageWaitNote } from './plan-queue-run-hold';
 import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
-import { moveOffReviewer, spawnQueueChecker } from './plan-queue-checker-spawn';
+import { moveOffReviewer, PlanQueueCheckerStarts, spawnQueueChecker } from './plan-queue-checker-spawn';
 import { PlanQueueSpawnStoppedByUser } from './plan-queue-user-close';
 import { CopilotRoutingError } from '../instance/lifecycle/copilot-route-preflight';
 import { PlanQueueUsageWaits } from './plan-queue-usage-wait';
@@ -126,7 +126,7 @@ describe('paused runs never continue work or park it', () => {
     const forgetCheck = vi.fn();
     await expect(spawnQueueChecker({ host, snapshots, checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(() => undefined, host),
       prompt: async () => 'Review', hold: vi.fn(), select: vi.fn(), stop: id => flow.stopInstance(id),
-      forgetCheck, erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn(), lock: vi.fn() }, item, run, 'main', { provider: 'codex' })).resolves.toBeUndefined();
+      forgetCheck, erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn(), starts: new PlanQueueCheckerStarts(() => true), lock: vi.fn() }, item, run, 'main', { provider: 'codex' })).resolves.toBeUndefined();
     expect(item).toMatchObject({ state: 'parked', parkReason: 'worktree-error', worktreePath: directory,
       workerInstanceId: null, verifierInstanceId: null, detail: expect.stringContaining('checkout is invalid') });
     expect(snapshots.size).toBe(0);
@@ -192,7 +192,7 @@ describe('paused runs never continue work or park it', () => {
     const erroredRound = vi.fn(async () => undefined);
     await spawnQueueChecker({ host, snapshots, checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(() => undefined, host),
       prompt: async () => 'Review', hold: vi.fn(), select: vi.fn(), stop: id => flow.stopInstance(id),
-      forgetCheck: vi.fn(), erroredRound, park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn(), lock: vi.fn() }, item, run, 'main', { provider: 'codex' });
+      forgetCheck: vi.fn(), erroredRound, park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn(), starts: new PlanQueueCheckerStarts(() => true), lock: vi.fn() }, item, run, 'main', { provider: 'codex' });
     expect(host.instances.createInstance).toHaveBeenCalledTimes(1);
     expect(erroredRound).not.toHaveBeenCalled();
     expect(item).toEqual(savedAtShutdown);
@@ -210,7 +210,7 @@ describe('paused runs never continue work or park it', () => {
     vi.mocked(host.instances.terminateInstance).mockRejectedValueOnce(new Error('checker stop failed'));
     await spawnQueueChecker({ host, snapshots: new Map(), checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(() => undefined, host),
       prompt: async () => 'Review', hold: vi.fn(), select: vi.fn(), stop: id => flow.stopInstance(id),
-      forgetCheck: vi.fn(), erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: (id, outcome) => flow.onVerifierOutcome(id, outcome), lock: vi.fn() }, item, run, 'main', { provider: 'codex' });
+      forgetCheck: vi.fn(), erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: (id, outcome) => flow.onVerifierOutcome(id, outcome), starts: new PlanQueueCheckerStarts(() => true), lock: vi.fn() }, item, run, 'main', { provider: 'codex' });
     await flow.whenSettled();
     await new Promise(resolve => setImmediate(resolve));
     expect(warning).toHaveBeenCalledWith('Plan queue: handling checker startup failure failed', expect.objectContaining({ instanceId: 'fresh', error: 'checker stop failed' }));
@@ -254,7 +254,7 @@ describe('paused runs never continue work or park it', () => {
     const spawn = () => spawnQueueChecker({ host, snapshots: new Map(), checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(() => undefined, host),
       prompt: async () => 'Review', hold: vi.fn(), select: vi.fn(), stop: id => flow.stopInstance(id), forgetCheck: vi.fn(), erroredRound: vi.fn(),
       park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: (id, outcome) => flow.onVerifierOutcome(id, outcome),
-      lock: (_id, action) => action() }, item, run, 'main', { provider: 'copilot' });
+      starts: new PlanQueueCheckerStarts(() => true), lock: (_id, action) => action() }, item, run, 'main', { provider: 'copilot' });
     const settle = async () => { await new Promise(resolve => setImmediate(resolve)); await flow.whenSettled(); };
 
     beforeEach(() => { run.status = 'running'; item = { ...item, verifierInstanceId: null }; vi.spyOn(gitCommands, 'gitExec').mockResolvedValue('checkpoint'); });
@@ -344,7 +344,7 @@ describe('paused runs never continue work or park it', () => {
     const forgetCheck = vi.fn();
     await expect(spawnQueueChecker({ host, snapshots, checkedBase: () => 'checkpoint', usageWaits: new PlanQueueUsageWaits(() => undefined, host),
       prompt: async () => 'Review', hold: vi.fn(), select: vi.fn(), stop: id => flow.stopInstance(id),
-      forgetCheck, erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn(), lock: vi.fn() }, item, run, 'main', { provider: 'codex' })).rejects.toThrow('Worker stop refused');
+      forgetCheck, erroredRound: vi.fn(), park: vi.fn(), ticketHeld: vi.fn(), onVerifierOutcome: vi.fn(), starts: new PlanQueueCheckerStarts(() => true), lock: vi.fn() }, item, run, 'main', { provider: 'codex' })).rejects.toThrow('Worker stop refused');
     expect(item).toMatchObject({ state: 'verifying', workerInstanceId: 'worker' });
     expect(snapshots.has(item.id)).toBe(true);
     expect(forgetCheck).not.toHaveBeenCalled();

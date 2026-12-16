@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-16-paused-reviewers-counted-as-failed-starts_plan.md",
+      "sha256": "319e95c2fbc9fb6730c704deb4344beb216eb35543edb71148b3aad7ccd8dbdd",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-16-paused-reviewers-counted-as-failed-starts_history.md",
+      "sha256": "2235dc69e1fa8ce366a27929c88af6ade567693ac7485868af68532ce7cc5827",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-16-paused-reviewers-counted-as-failed-starts_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-16-paused-reviewers-counted-as-failed-starts_plan_completed.md",
+      "sha256": "648506e1ddad7937de84c00d06e8125d3b00d003e8da89621625e3e0ef841999"
+    },
+    {
+      "relativePath": "2026-12-16-paused-reviewers-counted-as-failed-starts_plan_history_25a4eb2471f357221f87037c6d182d05a6171f5ce506620f82ef37ac3632d9ca_completed.md",
+      "sha256": "783d3d143440c4fb6752f0fa3291ce1c359481432f870d0793edf70763e7e740"
+    }
+  ]
+}
