@@ -423,6 +423,24 @@ copy started with `--mac`.
    only if its command line names the worker's own profile, revokes its node, removes the worker folder (Chrome for Testing
    included) and the certificates, and says whether each happened (exit 1 when any could not be confirmed).
 
+**A Windows PC worker over the same verified link.** The worker above runs on the copy's own computer. To put a Windows worker
+on the PC (the Windows Browser Gateway session of the Codex device-login check) on a `--mac` copy, add `--tailnet-address <the
+Mac's own address, 100.64.0.0/10>` to `prepare` (the certificate then also names that address and the copy listens on it, not on
+loopback), stop and start the copy, issue a pairing token in the copy, and pipe it to `dev-app.js worker-start --port <p>
+--coordinator-port <n> --tls [--codex-login-identity <email>]`. `--tls` first runs `disposable-worker.js check-link --port <p>
+--coordinator-port <n> --tailnet-address <a>` in the copy (refused for any other address; proves the server answers TLS the
+authority verifies for that address; prints the authority's public certificate in `ca`), reads no token until that passes, and
+sends only that certificate to the PC with the start. The PC worker saves it under its own folder (`tls\ca.pem`), trusts it for
+its own process only, and writes `wss://<address>:<n>`. Before it starts, the Windows side proves its own check holds: a probe
+from its own Node environment connects to the copy's address with the authority and is refused without it (a computer setting that
+turns certificate checks off is removed for the worker). The receipt has `verifiedTls: true` and `coordinatorUrl` only when the
+Windows side reports that proof and the copy itself then lists the node connected (heard from in the last 25 seconds); a start that
+was asked for `--tls` and got no such answers fails and says to run `worker-stop`. A worker already running is joined again only
+when the same proof holds at that moment. `--tls` is refused for a copy on the PC. This worker has no Browser Gateway relay and no
+browser: Windows keeps one Chrome native-host registration for the whole user (the PC's real worker owns it), which a disposable
+worker never takes over, so the browser leg of a device-login check needs a route that does not touch it. Stop with `worker-stop --port <p>` (folder, certificate and node)
+and then `disposable-worker.js stop --port <p>` in the copy (the Mac's certificates).
+
 It signs nothing in and copies no login. The worker's browser starts signed out and its home has no AI tool signed in. Signing
 the browser in to a test identity (for example OpenAI for the Codex device login) is a separate step through the Browser Gateway's
 secure credential route and its approvals for that exact account, on that node's tab; this script never types or reads a secret.

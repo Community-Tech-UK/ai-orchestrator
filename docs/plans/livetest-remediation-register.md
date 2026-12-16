@@ -13224,24 +13224,6 @@ unchanged. Not done in this run because the dev app was already stopped and rebu
 
 [Read the detail](livetest-remediation-register-archive-2026.md#lt-1037-archived-detail).
 
-### Findings, 14 December 2026 (read-only probes of `agy` 1.5.30, throwaway home folder, no sign-in used)
-
-The Gemini CLI provider was removed on 13 December, so a `gemini` choice is now only an alias for `antigravity`; the defect is unchanged. What was learned about
-loading tools into Antigravity, which decides how to repair it:
-
-- `agy --settings '<json>'` (the only per-session setting channel) refuses `mcpServers`: `Error: --settings: unknown setting "mcpServers"`. The adapter
-  (`createAntigravityAdapter`, `antigravity-cli-adapter.ts`) takes no MCP configuration at all, unlike the Codex, Copilot, Cursor, Grok and OpenCode adapters.
-- `agy mcp add` writes the user-wide file `~/.gemini/config/mcp_config.json` (`{"mcpServers": {...}}`). A `.gemini/config/mcp_config.json` or
-  `.agents/mcp_config.json` in the working folder is not listed by `agy mcp list`. The orchestrator bridge needs a per-session socket, instance id and
-  capability token, so one fixed global entry cannot carry them; two concurrent sessions would overwrite each other. Whether agy passes its own
-  environment on to a stdio MCP server (which would let one fixed entry read them from the session's environment) is untested.
-- Antigravity's sign-in follows `HOME` (`agy usage` in a fresh home reports "Please sign in"), so a per-session home folder, the Codex approach, would need a
-  copied login. Not acceptable.
-- `agy acp` (Agent Client Protocol server) exists. Copilot and Cursor receive per-session `mcpServers` through ACP (`acp-mcp-server-convert.ts`); moving the
-  Antigravity adapter to ACP is the one route found that carries per-session tools, and is a larger change than a flag. Untested.
-- Refusing the provider instead is wider than the worker role: `antigravity` is also a checker in the queue's routing, health and Linear-team rules, and a
-  worker on it works today on the turn-end signal. That is a product choice, so no refusal was added in the 14 December job.
-
 ### Required behaviour and acceptance
 
 [Read the detail](livetest-remediation-register-archive-2026.md#lt-1037-archived-detail).

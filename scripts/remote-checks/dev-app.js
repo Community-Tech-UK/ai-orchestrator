@@ -23,6 +23,7 @@
  *   node .../dev-app.js start --pc ...                 # a copy on the PC, for a check of Windows paths
  *   node .../dev-app.js worker-start --port <p> --coordinator-port <n> [--codex-login-identity <email>] < token    # a disposable Windows worker for it
  *                                                                   # (a copy on the test Mac, which has the AI tools, is joined over Tailscale)
+ *   node .../dev-app.js worker-start ... --tls < token             # over verified TLS (a copy on the test Mac prepared with disposable-worker.js prepare --tailnet-address)
  *   node .../dev-app.js worker-start ... --claude-stand-in [--stand-in-seconds <n>] < token    # the worker reports Claude signed in (a stand-in)
  *   node .../dev-app.js worker-start ... --remote-checks < token    # test runs from that worker's jobs go to the PC's Linux space
  *   node .../dev-app.js worker-hold --port <p> | worker-resume --port <p>   # drop and bring back the same worker (same node)
@@ -97,6 +98,11 @@ const INSTALLED_COORDINATOR_PORT = 4878;
 // command line and a Windows script, and remote-run.sh and the Windows script apply this same pattern again.
 const EXPECTED_IDENTITY = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,250}\.[A-Za-z]{2,24}$/;
 const WORKER_LIMIT_MS = 5 * 60_000;
+/** How long the copy gets to show a worker's node as connected, and how recently it must have heard from it. */
+const LIVE_NODE_WAIT_SECONDS = 30;
+const LIVE_NODE_HEARD_MS = 25_000;
+/** The line disposable-worker.js prints its receipts on. */
+const LINK_RECEIPT_PREFIX = 'AIO_DISPOSABLE_WORKER_RECEIPT ';
 /** The stand-in `claude` a worker may be given (--claude-stand-in), and how long a turn of it pretends to take by default. */
 const STAND_IN_FILE = path.join(__dirname, 'claude-limit-stand-in.js');
 const DEFAULT_STAND_IN_SECONDS = 120;
@@ -154,7 +160,7 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
   reopen --port <debugging port>
       For a check that quits Harness and opens it again (a Mac copy only): the next time Harness quits, the copy opens
       it again, the same way and with the same data, and waits until it is ready, instead of ending. Once per ask.
-  worker-start --port <debugging port> --coordinator-port <port> [--codex-login-identity <email>] [--claude-stand-in [--stand-in-seconds <1-${MAX_STAND_IN_SECONDS}>]] [--remote-checks]
+  worker-start --port <debugging port> --coordinator-port <port> [--codex-login-identity <email>] [--tls] [--claude-stand-in [--stand-in-seconds <1-${MAX_STAND_IN_SECONDS}>]] [--remote-checks]
       Starts a disposable Windows worker on the PC and joins it to the copy's coordinator on <coordinator port> (not
       4878, the installed Harness's). For a copy on the PC that is by Windows's loopback or, when that cannot reach it, by
       the Linux space's own address. For a copy on the test Mac (which has the AI tools the PC lacks) it is by that Mac's
@@ -166,6 +172,16 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       the one account its Codex login may end up on, so the worker reports the sign-in route as available. It signs
       nothing in: the route still needs an encrypted coordinator link and the Browser Gateway approvals, and the
       login lands in the worker's own home, which worker-stop removes. Without the flag the worker has no policy.
+      --tls (a copy on the test Mac only) joins the worker over a verified encrypted link: \`wss://\` at the Mac's Tailscale
+      address, which the worker checks against the copy's own one-day certificate authority (added to that worker's process). Prepare the
+      copy first on the Mac: \`shell --port <p> 'node scripts/remote-checks/disposable-worker.js prepare --port <p>
+      --coordinator-port <n> --tailnet-address <the Mac's address>'\`, then stop and start the copy with the same --data. Before
+      the token is read the Mac proves its server answers TLS that the authority verifies for that address, and sends
+      the authority's public certificate (never a key) with the start; the worker keeps it in its own folder, trusts it
+      for its own process only, and worker-stop removes it. The receipt shows \`verifiedTls: true\` and the \`wss://\` address
+      only when the Windows side proves its own check is enforced (a probe from that worker's own Node environment connects with
+      the authority and is refused without it) and the copy itself then lists the node as connected. This worker carries no Browser
+      Gateway relay: Windows registers Chrome's native host machine-wide, so a disposable worker never takes it over. Changes no trust on either computer.
       --claude-stand-in gives the worker a \`claude\` of its own, in a folder it searches before any installed one,
       that answers \`auth status\` as signed in (a placeholder account) and takes --stand-in-seconds (default ${DEFAULT_STAND_IN_SECONDS}) over each turn, then reports
       success and changes nothing. The worker then reports Claude as signed in, which is what the Plan Queue needs
@@ -222,7 +238,7 @@ function parse(argv) {
   const options = {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
     checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null, codexLoginIdentity: null,
-    claudeStandIn: false, standInSeconds: null, remoteChecks: false,
+    claudeStandIn: false, standInSeconds: null, remoteChecks: false, tls: false,
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
@@ -264,6 +280,8 @@ function parse(argv) {
       options.claudeStandIn = true;
     } else if (arg === '--remote-checks' && action === 'worker-start') {
       options.remoteChecks = true;
+    } else if (arg === '--tls' && action === 'worker-start') {
+      options.tls = true;
     } else if (arg === '--stand-in-seconds' && action === 'worker-start') {
       const text = rest[++at];
       if (!/^[1-9][0-9]{0,3}$/.test(text ?? '') || Number(text) > MAX_STAND_IN_SECONDS) throw new UsageError(`--stand-in-seconds takes a whole number from 1 to ${MAX_STAND_IN_SECONDS}`);
@@ -1207,6 +1225,38 @@ async function standInSignIn(port, nodeId) {
 }
 
 /**
+ * Waits until the copy itself lists the worker's node as connected right now: its status is connected and the copy heard
+ * from it a moment ago. The worker's own answer cannot say this (a worker that is still running may have lost its link
+ * since it registered), and the copy's server takes only encrypted connections, so a live node there is on the verified
+ * link. Gives `{ node }` or `{ error }` saying what the copy showed instead.
+ */
+async function liveWorkerNode(port, nodeId) {
+  const target = await firstPageOf(port);
+  if (!target) return { error: 'the copy does not answer' };
+  if (typeof WebSocket === 'undefined') return { error: 'this Node has no WebSocket to ask the copy with' };
+  const id = JSON.stringify(nodeId);
+  const done = await targetEvaluate(port, target.id, `(async () => {
+    const api = window.electronAPI;
+    if (!api || !api.remoteNodeList) return { error: 'the copy has no remote node controls' };
+    let seen = 'the node is not listed';
+    for (let tries = 0; ; tries += 1) {
+      const listed = await api.remoteNodeList();
+      if (!listed || !Array.isArray(listed.data)) return { error: 'the copy did not list its nodes' };
+      const node = listed.data.find(row => row.id === ${id});
+      if (node) {
+        const heardAgo = Date.now() - (node.lastHeartbeat ?? node.connectedAt ?? 0);
+        if (node.status === 'connected' && heardAgo < ${LIVE_NODE_HEARD_MS}) return { node: { status: node.status, platform: node.platform ?? null } };
+        seen = node.status !== 'connected' ? 'the node is ' + node.status : 'the copy last heard from the node ' + Math.round(heardAgo / 1000) + ' seconds ago';
+      }
+      if (tries >= ${LIVE_NODE_WAIT_SECONDS / 2}) return { error: seen + ' after ${LIVE_NODE_WAIT_SECONDS} seconds' };
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  })()`, (LIVE_NODE_WAIT_SECONDS + 15) * 1000);
+  const node = done.value?.node;
+  return node ? { node } : { error: done.error ?? done.value?.error ?? 'the copy gave no answer' };
+}
+
+/**
  * Whether the copy still holds the piped pairing token unused, with long enough left. Otherwise the copy only refuses it once
  * the worker runs on the PC ("Invalid or expired pairing token"), which says nothing of why. Only the token's SHA-256 goes to
  * the copy, which compares it with the hashes of its own unused tokens. `{ ok: true }` or `{ error }`, in plain words.
@@ -1277,6 +1327,37 @@ async function coordinatorAddress(copyOn, port, coordinatorPort, write) {
   return null;
 }
 
+/** The text a worker may be given to trust: one certificate that is a certificate authority, as base64 of its PEM. */
+function validCaCertificate(base64) {
+  if (typeof base64 !== 'string' || !/^[A-Za-z0-9+/=]{100,12000}$/.test(base64)) return false;
+  const pem = Buffer.from(base64, 'base64').toString('utf8');
+  if ((pem.match(/-----BEGIN /g) ?? []).length !== 1 || !/^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\r?\n?$/.test(pem)) return false;
+  try { return new crypto.X509Certificate(pem).ca === true; } catch { return false; }
+}
+
+/**
+ * The copy's own proof that its coordinator answers TLS the copy's disposable authority verifies for `address`, and that
+ * authority's public certificate (base64 PEM); null, after saying why, when it cannot be had. Run in the copy's checkout
+ * on its computer (disposable-worker.js check-link): nothing secret is read and nothing is started.
+ */
+async function verifiedLink(copyOn, port, coordinatorPort, address, write) {
+  const { script, sent: placed } = await sendScript(copyOn, null);
+  if (placed.code !== 0 || placed.timedOut) {
+    write(`dev-app: ${copyOn.label} could not be reached\n`);
+    return null;
+  }
+  const command = `node scripts/remote-checks/disposable-worker.js check-link --port ${port} --coordinator-port ${coordinatorPort} --tailnet-address ${address}`;
+  const ran = await sshCommand(copyOn, `bash ${script} devapp-shell ${port}`, { input: `${command}\n`, timeoutMs: PROBE_LIMIT_MS });
+  const line = ran.stdout.split('\n').filter(row => row.startsWith(LINK_RECEIPT_PREFIX)).pop();
+  let receipt = null;
+  try { receipt = line ? JSON.parse(line.slice(LINK_RECEIPT_PREFIX.length)) : null; } catch { /* handled below */ }
+  if (ran.code === 0 && !ran.timedOut && receipt?.verifiedTls === true && receipt.address === address && validCaCertificate(receipt.ca)) return receipt.ca;
+  const said = ran.stdout.split('\n').filter(row => row.startsWith('disposable-worker:')).pop();
+  const why = ran.timedOut ? 'it gave no answer in time' : said ? said.slice('disposable-worker:'.length).trim().replace(/[^\x20-\x7e]/g, ' ').slice(0, 300) : 'it gave no usable answer';
+  write(`dev-app: the link to the copy on ${copyOn.label} is not verified TLS, so no worker was started: ${why}\n`);
+  return null;
+}
+
 /**
  * The worker program built from this checkout, gzipped, or null when it could not be built (the reason is written).
  * Built the way the worker's own updater builds it (build-worker-agent.ts with AIO_WORKER_BUILD_OUTFILE), into a folder
@@ -1312,9 +1393,16 @@ async function workerStart({ options, env, write, secretInput, buildBundle }) {
   const found = await windowsMachineFor(env, port, true, write, true);
   if (!found) return 1;
   const { machine, copyOn } = found;
+  if (options.tls && !copyOn) {
+    write('dev-app: --tls is for a copy on the test Mac (start it with --mac): a copy on the PC is reached over that computer\'s own loopback, where there is no certificate to verify.\n');
+    return 1;
+  }
   // Asked before the token is read: a copy that cannot be reached takes nothing from the pipe.
   const address = copyOn ? await coordinatorAddress(copyOn, port, coordinatorPort, write) : null;
   if (copyOn && !address) return 1;
+  // The copy proves its link to that address is verified TLS before the PC is asked anything; its authority's public certificate comes back with the proof.
+  const authority = options.tls ? await verifiedLink(copyOn, port, coordinatorPort, address, write) : null;
+  if (options.tls && !authority) return 1;
   const token = await readSecretPipe(secretInput, 15_000, 'The pairing token');
   try {
     // The pipe's own bytes, minus a trailing newline: the secret is never made into a string here.
@@ -1333,16 +1421,17 @@ async function workerStart({ options, env, write, secretInput, buildBundle }) {
       return 1;
     }
     const started = new Date().toISOString();
-    write(`dev-app: starting a disposable Windows worker on ${machine.label} for the copy on port ${port}${copyOn ? ` on ${copyOn.label}, at ${address}` : ''}\n`);
+    write(`dev-app: starting a disposable Windows worker on ${machine.label} for the copy on port ${port}${copyOn ? ` on ${copyOn.label}, at ${address}${authority ? ', over verified TLS' : ''}` : ''}\n`);
     if (copyOn) {
       // Written before anything starts, so a stop of the copy finds the worker even when this start is cut off.
       fs.mkdirSync(stateDir(env), { recursive: true });
       fs.writeFileSync(workerRecordFile(env, port), `${JSON.stringify({ host: machine.host, copyHost: copyOn.host, port, startedAt: started })}\n`);
     }
-    const input = Buffer.concat([token.subarray(0, end), Buffer.from(standIn === null ? '\n' : `\n${standIn}\n${bundle.toString('base64')}\n`)]);
-    // In order: the Codex sign-in account, the coordinator's address, the stand-in's work time, remote checks; `-` stands for none, and
+    // The pipe's lines in order: the token, the stand-in Claude and the worker program (stand-in only), the authority's public certificate (--tls only).
+    const input = Buffer.concat([token.subarray(0, end), Buffer.from(`\n${standIn === null ? '' : `${standIn}\n${bundle.toString('base64')}\n`}${authority === null ? '' : `${authority}\n`}`)]);
+    // In order: the Codex sign-in account, the coordinator's address, the stand-in's work time, remote checks, verified TLS; `-` stands for none, and
     // what none follows is left off.
-    const positional = [codexLoginIdentity ?? '-', address ?? '-', standInSeconds === null ? '-' : String(standInSeconds), options.remoteChecks ? 'linux-space' : '-'];
+    const positional = [codexLoginIdentity ?? '-', address ?? '-', standInSeconds === null ? '-' : String(standInSeconds), options.remoteChecks ? 'linux-space' : '-', authority ? 'tls' : '-'];
     while (positional.length && positional[positional.length - 1] === '-') positional.pop();
     const extra = positional.length ? ` ${positional.join(' ')}` : '';
     const ran = await sshCommand(machine, `bash ${script} devapp-worker-start ${port} ${coordinatorPort}${extra}`, { input, timeoutMs: WORKER_LIMIT_MS });
@@ -1363,7 +1452,23 @@ async function workerStart({ options, env, write, secretInput, buildBundle }) {
       if (result.nodeId) await revokeWorkerNode(port, result.nodeId, write);
       return 1;
     }
-    write(`dev-app: the Windows worker "${result.name}" (node ${result.nodeId}) is connected to the copy on port ${port}. Its workspace `
+    // Only the Windows side can say the worker registered over the encrypted address, so a start that asked for it is not a success without that answer.
+    const linkUrl = `wss://${address}:${coordinatorPort}`;
+    if (options.tls && !(result.tls === true && result.tlsEnforced === true && result.coordinatorUrl === linkUrl)) {
+      write(`dev-app: the Windows worker started but did not report a verified link at ${linkUrl} that it proved it enforces (it said ${JSON.stringify(result.coordinatorUrl ?? null)}). `
+        + `Stop it with: node ${__filename} worker-stop --port ${port}\n`);
+      return 1;
+    }
+    // The worker's own answer can come from a registration that has since dropped, so the copy has to show the node connected now.
+    if (options.tls) {
+      const live = await liveWorkerNode(port, result.nodeId);
+      if (live.error) {
+        write(`dev-app: the copy does not show the Windows worker connected over verified TLS: ${live.error}. The worker is still there; `
+          + `stop it with: node ${__filename} worker-stop --port ${port}\n`);
+        return 1;
+      }
+    }
+    write(`dev-app: the Windows worker "${result.name}" (node ${result.nodeId}) is connected to the copy on port ${port}${options.tls ? ` over verified TLS at ${linkUrl}` : ''}. Its workspace `
       + `is ${result.workspace}. Stop it with: node ${__filename} worker-stop --port ${port}\n`);
     // The stand-in is only of use once the copy sees its Claude sign-in: the Plan Queue places no job before that.
     const claude = standInSeconds === null ? null : await standInSignIn(port, result.nodeId);
@@ -1378,6 +1483,7 @@ async function workerStart({ options, env, write, secretInput, buildBundle }) {
       workspace: result.workspace, folder: result.folder, codexLoginPolicy: result.codexLoginPolicy === true, remoteChecks: result.remoteChecks === true,
       ...(standInSeconds === null ? {} : { claudeStandIn: result.claudeStandIn === true, standInSeconds, claudeSignIn: claude.signIn }),
       ...(copyOn ? { copyComputer: computerName(copyOn), coordinatorAddress: address } : {}),
+      ...(options.tls ? { verifiedTls: true, coordinatorUrl: linkUrl, copyShowsNodeConnected: true } : {}),
     })}\n`);
     return 0;
   } finally {
@@ -1642,4 +1748,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { main, parse, readSecretPipe, cdpEvaluate, DATA_FOLDER };
+module.exports = { main, parse, readSecretPipe, cdpEvaluate, validCaCertificate, DATA_FOLDER };

@@ -1651,6 +1651,9 @@ function Start-Worker($seconds) {
   # A worker made with remote checks has its own test-machine config; its jobs (and their agents) inherit this, so they read
   # it and never the real profile of the PC user.
   if (Test-Path -LiteralPath "$root\remote-checks\config.json") { $env:AIO_REMOTE_CHECKS_DIR = "$root\remote-checks" }
+  # A worker made with a verified link trusts the authority of its copy, for this process and what it starts, and nothing else of this computer changes.
+  # The worker is also told to verify: a setting of this computer that turns certificate checks off is not passed on to it.
+  if (Test-Path -LiteralPath "$root\tls\ca.pem") { $env:NODE_EXTRA_CA_CERTS = "$root\tls\ca.pem"; Remove-Item -LiteralPath Env:NODE_TLS_REJECT_UNAUTHORIZED -ErrorAction SilentlyContinue }
   $process = Start-Process -FilePath "cmd.exe" -ArgumentList @("/d", "/s", "/c", "`"$workerLine`"") -WorkingDirectory $root -WindowStyle Hidden -PassThru
   $deadline = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $deadline) {
@@ -1663,6 +1666,56 @@ function Start-Worker($seconds) {
   $tail = (Get-Content -Tail 4 -LiteralPath "$root\worker.out", "$root\worker.err" -ErrorAction SilentlyContinue) -join " | "
   if ($tail.Length -gt 600) { $tail = $tail.Substring($tail.Length - 600) }
   return [pscustomobject]@{ ok = $false; reason = ("the worker did not register with the coordinator: " + $tail); process = $process }
+}
+# Proof that the worker program, in this environment, really checks the certificate of the copy: a connection to the address of the copy
+# made from Node with the authority succeeds as authorized, and the same connection without it is refused. A setting that turns
+# the check off would let the second one through, and then nothing is proved. Says why not, or nothing.
+function Test-VerifiedLink($address, $port) {
+  $node = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
+  if (-not $node) { return "Node is not installed on Windows" }
+  $probeFile = "$root\tls\probe.js"
+  $probeText = @"
+const tls = require("tls");
+const socket = tls.connect({ host: process.argv[2], port: Number(process.argv[3]) });
+let done = false;
+function finish(result) {
+  if (done) return;
+  done = true;
+  process.stdout.write(JSON.stringify(result) + "\n", function () { process.exit(0); });
+}
+socket.setTimeout(8000, function () { finish({ error: "timeout" }); });
+socket.on("secureConnect", function () { finish({ connected: true, authorized: socket.authorized === true, protocol: socket.getProtocol() }); });
+socket.on("error", function (err) { finish({ error: String(err.code || err.message).slice(0, 60) }); });
+"@
+  [IO.File]::WriteAllText($probeFile, $probeText, (New-Object Text.UTF8Encoding $false))
+  $savedCa = $env:NODE_EXTRA_CA_CERTS
+  $savedReject = $env:NODE_TLS_REJECT_UNAUTHORIZED
+  $ErrorActionPreference = "Continue"
+  try {
+    # The environment the worker will have: the authority added, no switch that turns the check off.
+    Remove-Item -LiteralPath Env:NODE_TLS_REJECT_UNAUTHORIZED -ErrorAction SilentlyContinue
+    $env:NODE_EXTRA_CA_CERTS = "$root\tls\ca.pem"
+    $with = (& $node $probeFile $address $port 2>&1 | Out-String)
+    # The same, as the setting would leave it without the authority.
+    Remove-Item -LiteralPath Env:NODE_EXTRA_CA_CERTS -ErrorAction SilentlyContinue
+    $without = (& $node $probeFile $address $port 2>&1 | Out-String)
+  } finally {
+    $ErrorActionPreference = "Stop"
+    if ($null -ne $savedCa) { $env:NODE_EXTRA_CA_CERTS = $savedCa } else { Remove-Item -LiteralPath Env:NODE_EXTRA_CA_CERTS -ErrorAction SilentlyContinue }
+    if ($null -ne $savedReject) { $env:NODE_TLS_REJECT_UNAUTHORIZED = $savedReject } else { Remove-Item -LiteralPath Env:NODE_TLS_REJECT_UNAUTHORIZED -ErrorAction SilentlyContinue }
+  }
+  try { $withResult = $with.Trim() | ConvertFrom-Json } catch { return "the certificate probe gave no usable answer" }
+  if (-not ($withResult.connected -eq $true -and $withResult.authorized -eq $true -and @("TLSv1.2", "TLSv1.3") -contains $withResult.protocol)) {
+    return ("the certificate of the copy is not verified by its authority from this computer (" + ($withResult | ConvertTo-Json -Compress) + ")")
+  }
+  try { $withoutResult = $without.Trim() | ConvertFrom-Json } catch { return "the certificate probe without the authority gave no usable answer" }
+  if ($withoutResult.connected -eq $true) { return "a connection without the authority was not refused, so this computer does not enforce the certificate check" }
+  # Only a refusal because the chain is not trusted proves the check is on. A dropped connection, a timeout or any other
+  # error would also stop the connection, and says nothing about the certificate check.
+  if ($withoutResult.error -notmatch "^(UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT|UNABLE_TO_GET_ISSUER_CERT_LOCALLY|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|CERT_UNTRUSTED)$") {
+    return ("the connection without the authority failed for a reason other than an untrusted certificate, so the certificate check is not proved (" + ($withoutResult | ConvertTo-Json -Compress) + ")")
+  }
+  return $null
 }
 function Fail($reason) {
   $gone = Stop-Fixture
@@ -1738,20 +1791,42 @@ if ($remoteHost) {
     Say ([ordered]@{ status = "failed"; reason = "the coordinator address is not a Tailscale address" }); exit 0
   }
 }
+# Verified TLS (dev-app.js worker-start --tls): the public certificate of the one-day authority of the copy, base64 of its PEM, which
+# the worker trusts for its own process only. Only for a copy on another computer, and only a single certificate that is an authority.
+$tlsCa = "$($env:AIO_WORKER_TLS_CA)"
+$wantTls = $tlsCa -ne ""
+$tlsBytes = $null
+$tlsHash = ""
+if ($wantTls) {
+  if (-not $remoteHost) { Say ([ordered]@{ status = "failed"; reason = "a verified link is only for a copy on another computer" }); exit 0 }
+  if ($tlsCa -notmatch "^[A-Za-z0-9+/=]{100,12000}$") { Say ([ordered]@{ status = "failed"; reason = "the certificate authority is not in the form expected" }); exit 0 }
+  try {
+    $tlsBytes = [Convert]::FromBase64String($tlsCa)
+    $tlsText = [Text.Encoding]::UTF8.GetString($tlsBytes)
+    if (([regex]::Matches($tlsText, "-----BEGIN ")).Count -ne 1 -or $tlsText -notmatch "^-----BEGIN CERTIFICATE-----") { throw "not one certificate" }
+    $tlsCert = New-Object Security.Cryptography.X509Certificates.X509Certificate2(,$tlsBytes)
+    $isAuthority = @($tlsCert.Extensions | Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509BasicConstraintsExtension] -and $_.CertificateAuthority }).Count -gt 0
+    if (-not $isAuthority) { throw "not an authority" }
+  } catch { Say ([ordered]@{ status = "failed"; reason = "the certificate authority sent is not one valid authority certificate" }); exit 0 }
+  $tlsHash = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($tlsBytes))).Replace("-", "")
+}
+$scheme = if ($wantTls) { "wss" } else { "ws" }
 # The fixture already running for this coordinator and registered, with the same policy, is joined; anything else of ours is replaced.
 $config = Join-Path $root "home\worker-node.json"
 if ((OwnProcesses).Count -gt 0 -and (Test-Path -LiteralPath $config)) {
   $existing = Get-Content -Raw -LiteralPath $config | ConvertFrom-Json
   $registered = (Test-Path -LiteralPath "$root\worker.out") -and (Select-String -Path "$root\worker.out" -Pattern "Registration accepted" -Quiet)
   $havePolicy = if ($existing.codexDeviceLogin -and $existing.codexDeviceLogin.enabled -eq $true) { "$($existing.codexDeviceLogin.expectedIdentity)" } else { "" }
-  $sameUrl = if ($remoteHost) { $existing.coordinatorUrl -ceq "ws://${CoordinatorHost}:$CoordinatorPort" } else { $existing.coordinatorUrl -match "^ws://[0-9.]+:$CoordinatorPort$" }
+  $sameUrl = if ($remoteHost) { $existing.coordinatorUrl -ceq "${scheme}://${CoordinatorHost}:$CoordinatorPort" } else { $existing.coordinatorUrl -match "^ws://[0-9.]+:$CoordinatorPort$" }
+  $haveTlsHash = if (Test-Path -LiteralPath "$root\tls\ca.pem") { (Get-FileHash -Algorithm SHA256 -LiteralPath "$root\tls\ca.pem").Hash } else { "" }
   $haveStandIn = ""
   if (Test-Path -LiteralPath "$root\home\bin\claude-stand-in.json") { $haveStandIn = "$((Get-Content -Raw -LiteralPath "$root\home\bin\claude-stand-in.json" | ConvertFrom-Json).workSeconds)" }
   $haveBundle = ""
   if (Test-Path -LiteralPath "$root\bundle.sha256") { $haveBundle = (Get-Content -Raw -LiteralPath "$root\bundle.sha256").Trim() }
   $haveChecks = Test-Path -LiteralPath "$root\remote-checks\config.json"
-  if ($registered -and $havePolicy -ceq $wantPolicy -and $sameUrl -and $haveStandIn -ceq $wantStandIn -and $haveBundle -ceq $bundleHash -and $haveChecks -eq $wantChecks) {
-    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks })
+  if ($registered -and $havePolicy -ceq $wantPolicy -and $sameUrl -and $haveStandIn -ceq $wantStandIn -and $haveBundle -ceq $bundleHash -and $haveChecks -eq $wantChecks -and $haveTlsHash -ieq $tlsHash `
+      -and ((-not $wantTls) -or -not (Test-VerifiedLink $CoordinatorHost $CoordinatorPort))) {
+    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $existing.coordinatorUrl })
     exit 0
   }
 }
@@ -1792,6 +1867,13 @@ if ($Bundle -ne "") {
   } catch { Fail "the worker program built from the checkout could not be unpacked" } finally { $packed.Close() }
 }
 foreach ($module in $modules.Keys) { Copy-Tree "$installed\node_modules\$module" "$root\node_modules\$module" $modules[$module] }
+if ($wantTls) {
+  # In the worker folder, so every route that removes the folder (stop, the copy stopping, the 4-hour tidy) removes it. The worker
+  # trusts it through its own process environment (Start-Worker); nothing is added to any certificate store of this computer.
+  $null = New-Item -ItemType Directory -Force -Path "$root\tls"
+  [IO.File]::WriteAllBytes("$root\tls\ca.pem", $tlsBytes)
+  $env:NODE_EXTRA_CA_CERTS = "$root\tls\ca.pem"
+}
 
 $utf8 = New-Object Text.UTF8Encoding $false
 $null = New-Item -ItemType Directory -Force -Path "$root\node_modules\electron"
@@ -1860,7 +1942,7 @@ if ($wantChecks) {
 $nodeId = [guid]::NewGuid().ToString()
 # Room for a forced parent session plus its side chat and a spare: with one slot the side chat is refused as "at capacity".
 $settings = [ordered]@{
-  nodeId = $nodeId; name = "lt-disposable-windows-worker"; coordinatorUrl = "ws://${coordinatorHost}:$CoordinatorPort"; namespace = "default"
+  nodeId = $nodeId; name = "lt-disposable-windows-worker"; coordinatorUrl = "${scheme}://${coordinatorHost}:$CoordinatorPort"; namespace = "default"
   maxConcurrentInstances = 4; workingDirectories = @("$root\work"); reconnectIntervalMs = 5000; heartbeatIntervalMs = 10000
   fileTransfer = @{ enabled = $false }; autoUpdate = @{ enabled = $false }
 }
@@ -1879,9 +1961,13 @@ $check = & $node $entry --self-check --config $config 2>&1 | Out-String
 $checkCode = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
 if ($checkCode -ne 0) { Fail ("the copied worker did not pass its own check: " + (($check -replace "\s+", " ").Trim() | Select-Object -First 1).Substring(0, [Math]::Min(500, $check.Length))) }
+if ($wantTls) {
+  $linkProblem = Test-VerifiedLink $coordinatorHost $CoordinatorPort
+  if ($linkProblem) { Fail $linkProblem }
+}
 $started = Start-Worker 60
 if ($started.ok) {
-  Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks })
+  Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $settings.coordinatorUrl })
   exit 0
 }
 Fail $started.reason
@@ -2119,7 +2205,7 @@ cmd_devapp_worker_do() {
   printf '%s\n' "$result"
 }
 
-# devapp-worker-start <port> <coordinator port> [codex sign-in account|-] [tailnet address], with the pairing token on stdin
+# devapp-worker-start <port> <coordinator port> [codex sign-in account|-] [tailnet address] [stand-in seconds|-] [linux-space|-] [tls|-], with the pairing token on stdin
 # (one line). Without an address the copy on <port> must be running here and the coordinator is always this computer's own
 # (the installed Harness's port is refused). With one, the copy runs on another computer (a Mac, which has the AI tools the
 # PC lacks) and the worker joins its coordinator at that computer's Tailscale address: nothing about the copy is checked
@@ -2132,13 +2218,18 @@ cmd_devapp_worker_do() {
 # that, because the installed worker program on this computer may predate the code that keeps it off the real sign-ins.
 # A last argument `linux-space` (dev-app.js worker-start --remote-checks) gives that worker its own test-machine config
 # naming this PC's Linux space, and a key only it holds (winworker_checks_prepare), so test runs from its jobs go there.
+# A 7th argument `tls` (dev-app.js worker-start --tls; needs the tailnet address) adds a last stdin line, the public certificate
+# of the copy's own authority: the worker joins at wss://<address>:<coordinator port> and trusts only that, in its own folder.
 cmd_devapp_worker_start() {
-  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" standin_seconds="${5:-}" checks="${6:-}" token standin bundle bundle_file dir code
+  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" standin_seconds="${5:-}" checks="${6:-}" tls="${7:-}" token standin bundle ca bundle_file dir code
   [ "$identity" != - ] || identity=
   [ "$tailnet" != - ] || tailnet=
   [ "$standin_seconds" != - ] || standin_seconds=
   [ "$checks" != - ] || checks=
+  [ "$tls" != - ] || tls=
   case "$checks" in '' | linux-space) ;; *) echo 'remote-run.sh: the remote checks option is linux-space, or - for none' >&2; exit 4 ;; esac
+  case "$tls" in '' | tls) ;; *) echo 'remote-run.sh: the verified link option is tls, or - for none' >&2; exit 4 ;; esac
+  [ -z "$tls" ] || [ -n "$tailnet" ] || { echo 'remote-run.sh: a verified link is only for a copy on another computer (give its Tailscale address)' >&2; exit 4; }
   { devapp_port_ok "$port" && devapp_port_ok "$coordinator"; } || { echo 'remote-run.sh: the ports must be numbers from 1024 to 65535' >&2; exit 4; }
   [ "$coordinator" != "$WINWORKER_PRODUCTION_COORDINATOR_PORT" ] || { echo "remote-run.sh: port $WINWORKER_PRODUCTION_COORDINATOR_PORT is the installed Harness's own" >&2; exit 4; }
   if [ -n "$identity" ]; then
@@ -2162,6 +2253,15 @@ cmd_devapp_worker_start() {
     IFS= read -r bundle
     case "$bundle" in '' | *[!A-Za-z0-9+/=]*) echo 'remote-run.sh: the worker program must be one line of base64' >&2; exit 4 ;; esac
     [ "${#bundle}" -le 16000000 ] || { echo 'remote-run.sh: the worker program is too long' >&2; exit 4; }
+  fi
+  # The last line, only with a verified link: the public certificate of the copy's own authority (base64 of one PEM certificate).
+  ca=
+  if [ -n "$tls" ]; then
+    IFS= read -r ca
+    case "$ca" in '' | *[!A-Za-z0-9+/=]*) echo 'remote-run.sh: the certificate authority must be one line of base64' >&2; exit 4 ;; esac
+    [ "${#ca}" -ge 100 ] && [ "${#ca}" -le 12000 ] || { echo 'remote-run.sh: the certificate authority is not a certificate' >&2; exit 4; }
+    printf '%s' "$ca" | base64 -d 2>/dev/null | awk '/-----BEGIN /{n++} NR == 1 && $0 != "-----BEGIN CERTIFICATE-----" {bad=1} END{exit (n == 1 && !bad) ? 0 : 1}' \
+      || { echo 'remote-run.sh: the certificate authority must be exactly one certificate' >&2; exit 4; }
   fi
   dir="$(devapp_dir "$port")"
   if [ -z "$tailnet" ] && ! { devapp_alive "$dir" && [ "$(devapp_state "$dir")" = ready ]; }; then
@@ -2202,8 +2302,10 @@ cmd_devapp_worker_start() {
   export AIO_WORKER_CLAUDE_STAND_IN_SECONDS="$standin_seconds"
   # Set (or emptied, so nothing ambient can turn it on) for the start under the lock, which makes the worker's key.
   export AIO_WORKER_CHECKS="$checks"
-  export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS${WSLENV:+:$WSLENV}"
-  unset token bundle
+  # Emptied when there is none, so nothing ambient can turn a verified link on or give the worker another authority.
+  export AIO_WORKER_TLS_CA="$ca"
+  export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_TLS_CA${WSLENV:+:$WSLENV}"
+  unset token bundle ca
   winworker_start_guarded "$port" "$coordinator" "$tailnet"
   [ -z "$bundle_file" ] || rm -f -- "$bundle_file"
   return 0

@@ -8,11 +8,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const worker = require('./disposable-worker.js') as {
-  parse(argv: string[]): { action: string; port: number; coordinatorPort: number; identity: string | null; testBrowser: boolean; chromePath: string | null };
+  parse(argv: string[]): { action: string; port: number; coordinatorPort: number; identity: string | null; testBrowser: boolean; chromePath: string | null; tailnetAddress: string | null };
   ownedPaths(data: string): Paths;
-  writeCertificates(paths: Paths): void;
-  probeVerifiedTls(port: number, caFile: string, timeoutMs?: number): Promise<boolean>;
-  buildWorkerConfig(paths: Paths, port: number, identity: string | null, nodeId?: string, chromePath?: string | null): Record<string, unknown>;
+  writeCertificates(paths: Paths, openssl?: string, address?: string | null): void;
+  listenHost(paths: Paths): string;
+  probeVerifiedTls(port: number, caFile: string, timeoutMs?: number, host?: string): Promise<boolean>;
+  buildWorkerConfig(paths: Paths, port: number, identity: string | null, nodeId?: string, chromePath?: string | null, host?: string): Record<string, unknown>;
   workerEnvironment(paths: Paths, token: string, base?: Record<string, string>): Record<string, string>;
   namesOwnConfig(command: string, config: string): boolean;
   endWorker(owner: { pid: number }, paths: Paths, deps: Record<string, unknown>): Promise<{ processGone: boolean; reason?: string }>;
@@ -20,10 +21,12 @@ const worker = require('./disposable-worker.js') as {
   removeOwned(target: string): boolean;
   stop(context: Record<string, unknown>): Promise<number>;
   start(context: Record<string, unknown>): Promise<number>;
+  prepare(context: Record<string, unknown>): Promise<number>;
+  checkLink(context: Record<string, unknown>): Promise<number>;
 };
 
 interface Paths {
-  data: string; tlsDir: string; home: string; ca: string; cert: string; key: string; config: string; owner: string; out: string; err: string;
+  data: string; tlsDir: string; home: string; ca: string; cert: string; key: string; listen: string; config: string; owner: string; out: string; err: string;
   chromeDir: string; browserOwner: string; browserProfile: string; relaySocket: string;
 }
 
@@ -77,8 +80,21 @@ describe('disposable-worker arguments', () => {
     expect(worker.parse(['start', '--port', '9500', '--coordinator-port', '4979', '--test-browser', '--chrome-path', '/tmp/aio-lt-x/chrome'])).toMatchObject({ testBrowser: true, chromePath: '/tmp/aio-lt-x/chrome' });
   });
 
+  it('takes a Tailscale address on prepare and check-link only', () => {
+    expect(worker.parse(['prepare', '--port', '9500', '--coordinator-port', '4979'])).toMatchObject({ tailnetAddress: null });
+    expect(worker.parse(['prepare', '--port', '9500', '--coordinator-port', '4979', '--tailnet-address', '100.64.0.7'])).toMatchObject({ action: 'prepare', tailnetAddress: '100.64.0.7' });
+    expect(worker.parse(['check-link', '--port', '9500', '--coordinator-port', '4979', '--tailnet-address', '100.127.255.254'])).toMatchObject({ action: 'check-link', coordinatorPort: 4979, tailnetAddress: '100.127.255.254' });
+  });
+
   it.each([
     [['bogus']],
+    [['check-link', '--port', '9500', '--coordinator-port', '4979']],
+    [['check-link', '--port', '9500', '--tailnet-address', '100.64.0.7']],
+    [['check-link', '--port', '9500', '--coordinator-port', '4878', '--tailnet-address', '100.64.0.7']],
+    [['start', '--port', '9500', '--coordinator-port', '4979', '--tailnet-address', '100.64.0.7']],
+    [['stop', '--port', '9500', '--tailnet-address', '100.64.0.7']],
+    [['prepare', '--port', '9500', '--coordinator-port', '4979', '--tailnet-address']],
+    ...['127.0.0.1', '0.0.0.0', '192.168.1.5', '100.63.255.255', '100.128.0.1', '100.64.0.256', '100.64.0.7;id', '100.064.0.7', 'localhost', ''].map(address => [['prepare', '--port', '9500', '--coordinator-port', '4979', '--tailnet-address', address]]),
     [['stop']],
     [['start', '--port', '9500']],
     [['start', '--port', '9500', '--coordinator-port', '4878']],
@@ -147,6 +163,12 @@ describe('disposable-worker configuration', () => {
     expect(config).not.toHaveProperty('browserAutomation');
   });
 
+  it('dials the address the copy listens on: the Tailscale address when prepared for one, loopback otherwise', () => {
+    const paths = worker.ownedPaths('/tmp/aio-lt-queue-abc');
+    expect(worker.buildWorkerConfig(paths, 4979, null, undefined, null, '100.64.0.7')).toMatchObject({ coordinatorUrl: 'wss://100.64.0.7:4979' });
+    expect(worker.buildWorkerConfig(paths, 4979, null)).toMatchObject({ coordinatorUrl: 'wss://127.0.0.1:4979' });
+  });
+
   it('gives a test browser its own relay and automation settings, with the config outside the default worker home', () => {
     const paths = worker.ownedPaths('/tmp/aio-lt-queue-abc');
     const config = worker.buildWorkerConfig(paths, 4979, null, undefined, '/tmp/aio-lt-queue-abc-worker/cft/chrome');
@@ -185,6 +207,66 @@ describe.skipIf(!openssl)('disposable-worker certificates', () => {
     expect(leaf.checkHost('example.org')).toBeUndefined();
     expect(ca.ca).toBe(true);
     expect(leaf.ca).toBe(false);
+  });
+
+  it('names this computer\'s Tailscale address as well as loopback when one is given, records it, and still refuses other names', () => {
+    const plain = worker.ownedPaths(freshData());
+    worker.writeCertificates(plain);
+    // What the missing control was: a certificate for loopback only cannot be verified by a worker that dials the Tailscale address.
+    expect(new X509Certificate(readFileSync(plain.cert)).checkIP('100.64.0.7')).toBeUndefined();
+    expect(existsSync(plain.listen)).toBe(false);
+    expect(worker.listenHost(plain)).toBe('127.0.0.1');
+
+    const paths = worker.ownedPaths(freshData());
+    worker.writeCertificates(paths, 'openssl', '100.64.0.7');
+    const ca = new X509Certificate(readFileSync(paths.ca));
+    const leaf = new X509Certificate(readFileSync(paths.cert));
+    expect(leaf.verify(ca.publicKey)).toBe(true);
+    expect(leaf.checkIP('100.64.0.7')).toBe('100.64.0.7');
+    expect(leaf.checkIP('127.0.0.1')).toBe('127.0.0.1');
+    expect(leaf.checkIP('100.64.0.8')).toBeUndefined();
+    expect(leaf.checkIP('192.168.1.5')).toBeUndefined();
+    expect(readdirSync(paths.tlsDir).sort()).toEqual(['ca.pem', 'listen-address', 'server.key', 'server.pem']);
+    expect(readFileSync(paths.listen, 'utf8')).toBe('100.64.0.7\n');
+    expect(worker.listenHost(paths)).toBe('100.64.0.7');
+  });
+
+  it('will not sign a certificate for an address that is not a Tailscale address, and leaves nothing behind', () => {
+    for (const address of ['192.168.1.5', '8.8.8.8', '0.0.0.0', 'example.org', '100.64.0.7,DNS:evil.example']) {
+      const paths = worker.ownedPaths(freshData());
+      expect(() => worker.writeCertificates(paths, 'openssl', address), address).toThrow(/Tailscale address/);
+      expect(existsSync(paths.tlsDir), address).toBe(false);
+    }
+  });
+
+  it('listens on loopback when the record is missing or is not a Tailscale address', () => {
+    const paths = worker.ownedPaths(freshData());
+    worker.writeCertificates(paths, 'openssl', '100.64.0.7');
+    writeFileSync(paths.listen, '192.168.1.5\n');
+    expect(worker.listenHost(paths)).toBe('127.0.0.1');
+    writeFileSync(paths.listen, '100.64.0.7\nDNS:evil.example\n');
+    expect(worker.listenHost(paths)).toBe('127.0.0.1');
+  });
+
+  it('is verified for the address it is dialled at: a certificate that does not name the address is refused though its chain verifies', async () => {
+    const dir = `/tmp/aio-lt-spec-odd-${randomBytes(5).toString('hex')}`;
+    created.push(dir);
+    mkdirSync(dir);
+    const run = (...args: string[]) => execFileSync('openssl', args, { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
+    writeFileSync(join(dir, 'ca.cnf'), '[req]\ndistinguished_name = dn\nprompt = no\nx509_extensions = ext\n[dn]\nCN = spec-ca\n[ext]\nbasicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\n');
+    writeFileSync(join(dir, 'leaf.cnf'), '[req]\ndistinguished_name = dn\nprompt = no\n[dn]\nCN = spec-leaf\n[ext]\nbasicConstraints = CA:FALSE\nextendedKeyUsage = serverAuth\nsubjectAltName = DNS:somewhere-else.example\n');
+    run('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '1', '-config', 'ca.cnf');
+    run('req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'leaf.key', '-out', 'leaf.csr', '-config', 'leaf.cnf');
+    run('x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'leaf.pem', '-days', '1', '-extfile', 'leaf.cnf', '-extensions', 'ext');
+    const server = createServer({ cert: readFileSync(join(dir, 'leaf.pem')), key: readFileSync(join(dir, 'leaf.key')) }, socket => socket.end());
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    try {
+      expect(await worker.probeVerifiedTls(port, join(dir, 'ca.pem'))).toBe(false);
+      expect(await worker.probeVerifiedTls(port, join(dir, 'ca.pem'), 5000, '127.0.0.1')).toBe(false);
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
   });
 
   it('refuses to overwrite certificates that are already there', () => {
@@ -309,6 +391,102 @@ describe('disposable-worker test browser ownership', () => {
   });
 });
 
+describe.skipIf(!openssl)('disposable-worker prepare and check-link', () => {
+  /** A stand-in for the copy's page that accepts every setting and keeps what it was asked to save. */
+  function savingCopy() {
+    const saved: Record<string, unknown>[] = [];
+    return {
+      saved,
+      cdpEvaluate: async (_port: number, expression: string) => {
+        saved.push(JSON.parse(expression.match(/Object\.entries\((\{.*\})\)/)![1]));
+        return [];
+      },
+    };
+  }
+
+  it('saves the Tailscale address as the copy\'s listen address with the address in its certificate, and says so in the receipt', async () => {
+    const paths = worker.ownedPaths(freshData());
+    const copy = savingCopy();
+    const lines: string[] = [];
+    expect(await worker.prepare({ options: { port: 9500, coordinatorPort: 4979, tailnetAddress: '100.64.0.7' }, paths, copy, write: (text: string) => lines.push(text) })).toBe(0);
+    expect(copy.saved[0]).toMatchObject({
+      remoteNodesServerPort: 4979, remoteNodesServerHost: '100.64.0.7', remoteNodesTlsMode: 'custom', remoteNodesTlsCertPath: paths.cert,
+      remoteNodesTlsKeyPath: paths.key, remoteNodesRequireTls: true, remoteNodesEnabled: true,
+    });
+    expect(new X509Certificate(readFileSync(paths.cert)).checkIP('100.64.0.7')).toBe('100.64.0.7');
+    expect(JSON.parse(lines.join('').match(/AIO_DISPOSABLE_WORKER_RECEIPT (.*)/)![1])).toMatchObject({ action: 'prepare', tailnetAddress: '100.64.0.7' });
+  });
+
+  it('without an address keeps the copy on loopback exactly as before', async () => {
+    const paths = worker.ownedPaths(freshData());
+    const copy = savingCopy();
+    const lines: string[] = [];
+    expect(await worker.prepare({ options: { port: 9500, coordinatorPort: 4979, tailnetAddress: null }, paths, copy, write: (text: string) => lines.push(text) })).toBe(0);
+    expect(copy.saved[0]).toMatchObject({ remoteNodesServerHost: '127.0.0.1' });
+    expect(existsSync(paths.listen)).toBe(false);
+    expect(JSON.parse(lines.join('').match(/AIO_DISPOSABLE_WORKER_RECEIPT (.*)/)![1])).not.toHaveProperty('tailnetAddress');
+  });
+
+  it('removes the certificates again when the copy would not save its settings', async () => {
+    const paths = worker.ownedPaths(freshData());
+    const copy = { cdpEvaluate: async () => ['remoteNodesServerHost'] };
+    await expect(worker.prepare({ options: { port: 9500, coordinatorPort: 4979, tailnetAddress: '100.64.0.7' }, paths, copy, write: () => undefined })).rejects.toThrow(/refused to save/);
+    expect(existsSync(paths.tlsDir)).toBe(false);
+  });
+
+  it('proves verified TLS at the recorded address and hands over only the public certificate of the authority', async () => {
+    const paths = worker.ownedPaths(freshData());
+    worker.writeCertificates(paths, 'openssl', '100.64.0.7');
+    const asked: unknown[][] = [];
+    const lines: string[] = [];
+    const deps = { probe: async (...args: unknown[]) => { asked.push(args); return true; } };
+    expect(await worker.checkLink({ options: { coordinatorPort: 4979, tailnetAddress: '100.64.0.7' }, paths, write: (text: string) => lines.push(text), deps })).toBe(0);
+    expect(asked).toEqual([[4979, paths.ca, undefined, '100.64.0.7']]);
+    const receipt = JSON.parse(lines.join('').match(/AIO_DISPOSABLE_WORKER_RECEIPT (.*)/)![1]);
+    expect(Object.keys(receipt).sort()).toEqual(['action', 'address', 'ca', 'coordinatorPort', 'verifiedTls']);
+    expect(receipt).toMatchObject({ action: 'check-link', address: '100.64.0.7', coordinatorPort: 4979, verifiedTls: true });
+    const pem = Buffer.from(receipt.ca, 'base64').toString('utf8');
+    expect(pem).toBe(readFileSync(paths.ca, 'utf8'));
+    expect(pem).not.toMatch(/PRIVATE KEY/);
+    expect(new X509Certificate(pem).ca).toBe(true);
+  });
+
+  it('proves it against a real server that presents the copy\'s certificate (loopback stands in for the address)', async () => {
+    const paths = worker.ownedPaths(freshData());
+    worker.writeCertificates(paths, 'openssl', '100.64.0.7');
+    const server = createServer({ cert: readFileSync(paths.cert), key: readFileSync(paths.key) }, socket => socket.end());
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    try {
+      // The certificate names the Tailscale address, so a client dialling it verifies; one dialling a name it does not carry does not.
+      expect(await worker.probeVerifiedTls(port, paths.ca, 5000, '127.0.0.1')).toBe(true);
+      expect(new X509Certificate(readFileSync(paths.cert)).checkIP('100.64.0.8')).toBeUndefined();
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+
+  it('refuses an address the copy was not prepared for, or no preparation at all, before it dials anything', async () => {
+    const paths = worker.ownedPaths(freshData());
+    const probe = async () => { throw new Error('must not dial'); };
+    await expect(worker.checkLink({ options: { coordinatorPort: 4979, tailnetAddress: '100.64.0.7' }, paths, write: () => undefined, deps: { probe } })).rejects.toThrow(/run prepare/);
+    worker.writeCertificates(paths, 'openssl', '100.64.0.7');
+    await expect(worker.checkLink({ options: { coordinatorPort: 4979, tailnetAddress: '100.64.0.8' }, paths, write: () => undefined, deps: { probe } })).rejects.toThrow(/not prepared for 100\.64\.0\.8/);
+    const plain = worker.ownedPaths(freshData());
+    worker.writeCertificates(plain);
+    await expect(worker.checkLink({ options: { coordinatorPort: 4979, tailnetAddress: '100.64.0.7' }, paths: plain, write: () => undefined, deps: { probe } })).rejects.toThrow(/not prepared for/);
+  });
+
+  it('prints no receipt and no certificate when the address does not answer verified TLS', async () => {
+    const paths = worker.ownedPaths(freshData());
+    worker.writeCertificates(paths, 'openssl', '100.64.0.7');
+    const lines: string[] = [];
+    expect(await worker.checkLink({ options: { coordinatorPort: 4979, tailnetAddress: '100.64.0.7' }, paths, write: (text: string) => lines.push(text), deps: { probe: async () => false } })).toBe(1);
+    expect(lines.join('')).toMatch(/answers TLS that the disposable certificate verifies/);
+    expect(lines.join('')).not.toContain('AIO_DISPOSABLE_WORKER_RECEIPT');
+  });
+});
+
 describe('disposable-worker start and stop together', () => {
   // Short real waits: the stand-in is this test's child, so the system needs a moment to reap it once it is killed.
   const shortWait = (ms: number) => new Promise(resolve => setTimeout(resolve, Math.min(ms, 20)));
@@ -367,6 +545,25 @@ describe('disposable-worker start and stop together', () => {
     } finally {
       delete process.env['SPEC_SECRET'];
     }
+  });
+
+  it.skipIf(!openssl)('for a copy prepared for a Tailscale address: proves the link and dials that address, not loopback', async () => {
+    const paths = worker.ownedPaths(freshData());
+    worker.writeCertificates(paths, 'openssl', '100.64.0.7');
+    const lines: string[] = [];
+    const probed: unknown[][] = [];
+    const deps = {
+      entry: standInWorker(), probe: async (...args: unknown[]) => { probed.push(args); return true; }, wait: shortWait, revokeLimitMs: 1000,
+    };
+    const options = { port: 9500, coordinatorPort: 4979, identity: null };
+    expect(await worker.start({ options, paths, copy: fakeCopy(), write: (text: string) => lines.push(text), deps })).toBe(0);
+    const receipt = JSON.parse(lines.join('').match(/AIO_DISPOSABLE_WORKER_RECEIPT (.*)/)![1]);
+    pids.push(receipt.pid);
+    expect(probed).toEqual([[4979, paths.ca, undefined, '100.64.0.7']]);
+    expect(receipt).toMatchObject({ verifiedTls: true, coordinatorUrl: 'wss://100.64.0.7:4979' });
+    expect(JSON.parse(readFileSync(paths.config, 'utf8')).coordinatorUrl).toBe('wss://100.64.0.7:4979');
+    expect(await worker.stop({ options, paths, copy: fakeCopy(), write: () => undefined, deps })).toBe(0);
+    expect(existsSync(paths.tlsDir)).toBe(false);
   });
 
   it.skipIf(!openssl)('undoes a start that fails, keeps the certificates for a retry and leaves no worker', async () => {

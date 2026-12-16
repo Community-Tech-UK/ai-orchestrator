@@ -13,17 +13,63 @@ import { createServer as createHttpServer, type Server } from 'node:http';
 
 const require = createRequire(import.meta.url);
 interface Load { load: number; cores: number; copies: number; limit: number }
-const { main, parse, readSecretPipe } = require('./dev-app.js') as {
+const { main, parse, readSecretPipe, validCaCertificate } = require('./dev-app.js') as {
+  validCaCertificate(base64: unknown): boolean;
   readSecretPipe(input: Readable & { isTTY?: boolean }, timeoutMs?: number, what?: string): Promise<Buffer>;
   main(argv: string[], options: {
     cwd?: string; env?: NodeJS.ProcessEnv; write?: (text: string) => void; commonDir?: string;
     answers?: (port: number, waitMs?: number) => Promise<boolean>; localLoad?: () => Load; secretInput?: Readable & { isTTY?: boolean };
     evaluate?: (port: number, expression: string) => Promise<unknown>; buildBundle?: (write: (text: string) => void) => Buffer | null;
   }): Promise<number>;
-  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean } };
+  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean; tls: boolean } };
 };
 
 const LIMIT = 60_000;
+/**
+ * Public certificates of a throwaway authority (no key is kept anywhere) and of a leaf it signed, for the link check's answer:
+ * a worker may be given an authority only, never a leaf.
+ */
+const AUTHORITY_PEM = `-----BEGIN CERTIFICATE-----
+MIIDBTCCAe2gAwIBAgIUMi0wOcuXwxyaPxF7aS01NhJmZTUwDQYJKoZIhvcNAQEL
+BQAwKTEnMCUGA1UEAwweYWlvLXNwZWMtcGxhY2Vob2xkZXItYXV0aG9yaXR5MCAX
+DTI2MTIxNDA2NDcxNVoYDzIxMjYxMTIwMDY0NzE1WjApMScwJQYDVQQDDB5haW8t
+c3BlYy1wbGFjZWhvbGRlci1hdXRob3JpdHkwggEiMA0GCSqGSIb3DQEBAQUAA4IB
+DwAwggEKAoIBAQDnM97Yqv3ZMCbK3kMjbQ/wC/tBcBV2TEJuLOk9WNyIRbWt2qGJ
+H2ntOEBBD0oWjwxOySdslvRaFaNVprt4EdEkqx3Edstz3/uiFI/TLApkITEaC6dW
+uSE92/HfYBYq6wbBP8OCFSBmIJDrGrX+cTo1atOKoQzRzCEtlxM077Z31RpxeQNc
+jk0dIEwZla7+r9dmPGGvqszUS55qdyI1VRieyhBIQKP27wrdIi+UWgQzS6RND0W6
+vbtzO9y55JPP2UBMDgHo0M5tMsjdJbB/dP5v2y3tlBelEyd6rz+LHna5EJP/ygG9
+I2hqfrM5IK6LBImRotef2Z+xgWrq6/eNXeMlAgMBAAGjIzAhMA8GA1UdEwEB/wQF
+MAMBAf8wDgYDVR0PAQH/BAQDAgEGMA0GCSqGSIb3DQEBCwUAA4IBAQDZ/A9dqvd+
+Fx3MSstZkFHQPZVPbVYCblKws4Gzpm+NUkoCS0sxwDtDiXoytkTlq7L3W2ik73XC
+rz/PZNPR6wDQ9SGngo5JHkM+EqI84NOnRdrvKHfQkZ7QssT5oNeImiE3Y6f/ugXi
+8o0eE90yk6ssBhVS+nnPcuo7lcY++RMdHzOoJ1VfBdsJvPIZ/9YpRlVvmPrLu5nR
+xPL0ErZ1rapeVuO+bRPUFZKDs0EQcAaBnoKr9qrIZTxWJ7l8eVYnmE09VzfRpf5N
+tDTxCwMccUTKhOXG+S4/HdCC/+YnXBu9M/2BB0XiIkq/WGLF3H5YXBtYUwH7x3BT
+KyymA7FxT+WN
+-----END CERTIFICATE-----
+`;
+const LEAF_PEM = `-----BEGIN CERTIFICATE-----
+MIIDFTCCAf2gAwIBAgIUVy2QiZckOmy71iMyyLbfEl8rzoQwDQYJKoZIhvcNAQEL
+BQAwKTEnMCUGA1UEAwweYWlvLXNwZWMtcGxhY2Vob2xkZXItYXV0aG9yaXR5MCAX
+DTI2MTIxNDA2NDcxNVoYDzIxMjYxMTIwMDY0NzE1WjAkMSIwIAYDVQQDDBlhaW8t
+c3BlYy1wbGFjZWhvbGRlci1sZWFmMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIB
+CgKCAQEAyhzA3c7zYmNumQrmXGiYgTrXnBe3kToI+HW8y3x43BBDhkbCmgOIOsRw
+AJLO83CLV7l74rWviCXJWEHBKwkt6GbllSePNzxksw7hKweXQFGkWs0G00hT61g3
+gpNvByb1YKVDcVw1EALgMLBoBRkH1XXvGbpe2fRQ6Rq5AHmLXK4GvxFZvvJGC6Gg
+CP2WfemH9KXf+DlpMza2UeeYvt5tesqz+Ah8J+21Q7qkMSW2aAj0DdTVLe3Xg8dE
+2SnOgPDDgQaKQLAdLKbxVdLUzKk4+bQoaAOx+ktHVp/Szg2jWEckkO5P3XmE4zAO
+S+Ep5aFO5KppxUY9gn+xhfPjZ69MzwIDAQABozgwNjAJBgNVHRMEAjAAMBMGA1Ud
+JQQMMAoGCCsGAQUFBwMBMBQGA1UdEQQNMAuCCWxvY2FsaG9zdDANBgkqhkiG9w0B
+AQsFAAOCAQEAtmJvFsw6GWD33GLiYQSoIRcwmjkGF0tUPbzTQ6YhVf40cXx2BhAu
+lm/09ZdcDZfp2KTq3+iSJXBiFtlZPafSJfqvn8OeU++bmMndDbRNuFbHGuK60b3s
+guejEOr95JkUJoyf/j3QnqBiJpDktoEfUNhGKX26rgwOo0eIT6cxOp+yIrvX861a
+CCdx0q/eq8phH0oIOpasP0mexP8imNu9yeHDdlNJY1UkOt7MiCtnpUnK68qTgPW6
+UrNGefFkNC4ohEd8Svh9E7QgLNV1LgWJ25vmGe5iwOzF7idml8F2FLr05qLHkQvT
+G8yAn3gP9DHU2tMO8htDYP8qO39t+e4BLA==
+-----END CERTIFICATE-----
+`;
+const AUTHORITY_B64 = Buffer.from(AUTHORITY_PEM).toString('base64');
 
 // Stopping a worker takes its key off the list of logins this computer accepts. The scripts run here for real, so they get a
 // list of their own: on the real one, test runs side by side locked every test run out of the Windows PC on 15 Dec 2026.
@@ -95,19 +141,47 @@ case "$cmd" in
   *' devapp-coordinator '*)
     if [ -f "$FAKE_DIR/coordinator-$host" ]; then cat "$FAKE_DIR/coordinator-$host"
     else echo 'AIO_REMOTE_RESULT {"status":"listening","address":"100.101.102.103"}'; fi ;;
+  # The copy's own shell: the command arrives on stdin. The disposable worker's link check answers from check-link-<host> (its
+  # exit code from check-link-code-<host>); a verified link at the address asked for, with the authority's public certificate, when
+  # there is none. Any other command runs as before.
+  *' devapp-shell '*)
+    input="$(cat)"
+    case "$input" in
+      *check-link*)
+        echo "$input" >> "$FAKE_DIR/shell.log"
+        if [ -f "$FAKE_DIR/check-link-$host" ]; then cat "$FAKE_DIR/check-link-$host"
+        else
+          address="${'$'}{input##*--tailnet-address }"
+          printf 'AIO_DISPOSABLE_WORKER_RECEIPT {"action":"check-link","address":"%s","coordinatorPort":49791,"verifiedTls":true,"ca":"%s"}\n' "$address" "$(cat "$FAKE_DIR/ca-b64")"
+        fi
+        [ -f "$FAKE_DIR/check-link-code-$host" ] && exit "$(cat "$FAKE_DIR/check-link-code-$host")"
+        exit 0 ;;
+      *) printf '%s\n' "$input" | exec bash -c "$cmd" ;;
+    esac ;;
   # The worker's answers come from worker-scenario, apart from the copy's. The token is read from stdin, as the real one is.
   *' devapp-worker-start '*)
     cat > "$FAKE_DIR/worker-token"
     case "$cmd" in *@*) policy=true ;; *) policy=false ;; esac
-    case "$cmd" in *linux-space) checks=true ;; *) checks=false ;; esac
-    # A second stdin line is the stand-in Claude, which only a stand-in worker is sent.
-    if [ "$(wc -l < "$FAKE_DIR/worker-token")" -ge 2 ]; then standin=true; else standin=false; fi
+    case "$cmd" in *linux-space | *'linux-space tls') checks=true ;; *) checks=false ;; esac
+    # A second stdin line is the stand-in Claude, which only a stand-in worker is sent; a verified link adds a last one, the authority's certificate.
+    lines="$(wc -l < "$FAKE_DIR/worker-token")"
+    tlsfields=''
     worker="$(cat "$FAKE_DIR/worker-scenario" 2>/dev/null || echo pass)"
+    case "$cmd" in *' tls')
+      lines=$((lines - 1))
+      case "$worker" in
+        tls-unreported) ;;
+        tls-wrong-url) tlsfields=',"tls":true,"tlsEnforced":true,"coordinatorUrl":"ws://100.101.102.103:49791"' ;;
+        tls-unenforced) tlsfields=',"tls":true,"coordinatorUrl":"wss://100.101.102.103:49791"' ;;
+        *) tlsfields=',"tls":true,"tlsEnforced":true,"coordinatorUrl":"wss://100.101.102.103:49791"' ;;
+      esac ;;
+    esac
+    if [ "$lines" -ge 2 ]; then standin=true; else standin=false; fi
     case "$worker" in
       lost | lost-unclean | lost-busy) exit 255 ;;
       fails) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
       fails-unclean) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":false,"folderGone":true}' ;;
-      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42,"codexLoginPolicy":'"$policy"',"claudeStandIn":'"$standin"',"remoteChecks":'"$checks"'}' ;;
+      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42,"codexLoginPolicy":'"$policy"',"claudeStandIn":'"$standin"',"remoteChecks":'"$checks$tlsfields"'}' ;;
     esac
     ;;
   *' devapp-worker-hold '*)
@@ -236,6 +310,7 @@ function setUp(config: Record<string, unknown> | null = {}, { pc = false, liveTe
   const ssh = join(fake, 'ssh');
   writeFileSync(ssh, FAKE_SSH);
   chmodSync(ssh, 0o755);
+  writeFileSync(join(fake, 'ca-b64'), AUTHORITY_B64);
   if (config) {
     const mac = { host: 'far', label: 'the test Mac', ssh, platform: 'darwin', ...config };
     writeFileSync(join(dir, 'config.json'), JSON.stringify(pc
@@ -333,6 +408,22 @@ describe('dev-app arguments', () => {
     expect(() => parse([...start, '--needs', ''])).toThrow(/comma-separated list/);
     expect(() => parse(['stop', '--port', '9877', '--needs', 'codex'])).toThrow(/doesn't take --needs/);
   });
+  it('takes --tls for worker-start only, and validates the authority it would send as one certificate that is an authority', () => {
+    const base = ['worker-start', '--port', '9444', '--coordinator-port', '49791'];
+    expect(parse(base).options.tls).toBe(false);
+    expect(parse([...base, '--tls']).options.tls).toBe(true);
+    for (const action of ['start', 'stop', 'worker-stop', 'worker-hold', 'worker-resume']) {
+      expect(() => parse([action, '--port', '9444', '--data', '/tmp/aio-lt-owned', '--tls']), action).toThrow(/doesn't take --tls/);
+    }
+    expect(validCaCertificate(AUTHORITY_B64)).toBe(true);
+    const text = (value: string) => Buffer.from(value).toString('base64');
+    for (const bad of [
+      text(LEAF_PEM), text(`${AUTHORITY_PEM}${AUTHORITY_PEM}`), text(`${AUTHORITY_PEM}-----BEGIN PRIVATE KEY-----\n${'A'.repeat(80)}\n-----END PRIVATE KEY-----\n`),
+      text(AUTHORITY_PEM.replace(/CERTIFICATE/g, 'PRIVATE KEY')), text(`junk\n${AUTHORITY_PEM}`), text('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n'),
+      '', 'not base64!', `${AUTHORITY_B64}\n`, AUTHORITY_B64.slice(0, 120), undefined, null, 42,
+    ]) expect(validCaCertificate(bad), String(bad).slice(0, 40)).toBe(false);
+  });
+
   it('takes whole hours from 1 to 168 for extend, and nothing else does', () => {
     expect(parse(['extend', '--port', '9444', '--hours', '9']).options).toMatchObject({ port: 9444, hours: 9 });
     expect(parse(['extend', '--port', '9444', '--hours', '168']).options).toMatchObject({ hours: 168 });
@@ -1515,6 +1606,149 @@ describe('dev-app Windows worker', () => {
     expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 someone@example.org 100\\.101\\.102\\.103$`, 'm'));
   }, LIMIT);
 
+  const tlsStart = (setup: Setup, port: number, workerScenario = 'pass', extra: string[] = []) =>
+    run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--tls', ...extra], { workerScenario, secretInput: tokenPipe() });
+  const linkFiles = (setup: Setup) => ({ shellLog: () => (existsSync(join(setup.fake, 'shell.log')) ? readFileSync(join(setup.fake, 'shell.log'), 'utf8') : '') });
+
+  it('with --tls: the copy proves its link first, then the PC gets the authority\'s public certificate and the worker joins over wss', async () => {
+    const { setup, port } = await copyOnMac();
+    const expressions = await fakeCopy(port);
+    const { code, output, sshLog } = await tlsStart(setup, port);
+    expect(code).toBe(0);
+    // After the Windows answer, the copy itself is asked whether it lists that node connected now.
+    expect(expressions).toHaveLength(1);
+    expect(expressions[0]).toContain(`row.id === "${WORKER_ID}"`);
+    // Order: the Tailscale address, then the proof in the copy, then the PC; the proof is asked of the copy's computer, never of the PC.
+    expect(sshLog).toMatch(new RegExp(`^far: .* devapp-coordinator ${port} 49791$[\\s\\S]*^far: .* devapp-shell ${port}$[\\s\\S]*^pc: .* devapp-worker-start ${port} 49791 - 100\\.101\\.102\\.103 - - tls$`, 'm'));
+    expect(sshLog).not.toMatch(/^pc: .* devapp-shell /m);
+    expect(linkFiles(setup).shellLog().trim()).toBe(`node scripts/remote-checks/disposable-worker.js check-link --port ${port} --coordinator-port 49791 --tailnet-address 100.101.102.103`);
+    // The token, then the certificate: both by stdin, neither in a command line or the output.
+    expect(readFileSync(join(setup.fake, 'worker-token'), 'utf8')).toBe(`${TOKEN}\n${AUTHORITY_B64}\n`);
+    expect(sshLog).not.toContain(AUTHORITY_B64);
+    expect(sshLog).not.toContain(TOKEN);
+    expect(output).not.toContain(AUTHORITY_B64);
+    expect(output).not.toContain(TOKEN);
+    expect(output).toContain('over verified TLS at wss://100.101.102.103:49791');
+    expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1]!)).toMatchObject({
+      computer: 'windows-pc', copyComputer: 'far', coordinatorAddress: '100.101.102.103', nodeId: WORKER_ID, verifiedTls: true, coordinatorUrl: 'wss://100.101.102.103:49791', copyShowsNodeConnected: true,
+    });
+  }, LIMIT);
+
+  it('with --tls and a stand-in Claude: the certificate follows the stand-in lines, and the positional arguments keep their places', async () => {
+    const { setup, port } = await copyOnMac();
+    await fakeCopy(port);
+    const { code, sshLog } = await tlsStart(setup, port, 'pass', ['--claude-stand-in', '--stand-in-seconds', '45']);
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 - 100\\.101\\.102\\.103 45 - tls$`, 'm'));
+    const lines = readFileSync(join(setup.fake, 'worker-token'), 'utf8').split('\n');
+    expect(lines[0]).toBe(TOKEN);
+    expect(lines).toHaveLength(5);
+    expect(lines[3]).toBe(AUTHORITY_B64);
+  }, LIMIT);
+
+  it('without --tls: no link check, no certificate, and no verified-link claim in the receipt', async () => {
+    const { setup, port } = await copyOnMac();
+    const { code, output, sshLog } = await worker(setup, port);
+    expect(code).toBe(0);
+    expect(sshLog).not.toContain('devapp-shell');
+    expect(readFileSync(join(setup.fake, 'worker-token'), 'utf8')).toBe(`${TOKEN}\n`);
+    const receipt = JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1]!);
+    expect(receipt).not.toHaveProperty('verifiedTls');
+    expect(receipt).not.toHaveProperty('coordinatorUrl');
+  }, LIMIT);
+
+  it('refuses --tls for a copy on the PC itself, which is reached over loopback, before any computer is asked or the token read', async () => {
+    const { setup, port } = await copyOnPc();
+    const secretInput = tokenPipe();
+    const { code, output, sshLog } = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--tls'], { secretInput });
+    expect(code).toBe(1);
+    expect(output).toContain('--tls is for a copy on the test Mac');
+    expect(sshLog).not.toContain('devapp-worker-start');
+    expect(sshLog).not.toContain('devapp-shell');
+    expect(secretInput.readableFlowing).toBeNull();
+  }, LIMIT);
+
+  it('starts nothing, reads no token and keeps no record when the copy cannot prove its link is verified TLS', async () => {
+    const { setup, port } = await copyOnMac();
+    writeFileSync(join(setup.fake, 'check-link-far'), 'disposable-worker: nothing on 100.101.102.103 port 49791 answers TLS that the disposable certificate verifies for that address\n');
+    writeFileSync(join(setup.fake, 'check-link-code-far'), '1');
+    const secretInput = tokenPipe();
+    const { code, output, sshLog } = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--tls'], { secretInput });
+    expect(code).toBe(1);
+    expect(output).toContain('the link to the copy on the test Mac is not verified TLS, so no worker was started: nothing on 100.101.102.103 port 49791 answers TLS');
+    expect(sshLog).not.toContain('devapp-worker-start');
+    expect(secretInput.readableFlowing).toBeNull();
+    expect(existsSync(join(setup.dir, 'dev-apps', `${port}.worker.json`))).toBe(false);
+  }, LIMIT);
+
+  it('trusts no answer that is not a verified receipt for this address carrying exactly one authority certificate', async () => {
+    const { setup, port } = await copyOnMac();
+    const receipt = (fields: Record<string, unknown>) => `AIO_DISPOSABLE_WORKER_RECEIPT ${JSON.stringify({ action: 'check-link', address: '100.101.102.103', coordinatorPort: 49791, verifiedTls: true, ca: AUTHORITY_B64, ...fields })}\n`;
+    const text = (value: string) => Buffer.from(value).toString('base64');
+    const answers: Array<[string, string]> = [
+      ['another address', receipt({ address: '100.101.102.104' })],
+      ['not verified', receipt({ verifiedTls: false })],
+      ['no certificate', receipt({ ca: undefined })],
+      ['a leaf, not an authority', receipt({ ca: text(LEAF_PEM) })],
+      ['a key', receipt({ ca: text(AUTHORITY_PEM.replace(/CERTIFICATE/g, 'PRIVATE KEY')) })],
+      ['two certificates', receipt({ ca: text(AUTHORITY_PEM + AUTHORITY_PEM) })],
+      ['not JSON', 'AIO_DISPOSABLE_WORKER_RECEIPT {nope\n'],
+      ['no receipt', 'disposable-worker: fine\n'],
+    ];
+    for (const [name, answer] of answers) {
+      writeFileSync(join(setup.fake, 'check-link-far'), answer);
+      const secretInput = tokenPipe();
+      const refused = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--tls'], { secretInput });
+      expect(refused.code, name).toBe(1);
+      expect(refused.output, name).toContain('is not verified TLS, so no worker was started');
+      expect(refused.sshLog, name).not.toContain('devapp-worker-start');
+      expect(secretInput.readableFlowing, name).toBeNull();
+    }
+  }, LIMIT);
+
+  it('does not call a --tls start a success unless the Windows side reports the worker joined over the wss address and proved its certificate check is enforced', async () => {
+    const { setup, port } = await copyOnMac();
+    await fakeCopy(port);
+    for (const scenario of ['tls-unreported', 'tls-wrong-url', 'tls-unenforced']) {
+      const { code, output } = await tlsStart(setup, port, scenario);
+      expect(code, scenario).toBe(1);
+      expect(output, scenario).toContain('did not report a verified link at wss://100.101.102.103:49791 that it proved it enforces');
+      expect(output, scenario).toContain('worker-stop');
+      expect(output, scenario).not.toContain('AIO_DEV_APP_WORKER_RECEIPT');
+    }
+  }, LIMIT);
+
+  it('does not call a --tls start a success when the copy does not show the worker connected now, whatever the Windows side said earlier', async () => {
+    const { setup, port } = await copyOnMac();
+    await fakeCopy(port, { live: { error: 'the node is disconnected after 30 seconds' } });
+    const { code, output } = await tlsStart(setup, port);
+    expect(code).toBe(1);
+    expect(output).toContain('the copy does not show the Windows worker connected over verified TLS: the node is disconnected after 30 seconds');
+    expect(output).toContain('worker-stop');
+    expect(output).not.toContain('AIO_DEV_APP_WORKER_RECEIPT');
+  }, LIMIT);
+
+  it('the copy-side check needs the node listed as connected and heard from recently, and says what it last saw', async () => {
+    const { setup, port } = await copyOnMac();
+    const expressions = await fakeCopy(port);
+    await tlsStart(setup, port);
+    const check = expressions.find(expression => expression.includes('node.lastHeartbeat'))!;
+    const inPage = async (answers: unknown[][]) => {
+      let asked = 0;
+      const window = { electronAPI: { remoteNodeList: async () => ({ success: true, data: answers[Math.min(asked++, answers.length - 1)] }) } };
+      // Each try waits 2 seconds in the copy; here that wait is cut to nothing.
+      const setTimeout = (resolve: () => void) => resolve();
+      return { value: await new Function('window', 'setTimeout', `return ${check}`)(window, setTimeout), asked };
+    };
+    const row = (fields: Record<string, unknown>) => ({ id: WORKER_ID, platform: 'win32', ...fields });
+    const now = Date.now();
+    expect(await inPage([[], [row({ status: 'connecting' })], [row({ status: 'connected', lastHeartbeat: now })]]))
+      .toEqual({ value: { node: { status: 'connected', platform: 'win32' } }, asked: 3 });
+    expect((await inPage([[row({ status: 'disconnected', lastHeartbeat: now })]])).value).toEqual({ error: 'the node is disconnected after 30 seconds' });
+    expect((await inPage([[row({ status: 'connected', lastHeartbeat: now - 3_600_000 })]])).value).toMatchObject({ error: expect.stringContaining('the copy last heard from the node 3600 seconds ago') });
+    expect((await inPage([[]])).value).toEqual({ error: 'the node is not listed after 30 seconds' });
+  }, LIMIT);
+
   it('starts nothing, and reads no token, when the Mac says its coordinator is not reachable from another computer', async () => {
     const { setup, port } = await copyOnMac();
     const reason = 'nothing listens on 100.101.102.103 port 49791: save the copy\'s remote nodes host as 100.101.102.103 (or 0.0.0.0)';
@@ -1667,10 +1901,12 @@ describe('dev-app Windows worker', () => {
    * Stands in for the copy's debugging port: lists one page and answers Runtime.evaluate the way the copy would, saying
    * whether the revoked node is still listed (`listed`) or that the revoke was refused (`refuse`), and answering a stand-in
    * start's wait for the worker's Claude sign-in with `signIn` (by default the stand-in's placeholder account, signed in),
-   * and its check of the piped pairing token with `pairing` (by default held, with an hour left).
+   * and its check of the piped pairing token with `pairing` (by default held, with an hour left), and the --tls start's
+   * check that the copy lists the worker's node as connected now with `live` (by default connected).
    */
   async function fakeCopy(port: number, {
     listed = false, refuse = false, signIn = STAND_IN_SIGNED_IN as unknown, pairing = { held: true, expiresAt: Date.now() + 3_600_000 } as unknown,
+    live = { node: { status: 'connected', platform: 'win32' } } as unknown,
   } = {}) {
     const expressions: string[] = [];
     const server: Server = createHttpServer((request, response) => {
@@ -1684,6 +1920,7 @@ describe('dev-app Windows worker', () => {
         expressions.push(params.expression);
         const value = params.expression.includes('capabilities.signIns') ? signIn
           : params.expression.includes('remoteNodeListPairings') ? pairing
+          : params.expression.includes('node.lastHeartbeat') ? live
           : refuse ? { error: 'the copy refused the revoke' } : { listed };
         socket.send(JSON.stringify({ id, result: { result: { type: 'object', value } } }));
       });
@@ -2484,7 +2721,8 @@ esac
         expect(sent).toContain('[string]$CoordinatorHost = "none"');
         expect(sent).toContain('$parsedHost.GetAddressBytes()[0] -ne 100 -or $parsedHost.GetAddressBytes()[1] -lt 64 -or $parsedHost.GetAddressBytes()[1] -gt 127');
         expect(sent).toContain('if ($remoteHost) { $tried = @($CoordinatorHost) }');
-        expect(sent).toContain('$existing.coordinatorUrl -ceq "ws://${CoordinatorHost}:$CoordinatorPort"');
+        expect(sent).toContain('$existing.coordinatorUrl -ceq "${scheme}://${CoordinatorHost}:$CoordinatorPort"');
+        expect(sent).toContain('$scheme = if ($wantTls) { "wss" } else { "ws" }');
       } finally {
         far.endAll();
       }

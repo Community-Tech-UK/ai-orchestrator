@@ -1,7 +1,11 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer as createNetServer } from 'node:net';
+import { createServer as createTlsServer } from 'node:tls';
+import type { AddressInfo } from 'node:net';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -29,6 +33,7 @@ while [ $# -gt 0 ]; do [ "$1" = -Action ] && action="$2"; [ "$1" = -Bundle ] && 
   printf 'stand-in=%s\\n' "$AIO_WORKER_CLAUDE_STAND_IN"
   printf 'seconds=%s\\n' "$AIO_WORKER_CLAUDE_STAND_IN_SECONDS"
   printf 'wslenv=%s\\n' "$WSLENV"
+  printf 'tls-ca=%s\\n' "$AIO_WORKER_TLS_CA"
   printf 'token-present=%s\\n' "$([ -n "$AIO_WORKER_TOKEN" ] && echo yes || echo no)"
   printf 'checks-key=%s\\n' "$AIO_WORKER_CHECKS_KEY"
   printf 'checks-hostkey=%s\\n' "$AIO_WORKER_CHECKS_HOSTKEY"
@@ -96,7 +101,7 @@ describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
     expect(calls()).toContain(`bundle-text=${PROGRAM}\n`);
     expect(calls()).not.toContain(BUNDLE_B64);
     expect(readdirSync(join(root, 'mnt', 'c', 'Temp'))).toEqual([]);
-    expect(calls()).toMatch(/wslenv=AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS\n/);
+    expect(calls()).toMatch(/wslenv=AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_TLS_CA\n/);
     expect(ran.stdout + ran.stderr).not.toContain('placeholder-token');
     expect(ran.stdout + ran.stderr).not.toContain(STAND_IN_B64);
   });
@@ -149,6 +154,78 @@ describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
     const ran = run(['devapp-worker-start', '9500', '4878', '-', '100.64.0.7', '30'], `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n`);
     expect(ran.status).toBe(4);
     expect(calls()).toBe('');
+  });
+});
+
+const CERTIFICATE_PEM = `-----BEGIN CERTIFICATE-----\n${'MIIBplaceholderplaceholderplaceholderplaceholderplaceholderplaceholder'}\n${'MIIBplaceholderplaceholderplaceholderplaceholderplaceholderplaceholder'}\n-----END CERTIFICATE-----\n`;
+const CA_B64 = Buffer.from(CERTIFICATE_PEM).toString('base64');
+const b64 = (text: string) => Buffer.from(text).toString('base64');
+
+describe('remote-run.sh devapp-worker-start with a verified link (tls)', () => {
+  const start = (m: ReturnType<typeof machine>, input: string, args = ['9500', '49791', '-', '100.64.0.7', '-', '-', 'tls'], extraEnv: Record<string, string> = {}) =>
+    m.run(['devapp-worker-start', ...args], input, extraEnv);
+
+  it('hands the authority\'s public certificate to the Windows side by environment, beside the token, never as an argument', () => {
+    const m = machine();
+    const ran = start(m, `placeholder-token\n${CA_B64}\n`);
+    expect(ran.status).toBe(0);
+    expect(resultOf(ran.stdout)).toMatchObject({ status: 'ready', nodeId: NODE_ID });
+    expect(m.calls()).toContain(`tls-ca=${CA_B64}\n`);
+    expect(m.calls()).toContain('token-present=yes\n');
+    expect(m.calls()).toMatch(/wslenv=AIO_WORKER_TOKEN:[A-Z_:]*:AIO_WORKER_TLS_CA\n/);
+    // The certificate is public, but it still never reaches a command line or the answer.
+    expect(readdirSync(join(m.root, 'mnt', 'c', 'Temp'))).toEqual([]);
+    expect(ran.stdout + ran.stderr).not.toContain(CA_B64);
+    expect(ran.stdout + ran.stderr).not.toContain('placeholder-token');
+  });
+
+  it('reads the certificate after the stand-in lines when there is a stand-in, and as the second line when there is none', () => {
+    const withStandIn = machine();
+    const ranStandIn = start(withStandIn, `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n${CA_B64}\n`, ['9500', '49791', '-', '100.64.0.7', '45', '-', 'tls']);
+    expect(ranStandIn.status).toBe(0);
+    expect(withStandIn.calls()).toContain(`tls-ca=${CA_B64}\n`);
+    expect(withStandIn.calls()).toContain(`stand-in=${STAND_IN_B64}\n`);
+    expect(withStandIn.calls()).toContain('seconds=45\n');
+  });
+
+  it('gives the Windows side no certificate without tls, whatever the environment of the caller holds', () => {
+    const m = machine();
+    const ran = start(m, 'placeholder-token\n', ['9500', '49791', '-', '100.64.0.7'], { AIO_WORKER_TLS_CA: CA_B64 });
+    expect(ran.status).toBe(0);
+    expect(m.calls()).toContain('tls-ca=\n');
+    const dash = machine();
+    start(dash, 'placeholder-token\n', ['9500', '49791', '-', '100.64.0.7', '-', '-', '-'], { AIO_WORKER_TLS_CA: CA_B64 });
+    expect(dash.calls()).toContain('tls-ca=\n');
+  });
+
+  it('refuses, before the Windows side is asked anything, a link for a copy on this computer, an unknown option, or a certificate that is missing or not exactly one certificate', () => {
+    const cases: Array<[string, string, string[]?]> = [
+      ['no address', `placeholder-token\n${CA_B64}\n`, ['9500', '49791', '-', '-', '-', '-', 'tls']],
+      ['unknown option', `placeholder-token\n${CA_B64}\n`, ['9500', '49791', '-', '100.64.0.7', '-', '-', 'yes']],
+      ['no line', 'placeholder-token\n'],
+      ['empty line', 'placeholder-token\n\n'],
+      ['not base64', 'placeholder-token\nnot base64!\n'],
+      ['too short', `placeholder-token\n${b64('-----BEGIN CERTIFICATE-----\n')}\n`],
+      ['too long', `placeholder-token\n${'A'.repeat(12_001)}\n`],
+      ['a private key', `placeholder-token\n${b64(CERTIFICATE_PEM.replace(/CERTIFICATE/g, 'PRIVATE KEY'))}\n`],
+      ['a key after the certificate', `placeholder-token\n${b64(`${CERTIFICATE_PEM}-----BEGIN PRIVATE KEY-----\n${'A'.repeat(80)}\n-----END PRIVATE KEY-----\n`)}\n`],
+      ['two certificates', `placeholder-token\n${b64(CERTIFICATE_PEM + CERTIFICATE_PEM)}\n`],
+      ['text before the certificate', `placeholder-token\n${b64(`junk\n${CERTIFICATE_PEM}`)}\n`],
+    ];
+    for (const [name, input, args] of cases) {
+      const m = machine();
+      const ran = start(m, input, args);
+      expect(ran.status, name).toBe(4);
+      expect(ran.stderr, name).toMatch(/certificate authority|verified link/);
+      expect(m.calls(), name).toBe('');
+    }
+  });
+
+  it('still refuses the installed Harness\'s coordinator port with a verified link', () => {
+    const m = machine();
+    const ran = start(m, `placeholder-token\n${CA_B64}\n`, ['9500', '4878', '-', '100.64.0.7', '-', '-', 'tls']);
+    expect(ran.status).toBe(4);
+    expect(m.calls()).toBe('');
   });
 });
 
@@ -355,6 +432,33 @@ describe('the Windows worker script text', () => {
     expect(script).toMatch(/standInSeconds -notmatch "\^\[1-9\]\[0-9\]\{0,3\}\$"/);
   });
 
+  it('joins over wss with the copy\'s authority kept in the worker\'s own folder and trusted by its process only, changing no store of the computer', () => {
+    // Everything it reads from the Linux side is checked again here: one valid authority certificate, base64, for a copy on another computer.
+    expect(script).toContain('$tlsCa -notmatch "^[A-Za-z0-9+/=]{100,12000}$"');
+    expect(script).toContain('$tlsText -notmatch "^-----BEGIN CERTIFICATE-----"');
+    expect(script).toContain('([regex]::Matches($tlsText, "-----BEGIN ")).Count -ne 1');
+    expect(script).toContain('X509BasicConstraintsExtension');
+    expect(script).toContain('a verified link is only for a copy on another computer');
+    // The scheme follows the request, and the config and the answer say what was joined.
+    expect(script).toContain('$scheme = if ($wantTls) { "wss" } else { "ws" }');
+    expect(script).toContain('coordinatorUrl = "${scheme}://${coordinatorHost}:$CoordinatorPort"');
+    expect(script).toContain('tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $settings.coordinatorUrl');
+    // The authority sits under the worker folder (every removal route takes it) and is trusted through the worker process environment alone.
+    expect(script).toContain('[IO.File]::WriteAllBytes("$root\\tls\\ca.pem", $tlsBytes)');
+    expect(script.match(/\$env:NODE_EXTRA_CA_CERTS = "\$root\\tls\\ca\.pem"/g)).toHaveLength(3);
+    // The worker never inherits a setting that turns the certificate check off, and the start proves the check holds before it starts the worker.
+    expect(script).toContain('Remove-Item -LiteralPath Env:NODE_TLS_REJECT_UNAUTHORIZED');
+    expect(script).toContain('$linkProblem = Test-VerifiedLink $coordinatorHost $CoordinatorPort');
+    expect(script).toContain('a connection without the authority was not refused, so this computer does not enforce the certificate check');
+    // A worker already running is joined only when that proof holds again now.
+    expect(script).toContain('-not (Test-VerifiedLink $CoordinatorHost $CoordinatorPort)');
+    // A running worker is joined only when its scheme and its authority are the ones asked for.
+    expect(script).toContain('"${scheme}://${CoordinatorHost}:$CoordinatorPort"');
+    expect(script).toContain('$haveTlsHash -ieq $tlsHash');
+    // No certificate store of this computer, and no machine-wide setting, is ever touched.
+    expect(script).not.toMatch(/Import-Certificate|certutil|X509Store|Cert:\\|LocalMachine|SetEnvironmentVariable|\[Environment\]::Set/i);
+  });
+
   it('finds the installed worker under either task name Harness gives it, never an update task', () => {
     // scripts/windows/worker-home.ps1: the default home keeps the plain name, any other home adds 8 hex digits.
     const pattern = /\$_\.TaskName -cmatch "([^"]+)"/.exec(script)![1]!;
@@ -364,6 +468,53 @@ describe('the Windows worker script text', () => {
     expect(names.test('AI Orchestrator Worker Update')).toBe(false);
     expect(names.test('AI Orchestrator Worker cf69a5d1 Update')).toBe(false);
     expect(names.test('AI Orchestrator Remote Worker')).toBe(false);
+  });
+
+  // The Node program the certificate proof runs on Windows and the errors it accepts as "the certificate was refused": run here with
+  // this computer's Node, so a dropped connection is shown not to count as proof (it once did, and passed a worker that skips the check).
+  const hasLocalOpenssl = spawnSync('openssl', ['version'], { stdio: 'ignore' }).status === 0;
+  describe.skipIf(!hasLocalOpenssl)('the certificate proof without the authority', () => {
+    const probeJs = /\$probeText = @"\n([\s\S]*?)\n"@/.exec(script)![1]!;
+    const accepted = new RegExp(/\$withoutResult\.error -notmatch "([^"]+)"/.exec(script)![1]!);
+
+    async function answerOf(onConnection: 'untrusted-certificate' | 'drop'): Promise<{ error?: string; connected?: boolean }> {
+      const dir = mkdtempSync(join(tmpdir(), 'winworker-probe-'));
+      dirs.push(dir);
+      spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'k.pem', '-out', 'c.pem', '-days', '1', '-subj', '/CN=localhost'], { cwd: dir, stdio: 'ignore' });
+      writeFileSync(join(dir, 'probe.js'), probeJs);
+      const server = onConnection === 'drop'
+        ? createNetServer(socket => socket.destroy())
+        : createTlsServer({ key: readFileSync(join(dir, 'k.pem')), cert: readFileSync(join(dir, 'c.pem')) }, socket => socket.end());
+      server.on('tlsClientError', () => undefined);
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const env = { ...process.env };
+        delete env['NODE_EXTRA_CA_CERTS'];
+        delete env['NODE_TLS_REJECT_UNAUTHORIZED'];
+        // Asynchronous: this process is the server, and a blocking spawn would leave it unable to answer.
+        const child = spawn(process.execPath, [join(dir, 'probe.js'), '127.0.0.1', String((server.address() as AddressInfo).port)], { env, stdio: ['ignore', 'pipe', 'ignore'] });
+        let text = '';
+        child.stdout.on('data', chunk => { text += String(chunk); });
+        await new Promise(done => child.on('close', done));
+        return JSON.parse(text.trim());
+      } finally {
+        server.close();
+      }
+    }
+
+    it('counts a certificate the computer does not trust as proof the check is on', async () => {
+      const answer = await answerOf('untrusted-certificate');
+      expect(answer.connected).toBeUndefined();
+      expect(answer.error).toMatch(accepted);
+    });
+
+    it('does not count a dropped connection as proof, and says so', async () => {
+      const answer = await answerOf('drop');
+      expect(answer.connected).toBeUndefined();
+      expect(answer.error).toBeTruthy();
+      expect(answer.error).not.toMatch(accepted);
+      expect(script).toContain('failed for a reason other than an untrusted certificate, so the certificate check is not proved');
+    });
   });
 
   const REAL_POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
@@ -384,5 +535,110 @@ describe('the Windows worker script text', () => {
     } finally {
       rmSync(join(here, name), { force: true });
     }
+  });
+
+  // Runs only the authority check of the worker script under the real PowerShell, where there is one (the PC's Linux space).
+  const hasOpenssl = spawnSync('openssl', ['version'], { stdio: 'ignore' }).status === 0;
+  describe.skipIf(!existsSync(REAL_POWERSHELL) || !hasOpenssl)('the authority check under the real PowerShell', () => {
+    const temp = existsSync(REAL_POWERSHELL) ? spawnSync(REAL_POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', '[IO.Path]::GetTempPath()'], { encoding: 'utf8', input: '' }).stdout.trim() : '';
+    const here = temp ? `/mnt/${temp[0]!.toLowerCase()}/${temp.slice(3).replace(/\\/g, '/')}` : '';
+    const from = script.indexOf('$tlsCa = "$($env:AIO_WORKER_TLS_CA)"');
+    const to = script.indexOf('\n', script.indexOf('$scheme = if ($wantTls)'));
+    const block = script.slice(from, to);
+
+    function certificates() {
+      const dir = mkdtempSync(join(tmpdir(), 'winworker-ca-'));
+      dirs.push(dir);
+      const openssl = (...args: string[]) => spawnSync('openssl', args, { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
+      writeFileSync(join(dir, 'ca.cnf'), '[req]\ndistinguished_name = dn\nprompt = no\nx509_extensions = ext\n[dn]\nCN = spec-authority\n[ext]\nbasicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\n');
+      writeFileSync(join(dir, 'leaf.cnf'), '[req]\ndistinguished_name = dn\nprompt = no\n[dn]\nCN = spec-leaf\n[ext]\nbasicConstraints = CA:FALSE\nsubjectAltName = DNS:localhost,IP:127.0.0.1\n');
+      openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '1', '-config', 'ca.cnf');
+      openssl('req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'leaf.key', '-out', 'leaf.csr', '-config', 'leaf.cnf');
+      openssl('x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'leaf.pem', '-days', '1', '-extfile', 'leaf.cnf', '-extensions', 'ext');
+      return { authority: readFileSync(join(dir, 'ca.pem'), 'utf8'), leaf: readFileSync(join(dir, 'leaf.pem'), 'utf8'), key: readFileSync(join(dir, 'leaf.key'), 'utf8') };
+    }
+
+    function check(ca: string): string {
+      const name = `aio-tlscheck-${process.pid}.ps1`;
+      writeFileSync(join(here, name), `$ErrorActionPreference = "Stop"\nfunction Say($result) { Write-Output ("RESULT " + ($result | ConvertTo-Json -Compress)) }\n$remoteHost = $true\n${block}\nWrite-Output ("OK " + $wantTls + " " + $scheme + " " + $tlsHash)\n`);
+      try {
+        const ran = spawnSync(REAL_POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${temp}${name}`], {
+          encoding: 'utf8', input: '', env: { ...process.env, AIO_WORKER_TLS_CA: ca, WSLENV: 'AIO_WORKER_TLS_CA' },
+        });
+        return ran.stdout.replace(/\r/g, '').trim();
+      } finally {
+        rmSync(join(here, name), { force: true });
+      }
+    }
+
+    it('accepts one authority certificate and hashes it, and asks for nothing without one', () => {
+      const { authority } = certificates();
+      const hash = createHash('sha256').update(authority).digest('hex').toUpperCase();
+      expect(check(Buffer.from(authority).toString('base64'))).toBe(`OK True wss ${hash}`);
+      expect(check('')).toBe('OK False ws');
+    });
+
+    it('refuses a certificate that is not an authority, two certificates, and anything with a key in it', () => {
+      const { authority, leaf } = certificates();
+      const failed = 'RESULT {"status":"failed","reason":"the certificate authority sent is not one valid authority certificate"}';
+      expect(check(Buffer.from(leaf).toString('base64'))).toBe(failed);
+      expect(check(Buffer.from(authority + authority).toString('base64'))).toBe(failed);
+      expect(check(Buffer.from(`${authority}-----BEGIN PRIVATE KEY-----\n${'A'.repeat(80)}\n-----END PRIVATE KEY-----\n`).toString('base64'))).toBe(failed);
+      expect(check(Buffer.from(`junk\n${authority}`).toString('base64'))).toBe(failed);
+      expect(check(Buffer.from('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n'.repeat(3)).toString('base64'))).toMatch(/^RESULT \{"status":"failed"/);
+    });
+
+    // The proof that the worker's environment really enforces the certificate check, against a TLS server of this space that the PC's Node dials.
+    const probeFrom = script.indexOf('function Test-VerifiedLink');
+    const probeBlock = script.slice(probeFrom, script.indexOf('function Fail($reason)'));
+
+    async function probe(serverCert: { leaf: string; key: string }, trusted: string, env: Record<string, string> = {}): Promise<string> {
+      const server = createTlsServer({ key: serverCert.key, cert: serverCert.leaf });
+      server.on('tlsClientError', () => undefined);
+      server.on('secureConnection', socket => socket.end());
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+      const folder = `aio-tlsprobe-${process.pid}`;
+      mkdirSync(join(here, folder, 'tls'), { recursive: true });
+      writeFileSync(join(here, folder, 'tls', 'ca.pem'), trusted);
+      const name = `aio-tlsprobe-${process.pid}.ps1`;
+      writeFileSync(join(here, name), `$ErrorActionPreference = "Stop"\n$root = "${temp}${folder}"\n${probeBlock}\n$problem = Test-VerifiedLink "127.0.0.1" ${(server.address() as AddressInfo).port}\nWrite-Output ("PROBLEM " + $problem)\nWrite-Output ("REJECT " + $env:NODE_TLS_REJECT_UNAUTHORIZED)\n`);
+      const dial = () => new Promise<string>((done) => {
+        const child = spawn(REAL_POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${temp}${name}`], {
+          env: { ...process.env, ...env, WSLENV: Object.keys(env).join(':') }, stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        let text = '';
+        child.stdout.on('data', chunk => { text += String(chunk); });
+        child.on('close', () => done(text.replace(/\r/g, '').trim()));
+      });
+      try {
+        // Windows reaches a port this space has only just opened through a relay that can lag behind: a refused
+        // connection says nothing about the certificate check, so dial again until the server is reachable.
+        let out = await dial();
+        for (let attempt = 0; attempt < 8 && out.includes('ECONNREFUSED'); attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          out = await dial();
+        }
+        return out;
+      } finally {
+        server.close();
+        rmSync(join(here, name), { force: true });
+        rmSync(join(here, folder), { recursive: true, force: true });
+      }
+    }
+
+    it('proves the check is enforced: the authority verifies the server, the same connection without it is refused, even when the computer says to skip checks', async () => {
+      const made = certificates();
+      // The setting that turns checks off is on in the environment this runs in: the start must still prove the worker is not under it.
+      const out = await probe(made, made.authority, { NODE_TLS_REJECT_UNAUTHORIZED: '0' });
+      expect(out).toBe('PROBLEM \nREJECT 0');
+    }, 60_000);
+
+    it('says so when the authority does not verify the server, and when it was another authority', async () => {
+      const made = certificates();
+      const other = certificates();
+      const out = await probe(made, other.authority);
+      expect(out).toMatch(/^PROBLEM the certificate of the copy is not verified by its authority from this computer \(/);
+      expect(out).not.toContain('ECONNREFUSED');
+    }, 60_000);
   });
 });

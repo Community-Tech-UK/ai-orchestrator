@@ -11,12 +11,19 @@
  *
  *   node scripts/remote-checks/dev-app.js shell --port <p> 'node scripts/remote-checks/disposable-worker.js <action> ...'
  *
- *   prepare --port <p> --coordinator-port <n>
+ *   prepare --port <p> --coordinator-port <n> [--tailnet-address <100.64.0.0/10 address>]
  *       Makes the certificates and saves the copy's remote-node settings (on, loopback, <n>, custom TLS). The copy reads
  *       them at start: stop it and start it again with the same --data, then run `npm run build:worker-agent` in it.
+ *       With --tailnet-address (this computer's own Tailscale address) the server certificate also names that address and
+ *       the copy listens on it instead of loopback, so a worker on another computer (the Windows PC, through
+ *       `dev-app.js worker-start --tls`) can verify the link. Nothing else changes: no trust is given to this computer.
  *   start --port <p> --coordinator-port <n> [--codex-login-identity <email>]
  *       Proves the copy's server answers verified TLS, issues a pairing token in the copy, starts the worker, waits for
  *       it to be connected and prints a receipt. The token goes from the copy to the worker's environment and nowhere else.
+ *   check-link --port <p> --coordinator-port <n> --tailnet-address <address>
+ *       For a copy prepared with --tailnet-address: proves the copy's server answers TLS that the certificate authority
+ *       verifies for that address and prints its public certificate (the receipt's `ca`), which is all a worker on
+ *       another computer needs to trust. Refused for any address but the one prepare recorded.
  *   stop --port <p>
  *       Stops the worker (only after its command line names its own config) and its test browser (only after its command
  *       line names its own profile), revokes its node in the copy and removes the worker's folder (Chrome for Testing
@@ -34,6 +41,8 @@ const { execFileSync, spawn } = require('child_process');
 const OWNED_DATA = /^\/tmp\/aio-lt-[A-Za-z0-9._-]{1,80}$/;
 const PLAIN_EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,24}$/;
 const LOOPBACK = '127.0.0.1';
+/** The range Tailscale gives its machines (the same pattern as dev-app.js): a worker on another computer is only ever pointed at one. */
+const TAILNET_ADDRESS = /^100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$/;
 const REGISTERED_LINE = 'Registration accepted';
 const START_LIMIT_MS = 60_000;
 const REVOKE_LIMIT_MS = 60_000;
@@ -52,8 +61,8 @@ function isPort(value) {
 /** The arguments of one action; throws a UsageError naming what is wrong. */
 function parse(argv) {
   const [action, ...rest] = argv;
-  if (!['prepare', 'start', 'stop'].includes(action)) throw new UsageError('the action is prepare, start or stop');
-  const options = { action, port: 0, coordinatorPort: 0, identity: null, testBrowser: false, chromePath: null };
+  if (!['prepare', 'start', 'stop', 'check-link'].includes(action)) throw new UsageError('the action is prepare, start, check-link or stop');
+  const options = { action, port: 0, coordinatorPort: 0, identity: null, testBrowser: false, chromePath: null, tailnetAddress: null };
   for (let index = 0; index < rest.length; index += 1) {
     const flag = rest[index];
     if (flag === '--test-browser' && action === 'start') {
@@ -63,6 +72,10 @@ function parse(argv) {
     const value = rest[index + 1];
     if (flag === '--port') options.port = Number(value);
     else if (flag === '--coordinator-port' && action !== 'stop') options.coordinatorPort = Number(value);
+    else if (flag === '--tailnet-address' && (action === 'prepare' || action === 'check-link')) {
+      if (!TAILNET_ADDRESS.test(value ?? '')) throw new UsageError('--tailnet-address takes one Tailscale address (100.64.0.0/10)');
+      options.tailnetAddress = value;
+    }
     else if (flag === '--codex-login-identity' && action === 'start') {
       if (!PLAIN_EMAIL.test(value ?? '')) throw new UsageError('--codex-login-identity takes one plain email address');
       options.identity = value;
@@ -75,6 +88,7 @@ function parse(argv) {
   if (!Number.isInteger(options.port) || options.port < 1024 || options.port > 65535) throw new UsageError('--port takes the copy\'s debugging port');
   if (action !== 'stop' && !isPort(options.coordinatorPort)) throw new UsageError('--coordinator-port takes a free port from 1024 up, not 4878 (the installed Harness\'s)');
   if (options.chromePath && !options.testBrowser) throw new UsageError('--chrome-path only goes with --test-browser');
+  if (action === 'check-link' && !options.tailnetAddress) throw new UsageError('check-link needs --tailnet-address');
   return options;
 }
 
@@ -88,6 +102,8 @@ function ownedPaths(data) {
   return {
     data, tlsDir, home,
     ca: path.join(tlsDir, 'ca.pem'), cert: path.join(tlsDir, 'server.pem'), key: path.join(tlsDir, 'server.key'),
+    // Present only for a copy prepared with --tailnet-address: the one address besides loopback the certificate names.
+    listen: path.join(tlsDir, 'listen-address'),
     config: path.join(home, 'worker-node.json'), owner: path.join(home, OWNER_FILE),
     out: path.join(home, 'worker.out'), err: path.join(home, 'worker.err'),
     // The worker's own test browser: its folder, profile and owner record sit under the worker's home (src/worker-agent/worker-home.ts).
@@ -110,11 +126,12 @@ function removeOwned(target) {
 }
 
 /**
- * A throwaway authority and a server certificate for the loopback address, one day long. The authority's key is deleted
- * as soon as it has signed, so nothing can mint another certificate under it. Plain openssl configuration files, which
- * the LibreSSL on a Mac and OpenSSL on Linux both read.
+ * A throwaway authority and a server certificate for the loopback address (and `address`, this computer's own Tailscale
+ * address, when one is given), one day long. The authority's key is deleted as soon as it has signed, so nothing can mint
+ * another certificate under it. Plain openssl configuration files, which the LibreSSL on a Mac and OpenSSL on Linux both read.
  */
-function writeCertificates(paths, openssl = 'openssl') {
+function writeCertificates(paths, openssl = 'openssl', address = null) {
+  if (address !== null && !TAILNET_ADDRESS.test(address)) throw new UsageError('the certificate may only name a Tailscale address');
   if (lstatOrNull(paths.tlsDir)) throw new UsageError(`${paths.tlsDir} is already there: run stop first`);
   fs.mkdirSync(paths.tlsDir, { mode: 0o700 });
   const run = (args) => execFileSync(openssl, args, { cwd: paths.tlsDir, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -125,7 +142,7 @@ function writeCertificates(paths, openssl = 'openssl') {
   fs.writeFileSync(path.join(paths.tlsDir, 'server.cnf'), [
     '[req]', 'distinguished_name = dn', 'prompt = no', '[dn]', 'CN = aio-lt-disposable-coordinator',
     '[ext]', 'basicConstraints = CA:FALSE', 'keyUsage = critical,digitalSignature,keyEncipherment', 'extendedKeyUsage = serverAuth',
-    `subjectAltName = DNS:localhost,IP:${LOOPBACK}`, '',
+    `subjectAltName = DNS:localhost,IP:${LOOPBACK}${address ? `,IP:${address}` : ''}`, '',
   ].join('\n'));
   try {
     run(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '1', '-config', 'ca.cnf']);
@@ -137,23 +154,31 @@ function writeCertificates(paths, openssl = 'openssl') {
   }
   for (const name of ['ca.key', 'ca.srl', 'ca.cnf', 'server.cnf', 'server.csr']) fs.rmSync(path.join(paths.tlsDir, name), { force: true });
   fs.chmodSync(paths.key, 0o600);
+  if (address) fs.writeFileSync(paths.listen, `${address}\n`, { mode: 0o600 });
 }
 
-/** Whether `port` answers TLS that `caFile` verifies for the loopback address. */
-function probeVerifiedTls(port, caFile, timeoutMs = 5_000) {
+/** The address the copy's server listens on and the worker dials: the recorded Tailscale address, else loopback. */
+function listenHost(paths) {
+  let recorded = '';
+  try { recorded = fs.readFileSync(paths.listen, 'utf8').trim(); } catch { /* prepared for loopback only */ }
+  return TAILNET_ADDRESS.test(recorded) ? recorded : LOOPBACK;
+}
+
+/** Whether `port` on `host` answers TLS that `caFile` verifies for that address (the chain and the address in the certificate). */
+function probeVerifiedTls(port, caFile, timeoutMs = 5_000, host = LOOPBACK) {
   return new Promise((resolve) => {
     let settled = false;
     const done = (value) => { if (!settled) { settled = true; socket.destroy(); resolve(value); } };
-    const socket = tls.connect({ host: LOOPBACK, port, ca: fs.readFileSync(caFile), rejectUnauthorized: false }, () => done(socket.authorized === true));
+    const socket = tls.connect({ host, port, ca: fs.readFileSync(caFile), rejectUnauthorized: false }, () => done(socket.authorized === true));
     socket.setTimeout(timeoutMs, () => done(false));
     socket.on('error', () => done(false));
   });
 }
 
 /** The worker's own config: its own node id, one workspace in its folder, the encrypted address. */
-function buildWorkerConfig(paths, coordinatorPort, identity, nodeId = crypto.randomUUID(), chromePath = null) {
+function buildWorkerConfig(paths, coordinatorPort, identity, nodeId = crypto.randomUUID(), chromePath = null, host = LOOPBACK) {
   return {
-    nodeId, name: NODE_NAME, coordinatorUrl: `wss://${LOOPBACK}:${coordinatorPort}`, namespace: 'default',
+    nodeId, name: NODE_NAME, coordinatorUrl: `wss://${host}:${coordinatorPort}`, namespace: 'default',
     maxConcurrentInstances: 2, workingDirectories: [path.join(paths.home, 'work')],
     reconnectIntervalMs: 5000, heartbeatIntervalMs: 10000, fileTransfer: { enabled: false }, autoUpdate: { enabled: false },
     // Worker-local only; the coordinator cannot set it. It names the one account the worker's Codex login may end up on.
@@ -186,9 +211,9 @@ async function evaluateInCopy(copy, port, expression, timeoutMs = 20_000) {
   return copy.cdpEvaluate(port, expression, timeoutMs);
 }
 
-async function saveCopySettings(copy, port, paths, coordinatorPort) {
+async function saveCopySettings(copy, port, paths, coordinatorPort, host = LOOPBACK) {
   const settings = {
-    remoteNodesServerPort: coordinatorPort, remoteNodesServerHost: LOOPBACK, remoteNodesTlsMode: 'custom',
+    remoteNodesServerPort: coordinatorPort, remoteNodesServerHost: host, remoteNodesTlsMode: 'custom',
     remoteNodesTlsCertPath: paths.cert, remoteNodesTlsKeyPath: paths.key, remoteNodesRequireTls: true, remoteNodesEnabled: true,
   };
   const failed = await evaluateInCopy(copy, port, `(async () => {
@@ -384,8 +409,9 @@ async function start({ options, paths, copy, write, deps = {} }) {
     if ((deps.platform ?? process.platform) === 'win32') throw new UsageError('a test-owned browser is refused on Windows (its native-host registry is machine-wide); use the test Mac');
     if (paths.relaySocket.length > MAX_SOCKET_PATH) throw new UsageError(`the data folder name is too long: the worker's relay socket would be ${paths.relaySocket.length} bytes (limit ${MAX_SOCKET_PATH}). Use a shorter /tmp/aio-lt- name`);
   }
-  if (!await (deps.probe ?? probeVerifiedTls)(options.coordinatorPort, paths.ca)) {
-    throw new Error(`nothing on port ${options.coordinatorPort} answers TLS that the disposable certificate verifies: stop and start the copy with the same --data after prepare`);
+  const host = listenHost(paths);
+  if (!await (deps.probe ?? probeVerifiedTls)(options.coordinatorPort, paths.ca, undefined, host)) {
+    throw new Error(`nothing on ${host} port ${options.coordinatorPort} answers TLS that the disposable certificate verifies: stop and start the copy with the same --data after prepare`);
   }
   fs.mkdirSync(path.join(paths.home, 'work'), { recursive: true, mode: 0o700 });
   let owner = null;
@@ -395,7 +421,7 @@ async function start({ options, paths, copy, write, deps = {} }) {
       chromePath = options.chromePath ?? (deps.installChrome ?? installChromeForTesting)(paths.chromeDir);
       if (typeof chromePath !== 'string' || !path.isAbsolute(chromePath)) throw new Error('no absolute path to a test browser was found');
     }
-    const config = buildWorkerConfig(paths, options.coordinatorPort, options.identity, undefined, chromePath);
+    const config = buildWorkerConfig(paths, options.coordinatorPort, options.identity, undefined, chromePath, host);
     fs.writeFileSync(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const token = await issueToken(copy, options.port);
     const out = fs.openSync(paths.out, 'w', 0o600);
@@ -438,15 +464,37 @@ async function start({ options, paths, copy, write, deps = {} }) {
 }
 
 async function prepare({ options, paths, copy, write }) {
-  writeCertificates(paths);
+  writeCertificates(paths, 'openssl', options.tailnetAddress);
   try {
-    await saveCopySettings(copy, options.port, paths, options.coordinatorPort);
+    await saveCopySettings(copy, options.port, paths, options.coordinatorPort, options.tailnetAddress ?? LOOPBACK);
   } catch (error) {
     removeOwned(paths.tlsDir);
     throw error;
   }
-  write(`AIO_DISPOSABLE_WORKER_RECEIPT ${JSON.stringify({ action: 'prepare', tlsDir: paths.tlsDir, ca: paths.ca, coordinatorPort: options.coordinatorPort })}\n`);
+  write(`AIO_DISPOSABLE_WORKER_RECEIPT ${JSON.stringify({
+    action: 'prepare', tlsDir: paths.tlsDir, ca: paths.ca, coordinatorPort: options.coordinatorPort, ...(options.tailnetAddress ? { tailnetAddress: options.tailnetAddress } : {}),
+  })}\n`);
   write('disposable-worker: certificates made and settings saved. Stop and start the copy with the same --data, then run npm run build:worker-agent in it, then start.\n');
+  return 0;
+}
+
+/**
+ * Proves the copy's server answers TLS that this copy's authority verifies for `--tailnet-address`, and prints the authority's
+ * public certificate for a worker on another computer to trust. Reads nothing secret and starts nothing.
+ */
+async function checkLink({ options, paths, write, deps = {} }) {
+  if (!fs.existsSync(paths.ca)) throw new UsageError('run prepare --tailnet-address first, then restart the copy with the same --data');
+  if (listenHost(paths) !== options.tailnetAddress) {
+    throw new UsageError(`the copy was not prepared for ${options.tailnetAddress} (run stop, then prepare --tailnet-address ${options.tailnetAddress})`);
+  }
+  if (!await (deps.probe ?? probeVerifiedTls)(options.coordinatorPort, paths.ca, undefined, options.tailnetAddress)) {
+    write(`disposable-worker: nothing on ${options.tailnetAddress} port ${options.coordinatorPort} answers TLS that the disposable certificate verifies for that address: stop and start the copy with the same --data after prepare\n`);
+    return 1;
+  }
+  write(`AIO_DISPOSABLE_WORKER_RECEIPT ${JSON.stringify({
+    action: 'check-link', address: options.tailnetAddress, coordinatorPort: options.coordinatorPort, verifiedTls: true, ca: fs.readFileSync(paths.ca).toString('base64'),
+  })}\n`);
+  write(`disposable-worker: ${options.tailnetAddress} port ${options.coordinatorPort} answers verified TLS.\n`);
   return 0;
 }
 
@@ -458,6 +506,7 @@ async function main(argv, env = process.env, write = text => process.stdout.writ
     const context = { options, paths, copy, write };
     if (options.action === 'prepare') return await prepare(context);
     if (options.action === 'start') return await start(context);
+    if (options.action === 'check-link') return await checkLink(context);
     return await stop(context);
   } catch (error) {
     write(`disposable-worker: ${error.message}\n`);
@@ -466,7 +515,7 @@ async function main(argv, env = process.env, write = text => process.stdout.writ
 }
 
 module.exports = {
-  parse, ownedPaths, writeCertificates, probeVerifiedTls, buildWorkerConfig, workerEnvironment, namesOwnConfig, endWorker, endTestBrowser, removeOwned, stop, start, main,
+  parse, ownedPaths, writeCertificates, listenHost, checkLink, probeVerifiedTls, buildWorkerConfig, workerEnvironment, namesOwnConfig, endWorker, endTestBrowser, removeOwned, stop, start, prepare, main,
 };
 
 if (require.main === module) {
