@@ -14,6 +14,11 @@ export interface HarnessLiveTestContext {
 
 let context: HarnessLiveTestContext | null = null;
 
+/** Which provider keys a live-test copy acts as if it holds; see `liveTestFakeKeys`. */
+export interface LiveTestFakeKeys { anthropic: boolean; openai: boolean }
+const NO_FAKE_KEYS: LiveTestFakeKeys = { anthropic: false, openai: false };
+let fakeKeys = NO_FAKE_KEYS;
+
 function contains(parent: string, child: string): boolean {
   const rel = relative(parent, child);
   return rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel));
@@ -57,10 +62,11 @@ export function initializeHarnessLiveTest(options: {
   appDataPath: string; isPackaged: boolean; env: Record<string, string | undefined>; execPath: string;
 }): HarnessLiveTestContext | null {
   context = null;
+  fakeKeys = NO_FAKE_KEYS;
   const { env } = options;
   const profile = env['AIO_LIVETEST_USER_DATA_PATH'];
   const ownerFile = env['AIO_LIVETEST_OWNER_FILE'];
-  if (!env['AIO_LIVETEST'] && !profile && !ownerFile) return null;
+  if (!env['AIO_LIVETEST'] && !profile && !ownerFile && env['AIO_LIVETEST_FAKE_KEYS'] === undefined) return null;
   if (env['AIO_LIVETEST'] !== '1' || !profile || !ownerFile || env['AIO_STARTUP_SMOKE'] === '1') {
     throw new Error('Live-test mode requires its explicit profile and ownership receipt, without startup smoke');
   }
@@ -96,9 +102,32 @@ export function initializeHarnessLiveTest(options: {
   if (marker.schemaVersion !== 1 || marker.mode !== mode || marker.dataPath !== dataPath) {
     throw new Error('Live-test profile has no matching ownership marker');
   }
+  const keys = parseFakeKeys(env['AIO_LIVETEST_FAKE_KEYS'], mode);
   context = { schemaVersion: 1, mode, tree: raw.tree, dataPath, executablePath, port: raw.port!, root };
+  fakeKeys = keys;
   return context;
 }
+
+/**
+ * `AIO_LIVETEST_FAKE_KEYS`: unset, or `anthropic`, `openai` or both comma-separated, in a development copy only (dev-app.js
+ * refuses `--fake-key` with `--packaged`). Anything else, or the variable at all in a packaged copy, stops the launch.
+ */
+function parseFakeKeys(value: string | undefined, mode: HarnessLiveTestContext['mode']): LiveTestFakeKeys {
+  if (value === undefined) return NO_FAKE_KEYS;
+  if (mode !== 'dev') throw new Error('AIO_LIVETEST_FAKE_KEYS is for development live-test copies only');
+  const names = value.split(',');
+  if (!names.every(name => name === 'anthropic' || name === 'openai')) {
+    throw new Error('AIO_LIVETEST_FAKE_KEYS takes anthropic and/or openai, comma-separated');
+  }
+  return { anthropic: names.includes('anthropic'), openai: names.includes('openai') };
+}
+
+/**
+ * The provider keys a live-test copy started with `dev-app.js start --fake-key` acts as if it holds, so the paid rung of the
+ * helper ladder exists for a check that must see it blocked at a limit. Names only: no key value exists anywhere, so nothing
+ * can send one. None in every other app.
+ */
+export function liveTestFakeKeys(): LiveTestFakeKeys { return context ? fakeKeys : NO_FAKE_KEYS; }
 
 export function isHarnessLiveTest(): boolean { return context !== null; }
 

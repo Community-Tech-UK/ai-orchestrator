@@ -25,6 +25,8 @@ const MAC_ONLY_SPECS = [
   'scripts/remote-checks/codex-hook-probe.spec.ts',
   // Needs the plan lifecycle guard from James's home folder; a test Mac needs a copy at the same path.
   'src/main/plan-queue/plan-queue-history-landing.spec.ts',
+  // The live-test Ollama stand-in's check for another program on every address (read with lsof) is macOS only.
+  'scripts/remote-checks/fake-ollama.spec.ts',
 ];
 
 function readJson(file) {

@@ -149,6 +149,7 @@ export async function changeAgentModeImpl(deps: AgentModeChangeDeps, instanceId:
         bare: instance.bareMode === true,
         resume: shouldResume,
         forkSession: shouldForkSession,
+        ...(instance.modelRuntimeTarget ? { modelRuntimeTarget: instance.modelRuntimeTarget } : {}),
         mcpConfig: deps.spawnConfigBuilder.getMcpConfig(instance.executionLocation, instance.id, cliType, instance.workingDirectory),
         chromeDevtoolsMcp: deps.spawnConfigBuilder.getChromeDevtoolsMcpOptions(instance.executionLocation, instance.id) ?? undefined,
         browserGatewayMcp: deps.spawnConfigBuilder.getBrowserGatewayMcpOptions(

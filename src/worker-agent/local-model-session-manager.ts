@@ -131,6 +131,11 @@ export class LocalModelSessionManager extends EventEmitter {
         case 'status':
           this.emit('instance:stateChange', sessionId, event.status);
           break;
+        case 'error':
+          // A failed request ends the turn. The adapter leaves its error status to whoever handles this event, and
+          // the coordinator has no channel for it, so the error state is sent here or the chat stays busy.
+          this.emit('instance:stateChange', sessionId, 'error');
+          break;
         case 'context':
           this.emit('instance:context', sessionId, {
             used: event.used,

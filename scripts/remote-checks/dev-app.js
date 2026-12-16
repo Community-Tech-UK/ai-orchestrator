@@ -43,6 +43,12 @@
  * may take the copy, this Mac never does, and when every computer has answered and none has them, start sends nothing
  * and exits 3 saying what each lacks. That is installation only; whether a tool is signed in is for the copy to report.
  *
+ * --fake-key anthropic|openai (repeatable, development copies only) makes the copy act as if it held that provider's API key,
+ * so the paid rung of the helper ladder exists for a check that must see it blocked. Only the name travels (the copy's
+ * AIO_LIVETEST_FAKE_KEYS, read by src/main/app/live-test-context.ts in a verified live test): no key value exists in the
+ * copy, so nothing can send one. It is applied only when the copy is started on another computer (not on this Mac after
+ * exit 75), and a copy started with different fake keys is replaced, never joined. Pair it with fake-ollama.js.
+ *
  * --windows starts the copy on the PC's own Windows desktop (navigator.platform Win32, Windows keyboard labels) instead of
  * its Linux space: scripts/remote-checks/windows-copy.js does the install, builds and launch with Windows' Node. It is
  * a dev copy (never packaged), always waits for the PC (never this Mac, never exit 75), and a window opens on the PC's
@@ -68,6 +74,11 @@ const USAGE_ERROR = 2;
 const TOOLS_MISSING = 3;
 /** The tools `--needs` may name: the fixed list `devapp-providers` in remote-run.sh looks for. */
 const NEEDABLE_TOOLS = ['claude', 'codex', 'copilot', 'agy', 'opencode', 'cursor-agent', 'grok'];
+/**
+ * What `--fake-key` may name: the two providers whose key opens a paid rung of the helper ladder. Only the name goes
+ * anywhere (receipt, state file, the copy's launch environment); there is no key value, real or fake.
+ */
+const FAKE_KEY_NAMES = ['anthropic', 'openai'];
 const RESULT_PREFIX = 'AIO_REMOTE_RESULT ';
 /** Covers a first install of every package, both builds and Harness starting. */
 const START_LIMIT_MS = 25 * 60_000;
@@ -132,7 +143,7 @@ const SR_LIMIT_MS = 3 * 60_000;
 
 const USAGE = `dev-app: a live test's Harness copy, run on another computer and driven from here.
 
-  start --port <debugging port> --data /tmp/aio-lt-<name> [--remote-only] [--mac | --pc | --windows] [--needs <tools>] [--packaged] [--checked-tree <tree>]
+  start --port <debugging port> --data /tmp/aio-lt-<name> [--remote-only] [--mac | --pc | --windows] [--needs <tools>] [--packaged] [--checked-tree <tree>] [--fake-key anthropic|openai]
       Sends this checkout's files, builds and starts Harness on the first computer that isn't busy (the test Mac,
       then the PC, then this Mac), and connects http://127.0.0.1:<port> here to it. Takes a few minutes, longer
       after a package change. When all are busy it waits, looking again every 2 minutes, until one isn't. Exit 75
@@ -146,6 +157,10 @@ const USAGE = `dev-app: a live test's Harness copy, run on another computer and 
       this Mac. When every computer has answered and none has them, nothing is sent and it exits 3, saying what each
       lacks. It proves installation only: whether a tool is signed in is for the copy to report.
       --packaged builds a signed directory package in the owned copy; it never installs or publishes it.
+      --fake-key anthropic|openai (repeatable) makes the copy act as if it held that provider's API key, so Harness
+      offers its paid helper fallback and a check can see it blocked. Only the name is passed: no key value exists in
+      the copy, so none can be sent anywhere. Not with --packaged or --windows. A copy started with other fake keys is
+      replaced.
       --checked-tree sends the index only and refuses a tree mismatch before sending any files.
       --signing-password-stdin (packaged only) unlocks the signing keychain in that build's SSH session.
       Supply the password through a secure pipe; never a command argument, environment variable or file.
@@ -238,7 +253,7 @@ function parse(argv) {
   const options = {
     port: null, data: null, command: [], mode: 'dev', windows: false, macOnly: false, pcOnly: false, remoteOnly: false, needs: [],
     checkedTree: null, unlockSigning: false, coordinatorPort: null, after: 0, hours: null, codexLoginIdentity: null,
-    claudeStandIn: false, standInSeconds: null, remoteChecks: false, tls: false,
+    claudeStandIn: false, standInSeconds: null, remoteChecks: false, tls: false, fakeKeys: [],
   };
   for (let at = 0; at < rest.length; at += 1) {
     const arg = rest[at];
@@ -261,6 +276,10 @@ function parse(argv) {
         throw new UsageError(`--needs takes a comma-separated list from ${NEEDABLE_TOOLS.join(', ')}${unknown.length ? `, not ${unknown.join(', ')}` : ''}`);
       }
       options.needs = [...new Set(names)];
+    } else if (arg === '--fake-key' && action === 'start') {
+      const value = rest[++at];
+      if (!FAKE_KEY_NAMES.includes(value)) throw new UsageError(`--fake-key takes ${FAKE_KEY_NAMES.join(' or ')}`);
+      options.fakeKeys = [...new Set([...options.fakeKeys, value])].sort();
     } else if (arg === '--signing-password-stdin' && action === 'start') {
       options.unlockSigning = true;
     } else if (arg === '--checked-tree' && action === 'start') {
@@ -322,6 +341,9 @@ function parse(argv) {
   if (options.macOnly && options.pcOnly) throw new UsageError('--mac and --pc cannot be used together');
   if (options.pcOnly && options.mode === 'packaged') throw new UsageError('a signed package needs a Mac, so it cannot use --pc');
   if (options.unlockSigning && options.mode !== 'packaged') throw new UsageError('--signing-password-stdin requires --packaged');
+  if (options.fakeKeys.length && (options.mode === 'packaged' || options.windows)) {
+    throw new UsageError('--fake-key is only for a development copy on a Mac or the PC\'s Linux space, not --packaged or --windows');
+  }
   if (options.windows) {
     if (options.mode === 'packaged' || options.macOnly || options.needs.length) throw new UsageError('--windows is a development copy on the PC; it does not go with --packaged, --mac or --needs');
     options.mode = 'windows';
@@ -694,6 +716,12 @@ function computerName(machine) {
   return machine.nodeName ?? machine.host;
 }
 
+/** Whether a recorded copy was launched with the fake keys this start asks for; a record without the field had none. */
+function sameFakeKeys(recorded, wanted) {
+  const have = Array.isArray(recorded) ? recorded : typeof recorded === 'string' && recorded !== 'none' ? recorded.split(',') : [];
+  return have.length === wanted.length && have.every((name, index) => name === wanted[index]);
+}
+
 /**
  * Starts the copy on one computer, its far script already sent. Resolves `{ code }` when that settles it, or
  * `{ busy: reason }` when the computer turned it away for being busy or out of reach, so the next one can be tried.
@@ -709,11 +737,12 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
 
   const receipt = {
     tree: snapshot.tree, root, startedAt: new Date(started).toISOString(), computer: computerName(machine), mode, needs: options.needs,
+    fakeKeys: options.fakeKeys,
   };
   write(`AIO_DEV_APP_START ${JSON.stringify(receipt)}\n`);
 
   const payload = signingPassword ? Buffer.concat([Buffer.from(`${data}\n`), signingPassword]) : data;
-  const result = await streamStart(machine, `bash ${script} devapp-start ${port} ${snapshot.commit} ${mode} ${unlockSigning ? 1 : 0}`, payload, write);
+  const result = await streamStart(machine, `bash ${script} devapp-start ${port} ${snapshot.commit} ${mode} ${unlockSigning ? 1 : 0} ${options.fakeKeys.length ? options.fakeKeys.join(',') : 'none'}`, payload, write);
   if (!result) {
     write(`dev-app: the connection to ${machine.label} was lost while Harness started. Run the same command again: `
       + 'it joins the copy if it is still starting.\n');
@@ -734,10 +763,11 @@ async function startOn({ machine, script, own, previous, root, snapshot, options
   }
 
   // A copy joined from this checkout's earlier start may still have its tunnel here.
-  const joined = own && previous.tree === snapshot.tree && previous.data === data && previous.mode === mode && await answers(port, 2_000);
+  const joined = own && previous.tree === snapshot.tree && previous.data === data && previous.mode === mode
+    && sameFakeKeys(previous.fakeKeys, options.fakeKeys) && await answers(port, 2_000);
   // Written as soon as the tunnel exists, so a start cut off after this point can be run again and reuse it.
   const remember = tunnelPid => fs.writeFileSync(stateFile(env, port), `${JSON.stringify({
-    host: machine.host, label: machine.label, port, data, root, tree: snapshot.tree, mode, tunnelPid,
+    host: machine.host, label: machine.label, port, data, root, tree: snapshot.tree, mode, fakeKeys: options.fakeKeys, tunnelPid,
     startedAt: new Date(started).toISOString(),
   })}\n`);
   if (!joined) {
@@ -884,7 +914,8 @@ async function start({ options, root, env, write, answers, evaluate, localLoad }
       for (const look of looks) {
         const { copy } = look;
         if (!copy) continue;
-        const joins = copy.tree === snapshot.tree && copy.data === options.data && copy.mode === mode;
+        const joins = copy.tree === snapshot.tree && copy.data === options.data && copy.mode === mode
+          && sameFakeKeys(copy.fakeKeys, options.fakeKeys);
         // A copy in the other mode is never replaced (devapp-start answers "taken"), so it is tried there to say so.
         if (joins || copy.data !== options.data || copy.mode !== mode || !look.busy) {
           first.push(look);

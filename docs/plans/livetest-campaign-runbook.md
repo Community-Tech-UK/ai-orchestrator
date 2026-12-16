@@ -125,6 +125,30 @@ node "$DEV_APP" stop --port 9444                                 # always, befor
   `scripts/remote-checks/native-ui.js` through `shell` when the page is stopped (see the capability repair runbook).
   A copy ends when Harness quits. For a check that quits Harness and opens it again, run `dev-app.js reopen --port <p>`
   first (Mac copies): the next quit is followed by a fresh opening with the same data, ready when `start` would be.
+- A check that needs Harness to see a paid helper fallback (so it can be shown blocked at a limit) or to compact a chat
+  by itself can use two test controls. `start ... --fake-key anthropic` (and/or `--fake-key openai`; repeatable, dev
+  copies on another computer only, refused with `--packaged` or `--windows`) makes the copy act as if it held that
+  provider's API key, so its helper ladder offers the paid rung. Only the name is passed (`AIO_LIVETEST_FAKE_KEYS`,
+  honoured only by a verified live-test copy): no key value exists in the copy, so nothing can send one. A copy started
+  with other fake keys is replaced, never joined. It does not apply when `start` exits 75 and you launch by hand.
+  Then `node "$DEV_APP" shell --port <p> 'node scripts/remote-checks/fake-ollama.js start --overflow-on 2'` starts a
+  loopback-only fake Ollama on 127.0.0.1:11434 (`--listen-port` moves it, but a chat only reaches the default) with one
+  model, `livetest-local`. Make the local chat with `createInstance` and `modelRuntimeTarget` set to the
+  `livetest-local:latest` entry of the copy's local-model inventory (`getLocalModelInventory`: kind `local-model`, source
+  `this-device`, endpoint `ollama`); the `provider` argument does not take `ollama`. It gets a short fixed reply, except on
+  the 1-based chat requests named by `--overflow-on` (a retry after compaction counts as the next one), which answer
+  HTTP 400 `maximum context length exceeded`; `/api/generate` is always 500, so the local helper is unavailable.
+  `fake-ollama.js status` prints counts only. Unlike other things `shell` starts, it keeps running after `shell`
+  returns, until `fake-ollama.js stop` (run it in the clean-up), 4 hours, the copy's data folder being deleted, or the
+  copy being stopped or replaced (its clean-up ends it; the next `start` or `stop` clears the record). It refuses a port
+  something already answers on (a real Ollama is left alone: use another computer). Its `start`, `status` and `stop` work
+  only in a profile `dev-app.js` made (one holding its `.aio-livetest-profile.json`) and touch nothing in any other folder.
+  Each `start` makes its own `fake-ollama-XXXXXX` folder inside the copy's data folder for its record and logs. `stop`
+  ends only this copy's own launches and removes only folders it can prove it made (holding its whole marker and only
+  its own files); it never touches anything outside that data folder. A `start` or `stop` that was killed part way
+  leaves nothing in the way: run it again, and it clears a folder that still carries its marker; one without it (empty,
+  say) is only named in `stop`'s receipt and goes with the data folder. Harness compacts the
+  overflowing local chat itself and retries the request once.
 - Test the installed-app behaviour with a signed package: `start --packaged --signing-password-stdin`, the password
   piped from its vault item.
 

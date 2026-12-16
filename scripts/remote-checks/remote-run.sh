@@ -9,7 +9,9 @@
 #   argv <id>                                take a JSON list of the runner's own arguments on stdin; the run passes them on
 #   run <id> <commit> <ci> <no-cache>        run the suite, streaming output; last line is the result
 #   fetch <id>                               send the JSON report, gzipped, then tidy up
-#   devapp-start <port> <commit>             start a live test's Harness copy (data folder on stdin); see below
+#   devapp-start <port> <commit> [mode] [unlock] [fake-keys]
+#                                            start a live test's Harness copy (data folder on stdin); see below
+#   devapp-launch-env <port>                 the NAME=value lines a copy was launched with beyond its own (fake key names)
 #   devapp-hold|devapp-stop <port>           the tunnel's far end; stop a copy
 #   devapp-probe <port>                      does the copy's debugging port answer here? (one result line)
 #   devapp-shell <port>                      run a script from stdin beside a copy
@@ -296,7 +298,10 @@ cmd_slot_job() {
   [ "$no_cache" = 1 ] && { args+=(--no-cache); export AIO_TEST_NO_CACHE=1; }
   [ "$ci" = 1 ] && export CI=1
   local code
-  # Let vitest.pool.ts size workers from this machine's spare capacity, including other occupied slots.
+  # Let vitest.pool.ts size workers from this machine's spare capacity, including other occupied slots. Only the whole
+  # suite below sets a minimum, so a run of named or related files started from inside one (as this script's own spec
+  # is, in a whole suite here) doesn't inherit that suite's.
+  unset AIO_TEST_MIN_FORKS
   if [ -f "$dir/related.json" ]; then
     LANG=C.UTF-8 node scripts/run-related-tests.mjs "$dir/results.json" < "$dir/related.json"
     code=$?
@@ -978,11 +983,13 @@ devapp_ends_at() {
 # running from the same files for the same data folder, and streams its progress until it is ready or has failed. A
 # live copy for another data folder belongs to another live test, so it is left alone. The last line is the result.
 cmd_devapp_start() {
-  local port="$1" commit="$2" mode="${3:-dev}" unlock_signing="${4:-0}" data dir other running=0 tail_pid tree joining=0 worker=
+  local port="$1" commit="$2" mode="${3:-dev}" unlock_signing="${4:-0}" fake_keys="${5:-none}" data dir other running=0 tail_pid tree joining=0 worker=
   devapp_port_ok "$port" || { echo 'remote-run.sh: the debugging port must be a number from 1024 to 65535' >&2; exit 4; }
   case "$commit" in '' | *[!0-9a-f]*) echo 'remote-run.sh: not a commit' >&2; exit 4 ;; esac
   case "$mode" in dev | packaged | windows) ;; *) echo 'remote-run.sh: invalid copy mode' >&2; exit 4 ;; esac
   case "$unlock_signing:$mode" in 0:* | 1:packaged) ;; *) echo 'remote-run.sh: signing unlock requires an owned packaged build' >&2; exit 4 ;; esac
+  # Only these four words, in this order: the copy's launch environment is never anything the caller composes.
+  case "$fake_keys:$mode" in none:* | anthropic:dev | openai:dev | anthropic,openai:dev) ;; *) echo 'remote-run.sh: fake keys are anthropic and/or openai, for a development copy only' >&2; exit 4 ;; esac
   if [ "$unlock_signing" = 1 ]; then IFS= read -r data; else data="$(cat)"; fi
   # A folder of its own under /tmp, as the runbook gives each job: nothing else here is ever a copy's data.
   case "$data" in /tmp/aio-lt-?*) ;; *) echo 'remote-run.sh: the data folder must start /tmp/aio-lt-' >&2; exit 4 ;; esac
@@ -1004,7 +1011,8 @@ cmd_devapp_start() {
       devapp_result taken 'the existing copy uses a different package mode'
       return 0
     fi
-    if [ "$(cat "$dir/tree" 2>/dev/null)" = "$tree" ]; then
+    # The launch environment is fixed when Harness opens, so a copy with other fake keys is replaced, like one with other files.
+    if [ "$(cat "$dir/tree" 2>/dev/null)" = "$tree" ] && [ "$(cat "$dir/fake-keys" 2>/dev/null || echo none)" = "$fake_keys" ]; then
       joining=1
       [ -f "$dir/winworker" ] && worker=', with a disposable Windows worker'
       echo "[dev app] joining the copy already on port $port; it stops by itself at $(devapp_ends_at "$dir")$worker"
@@ -1043,6 +1051,7 @@ cmd_devapp_start() {
     printf '%s\n' "$tree" > "$dir/tree"
     printf '%s\n' "$mode" > "$dir/mode"
     printf '%s\n' "$unlock_signing" > "$dir/unlock-signing"
+    printf '%s\n' "$fake_keys" > "$dir/fake-keys"
     date +%s > "$dir/started"
     echo building > "$dir/state"
     : > "$dir/log"
@@ -1186,6 +1195,21 @@ devapp_windows_job() {
   echo '[dev app] Harness has exited'
 }
 
+# Prints the NAME=value line that tells the copy which provider keys to act as if it holds (see `dev-app.js start --fake-key`):
+# names only, read by Harness's live-test context, so no key value exists in the copy for anything to send. The record sits in
+# the copy's own folder and goes with it; only anthropic, openai or anthropic,openai gives a line, anything else none.
+devapp_launch_env() {
+  local keys
+  keys="$(cat "$1/fake-keys" 2>/dev/null)"
+  case "$keys" in anthropic | openai | anthropic,openai) printf 'AIO_LIVETEST_FAKE_KEYS=%s\n' "$keys" ;; esac
+}
+
+# devapp-launch-env <port>: what devapp_launch_env gives the copy on that port.
+cmd_devapp_launch_env() {
+  devapp_port_ok "${1:-}" || exit 4
+  devapp_launch_env "$(devapp_dir "$1")"
+}
+
 # Opens Harness for the copy, from inside devapp-job (it uses the job's locals: mode, bundle, work, data, port,
 # renderer_port, executable).
 devapp_open_app() {
@@ -1199,10 +1223,14 @@ devapp_open_app() {
     --args --js-flags=--max-old-space-size=8192 "--remote-debugging-port=$port" ||
     devapp_fail 'the Mac would not open the packaged test copy'
   else
+  local launch_env=() launch_pair
+  while IFS= read -r launch_pair; do [ -n "$launch_pair" ] && launch_env+=("$launch_pair"); done < <(devapp_launch_env "$DEVAPP_DIR")
   if [ "$MAC" = 1 ]; then
+  local open_env=()
+  for launch_pair in ${launch_env[@]+"${launch_env[@]}"}; do open_env+=(--env "$launch_pair"); done
   open -n -g -a "$work/node_modules/electron/dist/Electron.app" \
     --stdout "$DEVAPP_DIR/app.out" --stderr "$DEVAPP_DIR/app.err" \
-    --env "AIO_DEV_USER_DATA_PATH=$data" --env "PORT=$renderer_port" \
+    --env "AIO_DEV_USER_DATA_PATH=$data" --env "PORT=$renderer_port" ${open_env[@]+"${open_env[@]}"} \
     --env AIO_LIVETEST=1 --env "AIO_LIVETEST_USER_DATA_PATH=$data" --env "AIO_LIVETEST_OWNER_FILE=$DEVAPP_DIR/livetest-owner.json" \
     --args --js-flags=--max-old-space-size=8192 "$work" "--remote-debugging-port=$port" ||
     devapp_fail 'the Mac would not open Harness'
@@ -1219,7 +1247,7 @@ devapp_open_app() {
       sleep 1
       waited=$((waited + 1))
     done
-    DISPLAY=":$(tr -dc 0-9 < "$DEVAPP_DIR/display")" AIO_DEV_USER_DATA_PATH="$data" PORT="$renderer_port" AIO_LIVETEST=1 \
+    env ${launch_env[@]+"${launch_env[@]}"} DISPLAY=":$(tr -dc 0-9 < "$DEVAPP_DIR/display")" AIO_DEV_USER_DATA_PATH="$data" PORT="$renderer_port" AIO_LIVETEST=1 \
       AIO_LIVETEST_USER_DATA_PATH="$data" AIO_LIVETEST_OWNER_FILE="$DEVAPP_DIR/livetest-owner.json" \
       "$executable" --js-flags=--max-old-space-size=8192 "$work" "--remote-debugging-port=$port" --no-sandbox \
       < /dev/null > "$DEVAPP_DIR/app.out" 2> "$DEVAPP_DIR/app.err" &
@@ -1560,7 +1588,7 @@ cmd_devapp_load() {
   dir="$(devapp_dir "$1")"
   [ -d "$dir" ] && kept=true
   if devapp_alive "$dir"; then
-    copy="$(printf '{"tree":"%s","data":"%s","mode":"%s"}' "$(cat "$dir/tree" 2>/dev/null)" "$(cat "$dir/data" 2>/dev/null)" "$(cat "$dir/mode" 2>/dev/null || echo dev)")"
+    copy="$(printf '{"tree":"%s","data":"%s","mode":"%s","fakeKeys":"%s"}' "$(cat "$dir/tree" 2>/dev/null)" "$(cat "$dir/data" 2>/dev/null)" "$(cat "$dir/mode" 2>/dev/null || echo dev)" "$(cat "$dir/fake-keys" 2>/dev/null || echo none)")"
   fi
   if [ "$MAC" = 1 ]; then
     # C locale: in some others the decimal point is a comma, which is not JSON.
@@ -2466,6 +2494,7 @@ case "$command_name" in
   slot-job) cmd_slot_job "$@" ;;
   fetch) cmd_fetch "$@" ;;
   devapp-start) cmd_devapp_start "$@" ;;
+  devapp-launch-env) cmd_devapp_launch_env "$@" ;;
   devapp-job) cmd_devapp_job "$@" ;;
   devapp-install) cmd_devapp_install "$@" ;;
   devapp-win-install) cmd_devapp_win_install "$@" ;;
@@ -2487,5 +2516,5 @@ case "$command_name" in
   devapp-worker-resume) cmd_devapp_worker_resume "$@" ;;
   devapp-coordinator) cmd_devapp_coordinator "$@" ;;
   devapp-providers) cmd_devapp_providers ;;
-  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop|devapp-worker-hold|devapp-worker-resume|devapp-coordinator" >&2; exit 2 ;;
+  *) echo "usage: remote-run.sh bases|receive|related|argv|checks|run|fetch|devapp-start|devapp-launch-env|devapp-probe|devapp-shell|devapp-stop|devapp-extend|devapp-status|devapp-sr|devapp-load|devapp-providers|devapp-worker-start|devapp-worker-stop|devapp-worker-hold|devapp-worker-resume|devapp-coordinator" >&2; exit 2 ;;
 esac

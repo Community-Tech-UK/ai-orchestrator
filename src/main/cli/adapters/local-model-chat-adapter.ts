@@ -227,7 +227,8 @@ export abstract class BaseLocalModelChatAdapter
         metadata: { error: err.message },
       };
       this.emit('output', errorMessage);
-      this.emit('status', 'error' as InstanceStatus);
+      // No 'error' status here: whoever handles the error event decides how the turn ends. An error status before it
+      // ends the turn's recovery (a context overflow would never be compacted and retried).
       this.emit('error', err);
       throw error;
     }

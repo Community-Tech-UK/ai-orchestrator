@@ -29,8 +29,11 @@ export function createInstanceAdapterInputDispatch(
     throwIfInstanceInputAborted(options?.signal);
     options?.assertProviderDispatchCurrent?.(retryReason);
     const current = getInstance(instance.id);
+    // The session takes this adapter's own session id when the adapter first answers (instance-communication's output
+    // handler), mid-turn: still this request. A restart or newer request also replaces the adapter, which fails above.
+    const sameSession = (sessionId: string): boolean => current?.sessionId === sessionId || current?.sessionId === adapter.getSessionId();
     if (current === instance && getAdapter(instance.id) === adapter && (!identity
-      || (current.requestCount === identity.requestCount && current.sessionId === identity.sessionId
+      || (current.requestCount === identity.requestCount && sameSession(identity.sessionId)
         && current.adapterGeneration === identity.adapterGeneration && current.provider === identity.provider))) return;
     const error = new Error('Instance request or provider changed before native input dispatch');
     error.name = 'AbortError';

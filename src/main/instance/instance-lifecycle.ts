@@ -2303,6 +2303,7 @@ export class InstanceLifecycleManager extends EventEmitter {
           fastMode: instance.fastMode,
           residentClaude: this.residentClaudeForSpawn(instance),
           resume: canAttemptNativeResume,
+          ...(instance.modelRuntimeTarget ? { modelRuntimeTarget: instance.modelRuntimeTarget } : {}),
           mcpConfig: this.spawnConfigBuilder.getMcpConfig(instance.executionLocation, instance.id, cliType, instance.workingDirectory),
           chromeDevtoolsMcp: this.spawnConfigBuilder.getChromeDevtoolsMcpOptions(instance.executionLocation, instance.id) ?? undefined,
           browserGatewayMcp: this.spawnConfigBuilder.getBrowserGatewayMcpOptions(
@@ -2614,6 +2615,7 @@ export class InstanceLifecycleManager extends EventEmitter {
         residentClaude: this.residentClaudeForSpawn(instance),
         resume: true,
         forkSession: false,
+        ...(instance.modelRuntimeTarget ? { modelRuntimeTarget: instance.modelRuntimeTarget } : {}),
         mcpConfig: this.spawnConfigBuilder.getMcpConfig(instance.executionLocation, instance.id, cliType, instance.workingDirectory),
         chromeDevtoolsMcp: this.spawnConfigBuilder.getChromeDevtoolsMcpOptions(instance.executionLocation, instance.id) ?? undefined,
         browserGatewayMcp: this.spawnConfigBuilder.getBrowserGatewayMcpOptions(
@@ -2699,6 +2701,7 @@ export class InstanceLifecycleManager extends EventEmitter {
         residentClaude: this.residentClaudeForSpawn(instance),
         resume: false,
         forkSession: false,
+        ...(instance.modelRuntimeTarget ? { modelRuntimeTarget: instance.modelRuntimeTarget } : {}),
         mcpConfig: this.spawnConfigBuilder.getMcpConfig(instance.executionLocation, instance.id, cliType, instance.workingDirectory),
         chromeDevtoolsMcp: this.spawnConfigBuilder.getChromeDevtoolsMcpOptions(instance.executionLocation, instance.id) ?? undefined,
         browserGatewayMcp: this.spawnConfigBuilder.getBrowserGatewayMcpOptions(
@@ -3019,6 +3022,7 @@ export class InstanceLifecycleManager extends EventEmitter {
           reasoningEffort: instance.reasoningEffort,
           resume: false,
           forkSession: false,
+          ...(instance.modelRuntimeTarget ? { modelRuntimeTarget: instance.modelRuntimeTarget } : {}),
           mcpConfig: this.spawnConfigBuilder.getMcpConfig(instance.executionLocation, instance.id, cliType, instance.workingDirectory),
           chromeDevtoolsMcp: this.spawnConfigBuilder.getChromeDevtoolsMcpOptions(instance.executionLocation, instance.id) ?? undefined,
           browserGatewayMcp: this.spawnConfigBuilder.getBrowserGatewayMcpOptions(

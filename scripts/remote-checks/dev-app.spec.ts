@@ -21,7 +21,7 @@ const { main, parse, readSecretPipe, validCaCertificate } = require('./dev-app.j
     answers?: (port: number, waitMs?: number) => Promise<boolean>; localLoad?: () => Load; secretInput?: Readable & { isTTY?: boolean };
     evaluate?: (port: number, expression: string) => Promise<unknown>; buildBundle?: (write: (text: string) => void) => Buffer | null;
   }): Promise<number>;
-  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean; tls: boolean } };
+  parse(argv: string[]): { action: string; options: { port: number | null; data: string | null; command: string[]; mode: string; needs: string[]; checkedTree: string | null; pcOnly: boolean; coordinatorPort: number | null; after: number; codexLoginIdentity: string | null; remoteChecks: boolean; tls: boolean; fakeKeys: string[] } };
 };
 
 const LIMIT = 60_000;
@@ -125,8 +125,8 @@ case "$cmd" in
     echo "[dev app] building on $host"
     set -- ${'$'}{cmd#* devapp-start }
     case "$scenario" in pass | lost)
-      printf '{"tree":"%s","data":"%s","mode":"%s"}' "$(git -C remote-checks/repo.git rev-parse "$2^{tree}")" \
-        "$(cat "$FAKE_DIR/start-data")" "$3" > "$FAKE_DIR/copy-$host" ;;
+      printf '{"tree":"%s","data":"%s","mode":"%s","fakeKeys":"%s"}' "$(git -C remote-checks/repo.git rev-parse "$2^{tree}")" \
+        "$(cat "$FAKE_DIR/start-data")" "$3" "${'$'}{5:-none}" > "$FAKE_DIR/copy-$host" ;;
     esac
     case "$scenario" in
       busy | "busy-$host") echo 'AIO_REMOTE_RESULT {"status":"busy","reason":"the test Mac already runs as many Harness copies as it takes"}' ;;
@@ -477,7 +477,7 @@ describe('dev-app --windows', () => {
     expect(asked).toEqual(['navigator.platform']);
     expect(output).toContain('Harness is running on the Windows PC');
     expect(output).toContain('the copy reports navigator.platform Win32');
-    expect(sshLog).toMatch(/^pc: .* devapp-start \d+ [0-9a-f]+ windows 0$/m);
+    expect(sshLog).toMatch(/^pc: .* devapp-start \d+ [0-9a-f]+ windows 0 none$/m);
     expect(sshLog).not.toMatch(/^far: .* devapp-start /m);
     const line = output.split('\n').find(row => row.startsWith('AIO_DEV_APP_RECEIPT '))!;
     expect(JSON.parse(line.slice('AIO_DEV_APP_RECEIPT '.length))).toMatchObject({ computer: 'windows-pc', mode: 'windows' });
@@ -707,7 +707,8 @@ describe('dev-app start', () => {
     expect(readFileSync(join(setup.fake, 'start-data'), 'utf8')).toBe('/tmp/aio-lt-spec');
     expect(sshLog).not.toContain('aio-lt-spec');
     const started = sshLog.split('\n').find(line => line.includes(' devapp-start '))!;
-    const commit = started.split(' ').at(-3)!;
+    expect(started).toMatch(/ devapp-start \d+ [0-9a-f]+ dev 0 none$/);
+    const commit = started.split(' ').at(-4)!;
     // The snapshot holds the uncommitted edit, and it reached the far store.
     const store = join(setup.fake, 'home/remote-checks/repo.git');
     expect(git(store, 'show', `${commit}:a.ts`)).toBe('changed, not committed');
@@ -2126,6 +2127,70 @@ describe('dev-app screen reader', () => {
   }, LIMIT);
 });
 
+describe('dev-app start --fake-key', () => {
+  const owned = ['start', '--port', '9877', '--data', '/tmp/aio-lt-owned'];
+
+  it('names which provider key to fake, sorted and without repeats, and takes nothing else', () => {
+    expect(parse(owned).options.fakeKeys).toEqual([]);
+    expect(parse([...owned, '--fake-key', 'openai', '--fake-key', 'anthropic', '--fake-key', 'openai']).options.fakeKeys).toEqual(['anthropic', 'openai']);
+    for (const value of ['ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY=fake-x', 'sk-ant-api03-not-real', 'google', '']) {
+      expect(() => parse([...owned, '--fake-key', value]), value).toThrow(/--fake-key takes anthropic or openai/);
+    }
+    expect(() => parse([...owned, '--fake-key'])).toThrow(/--fake-key takes/);
+    expect(() => parse([...owned, '--env', 'ANTHROPIC_API_KEY=fake-x'])).toThrow(/doesn't take --env/);
+  });
+
+  it('is only for a development copy started, never a signed package, the Windows desktop or another action', () => {
+    expect(() => parse([...owned, '--packaged', '--fake-key', 'anthropic'])).toThrow(/development copy/);
+    expect(() => parse([...owned, '--windows', '--fake-key', 'anthropic'])).toThrow(/development copy/);
+    for (const action of ['stop', 'worker-start', 'extend']) {
+      expect(() => parse([action, '--port', '9877', '--fake-key', 'anthropic'])).toThrow(/doesn't take --fake-key|needs/);
+    }
+    expect(parse([...owned, '--mac', '--fake-key', 'openai']).options).toMatchObject({ macOnly: true, fakeKeys: ['openai'] });
+  });
+
+  it('sends the far script only the names, records them in the receipt and the state, and never shows a value', async () => {
+    const setup = setUp();
+    const port = await freePort();
+    const { code, output, sshLog } = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', '--fake-key', 'openai', '--fake-key', 'anthropic']);
+    expect(code).toBe(0);
+    expect(sshLog).toMatch(/ devapp-start \d+ [0-9a-f]+ dev 0 anthropic,openai$/m);
+    const receipt = JSON.parse(output.split('\n').find(row => row.startsWith('AIO_DEV_APP_RECEIPT '))!.slice('AIO_DEV_APP_RECEIPT '.length));
+    expect(receipt.fakeKeys).toEqual(['anthropic', 'openai']);
+    expect(JSON.parse(readFileSync(join(setup.dir, 'dev-apps', `${port}.json`), 'utf8')).fakeKeys).toEqual(['anthropic', 'openai']);
+    expect(`${output}\n${sshLog}\n${readFileSync(join(setup.dir, 'dev-apps', `${port}.json`), 'utf8')}`).not.toMatch(/API_KEY|sk-/);
+  }, LIMIT);
+
+  it('joins a copy started with the same fake keys and replaces one started with others, without touching the copy otherwise', async () => {
+    const setup = setUp({}, { pc: true });
+    const port = await freePort();
+    const argv = (...keys: string[]) => ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec', ...keys.flatMap(key => ['--fake-key', key])];
+    const stops = (log: string) => (log.match(/ devapp-stop /g) ?? []).length;
+    expect((await run(setup, argv('anthropic'))).code).toBe(0);
+    // A busy computer's copy is only stopped when this start would not join it (devapp-start decides the rest).
+    setLoad(setup, 'far', LOADED);
+    const same = await run(setup, argv('anthropic'));
+    expect(same.code).toBe(0);
+    expect(stops(same.sshLog)).toBe(0);
+    const other = await run(setup, argv('openai'));
+    expect(other.output).toContain("stopping this test's older copy on the test Mac, which is busy");
+    expect(stops(other.sshLog)).toBeGreaterThan(0);
+  }, LIMIT);
+
+  it('treats a recorded copy with no fake-key field as having none', async () => {
+    const setup = setUp({}, { pc: true });
+    const port = await freePort();
+    expect((await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec'])).code).toBe(0);
+    const copyFile = join(setup.fake, 'copy-far');
+    const { fakeKeys: _dropped, ...older } = JSON.parse(readFileSync(copyFile, 'utf8'));
+    writeFileSync(copyFile, JSON.stringify(older));
+    setLoad(setup, 'far', LOADED);
+    const again = await run(setup, ['start', '--port', String(port), '--data', '/tmp/aio-lt-spec']);
+    expect(again.code).toBe(0);
+    expect(again.sshLog).not.toMatch(/ devapp-stop /);
+  }, LIMIT);
+});
+
 describe('remote-run.sh dev-app commands', () => {
   function farMachine() {
     const base = realpathSync(mkdtempSync(join(tmpdir(), 'dev-app-far-')));
@@ -2254,6 +2319,138 @@ describe('remote-run.sh dev-app commands', () => {
     });
   });
 
+  // Names only: the copy acts as if it holds these keys (src/main/app/live-test-context.ts), and no key value exists to send.
+  describe('fake provider keys', () => {
+    const runner = (far: { base: string }, ...args: string[]) => spawnSync('bash', [join(far.base, 'remote-run.sh'), ...args], { encoding: 'utf8' });
+
+    it('takes only the four words, only for a development copy, and refuses before reading anything', () => {
+      const far = farMachine();
+      for (const [mode, unlock, keys] of [
+        ['dev', '0', 'ANTHROPIC_API_KEY=x'], ['dev', '0', 'anthropic;id'], ['dev', '0', 'openai,anthropic'], ['dev', '0', 'anthropic,'],
+        ['dev', '0', 'Anthropic'], ['dev', '0', 'anthropic,openai,openai'], ['windows', '0', 'anthropic'], ['packaged', '1', 'openai'],
+      ]) {
+        expect(far(['devapp-start', '9444', 'abc123', mode, unlock, keys], '/tmp/aio-lt-a').status, `${mode} ${keys}`).toBe(4);
+      }
+    });
+
+    it('launches a copy with the names of the fake keys it was started with, and never a key', () => {
+      const far = farWithCopies();
+      try {
+        const dir = far.copy(9555, '/tmp/aio-lt-a', false);
+        const launchEnv = () => runner(far, 'devapp-launch-env', '9555');
+        expect(launchEnv().stdout).toBe('');
+        for (const [record, expected] of [
+          ['none\n', ''],
+          ['anthropic\n', 'AIO_LIVETEST_FAKE_KEYS=anthropic\n'],
+          ['openai\n', 'AIO_LIVETEST_FAKE_KEYS=openai\n'],
+          ['anthropic,openai\n', 'AIO_LIVETEST_FAKE_KEYS=anthropic,openai\n'],
+          // Anything but the words devapp-start accepts, in the copy's own record, gives nothing.
+          ['ANTHROPIC_API_KEY=sk-real,PATH,openai\n', ''],
+          ['openai,anthropic\n', ''],
+        ]) {
+          writeFileSync(join(dir, 'fake-keys'), record);
+          expect(launchEnv().stdout, record).toBe(expected);
+        }
+        expect(runner(far, 'devapp-launch-env', '80').status).toBe(4);
+        expect(runner(far, 'devapp-launch-env', 'x; id').status).toBe(4);
+      } finally {
+        far.endAll();
+      }
+    });
+
+    /**
+     * The copy's own launch, run from the real function with stand-ins for `open`, Xvfb and Harness's executable: they record
+     * the environment Harness would have been opened with. `mac` picks the `open --env` route or the Linux `env` route.
+     */
+    function launched(keys: string | null, mac: boolean) {
+      const far = farWithCopies();
+      const dir = far.copy(9556, '/tmp/aio-lt-a', false);
+      if (keys !== null) writeFileSync(join(dir, 'fake-keys'), `${keys}\n`);
+      const bin = join(far.base, 'bin');
+      mkdirSync(bin);
+      const record = join(far.base, 'seen');
+      writeFileSync(join(bin, 'open'), `#!/bin/bash\nprintf '%s\\n' "$@" > ${JSON.stringify(record)}\n`, { mode: 0o755 });
+      writeFileSync(join(bin, 'Xvfb'), '#!/bin/bash\necho 99 >&4\nexec sleep 5\n', { mode: 0o755 });
+      const executable = join(bin, 'harness');
+      writeFileSync(executable, `#!/bin/bash\nenv | grep -E '^(ANTHROPIC_API_KEY|OPENAI_API_KEY|AIO_LIVETEST_FAKE_KEYS|DISPLAY|AIO_DEV_USER_DATA_PATH)=' | sort > ${JSON.stringify(record)}\n`, { mode: 0o755 });
+      const driver = join(far.base, 'driver.sh');
+      const source = readFileSync(join(__dirname, 'remote-run.sh'), 'utf8');
+      const start = source.indexOf('devapp_launch_env() {');
+      const end = source.indexOf('# Waits, inside devapp-job');
+      writeFileSync(driver, [
+        'set -u',
+        'devapp_port_ok() { return 0; }',
+        `devapp_dir() { printf '%s' ${JSON.stringify(dir)}; }`,
+        'devapp_fail() { echo "FAIL: $1" >&2; exit 9; }',
+        source.slice(start, end),
+        `DEVAPP_DIR=${JSON.stringify(dir)}; mode=dev; bundle=; work=${JSON.stringify(far.base)}; data=/tmp/aio-lt-a; port=9556; renderer_port=9557`,
+        `executable=${JSON.stringify(executable)}; MAC=${mac ? 1 : 0}`,
+        'devapp_open_app',
+        'wait',
+      ].join('\n'));
+      const result = spawnSync('bash', [driver], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH']}` }, timeout: 20_000 });
+      // The Linux route starts Harness in the background; give the stand-in a moment to write what it saw.
+      for (let tries = 0; tries < 50 && !existsSync(record); tries += 1) spawnSync('sleep', ['0.1']);
+      const seen = existsSync(record) ? readFileSync(record, 'utf8') : '';
+      far.endAll();
+      return { status: result.status, stderr: result.stderr, seen };
+    }
+
+    it('opens a Mac copy with the key names as an open --env value, and without them when there are none', () => {
+      const both = launched('anthropic,openai', true);
+      expect(both.status).toBe(0);
+      expect(both.seen).toContain('--env\nAIO_LIVETEST_FAKE_KEYS=anthropic,openai\n');
+      expect(both.seen).not.toMatch(/API_KEY/);
+      expect(both.seen).toContain('AIO_LIVETEST=1');
+      for (const none of [launched('none', true), launched(null, true)]) {
+        expect(none.status).toBe(0);
+        expect(none.seen).not.toMatch(/API_KEY|FAKE_KEYS/);
+        expect(none.seen).toContain('AIO_DEV_USER_DATA_PATH=/tmp/aio-lt-a');
+      }
+    }, 60_000);
+
+    it('opens a Linux copy with the key names in its environment, and without them when there are none', () => {
+      const one = launched('openai', false);
+      expect(one.status).toBe(0);
+      expect(one.seen).toContain('AIO_LIVETEST_FAKE_KEYS=openai\n');
+      expect(one.seen).not.toMatch(/API_KEY/);
+      expect(one.seen).toContain('AIO_DEV_USER_DATA_PATH=/tmp/aio-lt-a');
+      expect(one.seen).toContain('DISPLAY=:99');
+      const none = launched('none', false);
+      expect(none.status).toBe(0);
+      expect(none.seen).not.toMatch(/API_KEY|FAKE_KEYS/);
+      expect(none.seen).toContain('DISPLAY=:99');
+    }, 60_000);
+
+    it('joins a copy started with the same keys and replaces one started with others, whatever the files', async () => {
+      const far = farWithCopies();
+      try {
+        const same = far.copy(9557, '/tmp/aio-lt-a');
+        writeFileSync(join(same, 'fake-keys'), 'anthropic\n');
+        const job = far.standIns[far.standIns.length - 1];
+        // A copy is only a copy's once ps shows its name, which a Mac takes a moment to do after the spawn.
+        for (let tries = 0; tries < 100; tries += 1) {
+          if ((spawnSync('ps', ['-ww', '-p', String(job.pid), '-o', 'command='], { encoding: 'utf8' }).stdout ?? '').includes('devapp-job')) break;
+          spawnSync('sleep', ['0.1']);
+        }
+        const withKeys = (keys: string) => spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-start', '9557', far.commit, 'dev', '0', keys], {
+          input: '/tmp/aio-lt-a', encoding: 'utf8', timeout: 60_000,
+        });
+        const joined = withKeys('anthropic');
+        expect(joined.stdout).toContain('joining the copy already on port 9557');
+        expect(joined.stdout).toContain('"status":"ready"');
+        expect(job.exitCode).toBeNull();
+        const replaced = withKeys('openai');
+        expect(replaced.stdout).not.toContain('joining the copy');
+        expect(await far.exits(job)).toBe(true);
+        expect(readFileSync(join(far.base, 'devapps/apps/9557/fake-keys'), 'utf8')).toBe('openai\n');
+      } finally {
+        far.endAll();
+        spawnSync('bash', [join(far.base, 'remote-run.sh'), 'devapp-stop', '9557'], { encoding: 'utf8', timeout: 30_000 });
+      }
+    }, 120_000);
+  });
+
   /**
    * A far machine holding copies whose jobs are stand-ins: processes named as a copy's job is, which these tests own.
    * Every case ends before a job would start (taken or full), so nothing is built, here or on a Mac.
@@ -2295,7 +2492,7 @@ describe('remote-run.sh dev-app commands', () => {
       job.once('exit', () => { clearTimeout(timer); resolve(true); });
     });
     const endAll = () => { for (const job of standIns) { try { process.kill(-job.pid!, 'SIGKILL'); } catch { /* gone */ } } };
-    return { base, copy, start, standIns, exits, endAll };
+    return { base, copy, start, standIns, exits, endAll, commit };
   }
 
   /**

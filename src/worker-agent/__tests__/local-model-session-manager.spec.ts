@@ -1,6 +1,9 @@
 import { EventEmitter } from 'events';
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { LocalModelSessionManager, type LocalModelSessionManagerDeps } from '../local-model-session-manager';
+import { OllamaCliAdapter } from '../../main/cli/adapters/ollama-cli-adapter';
 import type { CliResponse, InterruptResult } from '../../main/cli/adapters/base-cli-adapter';
 import type { FileAttachment, OutputMessage } from '../../shared/types/instance.types';
 import type { LocalModelEndpointProvider } from '../../shared/types/local-model-runtime.types';
@@ -14,6 +17,27 @@ class MockLocalModelAdapter extends EventEmitter {
   getModelId = vi.fn(() => 'llama3.2');
 }
 
+vi.mock('../../main/logging/logger', () => ({ getLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }) }));
+
+const servers: Server[] = [];
+
+/** A loopback Ollama that lists one model and fails every chat request with HTTP 503. */
+async function failingOllama(): Promise<number> {
+  const server = createServer((request, response) => {
+    response.setHeader('content-type', 'application/json');
+    request.resume();
+    if (request.url === '/api/version') response.end(JSON.stringify({ version: '0.0.0-test' }));
+    else if (request.url === '/api/tags') response.end(JSON.stringify({ models: [{ name: 'test-model:latest' }] }));
+    else {
+      response.statusCode = 503;
+      response.end(JSON.stringify({ error: 'model is busy' }));
+    }
+  });
+  servers.push(server);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  return (server.address() as AddressInfo).port;
+}
+
 describe('LocalModelSessionManager', () => {
   let adapter: MockLocalModelAdapter;
   let createAdapter: Mock<NonNullable<LocalModelSessionManagerDeps['createAdapter']>>;
@@ -23,6 +47,30 @@ describe('LocalModelSessionManager', () => {
     adapter = new MockLocalModelAdapter();
     createAdapter = vi.fn(() => adapter);
     manager = new LocalModelSessionManager({ createAdapter, maxSessions: 1 });
+  });
+
+  afterEach(async () => {
+    await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => server.close(() => resolve()))));
+  });
+
+  // The coordinator only hears the worker's state changes, so a failed request must end the turn in the error state here,
+  // or the chat stays busy. Real parts: the Ollama adapter talking HTTP to a loopback model.
+  it('sends the error state after a failed request, so the chat is not left busy', async () => {
+    const port = await failingOllama();
+    const real = new LocalModelSessionManager({
+      createAdapter: () => new OllamaCliAdapter({ model: 'test-model', host: '127.0.0.1', port }),
+    });
+    const states: string[] = [];
+    const outputs: string[] = [];
+    real.on('instance:stateChange', (_sessionId: string, state: string) => states.push(state));
+    real.on('instance:output', (_sessionId: string, message: OutputMessage) => outputs.push(message.type));
+    await real.start({ sessionId: 'lm-failing', endpointProvider: 'ollama', endpointId: 'ollama', modelId: 'test-model' });
+
+    await expect(real.sendInput({ sessionId: 'lm-failing', message: 'hello' })).rejects.toThrow(/503/);
+
+    expect(outputs).toContain('error');
+    expect(states.at(-1)).toBe('error');
+    await real.terminateAll();
   });
 
   it('starts a local model adapter session and forwards input', async () => {

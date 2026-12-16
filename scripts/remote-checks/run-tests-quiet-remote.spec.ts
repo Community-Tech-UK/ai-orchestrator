@@ -515,7 +515,7 @@ describe.concurrent('run-tests-quiet with this Mac switched off', () => {
     expect(run.localRuns).toEqual([{ macOnly: true }]);
   }, LIMIT);
 
-  it.each([['a.spec.ts'], ['src/missing.spec.ts']])(
+  it.each([['no-such-name.spec.ts'], ['src/missing.spec.ts']])(
     'sends a name that is not a file (%s) as Vitest\'s own filter, which fails as here when it matches nothing', async (name) => {
       const setup = setUp();
       switchOff(setup);

@@ -7,6 +7,17 @@ const { spawnSync } = require('node:child_process');
 const { getElectronBuilderArgs } = require('../localbuild');
 
 const PROFILE_MARKER = '.aio-livetest-profile.json';
+const PROFILE_MODES = ['dev', 'packaged'];
+
+/**
+ * Whether a profile marker read back from a copy's data folder (canonical `dataPath`) is the one prepareOwner wrote for that
+ * folder. With a `mode`, only a marker of that kind of copy counts; without one (fake-ollama.js, which serves either), any
+ * marker prepareOwner can write.
+ */
+function isOwnProfileMarker(marker, dataPath, mode) {
+  return marker?.schemaVersion === 1 && marker.dataPath === dataPath
+    && (mode === undefined ? PROFILE_MODES.includes(marker.mode) : marker.mode === mode);
+}
 
 /**
  * Where an owned profile may live. Unix: /tmp/aio-lt-*. A native Windows copy (windows-copy.js) keeps its data in
@@ -37,7 +48,7 @@ function canonical(file) {
 
 function prepareOwner({ root, data, executablePath, mode, tree, port }) {
   root = canonical(root);
-  if (!['dev', 'packaged'].includes(mode) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(tree)
+  if (!PROFILE_MODES.includes(mode) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(tree)
     || !Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid live-test ownership');
   if (!isOwnedProfilePath(data)) {
     throw new Error(process.platform === 'win32'
@@ -56,7 +67,7 @@ function prepareOwner({ root, data, executablePath, mode, tree, port }) {
   if (existed) {
     if (!fs.existsSync(marker)) throw new Error('Existing live-test profile is not owned by this runner');
     const previous = JSON.parse(fs.readFileSync(canonical(marker), 'utf8'));
-    if (previous.schemaVersion !== 1 || previous.mode !== mode || previous.dataPath !== dataPath) {
+    if (!isOwnProfileMarker(previous, dataPath, mode)) {
       throw new Error('Existing live-test profile belongs to a different mode or directory');
     }
   } else {
@@ -146,4 +157,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { isOwnedProfilePath, prepareOwner, readRuntime, packagedBuildArgs, materializePackageDependencies };
+module.exports = { PROFILE_MARKER, isOwnProfileMarker, isOwnedProfilePath, prepareOwner, readRuntime, packagedBuildArgs, materializePackageDependencies };

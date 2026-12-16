@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  harnessLiveTestDataPath, initializeHarnessLiveTest, isHarnessLiveTest, isOwnedProfilePath, LIVE_TEST_OVERRIDES_DIR,
+  harnessLiveTestDataPath, initializeHarnessLiveTest, isHarnessLiveTest, isOwnedProfilePath, LIVE_TEST_OVERRIDES_DIR, liveTestFakeKeys,
   resolveLiveTestBwStandIn, resolveLiveTestClaudeStandIn, writeHarnessLiveTestReceipt,
 } from './live-test-context';
 
@@ -164,6 +164,52 @@ describe('isolated profile validation', () => {
     expect(Object.keys(receipt).sort()).toEqual([
       'application', 'dataPath', 'executablePath', 'isPackaged', 'mode', 'observedAt', 'pid', 'port', 'ready', 'root', 'schemaVersion', 'tree', 'version',
     ]);
+  });
+});
+
+describe('live-test fake keys (dev-app.js start --fake-key)', () => {
+  const NONE = { anthropic: false, openai: false };
+  const withKeys = (f: ReturnType<typeof fixture>, value: string) => ({ ...f.options, env: { ...f.options.env, AIO_LIVETEST_FAKE_KEYS: value } });
+  /** The fixture as a development copy owns it: its owner and profile marker say `dev`, and the app is not packaged. */
+  function devFixture() {
+    const f = fixture();
+    writeFileSync(f.ownerFile, JSON.stringify({ ...f.owner, mode: 'dev' }), { mode: 0o600 });
+    writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: f.data }), { mode: 0o600 });
+    return { ...f, options: { ...f.options, isPackaged: false } };
+  }
+
+  it('are names read only by a validated live test, and none in every other app', () => {
+    const f = devFixture();
+    expect(liveTestFakeKeys()).toEqual(NONE);
+    initializeHarnessLiveTest(withKeys(f, 'anthropic'));
+    expect(liveTestFakeKeys()).toEqual({ anthropic: true, openai: false });
+    initializeHarnessLiveTest(withKeys(f, 'openai,anthropic'));
+    expect(liveTestFakeKeys()).toEqual({ anthropic: true, openai: true });
+    initializeHarnessLiveTest(f.options);
+    expect(liveTestFakeKeys()).toEqual(NONE);
+  });
+
+  // dev-app.js refuses --fake-key with --packaged; the app itself refuses the variable in a packaged copy as well.
+  it('are refused in a packaged copy, however valid its owner and names', () => {
+    const f = fixture();
+    expect(initializeHarnessLiveTest(f.options)?.mode).toBe('packaged');
+    for (const value of ['anthropic', 'openai', 'anthropic,openai', '']) {
+      expect(() => initializeHarnessLiveTest(withKeys(f, value)), value).toThrow(/development live-test copies only/);
+      expect(isHarnessLiveTest()).toBe(false);
+      expect(liveTestFakeKeys()).toEqual(NONE);
+    }
+  });
+
+  it('refuses anything but the two names, and never makes an ordinary launch a live test on its own', () => {
+    const f = devFixture();
+    for (const value of ['', 'anthropic,', 'ANTHROPIC_API_KEY=x', 'sk-ant-api03-not-real', 'google']) {
+      initializeHarnessLiveTest(withKeys(f, 'anthropic'));
+      expect(() => initializeHarnessLiveTest(withKeys(f, value)), value).toThrow(/AIO_LIVETEST_FAKE_KEYS takes/);
+      expect(isHarnessLiveTest()).toBe(false);
+      expect(liveTestFakeKeys()).toEqual(NONE);
+    }
+    expect(() => initializeHarnessLiveTest({ ...f.options, env: { AIO_LIVETEST_FAKE_KEYS: 'anthropic' } })).toThrow(/explicit profile/);
+    expect(liveTestFakeKeys()).toEqual(NONE);
   });
 });
 

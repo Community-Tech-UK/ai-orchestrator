@@ -2,6 +2,7 @@ import type { AuxiliaryHelperPause } from '../../shared/types/auxiliary-llm.type
 import type { LocalAiRoutingEvent, LocalAiTarget } from '../../shared/types/local-ai-guard.types';
 import type { WorkerNodeInfo } from '../../shared/types/worker-node.types';
 import { computeProviderTokenCost } from '../../shared/data/model-pricing';
+import { liveTestFakeKeys } from '../app/live-test-context';
 import { getSettingsManager } from '../core/config/settings-manager';
 import {
   getReservedAuxiliarySpendToday,
@@ -358,10 +359,13 @@ export function initializeLocalAiGuardRuntime(
             localAiGuardConfirmAboveInputTokens: settings.localAiGuardConfirmAboveInputTokens,
           };
         },
-        resolveFallbackModel: (slot) => fallbackPriceFor(slot, undefined, {
-          anthropic: Boolean(process.env['ANTHROPIC_API_KEY']),
-          openai: Boolean(process.env['OPENAI_API_KEY']),
-        }),
+        resolveFallbackModel: (slot) => {
+          const fake = liveTestFakeKeys();
+          return fallbackPriceFor(slot, undefined, {
+            anthropic: Boolean(process.env['ANTHROPIC_API_KEY']) || fake.anthropic,
+            openai: Boolean(process.env['OPENAI_API_KEY']) || fake.openai,
+          });
+        },
         notifyFallback: notifyFallbackInto(() => runtime),
         notifyHelperBudgetExceeded: () => runtime?.recordHelperBudgetExceeded(),
       });

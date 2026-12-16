@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeProviderTokenCost } from '../../shared/data/model-pricing';
+import { OPENAI_MODELS } from '../../shared/types/provider.types';
 import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/types/settings.types';
 import type { LocalAiFallbackVerdict } from '../../shared/types/local-ai-guard.types';
 import type { SqliteDriver } from '../db/sqlite-driver';
@@ -39,7 +40,15 @@ import {
   type LocalAiGuardRuntimeOverrides,
 } from './local-ai-runtime';
 
-const state = vi.hoisted(() => ({ db: null as unknown as SqliteDriver, settings: {} as AppSettings }));
+const state = vi.hoisted(() => ({
+  db: null as unknown as SqliteDriver,
+  settings: {} as AppSettings,
+  fakeKeys: { anthropic: false, openai: false },
+}));
+vi.mock('../app/live-test-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../app/live-test-context')>(),
+  liveTestFakeKeys: () => state.fakeKeys,
+}));
 vi.mock('../persistence/rlm-database', () => ({ getRLMDatabase: () => ({ getRawDb: () => state.db }) }));
 vi.mock('../core/config/settings-manager', () => ({
   getSettingsManager: () => ({
@@ -128,6 +137,7 @@ beforeEach(() => {
   // No keys, so only the slot decides the price (a title is Haiku class either way).
   vi.stubEnv('ANTHROPIC_API_KEY', '');
   vi.stubEnv('OPENAI_API_KEY', '');
+  state.fakeKeys = { anthropic: false, openai: false };
   _resetCostAttributionForTesting();
   state.db = createSqliteWasmDatabaseWithExport().driver;
   state.db.exec(RLM_MIGRATIONS_051_055.find((m) => m.name === '054_local_ai_guard')!.up);
@@ -161,6 +171,25 @@ describe('one daily helper limit through the real runtime (Step 7, A0-H)', () =>
       model: FALLBACK_HAIKU_MODEL,
       estimatedCostUsd: HAIKU_COST,
     });
+  });
+
+  // `dev-app.js start --fake-key`: the paid rung exists for a live check without any key value in the copy to send.
+  it('gives a compression fallback the paid rung a live-test copy was started to assume, with no key set [local-ai-runtime liveTestFakeKeys]', async () => {
+    useJamesSettings();
+    const compression = { ...TITLE_FALLBACK, slot: 'compression' as const };
+    const rungOf = async () => {
+      const verdict = await getLocalAiAuxiliaryHooks().authorizeFallback(compression);
+      const event = runtime.health.getRoutingEvent(verdict.routingEventId);
+      return { provider: event?.provider, model: event?.model };
+    };
+
+    expect(await rungOf()).toEqual({ provider: 'ollama', model: 'local-summary' });
+    state.fakeKeys = { anthropic: false, openai: true };
+    expect(await rungOf()).toEqual({ provider: 'openai', model: OPENAI_MODELS.GPT55_MINI });
+    state.fakeKeys = { anthropic: true, openai: true };
+    expect(await rungOf()).toEqual({ provider: 'anthropic', model: FALLBACK_HAIKU_MODEL });
+    expect(process.env['ANTHROPIC_API_KEY']).toBe('');
+    expect(process.env['OPENAI_API_KEY']).toBe('');
   });
 
   it.each([
