@@ -596,6 +596,24 @@ Each step is `dev-app.js shell --port <p> 'node scripts/remote-checks/gateway-ba
    removes the runner's Computers choices, ends the browsers and deletes `<data>-gw`, Chrome for Testing included; it says
    what it could not confirm and then leaves that folder. Run it before stopping the copy, then stop your fixture servers.
 
+##### Two Chrome profiles on one disposable computer
+
+For a check about choosing between Chrome profiles on one computer (`chromeProfile`), without opening anything in a real
+browser. Used on the test Mac on 16 December 2026. After step 2 above, start a second Chrome for Testing for the first
+worker, detached so it outlives the `shell` command:
+
+- the `chromePath` from `<data>-gw/state.json`, with the flags `worker-test-browser.ts` uses (`--headless=new`,
+  `--load-extension` and `--disable-extensions-except` naming the copy's `resources/browser-extension`,
+  `--use-mock-keychain`, `--password-store=basic`, `about:blank`);
+- its own `--user-data-dir`, for example `<data>-gw/n1/cfg/second-chrome-profile`, into which you first copy that worker's
+  `test-browser/profile/NativeMessagingHosts` folder.
+
+It connects to the same relay with its own extension install id, which the gateway treats as a second Chrome profile.
+`find_or_open` with `chromeProfile: "deadbeef"` names the ids that are connected (only the first one before you start
+the second, so you can tell them apart). Give each profile a second shared tab before `close_tab`, which refuses a
+window's last shared tab. `stop` does not know about this browser: end its process group first, because `stop` deletes
+its folder.
+
 ### Signed test package — for packaged behaviour without the real profile
 
 Use the same remote runner with `start --packaged --port <owned-port> --data /tmp/aio-lt-<owned-name>`.

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-11-14-browser-chrome-profile-choice_livetest.md",
+      "sha256": "1b890ba598d6d55d49790b3d67f97fa637b6c23a7820af741b5ead6f87bd3011",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-11-14-browser-chrome-profile-choice_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-11-14-browser-chrome-profile-choice_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-11-14-browser-chrome-profile-choice_livetest_completed.md",
+      "sha256": "1b890ba598d6d55d49790b3d67f97fa637b6c23a7820af741b5ead6f87bd3011"
+    }
+  ]
+}

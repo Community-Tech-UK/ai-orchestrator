@@ -7879,6 +7879,10 @@
       "lines": 838
     },
     {
+      "path": "docs/plans/livetest-campaign-runbook.md",
+      "lines": 837
+    },
+    {
       "path": "docs/plans/2026-07-30-sibling-audit-round2_plan_completed.md",
       "lines": 833
     },
@@ -7916,10 +7920,6 @@
     },
     {
       "path": "docs/plans/2026-02-22-token-memory-optimization-design_completed.md",
-      "lines": 819
-    },
-    {
-      "path": "docs/plans/livetest-campaign-runbook.md",
       "lines": 819
     },
     {
