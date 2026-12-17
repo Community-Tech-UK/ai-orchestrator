@@ -6,8 +6,13 @@ import { getLogger } from '../logging/logger';
 
 const logger = getLogger('SendNodeInput');
 
-/** The only states in which a run_on_node instance is waiting for its next prompt. */
-const ACCEPTING_STATUSES = new Set<Instance['status']>(['idle', 'ready']);
+/**
+ * The states in which a run_on_node instance is waiting for its next prompt. A hibernated
+ * instance has no running process; `InstanceManager.sendInput` wakes it before delivery (the
+ * same wake-on-send an interactive message gets), so the ownership checks below still apply
+ * and only the owner's own sleeping instance is woken.
+ */
+const ACCEPTING_STATUSES = new Set<Instance['status']>(['idle', 'ready', 'hibernated']);
 const WORKING_STATUSES = new Set<Instance['status']>(['busy', 'processing', 'thinking_deeply']);
 
 /** How long the call waits for the turn to start before reporting `started: false`. */
@@ -24,6 +29,8 @@ export interface SendNodeInputManager extends Pick<EventEmitter, 'on' | 'off'> {
  * `run_on_node` can receive input: it must be remote, carry the `spawnDepth` lineage marker
  * and record the caller as `spawnParentInstanceId`. That excludes the user's interactive
  * sessions, other sessions' children and instances whose owner is gone or different.
+ * A hibernated owned instance is woken by `sendInput` itself; a wake slower than the start
+ * wait returns `started: false` while the send carries on, as a slow turn start does.
  */
 export function createSendNodeInput(
   manager: SendNodeInputManager,

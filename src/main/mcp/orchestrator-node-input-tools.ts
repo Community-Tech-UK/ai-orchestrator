@@ -5,8 +5,8 @@ import type { OrchestratorToolsRpcClientLike } from './orchestrator-tools-rpc-cl
 const SEND_NODE_INPUT_DESCRIPTION =
   'Send one follow-up prompt to an instance you started earlier with run_on_node (for example a second turn on the '
   + 'same remote Codex session). Returns as soon as the turn has started; read the reply with read_node_output and '
-  + 'waitMs. Refused unless this session started the instance, it is idle (not working, waiting for an answer or '
-  + 'finished), and no earlier send to it is still starting. Interactive user sessions and other sessions\' instances '
+  + 'waitMs. A sleeping (hibernated) instance is woken by the send. Refused unless this session started the instance, '
+  + 'it is idle or asleep (not working, waiting for an answer or finished), and no earlier send to it is still starting. Interactive user sessions and other sessions\' instances '
   + 'can never receive input this way.';
 
 /** Longest follow-up an agent may send in one call. */

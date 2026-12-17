@@ -88,7 +88,7 @@ describe('createSendNodeInput', () => {
     expect(manager.sendInput).not.toHaveBeenCalled();
   });
 
-  it.each(['terminated', 'failed', 'waiting_for_input', 'waiting_for_permission', 'respawning', 'hibernated'] as const)(
+  it.each(['terminated', 'failed', 'waiting_for_input', 'waiting_for_permission', 'respawning', 'hibernating', 'waking'] as const)(
     'refuses an instance that is not accepting input (%s)',
     async (status) => {
       const { manager, send } = setup(remoteChild({ status }));
@@ -96,6 +96,53 @@ describe('createSendNodeInput', () => {
       expect(manager.sendInput).not.toHaveBeenCalled();
     },
   );
+
+  it('forwards an owned hibernated instance to sendInput so the normal wake-on-send runs, and reports the wake result', async () => {
+    const { manager, send } = setup(remoteChild({ status: 'hibernated' }));
+    manager.sendInput.mockImplementation(async (id) => {
+      manager.setStatus(id, 'waking');
+      manager.setStatus(id, 'idle');
+      manager.setStatus(id, 'busy');
+    });
+    await expect(send({ instanceId: 'child-1', message: 'what was the word?', callerInstanceId: CALLER }))
+      .resolves.toEqual({ instanceId: 'child-1', status: 'busy', started: true });
+    expect(manager.sendInput).toHaveBeenCalledTimes(1);
+    expect(manager.sendInput).toHaveBeenCalledWith('child-1', 'what was the word?');
+  });
+
+  it('reports started: false when the wake outlasts the bounded wait, and refuses a second send until it settles', async () => {
+    const { manager, send } = setup(remoteChild({ status: 'hibernated' }), 5);
+    let finishWake!: () => void;
+    manager.sendInput.mockImplementation(() => new Promise<void>((resolve) => { finishWake = resolve; }));
+    await expect(send({ instanceId: 'child-1', message: 'm', callerInstanceId: CALLER }))
+      .resolves.toEqual({ instanceId: 'child-1', status: 'hibernated', started: false });
+    await expect(send({ instanceId: 'child-1', message: 'again', callerInstanceId: CALLER })).rejects.toThrow(/still starting/);
+    finishWake();
+    await vi.waitFor(() => {
+      manager.sendInput.mockResolvedValueOnce(undefined);
+      return expect(send({ instanceId: 'child-1', message: 'later', callerInstanceId: CALLER })).resolves.toMatchObject({ started: true });
+    });
+    expect(manager.sendInput).toHaveBeenCalledTimes(2);
+  });
+
+  it('surfaces a failed wake and frees the instance for another attempt', async () => {
+    const { manager, send } = setup(remoteChild({ status: 'hibernated' }));
+    manager.sendInput.mockRejectedValueOnce(new Error('Instance child-1 failed to wake from hibernation'));
+    await expect(send({ instanceId: 'child-1', message: 'm', callerInstanceId: CALLER })).rejects.toThrow(/failed to wake/);
+    manager.sendInput.mockResolvedValueOnce(undefined);
+    await expect(send({ instanceId: 'child-1', message: 'm', callerInstanceId: CALLER })).resolves.toMatchObject({ started: true });
+  });
+
+  it.each([
+    ['an interactive session (no spawn lineage)', remoteChild({ status: 'hibernated', metadata: {} })],
+    ['an instance another session started', remoteChild({ status: 'hibernated', metadata: { spawnDepth: 1, spawnParentInstanceId: 'someone-else' } })],
+    ['an instance with no recorded parent (stale ownership)', remoteChild({ status: 'hibernated', metadata: { spawnDepth: 1 } })],
+    ['a local instance that carries a spawn parent', remoteChild({ status: 'hibernated', executionLocation: { type: 'local' } as Instance['executionLocation'] })],
+  ])('never wakes a hibernated %s', async (_name, instance) => {
+    const { manager, send } = setup(instance);
+    await expect(send({ instanceId: 'child-1', message: 'm', callerInstanceId: CALLER })).rejects.toThrow(/only instances this session started/);
+    expect(manager.sendInput).not.toHaveBeenCalled();
+  });
 
   it('refuses a second send while the first is still starting', async () => {
     const { manager, send } = setup(remoteChild(), 5);
