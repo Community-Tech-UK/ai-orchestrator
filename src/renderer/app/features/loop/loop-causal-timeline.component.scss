@@ -42,7 +42,8 @@
 }
 .loop-timeline__step[data-state='active'] .loop-timeline__step-state { color: #8fb8ff; opacity: 1; }
 .loop-timeline__step[data-state='done'] .loop-timeline__step-state { color: #8edc8e; opacity: 1; }
-.loop-timeline__step[data-state='pending'] { opacity: 0.7; }
+.loop-timeline__step[data-state='pending'],
+.loop-timeline__step[data-state='unfinished'] { opacity: 0.7; }
 .loop-timeline__step[data-state='skipped'] { opacity: 0.5; }
 
 .loop-timeline__next { margin: 0; line-height: 1.5; opacity: 0.85; }

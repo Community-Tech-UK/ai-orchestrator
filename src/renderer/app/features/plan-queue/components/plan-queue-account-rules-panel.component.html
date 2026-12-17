@@ -46,8 +46,8 @@
   }
 
   <div class="pq-account-rules-actions">
-    <button type="button" class="pq-account-rules-save" [disabled]="saving()" [attr.aria-describedby]="problem() ? 'pq-account-rules-error' : null" [appTooltipDisabledReason]="problem() ? 'Fix the account rule error before saving.' : !dirty() ? 'There are no account rule changes to save.' : null" (click)="save()">{{ saving() ? 'Saving…' : 'Save' }}</button>
-    <button type="button" class="pq-account-rules-reset" [disabled]="saving()" [appTooltipDisabledReason]="!dirty() ? 'There are no account rule changes to reset.' : null" (click)="resetToSaved()">Reset to saved</button>
+    <button type="button" class="pq-account-rules-save" [disabled]="saving()" [attr.aria-describedby]="problem() ? 'pq-account-rules-error' : null" [appTooltipDisabledReason]="saveBlock()" (click)="save()">{{ saving() ? 'Saving…' : 'Save' }}</button>
+    <button type="button" class="pq-account-rules-reset" [disabled]="saving()" [appTooltipDisabledReason]="!dirty() ? copy('planQueue.resetNoChanges') : null" (click)="resetToSaved()">Reset to saved</button>
     @if (status(); as line) {
       @if (line.kind === 'success') {
         <span class="pq-account-rules-status pq-account-rules-status-ok" role="status">{{ line.text }}</span>
@@ -56,6 +56,9 @@
       }
     } @else if (dirty()) {
       <span class="pq-account-rules-status" role="status">Not saved yet. New sessions follow the saved rules until you press Save.</span>
+    }
+    @if (saveBlock(); as reason) {
+      <span class="pq-account-rules-hint">{{ reason }}</span>
     }
   </div>
 </div>

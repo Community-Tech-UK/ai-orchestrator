@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   findContendedWorkspacePaths,
   inferLoopVerifyCommand,
+  isActiveLoopIn,
   resolveLoopVerification,
   type InferredLoopVerifyCommand,
 } from './loop-verify-command';
@@ -214,15 +215,48 @@ describe('resolveLoopVerification concurrent-writer guard (T42)', () => {
     expect(result.contendedPaths).toEqual(['src/main/foo.spec.ts']);
   });
 
-  it('treats a live loop-state directory as contention', async () => {
+  it('treats the state folder of a loop still running in the folder as contention', async () => {
+    const isLoopRunningInWorkspace = vi.fn(async () => true);
     const result = await resolveLoopVerification({
       workspaceCwd: '/repo',
       requireAuthority: true,
       infer: inferred,
       gitStatus: async () => '?? .aio-loop-state/loop-9/\n',
+      isLoopRunningInWorkspace,
     });
 
+    expect(isLoopRunningInWorkspace).toHaveBeenCalledWith('/repo');
+    expect(result.authority).toBe('none');
     expect(result.contendedPaths).toEqual(['.aio-loop-state/loop-9/']);
+  });
+
+  // LT-1212: `.aio-loop-state/<runId>/` outlives the run, so a finished or
+  // cancelled loop's leftovers must not make the next /goal fall back to sign-off.
+  it('adopts the verifier when .aio-loop-state is only a finished loop\'s leftovers (LT-1212)', async () => {
+    const result = await resolveLoopVerification({
+      workspaceCwd: '/repo',
+      requireAuthority: true,
+      infer: inferred,
+      gitStatus: async () => '?? .aio-loop-state/\n?? .aio-loop-attachments/\n',
+      isLoopRunningInWorkspace: async () => false,
+    });
+
+    expect(result.authority).toBe('inferred');
+    expect(result.verifyCommand).toBe('npm run verify');
+    expect(result.contendedPaths).toBeUndefined();
+  });
+
+  it('still reports an untracked spec file when no loop is running (LT-1212)', async () => {
+    const result = await resolveLoopVerification({
+      workspaceCwd: '/repo',
+      requireAuthority: true,
+      infer: inferred,
+      gitStatus: async () => '?? .aio-loop-state/loop-9/\n?? src/x.spec.ts\n',
+      isLoopRunningInWorkspace: async () => false,
+    });
+
+    expect(result.authority).toBe('none');
+    expect(result.contendedPaths).toEqual(['src/x.spec.ts']);
   });
 
   it('adopts the verifier when only ordinary untracked files are present', async () => {
@@ -278,19 +312,40 @@ describe('resolveLoopVerification concurrent-writer guard (T42)', () => {
   });
 });
 
+describe('isActiveLoopIn', () => {
+  it('knows a symlink to the folder is the same folder a running loop works in', () => {
+    workspace = mkdtempSync(join(tmpdir(), 'loop-verify-alias-'));
+    const real = join(workspace, 'real');
+    const alias = join(workspace, 'alias');
+    mkdirSync(real);
+    symlinkSync(real, alias, 'junction');
+    const running = (cwd: string) => [{ status: 'running', endedAt: null, config: { workspaceCwd: cwd } }] as unknown as Parameters<typeof isActiveLoopIn>[0];
+
+    expect(isActiveLoopIn(running(real), alias)).toBe(true);
+    expect(isActiveLoopIn(running(alias), real)).toBe(true);
+    expect(isActiveLoopIn(running(real), join(workspace, 'gone'))).toBe(false);
+  });
+});
+
 describe('findContendedWorkspacePaths (T42)', () => {
   it('reports only untracked entries', () => {
-    expect(findContendedWorkspacePaths(' M src/a.spec.ts\n?? src/b.spec.ts\n'))
+    expect(findContendedWorkspacePaths(' M src/a.spec.ts\n?? src/b.spec.ts\n', false))
       .toEqual(['src/b.spec.ts']);
   });
 
   it('strips the quoting git applies to unusual path names', () => {
-    expect(findContendedWorkspacePaths('?? "src/main/c d.spec.ts"\n'))
+    expect(findContendedWorkspacePaths('?? "src/main/c d.spec.ts"\n', false))
       .toEqual(['src/main/c d.spec.ts']);
   });
 
   it('returns nothing for a clean status', () => {
-    expect(findContendedWorkspacePaths('')).toEqual([]);
+    expect(findContendedWorkspacePaths('', false)).toEqual([]);
+  });
+
+  it('counts loop runtime folders only while a loop is running (LT-1212)', () => {
+    const status = '?? .aio-loop-state/\n?? src/a.spec.ts\n';
+    expect(findContendedWorkspacePaths(status, true)).toEqual(['.aio-loop-state/', 'src/a.spec.ts']);
+    expect(findContendedWorkspacePaths(status, false)).toEqual(['src/a.spec.ts']);
   });
 });
 

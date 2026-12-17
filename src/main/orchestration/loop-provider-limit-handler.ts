@@ -390,7 +390,7 @@ export class LoopProviderLimitHandler {
     const limitedModel = opts.savedModelLimit ?? modelLimitedByWindow(opts.windowId, resolveLoopQuotaModel(state));
     const accountSwitch = accountProfileId !== null && opts.accountFailover !== false
       ? this.switchLoopAccount(state, opts, accountProfileId, scope, now, limitedModel !== null) : null;
-    if (accountSwitch?.switched) return 'switched-account';
+    if (accountSwitch?.switched) return this.saveSwitch(state, 'switched-account');
     // Record before any provider switch so the failover veto and a later
     // switch back both see this provider as limited. The veto is provider-wide
     // and skips a model's own limit; a switch back meets the live throttle.
@@ -417,7 +417,7 @@ export class LoopProviderLimitHandler {
     }
     if (opts.accountFailover !== false
       && this.switchLoopProvider(state, accountSwitch?.recorded ? { ...opts, recordLimit: false } : opts, scope, now, limitedModel)) {
-      return 'switched-provider';
+      return this.saveSwitch(state, 'switched-provider');
     }
     this.deps.emit('loop:provider-limit', {
       loopRunId: state.id,
@@ -460,6 +460,12 @@ export class LoopProviderLimitHandler {
 
     this.deps.terminate(state, 'provider-limit', opts.reason);
     return 'terminated';
+  }
+
+  /** Save a switch at once: a loop paused while the limited turn ran saves nothing else, so a restart lost it (LT-1378). */
+  private saveSwitch<T extends 'switched-account' | 'switched-provider'>(state: LoopState, outcome: T): T {
+    this.deps.emit('loop:state-changed', { loopRunId: state.id, state: this.deps.cloneStateForBroadcast(state) });
+    return outcome;
   }
 
   /**

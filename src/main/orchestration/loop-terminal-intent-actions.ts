@@ -6,6 +6,7 @@ import type {
 import { createLoopPendingInput } from '../../shared/types/loop.types';
 import { getLogger } from '../logging/logger';
 import { loopExecutionCwd } from './loop-cwd';
+import { SCHEDULED_WAKEUP_REASON } from './loop-runtime-status';
 import {
   archiveBlockedFileForIntent as archiveBlockedFileForIntentHelper,
 } from './loop-coordinator-state-helpers';
@@ -42,6 +43,11 @@ export function scheduleWakeupIntent(params: {
 }): LoopTerminalIntent | undefined {
   const { state, intent } = params;
   if (intent.kind !== 'wakeup') return undefined;
+  // A pause pressed while the turn was finishing outranks the wake-up that turn asked for: scheduling it would
+  // replace the pause with a sleep that ends by itself (LT-1370).
+  if (state.status !== 'running') {
+    return params.transitionTerminalIntent(state, intent, 'rejected', `the loop is ${state.status}, so no wake-up was scheduled`);
+  }
   const resumeAt = intent.resumeAt ?? Date.now() + 60_000;
   const scheduledFor = new Date(resumeAt).toISOString();
   const updated = intent.status === 'accepted'
@@ -55,7 +61,7 @@ export function scheduleWakeupIntent(params: {
   if (state.terminalIntentPending?.id === intent.id) state.terminalIntentPending = undefined;
   params.scheduledWakeups.set(state.id, { intentId: updated.id, summary: updated.summary, resumeAt });
   state.status = 'paused';
-  state.endReason = `scheduled wakeup: ${updated.summary}`;
+  state.endReason = `${SCHEDULED_WAKEUP_REASON}${updated.summary}`;
   params.setConvergenceNote(state.id, `scheduled wakeup until ${scheduledFor}: ${updated.summary}`);
   params.scheduleWakeupResume(state, { resumeAt, reason: updated.summary });
   params.emit('loop:wakeup-scheduled', {

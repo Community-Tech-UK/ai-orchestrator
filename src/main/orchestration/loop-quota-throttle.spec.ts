@@ -195,6 +195,16 @@ describe('evaluateQuotaThrottle', () => {
       expect(d.window!.id).toBe('claude.credits');
     });
 
+    it('explains the stop in plain words with no setting name (LT-1311)', () => {
+      const onlyCredits = evaluateQuotaThrottle(snap([credits]));
+      const exhausted = evaluateQuotaThrottle(snap([w({ used: 100 }), credits]));
+      for (const d of [onlyCredits, exhausted]) {
+        expect(d.action).toBe('overage-guard');
+        expect(d.reason).not.toMatch(/allowOverage/i);
+        expect(d.reason).toMatch(/paid overage is (switched )?off/i);
+      }
+    });
+
     it('is skipped when allowOverage is true', () => {
       const d = evaluateQuotaThrottle(snap([w({ used: 50 }), credits]), { allowOverage: true });
       expect(d.action).toBe('continue');

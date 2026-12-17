@@ -7,7 +7,7 @@ import { PlanQueueStore } from '../../../core/state/plan-queue.store';
 import { planQueueDocumentBasename } from './plan-queue-item-list.component';
 
 import { planQueueDisplayParkReason, planQueueParkReasonLabel, type PlanQueueParkReasonDisplay } from '../plan-queue-park-reason-help';
-import { isSpareTimeRun, SPARE_TIME_APPROVE_AGAIN } from '../../../../../shared/utils/spare-time-run';
+import { isSpareTimeRun } from '../../../../../shared/utils/spare-time-run';
 import { foldDetail, planQueueTicketAnswerBlock, planQueueWaitsForTicketAnswer, pluralise } from '../../../../../shared/utils/plan-queue-item-display';
 import { planQueueBulkResumePreview, planQueueBulkRetryPreview, type PlanQueueBulkPreview } from '../plan-queue-bulk-preview';
 
@@ -343,7 +343,15 @@ export class PlanQueueParkedListComponent {
    * and approving it there again makes a new run.
    */
   protected actionBlock(item: PlanQueueItemDto): string | null {
-    return this.spareTimeRunIds().has(item.runId) ? SPARE_TIME_APPROVE_AGAIN : planQueueTicketAnswerBlock(item);
+    if (this.spareTimeRunIds().has(item.runId)) return copyFor('planQueue.spareTimeApproveAgain');
+    return planQueueTicketAnswerBlock(item) === null ? null : copyFor('planQueue.ticketAnswerFirst');
+  }
+
+  /** The blocked reason printed under a row. A waiting ticket question already has its own line. */
+  protected blockedNote(item: PlanQueueItemDto, actions: readonly string[]): string | null {
+    if (this.spareTimeRunIds().has(item.runId)) return actions.some(action => action !== 'discard') ? copyFor('planQueue.spareTimeApproveAgain') : null;
+    const unread = actions.includes('resume') && actions.includes('see-findings') && !this.findingsOpen().has(item.id);
+    return unread && this.actionBlock(item) === null ? copyFor('planQueue.readFindingsFirst') : null;
   }
 
   onRetryLanding(item: PlanQueueItemDto): void {

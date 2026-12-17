@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LoopStatusSchema } from '@contracts/schemas/loop';
+import { describeLoopEnd } from '../../../../shared/loop/loop-end-wording';
 import {
   activityKindLabel,
   buildInspectorProgress,
@@ -19,7 +20,6 @@ import {
   shortTime,
   summaryHasDistinctIterationPrompt,
   summarizeToolDetail,
-  terminalStatusLabel,
   loopErrorSummary,
   loopIterationDuration,
 } from './loop-formatters.util';
@@ -120,24 +120,6 @@ describe('activityKindLabel', () => {
   });
 });
 
-describe('terminalStatusLabel', () => {
-  it('renders each terminal status exactly once', () => {
-    expect(terminalStatusLabel('completed')).toBe('completed ✓');
-    expect(terminalStatusLabel('completed-needs-review')).toBe('ended, see notes');
-    expect(terminalStatusLabel('cancelled')).toBe('cancelled');
-    expect(terminalStatusLabel('failed')).toBe('failed');
-    expect(terminalStatusLabel('cap-reached')).toBe('cap reached');
-    expect(terminalStatusLabel('error')).toBe('error');
-    expect(terminalStatusLabel('no-progress')).toBe('no progress');
-    expect(terminalStatusLabel('provider-limit')).toBe('provider limit');
-    expect(terminalStatusLabel('cost-exceeded')).toBe('cost exceeded');
-    expect(terminalStatusLabel('needs-human-arbitration')).toBe('needs arbitration');
-    expect(terminalStatusLabel('reviewer-unreliable')).toBe('reviewer unreliable');
-    expect(terminalStatusLabel('reviewer-unavailable')).toBe('reviewer unavailable');
-    expect(terminalStatusLabel('builder-unreliable')).toBe('builder unreliable');
-  });
-});
-
 describe('loopStatusLabel', () => {
   it('handles terminal + intermediate statuses', () => {
     expect(loopStatusLabel('completed')).toBe('completed');
@@ -158,7 +140,6 @@ describe('loopStatusLabel', () => {
 describe('loopStatusTone', () => {
   it('labels failed attempts distinctly and never marks their completion gates done', () => {
     expect(loopStatusLabel('attempt-failed')).toBe('stopped: a step failed');
-    expect(terminalStatusLabel('attempt-failed')).toBe('stopped: a step failed');
     expect(loopStatusTone('attempt-failed')).toBe('error');
     expect(loopStatusPill({ status: 'attempt-failed' })).toEqual({ kind: 'stopped', label: 'STOPPED · STEP FAILED' });
     expect(loopStatusPill({ status: 'paused', lastCompletionOutcome: 'unverifiable' }).label).toBe('NEEDS YOUR SIGN-OFF');
@@ -183,7 +164,7 @@ describe('summaryHasDistinctIterationPrompt', () => {
 
 // LF-8 contract: every LoopStatus must resolve to a non-empty label so the UI
 // never renders a blank/garbled status cell, and every terminal status must
-// resolve via terminalStatusLabel.
+// have its own end-card and chat headline (describeLoopEnd), never the generic fallback.
 describe('LoopStatus label completeness (LF-8 contract)', () => {
   const TERMINAL = new Set([
     'completed',
@@ -208,11 +189,10 @@ describe('LoopStatus label completeness (LF-8 contract)', () => {
     }
   });
 
-  it('every terminal LoopStatus resolves to a non-empty terminalStatusLabel', () => {
+  it('every terminal LoopStatus has its own end headline', () => {
     for (const status of LoopStatusSchema.options) {
       if (!TERMINAL.has(status)) continue;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      expect(terminalStatusLabel(status as any), `terminalStatusLabel(${status})`).toBeTruthy();
+      expect(describeLoopEnd({ status, roundsFinished: 0, endedAt: 1 }).headline, `describeLoopEnd(${status})`).not.toBe('Loop ended');
     }
   });
 
@@ -258,6 +238,25 @@ describe('loopPauseReason (LF-8)', () => {
     expect(loopPauseReason({ bannerKind: 'no-progress', bannerSignalId: 'A' })).toBe('no-progress');
     expect(loopPauseReason({ manualReviewOnly: true })).toBe('paused');
     expect(loopPauseReason({})).toBe('paused');
+  });
+});
+
+describe('loopPauseReason for the finish sign-off pause (LT-1312)', () => {
+  // The finish sign-off pause arrives with a BLOCKED signal AND an unverifiable outcome.
+  const signOff = { bannerKind: 'no-progress' as const, bannerSignalId: 'BLOCKED', lastCompletionOutcome: 'unverifiable', finishSignOff: true };
+
+  it('reads as awaiting sign-off, not blocked', () => {
+    expect(loopPauseReason(signOff)).toBe('awaiting-review');
+    expect(loopStatusPill({ status: 'paused', ...signOff }).label).toBe('NEEDS YOUR SIGN-OFF');
+  });
+
+  it('still reads as blocked for a blocked pause that is not a finish sign-off', () => {
+    expect(loopPauseReason({ ...signOff, finishSignOff: false })).toBe('blocked');
+    expect(loopPauseReason({ bannerKind: 'no-progress', bannerSignalId: 'BLOCKED' })).toBe('blocked');
+  });
+
+  it('does not treat a sign-off flag as a sign-off without the unverifiable outcome', () => {
+    expect(loopPauseReason({ ...signOff, lastCompletionOutcome: undefined })).toBe('blocked');
   });
 });
 

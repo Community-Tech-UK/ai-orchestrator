@@ -1,6 +1,7 @@
 import type { ChatSystemEventInput } from '../chats/chat-service';
 import type { LoopIteration, LoopState } from '../../shared/types/loop.types';
 import { describeLoopEnd } from '../../shared/loop/loop-end-wording';
+import { runCostWording } from '../../shared/types/loop-spend.types';
 
 // The chat recap shows the agent's closing message inline. Sized to fit a
 // typical full final response (a few KB) so the common case is shown whole,
@@ -238,7 +239,7 @@ function summaryLines(state: LoopState, last: LoopIteration | undefined): string
     `Iterations: ${state.totalIterations}`,
     `Duration: ${formatDuration((state.endedAt ?? Date.now()) - state.startedAt)}`,
     `${failedAttemptUsageUnavailable ? 'Recorded tokens' : 'Tokens'}: ${state.totalTokens.toLocaleString('en-US')}`,
-    `${failedAttemptUsageUnavailable ? 'Recorded cost' : 'Cost'}: ${formatCost(state.totalCostCents)}`,
+    `${failedAttemptUsageUnavailable ? 'Recorded cost' : 'Cost'}: ${runCostWording(formatCost(state.totalCostCents), state.totalCostCents, state.spendByPurpose, 'unknown')}`,
   ];
   if (failedAttemptUsageUnavailable) {
     lines.push('Failed attempt usage unavailable; zero recorded usage does not mean no work occurred.');

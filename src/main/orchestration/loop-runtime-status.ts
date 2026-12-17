@@ -62,6 +62,15 @@ export function isActiveLoopRuntimeState(state: LoopRuntimeStatusView): boolean 
   );
 }
 
+/** How the end reason of a loop sleeping until a time it asked for begins. */
+export const SCHEDULED_WAKEUP_REASON = 'scheduled wakeup: ';
+
+/** A timer may only wake a loop that is waiting for a time: never one James paused, or one waiting for him. */
+export function isWaitingOnTimer(state: Pick<LoopState, 'status' | 'endReason'>): boolean {
+  return state.status === 'provider-limit'
+    || (state.status === 'paused' && state.endReason?.startsWith(SCHEDULED_WAKEUP_REASON) === true);
+}
+
 export function isParkedLoopRuntimeState(state: LoopRuntimeStatusView): boolean {
   return (
     state.status === 'paused' ||

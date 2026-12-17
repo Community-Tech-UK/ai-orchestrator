@@ -553,8 +553,17 @@ export function emitNonGitReviewWorkspaceWarning(
 interface LoopPausePayload {
   loopRunId?: string;
   reason?: string;
-  signal?: { message?: string };
+  signal?: { id?: string; message?: string };
   nonConvergence?: { message: string };
+}
+
+/**
+ * A failed-step pause sends its own, more urgent desktop notice ("Loop paused: a
+ * step failed", `notifyLoopFailedStepPause`), so the general "Loop paused" notice
+ * leaves it alone: one pause, one notice.
+ */
+export function pauseHasOwnNotice(payload: unknown): boolean {
+  return (payload as LoopPausePayload | undefined)?.signal?.id === 'STEP_FAILED';
 }
 
 /** Record the supplied pause explanation before listeners snapshot the state. */

@@ -459,6 +459,10 @@ describe('LoopProviderLimitHandler account-pool failover', () => {
     expect(trySwitch).toHaveBeenCalledWith(expect.objectContaining({ loopRunId: 'loop-a', provider: 'claude', iteration: 2 }));
     expect((state as { status: string }).status).toBe('running');
     expect(requestContextReset).toHaveBeenCalledWith('loop-a');
+    // Saved at once (LT-1378): a loop paused during the limited turn does not save again before a restart.
+    expect(emit).toHaveBeenCalledWith('loop:state-changed', { loopRunId: 'loop-a', state });
+    expect(requestContextReset.mock.invocationCallOrder[0])
+      .toBeLessThan(emit.mock.invocationCallOrder[emit.mock.calls.findIndex(([name]) => name === 'loop:state-changed')]);
   });
 
   it('parks as before when failover is disallowed for the signal or no switch is possible', () => {
@@ -519,6 +523,23 @@ describe('LoopProviderLimitHandler provider failover', () => {
     expect(ledger.record).toHaveBeenCalledWith(expect.objectContaining({ provider: 'claude' }));
     expect((state as { status: string }).status).toBe('running');
     expect(emit).not.toHaveBeenCalledWith('loop:provider-limit', expect.anything());
+  });
+
+  it('saves the switched provider at once, while the loop is paused, after the switch has happened (LT-1378)', () => {
+    let providerWhenSaved: string | undefined;
+    const tryProviderFailover = vi.fn((target: LoopState) => { target.config.provider = 'codex'; return true; });
+    const { handler, emit } = makeHandler(tryProviderFailover);
+    emit.mockImplementation((name: string, payload: { state: LoopState }) => {
+      if (name === 'loop:state-changed') providerWhenSaved = payload.state.config.provider;
+    });
+    const state = stateFor('loop-s');
+    (state as { status: string }).status = 'paused';
+
+    expect(handler.handleProviderLimit(state, {
+      reason: 'limit notice', resumeAt: null, source: 'notice', action: 'notice', mustStop: true,
+    })).toBe('switched-provider');
+    expect(providerWhenSaved).toBe('codex');
+    expect((state as { status: string }).status).toBe('paused');
   });
 
   it('tries a switch before terminating when no reset time is known, recording an assumed limit window', () => {

@@ -68,8 +68,8 @@ describe('LoopCausalTimelineComponent (B5)', () => {
   });
 
   it('shows why the blocking step is blocked', () => {
-    seed('cap-reached');
-    expect(fixture.nativeElement.textContent).toContain('iteration cap');
+    seed('cap-reached', { endReason: 'cap=iterations after 3 iteration(s)' });
+    expect(fixture.nativeElement.textContent).toContain('3-round limit');
   });
 
   it('always says what happens next without the operator', () => {

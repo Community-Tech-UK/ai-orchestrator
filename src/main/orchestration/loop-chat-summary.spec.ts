@@ -129,6 +129,18 @@ describe('buildLoopTerminalChatSummary', () => {
     expect(content).toContain('Failed attempt usage unavailable; zero recorded usage does not mean no work occurred.');
   });
 
+  it.each([
+    [0, 'Cost: unknown'],
+    [16, 'Cost: at least $0.16'],
+  ])('does not present a run with an unpriced call as fully priced (%i cents recorded)', (totalCostCents, expected) => {
+    const state = makeState({
+      status: 'completed-needs-review',
+      totalCostCents,
+      spendByPurpose: { review: { tokens: 124, costCents: 0, knownCents: 0, calls: 1, unknownCalls: 1 } },
+    });
+    expect(buildLoopTerminalChatSummary(state).content).toContain(expected);
+  });
+
   it('formats a durable terminal summary with goal, status, workspace, and latest evidence', () => {
     const state = makeState({
       status: 'completed',

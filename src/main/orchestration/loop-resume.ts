@@ -17,6 +17,7 @@
 import type { LoopState } from '../../shared/types/loop.types';
 import type { LoopCheckpoint } from './loop-checkpoint';
 import type { LoopResumeTrigger } from './loop-coordinator.types';
+import { isWaitingOnTimer } from './loop-runtime-status';
 
 export interface LoopResumeCoordinator {
   resumeLoop(loopRunId: string, trigger?: LoopResumeTrigger): boolean;
@@ -29,6 +30,29 @@ export interface LoopResumeStore {
   upsertRun(state: LoopState): void;
 }
 
+/**
+ * A restore awaits the worktree check and the repository baseline, and the loop is only registered at the end. Two callers
+ * restoring the same saved loop at once (two readers of a paused run after a restart) would each restore it and leave a
+ * second file watcher running, so they share one restore. Keyed by coordinator so separate coordinators never share one.
+ */
+const restoresInFlight = new WeakMap<object, Map<string, Promise<LoopState>>>();
+
+function restoreOnce(coordinator: Pick<LoopResumeCoordinator, 'restoreLoopFromCheckpoint'>, checkpoint: LoopCheckpoint): Promise<LoopState> {
+  const forCoordinator = restoresInFlight.get(coordinator) ?? new Map<string, Promise<LoopState>>();
+  restoresInFlight.set(coordinator, forCoordinator);
+  const id = checkpoint.loopRunId;
+  const inFlight = forCoordinator.get(id);
+  if (inFlight) return inFlight;
+  const restoring = coordinator.restoreLoopFromCheckpoint(checkpoint).finally(() => forCoordinator.delete(id));
+  forCoordinator.set(id, restoring);
+  return restoring;
+}
+
+/** The unfinished restore of this saved loop, when one is running. */
+export function restoreInFlight(coordinator: object, loopRunId: string): Promise<LoopState> | undefined {
+  return restoresInFlight.get(coordinator)?.get(loopRunId);
+}
+
 export interface LoopResumeOutcome {
   /** True when the loop is running again. */
   ok: boolean;
@@ -38,6 +62,8 @@ export interface LoopResumeOutcome {
   restoredFromCheckpoint: boolean;
   /** Present only when `ok` is false: why the loop could not be resumed. */
   reason?: string;
+  /** A timer asked, and the loop stays as it is because it is not waiting for a time. */
+  held?: boolean;
 }
 
 /**
@@ -58,6 +84,9 @@ export async function resumeLoopRun(
   let ok = coordinator.resumeLoop(loopRunId, trigger);
   let state = coordinator.getLoop(loopRunId);
   let restoredFromCheckpoint = false;
+  if (!ok && trigger === 'limit-wake' && isHeldFromTimer(state, store, loopRunId)) {
+    return { ok: false, held: true, state, restoredFromCheckpoint, reason: `Loop ${loopRunId} stays paused: a timer does not override a pause.` };
+  }
 
   if (!ok && !state) {
     const checkpoint = store.getCheckpoint(loopRunId);
@@ -79,7 +108,7 @@ export async function resumeLoopRun(
         reason: notResumableReason(loopRunId, checkpoint.state),
       };
     }
-    await coordinator.restoreLoopFromCheckpoint(checkpoint);
+    await restoreOnce(coordinator, checkpoint);
     restoredFromCheckpoint = true;
     ok = coordinator.resumeLoop(loopRunId, trigger);
     state = coordinator.getLoop(loopRunId);
@@ -103,6 +132,35 @@ export async function resumeLoopRun(
     restoredFromCheckpoint,
     reason: notResumableReason(loopRunId, state),
   };
+}
+
+/**
+ * The live state of a run, putting a run saved as paused back in the coordinator
+ * first. After a restart the coordinator is empty, so nothing could show or
+ * control a paused run until something resumed it by id. Restoring does not
+ * start the run: it stays paused until `resumeLoopRun` is called.
+ *
+ * Only `paused` runs are restored here. A parked provider-limit run is not:
+ * its automatic resume timer is not re-armed on restore, so showing it as
+ * waiting would be wrong. Restore failures throw, as in `resumeLoopRun`.
+ */
+export async function loopStateRestoringPaused(
+  coordinator: Pick<LoopResumeCoordinator, 'getLoop' | 'restoreLoopFromCheckpoint'>,
+  store: Pick<LoopResumeStore, 'getCheckpoint'> & { getRunSummary(loopRunId: string): { status: string } | null },
+  loopRunId: string,
+): Promise<LoopState | undefined> {
+  const live = coordinator.getLoop(loopRunId);
+  if (live) return live;
+  if (store.getRunSummary(loopRunId)?.status !== 'paused') return undefined;
+  const checkpoint = store.getCheckpoint(loopRunId);
+  return checkpoint ? restoreOnce(coordinator, checkpoint) : undefined;
+}
+
+/** Paused, or stored as interrupted mid-run (which restores as paused), and not sleeping until a time. */
+function isHeldFromTimer(live: LoopState | undefined, store: Pick<LoopResumeStore, 'getCheckpoint'>, loopRunId: string): boolean {
+  if (live) return live.status === 'paused' && !isWaitingOnTimer(live);
+  const stored = store.getCheckpoint(loopRunId)?.state;
+  return !!stored && (stored.status === 'paused' || stored.status === 'running') && !isWaitingOnTimer(stored);
 }
 
 /**

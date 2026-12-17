@@ -39,4 +39,5 @@
   <button type="button" class="pq-question-submit" [appTooltip]="copy('planQueue.submit')" [appTooltipDisabledReason]="submitBlockedReason()" (click)="onSubmit()">
     Submit answer
   </button>
+  @if (submitBlockedReason(); as reason) { <span class="pq-question-hint">{{ reason }}</span> }
 </fieldset>

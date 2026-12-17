@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { LoopState } from '../../shared/types/loop.types';
 import type { LoopCheckpoint } from './loop-checkpoint';
-import { resumeLoopRun } from './loop-resume';
+import { cancelLoopOrCloseStoredRun } from './loop-cancel-or-close';
+import { loopStateRestoringPaused, resumeLoopRun } from './loop-resume';
 
 function loopState(overrides: Partial<LoopState> = {}): LoopState {
   return {
@@ -179,5 +180,134 @@ describe('resumeLoopRun', () => {
 
     await expect(resumeLoopRun(coordinator, store, 'loop-6'))
       .resolves.toMatchObject({ ok: true });
+  });
+});
+
+describe('resumeLoopRun for a timer (LT-1370)', () => {
+  it.each([
+    ['paused by request', loopState({ id: 'loop-15', status: 'paused', endReason: 'Paused by request' })],
+    ['waiting for sign-off', loopState({ id: 'loop-15', status: 'paused', endReason: 'Finish checks need your sign-off.' })],
+    ['interrupted mid-run', loopState({ id: 'loop-15', status: 'running' })],
+  ])('does not restore or start a stored loop that is %s', async (_label, saved) => {
+    const coordinator = coordinatorStub(new Map());
+    const store = storeStub({ 'loop-15': checkpointFor(saved) });
+
+    const outcome = await resumeLoopRun(coordinator, store, 'loop-15', 'limit-wake');
+
+    expect(outcome).toMatchObject({ ok: false, held: true });
+    expect(coordinator.restoreLoopFromCheckpoint).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sleeping until a time it asked for', loopState({ id: 'loop-16', status: 'paused', endReason: 'scheduled wakeup: next step' })],
+    ['parked on a provider limit', loopState({ id: 'loop-16', status: 'provider-limit' })],
+  ])('restores and starts a stored loop that is %s', async (_label, saved) => {
+    const coordinator = coordinatorStub(new Map());
+
+    const outcome = await resumeLoopRun(coordinator, storeStub({ 'loop-16': checkpointFor(saved) }), 'loop-16', 'limit-wake');
+
+    expect(outcome.ok).toBe(true);
+  });
+});
+
+describe('loopStateRestoringPaused (LT-1313)', () => {
+  const summaryStore = (checkpoints: Record<string, LoopCheckpoint>, status: string | null) => ({
+    ...storeStub(checkpoints),
+    getRunSummary: vi.fn(() => (status ? { status } : null)),
+  });
+
+  it('puts a run saved as paused back in the coordinator after a restart and returns it', async () => {
+    const paused = loopState({ id: 'loop-9', status: 'paused' });
+    const coordinator = coordinatorStub(new Map());
+    const store = summaryStore({ 'loop-9': checkpointFor(paused) }, 'paused');
+
+    const state = await loopStateRestoringPaused(coordinator, store, 'loop-9');
+
+    expect(state?.id).toBe('loop-9');
+    expect(coordinator.restoreLoopFromCheckpoint).toHaveBeenCalledOnce();
+    // It stays paused: showing a run must not start it.
+    expect(coordinator.resumeLoop).not.toHaveBeenCalled();
+  });
+
+  it('returns the live state without reading the checkpoint', async () => {
+    const coordinator = coordinatorStub(new Map([['loop-1', loopState()]]));
+    const store = summaryStore({}, 'paused');
+
+    expect((await loopStateRestoringPaused(coordinator, store, 'loop-1'))?.id).toBe('loop-1');
+    expect(store.getCheckpoint).not.toHaveBeenCalled();
+  });
+
+  it.each(['completed', 'cancelled', 'provider-limit', null])('does not restore a run saved as %s', async (status) => {
+    const saved = loopState({ id: 'loop-10', status: 'paused' });
+    const coordinator = coordinatorStub(new Map());
+    const store = summaryStore({ 'loop-10': checkpointFor(saved) }, status);
+
+    expect(await loopStateRestoringPaused(coordinator, store, 'loop-10')).toBeUndefined();
+    expect(coordinator.restoreLoopFromCheckpoint).not.toHaveBeenCalled();
+  });
+
+  it('returns nothing for a paused run that has no checkpoint', async () => {
+    const coordinator = coordinatorStub(new Map());
+    expect(await loopStateRestoringPaused(coordinator, summaryStore({}, 'paused'), 'loop-11')).toBeUndefined();
+  });
+
+  it('shares one restore between two callers asking for the same saved loop at once', async () => {
+    const paused = loopState({ id: 'loop-13', status: 'paused' });
+    const live = new Map<string, LoopState>();
+    const coordinator = coordinatorStub(live);
+    let finishRestore: () => void = () => undefined;
+    coordinator.restoreLoopFromCheckpoint.mockImplementationOnce(async (checkpoint: LoopCheckpoint) => {
+      await new Promise<void>((resolve) => { finishRestore = resolve; });
+      live.set(checkpoint.state.id, checkpoint.state);
+      return checkpoint.state;
+    });
+    const store = summaryStore({ 'loop-13': checkpointFor(paused) }, 'paused');
+
+    const first = loopStateRestoringPaused(coordinator, store, 'loop-13');
+    const second = resumeLoopRun(coordinator, store, 'loop-13');
+    await Promise.resolve();
+    finishRestore();
+    const [state] = await Promise.all([first, second]);
+
+    expect(coordinator.restoreLoopFromCheckpoint).toHaveBeenCalledTimes(1);
+    expect(state?.id).toBe('loop-13');
+  });
+
+  it('does not let a restore bring a run back after Close reported success', async () => {
+    const paused = loopState({ id: 'loop-14', status: 'paused' });
+    const live = new Map<string, LoopState>();
+    const coordinator = coordinatorStub(live);
+    let finishRestore: () => void = () => undefined;
+    coordinator.restoreLoopFromCheckpoint.mockImplementationOnce(async (checkpoint: LoopCheckpoint) => {
+      await new Promise<void>((resolve) => { finishRestore = resolve; });
+      live.set(checkpoint.state.id, checkpoint.state);
+      return checkpoint.state;
+    });
+    const cancelLoop = vi.fn(async (id: string) => {
+      const state = live.get(id);
+      if (!state || state.status === 'cancelled') return false;
+      state.status = 'cancelled';
+      return true;
+    });
+    const closeStoredRun = vi.fn(() => true);
+    const store = summaryStore({ 'loop-14': checkpointFor(paused) }, 'paused');
+
+    const reading = loopStateRestoringPaused(coordinator, store, 'loop-14');
+    const closing = cancelLoopOrCloseStoredRun('loop-14', Object.assign(coordinator, { cancelLoop }), { closeStoredRun });
+    await new Promise((resolve) => setImmediate(resolve));
+    finishRestore();
+    await reading;
+
+    expect(await closing).toBe(true);
+    expect(live.get('loop-14')?.status).toBe('cancelled');
+    expect(closeStoredRun).not.toHaveBeenCalled();
+  });
+
+  it('propagates a restore failure', async () => {
+    const coordinator = coordinatorStub(new Map());
+    coordinator.restoreLoopFromCheckpoint.mockRejectedValueOnce(new Error('worktree missing on restore'));
+    const store = summaryStore({ 'loop-12': checkpointFor(loopState({ id: 'loop-12' })) }, 'paused');
+
+    await expect(loopStateRestoringPaused(coordinator, store, 'loop-12')).rejects.toThrow(/worktree missing/);
   });
 });

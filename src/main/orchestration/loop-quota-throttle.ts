@@ -75,6 +75,10 @@ export type QuotaModel = string | readonly string[] | null | undefined;
 
 const DEFAULT_THROTTLE_PCT = 90;
 
+/** Shown on the loop's end card, so it names no setting. */
+const OVERAGE_OFF_REASON =
+  'The plan allowance is used up and paid overage is switched off, so Harness is not starting another round.';
+
 /**
  * A window is the "credits/overage" bucket when the probe says so. `unit` is
  * only a fallback for windows that predate the explicit flag: inferring overage
@@ -255,8 +259,7 @@ export function evaluateQuotaThrottle(
       return {
         action: 'overage-guard',
         window: credits,
-        reason:
-          'paid overage credits are being consumed — parking (allowOverage is off)',
+        reason: OVERAGE_OFF_REASON,
         resumeAt: credits.resetsAt,
       };
     }
@@ -276,8 +279,7 @@ export function evaluateQuotaThrottle(
       return {
         action: 'overage-guard',
         window: binding,
-        reason:
-          'paid overage credits are being consumed — parking (allowOverage is off)',
+        reason: OVERAGE_OFF_REASON,
         resumeAt: binding.resetsAt ?? credits.resetsAt,
       };
     }

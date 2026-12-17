@@ -88,6 +88,36 @@ Here is the actual response.`;
       expect(result.response).not.toContain('\n\n\n');
     });
 
+    it.each(['```', '~~~'])('leaves blank lines and separators inside a %s fence as written', (fence) => {
+      const code = `${fence}yaml\n---\nalpha: 1\n\n\n\nbeta: 2\n${fence}`;
+      const result = extractThinkingContent(`<thinking>Planning</thinking>\n\n\n\nThe file:\n\n${code}`, { headerStyle: false });
+
+      expect(result.response).toBe(`The file:\n\n${code}`);
+    });
+
+    it('keeps the answer as written away from where a thinking block was removed, indented code included', () => {
+      const answer = 'Run this:\n\n\n\n    first()\n\n\n\n    second()\n\nDone.';
+      const result = extractThinkingContent(`<thinking>Planning</thinking>\n\n${answer}`, { headerStyle: false });
+
+      expect(result.response).toBe(answer);
+    });
+
+    it('tidies the gap a removed block leaves between two paragraphs to one blank line', () => {
+      const result = extractThinkingContent('Before.\n\n\n[THINKING]x[/THINKING]\n\n\nAfter.', { headerStyle: false });
+
+      expect(result.response).toBe('Before.\n\nAfter.');
+    });
+
+    it.each([
+      ['XML', '<thinking>one</thinking>', '<thinking>two</thinking>'],
+      ['bracket', '[THINKING]one[/THINKING]', '[THINKING]two[/THINKING]'],
+    ])('removes every one of several %s blocks separated only by blank lines, in order', (_format, first, second) => {
+      const result = extractThinkingContent(`Before.\n\n${first}\n\n${second}\n\n${first}\n\nAfter.`, { headerStyle: false });
+
+      expect(result.response).toBe('Before.\n\nAfter.');
+      expect(result.thinking.map((block) => block.content)).toEqual(['one', 'two', 'one']);
+    });
+
     it('should remove leading separators after thinking extraction', () => {
       const content = '<thinking>Planning</thinking>\n---\nActual response.';
       const result = extractThinkingContent(content);

@@ -147,6 +147,7 @@ describe('PlanQueueAccountRulesPanelComponent', () => {
     expect(statusText()).toContain('Saved');
     expect(saveButton().disabled).toBe(false);
     expect(saveButton().getAttribute('aria-disabled')).toBe('true');
+    expect(root().querySelector('.pq-account-rules-hint')?.textContent).toContain('There are no changes to save.');
   });
 
   it('says the rules are not saved until Save is pressed', async () => {

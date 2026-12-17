@@ -1,4 +1,5 @@
 import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
+import { copyFor } from '../../../shared/tooltip/tooltip-copy';
 import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import {
   DEFAULT_PLAN_QUEUE_ACCOUNT_RULES,
@@ -80,6 +81,7 @@ function normalise(rules: PlanQueueAccountRules): PlanQueueAccountRules {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PlanQueueAccountRulesPanelComponent implements OnInit {
+  protected readonly copy = copyFor;
   private readonly settingsStore = inject(SettingsStore);
   private readonly providerAccountIpc = inject(ProviderAccountIpcService);
   private readonly copilotAccountIpc = inject(CopilotAccountIpcService);
@@ -149,6 +151,9 @@ export class PlanQueueAccountRulesPanelComponent implements OnInit {
     return result.success ? null : (result.error.issues[0]?.message ?? 'These rules cannot be saved.');
   });
   protected readonly dirty = computed(() => JSON.stringify(this.cleaned()) !== JSON.stringify(this.saved()));
+  /** Why Save cannot be pressed: shown beside the buttons and as the button's hint. */
+  protected readonly saveBlock = computed<string | null>(() =>
+    this.problem() ? copyFor('planQueue.saveFixErrors') : !this.dirty() ? copyFor('planQueue.saveNoChanges') : null);
   protected readonly canSave = computed(() => this.dirty() && this.problem() === null && !this.saving());
   protected readonly hasMissing = computed(() => this.groups().some((group) => group.rows.some((row) => row.missing)));
   protected readonly hasAccounts = computed(() => this.groups().some((group) => group.rows.length > 0));

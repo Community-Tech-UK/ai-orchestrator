@@ -66,6 +66,7 @@ describe('LoopControlComponent', () => {
     listOutstanding: ReturnType<typeof vi.fn>;
     listRunsForChat: ReturnType<typeof vi.fn>;
     getIterations: ReturnType<typeof vi.fn>;
+    getState: ReturnType<typeof vi.fn>;
     onStateChanged: ReturnType<typeof vi.fn>;
     onIterationStarted: ReturnType<typeof vi.fn>;
     onOutstandingChanged: ReturnType<typeof vi.fn>;
@@ -112,6 +113,7 @@ describe('LoopControlComponent', () => {
         success: true,
         data: { iterations: [loopIteration()] },
       }),
+      getState: vi.fn(),
       onStateChanged: vi.fn((cb) => subscribe(listeners.stateChanged, cb)),
       onIterationStarted: vi.fn((cb) => subscribe(listeners.iterationStarted, cb)),
       onOutstandingChanged: vi.fn(() => noop),
@@ -248,11 +250,25 @@ describe('LoopControlComponent', () => {
   it('shows a plain end with the raw completion code only in closed Details', () => {
     listeners.stateChanged.forEach(cb => cb({ loopRunId: 'loop-1', state: { ...activeState(), status: 'completed', endedAt: 1778310060000, endReason: 'signal=done-promise' } })); fixture.detectChanges();
     const summary = fixture.nativeElement.querySelector('.loop-summary') as HTMLElement;
-    expect(summary.querySelector('.lsum-title')?.textContent).toContain('Finished at');
+    expect(summary.querySelector('.lsum-status-pill')?.textContent?.trim()).toBe('Finished');
     expect(summary.querySelector('.lsum-reason')?.textContent).toContain('checks passed');
     expect(summary.querySelector('.lsum-line')?.textContent).toContain('Rounds finished: 1');
     const details = summary.querySelector('.lsum-details') as HTMLDetailsElement;
     expect(details.open).toBe(false); expect(details.textContent).toContain('signal=done-promise');
+  });
+
+  it('heads the end card with the same headline the chat summary uses', () => {
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: 'loop-1', state: { ...activeState(), status: 'cap-reached', endedAt: 1778310060000, endReason: 'cap=cost after 1 iteration(s)' } })); fixture.detectChanges();
+    const pill = fixture.nativeElement.querySelector('.lsum-status-pill') as HTMLElement;
+    expect(pill.textContent?.trim()).toBe('Stopped at the spending limit before finishing');
+    expect(fixture.nativeElement.querySelector('.lsum-title')?.textContent).not.toContain('cap reached');
+  });
+
+  it('does not show an unpriced review call as free on the end card', () => {
+    listeners.stateChanged.forEach(cb => cb({ loopRunId: 'loop-1', state: { ...activeState(), status: 'completed-needs-review', endedAt: 1778310060000, totalTokens: 124, totalCostCents: 0,
+      spendByPurpose: { review: { tokens: 124, costCents: 0, knownCents: 0, calls: 1, unknownCalls: 1 } } } })); fixture.detectChanges();
+    const line = fixture.nativeElement.querySelector('.loop-summary .lsum-line')?.textContent;
+    expect(line).toContain('cost unknown'); expect(line).not.toContain('$0.00');
   });
 
   it('dismisses Stop confirmation with Escape without cancelling', async () => {
@@ -491,6 +507,59 @@ describe('LoopControlComponent', () => {
     expect(primary.textContent?.trim()).toBe('See why');
   });
 
+  it('shows a loop left paused before a restart, with its sign-off label, Resume and Stop (LT-1313)', async () => {
+    const savedPause = {
+      ...activeState(),
+      status: 'paused' as const,
+      lastCompletionOutcome: 'unverifiable' as const,
+      endEvidence: { finishChecks: [{ check: 'verify', result: 'failed', detail: 'exit 1' }] },
+    };
+    ipc.listRunsForChat.mockResolvedValue({ success: true, data: { runs: [{ id: 'loop-1', chatId: 'chat-1', status: 'paused', endedAt: null }] } });
+    ipc.getState.mockResolvedValue({ success: true, data: { source: 'live', state: savedPause } });
+
+    // A chat id set after creation, as when a session is opened.
+    fixture = TestBed.createComponent(LoopControlComponent);
+    (fixture.componentInstance as unknown as { chatId: () => string }).chatId = () => 'chat-1';
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(ipc.getState).toHaveBeenCalledWith('loop-1');
+    const el = fixture.nativeElement as HTMLElement;
+    const labels = Array.from(el.querySelectorAll('button')).map((b) => b.textContent?.trim());
+    expect(labels).toContain('Resume');
+    expect(labels).toContain('Stop');
+    expect(el.querySelector('.ls-pill')?.textContent?.trim()).toBe('NEEDS YOUR SIGN-OFF');
+  });
+
+  it('offers Accept beside Resume and Stop for a finish sign-off pause, labelled as a sign-off (LT-1312)', () => {
+    const reason = 'Finish checks need your sign-off. Accept as complete re-runs the full check.';
+    listeners.stateChanged.forEach((cb) => cb({
+      loopRunId: 'loop-1',
+      state: {
+        ...activeState(),
+        status: 'paused',
+        lastCompletionOutcome: 'unverifiable',
+        endEvidence: { finishChecks: [{ check: 'verify', result: 'failed', detail: 'exit 1' }] },
+      },
+    }));
+    // The same pause also raises a BLOCKED signal, which used to win.
+    listeners.pausedNoProgress.forEach((cb) => cb({
+      loopRunId: 'loop-1',
+      signal: { id: 'BLOCKED', verdict: 'CRITICAL', message: reason },
+    }));
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const labels = Array.from(el.querySelectorAll('button')).map((b) => b.textContent?.trim());
+    expect(labels).toContain('Accept as complete');
+    expect(labels).toContain('Resume');
+    expect(labels).toContain('Stop');
+    expect(el.querySelector('.ls-pill')?.textContent?.trim()).toBe('NEEDS YOUR SIGN-OFF');
+    expect(el.textContent).not.toContain('BLOCKED');
+    expect(el.querySelector('.loop-banner-title')?.textContent).toContain('Needs your sign-off');
+  });
+
   it('names the real blocker instead of the previous iteration WARN', () => {
     // A BLOCKED / resource-governor / preflight pause is raised out of band and
     // never lands in the iteration's progressSignals, so the banner must lead
@@ -614,9 +683,9 @@ describe('LoopControlComponent', () => {
   });
 
   it.each([
-    ['completed', 'completed ✓', 'Shows the current state of this loop.'],
-    ['completed-needs-review', 'ended, see notes', 'The loop ended. Read its notes:'],
-    ['attempt-failed', 'stopped: a step failed', 'A step failed and the loop stopped without merging.'],
+    ['completed', 'Finished', 'Shows the current state of this loop.'],
+    ['completed-needs-review', 'Ended · see notes', 'The loop ended. Read its notes:'],
+    ['attempt-failed', 'Stopped: a step failed', 'A step failed and the loop stopped without merging.'],
   ] as const)('makes the %s terminal explanation available on keyboard focus', (status, label, explanation) => {
     listeners.stateChanged.forEach((cb) => cb({
       loopRunId: 'loop-1',

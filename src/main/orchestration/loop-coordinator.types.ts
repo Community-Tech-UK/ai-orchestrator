@@ -172,6 +172,8 @@ export interface ProviderLimitResumeScheduleRequest {
 /**
  * Who resumed a loop: a person (`user`), or a provider-limit wake (`limit-wake`:
  * the recorded reset time passed, or the early-lift probe cleared its own park).
+ * Every timer-driven resume, a saved scheduled wake-up included, uses `limit-wake`:
+ * it only wakes a loop waiting for a time, never one paused by a person (LT-1370).
  */
 export type LoopResumeTrigger = 'user' | 'limit-wake';
 

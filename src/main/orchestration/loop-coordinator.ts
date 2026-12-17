@@ -46,7 +46,7 @@ import {
   resolveParkSignal,
 } from './loop-nonconvergence';
 import { rejectCompletionOnStaleArtifacts } from './loop-artifact-freshness';
-import { handleFailedAttempt } from './loop-attempt-review-pause';
+import { handleFailedAttempt, timedOutStepOutcome } from './loop-attempt-review-pause';
 import { resetFinishBudget, updateFinishPhase, type ReviewDrivenTerminal } from './loop-finish-phase';
 import { applyReviewDrivenTerminal } from './loop-review-driven-terminal';
 import { stageMergeHold } from './loop-merge-hold';
@@ -138,6 +138,7 @@ import {
   decideDegradedRetry,
   resolveAttemptEvidence,
   unreplayableAttemptResult,
+  withoutAttemptReviewEndEvidence,
   type LoopInvocationAttemptEvidence,
 } from './loop-invocation-attempt';
 import {
@@ -214,7 +215,7 @@ import {
   moveBlockedFileAside as moveBlockedFileAsideHelper,
   preflightBlockedSignal,
   rememberLoopTerminalIntent,
-  recordLoopPause,
+  recordLoopPause, pauseHasOwnNotice,
   readBlockedFileIfPresent as readBlockedFileIfPresentHelper,
   clearFreshEyesReuseCache,
   reconcileRestoredLoopState,
@@ -231,7 +232,7 @@ import {
   isParkedLoopRuntimeState,
   isStickyWaitingForInput,
   isTerminalLoopRuntimeState,
-  isTerminalLoopRuntimeStatus,
+  isTerminalLoopRuntimeStatus, isWaitingOnTimer,
 } from './loop-runtime-status';
 import { recordLoopLearningForState } from './loop-learning-recorder';
 import { assemblePlanStageContext } from './loop-prior-context';
@@ -300,7 +301,7 @@ export class LoopCoordinator extends EventEmitter {
   override emit(eventName: string | symbol, ...args: unknown[]): boolean {
     if (eventName === 'loop:paused-no-progress') {
       const pause = recordLoopPause(args[0], (id) => this.lifecycle.getState(id));
-      if (pause) notifyLoopPaused(pause.loopRunId, pause.reason);
+      if (pause && !pauseHasOwnNotice(args[0])) notifyLoopPaused(pause.loopRunId, pause.reason);
     }
     return super.emit(eventName, ...args);
   }
@@ -1416,10 +1417,10 @@ export class LoopCoordinator extends EventEmitter {
     return true;
   }
 
-  /** Resume a paused or provider-limited loop; `trigger` says who resumed it (see applyResumeOverride). */
+  /** Resume a paused or provider-limited loop; `trigger` says who resumed it (see applyResumeOverride). A `limit-wake` never overrides a pause. */
   resumeLoop(loopRunId: string, trigger: LoopResumeTrigger = 'user'): boolean {
     const state = this.lifecycle.getState(loopRunId);
-    if (!state) return false;
+    if (!state || (trigger === 'limit-wake' && !isWaitingOnTimer(state))) return false;
     if (state.status !== 'paused' && state.status !== 'provider-limit') return false;
     if (state.status === 'provider-limit' && state.endedAt != null) return false;
     const wakeup = this.scheduledWakeups.get(loopRunId);
@@ -1438,7 +1439,7 @@ export class LoopCoordinator extends EventEmitter {
     if (state.status === 'provider-limit') this.providerLimitHandler.applyResumeOverride(state, trigger);
     // Resumes the cap clock only if restart admission is open; otherwise the next pre-iteration sync does, before caps are checked.
     state.status = 'running'; syncLoopGlobalPauseClock(state);
-    state.endReason = undefined;
+    state.endReason = undefined; state.endEvidence = withoutAttemptReviewEndEvidence(state.endEvidence); // LT-1381: no stale "a step failed"
     if (state.lastCompletionOutcome === 'unverifiable') state.lastCompletionOutcome = undefined;
     // A3 (#29): no longer waiting on input once the operator resumes.
     state.pausedForInput = false;
@@ -2292,8 +2293,10 @@ export class LoopCoordinator extends EventEmitter {
             this.emit('loop:state-changed', { loopRunId: state.id, state: this.cloneStateForBroadcast(state) });
             continue;
           }
-          this.terminate(state, 'error', invocationError ?? 'iteration invocation failed');
-          return;
+          const timedOut = timedOutStepOutcome(state, invocationError, invocationAttempts, resolveAttemptEvidence(null, invocationFailure, invocationError)); // LT-1087: after any provider switch
+          if (timedOut?.action === 'pause') { this.parkAttemptForReview(state, seq, timedOut.evidence, timedOut.reason); continue; }
+          if (!timedOut) { this.terminate(state, 'error', invocationError ?? 'iteration invocation failed'); return; }
+          childResult = timedOut.result; // it changed files: a spent step, and the loop carries on
         }
       }
       clearInFlightIteration(state, seq);

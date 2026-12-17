@@ -23,9 +23,40 @@ describe('question risk words', () => {
     it.each(texts)('flags %s', (text) => expect(classifyQuestionRisk(text)).toBe(risk));
   }
   it.each([
+    'Assume a paid hosting plan costing 10 pounds a month is acceptable.',
+    'I will pay £10 a month for the hosting plan',
+    'Costs 10 GBP a month', 'GBP 10 a month', 'It is 25 dollars per seat', 'Budget of 1,200 euros',
+    'About five quid a month', 'Roughly twenty pounds', 'Hundreds of pounds a year', 'Upgrade costs 2.50 dollars',
+    'Subscribe to a paid hosting tier', 'It would cost a few quid', 'Spend 50 pence', 'One pound a month', 'Charge 3k dollars',
+    'Added overnight capacity for ten US dollars per day.', 'It costs 5 Canadian dollars', 'Roughly a US dollar a day',
+    'Added overnight capacity for ten USD per day.', 'About twenty GBP a month', 'A few hundred EUR',
+    'Added overnight capacity at USD ten per day.', 'GBP twenty a month', 'EUR fifty a year',
+    'Added overnight capacity at AUD ten per day.', 'Costs 40 CAD a month', 'NZD 15 a seat', 'About CHF twenty a month',
+    'Roughly 3000 JPY a month', 'INR 500 per seat', 'Spend ¥2000', 'Costs ₹300 a month', 'About ten Swiss francs a month',
+    'Roughly 2000 yen', 'Five hundred rupees a month', 'Twenty euro a day',
+  ])('flags amounts written in words as money: %s', (text) => expect(classifyQuestionRisk(text)).toBe('money'));
+  it('checks the recommendation field as well as the text', () => {
+    expect(classifyQuestionRisk('Pick a hosting option', 'Use the plan at 10 pounds a month')).toBe('money');
+  });
+  it.each([
+    'Show a pound sign before the number', 'Press the pound key', 'One pound-for-pound comparison',
+    'Wait 10 seconds', 'Run 5 tests', 'Store 10 percent of items', 'Add 100 rows to the fixture', 'The paid-in-full flag is unused',
+    'Keep a couple of items', 'Use a few helpers', 'Print 10 pages',
+    'Try 3 times before giving up', 'Run all 5 checks',
+  ])('does not mistake ordinary wording for money: %s', (text) => expect(classifyQuestionRisk(text)).toBeNull());
+  it.each([
     'Reuse the existing helper', 'Rearrange the tests', 'Name the variable clearly',
     'Right-align the cost column', 'Use a cheaper algorithm', 'Format the usage count',
     'Delete a helper this run added', 'Remove an unused import', 'Remove this duplicate assertion',
     'Use a label that says Server', 'Edit a local config file inside this workspace', 'Rename this component',
   ])('keeps ordinary implementation choices low risk: %s', (text) => expect(classifyQuestionRisk(text)).toBeNull());
+  it.each([
+    'Fixed the example and no other production file changed.', 'Kept the production code as it was',
+    'Only test files changed, no production files', 'The production-code path now joins with one space',
+    'No production changes this round', 'Two production modules were tidied',
+  ])('keeps local source described as production code low risk (LT-1377): %s', (text) => expect(classifyQuestionRisk(text)).toBeNull());
+  it.each([
+    'Deploy the fix to production', 'Run the migration on the production database', 'Restart the production server',
+    'Point it at the production environment', 'This changes production', 'Use production credentials',
+  ])('still holds wording about a production system (LT-1377): %s', (text) => expect(classifyQuestionRisk(text)).toBe('shared'));
 });

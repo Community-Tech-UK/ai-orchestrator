@@ -276,6 +276,9 @@
             />
           </div>
 
+          <!-- A loop left paused when Harness closed is keyed by the session it ran in. -->
+          <app-loop-control [chatId]="preview.entry.originalInstanceId" />
+
           @if (historyPreviewReadOnlyNotice(); as notice) {
             <div class="recovery-banner" role="status">
               <div class="recovery-banner-body">

@@ -24,7 +24,7 @@ import { isTerminalLoopRuntimeState } from '../../orchestration/loop-runtime-sta
 import { getLoopCoordinator } from '../../orchestration/loop-coordinator';
 import { getDocReviewService } from '../../doc-review/doc-review-service';
 import { buildRunCheckpoint } from '../../orchestration/loop-checkpoint';
-import { resumeLoopRun } from '../../orchestration/loop-resume';
+import { loopStateRestoringPaused, resumeLoopRun } from '../../orchestration/loop-resume';
 import { cancelLoopOrCloseStoredRun } from '../../orchestration/loop-cancel-or-close';
 import { getLoopStore } from '../../orchestration/loop-store';
 import { inferLoopVerifyCommand } from '../../orchestration/loop-verify-command';
@@ -470,7 +470,9 @@ export function registerLoopHandlers(deps: {
   ipcMain.handle(IPC_CHANNELS.LOOP_GET_STATE, async (_event, payload: unknown): Promise<IpcResponse> => {
     try {
       const validated = validateIpcPayload(LoopByIdPayloadSchema, payload, 'LOOP_GET_STATE');
-      const live = coordinator.getLoop(validated.loopRunId);
+      // A run saved as paused is put back in the coordinator first (without starting it),
+      // so its panel can show Resume and Stop after a restart.
+      const live = await loopStateRestoringPaused(coordinator, store, validated.loopRunId);
       if (live) return { success: true, data: { state: live, source: 'live' } };
       const summary = store.getRunSummary(validated.loopRunId);
       return { success: true, data: { state: null, summary, source: 'store' } };

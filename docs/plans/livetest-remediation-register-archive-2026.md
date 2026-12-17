@@ -7255,6 +7255,26 @@ Closed 15 December 2026: not a defect. Check B's "the reminder must not reach a 
 waited for their command after it and reported only then, with the row `working` and no report until the report (OpenCode `593e89d4`, Cursor `be46b1ad` and 12 November, Copilot `d0ec3fa9`). The tracker's header now says the hold applies only where the adapter publishes background work (Claude, Codex).
 If James wants the reminder held until the command ends on every provider, that is a new design (the adapters cannot see a command the worker detached; only a scan of the worker's computer could), to be filed as a new item.
 
+<a id="lt-1321-archived-detail"></a>
+
+## LT-1321
+
+### LT-1321: a loop's optional review suggestions are counted on screen but their text is never shown
+
+**Status: fixed and seen live 16 December 2026 (`c17-run3-card.*`, `c17-run5-nits-only-card.*` in `docs/plans/evidence/2026-12-16-phase2-loops-converge-r4/`). Priority P3.** Origin: [Phase 2 loops live checks](2026-10-10-oct-phase2-loops-converge_livetest.md), found while running check 17.
+
+### Observed behaviour
+
+Test-Mac dev copy, loop with a Codex builder and a Claude reviewer, 12 December 2026. The reviewer approved with one `low` finding ("Stages 2 and 3 appear to have run before any reviewer findings arrived"). The run ended completed; the panel's Details line read `The reviewer left 1 optional suggestions.` Neither the end card, Details nor the loop trace contained the suggestion's title or body (`document.body.innerText` checked after expanding them). Screenshot and capture in `docs/plans/evidence/2026-12-12-phase2-loops-converge/` (`c17-a-end-card.png`, `c17-a-ui3.json`).
+
+### Root cause
+
+`evaluatePingPongCompletion` (`src/main/orchestration/loop-pingpong-completion.ts`) puts the optional findings in `advisoryFindings` on `loop:fresh-eyes-review-passed`. The listener in `src/renderer/app/core/state/loop.store.ts` takes `nonBlockingFindings`, `summary` and `demotedFindings` but not `advisoryFindings`, so nothing renders them, and the end reason carries only the count.
+
+### Required behaviour and acceptance
+
+The optional suggestions of an approving round can be read on the loop screen (title, place and body), during the run and after it ends, and are still not sent to the builder. Acceptance: finish a loop whose reviewer approves with one `low` finding; its title is visible from the loop panel without opening the reviewer's session, and no next-round direction contains it.
+
 <a id="lt-1372-archived-detail"></a>
 
 ## LT-1372 — a second buyer portal on the same web address overwrote the first one's saved login recipe
@@ -7559,3 +7579,53 @@ used, and after a move (`item.usageMove.worker`) that model belongs to the provi
 The start record names the model the worker was actually routed to (the move's choice, else the run's choice for that provider), or
 null when it is not known yet; never another provider's model. Acceptance: a unit test where a job with `usageMove.worker` `{ provider:
 'codex' }` starts in a run whose worker model is a Claude model records `model` null or the Codex model.
+
+<a id="lt-1377-archived-detail"></a>
+
+## LT-1377
+
+### LT-1377: "production file" in a loop note makes a safe decision wait for James
+
+**Status: fixed 17 December 2026 and seen live on a rebuilt test-Mac copy. Priority P3.** Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16-round-4), found while running check 17 (`c17-run3-final-state.json`, `c17-run3-card.*` in `docs/plans/evidence/2026-12-16-phase2-loops-converge-r4/`).
+
+### Observed behaviour
+
+Rebuilt test-Mac copy, review-driven loop with a Codex builder and a Claude ping-pong reviewer. After the reviewer approved, the builder's outstanding file listed under Decisions applied: "Corrected the separator in `src/format.js`." with "Applied: the function now joins the two inputs with exactly one space, and no other production file changed." Harness stored the item with `riskClass: shared`, queued "Harness moved this item to Needs human because it involves something outside this workspace", and the run ended `completed-needs-review`. The card read "Ended · see notes" and showed Independent review as `blocked`, although the end reason says the reviewer approved. A second run with the same goal and wording that did not use the word ended `completed`.
+
+### Root cause
+
+`RISK_PATTERNS.shared` in `src/shared/attention/question-need.ts` matches the bare word `production`. Builders use "production file" or "production code" to mean the app's own source as opposed to its tests, which is a local change inside the workspace.
+
+### Required behaviour and acceptance
+
+A note that only describes local source files as "production code" or "production files" stays a Decision applied; wording about a production system (deploying or releasing to production, a production database, server or environment) still waits for James. Acceptance: unit cases for both kinds of wording, then a live loop whose applied decision says "no other production file changed" finishes `completed`.
+
+### Fix
+
+The shared-system pattern no longer counts `production` when it is followed by `code`, `file(s)`, `source(s)`, `module(s)`, `change(s)` or `edit(s)`; a production system (deploying, a production database, server or environment, "changes production") still counts. Tests: `question-need.spec.ts` (both kinds of wording) and `loop-stage-markdown.spec.ts` (the full outstanding entry from this report). Seen live on run `loop-1797484698011-9fcccdc8` (evidence in [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-17-round-10)): the item was stored as `decision-applied` with no risk class and the loop ended `completed`.
+
+<a id="lt-1397-archived-detail"></a>
+
+## LT-1397
+
+### LT-1397: a failed-step pause sends two desktop notices
+
+**Status: fixed and live verified 17 December 2026. Priority P3.** Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16-round-6), check 19 (`c19-notifications.json` in the round-6 receipts), raised again by the verifier on 17 December.
+
+### Observed behaviour
+
+Loop `loop-1797446576637-271fe6c6` paused after its step timed out three times. The notification list held two desktop notices for that one pause: "Loop paused" (`loop-paused`, normal) at 1797446757061 and "Loop paused: a step failed" (`loop-needs-you`, critical) at 1797446757063, both with the same reason.
+
+### Root cause
+
+`handleFailedAttempt` (`loop-attempt-review-pause.ts`) pauses through `pauseWithBlockedSignal`, which emits `loop:paused-no-progress` with the `STEP_FAILED` signal. `LoopCoordinator.emit` sends the general pause notice (`notifyLoopPaused`) for every such event, and `handleFailedAttempt` then sends its own failed-step notice (`notifyLoopFailedStepPause`). Every failed-step pause, not only a timed-out one, did this.
+
+### Required behaviour and acceptance
+
+One failed-step pause sends one desktop notice, the failed-step one. Other pauses keep the general notice. A test through the real coordinator emit fails without the fix; a live failed-step pause on a rebuilt copy lists one notice.
+
+### Fix
+
+`pauseHasOwnNotice` (`loop-coordinator-state-helpers.ts`): the coordinator skips the general notice for a pause whose signal is `STEP_FAILED`. Test: `loop-coordinator-pause-notice.spec.ts` ("leaves a failed-step pause to its own notice").
+
+Live (17 December, round 12 of the Phase 2 live checks): `loop-1797495423617-ff6d90bf` on a rebuilt test-Mac copy paused after three 1-minute timeouts; the notification list held one notice, "Loop paused: a step failed" (`c19-notifications.json` in the round-12 receipts).

@@ -29,7 +29,11 @@ export async function dispatchAutomationSystemAction(
     // app is very likely to have restarted in the meantime, which drops the
     // coordinator's in-memory state and makes a bare `resumeLoop` a silent
     // no-op — so go through the shared restore-then-resume sequence instead.
-    const { resumed, reason } = await resumeParkedLoop(action.loopRunId);
+    const { resumed, held, reason } = await resumeParkedLoop(action.loopRunId);
+    if (held) {
+      // No thread wakeup either: the session would be asked to resume a loop that was paused on purpose.
+      return deps.store.terminalizeRun(claimed.run.id, 'skipped', undefined, reason, deps.now());
+    }
     if (!resumed && claimed.snapshot.destination.kind === 'thread') {
       logger.warn('Loop provider-limit resume system action could not directly resume; falling back to thread wakeup', {
         automationId: claimed.run.automationId,
@@ -80,10 +84,10 @@ export async function dispatchAutomationSystemAction(
  */
 async function resumeParkedLoop(
   loopRunId: string,
-): Promise<{ resumed: boolean; reason?: string }> {
+): Promise<{ resumed: boolean; held?: boolean; reason?: string }> {
   try {
     const outcome = await resumeLoopRun(getLoopCoordinator(), getLoopStore(), loopRunId, 'limit-wake');
-    return { resumed: outcome.ok, reason: outcome.reason };
+    return { resumed: outcome.ok, held: outcome.held, reason: outcome.reason };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     logger.warn('Loop provider-limit resume failed while restoring the loop', {

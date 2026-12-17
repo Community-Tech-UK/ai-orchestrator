@@ -90,7 +90,7 @@ export const PROGRESS_SIGNAL_CATALOG: Record<string, ProgressSignalCatalogEntry>
   // the signal's own message and is rendered next to this.
   STEP_FAILED: {
     title: 'A step failed',
-    meaning: 'It stopped without finishing and Harness cannot tell what it changed in the files.',
+    meaning: 'It stopped without finishing, so its work may be half done.',
     fixability: 'not-by-hint',
     nextStep: 'Check the files, then Resume (the agent checks what changed first) or Stop.',
   },

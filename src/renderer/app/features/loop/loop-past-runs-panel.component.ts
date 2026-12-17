@@ -18,7 +18,7 @@ import { LoopIpcService } from '../../core/services/ipc/loop-ipc.service';
 import { AioTooltipDirective } from '../../shared/tooltip/aio-tooltip.directive';
 import { copyFor } from '../../shared/tooltip/tooltip-copy';
 import {
-  formatCostCents,
+  formatRunCost,
   formatTimestamp,
   humanTokens,
   loopStatusLabel,
@@ -118,7 +118,7 @@ export function deriveReattemptSeed(
                 <div class="pr-row-head">
                   <span class="pr-status" [attr.data-status]="run.status" [attr.data-tone]="statusTone(run.status)">{{ statusLabel(run.status) }}</span>
                   <span class="pr-time" tabindex="0" [appTooltip]="absoluteTime(run.startedAt)">{{ relTime(run.startedAt) }}</span>
-                  <span class="pr-meta">{{ roundsLabel(run.totalIterations) }} · {{ tokens(run.totalTokens) }} · {{ cost(run.totalCostCents) }}</span>
+                  <span class="pr-meta">{{ roundsLabel(run.totalIterations) }} · {{ tokens(run.totalTokens) }} · {{ runCost(run.totalCostCents, run.spendByPurpose) }}</span>
                   @if (managedStatus(run); as managed) {
                     <span
                       class="pr-managed"
@@ -531,9 +531,7 @@ export class LoopPastRunsPanelComponent implements OnDestroy {
     return humanTokens(n);
   }
 
-  protected cost(cents: number): string {
-    return formatCostCents(cents);
-  }
+  protected readonly runCost = formatRunCost;
 
   protected relTime(ts: number): string {
     this.tick(); // re-render at 1Hz

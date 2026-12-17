@@ -131,3 +131,21 @@ describe('outstandingHasHumanItems (delegates to parser)', () => {
     expect(outstandingHasHumanItems('')).toBe(false);
   });
 });
+
+describe('outstandingHasHumanItems holds money written in words (LT-1322)', () => {
+  it('cannot finish clean on an applied decision that commits money in words', () => {
+    expect(outstandingHasHumanItems('## Decisions applied\n- Assume a paid hosting plan costing 10 pounds a month is acceptable.')).toBe(true);
+    expect(outstandingHasHumanItems('## Decisions applied\n- Hosting choice\n  - Applied: Use the plan at five dollars a month.')).toBe(true);
+    expect(outstandingHasHumanItems('## Decisions applied\n- Name the helper clearly.')).toBe(false);
+    expect(outstandingHasHumanItems('## Decisions applied\n- Added overnight capacity at USD ten per day.')).toBe(true);
+    expect(outstandingHasHumanItems('## Decisions applied\n- Added overnight capacity at AUD ten per day.')).toBe(true);
+  });
+});
+
+describe('outstandingHasHumanItems and production source (LT-1377)', () => {
+  it('lets a local change described as a production file finish, and still holds a production system', () => {
+    expect(outstandingHasHumanItems('## Decisions applied\n- Fixed the example and no other production file changed.')).toBe(false);
+    expect(outstandingHasHumanItems('## Decisions applied\n- Corrected the separator in `src/format.js`.\n  - Applied: the function now joins the two inputs with exactly one space, and no other production file changed.')).toBe(false);
+    expect(outstandingHasHumanItems('## Decisions applied\n- Ran the migration on the production database.')).toBe(true);
+  });
+});

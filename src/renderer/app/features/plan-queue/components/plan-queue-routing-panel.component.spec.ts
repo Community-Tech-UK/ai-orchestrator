@@ -171,6 +171,8 @@ describe('PlanQueueRoutingPanelComponent', () => {
     expect(checkerRows()).toHaveLength(0);
     await expectReasonDisabled(saveButton(), () => setSetting.mock.calls.length);
     await expectReasonDisabled(q<HTMLButtonElement>('.pq-routing-reset'), () => setSetting.mock.calls.length);
+    // The reason is on screen too, not only in the hint.
+    expect(q('.pq-routing-actions')?.textContent).toContain('There are no changes to save.');
     // The page section around the saved editor carries its purpose line; a run's editor has its own.
     expect(q('.pq-routing-purpose')).toBeNull();
   });
@@ -409,6 +411,8 @@ describe('PlanQueueRoutingPanelComponent', () => {
       verifiers: [],
     });
     expect(q('.pq-routing-status-ok')?.textContent).toContain('Saved');
+    // Save is now disabled again, so its reason stays on the page beside the saved status.
+    expect(q('.pq-routing-hint')?.textContent).toContain('There are no changes to save.');
     await expectReasonDisabled(saveButton(), () => setSetting.mock.calls.length);
   });
 

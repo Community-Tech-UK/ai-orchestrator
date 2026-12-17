@@ -7,7 +7,6 @@ import type {
 } from '@contracts/schemas/loop';
 import {
   LoopIpcService,
-  type FreshEyesFindingSummary,
   type LoopActivityPayload,
   type LoopOutstandingQuery,
   type LoopOutstandingStatus,
@@ -27,8 +26,11 @@ import {
 import { snapshotFinalSummaryContext, snapshotFinalSpend } from './loop-store-summary';
 import { typedOrigin } from './instance/instance-messaging-queue-utils';
 import { loopStateToRunSummary, upsertRecentRun } from './loop-store-recent-runs';
-import { coverageSuffix, followUpDrainedActivity, steeringDowngradedActivity } from './loop-store-task18-activity';
+import { followUpDrainedActivity, steeringDowngradedActivity } from './loop-store-task18-activity';
+import { freshEyesBlockedActivity, freshEyesPassedActivity } from './loop-store-fresh-eyes-activity';
 import { createBranchEpisodeStore } from './loop-store-branch-episodes';
+import { loadPausedLoopState } from './loop-store-restore';
+import { createAdvisorySuggestionStore } from './loop-store-advisory';
 
 /** Discriminated result of a recent-run refresh. On error the store preserves
  *  the prior list so the Workboard keeps showing what it already held. */
@@ -76,6 +78,7 @@ export class LoopStore {
   private runningIterationByLoop = signal<Map<string, LoopRunningIteration>>(new Map());
   /** Map of loopRunId → recent child CLI activity events. */
   private activityByLoop = signal<Map<string, LoopActivityPayload[]>>(new Map());
+  private readonly advisory = createAdvisorySuggestionStore();
 
   /** Aggregated outstanding items (latest query result). */
   private outstandingItems = signal<LoopOutstandingItemPayload[]>([]);
@@ -85,6 +88,8 @@ export class LoopStore {
   private lastOutstandingScope: LoopOutstandingQuery = {};
 
   private wired = false;
+  /** Runs this renderer has seen end; a slow paused-state answer for one of them is stale. */
+  private readonly endedLoopIds = new Set<string>();
 
   // ────── public selectors ──────
 
@@ -108,6 +113,9 @@ export class LoopStore {
 
   activityForLoop = (loopRunId: string) =>
     computed(() => this.activityByLoop().get(loopRunId) ?? []);
+
+  /** Optional suggestions an approving reviewer left. Shown to the user, never sent to the builder. */
+  advisorySuggestionsForLoop = (loopRunId: string) => computed(() => this.advisory.get(loopRunId));
 
   runningIterationForChat = (chatId: string) =>
     computed(() => {
@@ -255,31 +263,9 @@ export class LoopStore {
       });
     });
 
-    this.ipc.onFreshEyesReviewPassed(({ loopRunId, signal, reviewersUsed, nonBlockingFindings, summary, demotedFindings, coverage, instantAllow }) => {
-      const state = this.activeByLoop(loopRunId);
-      const demotedCount = demotedFindings?.length ?? 0;
-      // WS-A3: a demoted finding means a severity-blocking issue was raised
-      // but its evidence could not be verified — still worth a visible note
-      // even though nothing blocked.
-      const demotedSuffix = demotedCount > 0
-        ? ` (${demotedCount} finding${demotedCount === 1 ? '' : 's'} demoted to advisory - evidence not verified)`
-        : '';
-      this.addActivity({
-        loopRunId,
-        seq: state?.totalIterations ?? 0,
-        stage: state?.currentStage ?? '',
-        kind: 'status',
-        // An instant ALLOW means NO reviewer ran — the previous clean verdict
-        // was reused because git reports the workspace unchanged. Decision
-        // 15(b) made that the default, so rendering it identically to a real
-        // review would routinely tell the operator a review happened when it
-        // did not.
-        message: instantAllow
-          ? `Fresh-eyes review skipped for ${signal} - reused the previous clean verdict, no git-reported change`
-          : `Fresh-eyes review passed for ${signal}${demotedSuffix}${coverageSuffix(coverage)}`,
-        timestamp: Date.now(),
-        detail: { signal, reviewersUsed, nonBlockingFindings, summary, demotedFindings, coverage, instantAllow },
-      });
+    this.ipc.onFreshEyesReviewPassed((event) => {
+      this.advisory.set(event.loopRunId, event.advisoryFindings ?? []);
+      this.addActivity(freshEyesPassedActivity(event, this.activeByLoop(event.loopRunId)));
     });
 
     this.ipc.onFreshEyesReviewFailed(({ loopRunId, signal, error, coverage }) => {
@@ -295,31 +281,7 @@ export class LoopStore {
       });
     });
 
-    this.ipc.onFreshEyesReviewBlocked(({ loopRunId, signal, reviewersUsed, blockingFindings, summary, demotedFindings, coverage }) => {
-      const state = this.activeByLoop(loopRunId);
-      // WS-A3: surface anchor status on each blocking finding (verified /
-      // re-anchored — deterministic-gate findings carry neither) plus the
-      // demoted count, so the activity feed shows why a finding blocked
-      // rather than just that something did.
-      const anchorBadge = (f: FreshEyesFindingSummary): string =>
-        f.anchorStatus ? ` [${f.anchorStatus}]` : '';
-      const findingLines = blockingFindings
-        .map((f) => `${f.severity ? `[${f.severity}] ` : ''}${f.title}${anchorBadge(f)}`)
-        .join('; ');
-      const demotedCount = demotedFindings?.length ?? 0;
-      const demotedSuffix = demotedCount > 0
-        ? ` (${demotedCount} other finding${demotedCount === 1 ? '' : 's'} demoted to advisory)`
-        : '';
-      this.addActivity({
-        loopRunId,
-        seq: state?.totalIterations ?? 0,
-        stage: state?.currentStage ?? '',
-        kind: 'input_required',
-        message: `Fresh-eyes review blocked ${signal}: ${findingLines}${demotedSuffix}${coverageSuffix(coverage)}`,
-        timestamp: Date.now(),
-        detail: { signal, reviewersUsed, blockingFindings, summary, demotedFindings, coverage },
-      });
-    });
+    this.ipc.onFreshEyesReviewBlocked((event) => this.addActivity(freshEyesBlockedActivity(event, this.activeByLoop(event.loopRunId))));
     // N3: the channel has existed since branch-select shipped; nothing had
     // ever subscribed to it.
     this.ipc.onBranchSelect((event) => this.branchEpisodes.record(event));
@@ -600,6 +562,14 @@ export class LoopStore {
     }
   }
 
+  /** After a restart nothing pushes a paused run to the renderer, so ask main for it. */
+  async loadPausedForChat(chatId: string): Promise<void> {
+    if (this.activeByChat().has(chatId)) return;
+    const state = await loadPausedLoopState(this.ipc, chatId);
+    // A push event may have shown or ended the loop while main was answering; never undo it.
+    if (state && !this.activeByChat().has(chatId) && !this.endedLoopIds.has(state.id)) this.applyState(state);
+  }
+
   async refreshIterations(loopRunId: string): Promise<void> {
     const r = await this.ipc.getIterations(loopRunId);
     if (r.success && r.data?.iterations) {
@@ -658,6 +628,7 @@ export class LoopStore {
       // the per-event clearers like onCancelled) walks activeByChat and
       // would no longer be able to map this loopRunId back to a chat.
       this.setBanner(state.chatId, null);
+      this.endedLoopIds.add(state.id);
 
       this.upsertSummary(state.chatId, {
         loopRunId: state.id,
@@ -680,6 +651,8 @@ export class LoopStore {
     }
 
     this.upsertActive(state);
+    // A failed-step pause ends its round with no iteration-complete event (LT-1381).
+    if (state.status !== 'running' && !state.inFlightIteration) this.clearRunningIteration(state.id);
     // If we re-entered a non-terminal state, leave the no-progress banner
     // alone. It is intentionally user-dismissed by Resume/Stop/Dismiss.
   }

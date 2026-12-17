@@ -71,7 +71,7 @@
         <fieldset class="pq-routing-accounts">
           <legend>Accounts (none ticked means automatic)</legend>
           @for (row of view.accountRows; track row.id) {
-            <label class="pq-routing-account" [class.pq-routing-account-off]="row.off" [attr.tabindex]="row.disabled ? 0 : null" [appTooltipDisabledReason]="row.disabled ? row.label + ' is ' + row.note + '. Turn this account on or allow it for automatic work before ticking it.' : null">
+            <label class="pq-routing-account" [class.pq-routing-account-off]="row.off" [attr.tabindex]="row.disabled ? 0 : null" [appTooltipDisabledReason]="row.disabled ? copy('planQueue.accountBlocked') : null">
               <input
                 type="checkbox"
                 [checked]="row.checked"
@@ -80,6 +80,9 @@
               />
               {{ row.label }}@if (row.note) { <span class="pq-routing-account-note">({{ row.note }})</span> }
             </label>
+          }
+          @if (view.hasBlockedAccount) {
+            <span class="pq-routing-note">{{ copy('planQueue.accountBlocked') }}</span>
           }
           @if (view.accountsNote) {
             <span class="pq-routing-note">{{ view.accountsNote }}</span>
@@ -103,7 +106,7 @@
               <button
                 type="button"
                 class="pq-routing-move-up"
-                [appTooltipDisabledReason]="!view.canMoveUp ? 'This choice is already first, so there is no choice above it to swap with.' : null"
+                [appTooltipDisabledReason]="!view.canMoveUp ? copy('planQueue.alreadyFirst') : null"
                 [attr.aria-label]="'Move ' + name + ' ' + (i + 1) + ' up'"
                 (click)="moveChoice(list, i, -1)"
               >
@@ -112,7 +115,7 @@
               <button
                 type="button"
                 class="pq-routing-move-down"
-                [appTooltipDisabledReason]="!view.canMoveDown ? 'This choice is already last, so there is no choice below it to swap with.' : null"
+                [appTooltipDisabledReason]="!view.canMoveDown ? copy('planQueue.alreadyLast') : null"
                 [attr.aria-label]="'Move ' + name + ' ' + (i + 1) + ' down'"
                 (click)="moveChoice(list, i, 1)"
               >
@@ -177,7 +180,7 @@
         <p class="pq-routing-error" role="alert">{{ error }}</p>
       }
       <div>
-        <button type="button" class="pq-routing-add" [appTooltipDisabledReason]="!canAddWorker() ? 'The worker list is full, so remove a choice before adding another.' : null" (click)="addChoice('workers')">
+        <button type="button" class="pq-routing-add" [appTooltipDisabledReason]="!canAddWorker() ? copy('planQueue.workerListFull') : null" (click)="addChoice('workers')">
           Add a choice
         </button>
         @if (!canAddWorker()) {
@@ -223,7 +226,7 @@
         <p class="pq-routing-error" role="alert">{{ error }}</p>
       }
       <div>
-        <button type="button" class="pq-routing-add" [appTooltipDisabledReason]="!canAddChecker() ? 'The reviewer list is full, so remove a reviewer before adding another.' : null" (click)="addChoice('checkers')">
+        <button type="button" class="pq-routing-add" [appTooltipDisabledReason]="!canAddChecker() ? copy('planQueue.reviewerListFull') : null" (click)="addChoice('checkers')">
           Add a reviewer
         </button>
         @if (!canAddChecker()) {
@@ -278,8 +281,8 @@
   }
 
   <div class="pq-routing-actions">
-    <button type="button" class="pq-routing-save" [disabled]="saving()" [appTooltipDisabledReason]="!valid() ? 'Fix the routing errors shown above before saving.' : !dirty() ? 'There are no routing changes to save.' : null" (click)="save()">{{ saving() ? 'Saving…' : 'Save' }}</button>
-    <button type="button" class="pq-routing-reset" [disabled]="saving()" [appTooltipDisabledReason]="!dirty() ? 'There are no unsaved changes to reset.' : null" (click)="resetToSaved()">
+    <button type="button" class="pq-routing-save" [disabled]="saving()" [appTooltipDisabledReason]="saveBlock()" (click)="save()">{{ saving() ? 'Saving…' : 'Save' }}</button>
+    <button type="button" class="pq-routing-reset" [disabled]="saving()" [appTooltipDisabledReason]="!dirty() ? copy('planQueue.resetNoChanges') : null" (click)="resetToSaved()">
       {{ saving() ? 'Saving…' : mode() === 'run' ? 'Reset to current choice' : 'Reset to saved' }}
     </button>
     @if (status(); as line) {
@@ -288,6 +291,9 @@
       } @else {
         <span class="pq-routing-status pq-routing-status-error" role="alert">{{ line.text }}</span>
       }
+    }
+    @if (saveBlock(); as reason) {
+      <span class="pq-routing-hint">{{ reason }}</span>
     }
   </div>
 </div>

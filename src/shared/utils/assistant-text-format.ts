@@ -32,22 +32,67 @@ const NARRATION_MARKER_PATTERN =
 const USER_RESPONSE_START =
   /^(?:Answer:|Response:|Here's|Here is|Here are|Hi!|Hello|Hey!|Hey,|Sure,|Yes[,.]|No[,.]|Okay[,.]|OK[,.]|Based on|In summary|To summarize|In conclusion|##\s+(?!Crafting|Handling|Analyzing|Planning|Processing|Thinking|Reasoning|Implementing|Exploring|Reading|Checking|Wiring|Running|Adding|Updating|Fixing)\S)/i;
 
+/** A fenced block, with backticks or tildes (open-ended when unclosed, as while streaming), or an inline code span. */
+const CODE_SEGMENT = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)|`[^`\n]+`/g;
+
+/** Text outside any code: break glued narration, split a glued colon, drop extra blank lines. */
+function formatProse(text: string): string {
+  return text
+    .replace(NARRATION_BREAK_AFTER, '$1\n\n')
+    // Word-ending colon glued to the next sentence (e.g. "types:Now"), not ::: markers.
+    .replace(/([a-z0-9]):([A-Z])/g, '$1: $2')
+    .replace(/\n{3,}/g, '\n\n');
+}
+
+/** Space after an inline code span that runs straight into the next word or ":Word". */
+function separateFromInlineCode(prose: string): string {
+  return prose.replace(/^(?::(?=[A-Z])|(?=[A-Za-z(]))/, (lead) => (lead ? ': ' : ' '));
+}
+
+function isJsonDocument(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+    return false;
+  }
+  try {
+    JSON.parse(trimmed);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Insert paragraph breaks and fix glued tokens in streamed assistant text.
+ *
+ * Display only: never store or parse the result. Fenced blocks, inline code
+ * spans and text that is itself a JSON document come back exactly as written,
+ * because a space or blank line inside them changes their meaning.
  */
 export function formatAssistantTextForDisplay(text: string): string {
   if (!text) {
     return text;
   }
 
-  let formatted = text.replace(/\r\n/g, '\n');
+  const normalized = text.replace(/\r\n/g, '\n');
+  if (isJsonDocument(normalized)) {
+    return normalized;
+  }
 
-  formatted = formatted.replace(NARRATION_BREAK_AFTER, '$1\n\n');
-  formatted = formatted.replace(/(`[^`]+`)([A-Za-z(])/g, '$1 $2');
-  formatted = formatted.replace(/(`[^`]+`):([A-Z])/g, '$1: $2');
-  // Word-ending colon glued to the next sentence (e.g. "types:Now"), not ::: markers.
-  formatted = formatted.replace(/([a-z0-9]):([A-Z])/g, '$1: $2');
-  formatted = formatted.replace(/\n{3,}/g, '\n\n');
+  let formatted = '';
+  let last = 0;
+  let afterInlineCode = false;
+  const addProse = (raw: string): void => {
+    const prose = formatProse(raw);
+    formatted += afterInlineCode ? separateFromInlineCode(prose) : prose;
+  };
+  for (const match of normalized.matchAll(CODE_SEGMENT)) {
+    addProse(normalized.slice(last, match.index));
+    formatted += match[0];
+    afterInlineCode = match[1] === undefined;
+    last = match.index + match[0].length;
+  }
+  addProse(normalized.slice(last));
 
   return formatted;
 }
@@ -99,6 +144,23 @@ export function isNarrationHeavy(text: string): boolean {
 }
 
 /**
+ * The answer part of `content` exactly as the provider wrote it. The split is found on the display-formatted text, but the
+ * answer is stored and parsed by the app, so it must not carry the formatter's added blank lines. A response opener never
+ * sits where the formatter adds a break (those come before narration words such as "Now" or "Once"), so the answer begins
+ * at the first paragraph of the original text that opens like one.
+ */
+function responseAsWritten(content: string): string | null {
+  const original = content.replace(/\r\n/g, '\n').trim();
+  for (const paragraph of original.matchAll(/(?:^|\n{2,})[ \t]*(?=\S)/g)) {
+    const start = paragraph.index + paragraph[0].length;
+    if (USER_RESPONSE_START.test(original.slice(start))) {
+      return original.slice(start);
+    }
+  }
+  return null;
+}
+
+/**
  * Split planning narration from a user-facing response section.
  */
 export function splitNarrationFromResponse(content: string): { thinking: string; response: string } | null {
@@ -128,7 +190,7 @@ export function splitNarrationFromResponse(content: string): { thinking: string;
   if (splitIndex > 0) {
     return {
       thinking: paragraphs.slice(0, splitIndex).join('\n\n'),
-      response: paragraphs.slice(splitIndex).join('\n\n'),
+      response: responseAsWritten(content) ?? paragraphs.slice(splitIndex).join('\n\n'),
     };
   }
 

@@ -15,8 +15,8 @@
   @if (agentFolders().length > 0) {
     <div class="pq-sort-out">
       <div class="pq-sort-out-go">
-        <button type="button" class="pq-sort-out-all"
-          [appTooltipDisabledReason]="idleAgentFolders().length ? null : 'Already working on every project.'"
+        <button type="button" class="pq-sort-out-all" [appTooltip]="copyFor('planQueue.goWithRecommendations')"
+          [appTooltipDisabledReason]="idleAgentFolders().length ? null : copyFor('planQueue.goWithRecommendationsBusy')"
           (click)="goWithRecommendations()">Go with your recommendations</button>
         <span class="pq-sort-out-progress" role="status">@if (busyAgentCount(); as busy) {Working on {{ busy }} of {{ pluralise(agentFolders().length, 'project') }}} @else if (finishedAgentCount(); as finished) {Finished {{ finished }} of {{ pluralise(agentFolders().length, 'project') }}. Each report is under Each project.}</span>
       </div>
@@ -57,7 +57,7 @@
           <span class="pq-parked-section-count">{{ pluralise(section.documents.length, 'document') }}</span>
         </div>
         @if (section.reason) {
-          <button type="button" class="pq-bulk-resume" [attr.aria-label]="'Preview resuming these: ' + section.title" (click)="previewBulk(section)">Preview resuming these</button>
+          <button type="button" class="pq-bulk-resume" [appTooltip]="copyFor('planQueue.previewBulkResume')" [attr.aria-label]="'Preview resuming these: ' + section.title" (click)="previewBulk(section)">Preview resuming these</button>
         } @else if (isReady(section) && !retryProgress()) {
           <button type="button" class="pq-bulk-retry" (click)="previewRetry(section)">Try merging all again</button>
         }
@@ -133,7 +133,7 @@
                 }
                 @case ('resume') {
                   <button type="button" class="pq-resume-item" [appTooltip]="copyFor('planQueue.resumeItem')"
-                    [appTooltipDisabledReason]="actionBlock(item) ?? (display.actions.includes('see-findings') && !findingsOpen().has(item.id) ? 'Read the reviewer findings first' : null)"
+                    [appTooltipDisabledReason]="actionBlock(item) ?? (display.actions.includes('see-findings') && !findingsOpen().has(item.id) ? copyFor('planQueue.readFindingsFirst') : null)"
                     (click)="onResume(item.id)">Resume</button>
                 }
                 @case ('merge-without-checks') {
@@ -148,6 +148,7 @@
     </div>
     @if (item.question && waitsForTicketAnswer(item)) { <div class="pq-parked-reason">Waiting for your answer. {{ item.question.question }}</div> }
     @if (rowNote(row, section); as note) { <div class="pq-parked-reason">{{ note }}</div> }
+    @if (row.display && blockedNote(item, row.display.actions); as reason) { <div class="pq-parked-reason">{{ reason }}</div> }
     @if (row.display?.extra; as extra) { <p class="pq-parked-extra">{{ extra }}</p> }
     @if (detailFor(item.detail); as detail) {
       <details class="pq-parked-detail"><summary>Details</summary><pre>{{ detail.text }}</pre></details>

@@ -18,7 +18,7 @@ import { LoopIpcService } from '../../core/services/ipc/loop-ipc.service';
 import { ElectronIpcService } from '../../core/services/ipc/electron-ipc.service';
 import { DocReviewStore } from '../doc-review/doc-review.store';
 import { MemoryReviewStore } from '../memory-review/memory-review.store';
-import { loopPauseReason } from '../loop/loop-formatters.util';
+import { isFinishSignOffPause, loopPauseReason } from '../loop/loop-formatters.util';
 import { correlateWorkboard, instanceAttentionStatus, LOOP_PAUSE_LABELS, retainWorkboardItems, snoozeClearedByAttention } from './workboard-projection';
 import { describeInstanceStatus, presentInstanceStatus } from '../../../../shared/attention/instance-status-presentation';
 import { describeLoopEnd } from '../../../../shared/loop/loop-end-wording';
@@ -95,7 +95,7 @@ export class NeedsYouStore {
     for (const state of this.loops.activeStates().values()) {
       if (state.status !== 'paused') continue;
       const banner = this.loops.banners().get(state.chatId);
-      const reason = loopPauseReason({ lastCompletionOutcome: state.lastCompletionOutcome,
+      const reason = loopPauseReason({ lastCompletionOutcome: state.lastCompletionOutcome, finishSignOff: isFinishSignOffPause(state),
         bannerKind: banner?.kind, bannerSignalId: banner?.kind === 'no-progress' ? banner.signalId : null });
       if (reason !== 'paused') result.set(state.id, reason === 'awaiting-review' ? 'sign-off' : reason === 'no-progress' ? 'stuck' : reason);
     }

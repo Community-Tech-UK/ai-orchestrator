@@ -17,6 +17,8 @@
  * not a mock of it.
  */
 
+import { describeLoopEnd } from '../../../../shared/loop/loop-end-wording';
+
 export type LoopTimelineStepId = 'work' | 'verify' | 'review' | 'decision';
 
 export type LoopTimelineStepState =
@@ -28,6 +30,8 @@ export type LoopTimelineStepState =
   | 'blocked'
   /** Not reached yet. */
   | 'pending'
+  /** The run ended before any round finished. The first round may have started, so this is neither done nor not reached. */
+  | 'unfinished'
   /** Not part of this run's configuration at all. */
   | 'skipped';
 
@@ -61,6 +65,8 @@ export interface LoopTimelineInput {
   /** `null` while a provider-limit park is resumable; set once it is terminal. */
   endedAt?: number | null;
   pausedForInput?: boolean;
+  /** Paused because a step failed (a loop James started; LT-1087), not because the run asked something. */
+  stepFailed?: boolean;
   iteration?: number;
   maxIterations?: number | null;
   /** Whether this run has a verify command configured at all. */
@@ -146,6 +152,9 @@ function buildSteps(
 ): LoopTimelineStep[] {
   const terminal = TERMINAL_STATUSES.has(input.status) || (input.status === 'provider-limit' && !isProviderLimitParked(input));
   const completed = input.status === 'completed';
+  // An ended run with no finished round did not finish its work, so Work is not "done". It is not "not reached" either:
+  // the round count only moves when a round ends, so a Stop during the first round also arrives here.
+  const noRoundFinished = terminal && !completed && input.iteration === 0;
   const step = (
     id: LoopTimelineStepId,
     label: string,
@@ -158,7 +167,7 @@ function buildSteps(
   });
 
   return [
-    step('work', 'Work', terminal ? 'done' : 'active'),
+    step('work', 'Work', noRoundFinished ? 'unfinished' : terminal ? 'done' : 'active'),
     step(
       'verify',
       'Verify',
@@ -188,7 +197,16 @@ export function buildLoopCausalTimeline(input: LoopTimelineInput): LoopTimeline 
   let nextAutomaticAction = '';
   let recovery: LoopRecoveryAction = NO_RECOVERY;
 
-  if (input.status === 'paused' && input.pausedForInput) {
+  if (input.status === 'paused' && input.stepFailed) {
+    blocking = 'work';
+    detail = 'A step stopped without finishing. Nothing was merged.';
+    nextAutomaticAction = 'Nothing. It stays paused until you resume or stop it.';
+    recovery = {
+      id: 'resume',
+      label: 'Resume',
+      description: 'Tries the step again; the agent checks the files first.',
+    };
+  } else if (input.status === 'paused' && input.pausedForInput) {
     blocking = 'decision';
     detail = 'The run asked you a question and is waiting for an answer.';
     nextAutomaticAction = 'Nothing. It stays paused until you reply.';
@@ -220,9 +238,11 @@ export function buildLoopCausalTimeline(input: LoopTimelineInput): LoopTimeline 
     };
   } else if (input.status === 'cap-reached' || input.status === 'cost-exceeded') {
     blocking = 'decision';
-    detail = input.status === 'cost-exceeded'
-      ? 'The run hit its cost cap before converging.'
-      : 'The run hit its iteration cap before converging.';
+    // Same wording source as the chat message, so the card names the limit that actually ended the run.
+    detail = `${describeLoopEnd({
+      status: input.status, endReason: input.endReason,
+      roundsFinished: input.iteration ?? 0, endedAt: input.endedAt ?? null,
+    }).headline}.`;
     nextAutomaticAction = 'Nothing. The run has stopped.';
     recovery = {
       id: 'raise-cap',
@@ -283,9 +303,10 @@ export function buildLoopCausalTimeline(input: LoopTimelineInput): LoopTimeline 
     recovery,
     // One sentence, and only about the state — so a host can announce it once
     // per change without reading the whole timeline aloud on every tick.
+    // Never the raw status word: the card already shows it in plain words.
     announcement: blocked
       ? `Blocked at ${blocked.label}. ${detail} ${nextAutomaticAction}`.trim()
-      : `${input.status}. ${nextAutomaticAction}`.trim(),
+      : nextAutomaticAction,
     spend,
   };
 }

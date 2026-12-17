@@ -106,6 +106,17 @@ export function resolveAttemptEvidence(
   return carried ?? unknownAttemptEvidence(invocationError ?? 'iteration invocation failed before evidence capture');
 }
 
+/** The error a loop step fails with when it runs past its time limit (raised by the child invoker). */
+export function iterationTimeoutMessage(limitMs: number): string {
+  return `Loop iteration timed out after ${limitMs}ms`;
+}
+
+/** The time limit named by an {@link iterationTimeoutMessage} error, or null for any other error. */
+export function iterationTimeoutLimitMs(invocationError: string | null): number | null {
+  const match = invocationError?.match(/^Loop iteration timed out after (\d+)ms/);
+  return match ? Number(match[1]) : null;
+}
+
 /** Content persisted into `LoopState.endEvidence` when an attempt-review pause seals a run. */
 export function buildAttemptReviewEndEvidence(
   evidence: LoopInvocationAttemptEvidence,
@@ -118,6 +129,13 @@ export function buildAttemptReviewEndEvidence(
     ...(evidence.reason ? { attemptReason: evidence.reason } : {}),
     pausedIterationSeq: seq,
   };
+}
+
+/** `endEvidence` without the failed-attempt fields, for a run that has been resumed past that failure. */
+export function withoutAttemptReviewEndEvidence(endEvidence: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (!endEvidence) return endEvidence;
+  const { attemptOutcome: _outcome, workspaceEffect: _effect, changedPaths: _paths, attemptReason: _reason, pausedIterationSeq: _seq, ...rest } = endEvidence;
+  return rest;
 }
 
 export type DegradedRetryDecision =

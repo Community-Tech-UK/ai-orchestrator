@@ -36,6 +36,14 @@ export function spendProvenanceOf(byPurpose?: LoopSpendByPurpose): { label: 'pro
     : totals.totalCents > 0 ? 'provider-reported' : 'none';
   return { ...totals, label };
 }
+/**
+ * Words for a run's dollar total. A call nobody priced adds nothing to the total, so "$0.00" would read as free:
+ * say the cost is unknown, or that the total is only the least it can be.
+ */
+export function runCostWording(formatted: string, totalCents: number, byPurpose?: LoopSpendByPurpose, unknown = 'cost unknown'): string {
+  if (!Object.values(byPurpose ?? {}).some(row => (row.unknownCalls ?? 0) > 0)) return formatted;
+  return totalCents > 0 ? `at least ${formatted}` : unknown;
+}
 export interface LoopScorecard {
   statusOnlyTurns?: number; activityRecordedRounds?: number;
   costCents: number; tokens: number; knownCents: number; unattributedCents: number; unattributedTokens: number;

@@ -173,7 +173,7 @@
     </p>
     <div class="pq-defaults-row">
       <span class="pq-defaults-summary">{{ defaultsSummary() }}</span>
-      <button type="button" class="pq-defaults-change" [attr.aria-expanded]="editingDefaults()"
+      <button type="button" class="pq-defaults-change" [appTooltip]="copy('planQueue.changeDefaults')" [attr.aria-expanded]="editingDefaults()"
         [attr.aria-label]="(editingDefaults() ? 'Close' : 'Change') + ' providers and accounts'"
         (click)="editingDefaults.set(!editingDefaults())">{{ editingDefaults() ? 'Close' : 'Change' }}</button>
     </div>

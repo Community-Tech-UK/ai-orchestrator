@@ -117,3 +117,46 @@ it('refuses dependencies whose symlinks would let baseline commands write outsid
   expect(runVerify).not.toHaveBeenCalled();
   expect(state.preflight?.baseline).toMatchObject({ status: 'unknown', reason: expect.stringContaining('outside') });
 });
+
+// LT-1086: macOS resolves /tmp to /private/tmp. A dangling in-copy link (the Harness workspace links in a
+// project that has no packages/ folder) must be judged by the same resolution as the copy itself.
+describe.skipIf(process.platform === 'win32')('starting-copy dependency links under a symlinked data folder (LT-1086)', () => {
+  const danglingLink = (target: string) => async (_repo: string, dir: string) => {
+    await fs.mkdir(path.join(dir, 'node_modules', '@ai-orchestrator'), { recursive: true });
+    await fs.symlink(target, path.join(dir, 'node_modules', '@ai-orchestrator', 'contracts'));
+    return { method: 'cloned' as const, symlinks: [], nativeAbi: [] };
+  };
+  const failedOutput = 'src/a.ts(1,2): error TS2322: wrong type';
+  async function baselineVia(spelling: 'real' | 'symlinked', target: string, result: { status: 'passed' | 'failed'; output: string } = { status: 'passed', output: '' }) {
+    const { root, state } = await setup();
+    const realData = path.join(root, 'real-data'); await fs.mkdir(realData);
+    const linkData = path.join(root, 'link-data'); await fs.symlink(realData, linkData);
+    const runVerify = vi.fn(async () => result.status === 'passed'
+      ? { status: 'passed' as const, output: result.output, durationMs: 1 }
+      : { status: 'failed' as const, failureKind: 'command' as const, exitCode: 1, output: result.output, durationMs: 1 });
+    await startVerifyBaseline(state, { dataDir: spelling === 'real' ? realData : linkData, runVerify, emit: vi.fn(), isActive: () => true,
+      informationHeading: 'Information', outstandingPath: 'OUTSTANDING.md', provision: danglingLink(target) });
+    return { baseline: state.preflight?.baseline, runVerify, state };
+  }
+
+  it('records the baseline whatever the data folder is spelled as', async () => {
+    const real = await baselineVia('real', '../../packages/contracts');
+    const linked = await baselineVia('symlinked', '../../packages/contracts');
+    expect(real.baseline).toMatchObject({ status: 'recorded' });
+    expect(linked.baseline).toEqual(real.baseline);
+    expect(linked.runVerify).toHaveBeenCalledTimes(1);
+  });
+
+  it('records an existing failure as inherited through the symlinked folder, and a different failure still counts as new', async () => {
+    const { baseline, state } = await baselineVia('symlinked', '../../packages/contracts', { status: 'failed', output: failedOutput });
+    expect(baseline).toMatchObject({ status: 'recorded', failingCount: 1 });
+    expect(classifyVerifyAgainstBaseline(state, { status: 'failed', output: failedOutput, failureKind: 'command' })).toMatchObject({ kind: 'already-failing-only' });
+    expect(classifyVerifyAgainstBaseline(state, { status: 'failed', output: `${failedOutput}\nsrc/b.ts(3,4): error TS2304: missing`, failureKind: 'command' })).toMatchObject({ kind: 'new-failures' });
+  });
+
+  it('still refuses a dangling link that points outside the copy', async () => {
+    const { baseline, runVerify } = await baselineVia('symlinked', '../../../../../missing-outside');
+    expect(runVerify).not.toHaveBeenCalled();
+    expect(baseline).toMatchObject({ status: 'unknown', reason: expect.stringContaining('outside') });
+  });
+});

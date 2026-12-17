@@ -59,6 +59,45 @@ const XML_THINKING_PATTERN =
 // Bracket-style tags: [THINKING]...[/THINKING]
 const BRACKET_THINKING_PATTERN = /\[THINKING\]([\s\S]*?)\[\/THINKING\]/gi;
 
+function trailingLineBreaks(text: string): number {
+  let count = 0;
+  while (count < text.length && text[text.length - 1 - count] === '\n') count++;
+  return count;
+}
+
+function leadingLineBreaks(text: string): number {
+  let count = 0;
+  while (count < text.length && text[count] === '\n') count++;
+  return count;
+}
+
+/**
+ * Remove every block `pattern` matches and return its inner text (group `innerGroup`).
+ * Only the gap where a block was removed is tidied: it keeps the wider of the line-break
+ * runs beside it, at most one blank line, so blocks separated only by blank lines leave
+ * one gap and the rest of the answer is kept as written.
+ */
+function stripThinkingBlocks(content: string, pattern: RegExp, innerGroup: number): { cleaned: string; extracted: string[] } {
+  const extracted: string[] = [];
+  const kept: string[] = [];
+  let cursor = 0;
+  for (const match of content.matchAll(pattern)) {
+    kept.push(content.slice(cursor, match.index));
+    cursor = match.index + match[0].length;
+    const inner = match[innerGroup];
+    if (inner && inner.trim()) extracted.push(inner);
+  }
+  kept.push(content.slice(cursor));
+
+  let cleaned = kept[0];
+  for (const next of kept.slice(1)) {
+    const before = trailingLineBreaks(cleaned);
+    const after = leadingLineBreaks(next);
+    cleaned = cleaned.slice(0, cleaned.length - before) + '\n'.repeat(Math.min(2, Math.max(before, after))) + next.slice(after);
+  }
+  return { cleaned, extracted };
+}
+
 const HEADER_START_PATTERN = /^(?:\*\*([^*]+)\*\*|#{1,3}\s+(.+))\n\n([\s\S]*)$/;
 
 const THINKING_HEADER_INDICATORS = [
@@ -169,12 +208,14 @@ export function extractThinkingContent(
     }
   }
 
-  // Clean up extra whitespace from extraction
-  cleaned = formatAssistantTextForDisplay(cleaned.trim().replace(/\n{3,}/g, '\n\n'));
+  // The response is the provider's own text, stored and parsed by the app, so
+  // it is never reformatted here: display spacing repair belongs to the
+  // renderer, and the strip steps above tidy only the gaps they leave.
+  cleaned = cleaned.trim();
 
   // Remove leading separators if thinking was extracted
   if (thinking.length > 0) {
-    cleaned = cleaned.replace(/^---\s*\n*/m, '').trim();
+    cleaned = cleaned.replace(/^---\s*\n*/, '').trim();
   }
 
   return {
@@ -194,19 +235,7 @@ export function stripXmlThinkingTags(content: string): {
   cleaned: string;
   extracted: string[];
 } {
-  const extracted: string[] = [];
-
-  // Reset regex state
-  XML_THINKING_PATTERN.lastIndex = 0;
-
-  const cleaned = content.replace(XML_THINKING_PATTERN, (_, _tag, inner) => {
-    if (inner && inner.trim()) {
-      extracted.push(inner);
-    }
-    return '';
-  });
-
-  return { cleaned, extracted };
+  return stripThinkingBlocks(content, XML_THINKING_PATTERN, 2);
 }
 
 /**
@@ -219,19 +248,7 @@ export function stripBracketThinkingTags(content: string): {
   cleaned: string;
   extracted: string[];
 } {
-  const extracted: string[] = [];
-
-  // Reset regex state
-  BRACKET_THINKING_PATTERN.lastIndex = 0;
-
-  const cleaned = content.replace(BRACKET_THINKING_PATTERN, (_, inner) => {
-    if (inner && inner.trim()) {
-      extracted.push(inner);
-    }
-    return '';
-  });
-
-  return { cleaned, extracted };
+  return stripThinkingBlocks(content, BRACKET_THINKING_PATTERN, 1);
 }
 
 /**

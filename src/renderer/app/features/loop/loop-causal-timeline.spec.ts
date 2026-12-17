@@ -76,20 +76,40 @@ describe('paused', () => {
       .toContain('asked you a question');
     expect(timeline.recovery.label).toBe('Answer and resume');
   });
+
+  it('a failed-step pause says the step stopped, not that the run asked a question (LT-1381)', () => {
+    const timeline = buildLoopCausalTimeline(state({ status: 'paused', pausedForInput: true, stepFailed: true }));
+    expect(timeline.blockingStepId).toBe('work');
+    const detail = timeline.steps.find((s) => s.id === 'work')?.detail;
+    expect(detail).toBe('A step stopped without finishing. Nothing was merged.');
+    expect(timeline.steps.map((s) => s.detail).join(' ')).not.toContain('asked you a question');
+    expect(timeline.nextAutomaticAction).toBe('Nothing. It stays paused until you resume or stop it.');
+    expect(timeline.recovery).toMatchObject({ id: 'resume', label: 'Resume' });
+  });
 });
 
 describe('capped', () => {
   it('blocks on the terminal decision and offers a bigger cap', () => {
     const timeline = buildLoopCausalTimeline(state({ status: 'cap-reached' }));
     expect(timeline.blockingStepId).toBe('decision');
-    expect(timeline.steps.find((s) => s.id === 'decision')?.detail).toContain('iteration cap');
+    expect(timeline.steps.find((s) => s.id === 'decision')?.detail).toContain('configured limit');
     expect(timeline.recovery.id).toBe('raise-cap');
     expect(timeline.nextAutomaticAction).toContain('has stopped');
   });
 
-  it('says cost, not iterations, when the cost cap was the one that bit', () => {
+  it('says spending limit, not rounds, when the cost ceiling stopped the run', () => {
     expect(buildLoopCausalTimeline(state({ status: 'cost-exceeded' }))
-      .steps.find((s) => s.id === 'decision')?.detail).toContain('cost cap');
+      .steps.find((s) => s.id === 'decision')?.detail).toContain('spending limit');
+  });
+
+  it.each([
+    ['cap=iterations after 3 iteration(s)', 'Stopped at the 3-round limit before finishing.'],
+    ['cap=cost after 1 iteration(s)', 'Stopped at the spending limit before finishing.'],
+    ['cap=tokens after 2 iteration(s)', 'Stopped at the token limit before finishing.'],
+    ['cap=wall-time after 2 iteration(s)', 'Stopped at the time limit before finishing.'],
+  ])('names the limit that ended the run, as the chat message does (%s)', (endReason, sentence) => {
+    const timeline = buildLoopCausalTimeline(state({ status: 'cap-reached', endReason }));
+    expect(timeline.steps.find((s) => s.id === 'decision')?.detail).toBe(sentence);
   });
 });
 
@@ -158,6 +178,35 @@ describe('provider-limit', () => {
     const timeline = buildLoopCausalTimeline(state({ status: 'provider-limit', endedAt: null }));
     expect(timeline.nextAutomaticAction).toContain('resumes on its own');
     expect(timeline.recovery.id).toBe('wait-or-switch-provider');
+  });
+});
+
+describe('a run that ended before its first round finished (LT-1311)', () => {
+  const endedAtLimit = () => buildLoopCausalTimeline(
+    state({ status: 'provider-limit', endedAt: 123, iteration: 0 }),
+  );
+
+  it('does not show Work as done when no round finished', () => {
+    expect(endedAtLimit().steps.find((s) => s.id === 'work')?.state).toBe('unfinished');
+  });
+
+  it.each(['cancelled', 'error', 'failed'])('does not say Work was never reached for a %s run, because the first round may have started', (status) => {
+    const work = buildLoopCausalTimeline(state({ status, endedAt: 123, iteration: 0 })).steps.find((s) => s.id === 'work');
+    expect(work?.state).toBe('unfinished');
+    expect(work?.state).not.toBe('pending');
+  });
+
+  it('keeps Work done for an ended run that did finish rounds', () => {
+    const timeline = buildLoopCausalTimeline(state({ status: 'provider-limit', endedAt: 123, iteration: 2 }));
+    expect(timeline.steps.find((s) => s.id === 'work')?.state).toBe('done');
+  });
+
+  it('does not repeat the raw status word in the announcement', () => {
+    expect(endedAtLimit().announcement).not.toMatch(/provider-limit/);
+  });
+
+  it('does not repeat any raw status word for other states either', () => {
+    expect(buildLoopCausalTimeline(state()).announcement).not.toMatch(/^running\b/);
   });
 });
 

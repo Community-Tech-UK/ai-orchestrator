@@ -27,6 +27,14 @@ describe('LoopCoordinator pause notices', () => {
     expect(notifyLoopPaused).toHaveBeenCalledTimes(2);
   });
 
+  it('leaves a failed-step pause to its own notice, so one pause sends one notice', () => {
+    const coordinator = new LoopCoordinator();
+
+    coordinator.emit('loop:paused-no-progress', { loopRunId: 'loop-a', signal: { id: 'STEP_FAILED', message: 'Step 1 stopped without finishing' } });
+
+    expect(notifyLoopPaused).not.toHaveBeenCalled();
+  });
+
   it('does not notify for other events or payloads without a loop id', () => {
     const coordinator = new LoopCoordinator();
 

@@ -9,6 +9,7 @@ vi.mock('../../core/config/settings-manager', () => ({
 }));
 vi.mock('../../core/system/session-policy-log', () => ({ recordSessionPolicy: vi.fn() }));
 
+import { recordSessionPolicy } from '../../core/system/session-policy-log';
 import { CodexCliAdapter } from './codex-cli-adapter';
 
 interface ReopenHost {
@@ -67,5 +68,27 @@ describe('reopenAppServerThread sends the thread policy', () => {
         model_context_window: 272000, // and keeps its requests under the 272K price break (Oct-2 T2)
       },
     }));
+  });
+
+  it('keeps a queue item’s trial arm and key on every replacement thread', async () => {
+    hoisted.settings = { codexHelperAgentsHarnessWork: 'trial' };
+    vi.mocked(recordSessionPolicy).mockClear();
+    let thread = 0;
+    const request = vi.fn(async () => ({ threadId: `thread-queue-${++thread}` }));
+    const adapter = adapterWithClient(
+      { sessionKind: 'plan-queue', trialKey: 'item-1', trialKeySource: 'plan-queue-item', workingDir: '/tmp/project' },
+      request,
+    );
+
+    await adapter.reopenAppServerThread();
+    await adapter.reopenAppServerThread();
+
+    const rows = vi.mocked(recordSessionPolicy).mock.calls.map(([row]) => row);
+    expect(rows).toHaveLength(2);
+    const { arm } = rows[0] as { arm: string };
+    expect(['off', 'full']).toContain(arm);
+    for (const row of rows) {
+      expect(row).toMatchObject({ operation: 'start', arm, armKey: 'item-1', armSource: 'plan-queue-item' });
+    }
   });
 });

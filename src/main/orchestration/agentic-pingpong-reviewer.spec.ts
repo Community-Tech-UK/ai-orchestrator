@@ -4,6 +4,7 @@ import {
   parseReviewerJson,
   type PingPongReviewerInput,
 } from './agentic-pingpong-reviewer';
+import { extractThinkingContent } from '../../shared/utils/thinking-extractor';
 import { foldPingPongSpend } from './loop-spend-ledger';
 import { spendProvenanceOf, type LoopSpendRow } from '../../shared/types/loop-spend.types';
 import type { LoopState } from '../../shared/types/loop.types';
@@ -60,6 +61,20 @@ function mockApprovedReviewSession(): void {
 }
 
 describe('parseReviewerJson', () => {
+  it('parses a stored Claude reply with its own completeness (LT-1320)', () => {
+    // Two code spans in prose and an ". Once " inside the JSON string used to be
+    // rewritten by the display tidy-up before the app read the verdict.
+    const cliText = [
+      'The verdict is below.',
+      '```json',
+      '{"verdict":"CHANGES_REQUESTED","summary":"Fails because `add` and `subtract` are missing.","findings":[{"id":"f1","severity":"high","body":"Nothing calls it. Once wired, rerun."}],"completeness":{"filesInspected":2,"scopeCovered":"yes"},"ledger":[{"id":"f1","status":"open"}]}',
+      '```',
+    ].join('\n');
+    const stored = extractThinkingContent(cliText, { headerStyle: false }).response;
+    expect(stored).toBe(cliText);
+    expect(parseReviewerJson(stored)?.['completeness']).toEqual({ filesInspected: 2, scopeCovered: 'yes' });
+  });
+
   it('extracts a fenced ```json block', () => {
     const out = 'Some analysis...\n```json\n{"verdict":"APPROVED","summary":"ok"}\n```\n';
     expect(parseReviewerJson(out)).toEqual({ verdict: 'APPROVED', summary: 'ok' });

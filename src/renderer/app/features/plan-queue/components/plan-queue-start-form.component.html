@@ -57,6 +57,6 @@
       <button type="button" (click)="confirmStart()">Start all {{ result.found }} documents</button>
       <button type="button" (click)="onSelectionChange()">Cancel</button>
     }
-    <button type="submit" [appTooltip]="copy('planQueue.start')" [appTooltipDisabledReason]="canStart() ? null : checking() ? 'Checking the selected files.' : confirming() ? 'Confirm the documents above first.' : copy('planQueue.chooseParent')">{{ checking() ? 'Checking files…' : 'Start run' }}</button>
+    <button type="submit" [appTooltip]="copy('planQueue.start')" [appTooltipDisabledReason]="canStart() ? null : checking() ? copy('planQueue.startChecking') : confirming() ? copy('planQueue.startConfirmFirst') : copy('planQueue.chooseParent')">{{ checking() ? 'Checking files…' : 'Start run' }}</button>
   }
 </form>

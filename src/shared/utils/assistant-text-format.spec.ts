@@ -62,6 +62,32 @@ describe('formatAssistantTextForDisplay', () => {
   });
 });
 
+describe('formatAssistantTextForDisplay leaves code untouched', () => {
+  it('does not pair the closing backtick of one span with the opening one of the next', () => {
+    const input = 'Use `alpha` and `beta` here.';
+    expect(formatAssistantTextForDisplay(input)).toBe(input);
+  });
+
+  it('keeps fenced blocks byte for byte, including a narration word after a full stop', () => {
+    const input = ['Verdict:', '```json', '{"body": "It failed. Once fixed, rerun.\\n\\n\\nDone"}', '```'].join('\n');
+    expect(formatAssistantTextForDisplay(input)).toBe(input);
+  });
+
+  it('leaves a bare JSON reply alone', () => {
+    const input = '{"verdict":"CHANGES_REQUESTED","body":"It failed. Once fixed, rerun."}';
+    expect(formatAssistantTextForDisplay(input)).toBe(input);
+  });
+
+  it('keeps a tilde-fenced block byte for byte', () => {
+    const input = ['Verdict:', '~~~json', '{"body": "It failed. Once fixed, rerun.\\n\\n\\nDone"}', '~~~'].join('\n');
+    expect(formatAssistantTextForDisplay(input)).toBe(input);
+  });
+
+  it('still separates a code span glued to the next word', () => {
+    expect(formatAssistantTextForDisplay('call `run()`now')).toBe('call `run()` now');
+  });
+});
+
 describe('splitNarrationFromResponse', () => {
   it('splits planning narration from a trailing user-facing response', () => {
     const input = [
@@ -116,6 +142,43 @@ describe('splitNarrationFromResponse', () => {
 
     expect(isNarrationHeavy(input)).toBe(false);
     expect(splitNarrationFromResponse(input)).toBeNull();
+  });
+});
+
+describe('extractThinkingContent keeps the provider reply unchanged', () => {
+  const twoSpans = 'The check fails because `subtract` is still missing, so `add` alone passes.';
+  const fencedVerdict = [
+    '```json',
+    '{"verdict":"CHANGES_REQUESTED","findings":[{"body":"Nothing wires it. Once wired, rerun."}],"completeness":{"filesInspected":2}}',
+    '```',
+  ].join('\n');
+
+  it.each([twoSpans, fencedVerdict, 'Done. Then `a`:Now `b`x'])('returns %j byte for byte', (input) => {
+    expect(extractThinkingContent(input, { headerStyle: false }).response).toBe(input);
+    expect(extractThinkingContent(input).response).toBe(input);
+  });
+});
+
+describe('splitNarrationFromResponse keeps the answer after plain reasoning unchanged', () => {
+  it.each([
+    'Answer: Read the material. Once done, stop.',
+    ['Answer: Run it.', '', '~~~', 'Done. Once fixed, rerun.', '~~~'].join('\n'),
+  ])('returns the answer %j byte for byte', (answer) => {
+    const input = `I should check the notes.\n\n${answer}`;
+    const split = splitNarrationFromResponse(input);
+    expect(split?.thinking).toBe('I should check the notes.');
+    expect(split?.response).toBe(answer);
+  });
+});
+
+describe('splitNarrationFromResponse with an indented answer paragraph', () => {
+  it('keeps every answer paragraph when the first one is indented', () => {
+    const split = splitNarrationFromResponse(
+      'I should check the notes.\n\n  Here is part one.\n\nHere is part two.',
+    );
+    expect(split?.thinking).toBe('I should check the notes.');
+    expect(split?.response).toContain('Here is part one.');
+    expect(split?.response).toContain('Here is part two.');
   });
 });
 

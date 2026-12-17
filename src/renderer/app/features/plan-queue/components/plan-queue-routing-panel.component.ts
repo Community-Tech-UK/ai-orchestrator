@@ -14,6 +14,7 @@ import { ProviderAccountIpcService, type ProviderAccountView } from '../../../co
 import { PlanQueueStore } from '../../../core/state/plan-queue.store';
 import { SettingsStore } from '../../../core/state/settings.store';
 import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
+import { copyFor } from '../../../shared/tooltip/tooltip-copy';
 import { UnifiedCatalogStore } from '../../models/unified-catalog.store';
 import { migrateRetiredProviderChoice } from '../../../../../shared/utils/retired-gemini-provider';
 
@@ -85,6 +86,7 @@ interface RouteView {
   readonly pooled: boolean;
   readonly accountRows: PlanQueueAccountRow[];
   readonly accountsNote: string | null;
+  readonly hasBlockedAccount: boolean;
   readonly isCopilot: boolean;
   readonly copilotOptions: PlanQueueCopilotOption[];
   readonly errors: string[];
@@ -152,6 +154,7 @@ function eventChecked(event: Event): boolean {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PlanQueueRoutingPanelComponent implements OnInit {
+  protected readonly copy = copyFor;
   readonly mode = input<'saved' | 'run'>('saved');
   readonly run = input<PlanQueueRunDto | null>(null);
   private readonly injector = inject(Injector);
@@ -276,6 +279,9 @@ export class PlanQueueRoutingPanelComponent implements OnInit {
   protected readonly dirty = computed(
     () => JSON.stringify(this.cleaned()) !== JSON.stringify(this.normalise(this.saved())),
   );
+  /** Why Save cannot be pressed: shown beside the buttons and as the button's hint. */
+  protected readonly saveBlock = computed<string | null>(() =>
+    !this.valid() ? copyFor('planQueue.saveFixErrors') : !this.dirty() ? copyFor('planQueue.saveNoChanges') : null);
   protected readonly canSave = computed(() => this.dirty() && this.valid() && !this.saving());
   protected readonly canAddWorker = computed(() => this.workerDrafts().length < PLAN_QUEUE_MAX_CHOICES);
   protected readonly canAddChecker = computed(() => this.checkerDrafts().length < PLAN_QUEUE_MAX_CHOICES);
@@ -634,6 +640,7 @@ export class PlanQueueRoutingPanelComponent implements OnInit {
       pooled,
       accountRows,
       accountsNote,
+      hasBlockedAccount: accountRows.some((row) => row.disabled),
       isCopilot,
       copilotOptions,
       // Identical messages (two vanished accounts) would repeat the template's track key.

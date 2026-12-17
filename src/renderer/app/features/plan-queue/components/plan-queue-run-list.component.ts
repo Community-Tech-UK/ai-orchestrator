@@ -1,4 +1,5 @@
 import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
+import { copyFor } from '../../../shared/tooltip/tooltip-copy';
 import { queueRunSpendLabel } from './plan-queue-spend-label';
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import type {
@@ -106,6 +107,7 @@ export class PlanQueueRunListComponent {
   cancelRun = output<string>();
   skipItem = output<string>();
 
+  protected readonly copy = copyFor;
   protected readonly editingRun = signal<string | null>(null);
 
   canChange(run: PlanQueueRunDto): boolean {

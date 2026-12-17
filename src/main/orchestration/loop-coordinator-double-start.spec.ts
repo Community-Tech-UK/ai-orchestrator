@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LoopCoordinator } from './loop-coordinator';
 import type { LoopChildResult } from './loop-coordinator';
+import { isActiveLoopIn } from './loop-verify-command';
 import { cleanupLoopCoordinatorSpec } from './loop-coordinator-test-cleanup';
 
 let workspace: string;
@@ -52,6 +53,19 @@ describe('LoopCoordinator double-start guard', () => {
       }),
     ).rejects.toThrow(/already (running|paused) for this chat/);
     await coordinator.cancelLoop(first.id);
+  }, 15_000);
+
+  it('reports a loop in the folder only while it has not ended (LT-1212)', async () => {
+    const activeIn = (cwd: string) => isActiveLoopIn(coordinator.getActiveLoops(), cwd);
+    expect(activeIn(workspace)).toBe(false);
+    const first = await coordinator.startLoop('chat-A', {
+      initialPrompt: 'do thing',
+      workspaceCwd: workspace,
+    });
+    expect(activeIn(workspace)).toBe(true);
+    expect(activeIn(join(workspace, 'elsewhere'))).toBe(false);
+    await coordinator.cancelLoop(first.id);
+    expect(activeIn(workspace)).toBe(false);
   }, 15_000);
 
   it('allows starting on a different chatId concurrently', async () => {

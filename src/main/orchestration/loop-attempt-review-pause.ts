@@ -13,10 +13,14 @@
 import { getLogger } from '../logging/logger';
 import {
   buildAttemptReviewEndEvidence,
+  decideDegradedRetry,
+  iterationTimeoutLimitMs,
+  unreplayableAttemptResult,
   type LoopInvocationAttemptEvidence,
 } from './loop-invocation-attempt';
 import { createLoopPendingInput, type LoopState, type ProgressSignalEvidence } from '../../shared/types/loop.types';
 import { notifyLoopFailedStepPause } from './loop-terminal-notification';
+import { formatTurnDuration } from '../../shared/summarise-turn';
 
 const logger = getLogger('LoopCoordinator');
 
@@ -29,9 +33,22 @@ interface FailedAttemptArgs {
 }
 
 function effectWording(evidence: LoopInvocationAttemptEvidence): string {
-  return evidence.workspaceEffect === 'writes-observed'
-    ? `the failed attempt was observed writing these files: ${evidence.filesChanged.map((change) => change.path).join(', ')}`
+  if (evidence.workspaceEffect === 'writes-observed') {
+    return `the failed attempt was observed writing these files: ${evidence.filesChanged.map((change) => change.path).join(', ')}`;
+  }
+  return evidence.workspaceEffect === 'none-observed'
+    ? 'no file changes were seen'
     : "Harness can't tell what it changed in the files";
+}
+
+/** The first sentence of the check-files direction the resumed attempt receives. */
+function effectDirection(evidence: LoopInvocationAttemptEvidence): string {
+  if (evidence.workspaceEffect === 'writes-observed') {
+    return `These files changed while it ran: ${evidence.filesChanged.map((change) => change.path).join(', ')}.`;
+  }
+  return evidence.workspaceEffect === 'none-observed'
+    ? 'No file changes were seen, but check anyway.'
+    : "Harness can't tell what it changed.";
 }
 
 function stopFailedAttempt(args: FailedAttemptArgs): 'stopped' {
@@ -71,8 +88,8 @@ export function handleFailedAttempt(args: FailedAttemptArgs & {
   state.endReason = fullReason;
   state.pausedForInput = true;
   state.pendingInterventions.push(createLoopPendingInput(
-    `The previous attempt at step ${seq + 1} stopped without finishing (${args.reason}). `
-    + "Harness can't tell what it changed. Before you continue, run `git status` and `git diff`, "
+    `The previous attempt at step ${seq + 1} stopped without finishing (${args.reason}). ${effectDirection(evidence)} `
+    + 'Before you continue, run `git status` and `git diff`, '
     + 'keep what is correct, undo anything half-finished, then carry on with the task.',
     { source: 'failed-step' },
   ));
@@ -85,6 +102,45 @@ export function handleFailedAttempt(args: FailedAttemptArgs & {
   }
   (args.notify ?? notifyLoopFailedStepPause)(state, fullReason);
   return 'paused';
+}
+
+/**
+ * LT-1087 (James, 16 December 2026): a loop James started himself pauses when a
+ * step has used up its retries by timing out, instead of ending with an error.
+ * Returns the reason for {@link handleFailedAttempt}, or null when the run ends
+ * as before: an unattended loop (automation, campaign, no `onFailedStep: 'pause'`),
+ * a loop that is no longer running, or a failure that is not a timeout.
+ */
+export function timedOutStepPauseReason(state: LoopState, invocationError: string | null, tries: number): string | null {
+  const limitMs = iterationTimeoutLimitMs(invocationError);
+  // Only a running loop pauses: one stopped while its timed-out step settled stays stopped.
+  if (state.status !== 'running' || state.config?.onFailedStep !== 'pause' || limitMs === null) return null;
+  const limit = formatTurnDuration(limitMs) || `${limitMs} ms`;
+  return `timed out after ${limit}, tried ${tries} ${tries === 1 ? 'time' : 'times'}`;
+}
+
+/**
+ * LT-1087: what a timed-out step that has used up its retries does. A loop James
+ * started pauses, unless the step changed files: then it counts as a spent step
+ * and the loop carries on, exactly as a timed-out step with retries left does
+ * (see `decideDegradedRetry`). Null when the run ends as before (see
+ * {@link timedOutStepPauseReason}).
+ */
+export function timedOutStepOutcome(
+  state: LoopState,
+  invocationError: string | null,
+  tries: number,
+  evidence: LoopInvocationAttemptEvidence,
+):
+  | { action: 'pause'; reason: string; evidence: LoopInvocationAttemptEvidence }
+  | { action: 'carry-on'; result: ReturnType<typeof unreplayableAttemptResult> }
+  | null {
+  const reason = timedOutStepPauseReason(state, invocationError, tries);
+  if (!reason) return null;
+  if (evidence.workspaceEffect !== 'writes-observed') return { action: 'pause', reason, evidence };
+  const decision = decideDegradedRetry({ evidence, degradedReason: 'invocation-error', attemptsSoFar: tries, maxRetries: tries });
+  const spent = decision.action === 'continue-without-replay' ? decision.reason : reason;
+  return { action: 'carry-on', result: unreplayableAttemptResult(evidence, invocationError, spent) };
 }
 
 /** Stop a failed attempt that cannot be safely replayed (unattended callers). */

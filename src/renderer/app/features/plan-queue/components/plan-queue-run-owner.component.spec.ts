@@ -198,6 +198,7 @@ describe('PlanQueueRunOwnerComponent', () => {
     button('.pq-run-owner-change').click();
     fixture.detectChanges();
     expect(element().querySelector('select')).toBeNull();
+    expect(element().textContent).toContain('Open another session to move this run to.');
   });
 
   it('shows nothing for a finished run with nothing set aside, and offers Move while it holds set-aside work', async () => {

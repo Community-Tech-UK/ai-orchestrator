@@ -157,3 +157,21 @@ describe('main conversation context usage', () => {
     expect(h.emit).toHaveBeenCalledWith('context', expect.objectContaining({ used: 3000 }));
   });
 });
+
+describe('claude assistant text is relayed unchanged (LT-1320)', () => {
+  it('emits the provider text byte for byte', () => {
+    const { host } = createHost();
+    const outputs: { content: string }[] = [];
+    const emit = host.emit.bind(host);
+    host.emit = (event: string, ...args: unknown[]): boolean => {
+      if (event === 'output') outputs.push(args[0] as { content: string });
+      return emit(event, ...args);
+    };
+    const text = 'It fails because `subtract` is missing and `add` is not used. Once fixed, rerun.';
+    const raw: RawCliPayload = { type: 'assistant', message: { content: [{ type: 'text', text }] } };
+
+    processClaudeAssistantMessage(host, { type: 'assistant', timestamp: 1 } as CliStreamMessage, raw);
+
+    expect(outputs.map(o => o.content)).toEqual([text]);
+  });
+});

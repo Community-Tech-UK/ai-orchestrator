@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loopTimelineForRun, timelineRecoveryTarget } from './loop-control-timeline';
+import { isFailedStepPause, loopTimelineForRun, timelineRecoveryTarget } from './loop-control-timeline';
 
 function run(lastIteration?: { costKnown?: boolean } | null) {
   return {
@@ -54,5 +54,27 @@ describe('loopTimelineForRun for a provider-limit park', () => {
     expect(timeline?.nextAutomaticAction).toContain('resumes on its own');
     expect(timeline?.recovery.id).toBe('wait-or-switch-provider');
     expect(timelineRecoveryTarget(timeline!.recovery.id)).toBe('reattempt');
+  });
+});
+
+describe('loopTimelineForRun for a failed-step pause (LT-1381)', () => {
+  const paused = (over: Record<string, unknown> = {}) => ({
+    status: 'paused', endedAt: null, totalIterations: 0, totalCostCents: 0, pausedForInput: true,
+    config: { completion: {}, caps: {}, onFailedStep: 'pause' as const },
+    endEvidence: { attemptOutcome: 'failed', workspaceEffect: 'none-observed' },
+    ...over,
+  });
+
+  it('shows the step failure, not a question, for a loop James started', () => {
+    expect(isFailedStepPause(paused())).toBe(true);
+    expect(loopTimelineForRun(paused())?.steps.find((s) => s.id === 'work')?.detail)
+      .toBe('A step stopped without finishing. Nothing was merged.');
+  });
+
+  it('keeps the question wording for other paused-for-input runs', () => {
+    expect(isFailedStepPause(paused({ endEvidence: null }))).toBe(false);
+    expect(isFailedStepPause(paused({ config: { completion: {}, caps: {} } }))).toBe(false);
+    expect(loopTimelineForRun(paused({ endEvidence: null }))?.steps.find((s) => s.id === 'decision')?.detail)
+      .toContain('asked you a question');
   });
 });

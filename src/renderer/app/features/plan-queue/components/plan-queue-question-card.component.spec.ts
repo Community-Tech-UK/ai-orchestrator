@@ -51,6 +51,7 @@ describe('PlanQueueQuestionCardComponent', () => {
     const emitted: PlanQueueAnswerChoice[] = []; fixture.componentInstance.submitAnswer.subscribe(value => emitted.push(value));
     expect(button.disabled).toBe(false);
     expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(fixture.nativeElement.textContent).toContain('Pick an answer first.');
     button.click(); expect(emitted).toEqual([]);
     expect(button.tabIndex).toBe(0);
     const matches = button.matches.bind(button);

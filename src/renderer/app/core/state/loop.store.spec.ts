@@ -20,7 +20,7 @@ describe('LoopStore', () => {
     terminalIntentRecorded: Listener<{ loopRunId: string; intent: NonNullable<LoopStatePayload['terminalIntentPending']> }>[];
     terminalIntentRejected: Listener<{ loopRunId: string; intent: NonNullable<LoopStatePayload['terminalIntentPending']>; reason: string }>[];
     freshEyesReviewStarted: Listener<{ loopRunId: string; signal: string }>[];
-    freshEyesReviewPassed: Listener<{ loopRunId: string; signal: string; reviewersUsed: string[]; nonBlockingFindings: number; summary?: string; demotedFindings?: unknown[]; coverage?: unknown[] }>[];
+    freshEyesReviewPassed: Listener<{ loopRunId: string; signal: string; reviewersUsed: string[]; nonBlockingFindings: number; summary?: string; demotedFindings?: unknown[]; advisoryFindings?: unknown[]; coverage?: unknown[] }>[];
     freshEyesReviewFailed: Listener<{ loopRunId: string; signal: string; error: string; coverage?: unknown[] }>[];
     freshEyesReviewBlocked: Listener<{ loopRunId: string; signal: string; reviewersUsed: string[]; blockingFindings: unknown[]; summary?: string; demotedFindings?: unknown[]; coverage?: unknown[] }>[];
     branchSelect: Listener<Record<string, unknown>>[];
@@ -39,6 +39,7 @@ describe('LoopStore', () => {
     intervene: ReturnType<typeof vi.fn>;
     cancel: ReturnType<typeof vi.fn>;
     listRunsForChat: ReturnType<typeof vi.fn>;
+    getState: ReturnType<typeof vi.fn>;
     listRuns: ReturnType<typeof vi.fn>;
     getIterations: ReturnType<typeof vi.fn>;
     onStateChanged: ReturnType<typeof vi.fn>;
@@ -100,6 +101,7 @@ describe('LoopStore', () => {
       intervene: vi.fn(),
       cancel: vi.fn(),
       listRunsForChat: vi.fn(),
+      getState: vi.fn(),
       listRuns: vi.fn(),
       getIterations: vi.fn(),
       onStateChanged: vi.fn((cb) => subscribe(listeners.stateChanged, cb)),
@@ -317,6 +319,25 @@ describe('LoopStore', () => {
     expect((activity?.detail as { coverage?: unknown[] } | undefined)?.coverage).toHaveLength(2);
   });
 
+  it('keeps the optional suggestions of an approving review so the screen can show them (LT-1321)', () => {
+    store.ensureWired();
+    listeners.stateChanged.forEach((cb) => cb({ loopRunId: 'loop-1', state: activeState() }));
+    const suggestion = { title: 'Stages 2 and 3 ran early', severity: 'low', body: 'They ran before any findings arrived.', file: 'src/stages.ts', advisory: true };
+
+    listeners.freshEyesReviewPassed.forEach((cb) => cb({
+      loopRunId: 'loop-1',
+      signal: 'ping-pong',
+      reviewersUsed: ['claude'],
+      nonBlockingFindings: 0,
+      summary: 'approved',
+      advisoryFindings: [suggestion],
+    }));
+
+    expect(store.advisorySuggestionsForLoop('loop-1')()).toEqual([suggestion]);
+    expect(store.advisorySuggestionsForLoop('loop-2')()).toEqual([]);
+    expect((store.activityForLoop('loop-1')().at(-1)?.detail as { advisoryFindings?: unknown[] }).advisoryFindings).toEqual([suggestion]);
+  });
+
   it('surfaces steering downgrade and follow-up drain events as loop activity', () => {
     store.ensureWired();
     listeners.stateChanged.forEach((cb) => cb({
@@ -530,6 +551,22 @@ describe('LoopStore', () => {
     });
   });
 
+  it('a paused run with nothing in flight has no round running (LT-1381)', () => {
+    store.ensureWired();
+    listeners.stateChanged.forEach((cb) => cb({ loopRunId: 'loop-1', state: activeState() }));
+    listeners.iterationStarted.forEach((cb) => cb({ loopRunId: 'loop-1', seq: 0, stage: 'IMPLEMENT' }));
+    const inFlightIteration = { seq: 0, stage: 'IMPLEMENT' as const, startedAt: 1778310000000, idempotencyKey: 'loop-1:iteration:0' };
+
+    // A Pause pressed while the turn still runs keeps the round until it ends.
+    listeners.stateChanged.forEach((cb) => cb({ loopRunId: 'loop-1', state: { ...activeState(), status: 'paused', inFlightIteration } }));
+    expect(store.runningIterationForChat('chat-1')()).toMatchObject({ seq: 0 });
+
+    // A step that failed and paused the run ends the round without an iteration-complete event.
+    listeners.stateChanged.forEach((cb) => cb({ loopRunId: 'loop-1', state: { ...activeState(), status: 'paused' } }));
+    expect(store.runningIterationForChat('chat-1')()).toBeNull();
+    expect(store.activeForChat('chat-1')()?.status).toBe('paused');
+  });
+
   it('captures initialPrompt and iterationPrompt into the summary on terminal state', () => {
     store.ensureWired();
     const base = activeState();
@@ -605,6 +642,66 @@ describe('LoopStore', () => {
       status: 'provider-limit',
       iterations: 0,
       reason: '5-hour session exhausted',
+    });
+  });
+
+  describe('loading a paused run after a restart (LT-1313)', () => {
+    const run = (status: string, id = 'loop-1') => ({ id, chatId: 'chat-1', status, endedAt: status === 'paused' ? null : 1 });
+
+    it('shows a run saved as paused, using the state main hands back', async () => {
+      ipc.listRunsForChat.mockResolvedValue({ success: true, data: { runs: [run('paused')] } });
+      ipc.getState.mockResolvedValue({ success: true, data: { source: 'live', state: { ...activeState(), status: 'paused' } } });
+
+      await store.loadPausedForChat('chat-1');
+
+      expect(ipc.getState).toHaveBeenCalledWith('loop-1');
+      expect(store.activeForChat('chat-1')()).toMatchObject({ id: 'loop-1', status: 'paused' });
+    });
+
+    it('asks nothing about a run that already ended', async () => {
+      ipc.listRunsForChat.mockResolvedValue({ success: true, data: { runs: [run('completed')] } });
+
+      await store.loadPausedForChat('chat-1');
+
+      expect(ipc.getState).not.toHaveBeenCalled();
+      expect(store.activeForChat('chat-1')()).toBeUndefined();
+    });
+
+    it('does not replace a loop the store already shows', async () => {
+      store.ensureWired();
+      listeners.stateChanged.forEach((cb) => cb({ loopRunId: 'loop-1', state: activeState() }));
+
+      await store.loadPausedForChat('chat-1');
+
+      expect(ipc.listRunsForChat).not.toHaveBeenCalled();
+    });
+
+    it('does not bring back a run that ended while main was answering', async () => {
+      store.ensureWired();
+      ipc.listRunsForChat.mockResolvedValue({ success: true, data: { runs: [run('paused')] } });
+      let answer: (value: unknown) => void = () => undefined;
+      ipc.getState.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+
+      const loading = store.loadPausedForChat('chat-1');
+      await vi.waitFor(() => expect(ipc.getState).toHaveBeenCalled());
+      listeners.stateChanged.forEach((cb) => cb({
+        loopRunId: 'loop-1',
+        state: { ...activeState(), status: 'cancelled', endedAt: 1778310600000, endReason: 'user cancelled' },
+      }));
+      answer({ success: true, data: { source: 'live', state: { ...activeState(), status: 'paused' } } });
+      await loading;
+
+      expect(store.activeForChat('chat-1')()).toBeUndefined();
+      expect(store.summaryForChat('chat-1')()).toMatchObject({ status: 'cancelled' });
+    });
+
+    it('shows nothing when main could not hand the run back', async () => {
+      ipc.listRunsForChat.mockResolvedValue({ success: true, data: { runs: [run('paused')] } });
+      ipc.getState.mockResolvedValue({ success: true, data: { source: 'store', state: null } });
+
+      await store.loadPausedForChat('chat-1');
+
+      expect(store.activeForChat('chat-1')()).toBeUndefined();
     });
   });
 

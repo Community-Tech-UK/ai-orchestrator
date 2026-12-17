@@ -165,9 +165,27 @@ async function assertBaselineDependenciesIsolated(dir: string): Promise<void> {
       const child = path.join(current, entry.name);
       if (entry.isDirectory()) queue.push(child);
       if (!entry.isSymbolicLink()) continue;
-      const target = await fs.realpath(child).catch(async () => path.resolve(path.dirname(child), await fs.readlink(child)));
+      const target = await fs.realpath(child).catch(async () =>
+        realpathOfMissing(path.resolve(path.dirname(child), await fs.readlink(child))));
       const relative = path.relative(root, target);
       if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('Starting-copy dependencies link outside the copy.');
+    }
+  }
+}
+
+/** realpath for a path that may not exist: resolve its deepest existing ancestor, then re-append the rest. */
+async function realpathOfMissing(target: string): Promise<string> {
+  const missing: string[] = [];
+  let existing = target;
+  for (;;) {
+    try {
+      return path.join(await fs.realpath(existing), ...missing.reverse());
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      const parent = path.dirname(existing);
+      if (parent === existing) return target;
+      missing.push(path.basename(existing));
+      existing = parent;
     }
   }
 }

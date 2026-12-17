@@ -89,7 +89,7 @@ export function decideFinishOutcome(input: { state: LoopState; clean: boolean; c
   const details = checks.map((check) => `${check.check}: ${check.detail}`).join('\n');
   const reason = kind === 'completed' ? 'Finished after a clean finish round and the checks passed.'
     : kind === 'needs-sign-off'
-      ? 'Finish checks need your sign-off. Accept re-runs the full check. If it fails again, use Resume (3 more finish rounds) or Stop.'
+      ? 'Finish checks need your sign-off. Accept as complete re-runs the full check. If it fails again, use Resume (3 more finish rounds) or Stop.'
       : `Ended with notes. The task list was closed at round ${state.finishPhase.enteredAtSeq + 1}.`;
   return { kind, reason: `${reason}\n${details}`, checks };
 }

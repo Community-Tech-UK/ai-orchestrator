@@ -341,10 +341,44 @@ describe('LoopCoordinator terminal intents', () => {
         }),
       ]);
 
-      expect(coordinator.resumeLoop(state.id)).toBe(true);
+      // The wake-up's own timer may wake this loop: it is sleeping until that time.
+      expect(coordinator.resumeLoop(state.id, 'limit-wake')).toBe(true);
       await waitForCondition(() => invokeCount >= 2, 5000);
       expect(secondPrompt).toContain('Wakeup resumed');
       expect(secondPrompt).toContain('wait for external CI to finish');
+    } finally {
+      await coordinator.cancelLoop(state.id);
+    }
+  }, 20_000);
+
+  it('keeps a pause pressed mid-turn, whatever wake-up that turn asked for (LT-1370)', async () => {
+    const scheduler = vi.fn(() => () => { /* noop */ });
+    coordinator.setProviderLimitResumeScheduler(scheduler);
+    let loopRunId = '';
+    coordinator.on('loop:invoke-iteration', async (payload: unknown) => {
+      const p = payload as { loopControlEnv: NodeJS.ProcessEnv; callback: (result: LoopChildResult) => void };
+      expect(coordinator.pauseLoop(loopRunId)).toBe(true);
+      await runLoopControlCli(['node', 'aio-loop-control', 'wakeup', '--summary', 'next step', '--resume-in', '60'], p.loopControlEnv, silentIo());
+      p.callback(iterationResult('one step done'));
+    });
+    coordinator.on('loop:started', (started: { loopRunId: string }) => { loopRunId = started.loopRunId; });
+    // The intent enters history as accepted and is only rejected after its file is archived, so wait for the
+    // recorded event rather than for history to have an entry.
+    const recorded = waitForEvent<{ intent: { kind: string; status: string } }>(coordinator, 'loop:terminal-intent-recorded', LOOP_EVENT_TIMEOUT_MS);
+    const state = await coordinator.startLoop('chat-paused-wakeup', {
+      initialPrompt: 'do thing', workspaceCwd: workspace,
+      caps: { ...defaultLoopConfig(workspace, 'x').caps, maxIterations: 3 },
+    });
+
+    try {
+      expect((await recorded).intent).toMatchObject({ kind: 'wakeup', status: 'rejected' });
+      expect(coordinator.getLoop(state.id)?.terminalIntentHistory).toHaveLength(1);
+      expect(coordinator.getLoop(state.id)).toMatchObject({ status: 'paused', endReason: 'Paused by request' });
+      expect(coordinator.getLoop(state.id)?.terminalIntentHistory?.[0]).toMatchObject({ kind: 'wakeup', status: 'rejected' });
+      expect(scheduler).not.toHaveBeenCalled();
+      // A timer left over from an earlier wake-up, or a restored one, does not override the pause either.
+      expect(coordinator.resumeLoop(state.id, 'limit-wake')).toBe(false);
+      expect(coordinator.getLoop(state.id)?.status).toBe('paused');
     } finally {
       await coordinator.cancelLoop(state.id);
     }

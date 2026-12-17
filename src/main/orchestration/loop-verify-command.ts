@@ -1,6 +1,9 @@
+import { realpathSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import type { Dirent } from 'node:fs';
+import type { LoopState } from '../../shared/types/loop.types';
+import { isActiveLoopRuntimeState } from './loop-runtime-status';
 
 /**
  * Where the package.json backing an inferred command sits relative to the
@@ -51,15 +54,21 @@ export interface ResolvedLoopVerification {
  * this workspace right now. A mid-edit spec file or a live loop-state directory
  * turns a green suite red for reasons that have nothing to do with the child,
  * and the HUD then blames the child for it.
+ *
+ * LT-1212: loop runtime folders (`.aio-loop-state/` and friends) outlive their
+ * run, so they only count while a loop is actually running in this folder
+ * (`loopRunning`); a finished or cancelled loop's leftovers are not a writer.
  */
-export function findContendedWorkspacePaths(gitStatusPorcelain: string): string[] {
+export function findContendedWorkspacePaths(gitStatusPorcelain: string, loopRunning: boolean): string[] {
   const contended: string[] = [];
   for (const line of gitStatusPorcelain.split('\n')) {
     if (!line.startsWith('?? ')) continue;
     const rel = line.slice(3).trim().replace(/^"|"$/g, '');
     if (!rel) continue;
     const normalized = rel.split('\\').join('/');
-    if (normalized.startsWith('.aio-loop-')) contended.push(normalized);
+    if (normalized.startsWith('.aio-loop-')) {
+      if (loopRunning) contended.push(normalized);
+    }
     else if (/\.spec\.(ts|tsx|js|mjs)$/.test(normalized)) contended.push(normalized);
   }
   return contended;
@@ -90,6 +99,12 @@ export interface ResolveLoopVerificationInput {
    * fails open — an unreadable status is never treated as contention.
    */
   gitStatus?: (workspaceCwd: string) => Promise<string | null>;
+  /**
+   * LT-1212: true when a loop is still running (or parked) in this folder.
+   * Injectable for tests; defaults to asking the loop coordinator. Only asked
+   * when the git status lists loop runtime folders.
+   */
+  isLoopRunningInWorkspace?: (workspaceCwd: string) => Promise<boolean>;
 }
 
 /**
@@ -132,7 +147,9 @@ export async function resolveLoopVerification(
   // is refused, and only when the loop is NOT isolated.
   if (!input.isolated) {
     const status = await (input.gitStatus ?? readGitStatusPorcelain)(input.workspaceCwd);
-    const contended = status === null ? [] : findContendedWorkspacePaths(status);
+    const loopRunning = status !== null && status.includes('.aio-loop-')
+      && await (input.isLoopRunningInWorkspace ?? isLoopRunningInWorkspace)(input.workspaceCwd);
+    const contended = status === null ? [] : findContendedWorkspacePaths(status, loopRunning);
     if (contended.length > 0) {
       return { authority: 'none', verifyCommand: '', contendedPaths: contended };
     }
@@ -142,6 +159,28 @@ export async function resolveLoopVerification(
     verifyCommand: inferred.command,
     inferredSource: inferred.source,
   };
+}
+
+/** True when a loop that has not ended (running or parked) works in this folder. */
+export function isActiveLoopIn(loops: readonly LoopState[], workspaceCwd: string): boolean {
+  const target = folderIdentity(workspaceCwd);
+  return loops.some((loop) => isActiveLoopRuntimeState(loop) && folderIdentity(loop.config.workspaceCwd) === target);
+}
+
+/** A symlink and the folder it points at are one folder; a path that no longer exists is compared as written. */
+function folderIdentity(folder: string): string {
+  try {
+    return realpathSync.native(folder);
+  } catch {
+    return path.resolve(folder);
+  }
+}
+
+async function isLoopRunningInWorkspace(workspaceCwd: string): Promise<boolean> {
+  // Lazy: the coordinator pulls in most of the loop engine, and this probe only
+  // matters when loop runtime folders are present.
+  const { getLoopCoordinator } = await import('./loop-coordinator');
+  return isActiveLoopIn(getLoopCoordinator().getActiveLoops(), workspaceCwd);
 }
 
 async function readGitStatusPorcelain(workspaceCwd: string): Promise<string | null> {

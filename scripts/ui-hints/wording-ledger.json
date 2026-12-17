@@ -1866,7 +1866,8 @@
     "id": "c4179b262a692acc",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
     "text": "Turn this account on or allow it for automatic work before ticking it.",
-    "why": "long"
+    "why": "long",
+    "retired": "Reworded in the shared tooltip registry and shown beside the control (retired wording number 1 of 10 for this queue panel change)."
   },
   {
     "id": "4c8aa877a9c2448b",
@@ -1950,19 +1951,22 @@
     "id": "2f81936f5ff80422",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
     "text": "This choice is already last, so there is no choice below it to swap with.",
-    "why": "long"
+    "why": "long",
+    "retired": "Reworded in the shared tooltip registry and shown beside the control (retired wording number 2 of 10 for this queue panel change)."
   },
   {
     "id": "d06d4eda7a892cae",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
     "text": "The worker list is full, so remove a choice before adding another.",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Reworded in the shared tooltip registry and shown beside the control (retired wording number 3 of 10 for this queue panel change)."
   },
   {
     "id": "e52e51c8d722ec6f",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
     "text": "This choice is already first, so there is no choice above it to swap with.",
-    "why": "long"
+    "why": "long",
+    "retired": "Reworded in the shared tooltip registry and shown beside the control (retired wording number 4 of 10 for this queue panel change)."
   },
   {
     "id": "6d7fd1036136bc91",
@@ -2125,31 +2129,36 @@
     "id": "2c8e70affedaf4f7",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-account-rules-panel.component.ts",
     "text": "There are no account rule changes to reset.",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Reworded in the shared tooltip registry and shown beside the control (retired wording number 5 of 10 for this queue panel change)."
   },
   {
     "id": "2cbfd97a602ba6fe",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-account-rules-panel.component.ts",
     "text": "Fix the account rule error before saving.",
-    "why": "long"
+    "why": "long",
+    "retired": "Reworded in the shared tooltip registry and shown beside the control (retired wording number 6 of 10 for this queue panel change)."
   },
   {
     "id": "54ed15db2cbb6da2",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-account-rules-panel.component.ts",
     "text": "There are no account rule changes to save.",
-    "why": "long"
+    "why": "long",
+    "retired": "Reworded in the shared tooltip registry and shown beside the control (retired wording number 7 of 10 for this queue panel change)."
   },
   {
     "id": "36cc1d90740d66a8",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
     "text": "There are no routing changes to save.",
-    "why": "long"
+    "why": "long",
+    "retired": "Reworded in the shared tooltip registry and shown beside the control (retired wording number 8 of 10 for this queue panel change)."
   },
   {
     "id": "8374e22f9578fa77",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
     "text": "Fix the routing errors shown above before saving.",
-    "why": "long"
+    "why": "long",
+    "retired": "Reworded in the shared tooltip registry and shown beside the control (retired wording number 9 of 10 for this queue panel change)."
   },
   {
     "id": "2e02ac1a9e35d46a",
@@ -3200,7 +3209,8 @@
     "id": "55276f68b12ad557",
     "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
     "text": "The reviewer list is full, so remove a reviewer before adding another.",
-    "why": "consequence"
+    "why": "consequence",
+    "retired": "Reworded in the shared tooltip registry and shown beside the control (retired wording number 10 of 10 for this queue panel change)."
   },
   {
     "id": "71799a2ba77e2c8d",
@@ -3273,6 +3283,90 @@
     "id": "bf3c2b06527af535",
     "owner": "src/renderer/app/features/instance-detail/ask-aside-menu.component.ts",
     "text": "Sends one question to several artificial intelligence models at once and shows their answers side by side.",
+    "why": "consequence"
+  },
+  {
+    "id": "199b6120c7b4c998",
+    "owner": "src/renderer/app/features/instance-list/instance-list.component.ts",
+    "text": "Close this project's open sessions first.",
+    "why": "consequence"
+  },
+  {
+    "id": "8d223205311737b6",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-account-rules-panel.component.ts",
+    "text": "Fix the errors shown above before saving.",
+    "why": "long"
+  },
+  {
+    "id": "a56a656de6c87739",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-account-rules-panel.component.ts",
+    "text": "There are no unsaved changes to reset.",
+    "why": "consequence"
+  },
+  {
+    "id": "092252a313361e3e",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-parked-list.component.ts",
+    "text": "Approve it again in Linear: move the ticket to Ready for Harness.",
+    "why": "long"
+  },
+  {
+    "id": "56c7f3080f55b717",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-parked-list.component.ts",
+    "text": "Starts an agent on each project’s set-aside list. It does what each job’s recommendation says, such as merging finished work or restarting jobs a worker can fix.",
+    "why": "consequence"
+  },
+  {
+    "id": "6c23b1427a8c67e3",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-parked-list.component.ts",
+    "text": "An agent is already working on every project, so there is nothing new to start.",
+    "why": "long"
+  },
+  {
+    "id": "f85067c73cca18c8",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-parked-list.component.ts",
+    "text": "Shows which documents in this group would go back in the queue. Nothing changes until you confirm.",
+    "why": "long"
+  },
+  {
+    "id": "2947b7dd755a5a08",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
+    "text": "The worker list is full. Remove a choice before adding another.",
+    "why": "consequence"
+  },
+  {
+    "id": "c6f9eb5d56d1fa6c",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
+    "text": "The reviewer list is full. Remove a reviewer before adding another.",
+    "why": "consequence"
+  },
+  {
+    "id": "e0d69a1e04456658",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
+    "text": "A greyed-out account must be turned on, or allowed for automatic work, before you can tick it.",
+    "why": "long"
+  },
+  {
+    "id": "e68b064096665bb1",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-routing-panel.component.ts",
+    "text": "Fix the errors shown above before saving.",
+    "why": "long"
+  },
+  {
+    "id": "9c61fcc4c18be010",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-run-list.component.ts",
+    "text": "Opens the providers and accounts this run uses, so you can change them for its remaining work.",
+    "why": "long"
+  },
+  {
+    "id": "490b03911ec07aa4",
+    "owner": "src/renderer/app/features/plan-queue/plan-queue-page.component.ts",
+    "text": "Opens the list of providers, models and accounts that new runs use.",
+    "why": "long"
+  },
+  {
+    "id": "307639694e1a852e",
+    "owner": "src/renderer/app/features/plan-queue/components/plan-queue-linear-start-preview.component.ts",
+    "text": "This ticket cannot be picked for a run yet. The reason is under it.",
     "why": "consequence"
   }
 ]

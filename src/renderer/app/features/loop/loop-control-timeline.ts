@@ -18,8 +18,15 @@ export interface LoopTimelineRun {
   endReason?: string | null;
   /** The last completed iteration, for the spend meter's cost provenance. */
   lastIteration?: { costKnown?: boolean; verifyStatus?: string } | null;
-  config?: { completion: { verifyCommand?: string; crossModelReview?: { enabled?: boolean } }; caps: { maxIterations?: number | null; maxCostCents?: number | null } };
+  config?: { completion: { verifyCommand?: string; crossModelReview?: { enabled?: boolean } }; caps: { maxIterations?: number | null; maxCostCents?: number | null }; onFailedStep?: 'stop' | 'pause' };
   pausedForInput?: boolean;
+  endEvidence?: Record<string, unknown> | null;
+}
+
+/** A loop James started, paused because one of its steps failed (it did not ask a question). */
+export function isFailedStepPause(run: Pick<LoopTimelineRun, 'status' | 'config' | 'endEvidence'>): boolean {
+  return run.status === 'paused' && run.config?.onFailedStep === 'pause'
+    && run.endEvidence?.['attemptOutcome'] === 'failed';
 }
 
 export function loopTimelineForRun(run: LoopTimelineRun | undefined | null): LoopTimeline | null {
@@ -37,6 +44,7 @@ export function loopTimelineForRun(run: LoopTimelineRun | undefined | null): Loo
     ...(run.config ? { hasVerifyCommand: Boolean(run.config.completion.verifyCommand?.trim()), hasIndependentReview: run.config.completion.crossModelReview?.enabled === true,
       maxIterations: run.config.caps.maxIterations, maxCostCents: run.config.caps.maxCostCents } : {}),
     pausedForInput: run.pausedForInput,
+    stepFailed: isFailedStepPause(run),
     verifyStatus: run.lastIteration?.verifyStatus,
   });
 }

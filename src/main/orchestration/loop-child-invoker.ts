@@ -5,7 +5,7 @@ import { logPromptInjection } from '../logging/prompt-injection-log';
 import type { PromptSurface } from '../logging/prompt-surfaces';
 import type { LoopControlEnv } from './loop-control';
 import { inferLoopPhase, type LoopInferredPhase } from './loop-phase-inference';
-import { deriveAttemptEvidenceFromResult } from './loop-invocation-attempt';
+import { deriveAttemptEvidenceFromResult, iterationTimeoutMessage } from './loop-invocation-attempt';
 import { loopRoundModel } from './loop-execution-authority';
 import { HarnessStopError } from '../../shared/utils/harness-stop';
 import {
@@ -173,7 +173,7 @@ export function invokeLoopChildIteration(input: InvokeLoopChildIterationInput): 
       if (timedOut) {
         settled = true;
         cleanup();
-        reject(new Error(`Loop iteration timed out after ${iterationTimeoutMs}ms`));
+        reject(new Error(iterationTimeoutMessage(iterationTimeoutMs)));
         return;
       }
       const now = Date.now();
@@ -251,13 +251,13 @@ export function invokeLoopChildIteration(input: InvokeLoopChildIterationInput): 
           const timeoutFailure: LoopChildInvocationError = 'error' in result
             ? {
                 ...result,
-                error: `Loop iteration timed out after ${iterationTimeoutMs}ms: ${result.error}`,
+                error: `${iterationTimeoutMessage(iterationTimeoutMs)}: ${result.error}`,
                 attemptEvidence: result.attemptEvidence
                   ? { ...result.attemptEvidence, outcome: 'failed' }
                   : undefined,
               }
             : {
-                error: `Loop iteration timed out after ${iterationTimeoutMs}ms`,
+                error: iterationTimeoutMessage(iterationTimeoutMs),
                 partialUsage: Number.isFinite(result.tokens) && result.tokens > 0
                   ? {
                       ...result.usage,

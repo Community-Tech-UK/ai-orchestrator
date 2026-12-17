@@ -42,6 +42,10 @@ describe('reviewer savings in the real gate', () => {
     expect(result?.status).toBe('completed'); expect(input.state.pendingInterventions).toEqual([]);
     expect(result?.reason).toContain('1 optional suggestions');
     expect(input.state.pingPong?.ledger).toEqual([]);
+    // LT-1321: the suggestion's text goes out with the approval so the screen can show it.
+    expect(input.emit).toHaveBeenCalledWith('loop:fresh-eyes-review-passed', expect.objectContaining({
+      advisoryFindings: [expect.objectContaining({ title: 'Counter defect', body: 'Counter is not reset.', severity: 'low' })],
+    }));
   });
   it('skips unchanged review once, but a rebuttal always reaches a fresh reviewer and arbitrate', async () => {
     const input = deps(); input.reviewer = vi.fn(async () => review());

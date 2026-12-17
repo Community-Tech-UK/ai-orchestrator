@@ -469,6 +469,13 @@ sections below. The historical reproduction remains unchanged.
 | LT-1365 | P3 | **REPRODUCED LIVE 2026-12-10; NOT REPAIRED.** A Plan Queue worker routed to `copilot` with no model named starts on Copilot's built-in default, `gemini-3.1-pro-preview`, which the signed-in seat refused (`Model "gemini-3.1-pro-preview" is not available`), so the run parked `worker-error` after 3 seconds. | [LT-1365 detail](#lt-1365) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#other-things-seen) |
 | LT-1367 | P2 | **CLOSED 2026-12-15 (not a defect: by design).** A Plan Queue worker whose turn ends while a shell command it started is still running gets "Plan Queue reminder 1 of 2" at once, on providers whose adapters publish no background work (OpenCode, Cursor, and Copilot when it detaches its command). Reproduced live 2026-12-14 (OpenCode 87 s and Cursor 88 s before their command ended) and 2026-12-15 (Copilot, 89 s). Closed because the plan chose it: the programme plan (step 5.1) and the implementation plan's as-built notes say a worker with a background job still running at turn end "is reminded, not checked", and every provider tested then waited for its command and reported. The "reminder only after the command ended" wording of Check B was added by a worker on 2026-12-14 and was not James's; it is withdrawn. James can reopen it if he wants the reminder held (a new design). | [LT-1367 detail](#lt-1367) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#check-b-wording-15-december-2026) |
 | LT-1368 | P3 | **FIXED AND VERIFIED LIVE 2026-12-15.** A Plan Queue worker on `copilot` did not find `plan_queue_report_ready` on its own: Copilot's own tool search lists none of Harness's tools and the first worker prompt carried no discovery steps, so only the reminder told it where to look (2 of 2 runs on 15 December needed a reminder). The first worker prompts (plans, live checks, tickets) now carry the same discovery steps as the reminder (`reportReadyInstruction`); three of three Copilot runs afterwards reported with no reminder. `copilot` is now on `REPORT_REQUIRED_PROVIDERS`. | [LT-1368 detail](#lt-1368) | [Worker report live check](2026-11-04-pq-b3-report-ready_livetest.md#copilot-check-a-three-runs-after-the-change-report_required_providers-held-copilot) |
+| LT-1370 | P2 | **FIXED 16 December 2026; seen live for a Pause pressed while a turn is running (a past-due wake-up restored after a restart is covered by tests only).** Reproduced live 15 December 2026: Pressing Pause on a loop whose Codex builder had asked for a timed wake-up was undone by that wake-up. The timer fires after the Pause and resumes the loop; after an app restart a wake-up that was already due resumed a paused loop. | [LT-1370 detail](#lt-1370) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-15-ninth-run) checks 13 and 15 |
+| LT-1375 | P3 | **FIXED 16 December 2026; seen live (the card now says "Stopped at the spending limit before finishing.").** Reproduced live 16 December 2026: the card for a loop stopped by its spending limit said it hit its iteration cap, while the chat message said spending limit. | [LT-1375 detail](#lt-1375) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16) check 18 |
+| LT-1377 | P3 | **FIXED + LIVE VERIFIED 17 December 2026 (check 17).** A rebuilt test-Mac copy ran a Codex/Claude loop whose applied decision said "no other production file changed"; it was stored with no risk and the run ended `completed`. Original report: A loop's safe applied decision was moved to Needs human as "something outside this workspace" because its note said "no other production file changed". The word `production` alone counts as a shared-system risk, so the run ended waiting for a decision ("Ended · see notes", Independent review shown as blocked) although the reviewer approved. | [LT-1377 detail](#lt-1377) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16-round-4) check 17 |
+| LT-1378 | P2 | **FIXED 16 December 2026; seen live on a rebuilt test-Mac copy (the switch, the pending fresh-context reset and the switch count now survive a real quit and reopen).** Reproduced live 16 December 2026: a loop paused while its turn ran, and that turn ended in a usage-limit notice that moved the loop to another provider. The switch was never saved, so after a restart the loop came back on the limited provider with no fresh-context reset and its switch count reset, sent another round to the limited provider and switched again. | [LT-1378 detail](#lt-1378) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16-round-5) check 15 |
+| LT-1379 | P2 | **FIXED 16 December 2026; seen live on a rebuilt test-Mac copy (after the switch Claude ran on its own default model and the round finished).** Reproduced live 16 December 2026: when a loop with a chosen model switched provider after a limit, the new provider was started with the old provider's model name. Claude refused `ltlocal/scripted` three times and the loop ended in error. | [LT-1379 detail](#lt-1379) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16-round-5) check 15 |
+| LT-1381 | P3 | **FIXED 16 December 2026; seen live on a rebuilt test-Mac copy (check 19).** Reproduced live 16 December 2026: on a loop paused because a step failed, the step strip said "The run asked you a question and is waiting for an answer" with an "Answer and resume" button, and the round line said "round 1 running" with a growing timer, although nothing had been asked and nothing was running. Resume also left the failure recorded on the run, so a later ordinary Pause would still have been labelled a failed step. | [LT-1381 detail](#lt-1381) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16-round-6) check 19 |
+| LT-1397 | P3 | **FIXED + LIVE VERIFIED 17 December 2026 (check 19).** On a rebuilt test-Mac copy a loop whose step timed out three times paused with one desktop notice, "Loop paused: a step failed" (round 12). Reproduced live 16 December 2026 (check 19, round 6): one failed-step pause sent two desktop notices, the general "Loop paused" one and "Loop paused: a step failed", two milliseconds apart. A failed-step pause now sends only its own notice. | [LT-1397 detail](#lt-1397) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md) check 19 |
 | LT-1374 | P3 | **REPRODUCED LIVE 2026-12-15 (UTC); FIXED IN SOURCE AND COVERED BY A TEST the same day; the installed app needs a rebuild and restart before it shows.** A loop waiting for a test machine writes two full stops in its activity line: `…and this Mac is switched off.. The verify runs again in 5 minutes.` | [LT-1374 detail](#lt-1374) | [Keep this Mac as a backup live checks](2026-11-12-mac-still-pinned_livetest.md) |
 | LT-1380 | P3 | **REPRODUCED 2026-12-16 (measured on the real run log, 10 to 16 December); NOT FIXED. A partial change (slot choice by matching compiled files) is on the queue branch `2026-11-12-mac-still-pinned`, not yet landed or measured.** With this Mac switched off, small test runs sent to a test machine mostly take over a minute, against the plan's "most finish in under a minute": 10 to 15 December, 593 of 1,273 targeted plus small commit runs (46.6%) under a minute, median 63.2 s; none of the 10 small commit runs; 10 to 16 December targeted alone, 635 of 1,386 (45.8%), median 63.8 s. Ten small commits replayed through the branch's runner took 96 to 289 s. | [LT-1380 detail](#lt-1380) | [Keep this Mac as a backup live checks, LT-A2b](2026-11-12-mac-still-pinned_livetest.md) |
 | LT-1376 | P3 | **OPEN; REPRODUCED LIVE 16 December 2026 (signed packaged copy, test Mac); NOT REPAIRED.** Pause for restart reports "Safe to restart" while a loop that was paused by hand is still finishing its round (the screen also reads "1 loops" running). | [LT-1376 detail](#lt-1376) | [Pause for restart live checks](2026-10-24-pause-everything-and-workload_livetest.md#seen-outside-the-check-lt-1376) |
@@ -587,9 +594,9 @@ sections below. The historical reproduction remains unchanged.
 
 | ID | Priority | Status / observed defect | Evidence | Acceptance owner |
 | --- | --- | --- | --- | --- |
-| LT-1086 | P3 | **OPEN — reproduced live 2026-11-10; not fixed.** The starting-checks baseline (record mode) is refused with `Starting-copy dependencies link outside the copy` whenever the Harness data folder is reached through a symlink, such as `/tmp/...` on macOS (really `/private/tmp/...`) and the project has a `node_modules`. The identical project and code record the failure when the data folder is given by its real path. Dev profiles under `/tmp` therefore can never record a baseline. The 27 Oct report of the same symptom blamed Harness-only package links; that cause is not supported by this run. | [LT-1086 detail](#lt-1086) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-11-10) check 14 |
-| LT-1087 | P2 | **OPEN — reproduced live 2026-11-10 (two runs); needs a product decision.** A loop you started yourself with an iteration timeout never shows the promised `PAUSED · A STEP FAILED` pause. A timed-out step that left the files untouched is retried twice and then ends the run as `error`; a timed-out step that wrote a file is booked as a spent step and the loop carries on silently, then ends `error` on the next timeout. Only a step whose files Harness cannot inspect pauses. | [LT-1087 detail](#lt-1087) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-11-10) check 19 |
-| LT-1212 | P3 | **OPEN — reproduced live 2026-12-07 (four providers); not fixed.** After any earlier loop in a git folder, the next `/goal` there never adopts the folder's check command. The finished loop's `.aio-loop-state/` folder shows as an untracked path, the start-up probe reads it as another session editing the folder, and the goal falls back to asking for sign-off with the note "another session is editing this folder (.aio-loop-state/)". No other session was running. | [LT-1212 detail](#lt-1212) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-07) check 11 |
+| LT-1086 | P3 | **FIXED; LIVE-VERIFIED 15 December 2026 (check 14).** With the data folder under symlinked `/tmp` and a dangling `node_modules` link, record mode recorded the baseline and a failing project finished as "Ended with notes" naming the inherited failure; a new failure was not accepted. Queue/gated strict mode was not re-run. Original report: The starting-checks baseline (record mode) is refused with `Starting-copy dependencies link outside the copy` whenever the Harness data folder is reached through a symlink, such as `/tmp/...` on macOS (really `/private/tmp/...`) and the project has a `node_modules`. The identical project and code record the failure when the data folder is given by its real path. Dev profiles under `/tmp` therefore can never record a baseline. The 27 Oct report of the same symptom blamed Harness-only package links; that cause is not supported by this run. | [LT-1086 detail](#lt-1086) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-11-10) check 14 |
+| LT-1087 | P2 | **FIXED 16 December 2026; seen live on a rebuilt test-Mac copy (check 19).** James decided on 16 December 2026 that a loop he starts himself pauses when a step keeps timing out, instead of ending with an error. Before the fix a timed-out step that left the files untouched was retried twice and then ended the run as `error`. Now, once its retries are used up (and after any configured provider switch), the loop shows `PAUSED · A STEP FAILED`, sends the desktop notice, keeps its working copy and says the step timed out and how many times it was tried; Resume tries the step again with fresh retries. Automations and campaigns still end as `error`, and a timed-out step that changed files still counts as a spent step. | [LT-1087 detail](#lt-1087) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16-round-6) check 19 |
+| LT-1212 | P3 | **FIXED; LIVE-VERIFIED 15 December 2026 (check 11, Codex).** A second `/goal` in a folder that had held a finished loop adopted `npm run verify`; a `/goal` started while a loop was running still fell back to sign-off, naming `.aio-loop-state/`. Original report: After any earlier loop in a git folder, the next `/goal` there never adopts the folder's check command. The finished loop's `.aio-loop-state/` folder shows as an untracked path, the start-up probe reads it as another session editing the folder, and the goal falls back to asking for sign-off with the note "another session is editing this folder (.aio-loop-state/)". No other session was running. | [LT-1212 detail](#lt-1212) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-07) check 11 |
 | LT-1213 | P3 | **OPEN — reproduced live 2026-12-07 (Windows PC dev app); not fixed.** On the memory page, "Add note" with a Priority above 10 (the label says 0-10) shows a raw validation error in a banner, as JSON text, instead of a plain sentence. The number box only limits the arrows and the form passes the typed value on unchecked. | [LT-1213 detail](#lt-1213) | [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07) check 16 |
 | LT-1214 | P3 | **FIXED 7 December 2026 in the queue worktree (code and unit test) and LIVE RECHECKED the same day (resume round 4: Harness's silence notice arrived at 79 s and the line stayed "Working quietly"); pending independent verification. Reproduced live 2026-12-07 (Windows PC dev app, Claude Opus, effort max).** The "Working quietly" line drops back to "Working" for about 12 seconds whenever Harness's own "No output for 75s" notice lands in the chat, then returns to "Working quietly". The check says the line stays "Working quietly" for the rest of a silent stretch. | [LT-1214 detail](#lt-1214) | [Phase 5 live checks](2026-10-10-oct-phase5-later_livetest.md#evidence-run--2026-12-07) check 5 |
 | LT-1215 | P2 | **FIXED 2026-12-07 in the queue worktree and checked live on the Windows PC dev app (light and dark); pending independent verification.** Reproduced the same day: The message composer panel has a hard-coded near-black background in both themes, while its text, placeholder and the loop and quick-ask labels follow the theme. In the light theme the quick-ask and loop labels measure 1.31:1, the host placeholder text 1.45:1, the placeholder 2.83:1 and the hint line 3.14:1 against the panel. | [LT-1215 detail](#lt-1215) | [Phase 4 part 3 evidence](2026-10-10-oct-phase4c-tooltips-finish_livetest.md#evidence-run--7-december-2026-windows-pc-copy-of-the-dev-app) |
@@ -1094,18 +1101,18 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1307 | P2 | **FIXED IN THE WORKTREE 11 December 2026, spec-tested; live re-run recorded in the livetest document; not yet landed.** A worker on another computer that writes a report file the queue cannot use (a field of the wrong type, such as `as_built` as a list) is reminded to call `plan_queue_report_ready`, a tool that computer does not have, with no mention of the report file or of what was wrong, so it never corrects the file and the job is parked after two reminders ("the worker ended its turn without reporting its work ready"). Reproduced live 11 December 2026 on a Codex worker on the Windows PC. [Detail](#lt-1307) |  [LT-1307 detail](#lt-1307) | [Plan Queue jobs on other computers, 11 December 2026 round 2](2026-11-08-plan-queue-jobs-on-other-computers_plan_livetest.md#evidence-run--11-december-2026-round-2-queue-worker-test-mac-copy-with-the-new---remote-checks-worker) |
 | LT-1308 | P3 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** One failed action on the Browser page's Unattended tab (for example the "Enrol an existing login" refusal) shows the same error banner four times, in three panels that have nothing to do with it (credential authorizations, campaigns, escalations) plus the form itself. | [LT-1308 detail](#lt-1308) |
 | LT-1309 | P3 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** On the Automations page, every greyed "Nothing changed" row of a job with a check shows the sentence "Something went wrong." under it, although the run was skipped on purpose and nothing went wrong. The true reason ("Checked at 08:55 PM: nothing changed, so the AI was not started.") is only inside "Details". | [LT-1309 detail](#lt-1309) |
-| LT-1311 | P3 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** A loop that parked at a usage limit before its first round ended (`Rounds finished: 0`) shows the step strip `Work: done`, although no work step ran. Its reason also reads `paid overage credits are being consumed — parking (allowOverage is off)`, which names an internal setting. | [LT-1311 detail](#lt-1311) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) check 18 |
-| LT-1312 | P2 | **OPEN; REPRODUCED LIVE 11 December 2026; NOT REPAIRED.** When finish checks fail and a loop pauses for sign-off, the pause text says `Accept re-runs the full check. If it fails again, use Resume (3 more finish rounds) or Stop.` The loop panel offers no Accept button, only Resume, Resume anyway, Hint, Inspect and Stop, and labels the pause BLOCKED. Accept exists only as the `loopAcceptCompletion` call. | [LT-1312 detail](#lt-1312) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) check 13 |
-| LT-1313 | P2 | **OPEN; REPRODUCED LIVE 11 December 2026 (two restarts); NOT REPAIRED.** After a normal quit and restart, a paused loop's session reopens as plain chat with no sign-off banner, Resume or Stop, even after the session is restored by sending it a message. The run is saved as `paused` and `loopResume` still continues it from its checkpoint, so only the window has lost the controls. | [LT-1313 detail](#lt-1313) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) checks 15 and 19 |
+| LT-1311 | P3 | **FIXED; step strip LIVE-VERIFIED 16 December 2026 (check 18): on a rebuilt test-Mac copy runs that ended before any round finished show Work as "no round finished". The plain limit sentence (no `allowOverage` in the reason) is unit-tested only; no usage-limit stop happened live.** Original report: A loop that parked at a usage limit before its first round ended (`Rounds finished: 0`) shows the step strip `Work: done`, although no work step ran. Its reason also reads `paid overage credits are being consumed — parking (allowOverage is off)`, which names an internal setting. | [LT-1311 detail](#lt-1311) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) check 18 |
+| LT-1312 | P2 | **FIXED; LIVE-VERIFIED 15 December 2026 (check 13, Accept button).** The sign-off pause shows "Needs your sign-off" with an Accept as complete button; Accept re-ran the full check, failed, and left the run paused; Resume gave more finish rounds. The skipped-check and foreign-edit clauses were not re-run. Original report: When finish checks fail and a loop pauses for sign-off, the pause text says `Accept re-runs the full check. If it fails again, use Resume (3 more finish rounds) or Stop.` The loop panel offers no Accept button, only Resume, Resume anyway, Hint, Inspect and Stop, and labels the pause BLOCKED. Accept exists only as the `loopAcceptCompletion` call. | [LT-1312 detail](#lt-1312) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) check 13 |
+| LT-1313 | P2 | **FIXED; LIVE-VERIFIED 15 December 2026 (check 15, two real restarts).** The restored panel kept its sign-off banner, Resume, Inspect, Hint, Follow-up and Stop, and the saved round count, token total and checkpoint row were unchanged. A non-default regeneration count and a pending context reset were not produced. Original report: After a normal quit and restart, a paused loop's session reopens as plain chat with no sign-off banner, Resume or Stop, even after the session is restored by sending it a message. The run is saved as `paused` and `loopResume` still continues it from its checkpoint, so only the window has lost the controls. | [LT-1313 detail](#lt-1313) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-12-11) checks 15 and 19 |
 | LT-1314 | P2 | **CONFIRMED FIXED LIVE 12 December 2026 (home base, Harness app).** Fixed in main `6ada2b34d`, published as `46732a442`. When the home base self-updated to `ab65e526b` at 02:17:33 UTC, the native host Chrome had started before the update (pid 58141) stayed running, failed once at 02:17:32 (ENOENT on the old socket), logged "runtime config reloaded" at 02:17:43 and reconnected with no manual step; a home-base session then listed 3 tabs. The native host now re-reads `runtime.json` after a failed socket connect and switches when the socket or token changed. After Harness restarts (for example a home-base self-update), the Chrome extension's native host that Chrome started earlier keeps the old Browser Gateway socket path, so every poll fails with ENOENT and Harness reports the extension "set up but has never checked in" until Chrome or the extension is restarted by hand. | [LT-1314 detail](#lt-1314) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 1 |
 | LT-1316 | P2 | **FIXED + REGRESSION-TESTED + LIVE-VERIFIED 12 December 2026 (this-Mac dev copy, real Claude accounts, scratch repositories).** Before the fix: when a Plan Queue worker is paused and resumed, its saved conversation is reopened on the `legacy` account whatever account it ran on, so a worker that ran on a normal account lands on the use-last account (or on an account the run was not meant to use) even though the normal account can still run. Now the reopened conversation resumes on the account it ran on, and a banned account refuses the reopen so a fresh worker starts. | [LT-1316 detail](#lt-1316) | [Plan Queue account rules live checks](2026-10-27-plan-queue-account-rules_livetest.md#third-pass--2026-12-12-the-three-still-open-checks) checks 3 and 5 follow-on |
 | LT-1318 | P1 | **FIXED, CONFIRMED LIVE 14 December 2026** (James's Mac on `77db75b6a` reading a home-base-held tab over the relay: snapshot, screenshot and close all refused, `data: null`; own tab read live). **SECOND FIX PUBLISHED 13 December 2026 (`af698a09f` in `3a7e966e0`, extension 0.2.68); FIX `0f2098a53` HAD BEEN INCOMPLETE: STILL REPRODUCED OVER A RELAY 13 December 2026 (James's Mac on the fixed build reading a home-base-held tab got the cached copy because the refusal arrived after the 1-second live probe). FIX `0f2098a53` WORKS ONLY WHEN THE REFUSAL ARRIVES WITHIN THE PROBE (home base, local link).** On one Chrome shared by two Harnesses (the test Mac home base and James's Mac through the test Mac's worker), each session's `browser.snapshot` of a tab the other session holds returned that tab's page text, although `browser.close_tab` on the same tab was refused with `browser_tab_held_by_another_session`. The snapshot answered from the cached copy the tab list gives every Harness. Fix: page reads and screenshots report the held-tab refusal instead of the cache. Blocks moving browser automations to the home base (check 13). | [LT-1318 detail](#lt-1318) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13 |
 | LT-1319 | P2 | **OPEN; FIX PUBLISHED 12 December 2026 (`3d9450cbf`), WORKS ON THE HOME BASE; NETWORK-CHANGE CHECK FROM JAMES'S MAC STILL TO RUN; SEEN ONCE LIVE 12 December 2026; CAUSE SUSPECTED, NOT PROVEN.** A Claude session on James's Mac opened a test tab on the test Mac's Chrome (17:22:03 GMT) and 38 seconds later was refused closing its own tab with `browser_tab_held_by_another_session`; it stayed refused while a newly opened tab opened and closed normally, so the session's browser identity changed between the two calls. Suspected: the owner hash includes `os.hostname()`, which changes with the network on a Mac with no fixed HostName. Effect: after a network change a session loses its own tabs for up to 30 minutes and they pile up. | [LT-1319 detail](#lt-1319) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13 |
 | LT-1326 | P3 | **OPEN; REPRODUCED TWICE LIVE 12 December 2026 (home base, test Mac's Chrome).** A page that shows an `alert` as it loads, opened with `browser.find_or_open`, cannot be read or answered by the session that opened it: `find_or_open` succeeds but the tab reports `inspection_unavailable` at `https://redacted.invalid/`, `browser.snapshot` fails `browser_secret_inspection_unavailable`, and `browser.handle_dialog` (accept) fails `secret_tainted_command_failed_or_may_have_applied_DO_NOT_retry_without_user_verification`; only `close_tab` works. The same local page without the alert opens, reads and closes normally. Effect: an agent on a site that alerts on load is told the tab is password-protected instead of that a pop-up is waiting, and cannot dismiss it. | [LT-1326 detail](#lt-1326) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13 |
 | LT-1323 | P2 | **OPEN; REPRODUCED LIVE 13 December 2026 (test Mac dev copy); NOT REPAIRED.** At the app's smallest window (800 x 600) the browser permission banner puts **Deny**, **More options** and the close button past the right edge, where they cannot be clicked. All are on screen at 1024 and 1280 wide. | [Localhost browser approval live check](2026-10-04-localhost-browser-approval_livetest.md) |
-| LT-1320 | P2 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** The tidy-up meant for showing a reply on screen rewrites the reply that is stored and read by the app, for every provider. It puts a space inside every other `code` span and can add blank lines inside sentences. A loop reviewer's JSON verdict stopped parsing this way, so a sound review was thrown away as "did not demonstrate enough work". | [LT-1320 detail](#lt-1320) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
-| LT-1321 | P3 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** When a loop reviewer approves with optional suggestions, the loop screen says "The reviewer left 1 optional suggestions" but never shows what they are. The text is dropped between the app and the screen. | [LT-1321 detail](#lt-1321) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
-| LT-1322 | P2 | **OPEN; REPRODUCED LIVE 12 December 2026; NOT REPAIRED.** A loop's applied decision "Assume a paid hosting plan costing 10 pounds a month is acceptable" was treated as a small choice already made, not as one that waits for James. The money check misses amounts written in words ("10 pounds") and "paid ... plan" with a word between. | [LT-1322 detail](#lt-1322) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 16 |
+| LT-1320 | P2 | **FIXED (tilde fences, answer text kept as written); PARTLY LIVE-VERIFIED 15 December 2026 (check 17).** A Claude reviewer's verdict parsed and the loop completed in two rounds. The new tilde-fence and plain-reasoning cases are unit-tested only. Original report: The tidy-up meant for showing a reply on screen rewrites the reply that is stored and read by the app, for every provider. It puts a space inside every other `code` span and can add blank lines inside sentences. A loop reviewer's JSON verdict stopped parsing this way, so a sound review was thrown away as "did not demonstrate enough work". | [LT-1320 detail](#lt-1320) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
+| LT-1321 | P3 | **FIXED + LIVE VERIFIED 16 December 2026 (check 17).** Two Codex/Claude runs on a rebuilt test-Mac copy approved with one `low` suggestion; the loop card showed "Optional suggestions from the reviewer (1) Not sent to the builder." with the suggestion's title, place (`test.js:2`) and body, and no direction went to the builder. Original report: When a loop reviewer approves with optional suggestions, the loop screen says "The reviewer left 1 optional suggestions" but never shows what they are. The text is dropped between the app and the screen. | [LT-1321 detail](#lt-1321) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
+| LT-1322 | P2 | **FIXED; "ten US dollars per day" LIVE-VERIFIED 15 December 2026 (check 16).** The decision was classed needs-human (money) and the run waited for a decision. Other wordings are covered by unit tests only. Original report: A loop's applied decision "Assume a paid hosting plan costing 10 pounds a month is acceptable" was treated as a small choice already made, not as one that waits for James. The money check misses amounts written in words ("10 pounds") and "paid ... plan" with a word between. | [LT-1322 detail](#lt-1322) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 16 |
 | LT-1327 | P2 | **OPEN; REPRODUCED LIVE 13 December 2026 (home base, ClaudeComTech); FIXED IN THE WORKING TREE, spec-tested; live re-check needs a rebuilt and restarted Harness.** An Opus session on ClaudeComTech was moved to ClaudeAdapt-IT at once on every new turn ("usage limit; resets 12:00 AM") although only the account's Fable allowance was spent. A stop saved on 8 December against `opus` (a session set to Opus that ran mostly on Fable) could never be cleared by fresh usage, because Claude's usage verdict is unknown while any one model's allowance is full. |
 | LT-1328 | P3 | **OPEN; REPRODUCED LIVE 13 December 2026 (test Mac dev copy); NOT REPAIRED.** A Plan Queue reviewer whose chosen model the provider does not list passes the "different maker" check on that name, then starts on the provider default instead. A `claude` reviewer set to `gpt-5.6-terra` was accepted for a `claude/sonnet` worker and its session ran as `opus`, while the job history still recorded `gpt-5.6-terra`. | [LT-1328 detail](#lt-1328) | [Verifier reliability live checks](2026-10-27-plan-queue-verifier-reliability_livetest.md) (found while staging check 5) |
 | LT-1331 | P1 | **FIXED IN THE QUEUE-EDFD22 WORKTREE 13 December 2026; live re-checked on a test-Mac dev copy; independent verification pending.** Each pause entry records auto-approve (column `yolo_mode`, migration 090) and Resume passes it to the restore. Live: revived Claude and Codex sessions stayed on auto-approve and never stopped for permission. Original defect: After Pause for restart, Quit and relaunch, Resume reopens every recorded session with auto-approve (YOLO) off, so work that was running unattended stops: the revived Claude session waited on a permission prompt and the revived Codex session was read-only and could not write its file. See [LT-1331](#lt-1331). |
@@ -1279,7 +1286,7 @@ result for a project whatever the data folder's spelling. Acceptance: a spec wit
 
 ### LT-1087 — a self-started loop's timed-out step never pauses as "a step failed"
 
-**Status: OPEN; reproduced 10 November 2026 (Claude was provider-limited; reproduced twice on Codex); needs a product decision.**
+**Status: fixed 16 December 2026 and seen live on a rebuilt test-Mac copy (check 19). Reproduced 10 November 2026 (Claude was provider-limited; reproduced twice on Codex).**
 Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run--2026-11-10), check 19; Step 17 of the Phase 2 plan.
 
 ### Observed behaviour
@@ -1295,7 +1302,13 @@ Loops started through the real `loopStart` IPC (so `onFailedStep: pause`) with a
 
 ### Required behaviour and acceptance
 
-Decide whether a timed-out step of a loop James started should pause (Step 17's stated intent) once retries are used up, or whether `error` is intended and the check wording should change. If pause is intended: after exhausted retries or a spent writes-observed step, the loop shows `PAUSED · A STEP FAILED`, sends the desktop notice, keeps the working copy, and Resume sends the git status/git diff direction; automations and campaigns still stop as `attempt-failed`.
+James decided on 16 December 2026: a loop he starts himself (`onFailedStep: 'pause'`) pauses through the existing failed-step pause once a step has used up its timeout retries: `PAUSED · A STEP FAILED`, the desktop notice, the working copy kept. The wording must be true (no file changes were seen, so it must not say Harness can't tell what changed) and say the step timed out and how many times it was tried. Resume tries the step again with fresh retries; Stop ends the loop as for other failed-step pauses; the pause survives a restart. Unattended loops (automations, campaigns, anything without `onFailedStep: 'pause'`) end as before (`error`). A timed-out step that changed files keeps counting as a spent step. A configured provider switch is still tried first.
+
+### Fix
+
+`timedOutStepPauseReason` (`loop-attempt-review-pause.ts`) names the time limit and the number of tries for an interactive loop whose last attempt timed out, and `loop-coordinator.ts` uses it, after the provider-switch attempt, to pause through `handleFailedAttempt` instead of ending the run. The timeout message comes from one helper (`iterationTimeoutMessage`, `loop-invocation-attempt.ts`) used by the child invoker, so the check cannot drift from the text. `handleFailedAttempt` now words each workspace effect truthfully ("no file changes were seen", the files it wrote, or "Harness can't tell what it changed"), in the pause reason and in the direction the resumed attempt receives. Only a running loop pauses this way, so a loop stopped while its timed-out step is still settling stays stopped. A last try that changed files (no retry left to carry on with) pauses and names the files. Tests that failed first, through the real coordinator: `loop-timed-out-step-pause.spec.ts` (pause after the retries, Resume with fresh retries, Stop, restart while paused, an unattended loop, a timed-out step that changed files, a last try that changed files, Stop while a timed-out step settles, a provider switch first, and a real one-second timer).
+
+Seen live 16 December 2026 on test-Mac copies built from this branch (OpenCode with a scripted loopback model that stays silent): three one-minute tries, then `Step 1 stopped without finishing (timed out after 1 m, tried 3 times) and no file changes were seen. Nothing was merged. Check the files, then Resume or Stop.`, the "Loop paused: a step failed" desktop notice, the label kept through a rebuild and through a real menu Quit and reopen, the resumed attempt received the `git status`/`git diff` direction, a later step got three fresh tries, Stop asked for confirmation, and a campaign's loop with the same failure ended `error`. Evidence: `docs/plans/evidence/2026-12-16-phase2-loops-converge-r6/` (git-ignored).
 
 ## LT-1212
 
@@ -19990,21 +20003,23 @@ The stored and relayed reply is the provider's text, unchanged apart from removi
 
 ## LT-1321
 
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1321-archived-detail).
+
 ### LT-1321: a loop's optional review suggestions are counted on screen but their text is never shown
 
-**Status: open, not repaired. Priority P3.** Origin: [Phase 2 loops live checks](2026-10-10-oct-phase2-loops-converge_livetest.md), found while running check 17.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1321-archived-detail).
 
 ### Observed behaviour
 
-Test-Mac dev copy, loop with a Codex builder and a Claude reviewer, 12 December 2026. The reviewer approved with one `low` finding ("Stages 2 and 3 appear to have run before any reviewer findings arrived"). The run ended completed; the panel's Details line read `The reviewer left 1 optional suggestions.` Neither the end card, Details nor the loop trace contained the suggestion's title or body (`document.body.innerText` checked after expanding them). Screenshot and capture in `docs/plans/evidence/2026-12-12-phase2-loops-converge/` (`c17-a-end-card.png`, `c17-a-ui3.json`).
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1321-archived-detail).
 
 ### Root cause
 
-`evaluatePingPongCompletion` (`src/main/orchestration/loop-pingpong-completion.ts`) puts the optional findings in `advisoryFindings` on `loop:fresh-eyes-review-passed`. The listener in `src/renderer/app/core/state/loop.store.ts` takes `nonBlockingFindings`, `summary` and `demotedFindings` but not `advisoryFindings`, so nothing renders them, and the end reason carries only the count.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1321-archived-detail).
 
 ### Required behaviour and acceptance
 
-The optional suggestions of an approving round can be read on the loop screen (title, place and body), during the run and after it ends, and are still not sent to the builder. Acceptance: finish a loop whose reviewer approves with one `low` finding; its title is visible from the loop panel without opening the reviewer's session, and no next-round direction contains it.
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1321-archived-detail).
 
 ## LT-1322
 
@@ -20773,6 +20788,118 @@ The box takes focus on Cancel when it opens and gives it back to its opener when
 
 Windows copy, 14 December, with a disposable Windows worker and real mouse and key events. Current code (tree `e40a2cd3`): 10 of 10 attempts had focus on Cancel at 0, 50, 200 and 1500 ms, Tab and Shift+Tab stayed inside, and Escape (5) or Enter on Cancel (5) closed the box with focus back on "Open login on computer"; two of them held the box open 25 s across worker status updates first. The pre-LT-1351 box code, rebuilt live (tree `dde1c362`): the same 10 attempts plus 8 by a script click, Enter and Space all passed the same way. The current code was then rebuilt again (tree `e40a2cd3`).
 
+## LT-1370
+
+### LT-1370: a timed wake-up resumes a loop you paused yourself
+
+**Status: fixed 16 December 2026 and seen live (a loop paused while its turn ran stayed paused for the 240 seconds watched after the Pause, though that turn finished and asked for a wake-up; no wake-up timer fired, `c15-lt1370-*` in the 16 December evidence). A past-due wake-up restored after a restart is covered by tests only. Reproduced live 15 December 2026. Priority P2.** Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-15-ninth-run), checks 13 and 15.
+
+### Observed behaviour
+
+Codex loops with a "one step per turn" prompt end each turn by asking for a wake-up (`ScheduleWakeup`). Pressing Pause while one of those wake-ups was pending paused the loop (`Loop paused (manual)` in the log), and the scheduled timer then fired (`Scheduled wakeup local resume timer fired`) and ran the loop again. After a real app quit and restart, a wake-up that was already past due resumed a loop that was saved as paused.
+
+### Root cause
+
+Two faults. A Pause pressed while a turn was still running was overwritten at the end of that turn, when the turn's own wake-up request was applied and replaced the pause reason with `scheduled wakeup:`. And the timers (the in-process one and the saved one restored at start-up) resumed any paused loop without asking why it was paused.
+
+### Required behaviour and acceptance
+
+A loop paused by you or waiting for your sign-off stays paused until you resume it, whatever wake-up is pending.
+
+### Fix
+
+A wake-up request from a turn that ends while the loop is no longer running is refused. A timer resume now acts only on a loop that is waiting on a timer (provider limit or scheduled wake-up); otherwise the saved wake-up run is recorded as skipped. Regression tests are in `loop-coordinator-terminal-intents.spec.ts` and `loop-resume.spec.ts`. Acceptance: a test where a wake-up is scheduled, the loop is paused manually and the timer fires leaves the loop paused; the same with a past-due wake-up restored at start-up.
+
+## LT-1375
+
+### LT-1375: the loop card called every limit an iteration cap
+
+**Status: fixed 16 December 2026 and seen live on a rebuilt copy (a run capped at one cent shows "Stopped at the spending limit before finishing.", `c18-cost-limit-card-rebuilt.*`). Reproduced live 16 December 2026. Priority P3.** Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16), check 18.
+
+### Observed behaviour
+
+A loop with a small spending limit stopped as `cap-reached` with the reason `cap=cost`. Its chat message said "Stopped at the spending limit before finishing". Its card said "The run hit its iteration cap before converging."
+
+### Root cause
+
+`loop-causal-timeline.ts` chose the sentence from the status alone. Every `cap-reached` run got the iteration wording; the cost wording was used only for the separate `cost-exceeded` status.
+
+### Required behaviour and acceptance
+
+The card names the limit that ended the run, in the same words as the chat message, for rounds, spending, tokens and time.
+
+### Fix
+
+The card now takes its sentence from `describeLoopEnd`, the same source the chat message, past runs and Needs you use. Regression tests for all four limits are in `loop-causal-timeline.spec.ts`.
+
+## LT-1377
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1377-archived-detail).
+
+### LT-1377: "production file" in a loop note makes a safe decision wait for James
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1377-archived-detail).
+
+### Observed behaviour
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1377-archived-detail).
+
+### Root cause
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1377-archived-detail).
+
+### Required behaviour and acceptance
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1377-archived-detail).
+
+### Fix
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1377-archived-detail).
+
+## LT-1378
+
+### LT-1378: a provider switch made while a loop is paused is lost on restart
+
+**Status: fixed 16 December 2026 and seen live on a rebuilt test-Mac copy. Priority P2.** Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16-round-5), found while running check 15 (`c15-checkpoint-after-switch-prerestart.txt`, `c15-memory-state-after-switch.json`, `c15-defect-run-full-log.txt` in `docs/plans/evidence/2026-12-16-phase2-loops-converge-r5/`).
+
+### Observed behaviour
+
+Test-Mac copy, gated loop `loop-1797392395303-30343f89` on OpenCode with a loopback scripted model, provider failover on (Claude). After 7 rounds the loop was resumed and paused while its next turn ran; that turn answered "Usage limit reached. Try again later." Harness logged `Loop provider failover performed` (opencode to Claude) and, in memory, the loop was paused on Claude with one switch used. The saved checkpoint still said `opencode`, no switch and `pending_context_reset` 0, written at the moment of the Pause. After a real quit and reopen the loop came back on OpenCode. Resume sent another round to the limited provider, which hit the limit again and switched a second time.
+
+### Root cause
+
+`LoopProviderLimitHandler.handleProviderLimit` returned `switched-account` or `switched-provider` without broadcasting the state. The loop then went back to the top of its run loop and, being paused, waited in `waitWhilePaused` without saving. The checkpoint is written only on `loop:state-changed`, before an iteration and after a sealed iteration, so the new provider, the switch count and the pending context reset existed only in memory.
+
+### Required behaviour and acceptance
+
+A switch to another account or provider is saved as soon as it happens, with the pending context reset. Acceptance: unit cases for both switches; live, the same scenario keeps the new provider, the switch count and `pending_context_reset` 1 across a real restart, and the next round after Resume runs on the new provider in a fresh session.
+
+### Fix
+
+`handleProviderLimit` now emits `loop:state-changed` after either switch (`saveSwitch`), after the switch code has asked for the context reset. Tests: `loop-provider-limit-handler.spec.ts` (account switch saved after the reset request; provider switch saved with the new provider while paused). Seen live on run `loop-1797393329614-01141399`: the row read `paused`, note, regeneration count 2, reset 1, provider Claude, 1 switch both before and after the restart, and the next round ran on Claude in a new session with nothing sent to the limited model.
+
+## LT-1379
+
+### LT-1379: provider failover keeps the old provider's model
+
+**Status: fixed 16 December 2026 and seen live on a rebuilt test-Mac copy. Priority P2.** Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16-round-5), found while running check 15 (`c15-defect-run-full-log.txt`).
+
+### Observed behaviour
+
+Loop `loop-1797392395303-30343f89` was started on OpenCode with the model `ltlocal/scripted` and failover to Claude. After the switch Harness started Claude with that model: "There's an issue with the selected model (ltlocal/scripted). It may not exist or you may not have access to it." three times, then the loop ended in `error`.
+
+### Root cause
+
+`attemptLoopFailover` changed `state.config.provider` but left `state.config.model`, which `loopRoundModel` passes to every round. A model name belongs to the provider it was chosen for.
+
+### Required behaviour and acceptance
+
+After a provider switch the new provider runs its own default model. Acceptance: a unit case for the switch (and none when no switch happens); live, the round after a failover runs on the new provider's default model.
+
+### Fix
+
+`attemptLoopFailover` drops `state.config.model` when it switches. Tests in `loop-failover.spec.ts`. Seen live: after the switch to Claude the round ran with `sonnet` (Claude's default) and the loop finished.
+
 <a id="lt-1374"></a>
 
 ## LT-1374 — A loop waiting for a test machine writes two full stops
@@ -20862,6 +20989,58 @@ of choosing and building their tests. Implementation notes belong in the live te
 ### Acceptance and live evidence
 
 [Read the detail](livetest-remediation-register-archive-2026.md#lt-1372-archived-detail).
+
+<a id="lt-1381"></a>
+
+## LT-1381
+
+### LT-1381: a failed-step pause says the run asked a question and that a round is still running
+
+**Status: fixed 16 December 2026 and seen live on a rebuilt test-Mac copy. Priority P3.** Origin: [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-16-round-6), found while running check 19 (`c19-before-lt1381-screen.txt`).
+
+### Observed behaviour
+
+Loop `loop-1797446576637-271fe6c6` (OpenCode, scripted loopback model) paused after its step timed out three times. Under `PAUSED · A STEP FAILED` the panel said `round 1 running · … current 3m24s`, and the step strip showed Work "in progress" and Terminal decision "blocked: The run asked you a question and is waiting for an answer." with an "Answer and resume" button. Nothing was running and no question had been asked. After Resume the run went on and ended `completed-needs-review`, still carrying `attemptOutcome: failed` in its end evidence (seen in the state read over CDP).
+
+### Root cause
+
+`handleFailedAttempt` sets `pausedForInput`, and `buildLoopCausalTimeline` (`loop-causal-timeline.ts`) reads any paused-for-input run as a question. The renderer's running round is cleared only by an iteration-complete event or a terminal state, and a failed attempt sends neither. `resumeLoop` cleared the pause reason but not the failed-attempt fields of `endEvidence`, which is what the `PAUSED · A STEP FAILED` label keys on.
+
+### Required behaviour and acceptance
+
+A failed-step pause shows the step failure in the strip ("A step stopped without finishing. Nothing was merged.", Resume), no question wording, and no running round. A Pause pressed while a turn still runs keeps its round until the turn ends. After Resume an ordinary Pause shows `PAUSED`, not `PAUSED · A STEP FAILED`.
+
+### Fix
+
+`isFailedStepPause` (`loop-control-timeline.ts`) is the one rule for a failed-step pause, used by the status pill and the timeline; the timeline has its own wording for it. The loop store clears the running round when a non-running state arrives with nothing in flight. `resumeLoop` drops the failed-attempt fields from `endEvidence` (`withoutAttemptReviewEndEvidence`). The STEP_FAILED explanation no longer claims Harness cannot tell what changed. Tests: `loop-causal-timeline.spec.ts`, `loop-control-timeline.spec.ts`, `loop.store.spec.ts` (fails without the fix), `loop-timed-out-step-pause.spec.ts`. Seen live on the rebuilt copy: `0 rounds run · … current idle`, Work "blocked: A step stopped without finishing. Nothing was merged.", and after Resume an ordinary Pause showed `PAUSED` and `Paused.`.
+
+
+<a id="lt-1397"></a>
+
+## LT-1397
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1397-archived-detail).
+
+### LT-1397: a failed-step pause sends two desktop notices
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1397-archived-detail).
+
+### Observed behaviour
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1397-archived-detail).
+
+### Root cause
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1397-archived-detail).
+
+### Required behaviour and acceptance
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1397-archived-detail).
+
+### Fix
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1397-archived-detail).
+
 
 <a id="lt-1376"></a>
 

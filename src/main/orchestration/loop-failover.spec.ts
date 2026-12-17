@@ -108,6 +108,21 @@ describe('attemptLoopFailover (category matrix with the REAL classifier)', () =>
     }));
   });
 
+  it('drops the old provider\'s model so the new provider runs its own default', () => {
+    const state = makeState();
+    state.config.model = 'claude-opus-4-1';
+    const outcome = attemptLoopFailover(state, new Error('401 unauthorized: invalid api key'), 3, 'IMPLEMENT', makeDeps());
+    expect(outcome).toMatchObject({ switched: true, to: 'codex' });
+    expect(state.config.model).toBeUndefined();
+  });
+
+  it('keeps the model when no switch happens', () => {
+    const state = makeState();
+    state.config.model = 'claude-opus-4-1';
+    attemptLoopFailover(state, new Error('validation failed: invalid payload schema'), 3, 'IMPLEMENT', makeDeps());
+    expect(state.config.model).toBe('claude-opus-4-1');
+  });
+
   it('a validation failure NEVER switches (guardrail category)', () => {
     const state = makeState();
     const outcome = attemptLoopFailover(state, new Error('validation failed: invalid payload schema'), 3, 'IMPLEMENT', makeDeps());

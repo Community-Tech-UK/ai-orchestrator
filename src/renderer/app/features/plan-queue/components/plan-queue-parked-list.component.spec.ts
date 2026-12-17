@@ -1,3 +1,4 @@
+import { copyFor } from '../../../shared/tooltip/tooltip-copy';
 import { ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { readFileSync } from 'node:fs';
@@ -7,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanQueueItemDto } from '@contracts/schemas/plan-queue';
 import { PlanQueueStore } from '../../../core/state/plan-queue.store';
 import { PlanQueueParkedListComponent } from './plan-queue-parked-list.component';
+import { TICKET_ANSWER_FIRST } from '../../../../../shared/utils/plan-queue-item-display';
+import { SPARE_TIME_APPROVE_AGAIN } from '../../../../../shared/utils/spare-time-run';
 
 const specDirectory = dirname(fileURLToPath(import.meta.url));
 const template = readFileSync(resolve(specDirectory, './plan-queue-parked-list.component.html'), 'utf8');
@@ -116,6 +119,21 @@ describe('PlanQueueParkedListComponent', () => {
     fixture.detectChanges();
     expect(progress()).toBe('Finished 2 of 3 projects. Each report is under Each project.');
     expect(button().hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('takes the tooltip for Go with your recommendations, and its busy reason, from the copy registry', () => {
+    const element = threeProjects();
+    const button = element.querySelector<HTMLButtonElement>('.pq-sort-out-all')!;
+    // The directive marks a disabled-reason host with this class; the reason text itself comes from the registry key.
+    expect(button.classList.contains('aio-reason-disabled')).toBe(false);
+    fixture.componentRef.setInput('agents', new Map([
+      ['/work/big', { state: 'working', instanceId: 'a' }], ['/work/middle', { state: 'working', instanceId: 'b' }],
+      ['/work/small', { state: 'working', instanceId: 'c' }],
+    ]));
+    fixture.detectChanges();
+    expect(button.classList.contains('aio-reason-disabled')).toBe(true);
+    expect(copyFor('planQueue.goWithRecommendationsBusy')).toBe('An agent is already working on every project, so there is nothing new to start.');
+    expect(copyFor('planQueue.goWithRecommendations')).toContain('set-aside list');
   });
 
   it('keeps the per-project controls folded under the one button', () => {
@@ -657,6 +675,21 @@ describe('PlanQueueParkedListComponent', () => {
     expect(fixture.nativeElement.querySelector('.pq-bulk-preview').textContent).toContain('The saved retry is never resumed.');
   });
 
+  it('says on the row why Resume is off until the reviewer findings have been opened', () => {
+    fixture.componentRef.setInput('items', [makeItem({ verdict: { verdict: 'FAIL', documentComplete: false,
+      findings: [{ severity: 'high', confidence: 95, summary: 'The saved retry is never resumed.' }], gatesRun: [], needJames: [] } })]);
+    fixture.detectChanges();
+    const row = (): string => fixture.nativeElement.querySelector('.pq-parked-item').textContent;
+    expect(row()).toContain('Read the reviewer findings first.');
+    fixture.nativeElement.querySelector('.pq-see-findings').click(); fixture.detectChanges();
+    expect(row()).not.toContain('Read the reviewer findings first.');
+  });
+
+  it('keeps the registry sentences for the off buttons the same as the ones the main process refuses with', () => {
+    expect(copyFor('planQueue.spareTimeApproveAgain')).toBe(SPARE_TIME_APPROVE_AGAIN);
+    expect(copyFor('planQueue.ticketAnswerFirst')).toBe(TICKET_ANSWER_FIRST);
+  });
+
   describe('a job of a spare-time run', () => {
     const again = 'Approve it again in Linear: move the ticket to Ready for Harness.';
     const passed = { verdict: 'PASS' as const, findings: [], gatesRun: [], documentComplete: true, needJames: [] };
@@ -677,6 +710,7 @@ describe('PlanQueueParkedListComponent', () => {
       const controls = ['.pq-resume-item', '.pq-retry-landing', '.pq-merge-without-checks'].map(selector => button(selector));
       expect(fixture.componentInstance['actionBlock'](fixture.componentInstance.items()[0])).toBe(again);
       expect(controls.every(control => control.getAttribute('aria-disabled') === 'true')).toBe(true);
+      expect(fixture.nativeElement.querySelector('.pq-parked-item').textContent).toContain(again);
       for (const control of controls) control.click();
       fixture.componentInstance.onResume('item-1');
       fixture.componentInstance.onRetryLanding(fixture.componentInstance.items()[0]);

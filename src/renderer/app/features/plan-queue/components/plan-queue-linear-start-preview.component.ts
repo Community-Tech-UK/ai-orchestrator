@@ -6,6 +6,7 @@ import { upgradePlanQueueRouting } from '../../../../../shared/utils/plan-queue-
 import { pluralise } from '../../../../../shared/utils/plan-queue-item-display';
 import { presentError } from '../../../../../shared/present-error';
 import { AioTooltipDirective } from '../../../shared/tooltip/aio-tooltip.directive';
+import { copyFor } from '../../../shared/tooltip/tooltip-copy';
 import {
   allowedForTicked,
   linearCommentTime,
@@ -100,16 +101,18 @@ export class PlanQueueLinearStartPreviewComponent {
     const teams = teamsOfTicked(preview, this.tickedRows()).map((team) => team.teamKey).join(', ');
     return `${refused.join(', ')} ${refused.length === 1 ? 'is' : 'are'} not allowed to see tickets from ${teams}. Allow ${refused.length === 1 ? 'it' : 'them'} under Linear in Setup, or change the run's providers.`;
   });
+  /** The hint on a box that cannot be ticked; the row's own reason is shown under it, so the hint only points there. */
+  protected readonly cannotTickReason = copyFor('planQueue.linearCannotTick');
   /**
-   * Why Start cannot be pressed now, in fixed words, or null when it can. Each test sits in an `if` condition and the
-   * sentences are plain strings, so the hint check (`npm run check:ui-hints`) can read every reason Start may give.
+   * Why Start cannot be pressed now, from the tooltip registry, or null when it can. Each test sits in an `if`
+   * condition and returns one registry entry, so the hint check (`npm run check:ui-hints`) can read every reason.
    */
   protected readonly startBlock = computed<string | null>(() => {
-    if (this.starting()) return 'Starting the run…';
-    if (this.tickedRows().length === 0) return 'Tick at least one ticket.';
-    if (this.tickedRows().some((row) => this.texts().get(row.id)?.kind === 'failed')) return 'A ticked ticket could not be read. Open it to try again, or untick it.';
-    if (this.tickedRows().some((row) => this.texts().get(row.id)?.kind !== 'loaded')) return 'Waiting for the ticked tickets to load.';
-    if (this.providerNote() !== null) return 'A provider in this run is not allowed to see these tickets.';
+    if (this.starting()) return copyFor('planQueue.linearStarting');
+    if (this.tickedRows().length === 0) return copyFor('planQueue.linearTickOne');
+    if (this.tickedRows().some((row) => this.texts().get(row.id)?.kind === 'failed')) return copyFor('planQueue.linearTicketUnreadable');
+    if (this.tickedRows().some((row) => this.texts().get(row.id)?.kind !== 'loaded')) return copyFor('planQueue.linearTicketsLoading');
+    if (this.providerNote() !== null) return copyFor('planQueue.linearProviderNotAllowed');
     return null;
   });
 

@@ -13,6 +13,7 @@
  * if they want to override (mostly for tests).
  */
 import { formatMoneyPlain } from '../../shared/utils/format-money';
+import { runCostWording, type LoopSpendByPurpose } from '../../../../shared/types/loop-spend.types';
 import type { LoopIterationPayload } from '@contracts/schemas/loop';
 
 /** Renders a wall-clock duration in milliseconds as `Ns`, `NmSs`, `NhMm`,
@@ -135,47 +136,6 @@ export function activityKindLabel(kind: string): string {
   }
 }
 
-/**
- * Friendly label for a *terminal* loop status — what we show on the
- * "Loop ended — …" summary card. Confined to stopped/summary statuses
- * by its parameter type so callers don't accidentally render "running ✓"
- * on the summary.
- */
-export type TerminalLoopStatus =
-  | 'completed'
-  | 'completed-needs-review'
-  | 'cancelled'
-  | 'failed'
-  | 'attempt-failed'
-  | 'cap-reached'
-  | 'error'
-  | 'no-progress'
-  | 'provider-limit'
-  | 'cost-exceeded'
-  | 'needs-human-arbitration'
-  | 'reviewer-unreliable'
-  | 'reviewer-unavailable'
-  | 'builder-unreliable';
-
-export function terminalStatusLabel(status: TerminalLoopStatus): string {
-  switch (status) {
-    case 'completed':              return 'completed ✓';
-    case 'completed-needs-review': return 'ended, see notes';
-    case 'attempt-failed': return 'stopped: a step failed';
-    case 'cancelled':              return 'cancelled';
-    case 'failed':                 return 'failed';
-    case 'cap-reached':            return 'cap reached';
-    case 'error':                  return 'error';
-    case 'no-progress':            return 'no progress';
-    case 'provider-limit':         return 'provider limit';
-    case 'cost-exceeded':          return 'cost exceeded';
-    case 'needs-human-arbitration': return 'needs arbitration';
-    case 'reviewer-unreliable':    return 'reviewer unreliable';
-    case 'reviewer-unavailable':   return 'reviewer unavailable';
-    case 'builder-unreliable':     return 'builder unreliable';
-  }
-}
-
 export function summaryHasDistinctIterationPrompt(summary: {
   initialPrompt: string;
   iterationPrompt?: string | null;
@@ -282,6 +242,7 @@ export function loopStatusPill(input: {
   endedAt?: number | null;
   manualReviewOnly?: boolean;
   lastCompletionOutcome?: string;
+  finishSignOff?: boolean;
   bannerKind?: 'no-progress' | 'claimed-failed' | null;
   bannerSignalId?: string | null;
 }): LoopStatusPill {
@@ -318,11 +279,27 @@ export function loopStatusPill(input: {
   }
 }
 
+/**
+ * The finish phase paused the run for sign-off. Main stages the finish checks as
+ * `endEvidence.finishChecks` and marks the outcome `unverifiable` only for this
+ * pause; a preflight or BLOCKED.md pause sets no finish checks. Read from run
+ * state, so it still holds when no banner event has been seen.
+ */
+export function isFinishSignOffPause(state: {
+  status: string;
+  lastCompletionOutcome?: string;
+  endEvidence?: Record<string, unknown>;
+}): boolean {
+  return state.status === 'paused' && state.lastCompletionOutcome === 'unverifiable'
+    && Array.isArray(state.endEvidence?.['finishChecks']);
+}
+
 export type LoopPauseReason = 'step-failed' | 'awaiting-review' | 'no-progress' | 'blocked' | 'paused';
 
 /**
  * Classify *why* a paused loop is paused, from data the store already has.
- * A BLOCKED signal wins; an unverifiable completion is awaiting operator
+ * A BLOCKED signal wins (except the finish sign-off, which is awaiting operator
+ * sign-off); an unverifiable completion is awaiting operator
  * sign-off; a no-progress banner is structural; otherwise it's a plain pause.
  * `manualReviewOnly` by itself is just startup config, not evidence that the
  * loop has declared completion.
@@ -330,10 +307,15 @@ export type LoopPauseReason = 'step-failed' | 'awaiting-review' | 'no-progress' 
 export function loopPauseReason(input: {
   manualReviewOnly?: boolean;
   lastCompletionOutcome?: string;
+  /** The pause is the finish phase asking for sign-off (it also raises a BLOCKED signal). */
+  finishSignOff?: boolean;
   bannerKind?: 'no-progress' | 'claimed-failed' | null;
   bannerSignalId?: string | null;
 }): LoopPauseReason {
   if (input.bannerSignalId === 'STEP_FAILED') return 'step-failed';
+  // The finish sign-off raises a BLOCKED signal only to carry its text. It is a sign-off
+  // (Accept re-runs the check), unlike a preflight or BLOCKED.md pause, which stays blocked.
+  if (input.finishSignOff && input.lastCompletionOutcome === 'unverifiable') return 'awaiting-review';
   if (input.bannerKind === 'no-progress' && input.bannerSignalId === 'BLOCKED') return 'blocked';
   if (input.lastCompletionOutcome === 'unverifiable') return 'awaiting-review';
   if (input.bannerKind === 'no-progress') return 'no-progress';
@@ -455,6 +437,11 @@ export function formatTimestamp(ts: number): string {
  *  to mis-key. */
 export function formatCostCents(cents: number): string {
   return formatMoneyPlain(cents / 100);
+}
+
+/** A run's total, saying so when a call in it was never priced. */
+export function formatRunCost(cents: number, byPurpose?: LoopSpendByPurpose): string {
+  return runCostWording(formatCostCents(cents), cents, byPurpose);
 }
 
 // ============ Inspector progress header ============

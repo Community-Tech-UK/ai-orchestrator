@@ -26,6 +26,7 @@
       <button #trigger type="button" class="pq-run-owner-change"
         [appTooltipDisabledReason]="targets().length > 0 ? null : copy('planQueue.moveRunNoTarget')"
         (click)="onChoose()">Move to another session</button>
+      @if (targets().length === 0) { <span class="pq-run-owner-note">{{ copy('planQueue.moveRunNoTarget') }}</span> }
     }
   </div>
 }

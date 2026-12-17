@@ -41,17 +41,18 @@ import {
   displayIterationNumber,
   effectiveLoopExecutionPath,
   formatCostCents,
+  formatRunCost,
   humanDuration,
   humanTokens,
   loopErrorSummary,
   loopIterationDuration,
+  isFinishSignOffPause,
   loopPauseReason,
   loopStatusPill,
   progressVerdictView,
   shortTime,
   summaryHasDistinctIterationPrompt as hasDistinctIterationPrompt,
   summarizeToolDetail,
-  terminalStatusLabel,
 } from './loop-formatters.util';
 import { managedWorktreeStatus } from './managed-worktree-status.util';
 import { LoopInspectorProgressComponent } from './loop-inspector-progress.component';
@@ -67,7 +68,8 @@ import { RlmStorageMaintenanceComponent } from './rlm-storage-maintenance.compon
 import { VerificationRunHistoryComponent } from './verification-run-history.component';
 import { RendererPollSchedulerService } from '../../core/services/renderer-poll-scheduler.service';
 import { LoopCausalTimelineComponent } from './loop-causal-timeline.component';
-import { loopTimelineForRun, timelineRecoveryTarget } from './loop-control-timeline';
+import { isFailedStepPause, loopTimelineForRun, timelineRecoveryTarget } from './loop-control-timeline';
+import { LoopAdvisorySuggestionsComponent } from './loop-advisory-suggestions.component';
 import { LoopFreshEyesFindingsPanelComponent } from './loop-fresh-eyes-findings-panel.component';
 import { freshEyesFindingsDetail } from './loop-fresh-eyes-findings-panel.util';
 import { LoopBranchEpisodeCardComponent } from './loop-branch-episode-card.component';
@@ -97,7 +99,7 @@ import { terminalSummaryRefreshKey } from './loop-terminal-summary-key';
 @Component({
   selector: 'app-loop-control',
   standalone: true,
-  imports: [LoopQuestionsChipComponent, InlineHintComponent, LoopBranchEpisodeCardComponent, LoopFreshEyesFindingsPanelComponent, LoopCausalTimelineComponent, AioTooltipDirective, SlicePipe, LoopInspectorProgressComponent, LoopIssueCardComponent, LoopIterationEvidenceComponent, LoopPastRunsPanelComponent, PromptModalComponent, RlmStorageMaintenanceComponent, VerificationRunHistoryComponent, HelpLinkComponent],
+  imports: [LoopQuestionsChipComponent, InlineHintComponent, LoopBranchEpisodeCardComponent, LoopFreshEyesFindingsPanelComponent, LoopAdvisorySuggestionsComponent, LoopCausalTimelineComponent, AioTooltipDirective, SlicePipe, LoopInspectorProgressComponent, LoopIssueCardComponent, LoopIterationEvidenceComponent, LoopPastRunsPanelComponent, PromptModalComponent, RlmStorageMaintenanceComponent, VerificationRunHistoryComponent, HelpLinkComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './loop-control.component.html',
   styleUrl: './loop-control.component.scss',
@@ -235,8 +237,7 @@ export class LoopControlComponent implements OnDestroy {
   // ── LF-8: legible status model ─────────────────────────────────────────────
   private readonly durableStepFailed = computed(() => {
     const active = this.active();
-    return active?.status === 'paused' && active.config.onFailedStep === 'pause'
-      && active.endEvidence?.['attemptOutcome'] === 'failed';
+    return active ? isFailedStepPause(active) : false;
   });
   /** Always-on status pill (RUNNING / NEEDS REVIEW / PAUSED · NO PROGRESS / …). */
   statusPill = computed(() => {
@@ -248,6 +249,7 @@ export class LoopControlComponent implements OnDestroy {
       endedAt: a.endedAt,
       manualReviewOnly: a.manualReviewOnly,
       lastCompletionOutcome: a.lastCompletionOutcome,
+      finishSignOff: isFinishSignOffPause(a),
       bannerKind: b?.kind ?? null,
       bannerSignalId: b?.kind === 'no-progress' ? b.signalId : this.durableStepFailed() ? 'STEP_FAILED' : null,
     });
@@ -261,9 +263,16 @@ export class LoopControlComponent implements OnDestroy {
     return loopPauseReason({
       manualReviewOnly: a.manualReviewOnly,
       lastCompletionOutcome: a.lastCompletionOutcome,
+      finishSignOff: isFinishSignOffPause(a),
       bannerKind: b?.kind ?? null,
       bannerSignalId: b?.kind === 'no-progress' ? b.signalId : this.durableStepFailed() ? 'STEP_FAILED' : null,
     });
+  });
+
+  /** The pause is the finish phase asking for sign-off: Accept re-runs the full check. */
+  readonly finishSignOff = computed(() => {
+    const a = this.active();
+    return !!a && isFinishSignOffPause(a) && this.pauseKind() === 'awaiting-review';
   });
 
   /**
@@ -532,6 +541,13 @@ export class LoopControlComponent implements OnDestroy {
       untracked(() => { this.loopIpc.reportViewFocus(loopId); });
     });
 
+    // After an app restart no event pushes a paused run to the renderer, so ask
+    // for this chat's paused run (a no-op when a loop is already shown).
+    effect(() => {
+      const id = this.chatId();
+      if (id) untracked(() => { void this.store.loadPausedForChat(id); });
+    });
+
     // Subscribe globally to reaction events and show a toast when the event
     // is for the currently-viewed instance, so firings are visible in the UI.
     this.reactionEventUnsub = this.reactionIpc.onReactionEvent((raw) => {
@@ -797,13 +813,13 @@ export class LoopControlComponent implements OnDestroy {
   protected readonly duration = humanDuration;
   protected readonly tokens = humanTokens;
   protected readonly cost = formatCostCents;
+  protected readonly runCost = formatRunCost;
   protected readonly time = shortTime;
   protected readonly kindLabel = activityKindLabel;
   protected readonly toolDetail = summarizeToolDetail;
   protected readonly iterationNumber = displayIterationNumber;
   protected readonly executionPath = effectiveLoopExecutionPath;
   protected readonly iterationCapLabel = iterationCapLabel;
-  protected readonly summaryStatusLabel = terminalStatusLabel;
   protected readonly managedStatus = managedWorktreeStatus;
   protected readonly verdictHeader = progressVerdictHeaderWord;
   protected readonly iterationDuration = loopIterationDuration;

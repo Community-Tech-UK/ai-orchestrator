@@ -1,3 +1,4 @@
+import { copyFor } from '../../../shared/tooltip/tooltip-copy';
 import { signal, ɵresolveComponentResources as resolveComponentResources } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { readFileSync } from 'node:fs';
@@ -121,6 +122,13 @@ describe('PlanQueueLinearStartPreviewComponent', () => {
     expect(boxes().map((box) => box.checked)).toEqual([true, false, false]);
     expect(boxes()[2].getAttribute('aria-disabled')).toBe('true');
     expect(el().querySelector('#pq-linear-reason-l-3')?.textContent).toContain('Waiting for COM-123');
+  });
+
+  it('takes the hint on a box that cannot be ticked from the copy registry, with the reason itself on the row', async () => {
+    await create([row({ id: 'l-1', identifier: 'ORC-1', canTick: false, reason: 'Already in a run' })]);
+    expect(fixture.componentInstance['cannotTickReason']).toBe(copyFor('planQueue.linearCannotTick'));
+    expect(boxes()[0].classList.contains('aio-reason-disabled')).toBe(true);
+    expect(el().querySelector('#pq-linear-reason-l-1')?.textContent).toContain('Already in a run');
   });
 
   it('shows one sentence and a link to the Linear settings, with no list, when the folder has no usable link', async () => {

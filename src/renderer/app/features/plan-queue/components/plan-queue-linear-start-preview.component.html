@@ -31,7 +31,7 @@
                   [id]="'pq-linear-tick-' + row.id"
                   [checked]="isTicked(row)"
                   [attr.aria-describedby]="row.reason ? 'pq-linear-reason-' + row.id : null"
-                  [appTooltipDisabledReason]="row.canTick ? null : row.reason"
+                  [appTooltipDisabledReason]="row.canTick ? null : cannotTickReason"
                   (change)="onTick(row, $event)"
                 />
                 <label class="pq-linear-name" [for]="'pq-linear-tick-' + row.id">

@@ -106,10 +106,11 @@ export interface LoopFailoverOutcome {
 
 /**
  * Attempt a provider switch for a run whose iteration invocation failed
- * terminally. On success, MUTATES `state.config.provider` and increments
- * `state.failoverSwitches`; the caller forces a fresh session (context reset)
- * and re-runs the iteration — the loop state files re-anchor the goal, the
- * same mechanism fresh-child mode uses. Never throws.
+ * terminally. On success, MUTATES `state.config.provider`, drops
+ * `state.config.model` and increments `state.failoverSwitches`; the caller
+ * forces a fresh session (context reset) and re-runs the iteration — the loop
+ * state files re-anchor the goal, the same mechanism fresh-child mode uses.
+ * Never throws.
  */
 export function attemptLoopFailover(
   state: LoopState,
@@ -151,6 +152,9 @@ export function attemptLoopFailover(
     }
 
     state.config.provider = to as LoopProvider;
+    // A chosen model belongs to the old provider's catalog; the new provider
+    // runs its own default instead of failing on an unknown model (LT-1379).
+    delete state.config.model;
     state.failoverSwitches = (state.failoverSwitches ?? 0) + 1;
     const note = `${decision.note} — switching ${from} → ${to}`;
     deps.emitActivity({

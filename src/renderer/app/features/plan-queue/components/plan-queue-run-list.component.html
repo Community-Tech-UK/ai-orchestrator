@@ -24,7 +24,7 @@
           <span class="pq-run-routing">Workers: {{ run.workerProvider }} · {{ reviewersLabel }}: automatic</span>
         }
         @if (canChange(run)) {
-          <button type="button" class="pq-run-change" [attr.aria-expanded]="editingRun() === run.id"
+          <button type="button" class="pq-run-change" [appTooltip]="copy('planQueue.changeRunRouting')" [attr.aria-expanded]="editingRun() === run.id"
             (click)="editingRun.set(editingRun() === run.id ? null : run.id)">{{ editingRun() === run.id ? 'Close' : 'Change' }}</button>
         }
       </div>

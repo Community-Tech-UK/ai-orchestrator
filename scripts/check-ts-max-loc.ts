@@ -445,7 +445,7 @@ const ALLOWLIST: Record<string, number> = {
   // Raised 3948 -> 3954 for LT-350 (cancelLoop now force-kills an in-flight
   // preflight/quick-verify subprocess via completionDetector.abortVerify,
   // since it has no CLI adapter for the existing cleanup hook to reach).
-  'src/main/orchestration/loop-coordinator.ts': 3974, // +12 on top of main (oct-followups 3g and 4a: merge hold for a stalled loop or blocked final audit, paused-loop notice, pause reason recorded once); earlier: raised 3954 -> 3962: a Harness token-limit stop ends the loop instead of retrying
+  'src/main/orchestration/loop-coordinator.ts': 3977, // +3: a loop James started pauses when a step keeps timing out (LT-1087) and Resume clears that failure (LT-1381); earlier +12 on top of main (oct-followups 3g and 4a: merge hold for a stalled loop or blocked final audit, paused-loop notice, pause reason recorded once); earlier: raised 3954 -> 3962: a Harness token-limit stop ends the loop instead of retrying
   // Re-tightened after extracting loop-completed-plan-helpers.ts.
   'src/main/orchestration/loop-completion-detector.ts': 806,
   'src/main/orchestration/loop-store.ts': 790,
@@ -468,6 +468,8 @@ const ALLOWLIST: Record<string, number> = {
   // and its activity emit were extracted to loop-pingpong-builder-done.ts to
   // keep the addition to 3 lines; the residue is one import and the call.
   'src/main/orchestration/loop-pingpong-completion.ts': 703,
+  // 699 on main (LT-1244/LT-1361 model-scoped limits) plus saving a switch at once (LT-1378).
+  'src/main/orchestration/loop-provider-limit-handler.ts': 705,
   'src/main/orchestration/multi-verify-coordinator.ts': 1177,
   // Raised 1458 -> 1500 (2026-07-17 small-fix batch on the handler).
   // Re-tightened 1500 -> 1311: child task-report + structured-result
