@@ -13,12 +13,10 @@ const { toPosixPath, buildInventory, assertDeterministicPaths, readIndexedFileCo
   readIndexedFileContents: (files: string[]) => Map<string, string>;
   buildInventory: () => {
     providers: { files: string[] };
-    largeFiles: { path: string; lines: number }[];
     packages: { dependencyGraph: { path: string }[] };
   };
   assertDeterministicPaths: (inventory: {
     providers: { files: string[] };
-    largeFiles: { path: string }[];
     packages: { dependencyGraph: { path: string }[] };
   }) => void;
 };
@@ -43,7 +41,6 @@ describe('generate-architecture-inventory', () => {
       expect(() =>
         assertDeterministicPaths({
           providers: { files: ['src\\main\\providers\\claude-cli-provider.ts'] },
-          largeFiles: [],
           packages: { dependencyGraph: [] },
         }),
       ).toThrow(/non-POSIX path separators/);
@@ -53,7 +50,6 @@ describe('generate-architecture-inventory', () => {
       expect(() =>
         assertDeterministicPaths({
           providers: { files: ['src/main/providers/claude-cli-provider.ts'] },
-          largeFiles: [{ path: 'docs/generated/foo.md' }],
           packages: { dependencyGraph: [{ path: 'packages/contracts' }] },
         }),
       ).not.toThrow();
@@ -105,7 +101,7 @@ describe('generate-architecture-inventory', () => {
 
     it('ignores an uncommitted working-tree edit to a tracked file', () => {
       // The bug this guards: `--write` ran at pre-commit against the working
-      // tree, so a tracked-but-unstaged edit baked a line count into the
+      // tree, so a tracked-but-unstaged edit baked a value into the
       // committed inventory that no clean checkout could reproduce — `--check`
       // then passed locally and failed in CI on the identical commit.
       //
@@ -157,7 +153,6 @@ describe('generate-architecture-inventory', () => {
       const inventory = buildInventory();
       const allPaths = [
         ...inventory.providers.files,
-        ...inventory.largeFiles.map((entry) => entry.path),
         ...inventory.packages.dependencyGraph.map((pkg) => pkg.path),
       ];
 

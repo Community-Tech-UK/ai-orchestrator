@@ -79,12 +79,11 @@ function readIndexedFiles() {
  * a value no clean checkout can reproduce, so `--check` passed locally and
  * failed in CI on the very same commit.
  *
- * That is not a hypothetical: this repo's plan/livetest lifecycle deliberately
- * keeps tracked docs (e.g. `docs/plans/livetest-remediation-register.md`) dirty
- * and unstaged for long stretches, and `git commit --only <path>` leaves every
- * other modified file unstaged too. The index is exactly what the resulting
- * commit will contain — and in CI, index, HEAD and working tree are identical —
- * so keying off it makes local and CI runs agree by construction.
+ * That is not a hypothetical: several sessions edit this checkout at once, and
+ * `git commit --only <path>` leaves every other modified file unstaged. The
+ * index is exactly what the resulting commit will contain — and in CI, index,
+ * HEAD and working tree are identical — so keying off it makes local and CI runs
+ * agree by construction.
  *
  * One `git cat-file --batch` process for the whole set; per-file `git show`
  * would be thousands of spawns.
@@ -151,23 +150,6 @@ function readPreloadDomains() {
   ).map((file) => path.basename(file));
 }
 
-function readLargeFiles() {
-  const files = readIndexedFilesMatching((file) => {
-    if (!/\.(ts|js|html|scss|md)$/.test(file)) return false;
-    const rel = relative(file);
-    return !rel.startsWith('node_modules/') && !rel.startsWith('dist/');
-  });
-  const contents = readIndexedFileContents(files);
-
-  return files
-    .map((file) => ({
-      path: relative(file),
-      lines: (contents.get(file) ?? '').split(/\r?\n/).length,
-    }))
-    .filter((entry) => entry.lines >= 800)
-    .sort((a, b) => b.lines - a.lines);
-}
-
 function readPackageDependencyGraph() {
   const packagesDir = path.join(ROOT, 'packages');
   const packageFiles = readIndexedFilesMatching((file) =>
@@ -203,14 +185,15 @@ function readPackageDependencyGraph() {
 function buildInventory() {
   // Known residual: this still reads the working tree, because it resolves and
   // follows re-exports across several channel files and is shared with
-  // `verify:ipc`, which legitimately wants your live edits. Far lower risk than
-  // the largeFiles case it is deliberately not grouped with — a dirty
+  // `verify:ipc`, which legitimately wants your live edits. Low risk: a dirty
   // `packages/contracts/src/channels/*.ts` is source mid-edit that gets staged
-  // with its commit, not a doc the lifecycle parks unstaged for weeks. Route it
-  // through readIndexedFileContents() if it ever does drift local-vs-CI.
+  // with its commit. Route it through readIndexedFileContents() if it ever does
+  // drift local-vs-CI.
   const channels = extractContractsChannelEntries(CONTRACTS_CHANNELS_INDEX_PATH);
   const domains = readPreloadDomains();
   const providerFiles = readProviderNames();
+  // Keep line counts and other values that change with ordinary edits out of
+  // here: they made almost every pair of branches clash in this file.
   return {
     schemaVersion: 1,
     generatedBy: 'scripts/generate-architecture-inventory.js',
@@ -229,7 +212,6 @@ function buildInventory() {
     packages: {
       dependencyGraph: readPackageDependencyGraph(),
     },
-    largeFiles: readLargeFiles(),
   };
 }
 
@@ -240,7 +222,6 @@ function assertDeterministicPaths(inventory) {
   // so a future codegen change that bypasses toPosixPath() can't slip through.
   const pathValues = [
     ...inventory.providers.files,
-    ...inventory.largeFiles.map((entry) => entry.path),
     ...inventory.packages.dependencyGraph.map((pkg) => pkg.path),
   ];
   const offenders = pathValues.filter((value) => value.includes('\\'));
