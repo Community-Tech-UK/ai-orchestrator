@@ -102,7 +102,8 @@ function toRepoPath(file: string, repoRoot: string): string {
 /**
  * Closure evidence survives a coordinator restart and Git's landing boundary.
  * Source hashes are of the ORIGINAL bytes, before links or slimming change them.
- * The shared active history is a snapshot dependency, never a retirement target.
+ * The shared active history is a snapshot dependency, not a closure source: it is
+ * retired separately, once no open document shares it (retireSharedHistory).
  */
 const digest = (content: string): string => createHash('sha256').update(content).digest('hex');
 const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -335,7 +336,7 @@ async function assertLocalOutputs(outputs: Closure['outputs'], documentPath: str
   }
 }
 
-/** Re-read immediately before each removal; never remove the shared active history. */
+/** Re-read immediately before each removal. The shared active history is left to retireSharedHistory. */
 async function removeSources(closure: Closure, documentPath: string): Promise<void> {
   for (const source of closure.sources.filter(source => source.retire)) {
     const file = path.resolve(path.dirname(documentPath), source.relativePath);
@@ -346,6 +347,37 @@ async function removeSources(closure: Closure, documentPath: string): Promise<vo
     if (digest(documentText(content, file)) !== source.sha256) throw new Error('The source document changed before retirement; check it again.');
     changeDocumentFile(identity, content, null);
   }
+}
+
+/**
+ * A plan and its live test share one active history beside them, so closing one leaves it for the other. Once no open
+ * document shares it, and its bytes are exactly what this closure snapshotted into its closed history, it is retired
+ * like the documents (a recovery copy stays for a week). Otherwise it stays: a later record would be lost. A tracked
+ * history (an older layout) also stays, as removing it would leave a deletion in the working tree. Returns a note when
+ * any step of this failed and the history was kept.
+ */
+async function retireSharedHistory(closure: Closure, documentPath: string, repoRoot: string | null): Promise<string[]> {
+  const history = documentHistoryPath(documentPath);
+  const recorded = closure.sources.find(source => !source.retire
+    && path.resolve(path.dirname(documentPath), source.relativePath) === path.resolve(history));
+  try {
+    if (!recorded?.sha256 || !(await exists(history)) || await historyStillShared(history)) return [];
+    if (repoRoot && await gitExec(['ls-files', '--', toRepoPath(history, repoRoot)], repoRoot)) return [];
+    const identity = documentFileIdentity(history);
+    const content = await fs.readFile(history);
+    if (digest(documentText(content, history)) !== recorded.sha256) return [];
+    changeDocumentFile(identity, content, null);
+    return [];
+  } catch (error) {
+    return [`Kept ${path.basename(history)}: ${error instanceof Error ? error.message : String(error)}`];
+  }
+}
+
+/** Whether an open document (not `_completed`) beside the history still writes to it. */
+async function historyStillShared(history: string): Promise<boolean> {
+  const dir = path.dirname(history);
+  return (await fs.readdir(dir)).some(name => /\.md$/i.test(name) && !/_completed\.md$/i.test(name)
+    && documentHistoryPath(path.join(dir, name)) === history);
 }
 
 async function hasActiveSources(closure: Closure, documentPath: string): Promise<boolean> {
@@ -372,6 +404,7 @@ async function publishExclusive(file: string, content: string, checkSources: () 
  * the copies, so interrupted publication can resume without rewriting a closed
  * document. The original inputs remain until ALL output hashes are verified.
  * Legacy closed files without a receipt are never treated as mutable scratch.
+ * Returns notes on anything kept open (see retireSharedHistory).
  */
 export async function renameDocumentsInPlace(documentPath: string, reviewedSha256: DocumentReview | null, landedCommit?: string): Promise<string[]> {
   const dir = path.dirname(documentPath);
@@ -418,8 +451,7 @@ export async function renameDocumentsInPlace(documentPath: string, reviewedSha25
   }
   await assertLocalOutputs(closure.outputs, documentPath);
   await removeSources(closure, documentPath);
-  return closure.outputs.filter(output => !/_history_[a-f0-9]{64}_completed\.md$/.test(output.relativePath))
-    .map(output => path.resolve(dir, output.relativePath));
+  return retireSharedHistory(closure, documentPath, null);
 }
 
 const execFileAsync = promisify(execFile);
@@ -436,7 +468,11 @@ async function committedContent(file: string, repoRoot: string, revision: string
   return documentText(stdout, file);
 }
 
-/** Retire only original inputs whose entire closure evidence is intact on base and disk. */
+/**
+ * Retire only original inputs whose entire closure evidence is intact on base and disk, then the shared history once
+ * nothing open shares it. The history step also runs when the inputs were already retired, so a pass interrupted
+ * between the two finishes on the next one.
+ */
 export async function retireActiveDocuments(documentPath: string, repoRoot: string, baseBranch: string, reviewedSha256: DocumentReview | null): Promise<string[]> {
   const revision = await gitExec(['rev-parse', baseBranch], repoRoot);
   const receipt = await committedContent(closurePath(documentPath), repoRoot, revision);
@@ -450,21 +486,22 @@ export async function retireActiveDocuments(documentPath: string, repoRoot: stri
   // A source edit after promotion still requires review; do not turn it into a landed row.
   await assertActiveReview(documentPath, reviewedSha256);
   try {
-    if (!(await hasActiveSources(closure, documentPath))) return [];
-    const localReceipt = await readOptional(closurePath(documentPath));
-    if (localReceipt !== receipt) throw new Error('Closure identity changed or missing in the root checkout');
-    await assertSources(closure, documentPath, true);
-    for (const output of closure.outputs) {
-      const content = await committedContent(path.resolve(path.dirname(documentPath), output.relativePath), repoRoot, revision);
-      if (content === null || digest(content) !== output.sha256) throw new Error(`Landed evidence changed or missing: ${output.relativePath}`);
+    if (await hasActiveSources(closure, documentPath)) {
+      const localReceipt = await readOptional(closurePath(documentPath));
+      if (localReceipt !== receipt) throw new Error('Closure identity changed or missing in the root checkout');
+      await assertSources(closure, documentPath, true);
+      for (const output of closure.outputs) {
+        const content = await committedContent(path.resolve(path.dirname(documentPath), output.relativePath), repoRoot, revision);
+        if (content === null || digest(content) !== output.sha256) throw new Error(`Landed evidence changed or missing: ${output.relativePath}`);
+      }
+      await assertLocalOutputs(closure.outputs, documentPath);
+      await removeSources(closure, documentPath);
     }
-    await assertLocalOutputs(closure.outputs, documentPath);
-    await removeSources(closure, documentPath);
-    return [];
   } catch (error) {
     await assertActiveReview(documentPath, reviewedSha256);
     return [`Kept ${path.basename(documentPath)}: ${error instanceof Error ? error.message : String(error)}; its closure could not be verified.`];
   }
+  return retireSharedHistory(closure, documentPath, repoRoot);
 }
 
 /** Keep a parked branch findable, extending review acceptance only for the exact note write. */

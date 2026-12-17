@@ -213,8 +213,9 @@ describe('reviewed root document through landing and closure', () => {
     expect(store.history.listVerdicts(item.id)[0]).toEqual(original);
   });
 
-  it('closes the unchanged positive control and preserves shared history', async () => {
+  it('closes the unchanged positive control and keeps the history its open live test shares', async () => {
     const item = await checkedItem();
+    writeFileSync(join(root, 'item_livetest.md'), '# Live test still open\n');
     writeFileSync(join(root, 'item_history.md'), 'Shared history remains active.\n');
     await flow.enqueueLanding(item.id); await flow.whenSettled();
     expect(host.getItem(item.id).state).toBe('landed');
@@ -312,7 +313,11 @@ describe('reviewed root document through landing and closure', () => {
     await flow.enqueueLanding(item.id); await flow.whenSettled();
     if (changed) { expectOpen(item); return; }
     expect(host.getItem(item.id).state).toBe('landed');
-    expect(readFileSync(join(root, 'item_history.md'), 'utf8')).toBe(journal);
+    // The journal moved to item_history.md at the checkpoint; with nothing open sharing it, closing keeps it only in
+    // the closed history.
+    const closedHistory = disk.readdirSync(root).find(name => /^item_plan_history_[a-f0-9]{64}_completed\.md$/.test(name))!;
+    expect(readFileSync(join(root, closedHistory), 'utf8')).toContain(journal);
+    expect(existsSync(join(root, 'item_history.md'))).toBe(false);
     expect(existsSync(item.sourceRef)).toBe(false);
   });
 

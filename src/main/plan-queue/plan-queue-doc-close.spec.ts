@@ -222,6 +222,17 @@ describe('renameDocumentsInPlace', () => {
     expect(readFileSync(join(repo, 'docs/plans/w_spec_planned.md'), 'utf8')).toBe('plan: w_plan.md\n');
   });
 
+  it('retires the shared history once nothing open shares it, keeping its records in the closed history', async () => {
+    const plan = write('docs/plans/x_plan.md', '# Plan\n');
+    const history = write('docs/plans/x_history.md', '### Round 1\nKept evidence.\n');
+
+    expect(await renameDocumentsInPlace(plan, null)).toEqual([]);
+
+    expect(existsSync(history)).toBe(false);
+    const closed = readdirSync(join(repo, 'docs/plans')).find(name => /^x_plan_history_[a-f0-9]{64}_completed\.md$/.test(name))!;
+    expect(readFileSync(join(repo, 'docs/plans', closed), 'utf8')).toContain('Kept evidence.');
+  });
+
   it('resumes interrupted publication from its receipt without overwriting any completed file', async () => {
     const plan = write('docs/plans/resume_plan.md', '# Plan\n## As-built\n### 2026-10-31\njournal\n');
     write('docs/plans/resume_spec_planned.md', 'see resume_plan.md\n');
@@ -284,6 +295,90 @@ describe('retireActiveDocuments', () => {
     const plan = write('docs/plans/x_plan.md', 'active\n');
     expect(await retireActiveDocuments(plan, repo, 'main', null)).toEqual([]);
     expect(existsSync(plan)).toBe(true);
+  });
+
+  describe('the shared history', () => {
+    const records = '### Round 1\nEvidence that must survive. \n';
+    const plans = (): string => join(repo, 'docs/plans');
+    const retainedHistories = (): string[] => readdirSync(plans()).filter(name => name.startsWith('.x_history.md.aio-retained-'));
+    async function land(document: string): Promise<void> {
+      const prepared = await prepareClosedDocuments(document, repo, null, null);
+      if (prepared.mode !== 'commit') throw new Error('Expected landing documents');
+      commitCompleted(Object.fromEntries(prepared.documents.map(d => [d.relativePath, d.content])));
+    }
+
+    it('is retired with the last open document that shares it, after its records landed', async () => {
+      const plan = write('docs/plans/x_plan.md', '# Plan\n');
+      const history = write('docs/plans/x_history.md', records);
+      await land(plan);
+
+      expect(await retireActiveDocuments(plan, repo, 'main', null)).toEqual([]);
+
+      expect(existsSync(history)).toBe(false);
+      expect(retainedHistories().map(name => readFileSync(join(plans(), name), 'utf8'))).toEqual([records]);
+      const closed = readdirSync(plans()).find(name => /^x_plan_history_[a-f0-9]{64}_completed\.md$/.test(name))!;
+      expect(git(['show', `main:docs/plans/${closed}`])).toContain(records.trim());
+    });
+
+    it('stays while the live test still writes to it, then goes when the live test closes', async () => {
+      const plan = write('docs/plans/x_plan.md', '# Plan\n');
+      const livetest = write('docs/plans/x_livetest.md', '# Live test\n');
+      const history = write('docs/plans/x_history.md', records);
+      await land(plan);
+
+      expect(await retireActiveDocuments(plan, repo, 'main', null)).toEqual([]);
+      expect(existsSync(plan)).toBe(false);
+      expect(readFileSync(history, 'utf8')).toBe(records);
+
+      await land(livetest);
+      expect(await retireActiveDocuments(livetest, repo, 'main', null)).toEqual([]);
+      expect(existsSync(livetest)).toBe(false);
+      expect(existsSync(history)).toBe(false);
+    });
+
+    it('is retired on a later pass when the documents were already retired, as after an interrupted pass', async () => {
+      const plan = write('docs/plans/x_plan.md', '# Plan\n');
+      const livetest = write('docs/plans/x_livetest.md', '# Live test\n');
+      const history = write('docs/plans/x_history.md', records);
+      await land(plan);
+      expect(await retireActiveDocuments(plan, repo, 'main', null)).toEqual([]);
+      expect(existsSync(history)).toBe(true);
+      rmSync(livetest);
+
+      expect(await retireActiveDocuments(plan, repo, 'main', null)).toEqual([]);
+
+      expect(existsSync(history)).toBe(false);
+      expect(retainedHistories().map(name => readFileSync(join(plans(), name), 'utf8'))).toEqual([records]);
+    });
+
+    it('stays when a record was added after its closure, also on a later pass', async () => {
+      const plan = write('docs/plans/x_plan.md', '# Plan\n');
+      const livetest = write('docs/plans/x_livetest.md', '# Live test\n');
+      const history = write('docs/plans/x_history.md', records);
+      await land(plan);
+      expect(await retireActiveDocuments(plan, repo, 'main', null)).toEqual([]);
+      writeFileSync(history, `${records}### Round 2\nLater evidence.\n`);
+      rmSync(livetest);
+
+      expect(await retireActiveDocuments(plan, repo, 'main', null)).toEqual([]);
+
+      expect(readFileSync(history, 'utf8')).toContain('Later evidence.');
+      expect(retainedHistories()).toEqual([]);
+    });
+
+    it('stays when the history itself is committed', async () => {
+      const plan = write('docs/plans/x_plan.md', '# Plan\n');
+      const history = write('docs/plans/x_history.md', records);
+      git(['add', '--', 'docs/plans/x_history.md']);
+      git(['commit', '-q', '-m', 'tracked history']);
+      await land(plan);
+
+      expect(await retireActiveDocuments(plan, repo, 'main', null)).toEqual([]);
+
+      expect(existsSync(plan)).toBe(false);
+      expect(readFileSync(history, 'utf8')).toBe(records);
+      expect(git(['status', '--porcelain', '--', 'docs/plans/x_history.md'])).toBe('');
+    });
   });
 });
 

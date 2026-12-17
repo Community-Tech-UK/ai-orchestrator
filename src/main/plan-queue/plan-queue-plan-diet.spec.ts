@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -74,7 +74,7 @@ describe('close-small section boundaries', () => {
     expect(result.moved).toBe('### 2026-10-30\nFirst journal.\n### 2026-11-02\nSecond journal.\n');
   });
 
-  it('publishes lossless overflow with stable closure hashes and preserves shared history across retry', async () => {
+  it('publishes lossless overflow with stable closure hashes and retires the shared history it snapshotted, once, across retry', async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'queue-diet-close-'))); roots.push(root);
     const documentPath = join(root, 'work_plan.md');
     const sharedHistory = join(root, 'work_history.md');
@@ -95,9 +95,14 @@ describe('close-small section boundaries', () => {
     const moved = evidence.slice(evidence.indexOf(earlier) + earlier.length + 2);
     const pointer = dietPointerLine(snapshot.relativePath);
     expect(closed.replace(pointer, '').replace(peers, '') + moved + peers).toBe(original);
+    // Nothing open shares the history any more and its bytes are in the closed history, so it is retired.
+    expect(existsSync(sharedHistory)).toBe(false);
+    const retained = readdirSync(root).filter(name => name.startsWith('.work_history.md.aio-retained-'));
+    expect(retained.map(name => readFileSync(join(root, name), 'utf8'))).toEqual([earlier]);
     await renameDocumentsInPlace(documentPath, null);
     expect(readFileSync(join(root, snapshot.relativePath), 'utf8')).toBe(evidence);
-    expect(readFileSync(sharedHistory, 'utf8')).toBe(earlier);
+    expect(existsSync(sharedHistory)).toBe(false);
+    expect(readdirSync(root).filter(name => name.startsWith('.work_history.md.aio-retained-'))).toEqual(retained);
   });
 });
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });

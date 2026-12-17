@@ -181,8 +181,7 @@ export const markdownWorkSource: QueueWorkSource = {
     // Never committed (outside the repository or ignored): close in place,
     // revalidating the accepted bytes rather than adopting a later snapshot.
     try {
-      await renameDocumentsInPlace(item.sourceRef, reviewed, item.landedCommit!);
-      return [];
+      return await renameDocumentsInPlace(item.sourceRef, reviewed, item.landedCommit!);
     } catch (error) {
       throw new Error(`Code landed, but the uncommitted documents remain open: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
