@@ -443,6 +443,38 @@ describe('MobileGatewayServer with a second person', () => {
     expect((await (await call(member.token, '/api/prompts')).json()) as unknown[]).toHaveLength(1);
   });
 
+  it('streams live output only to the person whose session produced it', async () => {
+    const owner = await pair();
+    const member = await pair(memberProfileId);
+    const ownerSocket = await connect(owner.token);
+    const memberSocket = await connect(member.token);
+
+    const emitOutput = (instanceId: string, seq: number, content: string) => source.emit('provider:normalized-event', {
+      eventId: `event-${seq}`,
+      seq,
+      timestamp: 100 + seq,
+      provider: 'claude',
+      instanceId,
+      adapterGeneration: 1,
+      event: { kind: 'output', content, messageType: 'assistant', messageId: `m-${seq}`, timestamp: 100 + seq },
+    });
+    const outputFor = (frames: Record<string, unknown>[]) =>
+      frames
+        .filter((f) => f['type'] === 'instance-output')
+        .map((f) => (f['data'] as { instanceId: string }).instanceId);
+
+    emitOutput('owner-session', 1, 'owner words');
+    emitOutput('member-session', 2, 'member words');
+    // Both phones receive their own output (positive control), and nothing else.
+    await until(() => outputFor(ownerSocket.frames).length > 0 && outputFor(memberSocket.frames).length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(outputFor(ownerSocket.frames)).toEqual(['owner-session']);
+    expect(outputFor(memberSocket.frames)).toEqual(['member-session']);
+    expect(JSON.stringify(memberSocket.frames)).not.toContain('owner words');
+    expect(JSON.stringify(ownerSocket.frames)).not.toContain('member words');
+  });
+
   it('sends alerts only to the phones of the person concerned', async () => {
     const owner = await pair();
     const member = await pair(memberProfileId);
