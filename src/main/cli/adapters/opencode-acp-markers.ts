@@ -48,6 +48,17 @@ export function dispatchOpenCodeSessionInfoMarker(
   return false;
 }
 
+/**
+ * A bounded reason for a retry, only when the provider answered with an HTTP error
+ * status. OpenCode also retries a stream that went silent and was closed after a
+ * successful (200) response; that is a timeout, so it gets no reason.
+ */
+export function openCodeRetryReason(status: unknown): string | undefined {
+  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599
+    ? `Provider returned HTTP ${status}.`
+    : undefined;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -68,10 +79,7 @@ export function readOpenCodeSessionInfoMarker(
     const error = retry['error'];
     // Provider messages can include prompt text or credentials. Match the
     // current ACP update reader's bounded HTTP-status diagnostic.
-    const status = isRecord(error) ? error['status'] : undefined;
-    const reason = typeof status === 'number' && Number.isInteger(status)
-      ? `Provider returned HTTP ${status}.`
-      : undefined;
+    const reason = openCodeRetryReason(isRecord(error) ? error['status'] : undefined);
     const attempt = typeof retry['attempt'] === 'number' ? retry['attempt'] : undefined;
     return {
       kind: 'retry',

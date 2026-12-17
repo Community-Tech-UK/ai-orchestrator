@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   harnessLiveTestDataPath, initializeHarnessLiveTest, isHarnessLiveTest, isOwnedProfilePath, LIVE_TEST_OVERRIDES_DIR, liveTestFakeKeys,
-  resolveLiveTestBwStandIn, resolveLiveTestClaudeStandIn, writeHarnessLiveTestReceipt,
+  resolveLiveTestBwStandIn, resolveLiveTestClaudeStandIn, resolveLiveTestOpenCodeFixture, writeHarnessLiveTestReceipt,
 } from './live-test-context';
 
 const dirs: string[] = [];
@@ -339,5 +339,71 @@ describe('live-test Bitwarden stand-in', () => {
     install(f);
     writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: '/tmp/aio-lt-elsewhere' }));
     expect(() => resolveLiveTestBwStandIn()).toThrow(/no longer matches.*Bitwarden/);
+  });
+});
+
+describe('live-test OpenCode fixture', () => {
+  function install(f: ReturnType<typeof fixture>, mode = 0o700) {
+    const dir = join(f.data, LIVE_TEST_OVERRIDES_DIR, 'opencode-fixture');
+    mkdirSync(dir, { mode: 0o700, recursive: true });
+    const file = join(dir, 'opencode');
+    writeFileSync(file, '#!/bin/sh\n', { mode });
+    chmodSync(file, mode);
+    return { dir, file };
+  }
+
+  it('is ignored outside a live test, even when a file sits where it would be', () => {
+    const f = fixture();
+    install(f);
+    expect(isHarnessLiveTest()).toBe(false);
+    expect(resolveLiveTestOpenCodeFixture()).toBeNull();
+  });
+
+  it('returns nothing in a live test that has none, and the real path of an owned, private, executable launcher', () => {
+    const f = fixture();
+    initializeHarnessLiveTest(f.options);
+    expect(resolveLiveTestOpenCodeFixture()).toBeNull();
+    const { file } = install(f);
+    expect(resolveLiveTestOpenCodeFixture()).toBe(file);
+  });
+
+  it('is not another stand-in: each is found only under its own name', () => {
+    const f = fixture();
+    install(f);
+    initializeHarnessLiveTest(f.options);
+    expect(resolveLiveTestClaudeStandIn()).toBeNull();
+    expect(resolveLiveTestBwStandIn()).toBeNull();
+  });
+
+  it.each([
+    ['not executable', 0o600],
+    ['writable by others', 0o777],
+    ['writable by its group', 0o770],
+  ])('refuses a launcher that is %s', (_name, mode) => {
+    const f = fixture();
+    install(f, mode);
+    initializeHarnessLiveTest(f.options);
+    expect(() => resolveLiveTestOpenCodeFixture()).toThrow();
+  });
+
+  it('refuses a link, a link in place of the folder, and a profile whose marker changed', () => {
+    const f = fixture();
+    const { dir, file } = install(f);
+    initializeHarnessLiveTest(f.options);
+    const target = join(f.data, 'elsewhere');
+    writeFileSync(target, '#!/bin/sh\n', { mode: 0o700 });
+    rmSync(file);
+    symlinkSync(target, file);
+    expect(() => resolveLiveTestOpenCodeFixture()).toThrow(/plain file/);
+    rmSync(dir, { recursive: true });
+    const outside = join(f.root, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'opencode'), '#!/bin/sh\n', { mode: 0o700 });
+    symlinkSync(outside, dir);
+    expect(() => resolveLiveTestOpenCodeFixture()).toThrow(/inside its profile/);
+    rmSync(dir);
+    install(f);
+    writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: '/tmp/aio-lt-elsewhere' }));
+    expect(() => resolveLiveTestOpenCodeFixture()).toThrow(/no longer matches.*OpenCode/);
   });
 });

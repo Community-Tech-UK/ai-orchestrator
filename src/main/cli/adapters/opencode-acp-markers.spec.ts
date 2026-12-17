@@ -8,6 +8,17 @@ describe('readOpenCodeSessionInfoMarker', () => {
     } })).toEqual({ kind: 'retry', update: { sessionUpdate: 'retry_state', type: 'retrying', attempt: 2, reason: 'Provider returned HTTP 429.' } });
   });
 
+  it('gives a timeout retry on a successful HTTP response no reason', () => {
+    for (const status of [200, 204, 302, 399, 600, 429.5]) {
+      expect(readOpenCodeSessionInfoMarker({ sessionUpdate: 'session_info_update', _meta: {
+        'opencode/retry': { attempt: 2, error: { type: 'api', message: 'stream closed', status } },
+      } })).toEqual({ kind: 'retry', update: { sessionUpdate: 'retry_state', type: 'retrying', attempt: 2 } });
+    }
+    expect(readOpenCodeSessionInfoMarker({ sessionUpdate: 'session_info_update', _meta: {
+      'opencode/retry': { attempt: 1, error: { status: 503 } },
+    } })).toEqual({ kind: 'retry', update: { sessionUpdate: 'retry_state', type: 'retrying', attempt: 1, reason: 'Provider returned HTTP 503.' } });
+  });
+
   it('maps retry clearing and compaction status', () => {
     expect(readOpenCodeSessionInfoMarker({ sessionUpdate: 'session_info_update', _meta: { 'opencode/retry': null } })).toEqual({ kind: 'retry-cleared' });
     for (const status of ['started', 'completed', 'failed'] as const) {

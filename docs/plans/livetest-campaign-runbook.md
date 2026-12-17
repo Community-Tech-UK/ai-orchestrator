@@ -149,6 +149,23 @@ node "$DEV_APP" stop --port 9444                                 # always, befor
   leaves nothing in the way: run it again, and it clears a folder that still carries its marker; one without it (empty,
   say) is only named in `stop`'s receipt and goes with the data folder. Harness compacts the
   overflowing local chat itself and retries the request once.
+- A check about what OpenCode 2 does (the test computers carry OpenCode 1) can give the copy a pinned OpenCode 2.5.1 and a
+  scripted model, on a Mac or Linux copy (not `--windows`), with no other OpenCode involved. Start the copy as usual (no
+  `--needs opencode`), then `node "$DEV_APP" shell --port <p> 'node scripts/remote-checks/opencode-fixture.js install'`
+  (downloads the pinned `@opencode/cli-<platform>` package, refuses it unless its sha512 is the one pinned in the script,
+  and unpacks it into the copy's own `live-test-overrides/opencode-fixture/` with a launcher that keeps OpenCode's config,
+  data, state and cache folders inside it). From then on the copy offers only that OpenCode (no restart needed; the machine's
+  installs, desktop app and profile are never used). `... opencode-fixture.js start [--hold-ms 330000] [--request-timeout-ms
+  <ms>]` starts a loopback model on 127.0.0.1:18795 and prints a receipt naming the working folder, which holds the
+  `opencode.json` (only provider `ltlocal`, model `ltlocal/scripted`). Make the session with `createInstance({provider:
+  'opencode', model: 'ltlocal/scripted', workingDirectory: <the receipt's folder>})` and send a message containing
+  `LT:silent`: the first request that carries tools gets the stream's headers and then nothing for `--hold-ms`; the retry
+  is answered at once. `status` prints counts only (including how long the held stream lasted before OpenCode closed it);
+  `stop` ends the server but keeps the install (end the session, `stop`, then `start` again for a second case: `start` is
+  refused while a server runs); `remove` ends the server and deletes the fixture folder (run it in the clean-up). 17 Dec 2026, on 2.5.1: with OpenCode's
+  default timeout it waits the whole 330 s hold, and a stream the server then ends is retried as `provider.invalid-output`
+  ("stream ended without finish_reason"); with `--request-timeout-ms 8000` it retries after 8 s as `provider.transport`
+  ("Timed out waiting for the response to complete"), and `status` shows the held stream closed by the client at 8000 ms.
 - Test the installed-app behaviour with a signed package: `start --packaged --signing-password-stdin`, the password
   piped from its vault item.
 

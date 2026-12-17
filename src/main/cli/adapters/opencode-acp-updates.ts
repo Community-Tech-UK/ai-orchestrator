@@ -1,6 +1,7 @@
 import type { AcpRetryStateUpdate } from '../../../shared/types/cli.types';
 import type { OutputMessage } from '../../../shared/types/instance.types';
 import type { AcpChildActivity } from './acp-delegated-task-liveness';
+import { openCodeRetryReason } from './opencode-acp-markers';
 
 const MAX_SUMMARY_CHARS = 96_000;
 
@@ -54,9 +55,10 @@ export class OpenCodeAcpUpdates {
     if (!record(retry)) return undefined;
     // Provider error bodies may contain prompts, keys or URLs. Only surface safe status.
     const status = record(retry['error']) ? retry['error']['status'] : undefined;
+    const reason = openCodeRetryReason(status);
     return { sessionUpdate: 'retry_state', type: 'retrying',
       ...(typeof retry['attempt'] === 'number' && Number.isFinite(retry['attempt']) ? { attempt: retry['attempt'] } : {}),
-      ...(typeof status === 'number' && Number.isInteger(status) ? { reason: `Provider returned HTTP ${status}.` } : {}),
+      ...(reason !== undefined ? { reason } : {}),
     };
   }
 

@@ -2,9 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { _resetOpenCodeLaunchCacheForTesting, selectOpenCodeLaunch } from './opencode-cli-launch';
+import { _resetOpenCodeLaunchCacheForTesting, listOpenCodeCommandCandidates, selectOpenCodeLaunch } from './opencode-cli-launch';
 
-const mocks = vi.hoisted(() => ({ capture: vi.fn(), lookup: vi.fn(), safeEnv: vi.fn(), warn: vi.fn() }));
+const mocks = vi.hoisted(() => ({ capture: vi.fn(), lookup: vi.fn(), safeEnv: vi.fn(), warn: vi.fn(), fixture: vi.fn() }));
+vi.mock('../../app/live-test-context', () => ({ resolveLiveTestOpenCodeFixture: mocks.fixture }));
 vi.mock('../../logging/logger', () => ({ getLogger: () => ({ warn: mocks.warn, info: vi.fn(), debug: vi.fn(), error: vi.fn() }) }));
 vi.mock('./opencode-effective-budget-config', () => ({ runOpenCodeCapture: mocks.capture, openCodeProbeArgs: (major: number) => major >= 2 ? ['api', '--standalone', 'GET', '/api/config'] : ['debug', 'config'] }));
 vi.mock('node:child_process', async (importOriginal) => {
@@ -23,6 +24,7 @@ describe('OpenCode CLI selection', () => {
   let fixtureRoot: string;
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.fixture.mockReturnValue(null);
     _resetOpenCodeLaunchCacheForTesting();
     fixtureRoot = mkdtempSync(join(tmpdir(), 'opencode-launch-'));
     mocks.safeEnv.mockReturnValue({ HOME: join(fixtureRoot, 'inherited-home'), PATH: join(fixtureRoot, 'inherited-bin') });
@@ -283,5 +285,23 @@ describe('OpenCode CLI selection', () => {
       await selectOpenCodeLaunch({ ...params, candidates: [old, current] });
       expect(mocks.warn.mock.calls.filter(([message]) => message === 'Skipped unusable OpenCode installs; using another')).toHaveLength(1);
     });
+  });
+
+  it('offers only a live-test copy\'s own OpenCode when it was given one, and never searches the machine', async () => {
+    mocks.fixture.mockReturnValue('/tmp/aio-lt-x/live-test-overrides/opencode-fixture/opencode');
+    installAt('inherited-bin');
+    await expect(listOpenCodeCommandCandidates({})).resolves.toEqual(['/tmp/aio-lt-x/live-test-overrides/opencode-fixture/opencode']);
+    expect(mocks.lookup).not.toHaveBeenCalled();
+  });
+
+  it('searches the machine as before when the copy has no OpenCode of its own', async () => {
+    const found = installAt('inherited-bin');
+    await expect(listOpenCodeCommandCandidates({})).resolves.toContain(found);
+    expect(mocks.lookup).toHaveBeenCalled();
+  });
+
+  it('refuses to start when the copy\'s own OpenCode is present but unsafe, instead of using another', async () => {
+    mocks.fixture.mockImplementation(() => { throw new Error('Live-test OpenCode stand-in must be a plain file'); });
+    await expect(listOpenCodeCommandCandidates({})).rejects.toThrow(/plain file/);
   });
 });

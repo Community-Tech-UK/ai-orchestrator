@@ -1,6 +1,7 @@
 import { constants, accessSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
+import { providerToolName } from '../../shared/display-names';
 
 export interface HarnessLiveTestContext {
   schemaVersion: 1;
@@ -138,6 +139,7 @@ export function harnessLiveTestDataPath(): string | null { return context?.dataP
 export const LIVE_TEST_OVERRIDES_DIR = 'live-test-overrides';
 const CLAUDE_STAND_IN_FILE = 'claude';
 const BW_STAND_IN_FILE = 'bw';
+const OPENCODE_FIXTURE_FILE = join('opencode-fixture', 'opencode');
 
 /**
  * The stand-in Claude CLI a live test placed in its own profile, or null when there is none or this
@@ -155,6 +157,15 @@ export function resolveLiveTestClaudeStandIn(): string | null {
  */
 export function resolveLiveTestBwStandIn(): string | null {
   return resolveStandIn(BW_STAND_IN_FILE, 'Bitwarden');
+}
+
+/**
+ * The pinned OpenCode 2 launcher (scripts/remote-checks/opencode-fixture.js) a live test placed in its own profile, or null
+ * when there is none or this is not an owned live-test run. Present but unsafe throws: picking another OpenCode instead would
+ * run someone's real app or profile, so there is no quiet fallback.
+ */
+export function resolveLiveTestOpenCodeFixture(): string | null {
+  return resolveStandIn(OPENCODE_FIXTURE_FILE, providerToolName('opencode'));
 }
 
 function resolveStandIn(fileName: string, label: string): string | null {

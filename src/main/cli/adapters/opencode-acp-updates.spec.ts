@@ -49,3 +49,15 @@ describe('OpenCode compaction updates', () => {
       .toMatchObject({ id: 'row', metadata: { phase: 'cancelled', streaming: false } });
   });
 });
+
+describe('OpenCode retry updates', () => {
+  const retryUpdate = (status: number) => ({ sessionUpdate: 'session_info_update', _meta: { 'opencode/retry': { attempt: 2, error: { message: 'private', status } } } });
+
+  it('gives a timeout retry on a successful HTTP response no reason', () => {
+    expect(new OpenCodeAcpUpdates().retry(retryUpdate(200))).toEqual({ sessionUpdate: 'retry_state', type: 'retrying', attempt: 2 });
+  });
+
+  it('keeps the HTTP error reason for error statuses', () => {
+    expect(new OpenCodeAcpUpdates().retry(retryUpdate(429))).toEqual({ sessionUpdate: 'retry_state', type: 'retrying', attempt: 2, reason: 'Provider returned HTTP 429.' });
+  });
+});

@@ -8,6 +8,7 @@ import { CLI_REGISTRY, getCliCandidatePaths } from '../cli-registry';
 import { withOpenCodeProcessGate } from './opencode-process-gate';
 import { serializeOpenCodeConfigForV2 } from './opencode-v2-config';
 import { openCodeProbeArgs, runOpenCodeCapture } from './opencode-effective-budget-config';
+import { resolveLiveTestOpenCodeFixture } from '../../app/live-test-context';
 import { supportedOpenCodeMajor } from '../../../shared/utils/opencode-supported-version';
 export { MIN_SUPPORTED_OPENCODE_2_VERSION } from '../../../shared/utils/opencode-supported-version';
 
@@ -71,6 +72,9 @@ async function pathCandidates(env: NodeJS.ProcessEnv): Promise<string[]> {
 }
 
 export async function listOpenCodeCommandCandidates(env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  // A live-test copy that was given its own OpenCode uses only that one, so no install of the machine's is ever picked.
+  const fixture = resolveLiveTestOpenCodeFixture();
+  if (fixture) return [fixture];
   const seen = new Set<string>();
   const candidates: string[] = [];
   for (const candidate of [...await pathCandidates(env), ...getCliCandidatePaths(CLI_REGISTRY.opencode, { ...getSafeEnvForTrustedProcess(), ...env }).filter((path) => existsSync(path))]) {
