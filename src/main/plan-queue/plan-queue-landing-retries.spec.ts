@@ -41,12 +41,12 @@ const run = (id: string, status: PlanQueueRun['status'] = 'completed'): PlanQueu
   workerProvider: null, workerModel: null, startedAt: 1, endedAt: null });
 
 /** A passed job set aside at landing, whose branch changes `file`. */
-function passedPark(id: string, file = `${id}.txt`, text = `${id}\n`) {
+function passedPark(id: string, file = `${id}.txt`, text = `${id}\n`, runId = 'run') {
   git('checkout', '-qb', `queue/${id}`); commit(file, text, id); git('checkout', '-q', 'main');
-  const created = newPlanQueueItem(id, 'run', join(repo, `${id}_plan.md`), clock, { state: 'queued', branchName: `queue/${id}`,
+  const created = newPlanQueueItem(id, runId, join(repo, `${id}_plan.md`), clock, { state: 'queued', branchName: `queue/${id}`,
     verdict: { verdict: 'PASS', findings: [], gatesRun: [], documentComplete: true, needJames: [] } });
   store.upsertItem(created);
-  store.history.recordVerdict({ itemId: id, runId: 'run', round: 1, verdict: 'PASS', findings: [], gatesRun: [], notChecked: [], worktreeHead: null, documentSha256: null });
+  store.history.recordVerdict({ itemId: id, runId, round: 1, verdict: 'PASS', findings: [], gatesRun: [], notChecked: [], worktreeHead: null, documentSha256: null });
   store.upsertItem({ ...created, state: 'parked', parkReason: 'land-blocked' });
 }
 
@@ -137,6 +137,17 @@ describe('PlanQueueLandingRetries', () => {
     clock += 2 * DAY;
     await due.retryDue();
     expect(retry).not.toHaveBeenCalled();
+  });
+
+  it('leaves a spare-time job alone, and still retries the same job in an ordinary run', async () => {
+    passedPark('a');
+    const spare = run('spare');
+    store.upsertRun({ ...spare, config: { ...spare.config, linear: { spareTime: true } } as PlanQueueRun['config'] });
+    passedPark('b', 'b.txt', 'b\n', 'spare');
+    const { retry, retries: due } = retries();
+    clock += 2 * DAY;
+    await due.retryDue();
+    expect(retry.mock.calls.map(([id]) => id)).toEqual(['a']);
   });
 
   it('leaves the work of a run James cancelled alone', async () => {

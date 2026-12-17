@@ -47,6 +47,8 @@ import type {
 import { emitPluginHook } from '../plugins/hook-emitter';
 import { evaluateOrchestrationCapability, inferRoleFromContext } from './role-capability-policy';
 import { createAutomationWithScheduling } from '../automations/automation-create-service';
+import { LINEAR_SESSION_NO_SCHEDULED_JOBS } from '../automations/automation-agent-authority';
+import { isInstanceLinearRun } from '../instance/lifecycle/linear-run-session-scoping';
 import { resolveNewAutomationModelSelection } from '../../shared/automations/new-automation-model-default';
 import { assertAgentCadenceAllowed } from '../../shared/automations/automation-cadence';
 import type {
@@ -808,6 +810,13 @@ export class OrchestrationHandler extends EventEmitter {
   ): Promise<void> {
     const ctx = this.contexts.get(instanceId);
     if (!ctx) return;
+
+    // The MCP route stops a session working on a Linear ticket in `enforceAutomationAuthority`; this route has no caller
+    // authority, so it asks the same question of the session's own registry entry before anything is created.
+    if (isInstanceLinearRun(instanceId)) {
+      this.injectResponse(instanceId, 'create_automation', false, { error: LINEAR_SESSION_NO_SCHEDULED_JOBS });
+      return;
+    }
 
     try {
       const modelSelection = resolveNewAutomationModelSelection(command.automation.action);

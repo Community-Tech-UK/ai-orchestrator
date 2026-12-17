@@ -5,7 +5,7 @@ import { createAutomationToolDefinitions } from '../mcp/orchestrator-automation-
 import { AutomationStore } from './automation-store';
 import { createAutomationToolImplementations } from './automation-tool-impl';
 import { getAutomationEvents, resetAutomationEventsForTesting } from './automation-events';
-import { enforceAutomationAuthority, type AutomationCallerAuthority } from './automation-agent-authority';
+import { enforceAutomationAuthority, LINEAR_SESSION_NO_SCHEDULED_JOBS, type AutomationCallerAuthority } from './automation-agent-authority';
 import type { AutomationAttachmentService } from './automation-attachment-service';
 import type { CreateAutomationInput } from '../../shared/types/automation.types';
 import { useSqliteTemplate } from '../db/sqlite-template.test-helpers';
@@ -181,7 +181,7 @@ describe('authenticated automation execution transitions', () => {
     await expect(postpone({ id: job.id, untilIso: new Date(NOW + 60_000).toISOString() })).rejects.toThrow(/works on a Linear ticket/);
     expect(await store.get(job.id)).toEqual(job);
     expect(() => enforceAutomationAuthority({ prompt: 'New job', workingDirectory: '/repo' }, caller))
-      .toThrow("This session works on a Linear ticket, so it can't create or change scheduled jobs");
+      .toThrow(LINEAR_SESSION_NO_SCHEDULED_JOBS);
   });
 
   it('leaves human reactivation and schedule updates unrestricted', async () => {

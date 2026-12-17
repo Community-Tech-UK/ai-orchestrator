@@ -11,6 +11,8 @@ export interface AutomationCallerAuthority {
   yoloMode: boolean;
   metadata?: Record<string, unknown>;
 }
+/** Said to a session working on a Linear ticket that tries to create or change a scheduled job, by either route. */
+export const LINEAR_SESSION_NO_SCHEDULED_JOBS = 'This session works on a Linear ticket, so it can\'t create or change scheduled jobs: their sessions have Linear\'s tools.';
 const EFFORTS: AutomationReasoningEffort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'workflow'];
 const TIERS = { fast: 0, balanced: 1, powerful: 2 };
 
@@ -23,7 +25,7 @@ export function enforceAutomationAuthority(action: AutomationAction, caller: Aut
   // A scheduled job's sessions keep Linear's tools, so a session working on a Linear ticket may not write one
   // (`linear-run-session.ts`).
   if (isLinearRunSession(caller.metadata)) {
-    throw new Error('This session works on a Linear ticket, so it can\'t create or change scheduled jobs: their sessions have Linear\'s tools.');
+    throw new Error(LINEAR_SESSION_NO_SCHEDULED_JOBS);
   }
   if (action.yoloMode && !caller.yoloMode) refuse('auto-approval');
   const ceilingEffort = caller.reasoningEffort ?? getDefaultReasoningEffort(caller.provider, caller.currentModel);

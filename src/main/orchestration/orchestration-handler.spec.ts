@@ -57,6 +57,8 @@ vi.mock('../session/session-admission-service', () => ({
 import { OrchestrationHandler } from './orchestration-handler';
 import { CLAUDE_MODELS } from '../../shared/types/provider.types';
 import { OrchestrationMessageFormatter } from '../instance/orchestration/orchestration-message-formatter';
+import { LINEAR_SESSION_NO_SCHEDULED_JOBS } from '../automations/automation-agent-authority';
+import { _resetLinearRunScopingForTesting, setInstanceLinearRun } from '../instance/lifecycle/linear-run-session-scoping';
 
 function commandBlock(command: Record<string, unknown>): string {
   return [
@@ -584,8 +586,26 @@ describe('OrchestrationHandler marker create_automation guards (8b item 9, 8f)',
   }
 
   beforeEach(() => {
+    _resetLinearRunScopingForTesting();
     automationMocks.createAutomationWithScheduling.mockReset();
     automationMocks.createAutomationWithScheduling.mockResolvedValue({ id: 'automation-g', name: 'Mail check' });
+  });
+
+  it('refuses a session working on a Linear ticket with the sentence the MCP route gives, and creates nothing', { timeout: 30_000 }, async () => {
+    setInstanceLinearRun('i-guard', true);
+    const { injected, failure } = await run({ automation: baseAutomation });
+
+    expect(failure).toEqual({ error: LINEAR_SESSION_NO_SCHEDULED_JOBS });
+    expect(injected.some((item) => item.includes('Saved automation'))).toBe(false);
+    expect(automationMocks.createAutomationWithScheduling).not.toHaveBeenCalled();
+  });
+
+  it('still creates the job for a session that is not working on a Linear ticket', { timeout: 30_000 }, async () => {
+    setInstanceLinearRun('another-session', true);
+    const { injected } = await run({ automation: baseAutomation });
+
+    expect(automationMocks.createAutomationWithScheduling).toHaveBeenCalledTimes(1);
+    expect(injected.some((item) => item.includes('Saved automation'))).toBe(true);
   });
 
   it('refuses a marker create_automation carrying preCheck and creates nothing', { timeout: 30_000 }, async () => {

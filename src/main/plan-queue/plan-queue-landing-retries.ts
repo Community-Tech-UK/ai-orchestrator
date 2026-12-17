@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { gitExec } from '../workspace/git/git-exec';
 import { mergeInProgress } from './plan-queue-git';
 import { NOT_RUN_RETRY_MS } from './plan-queue-gate-receipts';
+import { isSpareTimeRun } from '../../shared/utils/spare-time-run';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import type { PlanQueueItem } from './plan-queue.types';
 
@@ -61,6 +62,8 @@ export class PlanQueueLandingRetries {
         if ((this.lookAt.get(item.id) ?? 0) > now) continue;
         this.lookAt.set(item.id, now + (waitingForTestMachine(item) ? NOT_RUN_RETRY_MS : HOUR));
         try {
+          // A spare-time job's ticket is back with Linear once it is set aside; the way on is a new approval there.
+          if (isSpareTimeRun(this.host.getRun(item.runId))) continue;
           if (!await this.due(item, now)) continue;
           await this.retry(item.id);
           started += 1;
