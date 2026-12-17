@@ -281,6 +281,13 @@ describe('live-test Claude stand-in', () => {
     writeFileSync(join(outside, 'claude'), '#!/bin/sh\n', { mode: 0o700 });
     symlinkSync(outside, dir);
     expect(() => resolveLiveTestClaudeStandIn()).toThrow(/inside its profile/);
+    // A link to a sibling folder in the same profile is also refused: the file must sit in the overrides folder itself.
+    rmSync(dir);
+    const sibling = join(f.data, 'different-folder');
+    mkdirSync(sibling);
+    writeFileSync(join(sibling, 'claude'), '#!/bin/sh\n', { mode: 0o700 });
+    symlinkSync(sibling, dir);
+    expect(() => resolveLiveTestClaudeStandIn()).toThrow(/inside its profile/);
   });
 });
 

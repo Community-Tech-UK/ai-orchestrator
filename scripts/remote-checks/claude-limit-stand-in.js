@@ -24,6 +24,16 @@
  * not variables set by the launcher, because Harness on Windows runs a `.cmd` launcher's script directly and never
  * runs the launcher's other lines.
  *
+ * Quick ask (the side question a resident session answers without writing to its conversation): with `"sideQuestion":
+ * "synthetic" | "refusal-fallback" | "answer"` in that same file the stand-in answers a `control_request` of subtype
+ * `side_question` with the reply shape Claude Code 2.1.303 sends for it, so Harness's own adapter, control channel, Quick ask
+ * service and panel handle it: `synthetic` is the CLI's "(No answer available ...)" placeholder flagged `synthetic`,
+ * `refusal-fallback` is a real answer from a second model after the first declined (it names both), `answer` is a plain
+ * answer. The file is read again for every side question, so one session can show each shape in turn. The reply text is
+ * fixed here and nothing the asker typed is kept or logged. Without the setting a side question is not answered, as before;
+ * any other value ends the process with an error instead of quietly choosing a reply. Needs `"mode":"work"` for the session
+ * to have an answer on record, which Quick ask requires before it will ask.
+ *
  * With `{"mode":"effort-mismatch"}` it is a resident Claude whose effort switch is acknowledged but never applied (the
  * known mismatch the app's in-place switch must fall back from): each user message is answered with a line of text and a
  * success result, `interrupt`, `set_model` and `apply_flag_settings` control requests succeed, and `get_settings` reports
@@ -73,7 +83,24 @@ const readSettings = () => {
     throw error;
   }
 };
+/** The `response` data of a `side_question` reply (Claude Code 2.1.303); fixed text, never built from the question. */
+const sideQuestionData = mode => {
+  switch (mode) {
+    case 'synthetic':
+      return { response: '(No answer available: the live-test stand-in has no model.)', synthetic: true };
+    case 'refusal-fallback':
+      return {
+        response: 'Stand-in answer from the fallback model.', synthetic: false,
+        refusal_fallback: { original_model: 'live-test-original-model', fallback_model: 'live-test-fallback-model', content: 'Stand-in answer from the fallback model.' },
+      };
+    case 'answer':
+      return { response: 'Stand-in answer.', synthetic: false };
+    default:
+      throw new Error(`claude stand-in: sideQuestion must be "synthetic", "refusal-fallback" or "answer", not ${JSON.stringify(mode)}`);
+  }
+};
 const settings = readSettings();
+if (settings.sideQuestion !== undefined) sideQuestionData(settings.sideQuestion);
 const MODES = ['limit', 'work', 'effort-mismatch'];
 const mode = settings.mode ?? 'limit';
 if (!MODES.includes(mode)) {
@@ -127,6 +154,13 @@ lines.on('line', line => {
   let message;
   try { message = JSON.parse(line); } catch { return; }
   if (mismatch && message.type === 'control_request') { answerControl(message); return; }
+  if (message.type === 'control_request' && message.request && message.request.subtype === 'side_question') {
+    const shape = readSettings().sideQuestion;
+    if (shape === undefined) return;
+    send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: sideQuestionData(shape) } });
+    log('side-question', { shape });
+    return;
+  }
   if (message.type !== 'user') return;
   if (!initialised) {
     initialised = true;

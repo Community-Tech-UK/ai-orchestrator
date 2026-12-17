@@ -159,7 +159,8 @@ export function resolveLiveTestBwStandIn(): string | null {
 
 function resolveStandIn(fileName: string, label: string): string | null {
   if (!context) return null;
-  const file = join(context.dataPath, LIVE_TEST_OVERRIDES_DIR, fileName);
+  const overridesDir = join(context.dataPath, LIVE_TEST_OVERRIDES_DIR);
+  const file = join(overridesDir, fileName);
   if (!lstatOrNull(file)) return null;
   // The profile must still be the one this process was started for.
   const marker = JSON.parse(readFileSync(join(context.dataPath, '.aio-livetest-profile.json'), 'utf8')) as Partial<HarnessLiveTestContext>;
@@ -172,7 +173,8 @@ function resolveStandIn(fileName: string, label: string): string | null {
   }
   accessSync(file, constants.X_OK);
   const real = realpathSync(file);
-  if (!contains(context.dataPath, real)) throw new Error(`Live-test ${label} stand-in must live inside its profile`);
+  // Inside the overrides folder itself, not merely the profile: a folder link to a sibling would pass a profile-wide check.
+  if (!contains(overridesDir, real)) throw new Error(`Live-test ${label} stand-in must live inside its profile's ${LIVE_TEST_OVERRIDES_DIR} folder`);
   return real;
 }
 

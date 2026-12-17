@@ -96,6 +96,97 @@ describe('the Claude stand-in', () => {
     expect(lines.map(line => line.type)).toEqual(['system', 'result']);
   });
 
+  describe('side questions (Quick ask)', () => {
+    const SIDE_QUESTION = `${JSON.stringify({ type: 'control_request', request_id: 'ctl_1', request: { subtype: 'side_question', question: 'secret question text' } })}\n`;
+    const work = (extra = ''): string => `{"mode":"work","workSeconds":0${extra}}`;
+    const replies = (stdout: string) => stdout.trim().split('\n').map(line => JSON.parse(line)).filter(line => line.type === 'control_response');
+
+    it('answers a synthetic reply with the CLI placeholder flagged synthetic, on the wire shape Harness reads', () => {
+      const result = run(['-p'], USER_MESSAGE + SIDE_QUESTION, installedWith(work(',"sideQuestion":"synthetic"')));
+      expect(replies(result.stdout)).toEqual([{
+        type: 'control_response',
+        response: { subtype: 'success', request_id: 'ctl_1', response: { response: expect.stringMatching(/^\(No answer available/), synthetic: true } },
+      }]);
+    });
+
+    it('answers a refusal fallback that names both models', () => {
+      const result = run(['-p'], USER_MESSAGE + SIDE_QUESTION, installedWith(work(',"sideQuestion":"refusal-fallback"')));
+      const [reply] = replies(result.stdout);
+      expect(reply.response.response).toMatchObject({
+        synthetic: false,
+        refusal_fallback: { original_model: 'live-test-original-model', fallback_model: 'live-test-fallback-model' },
+      });
+      expect(reply.response.response.response).toEqual(expect.any(String));
+    });
+
+    it('answers plainly, and never echoes the question', () => {
+      const result = run(['-p'], USER_MESSAGE + SIDE_QUESTION, installedWith(work(',"sideQuestion":"answer"')));
+      const [reply] = replies(result.stdout);
+      expect(reply.response.response).toEqual({ response: 'Stand-in answer.', synthetic: false });
+      expect(result.stdout).not.toContain('secret question text');
+    });
+
+    it('reads the setting again for every question, so one session can show each shape', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'claude-stand-in-'));
+      dirs.push(dir);
+      const script = join(dir, 'claude-stand-in.js');
+      copyFileSync(STAND_IN, script);
+      const settings = join(dir, 'claude-stand-in.json');
+      writeFileSync(settings, work(',"sideQuestion":"synthetic"'));
+      const child = spawnSync(process.execPath, ['-e', `
+        const { spawn } = require('node:child_process');
+        const fs = require('node:fs');
+        const child = spawn(process.execPath, [${JSON.stringify(script)}, '-p']);
+        let out = '';
+        let pending = '';
+        const ask = id => child.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request: { subtype: 'side_question', question: 'q' } }) + '\\n');
+        // Rewrite the settings only once reply a is out, and end input only once reply b is,
+        // so a slow start cannot let both questions see the same setting.
+        child.stdout.on('data', chunk => {
+          out += chunk;
+          pending += chunk;
+          const lines = pending.split('\\n');
+          pending = lines.pop();
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const message = JSON.parse(line);
+            if (message.type !== 'control_response') continue;
+            if (message.response.request_id === 'a') {
+              fs.writeFileSync(${JSON.stringify(settings)}, ${JSON.stringify(work(',"sideQuestion":"refusal-fallback"'))});
+              ask('b');
+            } else if (message.response.request_id === 'b') {
+              child.stdin.end();
+            }
+          }
+        });
+        child.stdin.write(${JSON.stringify(USER_MESSAGE)});
+        ask('a');
+        child.on('close', () => { process.stdout.write(out); });
+      `], { encoding: 'utf8', timeout: 20_000 });
+      const shapes = replies(child.stdout).map(reply => ({ id: reply.response.request_id, synthetic: reply.response.response.synthetic, fallback: 'refusal_fallback' in reply.response.response }));
+      expect(shapes).toEqual([{ id: 'a', synthetic: true, fallback: false }, { id: 'b', synthetic: false, fallback: true }]);
+    });
+
+    it('does not answer a side question when the settings do not ask for one, as before', () => {
+      const result = run(['-p'], USER_MESSAGE + SIDE_QUESTION, installedWith(work()));
+      expect(replies(result.stdout)).toEqual([]);
+      expect(result.status).toBe(0);
+    });
+
+    it('leaves other control requests alone', () => {
+      const other = `${JSON.stringify({ type: 'control_request', request_id: 'ctl_2', request: { subtype: 'get_context_usage' } })}\n`;
+      const result = run(['-p'], USER_MESSAGE + other, installedWith(work(',"sideQuestion":"synthetic"')));
+      expect(replies(result.stdout)).toEqual([]);
+    });
+
+    it('refuses an unknown value at start, instead of choosing a reply', () => {
+      const atStart = run(['-p'], USER_MESSAGE, installedWith(work(',"sideQuestion":"nonsense"')));
+      expect(atStart.status).not.toBe(0);
+      expect(atStart.stderr).toContain('sideQuestion must be');
+      expect(atStart.stdout).toBe('');
+    });
+  });
+
   it('refuses an unknown mode instead of quietly reporting the limit', () => {
     const result = run(['-p'], USER_MESSAGE, installedWith('{"mode":"effort-mismach"}'));
     expect(result.status).toBe(2);
