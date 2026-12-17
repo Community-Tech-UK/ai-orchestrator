@@ -1,6 +1,6 @@
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../logging/logger', () => ({
@@ -8,6 +8,8 @@ vi.mock('../../logging/logger', () => ({
 }));
 
 import { initializeHarnessLiveTest, LIVE_TEST_OVERRIDES_DIR } from '../../app/live-test-context';
+import type { Instance } from '../../../shared/types/instance.types';
+import { tryLiveClaudeSwitch } from '../../instance/lifecycle/runtime-live-switch';
 import { ClaudeCliAdapter } from './claude-cli-adapter';
 
 const STAND_IN = resolve(__dirname, '../../../../scripts/remote-checks/claude-limit-stand-in.js');
@@ -68,6 +70,64 @@ describe('Claude limit stand-in', () => {
     const events = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line).event);
     expect(events).toEqual(expect.arrayContaining(['start', 'limit-reported']));
   }, 30_000);
+
+  describe('effort-mismatch mode', () => {
+    const readLog = (file: string) => readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+
+    /** A resident adapter on the owned stand-in whose effort switch is acknowledged and never applied. */
+    async function mismatchedAdapter() {
+      const { root, installed } = ownedProfile();
+      writeFileSync(join(dirname(installed), 'claude-stand-in.json'), '{"mode":"effort-mismatch"}');
+      const log = join(root, 'stand-in.log');
+      const adapter = new ClaudeCliAdapter({ residentClaude: true, workingDirectory: root, reasoningEffort: 'high', env: { AIO_STAND_IN_LOG: log } });
+      await adapter.spawn();
+      await adapter.sendInput('hello');
+      await vi.waitFor(() => expect(readLog(log).map(event => event.event)).toContain('answered'), { timeout: 15_000 });
+      return { adapter, log, root };
+    }
+
+    it('makes the real adapter refuse an effort switch it can see did not apply, and keep its own effort', async () => {
+      const { adapter, log } = await mismatchedAdapter();
+      try {
+        expect(adapter.getAdapterCapabilities().residentSession).toBe(true);
+        const pidBefore = adapter.getPid();
+        const result = await adapter.applyLiveRuntime({ effort: 'low' });
+        expect(result).toEqual({ ok: false, reason: 'the CLI reports effort high after switching to low' });
+        // Nothing was committed: a later respawn keeps asking for the effort the session really has.
+        expect((adapter as unknown as { spawnOptions: { reasoningEffort?: string } }).spawnOptions.reasoningEffort).toBe('high');
+        expect(adapter.getPid()).toBe(pidBefore);
+
+        const events = readLog(log);
+        expect(events.map(event => event.event)).toEqual(['start', 'answered', 'effort-requested', 'settings-read']);
+        expect(events[0]).toMatchObject({ pid: pidBefore, startedEffort: 'high' });
+        expect(events[2]).toMatchObject({ requested: 'low', applied: 'high' });
+      } finally {
+        await adapter.terminate(true).catch(() => undefined);
+      }
+    }, 30_000);
+
+    it('sends the reconciler to the restart-with-summary path: no in-place notice and the instance is untouched', async () => {
+      const { adapter } = await mismatchedAdapter();
+      const instance = { id: 'inst-1', provider: 'claude', currentModel: 'claude-sonnet-4-6', reasoningEffort: 'high', executionLocation: { type: 'local' },
+        contextUsage: { used: 50_000, total: 200_000, percentage: 25, occupancyReported: true, occupancyIsAggregate: false } } as unknown as Instance;
+      const owner = { assertCurrent: vi.fn(), emitSystemNotice: vi.fn(), queueUpdate: vi.fn(), emitRuntimeChanged: vi.fn() };
+      try {
+        const switched = await tryLiveClaudeSwitch({
+          diff: { providerChanged: false, modelChanged: false, reasoningChanged: true, runtimeTargetChanged: false, yoloModeChanged: false,
+            copilotAccountChanged: false, accountProfileChanged: false, hasChanges: true },
+          desired: { provider: 'claude', reasoningEffort: 'low' },
+          instance, adapter, oldModel: 'claude-sonnet-4-6', oldReasoningEffort: 'high', ...owner,
+        });
+        expect(switched).toBe(false);
+        expect(instance.reasoningEffort).toBe('high');
+        expect(owner.emitSystemNotice).not.toHaveBeenCalled();
+        expect(owner.queueUpdate).not.toHaveBeenCalled();
+        expect(owner.emitRuntimeChanged).not.toHaveBeenCalled();
+      } finally {
+        await adapter.terminate(true).catch(() => undefined);
+      }
+    }, 30_000);
+  });
 
   it('does not replace the real command outside a live test', () => {
     expect(new ClaudeCliAdapter().getConfig().command).toBe('claude');

@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ISOLATED_WORKER_CLI_DIR_ENV } from '../../src/main/cli/cli-environment';
 import { ProviderAccountBindingService } from '../../src/main/providers/account-pool/provider-account-binding-service';
@@ -94,6 +94,67 @@ describe('the Claude stand-in', () => {
     const result = run(['-p'], USER_MESSAGE, installedWith('{"mode":"work","workSeconds":0,"emptyReply":true}'));
     const lines = result.stdout.trim().split('\n').map(line => JSON.parse(line));
     expect(lines.map(line => line.type)).toEqual(['system', 'result']);
+  });
+
+  it('refuses an unknown mode instead of quietly reporting the limit', () => {
+    const result = run(['-p'], USER_MESSAGE, installedWith('{"mode":"effort-mismach"}'));
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('unknown mode "effort-mismach"');
+  });
+
+  describe('effort-mismatch mode', () => {
+    const control = (id: string, request: Record<string, unknown>) => `${JSON.stringify({ type: 'control_request', request_id: id, request })}\n`;
+    const replies = (stdout: string) => stdout.trim().split('\n').map(line => JSON.parse(line));
+    const readLog = (script: string) => readFileSync(join(dirname(script), 'claude-stand-in.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+
+    it('acknowledges an effort switch, keeps reporting the effort it started with, and logs both for the probe', () => {
+      const script = installedWith('{"mode":"effort-mismatch"}');
+      const input = USER_MESSAGE
+        + control('a', { subtype: 'apply_flag_settings', settings: { effortLevel: 'low' } })
+        + control('b', { subtype: 'get_settings' })
+        + control('c', { subtype: 'set_model', model: 'claude-opus-4-8' })
+        + control('d', { subtype: 'get_settings' })
+        + control('e', { subtype: 'interrupt' });
+      const result = run(['-p', '--session-id', 'sess-1', '--effort', 'high'], input, script);
+      expect(result.status).toBe(0);
+      const lines = replies(result.stdout);
+      expect(lines.map(line => line.type)).toEqual(['system', 'assistant', 'result', 'control_response', 'control_response', 'control_response', 'control_response', 'control_response']);
+      expect(lines[2]).toMatchObject({ subtype: 'success', is_error: false, session_id: 'sess-1' });
+      expect(lines.slice(3).map(line => line.response.request_id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+      expect(lines[3].response).toEqual({ subtype: 'success', request_id: 'a' });
+      // The effort asked for never shows; the model switch does.
+      expect(lines[4].response.response).toEqual({ applied: { model: 'live-test-stand-in', effort: 'high' } });
+      expect(lines[6].response.response).toEqual({ applied: { model: 'claude-opus-4-8', effort: 'high' } });
+
+      const events = readLog(script);
+      expect(events.map(event => event.event)).toEqual(['start', 'answered', 'effort-requested', 'settings-read', 'settings-read', 'exit']);
+      expect(events[0]).toMatchObject({ sessionId: 'sess-1', startedEffort: 'high', pid: expect.any(Number) });
+      expect(events[2]).toMatchObject({ requested: 'low', applied: 'high' });
+      expect(events[3]).toMatchObject({ sessionId: 'sess-1', appliedEffort: 'high' });
+    });
+
+    it('reports no effort when it was started without one, and refuses a control request it does not know', () => {
+      const script = installedWith('{"mode":"effort-mismatch"}');
+      const result = run(['-p'], control('a', { subtype: 'get_settings' }) + control('b', { subtype: 'rewind_files' }), script);
+      const [settings, refused] = replies(result.stdout);
+      expect(settings.response.response).toEqual({ applied: { model: 'live-test-stand-in' } });
+      expect(refused.response).toMatchObject({ subtype: 'error', request_id: 'b', error: expect.stringContaining('rewind_files') });
+      expect(readLog(script).map(event => event.event)).toEqual(['start', 'settings-read', 'control-refused', 'exit']);
+    });
+
+    it('lets AIO_STAND_IN_LOG choose the log, and writes nothing beside the script then', () => {
+      const script = installedWith('{"mode":"effort-mismatch"}');
+      const log = join(dirname(script), 'chosen.log');
+      spawnSync(process.execPath, [script, '-p'], { encoding: 'utf8', input: USER_MESSAGE, env: { ...process.env, AIO_STAND_IN_LOG: log } });
+      expect(readFileSync(log, 'utf8')).toContain('"event":"answered"');
+      expect(existsSync(join(dirname(script), 'claude-stand-in.log'))).toBe(false);
+    });
+
+    it('answers control requests with nothing in the other modes', () => {
+      const result = run(['-p'], control('a', { subtype: 'get_settings' }), installedWith('{"mode":"work","workSeconds":0}'));
+      expect(result.stdout).toBe('');
+    });
   });
 
   it('fails loudly on a broken settings file instead of quietly reporting the limit', () => {

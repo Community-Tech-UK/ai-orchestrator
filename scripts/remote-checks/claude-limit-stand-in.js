@@ -23,6 +23,16 @@
  * text at all, as a provider's empty reply does. Nothing is changed in any folder. The settings are a file,
  * not variables set by the launcher, because Harness on Windows runs a `.cmd` launcher's script directly and never
  * runs the launcher's other lines.
+ *
+ * With `{"mode":"effort-mismatch"}` it is a resident Claude whose effort switch is acknowledged but never applied (the
+ * known mismatch the app's in-place switch must fall back from): each user message is answered with a line of text and a
+ * success result, `interrupt`, `set_model` and `apply_flag_settings` control requests succeed, and `get_settings` reports
+ * the effort this process was started with (its `--effort` flag, or none) however many `apply_flag_settings` asked for
+ * another. Any other control request is refused. Unlike the other modes it logs by default, to `claude-stand-in.log`
+ * beside this script (AIO_STAND_IN_LOG still wins): `start` (pid, session id, `--effort`), `effort-requested`,
+ * `settings-read` (pid, session id, applied effort) and `exit`, which is the process identity and applied effort before
+ * and after a switch. It changes no Claude setting or hook anywhere. A mode other than `limit`, `work` or
+ * `effort-mismatch` is refused rather than treated as `limit`.
  */
 
 const fs = require('node:fs');
@@ -31,8 +41,9 @@ const readline = require('node:readline');
 const { randomUUID } = require('node:crypto');
 
 const args = process.argv.slice(2);
+let logFile = process.env.AIO_STAND_IN_LOG;
 const log = (event, detail = {}) => {
-  const file = process.env.AIO_STAND_IN_LOG;
+  const file = logFile;
   if (file) fs.appendFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), event, pid: process.pid, ...detail })}\n`);
 };
 
@@ -63,7 +74,15 @@ const readSettings = () => {
   }
 };
 const settings = readSettings();
-const works = settings.mode === 'work';
+const MODES = ['limit', 'work', 'effort-mismatch'];
+const mode = settings.mode ?? 'limit';
+if (!MODES.includes(mode)) {
+  process.stderr.write(`claude-stand-in.json: unknown mode ${JSON.stringify(mode)}; expected one of ${MODES.join(', ')}\n`);
+  process.exit(2);
+}
+const works = mode === 'work';
+const mismatch = mode === 'effort-mismatch';
+if (mismatch) logFile ??= path.join(__dirname, 'claude-stand-in.log');
 const seconds = typeof settings.workSeconds === 'number' ? settings.workSeconds : Number.NaN;
 const workMs = (Number.isFinite(seconds) && seconds >= 0 ? seconds : 30) * 1000;
 const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -75,15 +94,53 @@ const exitWhenIdle = () => {
   if (inputClosed && working === 0) { log('exit'); process.exit(0); }
 };
 
-log('start', { sessionId, args: args.filter(arg => arg.startsWith('--')) });
+// The effort this process was started with is the only one it will ever report (effort-mismatch mode).
+const startedEffort = flagValue('--effort');
+let appliedModel = (mismatch && flagValue('--model')) || 'live-test-stand-in';
+
+log('start', { sessionId, args: args.filter(arg => arg.startsWith('--')), ...(mismatch ? { startedEffort: startedEffort ?? null } : {}) });
 const lines = readline.createInterface({ input: process.stdin });
+
+/** The resident control protocol of effort-mismatch mode: every effort request is acknowledged and none applied. */
+const answerControl = message => {
+  const id = message.request_id;
+  const subtype = message.request?.subtype;
+  const reply = response => send({ type: 'control_response', response: { subtype: 'success', request_id: id, ...(response ? { response } : {}) } });
+  if (subtype === 'interrupt') return reply();
+  if (subtype === 'set_model') {
+    if (typeof message.request.model === 'string') appliedModel = message.request.model;
+    return reply();
+  }
+  if (subtype === 'apply_flag_settings') {
+    log('effort-requested', { requested: message.request.settings?.effortLevel ?? null, applied: startedEffort ?? null });
+    return reply();
+  }
+  if (subtype === 'get_settings') {
+    log('settings-read', { sessionId, appliedEffort: startedEffort ?? null });
+    return reply({ applied: { model: appliedModel, ...(startedEffort ? { effort: startedEffort } : {}) } });
+  }
+  log('control-refused', { subtype: String(subtype) });
+  return send({ type: 'control_response', response: { subtype: 'error', request_id: id, error: `The stand-in does not answer ${String(subtype)}` } });
+};
+
 lines.on('line', line => {
   let message;
   try { message = JSON.parse(line); } catch { return; }
+  if (mismatch && message.type === 'control_request') { answerControl(message); return; }
   if (message.type !== 'user') return;
   if (!initialised) {
     initialised = true;
-    send({ type: 'system', subtype: 'init', session_id: sessionId, claude_code_version: '2.1.999', model: 'live-test-stand-in', tools: [] });
+    send({ type: 'system', subtype: 'init', session_id: sessionId, claude_code_version: '2.1.999', model: appliedModel, tools: [] });
+  }
+  if (mismatch) {
+    const reply = 'Stand-in answered and changed nothing.';
+    send({ type: 'assistant', session_id: sessionId, message: { role: 'assistant', model: appliedModel, content: [{ type: 'text', text: reply }] } });
+    send({
+      type: 'result', subtype: 'success', is_error: false, session_id: sessionId, result: reply,
+      duration_ms: 1, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 },
+    });
+    log('answered');
+    return;
   }
   if (works) {
     working += 1;
