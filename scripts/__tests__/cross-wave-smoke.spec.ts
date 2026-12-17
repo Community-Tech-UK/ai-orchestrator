@@ -15,6 +15,9 @@ import { ChildDiagnosticBundleModalService } from '../../src/renderer/app/featur
 import { QuickActionDispatcherService } from '../../src/renderer/app/features/orchestration/quick-action-dispatcher.service';
 import { SessionPickerController } from '../../src/renderer/app/features/sessions/session-picker.controller';
 import { deriveVerdict } from '../../src/main/orchestration/verification-verdict-deriver';
+// Imported here, not inside its test: loading this module graph takes seconds on a busy computer,
+// and inside a test that time counts against the test's limit.
+import { OperatorArtifactExporter } from '../../src/main/diagnostics/operator-artifact-exporter';
 import type { AgentResponse, VerificationResult } from '../../src/shared/types/verification.types';
 import { VerificationVerdictReadyPayloadSchema } from '../../packages/contracts/src/schemas/verification.schemas';
 import { runHelperPauseExpirySmoke } from '../test-utils/helper-pause-expiry-smoke';
@@ -480,7 +483,6 @@ describe('Wave 7 cross-wave smoke', () => {
     );
 
     try {
-      const { OperatorArtifactExporter } = await import('../../src/main/diagnostics/operator-artifact-exporter');
       const exporter = new OperatorArtifactExporter();
       const result = await exporter.export({
         workingDirectory: homeRepo,
@@ -502,7 +504,7 @@ describe('Wave 7 cross-wave smoke', () => {
         process.env['ANTHROPIC_API_KEY'] = previousSecret;
       }
     }
-  }, 30_000);
+  });
 });
 
 registerVerificationCostSmoke();
