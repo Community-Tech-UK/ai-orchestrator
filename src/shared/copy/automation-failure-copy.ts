@@ -16,6 +16,12 @@ const FAILURE_COPY = {
   'Automation could not report its result': { text: 'The automation finished, but its report to Harness was refused.', next: 'Open the session to see what it found and why the report was refused.' },
   'Automation instance was removed': { text: 'The session was removed before the run finished.', next: 'Run the automation again when you are ready.' },
   'App restarted before automation run completed': { text: 'Harness restarted before the run finished.', next: 'Check the work already done before running the automation again.' },
+  'Interrupted by an app restart': { text: 'Harness restarted before the run finished.', next: 'Check the work already done before running the automation again.' },
+  'Stopped: token cap': { text: 'The run used more AI than its limit allows, so Harness stopped it.', next: 'Raise the limit on the Automations page, or give the job less to do.' },
+  'Previous automation run is still active': { text: 'The previous run was still going, so this one was skipped.' },
+  'Automation run was missed while the app was unavailable': { text: 'Harness was not running at the scheduled time, so this run was missed.' },
+  'Automation run was skipped by missed-run policy': { text: 'The scheduled time was missed, and this job is set to skip missed runs.' },
+  'The check could not run, so this run stopped.': { text: 'The check this job makes first could not run, so the run stopped.', next: 'Fix the check on the Automations page.' },
   [ACCOUNT_RESEND_FAILED]: { text: 'The job moved to another AI account, but it could not carry on there.', next: 'Open the session to see what was done.' },
 } satisfies Record<string, Omit<UserMessage, 'detail'>>;
 
@@ -34,11 +40,19 @@ const PROVIDER_LIMIT_COPY = {
   next: 'A repeating job runs again at its next scheduled time.',
 };
 
+/** Plain words for a stored error Harness recognises, otherwise null: the raw text can hold private content. */
+export function knownAutomationFailure(raw: string): Omit<UserMessage, 'detail'> | null {
+  if (raw.startsWith(ACCOUNT_RULES_REFUSED_PREFIX)) return { text: raw.slice(ACCOUNT_RULES_REFUSED_PREFIX.length) };
+  if (isProviderLimitRunError(raw)) return PROVIDER_LIMIT_COPY;
+  const minutes = /^Stopped after (\d+) minutes$/.exec(raw)?.[1];
+  if (minutes) return { text: `The run reached its ${minutes}-minute limit, so Harness stopped it.` };
+  if (/^Checked at [^\n]{1,20}: nothing changed, so the AI was not started\.$/.test(raw)) return { text: raw };
+  if (/^Instance exited with (?:code|signal) \w+$/.test(raw)) return { text: 'The AI tool closed unexpectedly before the run finished.' };
+  return Object.hasOwn(FAILURE_COPY, raw) ? FAILURE_COPY[raw as keyof typeof FAILURE_COPY] : null;
+}
+
 export function presentAutomationFailure(raw: string): UserMessage {
-  if (raw.startsWith(ACCOUNT_RULES_REFUSED_PREFIX)) return { text: raw.slice(ACCOUNT_RULES_REFUSED_PREFIX.length), detail: raw };
-  if (isProviderLimitRunError(raw)) return { ...PROVIDER_LIMIT_COPY, detail: raw };
-  const copy = Object.hasOwn(FAILURE_COPY, raw) ? FAILURE_COPY[raw as keyof typeof FAILURE_COPY] : undefined;
-  return { ...(copy ?? { text: 'Something went wrong.' }), detail: raw };
+  return { ...(knownAutomationFailure(raw) ?? { text: 'Something went wrong.' }), detail: raw };
 }
 
 const RUN_STATUS_COPY: Record<AutomationRunStatus, string> = {

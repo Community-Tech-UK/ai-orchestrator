@@ -86,6 +86,11 @@ and has a two-minute run limit. Its account must remain signed in. To stop it, d
   peer probe. It does not diagnose the home base as down. One recovery email follows a previously reported outage.
 - A job becoming disabled, a failed or skipped last run, a paused run, `needs_attention`, a run past its saved deadline,
   or a next appointment at least 30 minutes late generates an alert. A job disabled at the first check is left alone.
+- A failed or skipped run is emailed with Harness's plain reason. An error Harness does not recognise is never quoted;
+  the email says to open the job instead.
+- `/api/claude-sign-ins-ending` lists the Claude accounts jobs may use whose sign-in ends soon (each lasts about 30 days).
+  One email per sign-in end date, about a week ahead, gives the command that renews them:
+  `renew-claude-sign-ins.py` on the home base. A home base that cannot answer this route still counts as reachable.
 - Repeated observations of one condition do not create more alerts. A later failed run creates a new alert.
   `monitor-state.json` stores an outbox before delivery. The sender must honor the alert's id to avoid duplicate email
   if the process stops after sending but before saving its acknowledgement. One queued message is sent per check.

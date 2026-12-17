@@ -1,9 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'http';
+import type { ClaudeSignInEnding } from '../../shared/claude-sign-in-end';
 import type { MobileDevice, MobileGatewayStatus } from '../../shared/types/mobile-gateway.types';
 import type { HomeBaseCodeReply } from '../home-base/home-base-control';
 import { issueHomeBaseCode } from '../home-base/home-base-pairing';
 import { getPhoneInvitations, homeBasePairingDeps } from '../home-base/home-base-runtime';
 import type { PhoneInvitations } from '../home-base/phone-invitations';
+import { getClaudeSignInsEndingForJobs } from '../providers/account-pool/claude-sign-in-end-notifier';
 import { MobileRouteError, sendJsonResponse } from './mobile-gateway-http-utils';
 import type { MobileDeviceRegistry } from './mobile-device-registry';
 
@@ -19,10 +21,13 @@ interface HomeBaseHandlerDeps {
   issuePhoneCode(operatorDeviceId: string): HomeBaseCodeReply;
   /** Main Harness side: invitations waiting for the owner's phone. */
   getInvitations(): PhoneInvitations;
+  /** Home base side: sign-ins the Windows checker warns about by email. */
+  getSignInsEnding(): ClaudeSignInEnding[];
 }
 
 /**
- * Owner-only routes that let Harnesses help each other pair, plus the phone's one-tap invitations.
+ * Owner-only routes that let Harnesses help each other pair, the phone's one-tap invitations, and the sign-ins the
+ * home-base checker warns about.
  * Everything here is reached only with a device token, so only an already-paired device can ask.
  */
 export class MobileGatewayHomeBaseHandlers {
@@ -52,6 +57,10 @@ export class MobileGatewayHomeBaseHandlers {
         throw new MobileRouteError('Only a paired Harness can ask for a pairing code.', 403);
       }
       sendJsonResponse(res, 200, this.run(() => this.deps.issuePhoneCode(device.deviceId)));
+      return true;
+    }
+    if (segments[1] === 'claude-sign-ins-ending' && segments.length === 2 && method === 'GET') {
+      sendJsonResponse(res, 200, this.deps.getSignInsEnding());
       return true;
     }
     if (segments[1] !== 'pairing-invitations') return false;
@@ -112,5 +121,6 @@ export function createMobileGatewayHomeBaseHandlers(source: {
       { role: 'phone', issuedBy: `paired Harness ${operatorDeviceId}` },
     ),
     getInvitations: getPhoneInvitations,
+    getSignInsEnding: getClaudeSignInsEndingForJobs,
   });
 }

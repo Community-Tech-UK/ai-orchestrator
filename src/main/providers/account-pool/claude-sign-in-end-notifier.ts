@@ -17,6 +17,7 @@ import {
   CLAUDE_SIGN_IN_ENDING_NOTIFICATION_KIND,
   claudeSignInEndingSoon,
   describeClaudeSignInEnd,
+  type ClaudeSignInEnding,
 } from '../../../shared/claude-sign-in-end';
 import type { AccountBindingStatus, ProviderAccountProfile } from '../../../shared/types/provider-account.types';
 import { getNotificationService, type NotificationInput } from '../../notifications/notification-service';
@@ -65,6 +66,19 @@ export class ClaudeSignInEndNotifier {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+
+  /**
+   * The added accounts scheduled jobs may use whose sign-in was ending soon at the last check. The computer's own
+   * `~/.claude` account is left out: the renewal script the warning email names does not touch it.
+   */
+  endingForJobs(): ClaudeSignInEnding[] {
+    const now = (this.deps.now ?? Date.now)();
+    return this.deps.listProfiles().flatMap((profile) => {
+      const latest = this.raised.get(profile.id)?.latest;
+      const end = profile.automationPolicy === 'allow-routed' && !profile.isLegacy ? claudeSignInEndingSoon(latest, now) : null;
+      return end ? [{ id: profile.id, label: profile.label, endsAt: end.latest, ends: describeClaudeSignInEnd(end, now) }] : [];
+    });
   }
 
   async check(): Promise<void> {
@@ -122,6 +136,11 @@ export function startClaudeSignInEndNotifier(): ClaudeSignInEndNotifier {
     instance.start();
   }
   return instance;
+}
+
+/** Empty until the hourly check has run once. */
+export function getClaudeSignInsEndingForJobs(): ClaudeSignInEnding[] {
+  return instance?.endingForJobs() ?? [];
 }
 
 export function _resetForTesting(): void {

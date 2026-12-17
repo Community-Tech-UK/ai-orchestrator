@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 const { requestJson, runMonitorCheck } = require('./monitor.js') as {
   requestJson(url: URL, options?: { token?: string; timeoutMs?: number }): Promise<unknown>;
   runMonitorCheck(configPath: string, deps: {
-    fetchJobs?: () => Promise<unknown>; probePeer: () => Promise<boolean>;
+    fetchJobs?: () => Promise<unknown>; fetchSignIns?: () => Promise<unknown>; probePeer: () => Promise<boolean>;
     notify?: (alert: { id: string; subject: string; text: string }) => Promise<void>; now?: () => number;
   }): Promise<{ pending: number; notified: number; gatewayReachable: boolean }>;
 };
@@ -45,6 +45,18 @@ describe('home-base monitor runtime', () => {
     expect(retried).toMatchObject({ pending: 0, notified: 1 });
     await runMonitorCheck(file, { ...deps, notify: async alert => { delivered.push(alert.id); } });
     expect(delivered).toHaveLength(1);
+  });
+
+  it('emails an ending sign-in, and still reads jobs from a home base without the sign-in list', async () => {
+    const { file } = config();
+    const delivered: string[] = [];
+    const deps = { fetchJobs: async () => [], probePeer: async () => true, now: () => 2000,
+      notify: async (alert: { subject: string }) => { delivered.push(alert.subject); } };
+    expect(await runMonitorCheck(file, { ...deps, fetchSignIns: async () => { throw new Error('HTTP 404'); } }))
+      .toMatchObject({ gatewayReachable: true, pending: 0, notified: 0 });
+    await runMonitorCheck(file, { ...deps,
+      fetchSignIns: async () => [{ id: 'it', label: 'ClaudeAdapt-IT', endsAt: 9000, ends: 'ends between 14 and 17 January' }] });
+    expect(delivered).toEqual(['Claude needs signing in again on the home base']);
   });
 
   it('lets a later alert through when an earlier delivery remains uncertain', async () => {

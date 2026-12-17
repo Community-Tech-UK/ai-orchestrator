@@ -7,7 +7,7 @@ const net = require('node:net');
 const http = require('node:http');
 const https = require('node:https');
 const { execFile } = require('node:child_process');
-const { initialMonitorState, evaluateMonitorCheck, validateGatewayUrl, validateJobs, acknowledgeAlert,
+const { initialMonitorState, evaluateMonitorCheck, validateGatewayUrl, validateJobs, validateSignIns, acknowledgeAlert,
   validateMonitorState } = require('./monitor-core');
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -161,9 +161,11 @@ async function runMonitorCheck(file, deps = {}) {
   try {
     const statePath = path.join(config.directory, 'monitor-state.json');
     let state = fs.existsSync(statePath) ? validateMonitorState(readPrivateJson(statePath)) : initialMonitorState();
+    const read = async route => requestJson(new URL(route, config.gatewayUrl), { token: readDeviceToken(config) });
     const observations = await Promise.allSettled([
-      (deps.fetchJobs ?? (async () => requestJson(new URL('/api/automations', config.gatewayUrl), { token: readDeviceToken(config) })))(),
+      (deps.fetchJobs ?? (() => read('/api/automations')))(),
       (deps.probePeer ?? (() => probePeer(config.peer)))(),
+      (deps.fetchSignIns ?? (() => read('/api/claude-sign-ins-ending')))().then(validateSignIns),
     ]);
     let jobs;
     if (observations[0].status === 'fulfilled') {
@@ -171,7 +173,9 @@ async function runMonitorCheck(file, deps = {}) {
       catch { /* A wrong or older authenticated answer counts as a failed check. */ }
     }
     const peerReachable = observations[1].status === 'fulfilled' && observations[1].value === true;
-    state = evaluateMonitorCheck(state, { jobs, peerReachable }, (deps.now ?? Date.now)());
+    // Sign-in warnings are extra: a home base that cannot list them is still reachable.
+    const signIns = observations[2].status === 'fulfilled' ? observations[2].value : undefined;
+    state = evaluateMonitorCheck(state, { jobs, peerReachable, signIns }, (deps.now ?? Date.now)());
     savePrivateJson(statePath, state);
     let notified = 0;
     let deliveryFailed = false;

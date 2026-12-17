@@ -27,6 +27,16 @@ export interface ClaudeSignInEnd {
   latest: number;
 }
 
+/** A Claude account scheduled jobs may use whose sign-in ends soon, as sent to the home-base checker. */
+export interface ClaudeSignInEnding {
+  id: string;
+  label: string;
+  /** The latest moment the sign-in can last. */
+  endsAt: number;
+  /** From `describeClaudeSignInEnd`. */
+  ends: string;
+}
+
 /** The end window when it is close enough to warn about, otherwise null. */
 export function claudeSignInEndingSoon(loginExpiresAt: number | undefined, now: number): ClaudeSignInEnd | null {
   if (loginExpiresAt === undefined || !Number.isFinite(loginExpiresAt)) return null;

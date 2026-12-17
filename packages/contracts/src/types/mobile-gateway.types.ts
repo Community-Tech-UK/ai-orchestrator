@@ -295,6 +295,7 @@ export interface MobileAutomationDto {
     paused?: boolean;
     /** Includes time spent paused; null until running or after completion. */
     deadlineAt?: number | null;
+    failureReason?: string | null; // Plain words for a failed or skipped run; null when the error is not recognised.
   } | null;
   provider: string | null;
   model: string | null;

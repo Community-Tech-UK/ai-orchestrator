@@ -5,6 +5,8 @@ import type {
   AutomationFireOutcome,
   AutomationRun,
 } from '../../shared/types/automation.types';
+import { RESTART_INTERRUPTION } from '../automations/automation-restart-retry';
+import { TOKEN_CAP_STOP_REASON } from '../automations/automation-run-limits';
 import { MobileGatewayAutomationHandlers } from './mobile-gateway-automation-handlers';
 
 function automation(overrides: Partial<Automation> = {}): Automation {
@@ -91,11 +93,29 @@ describe('MobileGatewayAutomationHandlers', () => {
       id: 'daily-review', name: 'Daily review',
       schedule: { type: 'cron', expression: '0 8 * * *', timezone: 'Europe/London' },
       enabled: true, nextRunAt: 20_000, maxRunMinutes: 90,
-      lastRun: { status: 'failed', at: 10_200, result: null, maxRunMinutes: null, paused: false, deadlineAt: null },
+      lastRun: { status: 'failed', at: 10_200, result: null, maxRunMinutes: null, paused: false, deadlineAt: null, failureReason: null },
       provider: 'codex', model: 'gpt-5.4',
     }]);
     expect(JSON.stringify(result)).not.toContain('PRIVATE');
     expect(JSON.stringify(result)).not.toContain('/repo');
+  });
+
+  it.each([
+    ['provider_limit: claude usage limit reached; it is expected to reset at 2026-12-20T16:00:00.000Z', 'failed', /usage limit/],
+    ['Failed to authenticate: this login reached its time limit and cannot be renewed. PRIVATE', 'failed', /signed out/],
+    [RESTART_INTERRUPTION, 'failed', /Harness restarted/],
+    [TOKEN_CAP_STOP_REASON, 'failed', /more AI than its limit/],
+    ['Stopped after 20 minutes PRIVATE', 'failed', null],
+    [`Account rules refused the run: ${'x'.repeat(900)}`, 'skipped', /^x{500}$/],
+    ['ENOENT /repo/private PRIVATE', 'failed', null],
+    ['provider_limit: earlier attempt', 'succeeded', null],
+  ] as const)('gives a plain reason only for an error it recognises: %s', async (error, status, reason) => {
+    const { handlers, listLatestRuns } = setup();
+    listLatestRuns.mockReturnValue(new Map([['daily-review', run({ error, status })]]));
+    const [item] = await handlers.list();
+    if (reason) expect(item.lastRun?.failureReason).toMatch(reason);
+    else expect(item.lastRun?.failureReason).toBeNull();
+    expect(JSON.stringify(item)).not.toContain('PRIVATE');
   });
 
   it('projects the reported result and effective job limit without exposing run content', async () => {

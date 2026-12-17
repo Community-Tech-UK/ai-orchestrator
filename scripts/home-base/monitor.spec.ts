@@ -5,18 +5,20 @@ const require = createRequire(import.meta.url);
 interface Job {
   id: string; name: string; enabled: boolean; nextRunAt: number | null; maxRunMinutes: number;
   lastRun: { status: string; at: number; result: { outcome: string; notify: boolean } | null;
-    maxRunMinutes: number | null; paused: boolean; deadlineAt: number | null } | null;
+    maxRunMinutes: number | null; paused: boolean; deadlineAt: number | null; failureReason?: string | null } | null;
 }
+interface SignIn { id: string; label: string; endsAt: number; ends: string }
 interface Alert { id: string; subject: string; text: string }
 interface State {
   version: 1; downSince: number | null; outageNotified: boolean;
   enabledById: Record<string, boolean>; activeAlerts: string[]; outbox: Alert[];
 }
-const { initialMonitorState, evaluateMonitorCheck, validateGatewayUrl, validateJobs, acknowledgeAlert } = require('./monitor-core.js') as {
+const { initialMonitorState, evaluateMonitorCheck, validateGatewayUrl, validateJobs, validateSignIns, acknowledgeAlert } = require('./monitor-core.js') as {
   initialMonitorState(): State;
-  evaluateMonitorCheck(state: State, observation: { jobs?: Job[]; peerReachable: boolean }, now: number): State;
+  evaluateMonitorCheck(state: State, observation: { jobs?: Job[]; signIns?: SignIn[]; peerReachable: boolean }, now: number): State;
   validateGatewayUrl(value: string): URL;
   validateJobs(value: unknown): Job[];
+  validateSignIns(value: unknown): SignIn[];
   acknowledgeAlert(state: State, id: string): State;
 };
 const MINUTE = 60_000;
@@ -61,6 +63,7 @@ describe('home-base monitor', () => {
   it.each([
     ['failed', job({ lastRun: lastRun({ status: 'failed' }) })],
     ['skipped', job({ lastRun: lastRun({ status: 'skipped' }) })],
+    ['paused and waiting for James', job({ lastRun: lastRun({ status: 'needs-attention' }) })],
     ['paused', job({ lastRun: lastRun({ status: 'running', paused: true }) })],
     ['needs attention', job({ lastRun: lastRun({ result: { outcome: 'needs_attention', notify: false } }) })],
     ['run limit', job({ lastRun: lastRun({ status: 'running', deadlineAt: 500 }) })],
@@ -106,6 +109,45 @@ describe('home-base monitor', () => {
     [job(), job()], [job({ lastRun: lastRun({ status: 'unexpected' }) })]].map(payload => ({ payload })))('rejects a wrong, old or incomplete authenticated response', ({ payload }) => {
     expect(() => validateJobs(payload)).toThrow();
   });
+  it('says why a run failed, and says so when the home base gave no reason', () => {
+    const text = (failureReason?: string | null) => evaluateMonitorCheck(initialMonitorState(),
+      { jobs: validateJobs([job({ lastRun: lastRun({ status: 'failed', failureReason }) })]), peerReachable: true }, 2000).outbox[0].text;
+    expect(text('The AI account reached\nits usage limit.')).toBe('Daily report: its last run failed. The AI account reached its usage limit.');
+    expect(text(null)).toContain('Harness has no plain reason');
+    expect(text()).toContain('Harness has no plain reason');
+  });
+
+  it('accepts a job that is paused for James instead of refusing the whole list', () => {
+    expect(validateJobs([job({ lastRun: lastRun({ status: 'needs-attention' }) })])).toHaveLength(1);
+  });
+
+  it('warns once per sign-in end date, through missing answers and restarts, and again for the next date', () => {
+    const DAY = 24 * 60 * MINUTE;
+    const signIn = (patch: Partial<SignIn> = {}): SignIn => ({ id: 'it', label: 'ClaudeAdapt-IT', endsAt: 10 * DAY,
+      ends: 'ends between 14 and 17 January', ...patch });
+    const check = (state: State, signIns: SignIn[] | undefined, now: number) =>
+      evaluateMonitorCheck(state, { jobs: [job({ nextRunAt: null })], signIns, peerReachable: true }, now);
+    let state = check(initialMonitorState(), [signIn(), signIn({ id: 'two', label: 'ClaudeAdapt' })], DAY);
+    expect(state.outbox).toHaveLength(1);
+    expect(state.outbox[0].text).toContain('ClaudeAdapt-IT: ends between 14 and 17 January.\nClaudeAdapt: ends');
+    expect(state.outbox[0].text).toContain('renew-claude-sign-ins.py');
+    state = acknowledgeAlert(state, state.outbox[0].id);
+    for (const [answer, day] of [[undefined, 2], [[], 3], [[signIn({ endsAt: 10 * DAY + 879 })], 4], [[signIn({ endsAt: 10 * DAY - 310 })], 5], [[signIn()], 11], [[], 12], [[signIn()], 13],
+      [[signIn()], 39], [[signIn()], 41], [[signIn()], 42], [[signIn()], 43]] as const) {
+      state = check(state, answer as SignIn[] | undefined, day * DAY);
+      expect(state.outbox).toEqual([]);
+    }
+    state = check(state, [signIn({ endsAt: 60 * DAY })], 50 * DAY);
+    expect(state.outbox).toHaveLength(1);
+    state = check(acknowledgeAlert(state, state.outbox[0].id), [], 95 * DAY);
+    expect(state.activeAlerts).toEqual([]);
+  });
+
+  it.each([{}, { error: 'Not found' }, [{ id: 'it' }], [{ id: 'it', label: 'x', endsAt: 'soon', ends: 'y' }]]
+    .map(payload => ({ payload })))('rejects a wrong sign-in list', ({ payload }) => {
+    expect(() => validateSignIns(payload)).toThrow();
+  });
+
   it('accepts empty lists and a complete safe projection from the intended build', () => {
     expect(validateJobs([])).toEqual([]);
     expect(validateJobs([job()])).toEqual([job()]);

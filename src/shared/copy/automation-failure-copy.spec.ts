@@ -13,6 +13,19 @@ describe('automation failure copy', () => {
     expect(copy.detail).toBe(raw);
     expect(renderUserMessage(copy)).not.toMatch(/Instance entered|unattended|superseded/);
   });
+  it.each([
+    ['Interrupted by an app restart', /Harness restarted/],
+    ['Stopped: token cap', /more AI than its limit/],
+    ['Stopped after 20 minutes', /reached its 20-minute limit/],
+    ['Previous automation run is still active', /previous run was still going/],
+    ['Automation run was missed while the app was unavailable', /not running at the scheduled time/],
+    ['Automation run was skipped by missed-run policy', /set to skip missed runs/],
+    ['The check could not run, so this run stopped.', /check this job makes first/],
+    ['Checked at 14:05: nothing changed, so the AI was not started.', /nothing changed/],
+    ['Instance exited with signal SIGKILL', /closed unexpectedly/],
+  ])('explains %s in plain words', (raw, words) => {
+    expect(presentAutomationFailure(raw)).toMatchObject({ text: expect.stringMatching(words), detail: raw });
+  });
   it('shows the account rules sentence as the run error, with the stored text kept in detail', () => {
     const sentence = 'No enabled Claude account is left for this session outside your never-use list. Remove one from that list on the Plan Queue page, or enable an account.';
     const copy = presentAutomationFailure(`${ACCOUNT_RULES_REFUSED_PREFIX}${sentence}`);

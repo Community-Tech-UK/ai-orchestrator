@@ -3,8 +3,14 @@
 const net = require('node:net');
 const { createHash } = require('node:crypto');
 const LATE_MS = 30 * 60_000;
-const RUN_STATUSES = new Set(['pending', 'running', 'succeeded', 'failed', 'skipped', 'cancelled']);
+const RUN_STATUSES = new Set(['pending', 'running', 'succeeded', 'failed', 'skipped', 'cancelled', 'needs-attention']);
 const RESULTS = new Set(['no_change', 'done', 'needs_attention']);
+const SIGN_IN_KEY = /^sign-in:(.+):(\d+)$/;
+const DAY_MS = 24 * 60 * 60_000;
+const SIGN_IN_MEMORY_MS = 30 * DAY_MS;
+const RENEW_COMMAND = "ssh -t ct-test-mac 'python3 ~/work/harness-home-base/scripts/home-base/renew-claude-sign-ins.py'";
+const oneLine = value => value.replace(/\s+/g, ' ');
+const shortText = value => typeof value === 'string' && value.length > 0 && value.length <= 500;
 const timestamp = value => Number.isSafeInteger(value) && value >= 0;
 const nullableTimestamp = value => value === null || timestamp(value);
 const limit = value => Number.isSafeInteger(value) && value > 0;
@@ -43,9 +49,19 @@ function validateJobs(value) {
     if (run === null) continue;
     if (!run || !RUN_STATUSES.has(run.status) || !timestamp(run.at) || typeof run.paused !== 'boolean'
       || !(run.maxRunMinutes === null || limit(run.maxRunMinutes)) || !nullableTimestamp(run.deadlineAt)
+      || !(run.failureReason === undefined || run.failureReason === null || shortText(run.failureReason))
       || !(run.result === null || (run.result && RESULTS.has(run.result.outcome) && typeof run.result.notify === 'boolean'))) {
       throw new Error('The authenticated last-run projection is invalid or from an older build');
     }
+  }
+  return value;
+}
+
+/** The Claude sign-ins about to run out. A home base built before this list existed answers with an error instead. */
+function validateSignIns(value) {
+  if (!Array.isArray(value) || value.length >= 100 || value.some(item => !item || !shortText(item.id)
+    || !shortText(item.label) || !timestamp(item.endsAt) || !shortText(item.ends))) {
+    throw new Error('The authenticated sign-in list is invalid');
   }
   return value;
 }
@@ -70,7 +86,7 @@ function appendAlert(state, key, subject, text, now) {
 
 function jobProblems(item, previous, now) {
   const problems = [];
-  const add = (key, text) => problems.push({ key: `${item.id}:${key}`, text: `${item.name.replace(/\s+/g, ' ')}: ${text}` });
+  const add = (key, text) => problems.push({ key: `${item.id}:${key}`, text: `${oneLine(item.name)}: ${text}` });
   const disabledKey = `${item.id}:disabled`;
   if (!item.enabled && (previous.enabledById[item.id] === true || previous.activeAlerts.includes(disabledKey))) {
     add('disabled', 'was switched off.');
@@ -80,7 +96,11 @@ function jobProblems(item, previous, now) {
   }
   const run = item.lastRun;
   if (!run) return problems;
-  if (run.status === 'failed' || run.status === 'skipped') add(`${run.status}:${run.at}`, `its last run ${run.status}.`);
+  if (run.status === 'failed' || run.status === 'skipped') {
+    add(`${run.status}:${run.at}`, `its last run ${run.status}. ${run.failureReason ? oneLine(run.failureReason)
+      : 'Harness has no plain reason for it; open the job on the home base to see the error.'}`);
+  }
+  if (run.status === 'needs-attention') add(`needs-you:${run.at}`, 'its last run is paused and needs you.');
   if (run.result?.outcome === 'needs_attention') add(`attention:${run.at}`, 'its last run reported that it needs attention.');
   if (run.status === 'running') {
     if (run.paused) add(`paused:${run.at}`, 'its run is paused.');
@@ -88,6 +108,29 @@ function jobProblems(item, previous, now) {
     else if (run.maxRunMinutes === null) add(`timing:${run.at}`, 'its running limit is unavailable; check the home base.');
   }
   return problems;
+}
+
+/** Claude reports one sign-in's end date up to a second differently after each renewal of its access. */
+function isSameSignIn(key, item) {
+  const [, id, endsAt] = SIGN_IN_KEY.exec(key) ?? [];
+  return id === item.id && Math.abs(Number(endsAt) - item.endsAt) < DAY_MS;
+}
+
+/**
+ * One warning per sign-in end date. A warning is remembered while the home base still lists it, and for a month after
+ * that date, so a missing answer or a restarted home base cannot repeat it; signing in again gives the account a new date and so a new warning later.
+ */
+function addSignInWarnings(state, previous, signIns, now) {
+  const remembered = previous.activeAlerts.filter(key => Number(SIGN_IN_KEY.exec(key)?.[2]) > now - SIGN_IN_MEMORY_MS
+    || signIns.some(item => isSameSignIn(key, item)));
+  const added = signIns.filter(item => !remembered.some(key => isSameSignIn(key, item)))
+    .map(item => ({ key: `sign-in:${item.id}:${item.endsAt}`, item }));
+  state.activeAlerts.push(...remembered, ...added.map(({ key }) => key));
+  if (!added.length) return;
+  appendAlert(state, `sign-ins:${added.map(({ key }) => key).sort().join('|')}`, 'Claude needs signing in again on the home base',
+    `These Claude sign-ins run out soon. Scheduled jobs stop working when none are left:\n${
+      added.map(({ item }) => `${oneLine(item.label)}: ${oneLine(item.ends)}.`).join('\n')
+    }\n\nTo renew them, run this in Terminal on the MacBook and follow the steps:\n${RENEW_COMMAND}`, now);
 }
 
 function evaluateMonitorCheck(previous, observation, now) {
@@ -115,8 +158,9 @@ function evaluateMonitorCheck(previous, observation, now) {
   state.enabledById = Object.fromEntries(observation.jobs.map(item => [item.id, item.enabled]));
   if (added.length) {
     appendAlert(state, `jobs:${added.map(problem => problem.key).sort().join('|')}`, 'Home-base jobs need attention',
-      `${added.map(problem => problem.text).join('\n')}\n\n${observation.peerReachable ? 'The other computer answered the independent probe.' : 'The other computer did not answer the independent probe; the home base did answer.'}`, now);
+      `${added.map(problem => problem.text).join('\n')}${observation.peerReachable ? '' : '\n\nThe other computer did not answer the independent probe; the home base did answer.'}`, now);
   }
+  addSignInWarnings(state, previous, observation.signIns ?? [], now);
   return state;
 }
 
@@ -129,6 +173,7 @@ module.exports = {
   evaluateMonitorCheck,
   validateGatewayUrl,
   validateJobs,
+  validateSignIns,
   validateMonitorState,
   acknowledgeAlert,
 };

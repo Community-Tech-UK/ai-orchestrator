@@ -121,6 +121,21 @@ describe('ClaudeSignInEndNotifier', () => {
     expect(resolve).toHaveBeenCalledTimes(2);
   });
 
+  it('lists only ending accounts that jobs may use, and drops one that has been signed in again', async () => {
+    profiles = [profile('it'), profile('one'), profile('personal', { automationPolicy: 'manual-only' }), profile('legacy', { isLegacy: true })];
+    statuses['personal'] = { loginExpiresAt: LATEST };
+    statuses['legacy'] = { loginExpiresAt: LATEST };
+    const watcher = notifier();
+    expect(watcher.endingForJobs()).toEqual([]);
+    await watcher.check();
+    expect(watcher.endingForJobs()).toEqual([
+      { id: 'it', label: 'Account it', endsAt: LATEST, ends: 'ends between 24 and 27 November' },
+    ]);
+    statuses['it'] = { loginExpiresAt: LATEST + 28 * DAY };
+    await watcher.check();
+    expect(watcher.endingForJobs()).toEqual([]);
+  });
+
   it('leaves switched-off and non-Claude accounts alone', async () => {
     profiles = [profile('it', { enabled: false }), profile('codex', { provider: 'codex' })];
     statuses['codex'] = { loginExpiresAt: LATEST };

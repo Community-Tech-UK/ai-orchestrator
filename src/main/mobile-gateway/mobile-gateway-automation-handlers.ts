@@ -17,13 +17,16 @@ import type { AutomationFireOptions } from '../automations/automation-runner';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { sendJsonResponse } from './mobile-gateway-http-utils';
 import { withRunLimits } from '../automations/automation-run-policy';
-import { isProviderLimitRunError } from '../../shared/copy/automation-failure-copy';
+import { isProviderLimitRunError, knownAutomationFailure } from '../../shared/copy/automation-failure-copy';
+import { detectAuthFailureSignal } from '../instance/instance-auth-failure-detection';
 import { automationRunDeadline, isAutomationRunPaused } from '../automations/automation-run-clock';
 
 const MAX_AUTOMATION_ID_LENGTH = 100;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 500;
 const MAX_PUSH_DEDUPE_RUNS = 2_000;
 const MAX_RUN_BODY_BYTES = 2 * 1024;
+/** The home-base checker refuses a longer reason. */
+const MAX_FAILURE_REASON_LENGTH = 500;
 export const MAX_MOBILE_AUTOMATIONS = 100;
 
 export interface GatewayAutomationStore {
@@ -77,6 +80,14 @@ export async function readMobileAutomationRunRequest(req: IncomingMessage): Prom
   }
 }
 
+/** Never the stored error itself, which can quote a prompt, a path or a provider's answer. */
+function failureReason(run: AutomationRun): string | null {
+  if ((run.status !== 'failed' && run.status !== 'skipped') || !run.error) return null;
+  const known = knownAutomationFailure(run.error);
+  if (known) return known.text.slice(0, MAX_FAILURE_REASON_LENGTH) || null;
+  return detectAuthFailureSignal(run.error) ? 'The AI account it used is signed out on that computer.' : null;
+}
+
 function lastRunProjection(run: AutomationRun | undefined): MobileAutomationDto['lastRun'] {
   if (!run) return null;
   const snapshot = run.configSnapshot;
@@ -89,6 +100,7 @@ function lastRunProjection(run: AutomationRun | undefined): MobileAutomationDto[
     paused: isAutomationRunPaused(run),
     deadlineAt: run.status === 'running' && run.startedAt !== null && maxRunMinutes !== null
       ? automationRunDeadline(run, maxRunMinutes, Date.now()) : null,
+    failureReason: failureReason(run),
   };
 }
 

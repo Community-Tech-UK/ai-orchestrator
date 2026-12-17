@@ -13,6 +13,8 @@ function memoryPersistence(): MobileDevicePersistence {
   return { load: () => devices, save: (json) => { devices = json; }, loadProfiles: () => profiles, saveProfiles: (json) => { profiles = json; } };
 }
 
+const ENDING = { id: 'it', label: 'ClaudeAdapt-IT', endsAt: 42, ends: 'ends between 14 and 17 January' };
+
 describe('home base routes on the phone connection', () => {
   let server: Server;
   let base: string;
@@ -31,7 +33,7 @@ describe('home base routes on the phone connection', () => {
       notify: () => undefined,
       logger: { info: () => undefined },
     });
-    const handlers = new MobileGatewayHomeBaseHandlers({ issuePhoneCode, getInvitations: () => invitations });
+    const handlers = new MobileGatewayHomeBaseHandlers({ issuePhoneCode, getInvitations: () => invitations, getSignInsEnding: () => [ENDING] });
     // The test says who is calling in a header; the real gateway takes it from the device token.
     server = createServer((req, res) => {
       const role = req.headers['x-role'] === 'operator' ? 'operator' as const : undefined;
@@ -63,6 +65,13 @@ describe('home base routes on the phone connection', () => {
     const response = await call('/api/pairing-codes', 'POST', 'operator');
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: 'Pairing another Harness is off.' });
+  });
+
+  it('lists the sign-ins that are ending', async () => {
+    const response = await call('/api/claude-sign-ins-ending');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([ENDING]);
+    expect((await call('/api/claude-sign-ins-ending', 'POST')).status).toBe(404);
   });
 
   it('lists invitations to a phone without any code, and refuses a paired Harness', async () => {
@@ -119,7 +128,7 @@ describe('the invitation push', () => {
   });
 
   describe('what a paired Harness may do on the home base', () => {
-    const handlers = new MobileGatewayHomeBaseHandlers({ issuePhoneCode: () => ({ baseUrl: 'x', pairingToken: 'y', expiresAt: 1 }), getInvitations: () => { throw new Error('not used by permits'); } });
+    const handlers = new MobileGatewayHomeBaseHandlers({ issuePhoneCode: () => ({ baseUrl: 'x', pairingToken: 'y', expiresAt: 1 }), getInvitations: () => { throw new Error('not used by permits'); }, getSignInsEnding: () => [] });
     const split = (path: string): string[] => path.split('/').filter(Boolean);
 
     it.each([
