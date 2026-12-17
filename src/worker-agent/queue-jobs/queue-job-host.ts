@@ -3,7 +3,7 @@ import type {
   QueueFetchPackParams, QueueFetchPackResult, QueueHaveParams, QueueHaveResult, QueueJobHostApi,
   QueuePrepareParams, QueuePrepareResult, QueueProjectCheckParams, QueueProjectCheckResult,
   QueueReadReportParams, QueueReadReportResult, QueueReceiveParams, QueueReceiveResult,
-  QueueRemoveParams, QueueRemoveResult,
+  QueueRemoveParams, QueueRemoveResult, QueueInternetResult,
 } from '../../main/remote-node/queue-job-rpc-schemas';
 import { collectJob, fetchPackChunk } from './queue-job-collect';
 import { deleteLeftOut, readReport, removeJob } from './queue-job-cleanup';
@@ -19,6 +19,7 @@ import { runProcess, type QueueProcessRunner } from './queue-process';
 import { checkProject } from './queue-project-check';
 import { QueueRepoStore } from './queue-repo-store';
 import { createQueueWorktree } from './queue-worktree-route';
+import { isInternetReachableHere } from './queue-internet';
 
 export interface QueueJobHostOptions {
   /** `~/.orchestrator` (the worker's config folder); injected by specs. */
@@ -31,6 +32,8 @@ export interface QueueJobHostOptions {
   createWorktree?: QueueWorktreeCreator;
   limits?: Partial<QueueJobLimits>;
   now?: () => number;
+  /** Whether this computer's internet works; specs inject one so no real DNS query goes out. */
+  internetReachable?: () => Promise<boolean>;
 }
 
 /** This computer's half of "Plan Queue jobs on other computers": one method per `queue.*` call. */
@@ -38,8 +41,10 @@ export class QueueJobHost implements QueueJobHostApi {
   private readonly env: QueueJobEnv;
   private readonly repos: QueueRepoStore;
   private readonly installed: QueueInstalledCheckout;
+  private readonly internetReachable: () => Promise<boolean>;
 
   constructor(options: QueueJobHostOptions) {
+    this.internetReachable = options.internetReachable ?? isInternetReachableHere;
     const runner = options.runner ?? runProcess;
     const limits = { ...DEFAULT_QUEUE_JOB_LIMITS, ...options.limits };
     this.env = {
@@ -69,4 +74,5 @@ export class QueueJobHost implements QueueJobHostApi {
   projectCheck(params: QueueProjectCheckParams): Promise<QueueProjectCheckResult> {
     return checkProject({ env: this.env, repos: this.repos, installed: this.installed }, params);
   }
+  async internet(): Promise<QueueInternetResult> { return { reachable: await this.internetReachable() }; }
 }

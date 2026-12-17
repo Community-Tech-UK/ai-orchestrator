@@ -225,7 +225,7 @@ function runtimeFlow() {
     liveParentId: () => 'parent', selectVerifier: async () => ({ ok: true, choice: { provider: 'codex' } }),
     registerRole: (id: string, role: { role: 'verifier'; runId: string; itemId: string }) => roles.set(id, role),
     unregisterRole: (id: string) => roles.delete(id), roleOf: (id: string) => roles.get(id),
-    tracker: { track: () => undefined, untrack: () => undefined, isShuttingDown: () => false },
+    tracker: { track: () => undefined, untrack: () => undefined, isShuttingDown: () => false, getTurnActivity: () => null, isConnectionFailureTurn: () => false },
     instances: { getInstance: () => undefined, createInstance: async (options: { metadata: { planQueueItemId: string } }) => {
       reviews.push(options.metadata.planQueueItemId); return { id: `checker-${reviews.length}` };
     } },

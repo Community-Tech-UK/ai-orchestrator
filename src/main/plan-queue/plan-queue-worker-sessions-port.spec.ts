@@ -146,7 +146,7 @@ describe('PlanQueueWorkerSessions.watch', () => {
     const deps = { host, lock: vi.fn(async () => undefined), stop: vi.fn(), spawn: vi.fn(), failed: vi.fn(async () => undefined) };
     const sessions = new PlanQueueWorkerSessions(deps);
     const instance = { id: 'worker', queueResumed: resumed, readyPromise: Promise.reject(new Error('Codex app-server runtime closed')) };
-    sessions.watch(instance as never, item, 'prompt');
+    sessions.watch(instance as never, item, 'prompt', 'prompt');
     return { deps, transition, settled: () => new Promise<void>(resolve => setImmediate(resolve)) };
   }
 

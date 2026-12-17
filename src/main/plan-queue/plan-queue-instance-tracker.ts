@@ -15,11 +15,12 @@
  *    report's reminder, which carries the wait rule, goes out at once (LT-1367, by design);
  *  - `waiting_for_input` / `waiting_for_permission` need a human;
  *  - failure statuses and removal are failures, and so are a non-recoverable
- *    provider error or a non-zero exit during a turn. An error that may be a usage
- *    limit is decided a tick later, once Harness's limit handling (which runs
- *    straight after it publishes the error) has had its say: a park is a provider
- *    limit, a move to another account decides it as below, and otherwise it fails
- *    (as automation-runner.ts does with `settleTurnEndedOnLimit`);
+ *    provider error or a non-zero exit during a turn. Every such error is decided a
+ *    tick later, once Harness's limit handling (which runs straight after it publishes
+ *    the error) has had its say, because Harness can read a limit from the live usage
+ *    when the error shows none: a park is a provider limit, a move to another account
+ *    decides it as below, and otherwise it fails (as automation-runner.ts does with
+ *    `settleTurnEndedOnLimit`);
  *  - a clean turn whose final assistant output is a provider-limit notice is a
  *    provider limit, not a completed turn, and so is one whose end Harness parks
  *    on a limit read from the turn's own data: the end is judged a tick after it
@@ -39,6 +40,10 @@
  * `beginTurn` just before it sends the next input. A worker that stopped for
  * input re-arms itself when it starts working again (James answered it in its
  * own session).
+ *
+ * Each turn keeps the input that started it (`turnPrompt`), which a turn cut off by a lost connection sends again. The
+ * queue names it when it sends or spawns; only a turn the queue did not start (re-attached after a restart, or started
+ * by James's answer) reads it from the transcript, where Harness's own inputs are `system` messages, not `user` ones.
  */
 
 import type { InstanceEventEnvelope, InstanceStatus } from '@contracts/types/instance-events';
@@ -47,8 +52,9 @@ import {
   AUTOMATION_FAILURE_STATUSES,
   AUTOMATION_WAIT_STATUSES,
 } from '../../shared/types/instance-status-policy';
-import { classifyFinalOutputProviderLimit, mayBeUsageLimitError, providerLimitParkedRunError } from '../cli/final-output-provider-limit';
+import { classifyFinalOutputProviderLimit, providerLimitParkedRunError } from '../cli/final-output-provider-limit';
 import { getInstanceProviderLimitHandler, type ProviderLimitParkedEvent } from '../instance/instance-provider-limit-handler';
+import { CLAUDE_API_ERROR_REPLY, isClaudeConnectionFailureReply } from '../cli/adapters/claude-api-error-reply';
 import { harnessStopDetailsOf, isHarnessStopError } from '../../shared/utils/harness-stop';
 import { ACCOUNT_RESEND_FAILED, PROVIDER_LIMIT_ERROR_PREFIX } from '../../shared/copy/automation-failure-copy';
 
@@ -92,7 +98,7 @@ export interface PlanQueueInstanceEventSource {
 export interface TrackedInstanceSnapshot {
   id: string;
   status: InstanceStatus;
-  outputBuffer: readonly { type: string; content: string }[];
+  outputBuffer: readonly { type: string; content: string; metadata?: Record<string, unknown> }[];
   /** A `quota-park` here means Harness is holding the session on a provider limit; `assumedReset` when it guessed the reset. */
   waitReason?: { kind: string; provider?: string; resumeAt?: number; assumedReset?: boolean };
   metadata?: Record<string, unknown>;
@@ -104,6 +110,12 @@ interface Tracking {
   observedOutput: boolean;
   seenAssistantOutput: boolean;
   lastAssistantOutput: string | null;
+  /** True once the turn said anything that is not a connection failure since its last tool call (or its start). */
+  answered: boolean;
+  /** True once the turn said a connection failure since its last tool call (or its start). */
+  connectionLost: boolean;
+  /** The input that started this turn; null when the queue did not send it and the transcript holds none. */
+  prompt: string | null;
   /** True after an outcome was reported for the current turn. */
   settled: boolean;
   /** The outcome that settled it, so a resumed wait can re-arm. */
@@ -112,7 +124,7 @@ interface Tracking {
   completionBlocked: boolean;
   /** The turn ended while the session was moving account; the move decides it. */
   awaitingMove: boolean;
-  /** The turn failed with an error that may be a usage limit; Harness's limit handling decides it, so its end is ignored. */
+  /** The turn failed with an error; Harness's limit handling may park or move the session, so it decides first and the end is ignored meanwhile. */
   limitError: string | null;
 }
 
@@ -162,6 +174,22 @@ export class PlanQueueInstanceTracker {
   isTracked(instanceId: string): boolean {
     return this.tracking.has(instanceId);
   }
+
+  /**
+   * Whether the turn that just ended was cut off by a lost connection: after its last tool call (or from its start, with
+   * none) it said nothing but connection failures. A worker part way through its commands is cut off this way (LT-1385); a
+   * turn that answered and then hit the error is not, because nothing it was doing was left unfinished.
+   */
+  isConnectionFailureTurn(instanceId: string): boolean {
+    const turn = this.tracking.get(instanceId);
+    return !!turn && turn.connectionLost && !turn.answered;
+  }
+
+  /** The input that started the current turn, to send again when a lost connection cut it off. */
+  turnPrompt(instanceId: string): string | null {
+    return this.tracking.get(instanceId)?.prompt ?? null;
+  }
+
   getTurnActivity(instanceId: string): { toolCalls: number; outputCharacters: number; statusOnlyTurns: number } | null {
     const turn = this.tracking.get(instanceId);
     if (!turn?.observedOutput) return null;
@@ -175,10 +203,11 @@ export class PlanQueueInstanceTracker {
    * reconcile against its current state so an event that fired before this
    * call is not missed. That includes a park: a session held before tracking
    * attached (a pre-send hold that took the initial prompt) never replies, so
-   * no idle after output would report it.
+   * no idle after output would report it. `prompt` is the input that started the turn: the initial prompt the queue
+   * gave the session, or null for a re-attached session, whose transcript says what it was.
    */
-  track(instanceId: string): void {
-    const tracking = emptyTracking();
+  track(instanceId: string, prompt: string | null): void {
+    const tracking = emptyTracking(prompt ?? latestInput(this.source.getInstance(instanceId)));
     this.tracking.set(instanceId, tracking);
     this.reconcile(instanceId);
     this.settleIfHeld(instanceId, tracking);
@@ -189,8 +218,8 @@ export class PlanQueueInstanceTracker {
    * drops that input, so no turn would ever report; the park can have arrived while the last turn was settling (an idle
    * that beat a failed account switch), and this is where the queue learns of it.
    */
-  beginTurn(instanceId: string): void {
-    const tracking = emptyTracking();
+  beginTurn(instanceId: string, prompt: string): void {
+    const tracking = emptyTracking(prompt);
     this.tracking.set(instanceId, tracking);
     this.settleIfHeld(instanceId, tracking);
   }
@@ -216,12 +245,19 @@ export class PlanQueueInstanceTracker {
       this.fail(instanceId, 'instance no longer exists');
       return;
     }
-    const assistant = [...instance.outputBuffer]
+    const buffer = instance.outputBuffer;
+    const assistant = [...buffer]
       .reverse()
       .find((message) => message.type === 'assistant' && message.content.trim().length > 0);
     if (assistant) {
       tracking.seenAssistantOutput = true;
       tracking.lastAssistantOutput = assistant.content;
+    }
+    // Whether the turn was cut off by the connection is judged as it would have been live: only from what this turn said
+    // (after its input), in order, so an answer before the error or an error from an earlier turn is read as it was.
+    for (const message of buffer.slice(latestInputIndex(buffer) + 1)) {
+      if (message.type === 'tool_use') noteTurnStep(tracking);
+      else if (message.type === 'assistant' && message.content.trim().length > 0) noteReply(tracking, message.content, message.metadata);
     }
     this.applyStatus(instanceId, instance.status);
   }
@@ -234,18 +270,17 @@ export class PlanQueueInstanceTracker {
       case 'output':
         // Claude, Codex and the other CLI adapters report a tool call only as a `tool_use` output message; the separate
         // `tool_use` event below comes from ACP adapters, which send both under one id, so a shared set counts it once.
-        if (event.messageType === 'tool_use' && !tracking.settled) tracking.toolCalls.add(toolOutputId(event));
+        if (event.messageType === 'tool_use' && !tracking.settled) noteToolCall(tracking, toolOutputId(event));
         if (event.messageType === 'assistant' && event.content.trim().length > 0) {
           if (!tracking.settled) {
             tracking.observedOutput = true;
             tracking.outputCharacters += event.content.length;
           }
-          tracking.seenAssistantOutput = true;
-          tracking.lastAssistantOutput = event.content;
+          noteAssistantOutput(tracking, event.content, event.metadata);
         }
         break;
       case 'tool_use':
-        if (!tracking.settled) tracking.toolCalls.add(event.toolUseId ?? envelope.eventId);
+        if (!tracking.settled) noteToolCall(tracking, event.toolUseId ?? envelope.eventId);
         break;
       case 'complete':
         if (tracking.seenAssistantOutput && !tracking.settled) this.completeTurn(envelope.instanceId);
@@ -257,8 +292,8 @@ export class PlanQueueInstanceTracker {
         if (harnessStopDetailsOf(event.details)) {
           if (!tracking.settled) this.settle(envelope.instanceId, tracking, { kind: 'stopped-by-harness', notice: event.message });
         } else if (!event.recoverable && !tracking.settled) {
-          if (mayBeUsageLimitError(event)) this.awaitLimitHandling(envelope.instanceId, tracking, event.message);
-          else this.fail(envelope.instanceId, event.message);
+          // Any error may be a usage limit: Harness also reads one from the live usage reading, which the error itself does not show.
+          this.awaitLimitHandling(envelope.instanceId, tracking, event.message);
         }
         break;
       case 'exit':
@@ -282,7 +317,7 @@ export class PlanQueueInstanceTracker {
 
   /**
    * Harness publishes a turn's error before, in the same task, its limit handling parks the session or starts moving it to
-   * another account, so decide the turn once that has run. A park settles it on its own event (or the session is held by
+   * another account (whether or not the error itself reads as a limit), so decide the turn once that has run. A park settles it on its own event (or the session is held by
    * then); a move decides it in `awaitMove`; an error nothing took charge of is a failure, reported with its own message
    * even when the session's failure status comes first.
    */
@@ -330,7 +365,7 @@ export class PlanQueueInstanceTracker {
     if (WORKING_STATUSES.has(status)) tracking.completionBlocked = false;
     if (WORKING_STATUSES.has(status) && tracking.settledBy === 'needs-input') {
       // James answered the worker directly; watch the turn that answer started.
-      this.tracking.set(instanceId, emptyTracking());
+      this.tracking.set(instanceId, emptyTracking(latestInput(this.source.getInstance(instanceId))));
       return;
     }
     if (tracking.settled) return;
@@ -392,6 +427,8 @@ export class PlanQueueInstanceTracker {
       if (sentOn) {
         tracking.seenAssistantOutput = false;
         tracking.lastAssistantOutput = null;
+        tracking.answered = false;
+        tracking.connectionLost = false;
         tracking.limitError = null;
         return;
       }
@@ -442,10 +479,57 @@ function toolOutputId(event: { messageId?: string; metadata?: Record<string, unk
   return typeof id === 'string' && id ? id : (event.messageId ?? '');
 }
 
-function emptyTracking(): Tracking {
+/**
+ * A connection failure is a reply the CLI wrote itself to report a failed API call (Claude's label) whose wording reports a
+ * lost connection (`isClaudeConnectionFailureReply`). Never the wording alone: a worker can write about the network code it
+ * just changed in exactly those words. Other tools carry no such label, so their turns are judged as any other turn.
+ */
+function noteAssistantOutput(tracking: Tracking, content: string, metadata: Record<string, unknown> | undefined): void {
+  tracking.seenAssistantOutput = true;
+  tracking.lastAssistantOutput = content;
+  noteReply(tracking, content, metadata);
+}
+
+function noteReply(tracking: Tracking, content: string, metadata: Record<string, unknown> | undefined): void {
+  if (metadata?.[CLAUDE_API_ERROR_REPLY] === true && isClaudeConnectionFailureReply(content)) tracking.connectionLost = true;
+  else tracking.answered = true;
+}
+
+/** A tool call: what the turn says after it is what shows whether it finished or was cut off. */
+function noteToolCall(tracking: Tracking, id: string): void {
+  tracking.toolCalls.add(id);
+  noteTurnStep(tracking);
+}
+
+function noteTurnStep(tracking: Tracking): void {
+  tracking.answered = false;
+  tracking.connectionLost = false;
+}
+
+function emptyTracking(prompt: string | null): Tracking {
   return { toolCalls: new Set<string>(), outputCharacters: 0, observedOutput: false,
-    seenAssistantOutput: false, lastAssistantOutput: null, settled: false, settledBy: null, completionBlocked: false, awaitingMove: false,
+    seenAssistantOutput: false, lastAssistantOutput: null, answered: false, connectionLost: false, prompt, settled: false, settledBy: null, completionBlocked: false, awaitingMove: false,
     limitError: null };
+}
+
+/**
+ * The newest input in a session's transcript: a person's `user` message, or an input Harness sent, which the instance
+ * manager records as a `system` message marked `internalInput`. Only the live buffer is read: the prompts a trim keeps
+ * aside are `user` messages only, so the newest of them can be older than a Harness input the trim dropped.
+ */
+function latestInput(instance: TrackedInstanceSnapshot | undefined): string | null {
+  const buffer = instance?.outputBuffer ?? [];
+  const index = latestInputIndex(buffer);
+  return index < 0 ? null : buffer[index].content;
+}
+
+/** Where the newest input is in the buffer, or -1 when the buffer holds none (all of it is then the current turn's). */
+function latestInputIndex(buffer: TrackedInstanceSnapshot['outputBuffer']): number {
+  for (let index = buffer.length - 1; index >= 0; index -= 1) {
+    const message = buffer[index];
+    if (message.type === 'user' || (message.type === 'system' && message.metadata?.['internalInput'])) return index;
+  }
+  return -1;
 }
 
 /** Why a verifier without a verdict stopped, kept distinct for queue reports. */

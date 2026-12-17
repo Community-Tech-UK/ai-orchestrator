@@ -14,12 +14,12 @@ import {
   QUEUE_JOBS_PROTOCOL,
   QueueCollectResultSchema, QueueDeleteLeftOutResultSchema, QueueFetchPackResultSchema, QueueHaveResultSchema,
   QueuePrepareResultSchema, QueueProjectCheckResultSchema, QueueReadReportResultSchema, QueueReceiveResultSchema,
-  QueueRemoveResultSchema, queueProjectKey,
+  QueueRemoveResultSchema, QueueInternetResultSchema, queueProjectKey,
   type QueueCollectParams, type QueueCollectResult, type QueueDeleteLeftOutParams, type QueueDeleteLeftOutResult,
   type QueueFetchPackParams, type QueueFetchPackResult, type QueueHaveParams, type QueueHaveResult,
   type QueuePrepareParams, type QueuePrepareResult, type QueueProjectCheckParams, type QueueProjectCheckResult,
   type QueueReadReportParams, type QueueReadReportResult, type QueueReceiveParams, type QueueReceiveResult,
-  type QueueRemoveParams, type QueueRemoveResult,
+  type QueueRemoveParams, type QueueRemoveResult, type QueueInternetResult,
 } from '../../remote-node/queue-job-rpc-schemas';
 import type { WorkerNodeInfo } from '../../../shared/types/worker-node.types';
 
@@ -50,6 +50,7 @@ export interface QueueJobLink {
   deleteLeftOut(nodeId: string, params: QueueDeleteLeftOutParams): Promise<QueueDeleteLeftOutResult>;
   remove(nodeId: string, params: QueueRemoveParams): Promise<QueueRemoveResult>;
   projectCheck(nodeId: string, params: QueueProjectCheckParams): Promise<QueueProjectCheckResult>;
+  internet(nodeId: string): Promise<QueueInternetResult>;
 }
 
 /** What the real link reads from outside; replaced in specs. */
@@ -70,6 +71,7 @@ export const QUEUE_CALL_TIMEOUT_MS = {
   deleteLeftOut: 30 * SECOND,
   remove: 2 * 60 * SECOND,
   projectCheck: 30 * 60 * SECOND,
+  internet: 20 * SECOND,
 } as const;
 
 const defaultDeps: RpcQueueJobLinkDeps = {
@@ -112,6 +114,9 @@ export class RpcQueueJobLink implements QueueJobLink {
   }
   projectCheck(nodeId: string, params: QueueProjectCheckParams) {
     return this.call(nodeId, COORDINATOR_TO_NODE.QUEUE_PROJECT_CHECK, params, QueueProjectCheckResultSchema, QUEUE_CALL_TIMEOUT_MS.projectCheck);
+  }
+  internet(nodeId: string) {
+    return this.call(nodeId, COORDINATOR_TO_NODE.QUEUE_INTERNET, {}, QueueInternetResultSchema, QUEUE_CALL_TIMEOUT_MS.internet);
   }
 
   private async call<T>(nodeId: string, method: string, params: unknown, schema: ZodType<T>, timeoutMs: number): Promise<T> {

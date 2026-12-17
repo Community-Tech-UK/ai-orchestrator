@@ -59,7 +59,7 @@ describe('queue round activity persistence', () => {
         selectVerifier: async () => { throw new Error('No verifier may start in this test'); },
       };
       flow = new PlanQueueItemFlow(host);
-      tracker.attach(); tracker.track('worker');
+      tracker.attach(); tracker.track('worker', 'the task');
       const emit = (event: Record<string, unknown>) => source.emit('provider:normalized-event', { instanceId: 'worker', event });
       emit({ kind: 'output', messageType: 'assistant', content: 'Checking.' });
       emit({ kind: 'complete' });
@@ -68,7 +68,7 @@ describe('queue round activity persistence', () => {
         roundActivity: [{ round: 1, toolCalls: 0, outputCharacters: 9, statusOnlyTurns: 1 }],
       });
       save({ ...store.getItem(item.id)!, state: 'fixing', round: 1 });
-      tracker.beginTurn('worker');
+      tracker.beginTurn('worker', 'the task');
       emit({ kind: 'tool_use', toolUseId: 'read' });
       emit({ kind: 'output', messageType: 'assistant', content: 'Read.' });
       emit({ kind: 'complete' }); emit({ kind: 'complete' });
@@ -78,7 +78,7 @@ describe('queue round activity persistence', () => {
         { round: 2, toolCalls: 1, outputCharacters: 5, statusOnlyTurns: 0 },
       ] });
       save({ ...store.getItem(item.id)!, state: 'working' });
-      tracker.beginTurn('worker');
+      tracker.beginTurn('worker', 'the task');
       await flow.onWorkerOutcome('worker', { kind: 'turn-complete', lastAssistantOutput: 'Old transcript' });
       expect(itemToDto(new PlanQueueStore(db).getItem(item.id)!, undefined)).toMatchObject({ roundActivity: [
         { statusOnlyTurns: 1 }, { statusOnlyTurns: 0 },

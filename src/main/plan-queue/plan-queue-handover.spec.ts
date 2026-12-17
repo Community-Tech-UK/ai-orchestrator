@@ -229,7 +229,7 @@ it('transfers a real parked flow despite its retained historical worker ID, incl
   let item = newPlanQueueItem('item', run.id, '/repo/plan.md', 1, { state: 'working', workerInstanceId: 'old-worker' });
   const roles = new Map([['old-worker', { role: 'worker' as const, runId: run.id, itemId: item.id }]]);
   const tracker = new PlanQueueInstanceTracker({ on: vi.fn(), getInstance: deps.instances.getInstance }, vi.fn());
-  tracker.track('old-worker');
+  tracker.track('old-worker', 'the task');
   deps.instances.terminateInstance.mockImplementation(async (id: string) => {
     const index = sessions.findIndex(session => session.id === id); if (index >= 0) sessions.splice(index, 1);
   });
@@ -289,7 +289,7 @@ it.each(['awaiting-slot', 'landed'] as const)('blocks handover after failed %s c
   let item = newPlanQueueItem('item', run.id, '/repo/plan.md', 1, { state: 'working', workerInstanceId: 'retained-worker' });
   const roles = new Map([['retained-worker', { role: 'worker' as const, runId: run.id, itemId: item.id }]]);
   const tracker = new PlanQueueInstanceTracker({ on: vi.fn(), getInstance: deps.instances.getInstance }, vi.fn());
-  tracker.track('retained-worker');
+  tracker.track('retained-worker', 'the task');
   const host = {
     instances: deps.instances, tracker, getRun: deps.getRun, getItem: () => item, history: { openUsageStretchAt: () => null, usageStretches: () => [], listEvents: () => [] },
     save: (updated: PlanQueueItem) => (item = updated),

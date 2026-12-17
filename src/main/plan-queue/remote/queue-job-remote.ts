@@ -207,6 +207,20 @@ export class RemoteQueueJobs {
     return removed;
   }
 
+  /**
+   * Whether the computer's own internet works, for a turn there that lost its connection. False when the computer is not
+   * answering, since nothing can be sent to its session then either; null when it is an older build that cannot say.
+   */
+  async internetReachable(computer: RemoteComputer): Promise<boolean | null> {
+    try {
+      return (await this.link.internet(computer.nodeId)).reachable;
+    } catch (error) {
+      if (error instanceof QueueJobLinkError && error.kind === 'away') return false;
+      if (error instanceof QueueJobLinkError) return null;
+      throw error;
+    }
+  }
+
   /** Forget what was sent for the item, without asking the computer (the job ended here while the computer was away). */
   async forget(args: { repoRoot: string; item: Pick<RemoteJobItem, 'id'> }): Promise<void> {
     await clearSentRecord(args.repoRoot, args.item.id);

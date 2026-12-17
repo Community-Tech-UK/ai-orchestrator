@@ -11,6 +11,7 @@ import type { InstanceStatus, ThinkingContent } from '../../../shared/types/inst
 import { generateId } from '../../../shared/utils/id-generator';
 import { extractThinkingContent } from '../../../shared/utils/thinking-extractor';
 import { parseClaudeStreamError } from './claude-stream-error';
+import { CLAUDE_API_ERROR_REPLY, isClaudeApiErrorReply } from './claude-api-error-reply';
 import { parseClaudeAsyncWorkToolUse, type CliAsyncWorkEvent } from './claude-cli-async-work';
 import { sanitizeClaudeToolInput } from './claude-cli-self-wakeup';
 import { observeClaudeAssistantTelemetry } from './claude-assistant-telemetry';
@@ -49,6 +50,8 @@ export function processClaudeAssistantMessage(
   // model it ran, and keep its request size out of the main-thread occupancy.
   observeClaudeAssistantTelemetry(host, assistantMsg);
   const fromHelper = Boolean(assistantMsg.parent_tool_use_id);
+  // Claude Code's own report of a failed API call keeps its label, so a reader can tell it from the model's words.
+  const apiErrorReply = isClaudeApiErrorReply(assistantMsg);
 
   let precedingText = '';
   let pendingThinking: ThinkingContent[] = [];
@@ -69,6 +72,7 @@ export function processClaudeAssistantMessage(
         content: response,
         thinking: blockThinking.length > 0 ? blockThinking : undefined,
         thinkingExtracted: true,
+        ...(apiErrorReply ? { metadata: { [CLAUDE_API_ERROR_REPLY]: true } } : {}),
       });
     }
     if (response.trim()) {

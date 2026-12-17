@@ -65,7 +65,7 @@ async function turnAfterCopilotRefresh(changeDuringRefresh: boolean) {
   coordinator.initialize({ store, instances: manager, pumpIntervalMs: null,
     worktreeCreator: { createWorktree: vi.fn(), cleanupWorktree: vi.fn(), getAllSessions: () => [] } });
   coordinator.registerRole(worker.id, { role: 'worker', runId: run.id, itemId: item.id });
-  coordinator.tracker.beginTurn(worker.id);
+  coordinator.tracker.beginTurn(worker.id, 'the task');
   try {
     await coordinator.answer(item.id, { optionId: 'continue' });
     return { events: [...ticket.events], saved: new PlanQueueStore(db).getItem(item.id), parked: store.history.listEvents(item.id).filter(event => event.toState === 'parked') };

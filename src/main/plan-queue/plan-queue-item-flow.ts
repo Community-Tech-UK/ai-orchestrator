@@ -14,6 +14,7 @@ import { PlanQueueProviderNotAllowed } from './plan-queue-linear-providers';
 import { PlanQueueTicketHeld } from './plan-queue-ticket-ask';
 import { holdTicketJob, resumeWithSource, ticketNotReady } from './plan-queue-ticket-hold';
 import { PlanQueueSpawnOutOfUsage } from './plan-queue-spawn';
+import { PlanQueueConnectionWaits } from './plan-queue-connection-wait';
 import { PlanQueueUsageWaits } from './plan-queue-usage-wait';
 import { recordItemTiming, recordSessionEnd, recordSessionStart, TIMING_REASONS } from './plan-queue-timings';
 import { PlanQueueSpawnStoppedByUser } from './plan-queue-user-close';
@@ -110,6 +111,7 @@ export class PlanQueueItemFlow {
   private readonly verification: PlanQueueVerification;
   private readonly preparationErrors: PlanQueuePreparationErrors;
   private readonly retries: PlanQueueTurnRetries;
+  private readonly connection: PlanQueueConnectionWaits;
   /** Set when jobs may run on other computers; see remote/. */
   readonly remoteFlow?: PlanQueueRemoteFlow;
 
@@ -130,6 +132,8 @@ export class PlanQueueItemFlow {
     this.breaker = new PlanQueueRunBreaker(host);
     this.preparationErrors = new PlanQueuePreparationErrors(host, this.breaker);
     this.retries = new PlanQueueTurnRetries(host);
+    this.connection = new PlanQueueConnectionWaits(host, (id, outcome) => void (host.roleOf(id)?.role === 'verifier' ? this.onVerifierOutcome(id, outcome) : this.onWorkerOutcome(id, outcome))
+      .catch((error: unknown) => logger.warn('Plan queue: handling a failed resend failed', { instanceId: id, error: errorMessage(error) })));
     if (host.remote) {
       this.remoteFlow = new PlanQueueRemoteFlow({ host, turns: host.remote, lock: (id, action) => this.withItemLock(id, action),
         hold: (item, reason) => this.holdUnlocked(item, reason), park: (item, detail) => this.parkUnlocked(item, 'worker-error', detail),
@@ -158,7 +162,7 @@ export class PlanQueueItemFlow {
   }
 
   /** Runtime ownership, including teardown; persisted instance IDs may be historical. */
-  cancelChecks(): void { this.verification.cancelAll(); this.retries.cancelAll(); }
+  cancelChecks(): void { this.verification.cancelAll(); this.retries.cancelAll(); this.connection.cancelAll(); }
 
   hasActiveWork(itemId: string): boolean {
     const item = this.host.getItem(itemId);
@@ -280,7 +284,7 @@ export class PlanQueueItemFlow {
    * the item lock), because stopping a commit or hook part way is unsafe.
    */
   hold(itemId: string, reason = 'Paused', stillHeld?: (item: PlanQueueItem) => boolean): Promise<void> {
-    this.retries.cancel(itemId);
+    this.retries.cancel(itemId); this.connection.cancel(itemId);
     if (!stillHeld) this.verification.cancel(itemId);
     if (!stillHeld) this.landing.cancel(itemId);
     return this.withItemLock(itemId, async () => {
@@ -347,7 +351,8 @@ export class PlanQueueItemFlow {
         detail: isHoldNote(current.detail) || /^(?:Waiting for a free work folder|Waiting for the provider or machine)/.test(current.detail ?? '') ? null : current.detail };
       if (nextState && current.state !== nextState) this.host.transition(current, nextState, patch);
       else this.host.save({ ...current, ...patch });
-      this.workerSessions.watch(instance, item, prompt);
+      // A reopened conversation is sent the short continue prompt instead (`plan-queue-spawn.ts`).
+      this.workerSessions.watch(instance, item, prompt, instance.queueResumed && continuePrompt !== undefined ? continuePrompt : prompt);
       this.preparationErrors.succeeded(run.id, item.id);
     } catch (error) {
       if (error instanceof InvalidQueueCheckoutError) {
@@ -408,7 +413,7 @@ export class PlanQueueItemFlow {
       if (await ticketNotReady(this.host, this.host.getItem(item.id), this.holdTicket, (stopped, reason) => this.parkUnlocked(stopped, 'worker-error', reason))) return;
       if (this.host.getRun(item.runId).status === 'paused') { await this.holdUnlocked(this.host.getItem(item.id)); return; }
       this.host.registerRole(workerId, { role: 'worker', runId: item.runId, itemId: item.id });
-      this.host.tracker.beginTurn(workerId); this.workerReports.beginTurn(workerId);
+      this.host.tracker.beginTurn(workerId, prompt); this.workerReports.beginTurn(workerId);
       worker.metadata = { ...worker.metadata, planQueueRound: item.round };
       try {
         await this.host.instances.sendInput(workerId, prompt, undefined, { automatedInput: true, internalSource: 'plan-queue' });
@@ -428,6 +433,7 @@ export class PlanQueueItemFlow {
   }
 
   onWorkerOutcome(instanceId: string, outcome: PlanQueueTurnOutcome): Promise<void> {
+    if (outcome.kind === 'failed') this.connection.sessionEnded(instanceId);
     const reopening = outcome.kind === 'failed' && this.workerSessions.isReopening(instanceId);
     const closedDuringReopen = reopening && this.host.consumeUserClose?.(instanceId);
     if (reopening && !closedDuringReopen && outcome.kind === 'failed') {
@@ -438,6 +444,8 @@ export class PlanQueueItemFlow {
     if (role?.role !== 'worker') return Promise.resolve();
     this.workerSessions.record(role.itemId, instanceId);
     const activity = outcome.kind === 'turn-complete' ? this.host.tracker.getTurnActivity(instanceId) : null;
+    // Taken before the item lock, so the session ending while this turn waits for the lock also ends its wait for the internet.
+    const connectionWait = this.connection.turnEnded(instanceId, outcome.kind === 'turn-complete' && this.host.tracker.isConnectionFailureTurn(instanceId));
     return this.withItemLock(role.itemId, async () => {
       let item = this.host.getItem(role.itemId);
       // Only the item's current worker drives it; and a turn James started by
@@ -447,7 +455,8 @@ export class PlanQueueItemFlow {
       if (outcome.kind === 'failed' && (closedDuringReopen || this.host.consumeUserClose?.(instanceId))) {
         await this.parkUnlocked(item, 'cancelled', 'Stopped: you closed its session. Resume carries on from the same branch.'); return;
       }
-      if (activity) item = this.host.save({ ...item, roundActivity: [...(item.roundActivity ?? []), {
+      // A turn that said only that the connection failed, and called no tool, did no work this round.
+      if (activity && !(connectionWait && activity.toolCalls === 0)) item = this.host.save({ ...item, roundActivity: [...(item.roundActivity ?? []), {
         ...activity, round: item.round + 1, workerInstanceId: instanceId, recordedAt: Date.now(),
       }].slice(-100) });
       if (this.host.getRun(item.runId).status === 'paused') { await this.holdUnlocked(item); return; }
@@ -465,6 +474,16 @@ export class PlanQueueItemFlow {
           await this.parkUnlocked(this.host.getItem(item.id), 'worker-error', `The remote report could not be processed: ${errorMessage(error)}`); return;
         }
       }
+      // A turn cut off by the connection is not a missing report: unless the worker reported before it was cut off, the job waits
+      // for the internet and the same prompt is sent again, with no reminder or round used. Its failure is final: the wait was
+      // the retry, so the generic retry below (which a connection wording would match) is not tried as well.
+      let connectionFailed = false;
+      if (connectionWait && !item.workerReport) {
+        const failed = await this.connection.recover({ itemId: item.id, runId: item.runId, instanceId, outcome, wait: connectionWait, remote: item.remote ?? undefined,
+          owns: current => current.workerInstanceId === instanceId && (current.state === 'working' || current.state === 'fixing') });
+        if (!failed) return;
+        outcome = failed; item = this.host.getItem(item.id); connectionFailed = true;
+      }
       if (item.workerReport?.capabilityGaps?.some(gap => gap.classification === 'capability' || gap.classification === 'setup')) {
         await this.parkUnlocked(item, 'needs-setup', 'Waiting for the linked capability repair; the original check remains open.'); return;
       }
@@ -477,7 +496,7 @@ export class PlanQueueItemFlow {
         if (gate === 'reminded') return;
         if (gate !== 'ok') outcome = { kind: 'failed', reason: gate.failed };
       }
-      if (outcome.kind === 'failed' && await this.retries.retry(item, instanceId, outcome.reason)) return;
+      if (outcome.kind === 'failed' && !connectionFailed && await this.retries.retry(item, instanceId, outcome.reason)) return;
       if (outcome.kind === 'failed') await this.stopInstance(instanceId);
       switch (outcome.kind) {
         case 'turn-complete':
@@ -602,17 +621,28 @@ export class PlanQueueItemFlow {
   }
 
   onVerifierOutcome(instanceId: string, outcome: PlanQueueTurnOutcome, waitingFor?: string): Promise<void> {
+    if (outcome.kind === 'failed') this.connection.sessionEnded(instanceId);
     const role = this.host.roleOf(instanceId);
     if (role?.role !== 'verifier') return Promise.resolve();
     // A checker that fails to start is reported by its start (`failingStart`), which knows an account reason (LT-1277).
     const starting = outcome.kind === 'failed' ? this.checkerStarts.reportFailed(instanceId, this.host.instances.getInstance(instanceId)) : undefined;
     if (starting) return starting.then(() => this.onVerifierOutcome(instanceId, outcome, waitingFor), () => undefined);
-    return this.withItemLock(role.itemId, () => this.finishVerification(role.itemId, instanceId, outcome, waitingFor));
+    // Taken before the item lock, as for a worker (`onWorkerOutcome`).
+    const connectionWait = this.connection.turnEnded(instanceId, outcome.kind === 'turn-complete' && this.host.tracker.isConnectionFailureTurn(instanceId));
+    return this.withItemLock(role.itemId, () => this.finishVerification(role.itemId, instanceId, outcome, waitingFor, connectionWait));
   }
 
-  private async finishVerification(itemId: string, instanceId: string, outcome: PlanQueueTurnOutcome, waitingFor?: string): Promise<void> {
+  private async finishVerification(itemId: string, instanceId: string, outcome: PlanQueueTurnOutcome, waitingFor?: string, connectionWait: AbortController | null = null): Promise<void> {
     let item = this.host.getItem(itemId);
     if (item.state !== 'verifying' || item.verifierInstanceId !== instanceId) return;
+    let connectionFailed = false;
+    if (connectionWait && this.pendingVerdicts.get(itemId)?.verifierId !== instanceId) {
+      // Not a missing verdict: the review waits for the internet and is asked again, with no reminder or round used.
+      const failed = await this.connection.recover({ itemId, runId: item.runId, instanceId, outcome, wait: connectionWait,
+        owns: current => current.state === 'verifying' && current.verifierInstanceId === instanceId });
+      if (!failed) return;
+      outcome = failed; item = this.host.getItem(itemId); connectionFailed = true;
+    }
     const hasVerdict = this.pendingVerdicts.get(itemId)?.verifierId === instanceId;
     if (!waitingFor && await this.reminders.remind(item, instanceId, outcome, hasVerdict, this.snapshots.get(itemId))) return;
     // Read before the session is stopped: closing it removes the instance, and a limit wait needs to know whose provider ran out.
@@ -657,6 +687,8 @@ export class PlanQueueItemFlow {
       return;
     }
     if (outcome.kind === 'stopped-by-harness') { await this.parkUnlocked(item, 'stopped-by-harness', outcome.notice); return; }
+    // The connection kept failing with the internet reachable: another checker would only start the count again.
+    if (connectionFailed && outcome.kind === 'failed') { await this.parkUnlocked(item, 'verifier-unreliable', outcome.reason); this.breaker.note(item.runId, item.id, outcome.reason); return; }
     if (waitingFor && outcome.kind === 'turn-complete') {
       // The review is kept like any other round; no fix round, landing or hand-over runs while the job waits for its repair.
       const stored = verdict && !treeChanged ? (await this.verification.record(item, verdict)).verdict : null;
@@ -790,7 +822,7 @@ export class PlanQueueItemFlow {
 
   /** Park from outside the flow (cancel, operator). Waits for any running operation. */
   park(itemId: string, reason: PlanQueueParkReason, detail: string): Promise<void> {
-    this.retries.cancel(itemId);
+    this.retries.cancel(itemId); this.connection.cancel(itemId);
     this.verification.cancel(itemId);
     return this.withItemLock(itemId, () => this.parkUnlocked(this.host.getItem(itemId), reason, detail));
   }
@@ -927,7 +959,7 @@ export class PlanQueueItemFlow {
     const pending = this.stopping.get(instanceId);
     if (pending) return pending;
     this.workerSessions.forget(instanceId);
-    this.retries.completed(instanceId);
+    this.retries.completed(instanceId); this.connection.forget(instanceId);
     recordSessionEnd(this.host, instanceId);
     this.pendingRetirements.add(instanceId);
     this.reminders.forget(instanceId);

@@ -30,7 +30,7 @@ describe('queue continuation after Copilot compaction', () => {
       contextUsage: { copilotUsage: { compactions: 1, postCompactionTokens: 950, tokenLimit: 1000 } } };
     const outcomes: unknown[] = [];
     const tracker = new PlanQueueInstanceTracker(source, (_id, outcome) => outcomes.push(outcome));
-    tracker.attach(); tracker.beginTurn('owner');
+    tracker.attach(); tracker.beginTurn('owner', 'the task');
     let item = newPlanQueueItem('job', 'run', '/synthetic/project/example_plan.md', 1, {
       state: 'working', branchName: 'queue/example', worktreePath: '/synthetic/item-worktree', workerInstanceId: 'owner',
       question: { question: 'Continue?', options: [{ id: 'continue', label: 'Continue' }] },

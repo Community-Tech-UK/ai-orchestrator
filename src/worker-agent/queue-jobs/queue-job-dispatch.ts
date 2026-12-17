@@ -4,7 +4,7 @@ import {
   QueueFetchPackParamsSchema, QueueFetchPackResultSchema, QueueHaveParamsSchema, QueueHaveResultSchema,
   QueuePrepareParamsSchema, QueuePrepareResultSchema, QueueProjectCheckParamsSchema, QueueProjectCheckResultSchema,
   QueueReadReportParamsSchema, QueueReadReportResultSchema, QueueReceiveParamsSchema, QueueReceiveResultSchema,
-  QueueRemoveParamsSchema, QueueRemoveResultSchema, type QueueJobHostApi,
+  QueueRemoveParamsSchema, QueueRemoveResultSchema, QueueInternetParamsSchema, QueueInternetResultSchema, type QueueJobHostApi,
 } from '../../main/remote-node/queue-job-rpc-schemas';
 
 /**
@@ -32,6 +32,8 @@ export async function runQueueJobCall(host: QueueJobHostApi, method: string | un
       return QueueRemoveResultSchema.parse(await host.remove(QueueRemoveParamsSchema.parse(params)));
     case COORDINATOR_TO_NODE.QUEUE_PROJECT_CHECK:
       return QueueProjectCheckResultSchema.parse(await host.projectCheck(QueueProjectCheckParamsSchema.parse(params)));
+    case COORDINATOR_TO_NODE.QUEUE_INTERNET:
+      return QueueInternetResultSchema.parse(await host.internet(QueueInternetParamsSchema.parse(params)));
     default:
       throw new Error(`Unknown queue method: ${method}`);
   }

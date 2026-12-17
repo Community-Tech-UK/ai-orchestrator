@@ -308,7 +308,7 @@ describe('a stretch of limits ends when work gets through or James pauses, and c
     // The worker comes back, reports its work ready and finishes its turn: the queue saves it and hands the job to its checks.
     vi.setSystemTime(T0 + 12 * MIN);
     item = { ...item, state: 'working', workerInstanceId: 'worker', workerReport: { summary: 'done' } as never }; store.upsertItem(item);
-    Object.assign(host.tracker, { getTurnActivity: () => null });
+    Object.assign(host.tracker, { getTurnActivity: () => null, isConnectionFailureTurn: () => false });
     live('codex');
     await flow.onWorkerOutcome('worker', { kind: 'turn-complete', lastAssistantOutput: 'Done.' } as never);
     expect(item.state).toBe('awaiting-slot');

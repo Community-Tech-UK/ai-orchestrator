@@ -92,14 +92,14 @@ export class PlanQueueWorkerReports {
       return { failed: `the worker ended its turn without reporting its work ready, after ${count} reminder${count === 1 ? '' : 's'}` };
     }
     this.sent.set(instanceId, count + 1);
-    this.host.tracker.beginTurn(instanceId);
-    // Not awaited, like the first turn: some adapters settle sendInput only when the turn ends, and the caller
-    // holds the item lock that Pause and Cancel need.
     // A job on another computer has no Harness tools: its reminder names the report file and why the last one was refused.
     const remote = item.remote ? this.host.remote?.promptFor(item, this.host.getRun(item.runId).workspaceCwd) : undefined;
     const prompt = remote
       ? buildRemoteWorkerReminderPrompt(item.id, count + 1, MAX_WORKER_REMINDERS, WORKER_WAIT_RULE, remote)
       : buildWorkerReminderPrompt(item.id, count + 1, MAX_WORKER_REMINDERS, WORKER_WAIT_RULE, item.sourceKind !== 'linear');
+    this.host.tracker.beginTurn(instanceId, prompt);
+    // Not awaited, like the first turn: some adapters settle sendInput only when the turn ends, and the caller
+    // holds the item lock that Pause and Cancel need.
     logPromptInjection('queueWorkerReminder', prompt, instanceId);
     void this.host.instances.sendInput(instanceId, prompt, undefined, { automatedInput: true, internalSource: 'plan-queue' })
       .catch((error: unknown) => {

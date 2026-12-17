@@ -23,7 +23,7 @@ function harness(maxRounds = 3) {
     transition: (current: PlanQueueItem, state: PlanQueueItem['state'], patch: Partial<PlanQueueItem> = {}) => { item = { ...current, ...patch, state }; return item; },
     roleOf: () => ({ role: 'verifier', itemId: 'item', runId: 'run' }), unregisterRole: vi.fn(), registerRole: vi.fn(), requestPump: vi.fn(),
     instances: { terminateInstance: vi.fn().mockResolvedValue(undefined), getInstance: (id: string) => id === 'worker' ? { id, status: 'idle' } : undefined, sendInput },
-    tracker: { untrack: vi.fn(), beginTurn: vi.fn() },
+    tracker: { untrack: vi.fn(), beginTurn: vi.fn(), getTurnActivity: vi.fn(() => null), isConnectionFailureTurn: vi.fn(() => false) },
     history: { listVerdicts: () => [], recordEvent: vi.fn() },
   } as unknown as PlanQueueFlowHost;
   vi.spyOn(PlanQueueVerification.prototype, 'record').mockImplementation(async (_item, reported) => ({ verdict: reported, machineProblem: null, checksLeftOut: false }));

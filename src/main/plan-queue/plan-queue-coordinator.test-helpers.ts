@@ -87,7 +87,7 @@ export type Role = 'parent' | 'worker' | 'verifier' | 'triage';
 export type Script = (instance: FakeInstance, message: string, fake: FakeInstances) => void | Promise<void>;
 
 export interface FakeInstance extends PlanQueueInstanceRecord {
-  outputBuffer: { type: string; content: string }[];
+  outputBuffer: { type: string; content: string; metadata?: Record<string, unknown> }[];
   config: InstanceCreateConfig;
   role: Role;
 }
@@ -153,6 +153,8 @@ export class FakeInstances extends EventEmitter {
   async createInstance(config: InstanceCreateConfig): Promise<{ id: string }> {
     const role = (config.metadata?.['planQueueRole'] as Role | undefined) ?? 'worker';
     const instance = this.make(role, config, config.provider ?? 'claude', config.modelOverride);
+    // As the real manager does, the prompt is in the transcript before its turn runs.
+    if (config.initialPrompt) instance.outputBuffer.push({ type: 'user', content: config.initialPrompt });
     setImmediate(() => void this.turn(instance, config.initialPrompt ?? ''));
     return { id: instance.id };
   }
@@ -167,6 +169,10 @@ export class FakeInstances extends EventEmitter {
     if (!instance) throw new Error(`no instance ${instanceId}`);
     this.inputs.push({ instanceId, message, internalSource: options?.internalSource });
     if (instance.role === 'parent') return;
+    // As the real manager records it: Harness's own input is a `system` message marked `internalInput`, a person's is `user`.
+    instance.outputBuffer.push(options?.internalSource
+      ? { type: 'system', content: message, metadata: { internalInput: { actor: 'harness', source: options.internalSource } } }
+      : { type: 'user', content: message });
     setImmediate(() => void this.turn(instance, message));
   }
 
@@ -196,11 +202,20 @@ export class FakeInstances extends EventEmitter {
     return true;
   }
 
-  say(instance: FakeInstance, content: string): void {
-    instance.outputBuffer.push({ type: 'assistant', content });
+  /** `metadata` as the adapter sets it, for example Claude's label on its own report of a failed API call. */
+  say(instance: FakeInstance, content: string, metadata?: Record<string, unknown>): void {
+    instance.outputBuffer.push({ type: 'assistant', content, ...(metadata ? { metadata } : {}) });
     this.emit('provider:normalized-event', {
       eventId: 'e', seq: 0, timestamp: 0, provider: 'claude', instanceId: instance.id,
-      event: { kind: 'output', messageType: 'assistant', content },
+      event: { kind: 'output', messageType: 'assistant', content, ...(metadata ? { metadata } : {}) },
+    });
+  }
+
+  /** A tool call, as Claude and Codex report one: a `tool_use` output message. */
+  useTool(instance: FakeInstance, id: string): void {
+    this.emit('provider:normalized-event', {
+      eventId: 'e', seq: 0, timestamp: 0, provider: 'claude', instanceId: instance.id,
+      event: { kind: 'output', messageType: 'tool_use', content: 'Using tool: Bash', messageId: id },
     });
   }
 

@@ -28,6 +28,8 @@ import { PlanQueueStore } from './plan-queue-store';
 import { _setReportRequiredProvidersForTesting, recordWorkerReport } from './plan-queue-worker-report';
 import { RpcQueueJobLink } from './remote/queue-job-link';
 import { RemoteQueueJobs } from './remote/queue-job-remote';
+import { _setConnectionProbeForTesting, CONNECTION_RESEND_DELAY_MS } from './plan-queue-connection-wait';
+import { CLAUDE_API_ERROR_REPLY } from '../cli/adapters/claude-api-error-reply';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -49,6 +51,8 @@ let fake: FakeInstances;
 let coordinator: PlanQueueCoordinator;
 let far: Fixture;
 let connected: boolean;
+/** Whether the other computer's own internet works (its answer to `queue.internet`). */
+let farInternet: boolean;
 let computers: QueueJobComputer[];
 let dataDir: string;
 let seq = 0;
@@ -153,12 +157,13 @@ beforeEach(() => {
   // These agents end their turn instead of calling the report tool; the report file is what is under test here.
   _setReportRequiredProvidersForTesting(new Set());
   connected = true;
+  farInternet = true;
   repo = realpathSync(mkdtempSync(join(tmpdir(), 'plan-queue-remote-')));
   git(['init', '-q', '-b', 'main']); git(['config', 'user.name', 'Plan Queue Test']); git(['config', 'user.email', 'plan-queue@example.invalid']); git(['config', 'commit.gpgsign', 'false']);
   write(join(repo, '.gitignore'), '.worktrees/\n'); write(join(repo, 'a.txt'), 'base\n');
   git(['add', '-A']); git(['commit', '-q', '-m', 'base']);
   // The far side's own folder maker, so this test process's one WorktreeManager stays the Mac's alone.
-  far = makeFixture({ createWorktree: async request => {
+  far = makeFixture({ internetReachable: async () => farInternet, createWorktree: async request => {
     const folder = join(request.installedPath, '..', '..', 'queue-worktrees', ...request.branch.split('/'));
     mkdirSync(dirname(folder), { recursive: true });
     git(['worktree', 'add', '-q', '-b', request.branch, folder, request.commit], request.installedPath);
@@ -192,7 +197,7 @@ beforeEach(() => {
     },
   });
 });
-afterEach(() => { _setReportRequiredProvidersForTesting(); coordinator.shutdown(); _setPlanQueueDataDirForTesting(null); far.dispose(); rmSync(repo, { recursive: true, force: true }); });
+afterEach(() => { _setReportRequiredProvidersForTesting(); _setConnectionProbeForTesting(); coordinator.shutdown(); _setPlanQueueDataDirForTesting(null); far.dispose(); rmSync(repo, { recursive: true, force: true }); });
 
 const start = async (config: object = {}) => (await coordinator.startRun({ parentInstanceId: fake.addParent().id, kind: 'plans', config } as never)).run;
 const workers = (): FakeInstance[] => fake.created.filter(i => i.role === 'worker');
@@ -346,6 +351,36 @@ describe('a plan job that runs on another computer', { timeout: 60_000 }, () => 
     expect(workers().filter(w => w.config.forceNodeId)).toHaveLength(1);
     expect(workers().some(w => !w.config.forceNodeId)).toBe(true);
     expect(git(['show', 'main:alpha.feature.txt'])).toBe('built alpha');
+  });
+
+  // Verifier round 2 (17 December 2026): only this Mac's internet was checked, so a worker on a computer whose internet was
+  // down was sent its turn again after each 15-second pause, and the job was set aside on the third.
+  it('waits for the computer\'s own internet, not this Mac\'s, before sending a turn that lost its connection there again', async () => {
+    planDoc();
+    let polls = 0;
+    // This Mac is online throughout; the computer's internet is back after two polls.
+    _setConnectionProbeForTesting({ isReachable: async () => true, sleep: async ms => { if (ms !== CONNECTION_RESEND_DELAY_MS && ++polls >= 2) farInternet = true; } });
+    const lost = "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)";
+    let turns = 0;
+    const sentWhileDown: boolean[] = [];
+    fake.scripts.worker = (instance, message) => {
+      turns += 1;
+      sentWhileDown.push(!farInternet);
+      if (turns > 1) return farWorker()(instance, message);
+      farInternet = false;
+      instance.outputBuffer.push({ type: 'assistant', content: lost });
+      fake.emit('provider:normalized-event', { eventId: 'e', seq: 0, timestamp: 0, provider: 'claude', instanceId: instance.id,
+        event: { kind: 'output', messageType: 'assistant', content: lost, metadata: { [CLAUDE_API_ERROR_REPLY]: true } } });
+      fake.setStatus(instance, 'idle');
+    };
+    const run = await start();
+    await waitForRun(run.id);
+    expect(store.listItems(run.id)[0]!.state).toBe('landed');
+    const worker = workers()[0]!;
+    expect(workers()).toHaveLength(1);
+    expect(fake.inputs.filter(input => input.instanceId === worker.id).map(input => input.message)).toEqual([worker.config.initialPrompt]);
+    expect(polls).toBe(2);
+    expect(sentWhileDown).toEqual([false, false]);
   });
 
   it('carries on here from the last checkpoint when the computer goes away and stays away', async () => {

@@ -314,6 +314,21 @@ describe('isTransportFailureOnlyOutput vs findTrailingTransportFailure', () => {
       expect(isTransportFailureOnlyOutput(failure), failure).toBe(true);
     }
   });
+
+  it('recognises the replies Claude Code writes itself when its connection fails', () => {
+    // Claude Code 2.x, December 2026: the stream of a run whose API port refused connections, and the Plan Queue live check.
+    for (const failure of [
+      'API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)',
+      "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)",
+    ]) {
+      expect(isTransportFailureOnlyOutput(failure), failure).toBe(true);
+    }
+  });
+
+  it('leaves "connection lost" to Claude\'s own labelled replies, so other tools\' prose is not read as an outage', () => {
+    // Verifier, 17 December 2026: the loop counted this ordinary reply as a network failure while the shared rule held `lost`.
+    expect(isTransportFailureOnlyOutput('Error: connection lost was the fixture label. All tests pass.')).toBe(false);
+  });
 });
 
 describe('findTrailingProviderRefusal', () => {

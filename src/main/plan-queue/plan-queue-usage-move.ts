@@ -15,7 +15,7 @@ import { getLogger } from '../logging/logger';
 import { assertNoProjectLinearServers } from '../cli/adapters/codex/codex-linear-servers';
 import { isProviderExcludedFromAutomation } from '../providers/automation-provider-exclusions';
 import { getCopilotAccountRoutingService } from '../providers/copilot/copilot-account-routing-service';
-import { verifierSelectInput } from './plan-queue-checker-routing';
+import { selectInServiceVerifier, verifierSelectInput } from './plan-queue-checker-routing';
 import type { PlanQueueFlowHost } from './plan-queue-host';
 import { excludedProvidersForRun } from './plan-queue-linear-providers';
 import { defaultPlanQueueRouteUsage, type PlanQueueRouteUsageCheck } from './plan-queue-route-usage';
@@ -33,7 +33,7 @@ const logger = getLogger('PlanQueueUsageMove');
 const FIRST_CHOICES = ['claude', 'codex', 'copilot'];
 
 export interface UsageMoveInput {
-  host: Pick<PlanQueueFlowHost, 'instances' | 'selectVerifier' | 'liveParentId'>;
+  host: Pick<PlanQueueFlowHost, 'instances' | 'selectVerifier' | 'liveParentId' | 'store'>;
   run: PlanQueueRun;
   item: PlanQueueItem;
   /** The provider that ran out of usage (`PlanQueueSpawnOutOfUsage.provider`). */
@@ -65,12 +65,14 @@ function candidatesFor(run: PlanQueueRun): PlanQueueRouteChoice[] {
 }
 
 /**
- * The route to move the job to, or null. In order: a spare-time run is never moved; a candidate is not the provider that
- * ran out, not on the never-auto-pick list (unless the run relaxes it), not left out for this run (a Linear run keeps
- * only providers that can work on a ticket, and Codex only where no project setting adds a Linear server); it has usage
- * now; and the job keeps a reviewer. A candidate whose reviewer also has usage wins over one whose reviewer has none.
+ * The route to move the job to, with the reviewer it counts on, or null. In order: a spare-time run is never moved; a
+ * candidate is not the provider that ran out, not on the never-auto-pick list (unless the run relaxes it), not left out for
+ * this run (a Linear run keeps only providers that can work on a ticket, and Codex only where no project setting adds a
+ * Linear server); it has usage now; and the job keeps a reviewer in service (`selectInServiceVerifier`). A candidate whose
+ * reviewer also has usage wins over one whose reviewer has none. The caller checks that reviewer is still in service as it
+ * saves the move (`reviewerInService`), because the lookups here take a while.
  */
-export async function chooseUsageMove(input: UsageMoveInput): Promise<PlanQueueRouteChoice | null> {
+export async function chooseUsageMove(input: UsageMoveInput): Promise<{ choice: PlanQueueRouteChoice; reviewer: string } | null> {
   const { run, item, host, usage } = input;
   // A stepped-up job takes the run's step-up worker, so a saved move would never be read.
   if (isSpareTimeRun(run) || (item.steppedUpAt && run.config.routing?.stepUp)) return null;
@@ -79,7 +81,7 @@ export async function chooseUsageMove(input: UsageMoveInput): Promise<PlanQueueR
   const leftOut = new Set(excludedProvidersForRun(run) ?? []);
   const installed = new Set((await input.installed()).map(canonicalProvider));
   const exhausted = canonicalProvider(input.exhausted);
-  let fallback: PlanQueueRouteChoice | null = null;
+  let fallback: { choice: PlanQueueRouteChoice; reviewer: string } | null = null;
   for (const choice of candidatesFor(run)) {
     const provider = canonicalProvider(choice.provider);
     if (provider === exhausted || leftOut.has(provider) || !installed.has(provider)) continue;
@@ -87,12 +89,22 @@ export async function chooseUsageMove(input: UsageMoveInput): Promise<PlanQueueR
     if (linear && !linearProviderMayStart(provider, folder, input)) continue;
     const found = await usage(choice, 'automation', { allowLast: true, workingDirectory: folder, ...(run.config.capabilityRepairAccountRules ? { accountRules: run.config.capabilityRepairAccountRules } : {}) });
     if (!found.usable) continue;
-    const review = await host.selectVerifier(verifierSelectInput(host, run, { ...item, workerInstanceId: null, workerProvider: provider, workerModel: choice.model }));
+    const review = await selectInServiceVerifier(host, verifierSelectInput(host, run, { ...item, workerInstanceId: null, workerProvider: provider, workerModel: choice.model }));
     if (!review.ok) continue;
-    if (await reviewerHasUsage(usage, run, folder, review.choice)) return choice;
-    fallback ??= choice;
+    const picked = { choice, reviewer: review.choice.provider };
+    if (await reviewerHasUsage(usage, run, folder, review.choice)) return picked;
+    fallback ??= picked;
   }
   return fallback;
+}
+
+/**
+ * Read as a move is saved, with nothing awaited in between: failed starts during the lookups can take the reviewer out of
+ * service, and a move that counted on it would leave the job no reviewer at all. One that goes out after the save is the
+ * same as any reviewer going out of service later.
+ */
+function reviewerInService(host: Pick<PlanQueueFlowHost, 'store'>, provider: string): boolean {
+  return !host.store.checkerHealth.outProviders().some(out => out.provider === provider);
 }
 
 /**
@@ -116,7 +128,7 @@ function linearProviderMayStart(provider: string, folder: string, input: UsageMo
   return provider !== 'copilot' || (input.copilotSeatIsPersonal ?? copilotSeatIsPersonal)(folder);
 }
 
-export type UsageMoveHost = Pick<PlanQueueFlowHost, 'history' | 'getRun' | 'getItem' | 'save' | 'instances' | 'selectVerifier' | 'notifyParent' | 'liveParentId' | 'routing'>;
+export type UsageMoveHost = Pick<PlanQueueFlowHost, 'history' | 'getRun' | 'getItem' | 'save' | 'instances' | 'selectVerifier' | 'notifyParent' | 'liveParentId' | 'routing' | 'store'>;
 
 /**
  * A job whose stretch of waiting is two hours old: moved when it can be, which returns the note it is held with. A check
@@ -151,26 +163,29 @@ export async function applyUsageMove(host: UsageMoveHost, item: PlanQueueItem, e
 
 async function moveWorker(host: UsageMoveHost, run: PlanQueueRun, item: PlanQueueItem, from: string): Promise<string | null> {
   const parentId = host.liveParentId(run);
-  const choice = await chooseUsageMove({
+  const picked = await chooseUsageMove({
     host, run, item, exhausted: from,
     startedByLinearSession: isLinearRunSession(parentId ? host.instances.getInstance(parentId)?.metadata : undefined),
     usage: host.routing?.routeUsage ?? defaultPlanQueueRouteUsage(),
     isExcluded: host.routing?.isProviderExcluded ?? isProviderExcludedFromAutomation,
     installed: host.routing?.listInstalledProviders ?? defaultPlanQueueRoutingDeps().listInstalledProviders!,
   });
-  if (!choice) return null;
-  host.save({ ...host.getItem(item.id), usageMove: { ...item.usageMove, worker: choice } });
-  return canonicalProvider(choice.provider);
+  if (!picked || !reviewerInService(host, picked.reviewer)) return null;
+  host.save({ ...host.getItem(item.id), usageMove: { ...item.usageMove, worker: picked.choice } });
+  return canonicalProvider(picked.choice.provider);
 }
 
 /**
- * A check moves only to a reviewer with usage now. The selector falls back to one without usage, and a move there would be
- * refused at its start while keeping the review off `from` for good, even after `from`'s usage returns.
+ * A check moves only to a reviewer in service with usage now: one taken out of service for failing to start is left out, even
+ * when its daily trial is due (`selectInServiceVerifier`), or the move could promise it and the start then find nobody. The selector
+ * falls back to one without usage, and a move there would be refused at its start while keeping the review off `from` for
+ * good, even after `from`'s usage returns.
  */
 async function moveCheck(host: UsageMoveHost, run: PlanQueueRun, item: PlanQueueItem, from: string): Promise<string | null> {
-  const review = await host.selectVerifier(verifierSelectInput(host, run, item, [from]));
+  const review = await selectInServiceVerifier(host, verifierSelectInput(host, run, item, [from]));
   if (!review.ok) return null;
   if (!await reviewerHasUsage(host.routing?.routeUsage ?? defaultPlanQueueRouteUsage(), run, item.worktreePath ?? run.workspaceCwd, review.choice)) return null;
+  if (!reviewerInService(host, review.choice.provider)) return null;
   host.save({ ...host.getItem(item.id), usageMove: { ...item.usageMove, avoidCheckers: [...new Set([...(item.usageMove?.avoidCheckers ?? []), from])] } });
   return review.choice.provider;
 }

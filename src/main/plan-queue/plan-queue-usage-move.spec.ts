@@ -24,6 +24,9 @@ const makeRun = (config: Partial<PlanQueueRun['config']> = {}, kind: PlanQueueRu
 });
 const makeItem = (extra: Partial<PlanQueueItem> = {}): PlanQueueItem => newPlanQueueItem('item', 'run', join(folder, 'a_plan.md'), 1, { state: 'queued', worktreePath: folder, ...extra });
 
+/** No reviewer is out of service; the health rule has its own spec. */
+const noReviewerOut = { checkerHealth: { outProviders: () => [] } } as never;
+
 interface Setup {
   /** Providers that have usage now, as workers and as reviewers. */
   usable?: string[];
@@ -48,7 +51,7 @@ function choose(setup: Setup = {}) {
     return found ? { ok: true, choice: { provider: found } } : { ok: false, reason: 'no reviewer' };
   });
   const input: UsageMoveInput = {
-    host: { instances: { getInstance: () => undefined } as never, selectVerifier, liveParentId: () => undefined },
+    host: { instances: { getInstance: () => undefined } as never, selectVerifier, liveParentId: () => undefined, store: noReviewerOut },
     run: setup.run ?? makeRun(), item: setup.item ?? makeItem(), exhausted: setup.exhausted ?? 'claude',
     startedByLinearSession: setup.startedByLinearSession ?? false, usage,
     isExcluded: provider => (setup.excluded ?? []).includes(provider), installed: async () => setup.installed ?? ALL,
@@ -56,7 +59,7 @@ function choose(setup: Setup = {}) {
   };
   return { result: chooseUsageMove(input), usage, selectVerifier };
 }
-const providerOf = async (setup: Setup) => (await choose(setup).result)?.provider ?? null;
+const providerOf = async (setup: Setup) => (await choose(setup).result)?.choice.provider ?? null;
 
 describe('chooseUsageMove', () => {
   it('moves to the next provider that has usage, Claude then Codex then Copilot', async () => {
@@ -68,7 +71,7 @@ describe('chooseUsageMove', () => {
   it('tries the run\'s other named worker choices first, and returns them as the run named them', async () => {
     const named: PlanQueueRouteChoice = { provider: 'cursor', model: 'composer-2', accountProfileIds: ['acct'] };
     const run = makeRun({ routing: { workers: [{ provider: 'claude' }, named], verifiers: [] } });
-    expect(await (choose({ run, usable: ['cursor', 'codex'] }).result)).toEqual(named);
+    expect((await choose({ run, usable: ['cursor', 'codex'] }).result)?.choice).toEqual(named);
   });
 
   it('never picks the provider that ran out, even when the usage check says it is usable', async () => {
@@ -88,7 +91,7 @@ describe('chooseUsageMove', () => {
 
   it('skips a provider with no usage now, asking the way the start does (use-last accounts allowed, in the job\'s folder)', async () => {
     const { result, usage } = choose({ usable: ['copilot'] });
-    expect(await result).toEqual({ provider: 'copilot' });
+    expect(await result).toEqual({ choice: { provider: 'copilot' }, reviewer: 'codex' });
     expect(usage).toHaveBeenCalledWith({ provider: 'codex' }, 'automation', { allowLast: true, workingDirectory: folder });
   });
 
@@ -175,7 +178,7 @@ describe('applyUsageMove, a wait for an account', () => {
     const notifyParent = vi.fn();
     const host = {
       history: { recordEvent, usageStretchHas: () => false }, getRun: () => run, getItem: () => item, save: vi.fn(), instances: { getInstance: () => undefined },
-      selectVerifier: vi.fn(async (): Promise<VerifierSelection> => ({ ok: false, reason: 'no reviewer' })), notifyParent, liveParentId: () => null, routing,
+      selectVerifier: vi.fn(async (): Promise<VerifierSelection> => ({ ok: false, reason: 'no reviewer' })), notifyParent, liveParentId: () => null, routing, store: noReviewerOut,
     } as unknown as UsageMoveHost;
     return { host, item, recordEvent, notifyParent };
   }

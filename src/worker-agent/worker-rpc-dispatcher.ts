@@ -633,7 +633,8 @@ export class WorkerRpcDispatcher {
         case COORDINATOR_TO_NODE.QUEUE_READ_REPORT:
         case COORDINATOR_TO_NODE.QUEUE_DELETE_LEFT_OUT:
         case COORDINATOR_TO_NODE.QUEUE_REMOVE:
-        case COORDINATOR_TO_NODE.QUEUE_PROJECT_CHECK: {
+        case COORDINATOR_TO_NODE.QUEUE_PROJECT_CHECK:
+        case COORDINATOR_TO_NODE.QUEUE_INTERNET: {
           // Each call reads or writes job folders and runs git and npm here, so service scope first.
           if (!this.hasServiceScope(msg)) return;
           if (!this.deps.queueJobHost) throw new Error('Plan Queue jobs are unavailable on this worker');

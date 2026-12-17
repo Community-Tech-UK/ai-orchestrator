@@ -90,7 +90,8 @@ async function recoverItem(host: PlanQueueRecoveryHost, flow: PlanQueueItemFlow,
       break;
     case 'working':
     case 'fixing':
-      if (workerAlive && item.workerInstanceId) host.tracker.track(item.workerInstanceId);
+      // The queue does not know which of its inputs this turn is answering; the tracker reads it from the transcript.
+      if (workerAlive && item.workerInstanceId) host.tracker.track(item.workerInstanceId, null);
       else await flow.resumeAfterRestart(item);
       break;
     case 'verifying':

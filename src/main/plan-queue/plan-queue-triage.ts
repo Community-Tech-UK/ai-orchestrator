@@ -157,9 +157,10 @@ export class PlanQueueTriage {
     const headers = documents.map((documentPath) => ({ path: documentPath, header: readPlanHeader(documentPath) }));
     if (this.triageByRun.get(run.id) !== session || this.host.tracker.isShuttingDown()) return;
     session.provider = choice?.provider ?? run.workerProvider ?? '';
+    const initialPrompt = buildTriagePrompt(run.id, documents, headers);
     const instance = await this.host.instances.createInstance({
       displayName: 'Queue triage', isRenamed: true, parentId: this.host.liveParentId(run), workingDirectory: run.workspaceCwd,
-      initialPrompt: buildTriagePrompt(run.id, documents, headers),
+      initialPrompt,
       ...(session.provider ? { provider: session.provider as InstanceProvider } : {}),
       ...(choice ? { ...(choice.modelOverride ? { modelOverride: choice.modelOverride } : {}),
         reasoningEffort: choice.reasoningEffort,
@@ -179,7 +180,7 @@ export class PlanQueueTriage {
     session.provider = live?.provider ?? (session.provider || 'unknown provider');
     session.model = live?.currentModel ?? null;
     this.host.registerRole(instance.id, { role: 'triage', runId: run.id });
-    this.host.tracker.track(instance.id);
+    this.host.tracker.track(instance.id, initialPrompt);
   }
 
   isTriageFor(runId: string, instanceId: string): boolean {

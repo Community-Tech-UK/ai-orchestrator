@@ -50,8 +50,8 @@ export class PlanQueueVerifierReminders {
       return false;
     }
     this.sent.set(instanceId, count + 1);
-    this.host.tracker.beginTurn(instanceId);
     const prompt = buildVerifierReminderPrompt(item.id, count + 1, MAX_VERIFIER_REMINDERS);
+    this.host.tracker.beginTurn(instanceId, prompt);
     logPromptInjection('queueVerifierReminder', prompt, instanceId);
     // Not awaited, like a verifier's first turn: some adapters (Codex app-server) settle
     // sendInput only when the turn ends, and the caller holds the item lock that Pause

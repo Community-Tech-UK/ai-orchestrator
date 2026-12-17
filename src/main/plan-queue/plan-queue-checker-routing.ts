@@ -45,15 +45,16 @@ export function verifierSelectInput(host: Pick<PlanQueueFlowHost, 'instances' | 
 
 /**
  * The reviewers left out for failing to start (`PlanQueueCheckerHealth`), added to what the choice leaves out, each with its
- * reason. A reviewer due its once-a-day trial is let through and its trial is taken on the spot (`claimTrial`), so another
- * job choosing a reviewer while this one waits does not let the same reviewer through too; `trials` holds the claims.
+ * reason. At `trialAt`, a reviewer due its once-a-day trial is let through and its trial is taken on the spot (`claimTrial`),
+ * so another job choosing a reviewer while this one waits does not let the same reviewer through too; `trials` holds the
+ * claims. With no `trialAt` no trial is offered.
  */
-function withReviewersLeftOut(host: Pick<PlanQueueFlowHost, 'store'>, input: VerifierSelectInput, now: number): { input: VerifierSelectInput; trials: TrialClaim[] } {
+function withReviewersLeftOut(host: Pick<PlanQueueFlowHost, 'store'>, input: VerifierSelectInput, trialAt: number | null): { input: VerifierSelectInput; trials: TrialClaim[] } {
   const health = host.store.checkerHealth;
   const trials: TrialClaim[] = [];
   const because: Record<string, string> = {};
   for (const { provider, held } of health.outProviders()) {
-    const claim = health.claimTrial(provider, now);
+    const claim = trialAt === null ? null : health.claimTrial(provider, trialAt);
     if (claim) trials.push(claim);
     else because[provider] = held ? CHECKER_HELD_OUT_REASON : CHECKER_LEFT_OUT_REASON;
   }
@@ -62,6 +63,16 @@ function withReviewersLeftOut(host: Pick<PlanQueueFlowHost, 'store'>, input: Ver
   return { trials, input: { ...input,
     excludedProviders: [...new Set([...(input.excludedProviders ?? []), ...out])],
     excludedBecause: { ...because, ...input.excludedBecause } } };
+}
+
+/**
+ * The reviewer the real start would choose, for a move that promises one: the reviewers taken out of service for failing to
+ * start are left out as they are there. One due its once-a-day trial is left out too. The trial belongs to whichever job
+ * starts a reviewer first, and the moved job starts later, so another job could take it in between and leave the moved job
+ * with no reviewer at all; a move only promises a reviewer in service.
+ */
+export async function selectInServiceVerifier(host: Pick<PlanQueueFlowHost, 'store' | 'selectVerifier'>, input: VerifierSelectInput): Promise<VerifierSelection> {
+  return host.selectVerifier(withReviewersLeftOut(host, input, null).input);
 }
 
 export async function selectCurrentQueueVerifier(host: PlanQueueFlowHost, item: PlanQueueItem) {

@@ -21,6 +21,7 @@ const CASES: { method: string; host: keyof QueueJobHostApi; params: Record<strin
   { method: 'queue.remove', host: 'remove', params: COMMON, bad: { ...COMMON, branch: 'main' }, answer: { removed: true } },
   { method: 'queue.projectCheck', host: 'projectCheck', params: { project: COMMON.project, jobId: COMMON.jobId, scripts: ['lint'] }, bad: { project: COMMON.project, jobId: COMMON.jobId, scripts: ['rm -rf /'] },
     answer: { ok: true, steps: [], copyMs: 1, problem: null } },
+  { method: 'queue.internet', host: 'internet', params: {}, bad: { host: 'example.com' }, answer: { reachable: false } },
 ];
 
 function setup(withHost = true) {

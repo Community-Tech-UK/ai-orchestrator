@@ -158,6 +158,39 @@ describe('main conversation context usage', () => {
   });
 });
 
+describe("Claude Code's own report of a failed API call", () => {
+  // Abridged from Claude Code's live stream on 17 December 2026, a run whose API port refused connections. The saved
+  // transcript of the same reply spells the flag `isApiErrorMessage`.
+  const reported = (overrides: Partial<RawCliPayload> = {}, model = '<synthetic>'): RawCliPayload => ({
+    type: 'assistant', error: 'server_error', is_api_error_message: true,
+    message: { model, role: 'assistant', content: [{ type: 'text', text: 'API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)' }] },
+    ...overrides,
+  } as RawCliPayload);
+  const outputsOf = (raw: RawCliPayload): Record<string, unknown>[] => {
+    const outputs: Record<string, unknown>[] = [];
+    const { host } = createHost();
+    const emit = host.emit.bind(host);
+    host.emit = (event: string, ...args: unknown[]) => { if (event === 'output') outputs.push(args[0] as Record<string, unknown>); return emit(event, ...args); };
+    processClaudeAssistantMessage(host, { type: 'assistant', timestamp: 1 } as CliStreamMessage, raw);
+    return outputs;
+  };
+
+  it.each([
+    ['as its live stream spells it', reported()],
+    ['as its saved transcript spells it', reported({ is_api_error_message: undefined, isApiErrorMessage: true })],
+  ])('keeps its label on the text, %s', (_spelling, raw) => {
+    expect(outputsOf(raw)).toEqual([expect.objectContaining({ type: 'assistant', metadata: { claudeApiErrorReply: true } })]);
+  });
+
+  it.each([
+    ['the model wrote it', reported({}, 'claude-opus-4-1')],
+    ['the flag is missing', reported({ is_api_error_message: undefined })],
+    ['the error is not a server error', reported({ error: 'rate_limit' })],
+  ])('does not label the text when %s', (_why, raw) => {
+    expect(outputsOf(raw)).toEqual([expect.not.objectContaining({ metadata: expect.anything() })]);
+  });
+});
+
 describe('claude assistant text is relayed unchanged (LT-1320)', () => {
   it('emits the provider text byte for byte', () => {
     const { host } = createHost();

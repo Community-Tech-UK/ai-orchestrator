@@ -32,7 +32,7 @@ export class PlanQueueTurnRetries {
         if (controller.signal.aborted || this.host.tracker.isShuttingDown() || this.host.getRun(item.runId).status !== 'running'
           || current.workerInstanceId !== instanceId || !['working', 'fixing'].includes(current.state)) return true;
         try {
-          this.host.tracker.beginTurn(instanceId);
+          this.host.tracker.beginTurn(instanceId, QUEUE_WORKER_RETRY_PROMPT);
           logPromptInjection('queueWorkerRetry', QUEUE_WORKER_RETRY_PROMPT, instanceId);
           await this.host.instances.sendInput(instanceId, QUEUE_WORKER_RETRY_PROMPT, undefined, { automatedInput: true, internalSource: 'plan-queue' });
           return true;

@@ -920,6 +920,46 @@ it('keeps a worker waiting through repeated usage limits, and does not park it w
   expect(store.getItem(itemId)!.state).not.toBe('parked');
 }, 60_000);
 
+// 16 December 2026 (Plan Queue live check): a Claude stream error with no quota fields, refused only in the live usage
+// reading. Harness publishes the error, then parks the session; the queue must not fail the turn before the park arrives.
+describe('a turn whose stream error is a usage limit only the usage reading shows', () => {
+  const streamError = (source: typeof fake, instance: FakeInstance): void => {
+    source.emit('provider:normalized-event', { eventId: 'e', seq: 0, timestamp: 0, provider: 'claude', instanceId: instance.id,
+      event: { kind: 'error', recoverable: false, message: 'API Error: stream closed unexpectedly' } });
+  };
+  const park = (source: typeof fake, instance: FakeInstance): void => {
+    source.emit('instance:provider-limit-parked', { instanceId: instance.id, provider: 'claude', resumeAt: Date.now() + 3 * 3_600_000, autoResume: false, assumedReset: false });
+  };
+  const orders = { 'the error first, then the park': [streamError, park], 'the park first, then the error': [park, streamError] } as const;
+
+  it.each(Object.entries(orders))('holds a worker for usage with %s', async (_name, [first, second]) => {
+    planDoc('2026-01-01-worker-limit-in-usage-reading');
+    fake.scripts.worker = (instance, _message, source) => { first(source, instance); second(source, instance); source.setStatus(instance, 'idle'); };
+    const { run } = await coordinator.startRun({ parentInstanceId: fake.addParent().id, kind: 'plans' });
+    const itemId = store.listItems(run.id)[0].id;
+    await vi.waitFor(() => expect(store.getItem(itemId)?.detail).toMatch(/^Waiting for usage: /), { timeout: 15_000, interval: 50 });
+    expect(store.getItem(itemId)).toMatchObject({ state: 'queued', parkReason: null, round: 0 });
+    expect(store.history.listEvents(itemId).filter((event) => event.reason === 'worker-usage-limit-hold')).toHaveLength(1);
+  }, 30_000);
+
+  it.each(Object.entries(orders))('holds a checker for usage with %s', async (_name, [first, second]) => {
+    planDoc('2026-01-01-checker-limit-in-usage-reading');
+    fake.scripts.verifier = (instance, _message, source) => { first(source, instance); second(source, instance); source.setStatus(instance, 'idle'); };
+    const { run } = await coordinator.startRun({ parentInstanceId: fake.addParent().id, kind: 'plans' });
+    const itemId = store.listItems(run.id)[0].id;
+    await vi.waitFor(() => expect(store.getItem(itemId)?.detail).toMatch(/^Waiting for usage: /), { timeout: 15_000, interval: 50 });
+    expect(store.getItem(itemId)).toMatchObject({ state: 'awaiting-slot', parkReason: null, erroredRounds: 0, round: 0 });
+  }, 30_000);
+
+  it('still fails a worker whose stream error is not a usage limit', async () => {
+    planDoc('2026-01-01-worker-plain-stream-error');
+    fake.scripts.worker = (instance, _message, source) => { streamError(source, instance); source.setStatus(instance, 'error'); };
+    const { run } = await coordinator.startRun({ parentInstanceId: fake.addParent().id, kind: 'plans' });
+    await waitForRun(run.id);
+    expect(store.listItems(run.id)[0]).toMatchObject({ state: 'parked', parkReason: 'worker-error' });
+  }, 30_000);
+});
+
 it('counts a verifier asking a question as a failed round with a specific reason', async () => {
   planDoc('2026-01-01-specific-verifier-stop');
   fake.scripts.verifier = (instance, _message, source) => { source.setStatus(instance, 'waiting_for_input'); };

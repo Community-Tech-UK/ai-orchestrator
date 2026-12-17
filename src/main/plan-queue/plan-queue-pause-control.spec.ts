@@ -821,8 +821,9 @@ describe('reopened worker startup outcome races', () => {
     });
     await coordinator.control({ action: 'resume', runId: run.id });
     await ready;
+    // A turn's error is decided one task later, once Harness's limit handling has had its say.
+    await vi.waitFor(() => expect(store.getItem(item.id)).toMatchObject({ state: 'parked', parkReason: 'worker-error' }), { timeout: 5_000, interval: 10 });
     await coordinator._whenSettledForTesting();
-    expect(store.getItem(item.id)).toMatchObject({ state: 'parked', parkReason: 'worker-error' });
     expect(store.getItem(item.id)?.detail).toContain('initial prompt delivery failed');
     expect(instances.created).toHaveLength(1);
   });

@@ -112,7 +112,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function outcome(id: string, role: 'worker' | 'verifier' | 'triage') {
   coordinator.registerRole(id, role === 'triage' ? { role, runId: run.id } : { role, runId: run.id, itemId: item.id });
-  coordinator.tracker.track(id);
+  coordinator.tracker.track(id, 'the task');
   instances.emit('instance:event', { instanceId: id, event: { kind: 'status_changed', status: 'error' } });
 }
 
@@ -417,7 +417,7 @@ async function normalPassLanding(withSibling = true) {
   writeFileSync(join(item.worktreePath!, 'feature.txt'), 'worker completed work\n');
   instances.live.set('worker', { id: 'worker', status: 'idle', provider: 'claude',
     outputBuffer: [{ type: 'assistant', content: 'Implemented the work.' }] });
-  coordinator.tracker.track('worker');
+  coordinator.tracker.track('worker', 'the task');
   await vi.waitFor(() => expect(store.getItem(item.id)?.verifierInstanceId).toBeTruthy(), waitBudget);
   const checker = store.getItem(item.id)!.verifierInstanceId!;
   coordinator.reportVerdict(checker, { item_id: item.id, verdict: 'PASS', findings: [], gates_run: [], document_complete: false, need_james: [], not_checked: [] });

@@ -54,7 +54,7 @@ it('forwards the real queue continuation restart to its manager and retains dura
   coordinator.initialize({ store, instances: manager, pumpIntervalMs: null,
     worktreeCreator: { createWorktree: vi.fn(), cleanupWorktree: vi.fn(), getAllSessions: () => [] } });
   coordinator.registerRole(worker.id, { role: 'worker', runId: run.id, itemId: item.id });
-  coordinator.tracker.beginTurn(worker.id);
+  coordinator.tracker.beginTurn(worker.id, 'the task');
   try {
     await coordinator.answer(item.id, { optionId: 'continue' });
     expect(operations).toEqual(['restart:owner', 'send:owner']);

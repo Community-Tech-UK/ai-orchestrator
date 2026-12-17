@@ -154,9 +154,10 @@ export class PlanQueueWorkerSessions {
     return true;
   }
 
-  watch(instance: Awaited<ReturnType<PlanQueueInstancePort['createInstance']>>, item: PlanQueueItem, prompt: string): void {
+  /** `prompt` starts a fresh worker if a reopened conversation fails to come back; `sent` is what this session was given. */
+  watch(instance: Awaited<ReturnType<PlanQueueInstancePort['createInstance']>>, item: PlanQueueItem, prompt: string, sent: string): void {
     if (instance.queueResumed) this.reopeningWorkers.add(instance.id);
-    this.deps.host.tracker.track(instance.id);
+    this.deps.host.tracker.track(instance.id, sent);
     void Promise.resolve(instance.readyPromise).then(() => {
       this.reopeningWorkers.delete(instance.id);
       this.record(item.id, instance.id);

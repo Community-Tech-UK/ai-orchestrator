@@ -75,8 +75,10 @@ export interface RawCliPayload {
   total_cost_usd?: number;
   session_id?: string;
   error?: string | { code: string; message: string };
-  /** Claude marks synthetic API failures that arrive in an assistant envelope. */
+  /** Claude marks synthetic API failures that arrive in an assistant envelope. This is the saved transcript's spelling. */
   isApiErrorMessage?: boolean;
+  /** The same mark as its live stream spells it (`claude-api-error-reply.ts`). */
+  is_api_error_message?: boolean;
   prompt?: string;
   metadata?: Record<string, unknown>;
   tool_use_id?: string;

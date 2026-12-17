@@ -170,6 +170,13 @@ export const QueueProjectCheckResultSchema = z.object({
   problem: z.string().max(2000).nullable(),
 }).strict();
 
+/**
+ * Whether the computer's own internet works (its DNS resolves the AI providers' hosts). A Plan Queue turn there that lost
+ * its connection waits on this, not on this Mac's internet, which can be up while that computer's is down.
+ */
+export const QueueInternetParamsSchema = z.object({}).strict();
+export const QueueInternetResultSchema = z.object({ reachable: z.boolean() }).strict();
+
 export type QueueHaveParams = z.infer<typeof QueueHaveParamsSchema>;
 export type QueueHaveResult = z.infer<typeof QueueHaveResultSchema>;
 export type QueueReceiveParams = z.infer<typeof QueueReceiveParamsSchema>;
@@ -188,6 +195,8 @@ export type QueueRemoveParams = z.infer<typeof QueueRemoveParamsSchema>;
 export type QueueRemoveResult = z.infer<typeof QueueRemoveResultSchema>;
 export type QueueProjectCheckParams = z.infer<typeof QueueProjectCheckParamsSchema>;
 export type QueueProjectCheckResult = z.infer<typeof QueueProjectCheckResultSchema>;
+export type QueueInternetParams = z.infer<typeof QueueInternetParamsSchema>;
+export type QueueInternetResult = z.infer<typeof QueueInternetResultSchema>;
 
 /**
  * What the worker side implements (src/worker-agent/queue-jobs/queue-job-host.ts), one method per call. The
@@ -203,6 +212,7 @@ export interface QueueJobHostApi {
   deleteLeftOut(params: QueueDeleteLeftOutParams): Promise<QueueDeleteLeftOutResult>;
   remove(params: QueueRemoveParams): Promise<QueueRemoveResult>;
   projectCheck(params: QueueProjectCheckParams): Promise<QueueProjectCheckResult>;
+  internet(params: QueueInternetParams): Promise<QueueInternetResult>;
 }
 
 /** The project's name on a computer, from the repository's path on this Mac: readable and stable. */

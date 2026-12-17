@@ -131,6 +131,7 @@ export const COORDINATOR_TO_NODE = {
   QUEUE_DELETE_LEFT_OUT: 'queue.deleteLeftOut',
   QUEUE_REMOVE: 'queue.remove',
   QUEUE_PROJECT_CHECK: 'queue.projectCheck',
+  QUEUE_INTERNET: 'queue.internet',
 } as const;
 
 export type RpcScope = 'instance' | 'service';

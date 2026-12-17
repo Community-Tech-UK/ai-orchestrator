@@ -30,7 +30,7 @@ const logger = getLogger('PlanQueueRemoteTurns');
 export const ACTIVE_JOB_STATES: ReadonlySet<string> = new Set(['queued', 'preparing', 'working', 'fixing', 'awaiting-slot', 'verifying', 'landing']);
 
 export interface PlanQueueRemoteDeps {
-  jobs: Pick<RemoteQueueJobs, 'projectKey' | 'send' | 'prepare' | 'collect' | 'readReport' | 'deleteLeftOut' | 'remove' | 'forget'>;
+  jobs: Pick<RemoteQueueJobs, 'projectKey' | 'send' | 'prepare' | 'collect' | 'readReport' | 'deleteLeftOut' | 'remove' | 'forget' | 'internetReachable'>;
   computers: () => QueueJobComputerSource;
   nodes: QueueJobNodeView;
   /** The Computers page's switch for this Mac as a backup (`readUseThisMac`). Read at each decision, so a change applies at once. */
@@ -109,6 +109,9 @@ export class PlanQueueRemoteTurns {
   }
 
   private computerOf(remote: PlanQueueRemoteJob): RemoteComputer { return { nodeId: remote.nodeId, label: remote.label }; }
+
+  /** Whether the internet works on the computer this job runs on; null when that computer cannot say (`internetReachable`). */
+  internetReachable(remote: PlanQueueRemoteJob): Promise<boolean | null> { return this.deps.jobs.internetReachable(this.computerOf(remote)); }
 
   private placementFor(item: PlanQueueItem, run: PlanQueueRun): Placement {
     try {

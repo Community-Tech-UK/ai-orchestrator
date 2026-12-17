@@ -167,7 +167,7 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
       deps.host.save({ ...deps.host.getItem(item.id), verifierInstanceId: instance.id, heldAt: null, detail: null });
       // Registered before `track`: its first status check can already report the session failed, and only a pending start remembers that.
       deps.starts.begin(instance.id);
-      deps.host.tracker.track(instance.id);
+      deps.host.tracker.track(instance.id, initialPrompt);
       // An absent readyPromise means the session is already up, as it does for the worker sessions.
       void Promise.resolve(instance.readyPromise).then(() => { deps.starts.settle(instance.id); noteCheckerStarted(deps.host, run, item.id, choice.provider); }, (error: unknown) => {
         // A reviewer the queue stopped on purpose while its first turn ran is not a failed start. One that failed by itself still is.

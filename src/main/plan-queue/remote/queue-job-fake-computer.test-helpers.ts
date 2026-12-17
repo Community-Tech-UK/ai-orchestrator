@@ -193,6 +193,10 @@ export class FakeComputer implements QueueJobLink {
   };
   async projectCheck(_nodeId: string, _params: QueueProjectCheckParams) { this.enter('projectCheck'); return this.checkResult; }
 
+  /** Whether the computer's own internet works (`queue.internet`); a test sets it. */
+  internetUp = true;
+  async internet(_nodeId: string) { this.enter('internet'); return { reachable: this.internetUp }; }
+
   /** Sizes of files in the job folder, for asserting the far side holds a commit's files. */
   farFileSize(jobId: string, rel: string): number { return statSync(join(this.jobFolder(jobId), rel)).size; }
 }
