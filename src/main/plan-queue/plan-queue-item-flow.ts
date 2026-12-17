@@ -625,7 +625,7 @@ export class PlanQueueItemFlow {
     const role = this.host.roleOf(instanceId);
     if (role?.role !== 'verifier') return Promise.resolve();
     // A checker that fails to start is reported by its start (`failingStart`), which knows an account reason (LT-1277).
-    const starting = outcome.kind === 'failed' ? this.checkerStarts.reportFailed(instanceId, this.host.instances.getInstance(instanceId)) : undefined;
+    const starting = outcome.kind === 'failed' ? this.checkerStarts.reportFailed(instanceId, this.host.instances.getInstance(instanceId), outcome.reason) : undefined;
     if (starting) return starting.then(() => this.onVerifierOutcome(instanceId, outcome, waitingFor), () => undefined);
     // Taken before the item lock, as for a worker (`onWorkerOutcome`).
     const connectionWait = this.connection.turnEnded(instanceId, outcome.kind === 'turn-complete' && this.host.tracker.isConnectionFailureTurn(instanceId));

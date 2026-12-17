@@ -84,13 +84,50 @@ describe('a reviewer that fails to start (the checker spawn)', () => {
     const starts = new PlanQueueCheckerStarts(() => false);
     const { start, failures, deps } = setup(async () => {
       starts.begin('v1');
-      starts.reportFailed('v1', undefined);
+      starts.reportFailed('v1', undefined, 'instance exited with code 1');
       return { id: 'v1', readyPromise: Promise.reject(new Error('codex exited')) };
     });
     deps.starts = starts;
     await start('codex');
     await flush();
     expect(failures()).toEqual([1]);
+  });
+
+  it.each([
+    ['Codex cyber policy', 'This content was flagged for possible cybersecurity risk. - [codex_error_info: cyberPolicy]'],
+    ['a content filter', 'ContentFilterError: the response was blocked'],
+  ])('counts a reviewer refused by %s mid-review, which the queue then stopped, as started', async (_name, reason) => {
+    // Codex's start covers its first turn: the refusal is reported failed, the queue stops the session, and the start rejects.
+    const starts = new PlanQueueCheckerStarts(() => false);
+    const { start, failures, notifyParent, deps } = setup(async () => {
+      starts.begin('v1');
+      starts.reportFailed('v1', undefined, reason);
+      return { id: 'v1', readyPromise: Promise.reject(new Error('The operation was aborted')) };
+    });
+    deps.starts = starts;
+    store.checkerHealth.recordStartFailed('codex');
+    await start('codex');
+    await flush();
+    // Counted as a start: the earlier failure no longer leads, so a second refusal cannot leave Codex out.
+    expect(failures()).toEqual([]);
+    await start('codex');
+    await flush();
+    expect(failures()).toEqual([]);
+    expect(notifyParent).not.toHaveBeenCalled();
+  });
+
+  it('counts a refused review as a start, which ends a run of failures and puts a left-out reviewer back', async () => {
+    const { start, host, failures } = setup(async () => { throw new Error('spawn ENOENT'); });
+    await start('codex');
+    await start('codex');
+    expect(store.checkerHealth.isOut('codex', Date.now())).toBe(true);
+    // The start rejects with the refusal itself, before the queue has stopped the session.
+    host.instances.createInstance.mockResolvedValueOnce({ id: 'v3',
+      readyPromise: Promise.reject(new Error('This content was flagged for possible cybersecurity risk. - [codex_error_info: cyberPolicy]')) });
+    await start('codex');
+    await flush();
+    expect(store.checkerHealth.isOut('codex', Date.now())).toBe(false);
+    expect(failures()).toEqual([]);
   });
 
   it('counts the session being refused outright, and still lets the error go on', async () => {

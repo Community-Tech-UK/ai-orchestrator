@@ -4,6 +4,7 @@ import { InvalidQueueCheckoutError } from './plan-queue-orphan-checkout';
 import type { PlanQueueParkReason } from '@contracts/schemas/plan-queue';
 import type { InstanceProvider } from '../../shared/types/instance.types';
 import { getLogger } from '../logging/logger';
+import { classifyTurnEnding } from '../cli/turn-ending-classifier';
 import { providerName } from '../../shared/display-names';
 import { snapshotTree, type TreeSnapshot } from './plan-queue-git';
 import { PlanQueueSpawnRoutingChanged } from './plan-queue-checker-routing';
@@ -57,17 +58,30 @@ function errorMessage(error: unknown): string { return error instanceof Error ? 
 export class PlanQueueCheckerStarts {
   private readonly pending = new Set<string>();
   private readonly failed = new Set<string>();
+  private readonly refused = new Set<string>();
   constructor(private readonly hasRole: (instanceId: string) => boolean) {}
 
   begin(instanceId: string): void { this.pending.add(instanceId); }
-  settle(instanceId: string): void { this.pending.delete(instanceId); this.failed.delete(instanceId); }
+  settle(instanceId: string): void { this.pending.delete(instanceId); this.failed.delete(instanceId); this.refused.delete(instanceId); }
   stoppedByQueue(instanceId: string): boolean { return !this.hasRole(instanceId) && !this.failed.has(instanceId); }
+  /** The provider refused the content during the first turn the start covers (`reportFailed`). */
+  refusedContent(instanceId: string): boolean { return this.refused.has(instanceId); }
 
-  /** The session was reported failed. Returns the pending start it failed in, as `failingStart` does. */
-  reportFailed(instanceId: string, session: PlanQueueInstanceRecord | undefined): Promise<unknown> | undefined {
-    if (this.pending.has(instanceId)) this.failed.add(instanceId);
+  /**
+   * The session was reported failed. Returns the pending start it failed in, as `failingStart` does. A provider that refused
+   * the content had started and was reviewing, so that is remembered as a refusal, not a failed start: for Codex the start
+   * covers the whole first turn.
+   */
+  reportFailed(instanceId: string, session: PlanQueueInstanceRecord | undefined, reason: string): Promise<unknown> | undefined {
+    if (this.pending.has(instanceId)) (isProviderRefusal(reason) ? this.refused : this.failed).add(instanceId);
     return failingStart(session);
   }
+}
+
+/** Codex's own refusal codes, which its error text carries (`formatCodexAppServerError`), or any other provider's content filter. */
+function isProviderRefusal(reason: string): boolean {
+  return /\[codex_error_info: (?:cyberPolicy|misalignmentPolicyViolation)\]/i.test(reason)
+    || classifyTurnEnding({ kind: 'error', error: reason }).reason === 'content_filter';
 }
 
 /**
@@ -171,9 +185,12 @@ export async function spawnQueueChecker(deps: CheckerSpawnDeps, waiting: PlanQue
       // An absent readyPromise means the session is already up, as it does for the worker sessions.
       void Promise.resolve(instance.readyPromise).then(() => { deps.starts.settle(instance.id); noteCheckerStarted(deps.host, run, item.id, choice.provider); }, (error: unknown) => {
         // A reviewer the queue stopped on purpose while its first turn ran is not a failed start. One that failed by itself still is.
+        // One its provider refused had started, whichever of the refusal and the queue's stop came first.
+        const refused = deps.starts.refusedContent(instance.id) || isProviderRefusal(errorMessage(error));
         const stopped = deps.starts.stoppedByQueue(instance.id);
         deps.starts.settle(instance.id);
-        if (!stopped && failedStartCounts(deps.host, choice.provider, worktreePath, error)) noteCheckerStartFailed(deps.host, run, item.id, choice.provider);
+        if (refused) noteCheckerStarted(deps.host, run, item.id, choice.provider);
+        else if (!stopped && failedStartCounts(deps.host, choice.provider, worktreePath, error)) noteCheckerStartFailed(deps.host, run, item.id, choice.provider);
         // A signed-out or removed account is not an unreliable reviewer: the job's review moves to the next one.
         const handled = !deps.host.tracker.isShuttingDown() && accountCannotStart(error)
           ? moveOffReviewer(deps, item.id, choice.provider, errorMessage(error), instance.id)
