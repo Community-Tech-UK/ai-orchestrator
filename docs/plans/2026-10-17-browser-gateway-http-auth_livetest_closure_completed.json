@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-10-17-browser-gateway-http-auth_livetest.md",
+      "sha256": "159ce4d995dca34dc0ac022bf3dc9046cb1a41a58b9217c4f5cf8c8188dc6ba0",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-10-17-browser-gateway-http-auth_history.md",
+      "sha256": null,
+      "retire": false
+    },
+    {
+      "relativePath": "2026-10-17-browser-gateway-http-auth_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-10-17-browser-gateway-http-auth_livetest_completed.md",
+      "sha256": "159ce4d995dca34dc0ac022bf3dc9046cb1a41a58b9217c4f5cf8c8188dc6ba0"
+    }
+  ]
+}
