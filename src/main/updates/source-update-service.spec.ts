@@ -164,6 +164,24 @@ describe('source updates for a packaged home base', () => {
     service.dispose();
   });
 
+  it('stops retrying a conversation that never reopens so later updates are not blocked', async () => {
+    const { service, driver, maintenance } = make();
+    driver.ack.mockResolvedValue({ acknowledged: true, sessions: [SESSION] });
+    maintenance.restore.mockRejectedValue(new Error('Some conversations could not be reopened after the update.'));
+    await service.markReady();
+    for (let attempt = 2; attempt < 10; attempt += 1) await service.checkForUpdates();
+    expect(maintenance.restore).toHaveBeenCalledTimes(9);
+    expect(driver.ack).not.toHaveBeenCalledWith(expect.objectContaining({ restored: true }), expect.any(AbortSignal));
+    expect(driver.probe).not.toHaveBeenCalled();
+    await service.checkForUpdates();
+    expect(maintenance.restore).toHaveBeenCalledTimes(10);
+    expect(driver.ack).toHaveBeenLastCalledWith({ commit: CURRENT, pid: 42, restored: true }, expect.any(AbortSignal));
+    expect(driver.probe).toHaveBeenCalledOnce();
+    await service.checkForUpdates();
+    expect(maintenance.restore).toHaveBeenCalledTimes(10);
+    service.dispose();
+  });
+
   it('never retains or activates a candidate built from a different commit', async () => {
     const { service, driver, quit } = make();
     driver.build.mockResolvedValueOnce({ ...CANDIDATE, commit: 'c'.repeat(40) });

@@ -2,6 +2,11 @@ import { EventEmitter } from 'node:events';
 import type { UpdateStatus } from '../../shared/types/update.types';
 import type { AutoUpdateInitOptions } from './auto-update-service';
 import type { IdleSourceUpdateSession, SourceUpdateMaintenanceLease } from './source-update-maintenance';
+import { getLogger } from '../logging/logger';
+
+const logger = getLogger('SourceUpdate');
+// Startup restore runs at boot and then once per poll, so this is about ten minutes of retries.
+const MAX_RESTORE_ATTEMPTS = 10;
 
 export interface SourceUpdateCandidate { commit: string; appPath: string }
 export interface SourceUpdateActivation { commit(): Promise<void>; abort(): void }
@@ -36,6 +41,7 @@ export class SourceUpdateService extends EventEmitter {
   private disposed = false;
   private committed = false;
   private startupRestored = false;
+  private restoreAttempts = 0;
   private candidate: SourceUpdateCandidate | null = null;
   private activation: SourceUpdateActivation | null = null;
   private lease: SourceUpdateMaintenanceLease | null = null;
@@ -98,7 +104,16 @@ export class SourceUpdateService extends EventEmitter {
       const restored = await this.options.driver.ack(request, this.controller.signal);
       this.assertLive();
       if (restored.acknowledged) {
-        await this.options.maintenance.restore(restored.sessions);
+        try {
+          await this.options.maintenance.restore(restored.sessions);
+        } catch (error) {
+          this.restoreAttempts += 1;
+          if (this.restoreAttempts < MAX_RESTORE_ATTEMPTS) throw error;
+          // A conversation that never reopens stays in History; it must not block every later update.
+          logger.warn('Stopped retrying conversations that did not reopen after the update', {
+            attempts: this.restoreAttempts, sessions: restored.sessions.length,
+          });
+        }
         this.assertLive();
         const consumed = await this.options.driver.ack({ ...request, restored: true }, this.controller.signal);
         this.assertLive();
