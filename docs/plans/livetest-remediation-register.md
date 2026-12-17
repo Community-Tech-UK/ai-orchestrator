@@ -1128,6 +1128,7 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1361 | P2 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 14 December 2026; a later verifier gap fixed in source the same day (an early-resume probe ended an Opus park on a reply that showed only Sonnet, and cleared the saved limit); independent verification pending; a 15 December gap fixed too (an early resume of a park on a saved Fable limit ignored a chat that moved to Sonnet during the pause, so the resumed round skipped the throttle on a spent Sonnet week: the probe now also judges the model the next round will use); a third 15 December gap fixed too (a saved Opus limit did not hold a loop that named Opus differently, for example `claude-opus-5-5` against the `opus` an automatic loop saved, when the usage reading was missing: the saved-limit check now matches every name of the same Claude model); two 16 December gaps fixed too (a loop leaving a Sonnet downshift now meets its own model's saved limit before the round, and the automatic resume at a recorded reset no longer clears a newer limit still in force); three more 16 December gaps fixed too (a new Sonnet downshift now meets Sonnet's saved limit, also after an account switch; an early resume clears only limits saved before its usage reading, and ignores a reading from before the park; a timed wake no longer skips the usage check); four more 16 December gaps fixed too (a loop moved to another account by its usage reading or by a usage-limit error checks that account before a round; an early resume holds while an account-wide limit is saved and the reply shows no allowance every model draws on; a window whose reset has passed no longer hides another spent window); a fifth 16 December gap fixed too (an early resume of a park on the account's own limit cleared a saved Fable limit on a reply that showed only the all-models week: it now also holds until the reply shows room in the week of every model whose saved limit it clears); a sixth 16 December gap fixed too (an early resume cleared a spent all-models week's saved limit on a reply that showed only the five-hour window: a Claude reply now needs both all-models windows, and a park on a named window needs that window in the reply).** Under the `auto` loop routing policy the loop quota guard guessed a Claude round's model from the loop's first prompt, while the round chose its model from its own assembled prompt, so a round could start on a model whose own weekly allowance was spent. See [LT-1361](#lt-1361). |
 | LT-1362 | P3 | **FIXED IN THE PHASE 5 QUEUE WORKTREE 14 December 2026; live re-checked on the rebuilt Windows copy; independent verification pending.** In Settings, Archive, a right click on the dimmed area beside the open archive panel moved focus to the Settings page, so one Escape closed Settings as well as the panel. See [LT-1362](#lt-1362). |
 | LT-1363 | P3 | **SEEN 13 December 2026 in two early attempts on the Windows copy; NOT REPRODUCED 14 December 2026 in 28 attempts on the current code and on the confirm box's older code.** The "Open a login Chrome" confirm box (check 7, B1-04) once stayed without focus 1.5 s after the click, and once closed on Escape leaving focus on the page. See [LT-1363](#lt-1363). |
+| LT-1388 | P2 | **REPRODUCED 2026-12-17, NOT FIXED.** The nightly live-check run takes a file again every night when all its tick boxes are ticked but the checker still says a check needs James, so a worker and a checker are spent each night and one more `Needs you` line is added. See [LT-1388](#lt-1388). |
 
 ## LT-1288
 
@@ -20860,3 +20861,38 @@ of choosing and building their tests. Implementation notes belong in the live te
 ### Acceptance and live evidence
 
 [Read the detail](livetest-remediation-register-archive-2026.md#lt-1372-archived-detail).
+
+<a id="lt-1388"></a>
+
+## LT-1388 — A live-check file with every box ticked is queued again every night while a check still needs James
+
+**Status: reproduced on 17 December 2026 from the queue's job history and the real selection code; not fixed. Priority P2.**
+Found while running [the replaced-chat browser approval check](2026-10-21-browser-approval-replaced-chat_livetest.md).
+
+### Observed behaviour
+
+The jobs that started on the evenings of 12, 13, 14 and 15 December (UTC) each landed with `1 check needs you.` and the result line
+`passed 0; failed 0; needs you 1`. None closed the file, each added one more `> Needs you` line under `## Waiting (added by the queue)`
+asking James for the same thing in other words, and the next night queued it again (a fifth job ran on 16 December).
+
+### Root cause
+
+- `whyLeftOut` (`src/main/plan-queue/plan-queue-nightly-selection.ts`) leaves a file out for waiting lines only when it has at
+  least one unticked box. This file had none, so its `Needs you` lines were never read.
+- The set-aside rule does not apply: `landOnNeedsYou` lands the job, so it has no park reason.
+- The "found nothing new" rule does not apply: `addNeedsYouLines` skips only an identical `missing` text, and the checker words it
+  differently each night, so every job counts `needs you 1`.
+
+Run on the file as it stood, `leaveOutOfNightly` given last night's landed job returned `kept: 1` with 0 unticked boxes and 4
+`Needs you` lines.
+
+### Required behaviour and acceptance
+
+A file whose last job landed with checks that need James is not taken again while nothing has changed, whether or not its boxes are
+ticked. A test in `plan-queue-nightly-selection.spec.ts` gives a file with every box ticked and an unanswered `Needs you` line and
+expects it left out; the same file without the line is kept. The active December plan 05 (`heldOpenBy`: a `Needs you` line holds a
+file open even under a ticked box) keeps such a file open for longer, so its selection rule needs the same case.
+
+### Fix
+
+Not started. The linked live test now has its open box unticked with a `Needs you` line under it, which the current rule does read.
