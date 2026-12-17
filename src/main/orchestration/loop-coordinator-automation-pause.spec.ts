@@ -44,7 +44,10 @@ afterEach(async () => {
   for (const loop of coordinator.getActiveLoops()) await coordinator.cancelLoop(loop.id);
   coordinator.removeAllListeners();
   vi.restoreAllMocks();
-  rmSync(workspace, { recursive: true, force: true });
+  // cancelLoop returns while the loop's own file work is still finishing: the control-folder and attachment clean-up
+  // run in the background, and a just-resumed loop can be mid-way through re-creating its intents folder. That folder
+  // can reappear while this removal runs (ENOTEMPTY on a busy full run), so retry the removal as Node provides for.
+  rmSync(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 function automationRun(): AutomationRun {
