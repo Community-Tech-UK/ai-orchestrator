@@ -8,7 +8,9 @@ import {
   type TestBrowserControlParams,
   type TestBrowserControlResult,
 } from '../main/remote-node/test-browser-control-rpc';
+import { removeBrowserExtensionNativeHostRuntime } from '../main/browser-gateway/browser-extension-native-runtime';
 import { workerBrowserExtensionFolder } from './browser-extension-folder';
+import { copyExtensionWithRelayHostName } from './worker-test-browser-extension';
 import { TestBrowserCdp, type TestBrowserCdpConnection } from './worker-test-browser-cdp';
 import { runTestBrowserControl } from './worker-test-browser-control';
 import { WorkerTestSharedTab, type WorkerTestSharedTabOptions } from './worker-test-browser-shared-tab';
@@ -22,10 +24,13 @@ import {
   isDefaultWorkerHome,
   workerTestBrowserNativeMessagingDir,
   workerTestBrowserProfileDir,
+  workerTestBrowserRelayHostName,
   workerTestBrowserRoot,
 } from './worker-home';
 
 const OWNER_FILE = 'owner.json';
+/** The private extension copy a Windows test browser loads (its relay host name is rewritten). */
+const EXTENSION_COPY_DIR = 'extension';
 const STOP_GRACE_MS = 3_000;
 const STOP_POLL_MS = 100;
 /** A browser that dies this soon after launch never loaded the extension; report it instead of "running". */
@@ -49,6 +54,10 @@ export interface WorkerTestBrowserOptions {
   spawnProcess?: typeof spawn;
   /** Command line of a process, or undefined when it is gone. */
   commandLineOf?: (pid: number) => string | undefined;
+  /** Ends a process and everything it started (Windows has no process groups to signal). */
+  killTree?: (pid: number) => void;
+  /** Deletes the Windows test host's registry key, manifest and wrapper; replaced in tests. */
+  removeRelayHost?: (hostName: string, nativeMessagingDir: string | undefined) => void;
   /** Signals a whole process group (a negative pid) or one process. */
   signal?: (pid: number, signal: NodeJS.Signals | 0) => void;
   sleep?: (ms: number) => Promise<void>;
@@ -70,10 +79,8 @@ export function testBrowserRefusal(options: {
   home: string;
   executablePath: string;
   extensionFolder: string | undefined;
-  platform: NodeJS.Platform;
 }): string | undefined {
   if (isDefaultWorkerHome(options.home)) return 'test_browser_needs_disposable_home';
-  if (options.platform === 'win32') return 'test_browser_windows_registry_is_machine_wide';
   if (!path.isAbsolute(options.executablePath)) return 'test_browser_path_not_absolute';
   if (STABLE_CHROME_PATH.test(options.executablePath)) return 'test_browser_must_not_be_stable_chrome';
   if (!fs.existsSync(options.executablePath)) return 'test_browser_executable_missing';
@@ -92,6 +99,11 @@ function defaultOpenCdp(child: ChildProcess): TestBrowserCdpConnection | undefin
 
 function defaultCommandLineOf(pid: number): string | undefined {
   try {
+    if (process.platform === 'win32') {
+      const command = `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Math.trunc(pid)}').CommandLine`;
+      const output = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
+      return output || undefined;
+    }
     const output = execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'command='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     return output || undefined;
   } catch {
@@ -99,9 +111,20 @@ function defaultCommandLineOf(pid: number): string | undefined {
   }
 }
 
+function defaultKillTree(pid: number): void {
+  try {
+    execFileSync('taskkill.exe', ['/PID', String(Math.trunc(pid)), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+  } catch {
+    // Already gone, or taskkill could not end it: the caller checks whether anything is left.
+  }
+}
+
 /**
  * A disposable worker's own headless Chrome for Testing carrying the Harness extension, so the worker's browser relay
  * has an extension to talk to without touching any real browser or any real worker's native-host registration.
+ *
+ * On Windows the registry is machine-wide, so the browser instead loads a private copy of the extension that connects to
+ * a host name of this worker's own (`relayHostName`), registered under that name only and removed when the worker stops.
  *
  * Ownership: everything lives in `<home>/test-browser`, with `owner.json` naming the browser's pid and profile. The
  * worker stops the browser and deletes that folder when it shuts down. A worker that was killed leaves a record; the
@@ -120,6 +143,8 @@ export class WorkerTestBrowser {
   private readonly spawnProcess: typeof spawn;
   private readonly commandLineOf: (pid: number) => string | undefined;
   private readonly signal: (pid: number, signal: NodeJS.Signals | 0) => void;
+  private readonly killTree: (pid: number) => void;
+  private readonly removeRelayHost: (hostName: string, nativeMessagingDir: string | undefined) => void;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly earlyExitWatchMs: number;
   private readonly logger: Pick<Console, 'info' | 'warn'>;
@@ -131,6 +156,16 @@ export class WorkerTestBrowser {
     this.spawnProcess = options.spawnProcess ?? spawn;
     this.commandLineOf = options.commandLineOf ?? defaultCommandLineOf;
     this.signal = options.signal ?? ((pid, signal) => { process.kill(pid, signal); });
+    this.killTree = options.killTree ?? defaultKillTree;
+    this.removeRelayHost = options.removeRelayHost ?? ((hostName, nativeMessagingDir) => {
+      removeBrowserExtensionNativeHostRuntime({
+        userDataPath: this.options.home,
+        hostName,
+        chromeNativeMessagingDir: nativeMessagingDir,
+        registerInOS: true,
+        allowTemporaryWindowsRegistration: true,
+      });
+    });
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.earlyExitWatchMs = options.earlyExitWatchMs ?? EARLY_EXIT_WATCH_MS;
     this.logger = options.logger ?? console;
@@ -153,21 +188,38 @@ export class WorkerTestBrowser {
     return relay && testBrowser ? { ...relay, testBrowser } : relay;
   }
 
+  /**
+   * True when a test-owned browser is asked for in the default (installed) home. That request is refused, and the
+   * worker must then leave the relay and every native-host registration of the installed worker alone.
+   */
+  refusesDefaultHome(): boolean {
+    return this.isConfigured() && isDefaultWorkerHome(this.options.home);
+  }
+
   /** Where the relay manifest goes for this browser; undefined (the usual folder) when none is configured. */
   nativeMessagingDir(): string | undefined {
-    return this.isConfigured() ? workerTestBrowserNativeMessagingDir(this.options.home, this.platform) : undefined;
+    return this.isConfigured() ? workerTestBrowserNativeMessagingDir(this.options.home) : undefined;
+  }
+
+  /**
+   * The relay host name this browser's worker must register, on Windows only: there the usual name belongs to the whole
+   * computer, so the test browser has one of its own. Undefined elsewhere and for the default home.
+   */
+  relayHostName(): string | undefined {
+    return this.isConfigured() && this.platform === 'win32' && !isDefaultWorkerHome(this.options.home)
+      ? workerTestBrowserRelayHostName(this.options.home)
+      : undefined;
   }
 
   async start(): Promise<void> {
     const executablePath = this.options.executablePath;
     if (!executablePath || this.child) return;
     this.stopping = false;
-    const extensionFolder = this.options.extensionFolder ?? workerBrowserExtensionFolder();
+    const sourceExtensionFolder = this.options.extensionFolder ?? workerBrowserExtensionFolder();
     const refusal = testBrowserRefusal({
       home: this.options.home,
       executablePath,
-      extensionFolder,
-      platform: this.platform,
+      extensionFolder: sourceExtensionFolder,
     });
     if (refusal) {
       this.logger.warn('[WorkerTestBrowser] Refusing to start a test-owned browser', { reason: refusal });
@@ -181,6 +233,17 @@ export class WorkerTestBrowser {
       if (this.stopping) return;
       // The profile's NativeMessagingHosts folder is written by the relay registration before this runs; keep it.
       fs.mkdirSync(profile, { recursive: true });
+      let extensionFolder = sourceExtensionFolder;
+      const hostName = this.relayHostName();
+      if (hostName && sourceExtensionFolder) {
+        extensionFolder = path.join(root, EXTENSION_COPY_DIR);
+        const copyRefusal = copyExtensionWithRelayHostName(sourceExtensionFolder, extensionFolder, hostName);
+        if (copyRefusal) {
+          this.logger.warn('[WorkerTestBrowser] Refusing to start a test-owned browser', { reason: copyRefusal });
+          this.summary = { state: 'refused', reason: copyRefusal };
+          return;
+        }
+      }
       const child = this.spawnProcess(executablePath, [
         `--user-data-dir=${profile}`,
         `--load-extension=${extensionFolder}`,
@@ -194,7 +257,7 @@ export class WorkerTestBrowser {
         // action, the unshared-tab probe and the shared-tab step all use it.
         '--remote-debugging-pipe',
         'about:blank',
-      ], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+      ], { detached: true, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
       this.child = child;
       this.cdp = this.openCdp(child);
       child.once('error', (error) => this.onGone(child, `test_browser_spawn_failed:${(error as NodeJS.ErrnoException).code ?? 'error'}`));
@@ -274,11 +337,23 @@ export class WorkerTestBrowser {
     await this.sharedTab?.stop();
     this.closeCdp();
     if (child?.pid !== undefined) await this.terminate(child.pid);
+    // The Windows test host's registry key is written whenever the relay registers, even when the browser was refused.
+    this.removeOwnRelayHost();
     // Without a summary nothing was started or refused here, and a refusal wrote nothing: touch no files (a worker on
     // the default home, or with no test browser configured, must never delete anything).
     if (!this.summary || this.summary.state === 'refused') return;
     fs.rmSync(workerTestBrowserRoot(this.options.home), { recursive: true, force: true });
     if (this.summary.state === 'running') this.summary = { state: 'stopped' };
+  }
+
+  private removeOwnRelayHost(): void {
+    const hostName = this.relayHostName();
+    if (!hostName) return;
+    try {
+      this.removeRelayHost(hostName, this.nativeMessagingDir());
+    } catch (error) {
+      this.logger.warn('[WorkerTestBrowser] Could not remove the test browser relay registration', { error: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   /** Starts sharing the local sign-in tab in the background; its outcome is reported in the summary, never thrown. */
@@ -313,7 +388,8 @@ export class WorkerTestBrowser {
     }
     if (owner && Number.isInteger(owner.pid) && owner.pid > 1 && owner.profile === profile) {
       const command = this.commandLineOf(owner.pid);
-      if (command?.includes(`--user-data-dir=${profile}`)) {
+      const wanted = `--user-data-dir=${profile}`;
+      if (this.platform === 'win32' ? command?.toLowerCase().includes(wanted.toLowerCase()) : command?.includes(wanted)) {
         this.logger.warn('[WorkerTestBrowser] Stopping a test-owned browser left by an earlier worker run');
         await this.terminate(owner.pid);
       }
@@ -335,6 +411,12 @@ export class WorkerTestBrowser {
 
   /** Asks the browser's process group to end, then forces it after a short grace. Never touches another pid. */
   private async terminate(pid: number): Promise<void> {
+    if (this.platform === 'win32') {
+      // No process groups here: end the browser and everything it started, then wait briefly for it to go.
+      this.killTree(pid);
+      for (let waited = 0; waited < STOP_GRACE_MS && this.isAlive(pid); waited += STOP_POLL_MS) await this.sleep(STOP_POLL_MS);
+      return;
+    }
     const send = (signal: NodeJS.Signals): boolean => {
       try {
         this.signal(-pid, signal);

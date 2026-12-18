@@ -478,7 +478,7 @@ copy started with `--mac`.
 on the PC (the Windows Browser Gateway session of the Codex device-login check) on a `--mac` copy, add `--tailnet-address <the
 Mac's own address, 100.64.0.0/10>` to `prepare` (the certificate then also names that address and the copy listens on it, not on
 loopback), stop and start the copy, issue a pairing token in the copy, and pipe it to `dev-app.js worker-start --port <p>
---coordinator-port <n> --tls [--codex-login-identity <email>]`. `--tls` first runs `disposable-worker.js check-link --port <p>
+--coordinator-port <n> --tls [--codex-login-identity <email>] [--test-browser]`. `--tls` first runs `disposable-worker.js check-link --port <p>
 --coordinator-port <n> --tailnet-address <a>` in the copy (refused for any other address; proves the server answers TLS the
 authority verifies for that address; prints the authority's public certificate in `ca`), reads no token until that passes, and
 sends only that certificate to the PC with the start. The PC worker saves it under its own folder (`tls\ca.pem`), trusts it for
@@ -487,9 +487,9 @@ from its own Node environment connects to the copy's address with the authority 
 turns certificate checks off is removed for the worker). The receipt has `verifiedTls: true` and `coordinatorUrl` only when the
 Windows side reports that proof and the copy itself then lists the node connected (heard from in the last 25 seconds); a start that
 was asked for `--tls` and got no such answers fails and says to run `worker-stop`. A worker already running is joined again only
-when the same proof holds at that moment. `--tls` is refused for a copy on the PC. This worker has no Browser Gateway relay and no
-browser: Windows keeps one Chrome native-host registration for the whole user (the PC's real worker owns it), which a disposable
-worker never takes over, so the browser leg of a device-login check needs a route that does not touch it. Stop with `worker-stop --port <p>` (folder, certificate and node)
+when the same proof holds at that moment. `--tls` is refused for a copy on the PC. Without `--test-browser` this worker has no Browser Gateway relay and no
+browser. With it (see "A test-owned browser and relay on a disposable Windows PC worker" below) it has its own Chrome for Testing
+and a relay that never uses the PC's real workers' registrations. Stop with `worker-stop --port <p>` (folder, certificate and node)
 and then `disposable-worker.js stop --port <p>` in the copy (the Mac's certificates).
 
 It signs nothing in and copies no login. The worker's browser starts signed out and its home has no AI tool signed in. Signing
@@ -532,8 +532,8 @@ three fixtures can exist: remove finished ones first.
 
 A worker's heartbeat is not browser readiness. To preflight Browser Gateway against a disposable worker only, give that
 worker its own browser. Source: `src/worker-agent/worker-test-browser.ts`. It works on a Mac or Linux worker started
-from a **non-default home** (the recipe above); it is refused on Windows (the native-host registry there is
-machine-wide, and the PC's already holds a real `_home_base` key) and on the default home.
+from a **non-default home** (the recipe above) and refuses the default home. On Windows use the PC recipe below: the
+native-host registry there is machine-wide and the PC's workers hold the `..._relay` and `..._relay_home_base` entries.
 
 1. Get a Chrome for Testing or Chromium build. Stable Chrome 137+ ignores `--load-extension` and the worker refuses it by
    path. Use one already on the computer, or install a pinned one into the check's own folder:
@@ -558,6 +558,35 @@ machine-wide, and the PC's already holds a real `_home_base` key) and on the def
 5. Stopping the worker stops the browser and deletes `<home>/test-browser`. After a kill, the next start of the same
    home signals the old browser only if its command line still names that profile; with no restart, kill the pid in
    `owner.json` after the same check, then delete the worker's home and the Chrome for Testing folder, and revoke the node.
+
+##### A test-owned browser and relay on a disposable Windows PC worker
+
+Source: `scripts/remote-checks/dev-app.js` (`worker-start --test-browser`), `scripts/remote-checks/remote-run.sh` (`WINWORKER_PS`),
+`src/worker-agent/worker-test-browser.ts`, `worker-test-browser-extension.ts`, `worker-home.ts`. Added 18 December 2026 for the
+Windows Browser Gateway leg of the Codex device-login check (capability `windows-disposable-browser-gateway-relay`).
+
+Windows lets Chrome find a native host only through `HKCU\Software\Google\Chrome\NativeMessagingHosts`, one folder for the whole
+user, where the PC's real workers hold `..._relay` and `..._relay_home_base`. So the disposable worker never uses those names:
+
+- its worker names its relay `com.ai_orchestrator.browser_gateway_relay_test_<12 hex digits of its home>` (`workerTestBrowserRelayHostName`)
+  and registers that one entry, pointing at a manifest inside its own folder;
+- its Chrome for Testing (the pinned 159 build, fetched by `npx @puppeteer/browsers` into `<fixture>\cft`, never stable Chrome) loads a
+  private copy of the extension, `<fixture>\home\test-browser\extension`, whose third bridge name is rewritten to that name. A build
+  with no such bridge is refused (`test_browser_extension_has_no_test_bridge`) and the real extension folder is never edited;
+- the worker program is the checkout's (built and sent like a stand-in worker's), the extension is the installed worker's.
+
+Start the copy on the test Mac (`--mac`), prepare the verified link as in the previous section, issue a pairing token, then
+`dev-app.js worker-start --port <p> --coordinator-port <n> --tls --test-browser < token` (add `--codex-login-identity <email>` for the
+sign-in route). The start waits (up to 7 minutes: the browser is fetched) until the copy lists the node with browser automation, the
+relay and `extensionRelay.testBrowser.state` `running`, and the receipt's `testBrowser` carries `hostEntry`, `signedIn: false` and
+`installedRelayUnchanged: true` (the real workers' three entries and the manifest files they name, hashed, read before and after).
+Then run Browser Gateway health, preflight and the tab list against that node, as for the Mac recipe above.
+
+`worker-stop --port <p>` ends the worker and every `node.exe`, `cmd.exe` and `chrome.exe` whose command line names the fixture
+folder, deletes the registry entry (only a `..._relay_test_...` entry whose manifest lies in that folder), then the folder. The
+receipt says `registryGone` and `installedRelayUnchanged`; `folderGone` is false while the entry remains, and the runner reports
+the stop as not clean if the real entries changed. Not proved by this: that a person can sign in on that browser, the device login
+or its approvals, or anything in the PC's everyday Chrome profiles.
 
 ##### Opening a tab no gateway session shares, in that test-owned browser
 

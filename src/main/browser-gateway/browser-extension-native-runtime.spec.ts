@@ -248,6 +248,71 @@ describe('browser extension native runtime', () => {
     expect(nativeRuntimeMocks.execFileSync).not.toHaveBeenCalled();
   });
 
+  it('registers and removes a temp-folder host on Windows only when the caller says it is a disposable test host', () => {
+    setPlatform('win32');
+    const tempDir = tempDirWithPrefix('browser-native-runtime-');
+    const hostName = 'com.ai_orchestrator.browser_gateway_relay_test_0123456789ab';
+    const chromeNativeMessagingDir = path.join(tempDir, 'Chrome', 'NativeMessagingHosts');
+
+    const installed = prepareBrowserExtensionNativeHostRuntime({
+      userDataPath: tempDir,
+      socketPath: path.join(tempDir, 'browser.sock'),
+      extensionToken: 'native-token',
+      hostCommand: { exe: AIO_MCP, args: ['native-host'] },
+      hostName,
+      chromeNativeMessagingDir,
+      registerInOS: true,
+      allowTemporaryWindowsRegistration: true,
+    });
+    expect(nativeRuntimeMocks.execFileSync).toHaveBeenCalledWith('reg', [
+      'ADD',
+      `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${hostName}`,
+      '/ve', '/t', 'REG_SZ', '/d', installed.manifestPath, '/f',
+    ], { stdio: 'ignore' });
+
+    nativeRuntimeMocks.execFileSync.mockReturnValueOnce(
+      Buffer.from(`\r\n    (Default)    REG_SZ    ${installed.manifestPath}\r\n`),
+    );
+    removeBrowserExtensionNativeHostRuntime({
+      userDataPath: tempDir,
+      hostName,
+      chromeNativeMessagingDir,
+      registerInOS: true,
+      allowTemporaryWindowsRegistration: true,
+    });
+    expect(nativeRuntimeMocks.execFileSync).toHaveBeenLastCalledWith('reg', [
+      'DELETE',
+      `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${hostName}`,
+      '/f',
+    ], { stdio: 'ignore' });
+    expect(fs.existsSync(installed.manifestPath)).toBe(false);
+    expect(nativeRuntimeMocks.execFileSync).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves a disposable test host key alone when it no longer names its own manifest, or cannot be read', () => {
+    setPlatform('win32');
+    const tempDir = tempDirWithPrefix('browser-native-runtime-');
+    const hostName = 'com.ai_orchestrator.browser_gateway_relay_test_0123456789ab';
+    const chromeNativeMessagingDir = path.join(tempDir, 'Chrome', 'NativeMessagingHosts');
+    const remove = () => removeBrowserExtensionNativeHostRuntime({
+      userDataPath: tempDir,
+      hostName,
+      chromeNativeMessagingDir,
+      registerInOS: true,
+      allowTemporaryWindowsRegistration: true,
+    });
+
+    nativeRuntimeMocks.execFileSync.mockReturnValueOnce(
+      Buffer.from('\r\n    (Default)    REG_SZ    C:\\Other\\fixture\\host.json\r\n'),
+    );
+    remove();
+    nativeRuntimeMocks.execFileSync.mockImplementationOnce(() => { throw new Error('key not found'); });
+    remove();
+
+    const calls = nativeRuntimeMocks.execFileSync.mock.calls.map((call) => (call[1] as string[])[0]);
+    expect(calls).toEqual(['QUERY', 'QUERY']);
+  });
+
   // LT-520: one Chrome profile has exactly one native-messaging manifest, and
   // the install path used to overwrite it unconditionally — so a dev app with
   // its own AIO_DEV_USER_DATA_PATH silently took the local extension channel

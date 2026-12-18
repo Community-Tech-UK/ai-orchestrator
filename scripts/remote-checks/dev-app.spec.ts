@@ -177,11 +177,20 @@ case "$cmd" in
       esac ;;
     esac
     if [ "$lines" -ge 2 ]; then standin=true; else standin=false; fi
+    # A worker with a test browser reports its own host entry and that the real workers' entries were not changed.
+    browserfields=''
+    case "$cmd" in *test-browser*)
+      browserfields=',"testBrowser":true,"hostKeys":["com.ai_orchestrator.browser_gateway_relay_test_0123456789ab"],"installedRelayUnchanged":true'
+      case "$worker" in
+        browser-relay-changed) browserfields=',"testBrowser":true,"hostKeys":["com.ai_orchestrator.browser_gateway_relay_test_0123456789ab"],"installedRelayUnchanged":false' ;;
+        browser-no-entry) browserfields=',"testBrowser":true,"hostKeys":[],"installedRelayUnchanged":true' ;;
+      esac ;;
+    esac
     case "$worker" in
       lost | lost-unclean | lost-busy) exit 255 ;;
       fails) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
       fails-unclean) echo 'AIO_REMOTE_RESULT {"status":"failed","reason":"the worker did not register with the coordinator","processGone":false,"folderGone":true}' ;;
-      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42,"codexLoginPolicy":'"$policy"',"claudeStandIn":'"$standin"',"remoteChecks":'"$checks$tlsfields"'}' ;;
+      *) echo 'AIO_REMOTE_RESULT {"status":"ready","joined":false,"nodeId":"11111111-2222-4333-8444-555555555555","name":"lt-disposable-windows-worker","folder":"C:\\Temp\\aio-lt-winworker-9","workspace":"C:\\Temp\\aio-lt-winworker-9\\work","pid":42,"codexLoginPolicy":'"$policy"',"claudeStandIn":'"$standin"',"remoteChecks":'"$checks$tlsfields$browserfields"'}' ;;
     esac
     ;;
   *' devapp-worker-hold '*)
@@ -208,6 +217,7 @@ case "$cmd" in
                  else touch "$FAKE_DIR/busy-seen"; echo 'AIO_REMOTE_RESULT {"status":"busy","reason":"another start or stop of that worker is running"}'; fi ;;
       unclean | lost-unclean) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":false,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
       none) echo 'AIO_REMOTE_RESULT {"status":"none","reason":"this computer has no Windows side, so there is nothing to stop"}' ;;
+      stop-relay-changed) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555","registryGone":true,"installedRelayUnchanged":false}' ;;
       *) echo 'AIO_REMOTE_RESULT {"status":"stopped","processGone":true,"folderGone":true,"nodeId":"11111111-2222-4333-8444-555555555555"}' ;;
     esac
     ;;
@@ -1377,6 +1387,79 @@ describe('dev-app Windows worker', () => {
     expect(Buffer.from(standIn!, 'base64').toString('utf8')).toBe(readFileSync(join(__dirname, 'claude-limit-stand-in.js'), 'utf8'));
     expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1])).toMatchObject({ nodeId: WORKER_ID, claudeStandIn: true, standInSeconds: 45 });
   }, LIMIT);
+
+  describe('--test-browser', () => {
+    const BROWSER_LIVE = { node: { status: 'connected', platform: 'win32', testBrowser: { state: 'running', sharedTab: 'shared', extensionVersion: '0.2.70' } } };
+    const startWithBrowser = async (workerScenario = 'pass', extra: string[] = [], live: unknown = BROWSER_LIVE) => {
+      const { setup, port } = await copyOnPc();
+      const expressions = await fakeCopy(port, { live });
+      const ran = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791', '--test-browser', ...extra], {
+        workerScenario, secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]),
+      });
+      return { setup, port, expressions, ...ran };
+    };
+
+    it('builds this checkout\'s worker program, sends it as the line after the token, and asks for a test browser by the last argument', async () => {
+      const { code, output, sshLog, setup, port } = await startWithBrowser();
+      expect(code).toBe(0);
+      expect(sshLog).toMatch(new RegExp(`^pc: .* devapp-worker-start ${port} 49791 - - - - - test-browser$`, 'm'));
+      expect(sshLog).not.toContain(TOKEN);
+      const [token, bundle, ...rest] = readFileSync(join(setup.fake, 'worker-token'), 'utf8').split('\n');
+      expect(token).toBe(TOKEN);
+      expect(rest).toEqual(['']);
+      expect(gunzipSync(Buffer.from(bundle!, 'base64')).equals(WORKER_PROGRAM)).toBe(true);
+      expect(output).not.toContain('signed in to Claude');
+    }, LIMIT);
+
+    it('waits for the copy to list the node with browser automation, the relay and a running test browser, and puts that in the receipt', async () => {
+      const { code, output, expressions } = await startWithBrowser();
+      expect(code).toBe(0);
+      const wait = expressions.find(expression => expression.includes('node.lastHeartbeat'))!;
+      expect(wait).toContain('node.hasBrowserMcp === true && node.hasExtensionRelay === true');
+      expect(wait).toContain("browser.state === 'running'");
+      expect(wait).toContain("tab.state === 'shared'");
+      expect(wait).toContain("tab.state === 'failed'");
+      expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(output)![1]!)).toMatchObject({
+        nodeId: WORKER_ID,
+        testBrowser: { state: 'running', sharedTab: 'shared', extensionVersion: '0.2.70', signedIn: false, installedRelayUnchanged: true, copyShowsNodeConnected: true,
+          hostEntry: 'com.ai_orchestrator.browser_gateway_relay_test_0123456789ab' },
+      });
+    }, LIMIT);
+
+    it('puts the test browser last, after the other options', async () => {
+      const { sshLog } = await startWithBrowser('pass', ['--remote-checks']);
+      expect(sshLog).toMatch(/devapp-worker-start \d+ 49791 - - - linux-space - test-browser$/m);
+    }, LIMIT);
+
+    it('does not call the start done when the copy shows a refused or not yet running test browser', async () => {
+      const refused = await startWithBrowser('pass', [], { error: 'the worker test browser is refused: test_browser_extension_has_no_test_bridge' });
+      expect(refused.code).toBe(1);
+      expect(refused.output).toContain('connected with a running test browser: the worker test browser is refused: test_browser_extension_has_no_test_bridge');
+      expect(refused.output).toContain('worker-stop');
+      expect(refused.output).not.toContain('AIO_DEV_APP_WORKER_RECEIPT');
+    }, LIMIT);
+
+    it('does not call the start done when the real workers\' registrations changed or no own entry was made', async () => {
+      const changed = await startWithBrowser('browser-relay-changed');
+      expect(changed.code).toBe(1);
+      expect(changed.output).toContain('installedRelayUnchanged false');
+      expect(changed.output).not.toContain('AIO_DEV_APP_WORKER_RECEIPT');
+      const none = await startWithBrowser('browser-no-entry');
+      expect(none.code).toBe(1);
+      expect(none.output).toContain('host entries []');
+    }, LIMIT);
+
+    it('without the flag: no program is built, and a stop that finds the real workers\' entries changed is not clean', async () => {
+      const { setup, port } = await copyOnPc();
+      await fakeCopy(port);
+      const plain = await run(setup, ['worker-start', '--port', String(port), '--coordinator-port', '49791'], { workerScenario: 'pass', secretInput: Readable.from([Buffer.from(`${TOKEN}\n`)]) });
+      expect(plain.sshLog).not.toContain('test-browser');
+      expect(JSON.parse(/^AIO_DEV_APP_WORKER_RECEIPT (.*)$/m.exec(plain.output)![1]!)).not.toHaveProperty('testBrowser');
+      const stopped = await run(setup, ['worker-stop', '--port', String(port)], { workerScenario: 'stop-relay-changed' });
+      expect(stopped.code).toBe(1);
+      expect(stopped.output).toContain('the real workers\' browser registrations changed while it ran');
+    }, LIMIT);
+  });
 
   it('defaults the stand-in\'s work time, and keeps the sign-in account and address in their places', async () => {
     const { setup, port } = await copyOnPc();

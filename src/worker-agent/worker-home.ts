@@ -83,14 +83,23 @@ export function workerTestBrowserProfileDir(home: string): string {
 }
 
 /**
- * Where a disposable worker writes its relay native-host manifest for its test-owned browser. Chrome reads this folder
- * only for a browser whose user-data-dir is the profile above, so no other worker's manifest is touched. Undefined for
- * the default home and on Windows, where the registry is machine-wide and a test browser would see the real worker's.
+ * Where a disposable worker writes its relay native-host manifest for its test-owned browser. On macOS and Linux Chrome
+ * reads this folder only for a browser whose user-data-dir is the profile above, so no other worker's manifest is
+ * touched. On Windows Chrome finds a host only through the registry, so the folder just keeps the manifest inside the
+ * worker's own home, where removing the home removes it; the registry key is the test host's own name (below). Undefined
+ * for the default home.
  */
-export function workerTestBrowserNativeMessagingDir(
-  home: string,
-  platform: NodeJS.Platform = process.platform,
-): string | undefined {
-  if (platform === 'win32' || isDefaultWorkerHome(home)) return undefined;
+export function workerTestBrowserNativeMessagingDir(home: string): string | undefined {
+  if (isDefaultWorkerHome(home)) return undefined;
   return path.join(workerTestBrowserProfileDir(home), 'NativeMessagingHosts');
+}
+
+/**
+ * The relay host name of a Windows disposable worker's test browser. Windows keeps one registry key per host name for the
+ * whole user, and the real workers hold `..._relay` and `..._relay_home_base`, so a test browser gets a third name of its
+ * own, derived from its home. The private extension copy it loads is rewritten to connect to this name only.
+ */
+export function workerTestBrowserRelayHostName(home: string): string {
+  const digest = createHash('sha256').update(path.resolve(home).toLowerCase()).digest('hex').slice(0, 12);
+  return `com.ai_orchestrator.browser_gateway_relay_test_${digest}`;
 }

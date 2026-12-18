@@ -168,10 +168,12 @@ export class WorkerAgent extends EventEmitter {
     });
     this.extensionTestInstall = createWorkerExtensionTestInstall(path.dirname(this.configPath), this.extensionRelay);
     this.testBrowser = new WorkerTestBrowser({ home: path.dirname(this.configPath), executablePath: config.extensionRelay?.testBrowserPath, sharedTab: config.extensionRelay?.testBrowserSharedTab });
+    const testRelayHostName = this.testBrowser.relayHostName();
     this.extensionRelayRegistration = new ExtensionRelayNativeRegistration({
       userDataPath: path.dirname(this.configPath),
-      hostName: workerRelayHostName(path.dirname(this.configPath)),
+      hostName: testRelayHostName ?? workerRelayHostName(path.dirname(this.configPath)),
       chromeNativeMessagingDir: this.testBrowser.nativeMessagingDir(),
+      allowTemporaryWindowsRegistration: testRelayHostName !== undefined,
       hostCommand: resolveWorkerChildCommand(['native-host']),
     });
     this.nodeExecutor = new WorkerNodeExecutor(() => configuredNodeExecRoots(config));
@@ -254,7 +256,8 @@ export class WorkerAgent extends EventEmitter {
     this.connectionStatus?.set('connecting');
 
     try {
-      await this.runExtensionRelayStep('startup', () => this.extensionRelay.start());
+      // A test browser asked for in the installed home is refused below; until then nothing may start the relay or repair its registration.
+      if (!this.testBrowser.refusesDefaultHome()) await this.runExtensionRelayStep('startup', () => this.extensionRelay.start());
       this.checkExtensionRelayRegistration({ force: true });
       if (this.config.extensionRelay?.enabled) await this.testBrowser.start(); // after the relay and its manifest exist
       this.capabilities = await reportCapabilities(
@@ -740,7 +743,7 @@ export class WorkerAgent extends EventEmitter {
       ) ?? { enabled: false };
       this.config.extensionRelay = merged;
       persistConfig(this.configPath, this.config);
-      await this.runExtensionRelayStep('reconfigure', () => this.extensionRelay.reconfigure(merged));
+      if (!this.testBrowser.refusesDefaultHome()) await this.runExtensionRelayStep('reconfigure', () => this.extensionRelay.reconfigure(merged));
       this.checkExtensionRelayRegistration({ force: true });
     }
     if (update.fileTransfer) {
@@ -1036,7 +1039,7 @@ export class WorkerAgent extends EventEmitter {
   }
 
   private checkExtensionRelayRegistration(options: { force?: boolean } = {}): void {
-    if (!this.config.extensionRelay?.enabled) {
+    if (!this.config.extensionRelay?.enabled || this.testBrowser.refusesDefaultHome()) {
       this.lastExtensionRelayRegistrationCheckAt = null;
       this.extensionRelay.setRegistrationSummary(undefined);
       return;

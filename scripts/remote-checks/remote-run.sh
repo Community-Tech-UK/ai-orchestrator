@@ -1676,11 +1676,38 @@ $ProgressPreference = "SilentlyContinue"
 $root = Join-Path ([IO.Path]::GetTempPath()) "aio-lt-winworker-$Port"
 $prefix = "AIO_WINWORKER_RESULT "
 function Say($result) { Write-Output ($prefix + ($result | ConvertTo-Json -Compress)) }
-# Only processes that run something in this fixture are touched: node.exe (and the cmd.exe that started it) with the folder in its command line.
+# Chrome finds a native host on Windows only through this registry folder, which belongs to the whole user: the real workers of this
+# computer keep their entries here. A worker with a test browser (below) adds one of its own, named ..._relay_test_<12 hex digits>,
+# and only an entry of that name whose manifest lies in this fixture is ever removed.
+$nativeHosts = "HKCU:\Software\Google\Chrome\NativeMessagingHosts"
+$realHostNames = @("com.ai_orchestrator.browser_gateway", "com.ai_orchestrator.browser_gateway_relay", "com.ai_orchestrator.browser_gateway_relay_home_base")
+# What the real workers have registered: each entry, the manifest it names and that file hash. Read before and after, never written.
+function Read-RealRelay {
+  $seen = [ordered]@{}
+  foreach ($name in $realHostNames) {
+    $entry = Get-ItemProperty -LiteralPath "$nativeHosts\$name" -ErrorAction SilentlyContinue
+    $manifest = if ($entry) { "$($entry."(default)")" } else { "" }
+    $hash = if ($manifest -and (Test-Path -LiteralPath $manifest)) { (Get-FileHash -Algorithm SHA256 -LiteralPath $manifest).Hash } else { "" }
+    $seen[$name] = if ($entry) { "$manifest|$hash" } else { "absent" }
+  }
+  return ($seen | ConvertTo-Json -Compress)
+}
+# The test-host entries whose manifest lies in this fixture.
+# The manifest path is resolved (a ".." segment cannot step out of the folder) before it is compared with the fixture folder.
+function Own-HostKeys {
+  $mark = [IO.Path]::GetFullPath($root).TrimEnd("\") + "\"
+  @(Get-ChildItem -LiteralPath $nativeHosts -ErrorAction SilentlyContinue | Where-Object {
+    if ($_.PSChildName -cnotmatch "^com\.ai_orchestrator\.browser_gateway_relay_test_[0-9a-f]{12}$") { return $false }
+    $manifest = "$((Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue)."(default)")"
+    if (-not $manifest) { return $false }
+    try { $resolved = [IO.Path]::GetFullPath($manifest) } catch { return $false }
+    $resolved.StartsWith($mark, [StringComparison]::OrdinalIgnoreCase) })
+}
+# Only processes that run something in this fixture are touched: node.exe (and the cmd.exe that started it) and the test browser, chrome.exe, with the folder in its command line.
 function OwnProcesses {
   $mark = $root + "\"
   @(Get-CimInstance Win32_Process | Where-Object {
-    ($_.Name -eq "node.exe" -or $_.Name -eq "cmd.exe") -and $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.IndexOf($mark, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+    ($_.Name -eq "node.exe" -or $_.Name -eq "cmd.exe" -or $_.Name -eq "chrome.exe") -and $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.IndexOf($mark, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
 }
 function Read-NodeId {
   try { return (Get-Content -Raw -LiteralPath "$root\home\worker-node.json" -ErrorAction Stop | ConvertFrom-Json).nodeId } catch { return $null }
@@ -1697,11 +1724,19 @@ function Stop-OwnProcesses {
 function Stop-Fixture {
   # The node id is read before the folder goes: the copy keeps a record of the worker that signed in, which its owner must revoke.
   $nodeId = Read-NodeId
+  $before = $null
+  try { $before = (Get-Content -Raw -LiteralPath "$root\real-relay.before" -ErrorAction Stop).Trim() } catch { $null = $_ }
   $processGone = Stop-OwnProcesses
+  # The test browser host entry of this fixture, if there is one: only an entry of the test name that points into this folder.
+  foreach ($key in (Own-HostKeys)) { try { Remove-Item -LiteralPath $key.PSPath -Recurse -Force -ErrorAction Stop } catch { $null = $_ } }
+  $registryGone = ((Own-HostKeys).Count -eq 0)
   for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $root); $try++) {
     try { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 500 }
   }
-  [pscustomobject]@{ processGone = $processGone; folderGone = -not (Test-Path -LiteralPath $root); nodeId = $nodeId }
+  # The real workers entries are read again: a fixture that never had a test browser has no baseline and says nothing about them.
+  $unchanged = if ($before) { (Read-RealRelay) -ceq $before } else { $null }
+  # The registry entry belongs to the folder: it is gone only when both are.
+  [pscustomobject]@{ processGone = $processGone; folderGone = ((-not (Test-Path -LiteralPath $root)) -and $registryGone); nodeId = $nodeId; registryGone = $registryGone; installedRelayUnchanged = $unchanged }
 }
 # Starts the worker from the config already in the fixture and waits for the coordinator to accept it, as the same node
 # each time (its saved token is in its home). A stand-in Claude is in home\bin, which an isolated worker searches first itself.
@@ -1785,12 +1820,12 @@ socket.on("error", function (err) { finish({ error: String(err.code || err.messa
 }
 function Fail($reason) {
   $gone = Stop-Fixture
-  Say ([ordered]@{ status = "failed"; reason = $reason; processGone = $gone.processGone; folderGone = $gone.folderGone; nodeId = $gone.nodeId })
+  Say ([ordered]@{ status = "failed"; reason = $reason; processGone = $gone.processGone; folderGone = $gone.folderGone; nodeId = $gone.nodeId; installedRelayUnchanged = $gone.installedRelayUnchanged })
   exit 0
 }
 if ($Action -eq "stop") {
   $gone = Stop-Fixture
-  Say ([ordered]@{ status = "stopped"; processGone = $gone.processGone; folderGone = $gone.folderGone; nodeId = $gone.nodeId })
+  Say ([ordered]@{ status = "stopped"; processGone = $gone.processGone; folderGone = $gone.folderGone; nodeId = $gone.nodeId; registryGone = $gone.registryGone; installedRelayUnchanged = $gone.installedRelayUnchanged })
   exit 0
 }
 # A held worker is only its processes ended: the folder, its saved node record and its token stay, so a resume is the same
@@ -1828,6 +1863,12 @@ if ($standIn -ne "" -and ($standIn -notmatch "^[A-Za-z0-9+/=]{1,200000}$" -or $s
   Say ([ordered]@{ status = "failed"; reason = "the stand-in Claude or its work time is not in the form expected" }); exit 0
 }
 $wantStandIn = if ($standIn -ne "") { $standInSeconds } else { "" }
+# A test browser (dev-app.js worker-start --test-browser): the worker gets its own Chrome for Testing and a private copy of the browser
+# extension that connects to a native host name of this fixture only. It runs the worker program built from the checkout, which is
+# the one that knows how to do that.
+$browserFlag = "$($env:AIO_WORKER_TEST_BROWSER)"
+if ($browserFlag -ne "" -and $browserFlag -ne "1") { Say ([ordered]@{ status = "failed"; reason = "the test browser option is not in the form expected" }); exit 0 }
+$wantBrowser = $browserFlag -eq "1"
 # Remote checks (dev-app.js worker-start --remote-checks): a key for this worker alone, the host key of the Linux space, the
 # user to sign in as and the port of sshd. All four come from the Linux side and are checked again here.
 $checksKey = "$($env:AIO_WORKER_CHECKS_KEY)"
@@ -1839,13 +1880,13 @@ if ($wantChecks -and ($checksKey -notmatch "^[A-Za-z0-9+/=]{1,4000}$" -or $check
     -or $checksUser -notmatch "^[a-z_][a-z0-9_-]{0,31}$" -or $checksPort -notmatch "^[0-9]{1,5}$" -or [int]$checksPort -lt 1 -or [int]$checksPort -gt 65535)) {
   Say ([ordered]@{ status = "failed"; reason = "the remote-checks key, host key, user or port is not in the form expected" }); exit 0
 }
-# A stand-in worker runs the worker program built from the checkout that asked for it (a gzip file the Linux side put in
+# A stand-in worker (and one with a test browser) runs the worker program built from the checkout that asked for it (a gzip file the Linux side put in
 # this temp folder), not the installed one: the installed program may be older than the code that keeps a stand-in worker
 # off the real sign-ins of this computer. Without a stand-in the installed program is copied as it is and no file is sent.
 # The hash of the file tells a fixture that is already running whether it holds this same build.
 $bundleHash = ""
-if ($wantStandIn -ne "") {
-  if (-not $Bundle -or -not (Test-Path -LiteralPath $Bundle)) { Say ([ordered]@{ status = "failed"; reason = "the stand-in worker needs the worker program built from the checkout, and none reached Windows" }); exit 0 }
+if ($wantStandIn -ne "" -or $wantBrowser) {
+  if (-not $Bundle -or -not (Test-Path -LiteralPath $Bundle)) { Say ([ordered]@{ status = "failed"; reason = "the stand-in worker and the test browser need the worker program built from the checkout, and none reached Windows" }); exit 0 }
   $bundleHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Bundle).Hash
 }
 # A copy on another computer is reached at the Tailscale address of that computer, and only there: 100.64.0.0/10, checked again here.
@@ -1890,9 +1931,16 @@ if ((OwnProcesses).Count -gt 0 -and (Test-Path -LiteralPath $config)) {
   $haveBundle = ""
   if (Test-Path -LiteralPath "$root\bundle.sha256") { $haveBundle = (Get-Content -Raw -LiteralPath "$root\bundle.sha256").Trim() }
   $haveChecks = Test-Path -LiteralPath "$root\remote-checks\config.json"
-  if ($registered -and $havePolicy -ceq $wantPolicy -and $sameUrl -and $haveStandIn -ceq $wantStandIn -and $haveBundle -ceq $bundleHash -and $haveChecks -eq $wantChecks -and $haveTlsHash -ieq $tlsHash `
+  $haveBrowser = [bool]($existing.extensionRelay -and $existing.extensionRelay.testBrowserPath)
+  $haveIsolated = ($existing.isolatedProviderState -eq $true)
+  if ($registered -and $havePolicy -ceq $wantPolicy -and $sameUrl -and $haveStandIn -ceq $wantStandIn -and $haveBundle -ceq $bundleHash -and $haveChecks -eq $wantChecks -and $haveBrowser -eq $wantBrowser -and $haveIsolated -eq ($wantStandIn -ne "" -or $wantBrowser) -and $haveTlsHash -ieq $tlsHash `
       -and ((-not $wantTls) -or -not (Test-VerifiedLink $CoordinatorHost $CoordinatorPort))) {
-    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $existing.coordinatorUrl })
+    # The same facts as a fresh start gives, checked against what the real workers had registered when this fixture began.
+    $joinBaseline = $null
+    try { $joinBaseline = (Get-Content -Raw -LiteralPath "$root\real-relay.before" -ErrorAction Stop).Trim() } catch { $null = $_ }
+    $joinUnchanged = if ($joinBaseline) { (Read-RealRelay) -ceq $joinBaseline } else { $null }
+    Say ([ordered]@{ status = "ready"; joined = $true; nodeId = $existing.nodeId; name = $existing.name; folder = $root; workspace = "$root\work"; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; testBrowser = $wantBrowser; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $existing.coordinatorUrl
+      hostKeys = @((Own-HostKeys) | ForEach-Object { $_.PSChildName }); installedRelayUnchanged = $joinUnchanged })
     exit 0
   }
 }
@@ -1916,6 +1964,9 @@ $node = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
 if (-not $node) { Fail "Node is not installed on Windows" }
 
 $null = New-Item -ItemType Directory -Force -Path "$root\home", "$root\work", "$root\dist\worker-agent", "$root\node_modules"
+# What the real workers have registered before this fixture touches anything, so the stop (and the ready answer) can say they are unchanged.
+$realRelayBefore = Read-RealRelay
+if ($wantBrowser) { [IO.File]::WriteAllText("$root\real-relay.before", $realRelayBefore, (New-Object Text.UTF8Encoding $false)) }
 function Copy-Tree($from, $to, $skip) {
   if ($skip.Count -gt 0) { & robocopy.exe $from $to /E /NFL /NDL /NJH /NJS /NP /XD $skip | Out-Null }
   else { & robocopy.exe $from $to /E /NFL /NDL /NJH /NJS /NP | Out-Null }
@@ -1942,6 +1993,23 @@ if ($wantTls) {
 }
 
 $utf8 = New-Object Text.UTF8Encoding $false
+$chromeExe = $null
+if ($wantBrowser) {
+  # The worker finds its extension at resources\browser-extension beside dist\ (browser-extension-folder.ts). Its test browser loads a
+  # private copy of it that connects to a host name of this fixture only; this is the plain source of that copy.
+  if (-not (Test-Path -LiteralPath "$installed\resources\browser-extension\manifest.json")) { Fail "the installed worker has no browser extension folder to copy" }
+  Copy-Tree "$installed\resources\browser-extension" "$root\resources\browser-extension" @()
+  # Chrome for Testing, the pinned build, into this fixture (stable Chrome ignores a loaded extension, and is the everyday browser of a person).
+  $npx = (Get-Command npx.cmd -ErrorAction SilentlyContinue).Source
+  if (-not $npx) { Fail "npx is not installed on Windows, so Chrome for Testing could not be fetched" }
+  $ErrorActionPreference = "Continue"
+  $fetched = & $npx --yes "@puppeteer/browsers@3.3.2" install "chrome@159.0.8154.59" --path "$root\cft" 2>&1 | Out-String
+  $ErrorActionPreference = "Stop"
+  $fetchedLine = ($fetched -split "\r?\n" | Where-Object { $_ -like "chrome@159.0.8154.59 *" } | Select-Object -Last 1)
+  if (-not $fetchedLine) { Fail "Chrome for Testing could not be fetched into the fixture" }
+  $chromeExe = $fetchedLine.Substring("chrome@159.0.8154.59 ".Length).Trim()
+  if (-not $chromeExe.StartsWith("$root\cft\", [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $chromeExe)) { Fail "the Chrome for Testing that was fetched is not where the fixture expects it" }
+}
 $null = New-Item -ItemType Directory -Force -Path "$root\node_modules\electron"
 [IO.File]::WriteAllText("$root\node_modules\electron\package.json", "{`"name`":`"electron`",`"version`":`"0.0.0`",`"main`":`"index.js`"}", $utf8)
 [IO.File]::WriteAllText("$root\node_modules\electron\index.js", "module.exports = " + ("$installed\node_modules\electron\dist\electron.exe" | ConvertTo-Json) + ";", $utf8)
@@ -1957,8 +2025,9 @@ if ($standIn -ne "") {
   [IO.File]::WriteAllBytes("$bin\claude-stand-in.js", $standInBytes)
   [IO.File]::WriteAllText("$bin\claude-stand-in.json", ([ordered]@{ mode = "work"; workSeconds = [int]$standInSeconds } | ConvertTo-Json -Compress), $utf8)
   [IO.File]::WriteAllText("$bin\claude.cmd", "@echo off`r`n`"$node`" `"$bin\claude-stand-in.js`" %*`r`n", $utf8)
-  [IO.File]::WriteAllText("$root\bundle.sha256", $bundleHash, $utf8)
 }
+# Whatever the build was sent for (a stand-in, a test browser or both): a repeat start with the same build joins this worker.
+if ($bundleHash -ne "") { [IO.File]::WriteAllText("$root\bundle.sha256", $bundleHash, $utf8) }
 # The copy runs in the Linux space on this PC. Windows normally reaches a port there on its own loopback (WSL copies the
 # listener over). When that forwarding is off or does not cover the port, the Linux address given in LinuxAddress (the
 # copy listens on every address) is the other way in; the worker is pointed at whichever answers.
@@ -2015,9 +2084,17 @@ $settings = [ordered]@{
 # Worker-local only: the coordinator cannot switch this on. The worker still refuses the route on a link that is not
 # verified TLS, and the login lands in this fixture home, which the stop removes with the rest of the folder.
 if ($wantPolicy -ne "") { $settings["codexDeviceLogin"] = [ordered]@{ enabled = $true; expectedIdentity = $wantPolicy } }
-# With the stand-in Claude the worker answers only as the stand-in: its sign-ins and account folders are its own, in this
-# fixture, so it never reads or reports the real Claude or Codex accounts of this computer. File only, like the policy above.
-if ($wantStandIn -ne "") { $settings["isolatedProviderState"] = $true }
+# With the stand-in Claude or a test browser the worker keeps its sign-ins and account folders in this fixture, so its start-up
+# capability and sign-in checks never read or report the real Claude or Codex accounts of this computer. File only, like the policy above.
+if ($wantStandIn -ne "" -or $wantBrowser) { $settings["isolatedProviderState"] = $true }
+# A test browser: browser automation makes the copy count this node as a browser computer, and the relay with testBrowserPath gives it
+# its own browser and native host name. File only: the coordinator cannot set either, and the worker refuses the default home.
+if ($wantBrowser) {
+  $settings["browserAutomation"] = [ordered]@{ enabled = $true; headless = $true; chromePath = $chromeExe; profileDir = "$root\home\automation-profile" }
+  # testBrowserSharedTab opens the worker own local sign-in page (a username and a password box, no secret, posts nowhere) and shares it
+  # as a tab, so the copy has a harmless tab to preflight against.
+  $settings["extensionRelay"] = [ordered]@{ enabled = $true; legacyNameRegistration = $false; testBrowserPath = $chromeExe; testBrowserSharedTab = $true }
+}
 [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Depth 5), $utf8)
 
 $entry = "$root\dist\worker-agent\index.js"
@@ -2033,7 +2110,8 @@ if ($wantTls) {
 }
 $started = Start-Worker 60
 if ($started.ok) {
-  Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $settings.coordinatorUrl })
+  Say ([ordered]@{ status = "ready"; joined = $false; nodeId = $nodeId; name = $settings.name; folder = $root; workspace = "$root\work"; pid = $started.process.Id; codexLoginPolicy = ($wantPolicy -ne ""); claudeStandIn = ($wantStandIn -ne ""); remoteChecks = $wantChecks; tls = $wantTls; tlsEnforced = $wantTls; coordinatorUrl = $settings.coordinatorUrl
+    testBrowser = $wantBrowser; hostKeys = @((Own-HostKeys) | ForEach-Object { $_.PSChildName }); installedRelayUnchanged = ((Read-RealRelay) -ceq $realRelayBefore) })
   exit 0
 }
 Fail $started.reason
@@ -2271,7 +2349,7 @@ cmd_devapp_worker_do() {
   printf '%s\n' "$result"
 }
 
-# devapp-worker-start <port> <coordinator port> [codex sign-in account|-] [tailnet address] [stand-in seconds|-] [linux-space|-] [tls|-], with the pairing token on stdin
+# devapp-worker-start <port> <coordinator port> [codex sign-in account|-] [tailnet address] [stand-in seconds|-] [linux-space|-] [tls|-] [test-browser|-], with the pairing token on stdin
 # (one line). Without an address the copy on <port> must be running here and the coordinator is always this computer's own
 # (the installed Harness's port is refused). With one, the copy runs on another computer (a Mac, which has the AI tools the
 # PC lacks) and the worker joins its coordinator at that computer's Tailscale address: nothing about the copy is checked
@@ -2286,15 +2364,21 @@ cmd_devapp_worker_do() {
 # naming this PC's Linux space, and a key only it holds (winworker_checks_prepare), so test runs from its jobs go there.
 # A 7th argument `tls` (dev-app.js worker-start --tls; needs the tailnet address) adds a last stdin line, the public certificate
 # of the copy's own authority: the worker joins at wss://<address>:<coordinator port> and trusts only that, in its own folder.
+# An 8th argument `test-browser` (dev-app.js worker-start --test-browser) gives the worker its own Chrome for Testing and a private
+# copy of the browser extension that connects to a native host name of this fixture only (removed with it). Like a stand-in worker
+# it runs the worker program built from the caller's checkout: the gzipped, base64 program is the line after the stand-in's (or the
+# first one after the token when there is no stand-in).
 cmd_devapp_worker_start() {
-  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" standin_seconds="${5:-}" checks="${6:-}" tls="${7:-}" token standin bundle ca bundle_file dir code
+  local port="${1:-}" coordinator="${2:-}" identity="${3:-}" tailnet="${4:-}" standin_seconds="${5:-}" checks="${6:-}" tls="${7:-}" browser="${8:-}" token standin bundle ca bundle_file dir code
   [ "$identity" != - ] || identity=
   [ "$tailnet" != - ] || tailnet=
   [ "$standin_seconds" != - ] || standin_seconds=
   [ "$checks" != - ] || checks=
   [ "$tls" != - ] || tls=
+  [ "$browser" != - ] || browser=
   case "$checks" in '' | linux-space) ;; *) echo 'remote-run.sh: the remote checks option is linux-space, or - for none' >&2; exit 4 ;; esac
   case "$tls" in '' | tls) ;; *) echo 'remote-run.sh: the verified link option is tls, or - for none' >&2; exit 4 ;; esac
+  case "$browser" in '' | test-browser) ;; *) echo 'remote-run.sh: the test browser option is test-browser, or - for none' >&2; exit 4 ;; esac
   [ -z "$tls" ] || [ -n "$tailnet" ] || { echo 'remote-run.sh: a verified link is only for a copy on another computer (give its Tailscale address)' >&2; exit 4; }
   { devapp_port_ok "$port" && devapp_port_ok "$coordinator"; } || { echo 'remote-run.sh: the ports must be numbers from 1024 to 65535' >&2; exit 4; }
   [ "$coordinator" != "$WINWORKER_PRODUCTION_COORDINATOR_PORT" ] || { echo "remote-run.sh: port $WINWORKER_PRODUCTION_COORDINATOR_PORT is the installed Harness's own" >&2; exit 4; }
@@ -2316,6 +2400,8 @@ cmd_devapp_worker_start() {
     IFS= read -r standin
     case "$standin" in '' | *[!A-Za-z0-9+/=]*) echo 'remote-run.sh: the stand-in Claude must be one line of base64' >&2; exit 4 ;; esac
     [ "${#standin}" -le 200000 ] || { echo 'remote-run.sh: the stand-in Claude is too long' >&2; exit 4; }
+  fi
+  if [ -n "$standin_seconds" ] || [ -n "$browser" ]; then
     IFS= read -r bundle
     case "$bundle" in '' | *[!A-Za-z0-9+/=]*) echo 'remote-run.sh: the worker program must be one line of base64' >&2; exit 4 ;; esac
     [ "${#bundle}" -le 16000000 ] || { echo 'remote-run.sh: the worker program is too long' >&2; exit 4; }
@@ -2370,7 +2456,11 @@ cmd_devapp_worker_start() {
   export AIO_WORKER_CHECKS="$checks"
   # Emptied when there is none, so nothing ambient can turn a verified link on or give the worker another authority.
   export AIO_WORKER_TLS_CA="$ca"
-  export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_TLS_CA${WSLENV:+:$WSLENV}"
+  # `1` for a worker with a test browser, emptied otherwise so nothing ambient can give one to a worker that did not ask.
+  export AIO_WORKER_TEST_BROWSER="${browser:+1}"
+  # Fetching Chrome for Testing takes longer than the rest of a start put together.
+  [ -z "$browser" ] || WINWORKER_START_SECONDS="${AIO_WINWORKER_START_SECONDS:-420}"
+  export WSLENV="AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_TLS_CA:AIO_WORKER_TEST_BROWSER${WSLENV:+:$WSLENV}"
   unset token bundle ca
   winworker_start_guarded "$port" "$coordinator" "$tailnet"
   [ -z "$bundle_file" ] || rm -f -- "$bundle_file"

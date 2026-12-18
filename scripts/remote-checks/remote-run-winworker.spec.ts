@@ -4,7 +4,7 @@ import { createServer as createTlsServer } from 'node:tls';
 import type { AddressInfo } from 'node:net';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, win32 } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -34,6 +34,7 @@ while [ $# -gt 0 ]; do [ "$1" = -Action ] && action="$2"; [ "$1" = -Bundle ] && 
   printf 'seconds=%s\\n' "$AIO_WORKER_CLAUDE_STAND_IN_SECONDS"
   printf 'wslenv=%s\\n' "$WSLENV"
   printf 'tls-ca=%s\\n' "$AIO_WORKER_TLS_CA"
+  printf 'test-browser=%s\\n' "$AIO_WORKER_TEST_BROWSER"
   printf 'token-present=%s\\n' "$([ -n "$AIO_WORKER_TOKEN" ] && echo yes || echo no)"
   printf 'checks-key=%s\\n' "$AIO_WORKER_CHECKS_KEY"
   printf 'checks-hostkey=%s\\n' "$AIO_WORKER_CHECKS_HOSTKEY"
@@ -101,7 +102,7 @@ describe('remote-run.sh devapp-worker-start with a stand-in Claude', () => {
     expect(calls()).toContain(`bundle-text=${PROGRAM}\n`);
     expect(calls()).not.toContain(BUNDLE_B64);
     expect(readdirSync(join(root, 'mnt', 'c', 'Temp'))).toEqual([]);
-    expect(calls()).toMatch(/wslenv=AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_TLS_CA\n/);
+    expect(calls()).toMatch(/wslenv=AIO_WORKER_TOKEN:AIO_WORKER_CODEX_IDENTITY:AIO_WORKER_CLAUDE_STAND_IN:AIO_WORKER_CLAUDE_STAND_IN_SECONDS:AIO_WORKER_TLS_CA:AIO_WORKER_TEST_BROWSER\n/);
     expect(ran.stdout + ran.stderr).not.toContain('placeholder-token');
     expect(ran.stdout + ran.stderr).not.toContain(STAND_IN_B64);
   });
@@ -172,7 +173,7 @@ describe('remote-run.sh devapp-worker-start with a verified link (tls)', () => {
     expect(resultOf(ran.stdout)).toMatchObject({ status: 'ready', nodeId: NODE_ID });
     expect(m.calls()).toContain(`tls-ca=${CA_B64}\n`);
     expect(m.calls()).toContain('token-present=yes\n');
-    expect(m.calls()).toMatch(/wslenv=AIO_WORKER_TOKEN:[A-Z_:]*:AIO_WORKER_TLS_CA\n/);
+    expect(m.calls()).toMatch(/wslenv=AIO_WORKER_TOKEN:[A-Z_:]*:AIO_WORKER_TLS_CA:AIO_WORKER_TEST_BROWSER\n/);
     // The certificate is public, but it still never reaches a command line or the answer.
     expect(readdirSync(join(m.root, 'mnt', 'c', 'Temp'))).toEqual([]);
     expect(ran.stdout + ran.stderr).not.toContain(CA_B64);
@@ -199,7 +200,7 @@ describe('remote-run.sh devapp-worker-start with a verified link (tls)', () => {
   });
 
   it('refuses, before the Windows side is asked anything, a link for a copy on this computer, an unknown option, or a certificate that is missing or not exactly one certificate', () => {
-    const cases: Array<[string, string, string[]?]> = [
+    const cases: [string, string, string[]?][] = [
       ['no address', `placeholder-token\n${CA_B64}\n`, ['9500', '49791', '-', '-', '-', '-', 'tls']],
       ['unknown option', `placeholder-token\n${CA_B64}\n`, ['9500', '49791', '-', '100.64.0.7', '-', '-', 'yes']],
       ['no line', 'placeholder-token\n'],
@@ -350,6 +351,60 @@ describe('remote-run.sh devapp-worker-start --remote-checks (linux-space)', () =
   });
 });
 
+describe('remote-run.sh devapp-worker-start --test-browser (test-browser)', () => {
+  const start = (m: ReturnType<typeof machine>, input: string, args = ['9500', '49791', '-', '100.64.0.7', '-', '-', '-', 'test-browser'], extraEnv: Record<string, string> = {}) =>
+    m.run(['devapp-worker-start', ...args], input, extraEnv);
+
+  it('reads the worker program as the line after the token, and tells the Windows side by environment, never by argument', () => {
+    const m = machine();
+    const ran = start(m, `placeholder-token\n${BUNDLE_B64}\n`);
+    expect(ran.status).toBe(0);
+    expect(resultOf(ran.stdout)).toMatchObject({ status: 'ready', nodeId: NODE_ID });
+    expect(m.calls()).toContain('test-browser=1\n');
+    expect(m.calls()).toContain('bundle=C:\\Temp\\aio-lt-winworker-9500.bundle.gz\n');
+    expect(m.calls()).toContain(`bundle-text=${PROGRAM}\n`);
+    expect(m.calls()).toContain('stand-in=\n');
+    expect(m.calls()).toMatch(/wslenv=[A-Z_:]*:AIO_WORKER_TEST_BROWSER\n/);
+    expect(readdirSync(join(m.root, 'mnt', 'c', 'Temp'))).toEqual([]);
+    expect(ran.stdout + ran.stderr).not.toContain('placeholder-token');
+  });
+
+  it('reads the stand-in first and the program second when there is both, and the certificate last', () => {
+    const m = machine();
+    const ran = start(m, `placeholder-token\n${STAND_IN_B64}\n${BUNDLE_B64}\n${CA_B64}\n`, ['9500', '49791', '-', '100.64.0.7', '30', '-', 'tls', 'test-browser']);
+    expect(ran.status).toBe(0);
+    expect(m.calls()).toContain(`stand-in=${STAND_IN_B64}\n`);
+    expect(m.calls()).toContain(`tls-ca=${CA_B64}\n`);
+    expect(m.calls()).toContain('test-browser=1\n');
+    expect(m.calls()).toContain(`bundle-text=${PROGRAM}\n`);
+  });
+
+  it('asks for no test browser without the option, whatever the caller\'s environment holds', () => {
+    const plain = machine();
+    expect(start(plain, 'placeholder-token\n', ['9500', '49791', '-', '100.64.0.7'], { AIO_WORKER_TEST_BROWSER: '1' }).status).toBe(0);
+    expect(plain.calls()).toContain('test-browser=\n');
+    const dash = machine();
+    start(dash, 'placeholder-token\n', ['9500', '49791', '-', '100.64.0.7', '-', '-', '-', '-'], { AIO_WORKER_TEST_BROWSER: '1' });
+    expect(dash.calls()).toContain('test-browser=\n');
+  });
+
+  it('refuses another option, or a missing or damaged worker program, before the Windows side is asked anything', () => {
+    const notGzip = Buffer.from('plain text, not gzip').toString('base64');
+    const bad = machine();
+    const ranBad = start(bad, `placeholder-token\n${BUNDLE_B64}\n`, ['9500', '49791', '-', '100.64.0.7', '-', '-', '-', 'browser']);
+    expect(ranBad.status).toBe(4);
+    expect(ranBad.stderr).toContain('test browser option');
+    expect(bad.calls()).toBe('');
+    for (const input of ['placeholder-token\n', 'placeholder-token\n\n', 'placeholder-token\nnot base64!\n', `placeholder-token\n${notGzip}\n`]) {
+      const m = machine();
+      const ran = start(m, input);
+      expect(ran.status === 4 || /"status":"failed"/.test(ran.stdout), input.slice(-20)).toBe(true);
+      expect(ran.stderr + ran.stdout).toMatch(/worker program/);
+      expect(m.calls()).toBe('');
+    }
+  }, 60_000);
+});
+
 describe('remote-run.sh devapp-worker-hold and devapp-worker-resume', () => {
   it('asks the Windows side to hold and to resume, for that port only, and passes its answer on', () => {
     const { run, calls } = machine();
@@ -426,10 +481,72 @@ describe('the Windows worker script text', () => {
     expect(script).toContain('[string]$Bundle = ""');
     expect(script).toContain('$program = [IO.File]::Create("$root\\dist\\worker-agent\\index.js")');
     expect(script).toContain('$haveBundle -ceq $bundleHash');
-    expect(script).toContain('the stand-in worker needs the worker program built from the checkout');
+    expect(script).toContain('the stand-in worker and the test browser need the worker program built from the checkout');
     // With the stand-in the worker keeps its sign-ins in its own home (never this computer's real Claude or Codex accounts).
-    expect(script).toContain('if ($wantStandIn -ne "") { $settings["isolatedProviderState"] = $true }');
+    // A test-browser-only worker is isolated too: its start-up capability and sign-in checks must not read the PC's real accounts.
+    expect(script).toContain('if ($wantStandIn -ne "" -or $wantBrowser) { $settings["isolatedProviderState"] = $true }');
+    // A running worker is only joined when its isolation matches what was asked for.
+    expect(script).toContain('$haveIsolated -eq ($wantStandIn -ne "" -or $wantBrowser)');
     expect(script).toMatch(/standInSeconds -notmatch "\^\[1-9\]\[0-9\]\{0,3\}\$"/);
+  });
+
+  it('gives a test browser its own registry entry and removes only that, and only when it points into the fixture', () => {
+    // The real workers' names are read (before and after) and never written or removed.
+    expect(script).toContain('function Read-RealRelay');
+    expect(script).toContain('$realHostNames = @("com.ai_orchestrator.browser_gateway", "com.ai_orchestrator.browser_gateway_relay", "com.ai_orchestrator.browser_gateway_relay_home_base")');
+    expect(script).not.toMatch(/Remove-Item[^\n]*\$realHostNames/);
+    expect(script).not.toMatch(/(?:New-Item|Set-Item|New-ItemProperty|Set-ItemProperty|reg(?:\.exe)? )[^\n]*\$nativeHosts/);
+    // The one removal of registry entries goes through Own-HostKeys: the test name, and a manifest inside this fixture folder.
+    const removals = script.split('\n').filter(line => /Remove-Item -LiteralPath \$key\.PSPath/.test(line));
+    expect(removals).toHaveLength(1);
+    expect(script).toContain('foreach ($key in (Own-HostKeys))');
+    expect(script).toContain('if ($_.PSChildName -cnotmatch "^com\\.ai_orchestrator\\.browser_gateway_relay_test_[0-9a-f]{12}$") { return $false }');
+    // The manifest path is resolved before the comparison, so a ".." segment cannot step out of the fixture folder.
+    expect(script).toContain('try { $resolved = [IO.Path]::GetFullPath($manifest) } catch { return $false }');
+    expect(script).toContain('$resolved.StartsWith($mark, [StringComparison]::OrdinalIgnoreCase)');
+    expect(script).not.toContain('$manifest.StartsWith(');
+    // The entry belongs to the folder: a stop is not clean while it is there, and says whether the real entries changed.
+    expect(script).toContain('folderGone = ((-not (Test-Path -LiteralPath $root)) -and $registryGone)');
+    expect(script).toContain('installedRelayUnchanged = $unchanged');
+    // Hold and resume never touch the registry.
+    const holdResume = script.slice(script.indexOf('if ($Action -eq "hold" -or'), script.indexOf('if ($Action -ne "start")'));
+    expect(holdResume).not.toMatch(/Own-HostKeys|nativeHosts/);
+  });
+
+  it('treats a manifest path that climbs out of the fixture folder as not the fixture\'s (the rule Own-HostKeys applies)', () => {
+    // Same rule as the script: resolve the path, then require the fixture folder as a prefix, ignoring case.
+    const inside = (root: string, manifest: string): boolean => win32.resolve(manifest).toLowerCase().startsWith(`${win32.resolve(root).replace(/\\+$/, '')}\\`.toLowerCase());
+    const root = 'C:\\Users\\pc\\AppData\\Local\\Temp\\aio-lt-winworker-8443';
+    expect(inside(root, `${root}\\home\\test-browser\\profile\\NativeMessagingHosts\\host.json`)).toBe(true);
+    expect(inside(root, `${root.toUpperCase()}\\home\\host.json`)).toBe(true);
+    expect(inside(root, `${root}\\..\\aio-lt-winworker-9999\\host.json`)).toBe(false);
+    expect(inside(root, `${root}-other\\host.json`)).toBe(false);
+    expect(inside(root, 'D:\\elsewhere\\host.json')).toBe(false);
+  });
+
+  it('joins a repeated browser-only start instead of replacing it, and answers a join with the same facts as a fresh start', () => {
+    // The build hash is recorded for every start that was sent a build, not only the stand-in one, so the join test can match it.
+    expect(script).toContain('if ($bundleHash -ne "") { [IO.File]::WriteAllText("$root\\bundle.sha256", $bundleHash, $utf8) }');
+    const standIn = script.slice(script.indexOf('if ($standIn -ne "") {\n  # The own command folder'), script.indexOf('# Whatever the build was sent for'));
+    expect(standIn).not.toContain('bundle.sha256');
+    // The joined answer carries the host entries and the real-entries check that a browser start requires.
+    const joined = script.slice(script.indexOf('$joinBaseline = $null'), script.indexOf('$null = Stop-Fixture'));
+    expect(joined).toContain('hostKeys = @((Own-HostKeys)');
+    expect(joined).toContain('$joinUnchanged = if ($joinBaseline) { (Read-RealRelay) -ceq $joinBaseline } else { $null }');
+    expect(joined).toContain('installedRelayUnchanged = $joinUnchanged');
+  });
+
+  it('ends the test browser with the fixture\'s other processes, and fetches only the pinned Chrome for Testing into the fixture', () => {
+    expect(script).toContain('$_.Name -eq "chrome.exe"');
+    expect(script).toContain('"@puppeteer/browsers@3.3.2" install "chrome@159.0.8154.59" --path "$root\\cft"');
+    // A browser anywhere else (the PC user\'s own Chrome included) is refused, not used.
+    expect(script).toContain('$chromeExe.StartsWith("$root\\cft\\", [StringComparison]::OrdinalIgnoreCase)');
+    expect(script).toContain('Copy-Tree "$installed\\resources\\browser-extension" "$root\\resources\\browser-extension" @()');
+    // The config switches on the worker\'s own browser and relay, with no legacy-name registration, and is written to the file only.
+    expect(script).toContain('$settings["extensionRelay"] = [ordered]@{ enabled = $true; legacyNameRegistration = $false; testBrowserPath = $chromeExe; testBrowserSharedTab = $true }');
+    expect(script).toContain('$haveBrowser -eq $wantBrowser');
+    // Only the exact option value turns it on.
+    expect(script).toContain('$browserFlag -ne "" -and $browserFlag -ne "1"');
   });
 
   it('joins over wss with the copy\'s authority kept in the worker\'s own folder and trusted by its process only, changing no store of the computer', () => {

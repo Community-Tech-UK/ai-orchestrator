@@ -1,4 +1,5 @@
 import nodePath from 'node:path';
+import os from 'node:os';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import type { WorkerConfig } from '../worker-config';
@@ -441,6 +442,31 @@ describe('WorkerAgent', () => {
       }),
       undefined,
       expect.objectContaining({ localNetwork: 'unknown' }),
+    );
+  });
+
+  it('leaves the installed worker\'s relay and native-host registration alone when a test browser is asked for in the default home', async () => {
+    const config: WorkerConfig = {
+      ...mockConfig,
+      extensionRelay: {
+        enabled: true,
+        legacyNameRegistration: false,
+        socketPath: '/tmp/aio-extension-relay-default-home-test.sock',
+        testBrowserPath: '/tmp/aio-test-chrome/chrome',
+      },
+    };
+    agent = new WorkerAgent(config, nodePath.join(os.homedir(), '.orchestrator', 'worker-node.json'));
+
+    const connect = agent.connect();
+    const socket = await waitForSocket();
+    socket.emit('open');
+    await connect;
+
+    // No registration check or repair ran (it would write the installed relay's registry entry or manifest)...
+    expect(extensionRegistrationMockState.checkAndRepair).not.toHaveBeenCalled();
+    // ...and the refusal is what the worker reports.
+    expect(vi.mocked(reportCapabilities).mock.calls.at(-1)?.[4]).toEqual(
+      expect.objectContaining({ testBrowser: expect.objectContaining({ state: 'refused', reason: 'test_browser_needs_disposable_home' }) }),
     );
   });
 

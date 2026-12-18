@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -69,6 +70,38 @@ describe('ExtensionRelayNativeRegistration', () => {
       BROWSER_EXTENSION_RELAY_NATIVE_HOST_NAME,
     ))).toBe(true);
     expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('registers a disposable test host that lives in the temp folder only when told it is one', () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-test-host-'));
+    try {
+      const hostName = 'com.ai_orchestrator.browser_gateway_relay_test_0123456789ab';
+      const config = { enabled: true, socketPath: path.join(tempRoot, 'relay.sock'), extensionToken: 'extension-token', legacyNameRegistration: false };
+      const make = (allow: boolean, registry = makeRegistry()) => ({
+        registry,
+        manager: new ExtensionRelayNativeRegistration({
+          userDataPath: path.join(tempRoot, 'worker'),
+          hostName,
+          chromeNativeMessagingDir: path.join(tempRoot, 'worker', 'NativeMessagingHosts'),
+          hostCommand: { exe: AIO_MCP, args: ['native-host'] },
+          registry,
+          allowTemporaryWindowsRegistration: allow,
+          logger: makeLogger(),
+          now: () => now,
+        }),
+      });
+
+      const refused = make(false);
+      expect(refused.manager.checkAndRepair(config)).toMatchObject({ registration: 'error', registrationError: expect.stringContaining('Refusing to touch Windows native host registration under temp directory') });
+      expect(refused.registry.registerHost).not.toHaveBeenCalled();
+
+      const allowed = make(true);
+      expect(allowed.manager.checkAndRepair(config)).toMatchObject({ registration: 'repaired' });
+      expect(allowed.registry.registerHost).toHaveBeenCalledTimes(1);
+      expect(allowed.registry.registerHost).toHaveBeenCalledWith(hostName, expect.stringContaining(`${hostName}.json`));
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 
   it('returns ok without rewriting when registry, manifest, and wrapper already match', () => {

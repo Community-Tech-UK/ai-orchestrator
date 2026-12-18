@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import type { spawn } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_WORKER_HOME, workerTestBrowserNativeMessagingDir, workerTestBrowserProfileDir, workerTestBrowserRoot } from './worker-home';
+import { DEFAULT_WORKER_HOME, workerRelayHostName, workerTestBrowserNativeMessagingDir, workerTestBrowserProfileDir, workerTestBrowserRelayHostName, workerTestBrowserRoot } from './worker-home';
 import { WorkerTestBrowser, testBrowserRefusal } from './worker-test-browser';
 import type { TestBrowserCdpConnection } from './worker-test-browser-cdp';
 
@@ -33,8 +33,8 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
 function harness(overrides: Partial<ConstructorParameters<typeof WorkerTestBrowser>[0]> = {}) {
-  const spawned: Array<{ exe: string; args: string[]; stdio?: unknown }> = [];
-  const signals: Array<{ pid: number; signal: NodeJS.Signals | 0 }> = [];
+  const spawned: { exe: string; args: string[]; stdio?: unknown }[] = [];
+  const signals: { pid: number; signal: NodeJS.Signals | 0 }[] = [];
   const alive = new Set<number>();
   let child: FakeChild | undefined;
   const instance = new WorkerTestBrowser({
@@ -67,15 +67,12 @@ function harness(overrides: Partial<ConstructorParameters<typeof WorkerTestBrows
 }
 
 describe('testBrowserRefusal', () => {
-  const base = () => ({ home, executablePath: browser, extensionFolder: extension, platform: 'darwin' as NodeJS.Platform });
+  const base = () => ({ home, executablePath: browser, extensionFolder: extension });
   it('accepts a disposable home, a real Chrome for Testing path and an extension folder', () => {
     expect(testBrowserRefusal(base())).toBeUndefined();
   });
   it('refuses the default worker home', () => {
     expect(testBrowserRefusal({ ...base(), home: DEFAULT_WORKER_HOME })).toBe('test_browser_needs_disposable_home');
-  });
-  it('refuses Windows, whose native-host registry is machine-wide', () => {
-    expect(testBrowserRefusal({ ...base(), platform: 'win32' })).toBe('test_browser_windows_registry_is_machine_wide');
   });
   it('refuses a relative path, a missing file and a missing extension folder', () => {
     expect(testBrowserRefusal({ ...base(), executablePath: 'chrome' })).toBe('test_browser_path_not_absolute');
@@ -104,9 +101,9 @@ describe('WorkerTestBrowser summary and manifest folder', () => {
     const off = harness({ executablePath: undefined });
     expect(off.instance.addTo(relay)).toEqual(relay);
     expect(off.instance.nativeMessagingDir()).toBeUndefined();
-    const refused = harness({ platform: 'win32' });
+    const refused = harness({ home: DEFAULT_WORKER_HOME });
     await refused.instance.start();
-    expect(refused.instance.addTo(relay)).toEqual({ ...relay, testBrowser: { state: 'refused', reason: 'test_browser_windows_registry_is_machine_wide' } });
+    expect(refused.instance.addTo(relay)).toEqual({ ...relay, testBrowser: { state: 'refused', reason: 'test_browser_needs_disposable_home' } });
     expect(refused.instance.addTo(undefined)).toBeUndefined();
     expect(refused.instance.nativeMessagingDir()).toBeUndefined();
   });
@@ -122,15 +119,14 @@ describe('testBrowserRefusal with a symlink', () => {
     fs.writeFileSync(stable, '');
     const link = path.join(scratch, 'chrome');
     fs.symlinkSync(stable, link);
-    expect(testBrowserRefusal({ home, executablePath: link, extensionFolder: extension, platform: 'darwin' })).toBe('test_browser_must_not_be_stable_chrome');
+    expect(testBrowserRefusal({ home, executablePath: link, extensionFolder: extension })).toBe('test_browser_must_not_be_stable_chrome');
   });
 });
 
 describe('workerTestBrowserNativeMessagingDir', () => {
-  it('is inside the disposable worker\'s own profile, and absent for the default home and Windows', () => {
-    expect(workerTestBrowserNativeMessagingDir(home, 'darwin')).toBe(path.join(workerTestBrowserProfileDir(home), 'NativeMessagingHosts'));
-    expect(workerTestBrowserNativeMessagingDir(DEFAULT_WORKER_HOME, 'darwin')).toBeUndefined();
-    expect(workerTestBrowserNativeMessagingDir(home, 'win32')).toBeUndefined();
+  it('is inside the disposable worker\'s own profile, and absent for the default home', () => {
+    expect(workerTestBrowserNativeMessagingDir(home)).toBe(path.join(workerTestBrowserProfileDir(home), 'NativeMessagingHosts'));
+    expect(workerTestBrowserNativeMessagingDir(DEFAULT_WORKER_HOME)).toBeUndefined();
   });
 });
 
@@ -148,17 +144,17 @@ describe('WorkerTestBrowser', () => {
     fs.writeFileSync(path.join(root, 'keep.txt'), 'x');
     const off = harness({ executablePath: undefined });
     await off.instance.stop();
-    const refused = harness({ platform: 'win32' });
+    const refused = harness({ home: DEFAULT_WORKER_HOME });
     await refused.instance.start();
     await refused.instance.stop();
     expect(fs.existsSync(path.join(root, 'keep.txt'))).toBe(true);
   });
 
   it('reports a refusal and starts nothing', async () => {
-    const { instance, spawned } = harness({ platform: 'win32' });
+    const { instance, spawned } = harness({ home: DEFAULT_WORKER_HOME });
     await instance.start();
     expect(spawned).toEqual([]);
-    expect(instance.getSummary()).toEqual({ state: 'refused', reason: 'test_browser_windows_registry_is_machine_wide' });
+    expect(instance.getSummary()).toEqual({ state: 'refused', reason: 'test_browser_needs_disposable_home' });
   });
 
   it('launches headless on its own profile with the extension, and records its owner', async () => {
@@ -198,7 +194,7 @@ describe('WorkerTestBrowser', () => {
   });
 
   it('forces a browser that ignores the polite stop', async () => {
-    const sent: Array<NodeJS.Signals | 0> = [];
+    const sent: (NodeJS.Signals | 0)[] = [];
     let dead = false;
     const { instance } = harness({
       signal: (pid, signal) => {
@@ -338,10 +334,10 @@ describe('WorkerTestBrowser', () => {
     });
 
     it('starts no shared-tab step for a refused browser', async () => {
-      const h = harness({ sharedTab: true, platform: 'win32' });
+      const h = harness({ sharedTab: true, home: DEFAULT_WORKER_HOME });
       await h.instance.start();
       expect(h.spawned).toEqual([]);
-      expect(h.instance.getSummary()).toEqual({ state: 'refused', reason: 'test_browser_windows_registry_is_machine_wide' });
+      expect(h.instance.getSummary()).toEqual({ state: 'refused', reason: 'test_browser_needs_disposable_home' });
     });
   });
 });
@@ -377,7 +373,7 @@ describe('WorkerTestBrowser control', () => {
   it('refuses when no browser was started, and when a refused or stopped one is asked', async () => {
     const off = harness({ executablePath: undefined });
     await expect(off.instance.control(closeTab)).rejects.toMatchObject({ code: 'test_browser_not_running' });
-    const refused = harness({ platform: 'win32' });
+    const refused = harness({ home: DEFAULT_WORKER_HOME });
     await refused.instance.start();
     await expect(refused.instance.control(closeTab)).rejects.toMatchObject({ code: 'test_browser_not_running' });
     const stopped = harness({ openCdp: () => fakeConnection() });
@@ -439,5 +435,99 @@ describe('WorkerTestBrowser control', () => {
     exited.child()!.emit('exit', 1, null);
     expect(exitedConnection.closed).toBe(1);
     expect(exited.instance.getSummary()).toMatchObject({ state: 'failed' });
+  });
+});
+
+describe('WorkerTestBrowser on Windows', () => {
+  const HOME_BASE = 'com.ai_orchestrator.browser_gateway_relay_home_base';
+  const background = (name = HOME_BASE) => `importScripts('a.js');\n\nconst HOME_BASE_RELAY_HOST_NAME = '${name}';\nconst BRIDGE_DEFINITIONS = [\n  { hostName: 'a.local', kind: 'local' },\n  { hostName: HOME_BASE_RELAY_HOST_NAME, kind: 'relay' },\n];\nconst x = 1;\n`;
+  const windowsHarness = (overrides: Partial<ConstructorParameters<typeof WorkerTestBrowser>[0]> = {}) => {
+    const removed: { hostName: string; dir: string | undefined }[] = [];
+    const killed: number[] = [];
+    const h = harness({
+      platform: 'win32',
+      removeRelayHost: (hostName, dir) => { removed.push({ hostName, dir }); },
+      killTree: (pid) => { killed.push(pid); h.alive.delete(pid); },
+      ...overrides,
+    });
+    return { ...h, removed, killed };
+  };
+  beforeEach(() => fs.writeFileSync(path.join(extension, 'background.js'), background()));
+
+  it('has its own relay host name, never one of the real workers\' and different for each home', () => {
+    const name = windowsHarness().instance.relayHostName();
+    expect(name).toBe(workerTestBrowserRelayHostName(home));
+    expect(name).toMatch(/^com\.ai_orchestrator\.browser_gateway_relay_test_[0-9a-f]{12}$/);
+    expect(name).not.toBe(workerRelayHostName(home));
+    expect(name).not.toBe(workerRelayHostName(DEFAULT_WORKER_HOME));
+    expect(workerTestBrowserRelayHostName(path.join(scratch, 'other-home'))).not.toBe(name);
+  });
+
+  it('has none off Windows, on the default home or with no browser configured', () => {
+    expect(harness().instance.relayHostName()).toBeUndefined();
+    expect(windowsHarness({ home: DEFAULT_WORKER_HOME }).instance.relayHostName()).toBeUndefined();
+    expect(windowsHarness({ executablePath: undefined }).instance.relayHostName()).toBeUndefined();
+  });
+
+  it('loads a private extension copy whose third bridge is the test host, and leaves the source alone', async () => {
+    const { instance, spawned } = windowsHarness();
+    await instance.start();
+    const copy = path.join(workerTestBrowserRoot(home), 'extension');
+    expect(instance.getSummary()).toEqual({ state: 'running' });
+    expect(spawned[0]!.args).toEqual(expect.arrayContaining([`--load-extension=${copy}`, `--disable-extensions-except=${copy}`]));
+    expect(fs.readFileSync(path.join(copy, 'background.js'), 'utf8')).toContain(`const HOME_BASE_RELAY_HOST_NAME = '${workerTestBrowserRelayHostName(home)}';`);
+    expect(fs.readFileSync(path.join(copy, 'background.js'), 'utf8')).not.toContain('a.local');
+    expect(fs.readFileSync(path.join(copy, 'background.js'), 'utf8')).not.toContain(HOME_BASE);
+    expect(fs.readFileSync(path.join(copy, 'manifest.json'), 'utf8')).toBe(fs.readFileSync(path.join(extension, 'manifest.json'), 'utf8'));
+    expect(fs.readFileSync(path.join(extension, 'background.js'), 'utf8')).toBe(background());
+    await instance.stop();
+  });
+
+  it('refuses an extension that has no such bridge, starts nothing, and still removes its own host on stop', async () => {
+    fs.writeFileSync(path.join(extension, 'background.js'), 'const OTHER = 1;\n');
+    const { instance, spawned, removed } = windowsHarness();
+    await instance.start();
+    expect(spawned).toEqual([]);
+    expect(instance.getSummary()).toEqual({ state: 'refused', reason: 'test_browser_extension_has_no_test_bridge' });
+    expect(fs.existsSync(path.join(workerTestBrowserRoot(home), 'extension'))).toBe(false);
+    await instance.stop();
+    expect(removed).toEqual([{ hostName: workerTestBrowserRelayHostName(home), dir: workerTestBrowserNativeMessagingDir(home) }]);
+  });
+
+  it('ends the browser with its whole process tree and removes the host and its folder on stop', async () => {
+    const { instance, removed, killed, signals } = windowsHarness();
+    await instance.start();
+    await instance.stop();
+    expect(killed).toEqual([4321]);
+    expect(signals.filter((entry) => entry.signal === 'SIGTERM' || entry.signal === 'SIGKILL')).toEqual([]);
+    expect(removed).toEqual([{ hostName: workerTestBrowserRelayHostName(home), dir: workerTestBrowserNativeMessagingDir(home) }]);
+    expect(fs.existsSync(workerTestBrowserRoot(home))).toBe(false);
+    expect(instance.getSummary()).toEqual({ state: 'stopped' });
+  });
+
+  it('removes nothing from the registry on the default home or off Windows', async () => {
+    const onDefault = windowsHarness({ home: DEFAULT_WORKER_HOME });
+    await onDefault.instance.start();
+    await onDefault.instance.stop();
+    expect(onDefault.removed).toEqual([]);
+    const removed: string[] = [];
+    const mac = harness({ removeRelayHost: (hostName) => { removed.push(hostName); } });
+    await mac.instance.start();
+    await mac.instance.stop();
+    expect(removed).toEqual([]);
+  });
+
+  it('stops an earlier run\'s browser by its own profile, matching the Windows command line without regard to case', async () => {
+    const root = workerTestBrowserRoot(home);
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(path.join(root, 'owner.json'), JSON.stringify({ pid: 777, profile: workerTestBrowserProfileDir(home), startedAt: 1 }));
+    const { instance, killed, alive } = windowsHarness({
+      commandLineOf: (pid) => (alive2.has(pid) ? `"${browser}" --user-data-dir=${workerTestBrowserProfileDir(home).toUpperCase()}` : undefined),
+    });
+    const alive2 = new Set([777]);
+    alive.add(777);
+    await instance.start();
+    expect(killed).toContain(777);
+    await instance.stop();
   });
 });

@@ -32,6 +32,8 @@ export interface ExtensionRelayNativeRegistrationOptions {
   hostCommand: BrowserExtensionNativeHostCommand;
   chromeNativeMessagingDir?: string;
   registry?: WindowsNativeMessagingRegistry;
+  /** A disposable worker's own test host, which lives in the temp folder and is removed with the worker. */
+  allowTemporaryWindowsRegistration?: boolean;
   logger?: Pick<Console, 'info' | 'warn'>;
   now?: () => number;
 }
@@ -59,6 +61,7 @@ export class ExtensionRelayNativeRegistration {
   private readonly hostCommand: BrowserExtensionNativeHostCommand;
   private readonly chromeNativeMessagingDir?: string;
   private readonly registry: WindowsNativeMessagingRegistry;
+  private readonly allowTemporaryWindowsRegistration: boolean;
   private readonly logger: Pick<Console, 'info' | 'warn'>;
   private readonly now: () => number;
   private repairTimestamps: number[] = [];
@@ -71,6 +74,7 @@ export class ExtensionRelayNativeRegistration {
     this.hostCommand = options.hostCommand;
     this.chromeNativeMessagingDir = options.chromeNativeMessagingDir;
     this.registry = options.registry ?? createWindowsNativeMessagingRegistry();
+    this.allowTemporaryWindowsRegistration = options.allowTemporaryWindowsRegistration === true;
     this.logger = options.logger ?? console;
     this.now = options.now ?? Date.now;
   }
@@ -126,6 +130,7 @@ export class ExtensionRelayNativeRegistration {
         chromeNativeMessagingDir: this.chromeNativeMessagingDir,
         windowsRegistry: this.registry,
         registerInOS: true,
+        allowTemporaryWindowsRegistration: this.allowTemporaryWindowsRegistration,
       });
 
       const registration = this.recordRepair(checkedAt);

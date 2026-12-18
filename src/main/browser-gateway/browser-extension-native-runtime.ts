@@ -32,6 +32,12 @@ export interface BrowserExtensionNativeRuntimeOptions {
   chromeNativeMessagingDir?: string;
   registerInOS?: boolean;
   windowsRegistry?: WindowsNativeMessagingRegistry;
+  /**
+   * Allow the Windows registry entry to name a manifest under the temp folder, which is refused otherwise so a test never
+   * leaves the user's registry pointing at a temp path. Only for a disposable worker's own uniquely named test host,
+   * whose entry is removed again with the worker.
+   */
+  allowTemporaryWindowsRegistration?: boolean;
   now?: () => number;
   /**
    * Write the Chrome native-messaging manifest (and register it with the OS).
@@ -97,7 +103,7 @@ export function prepareBrowserExtensionNativeHostRuntime(
       }, null, 2)}\n`,
     );
     if (options.registerInOS ?? chromeNativeMessagingDirWasDefaulted) {
-      assertWindowsRegistrationPathIsSafe(manifestPath);
+      if (!options.allowTemporaryWindowsRegistration) assertWindowsRegistrationPathIsSafe(manifestPath);
       const registered = (options.windowsRegistry ?? createWindowsNativeMessagingRegistry())
         .registerHost(hostName, manifestPath);
       if (!registered) {
@@ -120,6 +126,8 @@ export function removeBrowserExtensionNativeHostRuntime(options: {
   chromeNativeMessagingDir?: string;
   registerInOS?: boolean;
   windowsRegistry?: WindowsNativeMessagingRegistry;
+  /** As in `BrowserExtensionNativeRuntimeOptions`: only for a disposable worker's own test host. */
+  allowTemporaryWindowsRegistration?: boolean;
 }): BrowserExtensionNativeRuntimeRemoveResult {
   const hostName = options.hostName ?? BROWSER_EXTENSION_NATIVE_HOST_NAME;
   const paths = browserExtensionNativeHostPaths({
@@ -141,11 +149,22 @@ export function removeBrowserExtensionNativeHostRuntime(options: {
     // Already removed.
   }
   if (options.registerInOS ?? chromeNativeMessagingDirWasDefaulted) {
-    assertWindowsRegistrationPathIsSafe(manifestPath);
-    (options.windowsRegistry ?? createWindowsNativeMessagingRegistry())
-      .unregisterHost(hostName);
+    const registry = options.windowsRegistry ?? createWindowsNativeMessagingRegistry();
+    if (options.allowTemporaryWindowsRegistration) {
+      // A disposable test host deletes its key only while the key still names this worker's own manifest. A key that now
+      // names another path (or cannot be read) is not ours to delete.
+      const registered = registry.readManifestPath(hostName);
+      if (registered !== undefined && sameWindowsPath(registered, manifestPath)) registry.unregisterHost(hostName);
+    } else {
+      assertWindowsRegistrationPathIsSafe(manifestPath);
+      registry.unregisterHost(hostName);
+    }
   }
   return { nativeDir, manifestPath };
+}
+
+function sameWindowsPath(a: string, b: string): boolean {
+  return path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase();
 }
 
 export interface BrowserExtensionNativeHostPaths {

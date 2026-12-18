@@ -85,7 +85,7 @@ export interface WorkerExtensionRelayConfig {
   /**
    * A disposable worker's own browser (an absolute path to Chrome for Testing or Chromium, never stable Chrome). Read from
    * the config file only: the coordinator's config.update cannot set it. Ignored with a reported reason on the default
-   * home and on Windows. See worker-test-browser.ts.
+   * home. On Windows the browser registers a native host name of its own. See worker-test-browser.ts.
    */
   testBrowserPath?: string;
   /**
