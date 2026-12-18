@@ -38,6 +38,7 @@ $AIO_MCP settings set <key> <json-value> [--json]
 $AIO_MCP settings reset <key> [--json]
 $AIO_MCP loop list [--all] [--limit <n>] [--json]
 $AIO_MCP loop resume <loop-run-id> [--json]
+$AIO_MCP loop close <loop-run-id> [--json]
 $AIO_MCP plan-queue list [--all] [--json]
 $AIO_MCP plan-queue move <run-id> [--to <session-id>] [--json]
 $AIO_MCP plan-queue jobs [--all] [--json]
@@ -65,6 +66,16 @@ prompts James to approve it. That instruction is on you, not on a dialog: before
 you resume a loop James did not just ask you to resume, say which loop and why.
 The one hard gate is `maxSpawnDepth` — a session at the ceiling is refused,
 because resuming starts new agent work. `loop list` still works there.
+
+`loop close <loop-run-id>` ends one stored run for good, without starting it. It
+is for an old paused or parked run whose chat is gone, so the app's Close button
+is out of reach. Same store call as that button: the run becomes `cancelled`,
+gets an end time, and `resume` then refuses it. It refuses, and changes nothing
+for, a run the app holds live or is restoring, a run that already ended, and an
+unknown id; it never stops a running loop. One exact id per call, no "close
+all". It cannot be undone, nothing prompts James, and it has no Plan Queue or
+spawn-depth rule (it starts no work). Close only a run James named, and say
+which.
 
 `plan-queue recheck-readiness <item-id>` sends an untouched unanswered readiness question back for fresh investigation. Use it when a supposed human blocker may be covered by current tools or repaired capabilities. Only the run's owner may call it. It supplies no answer or permission, starts no worker directly, and keeps a paused run paused. Started work, cancelled runs and choices about earlier retained branches are refused. The same action is available as `plan_queue_control` with `action: "recheck-readiness"` and `item_id`. Find the item with `plan_queue_status`. New live-test runs also investigate cached unanswered questions again; recorded human answers and skips are preserved.
 

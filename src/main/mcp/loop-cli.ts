@@ -1,5 +1,5 @@
 /**
- * `aio-mcp loop` — inspect and restart parked loops from an agent shell.
+ * `aio-mcp loop` — inspect, restart and close parked loops from an agent shell.
  *
  * This is deliberately separate from `aio-loop-control`. That binary is the
  * control channel *inside* a running loop iteration: it needs the per-iteration
@@ -14,8 +14,10 @@ import {
   LOOP_CLI_DEFAULT_LIST_LIMIT,
   LOOP_CLI_MAX_LIST_LIMIT,
   LOOP_CLI_METHODS,
+  LoopCliCloseResultSchema,
   LoopCliListResultSchema,
   LoopCliResumeResultSchema,
+  type LoopCliCloseResult,
   type LoopCliListResult,
   type LoopCliResumeResult,
   type LoopCliRun,
@@ -57,7 +59,7 @@ export async function runLoopCli(
       return;
     }
     case 'resume': {
-      const parsed = parseResumeArgs(argv.slice(1));
+      const parsed = parseRunIdArgs('resume', argv.slice(1));
       const client = clientFor(deps);
       const result = parseResult(
         LoopCliResumeResultSchema,
@@ -65,6 +67,17 @@ export async function runLoopCli(
         'loop resume',
       );
       stdout(parsed.json ? formatJson(result) : formatResume(result));
+      return;
+    }
+    case 'close': {
+      const parsed = parseRunIdArgs('close', argv.slice(1));
+      const client = clientFor(deps);
+      const result = parseResult(
+        LoopCliCloseResultSchema,
+        await client.call(LOOP_CLI_METHODS.close, { loopRunId: parsed.loopRunId }),
+        'loop close',
+      );
+      stdout(parsed.json ? formatJson(result) : formatClose(result));
       return;
     }
     default:
@@ -118,22 +131,26 @@ function parseLimit(value: string | undefined): number {
   return parsed;
 }
 
-function parseResumeArgs(argv: readonly string[]): { json: boolean; loopRunId: string } {
+/** `resume` and `close` each take exactly one run id, so neither can act on several runs at once. */
+function parseRunIdArgs(
+  command: 'resume' | 'close',
+  argv: readonly string[],
+): { json: boolean; loopRunId: string } {
   let json = false;
   let loopRunId: string | undefined;
   for (const arg of argv) {
     if (arg === '--json') {
       json = true;
     } else if (arg.startsWith('-')) {
-      throw new Error(`Unknown loop resume option: ${arg}`);
+      throw new Error(`Unknown loop ${command} option: ${arg}`);
     } else if (loopRunId === undefined) {
       loopRunId = arg;
     } else {
-      throw new Error(`Unexpected loop resume argument: ${arg}`);
+      throw new Error(`Unexpected loop ${command} argument: ${arg}`);
     }
   }
   if (!loopRunId) {
-    throw new Error('loop resume requires <loop-run-id> — run `aio-mcp loop list` to find it');
+    throw new Error(`loop ${command} requires <loop-run-id> — run \`aio-mcp loop list --all\` to find it`);
   }
   return { json, loopRunId };
 }
@@ -202,6 +219,16 @@ function formatResume(result: LoopCliResumeResult): string {
     + `${result.previousStatus} -> ${result.status}\n`;
 }
 
+function formatClose(result: LoopCliCloseResult): string {
+  return [
+    `Closed ${result.loopRunId} (was ${result.previousStatus}).`,
+    `  started: ${formatTimestamp(result.startedAt)}`,
+    `  goal: ${result.goal}`,
+    '  It can no longer be resumed.',
+    '',
+  ].join('\n');
+}
+
 function formatTimestamp(epochMs: number): string {
   return new Date(epochMs).toISOString();
 }
@@ -211,12 +238,18 @@ function formatLoopHelp(): string {
     'Usage:',
     '  aio-mcp loop list [--all] [--limit <n>] [--json]',
     '  aio-mcp loop resume <loop-run-id> [--json]',
+    '  aio-mcp loop close <loop-run-id> [--json]',
     '',
     'list   Resumable loops by default: paused loops, and provider-limit loops',
     '       parked with no end time. --all lists every recorded run.',
     'resume Restart a parked loop, re-hydrating it from its stored checkpoint',
     '       when the app has been restarted since it parked. Resuming spends',
     '       provider tokens — it starts the next iteration immediately.',
+    'close  End one stored loop for good, without starting it: a paused loop, or a',
+    '       provider-limit loop with no end time, that this app is not holding in',
+    '       memory. It can no longer be resumed. A running or restoring loop, one',
+    '       that already ended, and an unknown id are refused and left unchanged.',
+    '       One run id per call.',
     '',
     'To end the loop you are running inside, use aio-loop-control instead.',
     '',

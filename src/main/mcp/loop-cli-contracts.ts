@@ -4,6 +4,7 @@ import { LoopStatusSchema } from '@contracts/schemas/loop';
 export const LOOP_CLI_METHODS = {
   list: 'orchestrator_tools.loop.list',
   resume: 'orchestrator_tools.loop.resume',
+  close: 'orchestrator_tools.loop.close',
 } as const;
 
 export type LoopCliRpcMethod = typeof LOOP_CLI_METHODS[keyof typeof LOOP_CLI_METHODS];
@@ -20,6 +21,11 @@ export const LoopCliListPayloadSchema = z.object({
 }).strict();
 
 export const LoopCliResumePayloadSchema = z.object({
+  loopRunId: z.string().min(1).max(200),
+}).strict();
+
+/** One exact run id; there is deliberately no way to close several runs in one call. */
+export const LoopCliClosePayloadSchema = z.object({
   loopRunId: z.string().min(1).max(200),
 }).strict();
 
@@ -54,11 +60,24 @@ export const LoopCliResumeResultSchema = z.object({
   restoredFromCheckpoint: z.boolean(),
 }).strict();
 
+export const LoopCliCloseResultSchema = z.object({
+  loopRunId: z.string(),
+  closed: z.literal(true),
+  previousStatus: LoopStatusSchema,
+  status: LoopStatusSchema,
+  startedAt: z.number().int(),
+  endedAt: z.number().int().nullable(),
+  /** Truncated `initialPrompt`, as in `loop list`. */
+  goal: z.string(),
+}).strict();
+
 export type LoopCliListPayload = z.infer<typeof LoopCliListPayloadSchema>;
 export type LoopCliResumePayload = z.infer<typeof LoopCliResumePayloadSchema>;
+export type LoopCliClosePayload = z.infer<typeof LoopCliClosePayloadSchema>;
 export type LoopCliRun = z.infer<typeof LoopCliRunSchema>;
 export type LoopCliListResult = z.infer<typeof LoopCliListResultSchema>;
 export type LoopCliResumeResult = z.infer<typeof LoopCliResumeResultSchema>;
+export type LoopCliCloseResult = z.infer<typeof LoopCliCloseResultSchema>;
 
 /**
  * Parent-process operations behind `aio-mcp loop`. Implemented in
@@ -69,4 +88,5 @@ export type LoopCliResumeResult = z.infer<typeof LoopCliResumeResultSchema>;
 export interface LoopCliOperations {
   list(payload: LoopCliListPayload): unknown | Promise<unknown>;
   resume(payload: LoopCliResumePayload): unknown | Promise<unknown>;
+  close(payload: LoopCliClosePayload): unknown | Promise<unknown>;
 }

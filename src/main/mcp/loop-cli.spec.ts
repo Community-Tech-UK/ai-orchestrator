@@ -35,6 +35,7 @@ describe('loop-cli', () => {
 
     expect(client.call).not.toHaveBeenCalled();
     expect(stdoutText(stdout)).toContain('aio-mcp loop resume <loop-run-id>');
+    expect(stdoutText(stdout)).toContain('aio-mcp loop close <loop-run-id>');
   });
 
   it('points at aio-loop-control for ending the current loop', async () => {
@@ -61,6 +62,18 @@ describe('loop-cli', () => {
 
     await expect(runLoopCli(['resume'], { client, stdout: vi.fn() }))
       .rejects.toThrow(/loop resume requires <loop-run-id>/);
+    expect(client.call).not.toHaveBeenCalled();
+  });
+
+  it('takes exactly one loop id for close, before any RPC call', async () => {
+    const client = clientReturning({});
+
+    await expect(runLoopCli(['close'], { client, stdout: vi.fn() }))
+      .rejects.toThrow(/loop close requires <loop-run-id>/);
+    await expect(runLoopCli(['close', 'loop-1', 'loop-2'], { client, stdout: vi.fn() }))
+      .rejects.toThrow(/Unexpected loop close argument: loop-2/);
+    await expect(runLoopCli(['close', '--all'], { client, stdout: vi.fn() }))
+      .rejects.toThrow(/Unknown loop close option: --all/);
     expect(client.call).not.toHaveBeenCalled();
   });
 
@@ -144,6 +157,55 @@ describe('loop-cli', () => {
     const text = stdoutText(stdout);
     expect(text).toContain('Resumed loop-1 (re-hydrated from its stored checkpoint)');
     expect(text).toContain('provider-limit -> running');
+  });
+
+  it('closes a stored loop and prints its start date, goal and that it cannot resume', async () => {
+    const stdout = vi.fn();
+    const client = clientReturning({
+      loopRunId: 'loop-1',
+      closed: true,
+      previousStatus: 'paused',
+      status: 'cancelled',
+      startedAt: 1789608178949,
+      endedAt: 1789608178949,
+      goal: 'Work through all the livetests.',
+    });
+
+    await runLoopCli(['close', 'loop-1'], { client, stdout });
+
+    expect(client.call).toHaveBeenCalledWith('orchestrator_tools.loop.close', { loopRunId: 'loop-1' });
+    const text = stdoutText(stdout);
+    expect(text).toContain('Closed loop-1 (was paused).');
+    expect(text).toContain('started: 2026-09-17');
+    expect(text).toContain('goal: Work through all the livetests.');
+    expect(text).toContain('It can no longer be resumed.');
+  });
+
+  it('emits the close result as JSON with --json and rejects a malformed one', async () => {
+    const result = {
+      loopRunId: 'loop-1',
+      closed: true,
+      previousStatus: 'provider-limit',
+      status: 'cancelled',
+      startedAt: 1,
+      endedAt: 1,
+      goal: 'goal',
+    };
+    const stdout = vi.fn();
+    await runLoopCli(['close', 'loop-1', '--json'], { client: clientReturning(result), stdout });
+    expect(JSON.parse(stdoutText(stdout))).toEqual(result);
+
+    await expect(runLoopCli(['close', 'loop-1'], { client: clientReturning({ closed: false }), stdout: vi.fn() }))
+      .rejects.toThrow(/invalid loop close result/);
+  });
+
+  it('surfaces the parent refusal for a close verbatim', async () => {
+    const client: OrchestratorToolsRpcClientLike = {
+      call: vi.fn(async () => { throw new Error('Loop loop-1 is held by this app (status running).'); }),
+    };
+
+    await expect(runLoopCli(['close', 'loop-1'], { client, stdout: vi.fn() }))
+      .rejects.toThrow(/held by this app \(status running\)/);
   });
 
   it('emits machine-readable output with --json', async () => {

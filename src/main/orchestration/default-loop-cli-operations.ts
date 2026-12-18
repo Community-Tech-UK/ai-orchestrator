@@ -9,6 +9,8 @@
 
 import { getLogger } from '../logging/logger';
 import type {
+  LoopCliClosePayload,
+  LoopCliCloseResult,
   LoopCliListPayload,
   LoopCliListResult,
   LoopCliOperations,
@@ -20,6 +22,7 @@ import { LOOP_CLI_GOAL_PREVIEW_CHARS } from '../mcp/loop-cli-contracts';
 import { getLoopCoordinator } from './loop-coordinator';
 import { getLoopStore } from './loop-store';
 import {
+  restoreInFlight,
   resumeLoopRun,
   type LoopResumeCoordinator,
   type LoopResumeStore,
@@ -34,7 +37,11 @@ const LOOP_LIST_SCAN_LIMIT = 200;
 
 export interface LoopCliOperationsDeps {
   getCoordinator: () => LoopResumeCoordinator & { getActiveLoops(): LoopState[] };
-  getStore: () => LoopResumeStore & { listRuns(limit?: number): LoopRunSummary[] };
+  getStore: () => LoopResumeStore & {
+    listRuns(limit?: number): LoopRunSummary[];
+    getRunSummary(loopRunId: string): LoopRunSummary | null;
+    closeStoredRun(loopRunId: string): boolean;
+  };
 }
 
 export function createLoopCliOperations(deps: LoopCliOperationsDeps): LoopCliOperations {
@@ -73,6 +80,45 @@ export function createLoopCliOperations(deps: LoopCliOperationsDeps): LoopCliOpe
         status: outcome.state.status,
         previousStatus: previousStatus ?? outcome.state.status,
         restoredFromCheckpoint: outcome.restoredFromCheckpoint,
+      };
+    },
+
+    close(payload: LoopCliClosePayload): LoopCliCloseResult {
+      const coordinator = deps.getCoordinator();
+      const store = deps.getStore();
+      const { loopRunId } = payload;
+      // Everything from the live and restore checks to the store write is synchronous, so a restore cannot start between them.
+      // Never cancel a live loop here: that is what `cancelLoopOrCloseStoredRun` does first, and this command must not stop one.
+      const live = coordinator.getLoop(loopRunId);
+      if (live) {
+        throw new Error(
+          `Loop ${loopRunId} is held by this app (status ${live.status}), so it was not closed. `
+          + 'Close or cancel it from the app, which can stop it safely.',
+        );
+      }
+      if (restoreInFlight(coordinator, loopRunId)) {
+        throw new Error(`Loop ${loopRunId} is being restored by the app right now, so it was not closed. Try again in a moment.`);
+      }
+      const before = store.getRunSummary(loopRunId);
+      if (!before) throw new Error(`No loop run ${loopRunId} is recorded. Run \`aio-mcp loop list --all\` to find the id.`);
+      if (!isParkedLoopRuntimeState(before)) {
+        const ended = before.endedAt != null ? ', already ended' : '';
+        throw new Error(`Loop ${loopRunId} is not parked (status ${before.status}${ended}), so there is nothing to close.`);
+      }
+      if (!store.closeStoredRun(loopRunId)) {
+        throw new Error(`Loop ${loopRunId} could not be closed: it is no longer paused or parked in the store.`);
+      }
+      const after = store.getRunSummary(loopRunId);
+      if (!after) throw new Error(`Loop ${loopRunId} was closed but can no longer be read back from the store.`);
+      logger.info('Stored loop closed via aio-mcp loop CLI', { loopRunId, previousStatus: before.status });
+      return {
+        loopRunId,
+        closed: true,
+        previousStatus: before.status,
+        status: after.status,
+        startedAt: before.startedAt,
+        endedAt: after.endedAt,
+        goal: truncateGoal(before.initialPrompt),
       };
     },
   };

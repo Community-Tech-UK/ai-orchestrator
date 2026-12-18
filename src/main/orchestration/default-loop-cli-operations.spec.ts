@@ -66,6 +66,8 @@ function operationsFor(harness: Harness) {
   };
   const store = {
     listRuns: vi.fn(() => harness.runs),
+    getRunSummary: vi.fn((id: string) => harness.runs.find((candidate) => candidate.id === id) ?? null),
+    closeStoredRun: vi.fn(() => false),
     getCheckpoint: vi.fn((id: string) => harness.checkpoints[id] ?? null),
     upsertRun: vi.fn(),
   };

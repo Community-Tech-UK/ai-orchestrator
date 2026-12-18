@@ -30,7 +30,7 @@ dist/aio-mcp-cli-sea/aio-mcp --help
 | `local-ai` | Discover, enrol, inspect, check, rename, edit, pause, and retire Local AI Guard targets, read effectiveness, and acknowledge incidents through the running parent app. |
 | `copilot-account` | Inspect GitHub Copilot account routing: profiles, rules, what a workspace resolves to, and routing health. Read-only. |
 | `browser-credentials` | Request James's approval to use a saved login or create a new agent-owned login, inspect or cancel that request, and manage existing credential authorizations. |
-| `loop` | List parked loops and resume one, including after an app restart. |
+| `loop` | List parked loops, resume one (including after an app restart) or close one. |
 | `plan-queue` | See who owns each Plan Queue run and move one to another session. |
 | `pause` | Check, hold or release new unattended work, or restart Harness when it is safe. |
 | `about` | Print the running build and each database's last applied migration (Settings > Health > About). |
@@ -567,7 +567,7 @@ will parse the result.
 
 ## Loop
 
-Lists parked loops and restarts one. A loop parks in two ways that outlive the
+Lists parked loops, restarts one and closes one. A loop parks in two ways that outlive the
 process that started it: `paused` (an operator pause, or the boot-time
 running→paused reconcile) and `provider-limit` with no end time (usage-aware
 throttling). Both are resumable; every other terminal status is not.
@@ -575,6 +575,7 @@ throttling). Both are resumable; every other terminal status is not.
 ```bash
 $AIO_MCP loop list [--all] [--limit <n>] [--json]
 $AIO_MCP loop resume <loop-run-id> [--json]
+$AIO_MCP loop close <loop-run-id> [--json]
 ```
 
 `list` shows only resumable loops by default, each with the exact `resume`
@@ -587,6 +588,26 @@ path as the renderer's Resume button. It exits non-zero with the refusal reason
 when the loop is terminal, unknown, already running, or has no checkpoint to
 restore from. Restoring an isolated loop whose managed worktree has been deleted
 fails closed rather than silently falling back to the workspace root.
+
+`close` ends one stored run for good without starting it. It is for an old
+paused or parked run whose chat has gone, so the app's Close button (in the
+chat's "Past loop prompts" list) can no longer be reached. It goes through
+`LoopStore.closeStoredRun`, the same call as that button: status becomes
+`cancelled`, the end time and reason are set, and the stored checkpoint is
+marked cancelled, so `resume` refuses it and `loop list --all` shows it ended.
+It prints the run's start date, its goal (shortened) and that it can no longer
+be resumed. It never stops a running loop: a run this app holds in memory
+(running, or paused after being opened), a run being restored, a run that
+already ended and an unknown id are each refused with the reason and left
+unchanged. Only a paused run, or a `provider-limit` run with no end time, that
+the app does not hold can be closed. One exact id per call; there is no
+"close all".
+
+`close` has the same gate as `resume` with one difference. Neither has a rule
+for sessions the Plan Queue started. `resume` is refused at `maxSpawnDepth`
+because it starts agent work; `close` starts none, so it stays available there.
+It raises no approval prompt, and it cannot be undone: a closed run cannot be
+resumed.
 
 Resuming spends provider tokens and starts agent work that writes to the loop's
 workspace or worktree. It is a deliberate write command, unlike

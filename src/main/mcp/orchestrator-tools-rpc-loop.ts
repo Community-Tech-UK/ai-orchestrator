@@ -1,5 +1,7 @@
 import {
   LOOP_CLI_METHODS,
+  LoopCliClosePayloadSchema,
+  LoopCliCloseResultSchema,
   LoopCliListPayloadSchema,
   LoopCliListResultSchema,
   LoopCliResumePayloadSchema,
@@ -18,7 +20,9 @@ export function isLoopCliRpcMethod(method: string): method is LoopCliRpcMethod {
  * True for the loop methods that start work rather than describe it. `resume`
  * begins a fresh agentic iteration with provider spend and workspace write
  * access; `list` is read-only. The RPC server uses this to apply the
- * spawn-depth guard to the former only.
+ * spawn-depth guard to the former only. `close` is not one of them: it starts
+ * nothing and only ends a run that is already parked, so a session at the
+ * spawn-depth ceiling may still use it.
  */
 export function isLoopCliMutationMethod(method: string): boolean {
   return method === LOOP_CLI_METHODS.resume;
@@ -40,6 +44,10 @@ export async function dispatchLoopCliRpc(
     case LOOP_CLI_METHODS.resume: {
       const parsed = LoopCliResumePayloadSchema.parse(payload);
       return LoopCliResumeResultSchema.parse(await operations.resume(parsed));
+    }
+    case LOOP_CLI_METHODS.close: {
+      const parsed = LoopCliClosePayloadSchema.parse(payload);
+      return LoopCliCloseResultSchema.parse(await operations.close(parsed));
     }
   }
 }

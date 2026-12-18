@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-18-close-stored-loop-command_plan.md",
+      "sha256": "b6e0c8fbfe16d565335009926fa35c65ddbc3aaa7353425b3da0ae65973293b5",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-18-close-stored-loop-command_history.md",
+      "sha256": "2a795a6793a91ca1785e193dc83e88fea9bb69b08440b6eea1d65a54b6073c3d",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-18-close-stored-loop-command_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-18-close-stored-loop-command_plan_completed.md",
+      "sha256": "f674a6f6e4f83529e7e961bab81bb3b91e3eac795f483d681b1314e674102a17"
+    },
+    {
+      "relativePath": "2026-12-18-close-stored-loop-command_plan_history_d8a8f4b01d17f680009df6ba2386340b5314dacfd88bba3ab660b28f56bc5570_completed.md",
+      "sha256": "ed8ae87def23ef2edfc18073101fbf83e8e8e289f8f63876d462f17bfc37c79e"
+    }
+  ]
+}

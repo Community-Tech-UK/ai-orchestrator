@@ -139,8 +139,17 @@ describe('OrchestratorToolsRpcServer.handleRequest', () => {
       previousStatus: 'provider-limit',
       restoredFromCheckpoint: true,
     }));
+    const close = vi.fn(() => ({
+      loopRunId: 'loop-1',
+      closed: true,
+      previousStatus: 'paused',
+      status: 'cancelled',
+      startedAt: 1,
+      endedAt: 1,
+      goal: 'goal',
+    }));
     const { server } = makeServer({
-      loopOperations: { list: vi.fn(() => ({ count: 0, runs: [] })), resume },
+      loopOperations: { list: vi.fn(() => ({ count: 0, runs: [] })), resume, close },
     });
 
     const result = await server.handleRequest({
@@ -152,13 +161,32 @@ describe('OrchestratorToolsRpcServer.handleRequest', () => {
 
     expect(resume).toHaveBeenCalledWith({ loopRunId: 'loop-1' });
     expect(result).toMatchObject({ loopRunId: 'loop-1', resumed: true });
+
+    const closed = await server.handleRequest({
+      jsonrpc: '2.0',
+      id: 24,
+      method: 'orchestrator_tools.loop.close',
+      params: { instanceId: KNOWN_INSTANCE, payload: { loopRunId: 'loop-1' } },
+    });
+
+    expect(close).toHaveBeenCalledWith({ loopRunId: 'loop-1' });
+    expect(closed).toMatchObject({ loopRunId: 'loop-1', closed: true, status: 'cancelled' });
   });
 
   it('refuses loop resume from an instance at the spawn-depth ceiling', async () => {
     const resume = vi.fn();
+    const close = vi.fn(() => ({
+      loopRunId: 'loop-1',
+      closed: true,
+      previousStatus: 'paused',
+      status: 'cancelled',
+      startedAt: 1,
+      endedAt: 1,
+      goal: 'goal',
+    }));
     const list = vi.fn(() => ({ count: 0, runs: [] }));
     const { server } = makeServer({
-      loopOperations: { list, resume },
+      loopOperations: { list, resume, close },
       resolveSpawnEligibility: () => false,
     });
 
@@ -180,6 +208,15 @@ describe('OrchestratorToolsRpcServer.handleRequest', () => {
       params: { instanceId: KNOWN_INSTANCE, payload: {} },
     });
     expect(list).toHaveBeenCalledOnce();
+
+    // Closing starts no agent work, so the same capped instance may still close a parked loop.
+    await server.handleRequest({
+      jsonrpc: '2.0',
+      id: 25,
+      method: 'orchestrator_tools.loop.close',
+      params: { instanceId: KNOWN_INSTANCE, payload: { loopRunId: 'loop-1' } },
+    });
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it('reports loop RPC as unavailable when no loop operations are wired', async () => {

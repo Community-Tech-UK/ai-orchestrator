@@ -43,7 +43,7 @@ import {
 const KNOWN_INSTANCE = 'instance-known';
 const PARKED_ID = 'loop-1789608176316-f9af53a7';
 
-function parkedRun(): LoopRunSummary {
+function parkedRun(overrides: Partial<LoopRunSummary> = {}): LoopRunSummary {
   return {
     id: PARKED_ID,
     chatId: 'chat-1',
@@ -57,6 +57,7 @@ function parkedRun(): LoopRunSummary {
     workspaceCwd: '/Users/x/work/repo',
     initialPrompt: 'Please work through all the livetests, fix any issues you find.',
     iterationPrompt: null,
+    ...overrides,
   } as LoopRunSummary;
 }
 
@@ -105,8 +106,17 @@ describe('aio-mcp loop over a real orchestrator-tools socket', () => {
         return cp.state;
       },
     };
+    let closed = false;
     const store = {
       listRuns: () => [parkedRun()],
+      getRunSummary: (id: string) => (id === PARKED_ID
+        ? parkedRun(closed ? { status: 'cancelled', endedAt: 9 } : {})
+        : null),
+      closeStoredRun: vi.fn((id: string) => {
+        if (id !== PARKED_ID || closed) return false;
+        closed = true;
+        return true;
+      }),
       getCheckpoint: (id: string) => (id === PARKED_ID ? checkpoint : null),
       upsertRun: vi.fn(),
     };
@@ -165,6 +175,27 @@ describe('aio-mcp loop over a real orchestrator-tools socket', () => {
 
     expect(text()).toContain('re-hydrated from its stored checkpoint');
     expect(text()).toContain('provider-limit -> running');
+    expect(states.get(PARKED_ID)?.status).toBe('running');
+  });
+
+  it('closes the stored loop, and then refuses to close it again', async () => {
+    if (process.platform === 'win32') return;
+
+    await runLoopCli(['close', PARKED_ID], { client: cliClient(), stdout });
+
+    expect(text()).toContain(`Closed ${PARKED_ID} (was provider-limit).`);
+    expect(text()).toContain('It can no longer be resumed.');
+
+    await expect(runLoopCli(['close', PARKED_ID], { client: cliClient(), stdout }))
+      .rejects.toThrow(/not parked .*already ended/);
+  });
+
+  it('refuses to close a loop the app holds live', async () => {
+    if (process.platform === 'win32') return;
+    states.set(PARKED_ID, { id: PARKED_ID, chatId: 'chat-1', status: 'running', endedAt: null } as unknown as LoopState);
+
+    await expect(runLoopCli(['close', PARKED_ID], { client: cliClient(), stdout }))
+      .rejects.toThrow(/held by this app \(status running\)/);
     expect(states.get(PARKED_ID)?.status).toBe('running');
   });
 
