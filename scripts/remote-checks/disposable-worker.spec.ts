@@ -8,12 +8,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const worker = require('./disposable-worker.js') as {
-  parse(argv: string[]): { action: string; port: number; coordinatorPort: number; identity: string | null; testBrowser: boolean; chromePath: string | null; tailnetAddress: string | null };
+  parse(argv: string[]): { action: string; port: number; coordinatorPort: number; identity: string | null; testBrowser: boolean; chromePath: string | null; tailnetAddress: string | null; omitCapabilities: string[] };
   ownedPaths(data: string): Paths;
   writeCertificates(paths: Paths, openssl?: string, address?: string | null): void;
   listenHost(paths: Paths): string;
   probeVerifiedTls(port: number, caFile: string, timeoutMs?: number, host?: string): Promise<boolean>;
-  buildWorkerConfig(paths: Paths, port: number, identity: string | null, nodeId?: string, chromePath?: string | null, host?: string): Record<string, unknown>;
+  buildWorkerConfig(paths: Paths, port: number, identity: string | null, nodeId?: string, chromePath?: string | null, host?: string, omitCapabilities?: string[]): Record<string, unknown>;
   workerEnvironment(paths: Paths, token: string, base?: Record<string, string>): Record<string, string>;
   namesOwnConfig(command: string, config: string): boolean;
   endWorker(owner: { pid: number }, paths: Paths, deps: Record<string, unknown>): Promise<{ processGone: boolean; reason?: string }>;
@@ -110,6 +110,34 @@ describe('disposable-worker arguments', () => {
     [['start', '--port', '9500', '--coordinator-port', '4979', '--test-browser', '--chrome-path']],
   ])('refuses %j', (argv) => {
     expect(() => worker.parse(argv)).toThrow();
+  });
+});
+
+describe('disposable-worker --omit-capability', () => {
+  const base = ['start', '--port', '9500', '--coordinator-port', '4979'];
+
+  it('takes each Codex policy capability, repeatable and de-duplicated, on start only', () => {
+    expect(worker.parse(base)).toMatchObject({ omitCapabilities: [] });
+    expect(worker.parse([...base, '--omit-capability', 'codexHelperPolicy'])).toMatchObject({ omitCapabilities: ['codexHelperPolicy'] });
+    expect(worker.parse([...base, '--omit-capability', 'codexHelperPolicy', '--omit-capability', 'codexThreadCredits', '--omit-capability', 'codexHelperPolicy']))
+      .toMatchObject({ omitCapabilities: ['codexHelperPolicy', 'codexThreadCredits'] });
+    expect(() => worker.parse(['stop', '--port', '9500', '--omit-capability', 'codexHelperPolicy'])).toThrow(/not an option of stop/);
+    expect(() => worker.parse(['prepare', '--port', '9500', '--coordinator-port', '4979', '--omit-capability', 'codexHelperPolicy'])).toThrow(/not an option of prepare/);
+  });
+
+  it('refuses any other capability, so nothing but the Codex policy fences can be hidden', () => {
+    for (const name of ['claudeSpawnPolicy', 'queuePushGuard', 'codexDeviceLogin', 'supportedClis', '__proto__', '']) {
+      expect(() => worker.parse([...base, '--omit-capability', name])).toThrow(/--omit-capability takes one of/);
+    }
+    expect(() => worker.parse([...base, '--omit-capability'])).toThrow(/--omit-capability takes one of/);
+  });
+
+  it('writes the names into the worker config only when some were asked for', () => {
+    const paths = worker.ownedPaths('/tmp/aio-lt-queue-abc');
+    expect(worker.buildWorkerConfig(paths, 4979, null)).not.toHaveProperty('omitCapabilities');
+    expect(worker.buildWorkerConfig(paths, 4979, null)).not.toHaveProperty('isolatedProviderState');
+    expect(worker.buildWorkerConfig(paths, 4979, null, undefined, null, undefined, [])).not.toHaveProperty('omitCapabilities');
+    expect(worker.buildWorkerConfig(paths, 4979, null, undefined, null, undefined, ['codexHelperPolicy'])).toMatchObject({ omitCapabilities: ['codexHelperPolicy'], isolatedProviderState: true });
   });
 });
 
@@ -515,7 +543,7 @@ describe('disposable-worker start and stop together', () => {
       const copy = fakeCopy();
       const lines: string[] = [];
       const write = (text: string) => lines.push(text);
-      const options = { port: 9500, coordinatorPort: 4979, identity: 'probe@example.org' };
+      const options = { port: 9500, coordinatorPort: 4979, identity: 'probe@example.org', omitCapabilities: [] };
       // Short real waits: the stand-in is this test's child, so the system needs a moment to reap it once it is killed.
       const deps = { entry: standInWorker(), probe: async () => true, wait: (ms: number) => new Promise(resolve => setTimeout(resolve, Math.min(ms, 20))), revokeLimitMs: 1000 };
 
@@ -555,7 +583,7 @@ describe('disposable-worker start and stop together', () => {
     const deps = {
       entry: standInWorker(), probe: async (...args: unknown[]) => { probed.push(args); return true; }, wait: shortWait, revokeLimitMs: 1000,
     };
-    const options = { port: 9500, coordinatorPort: 4979, identity: null };
+    const options = { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: [] };
     expect(await worker.start({ options, paths, copy: fakeCopy(), write: (text: string) => lines.push(text), deps })).toBe(0);
     const receipt = JSON.parse(lines.join('').match(/AIO_DISPOSABLE_WORKER_RECEIPT (.*)/)![1]);
     pids.push(receipt.pid);
@@ -566,12 +594,45 @@ describe('disposable-worker start and stop together', () => {
     expect(existsSync(paths.tlsDir)).toBe(false);
   });
 
+  it.skipIf(!openssl)('with --omit-capability: writes it to the worker config, checks the copy no longer lists the name, and reports it in the receipt', async () => {
+    const paths = worker.ownedPaths(freshData());
+    worker.writeCertificates(paths);
+    const lines: string[] = [];
+    const options = { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: ['codexHelperPolicy'] };
+    const copy = fakeCopy({ node: { ...plainNode, capabilities: ['codexSpawnMetadata', 'codexThreadCredits'] } });
+    const deps = { entry: standInWorker(), probe: async () => true, wait: shortWait, revokeLimitMs: 1000 };
+    expect(await worker.start({ options, paths, copy, write: (text: string) => lines.push(text), deps })).toBe(0);
+    const receipt = JSON.parse(lines.join('').match(/AIO_DISPOSABLE_WORKER_RECEIPT (.*)/)![1]);
+    pids.push(receipt.pid);
+    expect(receipt).toMatchObject({ omittedCapabilities: ['codexHelperPolicy'], capabilities: ['codexSpawnMetadata', 'codexThreadCredits'] });
+    expect(JSON.parse(readFileSync(paths.config, 'utf8'))).toMatchObject({ omitCapabilities: ['codexHelperPolicy'], isolatedProviderState: true });
+    expect(await worker.stop({ options, paths, copy: fakeCopy(), write: () => undefined, deps })).toBe(0);
+    expect(existsSync(paths.home)).toBe(false);
+  });
+
+  it.skipIf(!openssl)('with --omit-capability: fails and removes the worker when the copy still lists the name (a build from before the control)', async () => {
+    const paths = worker.ownedPaths(freshData());
+    worker.writeCertificates(paths);
+    const lines: string[] = [];
+    const copy = fakeCopy({ node: { ...plainNode, capabilities: ['codexHelperPolicy', 'codexThreadCredits'] } });
+    const code = await worker.start({
+      options: { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: ['codexHelperPolicy'] }, paths, copy, write: (text: string) => lines.push(text),
+      deps: { entry: standInWorker(), probe: async () => true, wait: shortWait, revokeLimitMs: 1000 },
+    });
+    expect(code).toBe(1);
+    expect(lines.join('')).toMatch(/lists codexHelperPolicy for the worker although it was told to leave it out/);
+    expect(lines.join('')).not.toContain('AIO_DISPOSABLE_WORKER_RECEIPT {"action":"start"');
+    expect(copy.calls).toContain('revoke');
+    expect(existsSync(paths.home)).toBe(false);
+    expect(existsSync(paths.ca)).toBe(true);
+  });
+
   it.skipIf(!openssl)('undoes a start that fails, keeps the certificates for a retry and leaves no worker', async () => {
     const paths = worker.ownedPaths(freshData());
     worker.writeCertificates(paths);
     const lines: string[] = [];
     const code = await worker.start({
-      options: { port: 9500, coordinatorPort: 4979, identity: null }, paths, copy: fakeCopy({ token: null }), write: (text: string) => lines.push(text),
+      options: { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: [] }, paths, copy: fakeCopy({ token: null }), write: (text: string) => lines.push(text),
       deps: { entry: standInWorker(), probe: async () => true, wait: async () => undefined },
     });
     expect(code).toBe(1);
@@ -585,7 +646,7 @@ describe('disposable-worker start and stop together', () => {
     worker.writeCertificates(paths);
     const copy = fakeCopy();
     await expect(worker.start({
-      options: { port: 9500, coordinatorPort: 4979, identity: null }, paths, copy, write: () => undefined,
+      options: { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: [] }, paths, copy, write: () => undefined,
       deps: { entry: standInWorker(), probe: async () => false },
     })).rejects.toThrow(/verifies/);
     expect(copy.calls).not.toContain('issue');
@@ -594,7 +655,7 @@ describe('disposable-worker start and stop together', () => {
 
   it('refuses to start before the certificates are made or the worker is built', async () => {
     const paths = worker.ownedPaths(freshData());
-    await expect(worker.start({ options: { port: 9500, coordinatorPort: 4979, identity: null }, paths, copy: fakeCopy(), write: () => undefined, deps: { entry: '/nonexistent' } })).rejects.toThrow(/prepare first/);
+    await expect(worker.start({ options: { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: [] }, paths, copy: fakeCopy(), write: () => undefined, deps: { entry: '/nonexistent' } })).rejects.toThrow(/prepare first/);
   });
 
   it.skipIf(!openssl)('with a test browser: installs the pinned browser into the worker\'s own folder, waits until it runs and reports it signed out', async () => {
@@ -608,7 +669,7 @@ describe('disposable-worker start and stop together', () => {
       entry: standInWorker(), probe: async () => true, wait: shortWait, revokeLimitMs: 1000,
       installChrome: (folder: string) => { installed.push(folder); return chrome; },
     };
-    const options = { port: 9500, coordinatorPort: 4979, identity: null, testBrowser: true, chromePath: null };
+    const options = { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: [], testBrowser: true, chromePath: null };
     expect(await worker.start({ options, paths, copy, write: (text: string) => lines.push(text), deps })).toBe(0);
     const receipt = JSON.parse(lines.join('').match(/AIO_DISPOSABLE_WORKER_RECEIPT (.*)/)![1]);
     pids.push(receipt.pid);
@@ -629,7 +690,7 @@ describe('disposable-worker start and stop together', () => {
     const paths = worker.ownedPaths(freshData());
     worker.writeCertificates(paths);
     const lines: string[] = [];
-    const options = { port: 9500, coordinatorPort: 4979, identity: null, testBrowser: true, chromePath: '/tmp/aio-lt-spec-given/chrome' };
+    const options = { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: [], testBrowser: true, chromePath: '/tmp/aio-lt-spec-given/chrome' };
     const deps = { entry: standInWorker(), probe: async () => true, wait: shortWait, revokeLimitMs: 1000, installChrome: () => { throw new Error('must not install'); } };
     expect(await worker.start({ options, paths, copy: fakeCopy({ node: browserNode }), write: (text: string) => lines.push(text), deps })).toBe(0);
     const receipt = JSON.parse(lines.join('').match(/AIO_DISPOSABLE_WORKER_RECEIPT (.*)/)![1]);
@@ -643,7 +704,7 @@ describe('disposable-worker start and stop together', () => {
     const paths = worker.ownedPaths(freshData());
     worker.writeCertificates(paths);
     const lines: string[] = [];
-    const options = { port: 9500, coordinatorPort: 4979, identity: null, testBrowser: true, chromePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' };
+    const options = { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: [], testBrowser: true, chromePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' };
     const refused = { ...plainNode, hasExtensionRelay: true, testBrowser: { state: 'refused', reason: 'test_browser_must_not_be_stable_chrome' } };
     const code = await worker.start({ options, paths, copy: fakeCopy({ node: refused }), write: (text: string) => lines.push(text), deps: { entry: standInWorker(), probe: async () => true, wait: shortWait, revokeLimitMs: 1000 } });
     expect(code).toBe(1);
@@ -656,7 +717,7 @@ describe('disposable-worker start and stop together', () => {
     const paths = worker.ownedPaths(freshData());
     worker.writeCertificates(paths);
     const lines: string[] = [];
-    const options = { port: 9500, coordinatorPort: 4979, identity: null, testBrowser: true, chromePath: '/tmp/aio-lt-spec-given/chrome' };
+    const options = { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: [], testBrowser: true, chromePath: '/tmp/aio-lt-spec-given/chrome' };
     const noBrowser = { ...plainNode, hasExtensionRelay: true };
     const code = await worker.start({ options, paths, copy: fakeCopy({ node: noBrowser }), write: (text: string) => lines.push(text), deps: { entry: standInWorker(), probe: async () => true, wait: shortWait, revokeLimitMs: 1000, readyLimitMs: 100 } });
     expect(code).toBe(1);
@@ -668,7 +729,7 @@ describe('disposable-worker start and stop together', () => {
   it.skipIf(!openssl)('refuses a test browser on Windows, and a data folder whose relay socket path would be too long, before anything is made', async () => {
     const paths = worker.ownedPaths(freshData());
     worker.writeCertificates(paths);
-    const options = { port: 9500, coordinatorPort: 4979, identity: null, testBrowser: true, chromePath: null };
+    const options = { port: 9500, coordinatorPort: 4979, identity: null, omitCapabilities: [], testBrowser: true, chromePath: null };
     const copy = fakeCopy();
     const deps = { entry: standInWorker(), probe: async () => true };
     await expect(worker.start({ options, paths, copy, write: () => undefined, deps: { ...deps, platform: 'win32' } })).rejects.toThrow(/refused on Windows/);

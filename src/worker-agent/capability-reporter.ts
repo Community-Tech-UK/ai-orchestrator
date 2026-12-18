@@ -14,6 +14,7 @@ import type {
   WorkerNodeFileTransferSummary,
   WorkerAgentBuildSummary,
 } from '../shared/types/worker-node.types';
+import type { OmittableCapability } from './omitted-capabilities';
 import { getCachedIosAutomation } from './ios/ios-readiness';
 import { getCachedHostReadiness } from './host-readiness';
 import type { LocalNetworkState } from './local-network-evidence';
@@ -112,6 +113,8 @@ export interface ReportCapabilitiesExtras {
   copilotDeviceLogin?: 1;
   claudeToken?: 1;
   providerKey?: 1;
+  /** A disposable worker's config names these Codex policy capabilities to leave out, so it reads as an older build. */
+  omitCapabilities?: readonly OmittableCapability[];
   /** Plain-words reason the worker had trouble connecting (macOS Local Network block). Sent as `connectionNotice`. */
   connectionNotice?: string;
   /** What the worker learned about macOS Local Network access; feeds the host check. Default 'unknown'. */
@@ -135,6 +138,7 @@ export async function reportCapabilities(
   const openCodeMajor = supportedClis.includes('opencode') ? await readWorkerOpenCodeMajor() : undefined;
   const cliVersions = supportedClis.includes('claude') ? await readWorkerCliVersions() : {};
   const gpu = detectGpu();
+  const omitted = new Set<string>(extras.omitCapabilities ?? []);
 
   const projects = await sharedProjectDiscovery.scan(workingDirectories);
 
@@ -186,14 +190,14 @@ export async function reportCapabilities(
     instanceModelChange: 1,
     stallProcessSampling: 1,
     ...(process.platform === 'win32' ? { keepAwake: 1 as const } : {}),
-    codexSpawnMetadata: 1,
+    ...(omitted.has('codexSpawnMetadata') ? {} : { codexSpawnMetadata: 1 as const }),
     ...(extras.codexDeviceLogin === 1 ? { codexDeviceLogin: 1 as const } : {}),
     ...(extras.copilotDeviceLogin === 1 ? { copilotDeviceLogin: 1 as const } : {}),
     ...(extras.claudeToken === 1 ? { claudeToken: 1 as const } : {}),
     ...(extras.providerKey === 1 ? { providerKey: 1 as const } : {}),
-    codexHelperPolicy: 1,
-    codexThreadCredits: 1, // This worker forwards `session_thread_credits` telemetry (see worker-instance-telemetry).
-    codexExecSkillsPolicy: 1, // This worker's command-mode Codex applies the skills policy (see codexExecPolicyArgs).
+    ...(omitted.has('codexHelperPolicy') ? {} : { codexHelperPolicy: 1 as const }),
+    ...(omitted.has('codexThreadCredits') ? {} : { codexThreadCredits: 1 as const }), // This worker forwards `session_thread_credits` telemetry (see worker-instance-telemetry).
+    ...(omitted.has('codexExecSkillsPolicy') ? {} : { codexExecSkillsPolicy: 1 as const }), // This worker's command-mode Codex applies the skills policy (see codexExecPolicyArgs).
     queuePushGuard: 1, // This worker builds the Plan Queue push guard itself (see SpawnParams).
     claudeLinearRun: 1, // This worker takes Linear's tools away from a Claude session that asks (see SpawnParams.linearRun).
     queueJobs: 1, // This worker answers the `queue.*` calls (src/worker-agent/queue-jobs/).

@@ -6,6 +6,7 @@ import { isDefaultWorkerHome, resolveWorkerHome, workerRelaySocketPath } from '.
 import type { WorkerNodeFileTransferRoot } from '../shared/types/worker-node.types';
 import { formatHostPort } from '../shared/remote-node/host-address';
 import type { CodexDeviceLoginPolicy, CopilotDeviceLoginPolicy } from '../main/remote-node/codex-device-login-rpc';
+import { normalizeOmittedCapabilities, type OmittableCapability } from './omitted-capabilities';
 
 /**
  * Opt-in browser automation for a worker node. When enabled, the worker owns a
@@ -112,6 +113,12 @@ export interface WorkerConfig {
    * File only (the installer-less test fixture writes it); config.update cannot set it.
    */
   isolatedProviderState?: true;
+  /**
+   * A disposable worker leaves these Codex policy capabilities out of its report, so the controller treats it as an older
+   * build (see omitted-capabilities.ts). File only: config.update cannot set it, and a worker whose config does not also set
+   * `isolatedProviderState` (the disposable fixture's marker; no installer writes it) refuses to load a config that names any.
+   */
+  omitCapabilities?: OmittableCapability[];
   /** Explicit local policy for Claude one-year tokens (mint here, hold for sessions here); not settable by config.update. */
   claudeToken?: { enabled: true };
   /** Explicit local policy for Copilot and Cursor keys (hold them for sessions here); not settable by config.update. */
@@ -261,6 +268,10 @@ export function loadWorkerConfig(configPath = DEFAULT_CONFIG_PATH): WorkerConfig
   }
 
   const merged: WorkerConfig = { ...DEFAULTS, ...fileConfig };
+  // A custom home does not prove a disposable worker (installed and service workers use one): require the fixture's marker.
+  if (merged.omitCapabilities && merged.isolatedProviderState !== true) {
+    throw new Error(`${configPath} names omitCapabilities, which only a disposable test worker (one whose config sets isolatedProviderState) may use. Remove it.`);
+  }
 
   // Generate stable nodeId on first run
   if (!merged.nodeId) {
@@ -372,6 +383,9 @@ function normalizeFileConfig(fileConfig: Partial<WorkerConfig> & PairingConfigFi
   normalized.androidAutomation = normalizeAndroidAutomation(fileConfig.androidAutomation);
   normalized.extensionRelay = normalizeExtensionRelay(fileConfig.extensionRelay);
   if (fileConfig.isolatedProviderState !== true) delete normalized.isolatedProviderState;
+  const omitted = normalizeOmittedCapabilities(fileConfig.omitCapabilities);
+  if (omitted) normalized.omitCapabilities = omitted;
+  else delete normalized.omitCapabilities;
 
   return normalized;
 }

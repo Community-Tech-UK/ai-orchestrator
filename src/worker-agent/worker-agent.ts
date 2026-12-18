@@ -353,6 +353,7 @@ export class WorkerAgent extends EventEmitter {
       ...(this.codexDeviceLogin.enabledFor('copilot') ? { copilotDeviceLogin: 1 as const } : {}),
       ...(this.claudeToken.enabled() ? { claudeToken: 1 as const } : {}),
       ...(this.providerKey.enabled() ? { providerKey: 1 as const } : {}),
+      ...(this.config.omitCapabilities ? { omitCapabilities: this.config.omitCapabilities } : {}),
       connectionNotice: this.localNetwork.notice(),
       localNetwork: this.localNetwork.current,
       configDir: path.dirname(this.configPath),

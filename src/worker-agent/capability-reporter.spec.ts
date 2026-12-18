@@ -57,6 +57,7 @@ vi.mock('../main/remote-node/project-discovery', () => ({
 }));
 
 import { reportCapabilities, parseLmStudioLoadedModels } from './capability-reporter';
+import { assertRemoteCodexWorkerSupported } from '../main/cli/adapters/remote-codex-helper-policy';
 import { _resetHostHealthSamplerForTesting, startHostHealthSampling } from './host-health-sampler';
 import { ProjectDiscovery } from '../main/remote-node/project-discovery';
 import { LOCAL_AI_TARGET_NUMERIC_LIMITS } from '../shared/types/local-ai-guard.types';
@@ -209,6 +210,29 @@ describe('capability-reporter', () => {
     const legacy = { ...capabilities }; delete legacy.codexSpawnMetadata;
     expect(NodeHeartbeatParamsSchema.parse({ nodeId: 'worker-placeholder', capabilities: legacy, activeInstances: 0 }).capabilities.codexSpawnMetadata).toBeUndefined();
     expect(NodeHeartbeatParamsSchema.parse({ nodeId: 'worker-placeholder', capabilities: { ...capabilities, codexSpawnMetadata: '1' }, activeInstances: 0 }).capabilities.codexSpawnMetadata).toBeUndefined();
+  });
+
+  it('leaves out the Codex policy capabilities a disposable worker was told to omit, so the controller refuses its Codex spawn before dispatch', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Synthetic unavailable endpoint')));
+    const full = await reportCapabilities(['/workspace']);
+    expect(() => assertRemoteCodexWorkerSupported('codex', { ephemeral: true, sessionKind: 'chat' }, full)).not.toThrow();
+    const older = await reportCapabilities(['/workspace'], 10, undefined, undefined, undefined, undefined, { omitCapabilities: ['codexHelperPolicy'] });
+    const heartbeat = NodeHeartbeatParamsSchema.parse({ nodeId: 'worker-placeholder', capabilities: older, activeInstances: 0 });
+    expect(Object.keys(older)).not.toContain('codexHelperPolicy');
+    expect(heartbeat.capabilities.codexThreadCredits).toBe(1);
+    expect(() => assertRemoteCodexWorkerSupported('codex', { ephemeral: true, sessionKind: 'chat' }, heartbeat.capabilities)).toThrow(/out of date.*Update the worker/);
+    const noMetadata = await reportCapabilities(['/workspace'], 10, undefined, undefined, undefined, undefined, { omitCapabilities: ['codexSpawnMetadata'] });
+    expect(Object.keys(noMetadata)).not.toContain('codexSpawnMetadata');
+    expect(() => assertRemoteCodexWorkerSupported('codex', { ephemeral: false }, noMetadata)).toThrow(/updated worker/);
+    for (const name of ['codexThreadCredits', 'codexExecSkillsPolicy'] as const) {
+      const single = await reportCapabilities(['/workspace'], 10, undefined, undefined, undefined, undefined, { omitCapabilities: [name] });
+      expect(Object.keys(single)).not.toContain(name);
+      expect(single.codexHelperPolicy).toBe(1);
+    }
+    const noneLeft = await reportCapabilities(['/workspace'], 10, undefined, undefined, undefined, undefined, { omitCapabilities: ['codexThreadCredits', 'codexExecSkillsPolicy'] });
+    expect(Object.keys(noneLeft)).not.toContain('codexThreadCredits');
+    expect(Object.keys(noneLeft)).not.toContain('codexExecSkillsPolicy');
+    expect(noneLeft.codexHelperPolicy).toBe(1);
   });
 
   it('advertises the Codex helper policy through the actual heartbeat validator, and reads a malformed value as absent', async () => {
@@ -922,7 +946,7 @@ describe('capability-reporter readiness extras', () => {
 });
 
 describe('busyCoresSinceLastReport', () => {
-  const cores = (...ticks: Array<[busy: number, idle: number]>) => () => ticks.map(([busy, idle]) => ({
+  const cores = (...ticks: [busy: number, idle: number][]) => () => ticks.map(([busy, idle]) => ({
     model: 'test', speed: 1, times: { user: busy, nice: 0, sys: 0, irq: 0, idle },
   }));
 

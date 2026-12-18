@@ -20,6 +20,14 @@
  *   start --port <p> --coordinator-port <n> [--codex-login-identity <email>]
  *       Proves the copy's server answers verified TLS, issues a pairing token in the copy, starts the worker, waits for
  *       it to be connected and prints a receipt. The token goes from the copy to the worker's environment and nowhere else.
+ *       With --omit-capability <name> (repeatable; codexSpawnMetadata, codexHelperPolicy, codexThreadCredits or
+ *       codexExecSkillsPolicy, nothing else) the worker leaves that Codex policy capability out of what it advertises, so the
+ *       copy sees an older worker build and refuses a Codex spawn on it with an "update the worker" message before
+ *       anything reaches the provider. codexHelperPolicy and codexThreadCredits refuse every Codex session, an ordinary
+ *       chat included; codexSpawnMetadata only a persistent one (a top-level chat is, a child session is not);
+ *       codexExecSkillsPolicy only a non-chat session (Plan Queue, loop, automation, child, review). start fails, and
+ *       cleans up, if the copy still lists an omitted name (a copy built before the control existed). Written to this
+ *       disposable worker's own config only.
  *   check-link --port <p> --coordinator-port <n> --tailnet-address <address>
  *       For a copy prepared with --tailnet-address: proves the copy's server answers TLS that the certificate authority
  *       verifies for that address and prints its public certificate (the receipt's `ca`), which is all a worker on
@@ -48,6 +56,8 @@ const START_LIMIT_MS = 60_000;
 const REVOKE_LIMIT_MS = 60_000;
 const NODE_NAME = 'lt-disposable-tls-worker';
 const OWNER_FILE = 'owner.json';
+/** The only capabilities a disposable worker may leave out: the Codex policy fences (src/worker-agent/omitted-capabilities.ts). */
+const OMITTABLE_CAPABILITIES = ['codexSpawnMetadata', 'codexHelperPolicy', 'codexThreadCredits', 'codexExecSkillsPolicy'];
 /** macOS allows 104 bytes in a socket path; the worker's relay socket is the longest path it makes. */
 const MAX_SOCKET_PATH = 100;
 const BROWSER_READY_LIMIT_MS = 120_000;
@@ -62,7 +72,7 @@ function isPort(value) {
 function parse(argv) {
   const [action, ...rest] = argv;
   if (!['prepare', 'start', 'stop', 'check-link'].includes(action)) throw new UsageError('the action is prepare, start, check-link or stop');
-  const options = { action, port: 0, coordinatorPort: 0, identity: null, testBrowser: false, chromePath: null, tailnetAddress: null };
+  const options = { action, port: 0, coordinatorPort: 0, identity: null, testBrowser: false, chromePath: null, tailnetAddress: null, omitCapabilities: [] };
   for (let index = 0; index < rest.length; index += 1) {
     const flag = rest[index];
     if (flag === '--test-browser' && action === 'start') {
@@ -79,6 +89,9 @@ function parse(argv) {
     else if (flag === '--codex-login-identity' && action === 'start') {
       if (!PLAIN_EMAIL.test(value ?? '')) throw new UsageError('--codex-login-identity takes one plain email address');
       options.identity = value;
+    } else if (flag === '--omit-capability' && action === 'start') {
+      if (!OMITTABLE_CAPABILITIES.includes(value)) throw new UsageError(`--omit-capability takes one of ${OMITTABLE_CAPABILITIES.join(', ')}`);
+      if (!options.omitCapabilities.includes(value)) options.omitCapabilities.push(value);
     } else if (flag === '--chrome-path' && action === 'start') {
       if (typeof value !== 'string' || !path.isAbsolute(value) || value.includes('\0')) throw new UsageError('--chrome-path takes an absolute path');
       options.chromePath = value;
@@ -176,13 +189,17 @@ function probeVerifiedTls(port, caFile, timeoutMs = 5_000, host = LOOPBACK) {
 }
 
 /** The worker's own config: its own node id, one workspace in its folder, the encrypted address. */
-function buildWorkerConfig(paths, coordinatorPort, identity, nodeId = crypto.randomUUID(), chromePath = null, host = LOOPBACK) {
+function buildWorkerConfig(paths, coordinatorPort, identity, nodeId = crypto.randomUUID(), chromePath = null, host = LOOPBACK, omitCapabilities = []) {
   return {
     nodeId, name: NODE_NAME, coordinatorUrl: `wss://${host}:${coordinatorPort}`, namespace: 'default',
     maxConcurrentInstances: 2, workingDirectories: [path.join(paths.home, 'work')],
     reconnectIntervalMs: 5000, heartbeatIntervalMs: 10000, fileTransfer: { enabled: false }, autoUpdate: { enabled: false },
     // Worker-local only; the coordinator cannot set it. It names the one account the worker's Codex login may end up on.
     ...(identity ? { codexDeviceLogin: { enabled: true, expectedIdentity: identity } } : {}),
+    // Worker-local only: the worker leaves these Codex policy capabilities out of its report, so it reads as an older build.
+    // The worker loads this only beside `isolatedProviderState` (the disposable fixture's marker that no installer writes), which
+    // also keeps this worker's own sign-ins in its home, as its HOME already does.
+    ...(omitCapabilities.length ? { omitCapabilities: [...omitCapabilities], isolatedProviderState: true } : {}),
     // Worker-local only, like the sign-in policy. Browser automation makes the copy count this node as a browser computer; the
     // relay and `testBrowserPath` give it its own Chrome for Testing with the extension. The config sits in the worker's home but
     // not in `<HOME>/.orchestrator`, so the worker does not treat it as the default home and refuse the browser.
@@ -421,7 +438,7 @@ async function start({ options, paths, copy, write, deps = {} }) {
       chromePath = options.chromePath ?? (deps.installChrome ?? installChromeForTesting)(paths.chromeDir);
       if (typeof chromePath !== 'string' || !path.isAbsolute(chromePath)) throw new Error('no absolute path to a test browser was found');
     }
-    const config = buildWorkerConfig(paths, options.coordinatorPort, options.identity, undefined, chromePath, host);
+    const config = buildWorkerConfig(paths, options.coordinatorPort, options.identity, undefined, chromePath, host, options.omitCapabilities);
     fs.writeFileSync(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const token = await issueToken(copy, options.port);
     const out = fs.openSync(paths.out, 'w', 0o600);
@@ -444,9 +461,11 @@ async function start({ options, paths, copy, write, deps = {} }) {
     }
     if (!registered) throw new Error('the worker did not register with the copy in time (see worker.err in its folder)');
     const node = await waitForNode({ copy, options, nodeId: config.nodeId, child, deps });
+    const stillAdvertised = options.omitCapabilities.filter(name => node.capabilities.includes(name));
+    if (stillAdvertised.length) throw new Error(`the copy lists ${stillAdvertised.join(', ')} for the worker although it was told to leave it out: the copy was built before this control existed (restart it and run npm run build:worker-agent)`);
     write(`AIO_DISPOSABLE_WORKER_RECEIPT ${JSON.stringify({
       action: 'start', nodeId: config.nodeId, name: NODE_NAME, pid: child.pid, home: paths.home, workspace: config.workingDirectories[0],
-      coordinatorUrl: config.coordinatorUrl, verifiedTls: true, codexLoginPolicy: Boolean(options.identity), capabilities: node.capabilities,
+      coordinatorUrl: config.coordinatorUrl, verifiedTls: true, codexLoginPolicy: Boolean(options.identity), omittedCapabilities: options.omitCapabilities, capabilities: node.capabilities,
       ...(options.testBrowser ? {
         browserComputer: node.browserComputer, hasBrowserMcp: node.hasBrowserMcp, hasExtensionRelay: node.hasExtensionRelay,
         testBrowser: node.testBrowser, signedIn: false,
