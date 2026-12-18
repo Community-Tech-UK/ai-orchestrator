@@ -191,6 +191,16 @@ node "$DEV_APP" stop --port 9444                                 # always, befor
   compacts once and then stops with "still too long after recovery" (observed on the test Mac, 18 Dec 2026). Cleanup: `dev-app.js shell --port <p> 'rm -rf
   "$AIO_DEV_USER_DATA_PATH/live-test-overrides"'`, then check the folder is gone; the next start of the same profile also empties
   it. Details and limits: the Antigravity row of the [capability repair runbook](livetest-capability-repair-runbook.md).
+- The same check for Cursor can give the copy a stand-in `cursor-agent` (Agent Client Protocol), on a Mac or Linux copy (not
+  `--windows`), with nothing sent to Cursor. Before creating the session: `node "$DEV_APP" shell --port <p> 'mkdir -p -m 700
+  "$AIO_DEV_USER_DATA_PATH/live-test-overrides" && install -m 700 scripts/remote-checks/cursor-overflow-stand-in.js
+  "$AIO_DEV_USER_DATA_PATH/live-test-overrides/cursor-agent" && printf "%s" "{\"marker\":\"LT-OVERFLOW-1\",\"overflowTimes\":1}" >
+  "$AIO_DEV_USER_DATA_PATH/live-test-overrides/cursor-stand-in.json"'`. Make a chat with `createInstance({provider: 'cursor', ...})`,
+  send one ordinary message, then one containing the marker. The stand-in fails the first `overflowTimes` marker prompts with a
+  "Prompt is too long" error and answers everything else; read the chat, `instance.sessionId` before and after, and
+  `cursor-stand-in.log` (counts and flags only, a session id per process). On 18 Dec 2026 the test Mac showed Harness seeing the
+  overflow and not compacting (LT-1407), so until that is fixed the expected recovery does not happen. Cleanup as the
+  Antigravity bullet. Details and limits: the Cursor row of the [capability repair runbook](livetest-capability-repair-runbook.md).
 - Test the installed-app behaviour with a signed package: `start --packaged --signing-password-stdin`, the password
   piped from its vault item.
 

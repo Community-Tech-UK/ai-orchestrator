@@ -32,6 +32,7 @@ import { remoteClaudeSpawnPolicyFor } from './remote-claude-spawn-policy';
 import { assertRemoteQueuePushGuardSupported } from './remote-queue-push-guard';
 import { assertRemoteLinearRunSupported } from './remote-linear-run';
 import { getLogger } from '../../logging/logger';
+import { resolveLiveTestCursorStandIn } from '../../app/live-test-context';
 import { codexSandboxMode, configureHardenedAdapter } from './hardened-adapter-config';
 import { createLiveTestQuestionAdapter } from './live-test-question-adapter';
 import { assertLiveTestCodexStandInPlacement, liveTestCodexStandInSpawn } from './live-test-codex-stand-in';
@@ -582,7 +583,7 @@ export function createCursorAdapter(options: UnifiedSpawnOptions): AcpCliAdapter
   const env = mergeSpawnEnv(options);
   extendEnvWithRtk(env, options.rtk);
   const yoloArgs = cursorUnattendedArgs(options.yoloMode === true);
-  return new AcpCliAdapter({
+  const adapter = new AcpCliAdapter({
     adapterName: 'cursor-acp',
     authMethodId: 'cursor_login',
     providerKey: { tool: 'cursor', accountId: CURSOR_KEY_ACCOUNT_ID },
@@ -616,6 +617,13 @@ export function createCursorAdapter(options: UnifiedSpawnOptions): AcpCliAdapter
     concurrencyAcquireTimeoutMs: 60_000,
     ...(options.concurrencyPriority === 'overflow' ? { concurrencyPriority: 'overflow' as const } : {}),
   });
+  // A stand-in the live test put in its own owned profile (null in every normal run).
+  const liveTestStandIn = resolveLiveTestCursorStandIn();
+  if (liveTestStandIn) {
+    adapter.setSpawnCommand(liveTestStandIn);
+    logger.warn('Live-test Cursor stand-in in use; the real cursor-agent will not run for this session');
+  }
+  return adapter;
 }
 
 /**

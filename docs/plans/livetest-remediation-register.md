@@ -75,6 +75,12 @@ remediation plan is not extended.
 | LT-654 | **LIVE RECHECKED + CANONICAL PASS within recorded scope.** Current native queue/reload proof, retained configured same-thread recovery above 80%, and retained full controlled 35-minute watch. |
 | LT-655, LT-681 | **LIVE RECHECKED + CANONICAL PASS.** Retained meter/boundary/Recover context and next measured usage evidence; latest native queue DOM is supplementary. |
 
+### New finding — 2026-12-18 Cursor overflow recovery
+
+| ID | Current status |
+| --- | --- |
+| LT-1407 | **Reproduced 18 December 2026; not fixed. Priority P2.** A Cursor session (ACP) whose `session/prompt` fails with a context-too-long error is not compacted or retried: the chat ends in `error` with "The provider could not fit this request into its context window ... Reduce the context before resuming." and nothing is resent. Found with the new Cursor overflow stand-in while building capability repair `e5952fd9`; details in [LT-1407](#lt-1407). |
+
 ### New compaction-lifecycle finding — 2026-11-13
 
 | ID | Current status |
@@ -21294,3 +21300,43 @@ file open even under a ticked box) keeps such a file open for longer, so its sel
 ### Fix
 
 Not started. The linked live test now has its open box unticked with a `Needs you` line under it, which the current rule does read.
+
+<a id="lt-1407"></a>
+
+## LT-1407
+
+### LT-1407 — A Cursor (ACP) context overflow is not compacted or retried
+
+**Status: reproduced 18 December 2026 on a test Mac dev copy; not fixed. Priority P2.** Found by the Cursor overflow stand-in
+(`scripts/remote-checks/cursor-overflow-stand-in.js`, capability repair `e5952fd9`), which proves the cue, not the fix.
+
+### Observed behaviour
+
+Dev copy, a `cursor` chat whose `cursor-agent` is the stand-in. One ordinary message was answered; the next, containing the marker,
+failed `session/prompt` with a JSON-RPC error whose text ("Prompt is too long ... exceeds the maximum ...") is on Harness's overflow
+phrase list. App log: "Context overflow detected via output path". There was no "Context overflow detected, attempting compaction",
+no compaction notice, no new provider session and no resend. The chat ended `error` with the turn-ending notice above. The same
+text on the Antigravity stand-in (a thrown error, not an event) compacts and resends once. Two runs, same result.
+
+### Root cause
+
+Traced from code and one temporary log line (removed). `AcpCliAdapter.sendInputImpl` emits the error output, then `status: error`,
+then the `error` event, and does not throw once the prompt write was accepted. The error event reaches
+`InstanceCommunicationOverflowPolicy.compactThenMaybeRetry` through `recoverAdapterErrorOverflow`, which returns silently when
+`dispatch.isRecoveryCurrent()` is false (`instance-communication-overflow-policy.ts`). The temporary line showed
+`recoveryCurrent: false` at entry. `InstanceContinuationDispatch.onState` invalidates the instance's recovery epoch when the state
+becomes `error` (`instance-continuation-dispatch.ts`), which the adapter's earlier `status: error` causes. The invalidating call
+itself was not logged.
+
+### Required behaviour and acceptance
+
+A Cursor overflow of this shape produces one compaction, a restart from a summary on a new provider session and one delivery of the
+cut-off request, as the Antigravity path does. Acceptance: a spec that drives the real communication layer with an ACP-shaped
+adapter (output error, `status: error`, then `error` event, no throw) and expects one compaction and one resend; live, the stand-in
+overflow shows the compaction notice, a changed `sessionId` and a stand-in log with one overflow then one reply carrying
+`hasSummary` and `hasInterruptedRequest`. The wording of a real Cursor overflow is not captured, so a real-provider observation stays
+separate. Other ACP providers that reach `handleInstanceAdapterError` this way (Copilot, Grok) may share the gap and were not tried.
+
+### Fix
+
+Not started.

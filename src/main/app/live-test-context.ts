@@ -140,6 +140,7 @@ export const LIVE_TEST_OVERRIDES_DIR = 'live-test-overrides';
 const CLAUDE_STAND_IN_FILE = 'claude';
 const BW_STAND_IN_FILE = 'bw';
 const ANTIGRAVITY_STAND_IN_FILE = 'agy';
+const CURSOR_STAND_IN_FILE = 'cursor-agent';
 const OPENCODE_FIXTURE_FILE = join('opencode-fixture', 'opencode');
 
 /**
@@ -170,6 +171,15 @@ export function resolveLiveTestAntigravityStandIn(): string | null {
 }
 
 /**
+ * The stand-in Cursor CLI (scripts/remote-checks/cursor-overflow-stand-in.js) a live test placed in its own profile, or null
+ * when there is none or this is not an owned live-test run. One that is present but not safe throws: the real `cursor-agent`
+ * would spend a real Cursor allowance and could not be made to overflow, so there is no quiet fallback.
+ */
+export function resolveLiveTestCursorStandIn(): string | null {
+  return resolveStandIn(CURSOR_STAND_IN_FILE, providerToolName('cursor'));
+}
+
+/**
  * The pinned OpenCode 2 launcher (scripts/remote-checks/opencode-fixture.js) a live test placed in its own profile, or null
  * when there is none or this is not an owned live-test run. Present but unsafe throws: picking another OpenCode instead would
  * run someone's real app or profile, so there is no quiet fallback.
@@ -189,8 +199,9 @@ function resolveStandIn(fileName: string, label: string): string | null {
     throw new Error(`Live-test profile no longer matches its ownership marker; refusing its ${label} stand-in`);
   }
   const stat = lstatSync(file);
-  if (!stat.isFile() || (process.getuid && stat.uid !== process.getuid()) || (stat.mode & 0o022) !== 0) {
-    throw new Error(`Live-test ${label} stand-in must be a plain file owned by this user and not writable by others`);
+  // One name only: a hard link is the same file as one outside the profile, which no path check can see.
+  if (!stat.isFile() || stat.nlink !== 1 || (process.getuid && stat.uid !== process.getuid()) || (stat.mode & 0o022) !== 0) {
+    throw new Error(`Live-test ${label} stand-in must be a plain file with no other name, owned by this user and not writable by others`);
   }
   accessSync(file, constants.X_OK);
   const real = realpathSync(file);
