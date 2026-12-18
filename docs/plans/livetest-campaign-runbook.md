@@ -176,6 +176,21 @@ node "$DEV_APP" stop --port 9444                                 # always, befor
   `status` (`compactionHeldClosedByClient: 1`, `compactionHeldForMs`). On 2.5.1 a cancelled compaction arrives as
   `status: failed` with `error.type: aborted` ("Compaction cancelled") and the turn ends `stopReason: cancelled`, and the
   completed marker carries no summary text over the protocol (2.3.0 did). Each case needs `stop` then `start`.
+- A check about what Harness does when Antigravity runs out of context (one summary, one continued request, a new
+  provider session) can give the copy a stand-in `agy`, on a Mac or Linux copy (not `--windows`), with no real Antigravity
+  turn and nothing sent to a provider. Before creating the session (the choice is made at creation; the copy's start empties
+  the folder): `node "$DEV_APP" shell --port <p> 'mkdir -p -m 700 "$AIO_DEV_USER_DATA_PATH/live-test-overrides" && install -m 700
+  scripts/remote-checks/antigravity-overflow-stand-in.js "$AIO_DEV_USER_DATA_PATH/live-test-overrides/agy" && printf "%s"
+  "{\"marker\":\"LT-OVERFLOW-1\",\"overflowTimes\":1}" > "$AIO_DEV_USER_DATA_PATH/live-test-overrides/antigravity-stand-in.json"'`.
+  Make an Antigravity chat with `createInstance({provider: 'antigravity', ...})`, send one ordinary message (it needs earlier
+  history to summarise), then one containing the marker. The stand-in answers the first `overflowTimes` marker prompts with
+  agy's too-long-input error and everything else with a short reply; read the chat for "Compacting conversation history", "Context compacted" and one reply,
+  `instance.sessionId` before and after, and `dev-app.js shell --port <p> 'cat
+  "$AIO_DEV_USER_DATA_PATH/live-test-overrides/antigravity-stand-in.log"'` (counts and flags only: `outcome`, `hasSummary`,
+  `hasInterruptedRequest`, `markerCount`, a fresh `conversationId` per process). `overflowTimes: 2` overflows the retry too: Harness
+  compacts once and then stops with "still too long after recovery" (observed on the test Mac, 18 Dec 2026). Cleanup: `dev-app.js shell --port <p> 'rm -rf
+  "$AIO_DEV_USER_DATA_PATH/live-test-overrides"'`, then check the folder is gone; the next start of the same profile also empties
+  it. Details and limits: the Antigravity row of the [capability repair runbook](livetest-capability-repair-runbook.md).
 - Test the installed-app behaviour with a signed package: `start --packaged --signing-password-stdin`, the password
   piped from its vault item.
 

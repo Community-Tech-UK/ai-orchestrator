@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   harnessLiveTestDataPath, initializeHarnessLiveTest, isHarnessLiveTest, isOwnedProfilePath, LIVE_TEST_OVERRIDES_DIR, liveTestFakeKeys,
-  resolveLiveTestBwStandIn, resolveLiveTestClaudeStandIn, resolveLiveTestOpenCodeFixture, writeHarnessLiveTestReceipt,
+  resolveLiveTestAntigravityStandIn, resolveLiveTestBwStandIn, resolveLiveTestClaudeStandIn, resolveLiveTestOpenCodeFixture, writeHarnessLiveTestReceipt,
 } from './live-test-context';
 
 const dirs: string[] = [];
@@ -339,6 +339,64 @@ describe('live-test Bitwarden stand-in', () => {
     install(f);
     writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: '/tmp/aio-lt-elsewhere' }));
     expect(() => resolveLiveTestBwStandIn()).toThrow(/no longer matches.*Bitwarden/);
+  });
+});
+
+describe('live-test Antigravity stand-in', () => {
+  function install(f: ReturnType<typeof fixture>, mode = 0o700) {
+    const dir = join(f.data, LIVE_TEST_OVERRIDES_DIR);
+    mkdirSync(dir, { mode: 0o700, recursive: true });
+    const file = join(dir, 'agy');
+    writeFileSync(file, '#!/bin/sh\n', { mode });
+    chmodSync(file, mode);
+    return { dir, file };
+  }
+
+  it('is ignored outside a live test, even when a file sits where it would be, so the real agy is used', () => {
+    const f = fixture();
+    install(f);
+    expect(isHarnessLiveTest()).toBe(false);
+    expect(resolveLiveTestAntigravityStandIn()).toBeNull();
+  });
+
+  it('returns nothing in a live test that has none, and the real path of an owned, private, executable one', () => {
+    const f = fixture();
+    initializeHarnessLiveTest(f.options);
+    expect(resolveLiveTestAntigravityStandIn()).toBeNull();
+    const { file } = install(f);
+    expect(resolveLiveTestAntigravityStandIn()).toBe(file);
+  });
+
+  it('is found only under its own name: the Claude and Bitwarden stand-ins do not see it', () => {
+    const f = fixture();
+    install(f);
+    initializeHarnessLiveTest(f.options);
+    expect(resolveLiveTestClaudeStandIn()).toBeNull();
+    expect(resolveLiveTestBwStandIn()).toBeNull();
+  });
+
+  it('refuses one that is not executable or writable by others, a link, a folder link, and a profile whose marker changed', () => {
+    const f = fixture();
+    const { dir, file } = install(f, 0o600);
+    initializeHarnessLiveTest(f.options);
+    expect(() => resolveLiveTestAntigravityStandIn()).toThrow();
+    chmodSync(file, 0o777);
+    expect(() => resolveLiveTestAntigravityStandIn()).toThrow(/Antigravity stand-in must be a plain file/);
+    rmSync(file);
+    const target = join(f.data, 'elsewhere');
+    writeFileSync(target, '#!/bin/sh\n', { mode: 0o700 });
+    symlinkSync(target, file);
+    expect(() => resolveLiveTestAntigravityStandIn()).toThrow(/plain file/);
+    rmSync(dir, { recursive: true });
+    const outside = join(f.root, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'agy'), '#!/bin/sh\n', { mode: 0o700 });
+    symlinkSync(outside, dir);
+    expect(() => resolveLiveTestAntigravityStandIn()).toThrow(/inside its profile/);
+    rmSync(dir);
+    install(f);
+    writeFileSync(join(f.data, '.aio-livetest-profile.json'), JSON.stringify({ schemaVersion: 1, mode: 'dev', dataPath: '/tmp/aio-lt-elsewhere' }));
+    expect(() => resolveLiveTestAntigravityStandIn()).toThrow(/no longer matches.*Antigravity/);
   });
 });
 

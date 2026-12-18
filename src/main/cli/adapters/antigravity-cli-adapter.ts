@@ -45,6 +45,7 @@ import { NdjsonLineBuffer, splitCompleteNdjsonLines } from '../json-parse';
 import { wrapRtkAwareness } from '../rtk/rtk-awareness';
 import { probeVersionStatus } from './cli-status-probe';
 import { killProcessGroup } from './base-cli-process-utils';
+import { resolveLiveTestAntigravityStandIn } from '../../app/live-test-context';
 
 import { assertAdapterInputCurrent, createAdapterInputDispatch } from './adapter-input-dispatch';
 import { AntigravityStreamReader, antigravityUsageToCliUsage } from './antigravity-stream-json';
@@ -144,6 +145,13 @@ export class AntigravityCliAdapter extends BaseCliAdapter {
       sessionPersistence: true,
     };
     super(adapterConfig);
+
+    // A stand-in the live test put in its own owned profile (null in every normal run).
+    const liveTestStandIn = resolveLiveTestAntigravityStandIn();
+    if (liveTestStandIn) {
+      this.setSpawnCommand(liveTestStandIn);
+      logger.warn('Live-test Antigravity stand-in in use; the real agy will not run for this session');
+    }
 
     this.cliConfig = {
       ...config,

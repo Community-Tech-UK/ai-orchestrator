@@ -139,6 +139,7 @@ export function harnessLiveTestDataPath(): string | null { return context?.dataP
 export const LIVE_TEST_OVERRIDES_DIR = 'live-test-overrides';
 const CLAUDE_STAND_IN_FILE = 'claude';
 const BW_STAND_IN_FILE = 'bw';
+const ANTIGRAVITY_STAND_IN_FILE = 'agy';
 const OPENCODE_FIXTURE_FILE = join('opencode-fixture', 'opencode');
 
 /**
@@ -157,6 +158,15 @@ export function resolveLiveTestClaudeStandIn(): string | null {
  */
 export function resolveLiveTestBwStandIn(): string | null {
   return resolveStandIn(BW_STAND_IN_FILE, 'Bitwarden');
+}
+
+/**
+ * The stand-in Antigravity CLI (scripts/remote-checks/antigravity-overflow-stand-in.js) a live test placed in its own
+ * profile, or null when there is none or this is not an owned live-test run. One that is present but not safe throws: the
+ * real `agy` would spend a real Antigravity allowance and could not be made to overflow, so there is no quiet fallback.
+ */
+export function resolveLiveTestAntigravityStandIn(): string | null {
+  return resolveStandIn(ANTIGRAVITY_STAND_IN_FILE, providerToolName('antigravity'));
 }
 
 /**
