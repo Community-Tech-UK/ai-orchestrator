@@ -9,13 +9,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 const require = createRequire(import.meta.url);
 
 interface Paths { data: string; overrides: string; dir: string; marker: string; owner: string; lock: string; bin: string; launcher: string; work: string }
-interface Options { action: string; listenPort: number; holdMs: number; holdRequests: number; requestTimeoutMs: number | null; dir: string | null; nonce: string | null }
+interface Options { action: string; listenPort: number; holdMs: number; holdRequests: number; holdCompactionMs: number | null; requestTimeoutMs: number | null; dir: string | null; nonce: string | null }
 interface Deps { platformKey?: string; integrity?: string; download?: (url: string, file: string) => Promise<string>; endWaitMs?: number; startLimitMs?: number; spawn?: typeof spawn }
 const fixture = require('./opencode-fixture.js') as {
   parse(argv: string[]): Options;
   ownedPaths(data: string | undefined): Paths;
   namesOwnServer(command: string, dir: string, nonce: string): boolean;
-  createModelServer(options?: { holdMs?: number; holdRequests?: number }): {
+  createModelServer(options?: { holdMs?: number; holdRequests?: number; holdCompactionMs?: number }): {
     server: ReturnType<typeof createServer>; counts(): Record<string, unknown>; close(): void;
   };
   serve(options: Options, deps?: { lifetimeMs?: number; recordCheckMs?: number }): Promise<number>;
@@ -104,6 +104,26 @@ function post(port: number, body: unknown, onResponse?: (response: IncomingMessa
 }
 
 const withTools = (text: string) => ({ model: 'scripted', tools: [{ type: 'function' }], messages: [{ role: 'user', content: text }] });
+/** The request OpenCode 2.5.1 sends for `/compact`: tools present, its summary instruction as the last user message. */
+const COMPACTION_REQUEST = 'You MUST summarize the conversation above into a structured summary that will be given to another agent to resume the work.\n\nRules: ...';
+const compactionRequest = () => ({
+  model: 'scripted', tools: [{ type: 'function' }],
+  messages: [{ role: 'user', content: 'hello' }, { role: 'assistant', content: 'OK.' }, { role: 'user', content: [{ type: 'text', text: COMPACTION_REQUEST }] }],
+});
+/** The template headings OpenCode refuses a summary without (it reports the compaction as failed). */
+const SUMMARY_HEADINGS = ['## Objective', '## Requirements', '## Decisions', '## Work State', '### Completed', '### Active', '### Blocked', '## Next Move', '## Relevant Files', '## Important Context'];
+const sseText = (stream: string): string => stream.split('\n').filter(line => line.startsWith('data: {')).map(line => (JSON.parse(line.slice(6)) as { choices: Array<{ delta: { content?: string } }> }).choices[0].delta.content ?? '').join('');
+
+/** The server's own status answer, read over HTTP (the `status` action finds the server with `ps`, which a sandbox may refuse). */
+function readStatus(port: number): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    httpRequest({ host: '127.0.0.1', port, path: '/livetest/status' }, response => {
+      let text = '';
+      response.on('data', chunk => { text += chunk; });
+      response.on('end', () => resolve(JSON.parse(text) as Record<string, unknown>));
+    }).on('error', reject).end();
+  });
+}
 
 function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch { return false; }
@@ -111,14 +131,16 @@ function pidAlive(pid: number): boolean {
 
 describe('opencode-fixture.js arguments', () => {
   it('takes bounded numbers and refuses anything else', () => {
-    expect(optionsOf()).toMatchObject({ listenPort: 18795, holdMs: 330_000, holdRequests: 1, requestTimeoutMs: null });
+    expect(optionsOf()).toMatchObject({ listenPort: 18795, holdMs: 330_000, holdRequests: 1, holdCompactionMs: null, requestTimeoutMs: null });
+    expect(optionsOf(['--hold-compaction-ms', '60000'])).toMatchObject({ holdCompactionMs: 60_000 });
     expect(optionsOf(['--hold-ms', '5000', '--request-timeout-ms', '20000', '--hold-requests', '2', '--listen-port', '20000']))
       .toMatchObject({ holdMs: 5000, requestTimeoutMs: 20_000, holdRequests: 2, listenPort: 20_000 });
-    for (const bad of [['--hold-ms', '10'], ['--hold-ms', '99999999'], ['--listen-port', '80'], ['--hold-requests', '0'], ['--request-timeout-ms', '1'], ['--hold-ms', '1e3'], ['--hold-ms']]) {
+    for (const bad of [['--hold-ms', '10'], ['--hold-ms', '99999999'], ['--listen-port', '80'], ['--hold-requests', '0'], ['--request-timeout-ms', '1'], ['--hold-ms', '1e3'], ['--hold-ms'], ['--hold-compaction-ms', '999'], ['--hold-compaction-ms', '900001'], ['--hold-compaction-ms', '1e4'], ['--hold-compaction-ms']]) {
       expect(() => optionsOf(bad), bad.join(' ')).toThrow();
     }
     expect(() => fixture.parse(['bogus'])).toThrow(/install, start, status, stop or remove/);
     expect(() => fixture.parse(['stop', '--hold-ms', '5000'])).toThrow(/not an option/);
+    expect(() => fixture.parse(['status', '--hold-compaction-ms', '5000'])).toThrow(/not an option/);
     expect(() => fixture.parse(['install', '--hold-ms', '5000'])).toThrow(/not an option/);
     expect(() => fixture.parse(['serve'])).toThrow(/internal/);
     expect(() => fixture.parse(['serve', '--dir', '/x', '--nonce', 'zz'])).toThrow(/32 hexadecimal/);
@@ -246,7 +268,7 @@ describe('opencode-fixture.js install', () => {
 });
 
 describe('scripted model', () => {
-  async function listening(options: { holdMs?: number; holdRequests?: number }) {
+  async function listening(options: { holdMs?: number; holdRequests?: number; holdCompactionMs?: number }) {
     const model = fixture.createModelServer(options);
     closers.push(() => model.close());
     await new Promise<void>(resolve => model.server.listen(0, '127.0.0.1', resolve));
@@ -302,9 +324,67 @@ describe('scripted model', () => {
     expect(model.counts()).toMatchObject({ held: 1, heldEndedByServer: 1, heldClosedByClient: 0 });
   });
 
+  it('answers a compaction request at once with a summary in every heading of OpenCode\'s template, and counts it', async () => {
+    const { model, port } = await listening({});
+    const reply = await post(port, compactionRequest());
+    expect(reply.status).toBe(200);
+    const summary = sseText(reply.text);
+    for (const heading of SUMMARY_HEADINGS) expect(summary, heading).toContain(heading);
+    expect(reply.text).toContain('[DONE]');
+    expect(model.counts()).toMatchObject({ requests: 1, compactions: 1, compactionHeld: 0, held: 0, completed: 1 });
+  });
+
+  it('takes only a request that starts with the summary instruction for a compaction', async () => {
+    const { model, port } = await listening({ holdCompactionMs: 30_000 });
+    const mentioned = await post(port, withTools(`please remember: ${COMPACTION_REQUEST}`));
+    expect(sseText(mentioned.text)).toBe('OK.');
+    expect((await post(port, { model: 'scripted', messages: [{ role: 'user', content: 'name this' }] })).text).toContain('Live check');
+    expect(model.counts()).toMatchObject({ requests: 2, compactions: 0, compactionHeld: 0, completed: 2 });
+  });
+
+  it('holds the first compaction after its headers, records the client cancelling it, and answers the next one at once', async () => {
+    const { model, port } = await listening({ holdCompactionMs: 30_000, holdMs: 30_000 });
+    const request = httpRequest({ host: '127.0.0.1', port, method: 'POST', path: '/v1/chat/completions' });
+    const sawHeaders = new Promise<IncomingMessage>(resolve => request.on('response', resolve));
+    request.on('error', () => {});
+    request.end(JSON.stringify(compactionRequest()));
+    const response = await sawHeaders;
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('text/event-stream');
+    let bytes = 0;
+    response.on('data', chunk => { bytes += chunk.length; });
+    response.on('error', () => {});
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(bytes).toBe(0);
+    expect(model.counts()).toMatchObject({ compactions: 1, compactionHeld: 1, compactionHeldClosedByClient: 0, completed: 0 });
+    request.destroy();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const counts = model.counts() as { compactionHeldClosedByClient: number; compactionHeldForMs: number[]; held: number; heldForMs: number[] };
+    expect(counts.compactionHeldClosedByClient).toBe(1);
+    expect(counts.compactionHeldForMs[0]).toBeGreaterThanOrEqual(250);
+    // The silent-stream hold is a different count and was never touched.
+    expect(counts).toMatchObject({ held: 0, heldForMs: [] });
+    const again = await post(port, compactionRequest());
+    expect(sseText(again.text)).toContain('## Objective');
+    expect(model.counts()).toMatchObject({ compactions: 2, compactionHeld: 1, completed: 1 });
+  });
+
+  it('ends a held compaction itself after the hold, leaves ordinary turns alone, and keeps LT:silent holding its own requests', async () => {
+    const { model, port } = await listening({ holdCompactionMs: 1000, holdMs: 1000 });
+    expect(sseText((await post(port, withTools('hello'))).text)).toBe('OK.');
+    const started = Date.now();
+    const held = await post(port, compactionRequest());
+    expect(held.text).toBe('');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+    expect(model.counts()).toMatchObject({ compactionHeld: 1, compactionHeldEndedByServer: 1, compactionHeldClosedByClient: 0, held: 0 });
+    expect((await post(port, withTools('LT:silent'))).text).toBe('');
+    expect(model.counts()).toMatchObject({ held: 1, heldEndedByServer: 1, compactionHeld: 1 });
+  });
+
   it('keeps counts only: a status read shows no message text', async () => {
     const { port } = await listening({});
     await post(port, withTools('a secret-looking sentence'));
+    await post(port, compactionRequest());
     const body = await new Promise<string>(resolve => {
       httpRequest({ host: '127.0.0.1', port, path: '/livetest/status' }, response => {
         let text = '';
@@ -313,7 +393,9 @@ describe('scripted model', () => {
       }).end();
     });
     expect(body).not.toContain('secret');
-    expect(JSON.parse(body)).toMatchObject({ requests: 1 });
+    expect(body).not.toContain('summarize');
+    expect(body).not.toContain('Objective');
+    expect(JSON.parse(body)).toMatchObject({ requests: 2, compactions: 1 });
   });
 });
 
@@ -348,6 +430,36 @@ describe('opencode-fixture.js start, status and remove', () => {
     expect(existsSync(data)).toBe(true);
     expect(await fixture.status({ paths, write: () => {} })).toBe(1);
     await expect(post(port, withTools('again'))).rejects.toThrow();
+  }, 60_000);
+
+  it('passes --hold-compaction-ms to the server it starts, so a compaction is held there and shows in its status', async () => {
+    const { paths } = await installed();
+    const port = await freePort();
+    const out: string[] = [];
+    expect(await fixture.start({ options: optionsOf(['--listen-port', String(port), '--hold-compaction-ms', '20000']), paths, write: text => out.push(text) })).toBe(0);
+    expect(JSON.parse(out.at(-1)!)).toMatchObject({ running: true, holdCompactionMs: 20_000 });
+    pids.push((JSON.parse(readFileSync(paths.owner, 'utf8')) as { pid: number }).pid);
+    const request = httpRequest({ host: '127.0.0.1', port, method: 'POST', path: '/v1/chat/completions' });
+    const sawHeaders = new Promise<IncomingMessage>(resolve => request.on('response', resolve));
+    request.on('error', () => {});
+    request.end(JSON.stringify(compactionRequest()));
+    expect((await sawHeaders).statusCode).toBe(200);
+    expect(await readStatus(port)).toMatchObject({ compactions: 1, compactionHeld: 1, compactionHeldClosedByClient: 0 });
+    request.destroy();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(await readStatus(port)).toMatchObject({ compactionHeld: 1, compactionHeldClosedByClient: 1 });
+    expect(await fixture.remove({ paths, write: () => {} })).toBe(0);
+  }, 60_000);
+
+  it('starts without a compaction hold unless it is asked for', async () => {
+    const { paths } = await installed();
+    const port = await freePort();
+    const out: string[] = [];
+    expect(await fixture.start({ options: optionsOf(['--listen-port', String(port)]), paths, write: text => out.push(text) })).toBe(0);
+    expect(JSON.parse(out.at(-1)!)).toMatchObject({ running: true, holdCompactionMs: null });
+    pids.push((JSON.parse(readFileSync(paths.owner, 'utf8')) as { pid: number }).pid);
+    expect(sseText((await post(port, compactionRequest())).text)).toContain('## Objective');
+    expect(await fixture.remove({ paths, write: () => {} })).toBe(0);
   }, 60_000);
 
   it('lets only one start, stop or remove run at a time, so an overlapping one changes nothing', async () => {

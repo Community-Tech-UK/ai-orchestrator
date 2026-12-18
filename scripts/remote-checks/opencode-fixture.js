@@ -16,17 +16,22 @@
  *       OpenCode (src/main/app/live-test-context.ts `resolveLiveTestOpenCodeFixture`), so no OpenCode app, install or profile
  *       of the computer is used, and there is nothing to restart: the copy finds it on its next OpenCode start. Prints a
  *       receipt (version read back from the launcher, platform, folder).
- *   start [--listen-port 18795] [--hold-ms 330000] [--hold-requests 1] [--request-timeout-ms <ms>]
+ *   start [--listen-port 18795] [--hold-ms 330000] [--hold-requests 1] [--hold-compaction-ms <ms>] [--request-timeout-ms <ms>]
  *       Writes `<fixture>/work/opencode.json` (the one enabled provider is `ltlocal`, model `ltlocal/scripted`, pointing at
  *       127.0.0.1:<listen-port>) and starts a loopback model server in the background. A message containing `LT:silent`
  *       makes the first --hold-requests requests that carry tools send the stream's headers and then nothing for --hold-ms
  *       (over OpenCode's own five-minute default timeout); every other request, a retry included, gets a short fixed reply.
  *       --request-timeout-ms writes OpenCode's provider `timeout` option, to shorten the wait; leave it out to test the
- *       default. Run the OpenCode session with `workingDirectory` set to the receipt's `workingDirectory` and
- *       `model: 'ltlocal/scripted'`.
+ *       default. --hold-compaction-ms <1000..900000> holds the FIRST compaction request (OpenCode's `/compact`, which sends
+ *       a request whose last message starts "You MUST summarize the conversation above") the same way, so the client can
+ *       cancel it while it is pending; every later compaction is answered at once. Without it a compaction request is
+ *       answered at once too. Either way the reply is a summary in OpenCode's own template, so a compaction completes and
+ *       its summary has text (any other reply makes OpenCode report the compaction as failed).
+ *       Run the OpenCode session with `workingDirectory` set to the receipt's `workingDirectory` and `model: 'ltlocal/scripted'`.
  *       Refused while a server runs: `stop` it first to start again with other options.
  *   status
- *       Prints counts only (requests, held, how long each held request lasted before the client closed it, completed).
+ *       Prints counts only (requests, held, how long each held request lasted before the client closed it, completed; and
+ *       the same for compactions: compactions, compactionHeld, compactionHeldClosedByClient, compactionHeldForMs).
  *       Message content is never kept. Exit 1 when no server runs.
  *   stop
  *       Ends the server, if one runs, and keeps the installation, so `start` can run again (for a second case, say).
@@ -81,6 +86,18 @@ const RECORD_CHECK_MS = 1_000;
 const STATUS_PATH = '/livetest/status';
 const NONCE_PATTERN = /^[0-9a-f]{32}$/;
 const MODEL = 'ltlocal/scripted';
+/** How OpenCode 2.5.1's compaction request begins (its last user message); the scripted model recognises a compaction by it. */
+const COMPACTION_PROMPT = /^\s*You MUST summarize the conversation above/;
+/** A reply in the template OpenCode demands for a compaction summary; any other text makes it report the compaction as failed. */
+const COMPACTION_SUMMARY = [
+  '## Objective', '- Live check of a scripted compaction.', '',
+  '## Requirements', '- (none)', '',
+  '## Decisions', '- (none)', '',
+  '## Work State', '### Completed', '- Two scripted chat turns.', '', '### Active', '- (none)', '', '### Blocked', '- (none)', '',
+  '## Next Move', '1. (none)', '',
+  '## Relevant Files', '- (none)', '',
+  '## Important Context', '- Written by the live-test scripted model, not a real model.', '',
+].join('\n');
 
 class UsageError extends Error {}
 
@@ -94,11 +111,11 @@ function intOption(flag, value, min, max) {
 function parse(argv) {
   const [action, ...rest] = argv;
   if (!['install', 'start', 'status', 'stop', 'remove', 'serve'].includes(action)) throw new UsageError('the action is install, start, status, stop or remove');
-  const options = { action, listenPort: DEFAULT_PORT, holdMs: DEFAULT_HOLD_MS, holdRequests: 1, requestTimeoutMs: null, dir: null, nonce: null };
+  const options = { action, listenPort: DEFAULT_PORT, holdMs: DEFAULT_HOLD_MS, holdRequests: 1, holdCompactionMs: null, requestTimeoutMs: null, dir: null, nonce: null };
   const takes = {
     install: [], status: [], stop: [], remove: [],
-    start: ['--listen-port', '--hold-ms', '--hold-requests', '--request-timeout-ms'],
-    serve: ['--listen-port', '--hold-ms', '--hold-requests', '--dir', '--nonce'],
+    start: ['--listen-port', '--hold-ms', '--hold-requests', '--hold-compaction-ms', '--request-timeout-ms'],
+    serve: ['--listen-port', '--hold-ms', '--hold-requests', '--hold-compaction-ms', '--dir', '--nonce'],
   }[action];
   for (let index = 0; index < rest.length; index += 2) {
     const flag = rest[index];
@@ -108,6 +125,7 @@ function parse(argv) {
     if (flag === '--listen-port') options.listenPort = intOption(flag, value, 1024, 65535);
     else if (flag === '--hold-ms') options.holdMs = intOption(flag, value, 1000, MAX_HOLD_MS);
     else if (flag === '--hold-requests') options.holdRequests = intOption(flag, value, 1, 5);
+    else if (flag === '--hold-compaction-ms') options.holdCompactionMs = intOption(flag, value, 1000, MAX_HOLD_MS);
     else if (flag === '--request-timeout-ms') options.requestTimeoutMs = intOption(flag, value, 5000, 600_000);
     else if (flag === '--dir') options.dir = value;
     else if (flag === '--nonce') {
@@ -415,16 +433,44 @@ const textOf = content => (Array.isArray(content) ? content.map(part => part?.te
 function createModelServer(options = {}) {
   const holdMs = options.holdMs ?? DEFAULT_HOLD_MS;
   const holdRequests = options.holdRequests ?? 1;
+  const holdCompactionMs = options.holdCompactionMs ?? null;
   const log = options.log ?? (() => {});
   const held = [];
-  const counts = { requests: 0, withTools: 0, held: 0, heldClosedByClient: 0, heldEndedByServer: 0, completed: 0 };
+  const heldCompactions = [];
+  const counts = {
+    requests: 0, withTools: 0, held: 0, heldClosedByClient: 0, heldEndedByServer: 0, completed: 0,
+    compactions: 0, compactionHeld: 0, compactionHeldClosedByClient: 0, compactionHeldEndedByServer: 0,
+  };
   const timers = new Set();
+  const snapshot = () => ({ ...counts, heldForMs: held.map(entry => entry.closedAfterMs), compactionHeldForMs: heldCompactions.map(entry => entry.closedAfterMs) });
+  /** Sends the stream's headers and then nothing for `ms` (or until the client closes it), recording how long it lasted. */
+  const holdStream = (res, ms, entries, names) => {
+    const entry = { startedAt: Date.now(), closedAfterMs: null };
+    entries.push(entry);
+    log({ event: `${names.event}-started`, holdMs: ms });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+    res.flushHeaders();
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      counts[names.ended] += 1;
+      log({ event: `${names.event}-ended-by-server`, afterMs: Date.now() - entry.startedAt });
+      res.end();
+    }, ms);
+    timers.add(timer);
+    res.on('close', () => {
+      if (!timers.delete(timer)) return;
+      clearTimeout(timer);
+      entry.closedAfterMs = Date.now() - entry.startedAt;
+      counts[names.closed] += 1;
+      log({ event: `${names.event}-closed-by-client`, afterMs: entry.closedAfterMs });
+    });
+  };
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', chunk => { if (raw.length < 64 * 1024 * 1024) raw += chunk; });
     req.on('end', () => {
       if (req.method === 'GET' && req.url === STATUS_PATH) {
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...counts, heldForMs: held.map(entry => entry.closedAfterMs) }));
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(snapshot()));
         return;
       }
       if (req.method !== 'POST' || !req.url.endsWith('/chat/completions')) { res.writeHead(404).end(); return; }
@@ -434,31 +480,21 @@ function createModelServer(options = {}) {
       const messages = Array.isArray(body.messages) ? body.messages : [];
       const withTools = Array.isArray(body.tools) && body.tools.length > 0;
       const lastUser = [...messages].reverse().find(message => message.role === 'user');
+      const lastText = textOf(lastUser?.content);
+      const compaction = COMPACTION_PROMPT.test(lastText);
       if (withTools) counts.withTools += 1;
-      if (withTools && counts.held < holdRequests && /LT:silent/.test(textOf(lastUser?.content))) {
-        const entry = { startedAt: Date.now(), closedAfterMs: null };
-        held.push(entry);
-        counts.held += 1;
-        log({ event: 'hold-started', holdMs });
-        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
-        res.flushHeaders();
-        const timer = setTimeout(() => {
-          timers.delete(timer);
-          counts.heldEndedByServer += 1;
-          log({ event: 'hold-ended-by-server', afterMs: Date.now() - entry.startedAt });
-          res.end();
-        }, holdMs);
-        timers.add(timer);
-        res.on('close', () => {
-          if (!timers.delete(timer)) return;
-          clearTimeout(timer);
-          entry.closedAfterMs = Date.now() - entry.startedAt;
-          counts.heldClosedByClient += 1;
-          log({ event: 'hold-closed-by-client', afterMs: entry.closedAfterMs });
-        });
+      if (compaction) counts.compactions += 1;
+      if (compaction && holdCompactionMs !== null && counts.compactionHeld < 1) {
+        counts.compactionHeld += 1;
+        holdStream(res, holdCompactionMs, heldCompactions, { event: 'compaction-hold', ended: 'compactionHeldEndedByServer', closed: 'compactionHeldClosedByClient' });
         return;
       }
-      const text = withTools ? 'OK.' : 'Live check';
+      if (withTools && counts.held < holdRequests && /LT:silent/.test(lastText)) {
+        counts.held += 1;
+        holdStream(res, holdMs, held, { event: 'hold', ended: 'heldEndedByServer', closed: 'heldClosedByClient' });
+        return;
+      }
+      const text = compaction ? COMPACTION_SUMMARY : withTools ? 'OK.' : 'Live check';
       const base = { id: `lt-${Date.now()}`, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model };
       const send = (delta, finish, extra = {}) => res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -466,12 +502,12 @@ function createModelServer(options = {}) {
       send({}, 'stop', { usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } });
       res.end('data: [DONE]\n\n');
       counts.completed += 1;
-      log({ event: 'replied', withTools });
+      log({ event: 'replied', withTools, compaction });
     });
   });
   return {
     server,
-    counts: () => ({ ...counts, heldForMs: held.map(entry => entry.closedAfterMs) }),
+    counts: snapshot,
     close: () => { timers.forEach(clearTimeout); timers.clear(); server.closeAllConnections?.(); server.close(); },
   };
 }
@@ -518,7 +554,7 @@ function serve(options, deps = {}) {
       if (logFd === null) return;
       try { fs.writeSync(logFd, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`); } catch { /* the disk is full or the folder is going */ }
     };
-    const model = createModelServer({ holdMs: options.holdMs, holdRequests: options.holdRequests, log });
+    const model = createModelServer({ holdMs: options.holdMs, holdRequests: options.holdRequests, holdCompactionMs: options.holdCompactionMs, log });
     let finished = false;
     const finish = code => {
       if (finished) return;
@@ -583,6 +619,7 @@ async function start({ options, paths, write, deps = {} }) {
     const child = (deps.spawn ?? spawn)(process.execPath, [
       __filename, 'serve', '--dir', paths.dir, '--nonce', nonce, '--listen-port', String(options.listenPort),
       '--hold-ms', String(options.holdMs), '--hold-requests', String(options.holdRequests),
+      ...(options.holdCompactionMs === null ? [] : ['--hold-compaction-ms', String(options.holdCompactionMs)]),
     ], { detached: true, stdio: ['ignore', out, err] });
     fs.closeSync(out);
     fs.closeSync(err);
@@ -593,7 +630,7 @@ async function start({ options, paths, write, deps = {} }) {
     while (Date.now() < deadline) {
       const record = readOwner(paths);
       if (record && record.nonce === nonce) {
-        write(`${JSON.stringify({ running: true, port: record.port, model: MODEL, workingDirectory: paths.work, holdMs: options.holdMs, holdRequests: options.holdRequests, requestTimeoutMs: options.requestTimeoutMs, endsWithin: '4 hours' })}\n`);
+        write(`${JSON.stringify({ running: true, port: record.port, model: MODEL, workingDirectory: paths.work, holdMs: options.holdMs, holdRequests: options.holdRequests, holdCompactionMs: options.holdCompactionMs, requestTimeoutMs: options.requestTimeoutMs, endsWithin: '4 hours' })}\n`);
         return 0;
       }
       if (exited) break;

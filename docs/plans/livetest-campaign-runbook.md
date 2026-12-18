@@ -166,6 +166,16 @@ node "$DEV_APP" stop --port 9444                                 # always, befor
   default timeout it waits the whole 330 s hold, and a stream the server then ends is retried as `provider.invalid-output`
   ("stream ended without finish_reason"); with `--request-timeout-ms 8000` it retries after 8 s as `provider.transport`
   ("Timed out waiting for the response to complete"), and `status` shows the held stream closed by the client at 8000 ms.
+  For a check about a **compaction** (summary text, or cancelling one), the scripted model also recognises OpenCode's
+  `/compact` request and answers it with a summary in OpenCode's own template, so the compaction completes (a plain "OK."
+  makes OpenCode report it `failed`, and an instant answer leaves no time to cancel). `start --hold-compaction-ms 120000`
+  holds the first compaction request open (headers, then nothing) so `interruptInstance` can cancel it while its row reads
+  "Compacting the session…"; the next compaction is answered at once. Order: make the session, answer two or more turns,
+  `start ... --hold-compaction-ms <ms>`, `compactInstance`, wait a second or two, `interruptInstance`, then read the row, the
+  session's provider session id (it must not change) and the transcript (no "Context Compaction Continuity Package"), and
+  `status` (`compactionHeldClosedByClient: 1`, `compactionHeldForMs`). On 2.5.1 a cancelled compaction arrives as
+  `status: failed` with `error.type: aborted` ("Compaction cancelled") and the turn ends `stopReason: cancelled`, and the
+  completed marker carries no summary text over the protocol (2.3.0 did). Each case needs `stop` then `start`.
 - Test the installed-app behaviour with a signed package: `start --packaged --signing-password-stdin`, the password
   piped from its vault item.
 
