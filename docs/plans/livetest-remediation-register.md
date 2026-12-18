@@ -1110,6 +1110,9 @@ Settings open and focus on the checkbox, the second left Settings; that check ne
 | LT-1318 | P1 | **FIXED, CONFIRMED LIVE 14 December 2026** (James's Mac on `77db75b6a` reading a home-base-held tab over the relay: snapshot, screenshot and close all refused, `data: null`; own tab read live). **SECOND FIX PUBLISHED 13 December 2026 (`af698a09f` in `3a7e966e0`, extension 0.2.68); FIX `0f2098a53` HAD BEEN INCOMPLETE: STILL REPRODUCED OVER A RELAY 13 December 2026 (James's Mac on the fixed build reading a home-base-held tab got the cached copy because the refusal arrived after the 1-second live probe). FIX `0f2098a53` WORKS ONLY WHEN THE REFUSAL ARRIVES WITHIN THE PROBE (home base, local link).** On one Chrome shared by two Harnesses (the test Mac home base and James's Mac through the test Mac's worker), each session's `browser.snapshot` of a tab the other session holds returned that tab's page text, although `browser.close_tab` on the same tab was refused with `browser_tab_held_by_another_session`. The snapshot answered from the cached copy the tab list gives every Harness. Fix: page reads and screenshots report the held-tab refusal instead of the cache. Blocks moving browser automations to the home base (check 13). | [LT-1318 detail](#lt-1318) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13 |
 | LT-1319 | P2 | **OPEN; FIX PUBLISHED 12 December 2026 (`3d9450cbf`), WORKS ON THE HOME BASE; NETWORK-CHANGE CHECK FROM JAMES'S MAC STILL TO RUN; SEEN ONCE LIVE 12 December 2026; CAUSE SUSPECTED, NOT PROVEN.** A Claude session on James's Mac opened a test tab on the test Mac's Chrome (17:22:03 GMT) and 38 seconds later was refused closing its own tab with `browser_tab_held_by_another_session`; it stayed refused while a newly opened tab opened and closed normally, so the session's browser identity changed between the two calls. Suspected: the owner hash includes `os.hostname()`, which changes with the network on a Mac with no fixed HostName. Effect: after a network change a session loses its own tabs for up to 30 minutes and they pile up. | [LT-1319 detail](#lt-1319) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13 |
 | LT-1326 | P3 | **OPEN; REPRODUCED TWICE LIVE 12 December 2026 (home base, test Mac's Chrome).** A page that shows an `alert` as it loads, opened with `browser.find_or_open`, cannot be read or answered by the session that opened it: `find_or_open` succeeds but the tab reports `inspection_unavailable` at `https://redacted.invalid/`, `browser.snapshot` fails `browser_secret_inspection_unavailable`, and `browser.handle_dialog` (accept) fails `secret_tainted_command_failed_or_may_have_applied_DO_NOT_retry_without_user_verification`; only `close_tab` works. The same local page without the alert opens, reads and closes normally. Effect: an agent on a site that alerts on load is told the tab is password-protected instead of that a pop-up is waiting, and cannot dismiss it. | [LT-1326 detail](#lt-1326) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 13 |
+| LT-1411 | P3 | **FIXED + LIVE VERIFIED 11 December 2026 (Windows PC, `HarnessMonitor` account).** Running `scripts/home-base/install-monitor.ps1` a second time on a monitor folder that already existed failed with `Set-Acl` "A required privilege is not held" (`SeSecurityPrivilege`). A standard account can set a folder's permissions once; setting them again on the protected folder is refused, so the 15-minute task could not be turned on. | [LT-1411 detail](#lt-1411) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 12 |
+| LT-1412 | P2 | **FIXED IN SOURCE 16 December 2026 (`62678aa0b`); rehearsed on the test Mac with a dummy login; NOT YET SEEN WORKING ON THE REAL RESTART (needs James's Mac Harness rebuilt, then both actions run again with James's approval).** `$AIO_MCP admin-action ct-test-mac macos-authrestart` always refused itself: its support check called `/usr/sbin/fdesetup`, which does not exist (the tool is `/usr/bin/fdesetup`), so the test Mac was never restarted. | [LT-1412 detail](#lt-1412) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 10 |
+| LT-1413 | P3 | **FIXED IN SOURCE 16 December 2026 (`62678aa0b`); rehearsed on the test Mac; NOT YET SEEN WORKING LIVE (same rebuild as LT-1412).** `$AIO_MCP admin-action ct-test-mac macos-restart-log` hit its 3 minute limit because it read four days of the unified log (`--last 4d`), and the restart it was meant to explain (11 December) was already outside that window. | [LT-1413 detail](#lt-1413) | [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 10 |
 | LT-1323 | P2 | **OPEN; REPRODUCED LIVE 13 December 2026 (test Mac dev copy); NOT REPAIRED.** At the app's smallest window (800 x 600) the browser permission banner puts **Deny**, **More options** and the close button past the right edge, where they cannot be clicked. All are on screen at 1024 and 1280 wide. | [Localhost browser approval live check](2026-10-04-localhost-browser-approval_livetest.md) |
 | LT-1320 | P2 | **FIXED (tilde fences, answer text kept as written); PARTLY LIVE-VERIFIED 15 December 2026 (check 17).** A Claude reviewer's verdict parsed and the loop completed in two rounds. The new tilde-fence and plain-reasoning cases are unit-tested only. Original report: The tidy-up meant for showing a reply on screen rewrites the reply that is stored and read by the app, for every provider. It puts a space inside every other `code` span and can add blank lines inside sentences. A loop reviewer's JSON verdict stopped parsing this way, so a sound review was thrown away as "did not demonstrate enough work". | [LT-1320 detail](#lt-1320) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
 | LT-1321 | P3 | **FIXED + LIVE VERIFIED 16 December 2026 (check 17).** Two Codex/Claude runs on a rebuilt test-Mac copy approved with one `low` suggestion; the loop card showed "Optional suggestions from the reviewer (1) Not sent to the builder." with the suggestion's title, place (`test.js:2`) and body, and no direction went to the builder. Original report: When a loop reviewer approves with optional suggestions, the loop screen says "The reviewer left 1 optional suggestions" but never shows what they are. The text is dropped between the app and the screen. | [LT-1321 detail](#lt-1321) | [Phase 2 live checks](2026-10-10-oct-phase2-loops-converge_livetest.md#evidence-run-2026-12-12) check 17 |
@@ -19881,6 +19884,74 @@ The alert opens while `open_tab` loads the page, before any pop-up watch is atta
 ### Required behaviour and acceptance
 
 A session that opens a page which raises a pop-up while loading is told a pop-up is waiting (as `browser_dialog_open`), not that the tab is password-protected, and can answer it with `browser.handle_dialog`; where that cannot be done, the reason says so plainly and points at the pop-up (for example that a person must answer it on that computer). Acceptance: the same alert-on-load page on a test Mac or PC Chrome: `find_or_open` or the next snapshot reports the pop-up, `handle_dialog {accept: true}` dismisses it, and a following snapshot returns the page text; a page with no pop-up is unchanged.
+
+## LT-1411
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1411-archived-detail).
+
+### LT-1411: re-running the Windows monitor installer on an existing folder fails with a privilege error
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1411-archived-detail).
+
+### Observed behaviour
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1411-archived-detail).
+
+### Root cause
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1411-archived-detail).
+
+### Fix and verification
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1411-archived-detail).
+
+### Required behaviour and acceptance
+
+[Read the detail](livetest-remediation-register-archive-2026.md#lt-1411-archived-detail).
+
+## LT-1412
+
+### LT-1412: the authenticated-restart action refuses itself because it calls a tool path that does not exist
+
+**Status: fixed in source 16 December 2026 (`62678aa0b`); not yet seen working on the real restart. Priority P2.** Origin: [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 10.
+
+### Observed behaviour
+
+16 December 2026, James's Mac with "Administrator actions" on. `macos-authrestart` at 11:14 was refused by its own support check and the test Mac was not restarted (still up since 11 December 23:04). The 11:13 attempt earlier could not read the login from Harness's Bitwarden copy; that was a network failure on this Mac and passed on the next try, so it is not part of this defect.
+
+### Root cause
+
+`src/main/admin-actions/macos-admin-command.ts` invoked `/usr/sbin/fdesetup`. On macOS the tool is `/usr/bin/fdesetup` (`/usr/bin/fdesetup supportsauthrestart` prints `true` on the test Mac). Confirmed by the diff and message of `62678aa0b`.
+
+### Fix and verification
+
+`62678aa0b` uses the right path, reads the login as one whole line and pipes it to `fdesetup` with `sudo -n` instead of typing ahead at sudo. Unit tests updated (`macos-admin-command.spec.ts`, `macos-admin-session.spec.ts`); rehearsed on the test Mac through the real session code with a dummy login and the privileged steps replaced; independent review PASS. Not yet run for real: James's Mac's installed Harness (16 December 02:28 build) predates the fix.
+
+### Required behaviour and acceptance
+
+With James's approval, `macos-authrestart` restarts the test Mac and the Mac comes back logged in as `suas` with Harness, Tailscale and Chrome running, without anyone typing the FileVault password. Acceptance is check 10 in the linked live-test document.
+
+## LT-1413
+
+### LT-1413: the restart-log action runs past its time limit
+
+**Status: fixed in source 16 December 2026 (`62678aa0b`); not yet seen working live. Priority P3.** Origin: [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 10.
+
+### Observed behaviour
+
+16 December 2026, 10:22. `macos-restart-log` stopped at its 3 minute limit while reading `--last 4d` of the test Mac's unified log, and the restart it was meant to explain (11 December) was already outside four days.
+
+### Root cause
+
+A fixed four-day window over the unified log is far too much to scan within the limit, and it is anchored to now, not to the restart.
+
+### Fix and verification
+
+`62678aa0b` reads 15 minutes either side of the last start. Rehearsed on the test Mac; independent review PASS. The real run waits for the same Harness rebuild as LT-1412.
+
+### Required behaviour and acceptance
+
+`macos-restart-log` answers within its limit and shows the window around the last start of the test Mac.
 
 ## LT-1277
 

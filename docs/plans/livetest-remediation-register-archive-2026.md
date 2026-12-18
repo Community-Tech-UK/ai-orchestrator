@@ -7629,3 +7629,27 @@ One failed-step pause sends one desktop notice, the failed-step one. Other pause
 `pauseHasOwnNotice` (`loop-coordinator-state-helpers.ts`): the coordinator skips the general notice for a pause whose signal is `STEP_FAILED`. Test: `loop-coordinator-pause-notice.spec.ts` ("leaves a failed-step pause to its own notice").
 
 Live (17 December, round 12 of the Phase 2 live checks): `loop-1797495423617-ff6d90bf` on a rebuilt test-Mac copy paused after three 1-minute timeouts; the notification list held one notice, "Loop paused: a step failed" (`c19-notifications.json` in the round-12 receipts).
+
+<a id="lt-1411-archived-detail"></a>
+
+## LT-1411
+
+### LT-1411: re-running the Windows monitor installer on an existing folder fails with a privilege error
+
+**Status: fixed and live verified 11 December 2026. Priority P3.** Origin: [Keep working while the Mac is away](2026-11-14-keep-working-while-mac-away_plan_livetest.md) check 12.
+
+### Observed behaviour
+
+11 December 2026, Windows PC, standard `HarnessMonitor` account. `harness-monitor-finish.ps1` re-ran `install-monitor.ps1` on the monitor folder it had already created. The script stopped at `Set-Acl` with a missing `SeSecurityPrivilege`, so the scheduled task was not turned on. Reproduced on the PC with a second run under a standard account: the first `Set-Acl` on a folder succeeds, every later one fails.
+
+### Root cause
+
+`install-monitor.ps1` called `Set-Acl` on the monitor folder on every run. Once the folder's permissions are protected and owned by the account, a standard account cannot set them again without `SeSecurityPrivilege`.
+
+### Fix and verification
+
+`scripts/home-base/install-monitor.ps1` (landed in `6ada2b34d`) sets permissions only when it creates the folder. An existing folder is already proved private by `Assert-PrivateTree` earlier in the same script. Tested twice on the PC; James ran the fixed copy at 23:06 GMT 11 December: `validate` passed and the task `HarnessHomeBaseMonitor-<SID>` turned on, first run 23:07:43. The down and recovered emails then arrived on 12 December (check 12).
+
+### Required behaviour and acceptance
+
+Re-running the installer on an existing monitor folder under the standard monitor account succeeds, leaves the folder private, and turns the task on. Met.
