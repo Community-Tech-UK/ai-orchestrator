@@ -18,6 +18,7 @@ import {
   claimLiveTestCodexStandInFolder,
   DEFAULT_LIVE_TEST_CODEX_DROPS,
   LiveTestCodexStandInServer,
+  liveTestCodexStandInSendStatus,
   MAX_LIVE_TEST_CODEX_STAND_INS,
   releaseLiveTestCodexStandInFolder,
 } from '../../cli/adapters/live-test-codex-stand-in';
@@ -72,7 +73,7 @@ export function registerLiveTestCodexStandInHandler(deps: {
           let server: LiveTestCodexStandInServer | undefined;
           try {
             server = await LiveTestCodexStandInServer.start(payload.dropStreams ?? DEFAULT_LIVE_TEST_CODEX_DROPS);
-            if (!claimLiveTestCodexStandInFolder(folder, server.port)) {
+            if (!claimLiveTestCodexStandInFolder(folder, server.port, { refuseFirstSend: payload.refuseFirstSend })) {
               throw new Error(`At most ${MAX_LIVE_TEST_CODEX_STAND_INS} live-test Codex stand-in sessions may exist at once. Remove one first.`);
             }
             const instance = await instanceManager.createInstance({
@@ -96,7 +97,7 @@ export function registerLiveTestCodexStandInHandler(deps: {
         if (payload.action === 'status') {
           return {
             success: true,
-            data: { ...entry.server.status(), sessionPresent: Boolean(instanceManager.getInstance(payload.instanceId)) },
+            data: { ...entry.server.status(), ...liveTestCodexStandInSendStatus(entry.folder), sessionPresent: Boolean(instanceManager.getInstance(payload.instanceId)) },
           };
         }
 

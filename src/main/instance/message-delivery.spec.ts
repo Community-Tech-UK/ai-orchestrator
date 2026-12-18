@@ -28,6 +28,20 @@ describe('message delivery receipts', () => {
     await withMessageDelivery('session', null, held, vi.fn(), async () => undefined);
     expect(held.metadata?.['deliveryState']).toBe('not-accepted');
   });
+  it('publishes acceptance once when native acceptance arrives before the send ends, and a later failure does not undo it', async () => {
+    const message: OutputMessage = { id: 'early', timestamp: 1, type: 'user', content: 'fixture' };
+    const publish = vi.fn();
+    await expect(withMessageDelivery('session', null, message, publish, async () => {
+      const receipt = createInstanceInputReceipt('session', () => ({ message: 'fixture' }));
+      receipt.record(); receipt.delivered();
+      expect(message.metadata?.['deliveryState']).toBe('accepted');
+      receipt.delivered(); // the send's own completion
+      receipt.failed(new Error('turn failed after the input was taken'));
+      throw new Error('turn failed after the input was taken');
+    })).rejects.toThrow('turn failed');
+    expect(message.metadata?.['deliveryState']).toBe('accepted');
+    expect(publish.mock.calls.map(([sent]) => sent.metadata.deliveryState)).toEqual(['sending', 'accepted']);
+  });
   it('binds concurrent identical messages by identity and keeps failures uncertain', async () => {
     const first: OutputMessage = { id: 'first', timestamp: 1, type: 'user', content: 'same text' };
     const second: OutputMessage = { ...first, id: 'second' };

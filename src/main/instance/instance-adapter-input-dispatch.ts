@@ -18,6 +18,7 @@ export function createInstanceAdapterInputDispatch(
   adapter: CliAdapter,
   options: InstanceSendInputOptions | undefined,
   commit: () => void,
+  inputAccepted: () => void,
   getInstance: (id: string) => Instance | undefined,
   getAdapter: (id: string) => CliAdapter | undefined,
 ): AdapterInputDispatch {
@@ -40,7 +41,7 @@ export function createInstanceAdapterInputDispatch(
     throw error;
   };
   return {
-    signal: options?.signal, autoContinuation: options?.autoContinuation, assertCurrent,
+    signal: options?.signal, autoContinuation: options?.autoContinuation, assertCurrent, inputAccepted,
     isRecoveryCurrent: () => isInstanceRecoveryEpochCurrent(instance.id, recoveryEpoch),
     assertLogicalCurrent: (reason) => {
       getWorkAdmission().assertNotInMaintenance();
@@ -71,6 +72,7 @@ export function createInstanceInputReceipt(
 ): { record: () => void; delivered: () => void; failed: (error: unknown) => void } {
   let admission: ReturnType<ReturnType<typeof getSessionAdmissionService>['recordUserSend']> = null;
   let observed = false;
+  let isDelivered = false;
   const notifyDelivery = claimMessageDelivery(instanceId);
   return {
     record: () => {
@@ -80,6 +82,9 @@ export function createInstanceInputReceipt(
         ...(queuedAdmissionId ? [queuedAdmissionId] as const : [] as const));
     },
     delivered: () => {
+      // Native acceptance can report this before the turn ends; the send's own completion then has nothing to add.
+      if (isDelivered) return;
+      isDelivered = true;
       // A successful physical send must never become a resend because bookkeeping failed.
       try { if (admission) getSessionAdmissionService().markDelivered(admission.admissionId); }
       catch (error) {
@@ -91,6 +96,8 @@ export function createInstanceInputReceipt(
       try { onDelivered?.(); } catch (error) { logger.warn('Provider delivery observer failed', { instanceId, error }); }
     },
     failed: (error) => {
+      // The provider already took the input: a later turn failure is not a refusal of it.
+      if (isDelivered) return;
       if (admission) getSessionAdmissionService().markFailed(admission.admissionId, error instanceof Error ? error.message : String(error));
       notifyDelivery?.(error instanceof Error && isKnownSendRefusal(error.message) ? 'not-accepted' : 'uncertain');
     },

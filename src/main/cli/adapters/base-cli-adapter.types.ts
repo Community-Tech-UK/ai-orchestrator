@@ -161,6 +161,8 @@ export interface AdapterInputDispatch {
   signal?: AbortSignal;
   autoContinuation?: boolean;
   beforeProviderDispatch?: () => void;
+  /** The provider acknowledged this input natively; an adapter whose send resolves only after the turn calls it at that point. */
+  inputAccepted?: () => void;
   /** Revalidate the committed request before subsequent input RPCs. */
   assertCurrent?: () => void;
   /** Originating logical lifetime, captured before the original send can fail or be superseded. */

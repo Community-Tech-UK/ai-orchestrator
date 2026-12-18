@@ -6,6 +6,10 @@
  * `dropStreams` requests send `response.created` and then drop the connection (Codex retries natively
  * and its app-server reports `willRetry`), later requests stream a short assistant reply.
  *
+ * A session may also be started with `refuseFirstSend`: its first typed send is turned away once, by the Codex
+ * adapter, before the message is admitted or dispatched. That is a refusal before acceptance, so the renderer replays
+ * the same message and the retry reaches the stand-in's server and is accepted natively.
+ *
  * Every spawn path (first start, respawn, wake) reaches the adapter factory with only a working
  * directory, so the folder is what marks a session as a stand-in session (same shape as
  * `live-test-question-fixtures.ts`). The folder is only ever added here by the live-test handler. In
@@ -125,15 +129,55 @@ function send(res: ServerResponse, type: string, data: Record<string, unknown>):
   res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
 }
 
-const claimed = new Map<string, number>();
+interface Claim {
+  port: number;
+  /** A refusal still to give: one typed send is turned away before Codex sees it. */
+  refusalArmed: boolean;
+  sendAttempts: number;
+  refused: number;
+}
+
+const claimed = new Map<string, Claim>();
+
+/** Counts only: never a message, its text or its identity. */
+export interface LiveTestCodexStandInSendStatus {
+  refusalArmed: boolean;
+  /** Typed sends that reached the adapter, including the refused one and its retry. */
+  sendAttempts: number;
+  refused: number;
+}
+
+/** What a typed send that the stand-in refuses throws: Codex's own not-ready refusal, which Harness knows is safe to replay. */
+export const LIVE_TEST_CODEX_STAND_IN_REFUSAL = 'Live-test stand-in refusal: Codex app-server runtime is not ready';
 
 /** Returns false when the limit is reached; the caller must not create the session. */
-export function claimLiveTestCodexStandInFolder(folder: string, port: number): boolean {
+export function claimLiveTestCodexStandInFolder(folder: string, port: number, options?: { refuseFirstSend?: boolean }): boolean {
   const key = resolve(folder);
   if (claimed.has(key)) return true;
   if (claimed.size >= MAX_LIVE_TEST_CODEX_STAND_INS) return false;
-  claimed.set(key, port);
+  claimed.set(key, { port, refusalArmed: options?.refuseFirstSend === true, sendAttempts: 0, refused: 0 });
   return true;
+}
+
+/**
+ * Called by the Codex adapter at the start of every send. For a stand-in session with a refusal armed, the first
+ * typed send throws before the adapter admits or dispatches anything, so the message is known not accepted; the
+ * armed refusal is spent, so the retry and every later send take the ordinary path. Harness-authored input
+ * (`internalSource`) never spends it. A no-op for any other session and always outside a live-test app.
+ */
+export function noteLiveTestCodexStandInSend(folder: string | undefined, internalSource: string | undefined): void {
+  if (!isLiveTestCodexStandInFolder(folder) || internalSource) return;
+  const claim = claimed.get(resolve(folder as string))!;
+  claim.sendAttempts++;
+  if (!claim.refusalArmed) return;
+  claim.refusalArmed = false;
+  claim.refused++;
+  throw new Error(LIVE_TEST_CODEX_STAND_IN_REFUSAL);
+}
+
+export function liveTestCodexStandInSendStatus(folder: string): LiveTestCodexStandInSendStatus | null {
+  const claim = claimed.get(resolve(folder));
+  return claim ? { refusalArmed: claim.refusalArmed, sendAttempts: claim.sendAttempts, refused: claim.refused } : null;
 }
 
 export function releaseLiveTestCodexStandInFolder(folder: string): void {
@@ -162,7 +206,7 @@ export function assertLiveTestCodexStandInPlacement(
  */
 export function liveTestCodexStandInSpawn(folder: string | undefined): LiveTestCodexStandInSpawn | null {
   if (!isLiveTestCodexStandInFolder(folder)) return null;
-  const port = claimed.get(resolve(folder as string));
+  const port = claimed.get(resolve(folder as string))!.port;
   const provider = `{name="Live-test stand-in",base_url="http://127.0.0.1:${port}/v1",wire_api="responses",`
     + `requires_openai_auth=false,request_max_retries=0,stream_max_retries=${STREAM_MAX_RETRIES},stream_idle_timeout_ms=${STREAM_IDLE_TIMEOUT_MS}}`;
   return {

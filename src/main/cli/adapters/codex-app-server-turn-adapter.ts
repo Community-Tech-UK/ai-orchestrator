@@ -381,6 +381,8 @@ export abstract class CodexAppServerTurnAdapter extends CodexAppServerNotificati
       if (this.getAppServerClient() !== client || this.getAppServerThreadId() !== rootThreadId) return;
       if (includeSystemPrompt) this.systemPromptSent = true;
       if (includeRtkAwareness) this.rtkAwarenessSent = true;
+      // The bubble is accepted when Codex acknowledges it, not when the turn it started has finished.
+      if (kind === 'input') dispatch?.inputAccepted?.();
       if (kind === 'input') for (const { via, skills } of skillDeliveries.splice(0)) recordCheckerSkillDelivery(this.cliConfig, rootThreadId, via, skills);
     };
 

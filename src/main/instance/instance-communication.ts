@@ -935,7 +935,7 @@ export class InstanceCommunicationManager extends EventEmitter {
     const inputDispatch = createInstanceAdapterInputDispatch(instance, adapter, options, () => {
       commitDispatch();
       failureScope.activate();
-    }, this.deps.getInstance, this.deps.getAdapter);
+    }, () => receipt.delivered(), this.deps.getInstance, this.deps.getAdapter);
     try {
       // Ordinary attempts retain failed receipts even when provider setup rejects before native dispatch.
       if (!deferReceipt) receipt.record();

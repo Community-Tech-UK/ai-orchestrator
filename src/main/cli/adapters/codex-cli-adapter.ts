@@ -18,6 +18,7 @@ import type { CodexCliConfig } from './codex-adapter-config';
 import type { FileAttachment } from '../../../shared/types/instance.types';
 import type { AdapterInputOptions } from './base-cli-adapter.types';
 import { CodexStandingNotes } from './codex/codex-standing-notes';
+import { noteLiveTestCodexStandInSend } from './live-test-codex-stand-in';
 import { developerMessageItem } from './codex/app-server-thread-runtime';
 import { getLogger } from '../../logging/logger';
 import { errorDiagnostic } from '../../logging/source-diagnostics';
@@ -78,6 +79,8 @@ export class CodexCliAdapter extends CodexAppServerTurnAdapter {
   }
 
   override async sendInput(message: string, attachments?: FileAttachment[], options?: AdapterInputOptions): Promise<void> {
+    // Live-test stand-in session only: may turn this typed send away once, before anything is admitted or dispatched.
+    noteLiveTestCodexStandInSend(this.cliConfig.workingDir, options?.internalSource);
     this.standingNotes.record(this.getAppServerThreadId(), options?.internalSource, message);
     await super.sendInput(message, attachments, options);
   }

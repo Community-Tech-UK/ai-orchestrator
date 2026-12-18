@@ -21,7 +21,9 @@ vi.mock('../../app/live-test-context', () => ({
 import {
   _resetLiveTestCodexStandInFoldersForTesting,
   isLiveTestCodexStandInFolder,
+  LIVE_TEST_CODEX_STAND_IN_REFUSAL,
   MAX_LIVE_TEST_CODEX_STAND_INS,
+  noteLiveTestCodexStandInSend,
 } from '../../cli/adapters/live-test-codex-stand-in';
 import {
   _resetLiveTestCodexStandInForTesting,
@@ -101,6 +103,29 @@ describe('live-test Codex stand-in handler', () => {
     });
     await fetch(`http://127.0.0.1:${port}/v1/responses`, { method: 'POST', body: '{}' }).then((r) => r.text()).catch(() => undefined);
     expect(await call({ action: 'status', instanceId: 'instance-1' })).toMatchObject({ data: { requests: 1, dropped: 1 } });
+  });
+
+  it('arms a one-shot refusal only when asked, and status reads its counts', async () => {
+    registerLiveTestCodexStandInHandler({ instanceManager });
+    await start({ refuseFirstSend: true });
+    await start();
+    const folders = createInstance.mock.calls.map((callArgs) => (callArgs[0] as unknown as { workingDirectory: string }).workingDirectory);
+
+    expect(await call({ action: 'status', instanceId: 'instance-1' })).toMatchObject({ data: { refusalArmed: true, sendAttempts: 0, refused: 0 } });
+    expect(await call({ action: 'status', instanceId: 'instance-2' })).toMatchObject({ data: { refusalArmed: false } });
+    expect(() => noteLiveTestCodexStandInSend(folders[0], undefined)).toThrow(LIVE_TEST_CODEX_STAND_IN_REFUSAL);
+    expect(await call({ action: 'status', instanceId: 'instance-1' })).toMatchObject({ data: { refusalArmed: false, sendAttempts: 1, refused: 1 } });
+    expect(await call({ action: 'status', instanceId: 'instance-2' })).toMatchObject({ data: { sendAttempts: 0, refused: 0 } });
+
+    // Removing the session removes the fixture: nothing is left to refuse a later send in that folder.
+    await call({ action: 'remove', instanceId: 'instance-1' });
+    expect(() => noteLiveTestCodexStandInSend(folders[0], undefined)).not.toThrow();
+  });
+
+  it('refuses a non-boolean refuseFirstSend', async () => {
+    registerLiveTestCodexStandInHandler({ instanceManager });
+    for (const refuseFirstSend of ['yes', 1, null]) expect((await start({ refuseFirstSend })).success).toBe(false);
+    expect(createInstance).not.toHaveBeenCalled();
   });
 
   it('defaults to one cut stream and refuses a payload outside its schema', async () => {

@@ -12,8 +12,11 @@ import {
   claimLiveTestCodexStandInFolder,
   isLiveTestCodexStandInFolder,
   LiveTestCodexStandInServer,
+  LIVE_TEST_CODEX_STAND_IN_REFUSAL,
+  liveTestCodexStandInSendStatus,
   liveTestCodexStandInSpawn,
   MAX_LIVE_TEST_CODEX_STAND_INS,
+  noteLiveTestCodexStandInSend,
   releaseLiveTestCodexStandInFolder,
 } from './live-test-codex-stand-in';
 
@@ -139,6 +142,21 @@ describe('Codex stand-in folders and spawn settings', () => {
     liveTest.on = false;
     expect(isLiveTestCodexStandInFolder('/tmp/aio-lt-x/a')).toBe(false);
     expect(liveTestCodexStandInSpawn('/tmp/aio-lt-x/a')).toBeNull();
+  });
+
+  it('arms a refusal only on request, spends it once, and forgets it with the folder', () => {
+    claimLiveTestCodexStandInFolder('/tmp/aio-lt-x/armed', 1, { refuseFirstSend: true });
+    claimLiveTestCodexStandInFolder('/tmp/aio-lt-x/plain', 2);
+    expect(liveTestCodexStandInSendStatus('/tmp/aio-lt-x/armed')).toEqual({ refusalArmed: true, sendAttempts: 0, refused: 0 });
+    expect(liveTestCodexStandInSendStatus('/tmp/aio-lt-x/plain')).toEqual({ refusalArmed: false, sendAttempts: 0, refused: 0 });
+
+    expect(() => noteLiveTestCodexStandInSend('/tmp/aio-lt-x/armed', undefined)).toThrow(LIVE_TEST_CODEX_STAND_IN_REFUSAL);
+    expect(() => noteLiveTestCodexStandInSend('/tmp/aio-lt-x/armed', undefined)).not.toThrow();
+    expect(liveTestCodexStandInSendStatus('/tmp/aio-lt-x/armed')).toEqual({ refusalArmed: false, sendAttempts: 2, refused: 1 });
+
+    releaseLiveTestCodexStandInFolder('/tmp/aio-lt-x/armed');
+    expect(liveTestCodexStandInSendStatus('/tmp/aio-lt-x/armed')).toBeNull();
+    expect(() => noteLiveTestCodexStandInSend('/tmp/aio-lt-x/armed', undefined)).not.toThrow();
   });
 
   it('refuses a claim past the limit, but accepts a repeat of a claimed folder', () => {

@@ -473,6 +473,8 @@ export const LiveTestCodexStandInPayloadSchema = z.discriminatedUnion('action', 
     action: z.literal('start'),
     /** How many of the first requests have their stream cut after the opening event (default 1). */
     dropStreams: z.number().int().min(0).max(LIVE_TEST_CODEX_MAX_DROPS).optional(),
+    /** The session's first typed send is refused once before Codex accepts it (a known refusal, so the renderer retries it). */
+    refuseFirstSend: z.boolean().optional(),
     ipcAuthToken: z.string().optional(),
   }).strict(),
   z.object({ action: z.literal('status'), instanceId: InstanceIdSchema, ipcAuthToken: z.string().optional() }).strict(),
