@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-06-dec-11-leaner-sessions-honest-numbers_plan.md",
+      "sha256": "646d74557c607a6ce56b54af36f315b90ecdf1d78b4a0337c635556c7c40930e",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-06-dec-11-leaner-sessions-honest-numbers_history.md",
+      "sha256": "6a2aa0476d97d2082a255402a4575d88a2fc0880a5b40462bc4975b599fcdca4",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-06-dec-11-leaner-sessions-honest-numbers_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-06-dec-11-leaner-sessions-honest-numbers_plan_completed.md",
+      "sha256": "a97cf7fa52e6c066d65ea5fe0da57704a473df3dc5cb06e2ebd59d21e0b0ca7b"
+    },
+    {
+      "relativePath": "2026-12-06-dec-11-leaner-sessions-honest-numbers_plan_history_7d6ede7f77438664198ef7f9f5d685ddd590b6483aa760a5c51d38aaac2e9ed8_completed.md",
+      "sha256": "b04053389bd774b74a972b9b6fcb2239bcedcef170d116187940c85f3c1c39f4"
+    }
+  ]
+}
