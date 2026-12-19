@@ -58,6 +58,12 @@ const ERROR_CATEGORIES: Readonly<Record<ErrorCategory, true>> = {
   'tool-server': true,
   cancelled: true,
   'permission-refused': true,
+  'queue-lock': true,
+  git: true,
+  'work-folder': true,
+  'file-not-found': true,
+  timeout: true,
+  explained: true,
   unknown: true,
 };
 

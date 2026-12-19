@@ -21,6 +21,7 @@
  *   const result = await q.enqueue('commit', () => gitExec(['commit', ...], cwd));
  */
 
+import { isGitLockText } from '../../../shared/git-lock-text';
 import { getLogger } from '../../logging/logger';
 import { sleep } from '../../util/path-helpers';
 
@@ -58,13 +59,7 @@ export function isGitLockError(err: unknown): boolean {
     err instanceof Error
       ? `${err.message}\n${(err as { stderr?: string }).stderr ?? ''}`
       : String(err ?? '');
-  const haystack = message.toLowerCase();
-  if (haystack.includes('another git process seems to be running')) return true;
-  if (haystack.includes('cannot lock')) return true;
-  return (
-    haystack.includes('.lock') &&
-    (haystack.includes('file exists') || haystack.includes('unable to create'))
-  );
+  return isGitLockText(message);
 }
 
 export class GitWriteQueue {

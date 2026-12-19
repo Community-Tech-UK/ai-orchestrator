@@ -1,7 +1,12 @@
 import { accountFamilyName, providerName } from './display-names';
+import { isGitLockText } from './git-lock-text';
 
-export type ErrorCategory = 'quota' | 'auth' | 'network' | 'provider-crash' | 'concurrency' | 'tool-server' | 'cancelled'
-  | 'permission-refused' | 'unknown';
+const CATEGORIES = [
+  'quota', 'auth', 'network', 'provider-crash', 'concurrency', 'tool-server', 'cancelled', 'permission-refused',
+  'queue-lock', 'git', 'work-folder', 'file-not-found', 'timeout', 'explained', 'unknown',
+] as const;
+
+export type ErrorCategory = typeof CATEGORIES[number];
 
 export interface ErrorPresentationContext {
   provider?: string;
@@ -12,7 +17,10 @@ export interface ErrorPresentationContext {
   toolServer?: string;
   maxSessions?: number;
   waitedMs?: number;
-  retrying?: boolean;
+  action?: string;
+  retryAt?: number;
+  /** Opt in to screen-specific diagnostics. Chat uses explicit categories and known codes only. */
+  readText?: boolean;
 }
 
 export interface PresentedError {
@@ -23,13 +31,12 @@ export interface PresentedError {
   rawDetail: string;
 }
 
-const CATEGORIES = new Set<string>(['quota', 'auth', 'network', 'provider-crash', 'concurrency', 'tool-server', 'cancelled', 'permission-refused', 'unknown']);
 const PROVIDERS = new Set(['claude', 'codex', 'antigravity', 'copilot', 'cursor', 'grok', 'opencode', 'ollama']);
 
-/** Raw diagnostics stay in Details; closed copy may include the supplied account and server labels. */
+/** Only an explained error supplies its own user-facing sentence. */
 export function presentError(codeOrError: unknown, context: ErrorPresentationContext = {}): PresentedError {
   const rawDetail = errorDetail(codeOrError);
-  const category = errorCategory(codeOrError);
+  const category = errorCategory(codeOrError, context.readText ? rawDetail : undefined);
   const known = Boolean(context.provider && PROVIDERS.has(context.provider));
   // Concurrency names the tool's process; allowances and sign-in name the account family.
   const provider = known ? providerName(context.provider) : 'AI';
@@ -90,15 +97,44 @@ export function presentError(codeOrError: unknown, context: ErrorPresentationCon
       headline = 'This turn ended because a tool call was refused. Your message and the work above are kept.';
       advice = 'Tell the agent how to carry on another way.';
       break;
-    default:
-      headline = `${provider} couldn't finish this request.`;
-      advice = 'Check Details, then try again. Your message and the work above are kept.';
+    case 'queue-lock':
+      headline = 'Another Git step was using this project at the same moment.';
+      advice = 'Wait a moment, then try again.';
+      action = 'retry';
+      break;
+    case 'git':
+      headline = "Git couldn't finish that step.";
+      advice = 'Check that the folder is a Git project with no unfinished merge, then try again.';
+      action = 'retry';
+      break;
+    case 'work-folder':
+      headline = "The work folder isn't available.";
+      advice = 'Check that the folder still exists and that Harness can open it, then choose it again.';
+      break;
+    case 'file-not-found':
+      headline = "A file or folder Harness needed wasn't found.";
+      advice = "Check that it hasn't been moved or deleted, then try again.";
+      action = 'retry';
+      break;
+    case 'timeout':
+      headline = 'This took too long and was stopped.';
+      advice = 'Try again. If it keeps happening, check your connection.';
+      action = 'retry';
+      break;
+    case 'explained':
+      headline = rawDetail;
+      advice = '';
+      break;
+    case 'unknown':
+      headline = context.action ? `Couldn't ${context.action}.` : `${provider} couldn't finish this request.`;
+      advice = context.action ? 'Check Details, then try again.' : 'Check Details, then try again. Your message and the work above are kept.';
       action = 'retry';
   }
+  const retry = whenText(context.retryAt, context.now);
   return {
     category, headline,
-    whatToDo: context.retrying ? 'No action needed: Harness is already retrying.' : `What to do: ${advice}`,
-    ...(context.retrying || !action ? {} : { action }), rawDetail,
+    whatToDo: retry ? `No action needed: Harness will try again ${retry}.` : advice ? `What to do: ${advice}` : '',
+    ...(retry || !action ? {} : { action }), rawDetail,
   };
 }
 
@@ -117,16 +153,33 @@ function errorDetail(value: unknown): string {
   return '';
 }
 
-function errorCategory(value: unknown): ErrorCategory {
+const TEXT_RULES = [
+  ['git', /^fatal:|Command failed: git\b/i],
+  ['work-folder', /not a git repository|work folder|working directory/i],
+  ['file-not-found', /no such file or directory/i],
+  ['timeout', /timed out|timeout/i],
+] as const;
+
+function errorCategory(value: unknown, text: string | undefined): ErrorCategory {
   const record = value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
   const code = typeof value === 'string' ? value : record?.['code'];
-  if (typeof code === 'string' && CATEGORIES.has(code)) return code as ErrorCategory;
   if (typeof code === 'string') {
+    const named = CATEGORIES.find(category => category === code);
+    if (named) return named;
     if (['ECONNRESET', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ETIMEDOUT', 'EPIPE'].includes(code)) return 'network';
     if (['AUTH_REQUIRED', 'UNAUTHORIZED'].includes(code)) return 'auth';
     if (['QUOTA_EXCEEDED', 'RATE_LIMITED'].includes(code)) return 'quota';
     if (['ABORT_ERR', 'ERR_CANCELED'].includes(code)) return 'cancelled';
   }
+  if (text === undefined) return 'unknown';
+  if (isGitLockText(text)) return 'queue-lock';
+  for (const [category, pattern] of TEXT_RULES) {
+    // The host may have acted on a phone request before it timed out. Don't suggest sending it twice.
+    if (category === 'timeout' && code === 'MOBILE_HOST_MESSAGE') continue;
+    if (category === 'file-not-found' && code === 'ENOENT') return category;
+    if (pattern.test(text)) return category;
+  }
+  if (code === 'PLAN_QUEUE_CONTROL_FAILED' || code === 'MOBILE_HOST_MESSAGE') return 'explained';
   return 'unknown';
 }
 
@@ -139,13 +192,17 @@ function finitePositive(value: number | undefined): number | undefined {
 }
 
 function resetSentence(context: ErrorPresentationContext): string {
-  const resetAt = context.resetAt;
-  if (resetAt === undefined || !finitePositive(resetAt)) return '';
-  const now = typeof context.now === 'number' && Number.isFinite(context.now) ? context.now : Date.now();
-  const date = new Date(resetAt);
+  const when = whenText(context.resetAt, context.now);
+  return when ? ` It resets ${when}.` : '';
+}
+
+function whenText(at: number | undefined, now: number | undefined): string {
+  if (at === undefined || !finitePositive(at)) return '';
+  const date = new Date(at);
   if (!Number.isFinite(date.getTime())) return '';
   const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
-  if (resetAt - now <= 12 * 60 * 60_000) return ` It resets at ${time}.`;
+  const current = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
+  if (at - current <= 12 * 60 * 60_000) return `at ${time}`;
   const day = date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  return ` It resets on ${day} at ${time}.`;
+  return `on ${day} at ${time}`;
 }
