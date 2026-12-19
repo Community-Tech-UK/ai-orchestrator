@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "relativePath": "2026-12-06-dec-13-upkeep_plan.md",
+      "sha256": "035cc2e455086a557b8bbc8df58b8ad58984ce1bc9205604523444527ffe59bb",
+      "retire": true
+    },
+    {
+      "relativePath": "2026-12-06-dec-13-upkeep_history.md",
+      "sha256": "483922912a04c2eb50c8e54639f864ab022fe05d0469a96177905d8e16f6c4dd",
+      "retire": false
+    },
+    {
+      "relativePath": "2026-12-06-dec-13-upkeep_history_completed.md",
+      "sha256": null,
+      "retire": false
+    }
+  ],
+  "candidateHistorySha256": null,
+  "outputs": [
+    {
+      "relativePath": "2026-12-06-dec-13-upkeep_plan_completed.md",
+      "sha256": "f12a72f7e358019588175f742377bc0eec8f2e03561cab903a3ae346a17f3e13"
+    },
+    {
+      "relativePath": "2026-12-06-dec-13-upkeep_plan_history_33e20cf8bae448d392045ca9624e299d65ca61d76dd4e22c6f43388cc978df88_completed.md",
+      "sha256": "6bf26e912f495264bc13a434c8f753e51fb4fd2122be4d435c8e6465200c6ee2"
+    }
+  ]
+}
