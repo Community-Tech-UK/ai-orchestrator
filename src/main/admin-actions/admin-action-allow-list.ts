@@ -30,9 +30,18 @@ const NODE_BY_ACTION: Record<AdminAction, AdminActionNode> = {
   'windows-remove-harnessmonitor': 'windows-pc',
 };
 
-/** The login on the test Mac that may change system settings, and where Harness finds its password. */
-export const TEST_MAC_ADMIN_USER = 'ctadmin';
-export const TEST_MAC_ADMIN_VAULT_ITEM = 'CT testing Mac (cts-macbook-pro)';
+/** A login on the test Mac whose password Harness reads from Bitwarden: the user it must be, and the item. */
+export interface TestMacLogin { user: string; vaultItem: string }
+
+/** The login on the test Mac that may change system settings. */
+export const TEST_MAC_ADMIN: TestMacLogin = { user: 'ctadmin', vaultItem: 'CT testing Mac (cts-macbook-pro)' };
+
+/**
+ * The login Harness, Tailscale and Chrome run under on the test Mac. An authenticated restart unlocks the disk for
+ * the user whose login it is given and signs that user in, so the restart uses this one (21 Dec 2026: with the
+ * administrator's, the Mac came back without these running).
+ */
+export const TEST_MAC_USER: TestMacLogin = { user: 'suas', vaultItem: 'CT testing Mac - suas login and keychain (cts-macbook-pro)' };
 
 /**
  * Folders on the test Mac Spotlight may be told to skip: the test-run copies, the iPhone-build copies and the

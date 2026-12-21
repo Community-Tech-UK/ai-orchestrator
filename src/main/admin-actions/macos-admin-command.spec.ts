@@ -107,7 +107,7 @@ describe('test Mac administrator commands', () => {
       const { script } = build();
       expect(script.startsWith('/usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/bin/fdesetup supportsauthrestart | /usr/bin/grep -qx true || '
         + '{ /bin/echo AIO-ADMIN-READBACK ; /bin/echo AIO-REFUSED-NOT-SUPPORTED ; exit 0 ; } ; '
-        + '/usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/bin/fdesetup list | /usr/bin/grep -q "^ctadmin," || '
+        + '/usr/bin/sudo -S -p AIOSUDOPROMPT: /usr/bin/fdesetup list | /usr/bin/grep -q "^suas," || '
         + '{ /bin/echo AIO-ADMIN-READBACK ; /bin/echo AIO-REFUSED-NOT-FILEVAULT-USER ; exit 0 ; } ; ')).toBe(true);
       expect(script.indexOf('authrestart -inputplist')).toBeGreaterThan(script.indexOf('AIO-REFUSED-NOT-FILEVAULT-USER'));
       expect(script).toContain('/bin/stty -echo ; /bin/echo AIOPLISTREADY: ; read -r LOGIN ; '
@@ -127,7 +127,7 @@ describe('test Mac administrator commands', () => {
     it('turns each refusal into a plain reason, and treats only the restart line as success', () => {
       const { refusal, readbackConfirms, restartsMac, needsFileVaultLogin } = build();
       expect(refusal!(['AIO-REFUSED-NOT-SUPPORTED'])).toMatch(/cannot do an authenticated restart.*not restarted/);
-      expect(refusal!(['AIO-REFUSED-NOT-FILEVAULT-USER'])).toMatch(/ctadmin is not on the test Mac's list of FileVault users.*not restarted/);
+      expect(refusal!(['AIO-REFUSED-NOT-FILEVAULT-USER'])).toMatch(/suas is not on the test Mac's list of FileVault users.*not restarted/);
       expect(refusal!(['AIO-RESTART-REFUSED'])).toMatch(/refused the authenticated restart/);
       expect(refusal!(['AIO-RESTART-REQUESTED'])).toBeNull();
       expect(readbackConfirms(['AIO-RESTART-REQUESTED'])).toBe(true);

@@ -22,10 +22,10 @@ class FakeSsh extends EventEmitter {
 function harness(script: (ssh: FakeSsh) => void) {
   const ssh = new FakeSsh();
   const spawnProcess = vi.fn(() => { queueMicrotask(() => script(ssh)); return ssh; });
-  const run = (extra: { password?: string; timeoutMs?: number; fileVaultLogin?: boolean; restartsMac?: boolean } = {}) => runMacosAdminScript({
+  const run = (extra: { password?: string; timeoutMs?: number; fileVaultLogin?: { user: string; password: string }; restartsMac?: boolean } = {}) => runMacosAdminScript({
     sshTarget: ['ct-test-mac'], remoteCommand: REMOTE_COMMAND, password: extra.password ?? PASSWORD,
     ...(extra.timeoutMs === undefined ? {} : { timeoutMs: extra.timeoutMs }),
-    ...(extra.fileVaultLogin ? { fileVaultLogin: true } : {}),
+    ...(extra.fileVaultLogin ? { fileVaultLogin: extra.fileVaultLogin } : {}),
     ...(extra.restartsMac ? { restartsMac: true } : {}),
     spawnProcess: spawnProcess as unknown as typeof spawn,
   });
@@ -134,12 +134,12 @@ describe('the test Mac administrator session', () => {
         fake.exit(0);
       });
       ssh.onWrite = undefined;
-      await run({ password: PLIST_PASSWORD, fileVaultLogin: true });
+      await run({ fileVaultLogin: { user: 'suas', password: PLIST_PASSWORD } });
       expect(ssh.written).toHaveLength(1);
       const sent = ssh.written[0]!;
       expect(sent.endsWith('</plist>\n')).toBe(true);
       expect(sent.trimEnd().split('\n')).toHaveLength(1);
-      expect(sent).toContain('<key>Username</key><string>ctadmin</string>');
+      expect(sent).toContain('<key>Username</key><string>suas</string>');
       expect(sent).toContain('<key>Password</key><string>pa&lt;ss&gt;&amp;word</string>');
       expect(JSON.stringify(spawnProcess.mock.calls)).not.toContain('pa<ss>');
     });
@@ -149,7 +149,7 @@ describe('the test Mac administrator session', () => {
       await off.run();
       expect(off.ssh.written).toEqual([]);
       const refused = harness((fake) => { fake.say(`${READBACK_MARKER}\r\nAIO-REFUSED-NOT-SUPPORTED\r\n`); fake.exit(0); });
-      await expect(refused.run({ fileVaultLogin: true })).resolves.toEqual({ ok: true, readback: ['AIO-REFUSED-NOT-SUPPORTED'] });
+      await expect(refused.run({ fileVaultLogin: { user: 'suas', password: PLIST_PASSWORD } })).resolves.toEqual({ ok: true, readback: ['AIO-REFUSED-NOT-SUPPORTED'] });
       expect(refused.ssh.written).toEqual([]);
     });
 
@@ -158,15 +158,32 @@ describe('the test Mac administrator session', () => {
         fake.say(`${READBACK_MARKER}\r\n<string>pa&lt;ss&gt;&amp;word</string>\r\npa<ss>&word\r\n`);
         fake.exit(0);
       });
-      const outcome = await run({ password: PLIST_PASSWORD, fileVaultLogin: true });
+      const outcome = await run({ fileVaultLogin: { user: 'suas', password: PLIST_PASSWORD } });
       expect(JSON.stringify(outcome)).not.toContain('pa<ss>');
       expect(JSON.stringify(outcome)).not.toContain('pa&lt;ss');
     });
 
+    it('hides both logins, the administrator\'s and the FileVault user\'s, from anything that comes back', async () => {
+      const { run } = harness((fake) => {
+        fake.say(`${READBACK_MARKER}\r\n${PASSWORD} and ${PLIST_PASSWORD} and pa&lt;ss&gt;&amp;word\r\n`);
+        fake.exit(0);
+      });
+      const outcome = await run({ fileVaultLogin: { user: 'suas', password: PLIST_PASSWORD } });
+      expect(JSON.stringify(outcome)).not.toContain(PASSWORD);
+      expect(JSON.stringify(outcome)).not.toContain('pa<ss>');
+      expect(JSON.stringify(outcome)).not.toContain('pa&lt;ss');
+    });
+
+    it('refuses an empty FileVault password without starting ssh', async () => {
+      const { spawnProcess, run } = harness(() => undefined);
+      await expect(run({ fileVaultLogin: { user: 'suas', password: '' } })).resolves.toEqual({ ok: false, reason: 'wrong_password' });
+      expect(spawnProcess).not.toHaveBeenCalled();
+    });
+
     it('refuses a password that a terminal line could not carry, without starting ssh', async () => {
       const { spawnProcess, run } = harness(() => undefined);
-      await expect(run({ password: 'tab\there', fileVaultLogin: true })).resolves.toEqual({ ok: false, reason: 'wrong_password' });
-      await expect(run({ password: 'a'.repeat(1000), fileVaultLogin: true })).resolves.toEqual({ ok: false, reason: 'wrong_password' });
+      await expect(run({ fileVaultLogin: { user: 'suas', password: 'tab\there' } })).resolves.toEqual({ ok: false, reason: 'wrong_password' });
+      await expect(run({ fileVaultLogin: { user: 'suas', password: 'a'.repeat(1000) } })).resolves.toEqual({ ok: false, reason: 'wrong_password' });
       expect(spawnProcess).not.toHaveBeenCalled();
     });
 
