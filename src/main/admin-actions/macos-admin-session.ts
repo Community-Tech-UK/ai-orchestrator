@@ -1,5 +1,4 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { TEST_MAC_ADMIN_USER } from './admin-action-allow-list';
 import { FILEVAULT_LOGIN_PROMPT, READBACK_MARKER, SUDO_PROMPT } from './macos-admin-command';
 
 /**
@@ -13,9 +12,10 @@ import { FILEVAULT_LOGIN_PROMPT, READBACK_MARKER, SUDO_PROMPT } from './macos-ad
  * environment, not in the Mac's process list and never put in a log, an error or a result: what the Mac prints is
  * cleaned of it and only a few fixed facts leave this file.
  *
- * One script (the authenticated restart) also needs to give `fdesetup` the same login as a property list. When that
- * script prints its fixed ready line, the plist is typed at the terminal as one line, which the script reads and
- * pipes on. It travels only over that terminal: never in an argument, the environment or a file.
+ * One script (the authenticated restart) also needs to give `fdesetup` a FileVault login (the user to sign in
+ * afterwards) as a property list. When that script prints its fixed ready line, the plist is typed at the terminal as
+ * one line, which the script reads and pipes on. It travels only over that terminal: never in an argument, the
+ * environment or a file, and it is cleaned from what comes back like the administrator's password.
  */
 
 export type MacosAdminFailure = 'unreachable' | 'wrong_password' | 'timeout' | 'command_failed';
@@ -32,8 +32,8 @@ export interface MacosAdminSessionInput {
   /** The administrator's password. Held only for this call. */
   password: string;
   timeoutMs?: number;
-  /** Answer the script's FileVault ready line with the administrator login as a one-line plist. */
-  fileVaultLogin?: boolean;
+  /** Answer the script's FileVault ready line with this login as a one-line plist. Held only for this call. */
+  fileVaultLogin?: { user: string; password: string };
   /** The script restarts the Mac, so ssh dropping after the read-back is still success. */
   restartsMac?: boolean;
   /** Replaceable in tests. */
@@ -59,9 +59,9 @@ function xmlEscape(text: string): string {
 }
 
 /** The login in the form `fdesetup -inputplist` reads, on a single line so a terminal can carry it. */
-function fileVaultPlist(password: string): string {
-  return `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Username</key><string>${TEST_MAC_ADMIN_USER}</string>`
-    + `<key>Password</key><string>${xmlEscape(password)}</string></dict></plist>`;
+function fileVaultPlist(login: { user: string; password: string }): string {
+  return `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Username</key><string>${xmlEscape(login.user)}</string>`
+    + `<key>Password</key><string>${xmlEscape(login.password)}</string></dict></plist>`;
 }
 
 /**
@@ -80,12 +80,13 @@ function readbackLines(output: string): string[] | null {
 }
 
 export function runMacosAdminScript(input: MacosAdminSessionInput): Promise<MacosAdminOutcome> {
-  const { password, remoteCommand } = input;
+  const { password, remoteCommand, fileVaultLogin } = input;
   const run = input.spawnProcess ?? spawn;
   // The password is a single line; anything else could not be typed at a prompt.
   if (!password || /[\r\n]/.test(password)) return Promise.resolve({ ok: false, reason: 'wrong_password' });
   // In a plist it also has to survive a terminal: no control characters, and short enough for one line.
-  if (input.fileVaultLogin && ([...password].some(char => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f) || fileVaultPlist(password).length > MAX_PLIST_CHARS)) {
+  if (fileVaultLogin && (!fileVaultLogin.password || [...fileVaultLogin.password].some(char => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)
+    || fileVaultPlist(fileVaultLogin).length > MAX_PLIST_CHARS)) {
     return Promise.resolve({ ok: false, reason: 'wrong_password' });
   }
   return new Promise<MacosAdminOutcome>((resolve) => {
@@ -130,10 +131,10 @@ export function runMacosAdminScript(input: MacosAdminSessionInput): Promise<Maco
         answers += 1;
         answeredUpTo = output.length;
         child.stdin.write(`${password}\n`);
-      } else if (input.fileVaultLogin && !loginSent && FILEVAULT_PROMPT_AT_END.test(unanswered)) {
+      } else if (fileVaultLogin && !loginSent && FILEVAULT_PROMPT_AT_END.test(unanswered)) {
         loginSent = true;
         answeredUpTo = output.length;
-        child.stdin.write(`${fileVaultPlist(password)}\n`);
+        child.stdin.write(`${fileVaultPlist(fileVaultLogin)}\n`);
       }
     };
     child.stdout.on('data', onData);
@@ -141,7 +142,9 @@ export function runMacosAdminScript(input: MacosAdminSessionInput): Promise<Maco
     child.stdin.on('error', () => { /* the far end went away; `close` reports it */ });
     child.on('error', () => finish({ ok: false, reason: 'unreachable' }));
     child.on('close', (code) => {
-      const text = withoutPassword(withoutPassword(output, xmlEscape(password)), password);
+      // Longest first, so a password inside another cannot leave part of the longer one behind.
+      const secrets = [password, ...(fileVaultLogin ? [fileVaultLogin.password] : [])].sort((x, y) => y.length - x.length);
+      const text = secrets.reduce((clean, secret) => withoutPassword(withoutPassword(clean, xmlEscape(secret)), secret), output);
       if (forced) return finish({ ok: false, reason: forced });
       const restarted = input.restartsMac && code === SSH_FAILED ? readbackLines(text) : null;
       if (restarted?.length) return finish({ ok: true, readback: restarted });

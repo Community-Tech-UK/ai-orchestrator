@@ -156,7 +156,7 @@ describe('the administrator password through the whole route', () => {
       const ops = operations({
         run: request => runAdminRoute(request as never, {
           sshTargetFor: () => ['ct-test-mac'],
-          getTestMacAdminPassword: async () => PASSWORD,
+          getTestMacPassword: async () => PASSWORD,
           runMacosScript: input => runMacosAdminScript({ ...input, spawnProcess: fake as unknown as typeof spawn }),
           runWindowsAction: vi.fn() as never,
         }),
@@ -174,7 +174,7 @@ describe('the administrator password through the whole route', () => {
     const ops = operations({
       run: request => runAdminRoute(request as never, {
         sshTargetFor: () => ['ct-test-mac'],
-        getTestMacAdminPassword: async () => PASSWORD,
+        getTestMacPassword: async () => PASSWORD,
         runMacosScript: input => runMacosAdminScript({ ...input, spawnProcess: fake as unknown as typeof spawn }),
         runWindowsAction: vi.fn() as never,
       }),
@@ -189,7 +189,7 @@ describe('the administrator password through the whole route', () => {
     const failing = operations({
       run: request => runAdminRoute(request as never, {
         sshTargetFor: () => ['ct-test-mac'],
-        getTestMacAdminPassword: async () => PASSWORD,
+        getTestMacPassword: async () => PASSWORD,
         runMacosScript: async () => ({ ok: false, reason: 'wrong_password' }),
         runWindowsAction: vi.fn() as never,
       }),

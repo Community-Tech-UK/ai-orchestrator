@@ -1,4 +1,4 @@
-import type { AdminActionRequest } from './admin-action-allow-list';
+import { TEST_MAC_ADMIN, TEST_MAC_USER, type AdminActionRequest, type TestMacLogin } from './admin-action-allow-list';
 import type { AdminRouteOutcome } from './admin-action-service';
 import { buildMacosAdminCommand, suCommand } from './macos-admin-command';
 import { runMacosAdminScript, type MacosAdminFailure, type MacosAdminOutcome } from './macos-admin-session';
@@ -6,10 +6,10 @@ import { runWindowsAdminAction, sshRunnerFor, type WindowsAdminOutcome, type Win
 
 export interface AdminRouteDeps {
   sshTargetFor(node: AdminActionRequest['node']): readonly string[] | null;
-  getTestMacAdminPassword(): Promise<string>;
+  getTestMacPassword(login: TestMacLogin): Promise<string>;
   runMacosScript(input: {
     sshTarget: readonly string[]; remoteCommand: string; password: string;
-    timeoutMs?: number; fileVaultLogin?: boolean; restartsMac?: boolean;
+    timeoutMs?: number; fileVaultLogin?: { user: string; password: string }; restartsMac?: boolean;
   }): Promise<MacosAdminOutcome>;
   runWindowsAction(action: Parameters<typeof runWindowsAdminAction>[0], sshTarget: readonly string[]): Promise<WindowsAdminOutcome>;
 }
@@ -27,13 +27,13 @@ const NOT_SET_UP: Record<AdminActionRequest['node'], string> = {
 };
 
 async function defaults(): Promise<AdminRouteDeps> {
-  const [{ findTestMachineSshTarget }, { defaultTestMacAdminPassword }] = await Promise.all([
+  const [{ findTestMachineSshTarget }, { defaultTestMacPassword }] = await Promise.all([
     import('../computers/test-machine-file'),
     import('./test-mac-admin-password'),
   ]);
   return {
     sshTargetFor: node => findTestMachineSshTarget(node),
-    getTestMacAdminPassword: defaultTestMacAdminPassword,
+    getTestMacPassword: defaultTestMacPassword,
     runMacosScript: runMacosAdminScript,
     runWindowsAction: (action, sshTarget) => runWindowsAdminAction(action, { runOnPc: sshRunnerFor(sshTarget) } satisfies WindowsAdminTaskDeps),
   };
@@ -55,13 +55,16 @@ export async function runAdminRoute(request: AdminActionRequest, injected?: Admi
 
   // Build the command first so a bad value is refused before the password is read.
   const command = buildMacosAdminCommand(request);
-  const password = await deps.getTestMacAdminPassword();
+  const password = await deps.getTestMacPassword(TEST_MAC_ADMIN);
+  const fileVaultLogin = command.needsFileVaultLogin
+    ? { user: TEST_MAC_USER.user, password: await deps.getTestMacPassword(TEST_MAC_USER) }
+    : undefined;
   const outcome = await deps.runMacosScript({
     sshTarget,
     remoteCommand: suCommand(command.script),
     password,
     ...(command.timeoutMs === undefined ? {} : { timeoutMs: command.timeoutMs }),
-    ...(command.needsFileVaultLogin ? { fileVaultLogin: true } : {}),
+    ...(fileVaultLogin ? { fileVaultLogin } : {}),
     ...(command.restartsMac ? { restartsMac: true } : {}),
   });
   if (!outcome.ok) return { ok: false, message: MAC_FAILURES[outcome.reason] };

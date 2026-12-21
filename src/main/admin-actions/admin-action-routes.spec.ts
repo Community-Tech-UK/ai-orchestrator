@@ -2,14 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { runAdminRoute, type AdminRouteDeps } from './admin-action-routes';
 
 const PASSWORD = 'placeholder-admin-pass';
+const USER_PASSWORD = 'placeholder-user-pass';
 const FOLDER = '/Users/suas/remote-checks';
 
 function deps(overrides: Partial<AdminRouteDeps> = {}): AdminRouteDeps & {
-  getTestMacAdminPassword: ReturnType<typeof vi.fn>; runMacosScript: ReturnType<typeof vi.fn>; runWindowsAction: ReturnType<typeof vi.fn>;
+  getTestMacPassword: ReturnType<typeof vi.fn>; runMacosScript: ReturnType<typeof vi.fn>; runWindowsAction: ReturnType<typeof vi.fn>;
 } {
   return {
     sshTargetFor: vi.fn(() => ['some-host']),
-    getTestMacAdminPassword: vi.fn(async () => PASSWORD),
+    getTestMacPassword: vi.fn(async (login: { user: string }) => (login.user === 'suas' ? USER_PASSWORD : PASSWORD)),
     runMacosScript: vi.fn(async () => ({ ok: true as const, readback: ['0', '0'] })),
     runWindowsAction: vi.fn(async () => ({ ok: true as const, message: 'done' })),
     ...overrides,
@@ -49,6 +50,7 @@ describe('administrator routes', () => {
     await expect(runAdminRoute({ node: 'ct-test-mac', action: 'macos-restart-log' }, d)).resolves.toEqual({ ok: true, output: 'Boot times\na line' });
     expect(d.runMacosScript.mock.calls[0]![0]).toMatchObject({ timeoutMs: 180_000 });
     expect(d.runMacosScript.mock.calls[0]![0]).not.toHaveProperty('fileVaultLogin');
+    expect(d.getTestMacPassword.mock.calls.map(c => (c[0] as { user: string }).user)).toEqual(['ctadmin']);
   });
 
   it('fails the restart log when the script did not reach its end', async () => {
@@ -60,9 +62,12 @@ describe('administrator routes', () => {
     const d = deps({ runMacosScript: vi.fn(async () => ({ ok: true as const, readback: ['AIO-RESTART-REQUESTED'] })) });
     await expect(runAdminRoute({ node: 'ct-test-mac', action: 'macos-authrestart' }, d)).resolves.toEqual({ ok: true });
     const call = d.runMacosScript.mock.calls[0]![0] as Record<string, unknown>;
-    expect(call).toMatchObject({ fileVaultLogin: true, restartsMac: true, password: PASSWORD });
+    // The administrator's login runs the script; the restart unlocks for suas, who Harness runs as.
+    expect(call).toMatchObject({ fileVaultLogin: { user: 'suas', password: USER_PASSWORD }, restartsMac: true, password: PASSWORD });
+    expect(d.getTestMacPassword.mock.calls.map(c => (c[0] as { user: string }).user)).toEqual(['ctadmin', 'suas']);
     expect(String(call['remoteCommand'])).not.toContain(PASSWORD);
-    expect(JSON.stringify({ ...call, password: undefined })).not.toContain(PASSWORD);
+    expect(String(call['remoteCommand'])).not.toContain(USER_PASSWORD);
+    expect(JSON.stringify({ ...call, password: undefined, fileVaultLogin: undefined })).not.toMatch(/placeholder-(admin|user)-pass/);
   });
 
   it.each([
@@ -76,10 +81,19 @@ describe('administrator routes', () => {
     expect((outcome as { message: string }).message).toContain('not restarted');
   });
 
+  it('stops before connecting when the suas login cannot be read for an authenticated restart', async () => {
+    const d = deps({ getTestMacPassword: vi.fn(async (login: { user: string }) => {
+      if (login.user === 'suas') throw new Error('Harness\'s copy of Bitwarden could not read the item.');
+      return PASSWORD;
+    }) });
+    await expect(runAdminRoute({ node: 'ct-test-mac', action: 'macos-authrestart' }, d)).rejects.toThrow('could not read the item');
+    expect(d.runMacosScript).not.toHaveBeenCalled();
+  });
+
   it('does not read the password when the command cannot be built', async () => {
     const d = deps();
     await expect(runAdminRoute({ node: 'ct-test-mac', action: 'macos-spotlight-exclude-path', path: '/etc/passwd' }, d)).rejects.toThrow();
-    expect(d.getTestMacAdminPassword).not.toHaveBeenCalled();
+    expect(d.getTestMacPassword).not.toHaveBeenCalled();
     expect(d.runMacosScript).not.toHaveBeenCalled();
   });
 
@@ -87,7 +101,7 @@ describe('administrator routes', () => {
     const d = deps();
     await expect(runAdminRoute({ node: 'windows-pc', action: 'windows-create-harnessmonitor' }, d)).resolves.toEqual({ ok: true });
     expect(d.runWindowsAction).toHaveBeenCalledWith('windows-create-harnessmonitor', ['some-host']);
-    expect(d.getTestMacAdminPassword).not.toHaveBeenCalled();
+    expect(d.getTestMacPassword).not.toHaveBeenCalled();
     expect(d.runMacosScript).not.toHaveBeenCalled();
   });
 
@@ -99,7 +113,7 @@ describe('administrator routes', () => {
   it('says so when the computer is not set up, without reading any password', async () => {
     const d = deps({ sshTargetFor: vi.fn(() => null) });
     await expect(runAdminRoute({ node: 'ct-test-mac', action: 'macos-auto-updates-on' }, d)).resolves.toMatchObject({ ok: false, message: expect.stringContaining('test Mac is not set up') });
-    expect(d.getTestMacAdminPassword).not.toHaveBeenCalled();
+    expect(d.getTestMacPassword).not.toHaveBeenCalled();
   });
 
   it('refuses a wrong-node pairing even if one reached it', async () => {

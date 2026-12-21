@@ -1,4 +1,4 @@
-import { TEST_MAC_ADMIN_USER, validateSpotlightPath, type AdminActionRequest } from './admin-action-allow-list';
+import { TEST_MAC_ADMIN, TEST_MAC_USER, validateSpotlightPath, type AdminActionRequest } from './admin-action-allow-list';
 
 /**
  * The exact commands each test Mac action runs as its administrator. They are built from constants and, for
@@ -106,7 +106,7 @@ const RESTART_REQUESTED = 'AIO-RESTART-REQUESTED';
 const RESTART_REFUSED = 'AIO-RESTART-REFUSED';
 const REFUSAL_TEXT: Record<string, string> = {
   [NOT_SUPPORTED]: 'The test Mac says it cannot do an authenticated restart (fdesetup supportsauthrestart is not true), so it was not restarted.',
-  [NOT_FILEVAULT_USER]: `${TEST_MAC_ADMIN_USER} is not on the test Mac's list of FileVault users (fdesetup list), so it was not restarted.`,
+  [NOT_FILEVAULT_USER]: `${TEST_MAC_USER.user} is not on the test Mac's list of FileVault users (fdesetup list), so it was not restarted.`,
   [RESTART_REFUSED]: 'The test Mac refused the authenticated restart (sudo or fdesetup turned it down), so it was not restarted. Run macos-restart-log to see why.',
 };
 
@@ -124,7 +124,7 @@ function stopWith(word: string): string {
 function authrestart(): MacosAdminCommand {
   const script = [
     `${sudo(FDESETUP, 'supportsauthrestart')} | ${command('/usr/bin/grep', '-qx', 'true')} || ${stopWith(NOT_SUPPORTED)}`,
-    `${sudo(FDESETUP, 'list')} | /usr/bin/grep -q "^${TEST_MAC_ADMIN_USER}," || ${stopWith(NOT_FILEVAULT_USER)}`,
+    `${sudo(FDESETUP, 'list')} | /usr/bin/grep -q "^${TEST_MAC_USER.user}," || ${stopWith(NOT_FILEVAULT_USER)}`,
     sudo('-v'),
     command('/bin/stty', '-echo'),
     command('/bin/echo', FILEVAULT_LOGIN_PROMPT),
@@ -216,5 +216,5 @@ export function buildMacosAdminCommand(request: AdminActionRequest): MacosAdminC
 /** The command ssh hands to the test Mac's own shell: switch to the administrator for this one script. */
 export function suCommand(script: string): string {
   if (script.includes('\'')) throw new Error('Refused to build an administrator command from an unexpected value.');
-  return `/usr/bin/su ${TEST_MAC_ADMIN_USER} -c '${script}'`;
+  return `/usr/bin/su ${TEST_MAC_ADMIN.user} -c '${script}'`;
 }
